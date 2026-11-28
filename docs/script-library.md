@@ -44,6 +44,19 @@ stream.
 4. **The content** — exactly the bytes the hash is of.
 5. **Approve** — offered only to someone who did not write the content, and it asks for a fresh sign-in.
 
+## Where a version stands (0.95)
+
+A version's card shows four steps: **Written**, **Reviewed** (someone other
+than its author approved that exact content), **On the signer's allowlist**
+and **Run**. The library knows only the first two; whether the approved
+content is an ACTIVE allowlist entry is the Run panel's to say, so the steps
+never mark it from the library alone. *How it runs on a device* lists the
+platform (Windows), the language (Windows PowerShell 5.1), the identity
+(SYSTEM), the timeout, the 64 KB redacted output and its 90-day retention,
+and that an exit code shows the script ran, not that it did what it was for.
+The library list has a search box and filters by review state, risk and
+scope.
+
 ## How a script runs
 
 Only one way: as the catalog action `windows.script.run@1`, through the same chain that starts the Print Spooler,

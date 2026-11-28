@@ -16,6 +16,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { useToast } from '@/hooks/use-toast';
 import { formatDate } from '@/lib/utils';
 import { DIRECT_TOAST, directApproved } from '@/lib/direct-mode';
+import { FailureNote } from '@/components/automation/guide';
 import { DEPLOYMENT_STATUS } from '@/lib/patching';
 import { describeDetection, plural, refusalText } from '@/components/software/software-ui';
 import { ScheduleChoice, defaultSchedule, scheduleBody, type ScheduleValue } from '@/components/patching/schedule-choice';
@@ -267,6 +268,7 @@ function RingCard({ r, single, onChanged }: { r: Ring; single: boolean; onChange
                   <td className="py-1 pr-2">
                     {c.outcome ? <Badge variant={OUTCOME[c.outcome] ?? 'outline'} className="text-[10px]">{words(c.outcome)}</Badge> : '—'}
                     {c.detail && <span className="block text-muted-foreground max-w-[18rem]">{c.detail}</span>}
+                    {c.outcome && c.outcome !== 'succeeded' && <FailureNote reason={c.statusReason} outcome={c.outcome} />}
                     {c.reconciled && <span className="block text-muted-foreground">reconciled: {c.reconciled}</span>}
                     {r.job && c.status === 'UNKNOWN' && !c.reconciled && <Reconcile jobId={r.job.id} endpointId={c.endpointId} onDone={onChanged} />}
                   </td>

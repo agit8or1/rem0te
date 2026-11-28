@@ -3719,6 +3719,12 @@ async function automationSchedules(page, f, vp, label) {
     `${label}: 0.63: the schedule editor asks for no expiry and says the schedule does not expire`);
   check(await page.locator('[data-testid="schedule-create"]').isDisabled() && /Give it a name|Choose/.test(await page.locator('[data-testid="schedule-problem"]').innerText().catch(() => '')),
     `${label}: Propose stays disabled, and says what is missing`);
+  // 0.95 (P1-9): the review above the button says what, where, when, offline, approval and how to stop it.
+  const tz = (await page.locator('#hourly-tz').inputValue().catch(() => '')).trim();
+  const review = await page.locator('[data-testid="schedule-review"]').innerText().catch(() => '');
+  check(/Not chosen yet/.test(review) && /two approvers who are not you/.test(review) && (!tz || review.includes(tz)) && /Pause stops it at once/.test(review) && /Revoke stops it for good/.test(review)
+      && page.url().endsWith('/automation/schedules/new'),
+    `${label}: 0.95: the schedule review names the approval, the time zone and how to stop it, and proposes nothing`, review.slice(0, 400));
   if (vp === 'phone') await noSideScroll(page, `${label} schedule editor`);
   await shot(page, `${label}-automation-schedule-new`);
   await cleanCheck(page, `${label} schedule editor`);
@@ -3849,6 +3855,83 @@ async function patchLifecycleUi(page, f, vp, label) {
   }
 }
 
+/**
+ * 0.95 (P1-9, directive §15): search and filters on the script library,
+ * the software catalog and the schedules, a script version's steps and how
+ * it runs, a catalog entry's details, and a device's software result
+ * explained. Display only: no request is made by any of it.
+ */
+async function automationGuideUi(page, f, vp, label) {
+  const writes = [];
+  const onReq = (r) => { if (r.method() !== 'GET' && /\/api\/v1\/(scripts|software|automation)/.test(r.url())) writes.push(`${r.method()} ${r.url()}`); };
+  page.on('request', onReq);
+
+  await go(page, '/automation/scripts');
+  await page.locator('[data-testid="script-search"]').waitFor({ timeout: 15_000 }).catch(() => {});
+  const total = await page.locator('[data-script-row]').count();
+  await page.locator('[data-testid="script-search"]').fill(`${TAG} Clock`);
+  const narrowed = await page.locator('[data-script-row]').allInnerTexts();
+  check(total >= 1 && narrowed.length >= 1 && narrowed.length <= total && narrowed.every((t) => t.includes('Clock')),
+    `${label}: searching the script library narrows it to the matches`, `${total} → ${narrowed.length}`);
+  await page.locator('[data-testid="script-search"]').fill('zz-no-such-script-zz');
+  check(await page.locator('[data-testid="script-no-match"]').isVisible().catch(() => false) && await page.locator('[data-script-row]').count() === 0,
+    `${label}: a search with no match says so`);
+  await page.locator('[data-testid="script-search"]').fill('');
+  await page.locator('[data-testid="script-state"]').selectOption('approved');
+  const appr = await page.locator('[data-script-row]').allInnerTexts();
+  check(appr.length >= 1 && appr.every((t) => /approved: version/.test(t)), `${label}: the approved filter keeps only scripts with an approved version`, appr.length);
+  if (vp === 'phone') await noSideScroll(page, `${label} script search`);
+
+  await go(page, `/automation/scripts/${f.c.listed.script.id}`);
+  const steps = page.locator('[data-testid="script-steps"]');
+  await steps.waitFor({ timeout: 15_000 }).catch(() => {});
+  check(await steps.getAttribute('data-reached').catch(() => '') === 'reviewed'
+      && await page.locator('[data-testid="script-step-allowlisted"]').getAttribute('data-done').catch(() => '') === '0',
+    `${label}: an approved version is Reviewed, and the allowlist is left to the Run panel`);
+  await page.locator('[data-testid="script-run-facts"] summary').click().catch(() => {});
+  const rf = await page.locator('[data-testid="script-run-facts-list"]').innerText().catch(() => '');
+  check(/SYSTEM/.test(rf) && /64 KB/.test(rf) && /process tree/.test(rf), `${label}: How it runs names the identity, the output cap and the timeout`, rf.slice(0, 200));
+
+  await go(page, '/automation/software');
+  await page.locator('[data-testid="catalog-search"]').waitFor({ timeout: 15_000 }).catch(() => {});
+  const all = await page.locator('[data-software-row]').count();
+  await page.locator('[data-testid="catalog-search"]').fill(`${TAG} Tool`);
+  const hits = await page.locator('[data-software-row]').allInnerTexts();
+  check(all >= 1 && hits.length >= 1 && hits.every((t) => t.includes(`${TAG} Tool`)), `${label}: searching the catalog narrows it to the matches`, `${all} → ${hits.length}`);
+  await page.locator('[data-software-row] button[data-testid^="catalog-facts-toggle-"]').first().click().catch(() => {});
+  const facts = await page.locator('[data-testid^="catalog-facts-"]:not([data-testid^="catalog-facts-toggle-"])').first().innerText().catch(() => '');
+  check(/App Installer/.test(facts) && /pinned/.test(facts) && /approves nothing/.test(facts), `${label}: a catalog entry's details name the prerequisites, the pinned version and the approval`, facts.slice(0, 300));
+  await page.locator('[data-testid="catalog-hash"]').selectOption('winget_pkgs');
+  check(await page.locator('[data-testid="catalog-no-match"]').isVisible().catch(() => false), `${label}: a pasted-hash entry is filtered out by "hash from winget-pkgs"`);
+  if (vp === 'phone') await noSideScroll(page, `${label} catalog search`);
+
+  // A deployment whose device refused the installer: the result is explained from the agent's reason.
+  const depId = 'ui-e2e-explained';
+  const fake = async (route) => route.fulfill({ json: { success: true, data: {
+    id: depId, name: `${TAG} Explained`, operation: 'install', businessId: f.A.id, status: 'ACTIVE', pausedReason: null, single: false,
+    soakHours: 0, failureThreshold: 0, windowHours: 4, createdAt: new Date().toISOString(),
+    params: { packageId: 'UiE2e.Tool', version: '1.2.3', installerSha256: 'a'.repeat(64), scope: 'machine', detection: { kind: 'display_name', name: 'UI Tool', match: 'prefix', compare: 'gte', version: '1.2.3' } },
+    display: { name: 'UI Tool' }, entryId: null, entryRevision: 1, entryState: 'deleted',
+    next: { ring: null, canRequest: false, why: 'The canary has not passed.' },
+    rings: [{ ring: 0, canary: true, gate: { ok: false, reason: 'canary_failed', detail: 'The canary failed.' },
+      job: null, computers: [{ endpointId: f.main.id, hostname: 'UI-HASH', inPlan: true, status: 'REFUSED_BY_ENDPOINT', statusReason: 'hash_mismatch', outcome: 'refused', detail: 'the downloaded installer’s SHA-256 is not the one the plan pins', observed: null, reconciled: null }] }],
+  } } });
+  await page.route(`**/api/v1/software/deployments/${depId}`, fake);
+  await go(page, `/automation/software/deployments/${depId}`);
+  const note = page.locator('[data-testid="software-failure"]');
+  await note.waitFor({ timeout: 15_000 }).catch(() => {});
+  const nt = await note.innerText().catch(() => '');
+  check(await note.getAttribute('data-reason').catch(() => '') === 'hash_mismatch' && /hash did not match/.test(nt) && /Nothing was installed/.test(nt) && /What to do/.test(nt),
+    `${label}: a device's refused install is explained from its reason, with what to do`, nt.slice(0, 300));
+  await page.unroute(`**/api/v1/software/deployments/${depId}`, fake);
+  if (vp === 'phone') await noSideScroll(page, `${label} deployment explained`);
+
+  await go(page, '/automation/schedules');
+  page.off('request', onReq);
+  check(writes.length === 0, `${label}: searching, filtering and the details make no write`, writes.join(', '));
+  await cleanCheck(page, `${label} automation guide`);
+}
+
 async function coverage035(page, f, vp, label) {
   await adoptionScreens(page, f, vp, label);
   await patchWindowEditor(page, f, vp, label);
@@ -3858,6 +3941,7 @@ async function coverage035(page, f, vp, label) {
   await chatTab(page, f, vp, label);
   await scriptRunPanel(page, f, vp, label);
   await softwareCatalog(page, f, vp, label);
+  await automationGuideUi(page, f, vp, label);
   await emailSettings(page, f, vp, label);
   await scheduledReports(page, f, vp, label);
   await agentCardAndMigrations(page, f, vp, label);

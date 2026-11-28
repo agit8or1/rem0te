@@ -225,6 +225,12 @@ jobs:
       - name: Patching, guided (unit)
         run: node apps/web/scripts/unit-patch-lifecycle.mjs
 
+      # Software and automation, guided (0.95): every software reason the
+      # agent reports explained, search only narrows, script steps never
+      # claim the signer's allowlist (lib/automation-guide.ts).
+      - name: Software and automation, guided (unit)
+        run: node apps/web/scripts/unit-automation-guide.mjs
+
       # Alert quality rules (0.67): narrowness, risk, expiry, scope (never
       # across a business), shadow rules counted but never applied,
       # precedence and conflicts, the unseen-event floor, simulation and its

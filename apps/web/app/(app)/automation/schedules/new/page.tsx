@@ -28,6 +28,8 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
+import { FactList } from '@/components/automation/guide';
+import { scheduleReview } from '@/lib/automation-guide';
 import { WindowEditor, defaultWindowDraft, draftReady, windowFromDraft, type WindowDraft } from '@/components/patching/window-editor';
 import {
   HourlyEditor, MAX_RUNS_PER_OCCURRENCE, MAX_TARGETS, OfflineChoice, RecurrencePreview, apiMessage, defaultHourly, hourlyRecurrence, selectClass,
@@ -170,6 +172,17 @@ export default function NewSchedulePage() {
     : kind === 'script' && argProblem ? argProblem : kind === 'software' && !entryId ? 'Choose a catalog package.'
     : targetKind === 'computers' && !ids.length ? 'Choose at least one device.' : targetKind === 'group' && !groupId ? 'Choose a device group.'
     : !recurrence ? 'Finish the schedule.' : null;
+
+  const pickedScript = scripts.data?.find((x) => x.id === scriptId);
+  const pickedEntry = entries.data?.find((x) => x.id === entryId);
+  const review = scheduleReview({
+    task: kind === 'script'
+      ? (pickedScript ? `Run the script “${pickedScript.name}” (version ${pickedScript.approved?.version}), stopped after ${timeout} minutes` : versionId ? 'Run the approved script version from the schedule it revises' : null)
+      : (pickedEntry ? `${operation === 'install' ? 'Install' : 'Uninstall'} ${pickedEntry.name} ${pickedEntry.version}` : null),
+    targets: targetKind === 'computers' ? { kind: 'computers', count: ids.length } : { kind: 'group', name: groups.data?.find((g) => g.id === groupId)?.name ?? null, maxTargets },
+    timezone: recKind === 'hourly' ? hourly.timezone.trim() : win.timezone.trim(),
+    offline, maxRuns, direct, isScript: kind === 'script',
+  });
 
   const create = useMutation({
     mutationFn: () => automationApi.create(body!),
@@ -351,6 +364,10 @@ export default function NewSchedulePage() {
               <Textarea id="new-reason" rows={2} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} data-testid="schedule-reason" />
             </div>
           )}
+          <div className="rounded-md border p-3 text-xs" data-testid="schedule-review">
+            <p className="font-medium">Before you {direct ? 'create it' : 'propose it'}</p>
+            <FactList facts={review} testid="schedule-review-list" />
+          </div>
           {problem && <p className="text-xs text-muted-foreground" data-testid="schedule-problem">{problem}</p>}
           <Button disabled={!!problem || !body || create.isPending} onClick={() => create.mutate()} data-testid="schedule-create">
             {create.isPending && <Loader2 className="h-4 w-4 mr-1 animate-spin" />}{direct ? 'Create policy' : 'Propose the schedule'}{askCreate ? ' (confirm it is you)' : ''}

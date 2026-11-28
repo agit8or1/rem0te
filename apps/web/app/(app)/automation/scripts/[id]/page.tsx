@@ -15,6 +15,8 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
+import { FactList, ScriptSteps } from '@/components/automation/guide';
+import { scriptRunFacts } from '@/lib/automation-guide';
 import { ScriptRunPanel } from '@/components/scripts/script-run-panel';
 import { ScriptRunNotice, RiskBadge, StatusBadge, VersionEditor, apiMessage, selectClass, shortHash } from '@/components/scripts/script-ui';
 
@@ -188,6 +190,7 @@ function VersionView({ id, v, onChanged }: { id: string; v: VersionData; onChang
         </CardHeader>
         <CardContent className="space-y-3 text-sm">
           <p className="whitespace-pre-wrap">{v.description}</p>
+          <ScriptSteps status={v.status} />
           <dl className="grid grid-cols-1 sm:grid-cols-[10rem_minmax(0,1fr)] gap-x-3 gap-y-1 text-xs">
             <dt className="text-muted-foreground">Written by</dt><dd>{v.author?.name ?? 'unknown'}, {formatDate(v.createdAt)}{v.basedOn ? ` (edited from v${v.basedOn})` : ''}</dd>
             {v.contributors && v.contributors.length > 1 && (<><dt className="text-muted-foreground">Contributors</dt><dd>{v.contributors.map((c) => c?.name).join(', ')} (none of them can approve it)</dd></>)}
@@ -199,6 +202,10 @@ function VersionView({ id, v, onChanged }: { id: string; v: VersionData; onChang
             {v.decision && (<><dt className="text-muted-foreground">{v.status === 'APPROVED' ? 'Approved' : 'Rejected'}</dt>
               <dd>by {v.decision.by?.name ?? 'unknown'}, {formatDate(v.decision.at)}: &ldquo;{v.decision.note}&rdquo;{v.decision.approvedSha256 ? ` · over ${shortHash(v.decision.approvedSha256)}` : ''}{v.decision.selfReviewed ? ' · self-reviewed (direct mode)' : ''}</dd></>)}
           </dl>
+          <details className="text-xs" data-testid="script-run-facts">
+            <summary className="cursor-pointer font-medium">How it runs on a device</summary>
+            <FactList facts={scriptRunFacts(v)} testid="script-run-facts-list" />
+          </details>
           <div>
             <p className="text-xs font-medium mb-1">Parameters</p>
             {v.parameters.length === 0 ? <p className="text-xs text-muted-foreground">None.</p> : (

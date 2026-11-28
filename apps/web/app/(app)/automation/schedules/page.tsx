@@ -18,6 +18,8 @@ import { PageHeader } from '@/components/common/page-header';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Label } from '@/components/ui/label';
+import { ScheduleFilterBar } from '@/components/automation/guide';
+import { EMPTY_SCHEDULE_FILTER, filterSchedules, type ScheduleFilter } from '@/lib/automation-guide';
 import { StatusBadge, apiMessage, selectClass, when, type Occurrence } from '@/components/automation/schedule-ui';
 
 interface Row {
@@ -33,6 +35,7 @@ interface ListData {
 export default function SchedulesPage() {
   const { can, isPlatformAdmin } = usePermissions();
   const [picked, setPicked] = useState('');
+  const [filter, setFilter] = useState<ScheduleFilter>(EMPTY_SCHEDULE_FILTER);
   const { data: businesses = [] } = useQuery({
     queryKey: ['businesses', ''],
     enabled: isPlatformAdmin,
@@ -80,14 +83,16 @@ export default function SchedulesPage() {
               No schedules yet. {ready?.signerSupportsAutomation ? 'Make one from an approved script or a catalog package.' : ''}
             </div>
           )}
-          {data && data.schedules.length > 0 && (
+          {data && data.schedules.length > 0 && <ScheduleFilterBar value={filter} onChange={setFilter} shown={filterSchedules(data.schedules, filter).length} total={data.schedules.length} />}
+          {data && data.schedules.length > 0 && filterSchedules(data.schedules, filter).length === 0 && <p className="text-sm text-muted-foreground" data-testid="schedule-no-match">No schedule matches. Clear the search or a filter to see the rest.</p>}
+          {data && filterSchedules(data.schedules, filter).length > 0 && (
             <div className="overflow-x-auto">
               <table className="w-full text-sm" data-testid="schedules-list">
                 <thead className="text-left text-xs text-muted-foreground">
                   <tr><th className="px-2 py-1">Schedule</th><th className="px-2 py-1">Runs</th><th className="px-2 py-1">Next run</th><th className="px-2 py-1">Last run</th><th className="px-2 py-1">Results</th></tr>
                 </thead>
                 <tbody>
-                  {data.schedules.map((r) => (
+                  {filterSchedules(data.schedules, filter).map((r) => (
                     <tr key={r.id} className="border-t align-top" data-schedule-id={r.id}>
                       <td className="px-2 py-2">
                         <Link className="font-medium hover:underline" href={`/automation/schedules/${r.id}`}>{r.name}</Link>

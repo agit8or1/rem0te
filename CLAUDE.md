@@ -2534,6 +2534,20 @@ and the lifecycle card make no request. The device's `managed_elsewhere`
 refusal is unchanged. Unit: `unit-patch-lifecycle.mjs` (in CI); browser:
 `e2e-ui.mjs` (`patchLifecycleUi`, the policy form's template).
 
+§100 (0.95) is software and automation, guided (directive §15), display
+only. `apps/web/lib/automation-guide.ts` is pure (no import, no clock), and
+`components/automation/guide.tsx` makes no request. Search and filters only
+narrow what the catalog, library and schedule reads returned.
+`SOFTWARE_FAILURES` explains exactly the reasons the agent's `software.go`
+reports, and nothing it never reports; an unknown reason shows its own words.
+**A script version's steps never claim the signer's allowlist**: `scriptStep`
+reaches at most *Reviewed*, and the Run panel stays the one place that says
+whether a version is allowlisted. The new schedule's review is text above the
+unchanged button (one `create.mutate`, the same `disabled` rule). No
+alert-triggered remediation builder is drawn (roadmap 2b, deferred). Unit:
+`unit-automation-guide.mjs` (in CI); browser: `e2e-ui.mjs`
+(`automationGuideUi`, the schedule review).
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
 
 ## Docs

@@ -9041,7 +9041,7 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   console.log('\n§98 Background tools (0.93): pure presentation, no request from the chrome, audit by record inside scope');
 }
 
-// ── §99 (0.94 Compass): patching, guided ─────────────────────────────────────
+// ── §99 (0.94 Waypoint): patching, guided ────────────────────────────────────
 //     Display only (directive §14: "do not enable automatic patch deployment
 //     or restarts merely because a template is selected"; "do not override
 //     externally managed patch policies"). lib/patch-lifecycle.ts is pure; the
@@ -9071,6 +9071,37 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     /unit-patch-lifecycle\.mjs/.test(read('.github/workflows/ci.yml')) && /patch-lifecycle/.test(read('apps/web/scripts/e2e-ui.mjs')) && /pol-template/.test(read('apps/web/scripts/e2e-ui.mjs')),
     'ci.yml / e2e-ui.mjs');
   console.log('\n§99 Patching, guided (0.94): pure lifecycle words, templates never pick devices or restarts, external owners untouched');
+}
+
+// ── §100 (0.95 Compass): software and automation, guided ─────────────────────
+//     Display only (directive §15: "do not weaken script restrictions,
+//     signing, approval, endpoint checks, containment or revocation"; "do not
+//     implement deferred automation functionality merely to satisfy a UI
+//     requirement"). lib/automation-guide.ts is pure and its components make
+//     no request. A script version's steps never claim the signer's allowlist
+//     from the library's own state (the Run panel says that). The new
+//     schedule's review changes no submit rule. No alert-triggered
+//     remediation builder exists.
+{
+  const code = (t) => t.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const lib = read('apps/web/lib/automation-guide.ts');
+  check('lib/automation-guide.ts imports nothing, reads no clock and fetches nothing',
+    !/^import /m.test(lib) && !/Date\.now\(|new Date\(/.test(code(lib)) && !/fetch\(|axios/.test(code(lib)), 'apps/web/lib/automation-guide.ts');
+  check('components/automation/guide.tsx makes no request and holds no mutation',
+    !/api-client|Api\.|fetch\(|useMutation|useQuery/.test(code(read('apps/web/components/automation/guide.tsx'))), 'guide.tsx');
+  const step = code(lib).slice(code(lib).indexOf('export function scriptStep'), code(lib).indexOf('export function scriptRunFacts'));
+  check('scriptStep never reaches the allowlist or a run', step.length > 50 && !/reached: '(allowlisted|run)'/.test(step), 'scriptStep');
+  const np = read('apps/web/app/(app)/automation/schedules/new/page.tsx');
+  check('the new schedule still submits only through its own button, unchanged',
+    /disabled=\{!!problem \|\| !body \|\| create\.isPending\} onClick=\{\(\) => create\.mutate\(\)\}/.test(np) && (np.match(/create\.mutate\(/g) || []).length === 1, 'schedules/new/page.tsx');
+  check('no alert-triggered remediation builder is drawn (deferred, roadmap 2b)',
+    !/remediation-builder|RemediationBuilder/.test(read('apps/web/components/automation/guide.tsx') + lib), 'guide');
+  check('the agent still refuses a mismatched installer hash and a managed device',
+    /"hash_mismatch"/.test(read('tools/windows-installer/internal/action/software.go')) && /"managed_elsewhere"/.test(read('tools/windows-installer/internal/action/software.go')), 'software.go');
+  check('suites: unit-automation-guide in CI; e2e-ui checks the catalog, library and schedule review',
+    /unit-automation-guide\.mjs/.test(read('.github/workflows/ci.yml')) && /catalog-search/.test(read('apps/web/scripts/e2e-ui.mjs')) && /script-search/.test(read('apps/web/scripts/e2e-ui.mjs')) && /schedule-review/.test(read('apps/web/scripts/e2e-ui.mjs')),
+    'ci.yml / e2e-ui.mjs');
+  console.log('\n§100 Software and automation, guided (0.95): pure search and words, no request, no new way to run or approve');
 }
 
 if (failures.length > 0) {
