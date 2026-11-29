@@ -9,7 +9,7 @@
  * say what is done, and the address carries the track and the step.
  */
 
-import { Suspense } from 'react';
+import { Suspense, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -20,7 +20,7 @@ import { PageHeader } from '@/components/common/page-header';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { progress, resumeAt, STATE_LABEL, stepsFor, TRACKS, type SetupStatus, type SetupStepView, type SetupTrack } from '@/lib/setup-guide';
+import { CHECKS, checkResultText, progress, resumeAt, STATE_LABEL, stepsFor, TRACKS, type SetupCheck, type SetupStatus, type SetupStepView, type SetupTrack } from '@/lib/setup-guide';
 
 function StateBadge({ step }: { step: SetupStepView }) {
   const s = STATE_LABEL[step.state];
@@ -41,6 +41,23 @@ function SetupWizard() {
   const skip = useMutation({
     mutationFn: ({ id, skipped }: { id: string; skipped: boolean }) => api.put(`/setup/steps/${id}/skip`, { skipped }).then((r) => r.data?.data as SetupStatus),
     onSuccess: (next) => qc.setQueryData(['setup-status'], next),
+  });
+
+  // 0.97: the step page's own check, run in place. Its answer is shown here and
+  // the status is read again, because a test records its result.
+  const [checked, setChecked] = useState<{ step: string; ok: boolean; text: string } | null>(null);
+  const runCheck = useMutation({
+    mutationFn: async ({ step, check, input }: { step: string; check: SetupCheck; input?: string }) => {
+      const r = check === 'address' ? await api.post('/admin/public-address/check', { url: input })
+        : check === 'email' ? await api.post('/email/settings/test', {})
+        : await api.post('/ai/settings/test');
+      return { step, ...checkResultText(check, r.data?.data) };
+    },
+    onSuccess: (res) => { setChecked(res); void refetch(); },
+    onError: (e: unknown, v) => {
+      const msg = (e as { response?: { data?: { message?: string } } })?.response?.data?.message;
+      setChecked({ step: v.step, ok: false, text: typeof msg === 'string' ? msg : 'The check could not run.' });
+    },
   });
 
   const go = (next: { track?: SetupTrack; step?: string | null }) => {
@@ -128,12 +145,23 @@ function SetupWizard() {
               <p className="text-muted-foreground" data-testid="setup-unlocks"><span className="font-medium text-foreground">What this makes available:</span> {step.unlocks}</p>
               <div className="flex flex-wrap items-center gap-2">
                 <Button asChild size="sm"><Link href={step.link} data-testid="setup-open">Open {step.linkLabel}</Link></Button>
+                {step.check && (step.check !== 'address' || step.checkInput) && (
+                  <Button size="sm" variant="outline" disabled={runCheck.isPending} title={CHECKS[step.check].means}
+                    onClick={() => { setChecked(null); runCheck.mutate({ step: step.id, check: step.check!, input: step.checkInput }); }} data-testid="setup-check">
+                    {runCheck.isPending ? 'Checking…' : CHECKS[step.check].label}
+                  </Button>
+                )}
                 {step.optional && step.state !== 'done' && (
                   <Button size="sm" variant="outline" disabled={skip.isPending} onClick={() => skip.mutate({ id: step.id, skipped: !step.skipped })} data-testid="setup-skip">
                     {step.skipped ? 'Bring this step back' : 'Skip this step'}
                   </Button>
                 )}
               </div>
+              {checked && checked.step === step.id && (
+                <p className={checked.ok ? '' : 'text-destructive'} role="status" data-testid="setup-check-result" data-ok={checked.ok ? '1' : '0'}>
+                  <span className="font-medium">{checked.ok ? 'Check passed:' : 'Check failed:'}</span> {checked.text}
+                </p>
+              )}
               {skip.isError && <p className="text-destructive" data-testid="setup-skip-error">Could not change that. Try again.</p>}
               <div className="flex items-center justify-between border-t pt-3">
                 <Button size="sm" variant="outline" disabled={idx <= 0} onClick={() => go({ step: steps[idx - 1]?.id })} data-testid="setup-back">

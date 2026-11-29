@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Reboot Remote — fully automated installer
+# Rem0te — fully automated installer
 # Usage: sudo bash deploy/scripts/install.sh <domain> [admin@email.com]
 # Example: sudo bash deploy/scripts/install.sh remote.example.com admin@example.com
 #
@@ -34,6 +34,7 @@ if [[ "${DOMAIN}" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
   SCHEME="http"
   COOKIE_SECURE="false"
   info "IP address detected — using plain HTTP (no TLS)"
+  warn "Plain HTTP is for trying Rem0te out. Use a domain name for HTTPS; guided setup (/setup) flags this address."
 else
   SCHEME="https"
   COOKIE_SECURE="true"
@@ -47,7 +48,7 @@ echo "  ██╔══██╗██╔══╝  ██╔══██╗█�
 echo "  ██║  ██║███████╗██████╔╝╚██████╔╝╚██████╔╝   ██║   "
 echo "  ╚═╝  ╚═╝╚══════╝╚═════╝  ╚═════╝  ╚═════╝    ╚═╝   "
 echo -e "${NC}"
-info "Installing Reboot Remote on domain: ${DOMAIN}"
+info "Installing Rem0te on domain: ${DOMAIN}"
 [[ -n "${ADMIN_EMAIL}" ]] && info "Admin email: ${ADMIN_EMAIL}"
 echo ""
 
@@ -541,6 +542,11 @@ set -a; source "${CONFIG_DIR}/api.env"; set +a
 export RUSTDESK_RELAY_HOST="${DOMAIN}"
 export RUSTDESK_PUBLIC_KEY="${RUSTDESK_PUBLIC_KEY:-}"
 npx prisma db seed
+# 0.97: the first admin's password was needed once, by the seed. It is shown
+# below and not kept on disk: a re-run of the seed never changes an existing
+# account's password, so nothing reads it again.
+sed -i '/^SEED_ADMIN_PASSWORD=/d' "${CONFIG_DIR}/api.env"
+unset SEED_ADMIN_PASSWORD
 
 # ─── Start services ───────────────────────────────────────────────────────────
 step "Starting all services…"
@@ -552,14 +558,20 @@ sleep 3
 # ─── Status ───────────────────────────────────────────────────────────────────
 echo ""
 echo -e "${GREEN}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
-echo -e "${GREEN}  Reboot Remote is running!${NC}"
+echo -e "${GREEN}  Rem0te is running!${NC}"
 echo -e "${GREEN}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
 echo ""
 echo -e "  URL:      ${CYAN}${SCHEME}://${DOMAIN}${NC}"
 echo -e "  Email:    ${CYAN}${ADMIN_EMAIL}${NC}"
 echo -e "  Password: ${CYAN}${ADMIN_PASSWORD}${NC}"
 echo ""
-echo -e "  ${YELLOW}Save these credentials — they will not be shown again.${NC}"
+echo -e "  ${YELLOW}Save the password now: it is shown once and is not stored. Change it after you sign in.${NC}"
+echo ""
+echo -e "  Next: sign in, then open ${CYAN}${SCHEME}://${DOMAIN}/setup${NC} (Administration → Guided setup)."
+echo "  It checks every part of the setup and says what each step makes available."
+echo ""
+echo "  If this server is behind a cloud or provider firewall, open there too:"
+echo "    TCP 80, 443, 21115-21119 and UDP 443, 21116. This script only configures ufw on the host."
 echo ""
 echo "  Service status:"
 systemctl is-active reboot-remote-api  && echo -e "    API       ${GREEN}●${NC} running" || echo -e "    API       ${RED}●${NC} failed"
@@ -567,5 +579,5 @@ systemctl is-active reboot-remote-web  && echo -e "    Web       ${GREEN}●${NC
 systemctl is-active caddy              && echo -e "    Proxy     ${GREEN}●${NC} running" || echo -e "    Proxy     ${RED}●${NC} failed"
 systemctl is-active rustdesk-hbbs      && echo -e "    RustDesk  ${GREEN}●${NC} running" || echo -e "    RustDesk  ${YELLOW}●${NC} not started"
 echo ""
-echo -e "  Credentials saved to: ${CONFIG_DIR}/api.env"
+echo -e "  Configuration: ${CONFIG_DIR}/api.env (secrets; the admin password is not in it)"
 echo ""

@@ -12,6 +12,33 @@ export interface SetupFact { label: string; value: string }
 export interface SetupStepView {
   id: string; title: string; track: SetupTrack; optional: boolean; unlocks: string; link: string; linkLabel: string;
   state: SetupState; summary: string; facts: SetupFact[]; fix?: string; skipped: boolean;
+  /** 0.97: a check the step's own page offers, run in place. */
+  check?: SetupCheck; checkInput?: string;
+}
+
+export type SetupCheck = 'address' | 'email' | 'ai';
+
+/**
+ * Each in-place check is the step page's own route, unchanged: the same rate
+ * limit, the same audit, no setting written. The wizard adds no route.
+ */
+export const CHECKS: Record<SetupCheck, { label: string; route: string; means: string }> = {
+  address: { label: 'Check this address', route: '/admin/public-address/check', means: 'Asks the address for a one-time code this server just made, so it proves the address reaches this server.' },
+  email: { label: 'Send a test email', route: '/email/settings/test', means: 'Sends a test to your own account address through the saved relay, as the email settings page does.' },
+  ai: { label: 'Test the provider', route: '/ai/settings/test', means: 'Sends the fixed test prompt to the saved provider, as the AI settings page does.' },
+};
+
+/** One line from a check's answer. Unknown shapes say so rather than guess. */
+export function checkResultText(check: SetupCheck, data: unknown): { ok: boolean; text: string } {
+  const d = (data ?? {}) as Record<string, unknown>;
+  if (check === 'address') {
+    const ok = d.reachable === true && d.sameServer === true;
+    return { ok, text: typeof d.detail === 'string' ? d.detail : ok ? 'This address reaches this server.' : 'The address did not answer as this server.' };
+  }
+  const ok = d.ok === true;
+  const status = typeof d.status === 'string' ? d.status : 'no answer';
+  if (check === 'email') return { ok, text: ok ? `Sent to ${typeof d.to === 'string' ? d.to : 'your address'}.` : `Not sent (${status}).` };
+  return { ok, text: ok ? 'The provider answered.' : `The provider did not answer (${status}).` };
 }
 export interface SetupStatus { steps: SetupStepView[]; summary: { complete: boolean; requiredLeft: number; optionalLeft: number; next: string | null } }
 

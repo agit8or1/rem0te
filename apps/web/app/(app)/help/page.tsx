@@ -818,7 +818,10 @@ const SECTIONS: Section[] = [
           says what the step makes available, and each step opens the page that holds its setting. The wizard
           changes nothing itself. Optional steps (branding, the approval signer, signed updates, technicians,
           monitoring, email, PSA, AI and backups) can be skipped. Whether devices can reach RustDesk from outside,
-          and whether this server is backed up, are never shown as done, because Rem0te cannot see them. More in{' '}
+          and whether this server is backed up, are never shown as done, because Rem0te cannot see them. From 0.97
+          the address, email and AI steps run their own page&apos;s check in place (<em>Check this address</em>,{' '}
+          <em>Send a test email</em>, <em>Test the provider</em>), and RustDesk connectivity counts the enrolled
+          devices the ID server knows. More in{' '}
           <Link href="/docs/setup" className="underline text-foreground">Setup</Link>.
         </p>
         <p className="font-medium text-foreground">Finding software, scripts and schedules (0.95)</p>

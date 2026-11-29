@@ -44,14 +44,24 @@ export interface SetupStepDef {
   /** The existing console page that holds the setting. */
   link: string;
   linkLabel: string;
+  /**
+   * 0.97: a check the step's own page already offers, run in place from the
+   * wizard through that page's route (it changes no setting). `address`:
+   * POST /admin/public-address/check; `email`: POST /email/settings/test;
+   * `ai`: POST /ai/settings/test.
+   */
+  check?: SetupCheck;
 }
+
+export const SETUP_CHECKS = ['address', 'email', 'ai'] as const;
+export type SetupCheck = (typeof SETUP_CHECKS)[number];
 
 export const SETUP_STEPS: readonly SetupStepDef[] = [
   { id: 'identity', title: 'Your company', track: 'basic', optional: false, link: '/settings', linkLabel: 'Settings → General',
     unlocks: 'Your name on the portal, installers and emails.' },
   { id: 'branding', title: 'Branding', track: 'basic', optional: true, link: '/settings/branding', linkLabel: 'Settings → Branding',
     unlocks: 'Your logo and colour on the sign-in page, the portal and the download page.' },
-  { id: 'address', title: 'Address and HTTPS', track: 'basic', optional: false, link: '/settings', linkLabel: 'Settings → General → Public address',
+  { id: 'address', title: 'Address and HTTPS', track: 'basic', optional: false, link: '/settings', linkLabel: 'Settings → General → Public address', check: 'address',
     unlocks: 'Installers, enrolment links and emails that point at this server over HTTPS.' },
   { id: 'rustdesk', title: 'RustDesk server settings', track: 'basic', optional: false, link: '/settings', linkLabel: 'Settings → General → RustDesk',
     unlocks: 'Installers that configure RustDesk for your server, and Connect.' },
@@ -71,11 +81,11 @@ export const SETUP_STEPS: readonly SetupStepDef[] = [
     unlocks: 'Technicians who see and work on only the customers they are assigned.' },
   { id: 'monitoring', title: 'Monitoring defaults', track: 'advanced', optional: true, link: '/settings/monitoring', linkLabel: 'Settings → Monitoring',
     unlocks: 'Alerts for offline devices, full disks, pinned processors, exhausted memory and long-pending restarts.' },
-  { id: 'notifications', title: 'Email and notifications', track: 'basic', optional: true, link: '/settings/email', linkLabel: 'Settings → Email',
+  { id: 'notifications', title: 'Email and notifications', track: 'basic', optional: true, link: '/settings/email', linkLabel: 'Settings → Email', check: 'email',
     unlocks: 'Alert emails, scheduled reports, password resets and invitations.' },
   { id: 'psa', title: 'PSA', track: 'advanced', optional: true, link: '/settings/psa', linkLabel: 'Settings → PSA',
     unlocks: 'Tickets from alerts and support requests in your PSA. Rem0te works fully without one.' },
-  { id: 'ai', title: 'AI', track: 'advanced', optional: true, link: '/settings/ai', linkLabel: 'Settings → AI',
+  { id: 'ai', title: 'AI', track: 'advanced', optional: true, link: '/settings/ai', linkLabel: 'Settings → AI', check: 'ai',
     unlocks: 'Plain-English explanations of events and alerts. Rem0te works fully without it.' },
   { id: 'backup', title: 'Backup and recovery', track: 'basic', optional: true, link: '/docs/incident-recovery', linkLabel: 'Docs → Incident recovery',
     unlocks: 'A copy of this server you can restore from, and a way back in if every administrator is locked out.' },
@@ -101,6 +111,15 @@ export interface SetupFacts {
   relay: { hbbs: ServiceState; hbbr: ServiceState } | null;
   /** Devices whose agent reported a RustDesk ID: a device reached this server, not the ID server. */
   devicesWithRustdeskId: number;
+  /**
+   * 0.97: of the most recently seen enrolled RustDesk IDs (at most
+   * `RUSTDESK_SAMPLE`), how many the ID server's own peer table holds, read
+   * through the shared hbbs snapshot (§36). A device in that table reached
+   * hbbs from its own network. null: the table could not be read.
+   */
+  rustdeskKnown: { sampled: number; known: number | null };
+  /** The address the ID server is published at, for the external check's command. */
+  relayHostForCheck?: string | null;
   admins: { count: number; withMfa: number; passkeys: number };
   /** Posture findings by id (only those setup reads); null when the posture could not be read. */
   findings: Record<string, FindingLite> | null;
@@ -118,7 +137,12 @@ export interface SetupFacts {
 }
 
 export interface Fact { label: string; value: string }
-export interface StepVerdict { state: SetupState; summary: string; facts: Fact[]; fix?: string }
+export interface StepVerdict { state: SetupState; summary: string; facts: Fact[]; fix?: string; checkInput?: string }
+
+/** How many enrolled RustDesk IDs setup asks the hbbs snapshot about. */
+export const RUSTDESK_SAMPLE = 200;
+/** The command, run from another machine, that tests the ID server from outside (deploy/scripts). */
+export const externalCheckCommand = (host: string) => `python3 rem0te-external-check.py --hbbs ${host}:21116`;
 export interface SetupStep extends SetupStepDef, StepVerdict { skipped: boolean }
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -160,9 +184,18 @@ export function judgeStep(id: SetupStepId, f: SetupFacts): StepVerdict {
 
     case 'rustdesk_reach': {
       if (!f.relay) return { state: 'unknown', summary: 'The RustDesk services could not be read on this host.', facts: [] };
-      const facts: Fact[] = [{ label: 'ID server (hbbs)', value: f.relay.hbbs }, { label: 'Relay (hbbr)', value: f.relay.hbbr }, { label: 'Devices with a RustDesk ID', value: String(f.devicesWithRustdeskId) }];
+      const k = f.rustdeskKnown;
+      const facts: Fact[] = [
+        { label: 'ID server (hbbs)', value: f.relay.hbbs }, { label: 'Relay (hbbr)', value: f.relay.hbbr },
+        { label: 'Devices with a RustDesk ID', value: String(f.devicesWithRustdeskId) },
+        { label: 'Known to the ID server', value: k.known === null ? 'Could not be read' : `${k.known} of ${k.sampled} checked` },
+      ];
+      const outside = f.relayHostForCheck ? ` From another machine, run \`${externalCheckCommand(f.relayHostForCheck)}\` (deploy/scripts) to test the ID server from outside.` : '';
       if (f.relay.hbbs !== 'active' || f.relay.hbbr !== 'active') return { state: 'attention', summary: 'A RustDesk service is not running on this host.', facts, fix: 'Run `systemctl status rustdesk-hbbs rustdesk-hbbr` on the server.' };
-      return { state: 'partial', summary: 'Both RustDesk services run on this host. Rem0te cannot test reaching them from outside: ports 21115–21119 must be open to devices and technicians.', facts };
+      if (k.known === 0 && k.sampled > 0) return { state: 'attention', summary: `None of the ${plural(k.sampled, 'enrolled device')} checked is known to the ID server, so devices are not reaching it.`, facts,
+        fix: `Open TCP 21115–21119 and UDP 21116 to this server on your provider's firewall as well as on the host.${outside}` };
+      if (k.known) return { state: 'partial', summary: `${plural(k.known, 'enrolled device')} reached the ID server from ${k.known === 1 ? 'its' : 'their'} own network. Whether the relay (21117) is reachable from everywhere is not something Rem0te can see; a relayed session proves it.${outside}`, facts };
+      return { state: 'partial', summary: `Both RustDesk services run on this host. Rem0te cannot test reaching them from outside: TCP 21115–21119 and UDP 21116 must be open to devices and technicians.${outside}`, facts };
     }
 
     case 'admin':
@@ -263,7 +296,9 @@ export function setupSteps(f: SetupFacts): SetupStep[] {
   return SETUP_STEPS.map((def) => {
     const v = judgeStep(def.id, f);
     const skipped = def.optional && f.skipped.includes(def.id) && v.state !== 'done';
-    return { ...def, ...v, state: skipped ? 'skipped' : v.state, skipped };
+    // The address check tests the address the server is using; the others take nothing.
+    const checkInput = def.check === 'address' && f.address?.effective ? f.address.effective : undefined;
+    return { ...def, ...v, state: skipped ? 'skipped' : v.state, skipped, ...(checkInput ? { checkInput } : {}) };
   });
 }
 

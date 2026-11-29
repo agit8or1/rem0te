@@ -3986,6 +3986,24 @@ async function guidedSetupUi(page, f, vp, label) {
 
   page.off('request', onReq);
   check(writes.length === 2 && writes.every((w) => w === 'PUT /api/v1/setup/steps/psa/skip'), `${label}: the wizard writes only the skip`, writes.join(', '));
+
+  // 0.97: a step's own check, run in place, through the page's existing route.
+  const posts = [];
+  const onPost = (r) => { if (r.method() !== 'GET' && /\/api\/v1\//.test(r.url())) posts.push(`${r.method()} ${new URL(r.url()).pathname}`); };
+  page.on('request', onPost);
+  await go(page, '/setup?step=address');
+  await cur.waitFor({ timeout: 15_000 }).catch(() => {});
+  const chk = page.locator('[data-testid="setup-check"]');
+  if (await chk.isVisible().catch(() => false)) {
+    await chk.click();
+    const res = page.locator('[data-testid="setup-check-result"]');
+    await res.waitFor({ timeout: 20_000 }).catch(() => {});
+    check(await res.isVisible().catch(() => false) && /Check (passed|failed):/.test(await res.innerText().catch(() => '')),
+      `${label}: the address step runs its page's own check in place and shows the answer`, await res.innerText().catch(() => ''));
+  } else check(false, `${label}: the address step offers its check`);
+  page.off('request', onPost);
+  const mine = posts.filter((p) => !/\/navigation\//.test(p));
+  check(mine.length === 1 && mine[0] === 'POST /api/v1/admin/public-address/check', `${label}: the check is the page's existing route, and nothing else is written`, posts.join(', '));
   await cleanCheck(page, `${label} guided setup`);
 }
 

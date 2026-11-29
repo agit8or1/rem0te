@@ -2564,7 +2564,12 @@ The signer is asked only `configured()`, and no key or sealed value reaches
 the reply. Monitoring is counted from `RECOMMENDED_KEYS`, because §51 lets
 only the engine and the admin service read `RECOMMENDED`. Unit:
 `apps/web/scripts/unit-guided-setup.mjs` (in CI); browser: `e2e-ui.mjs`
-(`guidedSetupUi`).
+(`guidedSetupUi`). 0.97 (P1-10b): the page also posts to exactly three
+existing routes, its steps' own checks (`/admin/public-address/check`,
+`/email/settings/test`, `/ai/settings/test`), and nothing else. RustDesk reach
+reads hbbs only through `EnrollmentService.peerRegisteredWithHbbs` (§36's
+shared snapshot); setup spawns nothing and opens no socket. `install.sh`
+deletes `SEED_ADMIN_PASSWORD` from `api.env` after the seed and prints `/setup`.
 
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
 
