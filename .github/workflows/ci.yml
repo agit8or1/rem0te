@@ -231,6 +231,12 @@ jobs:
       - name: Software and automation, guided (unit)
         run: node apps/web/scripts/unit-automation-guide.mjs
 
+      # Guided setup (0.96): eighteen steps judged only from facts, a
+      # required step never skipped, setup complete with every optional step
+      # skipped (no peer), 0107's CHECK names the optional steps.
+      - name: Guided setup (unit)
+        run: node apps/web/scripts/unit-guided-setup.mjs
+
       # Alert quality rules (0.67): narrowness, risk, expiry, scope (never
       # across a business), shadow rules counted but never applied,
       # precedence and conflicts, the unseen-event floor, simulation and its

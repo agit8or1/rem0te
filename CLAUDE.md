@@ -2548,6 +2548,24 @@ alert-triggered remediation builder is drawn (roadmap 2b, deferred). Unit:
 `unit-automation-guide.mjs` (in CI); browser: `e2e-ui.mjs`
 (`automationGuideUi`, the schedule review).
 
+§101 (0.96) is guided setup (directive §18, UX P1-10a). `/setup` reads
+`GET /setup/status` (`PlatformAdminGuard`) and writes only `PUT
+/setup/steps/:step/skip`. `apps/api/src/setup/setup-steps.ts` is pure (no
+import, no clock): the eighteen steps in the directive's order, each judged
+from facts the existing reads already hold (the posture, the services, the
+counts). **A step is done only from a fact**; what could not be read is
+*Unknown*, never done. RustDesk reach from outside and backups of this server
+are never done. `SetupService` writes only `PlatformSettings.setupSkipped`
+(one conditional `updateMany`). Only `OPTIONAL_STEPS` may be skipped
+(`STEP_NOT_OPTIONAL` before the write; 0107's CHECK names the same list in
+order), and a skip is audited (`SETUP_STEP_SKIPPED` / `_RESUMED`). PSA and AI
+are optional, and setup is complete with every optional step skipped (S-5).
+The signer is asked only `configured()`, and no key or sealed value reaches
+the reply. Monitoring is counted from `RECOMMENDED_KEYS`, because §51 lets
+only the engine and the admin service read `RECOMMENDED`. Unit:
+`apps/web/scripts/unit-guided-setup.mjs` (in CI); browser: `e2e-ui.mjs`
+(`guidedSetupUi`).
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
 
 ## Docs

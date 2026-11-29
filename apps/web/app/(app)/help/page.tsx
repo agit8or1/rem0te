@@ -810,6 +810,17 @@ const SECTIONS: Section[] = [
           never creates the policy. More in{' '}
           <Link href="/docs/staged-patching" className="underline text-foreground">Staged patching</Link>.
         </p>
+        <p className="font-medium text-foreground">Guided setup (0.96)</p>
+        <p>
+          A Platform Admin finds <strong className="text-foreground">Administration → Guided setup</strong> at{' '}
+          <Link href="/setup" className="underline text-foreground">/setup</Link>. It lists the eighteen parts of setting up
+          the server, with a remote-support path and a full RMM path. Each step&apos;s state is read from the server and
+          says what the step makes available, and each step opens the page that holds its setting. The wizard
+          changes nothing itself. Optional steps (branding, the approval signer, signed updates, technicians,
+          monitoring, email, PSA, AI and backups) can be skipped. Whether devices can reach RustDesk from outside,
+          and whether this server is backed up, are never shown as done, because Rem0te cannot see them. More in{' '}
+          <Link href="/docs/setup" className="underline text-foreground">Setup</Link>.
+        </p>
         <p className="font-medium text-foreground">Finding software, scripts and schedules (0.95)</p>
         <p>
           The software catalog, the script library and the schedules each have a search box and filters. A

@@ -54,6 +54,7 @@ import { SearchModule } from './search/search.module';
 import { NavigationModule } from './navigation/navigation.module';
 import { GeoipModule } from './geoip/geoip.module';
 import { AdminModule } from './admin/admin.module';
+import { SetupModule } from './setup/setup.module';
 import { DiagnosticsModule } from './diagnostics/diagnostics.module';
 import { DiagnosticsCatalogModule } from './diagnostics-catalog/diagnostics-catalog.module';
 import { ScriptLibraryModule } from './script-library/script-library.module';
@@ -154,6 +155,7 @@ import { TrayModule } from './tray/tray.module';
     NavigationModule,
     GeoipModule,
     AdminModule,
+    SetupModule,
     UpdateRolloutModule,
     DiagnosticsModule,
     DiagnosticsCatalogModule,

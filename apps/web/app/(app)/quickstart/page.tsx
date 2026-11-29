@@ -63,6 +63,11 @@ export default function QuickstartPage() {
         description="Get your remote support environment set up in a few steps."
       />
 
+      <p className="text-sm text-muted-foreground" data-testid="quickstart-guided-setup">
+        Setting up the server itself? <Link href="/setup" className="underline text-foreground">Guided setup</Link> checks
+        every part of it, step by step (Platform Admins).
+      </p>
+
       {/* Progress indicator */}
       <div className="flex items-center gap-2">
         {STEPS.map((s, i) => {
