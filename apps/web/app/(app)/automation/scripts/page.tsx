@@ -15,6 +15,8 @@ import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { ScriptFilterBar } from '@/components/automation/guide';
+import { EMPTY_SCRIPT_FILTER, filterScripts, type ScriptFilter } from '@/lib/automation-guide';
 import { ScriptRunNotice, RiskBadge, StatusBadge, VersionEditor, apiMessage, selectClass } from '@/components/scripts/script-ui';
 
 /**
@@ -36,6 +38,7 @@ export default function ScriptLibraryPage() {
   const { isPlatformAdmin } = usePermissions();
   const [picked, setPicked] = useState('');
   const [creating, setCreating] = useState(false);
+  const [filter, setFilter] = useState<ScriptFilter>(EMPTY_SCRIPT_FILTER);
   const { data: businesses = [] } = useQuery({
     queryKey: ['businesses', ''],
     enabled: isPlatformAdmin,
@@ -73,7 +76,10 @@ export default function ScriptLibraryPage() {
           {isLoading ? <p className="text-muted-foreground">Loading…</p>
             : error ? <p className="text-muted-foreground">{apiMessage(error, 'The script library could not be loaded.')}</p>
             : !data?.scripts.length ? <p className="text-muted-foreground">No scripts yet.</p>
-            : data.scripts.map((s) => (
+            : <>
+              <ScriptFilterBar value={filter} onChange={setFilter} shown={filterScripts(data.scripts, filter).length} total={data.scripts.length} />
+              {filterScripts(data.scripts, filter).length === 0 && <p className="text-muted-foreground" data-testid="script-no-match">No script matches. Clear the search or a filter to see the rest.</p>}
+              {filterScripts(data.scripts, filter).map((s) => (
               <Link key={s.id} href={`/automation/scripts/${s.id}`} className="block rounded-md border p-3 hover:bg-muted/50" data-script-row>
                 <div className="flex flex-wrap items-center gap-2">
                   <FileCode2 className="h-4 w-4 text-muted-foreground" />
@@ -89,7 +95,8 @@ export default function ScriptLibraryPage() {
                   {s.view === 'approved_only' ? ' · read-only (approved global versions)' : ''}
                 </p>
               </Link>
-            ))}
+              ))}
+            </>}
         </CardContent>
       </Card>
     </div>

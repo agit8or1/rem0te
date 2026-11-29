@@ -460,6 +460,16 @@ The device's Software tab shows the same state per entry, with its evidence and 
 
 ## Refusals and results
 
+From 0.95 a deployment's page explains each device's result in words, from
+the reason its agent reported: what happened, and what to do (for example,
+*the installer's hash did not match: nothing was installed; confirm the new
+hash from winget-pkgs and change the catalog entry*). Every reason in the
+agent's `software.go` has an explanation, checked by
+`unit-automation-guide.mjs`; a reason it does not know is shown in its own
+words. The catalog gains a search box, filters (scope, hash source,
+detection rule) and per-entry *Details*.
+
+
 | Code | Where | Meaning |
 |---|---|---|
 | `STEP_UP_REQUIRED` | Catalog change | Sign in again first |

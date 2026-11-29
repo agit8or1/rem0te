@@ -810,6 +810,19 @@ const SECTIONS: Section[] = [
           never creates the policy. More in{' '}
           <Link href="/docs/staged-patching" className="underline text-foreground">Staged patching</Link>.
         </p>
+        <p className="font-medium text-foreground">Finding software, scripts and schedules (0.95)</p>
+        <p>
+          The software catalog, the script library and the schedules each have a search box and filters. A
+          catalog entry&apos;s <strong className="text-foreground">Details</strong> list what it pins (the version
+          and the installer&apos;s SHA-256), what a device needs (the signed agent, App Installer 1.7 or later, and
+          software not managed by Configuration Manager or Intune) and how success is detected. On a deployment, a
+          device&apos;s failure is explained in words, with what to do. A script version shows where it stands
+          (written, reviewed, on the signer&apos;s allowlist, run) and how it runs on a device: as SYSTEM, in
+          Windows PowerShell, with a timeout and 64 KB of redacted output. Before you propose a schedule, a summary
+          says what it runs, where, when and in which time zone, what happens to an offline device, who must
+          approve it, and how to stop it. None of this changes who may deploy, run or approve. More in{' '}
+          <Link href="/docs/automation" className="underline text-foreground">Automation</Link>.
+        </p>
         <p className="font-medium text-foreground">Nothing here is live</p>
         <p>
           Apart from the Terminal and Files, Rem0te has no channel to reach into a device. Everything on that tab arrived

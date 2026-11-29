@@ -5,6 +5,101 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.95.0] — 2026-11-28 · *Compass*
+
+Software and automation, guided: UX_ROADMAP.md P1-9, directive §15 ("improve
+the software catalog with search … package metadata … failure
+explanations"; "improve script management with … approval state … execution
+identity … output … timeout"; "improve scheduling with … time zones …
+offline-device behavior … approval requirements … schedule previews"). It is
+**display only**. No route, migration, agent, signer or permission changes,
+and nothing new can deploy, run or approve anything.
+
+### Added
+
+- **Search and filters** on the software catalog (name, package id,
+  publisher, version; scope, hash source, detection rule), the script
+  library (name, customer; review state, risk, scope) and the schedules
+  (name, task, devices, customer; state, task). Each says how many of how
+  many it shows, and says so when nothing matches, so an empty result is
+  never mistaken for an empty catalog. They narrow what the page already
+  loaded and make no request.
+- **Catalog entry details.** Each row's *Details* list:
+  - the pinned version and the full installer SHA-256;
+  - where the hash came from;
+  - the manifest hash, when there is one;
+  - compatibility (Windows, through winget, machine scope, the installer's
+    architecture);
+  - prerequisites (the signed agent, App Installer 1.7+ for SYSTEM,
+    internet access, software not managed by Configuration Manager or
+    Intune);
+  - the detection rule;
+  - that adding to the catalog approves nothing.
+- **Failure explanations on a deployment.** A device's result is explained
+  from the reason its agent reported: what happened and what to do.
+  `SOFTWARE_FAILURES` covers every `Reason` in `software.go`
+  (`winget_unavailable`, `hash_mismatch`, `managed_elsewhere`, `timeout`,
+  `not_effective` …) and nothing it never reports. The unit test reads the
+  Go source, so a new reason without an explanation fails CI. A reason it
+  does not know keeps its own words.
+- **Where a script version stands.** A version shows four steps:
+  1. Written;
+  2. Reviewed;
+  3. On the signer's allowlist;
+  4. Run.
+
+  The library alone never marks step 3, because only the Run panel knows
+  the allowlist. *How it runs on a device* lists the platform, Windows
+  PowerShell 5.1, SYSTEM, the timeout, the 64 KB redacted output kept for
+  90 days, and that an exit code proves the script ran, not that it worked.
+- **A review before proposing a schedule.** Above *Propose the schedule* /
+  *Create policy* it lists:
+  - what it runs and where (named devices, or a group worked out at every
+    run, with its cap);
+  - when, and in which time zone;
+  - what happens to an offline device;
+  - who must approve it (two approvers who are not you and, for a script,
+    did not write it; in direct mode, active at once with every run still
+    signed);
+  - how to stop it (pause, revoke, a containment pause).
+
+  The button and the rule that enables it are unchanged.
+
+### Not done, on purpose
+
+- **Categories.** Neither the catalog nor Rem0te's copy of the winget index
+  carries a category, and inventing one would be a label nothing enforces.
+- **The alert-triggered remediation builder** stays deferred (roadmap 2b,
+  after its signer work), as the directive says: "do not implement deferred
+  automation functionality merely to satisfy a UI requirement".
+
+### Checks
+
+- `apps/web/scripts/unit-automation-guide.mjs` (in CI), 60 checks:
+  - the explanations agree with `software.go`;
+  - search and filters only narrow;
+  - every `ScriptVersionStatus` has a step and none claims the allowlist;
+  - 64 KB and 90 days agree with `actions/script-run.ts`;
+  - the review states the approval, the time zone and how to stop;
+  - the new files make no request, read no clock and add no colour.
+- `check-security-invariants.mjs` §100: the module is pure, the components
+  make no request, `scriptStep` never reaches the allowlist, the new
+  schedule still has exactly one `create.mutate` behind the same `disabled`
+  rule, no remediation builder, and the agent still refuses a mismatched
+  hash and a managed device. §99's heading named the wrong codename
+  (*Compass*); it is *Waypoint*.
+- `e2e-ui.mjs` `automationGuideUi`, on every viewport:
+  - library search, no-match and the approved filter;
+  - an approved version is *Reviewed*, with the allowlist left to the Run
+    panel;
+  - catalog search and *Details*, and the hash-source filter;
+  - a stand-in deployment whose device refused a mismatched hash, explained;
+  - none of it writes.
+
+  `automationSchedules` checks the review.
+
+---
+
 ## [0.94.0] — 2026-11-28 · *Waypoint*
 
 Patching, guided: UX_ROADMAP.md P1-8, directive §14 ("clearly distinguish"

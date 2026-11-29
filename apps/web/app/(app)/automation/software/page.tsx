@@ -18,6 +18,8 @@ import {
   type DeploymentSummary, type Entry,
 } from '@/components/software/software-ui';
 import { WingetBrowser } from '@/components/software/winget-browser';
+import { CatalogFilterBar, FactList } from '@/components/automation/guide';
+import { EMPTY_CATALOG_FILTER, catalogFacts, filterCatalog, type CatalogFilter } from '@/lib/automation-guide';
 
 /**
  * The software catalog (0.34, docs/software-deployment.md): allowlisted
@@ -44,6 +46,8 @@ export default function SoftwareCatalogPage() {
   const [picked, setPicked] = useState('');
   const [archived, setArchived] = useState(false);
   const [creating, setCreating] = useState(false);
+  const [filter, setFilter] = useState<CatalogFilter>(EMPTY_CATALOG_FILTER);
+  const [open, setOpen] = useState<string | null>(null);
   const askDirect = useAsks('actions.direct');
   const { data: businesses = [] } = useQuery({
     queryKey: ['businesses', ''],
@@ -61,6 +65,7 @@ export default function SoftwareCatalogPage() {
     retry: false,
   });
   const canCreate = !!data && (data.you.canCreateBusiness || data.you.canCreateGlobal);
+  const shown = data ? filterCatalog(data.entries, filter) : [];
 
   return (
     <div className="p-4 md:p-6">
@@ -115,21 +120,33 @@ export default function SoftwareCatalogPage() {
           {isLoading ? <p className="text-muted-foreground">Loading…</p>
             : error ? <p className="text-muted-foreground">{refusalText(error, 'The software catalog could not be loaded.')}</p>
             : !data?.entries.length ? <p className="text-muted-foreground">Nothing in the catalog yet.{canCreate ? ' Add a winget package to start.' : ' A Business Owner or a Platform Admin adds entries.'}</p>
-            : data.entries.map((e) => (
-              <Link key={e.id} href={`/automation/software/${e.id}`} className="block rounded-md border p-3 hover:bg-muted/50" data-software-row>
-                <div className="flex flex-wrap items-center gap-2">
-                  <Package className="h-4 w-4 text-muted-foreground" />
-                  <strong className="break-all">{e.name}</strong>
-                  <span className="font-mono text-xs">{e.packageId} {e.version}</span>
-                  <Badge variant="outline">{e.scope === 'global' ? 'Global' : e.businessName ?? 'Customer'}</Badge>
-                  <Badge variant={e.hashSource === 'winget_pkgs' ? 'secondary' : 'warning'}>{e.hashSource === 'winget_pkgs' ? 'hash from winget-pkgs' : 'hash pasted'}</Badge>
-                  {e.archivedAt && <Badge variant="outline">archived</Badge>}
+            : <>
+              <CatalogFilterBar value={filter} onChange={setFilter} shown={shown.length} total={data.entries.length} />
+              {shown.length === 0 && <p className="text-muted-foreground" data-testid="catalog-no-match">No entry matches. Clear the search or a filter to see the rest.</p>}
+              {shown.map((e) => (
+              <div key={e.id} className="rounded-md border" data-software-row>
+                <Link href={`/automation/software/${e.id}`} className="block p-3 hover:bg-muted/50">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Package className="h-4 w-4 text-muted-foreground" />
+                    <strong className="break-all">{e.name}</strong>
+                    <span className="font-mono text-xs">{e.packageId} {e.version}</span>
+                    <Badge variant="outline">{e.scope === 'global' ? 'Global' : e.businessName ?? 'Customer'}</Badge>
+                    <Badge variant={e.hashSource === 'winget_pkgs' ? 'secondary' : 'warning'}>{e.hashSource === 'winget_pkgs' ? 'hash from winget-pkgs' : 'hash pasted'}</Badge>
+                    {e.archivedAt && <Badge variant="outline">archived</Badge>}
+                  </div>
+                  <p className="text-xs text-muted-foreground mt-1">
+                    <span className="font-mono">{e.installerSha256.slice(0, 16)}…</span> · {describeDetection(e.detection)} · revision {e.revision}
+                  </p>
+                </Link>
+                <div className="border-t px-3 py-1.5 text-xs">
+                  <button type="button" className="text-primary hover:underline" aria-expanded={open === e.id} data-testid={`catalog-facts-toggle-${e.id}`} onClick={() => setOpen(open === e.id ? null : e.id)}>
+                    {open === e.id ? 'Hide details' : 'Details: requirements, compatibility and detection'}
+                  </button>
+                  {open === e.id && <FactList facts={catalogFacts(e, describeDetection(e.detection))} testid={`catalog-facts-${e.id}`} />}
                 </div>
-                <p className="text-xs text-muted-foreground mt-1">
-                  <span className="font-mono">{e.installerSha256.slice(0, 16)}…</span> · {describeDetection(e.detection)} · revision {e.revision}
-                </p>
-              </Link>
-            ))}
+              </div>
+              ))}
+            </>}
         </CardContent>
       </Card>
 

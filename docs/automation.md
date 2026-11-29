@@ -74,6 +74,30 @@ ACTIVE as soon as you create it, with no approvers. Creating it therefore also a
 `actions.direct`. Its runs are signed with `approval: "direct"`. A direct schedule stops counting the moment its
 customer leaves direct mode: the signer then refuses its runs (`policy_not_approved`).
 
+## Finding and reviewing schedules (0.95)
+
+The list has a search box (name, task, devices, customer) and filters by
+state (active, paused, pending approval, or rejected / revoked / expired)
+and by task (scripts or software). They only narrow what the list already
+loaded.
+
+Before *Propose the schedule* (or *Create policy* in direct mode), the form
+shows a review: what it runs, where (named devices, or a group worked out at
+every run with its cap), when and in which time zone (the preview above it
+comes from the signer's own occurrence functions), what happens to an
+offline device, who must approve it, and how to stop it. The review is text
+only: the button, and what it needs before it is enabled, are unchanged.
+
+The same release adds search to the software catalog and the script
+library. A catalog entry's *Details* say what it pins, what a device needs
+and how success is detected. A deployment explains each device's failure
+from the reason its agent reported, with what to do
+([Software deployment](software-deployment.md#refusals-and-results)). A
+script version shows its steps (written, reviewed, on the signer's
+allowlist, run) and how it runs ([Script library](script-library.md)).
+Categories are not shown: neither the catalog nor the winget index carries
+one, and Rem0te does not invent them.
+
 ## Pause, resume, revoke, revise
 
 - **Pause** stops it at once. Runs not yet handed to a device are canceled, and nothing is asked for until it is
