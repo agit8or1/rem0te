@@ -26,12 +26,25 @@ Section numbers (§) are the directive's. Findings (F-n) are
 | Item | Release | State |
 |---|---|---|
 | P0-1 Audit, baselines, standalone requirements | 0.85.1 | Done (#206) |
-| P0-2 Design tokens, Inter bundled | 0.87.0, 0.99.0 | **Done** in 0.99.0 (*Swatch*): `--status-*-base` and `-soft` in both themes from `design-tokens.json`, `text-status-*` / `bg-status-*-soft` / `bg-status-*-base` classes, the Badge's success and warning on them; `scripts/check-design-tokens.mjs` in CI (every variable against the tokens, five deviations listed with their reasons, inventory counts under ceilings that only fall); `/admin/ux` showcase (Platform Admin, Ctrl+K, fixture text, no request). The colour sweep of existing pages is P0-3 |
-| P0-4 Application shell | 0.87.0 | **Done** except the nav search box (the Ctrl+K palette searches pages instead) and the pending-approvals indicator. The app switcher renders nothing (S-4) |
+| P0-2 Design tokens, Inter bundled | 0.87.0, 0.99.0 | **Done** in 0.99.0 (*Swatch*): `--status-*-base` and `-soft` in both themes from `design-tokens.json`, `text-status-*` / `bg-status-*-soft` / `bg-status-*-base` classes, the Badge's success and warning on them; `scripts/check-design-tokens.mjs` in CI (every variable against the tokens, five deviations listed with their reasons, inventory counts under ceilings that only fall); `/admin/ux` showcase (Platform Admin, Ctrl+K, fixture text, no request). The colour sweep was P0-3 |
 | P0-3 Shared status, feedback and confirmation components | 0.100.0 | **Done** (*Unison*): `StatusBadge` (six tones plus neutral, label required) drawn by the local badge functions; `EmptyState`, `ErrorState`, `Skeleton`, `Spinner`; `useConfirm()` in all 13 `window.confirm` places; every palette status class (1,132) on the status tokens and every 10–11 px text at 12 px, held at zero by the drift check (V-2, V-5); A-6 met. Pages adopt the empty, error and loading components as they are touched |
-| P0-8 Accessibility baseline in CI | 0.98.0 | **Done** (*Legible*): axe-core 4.11.1 as a pinned devDependency; the browser suite scans every page it opens (about 240 page views, both themes, desktop and phone) against `a11y-baseline.json`, which is **zero**: the first run's 82 nodes (scroll regions, unnamed Selects and inputs, contrast) were fixed rather than recorded. `--destructive` changed in both themes (text was 4.49:1 light, 3.9:1 dark). `unit-a11y.mjs` checks every token text pair at 4.5:1. `target-size` is in the rules and found nothing |
+| P0-4 Application shell | 0.87.0 | **Done** except the nav search box (the Ctrl+K palette searches pages instead) and the pending-approvals indicator. The app switcher renders nothing (S-4) |
+| P0-5 Standalone checks and integration fault isolation | — | Planned |
+| P0-6 Dashboard | — | Planned; unblocked by P0-3 |
 | P0-7 Critical navigation and labelling defects | 0.87.0 | **Partly done**: Access Control and the three Securities. Title Case strays and the *Full agent* chip remain |
-| Everything else | — | Planned |
+| P0-8 Accessibility baseline in CI | 0.98.0 | **Done** (*Legible*): axe-core 4.11.1 as a pinned devDependency; the browser suite scans every page it opens (about 240 page views, both themes, desktop and phone) against `a11y-baseline.json`, which is **zero**: the first run's 82 nodes (scroll regions, unnamed Selects and inputs, contrast) were fixed rather than recorded. `--destructive` changed in both themes (text was 4.49:1 light, 3.9:1 dark). `unit-a11y.mjs` checks every token text pair at 4.5:1. `target-size` is in the rules and found nothing |
+| P1-1 Terminology: Customer and Device | 0.87.1 | Done (`check-terminology.mjs` in CI) |
+| P1-2 Device workspace | 0.88.0 | Done (*Bridge*) |
+| P1-3 Device list | 0.89.0 | Done (*Manifest*) |
+| P1-4 Technician workspace modes | 0.90.0 | Done (*Focus*) |
+| P1-5 Remote support states | 0.91.0 | Done (*Beacon*) |
+| P1-6 Alerts answer the eight questions | 0.92.0 | Done (*Signal*) |
+| P1-7 Background tools | 0.93.0 | Done (*Lantern*) |
+| P1-8 Patching, guided | 0.94.0 | Done (*Waypoint*) |
+| P1-9 Software and automation | 0.95.0 | Done (*Compass*) |
+| P1-10 Guided setup | 0.96.0, 0.97.0 | Done: P1-10a (*Keystone*), P1-10b (*Lodestar*); the docs link and annotated guide images in 0.96.1 |
+| P1-12 PSA workflows | — | **Blocked** on contract revisions 3–6 (`INTEGRATION_COORDINATION.md`) |
+| P1-11, P1-13 to P1-18, P2 | — | Planned. Details are in the [P1](#p1) table |
 
 ## P0
 
@@ -44,7 +57,8 @@ in UX_AUDIT.md). No visual change.
 ### P0-2. Design-token layer, Inter bundled, showcase, drift check
 
 §4, §5. Depends on: nothing (uses draft tokens; values swap when ClientSt0r
-publishes). **Recommended next.**
+publishes). **Done in 0.99.0** (*Swatch*), with five deviations from the
+draft, each a value that fails its own contrast floor (UI_DESIGN_SYSTEM.md).
 
 - Semantic CSS custom properties in `globals.css` from
   [design-tokens.json](design-tokens.json): surfaces, text, borders, focus, and
@@ -77,6 +91,12 @@ publishes). **Recommended next.**
 - Status colour sweep: `yellow`/`orange` → warning, `emerald` → success
   (F-3). Mechanical, page by page, with screenshots.
 - Acceptance: V-2, V-5 for touched files, A-6.
+- **Done in 0.100.0** (*Unison*). It went further than the plan:
+  - the sweep covered every palette status hue, not only yellow, orange and
+    emerald;
+  - V-5 holds for every file, not just touched ones;
+  - 13 `confirm` calls were replaced, not 10;
+  - the light critical tint became a sixth deviation.
 
 ### P0-4. Application shell
 

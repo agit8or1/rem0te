@@ -7,14 +7,28 @@ is **Done** only with backend, UI, permissions, audit, automated tests and docs
 
 Legend: **E** exists · **P** partial · **M** missing · **F** in flight (branch)
 
-## UI/UX initiative — 0.85.1 (2026-11-25)
+## UI/UX initiative — 0.85.1 to 0.100.0 (2026-11-25 to 2026-11-29)
 
 The owner's *UI/UX, usability and unified MSP platform* directive (2026-11-25) runs alongside this programme and
 replaces none of it. Its audit, baselines, standalone requirements and phased plan are in [`docs/ux/`](ux/):
 [UX_AUDIT.md](ux/UX_AUDIT.md), [WORKFLOW_BENCHMARKS.md](ux/WORKFLOW_BENCHMARKS.md),
 [STANDALONE_REQUIREMENTS.md](ux/STANDALONE_REQUIREMENTS.md) and the plan, [UX_ROADMAP.md](ux/UX_ROADMAP.md)
-(P0-1 shipped as 0.85.1; P0-2, the design-token layer, is next). It is presentation, usability, accessibility and
-standalone work only: it implements no deferred feature, and no item removes a security step.
+(the status table at its top is the current state). It is presentation, usability, accessibility and standalone
+work only: it implements no deferred feature, and no item removes a security step.
+
+Shipped so far:
+
+| Items | Release |
+|---|---|
+| P0-1 | 0.85.1 |
+| P0-4, P0-7 (part), P1-1 | 0.87 |
+| P1-2 to P1-9 | 0.88 to 0.95 |
+| P1-10 | 0.96, 0.97 |
+| P0-8 (axe in CI, baseline zero) | 0.98 |
+| P0-2 (tokens, drift check, showcase) | 0.99 |
+| P0-3 (StatusBadge, `useConfirm`, one hue per status) | 0.100 |
+
+Planned next: P0-5, P0-6, the rest of P0-7, and P1-11 and P1-13 to P1-18. P1-12 is blocked on contract revisions 3–6.
 
 ## Current audit — 0.73.2 (main 3554921, 0.73.0)
 
