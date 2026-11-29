@@ -68,6 +68,17 @@ At the end it prints your login URL and admin credentials — **save these immed
 1. Open `https://your-domain.example.com` in a browser
 2. Log in with the admin credentials printed by the installer
 3. You're a **Platform Admin** — you can see the Admin panel in the left sidebar
+4. Open **Administration → Guided setup** (`/setup`); the installer prints the address too
+
+The installer shows the first admin's password **once** and does not keep it: from 0.97 it removes
+`SEED_ADMIN_PASSWORD` from `/etc/reboot-remote/api.env` after seeding (a re-run of the seed never
+changes an existing account's password). Change it after you sign in. The installer configures `ufw`
+on the host only; if the server sits behind a cloud or provider firewall, open TCP 80, 443 and
+21115–21119 and UDP 443 and 21116 there as well. An IP address instead of a domain gets plain HTTP,
+which is for trying Rem0te out; guided setup flags it.
+
+An install made before 0.97 still has the line. Remove it by hand:
+`sudo sed -i '/^SEED_ADMIN_PASSWORD=/d' /etc/reboot-remote/api.env`.
 
 ### Guided setup (0.96)
 
@@ -91,6 +102,18 @@ optional PSA and AI, backups, the security review and a final health check.
 - **Optional steps can be skipped** (branding, the approval signer, signed updates, technicians,
   monitoring, email, PSA, AI, backups), and setup is complete with every one of them skipped. No PSA,
   ClientSt0r or other peer is ever needed. Required steps cannot be skipped.
+- **Checks in place (0.97).** The address, email and AI steps run their own page's check without
+  leaving the wizard: *Check this address* asks the address for a one-time code this server just made,
+  *Send a test email* sends to your own account address, and *Test the provider* sends the fixed test
+  prompt. Each is the settings page's existing route, with its own rate limit and audit; none changes a
+  setting.
+- **RustDesk connectivity (0.97)** counts how many enrolled devices the ID server's own peer table
+  knows, read through the same shared snapshot the heartbeat uses. A device in that table reached the
+  ID server from its own network. If devices are enrolled and none is known, the step needs attention
+  and names the ports to open on your provider's firewall. It stays *Partly checked* otherwise: the
+  relay is proven only by a relayed session. To test the ID server from outside, run
+  `python3 rem0te-external-check.py --hbbs <your-host>:21116` (from `deploy/scripts`) on another
+  machine.
 - **It resumes.** Close it and come back, or let another Platform Admin open it: it opens at the first
   step that is not finished, because the state comes from the server, not the browser.
 

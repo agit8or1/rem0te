@@ -9140,7 +9140,13 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     /@UseGuards\(PlatformAdminGuard\)/.test(ctl) && (ctl.match(/@(Get|Post|Put|Patch|Delete)\(/g) || []).join() === '@Get(,@Put(', 'setup.controller.ts');
   const page = code(read('apps/web/app/(app)/setup/page.tsx'));
   const calls = [...page.matchAll(/api\.(get|post|put|patch|delete)\(\s*[`'"]([^`'"]+)/g)].map((m) => `${m[1]} ${m[2]}`);
-  check('the setup page reads the status and writes only the skip', calls.join() === 'get /setup/status,put /setup/steps/${id}/skip', calls.join());
+  check('the setup page reads the status, writes only the skip, and runs only its steps\' own checks (0.97)',
+    calls.join() === 'get /setup/status,put /setup/steps/${id}/skip,post /admin/public-address/check,post /email/settings/test,post /ai/settings/test', calls.join());
+  check('setup asks hbbs only through the enrollment service\'s shared snapshot, and spawns nothing',
+    /this\.enrollment\.peerRegisteredWithHbbs\(/.test(svc) && !/sqlite3|child_process|spawn|execFile|net\.connect|createConnection|fetch\(/.test(svc), 'setup.service.ts');
+  const inst = read('deploy/scripts/install.sh');
+  check('the installer never leaves the first admin password in api.env, and points at guided setup (0.97)',
+    /sed -i '\/\^SEED_ADMIN_PASSWORD=\/d' "\$\{CONFIG_DIR\}\/api\.env"/.test(inst) && inst.indexOf("SEED_ADMIN_PASSWORD=/d") > inst.indexOf('npx prisma db seed') && /\/setup/.test(inst), 'install.sh');
   check('lib/setup-guide.ts imports nothing and fetches nothing',
     !/^import /m.test(read('apps/web/lib/setup-guide.ts')) && !/fetch\(|axios/.test(code(read('apps/web/lib/setup-guide.ts'))), 'apps/web/lib/setup-guide.ts');
   check('suites: unit-guided-setup in CI; e2e-ui drives the wizard',

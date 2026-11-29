@@ -5,6 +5,81 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.97.0] — 2026-11-29 · *Lodestar*
+
+Guided setup, part two (UX P1-10b; directive §18). The wizard can now run
+three of its steps' checks in place. RustDesk connectivity uses real evidence
+from the ID server. The installer no longer leaves the first admin's password
+on disk.
+
+### Added
+
+- **Checks in place.** The checks run from the wizard without leaving it:
+
+  | Step | Button | What it does |
+  |---|---|---|
+  | Address | *Check this address* | Asks the address in use for a one-time code this server just made |
+  | Email | *Send a test email* | Sends a test to your own account address through the saved relay |
+  | AI | *Test the provider* | Sends the fixed test prompt to the saved provider |
+
+  Each is the settings page's existing route (`POST /admin/public-address/check`,
+  `/email/settings/test`, `/ai/settings/test`), with its own rate limit and
+  audit. None of them writes a setting, and the wizard adds no route. The
+  answer is shown under the step, and the status is read again, because the
+  email and AI tests record their result. A failed check shows the route's
+  own message.
+- **RustDesk connectivity, from evidence.** The step reads up to 200 of the
+  most recently seen enrolled RustDesk IDs. It asks how many of them the ID
+  server's own peer table holds, through `EnrollmentService.peerRegisteredWithHbbs`,
+  the heartbeat's shared, read-only, 30-second hbbs snapshot (§36). Setup runs
+  no `sqlite3` of its own, spawns nothing and opens no socket. A device in
+  that table reached hbbs from its own network. The step's states:
+  - **Needs attention** when devices are enrolled and none is known; it names
+    the ports to open on the provider's firewall.
+  - **Partly checked** otherwise. The relay (21117) is proven only by a
+    relayed session, and testing from the server itself would prove nothing
+    about the outside.
+  - An unreadable peer table is not a failure.
+
+  The summary gives the external check's command for another machine:
+  `python3 rem0te-external-check.py --hbbs <host>:21116`.
+
+### Changed: the installer audit (`deploy/scripts/install.sh`)
+
+- **The first admin's password is no longer kept.** The installer wrote
+  `SEED_ADMIN_PASSWORD` into `/etc/reboot-remote/api.env` (0600) and left it
+  there for good, and the final banner said "Credentials saved to" that file.
+  The seed needs the password once. A re-run never changes an existing
+  account's password (`upsert` with `update: {}`). So the line is now deleted
+  right after `prisma db seed`. The banner says the password is shown once
+  and should be changed after sign-in. **An install made before 0.97 still
+  has the line**: `sudo sed -i '/^SEED_ADMIN_PASSWORD=/d' /etc/reboot-remote/api.env`.
+- The banner now points at `/setup` (Administration → Guided setup).
+- The banner says the script configures `ufw` on the host only. A cloud or
+  provider firewall needs TCP 80, 443, 21115–21119 and UDP 443, 21116 opened
+  there too. That is the most common reason the RustDesk step needs
+  attention.
+- An IP-address install warns that plain HTTP is for trying Rem0te out.
+- The banner says Rem0te, not the old name.
+
+### Not done, on purpose
+
+Editing settings inside the wizard. Every setting keeps one page, with its
+step-up (§62) and its audit, and the wizard links to it. A second form would
+be a second way to change the same thing.
+
+### Checks
+
+- `unit-guided-setup.mjs`: 179 checks.
+- `e2e-ui.mjs` (`guidedSetupUi`) runs the address check in place and asserts
+  that it is the only non-GET request.
+- §101 now holds the page's five calls exactly; that setup reaches hbbs only
+  through the shared snapshot and spawns nothing; and that the installer
+  deletes the password line after the seed and prints `/setup`.
+
+Deploy: web and API, no migration. On this host, also remove the
+`SEED_ADMIN_PASSWORD` line from `/etc/reboot-remote/api.env`.
+
 ## [0.96.1] — 2026-11-29 · *Keystone*
 
 Documentation, with annotated screenshots of the 0.87–0.96 screens, and the

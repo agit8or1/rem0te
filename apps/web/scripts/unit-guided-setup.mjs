@@ -70,7 +70,7 @@ check('schema has setupSkipped', /setupSkipped String\[\] @default\(\[\]\)/.test
 
 // ── Judging ────────────────────────────────────────────────────────────────
 const unread = {
-  tenantName: null, branding: null, address: null, tls: null, rustdesk: null, relay: null, devicesWithRustdeskId: 0,
+  tenantName: null, branding: null, address: null, tls: null, rustdesk: null, relay: null, devicesWithRustdeskId: 0, rustdeskKnown: { sampled: 0, known: null },
   admins: { count: 0, withMfa: 0, passkeys: 0 }, findings: null, posture: null, signerConfigured: false, updateTrust: null,
   customers: 0, technicianAssignments: 0, monitoring: { recommended: 6, present: 0 }, email: null, psa: { connectors: 0, enabled: 0 },
   ai: null, services: null, skipped: [],
@@ -85,7 +85,7 @@ check('resumes at the first unfinished step', S.setupSummary(blank).next === 'id
 const good = {
   tenantName: 'Acme IT', branding: { logo: true, accentCustom: false }, address: { effective: 'https://remote.example.com', source: 'setting' },
   tls: [{ id: 'web.tls', status: 'pass', evidence: 'ok' }], rustdesk: { relayHost: 'remote.example.com', publicKey: true },
-  relay: { hbbs: 'active', hbbr: 'active' }, devicesWithRustdeskId: 3, admins: { count: 2, withMfa: 2, passkeys: 1 },
+  relay: { hbbs: 'active', hbbr: 'active' }, devicesWithRustdeskId: 3, rustdeskKnown: { sampled: 3, known: 3 }, relayHostForCheck: 'remote.example.com', admins: { count: 2, withMfa: 2, passkeys: 1 },
   findings: { 'portal.approval_signer': { id: 'portal.approval_signer', status: 'pass', evidence: 'answers' } },
   posture: { grade: 'A', failingCritical: 0, failingHigh: 0, unknown: 0 }, signerConfigured: true,
   updateTrust: { configured: true, reason: null, warnings: 0 }, customers: 4, technicianAssignments: 2, monitoring: { recommended: 6, present: 6 },
@@ -106,6 +106,12 @@ check('a failing certificate needs attention', v({ tls: [{ id: 'web.tls', status
 check('an unread certificate is only partial', v({ tls: null }, 'address').state === 'partial');
 check('an accepted certificate finding does not block', v({ tls: [{ id: 'web.tls', status: 'fail', evidence: 'x', accepted: true }] }, 'address').state === 'done');
 check('no public key needs attention', v({ rustdesk: { relayHost: 'r', publicKey: false } }, 'rustdesk').state === 'attention');
+check('no enrolled device known to the ID server needs attention',
+  v({ rustdeskKnown: { sampled: 4, known: 0 } }, 'rustdesk_reach').state === 'attention' && /21116/.test(v({ rustdeskKnown: { sampled: 4, known: 0 } }, 'rustdesk_reach').fix));
+check('known devices are evidence, still only partial', v({}, 'rustdesk_reach').state === 'partial' && /3 enrolled devices reached the ID server/.test(v({}, 'rustdesk_reach').summary));
+check('the summary gives the external check command', v({}, 'rustdesk_reach').summary.includes(S.externalCheckCommand('remote.example.com')) && S.externalCheckCommand('h') === 'python3 rem0te-external-check.py --hbbs h:21116');
+check('an unreadable peer table is not a failure', v({ rustdeskKnown: { sampled: 4, known: null } }, 'rustdesk_reach').state === 'partial');
+check('the external check script exists', (() => { try { read(ROOT, 'deploy', 'scripts', 'rem0te-external-check.py'); return true; } catch { return false; } })());
 check('a stopped hbbr needs attention', v({ relay: { hbbs: 'active', hbbr: 'failed' } }, 'rustdesk_reach').state === 'attention');
 check('an admin without MFA is to do', v({ admins: { count: 2, withMfa: 1, passkeys: 1 } }, 'mfa').state === 'todo');
 check('MFA without a passkey is partial', v({ admins: { count: 1, withMfa: 1, passkeys: 0 } }, 'mfa').state === 'partial');
@@ -146,6 +152,24 @@ check('resume honours the step asked for', G.resumeAt(views, 'mfa') === 'mfa');
 check('resume ignores a step the track hides', G.resumeAt(G.stepsFor(views, 'basic'), 'psa') === 'identity');
 check('progress counts required left', G.progress(S.setupSteps(good)).complete && !G.progress(views).complete);
 
+// ── In-place checks (0.97) ──────────────────────────────────────────────────
+check('three checks, each on its own step', eq(S.SETUP_CHECKS, ['address', 'email', 'ai'])
+  && eq(S.SETUP_STEPS.filter((x) => x.check).map((x) => [x.id, x.check]), [['address', 'address'], ['notifications', 'email'], ['ai', 'ai']]));
+check('the web names the same checks', eq(Object.keys(G.CHECKS), [...S.SETUP_CHECKS]));
+check('each check is an existing route of its page', eq(Object.values(G.CHECKS).map((c) => c.route), ['/admin/public-address/check', '/email/settings/test', '/ai/settings/test']));
+const routeIn = (file, re) => re.test(read(API, 'src', ...file.split('/')));
+check('those routes exist, unchanged, without a new route',
+  routeIn('platform/public-url.controller.ts', /@Controller\('admin\/public-address'\)[\s\S]*@Post\('check'\)/)
+  && routeIn('email/email.controller.ts', /@Controller\('email\/settings'\)[\s\S]*@Post\('test'\)/)
+  && routeIn('ai/ai.controller.ts', /@Post\('test'\)/));
+check('the address check takes the address in use', S.setupSteps(good).find((x) => x.id === 'address').checkInput === 'https://remote.example.com'
+  && S.setupSteps(unread).find((x) => x.id === 'address').checkInput === undefined);
+check('an address check passes only when it reached this server', G.checkResultText('address', { reachable: true, sameServer: true, detail: 'x' }).ok
+  && !G.checkResultText('address', { reachable: true, sameServer: false, detail: 'y' }).ok);
+check('a mail test passes only when sent', G.checkResultText('email', { ok: true, to: 'a***@x' }).ok && !G.checkResultText('email', { ok: false, status: 'email_off' }).ok
+  && /email_off/.test(G.checkResultText('email', { ok: false, status: 'email_off' }).text));
+check('an unknown answer is not a pass', !G.checkResultText('ai', null).ok && !G.checkResultText('address', undefined).ok);
+
 // ── What may change ────────────────────────────────────────────────────────
 const svc = read(API, 'src', 'setup', 'setup.service.ts');
 const ctl = read(API, 'src', 'setup', 'setup.controller.ts');
@@ -156,7 +180,8 @@ check('that write names only setupSkipped', /updateMany\(\{ where: \{ id: 'singl
 check('the skip is refused for a required step before any write', svc.indexOf('isOptionalStep(step)') > 0 && svc.indexOf('isOptionalStep(step)') < svc.indexOf('$transaction'));
 check('the controller is Platform Admin only', /@UseGuards\(PlatformAdminGuard\)/.test(ctl));
 check('the controller has one GET and one PUT', (ctl.match(/@(Get|Post|Put|Patch|Delete)\(/g) ?? []).join() === '@Get(,@Put(');
-check('the page reads status and writes only the skip', eq([...page.matchAll(/api\.(get|post|put|patch|delete)\(\s*[`'"]([^`'"]+)/g)].map((m) => `${m[1]} ${m[2]}`), ['get /setup/status', 'put /setup/steps/${id}/skip']));
+check('the page reads status, writes only the skip, and runs only the three page checks', eq([...page.matchAll(/api\.(get|post|put|patch|delete)\(\s*[`'"]([^`'"]+)/g)].map((m) => `${m[1]} ${m[2]}`),
+  ['get /setup/status', 'put /setup/steps/${id}/skip', 'post /admin/public-address/check', 'post /email/settings/test', 'post /ai/settings/test']));
 check('the page keeps no browser storage', !/localStorage|sessionStorage|indexedDB/.test(page));
 for (const [name, src] of [['setup-guide.ts', read(WEB, 'lib', 'setup-guide.ts')], ['setup page', page], ['setup-steps.ts', read(API, 'src', 'setup', 'setup-steps.ts')]]) {
   check(`${name}: no hex colour`, !/#[0-9a-fA-F]{3,8}\b/.test(src.replace(/'#3B82F6'/g, '')));

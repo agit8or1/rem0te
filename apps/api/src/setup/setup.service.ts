@@ -8,9 +8,10 @@ import { SignerClient } from '../actions/signer.client';
 import { SecurityService } from '../admin/security.service';
 import { AdminService } from '../admin/admin.service';
 import { RECOMMENDED_KEYS } from '../monitoring/engine';
+import { EnrollmentService } from '../enrollment/enrollment.service';
 import type { ActorContext } from '../rbac/access-control.service';
 import {
-  isOptionalStep, setupSteps, setupSummary, OPTIONAL_STEPS,
+  isOptionalStep, setupSteps, setupSummary, OPTIONAL_STEPS, RUSTDESK_SAMPLE,
   type FindingLite, type ServiceState, type SetupFacts,
 } from './setup-steps';
 
@@ -38,7 +39,20 @@ export class SetupService {
     private readonly signer: SignerClient,
     private readonly security: SecurityService,
     private readonly admin: AdminService,
+    private readonly enrollment: EnrollmentService,
   ) {}
+
+  /**
+   * Of the most recently seen enrolled RustDesk IDs, how many the ID server's
+   * peer table holds, through the enrollment service's one shared, read-only
+   * hbbs snapshot (§36): no sqlite3 of its own. null when no answer came back.
+   */
+  private async rustdeskKnown(): Promise<{ sampled: number; known: number | null }> {
+    const nodes = await this.prisma.rustdeskNode.findMany({ orderBy: { lastSeenAt: { sort: 'desc', nulls: 'last' } }, take: RUSTDESK_SAMPLE, select: { rustdeskId: true } });
+    const answers = await Promise.all(nodes.map((n) => this.enrollment.peerRegisteredWithHbbs(n.rustdeskId)));
+    const decided = answers.filter((a): a is boolean => a !== null);
+    return { sampled: nodes.length, known: nodes.length && !decided.length ? null : decided.filter(Boolean).length };
+  }
 
   private assert(actor: ActorContext) {
     if (!actor.isPlatformAdmin) throw new ForbiddenException('Platform admin access required');
@@ -76,6 +90,7 @@ export class SetupService {
     const tls = posture ? posture.findings.filter((f) => f.id === 'web.tls' || f.id.startsWith('web.tls.')).map(lite) : null;
     const unit = (u: string): ServiceState => (status?.services.find((s) => s.unit === u)?.status ?? 'unknown') as ServiceState;
     const trust = await orNull(() => this.trust.status());
+    const rustdeskKnown = (await orNull(this.rustdeskKnown())) ?? { sampled: 0, known: null };
     const address = await orNull(() => this.urls.describe());
 
     return {
@@ -86,6 +101,8 @@ export class SetupService {
       rustdesk: tenant?.settings ? { relayHost: tenant.settings.rustdeskRelayHost ?? null, publicKey: !!tenant.settings.rustdeskPublicKey } : null,
       relay: status ? { hbbs: unit(RELAY_UNITS.hbbs), hbbr: unit(RELAY_UNITS.hbbr) } : null,
       devicesWithRustdeskId,
+      rustdeskKnown,
+      relayHostForCheck: tenant?.settings?.rustdeskRelayHost ?? null,
       admins: {
         count: admins.length,
         withMfa: admins.filter((a) => a.mfaMethods.length > 0).length,
