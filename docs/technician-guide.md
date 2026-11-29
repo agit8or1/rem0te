@@ -503,6 +503,13 @@ Each tool says whether it can work here, and why not:
 | Unavailable | Archived, not enrolled, in the unassigned pool, or never bound to a device secret |
 | Coming later | No flow does it yet; it is listed so the gap is visible, and nothing is shown in its place — unknown is never healthy |
 
+![The Tools panel for HARB-DISPATCH-01: the customer, the Diagnostics group, each tool's state and what can be undone](screenshots/guide/device-tools.png)
+
+1. Which customer the device belongs to, so a tool is never used on the wrong one.
+2. A group of tools. Each one opens the flow that already does it.
+3. The tool's state, from the table above.
+4. For an approved action: whether it can be undone, and whether a second run is safe.
+
 The 0.76 checks (security posture, networking, maintenance) are read-only and
 need agent 0.76.0 or later; each result is shown as findings marked Healthy,
 Warning, Critical, Unknown or Unsupported, and Unknown or Unsupported is never

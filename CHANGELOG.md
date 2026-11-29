@@ -5,6 +5,48 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.96.1] — 2026-11-29 · *Keystone*
+
+Documentation, with annotated screenshots of the 0.87–0.96 screens, and the
+documentation in the main menu (owner request: "documentation needs to be
+updated, use annotated screenshots … put the docs link in the main menu
+also").
+
+### Added
+
+- **Documentation in the sidebar.** A **Documentation** entry is pinned at the
+  foot of the menu, above the version. It is shown to everyone, in every mode
+  and workspace, and in the phone drawer, and it is marked current on any
+  `/docs` page. Before this it was reachable only from the header's Help menu
+  and the Ctrl+K palette. `e2e-ui.mjs` (`navShell`) checks that it is there,
+  that it opens `/docs`, and that it marks itself current.
+- **Eight new annotated guide images**, made by `screenshots.mjs` on the
+  isolated docs stack. Each one has numbered callouts and a numbered key in
+  the page that embeds it:
+
+  | Image | Page |
+  |---|---|
+  | `guide/setup-wizard` | `setup.md` |
+  | `guide/alert-questions` | `monitoring.md` |
+  | `guide/patch-lifecycle` | `staged-patching.md` |
+  | `guide/device-tools` | `technician-guide.md` |
+  | `guide/catalog-details` | `software-deployment.md` |
+  | `guide/script-steps` | `script-library.md` |
+  | `guide/schedule-review` | `automation.md` |
+  | `guide/sidebar-docs` | `docs/README.md` |
+
+  `screenshots.mjs` gains an `@alert:<title>` path for capturing a demo alert.
+
+### Changed
+
+- `guide/docs` was regenerated, and its first callout is now the sidebar's
+  Documentation entry. `troubleshooting.md` and `docs/README.md` say where
+  the documentation is.
+- The guided setup steps for PSA and AI are titled *PSA* and *AI*. They had
+  read "PSA (optional) · optional" in the step list.
+
+Deploy: web and API, no migration.
+
 ## [0.96.0] — 2026-11-29 · *Keystone*
 
 Guided setup: UX_ROADMAP.md P1-10a, directive §18 ("provide a resumable setup

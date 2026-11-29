@@ -26,7 +26,7 @@
  */
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { ChevronDown, Pin, PinOff, Shield } from 'lucide-react';
+import { BookOpen, ChevronDown, Pin, PinOff, Shield } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { NAV, locate, sidebarItems, under, visibleItems, type NavLeaf, type NavSection } from './nav-model';
@@ -224,6 +224,15 @@ export function Sidebar({ className, inDrawer = false }: { className?: string; i
         onScroll={() => setTip(null)}>
         <ul className="space-y-0.5">{NAV.map(group)}</ul>
       </nav>
+
+      {/* 0.96.1: the documentation, always in the menu, for everyone, in every mode and workspace. */}
+      <div className={cn('shrink-0 border-t border-[var(--nav-border)] py-1.5', collapsed ? 'px-2' : 'px-2')}>
+        <Link href="/docs" className={row(under(pathname, '/docs'))} aria-current={under(pathname, '/docs') ? 'page' : undefined}
+          data-nav-item="/docs" data-testid="nav-docs" aria-label={collapsed ? 'Documentation' : undefined} {...tipFor('Documentation')}>
+          <BookOpen className="h-[18px] w-[18px] shrink-0" aria-hidden="true" />
+          {!collapsed && <span className="truncate">Documentation</span>}
+        </Link>
+      </div>
 
       {workspace.pages && (
         <div className={cn('shrink-0 border-t border-[var(--nav-border)] py-2', collapsed ? 'px-1 text-center' : 'px-3')} data-testid="nav-workspace">

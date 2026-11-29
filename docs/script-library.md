@@ -57,6 +57,14 @@ and that an exit code shows the script ran, not that it did what it was for.
 The library list has a search box and filters by review state, risk and
 scope.
 
+![Version 2 of "Clear stuck print queue": Written done, Reviewed not yet, the allowlist left to the Run panel, and How it runs on a device open](screenshots/guide/script-steps.png)
+
+1. The version's steps. *Written* and *Reviewed* come from the library.
+2. **On the signer's allowlist** is never marked here. The device's Run panel says whether the version is
+   allowlisted.
+3. **How it runs on a device**: platform, language, identity, parameters, timeout, output and what an exit
+   code proves.
+
 ## How a script runs
 
 Only one way: as the catalog action `windows.script.run@1`, through the same chain that starts the Print Spooler,

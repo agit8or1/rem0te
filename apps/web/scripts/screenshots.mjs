@@ -147,7 +147,7 @@ const CALLOUT_PAGES = [
     name: 'guide/docs',
     path: '/docs',
     callouts: [
-      { find: 'a[href="/docs"]' },
+      { find: '[data-testid="nav-docs"]' },
       { find: 'input[aria-label="Search the documentation"]' },
       { find: '[data-testid="docs-index"] section' },
     ],
@@ -1070,6 +1070,143 @@ const CALLOUT_PAGES = [
       { find: '[data-testid="ser-preview"]' },
     ],
   },
+  // ── 0.87–0.96: the UX releases (docs refresh, 0.96.1) ─────────────────────
+  // 0.96.1: Documentation is pinned under the menu for everyone.
+  {
+    name: 'guide/sidebar-docs',
+    path: '/dashboard',
+    callouts: [
+      { find: '[data-testid="nav-docs"]' },
+      { find: '[data-testid="nav-version"]' },
+    ],
+  },
+  // 0.96: guided setup, opened on an optional step so every part shows.
+  {
+    name: 'guide/setup-wizard',
+    height: 1100,
+    path: '/setup?track=advanced&step=notifications',
+    before: async (page) => { await page.waitForSelector('[data-testid="setup-current"]', { timeout: 20_000 }); await page.waitForTimeout(800); },
+    callouts: [
+      { find: '[data-testid="setup-tracks"]' },
+      { find: '[data-testid="setup-steps"]' },
+      { find: '[data-testid="setup-current"] [data-state]' },
+      { find: '[data-testid="setup-summary"]' },
+      { find: '[data-testid="setup-unlocks"]' },
+      { find: '[data-testid="setup-open"]' },
+      { find: '[data-testid="setup-skip"]' },
+    ],
+  },
+  // 0.92: the eight questions every alert answers.
+  {
+    name: 'guide/alert-questions',
+    height: 1200,
+    path: '@alert:HARB-DISPATCH-01: service Spooler is Stopped',
+    before: async (page) => {
+      await page.waitForSelector('[data-testid="alert-questions"]', { timeout: 20_000 });
+      await page.evaluate(() => { document.querySelector('[data-testid="alert-questions"]').scrollIntoView({ block: 'start' }); document.querySelector('main')?.scrollBy(0, -90); });
+      await page.waitForTimeout(800);
+    },
+    callouts: [
+      { find: '[data-question="what"]' },
+      { find: '[data-question="fresh"]' },
+      { find: '[data-question="act"]' },
+      { find: '[data-question="resolved"]' },
+    ],
+  },
+  // 0.94: the update lifecycle on a device's Patches tab.
+  {
+    name: 'guide/patch-lifecycle',
+    height: 1500,
+    path: '@endpoint:HARB-DISPATCH-01?tab=patches',
+    before: async (page) => {
+      await page.waitForSelector('[data-testid="patch-lifecycle"]', { timeout: 20_000 });
+      await page.evaluate(() => { document.querySelector('[data-testid="patch-lifecycle"]').scrollIntoView({ block: 'start' }); document.querySelector('main')?.scrollBy(0, -70); });
+      await page.waitForTimeout(800);
+    },
+    callouts: [
+      { find: '[data-testid="lifecycle-scan_completed"]' },
+      { find: '[data-testid="lifecycle-downloaded"]' },
+      { find: '[data-testid="lifecycle-restart_required"]' },
+      { find: '[data-testid="lifecycle-failed"]' },
+    ],
+  },
+  // 0.75 / 0.93: the device's Tools panel.
+  {
+    name: 'guide/device-tools',
+    height: 1100,
+    path: '@endpoint:HARB-DISPATCH-01',
+    before: async (page) => {
+      await page.waitForSelector('[data-testid="action-tools"]', { timeout: 20_000 });
+      await page.click('[data-testid="action-tools"]');
+      await page.waitForSelector('[data-testid="tools-panel"] [data-testid="tool-state"]', { timeout: 15_000 });
+      await page.waitForTimeout(800);
+    },
+    callouts: [
+      { find: '[data-testid="tools-customer"]' },
+      { find: '[data-testid^="tool-group-"]' },
+      { find: '[data-testid="tools-panel"] [data-testid="tool-state"]' },
+      { find: '[data-testid="tools-panel"] [data-testid="tool-note"]' },
+    ],
+  },
+  // 0.95: a catalog entry's details, after a search.
+  {
+    name: 'guide/catalog-details',
+    height: 1100,
+    path: '/automation/software',
+    before: async (page) => {
+      await page.waitForSelector('[data-testid="catalog-search"]', { timeout: 20_000 });
+      await page.fill('[data-testid="catalog-search"]', 'Firefox');
+      await page.waitForTimeout(400);
+      await page.click('[data-software-row] button[data-testid^="catalog-facts-toggle-"]');
+      await page.waitForTimeout(600);
+    },
+    callouts: [
+      { find: '[data-testid="catalog-search"]' },
+      { find: '[data-testid="catalog-hash"]' },
+      { find: '[data-testid="filter-count"]' },
+      { find: '[data-testid^="catalog-facts-"]:not([data-testid^="catalog-facts-toggle-"])' },
+    ],
+  },
+  // 0.95: where a script version stands, and how it runs.
+  {
+    name: 'guide/script-steps',
+    height: 1300,
+    path: '@script:Clear stuck print queue',
+    before: async (page) => {
+      await page.waitForSelector('[data-testid="script-steps"]', { timeout: 20_000 });
+      await page.click('[data-testid="script-run-facts"] summary').catch(() => {});
+      await page.evaluate(() => document.querySelector('[data-testid="script-steps"]').scrollIntoView({ block: 'start' }));
+      await page.waitForTimeout(800);
+    },
+    callouts: [
+      { find: '[data-testid="script-steps"]' },
+      { find: '[data-testid="script-step-allowlisted"]' },
+      { find: '[data-testid="script-run-facts-list"]' },
+    ],
+  },
+  // 0.95: the review above Propose the schedule.
+  {
+    name: 'guide/schedule-review',
+    height: 1500,
+    path: '/automation/schedules/new',
+    before: async (page) => {
+      await page.waitForSelector('[data-testid="schedule-review"]', { timeout: 20_000 });
+      await page.selectOption('#new-biz', { label: 'Harbor Logistics' }).catch(() => {});
+      await page.waitForTimeout(800);
+      const opts = await page.locator('#new-script option').evaluateAll((os) => os.map((o) => o.value).filter(Boolean));
+      if (opts[0]) await page.selectOption('#new-script', opts[0]).catch(() => {});
+      await page.waitForSelector('[data-testid="schedule-computers"] input[type=checkbox]', { timeout: 10_000 }).catch(() => {});
+      const boxes = page.locator('[data-testid="schedule-computers"] input[type=checkbox]');
+      for (let i = 0; i < Math.min(3, await boxes.count()); i++) await boxes.nth(i).check().catch(() => {});
+      await page.fill('#new-name', 'Clear print queues nightly').catch(() => {});
+      await page.waitForTimeout(500);
+      await page.evaluate(() => document.querySelector('[data-testid="schedule-review"]').scrollIntoView({ block: 'center' }));
+      await page.waitForTimeout(800);
+    },
+    callouts: [
+      { find: '[data-testid="schedule-review"]' },
+    ],
+  },
 ];
 // The throwaway admin's password, for the one capture that has to confirm a
 // step-up (making an install link). Set in main(); never a real credential.
@@ -1140,6 +1277,13 @@ async function captureWithCallouts(page, spec, outDir, theme) {
     const d = await prisma.patchDeployment.findFirst({ where: { name: dm[1] }, select: { id: true } });
     if (!d) throw new Error(`demo deployment ${dm[1]} not found`);
     target = `/patching/${d.id}`;
+  }
+  // "@alert:<title>" opens that demo alert on the alerts page (0.96.1).
+  const am = /^@alert:(.+)$/.exec(target);
+  if (am) {
+    const al = await prisma.monitorAlert.findFirst({ where: { title: am[1] }, select: { id: true } });
+    if (!al) throw new Error(`demo alert ${am[1]} not found`);
+    target = `/alerts?alert=${al.id}`;
   }
   // "@script:<name>" resolves to that demo script's page.
   const sm = /^@script:(.+)$/.exec(target);

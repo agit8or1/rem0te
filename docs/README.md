@@ -1,8 +1,14 @@
 # Rem0te documentation
 
 Start with the page that matches what you are doing. All of this is also inside
-the product under **Help (?) → Documentation** in the top bar, as a grouped index with a
-contents panel on every page and search across all of it (press <kbd>/</kbd>).
+the product under **Documentation** at the bottom of the sidebar (and **Help (?) →
+Documentation** in the top bar), as a grouped index with a contents panel on every
+page and search across all of it (press <kbd>/</kbd>).
+
+![The sidebar with Documentation pinned at its foot, above the version](screenshots/guide/sidebar-docs.png)
+
+1. **Documentation**, always in the menu, for everyone, in every mode and workspace.
+2. The version this server runs. It opens *Updates* (or *About*).
 
 ## Something is broken
 

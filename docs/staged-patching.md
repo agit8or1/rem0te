@@ -188,6 +188,16 @@ what proves it.
 as done without the fact behind it. A device on the standard agent shows every stage as *Not reported*: that
 agent lists pending updates but reports no install lifecycle.
 
+![The Update lifecycle card on HARB-DISPATCH-01's Patches tab: scan completed, downloads not reported, restart required now, one update failed](screenshots/guide/patch-lifecycle.png)
+
+1. **Scan completed**, from the last scan's time.
+2. **Downloaded** says *Not reported* when Windows had not downloaded anything at scan time: Rem0te cannot see
+   downloads during an install, and *Not reported* never means a failure.
+3. **Restart required** is *Now*: Windows is waiting for a restart to finish installing.
+4. **Failed** counts the updates whose result failed. The install card below gives each one's Windows error.
+
+Each row's *What is this?* explains the stage and what proves it.
+
 ### Who manages updates
 
 When the signed agent finds another update manager, the Patches tab says so in plain English: what it is, what

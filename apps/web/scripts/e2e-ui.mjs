@@ -1982,6 +1982,12 @@ async function navShell(browser, f, vp, theme, label) {
       await page.waitForFunction(() => document.querySelector('[data-testid="sidebar"]')?.getAttribute('data-collapsed') === 'false', null, { timeout: 5_000 }).catch(() => {});
       check(await sidebar.getAttribute('data-collapsed') === 'false', `${label}: and expands again`);
       check(await page.locator('[data-testid="breadcrumbs"]').isVisible(), `${label}: the header shows breadcrumbs`);
+      // 0.96.1: the documentation is always in the menu.
+      const docs = page.locator('[data-testid="sidebar"] [data-testid="nav-docs"]');
+      check(await docs.isVisible().catch(() => false) && await docs.getAttribute('href') === '/docs', `${label}: Documentation is in the menu`);
+      await docs.click().catch(() => {});
+      await page.waitForURL(/\/docs$/, { timeout: 10_000 }).catch(() => {});
+      check(/\/docs$/.test(page.url()) && await docs.getAttribute('aria-current') === 'page', `${label}: it opens the documentation and marks itself current`, page.url());
     }
 
     // The palette: Business B is never offered to Business A's owner.

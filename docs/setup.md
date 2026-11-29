@@ -94,6 +94,17 @@ optional PSA and AI, backups, the security review and a final health check.
 - **It resumes.** Close it and come back, or let another Platform Admin open it: it opens at the first
   step that is not finished, because the state comes from the server, not the browser.
 
+![Guided setup open on Email and notifications: the two paths, the eighteen steps with their states, and the step's summary, facts, what it makes available, its settings page and Skip](screenshots/guide/setup-wizard.png)
+
+1. The two paths, and how many steps are finished and how many required ones are left. The circular
+   arrow reads everything again.
+2. Every step with its state. Click one to open it.
+3. This step's state, read from the server.
+4. What the server found, then the facts it was judged on and what to do.
+5. What the step makes available once it is done.
+6. The page that holds the setting. The change is made there, with that page's own checks.
+7. **Skip this step**, on optional steps only. It becomes **Bring this step back**.
+
 ### Connect Rem0te to RustDesk
 
 The installer pre-configures the RustDesk relay host to your domain and sets the public key. You can verify or change these in **Settings → RustDesk**:
