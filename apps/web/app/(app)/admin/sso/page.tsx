@@ -441,7 +441,7 @@ function ProviderCard({
                 <p>PKCE (S256) advertised: {test.pkce ? 'yes' : 'no — sign-in may fail if the provider does not accept PKCE'}</p>
                 <p>End-session (RP-initiated logout): {test.endSession ? 'yes' : 'no'} · Back-channel logout: {test.backchannelLogout ? 'yes' : 'no'} · private_key_jwt: {test.privateKeyJwt ? 'yes' : 'no'}</p>
                 {test.acrValues && test.acrValues.length > 0 && <p className="break-all">acr values advertised: {test.acrValues.join(', ')}</p>}
-                <p className="text-xs opacity-80">This only checks discovery. It does not sign anyone in; try a real sign-in before relying on it.</p>
+                <p className="text-xs">This only checks discovery. It does not sign anyone in; try a real sign-in before relying on it.</p>
               </div>
             ) : (
               <p className="flex items-start gap-2"><XCircle className="h-4 w-4 mt-0.5 shrink-0" /> Discovery failed: {test.error}</p>

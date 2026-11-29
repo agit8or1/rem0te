@@ -4010,7 +4010,7 @@ async function designShowcaseUi(page, f, vp, label) {
   const swatches = await page.locator('[data-testid^="ux-swatch-"]').evaluateAll((els) => els.map((e) => e.innerText));
   check(swatches.length >= 14 && swatches.every((t) => /#[0-9A-F]{6}/.test(t)), `${label}: every swatch shows the colour this theme renders`, swatches.filter((t) => !/#[0-9A-F]{6}/.test(t)).join(' | '));
   check(!swatches.some((t) => /fails/.test(t)), `${label}: no text pair the showcase measures fails AA`, swatches.filter((t) => /fails/.test(t)).join(' | '));
-  check(await page.locator('[data-testid^="ux-status-"]').count() === 6, `${label}: all six statuses, each with a word`);
+  check(await page.locator('[data-testid="ux-statuses"] li[data-testid^="ux-status-"]').count() === 6, `${label}: all six statuses, each with a word`);
   const reqs = [];
   const onReq = (r) => { if (/\/api\/v1\//.test(r.url()) && !/\/navigation(?:\/|$)/.test(new URL(r.url()).pathname)) reqs.push(`${r.method()} ${new URL(r.url()).pathname}`); };
   page.on('request', onReq);

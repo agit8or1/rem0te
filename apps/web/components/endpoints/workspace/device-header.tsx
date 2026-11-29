@@ -52,7 +52,7 @@ function Chip({ item, onOpen }: { item: Item; onOpen: (t: WorkspaceTab) => void 
     <>
       <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
       <span>{item.label}</span>
-      {item.detail && <span className="font-normal opacity-80">· {item.detail}</span>}
+      {item.detail && <span className="font-normal">· {item.detail}</span>}
     </>
   );
   if (item.onClick) return <button type="button" className={cls} title={item.title} onClick={item.onClick} data-testid={`attention-${item.key}`}>{body}</button>;
