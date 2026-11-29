@@ -3,12 +3,12 @@
 import { useState } from 'react';
 import { Info, Plus, Trash2 } from 'lucide-react';
 import type { ScriptParameter, ScriptRisk, ScriptVersionInput } from '@/lib/api-client';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { useAsks } from '@/lib/confirm-policy';
+import { StatusBadge as Shared, type Tone } from '@/components/common/status-badge';
 
 /**
  * Shared pieces of the script library pages. A script runs only as the
@@ -33,7 +33,7 @@ export function ScriptRunNotice() {
   const askPropose = useAsks('scripts.direct');
   const askRun = useAsks('actions.direct');
   return (
-    <div role="note" className="mb-4 flex gap-3 rounded-md border border-blue-300 bg-blue-50 p-3 text-sm text-blue-900 dark:border-blue-800 dark:bg-blue-950 dark:text-blue-100" data-script-run-notice>
+    <div role="note" className="mb-4 flex gap-3 rounded-md border border-status-info-base/40 bg-status-info-soft p-3 text-sm text-status-info" data-script-run-notice>
       <Info className="h-4 w-4 shrink-0 mt-0.5" />
       <div className="space-y-1">
         <p className="font-medium">How a script runs</p>
@@ -62,13 +62,14 @@ const STATUS: Record<string, { label: string; variant: 'success' | 'warning' | '
   APPROVED: { label: 'Approved', variant: 'success' },
   REJECTED: { label: 'Rejected', variant: 'destructive' },
 };
+const SCRIPT_TONE: Record<string, Tone> = { DRAFT: 'neutral', IN_REVIEW: 'pending', APPROVED: 'success', REJECTED: 'critical' };
 export function StatusBadge({ status }: { status: string }) {
   const s = STATUS[status] ?? { label: status, variant: 'outline' as const };
-  return <Badge variant={s.variant}>{s.label}</Badge>;
+  return <Shared tone={SCRIPT_TONE[status] ?? 'neutral'} label={s.label} />;
 }
 
 export function RiskBadge({ risk }: { risk: string }) {
-  return <Badge variant={risk === 'high' ? 'destructive' : risk === 'medium' ? 'warning' : 'secondary'}>{risk} risk</Badge>;
+  return <Shared tone={risk === 'high' ? 'critical' : risk === 'medium' ? 'warning' : 'neutral'} label={`${risk} risk`} />;
 }
 
 export const shortHash = (h: string) => `${h.slice(0, 12)}…${h.slice(-6)}`;

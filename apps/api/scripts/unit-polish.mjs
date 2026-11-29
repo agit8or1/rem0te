@@ -61,7 +61,7 @@ section('Connectivity: three states from isOnline and the last heartbeat');
   check(WC.connectivityLabel('online') === 'Online' && WC.connectivityLabel('offline') === 'Offline', 'online and offline keep their words');
   const hint = WC.connectivityHint('agent_silent');
   check(/remote control should work/.test(hint) && /monitoring, patching and actions are not reporting/.test(hint) && /Update agent/.test(hint) && /Agent card/.test(hint), 'the hint: what still works, what does not, and Update agent on the Agent card', hint);
-  check(WC.CONNECTIVITY_DOT.online === 'bg-green-500' && WC.CONNECTIVITY_DOT.agent_silent === 'bg-amber-500' && WC.CONNECTIVITY_DOT.offline === 'bg-gray-400', 'green, amber, grey');
+  check(WC.CONNECTIVITY_DOT.online === 'bg-status-success-base' && WC.CONNECTIVITY_DOT.agent_silent === 'bg-status-warning-base' && WC.CONNECTIVITY_DOT.offline === 'bg-gray-400', 'green, amber, grey');
 }
 
 section('Restart and update wording by platform');

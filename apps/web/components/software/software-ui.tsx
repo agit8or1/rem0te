@@ -86,16 +86,16 @@ export function WingetIndexStatus({ idx, isPlatformAdmin, onRead, compact }: { i
     ? 'The automatic read is switched off on this server (WINGET_INDEX_SWEEP=off).'
     : idx.nextReadAt ? `It is read automatically ${new Date(idx.nextReadAt).getTime() <= Date.now() + 60_000 ? 'within the next 15 minutes' : `at about ${when(idx.nextReadAt)}`}.` : '';
   return (
-    <div className={`text-xs ${empty || stale ? 'rounded-md border border-yellow-300 bg-yellow-50 dark:border-yellow-800 dark:bg-yellow-950/40 p-2' : 'text-muted-foreground'} space-y-1`} data-testid="winget-index-status" data-index-empty={empty ? 'true' : 'false'} data-index-stale={stale ? 'true' : 'false'}>
+    <div className={`text-xs ${empty || stale ? 'rounded-md border border-status-warning-base/40 bg-status-warning-soft p-2' : 'text-muted-foreground'} space-y-1`} data-testid="winget-index-status" data-index-empty={empty ? 'true' : 'false'} data-index-stale={stale ? 'true' : 'false'}>
       <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
-        {(empty || stale) && <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-yellow-600" />}
+        {(empty || stale) && <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-status-warning" />}
         <span>
           {empty
             ? <><strong>The winget catalog is empty on this server</strong> — its index has not been read{idx.attemptedAt ? ` (last tried ${when(idx.attemptedAt)})` : ' yet'}, so a search finds nothing.</>
             : <>Winget index: {idx.packages.toLocaleString()} packages, read {idx.refreshedAt ? when(idx.refreshedAt) : 'at an unknown time'}.{stale ? <strong> That copy is out of date: packages published to winget since are missing from it.</strong> : null}</>}
         </span>
         {isPlatformAdmin && (empty || stale || !compact) && (
-          <Button size="sm" variant="outline" className="h-6 text-[11px]" data-testid="winget-read-now" disabled={read.isPending || idx.refreshing} onClick={() => read.mutate()}>
+          <Button size="sm" variant="outline" className="h-6 text-xs" data-testid="winget-read-now" disabled={read.isPending || idx.refreshing} onClick={() => read.mutate()}>
             {read.isPending || idx.refreshing ? <Loader2 className="h-3 w-3 mr-1 animate-spin" /> : null}Read the index now
           </Button>
         )}
@@ -224,7 +224,7 @@ function InstallerList({ installers, picked, onPick }: { installers: Installer[]
           <span className="block font-mono break-all">{i.installerSha256 ?? 'no SHA-256 in the manifest'}</span>
           {i.installerUrl && <span className="block text-muted-foreground break-all">{i.installerUrl}</span>}
           {onPick && i.installerSha256 && (i.scope === null || i.scope === 'machine') && (
-            <Button type="button" size="sm" variant={picked === i.installerSha256 ? 'secondary' : 'outline'} className="h-6 mt-1 text-[11px]" onClick={() => onPick(i.installerSha256!, i.architecture)}>
+            <Button type="button" size="sm" variant={picked === i.installerSha256 ? 'secondary' : 'outline'} className="h-6 mt-1 text-xs" onClick={() => onPick(i.installerSha256!, i.architecture)}>
               {picked === i.installerSha256 ? 'Pinned to this one' : 'Pin this installer'}
             </Button>
           )}
@@ -367,7 +367,7 @@ export function EntryForm({ entry, you, businesses, onDone }: {
                 <InstallerList installers={preview.installers} picked={pickedSha} onPick={(sha, a) => { setPickedSha(sha); if (a && ['x64', 'x86', 'arm64', 'neutral'].includes(a)) setArch(a as 'x64'); }} />
               </div>
             )}
-            {pickedSha && <p className="text-xs">Pinning <span className="font-mono break-all">{pickedSha}</span> <Button type="button" size="sm" variant="ghost" className="h-6 text-[11px]" onClick={() => setPickedSha('')}>clear</Button></p>}
+            {pickedSha && <p className="text-xs">Pinning <span className="font-mono break-all">{pickedSha}</span> <Button type="button" size="sm" variant="ghost" className="h-6 text-xs" onClick={() => setPickedSha('')}>clear</Button></p>}
           </div>
         ) : (
           <div className="space-y-1">
@@ -394,7 +394,7 @@ export function EntryForm({ entry, you, businesses, onDone }: {
       </div>
 
       {problems.length > 0 && <ul className="text-xs text-muted-foreground list-disc pl-5">{problems.map((p) => <li key={p}>{p}</li>)}</ul>}
-      <p className="text-xs text-muted-foreground flex gap-2"><AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5 text-yellow-600" />
+      <p className="text-xs text-muted-foreground flex gap-2"><AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5 text-status-warning" />
         Saving asks you to sign in again, and is recorded in the audit log with the pinned hash and the detection rule. Deployments already made keep the entry as it was and stop at their next ring.
       </p>
       <div className="flex gap-2">
@@ -409,8 +409,8 @@ export function EntryForm({ entry, you, businesses, onDone }: {
 
 export function SignerBanner() {
   return (
-    <div className="mb-4 rounded-md border border-yellow-500/50 bg-yellow-50 dark:bg-yellow-950/30 p-3 text-sm" data-signer-banner>
-      <p className="font-medium flex items-center gap-2"><AlertTriangle className="h-4 w-4 text-yellow-600" />The approval signer is not set up on this server</p>
+    <div className="mb-4 rounded-md border border-status-warning-base/40 bg-status-warning-soft p-3 text-sm" data-signer-banner>
+      <p className="font-medium flex items-center gap-2"><AlertTriangle className="h-4 w-4 text-status-warning" />The approval signer is not set up on this server</p>
       <p className="text-xs mt-1">
         The catalog can be kept, but nothing can be deployed: every software plan needs two approvals on the approval signer, and without one nothing can be approved. Install the approval signer and set APPROVAL_SIGNER_INTERNAL_URL (Patching setup, steps 3–5).
       </p>

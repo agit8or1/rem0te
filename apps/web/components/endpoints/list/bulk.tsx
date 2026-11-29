@@ -13,6 +13,7 @@ import { useAsks } from '@/lib/confirm-policy';
 import { BULK_MAX, bulkApi, describeRule, deviceGroupsApi, refusalMessage } from './api';
 import { restartWindowsApi } from '@/lib/api-client';
 import type { BulkAction, BulkResponse, DeviceGroup, DeviceRule, SortKey } from './types';
+import { useConfirm } from '@/components/providers/confirm-provider';
 
 const ACTION_LABEL: Record<BulkAction, string> = {
   'group.add': 'Add to group',
@@ -321,6 +322,7 @@ export function GroupsDialog({
   /** Filter the list by this group. */
   onShow: (id: string) => void;
 }) {
+  const confirmAsk = useConfirm();
   const hasRule = Object.keys(currentRule).length > 0;
   const { toast } = useToast();
   const [name, setName] = React.useState('');
@@ -357,7 +359,7 @@ export function GroupsDialog({
                 <div className="min-w-0 flex-1">
                   <p className="font-medium truncate">
                     {g.name}
-                    {g.kind === 'rule' && <span className="ml-2 rounded border px-1 py-px text-[10px] font-normal text-muted-foreground">Rule</span>}
+                    {g.kind === 'rule' && <span className="ml-2 rounded border px-1 py-px text-xs font-normal text-muted-foreground">Rule</span>}
                   </p>
                   <p className="text-xs text-muted-foreground">
                     {g.members === null
@@ -379,13 +381,13 @@ export function GroupsDialog({
                 <>
                   {g.kind === 'rule' && hasRule && (
                     <Button size="sm" variant="ghost" disabled={busy} title={`Replace the rule with the current filters: ${describeRule(currentRule, siteName)}`}
-                      onClick={() => { if (window.confirm(`Replace the rule of “${g.name}” with: ${describeRule(currentRule, siteName)}?`)) act(() => deviceGroupsApi.update(g.id, { rule: currentRule }), 'Rule updated'); }}>
+                      onClick={async () => { if (await confirmAsk({ title: `Replace the rule of “${g.name}”?`, description: `The new rule: ${describeRule(currentRule, siteName)}. Membership follows it at once.`, confirmLabel: 'Replace rule' })) act(() => deviceGroupsApi.update(g.id, { rule: currentRule }), 'Rule updated'); }}>
                       Use current filters
                     </Button>
                   )}
                   <Button size="sm" variant="ghost" aria-label={`Rename ${g.name}`} disabled={busy} onClick={() => setEditing({ id: g.id, name: g.name })}><Pencil className="h-3.5 w-3.5" /></Button>
                   <Button size="sm" variant="ghost" aria-label={`Delete ${g.name}`} disabled={busy}
-                    onClick={() => { if (window.confirm(`Delete the group “${g.name}”? Its devices stay where they are${g.kind === 'rule' ? '' : '; they just leave the group'}.`)) act(() => deviceGroupsApi.remove(g.id), 'Group deleted'); }}>
+                    onClick={async () => { if (await confirmAsk({ title: `Delete the group “${g.name}”?`, description: `Its devices stay where they are${g.kind === 'rule' ? '' : '; they just leave the group'}.`, confirmLabel: 'Delete group', destructive: true })) act(() => deviceGroupsApi.remove(g.id), 'Group deleted'); }}>
                     <Trash2 className="h-3.5 w-3.5" />
                   </Button>
                 </>

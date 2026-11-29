@@ -40,7 +40,7 @@ export function UpgradePanel() {
         custom, with exactly the permissions it has, until someone re-creates it from a preset. Use this to decide which to move.
       </p>
       {flagged > 0 && (
-        <div className="flex items-start gap-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+        <div className="flex items-start gap-2 rounded-md border border-status-warning-base/40 bg-status-warning-soft p-3 text-sm text-status-warning">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
           {flagged} assignment{flagged === 1 ? ' holds' : 's hold'} Remote connect or credential access. No preset reproduces either:
           moving {flagged === 1 ? 'it' : 'them'} to a preset removes standing launch and password access.
@@ -61,7 +61,7 @@ export function UpgradePanel() {
               </thead>
               <tbody>
                 {data.map((r) => (
-                  <tr key={r.assignmentId} className={cn('border-b align-top last:border-0', r.holdsLaunchOrCredential && 'bg-amber-50/70 dark:bg-amber-950/30')}>
+                  <tr key={r.assignmentId} className={cn('border-b align-top last:border-0', r.holdsLaunchOrCredential && 'bg-status-warning-soft')}>
                     <td className="px-4 py-2">{r.business}</td>
                     <td className="px-4 py-2">
                       {r.userId ? (names.get(r.userId) ?? <span className="font-mono text-xs">{r.userId}</span>) : r.groupId ? <span>Group <span className="font-mono text-xs">{r.groupId}</span></span> : '—'}
@@ -78,9 +78,9 @@ export function UpgradePanel() {
                             <span className="font-medium">{u.tier}:</span>{' '}
                             {u.gains.length === 0 && u.loses.length === 0 ? <span className="text-muted-foreground">no change</span> : (
                               <>
-                                {u.gains.length > 0 && <span className="text-green-700 dark:text-green-400">+{u.gains.join(', +')}</span>}
+                                {u.gains.length > 0 && <span className="text-status-success">+{u.gains.join(', +')}</span>}
                                 {u.gains.length > 0 && u.loses.length > 0 && ' '}
-                                {u.loses.length > 0 && <span className="text-red-700 dark:text-red-400">−{u.loses.join(', −')}</span>}
+                                {u.loses.length > 0 && <span className="text-status-critical">−{u.loses.join(', −')}</span>}
                               </>
                             )}
                           </div>

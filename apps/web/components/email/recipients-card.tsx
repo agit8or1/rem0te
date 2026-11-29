@@ -21,7 +21,7 @@ import { reauthSuffix, useAsks } from '@/lib/confirm-policy';
  */
 export function EmailOffNotice({ enabled }: { enabled: boolean | undefined }) {
   if (enabled !== false) return null;
-  return <p className="rounded-md border border-amber-300 bg-amber-50 p-2 text-xs text-amber-900 dark:bg-amber-950 dark:text-amber-100">Outbound email is not configured on this server. A Platform Admin sets it up under Administration → Email; until then no confirmation, alert email or report is sent.</p>;
+  return <p className="rounded-md border border-status-warning-base/40 bg-status-warning-soft p-2 text-xs text-status-warning">Outbound email is not configured on this server. A Platform Admin sets it up under Administration → Email; until then no confirmation, alert email or report is sent.</p>;
 }
 
 export function RecipientsCard({ scope, businessId, ok, fail }: { scope: 'global' | 'business'; businessId: string | null; ok: (t: string) => void; fail: (e: unknown) => void }) {

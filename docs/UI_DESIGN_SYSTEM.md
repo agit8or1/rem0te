@@ -107,7 +107,7 @@ a word or an accessible name. A tinted box takes `bg-destructive/10
 text-status-critical`, not `text-destructive`. The Badge's `success` and
 `warning` variants use the soft and text pair.
 
-**Five deviations from the token draft (0.99)**, each because the draft value
+**Six deviations from the token draft (0.99, 0.100)**, each because the draft value
 fails its own contrast floor. `scripts/check-design-tokens.mjs` lists them with
 their reasons and fails if one stops differing:
 
@@ -118,6 +118,7 @@ their reasons and fails if one stops differing:
 | dark `--status-critical-base` | `#DC2626` | `#EF4444` | 2.99:1 on a dark popover |
 | light `--status-warning-base` | `#D97706` | `#CA6A05` | 2.97:1 on the light page background |
 | light `--status-warning-soft` | `#FEF3C7` | `#FFF7E0` | warning text on it is 4.50:1, no margin for rounding |
+| light `--status-critical-soft` (0.100) | `#FEE2E2` | `#FEEAEA` | muted text on it (a tinted banner's second line) is 4.44:1 |
 
 **The drift check (0.99).** `node scripts/check-design-tokens.mjs` runs in CI.
 Every surface, text, border, focus, primary, destructive, navigation and status
@@ -250,6 +251,34 @@ Access*. A sentence that sends someone somewhere uses the menu they see:
 or *endpoint* in any text the console shows, and on a retired menu path; the
 kept phrases and the files it leaves alone are listed in it, each with its
 reason.
+
+## Shared status, feedback and confirmation (0.100)
+
+All of these live in `components/common` unless named otherwise, and the
+showcase at `/admin/ux` draws each one.
+
+- **`StatusBadge`** (`tone`, `label`): `tone` is one of the six statuses or
+  `neutral`, which is for a plain fact such as a kind or a source, never a
+  status. `label` is required, because a status is never colour alone.
+  `TONE_TEXT` and `TONE_FILL` give the same tones for a word or a dot. A
+  page's own badge function decides the tone from its own state and draws
+  this; it never picks a colour.
+- **Confirming:** `const confirmAsk = useConfirm()`, then
+  `if (await confirmAsk({ title, description, confirmLabel, destructive }))`.
+  It is one dialog for the whole console (`providers/confirm-provider`, in
+  `app/layout.tsx`). Escape, Cancel and clicking outside all answer no. It
+  opens on the next tick, so asking from a menu item is safe. There is no
+  `window.confirm` anywhere, and the drift check keeps it that way.
+- **`EmptyState`:** what is empty, why that may be, and one next step. It
+  has no status colour: empty is not an error.
+- **`ErrorState`:** what failed, whether trying again is safe, and what to do
+  next. *Try again* appears only when the caller says `retrySafe`, meaning a
+  read, never a write whose outcome is unknown.
+- **`Skeleton`, `SkeletonRows`:** placeholders in the shape of what is
+  loading. They pulse only with `motion-safe`, and say "Loading" once to a
+  screen reader.
+- **`Spinner`:** stands still under reduced motion, and always says what it
+  is waiting for.
 
 ## Accessibility in CI
 

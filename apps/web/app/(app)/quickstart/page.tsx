@@ -183,7 +183,7 @@ function StepVerifyServer({
               </p>
             </div>
             {relayHost ? (
-              <Badge variant="secondary" className="text-green-700 bg-green-100 dark:bg-green-900/30 dark:text-green-400 shrink-0">
+              <Badge variant="secondary" className="text-status-success bg-status-success-soft shrink-0">
                 <CheckCircle2 className="h-3 w-3 mr-1" />
                 Set
               </Badge>
@@ -200,7 +200,7 @@ function StepVerifyServer({
               </p>
             </div>
             {publicKey ? (
-              <Badge variant="secondary" className="text-green-700 bg-green-100 dark:bg-green-900/30 dark:text-green-400 shrink-0">
+              <Badge variant="secondary" className="text-status-success bg-status-success-soft shrink-0">
                 <CheckCircle2 className="h-3 w-3 mr-1" />
                 Set
               </Badge>
@@ -211,7 +211,7 @@ function StepVerifyServer({
         </div>
 
         {!relayHost && (
-          <div className="rounded-md border border-yellow-200 bg-yellow-50 dark:border-yellow-900 dark:bg-yellow-900/20 px-4 py-3 text-sm text-yellow-800 dark:text-yellow-300">
+          <div className="rounded-md border border-status-warning-base/40 bg-status-warning-soft px-4 py-3 text-sm text-status-warning">
             Configure the relay host in{' '}
             <Link href="/settings" className="underline font-medium">
               Settings → RustDesk

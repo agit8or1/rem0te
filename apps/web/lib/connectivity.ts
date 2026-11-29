@@ -34,14 +34,14 @@ export function connectivityFrom(x: { connectivity?: unknown; isOnline?: unknown
 }
 
 export const CONNECTIVITY_DOT: Record<Connectivity, string> = {
-  online: 'bg-green-500',
-  agent_silent: 'bg-amber-500',
+  online: 'bg-status-success-base',
+  agent_silent: 'bg-status-warning-base',
   offline: 'bg-gray-400',
 };
 
 export const CONNECTIVITY_TEXT: Record<Connectivity, string> = {
-  online: 'text-green-700 dark:text-green-400',
-  agent_silent: 'text-amber-700 dark:text-amber-400',
+  online: 'text-status-success',
+  agent_silent: 'text-status-warning',
   offline: 'text-muted-foreground',
 };
 

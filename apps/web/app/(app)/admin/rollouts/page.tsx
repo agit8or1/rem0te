@@ -478,7 +478,7 @@ function CreateRolloutDialog({
             </div>
             <p className="text-xs text-muted-foreground">
               {noTargets
-                ? <span className="text-yellow-700 dark:text-yellow-400 font-medium">Nothing selected: the rollout will include every managed device that is not archived.</span>
+                ? <span className="text-status-warning font-medium">Nothing selected: the rollout will include every managed device that is not archived.</span>
                 : endpointIds.length && businessIds.length
                   ? 'Both are set, so only the selected devices that also belong to a selected customer are included.'
                   : endpointIds.length
@@ -649,7 +649,7 @@ export default function RolloutsPage() {
         actions={<Button onClick={() => setCreating(true)}><Plus className="h-4 w-4 mr-1" /> New rollout</Button>}
       />
 
-      <div className="flex items-start gap-2 rounded-md border border-yellow-300 bg-yellow-50 px-3 py-2 text-sm text-yellow-900 dark:border-yellow-800 dark:bg-yellow-950 dark:text-yellow-200">
+      <div className="flex items-start gap-2 rounded-md border border-status-warning-base/40 bg-status-warning-soft px-3 py-2 text-sm text-status-warning">
         <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
         <span>
           Staged updates are Windows-only. Rollback is not offered — RustDesk&apos;s installer has no tested downgrade.

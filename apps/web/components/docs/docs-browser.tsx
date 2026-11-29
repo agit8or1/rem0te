@@ -64,7 +64,7 @@ export function Highlight({ text, terms }: { text: string; terms: string[] }) {
   return (
     <>
       {text.split(re).map((part, i) => (i % 2 === 1
-        ? <mark key={i} className="rounded-sm bg-yellow-200 text-foreground dark:bg-yellow-700/60">{part}</mark>
+        ? <mark key={i} className="rounded-sm bg-status-warning-soft text-foreground">{part}</mark>
         : <Fragment key={i}>{part}</Fragment>))}
     </>
   );
@@ -153,7 +153,7 @@ export function DocsBrowser({ children }: { children?: React.ReactNode }) {
               <X className="h-4 w-4" />
             </button>
           ) : (
-            <kbd className="pointer-events-none absolute right-3 top-1/2 hidden -translate-y-1/2 rounded border bg-muted px-1.5 font-mono text-[10px] text-muted-foreground sm:block">/</kbd>
+            <kbd className="pointer-events-none absolute right-3 top-1/2 hidden -translate-y-1/2 rounded border bg-muted px-1.5 font-mono text-xs text-muted-foreground sm:block">/</kbd>
           )}
         </div>
 

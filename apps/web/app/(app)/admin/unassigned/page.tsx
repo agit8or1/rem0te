@@ -19,6 +19,7 @@ import { formatDate } from '@/lib/utils';
 import { usePermissions } from '@/lib/auth';
 import { EMPTY_PLACE, PlacePicker, errText, selectClass, type Place } from '@/components/adoption/place-picker';
 import { ScrollRegion } from '@/components/common/scroll-region';
+import { useConfirm } from '@/components/providers/confirm-provider';
 
 /**
  * Devices → Unassigned (0.57). Computers that enrolled through an authorised
@@ -66,6 +67,7 @@ export default function UnassignedDevicesPage() {
 }
 
 function Pool({ enabled }: { enabled: boolean }) {
+  const confirmAsk = useConfirm();
   const qc = useQueryClient();
   const { toast } = useToast();
   const { data, isLoading } = useQuery({ queryKey: ['adoption', 'devices'], queryFn: adoptionApi.devices, refetchInterval: 30_000, enabled });
@@ -152,7 +154,7 @@ function Pool({ enabled }: { enabled: boolean }) {
                 Assign
               </Button>
               <Button size="sm" variant="outline" disabled={forget.isPending}
-                onClick={() => { if (window.confirm(`Forget ${chosen.length} device(s)? A device whose agent keeps running checks in again as a new unassigned entry.`)) forget.mutate(chosen); }}>
+                onClick={async () => { if (await confirmAsk({ title: `Forget ${chosen.length} device${chosen.length === 1 ? '' : 's'}?`, description: 'A device whose agent keeps running checks in again as a new unassigned entry.', confirmLabel: 'Forget', destructive: true })) forget.mutate(chosen); }}>
                 <Trash2 className="h-4 w-4 mr-1" /> Forget
               </Button>
               <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}>Clear selection</Button>

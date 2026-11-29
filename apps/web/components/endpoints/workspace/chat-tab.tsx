@@ -68,11 +68,11 @@ const RECEIPT: Record<NonNullable<Message['receipt']>, string> = {
 };
 
 const PRESENCE_TONE: Record<string, string> = {
-  window_open: 'border-emerald-300 bg-emerald-50 text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200',
-  no_user: 'border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200',
-  window_closed: 'border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200',
-  window_failed: 'border-red-300 bg-red-50 text-red-900 dark:border-red-800 dark:bg-red-950/40 dark:text-red-200',
-  computer_silent: 'border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200',
+  window_open: 'border-status-success-base/40 bg-status-success-soft text-status-success',
+  no_user: 'border-status-warning-base/40 bg-status-warning-soft text-status-warning',
+  window_closed: 'border-status-warning-base/40 bg-status-warning-soft text-status-warning',
+  window_failed: 'border-status-critical-base/40 bg-status-critical-soft text-status-critical',
+  computer_silent: 'border-status-warning-base/40 bg-status-warning-soft text-status-warning',
 };
 
 function apiError(e: unknown, fallback: string) {
@@ -143,7 +143,7 @@ function Transcript({ endpointId, conversationId, live, canAck }: { endpointId: 
         const mine = m.sender === 'TECHNICIAN';
         return (
           <div key={m.id} className={mine ? 'flex flex-col items-end' : 'flex flex-col items-start'} data-testid="chat-message">
-            <div className="text-[11px] text-muted-foreground">
+            <div className="text-xs text-muted-foreground">
               {mine ? m.authorName : `${m.authorName} (at the device)`} · {time(m.createdAt)}
             </div>
             <div className={`mt-0.5 max-w-[85%] whitespace-pre-wrap break-words rounded-lg px-3 py-2 text-sm ${mine ? 'bg-primary text-primary-foreground' : 'bg-background border'}`}>
@@ -152,7 +152,7 @@ function Transcript({ endpointId, conversationId, live, canAck }: { endpointId: 
                 : m.body}
             </div>
             {mine && m.receipt && (
-              <div className="mt-0.5 text-[11px] text-muted-foreground" data-testid="chat-receipt" data-receipt={m.receipt}
+              <div className="mt-0.5 text-xs text-muted-foreground" data-testid="chat-receipt" data-receipt={m.receipt}
                 title={[m.deliveredAt && `Delivered ${time(m.deliveredAt)}`, m.shownAt && `Shown ${time(m.shownAt)}`, m.readAt && `Read ${time(m.readAt)}`].filter(Boolean).join(' · ') || undefined}>
                 {RECEIPT[m.receipt]}
               </div>
@@ -245,7 +245,7 @@ export function DeviceChatTab({ endpointId }: { endpointId: string }) {
       )}
 
       {data.contained && (
-        <div className="rounded-md border border-red-300 bg-red-50 p-3 text-sm text-red-900 dark:border-red-800 dark:bg-red-950/40 dark:text-red-200" data-testid="chat-contained">
+        <div className="rounded-md border border-status-critical-base/40 bg-status-critical-soft p-3 text-sm text-status-critical" data-testid="chat-contained">
           {data.contained.message} New chats and new messages are stopped until the pause is lifted.
         </div>
       )}
@@ -366,7 +366,7 @@ export function DeviceChatTab({ endpointId }: { endpointId: string }) {
       <Card>
         <CardHeader className="pb-2">
           <CardTitle className="text-sm">Earlier chats</CardTitle>
-          <p className="text-[11px] text-muted-foreground">
+          <p className="text-xs text-muted-foreground">
             Transcripts belong to the device: anyone who can see it can read them. They are deleted {data.limits.retentionDays} days after the chat ends. A chat that was not recorded keeps no transcript.
           </p>
         </CardHeader>

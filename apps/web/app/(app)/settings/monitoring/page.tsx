@@ -17,6 +17,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { apiError } from '@/components/security-controls/shared';
 import { reauthSuffix, useAsks } from '@/lib/confirm-policy';
 import { deviceGroupsApi } from '@/components/endpoints/list/api';
+import { useConfirm } from '@/components/providers/confirm-provider';
 
 /**
  * Monitoring → Monitoring policies (0.29).
@@ -139,7 +140,7 @@ const paramsText = (p: Record<string, unknown>) => Object.entries(p).filter(([, 
 
 function Notice({ n }: { n: { ok: boolean; text: string } | null }) {
   if (!n) return null;
-  return <div className={`rounded-md border p-3 text-sm ${n.ok ? 'border-emerald-300 bg-emerald-50 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-100' : 'border-destructive/40 bg-destructive/10 text-status-critical'}`}>{n.text}</div>;
+  return <div className={`rounded-md border p-3 text-sm ${n.ok ? 'border-status-success-base/40 bg-status-success-soft text-status-success' : 'border-destructive/40 bg-destructive/10 text-status-critical'}`}>{n.text}</div>;
 }
 
 export default function MonitoringSettingsPage() {
@@ -246,6 +247,7 @@ const clean = (p: Record<string, unknown>) => Object.fromEntries(Object.entries(
 const defaults = (k: MonitorKindId) => Object.fromEntries(KIND[k].fields.map((f) => [f.k, f.def]));
 
 function Monitors({ businessId, ok, fail }: Props) {
+  const confirmAsk = useConfirm();
   const qc = useQueryClient();
   const { data, error } = useQuery<Rules>({ queryKey: ['mon-rules', businessId], queryFn: () => monitoringApi.rules(businessId).then((r) => r.data.data), retry: false });
   const refresh = () => qc.invalidateQueries({ queryKey: ['mon-rules'] });
@@ -376,7 +378,7 @@ function Monitors({ businessId, ok, fail }: Props) {
                     <>
                       <Button size="sm" variant="ghost" onClick={() => update.mutate({ id: r.id, data: { enabled: !r.enabled } })}>{r.enabled ? 'Switch off' : 'Switch on'}</Button>
                       <Button size="sm" variant="ghost" onClick={() => { setEditing(editing === r.id ? null : r.id); setEditParams(r.params); setEditPriority(r.priority != null ? String(r.priority) : ''); }}>Edit</Button>
-                      <Button size="sm" variant="ghost" onClick={() => { if (window.confirm(`Remove “${r.name}”?${r.scope === 'global' ? '' : ' The inherited monitor with this key, if any, applies again.'}`)) remove.mutate(r.id); }} aria-label={`Remove ${r.name}`}><Trash2 className="h-4 w-4" /></Button>
+                      <Button size="sm" variant="ghost" onClick={async () => { if (await confirmAsk({ title: `Remove “${r.name}”?`, description: r.scope === 'global' ? 'The monitor stops checking every device it covers.' : 'The inherited monitor with this key, if any, applies again.', confirmLabel: 'Remove', destructive: true })) remove.mutate(r.id); }} aria-label={`Remove ${r.name}`}><Trash2 className="h-4 w-4" /></Button>
                     </>
                   )}
                   {businessId && r.scope === 'global' && !overridden.has(r.key) && data.may.business && (
@@ -567,6 +569,7 @@ type TicketPolicy = {
  * notify hold, never in a maintenance window or under a notifications pause.
  */
 function AutoTickets({ businessId, ok, fail }: Props) {
+  const confirmAsk = useConfirm();
   const qc = useQueryClient();
   const { data, error } = useQuery<TicketPolicy>({ queryKey: ['mon-ticket-policy', businessId], queryFn: () => monitoringApi.ticketPolicy(businessId).then((r) => r.data.data), retry: false });
   const scope: 'global' | 'business' = businessId ? 'business' : 'global';
@@ -629,7 +632,7 @@ function AutoTickets({ businessId, ok, fail }: Props) {
             <Button disabled={!draft || save.isPending} onClick={() => save.mutate()}>{`Save${reauthSuffix(ask)}`}</Button>
             {draft && <Button variant="ghost" onClick={() => setDraft(null)}>Discard changes</Button>}
             {current && (
-              <Button variant="ghost" disabled={remove.isPending} onClick={() => { if (window.confirm(businessId ? 'Remove this customer’s rule? The platform rule applies here again.' : 'Remove the platform rule?')) remove.mutate(); }}>
+              <Button variant="ghost" disabled={remove.isPending} onClick={async () => { if (await confirmAsk(businessId ? { title: 'Remove this customer’s rule?', description: 'The platform rule applies here again.', confirmLabel: 'Remove', destructive: true } : { title: 'Remove the platform rule?', description: 'Customers without their own rule are left with none.', confirmLabel: 'Remove', destructive: true })) remove.mutate(); }}>
                 {`Remove${reauthSuffix(ask)}`}
               </Button>
             )}

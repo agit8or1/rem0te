@@ -56,7 +56,7 @@ function ChartCard({ title, note, s, testId }: { title: string; note?: string; s
             {st ? <>latest <span className="font-semibold text-foreground">{st.last}%</span></> : 'no samples'}
           </span>
         </div>
-        {note && <p className="text-[11px] text-muted-foreground">{note}</p>}
+        {note && <p className="text-xs text-muted-foreground">{note}</p>}
       </CardHeader>
       <CardContent className="pb-4">
         <HistoryChart s={s} label={title} testId={`${testId}-chart`} />
@@ -162,13 +162,13 @@ export function DevicePerformanceTab({ endpointId, onOpenTab }: { endpointId: st
               </tbody>
             </table>
           </div>
-          <p className="mt-2 text-[11px] text-muted-foreground">
+          <p className="mt-2 text-xs text-muted-foreground">
             {d.gaps.length} gap{d.gaps.length === 1 ? '' : 's'} with no samples in this range. The mean of hourly means weights every reported hour equally.
           </p>
         </details>
       )}
 
-      <div className="space-y-1 text-[11px] text-muted-foreground">
+      <div className="space-y-1 text-xs text-muted-foreground">
         <p>
           Shaded stretches are gaps: no samples arrived, because the device was offline or its agent was not
           reporting. Nothing is drawn across them.

@@ -124,7 +124,7 @@ export function PublicAddressCard() {
                 </p>
               )}
               {here && here !== info.effective && (
-                <p className="text-xs text-amber-700 dark:text-amber-400">
+                <p className="text-xs text-status-warning">
                   You are viewing this page at <code className="font-mono">{here}</code>, which is not the address in use.
                 </p>
               )}
@@ -157,18 +157,18 @@ export function PublicAddressCard() {
             </form>
 
             {check && (
-              <div className={`flex items-start gap-2 rounded-md border p-3 text-xs ${check.sameServer ? 'border-green-300 dark:border-green-800' : 'border-amber-300 dark:border-amber-800'}`}>
+              <div className={`flex items-start gap-2 rounded-md border p-3 text-xs ${check.sameServer ? 'border-status-success-base/40' : 'border-status-warning-base/40'}`}>
                 {check.sameServer
-                  ? <CheckCircle2 className="h-4 w-4 shrink-0 text-green-600 dark:text-green-400" />
-                  : <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />}
+                  ? <CheckCircle2 className="h-4 w-4 shrink-0 text-status-success" />
+                  : <AlertTriangle className="h-4 w-4 shrink-0 text-status-warning" />}
                 <span><code className="font-mono">{check.address}</code>: {check.detail}</span>
               </div>
             )}
 
             {unverified && (
-              <div className="rounded-md border border-amber-300 dark:border-amber-800 p-3 space-y-2 text-xs">
+              <div className="rounded-md border border-status-warning-base/40 p-3 space-y-2 text-xs">
                 <p className="flex items-start gap-2">
-                  <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+                  <AlertTriangle className="h-4 w-4 shrink-0 text-status-warning" />
                   <span>
                     {unverified} The server could not confirm this address leads back to it. That is expected if DNS has not
                     switched yet, or if the server cannot reach its own public address from inside its network.

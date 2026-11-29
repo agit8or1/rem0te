@@ -31,9 +31,9 @@ import { confirmSentence, reauthSuffix, useAsks } from '@/lib/confirm-policy';
  * person to confirm it is them when backup.connection asks.
  */
 const STATE: Record<BackupCapabilityState, { label: string; cls: string }> = {
-  available: { label: 'Available', cls: 'border-emerald-500/50 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300' },
-  requires_setup: { label: 'Requires setup', cls: 'border-amber-500/50 bg-amber-500/10 text-amber-900 dark:text-amber-200' },
-  planned: { label: 'Planned', cls: 'border-sky-500/50 bg-sky-500/10 text-sky-900 dark:text-sky-200' },
+  available: { label: 'Available', cls: 'border-status-success-base/40 bg-status-success-soft text-status-success' },
+  requires_setup: { label: 'Requires setup', cls: 'border-status-warning-base/40 bg-status-warning-soft text-status-warning' },
+  planned: { label: 'Planned', cls: 'border-status-info-base/40 bg-status-info-soft text-status-info' },
   unsupported: { label: 'Unsupported', cls: 'border-muted-foreground/40 bg-muted text-muted-foreground' },
 };
 const when = (s: string | null | undefined) => (s ? new Date(s).toLocaleString() : 'never');
@@ -132,7 +132,7 @@ export default function BackupSettingsPage() {
         </select>
       </div>
 
-      {note && <div className={`rounded-md border p-3 text-sm ${note.ok ? 'border-emerald-300 bg-emerald-50 text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-100' : 'border-destructive/40 bg-destructive/10 text-status-critical'}`} data-testid="backup-settings-note">{note.text}</div>}
+      {note && <div className={`rounded-md border p-3 text-sm ${note.ok ? 'border-status-success-base/40 bg-status-success-soft text-status-success' : 'border-destructive/40 bg-destructive/10 text-status-critical'}`} data-testid="backup-settings-note">{note.text}</div>}
       {q.error ? <p className="text-sm text-destructive">{apiError(q.error).message}</p> : null}
       {q.isLoading && <p className="text-sm text-muted-foreground">Loading…</p>}
 
@@ -154,7 +154,7 @@ export default function BackupSettingsPage() {
                     </>
                   )}
                   {tokenNow && (
-                    <div className="space-y-2 rounded-md border border-amber-500/50 bg-amber-500/10 p-3" data-testid="backup-token-once">
+                    <div className="space-y-2 rounded-md border border-status-warning-base/40 bg-status-warning-soft p-3" data-testid="backup-token-once">
                       <p className="font-medium">Push token — shown once</p>
                       <Mono testId="backup-token-value">{reveal ? tokenNow : mask(st0r!.id, st0r!.pushTokenLast4)}</Mono>
                       <div className="flex flex-wrap gap-2">
@@ -170,7 +170,7 @@ export default function BackupSettingsPage() {
                   <div className="space-y-1">
                     <p className="text-xs text-muted-foreground">Push address (from Settings → General → Public address)</p>
                     <div className="flex min-w-0 items-start gap-2"><div className="min-w-0 flex-1"><Mono testId="backup-push-url">{d.setup.url}</Mono></div><CopyButton text={d.setup.url} label="Copy the push address" /></div>
-                    {d.setup.warning && <p className="text-xs text-amber-800 dark:text-amber-300" data-testid="backup-url-warning">{d.setup.warning}</p>}
+                    {d.setup.warning && <p className="text-xs text-status-warning" data-testid="backup-url-warning">{d.setup.warning}</p>}
                   </div>
                   <div className="space-y-1">
                     <p className="text-xs text-muted-foreground">Headers</p>
@@ -189,7 +189,7 @@ export default function BackupSettingsPage() {
                   {!(tokenNow && reveal) && <p className="text-xs text-muted-foreground">The token is masked. {tokenNow ? 'Reveal it above to copy a working command.' : 'It was shown once when it was made.'}</p>}
                   {st0r && (
                     <p className="text-xs" data-testid="backup-last-dryrun">
-                      Last test push: {st0r.lastDryRun ? <>{when(st0r.lastDryRun.at)} — {st0r.lastDryRun.valid ? <span className="text-emerald-700 dark:text-emerald-400">valid</span> : <span className="text-destructive">{st0r.lastDryRun.issues} problem(s)</span>}{st0r.lastDryRun.warnings ? `, ${st0r.lastDryRun.warnings} warning(s)` : ''}</> : 'none yet'}.
+                      Last test push: {st0r.lastDryRun ? <>{when(st0r.lastDryRun.at)} — {st0r.lastDryRun.valid ? <span className="text-status-success">valid</span> : <span className="text-destructive">{st0r.lastDryRun.issues} problem(s)</span>}{st0r.lastDryRun.warnings ? `, ${st0r.lastDryRun.warnings} warning(s)` : ''}</> : 'none yet'}.
                     </p>
                   )}
                 </Step>

@@ -204,7 +204,7 @@ export function RustdeskUpdates({
                         >
                           <Loader2 className="h-3 w-3 animate-spin" />
                           Queued to v{r.updateTargetVersion}
-                          {staleTarget(r) && <span className="text-amber-600 dark:text-amber-500">(v{latest} out)</span>}
+                          {staleTarget(r) && <span className="text-status-warning">(v{latest} out)</span>}
                           {r.updateSource === 'policy' ? (
                             <span className="text-muted-foreground" title="Queued by the customer's update policy: handed out only inside its update window. Click Update to send it now.">
                               · auto{r.updateHoldReason ? `, waiting: ${HOLD_LABEL[r.updateHoldReason] ?? r.updateHoldReason}` : ''}
@@ -220,7 +220,7 @@ export function RustdeskUpdates({
                           <CheckCircle2 className="h-3 w-3" /> Current
                         </span>
                       ) : r.upToDate === false ? (
-                        <span className="flex items-center gap-1 text-amber-600 dark:text-amber-500">
+                        <span className="flex items-center gap-1 text-status-warning">
                           <AlertCircle className="h-3 w-3" /> Outdated
                         </span>
                       ) : (
@@ -272,7 +272,7 @@ export function RustdeskUpdates({
           </div>
         )}
 
-        {!compact && <p className="text-[11px] text-muted-foreground">
+        {!compact && <p className="text-xs text-muted-foreground">
           Updates queued here are picked up on the device&apos;s next heartbeat (about 3 minutes) and
           applied by re-running the installer. An offline device applies it when it next checks
           in. A queued update clears itself once the device reports the target version, so a

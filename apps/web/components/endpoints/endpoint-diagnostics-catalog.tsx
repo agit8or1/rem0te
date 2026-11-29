@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { errorLine, OperationRef } from './workspace/tool-chrome';
 import { AUDIT_RESOURCE, deadlineText } from '@/lib/tool-ops';
+import { StatusBadge, type Tone } from '@/components/common/status-badge';
 
 /**
  * One-click read-only diagnostics (0.31).
@@ -123,34 +124,36 @@ const arr = (v: unknown) => (Array.isArray(v) ? (v as Record<string, unknown>[])
 // 0.93: the server's own words, then what to do (lib/tool-ops.ts TOOL_FIXES).
 const errText = (e: unknown, fallback: string) => errorLine(e, fallback);
 
+const RUN_TONE: Record<RunStatus, Tone> = { REQUESTED: 'pending', DELIVERED: 'info', RUNNING: 'info', COMPLETED: 'success', FAILED: 'critical', EXPIRED: 'warning' };
 function StatusPill({ status }: { status: RunStatus }) {
   const map: Record<RunStatus, { label: string; cls: string; icon: React.ReactNode }> = {
     REQUESTED: { label: 'Waiting for the device', cls: 'bg-muted text-muted-foreground', icon: <Clock className="h-3 w-3" /> },
-    DELIVERED: { label: 'Delivered', cls: 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-200', icon: <Loader2 className="h-3 w-3 animate-spin" /> },
-    RUNNING: { label: 'Running', cls: 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-200', icon: <Loader2 className="h-3 w-3 animate-spin" /> },
-    COMPLETED: { label: 'Completed', cls: 'bg-green-100 text-green-800 dark:bg-green-950 dark:text-green-200', icon: <CheckCircle2 className="h-3 w-3" /> },
-    FAILED: { label: 'Failed', cls: 'bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300', icon: <XCircle className="h-3 w-3" /> },
-    EXPIRED: { label: 'Expired', cls: 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-200', icon: <AlertTriangle className="h-3 w-3" /> },
+    DELIVERED: { label: 'Delivered', cls: 'bg-status-info-soft text-status-info', icon: <Loader2 className="h-3 w-3 animate-spin" /> },
+    RUNNING: { label: 'Running', cls: 'bg-status-info-soft text-status-info', icon: <Loader2 className="h-3 w-3 animate-spin" /> },
+    COMPLETED: { label: 'Completed', cls: 'bg-status-success-soft text-status-success', icon: <CheckCircle2 className="h-3 w-3" /> },
+    FAILED: { label: 'Failed', cls: 'bg-status-critical-soft text-status-critical', icon: <XCircle className="h-3 w-3" /> },
+    EXPIRED: { label: 'Expired', cls: 'bg-status-warning-soft text-status-warning', icon: <AlertTriangle className="h-3 w-3" /> },
   };
   const m = map[status];
-  return <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium ${m.cls}`}>{m.icon}{m.label}</span>;
+  return <StatusBadge tone={RUN_TONE[status]} icon={m.icon} label={m.label} />;
 }
 
 const HEALTH: Record<HealthState, { label: string; cls: string; icon: React.ReactNode }> = {
-  healthy: { label: 'Healthy', cls: 'bg-green-100 text-green-800 dark:bg-green-950 dark:text-green-200', icon: <CheckCircle2 className="h-3 w-3" /> },
-  warning: { label: 'Warning', cls: 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-200', icon: <AlertTriangle className="h-3 w-3" /> },
-  critical: { label: 'Critical', cls: 'bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300', icon: <XCircle className="h-3 w-3" /> },
+  healthy: { label: 'Healthy', cls: 'bg-status-success-soft text-status-success', icon: <CheckCircle2 className="h-3 w-3" /> },
+  warning: { label: 'Warning', cls: 'bg-status-warning-soft text-status-warning', icon: <AlertTriangle className="h-3 w-3" /> },
+  critical: { label: 'Critical', cls: 'bg-status-critical-soft text-status-critical', icon: <XCircle className="h-3 w-3" /> },
   // Unknown is grey with a question mark, never green: not knowing is not healthy.
   unknown: { label: 'Unknown', cls: 'bg-muted text-muted-foreground', icon: <HelpCircle className="h-3 w-3" /> },
-  unsupported: { label: 'Unsupported', cls: 'bg-slate-100 text-slate-700 dark:bg-slate-900 dark:text-slate-300', icon: <MinusCircle className="h-3 w-3" /> },
+  unsupported: { label: 'Unsupported', cls: 'bg-muted text-muted-foreground', icon: <MinusCircle className="h-3 w-3" /> },
 };
 
+const HEALTH_TONE: Record<HealthState, Tone> = { healthy: 'success', warning: 'warning', critical: 'critical', unknown: 'unknown', unsupported: 'neutral' };
 /** One health state. Anything the server did not name is drawn as Unknown. */
 function HealthPill({ state }: { state: HealthState | string }) {
   const known = Object.prototype.hasOwnProperty.call(HEALTH, state);
   const key = (known ? state : 'unknown') as HealthState;
   const m = HEALTH[key];
-  return <span data-health={key} className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium ${m.cls}`}>{m.icon}{m.label}</span>;
+  return <StatusBadge data-health={key} tone={HEALTH_TONE[key]} icon={m.icon} label={m.label} />;
 }
 
 function Findings({ interpretation }: { interpretation: Interpretation }) {
@@ -175,10 +178,10 @@ function Steps({ run }: { run: Run }) {
     ['Requested', run.requestedAt], ['Delivered', run.deliveredAt], ['Running', run.startedAt], [end, run.completedAt],
   ];
   return (
-    <ol className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-muted-foreground">
+    <ol className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
       {steps.map(([label, at], i) => (
         <li key={label} className="flex items-center gap-1">
-          <span className={`h-1.5 w-1.5 rounded-full ${at ? (i === 3 && run.status !== 'COMPLETED' ? 'bg-red-500' : 'bg-green-600') : 'bg-muted-foreground/30'}`} />
+          <span className={`h-1.5 w-1.5 rounded-full ${at ? (i === 3 && run.status !== 'COMPLETED' ? 'bg-status-critical-base' : 'bg-status-success-base') : 'bg-muted-foreground/30'}`} />
           <span className={at ? 'text-foreground' : ''}>{label}</span>
           {at && <span className="font-mono">{new Date(at).toLocaleTimeString()}</span>}
           {i < 3 && <span className="text-muted-foreground/50">›</span>}
@@ -215,7 +218,7 @@ function Result({ run }: { run: Run }) {
       return <Table head={['Drive', 'Label', 'File system', 'Size', 'Free', '% free']} rows={arr(r.disks).map((d) => {
         const pct = typeof d.percentFree === 'number' ? d.percentFree : null;
         return [s(d.drive), s(d.label), s(d.fsType), bytes(d.totalBytes), bytes(d.freeBytes),
-          pct === null ? '—' : <span className={pct < 10 ? 'text-red-600 font-medium' : pct < 20 ? 'text-amber-600' : ''}>{pct}%</span>];
+          pct === null ? '—' : <span className={pct < 10 ? 'text-status-critical font-medium' : pct < 20 ? 'text-status-warning' : ''}>{pct}%</span>];
       })} />;
     case 'service_health':
       return (
@@ -253,11 +256,11 @@ function Result({ run }: { run: Run }) {
       return (
         <div className="space-y-3">
           <p className="text-sm flex items-center gap-2">
-            {t.reachable ? <CheckCircle2 className="h-4 w-4 text-green-600" /> : <XCircle className="h-4 w-4 text-red-600" />}
+            {t.reachable ? <CheckCircle2 className="h-4 w-4 text-status-success" /> : <XCircle className="h-4 w-4 text-status-critical" />}
             {t.reachable ? `Reached ${s(t.host)}:${s(t.port)} in ${s(t.latencyMs)} ms` : `Could not reach ${s(t.host)}:${s(t.port)} — ${s(t.error)}`}
           </p>
           <Table head={['Adapter', 'Connection', 'State', 'IPv4', 'IPv6', 'Gateway']} rows={arr(r.adapters).map((a) => [
-            s(a.name), s(a.connectionId), <span key="s" className={a.up ? 'text-green-700 dark:text-green-400' : 'text-muted-foreground'}>{s(a.status)}</span>,
+            s(a.name), s(a.connectionId), <span key="s" className={a.up ? 'text-status-success' : 'text-muted-foreground'}>{s(a.status)}</span>,
             <span key="4" className="font-mono">{arr(a.ipv4).join(', ') || '—'}</span>, <span key="6" className="font-mono">{arr(a.ipv6).join(', ') || '—'}</span>, <span key="g" className="font-mono">{arr(a.gateway).join(', ') || '—'}</span>,
           ])} />
         </div>
@@ -268,7 +271,7 @@ function Result({ run }: { run: Run }) {
         <div className="space-y-2">
           <p className="text-xs text-muted-foreground">DNS servers: <span className="font-mono">{arr(r.resolvers).join(', ') || 'none reported'}</span>. Answers may come from the device&apos;s cache.</p>
           <Table head={['Name', 'Result', 'Addresses', 'Time']} rows={arr(r.lookups).map((l) => [
-            <span key="n" className="font-mono">{s(l.name)}</span>, l.ok ? <span key="r" className="text-green-700 dark:text-green-400">Resolved</span> : <span key="r" className="text-red-600">{s(l.error) === '—' ? 'Failed' : s(l.error)}</span>,
+            <span key="n" className="font-mono">{s(l.name)}</span>, l.ok ? <span key="r" className="text-status-success">Resolved</span> : <span key="r" className="text-status-critical">{s(l.error) === '—' ? 'Failed' : s(l.error)}</span>,
             <span key="a" className="font-mono">{arr(l.addresses).join(', ') || '—'}</span>, `${s(l.latencyMs)} ms`,
           ])} />
         </div>
@@ -333,7 +336,7 @@ function Result({ run }: { run: Run }) {
       return (
         <div className="space-y-2">
           <Table head={['Member', 'Kind', 'Source', '']} rows={arr(r.members).map((m) => [s(m.name), s(m.kind), s(m.source), m.builtinAdministrator ? 'Built-in Administrator' : ''])} />
-          {r.method ? <p className="text-[11px] text-muted-foreground">Read with {s(r.method)}.</p> : null}
+          {r.method ? <p className="text-xs text-muted-foreground">Read with {s(r.method)}.</p> : null}
         </div>
       );
     case 'dns_lookup': {
@@ -342,7 +345,7 @@ function Result({ run }: { run: Run }) {
         <div className="space-y-2">
           <Table head={['Name', 'Result', 'Addresses', 'Time']} rows={[[
             <span key="n" className="font-mono">{s(l.name)}</span>,
-            l.ok ? <span key="r" className="text-green-700 dark:text-green-400">Resolved</span> : <span key="r" className="text-red-600">{l.timedOut ? 'Timed out' : s(l.error) === '—' ? 'Failed' : s(l.error)}</span>,
+            l.ok ? <span key="r" className="text-status-success">Resolved</span> : <span key="r" className="text-status-critical">{l.timedOut ? 'Timed out' : s(l.error) === '—' ? 'Failed' : s(l.error)}</span>,
             <span key="a" className="font-mono">{arr(l.addresses).join(', ') || '—'}</span>, `${s(l.latencyMs)} ms`,
           ]]} />
           <p className="text-xs text-muted-foreground">DNS servers: <span className="font-mono">{arr(r.resolvers).join(', ') || 'none reported'}</span>. The answer may come from the device&apos;s cache.</p>
@@ -410,7 +413,7 @@ function RunDetail({ run, now, endpointId }: { run: Run; now: number; endpointId
       </div>
       <Steps run={run} />
       {run.status === 'REQUESTED' && <p className="text-xs text-muted-foreground" data-testid="diag-expiry">The device collects this on its next check-in, normally within three minutes. If it does not check in, the request {deadlineText(run.expiresAt, now, { future: 'expires', past: 'expired' }) ?? 'expires'}.</p>}
-      {run.error && <p className="text-xs text-red-600 dark:text-red-400">{run.error}</p>}
+      {run.error && <p className="text-xs text-status-critical">{run.error}</p>}
       {!run.automatic && <OperationRef id={run.id} resource={AUDIT_RESOURCE.device} resourceId={endpointId} action="ENDPOINT_DIAGNOSTIC_REQUESTED" label="Run" />}
       {run.status === 'COMPLETED' && run.resultOnTab && <p className="text-xs text-muted-foreground">The result is on the {TAB_NAME[run.key] ?? 'device'} tab.</p>}
       {run.status === 'COMPLETED' && !run.resultOnTab && (run.resultWithheld
@@ -421,7 +424,7 @@ function RunDetail({ run, now, endpointId }: { run: Run; now: number; endpointId
             <Result run={run} />
           </div>
         ))}
-      {run.truncated && <p className="text-[11px] text-amber-700 dark:text-amber-400">Some lists were shortened to fit the result size limit.</p>}
+      {run.truncated && <p className="text-xs text-status-warning">Some lists were shortened to fit the result size limit.</p>}
     </div>
   );
 }
@@ -446,24 +449,24 @@ function ParamForm({ item, form, onChange, error, disabled, onSubmit }: {
     <form className="space-y-1" data-diag-form={item.key} onSubmit={(e) => { e.preventDefault(); if (!disabled) onSubmit(); }}>
       <div className="flex flex-wrap items-end gap-2">
         {item.params === 'dns_lookup' ? (
-          <label htmlFor={id('name')} className="flex flex-col gap-0.5 text-[11px] text-muted-foreground">
+          <label htmlFor={id('name')} className="flex flex-col gap-0.5 text-xs text-muted-foreground">
             Name to resolve
             <input id={id('name')} data-diag-param="name" className={`${field} w-64`} maxLength={253} autoComplete="off" spellCheck={false}
               placeholder="intranet.example.com" value={form.name} onChange={(e) => onChange({ ...form, name: e.target.value })} />
           </label>
         ) : (
           <>
-            <label htmlFor={id('host')} className="flex flex-col gap-0.5 text-[11px] text-muted-foreground">
+            <label htmlFor={id('host')} className="flex flex-col gap-0.5 text-xs text-muted-foreground">
               Host
               <input id={id('host')} data-diag-param="host" className={`${field} w-56`} maxLength={253} autoComplete="off" spellCheck={false}
                 placeholder="fileserver.example.com" value={form.host} onChange={(e) => onChange({ ...form, host: e.target.value })} />
             </label>
-            <label htmlFor={id('port')} className="flex flex-col gap-0.5 text-[11px] text-muted-foreground">
+            <label htmlFor={id('port')} className="flex flex-col gap-0.5 text-xs text-muted-foreground">
               Port
               <input id={id('port')} data-diag-param="port" className={`${field} w-20`} inputMode="numeric" maxLength={5} autoComplete="off"
                 placeholder="445" value={form.port} onChange={(e) => onChange({ ...form, port: e.target.value })} />
             </label>
-            <label htmlFor={id('timeout')} className="flex flex-col gap-0.5 text-[11px] text-muted-foreground">
+            <label htmlFor={id('timeout')} className="flex flex-col gap-0.5 text-xs text-muted-foreground">
               Timeout
               <select id={id('timeout')} data-diag-param="timeoutSeconds" className="h-8 rounded-md border bg-background px-2 text-xs"
                 value={form.timeout} onChange={(e) => onChange({ ...form, timeout: Number(e.target.value) })}>
@@ -473,7 +476,7 @@ function ParamForm({ item, form, onChange, error, disabled, onSubmit }: {
           </>
         )}
       </div>
-      {error && <p className="text-[11px] text-red-600 dark:text-red-400" data-diag-param-error="">{error}</p>}
+      {error && <p className="text-xs text-status-critical" data-diag-param-error="">{error}</p>}
     </form>
   );
 }
@@ -486,10 +489,10 @@ function OsSupportRow({ os, focused }: { os: OsSupport; focused: boolean }) {
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-sm font-medium">{os.label}</span>
         <HealthPill state={os.state} />
-        <span className="text-[11px] text-muted-foreground">runs on the server</span>
+        <span className="text-xs text-muted-foreground">runs on the server</span>
       </div>
       <p className="text-xs">{os.detail}</p>
-      <p className="text-[11px] text-muted-foreground">
+      <p className="text-xs text-muted-foreground">
         {os.build ? `Build ${os.build}` : 'No build'}{os.channel ? ` · ${os.channel}` : ''}{os.endsOn ? ` · security updates until ${os.endsOn}` : ''}.
         {' '}From the device&apos;s last inventory{os.evidenceAt ? ` (${formatDate(os.evidenceAt)})` : ''} and a table kept on the server, last reviewed {os.tableReviewed}. Nothing is sent to the device.
       </p>
@@ -551,7 +554,7 @@ export function EndpointDiagnosticsCatalog({ endpointId, focusKey }: {
   const shown = (selected && history.find((r) => r.id === selected)) || null;
 
   if (catalog.isLoading) return <div className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />Loading diagnostics…</div>;
-  if (catalog.isError || !c) return <p className="text-sm text-red-600">{errText(catalog.error, 'Diagnostics are not available for this device.')}</p>;
+  if (catalog.isError || !c) return <p className="text-sm text-status-critical">{errText(catalog.error, 'Diagnostics are not available for this device.')}</p>;
 
   const blocked = !c.supported
     ? 'These diagnostics run on Windows devices with the standard agent.'
@@ -606,10 +609,10 @@ export function EndpointDiagnosticsCatalog({ endpointId, focusKey }: {
         <div className="min-w-0 space-y-1">
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-sm font-medium">{item.label}</span>
-            <span className="text-[11px] text-muted-foreground">takes {DURATION[item.duration]}</span>
-            {CAP_NEEDS[item.capability] && <span className="text-[11px] text-muted-foreground" title={item.capabilityReason}>{CAP_NEEDS[item.capability]}</span>}
+            <span className="text-xs text-muted-foreground">takes {DURATION[item.duration]}</span>
+            {CAP_NEEDS[item.capability] && <span className="text-xs text-muted-foreground" title={item.capabilityReason}>{CAP_NEEDS[item.capability]}</span>}
             {item.evidence === 'lab_windows_server' && (
-              <span data-lab-only="" className="inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-[10px] text-muted-foreground"
+              <span data-lab-only="" className="inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-xs text-muted-foreground"
                 title="This check has run for real only on GitHub's Windows Server runner (the lab), never on a Windows 10 or 11 desktop or a customer's device. Treat its reading as new.">
                 <FlaskConical className="h-3 w-3" />Tested only on GitHub&rsquo;s Windows Server runner
               </span>
@@ -617,7 +620,7 @@ export function EndpointDiagnosticsCatalog({ endpointId, focusKey }: {
           </div>
           <p className="text-xs text-muted-foreground">{item.description}</p>
           {item.needsNewerAgent && (
-            <p className="text-xs text-amber-700 dark:text-amber-400" data-diag-needs-newer="">
+            <p className="text-xs text-status-warning" data-diag-needs-newer="">
               Needs agent {item.minAgent ?? 'a newer release'} or later; this device reports {c.agentVersion ?? 'no version'}. Update the agent from the Agent card (a signed agent gets it with the next signed release).
             </p>
           )}
@@ -658,7 +661,7 @@ export function EndpointDiagnosticsCatalog({ endpointId, focusKey }: {
           </p>
         </CardHeader>
         <CardContent className="space-y-5">
-          {blocked && <p className="text-sm text-amber-700 dark:text-amber-400 flex items-center gap-2"><AlertTriangle className="h-4 w-4" />{blocked}</p>}
+          {blocked && <p className="text-sm text-status-warning flex items-center gap-2"><AlertTriangle className="h-4 w-4" />{blocked}</p>}
           {GROUPS.map((g) => {
             const items = listed.filter((i) => groupOf(i) === g.id);
             const os = g.id === 'security' ? c.osSupport ?? null : null;
@@ -668,7 +671,7 @@ export function EndpointDiagnosticsCatalog({ endpointId, focusKey }: {
                 <div className="flex flex-wrap items-end justify-between gap-2 border-b pb-2">
                   <div>
                     <h3 id={`diag-group-${g.id}`} className="text-sm font-semibold">{g.label}</h3>
-                    <p className="text-[11px] text-muted-foreground">{g.blurb}</p>
+                    <p className="text-xs text-muted-foreground">{g.blurb}</p>
                   </div>
                   {g.id === 'security' && security.length > 0 && (
                     <Button size="sm" variant="secondary" data-diag-run-all="security" disabled={!securityRunnable.length || !!batch || run.isPending}

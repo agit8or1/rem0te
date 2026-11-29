@@ -63,8 +63,8 @@ function errStatus(e: unknown): number | undefined {
 }
 
 const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-const TEMP_STYLE = 'bg-amber-100 text-amber-800 dark:bg-amber-900/60 dark:text-amber-200';
-const SCHED_STYLE = 'bg-sky-100 text-sky-800 dark:bg-sky-900/60 dark:text-sky-200';
+const TEMP_STYLE = 'bg-status-warning-soft text-status-warning';
+const SCHED_STYLE = 'bg-status-info-soft text-status-info';
 
 function personName(u: UserRef | null | undefined) {
   if (!u) return '—';
@@ -136,7 +136,7 @@ export default function TechnicianApprovalsPage() {
       <div className="p-6">
         <PageHeader title="Technician approvals" />
         <Card><CardContent className="flex items-start gap-2 p-6 text-sm">
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-status-warning" />
           You are working in {technician.businessName} as a technician. Approvals are decided by that customer&apos;s own Business Owner, from their own account.
         </CardContent></Card>
       </div>

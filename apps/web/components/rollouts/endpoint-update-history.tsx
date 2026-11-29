@@ -6,6 +6,7 @@ import { useQuery } from '@tanstack/react-query';
 import { rolloutsApi } from '@/lib/api-client';
 import { formatDate, cn } from '@/lib/utils';
 import { ChevronDown, ChevronRight } from 'lucide-react';
+import { StatusBadge, type Tone } from '@/components/common/status-badge';
 
 // ─── Shapes (apps/api/src/admin/update-rollout.service.ts) ──────────────────
 
@@ -34,28 +35,10 @@ export interface UpdateJob {
 
 const pill = 'inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium whitespace-nowrap';
 
-const ROLLOUT_STYLE: Record<RolloutStatus, string> = {
-  DRAFT: 'border-transparent bg-muted text-muted-foreground',
-  RUNNING: 'border-transparent bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-200',
-  PAUSED: 'border-transparent bg-yellow-100 text-yellow-800 dark:bg-yellow-950 dark:text-yellow-200',
-  COMPLETED: 'border-transparent bg-green-100 text-green-800 dark:bg-green-950 dark:text-green-200',
-  CANCELED: 'border-transparent bg-muted text-muted-foreground line-through',
-};
-
+const ROLLOUT_TONE: Record<RolloutStatus, Tone> = { DRAFT: 'neutral', RUNNING: 'info', PAUSED: 'pending', COMPLETED: 'success', CANCELED: 'neutral' };
 export function RolloutStatusBadge({ status }: { status: RolloutStatus }) {
-  return <span className={cn(pill, ROLLOUT_STYLE[status] ?? ROLLOUT_STYLE.DRAFT)}>{status.toLowerCase()}</span>;
+  return <StatusBadge tone={ROLLOUT_TONE[status] ?? 'neutral'} label={status.toLowerCase()} className={status === 'CANCELED' ? 'line-through' : undefined} />;
 }
-
-const JOB_STYLE: Record<JobStatus, string> = {
-  REQUESTED: 'border-transparent bg-muted text-muted-foreground',
-  DISPATCHED: 'border-transparent bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-200',
-  INSTALLING: 'border-transparent bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-200',
-  AWAITING_VERIFICATION: 'border-transparent bg-indigo-100 text-indigo-800 dark:bg-indigo-950 dark:text-indigo-200',
-  SUCCEEDED: 'border-transparent bg-green-100 text-green-800 dark:bg-green-950 dark:text-green-200',
-  FAILED: 'border-transparent bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-200',
-  CANCELED: 'border-transparent bg-muted text-muted-foreground',
-  SKIPPED: 'bg-transparent text-muted-foreground',
-};
 
 export const JOB_LABEL: Record<JobStatus, string> = {
   REQUESTED: 'Waiting',
@@ -68,8 +51,11 @@ export const JOB_LABEL: Record<JobStatus, string> = {
   SKIPPED: 'Skipped',
 };
 
+const JOB_TONE: Record<JobStatus, Tone> = {
+  REQUESTED: 'pending', DISPATCHED: 'info', INSTALLING: 'info', AWAITING_VERIFICATION: 'pending', SUCCEEDED: 'success', FAILED: 'critical', CANCELED: 'neutral', SKIPPED: 'neutral',
+};
 export function JobStatusBadge({ status }: { status: JobStatus }) {
-  return <span className={cn(pill, JOB_STYLE[status] ?? JOB_STYLE.REQUESTED)}>{JOB_LABEL[status] ?? status}</span>;
+  return <StatusBadge tone={JOB_TONE[status] ?? 'pending'} label={JOB_LABEL[status] ?? status} />;
 }
 
 /**
@@ -88,7 +74,7 @@ export function RegistrationNote({ job }: { job: Pick<UpdateJob, 'events' | 'sta
   const r = registrationOf(job);
   if (r === 'unavailable') {
     return (
-      <span className={cn(pill, 'border-yellow-300 bg-yellow-50 text-yellow-800 dark:border-yellow-800 dark:bg-yellow-950 dark:text-yellow-200')}
+      <span className={cn(pill, 'border-status-warning-base/40 bg-status-warning-soft text-status-warning')}
         title="The RustDesk server's presence check could not be queried, so registration was not independently verified.">
         registration not verified
       </span>

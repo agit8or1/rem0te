@@ -60,7 +60,7 @@ export default function TechnicianAccessPage() {
       ) : (
         <>
           {technician && (
-            <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+            <div className="rounded-md border border-status-warning-base/40 bg-status-warning-soft p-3 text-sm text-status-warning">
               You are working in {technician.businessName} as a technician. Switch back to your own account to change technician
               access; the server refuses changes made from a technician context.
             </div>

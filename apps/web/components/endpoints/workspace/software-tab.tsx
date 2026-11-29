@@ -134,7 +134,7 @@ function RefreshInventoryBanner({ endpointId, why }: { endpointId: string; why: 
     onError: () => toast({ title: 'Not requested', variant: 'destructive' }),
   });
   return (
-    <div className="rounded-md border border-yellow-300 bg-yellow-50 dark:border-yellow-800 dark:bg-yellow-950/40 p-2 text-xs flex flex-wrap items-center gap-2" data-testid="software-refresh-inventory" data-why={why}>
+    <div className="rounded-md border border-status-warning-base/40 bg-status-warning-soft p-2 text-xs flex flex-wrap items-center gap-2" data-testid="software-refresh-inventory" data-why={why}>
       <span className="min-w-0 flex-1">
         {why === 'no_keys'
           ? 'This inventory predates the 0.41 agent: it lists no uninstall keys, so nothing here can be uninstalled yet. Refresh it to see which programs can be.'
@@ -159,7 +159,7 @@ function UninstallCell({ p, canRemove, bannered, remove, uninstall, onClick }: {
 }) {
   if (!p || !canRemove) return null;
   const last = p.last ? (
-    <span className="block text-[10px] text-muted-foreground" title={formatDate(p.last.at)}>
+    <span className="block text-xs text-muted-foreground" title={formatDate(p.last.at)}>
       {(p.last.outcome ?? p.last.status).toLowerCase().replace(/_/g, ' ')}{p.last.reason ? ` (${p.last.reason.replace(/_/g, ' ')})` : ''} {ago(p.last.at)}
     </span>
   ) : null;
@@ -170,5 +170,5 @@ function UninstallCell({ p, canRemove, bannered, remove, uninstall, onClick }: {
   const code = p.removal.code ?? '';
   // Rows the banner already explains say nothing of their own.
   const label = p.removal.possible ? '' : NOT_OFFERED[code] ?? (bannered && ['no_key', 'old_collector', 'unknown'].includes(code) ? '' : 'refresh the inventory to check');
-  return <span className="text-[10px] text-muted-foreground" title={p.removal.reason ?? undefined} data-no-uninstall={code || 'unknown'}>{label}{last}</span>;
+  return <span className="text-xs text-muted-foreground" title={p.removal.reason ?? undefined} data-no-uninstall={code || 'unknown'}>{label}{last}</span>;
 }

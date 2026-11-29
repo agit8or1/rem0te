@@ -44,7 +44,7 @@ export function AccessReviewPanel({ review }: { review: AccessReview }) {
         <CardTitle className="text-sm">Who can connect to this device</CardTitle>
       </CardHeader>
       <CardContent className="space-y-4 text-sm">
-        <div className="flex gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100">
+        <div className="flex gap-2 rounded-md border border-status-warning-base/40 bg-status-warning-soft px-3 py-2 text-status-warning">
           <ShieldAlert className="h-4 w-4 mt-0.5 shrink-0" aria-hidden="true" />
           <p>{review.note}</p>
         </div>
@@ -89,7 +89,7 @@ export function AccessReviewPanel({ review }: { review: AccessReview }) {
                       )}
                     </td>
                     <td className="px-3 py-2 align-top text-xs space-y-0.5">
-                      {e.temporary && <Badge variant="warning" className="text-[10px]">Temporary</Badge>}
+                      {e.temporary && <Badge variant="warning" className="text-xs">Temporary</Badge>}
                       {e.startsAt && <p>From {formatDate(e.startsAt)}</p>}
                       {e.expiresAt && <p>Until {formatDate(e.expiresAt)}</p>}
                       {e.schedule && <p>{e.schedule}</p>}

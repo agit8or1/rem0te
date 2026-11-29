@@ -17,6 +17,7 @@ import { useToast } from '@/hooks/use-toast';
 import { formatDate } from '@/lib/utils';
 import { ScrollText, Search, Loader2, AlertTriangle, ChevronDown, ChevronRight } from 'lucide-react';
 import { EntryActions, NOT_CONFIGURED_AI, useAiStatus, useTicketStatus } from '@/components/endpoints/ai-ticket-actions';
+import { StatusBadge, type Tone } from '@/components/common/status-badge';
 
 /**
  * Reading a Windows event log off a managed computer.
@@ -83,16 +84,9 @@ interface CommandRow {
 
 function LevelBadge({ level, name }: { level: number | null; name: string | null }) {
   const label = name ?? (level !== null ? `Level ${level}` : 'Unknown');
-  const tone =
-    level === 1 ? 'bg-red-600 text-white'
-    : level === 2 ? 'bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300'
-    : level === 3 ? 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300'
-    : 'bg-muted text-muted-foreground';
-  return (
-    <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium ${tone}`}>
-      {label}
-    </span>
-  );
+  // Windows levels: 1 Critical, 2 Error, 3 Warning, 4 Information, 5 Verbose.
+  const tone: Tone = level === 1 || level === 2 ? 'critical' : level === 3 ? 'warning' : level === 4 ? 'info' : 'neutral';
+  return <StatusBadge tone={tone} label={label} className={level === 1 ? 'font-semibold' : undefined} />;
 }
 
 function EventRowView({ row, endpointId, commandId, index }: { row: EventRow; endpointId: string; commandId: string; index: number }) {
@@ -304,12 +298,12 @@ export function EndpointEventLog({
               ))}
             </div>
             {levels.length === 0 && (
-              <p className="text-[11px] text-muted-foreground">
+              <p className="text-xs text-muted-foreground">
                 No level selected — every level will be returned.
               </p>
             )}
             {securityNeedsInformation && (
-              <p className="text-[11px] text-amber-600">
+              <p className="text-xs text-status-warning">
                 Security audit entries are logged as Information. Without it selected,
                 this query will come back empty.
               </p>

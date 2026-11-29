@@ -123,6 +123,9 @@ for (const [theme, t] of [['light', light], ['dark', dark]]) {
   for (const st of ['info', 'success', 'warning', 'critical', 'pending', 'unknown']) {
     const r = ratio(t[`status-${st}`], t[`status-${st}-soft`]);
     check(r >= 4.5, `${theme}: --status-${st} on --status-${st}-soft is at least 4.5:1`, r.toFixed(2));
+    // 0.100: a tinted banner's secondary line is muted text on the tint.
+    const m = ratio(t['muted-foreground'], t[`status-${st}-soft`]);
+    check(m >= 4.5, `${theme}: --muted-foreground on --status-${st}-soft is at least 4.5:1`, m.toFixed(2));
     for (const bg of ['background', 'card', 'popover']) {
       const b = ratio(t[`status-${st}-base`], t[bg]);
       check(b >= 3, `${theme}: --status-${st}-base on --${bg} is at least 3:1 (non-text)`, b.toFixed(2));

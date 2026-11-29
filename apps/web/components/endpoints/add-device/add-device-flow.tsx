@@ -17,6 +17,7 @@ import { useMonitoringView } from '@/components/endpoints/workspace/use-device-d
 import { formatDate } from '@/lib/utils';
 import { connectivityLabel, connectivityOf } from '@/lib/connectivity';
 import { useAsks } from '@/lib/confirm-policy';
+import { useConfirm } from '@/components/providers/confirm-provider';
 
 /**
  * Add device (0.32): one guided flow instead of three entry points.
@@ -139,7 +140,7 @@ function StepCard({ n, title, done, active, description, children, testId }: {
     <Card data-testid={testId} data-step-state={done ? 'done' : active ? 'active' : 'pending'} className={active || done ? '' : 'border-dashed bg-muted/40'}>
       <CardHeader className="pb-3">
         <CardTitle className="flex items-center gap-2 text-base">
-          {done ? <CheckCircle2 className="h-5 w-5 text-green-600" aria-label="done" /> : <Circle className={`h-5 w-5 ${active ? 'text-primary' : 'text-muted-foreground'}`} aria-hidden />}
+          {done ? <CheckCircle2 className="h-5 w-5 text-status-success" aria-label="done" /> : <Circle className={`h-5 w-5 ${active ? 'text-primary' : 'text-muted-foreground'}`} aria-hidden />}
           <span>{n}. {title}</span>
         </CardTitle>
         {description && <CardDescription>{description}</CardDescription>}
@@ -212,7 +213,7 @@ function CopyLine({ text, label }: { text: string; label: string }) {
 function HealthRow({ ok, waiting, label, detail, testId }: { ok: boolean; waiting?: boolean; label: string; detail: string; testId: string }) {
   return (
     <li className="flex items-start gap-2" data-testid={testId} data-ok={ok ? 'true' : 'false'}>
-      {ok ? <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-green-600" />
+      {ok ? <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-status-success" />
         : waiting ? <Loader2 className="mt-0.5 h-4 w-4 shrink-0 animate-spin text-muted-foreground" />
           : <Circle className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />}
       <span><strong className="font-medium">{label}</strong> <span className="text-muted-foreground">— {detail}</span></span>
@@ -221,6 +222,7 @@ function HealthRow({ ok, waiting, label, detail, testId }: { ok: boolean; waitin
 }
 
 export function AddDeviceFlow() {
+  const confirmAsk = useConfirm();
   const qc = useQueryClient();
   const { user, can, isPlatformAdmin, businessId: ownBusinessId } = usePermissions();
 
@@ -388,7 +390,7 @@ export function AddDeviceFlow() {
   return (
     <div className="space-y-4" data-testid="add-device-flow">
       {endpointId && (
-        <div className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm space-y-1" data-testid="reinstall-banner">
+        <div className="rounded-md border border-status-warning-base/40 bg-status-warning-soft p-3 text-sm space-y-1" data-testid="reinstall-banner">
           <p className="font-medium">Reinstalling the agent on {existing.data?.name ?? 'an existing device'}</p>
           <p>
             The link below is made for this one device. Download and run it on that device only, as an administrator.
@@ -477,7 +479,7 @@ export function AddDeviceFlow() {
               ))}
             </div>
             {create.error && (apiError(create.error).code === 'STEP_UP_REQUIRED' ? (
-              <p className="text-sm text-amber-700 dark:text-amber-400" data-testid="create-stepup-cancelled">
+              <p className="text-sm text-status-warning" data-testid="create-stepup-cancelled">
                 No link was made: making one needs you to confirm it&apos;s you. Your choices are kept — press the button again when ready.
               </p>
             ) : (
@@ -583,7 +585,7 @@ export function AddDeviceFlow() {
             {revoke.error && <p className="text-destructive">{apiError(revoke.error).message}</p>}
             {status.state === 'waiting' && can(CAP.COMPUTERS_REMOVE) && (
               <Button size="sm" variant="outline" disabled={revoke.isPending}
-                onClick={() => { if (window.confirm('Revoke this link? Any device that has not yet run it will be refused.')) revoke.mutate(); }}>
+                onClick={async () => { if (await confirmAsk({ title: 'Revoke this link?', description: 'Any device that has not yet run it will be refused.', confirmLabel: 'Revoke', destructive: true })) revoke.mutate(); }}>
                 Revoke this link
               </Button>
             )}

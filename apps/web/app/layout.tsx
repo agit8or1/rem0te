@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import './globals.css';
 import { QueryProvider } from '@/components/providers/query-provider';
 import { Toaster } from '@/components/ui/toaster';
+import { ConfirmProvider } from '@/components/providers/confirm-provider';
 import { ThemeProvider } from '@/lib/theme-provider';
 import { HydrationMarker } from '@/components/providers/hydration-marker';
 
@@ -27,7 +28,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body>
         <ThemeProvider>
           <QueryProvider>
-            {children}
+            <ConfirmProvider>{children}</ConfirmProvider>
             <Toaster />
             <HydrationMarker />
           </QueryProvider>

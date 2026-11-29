@@ -25,10 +25,10 @@ import { RenameDevice } from './device-naming';
 type Tone = 'critical' | 'warning' | 'info' | 'ok' | 'muted';
 
 const TONE: Record<Tone, string> = {
-  critical: 'border-red-300 bg-red-50 text-red-900 hover:bg-red-100 dark:border-red-900 dark:bg-red-950/60 dark:text-red-100 dark:hover:bg-red-950',
-  warning: 'border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-100 dark:hover:bg-amber-950',
-  info: 'border-sky-200 bg-sky-50 text-sky-900 hover:bg-sky-100 dark:border-sky-900 dark:bg-sky-950/60 dark:text-sky-100 dark:hover:bg-sky-950',
-  ok: 'border-green-200 bg-green-50 text-green-900 hover:bg-green-100 dark:border-green-900 dark:bg-green-950/50 dark:text-green-100 dark:hover:bg-green-950',
+  critical: 'border-status-critical-base/40 bg-status-critical-soft text-status-critical hover:bg-status-critical-soft/80',
+  warning: 'border-status-warning-base/40 bg-status-warning-soft text-status-warning hover:bg-status-warning-soft/80',
+  info: 'border-status-info-base/40 bg-status-info-soft text-status-info hover:bg-status-info-soft/80',
+  ok: 'border-status-success-base/40 bg-status-success-soft text-status-success hover:bg-status-success-soft/80',
   muted: 'border-border bg-muted/40 text-muted-foreground hover:bg-muted',
 };
 
@@ -192,7 +192,7 @@ export function DeviceHeader({
             <dd className="text-foreground" title={lastSeen ? formatDate(lastSeen) : undefined}>
               {ago(lastSeen)}
               {lastSeenStale && status.tone !== 'offline' && (
-                <span className="ml-1.5 rounded border border-amber-300 bg-amber-50 px-1 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100">stale</span>
+                <span className="ml-1.5 rounded border border-status-warning-base/40 bg-status-warning-soft px-1 text-xs text-status-warning">stale</span>
               )}
             </dd>
           </div>

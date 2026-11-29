@@ -140,11 +140,11 @@ export function SecurityFeaturesTab() {
                               {f.prerequisites.length > 0 && <p><span className="text-muted-foreground">Needs: </span>{f.prerequisites.join(' · ')}</p>}
                               {f.effective?.detail && <p><span className="text-muted-foreground">Effective: </span>{f.effective.detail}</p>}
                               {f.gap && (
-                                <p className="rounded border border-amber-300 bg-amber-50 p-1.5 text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+                                <p className="rounded border border-status-warning-base/40 bg-status-warning-soft p-1.5 text-status-warning">
                                   <span className="font-medium">Limitation: </span>{f.gap}
                                 </p>
                               )}
-                              {f.evidence.length > 0 && <p className="font-mono text-[11px] text-muted-foreground">Evidence: {f.evidence.join(' · ')}</p>}
+                              {f.evidence.length > 0 && <p className="font-mono text-xs text-muted-foreground">Evidence: {f.evidence.join(' · ')}</p>}
                             </td>
                           </tr>
                         )}

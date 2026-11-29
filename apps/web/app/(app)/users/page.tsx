@@ -27,6 +27,7 @@ import {
 import { useToast } from '@/hooks/use-toast';
 import { usePermissions } from '@/lib/auth';
 import { cn, formatDate } from '@/lib/utils';
+import { useConfirm } from '@/components/providers/confirm-provider';
 
 interface Membership {
   id: string;
@@ -49,8 +50,8 @@ interface CapabilityGroup {
 }
 
 const LEVEL_STYLE: Record<string, string> = {
-  'Platform Admin': 'bg-purple-100 text-purple-800 dark:bg-purple-900 dark:text-purple-200',
-  'Business Owner': 'bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200',
+  'Platform Admin': 'bg-status-pending-soft text-status-pending',
+  'Business Owner': 'bg-status-info-soft text-status-info',
   'Business User': 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300',
 };
 
@@ -59,6 +60,7 @@ function fullName(u: { firstName: string; lastName: string; email: string }) {
 }
 
 export default function UsersPage() {
+  const confirmAsk = useConfirm();
   const qc = useQueryClient();
   const { toast } = useToast();
   const { isPlatformAdmin, isBusinessOwner, businessId, businessName, user: me } = usePermissions();
@@ -315,8 +317,8 @@ export default function UsersPage() {
                             )}
                             <DropdownMenuItem
                               className="text-destructive"
-                              onClick={() => {
-                                if (confirm(`Remove ${fullName(m.user)}?`)) remove.mutate(m.user.id);
+                              onClick={async () => {
+                                if (await confirmAsk({ title: `Remove ${fullName(m.user)}?`, description: 'They can no longer sign in to this customer.', confirmLabel: 'Remove', destructive: true })) remove.mutate(m.user.id);
                               }}
                             >
                               <Trash2 className="mr-2 h-4 w-4" /> Remove

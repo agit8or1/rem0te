@@ -245,7 +245,7 @@ export default function RolloutDetailPage() {
       />
 
       {r.status === 'PAUSED' && r.pausedReason && (
-        <div className="flex items-start gap-2 rounded-md border border-yellow-300 bg-yellow-50 px-3 py-2 text-sm text-yellow-900 dark:border-yellow-800 dark:bg-yellow-950 dark:text-yellow-200">
+        <div className="flex items-start gap-2 rounded-md border border-status-warning-base/40 bg-status-warning-soft px-3 py-2 text-sm text-status-warning">
           <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
           <span>{r.pausedReason}. {active > 0 && `${active} job(s) already dispatched are still being tracked and can still finish or time out.`}</span>
         </div>
@@ -275,7 +275,7 @@ export default function RolloutDetailPage() {
               {r.jobs.length === 0 && <span className="text-sm text-muted-foreground">No jobs.</span>}
             </div>
             {unverified > 0 && (
-              <p className="text-xs text-yellow-800 dark:text-yellow-300">
+              <p className="text-xs text-status-warning">
                 {unverified} succeeded job(s) were verified by version and authenticated heartbeat only: the RustDesk server&apos;s
                 presence check was unavailable, so registration was not independently verified.
               </p>

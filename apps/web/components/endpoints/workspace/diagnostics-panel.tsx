@@ -54,19 +54,19 @@ interface DiagnosticsResult {
 const CHECK_STYLE: Record<CheckStatus, { label: string; icon: React.ElementType; className: string }> = {
   pass: {
     label: 'Pass', icon: CheckCircle2,
-    className: 'bg-green-100 text-green-800 border-green-200 dark:bg-green-900 dark:text-green-100 dark:border-green-800',
+    className: 'bg-status-success-soft text-status-success border-status-success-base/40',
   },
   fail: {
     label: 'Fail', icon: XCircle,
-    className: 'bg-red-100 text-red-800 border-red-200 dark:bg-red-900 dark:text-red-100 dark:border-red-800',
+    className: 'bg-status-critical-soft text-status-critical border-status-critical-base/40',
   },
   warn: {
     label: 'Warning', icon: AlertTriangle,
-    className: 'bg-amber-100 text-amber-800 border-amber-200 dark:bg-amber-900 dark:text-amber-100 dark:border-amber-800',
+    className: 'bg-status-warning-soft text-status-warning border-status-warning-base/40',
   },
   stale: {
     label: 'Out of date', icon: Clock,
-    className: 'bg-orange-50 text-orange-800 border-orange-200 dark:bg-orange-950 dark:text-orange-200 dark:border-orange-900',
+    className: 'bg-status-warning-soft text-status-warning border-status-warning-base/40',
   },
   unavailable: {
     label: 'Unknown', icon: HelpCircle,
@@ -74,7 +74,7 @@ const CHECK_STYLE: Record<CheckStatus, { label: string; icon: React.ElementType;
   },
   info: {
     label: 'Info', icon: Info,
-    className: 'bg-sky-50 text-sky-800 border-sky-200 dark:bg-sky-950 dark:text-sky-200 dark:border-sky-900',
+    className: 'bg-status-info-soft text-status-info border-status-info-base/40',
   },
 };
 

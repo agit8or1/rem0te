@@ -159,9 +159,9 @@ export default function QuickConnectLandingPage() {
             )}
           </div>
 
-          <div className="mt-6 flex gap-3 rounded-md border border-amber-300 bg-amber-50 p-4 dark:border-amber-800 dark:bg-amber-950/40">
-            <Lock className="mt-0.5 h-4 w-4 shrink-0 text-amber-700 dark:text-amber-400" />
-            <p className="text-sm text-amber-900 dark:text-amber-200">
+          <div className="mt-6 flex gap-3 rounded-md border border-status-warning-base/40 bg-status-warning-soft p-4">
+            <Lock className="mt-0.5 h-4 w-4 shrink-0 text-status-warning" />
+            <p className="text-sm text-status-warning">
               Only share your ID and password with someone you trust and are expecting support from.
               Anyone with those two values can connect to this computer until you close the
               application.

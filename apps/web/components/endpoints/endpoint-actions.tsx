@@ -278,7 +278,7 @@ export function EndpointActions({ endpointId, isOnline, unavailableReason, agent
               {direct.map((a) => (
                 <Button key={a.id} size="sm" variant={a.id === action.id ? 'default' : 'outline'} role="radio" aria-checked={a.id === action.id}
                   onClick={() => pick(a.id)} data-testid={`pick-${a.id}`}>
-                  {a.title}{!supported(a) && <span className="ml-1 text-[10px] opacity-70">(not on this agent)</span>}
+                  {a.title}{!supported(a) && <span className="ml-1 text-xs opacity-70">(not on this agent)</span>}
                 </Button>
               ))}
             </div>
@@ -286,9 +286,9 @@ export function EndpointActions({ endpointId, isOnline, unavailableReason, agent
           <CardContent className="space-y-3 text-sm">
             <p className="font-medium">{action.title}</p>
             <p className="text-muted-foreground">{action.description}</p>
-            <div className="rounded-md border border-yellow-300 bg-yellow-50 dark:border-yellow-800 dark:bg-yellow-950/40 p-3 space-y-1">
+            <div className="rounded-md border border-status-warning-base/40 bg-status-warning-soft p-3 space-y-1">
               {action.warnings.map((w) => (
-                <p key={w} className="flex gap-2 text-xs"><AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5 text-yellow-600" />{w}</p>
+                <p key={w} className="flex gap-2 text-xs"><AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5 text-status-warning" />{w}</p>
               ))}
             </div>
             <p className="text-xs text-muted-foreground">
@@ -461,7 +461,7 @@ function JobRow({ job: j, titles, onCancel, onChanged }: { job: Job; titles: Rec
                 {LOG_LABEL[l.source] ?? l.source}
                 <span className="text-muted-foreground"> · {l.text.length.toLocaleString()} characters{l.truncated ? ', shortened' : ''}{l.note ? ` · ${l.note}` : ''}</span>
               </summary>
-              {l.text ? <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-all border-t bg-muted/30 p-2 text-[11px] leading-snug">{l.text}</pre> : null}
+              {l.text ? <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-all border-t bg-muted/30 p-2 text-xs leading-snug">{l.text}</pre> : null}
             </details>
           ))}
         </div>
@@ -473,7 +473,7 @@ function JobRow({ job: j, titles, onCancel, onChanged }: { job: Job; titles: Rec
         </ul>
       ) : null}
       {j.action.rollback && j.action.repeat && <NoteView note={{ rollback: j.action.rollback, repeat: j.action.repeat }} titles={titles} testId="job-note" compact />}
-      <p className="text-[11px] text-muted-foreground font-mono break-all">plan {j.digest}</p>
+      <p className="text-xs text-muted-foreground font-mono break-all">plan {j.digest}</p>
       {uncertain && (
         <div className="rounded-md border border-destructive/40 p-2 space-y-2">
           <p className="text-xs">{rec.text}</p>
@@ -500,7 +500,7 @@ function ScriptOutputView({ out }: { out: ScriptOutput | { pruned: true } | null
       <summary className="cursor-pointer px-2 py-1 text-xs">
         {label}<span className="text-muted-foreground"> · {bytes.toLocaleString()} bytes{truncated ? ', first 64 KB kept' : ''}</span>
       </summary>
-      {text ? <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-all border-t bg-muted/30 p-2 text-[11px] leading-snug">{text}</pre> : <p className="border-t p-2 text-xs text-muted-foreground">Empty.</p>}
+      {text ? <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-all border-t bg-muted/30 p-2 text-xs leading-snug">{text}</pre> : <p className="border-t p-2 text-xs text-muted-foreground">Empty.</p>}
     </details>
   );
   return (
@@ -540,7 +540,7 @@ function ServiceNow({ endpointId, service, onState }: { endpointId: string; serv
   const row = list.find((v) => typeof v.name === 'string' && v.name.toLowerCase() === service.toLowerCase()) ?? null;
   const state = row?.state ?? null;
   useEffect(() => { onState(state); }, [state, onState]);
-  const tone = state === 'Running' ? 'text-emerald-700 dark:text-emerald-400' : state ? 'text-amber-700 dark:text-amber-400' : 'text-muted-foreground';
+  const tone = state === 'Running' ? 'text-status-success' : state ? 'text-status-warning' : 'text-muted-foreground';
   return (
     <div className="flex flex-wrap items-center gap-2 rounded-md border p-2 text-xs" data-testid="action-service-state" data-state={state ?? 'unknown'}>
       <span>

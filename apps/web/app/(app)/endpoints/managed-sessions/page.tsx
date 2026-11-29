@@ -71,7 +71,7 @@ export default function ManagedSessionsPage() {
             </p>
           ) : (
             <>
-              <p className="rounded-md border border-sky-500/40 bg-sky-500/5 px-3 py-2 text-xs" data-testid="msa-sessions-evidence">
+              <p className="rounded-md border border-status-info-base/40 bg-status-info-soft px-3 py-2 text-xs" data-testid="msa-sessions-evidence">
                 Managed Secure Access has run only in the Windows lab (Windows Server, as SYSTEM): never on a Windows 10 or 11 desktop or on the fleet.
                 A session shown as Launched has had its one-time password handed over; Connected means the device&apos;s agent saw RustDesk accept a connection.
               </p>

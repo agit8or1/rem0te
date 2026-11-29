@@ -186,7 +186,7 @@ export default function MobileDevicesPage() {
                         <div className="min-w-0 flex-[2] basis-64 space-y-1">
                           <div className="flex flex-wrap items-center gap-1.5">
                             <ComplianceBadge state={d.complianceState} label={d.complianceLabel} />
-                            <span className="rounded-full border px-2 py-0.5 text-[11px]" data-ownership={d.ownership}>{d.ownershipLabel}</span>
+                            <span className="rounded-full border px-2 py-0.5 text-xs" data-ownership={d.ownership}>{d.ownershipLabel}</span>
                           </div>
                           {d.complianceReason && <p className="text-muted-foreground break-words">{d.complianceReason}</p>}
                           <p className="text-muted-foreground">Last check-in {d.lastCheckInAt ? formatDate(d.lastCheckInAt) : 'unknown'}</p>

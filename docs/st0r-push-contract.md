@@ -112,7 +112,7 @@ silently dropped.
 
 | Field | Type | Required | Meaning |
 |---|---|---|---|
-| `externalId` | string, `^[A-Za-z0-9._:-]{1,128}$` | yes | St0r's own stable id for the asset. The same id in a later push updates the same asset. Unique within one push. |
+| `externalId` | string, `^[A-Za-z0-9._:-]{1,132}$` | yes | St0r's own stable id for the asset. The same id in a later push updates the same asset. Unique within one push. |
 | `name` | string, 1–200 characters | yes | What people see. Letters (including Latin accents), digits, space and `. , : ; ( ) / & + ' # _ @ -` only. |
 | `type` | `computer` `server` `virtual_machine` `database` `files` `mailbox` `other` | yes | What is protected. |
 | `computer` | object | no | Which Rem0te computer this is, if St0r knows. See [Linking to computers](#linking-to-computers). |
@@ -126,7 +126,7 @@ silently dropped.
 
 | Field | Type | Required | Meaning |
 |---|---|---|---|
-| `externalId` | string, `^[A-Za-z0-9._:-]{1,128}$` | yes | St0r's id for the job. Unique within the asset's `jobs`. |
+| `externalId` | string, `^[A-Za-z0-9._:-]{1,132}$` | yes | St0r's id for the job. Unique within the asset's `jobs`. |
 | `startedAt` | date-time | yes | When the job started. |
 | `finishedAt` | date-time or `null` | no | When it finished. Absent or `null` while `running`; a running job with `finishedAt` is refused. |
 | `completion` | `running` `succeeded` `partial` `failed` `cancelled` `unknown` | yes | **Completion only**: did the job finish, and how. It says nothing about integrity or restore. |
@@ -142,7 +142,7 @@ job's restore was verified, from drills.
 
 | Field | Type | Required | Meaning |
 |---|---|---|---|
-| `externalId` | string, `^[A-Za-z0-9._:-]{1,128}$` | yes | St0r's id for the point. Drills name it. Unique within the asset's `recoveryPoints`. |
+| `externalId` | string, `^[A-Za-z0-9._:-]{1,132}$` | yes | St0r's id for the point. Drills name it. Unique within the asset's `recoveryPoints`. |
 | `pointAt` | date-time | yes | The moment the point restores to. RPO is measured from the newest one. |
 | `location` | `local` `offsite` `cloud` `unknown` | no (default `unknown`) | Where it is kept. |
 | `jobExternalId` | string or `null` | no | The job that made it. **Needed for a drill of this point to verify that job.** It may name a job in this push or one sent earlier. |
@@ -151,8 +151,8 @@ job's restore was verified, from drills.
 
 | Field | Type | Required | Meaning |
 |---|---|---|---|
-| `externalId` | string, `^[A-Za-z0-9._:-]{1,128}$` | yes | St0r's id for the drill. Unique within the asset's `drills`. |
-| `recoveryPointExternalId` | string, `^[A-Za-z0-9._:-]{1,128}$` | **yes** | **The recovery point this drill restored.** A drill without it is refused. If it names a point Rem0te does not hold (in this push or an earlier one), the drill is kept and shown, but verifies nothing. |
+| `externalId` | string, `^[A-Za-z0-9._:-]{1,132}$` | yes | St0r's id for the drill. Unique within the asset's `drills`. |
+| `recoveryPointExternalId` | string, `^[A-Za-z0-9._:-]{1,132}$` | **yes** | **The recovery point this drill restored.** A drill without it is refused. If it names a point Rem0te does not hold (in this push or an earlier one), the drill is kept and shown, but verifies nothing. |
 | `recoveryPointAt` | date-time or `null` | no | The restored point's time, for a point St0r does not send. Ignored when the named point is stored. |
 | `target` | `isolated_vm` `isolated_path` `sandbox` `other` | yes | Where it was restored. A drill restores somewhere isolated, never over production. |
 | `scope` | `file` `volume` `full_image` `application` | yes | What was restored. |

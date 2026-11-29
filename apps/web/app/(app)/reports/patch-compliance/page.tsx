@@ -83,7 +83,7 @@ export default function PatchCompliancePage() {
                   rows={data!.devices.map((d) => [
                     <Link key="d" href={`/endpoints/${d.device.id}?tab=patches`} className="font-medium hover:underline">{d.device.name}</Link>,
                     where(d.business, d.site),
-                    <span key="s" className={d.state === 'needs_updates' ? 'text-amber-600 dark:text-amber-400' : 'text-muted-foreground'}>{STATE[d.state] ?? d.state}{d.state === 'no_scan' && !d.windows ? ' (not Windows)' : ''}</span>,
+                    <span key="s" className={d.state === 'needs_updates' ? 'text-status-warning' : 'text-muted-foreground'}>{STATE[d.state] ?? d.state}{d.state === 'no_scan' && !d.windows ? ' (not Windows)' : ''}</span>,
                     SOURCE[d.source] ?? d.source,
                     d.scanAt ? ago(d.scanAt) : '—',
                     d.pendingCount ?? '—',

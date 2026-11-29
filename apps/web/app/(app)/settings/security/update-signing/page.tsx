@@ -89,7 +89,7 @@ export default function UpdateSigningPage() {
       {isLoading && <p className="text-sm text-muted-foreground">Loading…</p>}
       {error && <p className="text-sm text-destructive">{apiError(error).message}</p>}
       {notice && (
-        <div className={`rounded-md border p-3 text-sm ${notice.ok ? 'border-emerald-300 bg-emerald-50 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-100' : 'border-destructive/40 bg-destructive/10 text-status-critical'}`}>{notice.text}</div>
+        <div className={`rounded-md border p-3 text-sm ${notice.ok ? 'border-status-success-base/40 bg-status-success-soft text-status-success' : 'border-destructive/40 bg-destructive/10 text-status-critical'}`}>{notice.text}</div>
       )}
 
       {data && (
@@ -121,7 +121,7 @@ export default function UpdateSigningPage() {
                   {m.warnings.length > 0 && (
                     <ul className="space-y-1">
                       {m.warnings.map((w) => (
-                        <li key={w} className="flex items-start gap-2 text-amber-700 dark:text-amber-300"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />{w}</li>
+                        <li key={w} className="flex items-start gap-2 text-status-warning"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />{w}</li>
                       ))}
                     </ul>
                   )}
@@ -180,8 +180,8 @@ export default function UpdateSigningPage() {
             <CardHeader><CardTitle className="text-sm">Windows agents</CardTitle></CardHeader>
             <CardContent className="space-y-3 text-sm">
               <div className="flex flex-wrap gap-4">
-                <span className="flex items-center gap-1"><CheckCircle2 className="h-4 w-4 text-emerald-600" />{inv?.counts.signed ?? 0} signed</span>
-                <span className="flex items-center gap-1"><AlertTriangle className="h-4 w-4 text-amber-600" />{inv?.counts.legacy ?? 0} legacy</span>
+                <span className="flex items-center gap-1"><CheckCircle2 className="h-4 w-4 text-status-success" />{inv?.counts.signed ?? 0} signed</span>
+                <span className="flex items-center gap-1"><AlertTriangle className="h-4 w-4 text-status-warning" />{inv?.counts.legacy ?? 0} legacy</span>
                 {!!inv?.counts.signedBehindRoot && <span>{inv.counts.signedBehindRoot} signed but behind root v{inv.currentRootVersion}</span>}
               </div>
               <p className="text-xs text-muted-foreground">

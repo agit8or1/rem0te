@@ -199,8 +199,8 @@ function RunForm({ r }: { r: Readiness }) {
 
   return (
     <div className="space-y-3 border-t pt-3" data-script-run-form>
-      <div className="rounded-md border border-yellow-300 bg-yellow-50 dark:border-yellow-800 dark:bg-yellow-950/40 p-3 space-y-1">
-        {r.warnings.map((w) => <p key={w} className="flex gap-2 text-xs"><AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5 text-yellow-600" />{w}</p>)}
+      <div className="rounded-md border border-status-warning-base/40 bg-status-warning-soft p-3 space-y-1">
+        {r.warnings.map((w) => <p key={w} className="flex gap-2 text-xs"><AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5 text-status-warning" />{w}</p>)}
       </div>
 
       <div className="space-y-1">

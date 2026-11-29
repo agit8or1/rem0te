@@ -71,12 +71,12 @@ export const MSA_NOTE = 'Readiness only — Managed Secure Access is not availab
 export const MSA_FLEET_NOTE = 'Readiness only — Managed Secure Access is not available yet; nothing has changed on any device.';
 
 const TONE: Record<MsaState, string> = {
-  compatible: 'border-emerald-600/40 text-emerald-800 dark:text-emerald-300',
-  upgrade_available: 'border-amber-600/40 text-amber-800 dark:text-amber-300',
+  compatible: 'border-status-success-base/40 text-status-success',
+  upgrade_available: 'border-status-warning-base/40 text-status-warning',
   unsupported: 'border-muted-foreground/40 text-muted-foreground',
   unknown: 'border-muted-foreground/40 text-muted-foreground',
-  managed: 'border-sky-600/40 text-sky-800 dark:text-sky-300',
-  managed_verified: 'border-emerald-600/40 text-emerald-800 dark:text-emerald-300',
+  managed: 'border-status-info-base/40 text-status-info',
+  managed_verified: 'border-status-success-base/40 text-status-success',
   enforcement_failure: 'border-destructive/50 text-destructive',
 };
 
@@ -86,7 +86,7 @@ export function MsaStateBadge({ state, label, testId }: { state: MsaState; label
 
 export function MsaNote({ text = MSA_NOTE, testId }: { text?: string; testId?: string }) {
   return (
-    <div className="flex gap-2 rounded-md border border-sky-500/40 bg-sky-500/5 px-3 py-2 text-xs" data-testid={testId}>
+    <div className="flex gap-2 rounded-md border border-status-info-base/40 bg-status-info-soft px-3 py-2 text-xs" data-testid={testId}>
       <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
       <p>{text}</p>
     </div>

@@ -139,12 +139,12 @@ export default function AlertsPage() {
           {isLoading && <p className="p-4 text-muted-foreground">Loading…</p>}
           {error && <p className="p-4 text-muted-foreground">{apiError(error).message}</p>}
           {data && data.alerts.length === 0 && (
-            <p className="flex items-center gap-2 p-4 text-muted-foreground"><CheckCircle2 className="h-4 w-4 text-emerald-600" />Nothing here.{state === 'active' ? ' No monitor has anything open.' : ''}</p>
+            <p className="flex items-center gap-2 p-4 text-muted-foreground"><CheckCircle2 className="h-4 w-4 text-status-success" />Nothing here.{state === 'active' ? ' No monitor has anything open.' : ''}</p>
           )}
           {data?.alerts.map((a) => (
             <div key={a.id} className="border-b last:border-b-0">
               <button type="button" className="flex w-full flex-wrap items-center gap-2 p-3 text-left hover:bg-accent/50" onClick={() => setOpen(open === a.id ? null : a.id)} aria-expanded={open === a.id}>
-                {a.kind === 'SITE_OUTAGE' ? <Network className="h-4 w-4 text-red-600" /> : <Siren className="h-4 w-4 text-muted-foreground" />}
+                {a.kind === 'SITE_OUTAGE' ? <Network className="h-4 w-4 text-status-critical" /> : <Siren className="h-4 w-4 text-muted-foreground" />}
                 <SeverityBadge s={a.severity} />
                 <span className="font-medium">{a.title}</span>
                 <ClassBadge c={a.classification} />

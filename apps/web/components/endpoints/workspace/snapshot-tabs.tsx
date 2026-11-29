@@ -199,7 +199,7 @@ function SnapshotFrame({ endpointId, snapKey, title, note, children }: {
   });
 
   if (q.isLoading) return <div className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />Loading…</div>;
-  if (q.isError || !q.data) return <p className="text-sm text-red-600">{errText(q.error, 'Not available for this device.')}</p>;
+  if (q.isError || !q.data) return <p className="text-sm text-status-critical">{errText(q.error, 'Not available for this device.')}</p>;
   const s = q.data;
   // Refresh cannot work at all on these: the button is disabled and the reason shown.
   const blocked = !s.supported
@@ -238,14 +238,14 @@ function SnapshotFrame({ endpointId, snapKey, title, note, children }: {
               Refreshed automatically {schedule}.{auto.nextAt && <> Next automatic refresh around <span title={formatDate(auto.nextAt)}>{formatDate(auto.nextAt)}</span> ({inAbout(auto.nextAt)}).</>}
             </p>
           )}
-          {why && <p className="text-xs text-amber-700 dark:text-amber-400 flex items-start gap-1" data-testid="snapshot-blocked" data-reason={auto?.reason ?? ''}><AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-px" />{why}</p>}
-          {old && <p className="text-xs text-amber-700 dark:text-amber-400 flex items-center gap-1"><AlertTriangle className="h-3.5 w-3.5" />Over a day old — refresh before relying on it.</p>}
+          {why && <p className="text-xs text-status-warning flex items-start gap-1" data-testid="snapshot-blocked" data-reason={auto?.reason ?? ''}><AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-px" />{why}</p>}
+          {old && <p className="text-xs text-status-warning flex items-center gap-1"><AlertTriangle className="h-3.5 w-3.5" />Over a day old — refresh before relying on it.</p>}
           {s.pending && (
             <p className="text-xs text-muted-foreground" data-testid="snapshot-pending">
               {s.pending.automatic ? 'Automatic refresh' : 'Refresh'} requested {ago(s.pending.requestedAt)} — {s.pending.status === 'REQUESTED' ? 'waiting for the device’s next check-in (normally within three minutes; it expires after fifteen).' : 'the device is collecting it.'} This page updates when it arrives.
             </p>
           )}
-          {s.lastFailure?.error && <p className="text-xs text-red-600 dark:text-red-400">Last refresh {s.lastFailure.status === 'EXPIRED' ? 'expired' : 'failed'} {ago(s.lastFailure.completedAt ?? s.lastFailure.requestedAt)}: {s.lastFailure.error}</p>}
+          {s.lastFailure?.error && <p className="text-xs text-status-critical">Last refresh {s.lastFailure.status === 'EXPIRED' ? 'expired' : 'failed'} {ago(s.lastFailure.completedAt ?? s.lastFailure.requestedAt)}: {s.lastFailure.error}</p>}
           {!s.isOnline && s.supported && !why && <p className="text-xs text-muted-foreground">This device looks offline (last seen {ago(s.lastSeenAt)}).</p>}
         </div>
         <Button size="sm" variant="outline" disabled={!!blocked || waiting} onClick={() => refresh.mutate()} data-testid="snapshot-refresh">
@@ -254,10 +254,10 @@ function SnapshotFrame({ endpointId, snapKey, title, note, children }: {
         </Button>
       </CardHeader>
       <CardContent className="space-y-3 text-sm">
-        {blocked && <p className="text-sm text-amber-700 dark:text-amber-400 flex items-center gap-2"><AlertTriangle className="h-4 w-4" />{blocked}</p>}
+        {blocked && <p className="text-sm text-status-warning flex items-center gap-2"><AlertTriangle className="h-4 w-4" />{blocked}</p>}
         {s.latest?.result && children(s.latest.result)}
-        {s.latest?.truncated && <p className="text-[11px] text-amber-700 dark:text-amber-400">The list was shortened to fit the stored size limit (128 KB); the smallest entries were left out.</p>}
-        <p className="text-[11px] text-muted-foreground">{note}</p>
+        {s.latest?.truncated && <p className="text-xs text-status-warning">The list was shortened to fit the stored size limit (128 KB); the smallest entries were left out.</p>}
+        <p className="text-xs text-muted-foreground">{note}</p>
       </CardContent>
     </Card>
   );
@@ -382,8 +382,8 @@ export function DeviceProcessesTab({ endpointId }: { endpointId: string }) {
                   return (
                     <div className="space-y-0.5">
                       {o.protectedWhy ? <ProtectedBadge why={o.protectedWhy} />
-                        : o.ok && c.process.possible ? <Button size="sm" variant="outline" className="h-6 px-2 text-[11px]" data-testid="end-process" onClick={() => { setTree(false); setEnding(p); }}>End process</Button>
-                          : o.why ? <span className="text-[11px] text-muted-foreground" title={o.why}>—</span> : null}
+                        : o.ok && c.process.possible ? <Button size="sm" variant="outline" className="h-6 px-2 text-xs" data-testid="end-process" onClick={() => { setTree(false); setEnding(p); }}>End process</Button>
+                          : o.why ? <span className="text-xs text-muted-foreground" title={o.why}>—</span> : null}
                       <LastResult r={last} />
                     </div>
                   );
@@ -448,7 +448,7 @@ export function DeviceServicesTab({ endpointId }: { endpointId: string }) {
               <SortTable<Svc> rows={rows} initial={{ col: 0, desc: false }} empty={q || onlyProblems ? 'Nothing matches.' : 'No services reported.'} cols={[
                 { label: 'Service', sort: (v) => (v.displayName ?? v.name).toLowerCase(), cell: (v) => txt(v.displayName) },
                 { label: 'Name', sort: (v) => v.name.toLowerCase(), cell: (v) => <span className="font-mono">{v.name}</span> },
-                { label: 'State', sort: (v) => v.state, cell: (v) => <span className={v.state === 'Running' ? 'text-green-700 dark:text-green-400' : auto(v) ? 'text-red-600 dark:text-red-400 font-medium' : 'text-muted-foreground'}>{STATE_LABEL[v.state] ?? v.state}</span> },
+                { label: 'State', sort: (v) => v.state, cell: (v) => <span className={v.state === 'Running' ? 'text-status-success' : auto(v) ? 'text-status-critical font-medium' : 'text-muted-foreground'}>{STATE_LABEL[v.state] ?? v.state}</span> },
                 { label: 'Start mode', sort: (v) => v.startMode, cell: (v) => START_LABEL[v.startMode] ?? v.startMode, className: 'whitespace-nowrap' },
                 { label: 'Runs as', sort: (v) => (v.account ?? '').toLowerCase(), cell: (v) => txt(v.account), className: 'break-all' },
                 { label: 'Action', cell: (v) => {
@@ -460,15 +460,15 @@ export function DeviceServicesTab({ endpointId }: { endpointId: string }) {
                     <div className="space-y-0.5" data-testid="service-actions" data-service={v.name}>
                       <div className="flex flex-wrap items-center gap-1">
                         {can && o.ops.map((op) => (
-                          <Button key={op} size="sm" variant="outline" className="h-6 px-2 text-[11px]" data-testid={`svc-${op}`} onClick={() => setAsking({ v, op, types: [] })}>{OP_WORD[op]}</Button>
+                          <Button key={op} size="sm" variant="outline" className="h-6 px-2 text-xs" data-testid={`svc-${op}`} onClick={() => setAsking({ v, op, types: [] })}>{OP_WORD[op]}</Button>
                         ))}
                         {can && o.startTypes.length > 0 && (
-                          <Button size="sm" variant="outline" className="h-6 px-2 text-[11px]" data-testid="svc-start-type" onClick={() => { setStartType(''); setAsking({ v, op: 'set_start_type', types: o.startTypes }); }}>Startup type…</Button>
+                          <Button size="sm" variant="outline" className="h-6 px-2 text-xs" data-testid="svc-start-type" onClick={() => { setStartType(''); setAsking({ v, op: 'set_start_type', types: o.startTypes }); }}>Startup type…</Button>
                         )}
                         {o.protectedWhy && <ProtectedBadge why={o.protectedWhy} />}
-                        {o.unusable && <span className="text-[11px] text-muted-foreground" title={o.unusable}>—</span>}
+                        {o.unusable && <span className="text-xs text-muted-foreground" title={o.unusable}>—</span>}
                       </div>
-                      {o.protectedWhy && <p className="text-[11px] text-muted-foreground max-w-[16rem] whitespace-normal">{o.protectedWhy}</p>}
+                      {o.protectedWhy && <p className="text-xs text-muted-foreground max-w-[16rem] whitespace-normal">{o.protectedWhy}</p>}
                       <LastResult r={last} />
                     </div>
                   );
@@ -497,7 +497,7 @@ export function DeviceServicesTab({ endpointId }: { endpointId: string }) {
                   </label>
                 ))}
               </div>
-              <p className="text-[11px] text-muted-foreground">{NOT_EDITABLE}</p>
+              <p className="text-xs text-muted-foreground">{NOT_EDITABLE}</p>
             </div>
           )}
         </ControlDialog>
@@ -517,7 +517,7 @@ interface Adapter {
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="min-w-0">
-      <dt className="text-[11px] text-muted-foreground">{label}</dt>
+      <dt className="text-xs text-muted-foreground">{label}</dt>
       <dd className="break-all font-mono text-xs">{children}</dd>
     </div>
   );
@@ -539,7 +539,7 @@ export function DeviceNetworkTab({ endpointId }: { endpointId: string }) {
                     <p className="text-sm font-medium break-words">{txt(a.connectionId)}</p>
                     <p className="text-xs text-muted-foreground break-words">{txt(a.name)}</p>
                   </div>
-                  <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${a.up ? 'bg-green-100 text-green-800 dark:bg-green-950 dark:text-green-200' : 'bg-muted text-muted-foreground'}`}>{txt(a.status)}</span>
+                  <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${a.up ? 'bg-status-success-soft text-status-success' : 'bg-muted text-muted-foreground'}`}>{txt(a.status)}</span>
                 </div>
                 <dl className="grid grid-cols-1 gap-x-4 gap-y-2 sm:grid-cols-2">
                   <Field label="IPv4">{a.ipv4?.join(', ') || '—'}</Field>

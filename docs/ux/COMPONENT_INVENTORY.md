@@ -32,11 +32,13 @@ shadcn/ui-pattern wrappers over Radix, styled by the CSS custom properties in
 | Component | Users | Notes |
 |---|---|---|
 | `common/page-header` | 75 | Title, description, actions. No breadcrumbs |
-| `common/confirm-dialog` | 14 | 10 other files call `window.confirm` (API keys, users, access control, unassigned, monitoring settings, deploy, device list, bulk actions, add device, the public support status page) |
+| `common/confirm-dialog` | 14 | **0.100**: also drawn by `providers/confirm-provider` (`useConfirm()`), which replaced all 13 `window.confirm` / `confirm(` calls in 9 files. None is left; `check-design-tokens.mjs` keeps it at zero |
+| `common/status-badge` (0.100) | 22 files | Six status tones plus `neutral`, label required. The local badge functions map their own state to a tone and draw it |
+| `common/empty-state`, `common/error-state`, `common/skeleton`, `common/spinner` (0.100) | showcase | New; pages adopt them as they are touched (P1) |
 | `common/connectivity-indicator` | 7 | Online / reachable-agent-silent / offline (§49) |
 | `common/gauge` | 1 | |
 | `common/history-chart` | 1 | Hand-drawn SVG, Performance tab |
-| `common/status-indicator` | **0** | Exists, imported nowhere |
+| `common/status-indicator` | — | Deleted in 0.100 (it was imported nowhere) |
 | `layout/sidebar`, `nav-model`, `nav-drawer`, `top-bar`, `section-tabs`, `business-switcher` | shell | `nav-model.ts` is the single source for the sidebar and hub tabs (0.31) |
 | `search/command-palette` | shell | Ctrl+K / ⌘K, devices, businesses, sites, people, open alerts |
 | `chat/chat-inbox`, `tasks/task-watcher` | shell | Header widgets; both poll in the background (UX_AUDIT.md F-9) |
@@ -47,7 +49,7 @@ shadcn/ui-pattern wrappers over Radix, styled by the CSS custom properties in
 | Pattern | Count | Target (SHARED_DESIGN_SYSTEM.md §4) |
 |---|---|---|
 | Raw `<table>` | 52 elements in 43 files | `DataTable` |
-| Local `*Badge` / status functions | 15 files | `StatusBadge` |
+| Local `*Badge` / status functions | 15 files | `StatusBadge`. **0.100**: every one draws status tokens; the variant- and class-map ones draw `StatusBadge` |
 | Raw `<select>` | 131 | `Select` |
 | Raw `<input type="checkbox">` | 88 | `Checkbox` / `Switch` |
 | "Loading…" text | 122 | `Skeleton` / `LoadingState` |
@@ -61,12 +63,12 @@ shadcn/ui-pattern wrappers over Radix, styled by the CSS custom properties in
 | Measure | Count |
 |---|---|
 | Tailwind palette classes (`bg-`/`text-`/`border-`… `-red-500` etc.) | 1,258 in 116 files |
-| …amber / yellow / orange (all used for "warning") | 397 / 125 / 9 |
-| …green / emerald (both used for "healthy") | 177 / 109 |
-| …red | 185 |
-| …sky / blue / indigo / purple | 72 / 60 / 8 / 24 |
-| …slate / gray / zinc | 60 / 12 / 8 |
-| `dark:` variants (each a hand-paired dark colour) | 495 |
+| …amber / yellow / orange (all used for "warning") | 397 / 125 / 9 (**0 from 0.100**) |
+| …green / emerald (both used for "healthy") | 177 / 109 (**0 from 0.100**) |
+| …red | 185 (**0 from 0.100**) |
+| …sky / blue / indigo / purple | 72 / 60 / 8 / 24 (**0 from 0.100**) |
+| …slate / gray / zinc | 60 / 12 / 8 (neutral, not status; 75 in 0.100) |
+| `dark:` variants (each a hand-paired dark colour) | 495 (35 from 0.100: the status tokens change with the theme) |
 | Hex literals in TS/TSX | 33 (map basemap 8, branding defaults 6, contrast helper 4, others) |
 | `text-[11px]` / `text-[10px]` | 97 / 45 |
 | `rounded-md` / `rounded-lg` / `rounded-xl` | 449 / 35 / 0 |

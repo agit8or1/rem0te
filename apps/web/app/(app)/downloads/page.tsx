@@ -50,9 +50,9 @@ export default function DownloadsPage() {
       />
 
       {!data?.configured && (
-        <Card className="border-amber-500/40">
+        <Card className="border-status-warning-base/40">
           <CardContent className="flex items-start gap-3 pt-6">
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" />
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-status-warning" />
             <p className="text-sm text-muted-foreground">
               No RustDesk relay host is configured, so none of these can be prepared.
               A Platform Admin must set it under Settings first.
@@ -122,7 +122,7 @@ export default function DownloadsPage() {
                     <Download className="mr-2 h-4 w-4" /> Download
                   </a>
                 </Button>
-                <p className="break-all font-mono text-[11px] leading-relaxed text-muted-foreground">
+                <p className="break-all font-mono text-xs leading-relaxed text-muted-foreground">
                   {d.filename}
                 </p>
               </CardContent>

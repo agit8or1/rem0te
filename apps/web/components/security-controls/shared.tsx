@@ -147,11 +147,11 @@ export function valueLabel(field: string, v: unknown): string {
 
 export const CHIP = {
   off: 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300',
-  on: 'bg-green-100 text-green-800 dark:bg-green-900/60 dark:text-green-200',
-  request: 'bg-sky-100 text-sky-800 dark:bg-sky-900/60 dark:text-sky-200',
+  on: 'bg-status-success-soft text-status-success',
+  request: 'bg-status-info-soft text-status-info',
   locked: 'bg-slate-200 text-slate-800 dark:bg-slate-700 dark:text-slate-100',
-  warn: 'bg-amber-100 text-amber-800 dark:bg-amber-900/60 dark:text-amber-200',
-  bad: 'bg-red-100 text-red-800 dark:bg-red-900/60 dark:text-red-200',
+  warn: 'bg-status-warning-soft text-status-warning',
+  bad: 'bg-status-critical-soft text-status-critical',
 } as const;
 
 export function Chip({ className, title, children }: { className: string; title?: string; children: React.ReactNode }) {

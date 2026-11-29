@@ -5,6 +5,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { publicSupportApi } from '@/lib/api-client';
 import { Button } from '@/components/ui/button';
 import { LifeBuoy, Loader2, Shield } from 'lucide-react';
+import { useConfirm } from '@/components/providers/confirm-provider';
 
 type ApiError = { response?: { status?: number; data?: { message?: string | string[] } } };
 
@@ -27,6 +28,7 @@ function when(iso: string) {
 }
 
 export default function SupportStatusPage() {
+  const confirmAsk = useConfirm();
   const { token } = useParams<{ token: string }>();
   const qc = useQueryClient();
 
@@ -96,7 +98,7 @@ export default function SupportStatusPage() {
             <div className="pt-2 space-y-2">
               <Button
                 variant="outline"
-                onClick={() => { if (confirm('Cancel this support request?')) cancel.mutate(); }}
+                onClick={async () => { if (await confirmAsk({ title: 'Cancel this support request?', description: 'The request is closed and your technician is told. You can open a new one at any time.', confirmLabel: 'Cancel request', destructive: true })) cancel.mutate(); }}
                 disabled={cancel.isPending}
               >
                 {cancel.isPending ? 'Canceling…' : 'Cancel request'}

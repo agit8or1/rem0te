@@ -12,6 +12,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { apiError } from '@/components/security-controls/shared';
 import { ReportFalsePositiveButton } from '@/components/monitoring/false-positive-dialog';
 import { EntryActions } from '@/components/endpoints/ai-ticket-actions';
+import { StatusBadge } from '@/components/common/status-badge';
 
 /** Alert rows, badges and the expandable detail — shared by /alerts and the computer page (0.29). */
 
@@ -51,20 +52,18 @@ export type Summary = { visible: boolean; open: number; acknowledged: number; cr
 
 const fmt = (d: string | null | undefined) => (d ? new Date(d).toLocaleString() : '—');
 export function SeverityBadge({ s }: { s: AlertRow['severity'] }) {
-  const cls = s === 'CRITICAL' ? 'bg-red-600 text-white hover:bg-red-600' : s === 'WARNING' ? 'bg-amber-500 text-black hover:bg-amber-500' : 'bg-sky-600 text-white hover:bg-sky-600';
-  return <Badge className={cls}>{s.toLowerCase()}</Badge>;
+  return <StatusBadge tone={s === 'CRITICAL' ? 'critical' : s === 'WARNING' ? 'warning' : 'info'} label={s.toLowerCase()} />;
 }
 export function StateBadge({ a }: { a: Pick<AlertRow, 'state' | 'suppressed' | 'resolvedBy'> & { freshness?: AlertRow['freshness'] } }) {
-  if (a.state === 'RESOLVED') return <Badge variant="outline">resolved{a.resolvedBy === 'monitor' ? ' (by the monitor)' : ' (by a person)'}</Badge>;
+  if (a.state === 'RESOLVED') return <StatusBadge tone="success" label={`resolved${a.resolvedBy === 'monitor' ? ' (by the monitor)' : ' (by a person)'}`} />;
   return (
     <>
-      <Badge variant={a.state === 'OPEN' ? 'destructive' : 'secondary'}>{a.state === 'OPEN' ? 'open' : 'acknowledged'}</Badge>
-      {a.suppressed && <Badge variant="outline" className="ml-1"><BellOff className="mr-1 h-3 w-3" />maintenance</Badge>}
+      <StatusBadge tone={a.state === 'OPEN' ? 'critical' : 'pending'} label={a.state === 'OPEN' ? 'open' : 'acknowledged'} />
+      {a.suppressed && <StatusBadge tone="neutral" className="ml-1" icon={<BellOff className="h-3 w-3" aria-hidden="true" />} label="maintenance" />}
       {/* 0.92: missing or stale telemetry is never healthy, so say so on the row. */}
       {(a.freshness === 'stale' || a.freshness === 'unknown') && (
-        <Badge variant="outline" className="ml-1 border-destructive/50 text-destructive" data-testid="alert-stale" title="The device's agent has not reported recently: this alert shows the device as it was then.">
-          <Clock className="mr-1 h-3 w-3" />{a.freshness === 'stale' ? 'evidence stale' : 'no recent report'}
-        </Badge>
+        <StatusBadge tone="unknown" className="ml-1" data-testid="alert-stale" title="The device's agent has not reported recently: this alert shows the device as it was then."
+          icon={<Clock className="h-3 w-3" aria-hidden="true" />} label={a.freshness === 'stale' ? 'evidence stale' : 'no recent report'} />
       )}
     </>
   );
@@ -100,8 +99,8 @@ export function AutoTicketBadge({ t }: { t: AlertRow['autoTicket'] }) {
       ? <a href={t.url} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} data-testid="auto-ticket"><Badge variant="outline">{label}<ExternalLink className="ml-1 h-3 w-3" /></Badge></a>
       : <Badge variant="outline" data-testid="auto-ticket">{label}</Badge>;
   }
-  if (t.status === 'sending') return <Badge variant="outline" data-testid="auto-ticket">ticket sending…</Badge>;
-  return <Badge variant="outline" className="border-destructive/50 text-destructive" data-testid="auto-ticket" title={t.lastStatus ?? undefined}>{t.status === 'failed' ? 'ticket failed, will retry' : 'ticket not sent'}</Badge>;
+  if (t.status === 'sending') return <StatusBadge tone="pending" data-testid="auto-ticket" label="ticket sending…" />;
+  return <StatusBadge tone="critical" data-testid="auto-ticket" title={t.lastStatus ?? undefined} label={t.status === 'failed' ? 'ticket failed, will retry' : 'ticket not sent'} />;
 }
 
 /** What the monitor recorded, as label/value pairs. A nested sample (an event) shows its fields inline. */

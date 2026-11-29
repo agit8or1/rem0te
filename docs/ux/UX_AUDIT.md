@@ -70,7 +70,7 @@ Ranked by how much each costs a technician or misleads them, then by reach.
 |---|---|---|---|---|
 | F-1 | The History tab drew a ClientSt0r *AI summary* section with no peer configured, and its text still said "Rem0te holds no AI provider key", untrue since 0.48 | `history-tab.tsx` | High (standalone, §2; truthfulness) | **Fixed**: the section and its anchor are drawn only when a peer is configured or a stored summary exists |
 | F-2 | *Create ticket* (and its "Create ticket: reason" notice) was drawn on alerts and event rows with no PSA connector | `ai-ticket-actions.tsx`, `endpoint-event-log.tsx` | High (standalone) | **Fixed**: drawn only when a connector exists |
-| F-3 | Status hues: warning in `amber` (397 uses), `yellow` (125) and `orange` (9); healthy in `green` (177) and `emerald` (109). The same state looks different on neighbouring pages | 116 files | High (§4) | P0-2, P0-3 |
+| F-3 | Status hues: warning in `amber` (397 uses), `yellow` (125) and `orange` (9); healthy in `green` (177) and `emerald` (109). The same state looks different on neighbouring pages | 116 files | High (§4) | P0-2, P0-3. **Fixed in 0.100.0**: every palette status class (1,132) now uses the status tokens, one hue per meaning, and the drift check holds each count at zero |
 | F-4 | *Offer alerts to ClientSt0r* is a checkbox in every notification policy with no peer configured. The console has no read that says whether a peer exists | Settings → Monitoring | Medium (standalone) | P0-5 |
 | F-5 | *Ask AI* is a disabled button on every alert and event row when no provider is configured | Alerts, event log | Medium (standalone, clutter) | **Fixed (0.87)**: owner decision 3b, the button is not drawn when no provider is set |
 | F-6 | Dashboard panels clip their own content at 1280 × 800: *Work on next*, *Devices needing attention*, *Customers affected* and *Patch status* cut off mid-line inside fixed-height scroll areas, and tile sub-lines are truncated. axe also flags two of those scroll areas as not keyboard-reachable | Dashboard | Medium | P0-6 |
@@ -78,7 +78,7 @@ Ranked by how much each costs a technician or misleads them, then by reach.
 | F-8 | The theme toggle switches light ↔ dark only. `ThemeProvider` supports *System*, but once someone has toggled there is no way back to it | Sidebar | Medium (§4) | **Fixed (0.87)**: the profile menu offers Light, Dark and System |
 | F-9 | Background polling never pauses. The chat inbox (every 10 s) and the task watcher poll with `refetchIntervalInBackground`; an idle dashboard makes 28 requests in two minutes. The chat inbox is limited to 30 a minute per caller, so a few reloads in a row produce `429`s (seen on 97 of 270 walker loads) | Shell | Medium (§25) | **Fixed (0.87)** for the shell: the task watcher stops in a hidden tab, the chat inbox slows to a quarter, the new alerts bell polls every 60 s and never in the background. Duplicate requests (F-20) stay P1-16 |
 | F-10 | axe: colour contrast on 43 of 45 pages (223 nodes light, 123 dark), unnamed buttons on 5 pages, unnamed select on 1, unfocusable scroll regions on 3 | See [Accessibility](#accessibility) | High (§26) | P0-8; the naming part **fixed** (F-15). **Fixed in 0.98.0**: the browser suite's axe scan (237 page views) found 82 nodes in five rules, all fixed, and the baseline is zero |
-| F-11 | `window.confirm` in 10 files next to `ConfirmDialog` in 14: two different confirmation experiences, one unstyled and untranslatable | Monitoring, users, others | Low | P0-3 |
+| F-11 | `window.confirm` in 10 files next to `ConfirmDialog` in 14: two different confirmation experiences, one unstyled and untranslatable | Monitoring, users, others | Low | P0-3. **Fixed in 0.100.0**: `useConfirm()` in all 13 places |
 | F-12 | Icon reuse in the navigation: `ShieldCheck` for four different things, `BadgeCheck` three, `CalendarClock` three | `nav-model.ts` | Low (§6) | P0-4 |
 | F-13 | Settings has a tab named *Access Control* that navigates to another page (`/admin/access`). A tab that leaves the page is a role mismatch for keyboard and screen-reader users. *Security* is also three different places (a Settings tab, Settings → Security pages, Admin → Security) | Settings | Medium | **Fixed (0.87)**: the *Access Control* tab is gone (it is a page in the Security group), and Security is one group |
 | F-14 | The browser tab said "Reboot Remote" on every page, and the public `/download` page used the old name rather than the portal's branding | `layout.tsx`, `/download` | Low | **Fixed**: "Rem0te" with a per-page template; `/download` uses the portal title |
@@ -140,7 +140,7 @@ P0-5 does that with a stalled loopback peer.
   the page, so the shell has no visual anchor in light mode. Dark mode is
   complete: no page drew light surfaces in dark.
 - **Colour.** 1,258 raw palette classes in 116 files and 495 `dark:` variants;
-  33 hex literals. Status colours are chosen per file (F-3). The directive's
+  33 hex literals. Status colours are chosen per file (F-3; **fixed in 0.100.0**). The directive's
   palette fails contrast as *text* for success, warning, accent and info on
   white; [SHARED_DESIGN_SYSTEM.md](SHARED_DESIGN_SYSTEM.md#contrast) has the
   table and the text variants that pass.

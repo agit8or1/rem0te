@@ -2,11 +2,12 @@
   "note": "Ceilings for the counts docs/ux/COMPONENT_INVENTORY.md tracks, over apps/web app/, components/, lib/ and hooks/ (UX P0-2). A count may fall, never rise. After a sweep: node scripts/check-design-tokens.mjs --lower.",
   "ceilings": {
     "hexLiterals": 23,
-    "amberClasses": 405,
-    "yellowClasses": 113,
-    "orangeClasses": 8,
-    "emeraldClasses": 103,
-    "textUnder12px": 132,
-    "windowConfirm": 8
+    "amberClasses": 0,
+    "yellowClasses": 0,
+    "orangeClasses": 0,
+    "emeraldClasses": 0,
+    "textUnder12px": 0,
+    "windowConfirm": 0,
+    "otherStatusHueClasses": 0
   }
 }

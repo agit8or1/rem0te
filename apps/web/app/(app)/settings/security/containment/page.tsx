@@ -135,7 +135,7 @@ export default function ContainmentPage() {
       <PageHeader title="Containment" description="Stop writes while an incident is investigated — for every customer, or one. Viewing and the audit log keep working." />
       {isLoading && <p className="text-sm text-muted-foreground">Loading…</p>}
       {notice && (
-        <div className={`rounded-md border p-3 text-sm ${notice.ok ? 'border-emerald-300 bg-emerald-50 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-100' : 'border-destructive/40 bg-destructive/10 text-status-critical'}`}>{notice.text}</div>
+        <div className={`rounded-md border p-3 text-sm ${notice.ok ? 'border-status-success-base/40 bg-status-success-soft text-status-success' : 'border-destructive/40 bg-destructive/10 text-status-critical'}`}>{notice.text}</div>
       )}
 
       {data && (
@@ -143,11 +143,11 @@ export default function ContainmentPage() {
           <Card>
             <CardHeader><CardTitle className="text-sm">Active</CardTitle></CardHeader>
             <CardContent className="space-y-3 text-sm">
-              {data.active.length === 0 && <p className="flex items-center gap-2 text-muted-foreground"><CheckCircle2 className="h-4 w-4 text-emerald-600" />Nothing is paused.</p>}
+              {data.active.length === 0 && <p className="flex items-center gap-2 text-muted-foreground"><CheckCircle2 className="h-4 w-4 text-status-success" />Nothing is paused.</p>}
               {data.active.map((p) => (
-                <div key={p.id} className="rounded-md border border-red-300 p-3 dark:border-red-900">
+                <div key={p.id} className="rounded-md border border-status-critical-base/40 p-3">
                   <div className="flex flex-wrap items-center gap-2">
-                    <OctagonPause className="h-4 w-4 text-red-600" />
+                    <OctagonPause className="h-4 w-4 text-status-critical" />
                     <strong>{p.scope === 'global' ? 'Every customer' : p.businessName ?? p.businessId}</strong>
                     {p.kinds.map((k) => <Badge key={k} variant="secondary">{label(k)}</Badge>)}
                     <Badge variant="outline">{p.setBy === 'customer' ? 'set by the customer' : 'set by the MSP'}</Badge>
@@ -261,7 +261,7 @@ export default function ContainmentPage() {
                 )}
                 <p>Sealed through entry {integrity.headSeq}{integrity.unsealed ? ` (${integrity.unsealed} waiting, ${integrity.sealLagSeconds ?? 0}s)` : ''}.</p>
                 <p>
-                  Export: {integrity.export.configured.length ? `${integrity.export.configured.join(' + ')}, through entry ${integrity.export.exportedThroughSeq}` : <span className="text-amber-700 dark:text-amber-300">not configured — without an off-host copy, a rewrite of the whole chain is not detectable</span>}
+                  Export: {integrity.export.configured.length ? `${integrity.export.configured.join(' + ')}, through entry ${integrity.export.exportedThroughSeq}` : <span className="text-status-warning">not configured — without an off-host copy, a rewrite of the whole chain is not detectable</span>}
                   {integrity.export.error && <span className="text-destructive"> · failing: {integrity.export.error}</span>}
                 </p>
                 <p>Checkpoints: {integrity.checkpoints.signed ? `signed (key ${integrity.checkpoints.keyId})` : 'unsigned'}{integrity.checkpoints.last ? `, last at entry ${integrity.checkpoints.last.seq}` : ''}.</p>

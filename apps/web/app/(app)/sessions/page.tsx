@@ -167,7 +167,7 @@ export default function SessionsPage() {
             {/* 0.91 (P1-5): it lists open sessions (any stage) and reachable devices, not connections. */}
             Open now
             {connectedCount > 0 && (
-              <Badge variant="secondary" className="ml-1 h-4 px-1.5 text-[10px]">
+              <Badge variant="secondary" className="ml-1 h-4 px-1.5 text-xs">
                 {connectedCount}
               </Badge>
             )}
@@ -186,7 +186,7 @@ export default function SessionsPage() {
             {activeSessions.length > 0 && (
               <div className="space-y-3">
                 <h2 className="text-xs font-semibold text-muted-foreground uppercase tracking-wide flex items-center gap-2">
-                  <span className="w-2 h-2 rounded-full bg-amber-500 inline-block" />
+                  <span className="w-2 h-2 rounded-full bg-status-warning-base inline-block" />
                   Open Sessions ({activeSessions.length})
                 </h2>
                 <ScrollRegion label="Sessions" className="rounded-md border bg-background overflow-x-auto">
@@ -277,10 +277,10 @@ export default function SessionsPage() {
                 <h2 className="text-xs font-semibold text-muted-foreground uppercase tracking-wide flex items-center gap-2">
                   Reachable Enrolled Clients ({connected.length})
                   <span className="normal-case font-normal tracking-normal flex items-center gap-1.5" data-testid="reachable-counts">
-                    <span className="w-2 h-2 rounded-full bg-green-500 inline-block" /> {reportingCount} online
+                    <span className="w-2 h-2 rounded-full bg-status-success-base inline-block" /> {reportingCount} online
                     {silentCount > 0 && (
                       <>
-                        <span className="w-2 h-2 rounded-full bg-amber-500 inline-block ml-2" /> {silentCount} agent silent
+                        <span className="w-2 h-2 rounded-full bg-status-warning-base inline-block ml-2" /> {silentCount} agent silent
                       </>
                     )}
                   </span>
@@ -314,8 +314,8 @@ export default function SessionsPage() {
                     const lastSeen = ep.lastSeenAt as string | null;
                     const st = deviceStatus(ep);
                     const border = st.tone === 'online'
-                      ? 'border-green-200 dark:border-green-900'
-                      : st.tone === 'degraded' ? 'border-amber-200 dark:border-amber-900' : '';
+                      ? 'border-status-success-base/40'
+                      : st.tone === 'degraded' ? 'border-status-warning-base/40' : '';
                     return (
                       <Card key={epId} className={`flex flex-col ${border}`} data-status={st.tone}>
                         <CardHeader className="pb-2 pt-3 px-4">
@@ -336,9 +336,9 @@ export default function SessionsPage() {
                             <p className="text-xs text-muted-foreground truncate">{customer.name}</p>
                           )}
                           {st.tone !== 'online' && (
-                            <p className="text-xs text-amber-700 dark:text-amber-400" title={st.detail ?? undefined}>{st.label}</p>
+                            <p className="text-xs text-status-warning" title={st.detail ?? undefined}>{st.label}</p>
                           )}
-                          <p className="text-[10px] text-muted-foreground" title={lastSeen ? formatDate(lastSeen) : undefined}>
+                          <p className="text-xs text-muted-foreground" title={lastSeen ? formatDate(lastSeen) : undefined}>
                             Agent last checked in {ago(lastSeen)}
                           </p>
                           {canConnect && node?.rustdeskId && (

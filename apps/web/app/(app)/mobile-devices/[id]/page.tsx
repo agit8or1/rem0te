@@ -132,7 +132,7 @@ export default function MobileDevicePage() {
                         <li key={c.id} className="space-y-1.5 p-3 text-xs" data-state={c.state} data-kind={c.kind}>
                           <div className="flex flex-wrap items-center gap-2">
                             <span className="text-sm font-medium">{c.kindLabel}</span>
-                            {c.destructive && <span className="rounded-full border border-destructive/50 px-2 py-0.5 text-[11px] text-destructive">Destructive</span>}
+                            {c.destructive && <span className="rounded-full border border-destructive/50 px-2 py-0.5 text-xs text-destructive">Destructive</span>}
                             <CommandStateBadge state={c.state} label={c.stateLabel} />
                             <span className="text-muted-foreground">Requested {formatDate(c.requestedAt)}{c.origin === 'provider' ? ' in the provider' : c.requestedBy ? ` by ${c.requestedBy}` : ''}</span>
                           </div>

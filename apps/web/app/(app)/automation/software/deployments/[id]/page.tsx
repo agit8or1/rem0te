@@ -147,8 +147,8 @@ export default function SoftwareDeploymentPage() {
       )}
 
       {d.entryState !== 'current' && (
-        <div className="rounded-md border border-yellow-500/50 bg-yellow-50 dark:bg-yellow-950/30 p-3 text-sm flex gap-2" data-entry-state>
-          <AlertTriangle className="h-4 w-4 text-yellow-600 shrink-0 mt-0.5" />
+        <div className="rounded-md border border-status-warning-base/40 bg-status-warning-soft p-3 text-sm flex gap-2" data-entry-state>
+          <AlertTriangle className="h-4 w-4 text-status-warning shrink-0 mt-0.5" />
           <p>
             {d.entryState === 'changed' ? 'Its catalog entry has changed since this deployment was made. No further ring will be requested; make a new deployment from the current entry.'
               : d.entryState === 'archived' ? 'Its catalog entry has been archived. No further ring will be requested.'
@@ -266,7 +266,7 @@ function RingCard({ r, single, onChanged }: { r: Ring; single: boolean; onChange
                     {c.statusReason && <span className="block text-muted-foreground">{words(c.statusReason)}</span>}
                   </td>
                   <td className="py-1 pr-2">
-                    {c.outcome ? <Badge variant={OUTCOME[c.outcome] ?? 'outline'} className="text-[10px]">{words(c.outcome)}</Badge> : '—'}
+                    {c.outcome ? <Badge variant={OUTCOME[c.outcome] ?? 'outline'} className="text-xs">{words(c.outcome)}</Badge> : '—'}
                     {c.detail && <span className="block text-muted-foreground max-w-[18rem]">{c.detail}</span>}
                     {c.outcome && c.outcome !== 'succeeded' && <FailureNote reason={c.statusReason} outcome={c.outcome} />}
                     {c.reconciled && <span className="block text-muted-foreground">reconciled: {c.reconciled}</span>}
@@ -301,7 +301,7 @@ function Reconcile({ jobId, endpointId, onDone }: { jobId: string; endpointId: s
     onSuccess: () => { setOpen(false); onDone(); },
     onError: (e) => toast({ title: 'Not recorded', description: refusalText(e, 'Could not reconcile.'), variant: 'destructive' }),
   });
-  if (!open) return <Button size="sm" variant="outline" className="h-6 mt-1 text-[11px]" onClick={() => setOpen(true)}>Reconcile</Button>;
+  if (!open) return <Button size="sm" variant="outline" className="h-6 mt-1 text-xs" onClick={() => setOpen(true)}>Reconcile</Button>;
   return (
     <div className="mt-1 space-y-1 rounded-md border border-destructive/40 p-2 max-w-xs">
       <p>Uncertain: the device did not finish reporting. It will not run again. Check Programs and Features on the device, then record what you found.</p>

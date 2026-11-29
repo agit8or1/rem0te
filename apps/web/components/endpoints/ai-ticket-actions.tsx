@@ -149,7 +149,7 @@ export function CreateTicketButton({ endpointId, source }: { endpointId: string;
           </DialogHeader>
           {send.data ? (
             <div className="space-y-2 text-sm">
-              <p className="rounded-md border border-emerald-300 bg-emerald-50 p-2 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-100">
+              <p className="rounded-md border border-status-success-base/40 bg-status-success-soft p-2 text-status-success">
                 Ticket created in {send.data.kindLabel}{send.data.ref ? ` · ${send.data.ref}` : ' (the PSA returned no reference)'}.
               </p>
               {send.data.url && <p className="break-all text-xs text-muted-foreground">{send.data.url}</p>}
@@ -157,7 +157,7 @@ export function CreateTicketButton({ endpointId, source }: { endpointId: string;
             </div>
           ) : (
             <div className="space-y-3 text-sm">
-              {existing && <p className="text-xs text-amber-700 dark:text-amber-300">A ticket was already created for this entry{existing.ref ? ` (${existing.ref})` : ''} on {new Date(existing.createdAt).toLocaleString()}.</p>}
+              {existing && <p className="text-xs text-status-warning">A ticket was already created for this entry{existing.ref ? ` (${existing.ref})` : ''} on {new Date(existing.createdAt).toLocaleString()}.</p>}
               <div className="space-y-1">
                 <Label htmlFor="ticket-subject">Subject</Label>
                 <Input id="ticket-subject" maxLength={200} value={subject ?? draft.data?.subject ?? ''} placeholder={draft.isLoading ? 'Loading…' : ''} onChange={(e) => setSubject(e.target.value)} />
@@ -194,7 +194,7 @@ export function TicketBadge({ endpointId, source }: { endpointId: string; source
   const { data } = useTicketStatus(endpointId);
   const t = data?.tickets.find((x) => x.sourceRef === sourceRefOf(source));
   if (!t) return null;
-  return <Badge variant="secondary" className="text-[11px]" title={t.url ?? undefined}>Ticket created{t.ref ? ` · ${t.ref}` : ''}</Badge>;
+  return <Badge variant="secondary" className="text-xs" title={t.url ?? undefined}>Ticket created{t.ref ? ` · ${t.ref}` : ''}</Badge>;
 }
 
 /** Both buttons and the badge, for one row. */

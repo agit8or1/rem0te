@@ -220,7 +220,7 @@ export function PausesAlertsPanel() {
           {pauses.isError && <p className="text-sm text-destructive">{apiError(pauses.error).message}</p>}
           {pauses.data && active.length === 0 && <p className="text-sm text-muted-foreground">Nobody is paused.</p>}
           {active.map((p) => (
-            <div key={p.id} className="flex flex-wrap items-start gap-3 rounded-md border border-red-200 p-3 text-sm dark:border-red-900">
+            <div key={p.id} className="flex flex-wrap items-start gap-3 rounded-md border border-status-critical-base/40 p-3 text-sm">
               <div className="min-w-0 flex-1 space-y-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-medium">{identityName(p.identity)}</span>
@@ -261,7 +261,7 @@ export function PausesAlertsPanel() {
           {alerts.isLoading && <p className="text-sm text-muted-foreground">Loading…</p>}
           {alerts.isError && <p className="text-sm text-destructive">{apiError(alerts.error).message}</p>}
           {(alerts.data?.suppressions.length ?? 0) > 0 && (
-            <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+            <div className="rounded-md border border-status-warning-base/40 bg-status-warning-soft p-3 text-xs text-status-warning">
               <div className="mb-1 font-medium">Active suppressions (delivery only; pauses still apply)</div>
               {alerts.data!.suppressions.map((s) => (
                 <div key={s.id}>{s.kind} · {s.identity ? identityName(s.identity) : 'everyone'} · until {formatDate(s.until)} · {s.reason}</div>

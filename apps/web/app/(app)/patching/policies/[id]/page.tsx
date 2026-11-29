@@ -98,7 +98,7 @@ export default function PolicyPage() {
         </div>
       </PageHeader>
 
-      <p className="text-xs text-muted-foreground flex gap-2"><AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5 text-yellow-600" />
+      <p className="text-xs text-muted-foreground flex gap-2"><AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5 text-status-warning" />
         Fixture-tested only: the automatic path is proven end to end against a simulated Windows Update, synthetic passkeys and a scratch approval signer — not yet on a real Windows computer.
       </p>
 
@@ -186,7 +186,7 @@ export default function PolicyPage() {
         <CardContent className="space-y-2 text-sm">
           {p.deployments.length === 0 ? <p className="text-xs text-muted-foreground">None yet.</p> : p.deployments.map((x) => (
             <Link key={x.id} href={`/patching/${x.id}`} className="block rounded-md border p-2 hover:bg-muted/50 text-xs">
-              <strong>{x.name}</strong> <Badge variant={DEPLOYMENT_STATUS[x.status] ?? 'outline'} className="text-[10px]">{x.status.toLowerCase()}</Badge> <span className="text-muted-foreground">{formatDate(x.createdAt)}</span>
+              <strong>{x.name}</strong> <Badge variant={DEPLOYMENT_STATUS[x.status] ?? 'outline'} className="text-xs">{x.status.toLowerCase()}</Badge> <span className="text-muted-foreground">{formatDate(x.createdAt)}</span>
               {x.pausedReason && x.status !== 'COMPLETED' && <span className="block text-muted-foreground">{x.pausedReason}</span>}
             </Link>
           ))}

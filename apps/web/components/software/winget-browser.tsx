@@ -164,9 +164,9 @@ export function WingetBrowser({ isPlatformAdmin, businesses, initialBusinessId, 
         {bad && <p className="text-xs text-muted-foreground">Filter with letters, digits, spaces and . + _ - only.</p>}
 
         <div className="flex flex-wrap gap-0.5" role="group" aria-label="First letter" data-testid="winget-letters">
-          <Button size="sm" variant={letter ? 'ghost' : 'secondary'} className="h-6 px-2 text-[11px]" onClick={() => { setLetter(''); setPage(1); }}>All</Button>
+          <Button size="sm" variant={letter ? 'ghost' : 'secondary'} className="h-6 px-2 text-xs" onClick={() => { setLetter(''); setPage(1); }}>All</Button>
           {LETTERS.map((l) => (
-            <Button key={l} size="sm" variant={letter === l ? 'secondary' : 'ghost'} className="h-6 w-6 p-0 text-[11px]" aria-pressed={letter === l} onClick={() => { setLetter(letter === l ? '' : l); setPage(1); }}>{l}</Button>
+            <Button key={l} size="sm" variant={letter === l ? 'secondary' : 'ghost'} className="h-6 w-6 p-0 text-xs" aria-pressed={letter === l} onClick={() => { setLetter(letter === l ? '' : l); setPage(1); }}>{l}</Button>
           ))}
         </div>
 
@@ -237,7 +237,7 @@ export function WingetBrowser({ isPlatformAdmin, businesses, initialBusinessId, 
                           <td className="px-2 py-1.5 space-y-0.5" data-in-catalog>
                             {r.inCatalog.map((m) => (
                               <Link key={m.entryId} href={`/automation/software/${m.entryId}`} className="block">
-                                <Badge variant={m === own(r) ? 'secondary' : 'outline'} className="text-[10px]">in {m.scope === 'global' ? 'global' : m.businessName ?? 'business'} catalog · {m.version}</Badge>
+                                <Badge variant={m === own(r) ? 'secondary' : 'outline'} className="text-xs">in {m.scope === 'global' ? 'global' : m.businessName ?? 'business'} catalog · {m.version}</Badge>
                               </Link>
                             ))}
                             {res && <RowOutcome r={res} />}

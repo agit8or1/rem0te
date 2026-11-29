@@ -31,10 +31,10 @@ Status column: **Baseline** is where the console stood at 0.85.1, from
 | Id | Criterion | How it is checked | Baseline |
 |---|---|---|---|
 | V-1 | Colours come from semantic tokens; no new hex or raw palette status colours | Grep counts in COMPONENT_INVENTORY.md may only fall; the P0-2 drift check | 1,258 palette classes, 33 hex literals |
-| V-2 | One hue per status meaning, both themes | Grep: no `yellow`/`orange`/`emerald` status classes | Warning in 3 hues, healthy in 2 |
+| V-2 | One hue per status meaning, both themes | Grep: no `yellow`/`orange`/`emerald` status classes | Warning in 3 hues, healthy in 2. **Met in 0.100.0** (`check-design-tokens.mjs`, every palette status hue at zero) |
 | V-3 | Light, dark and system themes all selectable and persistent | Manual and browser suite | System cannot be re-selected |
 | V-4 | Comfortable and compact density, persistent, everywhere tables appear | Browser suite | Device list only |
-| V-5 | Minimum text 12 px | Grep | 142 uses of 10–11 px |
+| V-5 | Minimum text 12 px | Grep | 142 uses of 10–11 px. **Met in 0.100.0** (zero, held by the drift check) |
 | V-6 | One icon per concept in the navigation | `nav-model.ts` review | `ShieldCheck` ×4, `BadgeCheck` ×3, `CalendarClock` ×3 |
 | V-7 | Shared terminology (Customer, Device, Site, Pending approval…) in visible text | Grep counts; CROSS_APP_UX_CONTRACT.md §2 | "Business" ≈1,400, "Customer" ≈80 |
 
@@ -47,7 +47,7 @@ Status column: **Baseline** is where the console stood at 0.85.1, from
 | A-3 | Every control has an accessible name; icon-only buttons have `aria-label` | axe `button-name`; the walker's unlabeled-button count | See UX_AUDIT.md |
 | A-4 | Keyboard: every action reachable, visible focus, logical order, focus returns after a dialog | Manual pass per page group | Radix dialogs restore focus; no full manual pass yet |
 | A-5 | No colour-only status | Review | Mostly met |
-| A-6 | Reduced motion respected (spinners, transitions) | `prefers-reduced-motion` emulation | Not handled globally |
+| A-6 | Reduced motion respected (spinners, transitions) | `prefers-reduced-motion` emulation | Not handled globally. **Met in 0.100.0**: `globals.css` stills every animation and transition under reduced motion, `Spinner` stands still (`motion-reduce:animate-none`) and says what it waits for, `Skeleton` pulses only with `motion-safe` |
 | A-7 | No horizontal page overflow and no clipped action at 390, 768, 1280, 1440, 1920, 2560 px | The walker's `overflowX` | 0 px at 390/1280/1920 on every audited page |
 | A-8 | Targets ≥ 24×24 px (2.5.8) | axe `target-size` | See UX_AUDIT.md |
 | A-9 | A role is what it looks like: a tab never navigates to another page | Review | Settings' "Access Control" tab navigates away |

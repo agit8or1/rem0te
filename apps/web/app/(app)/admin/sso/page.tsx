@@ -430,7 +430,7 @@ function ProviderCard({
 
         {test && (
           <div className={test.ok
-            ? 'rounded-md border border-green-300 bg-green-50 p-3 text-sm text-green-800 dark:border-green-800 dark:bg-green-950 dark:text-green-200'
+            ? 'rounded-md border border-status-success-base/40 bg-status-success-soft p-3 text-sm text-status-success'
             : 'rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive'}>
             {test.ok ? (
               <div className="space-y-1">
