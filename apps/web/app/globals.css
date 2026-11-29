@@ -86,8 +86,8 @@
     --muted-foreground: 215 20.2% 65.1%;  /* #94A3B8, 6.4:1 on card */
     --accent: 218.2 37.9% 22.7%;          /* #243450 */
     --accent-foreground: 214.3 31.8% 91.4%;
-    /* #F87171 with dark ink (0.98), as dark --primary: #DC2626 as text was 3.9:1 on background. Text 6.8 / 5.9 on card; ink 6.8:1 */
-    --destructive: 0 91.2% 71.4%;
+    /* #F87171 with dark ink (0.98), as the dark primary is. #DC2626 as text was 3.9:1 on background. Text 6.8 / 5.9 on card; ink 6.8:1 */
+    --destructive: 0 90.6% 70.8%;
     --destructive-foreground: 220 48.8% 8.4%;
     --border: 216 32.3% 24.3%;            /* #2A3A52 */
     --input: 215.1 19.2% 41.8%;           /* #56677F */
