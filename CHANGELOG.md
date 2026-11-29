@@ -54,7 +54,9 @@ found were fixed rather than recorded, so the baseline it holds is zero.
   commands, the services table on Admin → Status, the alert-accuracy chart and
   a script's content and changes. They, and the same wrapper on the
   sessions, support-request, unassigned-device and device lists, are now
-  `ScrollRegion`s.
+  `ScrollRegion`s. CI's first run found one more, which local runs missed
+  because it overflows only with CI's data on a phone: the containment page's
+  *Recently lifted* table.
 - **Unnamed controls (32).**
   - The seven Account fields had labels that were not linked to their inputs.
   - The branding colour picker had no name.

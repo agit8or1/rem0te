@@ -14,6 +14,7 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { apiError } from '@/components/security-controls/shared';
 import { reauthSuffix, useAsks } from '@/lib/confirm-policy';
+import { ScrollRegion } from '@/components/common/scroll-region';
 
 /**
  * Security → Containment (0.28).
@@ -271,7 +272,8 @@ export default function ContainmentPage() {
           {data.history.length > 0 && (
             <Card>
               <CardHeader><CardTitle className="text-sm">Recently lifted</CardTitle></CardHeader>
-              <CardContent className="overflow-x-auto">
+              <CardContent>
+                <ScrollRegion label="Recently lifted pauses" className="overflow-x-auto">
                 <table className="w-full text-xs">
                   <thead className="text-left text-muted-foreground"><tr><th className="py-1 pr-3">Scope</th><th className="pr-3">Stopped</th><th className="pr-3">Why</th><th className="pr-3">From</th><th className="pr-3">Lifted</th><th>Why lifted</th></tr></thead>
                   <tbody>
@@ -287,6 +289,7 @@ export default function ContainmentPage() {
                     ))}
                   </tbody>
                 </table>
+                </ScrollRegion>
               </CardContent>
             </Card>
           )}
