@@ -3975,6 +3975,7 @@ async function guidedSetupUi(page, f, vp, label) {
   await page.waitForFunction(() => document.querySelector('[data-testid="setup-step-psa"] [data-testid="setup-state-psa"]')?.getAttribute('data-state') !== 'skipped', null, { timeout: 10_000 }).catch(() => {});
   check(await stateOf('psa') === before, `${label}: bringing a step back restores its state`, await stateOf('psa'));
   await page.locator('[data-testid="setup-next"]').click().catch(() => {});
+  await page.waitForFunction(() => document.querySelector('[data-testid="setup-current"]')?.getAttribute('data-step') === 'ai', null, { timeout: 10_000 }).catch(() => {});
   check(await cur.getAttribute('data-step').catch(() => '') === 'ai', `${label}: Next moves to the following step`);
 
   page.off('request', onReq);
