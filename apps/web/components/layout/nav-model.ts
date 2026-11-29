@@ -29,7 +29,7 @@ import type { LucideIcon } from 'lucide-react';
 import {
   Activity, AppWindow, Archive, ArrowRightLeft, BadgeCheck, BarChart3, BellRing, BookMarked, Building2, CalendarClock, CalendarRange, ClipboardCheck, Cog,
   Cpu, Fingerprint, FileCode2, FileText, Gauge, HardDriveDownload, Headset, Inbox, KeyRound, LayoutDashboard, LayoutGrid, ListChecks, Lock, Mail,
-  Monitor, MonitorCheck, MonitorPlay, MonitorX, Package, PackageCheck, Palette, PlayCircle, Plus, RefreshCw, ScrollText, Server, Settings, Shield,
+  SwatchBook, Monitor, MonitorCheck, MonitorPlay, MonitorX, Package, PackageCheck, Palette, PlayCircle, Plus, RefreshCw, ScrollText, Server, Settings, Shield,
   ShieldAlert, ShieldCheck, ShieldHalf, ShieldQuestion, Siren, SlidersHorizontal, Smartphone, Sparkles, Ticket, TimerReset, UserCheck, UserCog, UserMinus, Users,
   WifiOff, Workflow, Wrench, Zap, PenLine, Download,
 } from 'lucide-react';
@@ -203,6 +203,9 @@ export const EXTRA_PAGES: NavLeaf[] = [
   { href: '/help', label: 'Help', icon: AppWindow, show: all, tier: S, keywords: 'guide documentation' },
   { href: '/docs', label: 'Documentation', icon: FileText, show: all, tier: S, keywords: 'docs guide' },
   { href: '/about', label: 'About', icon: Wrench, show: (c) => !c.isPlatformAdmin, tier: S, keywords: 'version' },
+  // 0.99: the design system's showcase (UX P0-2), every token and shared component in fixture text. Found from
+  // Ctrl+K and Help, not the menu: it is for whoever builds the console, and the Administration group is full.
+  { href: '/admin/ux', label: 'Design system', icon: SwatchBook, show: (c) => c.isPlatformAdmin, tier: A, keywords: 'colours tokens components showcase theme accessibility' },
 ];
 
 

@@ -91,12 +91,57 @@ least 4.5:1.
 and a background change. The status hues are for words and icons with a label;
 colour is never the only signal.
 
-**Status classes (0.98).** `text-status-info`, `-success`, `-warning`,
-`-critical`, `-pending` and `-unknown` (and `bg-`, `border-` with an opacity,
-such as `bg-status-success/10`) are Tailwind classes over these variables. Use
-them for a word or an icon that carries a status, never a palette colour.
-A tinted box takes `bg-destructive/10 text-status-critical`, not
-`text-destructive`.
+**Status classes (0.98, three per status from 0.99).** Each of info,
+success, warning, critical, pending and unknown has three variables and three
+Tailwind classes:
+
+| Class | Variable | For | Contrast |
+|---|---|---|---|
+| `text-status-warning` | `--status-warning` | words, and an icon beside them | 4.5:1 on background, card and its own tint |
+| `bg-status-warning-soft` | `--status-warning-soft` | the tint behind status words | the words on it 4.5:1 |
+| `bg-status-warning-base` | `--status-warning-base` | a fill, an icon alone, a 3 px bar | 3:1 on background, card and popover (non-text) |
+
+Use them for anything that carries a status, never a palette colour (`amber`,
+`yellow`, `orange`, `emerald`, `green`). A status is never colour alone: it has
+a word or an accessible name. A tinted box takes `bg-destructive/10
+text-status-critical`, not `text-destructive`. The Badge's `success` and
+`warning` variants use the soft and text pair.
+
+**Five deviations from the token draft (0.99)**, each because the draft value
+fails its own contrast floor. `scripts/check-design-tokens.mjs` lists them with
+their reasons and fails if one stops differing:
+
+| Variable | Draft | Shipped | Why |
+|---|---|---|---|
+| dark `--primary-foreground` | `#FFFFFF` | dark ink | dark primary is `#60A5FA` (see below) |
+| dark `--status-pending-base` | `#7C3AED` | `#8B5CF6` | 2.86:1 on the dark card |
+| dark `--status-critical-base` | `#DC2626` | `#EF4444` | 2.99:1 on a dark popover |
+| light `--status-warning-base` | `#D97706` | `#CA6A05` | 2.97:1 on the light page background |
+| light `--status-warning-soft` | `#FEF3C7` | `#FFF7E0` | warning text on it is 4.50:1, no margin for rounding |
+
+**The drift check (0.99).** `node scripts/check-design-tokens.mjs` runs in CI.
+Every surface, text, border, focus, primary, destructive, navigation and status
+variable must match `docs/ux/design-tokens.json` in both themes, apart from the
+deviations above. The counts the component inventory tracks may not rise:
+
+- hex literals;
+- `amber`, `yellow`, `orange` and `emerald` classes;
+- text under 12 px;
+- `window.confirm`.
+
+The ceilings are in `scripts/design-drift.json`. After a sweep, `--lower`
+holds the gain; nothing raises one.
+
+**The showcase (0.99).** `/admin/ux`, for Platform Admins, found from Ctrl+K.
+It draws:
+
+- every variable with the value this theme renders and its measured contrast;
+- the six statuses in all three forms;
+- every shared component (buttons, badges, form controls, dialog, confirm,
+  menu, toast, meter, progress, tabs, a scrolling table, type).
+
+It switches the theme (the console's own setting) and previews density, all
+in fixture text, with no request of its own.
 
 **Checked in CI (0.98).** `unit-a11y.mjs` computes every text pair above from
 `globals.css` and fails under 4.5:1. The browser suite runs axe on every page

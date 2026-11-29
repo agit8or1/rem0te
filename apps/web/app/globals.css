@@ -57,6 +57,19 @@
     --status-critical: 0 73.7% 41.8%;
     --status-pending: 263.4 70% 50.4%;
     --status-unknown: 215.4 17.6% 43.3%;
+    /* 0.99 (P0-2): -base for fills, icons and 3px bars (3:1, non-text); -soft behind status text. From docs/ux/design-tokens.json. */
+    --status-info-base: 200.4 98% 39.4%;    /* #0284C7 */
+    --status-info-soft: 204 93.8% 93.7%;    /* #E0F2FE */
+    --status-success-base: 142.1 76.2% 36.3%;    /* #16A34A */
+    --status-success-soft: 140.6 84.2% 92.5%;    /* #DCFCE7 */
+    --status-warning-base: 30.8 95.2% 40.6%;    /* #CA6A05: the draft's #D97706 is 2.97:1 on the light background */
+    --status-warning-soft: 44.5 100% 93.9%;    /* #FFF7E0: the draft's #FEF3C7 leaves warning text at 4.5:1 exactly */
+    --status-critical-base: 0 72.2% 50.6%;    /* #DC2626 */
+    --status-critical-soft: 0 93.3% 94.1%;    /* #FEE2E2 */
+    --status-pending-base: 262.1 83.3% 57.8%;    /* #7C3AED */
+    --status-pending-soft: 251.4 91.3% 95.5%;    /* #EDE9FE */
+    --status-unknown-base: 215.4 16.3% 46.9%;    /* #64748B */
+    --status-unknown-soft: 213.3 36% 95.1%;    /* #EEF2F7 */
     /* The navigation colour, the same in both themes (white 15.6:1, muted 7.8:1). */
     --nav-bg: #14243A;
     --nav-fg: #FFFFFF;
@@ -98,6 +111,19 @@
     --status-critical: 0 90.6% 70.8%;
     --status-pending: 255.1 91.7% 76.3%;
     --status-unknown: 215 20.2% 65.1%;
+    /* 0.99 (P0-2): -base for fills, icons and 3px bars (3:1, non-text); -soft behind status text. From docs/ux/design-tokens.json. */
+    --status-info-base: 200.4 98% 39.4%;    /* #0284C7 */
+    --status-info-soft: 204.7 68% 14.7%;    /* #0C2A3F */
+    --status-success-base: 142.1 76.2% 36.3%;    /* #16A34A */
+    --status-success-soft: 145.2 50.8% 12%;    /* #0F2E1C */
+    --status-warning-base: 32.1 94.6% 43.7%;    /* #D97706 */
+    --status-warning-soft: 38 67.2% 12%;    /* #33240A */
+    --status-critical-base: 0 84.2% 60.2%;    /* #EF4444: the draft's #DC2626 is 2.99:1 on a dark popover */
+    --status-critical-soft: 0 48.7% 15.3%;    /* #3A1414 */
+    --status-pending-base: 258.3 89.5% 66.3%;    /* #8B5CF6: the draft's #7C3AED is 2.86:1 on a dark card */
+    --status-pending-soft: 257.9 51.6% 17.8%;    /* #241645 */
+    --status-unknown-base: 215.4 16.3% 46.9%;    /* #64748B */
+    --status-unknown-soft: 216.7 39.1% 18%;    /* #1C2A40 */
     /* In dark the page is darker than the navigation, so the edge needs a line. */
     --nav-border: rgba(255, 255, 255, 0.12);
   }

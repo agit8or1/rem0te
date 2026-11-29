@@ -14,10 +14,11 @@ const badgeVariants = cva(
         destructive:
           'border-transparent bg-destructive text-destructive-foreground hover:bg-destructive/80',
         outline: 'text-foreground',
+        // 0.99 (P0-2): the status tokens, the same in both themes by construction (text on its own tint, 4.5:1).
         success:
-          'border-transparent bg-green-100 text-green-800 hover:bg-green-100/80 dark:bg-green-900 dark:text-green-100',
+          'border-transparent bg-status-success-soft text-status-success hover:bg-status-success-soft/80',
         warning:
-          'border-transparent bg-yellow-100 text-yellow-800 hover:bg-yellow-100/80 dark:bg-yellow-900 dark:text-yellow-100',
+          'border-transparent bg-status-warning-soft text-status-warning hover:bg-status-warning-soft/80',
       },
     },
     defaultVariants: {

@@ -295,10 +295,14 @@ rules a change is checked against are
   commit in `docs/ux/CLIENTST0R_HANDOFF.md`. Never load CSS, fonts, icons or
   scripts from another application or a CDN at runtime, never edit
   ClientSt0r's repository, and file anything that touches the protocol in
-  `INTEGRATION_COORDINATION.md` as a proposal first. Until the token layer
-  lands (`docs/ux/UX_ROADMAP.md`), new code adds no hex colour, no
-  `yellow`/`orange`/`emerald` status colour, no text under 12 px and no
-  `window.confirm` (`docs/ux/SHARED_DESIGN_SYSTEM.md` §3).
+  `INTEGRATION_COORDINATION.md` as a proposal first. New code adds no hex
+  colour, no `amber`/`yellow`/`orange`/`emerald` status colour (use
+  `text-status-*`, `bg-status-*-soft`, `bg-status-*-base`), no text under
+  12 px and no `window.confirm` (`docs/ux/SHARED_DESIGN_SYSTEM.md` §3). From
+  0.99 `scripts/check-design-tokens.mjs` (CI) enforces it: those counts sit
+  under ceilings in `scripts/design-drift.json` that may fall, never rise,
+  and `globals.css` must agree with `docs/ux/design-tokens.json` except the
+  deviations it lists with their reasons. The showcase is `/admin/ux`.
 - **Usability never removes a security step.** Click counts in
   `docs/ux/WORKFLOW_BENCHMARKS.md` count step-up, approvals and consent
   separately; none is skipped to meet a target. A UI that works is not

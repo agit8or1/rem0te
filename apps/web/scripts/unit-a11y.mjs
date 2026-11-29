@@ -118,6 +118,17 @@ for (const [theme, t] of [['light', light], ['dark', dark]]) {
     check(r >= 4.5, `${theme}: --${fg} on --${bg} is at least 4.5:1`, r.toFixed(2));
   }
 }
+// 0.99 (P0-2): status words on their own tint (4.5:1), and a status fill, icon or bar against every surface (3:1, non-text).
+for (const [theme, t] of [['light', light], ['dark', dark]]) {
+  for (const st of ['info', 'success', 'warning', 'critical', 'pending', 'unknown']) {
+    const r = ratio(t[`status-${st}`], t[`status-${st}-soft`]);
+    check(r >= 4.5, `${theme}: --status-${st} on --status-${st}-soft is at least 4.5:1`, r.toFixed(2));
+    for (const bg of ['background', 'card', 'popover']) {
+      const b = ratio(t[`status-${st}-base`], t[bg]);
+      check(b >= 3, `${theme}: --status-${st}-base on --${bg} is at least 3:1 (non-text)`, b.toFixed(2));
+    }
+  }
+}
 check(Math.round(ratio(light['destructive'], light['background']) * 10) / 10 >= 5.9 && ratio(dark['destructive'], dark['background']) >= 6.5,
   'destructive text is readable on the page background in both themes (0.98: #DC2626 was 4.49:1 light, 3.9:1 dark)');
 

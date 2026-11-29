@@ -43,14 +43,15 @@ const config: Config = {
           DEFAULT: 'hsl(var(--card))',
           foreground: 'hsl(var(--card-foreground))',
         },
-        // One hue per meaning, readable as text in each theme (globals.css). For words and icons with a label.
+        // One hue per meaning (globals.css). text-status-x: readable words; bg-status-x-soft: the tint behind them;
+        // bg-status-x-base: a fill, icon or bar (3:1, non-text). Always with a word or an accessible name.
         status: {
-          info: 'hsl(var(--status-info))',
-          success: 'hsl(var(--status-success))',
-          warning: 'hsl(var(--status-warning))',
-          critical: 'hsl(var(--status-critical))',
-          pending: 'hsl(var(--status-pending))',
-          unknown: 'hsl(var(--status-unknown))',
+          info: { DEFAULT: 'hsl(var(--status-info))', base: 'hsl(var(--status-info-base))', soft: 'hsl(var(--status-info-soft))' },
+          success: { DEFAULT: 'hsl(var(--status-success))', base: 'hsl(var(--status-success-base))', soft: 'hsl(var(--status-success-soft))' },
+          warning: { DEFAULT: 'hsl(var(--status-warning))', base: 'hsl(var(--status-warning-base))', soft: 'hsl(var(--status-warning-soft))' },
+          critical: { DEFAULT: 'hsl(var(--status-critical))', base: 'hsl(var(--status-critical-base))', soft: 'hsl(var(--status-critical-soft))' },
+          pending: { DEFAULT: 'hsl(var(--status-pending))', base: 'hsl(var(--status-pending-base))', soft: 'hsl(var(--status-pending-soft))' },
+          unknown: { DEFAULT: 'hsl(var(--status-unknown))', base: 'hsl(var(--status-unknown-base))', soft: 'hsl(var(--status-unknown-soft))' },
         },
       },
       borderRadius: {
