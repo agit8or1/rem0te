@@ -475,6 +475,9 @@ enum ActivityAction {
   MDM_COMMAND_REQUESTED
   MDM_COMMAND_SENT
   MDM_COMMAND_SEND_FAILED
+  // 0.96 guided setup: an optional step skipped or brought back.
+  SETUP_STEP_SKIPPED
+  SETUP_STEP_RESUMED
 }
 
 // ─── Tenant ───────────────────────────────────────────────────────────────────
@@ -2122,6 +2125,11 @@ model PlatformSettings {
   // the rest after it has soaked this many minutes (15–1440, CHECK in 0064).
   agentAutoMigrationMode        String @default("canary_then_all")
   agentAutoMigrationSoakMinutes Int    @default(60)
+
+  // Guided setup (0.96, setup/setup-steps.ts): the optional steps a Platform
+  // Admin chose to skip, in catalog order. It hides a prompt and nothing else.
+  // 0107's CHECK names exactly OPTIONAL_STEPS.
+  setupSkipped String[] @default([])
 }
 
 // ─── Platform Security Config ────────────────────────────────────────────────

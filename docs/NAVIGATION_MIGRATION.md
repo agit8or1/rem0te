@@ -83,6 +83,7 @@ menu or the palette, and the *Now* column must name the group it is in.
 | PSA / ticketing | Settings | `/settings/psa` | Administration → PSA / ticketing (Advanced; a tab of Settings) |
 | Security | Settings | `/admin/security` | Security → Server security |
 | System status | Settings | `/admin/status` | Administration → System status |
+| Guided setup (0.96) | New | `/setup` | Administration → Guided setup |
 | Updates | Settings | `/about` | Administration → Updates (others: profile menu → About) |
 | Security features | Settings → Security tab | `/settings/security/features` | Security → Security features (Advanced; a tab of Containment) |
 | Technician access | Settings → Security tab | `/settings/security/technician-access` | Security → Technician access (Advanced; a tab of Containment) |

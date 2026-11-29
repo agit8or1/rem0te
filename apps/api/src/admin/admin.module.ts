@@ -16,6 +16,7 @@ import { AuditChainModule } from '../audit/audit-chain.module';
   controllers: [AdminController, SecurityController, UpdateController, RolloutsController],
   providers: [AdminService, SecurityService, UpdateService, HostMetricsService, HostRunner],
   // UpdateService: the device list's bulk client update (0.33) stages through it.
-  exports: [UpdateService],
+  // SecurityService, AdminService: guided setup (0.96) reads the posture and the services.
+  exports: [UpdateService, SecurityService, AdminService],
 })
 export class AdminModule {}

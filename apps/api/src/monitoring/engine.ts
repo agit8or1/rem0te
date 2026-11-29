@@ -191,6 +191,10 @@ export const RECOMMENDED: { key: string; kind: MonitorKind; name: string; severi
   { key: 'update-failed', kind: 'UPDATE_FAILED', name: 'An update failed to install', severity: 'WARNING', params: { days: 7 } },
 ];
 
+/** Just the keys, for guided setup's count (0.96): reading them creates nothing. */
+export const RECOMMENDED_KEYS: readonly string[] = RECOMMENDED.map((r) => r.key);
+
+
 // ── Scope and inheritance ───────────────────────────────────────────────────
 
 export type ScopeKey = string; // "global" | "b:<id>" | "s:<id>" | "g:<id>" | "e:<id>"

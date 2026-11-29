@@ -158,7 +158,7 @@ check('hubTabs: only on the entry\'s own page', M.hubTabs('/endpoints/abc123def'
 const sees = (c) => new Set(NAV.flatMap((s) => M.visibleItems(s, c)).map((l) => l.href));
 const pa = sees(ROLES.platformAdmin);
 check('a Platform Admin sees every entry', leaves.every((l) => pa.has(l.href)), leaves.filter((l) => !pa.has(l.href)).map((l) => l.href).join(', '));
-const PA_ONLY = ['/businesses', '/admin/unassigned', '/admin/deploy', '/admin/security', '/admin/access', '/admin/sso', '/settings/ai', '/settings/email', '/settings/warranty', '/settings/backups', '/settings/mobile-devices', '/admin/status', '/admin/rollouts', '/settings/security/update-signing'];
+const PA_ONLY = ['/businesses', '/admin/unassigned', '/admin/deploy', '/admin/security', '/admin/access', '/admin/sso', '/settings/ai', '/settings/email', '/settings/warranty', '/settings/backups', '/settings/mobile-devices', '/admin/status', '/setup', '/admin/rollouts', '/settings/security/update-signing'];
 for (const role of ['businessOwner', 'businessUser', 'technician']) {
   const s = sees(ROLES[role]);
   for (const h of PA_ONLY) check(`${role} does not see ${h}`, !s.has(h));

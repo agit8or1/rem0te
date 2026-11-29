@@ -5,6 +5,102 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.96.0] — 2026-11-29 · *Keystone*
+
+Guided setup: UX_ROADMAP.md P1-10a, directive §18 ("provide a resumable setup
+wizard … explain what functionality becomes available after each prerequisite
+… allow users to skip optional modules … do not require Clientst0r or another
+PSA … provide actionable configuration diagnostics"). The roadmap said P1-10
+was larger than one release and should be split when started. This release is
+the wizard over the existing settings. Inline forms, a RustDesk port probe and
+the installer audit are P1-10b.
+
+### Added
+
+- **Administration → Guided setup** (`/setup`, Platform Admins). It shows the
+  directive's eighteen steps in its order: company, branding, address and
+  HTTPS, RustDesk settings, RustDesk connectivity, administrator, MFA and
+  passkeys, approval signer, signed agent updates, first customer, technician
+  access, monitoring defaults, email, PSA, AI, backup and recovery, security
+  review and the final health check.
+  - **Two paths.** *Remote support* shows the twelve steps a remote-support
+    install needs. *Remote support and RMM* shows all eighteen.
+  - **Each step shows** its state, a one-line summary, the facts it was judged
+    on, what to do, what it makes available, and a button to the existing
+    page that holds the setting.
+- **`GET /setup/status`** (`PlatformAdminGuard`) judges every step on the
+  server, from the reads the settings pages already make:
+  - the tenant and its branding, the public address, and the posture's
+    `web.tls*`, approval signer and MFA findings;
+  - the hbbs and hbbr units, Platform Admins and their MFA methods, and
+    `UpdateTrustService.status()`;
+  - the number of customers, technician assignments, global recommended
+    monitors, the mail relay's last test and confirmed recipients, PSA
+    connectors, and the AI setting's last test.
+
+  The judge is `apps/api/src/setup/setup-steps.ts`, which is pure (no import,
+  no clock).
+- **Skipping optional steps.** Branding, the approval signer, signed updates,
+  technicians, monitoring, email, PSA, AI and backups can be skipped and
+  brought back (`PUT /setup/steps/:step/skip`, audited as
+  `SETUP_STEP_SKIPPED` / `SETUP_STEP_RESUMED`). A required step is refused
+  with `400 STEP_NOT_OPTIONAL`, and a step that is in fact done shows as done
+  even when it was skipped. Setup is complete with every optional step
+  skipped: no PSA, ClientSt0r or other peer is ever needed (S-5).
+- Migration **0107** adds `PlatformSettings.setupSkipped` (text[], CHECK: only
+  the nine optional ids, in catalog order) and the two audit actions.
+
+### What it will not claim
+
+- **A step is done only from a fact.** What the server could not read is
+  *Unknown*, and only a step whose state is `done` reads *Done*.
+- **RustDesk connectivity is at most *Partly checked*.** The wizard reads that
+  hbbs and hbbr are running on this host. It cannot test ports 21115–21119
+  from outside, and it says so.
+- **Backup and recovery is always *Check by hand*.** Rem0te stores no
+  database-backup setting and cannot see one. The step names `rem0te-backup`,
+  `rem0te-restore` and `auth-recovery.js`, and links to the incident-recovery
+  guide.
+- **It changes no setting.** Each step's page keeps its own step-up and
+  audit. The wizard does not weaken a firewall rule, TLS or certificate check,
+  or endpoint security. It never sees an approval signer key: the signer is
+  asked only whether it is configured.
+
+### Changed
+
+- `monitoring/engine.ts` exports `RECOMMENDED_KEYS`, the recommended monitors'
+  keys. §51 allows only the engine and the monitoring admin service to read
+  `RECOMMENDED` itself, so that only a click creates a monitor.
+- `AdminModule` exports `SecurityService` and `AdminService` for the setup
+  module.
+- §101 in `check-security-invariants.mjs` checks:
+  - the pure judge;
+  - that RustDesk reach and backups are never done;
+  - the optional list and 0107's CHECK;
+  - that the only write is the skip list;
+  - that nothing secret is in the reply;
+  - the routes and the page's two calls;
+  - the suites.
+
+### Tests
+
+- `apps/web/scripts/unit-guided-setup.mjs` (166 checks, in CI) transpiles both
+  pure modules. It checks the order, every link and doc, 0107, judging an
+  unread server (nothing done) and a fully set-up one, each state boundary,
+  skipping (required never, done beats skipped, complete with every optional
+  step skipped), the web wording and what may be written.
+- `e2e-ui.mjs` `guidedSetupUi`, in every viewport, checks:
+  - the company step is done;
+  - RustDesk reach and backups are never done;
+  - the basic path leaves out PSA, and only a done step reads *Done*;
+  - a required step has no skip;
+  - a PSA skip survives a reload and comes back;
+  - Next moves on;
+  - the only writes are the two skips.
+
+Deploy: API and web, **with migration 0107** (`prisma migrate deploy`, then
+`prisma generate` at the target).
+
 ## [0.95.0] — 2026-11-28 · *Compass*
 
 Software and automation, guided: UX_ROADMAP.md P1-9, directive §15 ("improve

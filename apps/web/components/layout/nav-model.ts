@@ -189,6 +189,8 @@ export const NAV: NavSection[] = [
       { href: '/settings/mobile-devices', label: 'Mobile device setup', icon: Smartphone, show: (c) => c.isPlatformAdmin, tier: A, hub: 'admin', keywords: 'mdm apple push google android' },
       { href: '/settings/api-keys', label: 'API keys', icon: BookMarked, show: (c) => c.isBusinessOwner, tier: A, hub: 'admin', keywords: 'integrations tokens' },
       { href: '/settings/branding', label: 'Branding', icon: Palette, show: (c) => c.isBusinessOwner, tier: A, hub: 'admin', keywords: 'logo colour accent' },
+      // 0.96: the resumable setup wizard over the existing settings (UX P1-10a).
+      { href: '/setup', label: 'Guided setup', icon: ListChecks, show: (c) => c.isPlatformAdmin, tier: S, hub: 'admin', keywords: 'wizard first time install onboarding checklist getting started' },
       { href: '/admin/status', label: 'System status', icon: Gauge, show: (c) => c.isPlatformAdmin, tier: S, hub: 'admin', keywords: 'health services' },
       { href: '/about', label: 'Updates', icon: RefreshCw, show: (c) => c.isPlatformAdmin, tier: S, hub: 'admin', keywords: 'version about release' },
     ],

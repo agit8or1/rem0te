@@ -9104,6 +9104,51 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   console.log('\n§100 Software and automation, guided (0.95): pure search and words, no request, no new way to run or approve');
 }
 
+// ── §101 (0.96 Keystone): guided setup ───────────────────────────────────
+//     A resumable wizard over the existing settings (directive §18, UX
+//     P1-10a). It reads through the reads the settings pages already make and
+//     changes nothing but which optional steps are skipped. A step is done
+//     only from a fact; what only the operator can check (RustDesk reach from
+//     outside, backups of this server) is never done. No peer is required
+//     (S-5). The approval signer is asked only whether it is configured; no
+//     key or sealed secret reaches the reply.
+{
+  const code = (t) => t.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const steps = read('apps/api/src/setup/setup-steps.ts');
+  check('setup-steps.ts imports nothing and reads no clock',
+    !/^import /m.test(steps) && !/Date\.now\(|new Date\(/.test(code(steps)), 'apps/api/src/setup/setup-steps.ts');
+  const caseOf = (id) => { const c = code(steps); const a = c.indexOf(`case '${id}':`); const b = c.indexOf('case ', a + 8); return c.slice(a, b); };
+  check('RustDesk reach and backups are never judged done',
+    caseOf('rustdesk_reach').length > 50 && !/state: 'done'/.test(caseOf('rustdesk_reach')) && /state: 'manual'/.test(caseOf('backup')) && !/state: 'done'/.test(caseOf('backup')), 'judgeStep');
+  const opt = (steps.match(/export const OPTIONAL_STEPS = \[([^\]]+)\]/) || [])[1] || '';
+  const optIds = opt.split(',').map((x) => x.trim().replace(/'/g, '')).filter(Boolean);
+  check('PSA and AI are optional; MFA, the address and the health check are not (S-5)',
+    ['psa', 'ai'].every((x) => optIds.includes(x)) && !['mfa', 'address', 'admin', 'health', 'security_review'].some((x) => optIds.includes(x)), 'OPTIONAL_STEPS');
+  const mig = read('apps/api/prisma/migrations/0107_setup_skipped/migration.sql');
+  const migIds = ((mig.match(/<@ ARRAY\[([^\]]+)\]/) || [])[1] || '').split(',').map((x) => x.trim().replace(/'/g, ''));
+  check('0107 CHECK names exactly OPTIONAL_STEPS, in order', optIds.length === 9 && JSON.stringify(migIds) === JSON.stringify(optIds), '0107_setup_skipped');
+  const svc = code(read('apps/api/src/setup/setup.service.ts'));
+  const writes = [...svc.matchAll(/\.(create|createMany|update|updateMany|upsert|delete|deleteMany|\$executeRaw\w*|\$queryRaw\w*)\(/g)].map((m) => m[1]);
+  check('the setup service writes only PlatformSettings.setupSkipped',
+    writes.join() === 'updateMany' && /platformSettings\.updateMany\(\{ where: \{ id: 'singleton', setupSkipped: \{ equals: row\.setupSkipped \} \}, data: \{ setupSkipped: next \} \}\)/.test(svc), writes.join());
+  check('a required step is refused before the write',
+    svc.indexOf('isOptionalStep(step)') > 0 && svc.indexOf('isOptionalStep(step)') < svc.indexOf('$transaction'), 'setSkipped');
+  check('the setup reply carries no key, password or sealed value',
+    !/Enc\b|apiKey|password|privateKey|secret/i.test(svc.replace(/SecurityService|security\./g, '')) && /this\.signer\.configured\(\)/.test(svc) && (svc.match(/this\.signer\./g) || []).length === 1, 'setup.service.ts');
+  const ctl = code(read('apps/api/src/setup/setup.controller.ts'));
+  check('setup routes are Platform Admin only: one GET, one PUT',
+    /@UseGuards\(PlatformAdminGuard\)/.test(ctl) && (ctl.match(/@(Get|Post|Put|Patch|Delete)\(/g) || []).join() === '@Get(,@Put(', 'setup.controller.ts');
+  const page = code(read('apps/web/app/(app)/setup/page.tsx'));
+  const calls = [...page.matchAll(/api\.(get|post|put|patch|delete)\(\s*[`'"]([^`'"]+)/g)].map((m) => `${m[1]} ${m[2]}`);
+  check('the setup page reads the status and writes only the skip', calls.join() === 'get /setup/status,put /setup/steps/${id}/skip', calls.join());
+  check('lib/setup-guide.ts imports nothing and fetches nothing',
+    !/^import /m.test(read('apps/web/lib/setup-guide.ts')) && !/fetch\(|axios/.test(code(read('apps/web/lib/setup-guide.ts'))), 'apps/web/lib/setup-guide.ts');
+  check('suites: unit-guided-setup in CI; e2e-ui drives the wizard',
+    /unit-guided-setup\.mjs/.test(read('.github/workflows/ci.yml')) && /setup-current/.test(read('apps/web/scripts/e2e-ui.mjs')) && /setup-skip/.test(read('apps/web/scripts/e2e-ui.mjs')),
+    'ci.yml / e2e-ui.mjs');
+  console.log('\n§101 Guided setup (0.96): facts only, nothing but skips written, no peer required');
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);

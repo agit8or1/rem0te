@@ -3932,6 +3932,57 @@ async function automationGuideUi(page, f, vp, label) {
   await cleanCheck(page, `${label} automation guide`);
 }
 
+// Guided setup (0.96, UX P1-10a): a resumable wizard whose states come from
+// the server. It changes nothing but which optional steps are skipped; a
+// required step has no skip; a skip survives a reload; what Rem0te cannot
+// check (RustDesk from outside, backups of this server) is never Done.
+async function guidedSetupUi(page, f, vp, label) {
+  const writes = [];
+  const onReq = (r) => { if (r.method() !== 'GET' && /\/api\/v1\/(setup|platform|tenants|admin|email|psa|ai|monitoring|users|businesses)\b/.test(r.url())) writes.push(`${r.method()} ${new URL(r.url()).pathname}`); };
+  page.on('request', onReq);
+  const stateOf = (id) => page.locator(`[data-testid="setup-step-${id}"] [data-testid="setup-state-${id}"]`).getAttribute('data-state').catch(() => '');
+
+  await go(page, '/setup');
+  const cur = page.locator('[data-testid="setup-current"]');
+  await cur.waitFor({ timeout: 20_000 }).catch(() => {});
+  check(await cur.isVisible().catch(() => false), `${label}: guided setup opens on a step`);
+  check(await stateOf('identity') === 'done', `${label}: the company step is done from the tenant's name`, await stateOf('identity'));
+  check(!['done', ''].includes(await stateOf('rustdesk_reach')) && await stateOf('backup') === 'manual',
+    `${label}: RustDesk reach and backups are never Done`, `${await stateOf('rustdesk_reach')} / ${await stateOf('backup')}`);
+  check(await page.locator('[data-testid="setup-step-psa"]').count() === 0, `${label}: the remote-support track leaves out PSA`);
+  const doneLabels = await page.locator('[data-testid^="setup-state-"]').evaluateAll((els) => els.map((e) => [e.getAttribute('data-state'), e.textContent]));
+  check(doneLabels.length >= 10 && doneLabels.every(([st, t]) => (t === 'Done') === (st === 'done')), `${label}: only a done step reads Done`, JSON.stringify(doneLabels.slice(0, 4)));
+  if (vp === 'phone') await noSideScroll(page, `${label} guided setup`);
+
+  await go(page, '/setup?step=mfa');
+  await cur.waitFor({ timeout: 15_000 }).catch(() => {});
+  check(await cur.getAttribute('data-step').catch(() => '') === 'mfa' && await page.locator('[data-testid="setup-skip"]').count() === 0,
+    `${label}: a required step cannot be skipped`);
+
+  await go(page, '/setup?track=advanced&step=psa');
+  await cur.waitFor({ timeout: 15_000 }).catch(() => {});
+  const before = await stateOf('psa');
+  const skipBtn = page.locator('[data-testid="setup-skip"]');
+  check(before !== 'done' && await skipBtn.isVisible().catch(() => false) && /PSA works|without one/.test(await page.locator('[data-testid="setup-summary"]').innerText().catch(() => '')),
+    `${label}: the optional PSA step says Rem0te works without one, and can be skipped`, before);
+  await skipBtn.click().catch(() => {});
+  await page.waitForFunction(() => document.querySelector('[data-testid="setup-step-psa"] [data-testid="setup-state-psa"]')?.getAttribute('data-state') === 'skipped', null, { timeout: 10_000 }).catch(() => {});
+  await page.reload();
+  await cur.waitFor({ timeout: 15_000 }).catch(() => {});
+  await page.locator('[data-testid="setup-state-psa"]').first().waitFor({ timeout: 10_000 }).catch(() => {});
+  check(await stateOf('psa') === 'skipped', `${label}: a skipped step stays skipped after a reload`, await stateOf('psa'));
+  await page.locator('[data-testid="setup-skip"]').click().catch(() => {});
+  await page.waitForFunction(() => document.querySelector('[data-testid="setup-step-psa"] [data-testid="setup-state-psa"]')?.getAttribute('data-state') !== 'skipped', null, { timeout: 10_000 }).catch(() => {});
+  check(await stateOf('psa') === before, `${label}: bringing a step back restores its state`, await stateOf('psa'));
+  await page.locator('[data-testid="setup-next"]').click().catch(() => {});
+  await page.waitForFunction(() => document.querySelector('[data-testid="setup-current"]')?.getAttribute('data-step') === 'ai', null, { timeout: 10_000 }).catch(() => {});
+  check(await cur.getAttribute('data-step').catch(() => '') === 'ai', `${label}: Next moves to the following step`);
+
+  page.off('request', onReq);
+  check(writes.length === 2 && writes.every((w) => w === 'PUT /api/v1/setup/steps/psa/skip'), `${label}: the wizard writes only the skip`, writes.join(', '));
+  await cleanCheck(page, `${label} guided setup`);
+}
+
 async function coverage035(page, f, vp, label) {
   await adoptionScreens(page, f, vp, label);
   await patchWindowEditor(page, f, vp, label);
@@ -3942,6 +3993,7 @@ async function coverage035(page, f, vp, label) {
   await scriptRunPanel(page, f, vp, label);
   await softwareCatalog(page, f, vp, label);
   await automationGuideUi(page, f, vp, label);
+  await guidedSetupUi(page, f, vp, label);
   await emailSettings(page, f, vp, label);
   await scheduledReports(page, f, vp, label);
   await agentCardAndMigrations(page, f, vp, label);

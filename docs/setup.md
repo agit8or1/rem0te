@@ -69,6 +69,31 @@ At the end it prints your login URL and admin credentials — **save these immed
 2. Log in with the admin credentials printed by the installer
 3. You're a **Platform Admin** — you can see the Admin panel in the left sidebar
 
+### Guided setup (0.96)
+
+After the first sign-in, **Administration → Guided setup** (`/setup`) walks a Platform Admin through
+the eighteen parts of setting up the server, in order: your company, branding, the public address and
+HTTPS, the RustDesk settings and services, the administrator account, MFA and passkeys, the approval
+signer, signed agent updates, the first customer, technician access, monitoring defaults, email, the
+optional PSA and AI, backups, the security review and a final health check.
+
+- **Two paths.** *Remote support* shows only what a remote-support install needs; *Remote support and
+  RMM* shows every step.
+- **Each step's state is read from the server**, never ticked by hand: *Done*, *Partly checked* (it
+  says what Rem0te could not check), *Needs attention*, *To do*, *Unknown* (the server could not read
+  it; never done), *Check by hand* (only an operator on the server can) or *Skipped*.
+- **Two steps are never Done.** Whether devices and technicians can reach RustDesk's ports from
+  outside, and whether this server is backed up, are things Rem0te cannot see. The wizard says what
+  to check, and those steps finish as *Partly checked* and *Check by hand*.
+- **It changes nothing.** Each step names the page that holds the setting, and that page keeps its
+  own checks, confirmations and audit. The only thing the wizard stores is which optional steps you
+  skipped (audited as `SETUP_STEP_SKIPPED` / `SETUP_STEP_RESUMED`).
+- **Optional steps can be skipped** (branding, the approval signer, signed updates, technicians,
+  monitoring, email, PSA, AI, backups), and setup is complete with every one of them skipped. No PSA,
+  ClientSt0r or other peer is ever needed. Required steps cannot be skipped.
+- **It resumes.** Close it and come back, or let another Platform Admin open it: it opens at the first
+  step that is not finished, because the state comes from the server, not the browser.
+
 ### Connect Rem0te to RustDesk
 
 The installer pre-configures the RustDesk relay host to your domain and sets the public key. You can verify or change these in **Settings → RustDesk**:
