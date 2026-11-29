@@ -16,6 +16,7 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { apiError } from '@/components/security-controls/shared';
+import { ScrollRegion } from '@/components/common/scroll-region';
 
 /**
  * False Positives & Rule Improvements (0.67).
@@ -126,8 +127,9 @@ export default function QualityPage() {
       {summary.data && (
         <Card data-testid="q-trend">
           <CardHeader className="pb-2"><CardTitle className="text-base">Alert accuracy, week by week</CardTitle></CardHeader>
-          <CardContent className="overflow-x-auto text-xs">
+          <CardContent className="text-xs">
             <p className="mb-2 text-muted-foreground">Of the alerts raised each week, the share nobody reported as a false positive. Unreported is not the same as confirmed.</p>
+            <ScrollRegion label="Alert accuracy by week" className="overflow-x-auto">
             <div className="flex min-w-[36rem] items-end gap-1" role="list">
               {summary.data.trend.map((w) => (
                 <div key={w.weekStart} role="listitem" className="flex flex-1 flex-col items-center gap-1" title={`${w.weekStart}: ${w.alerts} alerts, ${w.falsePositives} reported`}>
@@ -137,6 +139,7 @@ export default function QualityPage() {
                 </div>
               ))}
             </div>
+            </ScrollRegion>
           </CardContent>
         </Card>
       )}
@@ -144,7 +147,7 @@ export default function QualityPage() {
       <section className="space-y-2" data-testid="q-recommendations">
         <h2 className="text-lg font-semibold">Recommendations</h2>
         {recs.error && <p className="text-sm text-muted-foreground">{apiError(recs.error).message}</p>}
-        {recs.data && recs.data.recommendations.length === 0 && <p className="flex items-center gap-2 text-sm text-muted-foreground"><CheckCircle2 className="h-4 w-4 text-emerald-600" />Nothing to review.</p>}
+        {recs.data && recs.data.recommendations.length === 0 && <p className="flex items-center gap-2 text-sm text-muted-foreground"><CheckCircle2 className="h-4 w-4 text-status-success" />Nothing to review.</p>}
         <div className="grid gap-3 lg:grid-cols-2">
           {recs.data?.recommendations.map((r) => <RecCard key={r.id} r={r} configure={configure} onPropose={(d) => setEditor({ draft: d })} />)}
         </div>

@@ -393,7 +393,7 @@ function RequestAccess({
             <div className="space-y-1.5">
               <Label>Customer</Label>
               <Select value={f.businessId} onValueChange={(v) => setF({ ...f, businessId: v })}>
-                <SelectTrigger><SelectValue placeholder={businesses.length ? 'Choose a customer' : 'No customers to choose from'} /></SelectTrigger>
+                <SelectTrigger aria-label="Customer"><SelectValue placeholder={businesses.length ? 'Choose a customer' : 'No customers to choose from'} /></SelectTrigger>
                 <SelectContent>{businesses.map((b) => <SelectItem key={b.id} value={b.id}>{b.name}</SelectItem>)}</SelectContent>
               </Select>
               <p className="text-xs text-muted-foreground">

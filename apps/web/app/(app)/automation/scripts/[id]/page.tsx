@@ -19,6 +19,7 @@ import { FactList, ScriptSteps } from '@/components/automation/guide';
 import { scriptRunFacts } from '@/lib/automation-guide';
 import { ScriptRunPanel } from '@/components/scripts/script-run-panel';
 import { ScriptRunNotice, RiskBadge, StatusBadge, VersionEditor, apiMessage, selectClass, shortHash } from '@/components/scripts/script-ui';
+import { ScrollRegion } from '@/components/common/scroll-region';
 
 /**
  * One script: its versions, the selected version's content, parameters and
@@ -142,13 +143,13 @@ function DiffView({ id, from, to, onClose }: { id: string; from: number; to: num
           <>
             <p className="text-xs text-muted-foreground">{d.added} line{d.added === 1 ? '' : 's'} added, {d.removed} removed{d.changed.length ? ` · also changed: ${d.changed.join(', ')}` : ''}</p>
             {d.tooLarge ? <p className="text-xs">The versions differ too much to show line by line. Read each version in full.</p> : (
-              <pre className="overflow-x-auto rounded-md border bg-muted/30 p-2 text-xs leading-5" data-diff>
+              <ScrollRegion label="Changes from the previous version" className="overflow-x-auto"><pre className="rounded-md border bg-muted/30 p-2 text-xs leading-5" data-diff>
                 {d.lines.map((l, i) => (
                   <div key={i} className={l.op === '+' ? 'bg-green-100 text-green-900 dark:bg-green-950 dark:text-green-100' : l.op === '-' ? 'bg-red-100 text-red-900 dark:bg-red-950 dark:text-red-100' : ''}>
                     <span className="select-none text-muted-foreground inline-block w-6">{l.op}</span>{l.text || ' '}
                   </div>
                 ))}
-              </pre>
+              </pre></ScrollRegion>
             )}
           </>
         )}
@@ -237,13 +238,13 @@ function VersionView({ id, v, onChanged }: { id: string; v: VersionData; onChang
       <Card>
         <CardHeader className="pb-3"><CardTitle className="text-sm">Script</CardTitle></CardHeader>
         <CardContent>
-          <pre className="overflow-x-auto rounded-md border bg-muted/30 p-2 text-xs leading-5" data-script-content>
+          <ScrollRegion label="Script" className="overflow-x-auto"><pre className="rounded-md border bg-muted/30 p-2 text-xs leading-5" data-script-content>
             {lines.map((l, i) => (
               <div key={i} className={flagged.has(i + 1) ? 'bg-yellow-100 dark:bg-yellow-950' : ''}>
                 <span className="select-none text-muted-foreground inline-block w-10 text-right pr-3">{i + 1}</span>{l || ' '}
               </div>
             ))}
-          </pre>
+          </pre></ScrollRegion>
         </CardContent>
       </Card>
 

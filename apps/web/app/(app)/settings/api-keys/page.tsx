@@ -115,7 +115,7 @@ export default function ApiKeysPage() {
         description="Keys for the public API at /api/v1/pub/v1. Each key belongs to one customer and can do only what its scopes allow."
       />
       {notice && (
-        <div className={`rounded-md border p-3 text-sm ${notice.ok ? 'border-emerald-300 bg-emerald-50 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-100' : 'border-destructive/40 bg-destructive/10 text-destructive'}`}>{notice.text}</div>
+        <div className={`rounded-md border p-3 text-sm ${notice.ok ? 'border-emerald-300 bg-emerald-50 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-100' : 'border-destructive/40 bg-destructive/10 text-status-critical'}`}>{notice.text}</div>
       )}
 
       {created && (

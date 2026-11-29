@@ -28,6 +28,7 @@ Section numbers (§) are the directive's. Findings (F-n) are
 | P0-1 Audit, baselines, standalone requirements | 0.85.1 | Done (#206) |
 | P0-2 Design tokens, Inter bundled | 0.87.0 | **Partly done**: the colour tokens are in `globals.css` (both themes, every text pair AA, [UI_DESIGN_SYSTEM.md](../UI_DESIGN_SYSTEM.md)), Inter is bundled. The Tailwind status classes, the showcase page and the drift check are not |
 | P0-4 Application shell | 0.87.0 | **Done** except the nav search box (the Ctrl+K palette searches pages instead) and the pending-approvals indicator. The app switcher renders nothing (S-4) |
+| P0-8 Accessibility baseline in CI | 0.98.0 | **Done** (*Legible*): axe-core 4.11.1 as a pinned devDependency; the browser suite scans every page it opens (about 240 page views, both themes, desktop and phone) against `a11y-baseline.json`, which is **zero**: the first run's 82 nodes (scroll regions, unnamed Selects and inputs, contrast) were fixed rather than recorded. `--destructive` changed in both themes (text was 4.49:1 light, 3.9:1 dark). `unit-a11y.mjs` checks every token text pair at 4.5:1. `target-size` is in the rules and found nothing |
 | P0-7 Critical navigation and labelling defects | 0.87.0 | **Partly done**: Access Control and the three Securities. Title Case strays and the *Full agent* chip remain |
 | Everything else | — | Planned |
 
@@ -143,6 +144,9 @@ publishes). **Recommended next.**
 - Fix the systematic ones first: colour contrast of muted text and status
   text, unnamed icon buttons, `target-size`.
 - Acceptance: A-1 to A-3 trending to zero, A-7 at all six widths.
+- **Done in 0.98.0.** A-1 to A-3 are zero on every page the suite opens. A-7
+  is still the suite's sideways-scroll check at two widths (375 and 1440);
+  the six-width walk is P1-17.
 
 ## P1
 

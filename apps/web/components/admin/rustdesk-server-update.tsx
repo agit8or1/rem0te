@@ -60,7 +60,7 @@ export function RustdeskServerUpdate({ isPlatformAdmin }: { isPlatformAdmin: boo
         <CardTitle className="flex items-center gap-2 text-base">
           <Server className="h-4 w-4" /> RustDesk Server
         </CardTitle>
-        <Button variant="ghost" size="sm" onClick={() => refetch()} disabled={isFetching}>
+        <Button variant="ghost" size="sm" onClick={() => refetch()} disabled={isFetching} aria-label="Check the RustDesk server again">
           {isFetching ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
         </Button>
       </CardHeader>
@@ -79,12 +79,12 @@ export function RustdeskServerUpdate({ isPlatformAdmin }: { isPlatformAdmin: boo
 
         <div className="flex flex-wrap items-center gap-2">
           {data?.upToDate === true && (
-            <Badge variant="outline" className="gap-1 border-emerald-500/40 text-emerald-600">
+            <Badge variant="outline" className="gap-1 border-status-success/40 text-status-success">
               <CheckCircle2 className="h-3 w-3" /> Up to date
             </Badge>
           )}
           {data?.upToDate === false && (
-            <Badge variant="outline" className="gap-1 border-amber-500/40 text-amber-600">
+            <Badge variant="outline" className="gap-1 border-status-warning/40 text-status-warning">
               <AlertCircle className="h-3 w-3" /> Update available
             </Badge>
           )}
@@ -99,7 +99,7 @@ export function RustdeskServerUpdate({ isPlatformAdmin }: { isPlatformAdmin: boo
             </Badge>
           )}
           {data?.websocketCapable === false && (
-            <Badge variant="outline" className="gap-1 border-amber-500/40 text-amber-600">
+            <Badge variant="outline" className="gap-1 border-status-warning/40 text-status-warning">
               <AlertCircle className="h-3 w-3" /> No WebSocket support
             </Badge>
           )}

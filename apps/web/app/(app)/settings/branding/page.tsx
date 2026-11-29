@@ -9,6 +9,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { useToast } from '@/hooks/use-toast';
+import { inkOn } from '@/lib/contrast';
 
 export default function BrandingPage() {
   const { toast } = useToast();
@@ -106,11 +107,13 @@ export default function BrandingPage() {
                 <div className="flex gap-2">
                   <input
                     type="color"
+                    aria-label="Pick the accent colour"
                     value={form.accentColor}
                     onChange={(e) => setForm((f) => ({ ...f, accentColor: e.target.value }))}
                     className="h-10 w-12 rounded border cursor-pointer"
                   />
                   <Input
+                    id="accent-color"
                     value={form.accentColor}
                     onChange={(e) => setForm((f) => ({ ...f, accentColor: e.target.value }))}
                     placeholder="#3B82F6"
@@ -174,7 +177,8 @@ export default function BrandingPage() {
                     onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }}
                   />
                 )}
-                <span className="text-white font-semibold text-sm">
+                {/* The ink the portal itself uses on this accent (§54), not a fixed white. */}
+                <span className={`font-semibold text-sm ${inkOn(form.accentColor) ? '' : 'text-white'}`} style={{ color: inkOn(form.accentColor) ?? undefined }}>
                   {form.portalTitle || 'Support portal'}
                 </span>
               </div>

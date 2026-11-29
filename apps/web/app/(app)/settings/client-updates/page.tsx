@@ -42,7 +42,7 @@ const DEFAULT_WINDOW: WindowSpec = { days: [0, 1, 2, 3, 4, 5, 6], start: '22:00'
 
 function Notice({ n }: { n: { ok: boolean; text: string } | null }) {
   if (!n) return null;
-  return <div className={`rounded-md border p-3 text-sm ${n.ok ? 'border-emerald-300 bg-emerald-50 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-100' : 'border-destructive/40 bg-destructive/10 text-destructive'}`}>{n.text}</div>;
+  return <div className={`rounded-md border p-3 text-sm ${n.ok ? 'border-status-success/40 bg-status-success/10 text-foreground' : 'border-destructive/40 bg-destructive/10 text-status-critical'}`}>{n.text}</div>;
 }
 
 function WindowLine({ p }: { p: PolicyView }) {

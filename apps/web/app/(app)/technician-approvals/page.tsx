@@ -270,7 +270,7 @@ function ApprovalSetting({
       <CardContent className="space-y-3 text-sm">
         {isPlatformAdmin && (
           <Select value={businessId} onValueChange={onPick}>
-            <SelectTrigger className="max-w-sm"><SelectValue placeholder="Choose a customer" /></SelectTrigger>
+            <SelectTrigger className="max-w-sm" aria-label="Customer"><SelectValue placeholder="Choose a customer" /></SelectTrigger>
             <SelectContent>{businesses.map((b) => <SelectItem key={b.id} value={b.id}>{b.name}</SelectItem>)}</SelectContent>
           </Select>
         )}

@@ -175,7 +175,7 @@ function OffboardingInner() {
       >
         {isPlatformAdmin && (
           <Select value={filter} onValueChange={setFilter}>
-            <SelectTrigger className="w-56"><SelectValue /></SelectTrigger>
+            <SelectTrigger className="w-56" aria-label="Show offboarding for"><SelectValue /></SelectTrigger>
             <SelectContent>
               <SelectItem value="all">All customers</SelectItem>
               {businesses.map((b) => <SelectItem key={b.id} value={b.id}>{b.name}</SelectItem>)}
@@ -431,7 +431,7 @@ function StartOffboarding({
               <Label>Customer</Label>
               {isPlatformAdmin ? (
                 <Select value={pickedBusiness} onValueChange={(v) => { setPickedBusiness(v); setUserId(''); }}>
-                  <SelectTrigger><SelectValue placeholder="Choose a customer" /></SelectTrigger>
+                  <SelectTrigger aria-label="Customer"><SelectValue placeholder="Choose a customer" /></SelectTrigger>
                   <SelectContent>{businesses.map((b) => <SelectItem key={b.id} value={b.id}>{b.name}</SelectItem>)}</SelectContent>
                 </Select>
               ) : (
@@ -442,7 +442,7 @@ function StartOffboarding({
           <div className="space-y-1.5">
             <Label>Person</Label>
             <Select value={userId} onValueChange={setUserId}>
-              <SelectTrigger><SelectValue placeholder={scope === 'business' && !businessId ? 'Choose a customer first' : 'Choose a person'} /></SelectTrigger>
+              <SelectTrigger aria-label="Person"><SelectValue placeholder={scope === 'business' && !businessId ? 'Choose a customer first' : 'Choose a person'} /></SelectTrigger>
               <SelectContent>
                 {!knownUser && userId && <SelectItem value={userId}>{preview?.subject.email ?? 'Selected person'}</SelectItem>}
                 {candidates.map((c) => <SelectItem key={c.id} value={c.id}>{c.label}</SelectItem>)}

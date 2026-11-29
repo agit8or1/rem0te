@@ -44,7 +44,7 @@
     --muted-foreground: 215.4 17.6% 43.3%; /* #5B6B82, 5.4:1 on white, 4.8:1 on muted */
     --accent: 213.3 36% 95.1%;
     --accent-foreground: 220.7 37.8% 14.5%;
-    --destructive: 0 72.2% 50.6%;         /* #DC2626, white 4.8:1 */
+    --destructive: 0 72.2% 41.8%;         /* #B91C1C (0.98): white 6.5:1; as text 6.0:1 on background. #DC2626 was 4.49:1 there */
     --destructive-foreground: 0 0% 100%;
     --border: 213.3 30% 88.2%;            /* #D8E0EA, decorative */
     --input: 213.2 19.4% 61.6%;           /* #8A9BB0 */
@@ -86,8 +86,9 @@
     --muted-foreground: 215 20.2% 65.1%;  /* #94A3B8, 6.4:1 on card */
     --accent: 218.2 37.9% 22.7%;          /* #243450 */
     --accent-foreground: 214.3 31.8% 91.4%;
-    --destructive: 0 72.2% 50.6%;
-    --destructive-foreground: 0 0% 100%;
+    /* #F87171 with dark ink (0.98), as dark --primary: #DC2626 as text was 3.9:1 on background. Text 6.8 / 5.9 on card; ink 6.8:1 */
+    --destructive: 0 91.2% 71.4%;
+    --destructive-foreground: 220 48.8% 8.4%;
     --border: 216 32.3% 24.3%;            /* #2A3A52 */
     --input: 215.1 19.2% 41.8%;           /* #56677F */
     --ring: 213.1 93.9% 67.8%;

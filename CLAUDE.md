@@ -252,6 +252,13 @@ previous build's files 404s every browser that already had the app open.
   signed release metadata, so on a live server it only creates a key and rows
   that mean nothing. It is exact (`'on'`, nothing else) and is not a console
   setting. Test stacks set it per suite (`e2e-msa-grants.mjs`).
+- **The browser suite runs axe on every page it opens (0.98)**, against
+  `apps/web/scripts/a11y-baseline.json`, which is zero. Fix the page, never
+  the baseline: a new rule on a page fails the run. A scrolling box is a
+  `ScrollRegion`, a control needs a linked label or `aria-label`, and stale
+  or inactive text says so in words rather than fading (`opacity-60` puts
+  muted text under 4.5:1). `unit-a11y.mjs` fails a token text pair under
+  4.5:1.
 - **hbbs logs nothing when a connection fails.** Use
   `deploy/scripts/hbbs-probe.py <id>`. Note it sends a real punch-hole, so the
   endpoint will dial the relay as a side effect.

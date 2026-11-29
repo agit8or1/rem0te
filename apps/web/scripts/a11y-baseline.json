@@ -1,0 +1,13 @@
+{
+  "note": "axe violations the browser suite tolerates today, per page, viewport and theme (UX P0-8). Lower it as fixes land; never raise it to make a run pass. Rewrite: A11Y_BASELINE=write.",
+  "axe": "4.11.1",
+  "tags": [
+    "wcag2a",
+    "wcag2aa",
+    "wcag21a",
+    "wcag21aa",
+    "wcag22aa"
+  ],
+  "totals": {},
+  "pages": {}
+}

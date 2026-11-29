@@ -119,7 +119,7 @@ export default function WarrantySettingsPage() {
     <div className="max-w-4xl space-y-4 p-4 md:p-6">
       <Link href="/settings" className="inline-flex items-center text-sm text-muted-foreground hover:underline"><ArrowLeft className="mr-1 h-4 w-4" />Settings</Link>
       <PageHeader title="Warranty" description="Automatic hardware warranty lookups from the vendor. Off unless switched on here; warranty dates can always be entered by hand on a device's Hardware card." />
-      {notice && <div className={`rounded-md border p-3 text-sm ${notice.ok ? 'border-emerald-300 bg-emerald-50 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-100' : 'border-destructive/40 bg-destructive/10 text-destructive'}`}>{notice.text}</div>}
+      {notice && <div className={`rounded-md border p-3 text-sm ${notice.ok ? 'border-emerald-300 bg-emerald-50 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-100' : 'border-destructive/40 bg-destructive/10 text-status-critical'}`}>{notice.text}</div>}
       {error ? <p className="text-sm text-muted-foreground">{apiError(error).message}</p> : null}
       {data && (
         <>

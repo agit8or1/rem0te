@@ -43,6 +43,15 @@ const config: Config = {
           DEFAULT: 'hsl(var(--card))',
           foreground: 'hsl(var(--card-foreground))',
         },
+        // One hue per meaning, readable as text in each theme (globals.css). For words and icons with a label.
+        status: {
+          info: 'hsl(var(--status-info))',
+          success: 'hsl(var(--status-success))',
+          warning: 'hsl(var(--status-warning))',
+          critical: 'hsl(var(--status-critical))',
+          pending: 'hsl(var(--status-pending))',
+          unknown: 'hsl(var(--status-unknown))',
+        },
       },
       borderRadius: {
         lg: 'var(--radius)',

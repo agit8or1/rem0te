@@ -112,6 +112,7 @@ import { mkdtemp } from 'fs/promises';
 import { tmpdir } from 'os';
 import { fileURLToPath } from 'url';
 import path from 'path';
+import { scanPage, compare, routeKey, loadBaseline, writeBaseline, TOLERANCE } from './lib/a11y.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const WEB_DIR = path.resolve(HERE, '..');
@@ -551,6 +552,42 @@ async function go(page, href) {
   await page.goto(`${WEB}${href}`, { waitUntil: 'domcontentloaded', timeout: 30_000 });
   await hydrated(page);
   await settled(page);
+  await a11yScan(page);
+}
+
+// ── Accessibility baseline (0.98, UX P0-8) ──────────────────────────────────
+// axe once per page (by route), viewport and theme this suite visits through
+// go(), compared with a11y-baseline.json (scripts/lib/a11y.mjs). A11Y=off skips
+// it for a debugging run (and fails the run); A11Y_BASELINE=write rewrites the
+// baseline from what this run found.
+const A11Y_OFF = process.env.A11Y === 'off';
+const A11Y_WRITE = process.env.A11Y_BASELINE === 'write';
+const a11yBase = loadBaseline();
+const a11yObserved = {};
+const a11yLower = [];
+let a11yScans = 0;
+async function a11yScan(page) {
+  if (A11Y_OFF) return;
+  const combo = page.context().a11yCombo ?? 'other';
+  const key = `${combo} ${routeKey(page.url())}`;
+  if (key in a11yObserved) return;
+  a11yObserved[key] = {};
+  let found;
+  try { found = await scanPage(page); } catch (e) { check(false, `axe: ${key} could be scanned`, e.message); return; }
+  a11yScans++;
+  for (const v of found) a11yObserved[key][v.id] = v.nodes;
+  if (A11Y_WRITE) return;
+  const { problems, lower } = compare(key, found, a11yBase);
+  check(problems.length === 0, `axe: ${key} has no violation beyond the baseline`, problems.join('\n      '));
+  for (const l of lower) a11yLower.push(`${key}: ${l}`);
+}
+function a11yReport() {
+  if (A11Y_OFF) { fail++; failures.push('A11Y=off: the accessibility scan was skipped'); return; }
+  check(a11yScans >= 40, `axe scanned ${a11yScans} page views`);
+  const total = (o) => Object.values(o).reduce((n, r) => n + Object.values(r).reduce((a, b) => a + b, 0), 0);
+  console.log(`\n  axe: ${a11yScans} page views, ${total(a11yObserved)} violation nodes (baseline ${total(a11yBase)}; tolerance ${TOLERANCE(10)} on 10)`);
+  if (A11Y_WRITE) { const t = writeBaseline(a11yObserved, a11yBase); console.log(`  axe: baseline written — ${JSON.stringify(t)}`); return; }
+  if (a11yLower.length) console.log(`  axe: ${a11yLower.length} below the baseline (lower it with A11Y_BASELINE=write):\n    ${a11yLower.slice(0, 40).join('\n    ')}`);
 }
 
 /**
@@ -608,6 +645,7 @@ const shot = (page, name) => page.screenshot({ path: path.join(OUT_DIR, `${name.
 
 async function newContext(browser, vp, theme) {
   const ctx = await browser.newContext({ ...VIEWPORTS[vp], extraHTTPHeaders: { 'x-forwarded-for': ip() } });
+  ctx.a11yCombo = `${vp}/${theme}`;
   // The application's own theme store, set before any of its scripts run.
   await ctx.addInitScript((t) => { try { localStorage.setItem('theme', t); } catch { /* storage unavailable */ } }, theme);
   return ctx;
@@ -4522,6 +4560,7 @@ async function main() {
     for (const vp of ['desktop', 'phone']) if (!only.length || only.some((c) => c.startsWith(`${vp}/`))) await snapshotAutoUpdate(browser, f, vp);
     if (!only.length || only.includes('assist')) await assistWindow(browser, f);
     if (only.length) { fail++; failures.push(`UI_COMBOS=${only.join(',')}: a partial run`); }
+    a11yReport();
   } finally { await browser.close(); }
   await cleanup035(); await cleanup(); created.businesses = []; created.users = [];
 

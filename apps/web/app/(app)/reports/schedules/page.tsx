@@ -152,7 +152,7 @@ export default function ReportSchedulesPage() {
               </select>
             </div>
           )}
-          {notice && <div className={`rounded-md border p-3 text-sm ${notice.ok ? 'border-emerald-300 bg-emerald-50 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-100' : 'border-destructive/40 bg-destructive/10 text-destructive'}`}>{notice.text}</div>}
+          {notice && <div className={`rounded-md border p-3 text-sm ${notice.ok ? 'border-emerald-300 bg-emerald-50 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-100' : 'border-destructive/40 bg-destructive/10 text-status-critical'}`}>{notice.text}</div>}
           {error ? <p className="text-sm text-muted-foreground">{apiError(error).message}</p> : null}
           <EmailOffNotice enabled={data?.email.enabled} />
           <Card data-testid="report-schedules">

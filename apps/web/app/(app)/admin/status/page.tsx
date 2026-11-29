@@ -7,6 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Cpu, HardDrive, MemoryStick, Activity, RefreshCw, Server, Archive } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { ScrollRegion } from '@/components/common/scroll-region';
 
 interface ServiceStatus {
   name: string;
@@ -87,7 +88,7 @@ function RetentionCard() {
               {!data.metricSweep && <>The metric sweep is off too (METRIC_SWEEP=off). </>}
               The audit log is never pruned. Counted {new Date(data.generatedAt).toLocaleString()}.
             </p>
-            <div className="overflow-x-auto">
+            <ScrollRegion label="Services" className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
                   <tr className="text-left text-xs text-muted-foreground border-b">
@@ -109,7 +110,7 @@ function RetentionCard() {
                   ))}
                 </tbody>
               </table>
-            </div>
+            </ScrollRegion>
             <p className="text-xs text-muted-foreground">Hover a row for its rule. Windows are set in the server&apos;s environment (RETENTION_*_DAYS); see the Data retention page in the documentation.</p>
           </>
         )}

@@ -214,7 +214,7 @@ export default function MobileDeviceSettingsPage() {
       <Link href="/settings" className="inline-flex items-center text-sm text-muted-foreground hover:underline"><ArrowLeft className="mr-1 h-4 w-4" />Settings</Link>
       <PageHeader title="Mobile devices" description="Set up Rem0te as the MDM for iPhones and iPads, and the EMM for Android. This page prepares the credentials Apple and Google require. Apple's steps never contact Apple: the links open its pages, and you upload what it gives you. From step 3 on, Android's steps call Google's Android Management API from this server." />
 
-      {note && <div className={`rounded-md border p-3 text-sm ${note.ok ? 'border-emerald-300 bg-emerald-50 text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-100' : 'border-destructive/40 bg-destructive/10 text-destructive'}`} data-testid="mdm-settings-note" role="status">{note.text}</div>}
+      {note && <div className={`rounded-md border p-3 text-sm ${note.ok ? 'border-emerald-300 bg-emerald-50 text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-100' : 'border-destructive/40 bg-destructive/10 text-status-critical'}`} data-testid="mdm-settings-note" role="status">{note.text}</div>}
       {q.error ? <p className="text-sm text-destructive">{apiError(q.error).message}</p> : null}
       {q.isLoading && <p className="text-sm text-muted-foreground">Loading…</p>}
 

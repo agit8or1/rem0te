@@ -136,7 +136,7 @@ function StepCard({ n, title, done, active, description, children, testId }: {
   n: number; title: string; done: boolean; active: boolean; description?: string; children?: ReactNode; testId: string;
 }) {
   return (
-    <Card data-testid={testId} data-step-state={done ? 'done' : active ? 'active' : 'pending'} className={active || done ? '' : 'opacity-60'}>
+    <Card data-testid={testId} data-step-state={done ? 'done' : active ? 'active' : 'pending'} className={active || done ? '' : 'border-dashed bg-muted/40'}>
       <CardHeader className="pb-3">
         <CardTitle className="flex items-center gap-2 text-base">
           {done ? <CheckCircle2 className="h-5 w-5 text-green-600" aria-label="done" /> : <Circle className={`h-5 w-5 ${active ? 'text-primary' : 'text-muted-foreground'}`} aria-hidden />}

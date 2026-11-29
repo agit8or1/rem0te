@@ -19,6 +19,7 @@ import { useToast } from '@/hooks/use-toast';
 import { Button } from '@/components/ui/button';
 import { refusalMessage } from '@/components/endpoints/list/api';
 import { cn } from '@/lib/utils';
+import { ScrollRegion } from '@/components/common/scroll-region';
 
 export type Ref = { id: string; name: string };
 export interface Facets { businesses: Ref[]; sites: (Ref & { businessId: string })[] }
@@ -256,7 +257,7 @@ export function Section({ title, note, children }: { title: string; note?: React
 export function Table({ head, rows, empty }: { head: React.ReactNode[]; rows: React.ReactNode[][]; empty: React.ReactNode }) {
   if (!rows.length) return <Empty>{empty}</Empty>;
   return (
-    <div className="rounded-md border bg-background overflow-x-auto">
+    <ScrollRegion label="Table" className="rounded-md border bg-background overflow-x-auto">
       <table className="w-full text-sm">
         <thead>
           <tr className="border-b bg-muted/50">
@@ -271,7 +272,7 @@ export function Table({ head, rows, empty }: { head: React.ReactNode[]; rows: Re
           ))}
         </tbody>
       </table>
-    </div>
+    </ScrollRegion>
   );
 }
 

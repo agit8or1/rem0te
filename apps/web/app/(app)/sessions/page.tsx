@@ -30,6 +30,7 @@ import { useToast } from '@/hooks/use-toast';
 import { formatDate, formatDuration } from '@/lib/utils';
 import { deviceStatus, STATUS_DOT, ago } from '@/components/endpoints/workspace/device-model';
 import { PlayCircle, X, Monitor, Wifi, RefreshCw, Zap, CheckCircle, Info } from 'lucide-react';
+import { ScrollRegion } from '@/components/common/scroll-region';
 
 type Row = Record<string, unknown>;
 
@@ -188,7 +189,7 @@ export default function SessionsPage() {
                   <span className="w-2 h-2 rounded-full bg-amber-500 inline-block" />
                   Open Sessions ({activeSessions.length})
                 </h2>
-                <div className="rounded-md border bg-background overflow-x-auto">
+                <ScrollRegion label="Sessions" className="rounded-md border bg-background overflow-x-auto">
                   <table className="w-full text-sm">
                     <thead>
                       <tr className="border-b bg-muted/50">
@@ -266,7 +267,7 @@ export default function SessionsPage() {
                       })}
                     </tbody>
                   </table>
-                </div>
+                </ScrollRegion>
               </div>
             )}
 
@@ -373,7 +374,7 @@ export default function SessionsPage() {
           {sessionsLoading ? (
             <div className="text-sm text-muted-foreground">Loading…</div>
           ) : (
-            <div className="rounded-md border bg-background overflow-x-auto">
+            <ScrollRegion label="Sessions" className="rounded-md border bg-background overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b bg-muted/50">
@@ -465,7 +466,7 @@ export default function SessionsPage() {
                   )}
                 </tbody>
               </table>
-            </div>
+            </ScrollRegion>
           )}
         </TabsContent>
       </Tabs>

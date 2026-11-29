@@ -23,7 +23,7 @@ export default function DocsIndexPage() {
                   <Link key={d.slug} href={`/docs/${d.slug}`} className="rounded-lg border p-4 transition-colors hover:border-primary/40 hover:bg-muted/40">
                     <div className="text-sm font-medium">{d.title}</div>
                     <p className="mt-1 text-xs text-muted-foreground">{d.summary}</p>
-                    <div className="mt-2 text-[11px] text-muted-foreground/80">{d.minutes} min · {d.toc.filter((t) => t.depth === 2).length} sections</div>
+                    <div className="mt-2 text-xs text-muted-foreground">{d.minutes} min · {d.toc.filter((t) => t.depth === 2).length} sections</div>
                   </Link>
                 ))}
               </div>

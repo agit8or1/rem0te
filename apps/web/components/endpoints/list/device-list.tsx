@@ -25,6 +25,7 @@ import { BULK_MAX, describeRule, deviceGroupsApi, deviceListApi, deviceViewsApi,
 import { clearLegacyViews, loadLegacyViews, loadPrefs, savePrefs, type LegacyView } from './prefs';
 import { BulkBar, BulkResultDialog, GroupsDialog } from './bulk';
 import { EMPTY_FILTERS, type BulkResponse, type Density, type DeviceFilters, type DeviceRow, type SavedView, type SortKey } from './types';
+import { ScrollRegion } from '@/components/common/scroll-region';
 
 const PAGE_SIZES = [25, 50, 100, 200];
 const ALL = '__all__'; // Radix Select cannot carry an empty value.
@@ -570,7 +571,7 @@ export function DeviceList() {
         </div>
       ) : null}
 
-      <div className="rounded-md border bg-background overflow-x-auto">
+      <ScrollRegion label="Devices" className="rounded-md border bg-background overflow-x-auto">
         <table className="w-full text-sm">
           <thead>
             <tr className="border-b bg-muted/50">
@@ -656,7 +657,7 @@ export function DeviceList() {
             ))}
           </tbody>
         </table>
-      </div>
+      </ScrollRegion>
 
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
         <span>
