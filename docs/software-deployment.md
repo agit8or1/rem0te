@@ -469,6 +469,15 @@ agent's `software.go` has an explanation, checked by
 words. The catalog gains a search box, filters (scope, hash source,
 detection rule) and per-entry *Details*.
 
+![The catalog searched for Firefox, with the entry's details open: pinned version, publisher, installer hash and where it came from, compatibility, prerequisites, detection rule and approval](screenshots/guide/catalog-details.png)
+
+1. Search by name, package id, publisher or version.
+2. Filters for scope, where the hash came from and the detection rule. They only narrow the list the page has
+   already loaded.
+3. How many entries are shown out of how many.
+4. **Details**: the pinned version, the installer's SHA-256 and where it came from, what a device needs, how
+   success is detected, and that adding an entry approves nothing.
+
 
 | Code | Where | Meaning |
 |---|---|---|

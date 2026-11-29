@@ -392,6 +392,16 @@ answered by the server (`apps/api/src/monitoring/alert-questions.ts`):
 | Is there a related ticket? | only when a ticket connector is configured or a ticket exists: the PSA, automatic and ClientSt0r tickets made for this alert |
 | Was it verified as resolved? | **Verified** only when the monitor measured it clear while the agent was reporting. A person's resolve is *By a person* (their note, not a measurement; the monitor raises a new alert if it sees the problem again). A monitor that was closed (no longer applies, device retired) or a clear while the agent was silent is **Not verified** |
 
+![An alert's eight questions: what happened, which device, when, how fresh the evidence is, why it matters, what to do, the ticket, and whether it was verified](screenshots/guide/alert-questions.png)
+
+1. **What happened?** In plain words, from the monitor's own reading.
+2. **How fresh is the evidence?** *Current* only while the device's agent is
+   reporting; *Stale* evidence is never treated as healthy.
+3. **What can I safely do?** The next step, and that acknowledging or
+   resolving changes nothing on the device.
+4. **Was it verified as resolved?** *Verified* only from a measurement, never
+   from a person's resolve.
+
 The alert list marks an open alert whose agent has gone quiet *evidence
 stale* (or *no recent report*), and a resolved one says whether the monitor or
 a person resolved it. The whole workflow is local: acknowledge while you

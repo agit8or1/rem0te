@@ -566,12 +566,13 @@ sudo -u postgres psql reboot_remote -c \
 
 ## Searching this from inside the product
 
-Everything on this page is also in the app, under **Help & docs → Full documentation**
-at the bottom of the sidebar, searchable across every page.
+Everything on this page is also in the app, under **Documentation** at the
+bottom of the sidebar (from 0.96.1, for everyone, in every mode and
+workspace), searchable across every page.
 
 ![Documentation, with search](screenshots/guide/docs.png)
 
-1. **Help & docs** at the bottom of the sidebar, then **Full documentation**.
+1. **Documentation** at the bottom of the sidebar.
 2. The search box — press <kbd>/</kbd> from anywhere on a documentation page.
    It matches across every page and returns the section, not just the page —
    searching *offline or does not exist* lands on the section above.

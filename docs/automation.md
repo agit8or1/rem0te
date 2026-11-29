@@ -88,6 +88,11 @@ comes from the signer's own occurrence functions), what happens to an
 offline device, who must approve it, and how to stop it. The review is text
 only: the button, and what it needs before it is enabled, are unchanged.
 
+![A new schedule for "Clear stuck print queue" on three named devices, with the review above Propose the schedule](screenshots/guide/schedule-review.png)
+
+1. **Before you propose it**: what runs, where, when and in which time zone,
+   what happens to an offline device, who must approve, and how to stop it.
+
 The same release adds search to the software catalog and the script
 library. A catalog entry's *Details* say what it pins, what a device needs
 and how success is detected. A deployment explains each device's failure
