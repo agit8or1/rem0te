@@ -5,6 +5,57 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.103.0] — 2026-11-30 · *Ledger*
+
+One roadmap, one set of figures. Until now the roadmap lived in four places
+that disagreed: the pinned issue #223, `docs/readiness.md`'s capability
+matrix and phase list, `docs/ux/UX_ROADMAP.md`, and the stale
+`implementation-status.md` (a 0.54 snapshot). None of them was visible from
+the repository's front page, and nothing said how far along the project was.
+
+### Added
+
+- **`docs/roadmap.json`, the authoritative roadmap.** 84 items in ten areas
+  (device management, remote access, monitoring, patch management,
+  scripting, automation, security, integrations, Clientst0r integration,
+  console and UX), audited from the readiness matrix, the Windows lab tests,
+  the fleet records and the UX roadmap. An item that runs on agents names
+  each platform it targets, with its own status and evidence.
+- **`scripts/dev-status.mjs`** validates it and generates, with no clock:
+  - `ROADMAP.md`, the detailed roadmap at the top of the repository;
+  - `docs/dev-status.svg`, the progress card (light and dark in one file,
+    by `prefers-color-scheme`);
+  - `docs/dev-status.json`, the figures;
+  - the block near the top of `README.md`;
+  - `apps/web/lib/dev-status.generated.ts`, shown on *Admin → System
+    status* as *Development status* (no request; it describes the build).
+- **`.github/workflows/dev-status.yml`** recalculates on every push and on
+  demand. On a branch, out-of-date generated files fail it. On main it opens
+  a pull request from its own branch; it never pushes to main or forces.
+  `contents: read` except that one job, one run per ref.
+- **CI** runs `unit-dev-status.mjs` (66 checks) and `dev-status.mjs --check`
+  in the `check` job.
+
+### How progress is counted
+
+- The unit is the roadmap item. Completion is items verified complete over
+  every tracked item, planned and deferred included; commits, lines and
+  releases count for nothing.
+- *Complete* needs evidence from a real machine: production use or a lab
+  run. Simulation, API, PowerShell 7 and unit evidence reach *Awaiting
+  verification* at most; the validator refuses anything else, and a planned
+  item may carry no evidence.
+- An item is complete only when complete on every platform it names; done
+  on Windows and not Linux is *Partial*. Platform figures count (item,
+  platform) pairs and are kept apart from the feature figures.
+- Percentages are rounded down.
+
+At 0.103.0 that is **35%: 30 of 84 items**. The Windows agent is at 66%
+(18 of 27). The Linux and macOS agents are at 0%: neither has been
+installed on a real machine.
+
+---
+
 ## [0.102.0] — 2026-11-30 · *Solo*
 
 Standalone, checked: with no ClientSt0r peer nothing that needs one is drawn,

@@ -1,0 +1,95 @@
+name: Development status
+
+# Recalculates the development status from docs/roadmap.json on every push
+# (scripts/dev-status.mjs). The generated files (ROADMAP.md,
+# docs/dev-status.json, docs/dev-status.svg, README.md's block and
+# apps/web/lib/dev-status.generated.ts) are committed with the work that
+# changes a status, so on a branch this only checks them: out of date fails.
+#
+# On main only, out-of-date files are published as a pull request from a new
+# branch. Nothing here pushes to main, forces a push or bypasses the ruleset:
+# the pull request goes through the same checks as any other. GitHub does not
+# start workflows for events made with GITHUB_TOKEN, so a maintainer pushes
+# an empty commit to that branch (or closes and reopens it) to run its checks.
+
+on:
+  push:
+    branches: ['**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dev-status-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  status:
+    runs-on: ubuntu-latest
+    outputs:
+      changed: ${{ steps.gen.outputs.changed }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Validate and calculate
+        run: node scripts/unit-dev-status.mjs
+      - name: Regenerate
+        id: gen
+        run: |
+          node scripts/dev-status.mjs
+          if git diff --quiet; then echo "changed=false" >> "$GITHUB_OUTPUT"; else echo "changed=true" >> "$GITHUB_OUTPUT"; git diff --stat; fi
+      - name: Summary
+        run: |
+          node -e '
+            const s = require("./docs/dev-status.json");
+            const row = (r) => `| ${r.title} | ${r.complete} | ${r.total} | ${r.percent}% |`;
+            const out = [
+              `## Development status: ${s.overall.percent}% (${s.overall.complete} of ${s.overall.total} items verified complete)`, "",
+              "| Status | Items |", "|---|---|", ...Object.entries(s.counts).map(([k, n]) => `| ${k} | ${n} |`), "",
+              "| Platform or area | Complete | Tracked | % |", "|---|---|---|---|", ...s.platforms.map(row), ...s.areas.map(row),
+            ];
+            require("fs").appendFileSync(process.env.GITHUB_STEP_SUMMARY, out.join("\n") + "\n");'
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dev-status
+          path: |
+            ROADMAP.md
+            docs/dev-status.json
+            docs/dev-status.svg
+      - name: Generated files must be committed on a branch
+        if: steps.gen.outputs.changed == 'true' && github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::The development status is out of date. Run node scripts/dev-status.mjs and commit the result with the change."
+          exit 1
+
+  publish:
+    needs: status
+    if: github.ref == 'refs/heads/main' && needs.status.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      BRANCH: dev-status/regenerate-${{ github.run_id }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Regenerate and open a pull request
+        run: |
+          node scripts/dev-status.mjs
+          if git diff --quiet; then echo "Nothing changed."; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$BRANCH"
+          git add ROADMAP.md README.md docs/dev-status.json docs/dev-status.svg apps/web/lib/dev-status.generated.ts
+          git commit -m "Development status: regenerate from docs/roadmap.json"
+          git push origin "$BRANCH"
+          gh pr create --base main --head "$BRANCH" \
+            --title "Development status: regenerate from docs/roadmap.json" \
+            --body "main's generated development status did not match docs/roadmap.json. This regenerates it with scripts/dev-status.mjs; nothing else changes. Its checks start when a maintainer pushes to the branch, because GitHub does not run workflows for GITHUB_TOKEN events."
