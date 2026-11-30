@@ -116,7 +116,7 @@ own approval signer, executes and reports (`INTEGRATION_COORDINATION.md` §1).
 A UI change must not blur this, for example by labelling a ClientSt0r proposal
 as "approved".
 
-## Status at 0.85.1
+## Status at 0.85.1, updated for 0.102
 
 Checked against the running console on the docs stack, with no PSA connector,
 no ClientSt0r peer, no AI provider and no SSO provider configured
@@ -124,12 +124,12 @@ no ClientSt0r peer, no AI provider and no SSO provider configured
 
 | Rule | Status | Evidence / gap |
 |---|---|---|
-| S-1 | **Partly met; fixed in 0.85.1 for two surfaces** | *Create ticket* was drawn disabled on every alert and event-log row with no PSA connected, and the device History tab drew an "AI-written summary" section with a disabled Generate button when no ClientSt0r peer existed. Both are now hidden when nothing is configured (and kept, with the reason, when a connector or peer exists). *Ask AI* is no longer drawn with no AI provider (0.87, owner decision 3b). Remaining: *Offer alerts to ClientSt0r* in a notify policy is drawn with no peer (needs an API flag, UX_ROADMAP.md P0-5); the containment pause kind is labelled *ClientSt0r jobs* although it also stops warranty, backup and MDM syncs (UX_AUDIT.md F-17) |
+| S-1 | **Met (0.102)**, checked by the browser suite | *Create ticket* and the History tab's AI summary are hidden with nothing configured (0.85.1); *Ask AI* is not drawn with no AI provider (0.87, owner decision 3b). 0.102 leaves out *Offer alerts to ClientSt0r* in a notification policy and the ClientSt0r PSA connector with no peer (both kept, with the reason, where they are already the saved setting), and names the `integration` pause *Integrations*, since warranty, mobile and backup syncs consult it too. `e2e-ui.mjs`'s `standaloneWalk` restarts the API with no peers file and walks every page a Platform Admin reaches, every tab opened, failing on a ClientSt0r control or word (the changelog on About, System status's table inventory and the Security features inventory, where an integration stays findable, excepted) |
 | S-2 | **Met for peers.** One related case | No page warns about a missing PSA or ClientSt0r. The device header's "Run action unavailable: No approval signer is configured" line shows on every device page; the signer is Rem0te's own optional module, not a peer, but the line is persistent (UX_ROADMAP.md P1-2) |
 | S-3 | **Met for ClientSt0r.** One owner decision | No ClientSt0r promotion anywhere. The sidebar's *Support Rem0te* menu (GitHub star, Sponsors, mspreboot.com) is shown to every signed-in person, including a customer's Business Users (owner decision 2) |
 | S-4 | **Met trivially** | No switcher exists |
 | S-5 | **Met** | Nothing in setup asks for a peer |
-| S-6 | **Mostly met** | Timeouts are bounded everywhere outbound. The History tab's AI summary reads ClientSt0r's capabilities on every view, with a 5 s timeout and no cache or circuit breaker (UX_ROADMAP.md P0-5) |
+| S-6 | **Met (0.102)** | Timeouts are bounded everywhere outbound. Every read of ClientSt0r's capabilities (the AI summary, the ClientSt0r PSA connector) goes through one cache: believed 60 s, a failure keeps the peer from being asked for 60 s, concurrent views share one request (`integration/capability-cache.ts`, `unit-integration-status.mjs`). `e2e-ui.mjs` stalls its reference peer and proves a device page and its History tab draw as fast as with a healthy one (P-3) |
 | S-7 | **Met** | Unchanged by this work |
 
 ## How to check a change
@@ -142,5 +142,7 @@ no ClientSt0r peer, no AI provider and no SSO provider configured
 3. Grep the change for `ClientSt0r`, `PSA`, `ticket` and `AI` in visible text,
    and confirm each is gated on the server's own status.
 
-An automated standalone check (UX_ROADMAP.md P0-5) will walk every page of the
-docs stack with nothing configured and fail on a visible peer-only control.
+The automated standalone check is `standaloneWalk` in `e2e-ui.mjs` (0.102,
+UX_ROADMAP.md P0-5): the suite's API restarted with no peers file, every page
+walked with every tab opened, failing on a visible ClientSt0r control or word.
+A new peer-only control needs its test id added to that walk's selector.

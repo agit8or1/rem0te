@@ -383,7 +383,7 @@ function newerAgent(f: ToolFacts, need: Need): string | null {
 }
 
 export const PAUSE_LABEL: Record<string, string> = {
-  actions: 'approved actions', remote: 'remote connections and chat', updates: 'agent updates', integration: 'ClientSt0r jobs', notifications: 'notifications',
+  actions: 'approved actions', remote: 'remote connections and chat', updates: 'agent updates', integration: 'integrations', notifications: 'notifications',
 };
 
 /** The one decision, for one tool. */

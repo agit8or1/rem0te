@@ -1073,6 +1073,15 @@ export interface NavPreferences {
 }
 export interface NavigationState { preferences: NavPreferences; favorites: NavItem[]; recent: NavItem[]; caps: { favorites: number; recent: number } }
 export type NavPreferencesInput = Partial<Omit<NavPreferences, 'contextBusiness'>> & { contextBusinessId?: string | null };
+/**
+ * 0.102 (UX P0-5): whether this server has a ClientSt0r peer at all. Any
+ * signed-in person may read it; it says yes or no and names no peer.
+ */
+export interface IntegrationStatus { clientst0r: { configured: boolean; readable: boolean } }
+export const integrationsApi = {
+  status: () => api.get<{ success: boolean; data: IntegrationStatus }>('/integrations/status'),
+};
+
 export const navigationApi = {
   get: () => api.get<{ success: boolean; data: NavigationState }>('/me/navigation'),
   setPreferences: (p: NavPreferencesInput) => api.put<{ success: boolean; data: NavigationState }>('/me/navigation/preferences', p),

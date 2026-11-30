@@ -3,6 +3,7 @@ import { AuditModule } from '../audit/audit.module';
 import { IntegrationActionsController, IntegrationAlertsController, IntegrationController } from './integration.controller';
 import { ActionProposalsService } from './action-proposals.service';
 import { IntegrationAdminController } from './integration-admin.controller';
+import { IntegrationStatusController } from './integration-status.controller';
 import { IntegrationAuthGuard } from './integration-auth.guard';
 import { IntegrationJobsService } from './jobs.service';
 import { DelegationService } from './delegation.service';
@@ -20,7 +21,7 @@ import { AiTimelineService } from './timeline.service';
  */
 @Module({
   imports: [AuditModule],
-  controllers: [IntegrationController, IntegrationActionsController, IntegrationAlertsController, IntegrationAdminController, AiTimelineController],
+  controllers: [IntegrationController, IntegrationActionsController, IntegrationAlertsController, IntegrationAdminController, IntegrationStatusController, AiTimelineController],
   providers: [IntegrationAuthGuard, IntegrationJobsService, ActionProposalsService, DelegationService, ReplayGuardService, IntegrationWorkerService, AiTimelineService],
 })
 export class IntegrationModule implements OnApplicationBootstrap {

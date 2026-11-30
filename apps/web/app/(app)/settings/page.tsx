@@ -355,7 +355,7 @@ export default function SettingsPage() {
             <CardContent className="flex flex-wrap items-center justify-between gap-3">
               <p className="max-w-xl text-sm text-muted-foreground">
                 Monitors (offline, disk, CPU, memory, services, event log, pending restart), inherited global → customer →
-                site → device; maintenance windows; and who is notified, with escalation and ClientSt0r tickets.
+                site → device; maintenance windows; and who is notified, with escalation and tickets.
               </p>
               <Button variant="outline" onClick={() => router.push('/settings/monitoring')}>
                 <Siren className="mr-2 h-4 w-4" />Open Monitoring
@@ -413,7 +413,7 @@ export default function SettingsPage() {
             <CardHeader><CardTitle className="text-sm">Containment</CardTitle></CardHeader>
             <CardContent className="flex flex-wrap items-center justify-between gap-3">
               <p className="max-w-xl text-sm text-muted-foreground">
-                Stop approved actions, remote connections, agent updates and ClientSt0r jobs — for every customer or one —
+                Stop approved actions, remote connections, agent updates and integrations — for every customer or one —
                 while an incident is investigated. Also shows whether the audit log is intact.
               </p>
               <Button variant="outline" onClick={() => router.push('/settings/security/containment')}>

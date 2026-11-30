@@ -247,7 +247,9 @@ the `@anthropic-ai/sdk` dependency are gone.
    before rem0te contacts ClientSt0r for anything, capabilities included.
 3. rem0te reads ClientSt0r's capabilities document from the peers file's `capabilitiesUrl`: a signed `GET`, whose
    response must be signed by ClientSt0r over rem0te's nonce and name this peer. It is believed for 60 seconds
-   (`INTEGRATION_CAPABILITIES_TTL_MS`). No `capabilitiesUrl`, or a document that does not list
+   (`INTEGRATION_CAPABILITIES_TTL_MS`). From 0.102 one cache serves every reader (this summary and the ClientSt0r
+   PSA connector): a failure keeps ClientSt0r from being asked again for 60 seconds, and views that arrive while a
+   request is out share it, so a slow or down ClientSt0r is asked once a minute however many History tabs are open. No `capabilitiesUrl`, or a document that does not list
    `device_timeline_v1`: `PEER_UNSUPPORTED`. Unreadable or badly signed: `PEER_UNREACHABLE`.
 4. The profile is the first one ClientSt0r offers for the task that the peers file's `modelProfiles` also lists.
    None: `PROFILE_NOT_ALLOWED`.

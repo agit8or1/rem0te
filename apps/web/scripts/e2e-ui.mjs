@@ -247,7 +247,7 @@ async function ensureSeeded() {
   if (s.status !== 0) throw new Error(`prisma db seed failed:\n${s.stdout}\n${s.stderr}`);
 }
 
-function startApi() {
+function startApi({ standalone = false } = {}) {
   const env = {
     ...process.env, NODE_ENV: 'test', PORT: String(API_PORT), DATABASE_URL: DB,
     JWT_SECRET: randomBytes(32).toString('hex'), LAUNCHER_TOKEN_SECRET: randomBytes(32).toString('hex'),
@@ -284,7 +284,9 @@ function startApi() {
     // 0.37: the suite's own signed repository (see SIGNED), never a real one.
     ...(SIGNED ? { UPDATE_REPO_DIR: SIGNED.repo } : { UPDATE_REPO_DIR: '' }),
   };
-  return start('api', process.execPath, [path.join(API_DIR, 'dist', 'main.js')], { cwd: API_DIR, env });
+  // 0.102 (UX P0-5): the standalone walk restarts the API with no peers file at all.
+  if (standalone) delete env.INTEGRATION_PEERS_FILE;
+  return start(standalone ? 'api (standalone)' : 'api', process.execPath, [path.join(API_DIR, 'dist', 'main.js')], { cwd: API_DIR, env });
 }
 
 /**
@@ -2356,8 +2358,12 @@ const peer = (() => {
       capabilitiesUrl: `${ORIGIN}/api/integration/v1/capabilities`, modelProfiles: ['triage-fast', 'summary-fast'],
     }],
   }));
-  const state = { capsRequests: 0, badSignatures: 0, other: 0 };
+  // 0.102: `stall` holds every request open without an answer (a peer that
+  // accepts and never replies), for the P-3 check; `release()` drops them.
+  const state = { capsRequests: 0, badSignatures: 0, other: 0, stall: false, held: [] };
+  const release = () => { state.stall = false; for (const r of state.held.splice(0)) r.destroy(); };
   const server = createServer((rq, res) => {
+    if (state.stall) { state.held.push(res); return; }
     const chunks = []; rq.on('data', (d) => chunks.push(d));
     rq.on('end', () => {
       const body = Buffer.concat(chunks);
@@ -2372,7 +2378,7 @@ const peer = (() => {
       res.writeHead(200, { 'content-type': 'application/json', 'rem0te-key-id': `${ID}/req-1`, 'rem0te-response-signature': sig }).end(text);
     });
   });
-  return { ID, dir, file, server, state };
+  return { ID, dir, file, server, state, release };
 })();
 
 /** Requests from the simulated computer straight to the suite's API, paced under the burst throttler. */
@@ -3698,6 +3704,117 @@ async function headerAgentUpgrade(page, f, vp, theme, label) {
   await cleanCheck(page, `${label} header open request`);
 }
 
+/**
+ * 0.102 (UX P0-5): with this suite's reference peer the console knows there
+ * is one, and offers what needs it (F-4's positive half). Then the peer stalls
+ * — it accepts every request and never answers — and a device's Overview and
+ * History tab draw their own records as fast as with a healthy peer, while the
+ * summary is still being asked about; the summary then says it could not
+ * reach ClientSt0r, in its own section (P-3, S-3).
+ */
+async function integrationFaultIsolation(browser, f) {
+  section('Integration status and a stalled peer (0.102)');
+  const label = 'desktop/light peer';
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, extraHTTPHeaders: { 'x-forwarded-for': ip() } });
+  await ctx.addInitScript(() => { try { localStorage.setItem('theme', 'light'); } catch { /* */ } });
+  try {
+    const page = await signIn(ctx, f.admin.email, label, 'light');
+    const st = await page.evaluate(async () => (await fetch('/api/v1/integrations/status')).json());
+    check(st?.data?.clientst0r?.configured === true && st.data.clientst0r.readable === true && JSON.stringify(Object.keys(st.data)) === '["clientst0r"]' && JSON.stringify(Object.keys(st.data.clientst0r)) === '["configured","readable"]',
+      `${label}: the integration status says a ClientSt0r peer is configured, and names no peer`, JSON.stringify(st));
+    await go(page, '/settings/monitoring');
+    await page.getByRole('tab', { name: 'Notifications' }).click();
+    await page.locator('[data-testid="notify-ticketing"]').waitFor({ timeout: 10_000 }).catch(() => {});
+    check(await page.locator('[data-testid="notify-ticketing"]').isVisible() && await page.locator('[data-testid="notify-ticketing-why"]').count() === 0,
+      `${label}: with a peer, a notification policy offers alerts to ClientSt0r, with no reason against it`);
+
+    // How long the device page takes to draw its own records: the header, then
+    // the History tab's sessions. goto, not go(): go() waits for the network to
+    // go quiet, which a stalled peer would hold up by design.
+    const draw = async () => {
+      const t0 = Date.now();
+      await page.goto(`${WEB}/endpoints/${f.main.id}`, { waitUntil: 'domcontentloaded' });
+      await page.locator('[data-testid="workspace-groups"]').waitFor({ timeout: 20_000 });
+      const overview = Date.now() - t0;
+      await openTab(page, 'history');
+      await page.locator('#history-sessions').waitFor({ timeout: 20_000 });
+      return { overview, history: Date.now() - t0 };
+    };
+    await draw();
+    const healthy = await draw();
+    peer.state.stall = true;
+    let stalled;
+    try {
+      const asked = peer.state.held.length;
+      stalled = await draw();
+      for (let i = 0; i < 40 && peer.state.held.length <= asked; i++) await sleep(100);
+      const pending = await page.locator('[data-testid="ai-summary-unavailable"]').innerText().catch(() => '');
+      check(stalled.overview <= healthy.overview + 1500 && stalled.history <= healthy.history + 1500,
+        `${label}: with the peer stalled, the device page and its History tab draw their own records as fast as with a healthy one (P-3)`, `healthy ${JSON.stringify(healthy)}, stalled ${JSON.stringify(stalled)}`);
+      check(peer.state.held.length > asked && !/Could not read/.test(pending), `${label}: …while the summary is still waiting on the peer`, `held ${peer.state.held.length}, "${pending.slice(0, 80)}"`);
+      await page.waitForFunction(() => /Could not read ClientSt0r/.test(document.querySelector('[data-testid="ai-summary-unavailable"]')?.textContent ?? ''), null, { timeout: 20_000 }).catch(() => {});
+      const after = await page.locator('[data-testid="ai-summary-unavailable"]').innerText().catch(() => '');
+      check(/Could not read ClientSt0r's capabilities \(CAPABILITIES_UNREACHABLE\)/.test(after) && await page.locator('#history-sessions').isVisible(),
+        `${label}: the stalled peer times out inside the summary's own section, and the rest of the tab stays`, after.slice(0, 160));
+    } finally { peer.release(); }
+    await shot(page, 'peer-stalled-history');
+  } finally { await ctx.close(); }
+}
+
+/**
+ * 0.102 (UX P0-5, STANDALONE_REQUIREMENTS.md S-1, S-2): the API restarted
+ * with no peers file, and every page a Platform Admin can reach walked, with
+ * each tab of a tabbed page opened: no ClientSt0r control and no ClientSt0r
+ * word, except where the console lists history or tells the product's story
+ * (the changelog on About, every table's row count on System status, the
+ * documentation) or inventories every feature with its state (Security
+ * features, where an integration stays findable: STANDALONE_REQUIREMENTS.md). The restart is the suite's last use of the peer.
+ */
+async function standaloneWalk(browser, f, api) {
+  section('Standalone: no ClientSt0r peer (0.102)');
+  await new Promise((r) => { if (api.exitCode !== null) { r(); return; } api.once('exit', r); api.kill('SIGTERM'); });
+  const solo = startApi({ standalone: true });
+  await waitHttp(`${API_ORIGIN}/api/v1/health`, solo);
+  check(true, 'API restarted with no INTEGRATION_PEERS_FILE');
+  const label = 'desktop/light standalone';
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, extraHTTPHeaders: { 'x-forwarded-for': ip() } });
+  await ctx.addInitScript(() => { try { localStorage.setItem('theme', 'light'); } catch { /* */ } });
+  try {
+    const page = await signIn(ctx, f.admin.email, label, 'light');
+    const st = await page.evaluate(async () => (await fetch('/api/v1/integrations/status')).json());
+    check(st?.data?.clientst0r?.configured === false, `${label}: the integration status says no ClientSt0r peer`, JSON.stringify(st));
+    await openAllNavGroups(page.locator('nav[aria-label="Main"]').first());
+    const hrefs = await page.locator('aside a[href^="/"]').evaluateAll((els) => els.map((e) => e.getAttribute('href')));
+    const extra = ['/settings', '/settings/monitoring', '/settings/psa', '/settings/security/containment', '/settings/security/features', '/settings/email', '/settings/ai',
+      '/settings/warranty', '/settings/backups', '/settings/client-updates', '/admin/status', '/admin/security', '/admin/access', '/setup', '/about', '/audit', '/users',
+      '/reports/patch-compliance', '/reports/agent-coverage', '/reports/warranty', '/automation/scripts', '/automation/software', '/automation/tasks', '/automation/schedules',
+      '/patching', '/backups', '/mobile-devices', '/alerts/quality', '/support-requests', '/alerts', '/sessions', '/quick-connect',
+      `/endpoints/${f.main.id}`, `/endpoints/${f.main.id}?tab=history`, `/endpoints/${f.main.id}?tab=actions`, `/businesses/${f.A.id}`];
+    const pages = [...new Set([...hrefs, ...extra])].filter((h) => !/^\/(docs|help)(\/|$)/.test(h));
+    const HISTORY = /^\/(about|admin\/status|settings\/security\/features)$/; // the changelog; every table's row count; the feature inventory
+    const INVENTORY_TAB = /^\/admin\/security \[Security features\]$/;
+    const found = [];
+    for (const h of pages) {
+      await go(page, h);
+      const where = [h];
+      const grab = async (w) => {
+        for (const l of (await page.locator('main').innerText().catch(() => '')).split('\n')) if (/ClientSt0r/i.test(l) && !HISTORY.test(h) && !INVENTORY_TAB.test(w)) found.push(`${w}: ${l.trim().slice(0, 120)}`);
+      };
+      await grab(h);
+      const tabs = await page.locator('main [role="tab"]').all();
+      if (tabs.length && tabs.length < 12) for (const t of tabs) {
+        const n = (await t.innerText().catch(() => '')).trim();
+        await t.click().catch(() => {}); await settled(page);
+        where.push(n); await grab(`${h} [${n}]`);
+      }
+      if (await page.locator('[data-testid="notify-ticketing"], [data-testid="ai-summary-generate"], option[value="clientst0r"]').count()) found.push(`${h}: a ClientSt0r control is drawn`);
+    }
+    check(pages.length >= 20, `${label}: walked ${pages.length} pages and their tabs`);
+    check(found.length === 0, `${label}: with no peer, no page shows a ClientSt0r control or names ClientSt0r (S-1, S-2)`, found.slice(0, 12).join(' | '));
+    await cleanCheck(page, `${label} walk`);
+  } finally { await ctx.close(); }
+}
+
 /** History tab (0.34): the AI summary says ClientSt0r does not offer it yet, and Generate stays off. */
 async function aiHistoryPanel(page, f, vp, label) {
   const caps = peer.state.capsRequests;
@@ -4727,6 +4844,10 @@ async function main() {
     if (!only.length || only.includes('assist')) await assistWindow(browser, f);
     if (only.length) { fail++; failures.push(`UI_COMBOS=${only.join(',')}: a partial run`); }
     a11yReport();
+    if (!only.length || only.includes('standalone')) {
+      await integrationFaultIsolation(browser, f);
+      await standaloneWalk(browser, f, api);
+    }
   } finally { await browser.close(); }
   await cleanup035(); await cleanup(); created.businesses = []; created.users = [];
 

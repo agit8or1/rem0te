@@ -15,7 +15,7 @@ import { randomUUID } from 'crypto';
 import { CONTRACT, TICKET_REQUEST_FEATURE, TicketCreateRequestEvent, TicketCreateRequestResponse } from './contract';
 import type { Peer } from './peers';
 import { signedPost, signTicketRequest, verifyPeerResponse } from './signer';
-import { fetchPeerCapabilities } from './timeline.client';
+import { peerCapabilities } from './timeline.client';
 import { redactForPeer } from './timeline';
 
 const TIMEOUT_MS = 15_000;
@@ -23,7 +23,9 @@ const MAX_RESPONSE = 16 * 1024;
 
 export async function peerOffersTickets(peer: Peer): Promise<boolean> {
   if (!peer.capabilitiesUrl) return false;
-  try { return (await fetchPeerCapabilities(peer)).features?.includes(TICKET_REQUEST_FEATURE) ?? false; } catch { return false; }
+  // 0.102: through the shared cache and breaker; before, every call asked the peer.
+  const caps = await peerCapabilities.get(peer);
+  return caps.ok ? (caps.doc.features?.includes(TICKET_REQUEST_FEATURE) ?? false) : false;
 }
 
 export function ticketRequestEvent(peer: Peer, organizationId: string, t: { subject: string; body: string; endpointId: string; computerName: string; sourceRef: string }): TicketCreateRequestEvent {

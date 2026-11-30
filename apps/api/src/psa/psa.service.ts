@@ -17,6 +17,19 @@ import { AUTO_REQUESTER, buildDraft, buildTrayDraft, defaultSubject, NOTE_MAX, S
 import { autoTicketRetryAt } from '../monitoring/engine';
 import { createHash } from 'crypto';
 import { CONTROLS_ALL } from '../common/text';
+import { loadTrust } from '../integration/peers';
+
+/**
+ * 0.102 (UX P0-5, STANDALONE_REQUIREMENTS.md S-2): the ClientSt0r connector
+ * is offered only on a server with a peer, or where it is already the saved
+ * connector (so it can be seen and changed). A peers file that is named but
+ * unreadable counts as configured: the connector then says why it cannot send.
+ */
+function offeredKinds(saved: string | undefined): Kind[] {
+  let peer = true;
+  try { peer = !!loadTrust(); } catch { /* named but unreadable: configured */ }
+  return KINDS.filter((k) => k !== 'clientst0r' || peer || saved === 'clientst0r');
+}
 
 const ID = /^[A-Za-z0-9_-]{8,64}$/;
 /** PsaTicket.createdById for a ticket the tray asked for: there is no signed-in person. */
@@ -124,7 +137,7 @@ export class PsaService {
       connector: await this.view(row),
       // A business sees only that a platform default exists and what kind — not its address or URL.
       platformDefault: global ? { kind: global.kind, kindLabel: this.driver(global.kind).label, enabled: global.enabled } : null,
-      kinds: KINDS.map((k) => ({ kind: k, label: DRIVERS[k].label })),
+      kinds: offeredKinds(row?.kind).map((k) => ({ kind: k, label: DRIVERS[k].label })),
     };
   }
 

@@ -5,6 +5,63 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.102.0] — 2026-11-30 · *Solo*
+
+Standalone, checked: with no ClientSt0r peer nothing that needs one is drawn,
+a slow or down peer is asked once a minute and never slows a page, and the
+browser suite proves both on every run (UX P0-5; directive §2, §17, §29;
+audit F-4, F-16; acceptance S-1, S-2, S-6, P-3).
+
+### Added
+
+- **`GET /integrations/status`**, any signed-in person's: whether this server
+  has a ClientSt0r peer (`configured`) and whether its peers file loaded
+  (`readable`). It names no peer, host or key, contacts nothing and touches
+  no database. Platform Admins still read peer details from
+  `GET /admin/integration/peers`.
+- **One capabilities cache with a breaker** (`integration/capability-cache.ts`,
+  pure). Every read of ClientSt0r's signed capabilities document goes through
+  it: an answer is believed for 60 s; a failure keeps the peer from being
+  asked again for 60 s (it was 15 s), and never longer, whatever
+  `INTEGRATION_CAPABILITIES_TTL_MS` says; views that arrive while a request
+  is out share it. Before, the History tab's AI summary kept its own cache
+  with no single flight (every view of an empty cache asked at once), and the
+  ClientSt0r PSA connector asked the peer on every check with no cache at all.
+
+### Changed
+
+- **Left out with no peer (S-1, S-2).** A notification policy's *Offer alerts
+  to ClientSt0r* is not drawn on a server with no peer, and Settings → PSA no
+  longer offers the ClientSt0r connector there. Where either is already the
+  saved setting it stays, with the reason, so it can be seen and turned off.
+- **The `integration` pause is named *Integrations*** (it said *ClientSt0r
+  jobs*). It always also stopped warranty lookups, mobile device sync and
+  Android commands, and backup pulls; on a server with no peer the old name
+  described the wrong thing. `docs/containment.md` lists what it stops.
+- Wording that named ClientSt0r on every server: the Monitoring card on
+  Settings ("…with escalation and tickets") and the *Confirm it is you*
+  description of technician changes ("…and integration mappings").
+
+### Tests
+
+- `unit-integration-status.mjs` (new, in CI): the cache's TTL, the breaker
+  (fifty reads over 50 s of a down peer send one request), single flight
+  (twenty concurrent reads, one request), the timings, one cache for every
+  caller, and the status route naming nothing.
+- `e2e-ui.mjs`: `integrationFaultIsolation` reads the status with the
+  reference peer and finds the ticketing option, then stalls the peer (it
+  accepts and never answers) and proves the device page and its History tab
+  draw within 1.5 s of the healthy time while the summary waits, then report
+  the timeout in their own section (P-3). `standaloneWalk` restarts the API
+  with no peers file and walks every page a Platform Admin reaches, every tab
+  opened, failing on a ClientSt0r control or word (S-1, S-2).
+- §102 in `check-security-invariants.mjs`.
+
+`docs/API-REFERENCE.md` regenerated; it now also lists 0.96's two `/setup`
+routes, which had been left out.
+
+---
+
 ## [0.101.1] — 2026-11-30 · *Vista*
 
 The last of UX P0-7 (critical navigation and labelling defects; directive

@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, BellOff, Plus, Sparkles, Trash2 } from 'lucide-react';
-import { businessesApi, emailApi, monitoringApi, type EmailRecipientView, type MonitorKindId, type Severity } from '@/lib/api-client';
+import { businessesApi, emailApi, integrationsApi, monitoringApi, type EmailRecipientView, type MonitorKindId, type Severity } from '@/lib/api-client';
 import { EmailOffNotice, RecipientsCard } from '@/components/email/recipients-card';
 import { usePermissions } from '@/lib/auth';
 import { PageHeader } from '@/components/common/page-header';
@@ -469,6 +469,15 @@ function Notify({ businessId, ok, fail }: Props) {
   const may = !!data && (scope === 'global' ? data.may.global : data.may.business);
   const [draft, setDraft] = useState<{ levels: Level[]; ticketing: { enabled: boolean; minSeverity: Severity } } | null>(null);
   const edit = draft ?? { levels: current?.levels ?? [], ticketing: current?.ticketing ?? { enabled: false, minSeverity: 'CRITICAL' as Severity } };
+  // 0.102 (UX P0-5, F-4): offering alerts to ClientSt0r needs a peer. With
+  // none on this server the control is left out, not drawn disabled
+  // (STANDALONE_REQUIREMENTS.md S-2); a policy that already offers them keeps
+  // it, with the reason, so the setting can be seen and turned off.
+  const integration = useQuery({ queryKey: ['integrations-status'], queryFn: () => integrationsApi.status().then((r) => r.data.data), staleTime: 60_000, retry: false });
+  const peer = integration.data?.clientst0r;
+  const showTicketing = !!peer?.configured || edit.ticketing.enabled;
+  const ticketingWhy = !peer ? null : !peer.configured ? 'No ClientSt0r peer is configured on this server, so nothing is offered. Untick and save to clear it.'
+    : !peer.readable ? 'The ClientSt0r peers file could not be loaded, so nothing is offered until it is fixed.' : null;
   const save = useMutation({
     mutationFn: () => monitoringApi.setPolicy({ scope, ...(businessId ? { businessId } : {}), ticketing: edit.ticketing, levels: edit.levels.map((l) => ({ ...l, destinations: l.destinations.map(wire) })) }),
     onSuccess: () => { ok('Notification policy saved.'); setDraft(null); qc.invalidateQueries({ queryKey: ['mon-policy'] }); }, onError: fail,
@@ -538,11 +547,12 @@ function Notify({ businessId, ok, fail }: Props) {
             <Plus className="mr-1 h-4 w-4" />Add escalation level
           </Button>
         )}
-        <div className="flex flex-wrap items-center gap-2 rounded-md border p-3">
+        {showTicketing && <div className="flex flex-wrap items-center gap-2 rounded-md border p-3" data-testid="notify-ticketing">
           <label className="flex items-center gap-2"><input type="checkbox" disabled={!may} checked={edit.ticketing.enabled} onChange={(e) => setDraft({ ...edit, ticketing: { ...edit.ticketing, enabled: e.target.checked } })} />Offer alerts to ClientSt0r for a ticket, at least</label>
           <select className="rounded-md border bg-background p-1" disabled={!may} value={edit.ticketing.minSeverity} onChange={(e) => setDraft({ ...edit, ticketing: { ...edit.ticketing, minSeverity: e.target.value as Severity } })}>{SEVERITIES.map((s) => <option key={s}>{s}</option>)}</select>
           <span className="text-xs text-muted-foreground">ClientSt0r decides whether to open one, and links it back.</span>
-        </div>
+          {ticketingWhy && <p className="w-full text-xs text-muted-foreground" data-testid="notify-ticketing-why">{ticketingWhy}</p>}
+        </div>}
         {may && (
           <div className="flex gap-2">
             <Button disabled={!draft || save.isPending} onClick={() => save.mutate()}>{`Save${reauthSuffix(askNotify)}`}</Button>
