@@ -79,27 +79,70 @@ about the release cadence, not the PR cadence. A second dev group PR appearing
 days after the first usually means someone rewrote the first one's branch, as
 happened with #34 and #35 — Dependabot re-raises whatever it still wants.
 
-## The roadmap moves with the work
+## The roadmap moves with the work (permanent)
+
+This is a permanent requirement of the repository, set by the owner on
+2026-11-30. It applies to every session and every change: features, bug
+fixes, security fixes, dependency changes and releases. **No task is done
+until the roadmap is reconciled and the checks below pass.**
 
 `docs/roadmap.json` is the one authoritative roadmap (0.103). `ROADMAP.md`,
 `docs/dev-status.svg`, `docs/dev-status.json`, README.md's status block and
 `apps/web/lib/dev-status.generated.ts` are generated from it by
 `node scripts/dev-status.mjs` and never edited by hand.
 
-**A change that moves an item changes its status in the same commit**, then
-regenerates. CI runs `dev-status.mjs --check` and fails when the generated
-files disagree; `.github/workflows/dev-status.yml` does the same on every
-push. The validator holds the grading rules, so it refuses an inflated status
-rather than trusting the edit:
+**Before every push:**
+
+1. **Reconcile the change against the roadmap.** For each thing the change
+   does, find its item. A new feature is a new item, in its area, in the
+   commit that starts it. A deficiency or outstanding work found along the
+   way (a gap, a known bug, something not verified, a follow-up) is a new
+   item too, even when this change does not fix it.
+2. **Move statuses honestly.** An item whose implementation or verification
+   changed gets its new status and evidence in the same commit. Nothing is
+   marked complete that has not been verified (below).
+3. **Name every move in the changelog.** From 0.106.1 each release's section
+   has a `Roadmap:` line naming the item ids it added or moved in backticks
+   (``Roadmap: `ux.p1-14` (complete), `security.foo` (new, planned)``), or
+   `Roadmap: no item moved`.
+4. **Regenerate**, then commit the generated files in the same commit as the
+   work: `node scripts/dev-status.mjs`.
+5. **Check**, and do not push until both pass:
+
+   ```bash
+   node scripts/dev-status.mjs --check
+   node scripts/roadmap-reconcile.mjs      # against origin/main's merge base
+   ```
+
+**CI recalculates everything independently** on every push and pull request,
+in the required `check` job and in `.github/workflows/dev-status.yml`:
+`dev-status.mjs --check` fails when a generated file disagrees with the
+roadmap, and `roadmap-reconcile.mjs --base` compares the roadmap with the
+commit the push builds on and writes its report to the job summary. Either
+one failing fails the push.
+
+**What the validators refuse**, so a figure cannot be inflated:
 
 - *Complete* needs `production` or `lab` evidence (`docs/readiness.md`'s
   levels). Simulation, API, pwsh and unit evidence reach
   `awaiting_verification` at most; a `planned` item carries none.
 - An item that runs on agents names each platform. It is complete only when
   complete on every one; one platform done is *Partial*.
-- Completion is items, never commits, lines or releases, rounded down.
+- Completion is items, never commits, lines or releases, rounded down, over
+  **every** tracked item: deferred and blocked items stay in the total.
+- **An item is never removed.** Work no longer pursued is marked `deferred`
+  with a `reason` and stays in the total, so dropping unfinished work cannot
+  raise the percentage. Completed items are history and stay.
+- **Completed work is not quietly undone.** An item, or a platform of one,
+  that was complete or operational and goes lower needs a `reopened` reason
+  on the item.
+- Every item added or moved since the base must be named in a `Roadmap:`
+  line, and every id a `Roadmap:` line names must exist.
 
-A new feature is a new item, in its area, in the commit that starts it.
+Never edit a validator, a threshold or `ROADMAP_LINE_FROM` to make a change
+pass; fix the roadmap. Changing the rules themselves is a change of its own,
+in its own commit, with the owner's agreement. `AGENTS.md` repeats this rule
+for agents that do not read this file.
 
 ## Getting a change onto `main`
 

@@ -31,11 +31,15 @@ jobs:
       changed: ${{ steps.gen.outputs.changed }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v7
         with:
           node-version: 22
       - name: Validate and calculate
         run: node scripts/unit-dev-status.mjs
+      - name: Reconcile with the base
+        run: node scripts/roadmap-reconcile.mjs --base "${{ github.event.before }}"
       - name: Regenerate
         id: gen
         run: |
