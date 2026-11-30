@@ -5,6 +5,50 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.100.1] — 2026-11-30 · *Unison*
+
+Dependency updates, and three header controls named by what they show.
+
+### Fixed
+
+- **The customer selector, the account menu and the search box are named by
+  what they show** (WCAG 2.5.3, *label in name*). Each one's `aria-label`
+  left out its own visible text: the customer selector showed *All customers*
+  and was named "Choose a customer to keep in view", the account menu showed
+  initials and was named "Account menu for <email>", and the search box
+  showed *Search devices, customers, pages…* and was named "Search". Someone
+  driving the console by voice says what they see, so none of the three
+  answered. axe-core 4.14 added the rule (`label-content-name-mismatch`) and
+  found these on every page of the browser suite, 118 page views in all. Now
+  the selector with nothing chosen is "All customers: choose a customer to
+  keep in view", the account menu is "AB: account menu for <email>" (it starts
+  with the initials it shows, as WCAG advises), and the
+  search box has no `aria-label`: its visible words name it, with *Search*
+  for screen readers on a phone, where only the icon shows. The shortcut
+  badge is hidden from screen readers, because `aria-keyshortcuts` already
+  states it. The accessibility baseline stays at zero and now records axe
+  4.14.1.
+- **A Go test of file transfer failed on macOS runners now and then**
+  (`TestApplyFileReportsOutcome`, "second" with an empty reply). The worker
+  reports a transfer's result before it drops the transfer from its live set,
+  and a start for an id that is still live is ignored (the portal never
+  reuses one). The test sent its second start with the same id at once, so
+  on a slow runner it arrived while the first was still live. The test now
+  waits for the first run to finish. The agent is unchanged.
+
+### Dependencies
+
+- Production (#224): `@nestjs/common`, `@nestjs/core` and
+  `@nestjs/platform-express` 11.2.11 → 11.2.12, `ioredis` 6.0.0 → 6.1.0,
+  `openid-client` 6.9.0 → 6.9.1, `@tanstack/react-query` 5.108.1 → 5.108.4,
+  `lucide-react` 1.77.0 → 1.82.0. The deploy regenerates the API's target
+  manifest (`pnpm deploy:manifest`) and runs `npm install --omit=dev` there.
+- Development (#225): `@types/node` 26.6.11, `@types/passport-jwt` 4.0.2,
+  `typescript-eslint` 8.74.0, `@types/react` 19.3.3, `vite` 8.4.0, `axe-core`
+  4.11.1 → 4.14.1, `marked` 18.3.0, `postcss` 8.5.34.
+
+---
+
 ## [0.100.0] — 2026-11-29 · *Unison*
 
 Shared status, feedback and confirmation components, and one hue per status

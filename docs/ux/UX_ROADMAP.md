@@ -32,7 +32,7 @@ Section numbers (§) are the directive's. Findings (F-n) are
 | P0-5 Standalone checks and integration fault isolation | — | Planned |
 | P0-6 Dashboard | — | Planned; unblocked by P0-3 |
 | P0-7 Critical navigation and labelling defects | 0.87.0 | **Partly done**: Access Control and the three Securities. Title Case strays and the *Full agent* chip remain |
-| P0-8 Accessibility baseline in CI | 0.98.0 | **Done** (*Legible*): axe-core 4.11.1 as a pinned devDependency; the browser suite scans every page it opens (about 240 page views, both themes, desktop and phone) against `a11y-baseline.json`, which is **zero**: the first run's 82 nodes (scroll regions, unnamed Selects and inputs, contrast) were fixed rather than recorded. `--destructive` changed in both themes (text was 4.49:1 light, 3.9:1 dark). `unit-a11y.mjs` checks every token text pair at 4.5:1. `target-size` is in the rules and found nothing |
+| P0-8 Accessibility baseline in CI | 0.98.0 | **Done** (*Legible*): axe-core 4.11.1 as a pinned devDependency (4.14.1 from 0.100.1, which added label-in-name); the browser suite scans every page it opens (about 240 page views, both themes, desktop and phone) against `a11y-baseline.json`, which is **zero**: the first run's 82 nodes (scroll regions, unnamed Selects and inputs, contrast) were fixed rather than recorded. `--destructive` changed in both themes (text was 4.49:1 light, 3.9:1 dark). `unit-a11y.mjs` checks every token text pair at 4.5:1. `target-size` is in the rules and found nothing |
 | P1-1 Terminology: Customer and Device | 0.87.1 | Done (`check-terminology.mjs` in CI) |
 | P1-2 Device workspace | 0.88.0 | Done (*Bridge*) |
 | P1-3 Device list | 0.89.0 | Done (*Manifest*) |

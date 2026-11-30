@@ -77,15 +77,18 @@ export function TopBar() {
           onClick={() => setOpen(true)}
           aria-haspopup="dialog"
           aria-keyshortcuts="Control+K Meta+K"
-          aria-label="Search"
           data-testid="global-search-trigger"
           className="flex h-8 w-full min-w-0 max-w-md items-center gap-2 rounded-md border bg-muted/40 px-2.5 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <Search className="h-4 w-4 shrink-0" aria-hidden="true" />
+          {/* 0.100.1: the visible words are the name (WCAG 2.5.3, axe 4.14's
+              label-content-name-mismatch); on a phone only the icon shows, so the
+              word is there for screen readers. The shortcut is aria-keyshortcuts. */}
+          <span className="sr-only sm:hidden">Search</span>
           {/* Short below lg: at 820 px the long text was cut to "S…" beside the shortcut. */}
           <span className="hidden truncate sm:inline lg:hidden">Search</span>
           <span className="hidden truncate lg:inline">Search devices, customers, pages…</span>
-          <kbd className="ml-auto hidden shrink-0 rounded border bg-background px-1.5 py-0.5 font-mono text-xs lg:inline">{mac ? '⌘K' : 'Ctrl K'}</kbd>
+          <kbd aria-hidden="true" className="ml-auto hidden shrink-0 rounded border bg-background px-1.5 py-0.5 font-mono text-xs lg:inline">{mac ? '⌘K' : 'Ctrl K'}</kbd>
         </button>
       </div>
       <div className="flex shrink-0 items-center gap-0.5">

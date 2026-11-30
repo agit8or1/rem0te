@@ -189,6 +189,10 @@ func TestApplyFileReportsOutcome(t *testing.T) {
 	if !ok || !r.Done || r.SHA256 != hexSHA(m.Up) {
 		t.Fatalf("finish %+v", r)
 	}
+	// The run reports before it leaves w.files, and a start for a live id is
+	// ignored (the portal never reuses one), so wait for it to leave first:
+	// on a slow runner the second start used to arrive while it was still there.
+	waitNoRuns(t, w)
 	w.applyFile(context.Background(), up(`C:\Temp\hello.txt`, m.Up, false))
 	r, ok = m.waitFinished(5 * time.Second)
 	if !ok || r.Done || r.Reason != "exists" {
@@ -197,4 +201,18 @@ func TestApplyFileReportsOutcome(t *testing.T) {
 	if !strings.Contains(strings.Join(AgentFileErrors, ","), "exists") {
 		t.Fatal("exists is not an agent error")
 	}
+}
+
+// waitNoRuns waits until no transfer is live on w.
+func waitNoRuns(t *testing.T, w *Worker) {
+	t.Helper()
+	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+		w.mu.Lock()
+		n := len(w.files)
+		w.mu.Unlock()
+		if n == 0 {
+			return
+		}
+	}
+	t.Fatal("a transfer is still live")
 }
