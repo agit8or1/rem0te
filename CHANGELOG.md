@@ -5,6 +5,100 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.107.0] — 2026-11-30 · *Ledger*
+
+Development status, measured three ways (the owner's methodology of
+2026-11-30). Until now the roadmap reported one figure, **38%** at 0.106.1:
+the share of items *verified complete on a real machine*. A feature that
+was fully built and covered by CI's API, simulation and browser suites, but
+not yet run on a real fleet, counted as 0. The figure measured validation
+and read as development, so the project looked about a third built when
+nine tenths of the current release is.
+
+### Changed
+
+- **Three indicators, never combined** (`docs/development-status.md`, new):
+  - **Development completion** grades what is built: complete 100%,
+    substantial 75%, partial 50%, early 25%, not started 0%. Untested,
+    unreviewed or unaccepted does not lower it. Stubs count as not started.
+  - **Testing and validation**: validated on a real machine 100%,
+    automated tests that CI runs 50%, none 0%.
+  - **Production readiness**: in production 100%, lab-proven 50%, neither 0%.
+
+  Each is the mean over the current release's items. An item on several
+  platforms counts once, as the mean of its current platforms.
+- **Future work is excluded, not hidden.** An item or platform with
+  `scope: "future"` and a `scopeReason` stays in ROADMAP.md, in its own
+  table, and is left out of all three figures. Writing down long-term plans
+  no longer lowers the current release's numbers.
+- **`docs/roadmap.json` is schema 2**, a feature inventory with separate
+  `implementation`, `testing` (and the `tests` behind it) and `readiness`
+  fields per item or platform. Every item was regraded from the code and its
+  recorded evidence.
+- **The validator checks claims instead of trusting them.** It refuses:
+  - automated testing whose test files do not exist or are not run by CI;
+  - validated testing without lab or production readiness, and the
+    reverse;
+  - a not-started item carrying tests or readiness;
+  - readiness on less than a substantial build;
+  - future scope with no reason;
+  - two items with one title.
+
+  `roadmap-reconcile.mjs` compares the new fields, still refuses removals,
+  and asks a `reopened` reason when something built in full or in
+  production goes lower.
+- **Everywhere the figures appear** shows the three: the README card and
+  line, ROADMAP.md (new tables: built and awaiting validation, not yet
+  complete, future), `docs/dev-status.json`, the job summary of the
+  *Development status* workflow, and *Admin → System status*.
+- `CLAUDE.md` and `AGENTS.md` carry the methodology as part of the permanent
+  roadmap rule.
+
+### The reassessment
+
+| | Before (0.106.1) | After (0.107.0) |
+|---|---|---|
+| The one figure: verified complete | 38% (33 of 85) | not reported |
+| Development completion | — | **90%** (78 current items) |
+| Testing and validation | — | **74%** |
+| Production readiness | — | **52%** |
+
+- **Graded as built, awaiting validation: 36 item-platforms.** Examples:
+  Linux and macOS enrolment, heartbeat, metrics and update scans; the .msi
+  package; adoption; mobile inventory and lost-device commands; Quick
+  Connect; notifications; alert quality rules; restart windows; software
+  install; the script library; automation schedules; maintenance actions;
+  containment; SSO; AI, PSA, warranty and backups. Before, every one of
+  these counted as 0.
+- **Genuinely incomplete (current release), 12:** Linux and macOS inventory
+  (no software list, 75%); `pm.lifecycle` (KB/CVE references and blackout
+  windows missing, 50%); `cs.ticket-analysis` (its HMAC signing cannot talk
+  to Clientst0r's Ed25519, 75%); `cs.alerts-tickets` (built on an
+  unagreed contract, 75%); `ux.p0-4` (nav search box and approvals
+  indicator missing, 75%); `ux.p1-16` (early, 25%); and not started:
+  `au.retry`, `ux.p1-12` (blocked), `ux.p1-14`, `ux.p1-17`, `ux.p1-18`.
+- **Future, excluded (19 item-platforms):** Linux and macOS write actions
+  (agent self-update, RustDesk credentials, chat, patch install, software
+  install, script runs), because those agents are read-only until the Go
+  agent is ported (`docs/readiness.md`, Phases 4–6); Phase 3 agent
+  reliability, Phase 7 posture monitors, the Phases 4–6 maintenance script
+  library and the Phase 10 attack-surface review; mobile wipe and
+  alert-triggered remediation (deferred before); and UX P2.
+- **Stricter than before in two places:** `ra.msa-sessions` keeps
+  *automated* testing (its lab runs never made a real remote connection,
+  and it is off in production), and the two Clientst0r items that cannot
+  interoperate are graded substantial, not complete.
+
+Roadmap: every item regraded under schema 2. Moved to future scope:
+`dm.agent-update` (Linux, macOS), `ra.credentials` (Linux, macOS),
+`ra.chat` (Linux, macOS), `pm.install` (Linux, macOS),
+`pm.software-install` (Linux, macOS), `sc.run` (Linux, macOS),
+`dm.agent-reliability`, `mon.posture`, `sc.maintenance-library`,
+`sec.review`, `ux.p2`, `dm.mobile-wipe`, `au.remediation`.
+`console.roadmap-reconcile` complete (validated on main).
+
+---
+
 ## [0.106.1] — 2026-11-30 · *Meridian*
 
 A permanent development rule, at the owner's direction: every push is
@@ -39,7 +133,7 @@ release to the items it moved.
   then push.
 
 Roadmap: `console.roadmap-reconcile` (new, awaiting verification until CI
-has reconciled a push on `main`).
+has reconciled a push on main).
 
 ---
 

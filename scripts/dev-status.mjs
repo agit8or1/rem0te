@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
  * Development status: validates docs/roadmap.json (the one authoritative
- * roadmap) and generates, deterministically, from it alone:
+ * roadmap and feature inventory) and generates, deterministically, from it
+ * alone:
  *
  *   ROADMAP.md                         the detailed roadmap, one row per item
  *   docs/dev-status.json               the figures, machine-readable
@@ -12,52 +13,63 @@
  *   node scripts/dev-status.mjs            write the files
  *   node scripts/dev-status.mjs --check    fail if any file is not what it would write (CI)
  *
- * The rules, which ROADMAP.md repeats under "How an item is graded":
+ * The methodology is docs/development-status.md (schema 2, 0.107). In short:
+ * three separate indicators, never combined into one figure.
  *
- *  - The unit is the roadmap item. Completion is items verified complete
- *    divided by every tracked item, deferred and planned included. Commits,
- *    lines and releases count for nothing.
- *  - An item that names platforms is complete only when it is complete on
- *    every one of them. Working on one platform makes it partial, never
- *    complete.
- *  - Complete needs evidence from a real machine: production use, or a
- *    controlled lab run (docs/readiness.md's levels). Simulation, API, pwsh
- *    and unit evidence can only reach "awaiting verification".
- *  - Platform figures count (item, platform) pairs for that platform only,
- *    and are kept apart from the feature figures.
- *  - Percentages are rounded down.
+ *  - Development completion: how much is built. complete 100, substantial
+ *    75, partial 50, early 25, not started 0. Being untested, unreviewed or
+ *    unaccepted does not lower it.
+ *  - Testing and validation: validated on a real machine (production or a
+ *    lab run) 100, automated tests that CI runs 50, none 0.
+ *  - Production readiness: in production use 100, proven in a lab 50,
+ *    neither 0.
  *
- * No clock is read: the date is the roadmap's `asOf` and the version is
- * version.json's, so the same inputs always give the same bytes.
+ *  Each figure is the mean over the current release's items, where an item
+ *  naming platforms counts as the mean of its current platforms. Items and
+ *  platforms in `future` scope are listed but excluded, each with its
+ *  reason. Percentages are rounded down.
+ *
+ * Claims are checked, not trusted: "automated" names test files that exist
+ * and that CI runs; "validated" needs lab or production readiness and the
+ * reverse; readiness needs the thing to be built. Nothing here reads a
+ * clock: the date is the roadmap's `asOf` and the version is version.json's.
  */
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export const STATUSES = ['complete', 'operational', 'awaiting_verification', 'in_progress', 'partial', 'blocked', 'planned', 'deferred'];
-export const STATUS_LABEL = {
-  complete: 'Complete', operational: 'Operational', awaiting_verification: 'Awaiting verification', in_progress: 'In progress',
-  partial: 'Partial', blocked: 'Blocked', planned: 'Planned', deferred: 'Deferred',
+export const SCHEMA = 2;
+export const IMPLEMENTATION = ['complete', 'substantial', 'partial', 'early', 'not_started'];
+export const IMPLEMENTATION_CREDIT = { complete: 100, substantial: 75, partial: 50, early: 25, not_started: 0 };
+export const IMPLEMENTATION_LABEL = { complete: 'Complete', substantial: 'Substantially built', partial: 'Partly built', early: 'Early', not_started: 'Not started' };
+export const IMPLEMENTATION_MEANING = {
+  complete: 'Fully built. Untested, unreviewed or with minor or cosmetic bugs still counts as complete.',
+  substantial: 'Built, with a real piece of functionality missing or a major defect.',
+  partial: 'About half of it is built.',
+  early: 'A first part is built.',
+  not_started: 'Nothing of it is built. Placeholders and stubs count as not started.',
 };
-export const STATUS_MEANING = {
-  complete: 'Built and verified on a real machine: in production use, or a controlled lab run.',
-  operational: 'In production use, but not every part of it has been proven.',
-  awaiting_verification: 'Built and tested in simulation, against the API or in unit tests; never proven on a real machine.',
-  in_progress: 'Being built now.',
-  partial: 'Part of it is built, or it works on some of its platforms only.',
-  blocked: 'Cannot move until something outside this project changes.',
-  planned: 'Not started.',
-  deferred: 'Deliberately postponed, with the reason recorded.',
+export const TESTING = ['validated', 'automated', 'none'];
+export const TESTING_CREDIT = { validated: 100, automated: 50, none: 0 };
+export const TESTING_LABEL = { validated: 'Validated', automated: 'Automated tests', none: 'Not tested' };
+export const TESTING_MEANING = {
+  validated: 'Proven on a real machine: in production use, or a recorded lab run.',
+  automated: 'Covered by unit, API, simulation or browser tests that CI runs on every push. Never proven on a real machine.',
+  none: 'No test exercises it.',
 };
-/** Strongest first; docs/readiness.md, with Fleet renamed Production. */
-export const EVIDENCE = ['production', 'lab', 'runner', 'sim', 'pwsh', 'api', 'unit', 'none'];
-export const EVIDENCE_LABEL = { production: 'Production', lab: 'Lab', runner: 'CI runner', sim: 'Simulation', pwsh: 'PowerShell 7', api: 'API', unit: 'Unit', none: 'None' };
+export const READINESS = ['production', 'lab', 'none'];
+export const READINESS_CREDIT = { production: 100, lab: 50, none: 0 };
+export const READINESS_LABEL = { production: 'In production', lab: 'Lab-proven', none: 'Not ready' };
+export const READINESS_MEANING = {
+  production: 'In production use, with evidence.',
+  lab: 'Proven in a controlled lab run on a real machine, not yet in production use.',
+  none: 'Neither in production use nor proven in a lab.',
+};
 export const PLATFORMS = ['windows', 'linux', 'macos'];
 export const PLATFORM_LABEL = { windows: 'Windows agent', linux: 'Linux agent', macos: 'macOS agent' };
-const VERIFIED = new Set(['production', 'lab']);
-const BUILT_UNVERIFIED = new Set(['lab', 'runner', 'sim', 'pwsh', 'api', 'unit']);
-
-const RANK = { complete: 7, operational: 6, awaiting_verification: 5, in_progress: 4, partial: 3, blocked: 2, planned: 1, deferred: 0 };
+export const INDICATORS = [
+  ['development', 'Development completion'], ['testing', 'Testing and validation'], ['readiness', 'Production readiness'],
+];
 
 const versionNum = (v) => String(v).split('.').map((n) => Number(n));
 const versionLe = (a, b) => {
@@ -66,11 +78,20 @@ const versionLe = (a, b) => {
   return true;
 };
 
-/** Every problem with the roadmap, as sentences. An empty list is a valid roadmap. */
-export function validate(rm, { version, fileExists = () => true } = {}) {
+/** The grades of an item: one per platform it names, or its own. */
+export function gradesOf(it) {
+  return it.platforms ? Object.entries(it.platforms) : [['', it]];
+}
+const isFuture = (it, g) => it.scope === 'future' || g?.scope === 'future';
+
+/**
+ * Every problem with the roadmap, as sentences. An empty list is a valid
+ * roadmap. `fileExists(path)` and `ciRuns(path)` answer for test files.
+ */
+export function validate(rm, { version, fileExists = () => true, ciRuns = () => true } = {}) {
   const errs = [];
   if (!rm || typeof rm !== 'object') return ['the roadmap is not an object'];
-  if (rm.schema !== 1) errs.push('schema must be 1');
+  if (rm.schema !== SCHEMA) errs.push(`schema must be ${SCHEMA}`);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(rm.asOf ?? '')) errs.push('asOf must be a YYYY-MM-DD date');
   const areas = new Set();
   for (const a of rm.areas ?? []) {
@@ -80,84 +101,132 @@ export function validate(rm, { version, fileExists = () => true } = {}) {
     areas.add(a.id);
   }
   if (!areas.size) errs.push('there are no areas');
-  const ids = new Set();
-  const used = new Set();
+  const ids = new Set(), used = new Set(), titles = new Set();
   if (!Array.isArray(rm.items) || !rm.items.length) errs.push('there are no items');
   for (const it of rm.items ?? []) {
     const at = `item ${it.id ?? '(no id)'}`;
     if (!/^[a-z0-9]+(?:[.-][a-z0-9]+)*$/.test(it.id ?? '')) errs.push(`${at}: id must be lower case, dots and dashes`);
     if (ids.has(it.id)) errs.push(`${at}: id is used twice`);
     ids.add(it.id);
+    const t = String(it.title ?? '').trim().toLowerCase();
+    if (titles.has(t)) errs.push(`${at}: another item has the same title (a feature is counted once)`);
+    titles.add(t);
     if (!areas.has(it.area)) errs.push(`${at}: unknown area ${JSON.stringify(it.area)}`); else used.add(it.area);
     if (!it.title || it.title.length > 120) errs.push(`${at}: title missing or over 120 characters`);
     if (!it.docs || !fileExists(it.docs)) errs.push(`${at}: docs ${JSON.stringify(it.docs)} does not exist`);
+    for (const old of ['status', 'evidence', 'reason']) if (it[old] !== undefined) errs.push(`${at}: "${old}" is schema 1; grade implementation, testing and readiness`);
     if (it.release !== undefined) {
       if (!/^\d+\.\d+(?:\.\d+)?$/.test(it.release)) errs.push(`${at}: release ${JSON.stringify(it.release)} is not a version`);
       else if (version && !versionLe(it.release, version)) errs.push(`${at}: release ${it.release} is after the current version ${version}`);
     }
-    const hasP = it.platforms !== undefined, hasS = it.status !== undefined;
-    if (hasP === hasS) { errs.push(`${at}: give either a status or platforms, not ${hasP ? 'both' : 'neither'}`); continue; }
-    const grades = hasP ? Object.entries(it.platforms) : [['', it]];
+    const scopeOk = (s, reason, w) => {
+      if (s === undefined || s === 'current') return;
+      if (s !== 'future') errs.push(`${w}: scope must be current or future, not ${JSON.stringify(s)}`);
+      else if (typeof reason !== 'string' || reason.trim().length < 10) errs.push(`${w}: future scope needs a scopeReason`);
+    };
+    scopeOk(it.scope, it.scopeReason, at);
+    const hasP = it.platforms !== undefined, hasS = it.implementation !== undefined;
+    if (hasP === hasS) { errs.push(`${at}: grade either the item or its platforms, not ${hasP ? 'both' : 'neither'}`); continue; }
     if (hasP) {
-      if (!grades.length) errs.push(`${at}: platforms is empty`);
-      for (const [p] of grades) if (!PLATFORMS.includes(p)) errs.push(`${at}: unknown platform ${JSON.stringify(p)}`);
-      for (const k of ['evidence', 'reason', 'blockedBy']) if (it[k] !== undefined) errs.push(`${at}: ${k} belongs on each platform`);
+      if (!Object.keys(it.platforms).length) errs.push(`${at}: platforms is empty`);
+      for (const p of Object.keys(it.platforms)) if (!PLATFORMS.includes(p)) errs.push(`${at}: unknown platform ${JSON.stringify(p)}`);
+      for (const k of ['testing', 'readiness', 'tests']) if (it[k] !== undefined) errs.push(`${at}: ${k} belongs on each platform`);
     }
-    for (const [p, g] of grades) {
+    for (const [p, g] of gradesOf(it)) {
       const w = p ? `${at} on ${p}` : at;
-      if (!STATUSES.includes(g.status)) { errs.push(`${w}: unknown status ${JSON.stringify(g.status)}`); continue; }
-      if (!EVIDENCE.includes(g.evidence)) { errs.push(`${w}: unknown evidence ${JSON.stringify(g.evidence)}`); continue; }
-      if (g.status === 'complete' && !VERIFIED.has(g.evidence)) errs.push(`${w}: complete needs production or lab evidence, not ${g.evidence}`);
-      if (g.status === 'operational' && g.evidence !== 'production') errs.push(`${w}: operational means in production use; evidence must be production`);
-      if (g.status === 'awaiting_verification' && !BUILT_UNVERIFIED.has(g.evidence)) errs.push(`${w}: awaiting verification needs evidence that it was built (lab down to unit), not ${g.evidence}`);
-      if (g.status === 'planned' && g.evidence !== 'none') errs.push(`${w}: a planned item has no evidence`);
-      if (g.status === 'blocked' && !g.blockedBy) errs.push(`${w}: blocked needs blockedBy`);
-      if (g.status === 'deferred' && !g.reason) errs.push(`${w}: deferred needs a reason`);
+      if (p) scopeOk(g.scope, g.scopeReason, w);
+      if (!IMPLEMENTATION.includes(g.implementation)) { errs.push(`${w}: unknown implementation ${JSON.stringify(g.implementation)}`); continue; }
+      if (!TESTING.includes(g.testing)) { errs.push(`${w}: unknown testing ${JSON.stringify(g.testing)}`); continue; }
+      if (!READINESS.includes(g.readiness)) { errs.push(`${w}: unknown readiness ${JSON.stringify(g.readiness)}`); continue; }
+      const tests = g.tests ?? [];
+      if (!Array.isArray(tests)) { errs.push(`${w}: tests must be a list of files`); continue; }
+      if (g.testing === 'automated' && !tests.length) errs.push(`${w}: automated testing must name its tests`);
+      for (const f of tests) {
+        if (!fileExists(f)) errs.push(`${w}: test ${f} does not exist`);
+        else if (!ciRuns(f)) errs.push(`${w}: test ${f} is not run by CI (.github/workflows/ci.yml or scripts/run-e2e.sh)`);
+      }
+      if (g.testing === 'validated' && g.readiness === 'none') errs.push(`${w}: validated means proven in production or a lab; set readiness to production or lab`);
+      if (g.readiness !== 'none' && g.testing !== 'validated') errs.push(`${w}: ${g.readiness} readiness is evidence from a real machine, so testing is validated`);
+      if (g.implementation === 'not_started' && (g.testing !== 'none' || g.readiness !== 'none' || tests.length)) errs.push(`${w}: nothing is built, so nothing is tested or ready`);
+      if (g.readiness !== 'none' && IMPLEMENTATION_CREDIT[g.implementation] < 75) errs.push(`${w}: ${g.readiness} readiness needs at least a substantial build`);
     }
   }
   for (const a of areas) if (!used.has(a)) errs.push(`area ${a} has no items`);
   return errs;
 }
 
-/** One status for an item: all its platforms' weakest, except that a platform done and another not is partial. */
-export function rollUp(it) {
-  if (!it.platforms) return it.status;
-  const s = Object.values(it.platforms).map((g) => g.status);
-  if (s.every((x) => x === s[0])) return s[0];
-  if (s.includes('blocked')) return 'blocked';
-  if (s.some((x) => RANK[x] >= RANK.operational)) return 'partial';
-  return s.reduce((a, b) => (RANK[b] < RANK[a] ? b : a));
+const floor = (n) => Math.floor(n + 1e-9);
+const pct = (sum, n) => (n ? floor(sum / n) : 0);
+const zero = (list) => Object.fromEntries(list.map((k) => [k, 0]));
+
+/** One item's credit on each indicator: the mean over its current platforms, or null when it is future. */
+export function itemCredit(it) {
+  if (it.scope === 'future') return null;
+  const gs = gradesOf(it).filter(([, g]) => !isFuture(it, g)).map(([, g]) => g);
+  if (!gs.length) return null;
+  const mean = (f) => gs.reduce((s, g) => s + f(g), 0) / gs.length;
+  return {
+    development: mean((g) => IMPLEMENTATION_CREDIT[g.implementation]),
+    testing: mean((g) => TESTING_CREDIT[g.testing]),
+    readiness: mean((g) => READINESS_CREDIT[g.readiness]),
+  };
 }
 
-const pct = (n, d) => (d ? Math.floor((100 * n) / d) : 0);
-const zero = () => Object.fromEntries(STATUSES.map((s) => [s, 0]));
+function figures(credits) {
+  const n = credits.length;
+  const out = { items: n };
+  for (const [k] of INDICATORS) out[k] = pct(credits.reduce((s, c) => s + c[k], 0), n);
+  return out;
+}
 
 export function calculate(rm, version) {
-  const counts = zero();
   const items = rm.items.map((it) => {
-    const status = rollUp(it);
-    counts[status]++;
-    return { id: it.id, area: it.area, status };
+    const c = itemCredit(it);
+    return { id: it.id, area: it.area, scope: c ? 'current' : 'future', ...(c ? Object.fromEntries(Object.entries(c).map(([k, v]) => [k, Math.round(v * 10) / 10])) : {}) };
   });
-  const total = items.length;
+  const current = rm.items.map((it) => itemCredit(it)).filter(Boolean);
+  const levels = { implementation: zero(IMPLEMENTATION), testing: zero(TESTING), readiness: zero(READINESS) };
+  let grades = 0;
+  for (const it of rm.items) for (const [, g] of gradesOf(it)) {
+    if (isFuture(it, g)) continue;
+    grades++;
+    levels.implementation[g.implementation]++; levels.testing[g.testing]++; levels.readiness[g.readiness]++;
+  }
+  const builtUntested = [], incomplete = [];
+  for (const it of rm.items) for (const [p, g] of gradesOf(it)) {
+    if (isFuture(it, g)) continue;
+    const name = p ? `${it.id} (${p})` : it.id;
+    if (IMPLEMENTATION_CREDIT[g.implementation] >= 75 && g.testing !== 'validated') builtUntested.push(name);
+    if (g.implementation !== 'complete') incomplete.push(name);
+  }
+  const future = [];
+  for (const it of rm.items) for (const [p, g] of gradesOf(it)) {
+    if (!isFuture(it, g)) continue;
+    future.push({ id: p ? `${it.id} (${p})` : it.id, reason: (it.scope === 'future' ? it.scopeReason : g.scopeReason) ?? '' });
+  }
   const areas = rm.areas.map((a) => {
-    const mine = items.filter((i) => i.area === a.id);
-    const c = zero(); for (const i of mine) c[i.status]++;
-    return { id: a.id, title: a.title, complete: c.complete, total: mine.length, percent: pct(c.complete, mine.length), counts: c };
+    const cs = rm.items.filter((i) => i.area === a.id).map(itemCredit).filter(Boolean);
+    return { id: a.id, title: a.title, ...figures(cs) };
   });
   const platforms = PLATFORMS.map((p) => {
-    const c = zero(); let n = 0;
-    for (const it of rm.items) { const g = it.platforms?.[p]; if (g) { c[g.status]++; n++; } }
-    return { id: p, title: PLATFORM_LABEL[p], complete: c.complete, total: n, percent: pct(c.complete, n), counts: c };
+    const cs = [];
+    for (const it of rm.items) { const g = it.platforms?.[p]; if (g && !isFuture(it, g)) cs.push({ development: IMPLEMENTATION_CREDIT[g.implementation], testing: TESTING_CREDIT[g.testing], readiness: READINESS_CREDIT[g.readiness] }); }
+    return { id: p, title: PLATFORM_LABEL[p], ...figures(cs) };
   });
   return {
-    schema: 1,
+    schema: SCHEMA,
     version,
     asOf: rm.asOf,
-    unit: 'roadmap item',
-    rule: 'Completion = items verified complete / all tracked items. An item naming platforms is complete only when complete on every one. Percentages are rounded down.',
-    overall: { complete: counts.complete, total, percent: pct(counts.complete, total) },
-    counts,
+    unit: 'roadmap item in the current release',
+    rule: 'Three separate indicators, each the mean credit over the current release\'s items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.',
+    overall: figures(current),
+    tracked: rm.items.length,
+    futureItems: rm.items.length - current.length,
+    grades,
+    levels,
+    builtUntested,
+    incomplete,
+    future,
     platforms,
     areas,
     items,
@@ -166,117 +235,131 @@ export function calculate(rm, version) {
 
 // ── The card ────────────────────────────────────────────────────────────────
 // Hex lives only here, in the generated SVG; values are docs/ux/design-tokens.json's.
-const LIGHT = {
-  bg: '#FFFFFF', border: '#D8E0EA', text: '#172033', muted: '#5B6B82', track: '#EEF2F7',
-  complete: '#16A34A', operational: '#0D9488', awaiting_verification: '#7C3AED', in_progress: '#0284C7',
-  partial: '#D97706', blocked: '#DC2626', planned: '#8A9BB0', deferred: '#D8E0EA',
-};
-const DARK = {
-  bg: '#152033', border: '#2A3A52', text: '#E2E8F0', muted: '#94A3B8', track: '#1C2A40',
-  complete: '#4ADE80', operational: '#2DD4BF', awaiting_verification: '#A78BFA', in_progress: '#38BDF8',
-  partial: '#FBBF24', blocked: '#F87171', planned: '#56677F', deferred: '#2A3A52',
-};
+const LIGHT = { bg: '#FFFFFF', border: '#D8E0EA', text: '#172033', muted: '#5B6B82', track: '#EEF2F7', development: '#16A34A', testing: '#7C3AED', readiness: '#0284C7' };
+const DARK = { bg: '#152033', border: '#2A3A52', text: '#E2E8F0', muted: '#94A3B8', track: '#1C2A40', development: '#4ADE80', testing: '#A78BFA', readiness: '#38BDF8' };
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const r1 = (n) => Math.round(n * 10) / 10;
+const SUB = {
+  development: (st) => `${st.levels.implementation.complete} of ${st.grades} built in full`,
+  testing: (st) => `${st.levels.testing.validated} validated on a real machine, ${st.levels.testing.automated} by automated tests only`,
+  readiness: (st) => `${st.levels.readiness.production} in production, ${st.levels.readiness.lab} lab-proven`,
+};
 
 export function svg(st) {
   const W = 880, pad = 24, barW = W - 2 * pad;
-  const css = (t) => [
-    `.bg{fill:${t.bg};stroke:${t.border}}`, `.t{fill:${t.text}}`, `.m{fill:${t.muted}}`, `.k{fill:${t.track}}`,
-    ...STATUSES.map((s) => `.s-${s}{fill:${t[s]}}`),
-  ].join('');
+  const css = (t) => [`.bg{fill:${t.bg};stroke:${t.border}}`, `.t{fill:${t.text}}`, `.m{fill:${t.muted}}`, `.k{fill:${t.track}}`, ...INDICATORS.map(([k]) => `.f-${k}{fill:${t[k]}}`)].join('');
   const out = [];
   out.push(`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="H" viewBox="0 0 ${W} H" role="img" aria-labelledby="title desc">`);
-  const summary = `Rem0te ${st.version}: ${st.overall.percent}% complete, ${st.overall.complete} of ${st.overall.total} roadmap items verified complete. `
-    + STATUSES.map((s) => `${STATUS_LABEL[s]} ${st.counts[s]}`).join(', ') + '. '
-    + st.platforms.map((p) => `${p.title} ${p.complete} of ${p.total}`).join(', ') + '.';
+  const summary = `Rem0te ${st.version}, current release (${st.overall.items} items; ${st.futureItems} future items excluded): `
+    + INDICATORS.map(([k, l]) => `${l} ${st.overall[k]}%`).join(', ') + '.';
   out.push(`<title id="title">Rem0te development status</title><desc id="desc">${esc(summary)}</desc>`);
   out.push(`<style>text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}${css(LIGHT)}@media (prefers-color-scheme:dark){${css(DARK)}}</style>`);
   out.push(`<rect class="bg" x="0.5" y="0.5" width="${W - 1}" height="H1" rx="8"/>`);
   let y = 38;
   out.push(`<text class="t" x="${pad}" y="${y}" font-size="18" font-weight="600">Development status</text>`);
   out.push(`<text class="m" x="${W - pad}" y="${y}" font-size="13" text-anchor="end">v${esc(st.version)} · roadmap as of ${esc(st.asOf)}</text>`);
-  y += 40;
-  out.push(`<text class="t" x="${pad}" y="${y}" font-size="30" font-weight="700">${st.overall.percent}%</text>`);
-  out.push(`<text class="m" x="${pad + 78}" y="${y - 2}" font-size="14">${st.overall.complete} of ${st.overall.total} roadmap items verified complete</text>`);
-  y += 16;
-  out.push(`<rect class="k" x="${pad}" y="${y}" width="${barW}" height="14" rx="3"/>`);
-  let x = pad;
-  for (const s of STATUSES) {
-    const n = st.counts[s]; if (!n) continue;
-    const w = r1((barW * n) / st.overall.total);
-    out.push(`<rect class="s-${s}" x="${r1(x)}" y="${y}" width="${w}" height="14"><title>${esc(STATUS_LABEL[s])}: ${n}</title></rect>`);
-    x += w;
+  y += 20;
+  out.push(`<text class="m" x="${pad}" y="${y}" font-size="13">Current release: ${st.overall.items} items. ${st.futureItems} future items are listed in the roadmap and not counted.</text>`);
+  y += 18;
+  for (const [k, label] of INDICATORS) {
+    y += 32;
+    out.push(`<text class="t" x="${pad}" y="${y}" font-size="15" font-weight="600">${esc(label)}</text>`);
+    out.push(`<text class="t" x="${W - pad}" y="${y}" font-size="22" font-weight="700" text-anchor="end">${st.overall[k]}%</text>`);
+    y += 10;
+    out.push(`<rect class="k" x="${pad}" y="${y}" width="${barW}" height="12" rx="3"/>`);
+    if (st.overall[k]) out.push(`<rect class="f-${k}" x="${pad}" y="${y}" width="${r1((barW * st.overall[k]) / 100)}" height="12" rx="3"/>`);
+    y += 28;
+    out.push(`<text class="m" x="${pad}" y="${y}" font-size="12">${esc(SUB[k](st))}</text>`);
   }
-  y += 36;
-  const colW = barW / 4;
-  STATUSES.forEach((s, i) => {
-    const cx = pad + (i % 4) * colW, cy = y + Math.floor(i / 4) * 22;
-    out.push(`<rect class="s-${s}" x="${cx}" y="${cy - 10}" width="10" height="10" rx="2"/>`);
-    out.push(`<text class="t" x="${cx + 16}" y="${cy}" font-size="13">${esc(STATUS_LABEL[s])} <tspan font-weight="600">${st.counts[s]}</tspan></text>`);
-  });
-  y += 2 * 22 + 18;
-  const rows = (title, list, x0, y0, w) => {
-    out.push(`<text class="m" x="${x0}" y="${y0}" font-size="12" font-weight="600" letter-spacing="0.5">${esc(title.toUpperCase())}</text>`);
-    let yy = y0 + 24;
-    const labelW = 190, figW = 92, bw = w - labelW - figW;
-    for (const r of list) {
-      out.push(`<text class="t" x="${x0}" y="${yy}" font-size="13">${esc(r.title)}</text>`);
-      out.push(`<rect class="k" x="${x0 + labelW}" y="${yy - 9}" width="${bw}" height="8" rx="2"/>`);
-      if (r.complete) out.push(`<rect class="s-complete" x="${x0 + labelW}" y="${yy - 9}" width="${r1((bw * r.complete) / r.total)}" height="8" rx="2"/>`);
-      out.push(`<text class="m" x="${x0 + w}" y="${yy}" font-size="12" text-anchor="end">${r.complete}/${r.total} · ${r.percent}%</text>`);
-      yy += 22;
-    }
-    return yy;
+  y += 34;
+  const colX = [pad, pad + 300, pad + 300 + 175, pad + 300 + 350];
+  const head = (title) => {
+    out.push(`<text class="m" x="${colX[0]}" y="${y}" font-size="12" font-weight="600" letter-spacing="0.5">${esc(title.toUpperCase())}</text>`);
+    ['Development', 'Testing', 'Readiness'].forEach((h, i) => out.push(`<text class="m" x="${colX[i + 1]}" y="${y}" font-size="12" font-weight="600">${h}</text>`));
+    y += 22;
   };
-  const half = (barW - 32) / 2;
-  const yl = rows('Platforms (item × platform)', st.platforms, pad, y, half);
-  const yr = rows('Feature areas (items)', st.areas, pad + half + 32, y, half);
-  y = Math.max(yl, yr) + 4;
-  out.push(`<text class="m" x="${pad}" y="${y}" font-size="12">Complete means verified in production or a lab run on a real machine. An item is complete only on every platform it names.</text>`);
+  const row = (r) => {
+    out.push(`<text class="t" x="${colX[0]}" y="${y}" font-size="13">${esc(r.title)} <tspan class="m" font-size="12">(${r.items})</tspan></text>`);
+    INDICATORS.forEach(([k], i) => {
+      const bw = 110, x0 = colX[i + 1];
+      out.push(`<rect class="k" x="${x0}" y="${y - 9}" width="${bw}" height="8" rx="2"/>`);
+      if (r[k]) out.push(`<rect class="f-${k}" x="${x0}" y="${y - 9}" width="${r1((bw * r[k]) / 100)}" height="8" rx="2"/>`);
+      out.push(`<text class="m" x="${x0 + bw + 8}" y="${y}" font-size="12">${r[k]}%</text>`);
+    });
+    y += 22;
+  };
+  head('Platforms (current item × platform)');
+  for (const p of st.platforms) row(p);
+  y += 14;
+  head('Feature areas (current items)');
+  for (const a of st.areas) row(a);
+  y += 4;
+  out.push(`<text class="m" x="${pad}" y="${y}" font-size="12">Development counts what is built. Testing and readiness count only evidence. The three are never combined.</text>`);
   y += 20;
   return out.join('\n').replace(/height="H1"/, `height="${y - 1}"`).replace(/"0 0 (\d+) H"/, `"0 0 $1 ${y}"`).replace(/height="H"/, `height="${y}"`) + '\n</svg>\n';
 }
 
 // ── ROADMAP.md ──────────────────────────────────────────────────────────────
 const cell = (s) => String(s ?? '').replace(/\|/g, '\\|').replace(/\n/g, ' ');
-const grade = (g) => (g ? `${STATUS_LABEL[g.status]} (${EVIDENCE_LABEL[g.evidence]})` : '—');
+const gradeText = (it, g) => (g ? (isFuture(it, g) ? 'Future' : `${IMPLEMENTATION_LABEL[g.implementation]} · ${TESTING_LABEL[g.testing]} · ${READINESS_LABEL[g.readiness]}`) : '—');
 
 export function roadmapMd(rm, st) {
   const L = [];
   L.push('# Rem0te roadmap', '');
   L.push('<!-- Generated by scripts/dev-status.mjs from docs/roadmap.json. Edit that file, never this one. -->', '');
-  L.push(`Version ${st.version}, roadmap as of ${st.asOf}. **${st.overall.percent}% complete: ${st.overall.complete} of ${st.overall.total} items verified complete.**`, '');
-  L.push('<img src="docs/dev-status.svg" alt="Development status: progress by status, platform and feature area">', '');
-  L.push('The figures are also in [docs/dev-status.json](docs/dev-status.json) and on *Admin → System status* in the console.', '');
-  L.push('| Status | Items | Meaning |', '|---|---|---|');
-  for (const s of STATUSES) L.push(`| ${STATUS_LABEL[s]} | ${st.counts[s]} | ${STATUS_MEANING[s]} |`);
-  L.push('', '## By platform', '', 'Each (item, platform) pair counts once for that platform. These figures are separate from the feature figures: an item that works on Windows only is complete for the Windows agent and partial overall.', '');
-  L.push('| Platform | Complete | Tracked | % |', '|---|---|---|---|');
-  for (const p of st.platforms) L.push(`| ${p.title} | ${p.complete} | ${p.total} | ${p.percent}% |`);
-  L.push('', '## By feature area', '', '| Area | Complete | Tracked | % |', '|---|---|---|---|');
-  for (const a of st.areas) L.push(`| [${a.title}](#${a.id}) | ${a.complete} | ${a.total} | ${a.percent}% |`);
-  L.push('', '## How an item is graded', '');
-  L.push('- **The unit is the roadmap item.** Completion is items verified complete divided by every tracked item, planned and deferred included. Commits, lines of code and releases count for nothing.');
-  L.push('- **Complete needs a real machine.** Production use or a recorded lab run. Simulation, API, PowerShell 7 and unit tests reach *Awaiting verification* at most. The evidence levels are [docs/readiness.md](docs/readiness.md)\'s.');
-  L.push('- **Every platform, or partial.** An item that names platforms is complete only when it is complete on each one. Done on one and not another is *Partial*.');
-  L.push('- **Percentages are rounded down.**');
-  L.push('- **A status changes in the same commit as the work that changes it.** Edit `docs/roadmap.json`, run `node scripts/dev-status.mjs`, and commit the generated files with the work. CI (`--check`) fails when they disagree.');
-  const byArea = new Map(st.items.map((i) => [i.id, i.status]));
+  L.push(`Version ${st.version}, roadmap as of ${st.asOf}. The current release has **${st.overall.items} items**; ${st.futureItems} future items are listed below and not counted.`, '');
+  L.push('| Indicator | Current release | What it counts |', '|---|---|---|');
+  L.push(`| **Development completion** | **${st.overall.development}%** | How much is built. ${SUB.development(st)}. |`);
+  L.push(`| **Testing and validation** | **${st.overall.testing}%** | Evidence that it works. ${SUB.testing(st)}. |`);
+  L.push(`| **Production readiness** | **${st.overall.readiness}%** | Use on real machines. ${SUB.readiness(st)}. |`);
+  L.push('', '<img src="docs/dev-status.svg" alt="Development status: development, testing and readiness by platform and feature area">', '');
+  L.push('The figures are also in [docs/dev-status.json](docs/dev-status.json) and on *Admin → System status* in the console. The methodology is [docs/development-status.md](docs/development-status.md).', '');
+  L.push('## How an item is graded', '');
+  L.push('Each item, or each platform of an item, is graded three times, separately:', '');
+  L.push('| Implementation | Credit | Meaning |', '|---|---|---|');
+  for (const k of IMPLEMENTATION) L.push(`| ${IMPLEMENTATION_LABEL[k]} | ${IMPLEMENTATION_CREDIT[k]}% | ${IMPLEMENTATION_MEANING[k]} |`);
+  L.push('', '| Testing | Credit | Meaning |', '|---|---|---|');
+  for (const k of TESTING) L.push(`| ${TESTING_LABEL[k]} | ${TESTING_CREDIT[k]}% | ${TESTING_MEANING[k]} |`);
+  L.push('', '| Readiness | Credit | Meaning |', '|---|---|---|');
+  for (const k of READINESS) L.push(`| ${READINESS_LABEL[k]} | ${READINESS_CREDIT[k]}% | ${READINESS_MEANING[k]} |`);
+  L.push('');
+  L.push('- **Each indicator is the mean credit over the current release\'s items.** An item on several platforms counts once, as the mean of its current platforms. Rounded down.');
+  L.push('- **Future items and platforms are excluded**, each with its reason, so adding long-term work does not lower the current figures. Moving an item to the future is a roadmap change named in the changelog, like any other.');
+  L.push('- **Claims are checked.** *Automated tests* must name test files that exist and that CI runs. *Validated* needs production or lab readiness, and the reverse. An item is never removed.');
+  L.push('', '## By platform', '', 'Each current (item, platform) pair counts once for that platform.', '');
+  L.push('| Platform | Pairs | Development | Testing | Readiness |', '|---|---|---|---|---|');
+  for (const p of st.platforms) L.push(`| ${p.title} | ${p.items} | ${p.development}% | ${p.testing}% | ${p.readiness}% |`);
+  L.push('', '## By feature area', '', '| Area | Items | Development | Testing | Readiness |', '|---|---|---|---|---|');
+  for (const a of st.areas) L.push(`| [${a.title}](#${a.id}) | ${a.items} | ${a.development}% | ${a.testing}% | ${a.readiness}% |`);
+  L.push('', '## Built, awaiting validation', '', `Built (at least substantially) but not yet proven on a real machine: ${st.builtUntested.length}.`, '');
+  L.push(st.builtUntested.length ? st.builtUntested.map((x) => `\`${x}\``).join(', ') : 'None.');
+  L.push('', '## Not yet complete', '', `Current items or platforms not built in full: ${st.incomplete.length}.`, '');
+  L.push(st.incomplete.length ? st.incomplete.map((x) => `\`${x}\``).join(', ') : 'None.');
+  L.push('', '## Future (excluded from the figures)', '');
+  L.push('| Item | Why it is not in the current release |', '|---|---|');
+  for (const f of st.future) L.push(`| \`${f.id}\` | ${cell(f.reason)} |`);
+  const byId = new Map(st.items.map((i) => [i.id, i]));
   for (const a of rm.areas) {
     const area = st.areas.find((x) => x.id === a.id);
-    L.push('', `<a id="${a.id}"></a>`, `## ${a.title}`, '', `${area.complete} of ${area.total} complete (${area.percent}%).`, '');
-    L.push('| Item | Status | Windows | Linux | macOS | Evidence and notes |', '|---|---|---|---|---|---|');
+    L.push('', `<a id="${a.id}"></a>`, `## ${a.title}`, '', `Development ${area.development}%, testing ${area.testing}%, readiness ${area.readiness}% over ${area.items} current items.`, '');
+    L.push('| Item | Development | Windows | Linux | macOS | Evidence and notes |', '|---|---|---|---|---|---|');
     for (const it of rm.items.filter((i) => i.area === a.id)) {
-      const p = it.platforms;
+      const p = it.platforms, c = byId.get(it.id);
       const notes = [];
-      if (!p) notes.push(`${EVIDENCE_LABEL[it.evidence]}.`);
-      for (const k of ['note', 'blockedBy', 'reason']) if (it[k]) notes.push(it[k]);
-      if (p) for (const pl of PLATFORMS) { const g = p[pl]; if (g) for (const k of ['note', 'blockedBy', 'reason']) if (g[k]) notes.push(`${PLATFORM_LABEL[pl].replace(' agent', '')}: ${g[k]}`); }
+      if (!p && it.scope !== 'future') notes.push(`${gradeText(it, it)}.`);
+      if (it.scope === 'future') notes.push(`Future: ${it.scopeReason}`);
+      for (const k of ['note', 'blockedBy']) if (it[k]) notes.push(k === 'blockedBy' ? `Blocked: ${it[k]}` : it[k]);
+      if (p) for (const pl of PLATFORMS) {
+        const g = p[pl]; if (!g) continue;
+        const who = PLATFORM_LABEL[pl].replace(' agent', '');
+        if (g.scope === 'future') notes.push(`${who}: future. ${g.scopeReason}`);
+        for (const k of ['note', 'blockedBy']) if (g[k]) notes.push(`${who}: ${k === 'blockedBy' ? `blocked: ${g[k]}` : g[k]}`);
+      }
       if (it.release) notes.push(`Since ${it.release}.`);
       const title = `[${cell(it.title)}](${it.docs})`;
-      const plat = (pl) => (p ? cell(grade(p[pl])) : '—');
-      L.push(`| ${title} | **${STATUS_LABEL[byArea.get(it.id)]}** | ${plat('windows')} | ${plat('linux')} | ${plat('macos')} | ${cell(notes.join(' '))} |`);
+      const plat = (pl) => (p ? cell(gradeText(it, p[pl])) : '—');
+      const dev = c.scope === 'future' ? 'Future' : `**${c.development}%**`;
+      L.push(`| ${title} | ${dev} | ${plat('windows')} | ${plat('linux')} | ${plat('macos')} | ${cell(notes.join(' '))} |`);
     }
   }
   return L.join('\n') + '\n';
@@ -286,13 +369,12 @@ export function roadmapMd(rm, st) {
 export const README_START = '<!-- dev-status:start (generated by scripts/dev-status.mjs; do not edit) -->';
 export const README_END = '<!-- dev-status:end -->';
 export function readmeBlock(st) {
-  const alt = `Development status: ${st.overall.percent}% complete, ${st.overall.complete} of ${st.overall.total} roadmap items verified complete`;
+  const line = INDICATORS.map(([k, l]) => `${l} ${st.overall[k]}%`).join(', ');
   return [
     README_START,
-    `<a href="ROADMAP.md"><img src="docs/dev-status.svg" alt="${esc(alt)}" width="880"></a>`,
+    `<a href="ROADMAP.md"><img src="docs/dev-status.svg" alt="${esc(`Development status: ${line}`)}" width="880"></a>`,
     '',
-    `**${st.overall.percent}% complete** (${st.overall.complete} of ${st.overall.total} roadmap items verified on a real machine) · `
-      + st.platforms.map((p) => `${p.title} ${p.percent}%`).join(' · ') + ' · [Roadmap](ROADMAP.md)',
+    `**Development ${st.overall.development}%** · **Testing ${st.overall.testing}%** · **Production readiness ${st.overall.readiness}%** (current release, ${st.overall.items} items; ${st.futureItems} future items not counted) · [Roadmap](ROADMAP.md) · [How it is measured](docs/development-status.md)`,
     README_END,
   ].join('\n');
 }
@@ -304,25 +386,42 @@ export function withReadme(readme, st) {
 
 // ── The console copy ────────────────────────────────────────────────────────
 export function webTs(st) {
-  const data = { version: st.version, asOf: st.asOf, overall: st.overall, counts: st.counts, platforms: st.platforms.map(({ counts, ...r }) => r), areas: st.areas.map(({ counts, ...r }) => r) };
+  const data = {
+    version: st.version, asOf: st.asOf, overall: st.overall, futureItems: st.futureItems, grades: st.grades, levels: st.levels,
+    platforms: st.platforms, areas: st.areas,
+  };
   return [
     '// Generated by scripts/dev-status.mjs from docs/roadmap.json. Do not edit.',
     '// The development figures System status shows; the same numbers as docs/dev-status.json.',
     '',
-    `export const DEV_STATUSES = ${JSON.stringify(STATUSES)} as const;`,
-    'export type DevStatus = (typeof DEV_STATUSES)[number];',
-    `export const DEV_STATUS_LABEL: Record<DevStatus, string> = ${JSON.stringify(STATUS_LABEL)};`,
+    `export const DEV_INDICATORS = ${JSON.stringify(INDICATORS)} as const;`,
+    'export type DevIndicator = (typeof DEV_INDICATORS)[number][0];',
     `export const DEV_STATUS = ${JSON.stringify(data, null, 2)} as const;`,
     '',
   ].join('\n');
 }
 
 // ── CLI ─────────────────────────────────────────────────────────────────────
+/** Whether CI runs a test file: named in ci.yml or run-e2e.sh, or in run-e2e.sh's `for t in …` list of e2e suites. */
+export function ciRunner(ciYml, runE2e) {
+  const loops = runE2e.split('\n').filter((l) => /^\s*for t in /.test(l)).map((l) => l.replace(/;\s*do.*$/, ''));
+  return (p) => {
+    const base = p.split('/').pop();
+    if (ciYml.includes(base) || runE2e.includes(base)) return true;
+    const m = base.match(/^e2e-(.+)\.mjs$/);
+    return !!m && loops.some((l) => l.split(/\s+/).includes(m[1]));
+  };
+}
+
 export function build(root) {
   const read = (p) => readFileSync(join(root, p), 'utf8');
   const rm = JSON.parse(read('docs/roadmap.json'));
   const version = JSON.parse(read('version.json')).version;
-  const errs = validate(rm, { version, fileExists: (p) => !/(^|\/)\.\.(\/|$)/.test(p) && existsSync(join(root, p)) });
+  const errs = validate(rm, {
+    version,
+    fileExists: (p) => !/(^|\/)\.\.(\/|$)/.test(p) && existsSync(join(root, p)),
+    ciRuns: ciRunner(read('.github/workflows/ci.yml'), read('scripts/run-e2e.sh')),
+  });
   if (errs.length) return { errs };
   const st = calculate(rm, version);
   return {
@@ -353,5 +452,5 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     process.exit(1);
   }
   const st = JSON.parse(files['docs/dev-status.json']);
-  console.log(`dev-status: ${st.overall.percent}% (${st.overall.complete}/${st.overall.total})${check ? ', generated files current' : stale.length ? '' : ''}`);
+  console.log(`dev-status: development ${st.overall.development}%, testing ${st.overall.testing}%, readiness ${st.overall.readiness}% (${st.overall.items} current items, ${st.futureItems} future)${check ? '; generated files current' : ''}`);
 }

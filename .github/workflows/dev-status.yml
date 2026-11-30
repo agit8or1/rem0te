@@ -49,11 +49,12 @@ jobs:
         run: |
           node -e '
             const s = require("./docs/dev-status.json");
-            const row = (r) => `| ${r.title} | ${r.complete} | ${r.total} | ${r.percent}% |`;
+            const row = (r) => `| ${r.title} | ${r.items} | ${r.development}% | ${r.testing}% | ${r.readiness}% |`;
             const out = [
-              `## Development status: ${s.overall.percent}% (${s.overall.complete} of ${s.overall.total} items verified complete)`, "",
-              "| Status | Items |", "|---|---|", ...Object.entries(s.counts).map(([k, n]) => `| ${k} | ${n} |`), "",
-              "| Platform or area | Complete | Tracked | % |", "|---|---|---|---|", ...s.platforms.map(row), ...s.areas.map(row),
+              `## Development status (current release, ${s.overall.items} items; ${s.futureItems} future items not counted)`, "",
+              "| Indicator | % |", "|---|---|",
+              `| Development completion | ${s.overall.development}% |`, `| Testing and validation | ${s.overall.testing}% |`, `| Production readiness | ${s.overall.readiness}% |`, "",
+              "| Platform or area | Items | Development | Testing | Readiness |", "|---|---|---|---|---|", ...s.platforms.map(row), ...s.areas.map(row),
             ];
             require("fs").appendFileSync(process.env.GITHUB_STEP_SUMMARY, out.join("\n") + "\n");'
       - uses: actions/upload-artifact@v7
