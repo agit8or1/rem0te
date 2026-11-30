@@ -1066,6 +1066,9 @@ export interface NavPreferences {
   density: 'comfortable' | 'compact';
   /** 0.90: a technician workspace; presentation only (lib/workspace-modes.ts). */
   workspace: 'all' | 'l1' | 'l2' | 'l3';
+  /** 0.101: which dashboard panels show; presentation only (lib/dashboard-panels.ts). */
+  dashboardLayout: 'role' | 'technician' | 'owner' | 'custom';
+  dashboardPanels: string[];
   contextBusiness: { id: string; name: string } | null;
 }
 export interface NavigationState { preferences: NavPreferences; favorites: NavItem[]; recent: NavItem[]; caps: { favorites: number; recent: number } }

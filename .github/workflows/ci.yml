@@ -244,6 +244,13 @@ jobs:
       - name: Guided setup (unit)
         run: node apps/web/scripts/unit-guided-setup.mjs
 
+      # Dashboard (0.101, UX P0-6): every figure and panel has a definition and
+      # a link to its records, the technician and owner panel sets agree with
+      # the API's model and 0108's CHECKs, unknown is never drawn as healthy,
+      # and the one-screen layout needs a tall window and the full set.
+      - name: Dashboard (unit)
+        run: node apps/web/scripts/unit-dashboard.mjs
+
       # Accessibility baseline (0.98, UX P0-8): how the browser suite's axe
       # scan keys pages and judges them against a11y-baseline.json, that a
       # rewritten baseline only goes down, axe as a pinned devDependency, and

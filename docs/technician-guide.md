@@ -129,24 +129,46 @@ Every item and figure links to where you act on it — the device's Monitoring,
 Patches or Actions tab, the patch deployment, the alerts list. The page polls
 every 30 seconds and says how old its data is. Server health (CPU, memory, disk,
 relay) is not on the dashboard: Platform Admins find it under **Settings →
-System status** (*Server health* at the top right). From 0.35 the dashboard
-fits the window on a desktop screen (1366 × 768 and up): the figures across
-the top, then *Work on next*, *Devices needing attention* and *Customers
-affected*, then the map with *Being worked on*, *Patch status*, *Recent
-alerts*, *Recent activity* and *Your recent devices* beside it. A long list scrolls inside its
-own card instead of lengthening the page — also while a red containment strip
-is showing at the top (0.36: the dashboard takes the strip's height off its
-own). On a phone the cards stack in that order. *Hide device locations* (top
-right) folds the map away — *Work on next* then takes its column — and this
-browser remembers the choice.
+System status** (*Server health* at the top right).
+
+**What a number means (0.101).** Every figure and every card has a small ⓘ
+button beside its title. It says exactly what is counted and what is left
+out, and links to the records behind it: *Devices* opens the device list,
+*Patch compliance* the patch report, *Recent activity* the audit log. A
+figure nobody could measure says so rather than showing a reassuring zero:
+with no monitor configured, *Critical alerts* reads **No monitors**, and
+with no recent update scan *Patch compliance* reads **No data**.
+
+**Which cards you see (0.101).** **Panels** (top right) chooses them. *Your
+role* is the default: technicians and Platform Admins see every card; a
+Business Owner sees how things stand (devices needing attention, customers
+affected, patch status, recent alerts, recent activity and the map) without
+a technician's work queue. Pick *Technician* or *Owner*, or tick cards one by
+one (*My choice*). The choice is saved to your account, so it follows you to
+another browser. It changes only this page: a hidden card's records are
+still on their own pages, and a card you have no permission for is never
+shown whatever you pick. *Hide device locations* is the same choice for the
+map.
+
+**Layout.** In a window of at least 1280 × 1000 (a 1080p screen) with every
+card shown, the dashboard fits the window: the figures across the top, then
+*Work on next*, *Devices needing attention* and *Customers affected*, then
+the map with *Being worked on*, *Patch status*, *Recent alerts*, *Recent
+activity* and *Your recent devices* beside it, each long list scrolling
+inside its own card, also while a red containment strip is showing at the
+top. In a smaller window (1440 × 900, 1366 × 768, 1280 × 800), or with some
+cards hidden, every card is as tall as its list and the page scrolls: until
+0.101 those windows squeezed each card to a line or two. On a phone the
+cards stack.
 
 ![The device map on the dashboard, with clustered markers per city](screenshots/guide/dashboard-map.png)
 
-1. **Client locations** — devices placed from the address they last checked in from, clustered by city with a count.
+1. **Device locations** — devices placed from the address they last checked in from, clustered by city with a count.
    Green while an agent there is checking in, amber when the only devices there are reachable through RustDesk
    with their agent silent (the marker south of Portland), grey when they are all offline. The map is drawn from a
    bundled outline; no tile server is asked where your customers are.
-2. **Hide device locations** — folds the map away; this browser remembers the choice.
+2. **Hide device locations** — folds the map away. From 0.101 this is saved to your account with the rest of
+   your dashboard cards (**Panels**), not just this browser.
 
 ---
 

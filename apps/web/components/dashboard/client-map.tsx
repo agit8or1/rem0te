@@ -102,7 +102,7 @@ function parseBasemap(geo: { countries?: RawCountry[]; states?: RawState[] }): B
  * 300px. The dashboard places it in a flexible row that has to end at the fold,
  * and a fixed height there either leaves a gap or overflows the viewport.
  */
-export function ClientMap({ businessId, embedded }: { businessId?: string; embedded?: boolean }) {
+export function ClientMap({ businessId, embedded, info }: { businessId?: string; embedded?: boolean; /** 0.101: beside the title (the dashboard's definition button). */ info?: React.ReactNode }) {
   const [coarse, setCoarse] = useState<Basemap | null>(null);
   const [detail, setDetail] = useState<Basemap | null>(null);
   const detailAsked = useRef(false);
@@ -326,8 +326,9 @@ export function ClientMap({ businessId, embedded }: { businessId?: string; embed
     <Card className={embedded ? 'h-full flex flex-col overflow-hidden' : undefined}>
       <CardHeader className={embedded ? 'shrink-0 space-y-0 px-4 py-2.5' : 'pb-2'}>
         <CardTitle className={`text-sm flex items-center gap-2 flex-wrap${embedded ? ' font-semibold' : ''}`}>
-          <Globe className="h-4 w-4" />
-          Client locations
+          <Globe className="h-4 w-4" aria-hidden="true" />
+          Device locations
+          {info}
           <span className="ml-auto flex items-center gap-1.5 text-xs font-normal text-muted-foreground">
             {data && (
               <>

@@ -21,10 +21,10 @@ Status column: **Baseline** is where the console stood at 0.85.1, from
 |---|---|---|---|
 | U-1 | No control claims a capability the endpoint, agent or OS cannot enforce. Unavailable features say why and what is missing | Review against `docs/readiness.md` and `docs/capabilities.md`; device pages for a signed, standard, Linux and macOS computer | Met on the device header and Tools panel (§85); keep it |
 | U-2 | Launch requested, authorized, client opened, connection confirmed, active, ended, failed and unknown are distinct in every session view | Session detail and history | Met in the session record (0.30); the device page's toast says "Starting the session" for an authorization |
-| U-3 | Unknown, stale, unsupported and unavailable are never drawn as healthy, and each says which | Visual review in both themes; unit tests where a pure function decides | Met for connectivity (§49), host security (§84), diagnostics (§86) |
+| U-3 | Unknown, stale, unsupported and unavailable are never drawn as healthy, and each says which | Visual review in both themes; unit tests where a pure function decides | Met for connectivity (§49), host security (§84), diagnostics (§86), the dashboard (0.101: *No monitors*, *No data*, *never scanned*, empty states that say what was not read) |
 | U-4 | A configuration checkbox is never presented as proof that an endpoint enforces it | Review | Met (session policy text says "nothing on the computer enforces it") |
 | U-5 | Evidence classes (simulated, API-tested, lab, fleet) are kept wherever readiness is shown | Review against `docs/readiness.md` | Met |
-| U-6 | Every dashboard number has a written definition and links to the filtered records behind it | Each tile and panel | Mostly met: tiles show what they count from; not every tile links to a filtered list |
+| U-6 | Every dashboard number has a written definition and links to the filtered records behind it | Each tile and panel | **Met (0.101)**: every figure and card has a definition and, but the map, a link to its records (`unit-dashboard.mjs`) |
 
 ## Visual consistency
 

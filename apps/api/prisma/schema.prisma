@@ -2030,6 +2030,8 @@ model UserNavPreference {
   pinnedGroups      String[] @default([])
   density           String   @default("comfortable")
   workspace         String   @default("all")
+  dashboardLayout   String   @default("role")
+  dashboardPanels   String[] @default([])
   contextBusinessId String?
   updatedAt         DateTime @updatedAt
 }

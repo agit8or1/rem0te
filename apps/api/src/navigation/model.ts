@@ -26,6 +26,15 @@ export const DENSITIES = ['comfortable', 'compact'] as const;
  * itself. The pages each one names are the web's (lib/workspace-modes.ts).
  */
 export const WORKSPACES = ['all', 'l1', 'l2', 'l3'] as const;
+/**
+ * The dashboard's panels (0.101, UX P0-6): which ones a person sees. `role`
+ * (the default) takes the role's set, `technician` / `owner` one of the two
+ * sets, `custom` exactly `dashboardPanels`. Presentation only: a panel the
+ * overview sends as null is never drawn whatever this says. The ids and the
+ * sets are the web's (apps/web/lib/dashboard-panels.ts), in order (§96).
+ */
+export const DASHBOARD_LAYOUTS = ['role', 'technician', 'owner', 'custom'] as const;
+export const DASHBOARD_PANELS = ['queue', 'attention', 'customers', 'in-progress', 'patch', 'recent-alerts', 'activity', 'recent-devices', 'map'] as const;
 /** The sidebar's groups (apps/web/components/layout/nav-model.ts NAV ids, in order). */
 export const GROUP_IDS = ['dashboard', 'devices', 'remote', 'monitoring', 'patching', 'automation', 'reports', 'security', 'admin'] as const;
 export const LISTS = ['favorite', 'recent'] as const;
@@ -58,6 +67,8 @@ export const PrefsDto = z.object({
   pinnedGroups: z.array(z.enum(GROUP_IDS)).max(PINNED_CAP).optional(),
   density: z.enum(DENSITIES).optional(),
   workspace: z.enum(WORKSPACES).optional(),
+  dashboardLayout: z.enum(DASHBOARD_LAYOUTS).optional(),
+  dashboardPanels: z.array(z.enum(DASHBOARD_PANELS)).max(DASHBOARD_PANELS.length).optional(),
   /** The customer the header context selector names; a hint, never a scope (null clears it). */
   contextBusinessId: z.string().regex(RECORD_REF).nullable().optional(),
 }).strict();
@@ -69,7 +80,13 @@ export const ItemDto = z.object({
 }).strict().refine((v) => refOk(v.kind, v.ref), { message: 'ref is not a record id or a console page path', path: ['ref'] });
 export type ItemInput = z.infer<typeof ItemDto>;
 
-export const DEFAULT_PREFS = { mode: 'standard', sidebarCollapsed: false, pinnedGroups: [] as string[], density: 'comfortable', workspace: 'all', contextBusinessId: null as string | null };
+export const DEFAULT_PREFS = { mode: 'standard', sidebarCollapsed: false, pinnedGroups: [] as string[], density: 'comfortable', workspace: 'all', dashboardLayout: 'role', dashboardPanels: [] as string[], contextBusinessId: null as string | null };
+
+/** Distinct, in DASHBOARD_PANELS order, so a stored list is canonical. */
+export function canonicalPanels(ids: readonly string[]): string[] {
+  const set = new Set(ids);
+  return DASHBOARD_PANELS.filter((p) => set.has(p));
+}
 
 /** Distinct, in GROUP_IDS order, so a stored list is canonical. */
 export function canonicalGroups(ids: readonly string[]): string[] {

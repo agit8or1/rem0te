@@ -44,6 +44,11 @@ check(!ok({ pinnedGroups: Array(10).fill('devices') }), 'more than nine groups i
 check(!ok({ theme: 'dark' }), 'an unknown field is refused');
 check(!ok({ contextBusinessId: 'x' }), 'a malformed customer id is refused');
 check(!ok(null) && !ok([]) && !ok('x'), 'a body that is not an object is refused');
+// 0.101 (UX P0-6): which dashboard panels show.
+check(ok({ dashboardLayout: 'owner' }) && ok({ dashboardLayout: 'custom', dashboardPanels: ['queue', 'map'] }) && ok({ dashboardPanels: [] }), 'a dashboard layout and a panel list');
+check(!ok({ dashboardLayout: 'admin' }) && !ok({ dashboardLayout: 'Owner' }), 'an unknown or mis-cased layout is refused');
+check(!ok({ dashboardPanels: ['queue', 'server-health'] }), 'a panel the dashboard does not have is refused');
+check(!ok({ dashboardPanels: Array(10).fill('queue') }), 'more than nine panels is refused');
 
 section('ItemDto');
 const item = (b) => M.ItemDto.safeParse(b).success;
@@ -51,6 +56,10 @@ check(item({ kind: 'page', ref: '/endpoints' }) && item({ kind: 'device', ref: '
 check(!item({ kind: 'page', ref: 'https://evil.example.com' }), 'an external URL is refused');
 check(!item({ kind: 'user', ref: 'cmwwgmmm60008ovhp1ht6wwa0' }), 'an unknown kind is refused');
 check(!item({ kind: 'device', ref: 'cmwwgmmm60008ovhp1ht6wwa0', title: 'x' }), 'a name cannot be sent with it');
+
+section('canonicalPanels');
+check(j(M.canonicalPanels(['map', 'queue', 'map', 'nope'])) === j(['queue', 'map']), 'distinct, known, in reading order');
+check(j(M.DEFAULT_PREFS.dashboardLayout) === j('role') && j(M.DEFAULT_PREFS.dashboardPanels) === j([]), 'the default is the role\'s set');
 
 section('canonicalGroups');
 check(j(M.canonicalGroups(['security', 'devices', 'security', 'nope'])) === j(['devices', 'security']), 'distinct, known, in menu order');
