@@ -1000,9 +1000,10 @@
       "id": "ux.p1-15",
       "area": "console",
       "title": "Reports: endpoint health preset",
-      "status": "planned",
-      "evidence": "none",
-      "docs": "docs/ux/UX_ROADMAP.md"
+      "status": "complete",
+      "evidence": "production",
+      "docs": "docs/ux/UX_ROADMAP.md",
+      "release": "0.106"
     },
     {
       "id": "ux.p1-16",

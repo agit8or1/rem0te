@@ -3,7 +3,7 @@
 _Generated from the controllers by `scripts/gen-api-reference.mjs`. Do not edit by hand._
 
 Every route is prefixed with `/api/v1` unless its path is shown in full (the ticket-rmm-v1
-integration, under `/api/integration/v1`). There are **722** of them across
+integration, under `/api/integration/v1`). There are **724** of them across
 **113** controllers.
 
 For request and response shapes, worked examples and error codes, see
@@ -998,6 +998,8 @@ Admins and Business Owners are not confined by it; see
 | `GET` | `/api/v1/reports/agent-coverage/export.csv` | signed in, throttled | `COMPUTERS_VIEW` |
 | `GET` | `/api/v1/reports/alert-frequency` | signed in | `ALERTS_VIEW` |
 | `GET` | `/api/v1/reports/alert-frequency/export.csv` | signed in, throttled | `ALERTS_VIEW` |
+| `GET` | `/api/v1/reports/endpoint-health` | signed in | `COMPUTERS_VIEW` |
+| `GET` | `/api/v1/reports/endpoint-health/export.csv` | signed in, throttled | `COMPUTERS_VIEW` |
 | `GET` | `/api/v1/reports/offline-time` | signed in | `ALERTS_VIEW` |
 | `GET` | `/api/v1/reports/offline-time/export.csv` | signed in, throttled | `ALERTS_VIEW` |
 | `GET` | `/api/v1/reports/patch-compliance` | signed in | `COMPUTERS_VIEW` |

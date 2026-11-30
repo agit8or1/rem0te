@@ -5,6 +5,45 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.106.0] — 2026-11-30 · *Meridian*
+
+An endpoint health report, titled *Device health* as the console names devices (UX P1-15; directive §23). Benchmark B10, "generate
+an endpoint health report in 3 clicks", was *not met*: there was no such
+report. Patch compliance, agent coverage and the alert reports each answered
+part of the question, on separate pages, and nothing put them together for
+one device.
+
+### Added
+
+- **Reports → Device health** (`/reports/endpoint-health`), first in the
+  Reports menu, so *Reports* opens it and **Export CSV** is the second click
+  (B10 met). Each device gets one state, decided by the server from what it
+  stores (`reports/endpoint-health.ts`, pure):
+  - **Unhealthy:** an open critical alert, the system disk under 5% free, or
+    not heard from for the *Not heard from in* period (7 days by default).
+  - **Needs attention:** no heartbeat in 30 minutes, updates waiting or a
+    stale scan, a restart pending, an open warning alert, the system disk
+    under 10% (the recommended monitor's threshold), or no agent.
+  - **Unknown:** nothing above, but a fact is missing (never reported, no
+    scan on Windows, no disk figure, or alerts the reader may not see).
+  - **Healthy:** every fact present and fine.
+- **Never healthy from a missing fact.** Without `monitoring:alerts` the
+  alert counts are *not visible*, so nothing is Healthy for that reader, and
+  the CSV says *not visible*, never 0. Linux and macOS devices are not judged
+  on Windows Update.
+- **The same scoping as the other reports:** devices through `devicesWhere`,
+  alerts through `alertsWhere`, a foreign customer a 403. The export is
+  audited as `REPORT_EXPORTED` with its row count and silent period.
+- **Routes:** `GET /reports/endpoint-health` and `/export.csv` (View devices;
+  the export rate-limited). It is not schedulable yet: 0054's CHECK and the
+  schedule list are unchanged.
+- **§105** in the security invariants. Also: `unit-endpoint-health.mjs` (in
+  CI), an Endpoint health section in `e2e-reports.mjs`, and the browser
+  suite checks that *Reports* lands on it. §22's reports route count is now
+  fourteen.
+
+---
+
 ## [0.105.0] — 2026-11-30 · *Bastion*
 
 The server's protections on one page (UX P1-13; directive §21). Until now,

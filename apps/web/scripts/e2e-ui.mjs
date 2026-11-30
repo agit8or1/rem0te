@@ -1172,8 +1172,16 @@ async function reports(page, label, vp) {
   await go(page, '/reports');
   await page.waitForURL((u) => u.pathname !== '/reports', { timeout: 15_000 }).catch(() => {});
   check(/^\/reports\/[a-z-]+$/.test(new URL(page.url()).pathname), `${label}: /reports opens the first report`, page.url());
+  // 0.106 (B10): Reports opens Device health, and its CSV is one click from there.
+  check(new URL(page.url()).pathname === '/reports/endpoint-health', `${label}: Reports opens Device health (B10)`, page.url());
+  await page.locator('[data-testid="health-totals"]').waitFor({ timeout: 15_000 }).catch(() => {});
+  check(await page.locator('[data-testid="health-totals"]').isVisible().catch(() => false)
+    && await page.getByRole('button', { name: /Export CSV/ }).isEnabled().catch(() => false), `${label}: endpoint health shows its totals, and Export CSV is one click away`);
+  const healthStates = await page.locator('[data-testid="health-state"]').evaluateAll((els) => els.map((e) => [e.getAttribute('data-state'), e.textContent]));
+  const HW = { unhealthy: 'Unhealthy', attention: 'Needs attention', unknown: 'Unknown' };
+  check(healthStates.every(([st, t]) => HW[st] === t), `${label}: every listed device's health reads as its word, and none listed is healthy`, JSON.stringify(healthStates.slice(0, 4)));
   await cleanCheck(page, `${label} /reports`);
-  for (const r of ['agent-coverage', 'offline-time', 'patch-compliance', 'alert-frequency']) {
+  for (const r of ['endpoint-health', 'agent-coverage', 'offline-time', 'patch-compliance', 'alert-frequency']) {
     await go(page, `/reports/${r}`);
     const h1 = (await page.locator('main h1').first().innerText().catch(() => '')).trim();
     check(h1.length > 0 && !/could not|failed/i.test(await page.locator('main').innerText()), `${label}: the ${r} report renders`, h1);

@@ -30,7 +30,7 @@ import {
   Activity, AppWindow, Archive, ArrowRightLeft, BadgeCheck, BarChart3, BellRing, BookMarked, Building2, CalendarClock, CalendarRange, ClipboardCheck, Cog,
   Cpu, Fingerprint, FileCode2, FileText, Gauge, HardDriveDownload, Headset, Inbox, KeyRound, LayoutDashboard, LayoutGrid, ListChecks, Lock, Mail,
   SwatchBook, Monitor, MonitorCheck, MonitorPlay, MonitorX, Package, PackageCheck, Palette, PlayCircle, Plus, RefreshCw, ScrollText, Server, Settings, Shield,
-  ShieldAlert, ShieldCheck, ShieldHalf, ShieldQuestion, Siren, SlidersHorizontal, Smartphone, Sparkles, Ticket, TimerReset, UserCheck, UserCog, UserMinus, Users,
+  HeartPulse, ShieldAlert, ShieldCheck, ShieldHalf, ShieldQuestion, Siren, SlidersHorizontal, Smartphone, Sparkles, Ticket, TimerReset, UserCheck, UserCog, UserMinus, Users,
   WifiOff, Workflow, Wrench, Zap, PenLine, Download,
 } from 'lucide-react';
 import { CAP, type Capability } from '@/lib/auth';
@@ -146,6 +146,8 @@ export const NAV: NavSection[] = [
   {
     id: 'reports', label: 'Reports', icon: BarChart3, kind: 'group',
     items: [
+      // 0.106 (P1-15): first, so Reports opens it (benchmark B10).
+      { href: '/reports/endpoint-health', label: 'Device health', icon: HeartPulse, show: (c) => c.can(CAP.COMPUTERS_VIEW), tier: S, hub: 'reports', keywords: 'report health status disk alerts updates' },
       { href: '/reports/patch-compliance', label: 'Patch compliance', icon: ShieldHalf, show: (c) => c.can(CAP.COMPUTERS_VIEW), tier: S, hub: 'reports', keywords: 'report' },
       { href: '/reports/agent-coverage', label: 'Agent coverage', icon: Cpu, show: (c) => c.can(CAP.COMPUTERS_VIEW), tier: S, hub: 'reports', keywords: 'report' },
       { href: '/reports/alert-frequency', label: 'Alert frequency', icon: BellRing, show: (c) => c.can(CAP.ALERTS_VIEW), tier: S, hub: 'reports', keywords: 'report' },

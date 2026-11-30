@@ -73,6 +73,7 @@ export function alertMail(a: AlertForMail, type: 'alert.notify' | 'alert.resolve
 
 export const REPORT_TITLE: Record<string, string> = {
   'patch-compliance': 'Patch compliance', 'agent-coverage': 'Agent coverage', 'alert-frequency': 'Alert frequency', 'offline-time': 'Offline time',
+  'endpoint-health': 'Device health',
 };
 
 export interface ReportForMail {

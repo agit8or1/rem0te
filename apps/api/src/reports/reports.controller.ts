@@ -57,6 +57,20 @@ export class ReportsController {
     await this.send(res, actor, 'agent-coverage', q);
   }
 
+  /** 0.106: one health state per device, from stored facts; a missing fact is Unknown, never healthy. Alerts count only with monitoring:alerts. */
+  @Get('endpoint-health')
+  @RequireCapability(CAP.COMPUTERS_VIEW)
+  async endpointHealth(@Actor() actor: ActorContext, @Query() q: Record<string, unknown>) {
+    return { success: true, data: await this.reports.endpointHealth(actor, parseReportQuery(q)) };
+  }
+
+  @Get('endpoint-health/export.csv')
+  @RequireCapability(CAP.COMPUTERS_VIEW)
+  @RateLimit(10)
+  async endpointHealthCsv(@Actor() actor: ActorContext, @Query() q: Record<string, unknown>, @Res() res: Response) {
+    await this.send(res, actor, 'endpoint-health', q);
+  }
+
   /** Alerts raised per business, site, computer and monitor type over a period, with time to resolve. */
   @Get('alert-frequency')
   @RequireCapability(CAP.ALERTS_VIEW)

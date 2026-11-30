@@ -43,7 +43,7 @@ const L2_PAGES = [
   ...L1_PAGES,
   '/patching',
   '/automation/software', '/automation/scripts',
-  '/reports/patch-compliance', '/reports/software-compliance',
+  '/reports/endpoint-health', '/reports/patch-compliance', '/reports/software-compliance',
 ] as const;
 
 /** L3 adds the fleet: automation, rings and policies, agents, security configuration. */

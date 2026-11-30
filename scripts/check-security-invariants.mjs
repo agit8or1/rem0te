@@ -890,9 +890,9 @@ check(
   check('reports: the visibility rule is never spread into another object', !/\.\.\.\s*this\.acl\.endpointVisibilityWhere/.test(rsvc), 'spread found');
   const routes = rctl.split('@Get(').slice(1);
   check('reports: every route names its capability; every export is throttled',
-    routes.length === 12 && routes.every((r) => /^\s*'[^']+'\)\s*@RequireCapability\(CAP\.(COMPUTERS_VIEW|ALERTS_VIEW)\)/.test(r)) && routes.filter((r) => /export\.csv/.test(r.slice(0, 60))).every((r) => /@RateLimit\(10\)/.test(r.slice(0, 200)))
+    routes.length === 14 && routes.every((r) => /^\s*'[^']+'\)\s*@RequireCapability\(CAP\.(COMPUTERS_VIEW|ALERTS_VIEW)\)/.test(r)) && routes.filter((r) => /export\.csv/.test(r.slice(0, 60))).every((r) => /@RateLimit\(10\)/.test(r.slice(0, 200)))
       && routes.filter((r) => /^'(alert-frequency|offline-time)/.test(r)).every((r) => /CAP\.ALERTS_VIEW/.test(r.slice(0, 120))),
-    'twelve routes (0.34 added software compliance, 0.56 warranty, each with its export), each @RequireCapability; alert reports need ALERTS_VIEW; exports @RateLimit');
+    'fourteen routes (0.34 added software compliance, 0.56 warranty, 0.106 endpoint health, each with its export), each @RequireCapability; alert reports need ALERTS_VIEW; exports @RateLimit');
   const ex = rsvc.slice(rsvc.indexOf('async exportCsv('));
   check('reports: an export is capped, neutralised and audited (logOrFail) before it is returned',
     /if \(lines\.length > EXPORT_MAX_ROWS\) \{\s*throw new BadRequestException/.test(ex) && /cells\.map\(csvCell\)/.test(ex)
@@ -9246,6 +9246,25 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   check('suites: unit-security-centre in CI, securityCentreUi in the browser suite',
     /unit-security-centre\.mjs/.test(read('.github/workflows/ci.yml')) && /async function securityCentreUi\(/.test(read('apps/web/scripts/e2e-ui.mjs')), 'ci.yml / e2e-ui.mjs');
   console.log('\n§104 Security centre (0.105): five existing reads, unknown never OK, portal and device protections apart, no writes');
+}
+
+// ── §105 (0.106): the endpoint health report ─────────────────────────────────
+//     UX P1-15 (directive §23, B10). One state per device from stored facts,
+//     through the reports' own scoping; a missing fact is never healthy.
+{
+  const lib = read('apps/api/src/reports/endpoint-health.ts');
+  check('endpoint-health.ts is pure (no import, no clock)', !/^import /m.test(lib) && !/Date\.now|new Date/.test(lib), 'reports/endpoint-health.ts');
+  check('healthy only when no reason at all, unknown before healthy',
+    /has\('unhealthy'\) \? 'unhealthy' : has\('attention'\) \? 'attention' : has\('unknown'\) \? 'unknown' : 'healthy'/.test(lib) && /if \(f\.alerts === null\) add\('unknown', 'alerts_hidden'/.test(lib), 'endpointHealth');
+  const svc = read('apps/api/src/reports/reports.service.ts');
+  const rows = svc.slice(svc.indexOf('private async healthRows('), svc.indexOf('async endpointHealth('));
+  check('endpoint health reads devices through devicesWhere and alerts only with monitoring:alerts through alertsWhere',
+    /where: this\.devicesWhere\(actor, q\)/.test(rows) && /const seeAlerts = this\.acl\.can\(actor, CAP\.ALERTS_VIEW\);/.test(rows) && /this\.alertsWhere\(actor, q\)/.test(rows) && !/\.(create|update|upsert|delete)\w*\(/.test(rows), 'reports.service.ts healthRows');
+  check('endpoint health is exported through exportCsv (audited) and is not schedulable',
+    /report === 'endpoint-health'/.test(svc) && !/'endpoint-health'/.test(read('apps/api/src/reports/report-schedules.service.ts')), 'exportCsv / SCHEDULABLE_REPORTS');
+  check('suites: unit-endpoint-health in CI, endpoint health in e2e-reports',
+    /unit-endpoint-health\.mjs/.test(read('.github/workflows/ci.yml')) && /section\('Endpoint health/.test(read('apps/api/scripts/e2e-reports.mjs')), 'ci.yml / e2e-reports.mjs');
+  console.log('\n§105 Endpoint health (0.106): facts only, a missing fact never healthy, alerts only for their readers');
 }
 
 if (failures.length > 0) {
