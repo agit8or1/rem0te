@@ -18,6 +18,7 @@ import { useToast } from '@/hooks/use-toast';
 import { formatDate } from '@/lib/utils';
 import { usePermissions } from '@/lib/auth';
 import { EMPTY_PLACE, PlacePicker, errText, selectClass, type Place } from '@/components/adoption/place-picker';
+import { ScrollRegion } from '@/components/common/scroll-region';
 
 /**
  * Devices → Unassigned (0.57). Computers that enrolled through an authorised
@@ -163,7 +164,7 @@ function Pool({ enabled }: { enabled: boolean }) {
       {isLoading ? (
         <div className="text-sm text-muted-foreground">Loading…</div>
       ) : (
-        <div className="rounded-md border bg-background overflow-x-auto">
+        <ScrollRegion label="Unassigned devices" className="rounded-md border bg-background overflow-x-auto">
           <table className="w-full text-sm" data-testid="unassigned-table">
             <thead>
               <tr className="border-b bg-muted/50 text-left">
@@ -234,7 +235,7 @@ function Pool({ enabled }: { enabled: boolean }) {
               ))}
             </tbody>
           </table>
-        </div>
+        </ScrollRegion>
       )}
     </div>
   );
@@ -324,7 +325,7 @@ function Rules({ enabled }: { enabled: boolean }) {
         </CardContent>
       </Card>
 
-      <div className="rounded-md border bg-background overflow-x-auto">
+      <ScrollRegion label="Assignment rules" className="rounded-md border bg-background overflow-x-auto">
         <table className="w-full text-sm">
           <thead><tr className="border-b bg-muted/50 text-left">
             <th className="px-3 py-3 font-medium">Matches on</th><th className="px-3 py-3 font-medium">Value</th>
@@ -346,7 +347,7 @@ function Rules({ enabled }: { enabled: boolean }) {
                 ))}
           </tbody>
         </table>
-      </div>
+      </ScrollRegion>
       <p className="text-xs text-muted-foreground">
         Order: a rule on the deployment key, then the key&apos;s own customer, then domain, hostname prefix and address. Within a kind, lower priority wins, then the narrower range or longer prefix.
         When rules name different customers the device is marked “Rules disagree” and must be assigned by hand.

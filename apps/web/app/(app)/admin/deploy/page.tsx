@@ -17,6 +17,7 @@ import { formatDate } from '@/lib/utils';
 import { usePermissions } from '@/lib/auth';
 import { EMPTY_PLACE, PlacePicker, errText, selectClass, type Place } from '@/components/adoption/place-picker';
 import { deploymentRecipes, type Recipe } from '@/components/adoption/recipes';
+import { ScrollRegion } from '@/components/common/scroll-region';
 
 /**
  * Devices → Deploy agents (0.57). Multi-use deployment keys for fleet
@@ -121,7 +122,7 @@ function Keys({ enabled, onKey }: { enabled: boolean; onKey: (k: string) => void
         </CardContent>
       </Card>
 
-      <div className="rounded-md border bg-background overflow-x-auto">
+      <ScrollRegion label="Deployment keys" className="rounded-md border bg-background overflow-x-auto">
         <table className="w-full text-sm">
           <thead><tr className="border-b bg-muted/50 text-left">
             <th className="px-3 py-3 font-medium">Key</th><th className="px-3 py-3 font-medium">Customer</th><th className="px-3 py-3 font-medium">Mode</th>
@@ -148,7 +149,7 @@ function Keys({ enabled, onKey }: { enabled: boolean; onKey: (k: string) => void
                 ))}
           </tbody>
         </table>
-      </div>
+      </ScrollRegion>
     </div>
   );
 }
@@ -215,7 +216,7 @@ function RecipeView({ r, copy }: { r: Recipe; copy: (t: string) => void }) {
           <p className="text-xs font-medium">{i + 1}. {s.text}</p>
           {s.code && (
             <div className="relative">
-              <pre className="rounded-md bg-muted p-3 text-xs overflow-x-auto whitespace-pre"><code>{s.code}</code></pre>
+              <ScrollRegion label={`Command for step ${i + 1}`} className="overflow-x-auto"><pre className="rounded-md bg-muted p-3 text-xs whitespace-pre"><code>{s.code}</code></pre></ScrollRegion>
               <Button size="sm" variant="ghost" className="absolute top-1 right-1" onClick={() => copy(s.code!)} aria-label="Copy"><Copy className="h-3.5 w-3.5" /></Button>
             </div>
           )}

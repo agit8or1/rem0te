@@ -79,7 +79,7 @@ function Nav({ pathname, onPick }: { pathname: string; onPick?: () => void }) {
       </Link>
       {DOC_GROUPS.map((g) => (
         <div key={g}>
-          <div className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/80">{g}</div>
+          <div className="px-3 pb-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground">{g}</div>
           {DOCS.filter((d) => d.group === g).map((d) => {
             const active = pathname === `/docs/${d.slug}`;
             return (

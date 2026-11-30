@@ -139,7 +139,7 @@ const paramsText = (p: Record<string, unknown>) => Object.entries(p).filter(([, 
 
 function Notice({ n }: { n: { ok: boolean; text: string } | null }) {
   if (!n) return null;
-  return <div className={`rounded-md border p-3 text-sm ${n.ok ? 'border-emerald-300 bg-emerald-50 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-100' : 'border-destructive/40 bg-destructive/10 text-destructive'}`}>{n.text}</div>;
+  return <div className={`rounded-md border p-3 text-sm ${n.ok ? 'border-emerald-300 bg-emerald-50 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-100' : 'border-destructive/40 bg-destructive/10 text-status-critical'}`}>{n.text}</div>;
 }
 
 export default function MonitoringSettingsPage() {

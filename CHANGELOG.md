@@ -5,6 +5,100 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.98.0] — 2026-11-29 · *Legible*
+
+The accessibility baseline in CI (UX P0-8; directive §26, acceptance A-1 to
+A-3). The browser suite now runs axe on every page it opens. The violations it
+found were fixed rather than recorded, so the baseline it holds is zero.
+
+### Added
+
+- **axe in the browser suite.** `e2e-ui.mjs` runs axe-core over every page it
+  opens through `go()`. That is once per route, viewport (desktop, phone) and
+  theme: 237 page views in a run. The rules are WCAG 2.0, 2.1 and 2.2, A and
+  AA, which includes `target-size`. Each scan is compared with
+  `apps/web/scripts/a11y-baseline.json` (`scripts/lib/a11y.mjs`):
+  - a rule the baseline does not list for that page fails;
+  - so does any violation on a page the baseline has never seen;
+  - so does a count past the baseline plus a small tolerance (two nodes, or a
+    fifth), for lists whose length depends on timing.
+
+  Records are keyed by route with ids as `:id`, plus the device tab.
+  `A11Y_BASELINE=write` rewrites the baseline from a run but only ever lowers
+  it. `A11Y=off` skips the scan for a debugging run and fails the run. axe is
+  injected through the DevTools protocol, so the console's CSP is not relaxed
+  for it.
+- **axe-core 4.11.1 as a pinned devDependency** of `apps/web` (owner decision
+  7). It was present only through `eslint-plugin-jsx-a11y`. It reaches
+  nothing the console ships: `unit-a11y.mjs` fails if anything under `app/`,
+  `components/`, `lib/` or `hooks/` imports it.
+- **`unit-a11y.mjs`** (in CI) checks:
+  - the keying and the comparison;
+  - that a rewrite only goes down;
+  - the baseline file's shape and axe version;
+  - the suite's wiring;
+  - every text pair in `globals.css` at 4.5:1 or more in both themes: the
+    foreground and muted text on background, card, popover and muted, the
+    primary and destructive inks and texts, and all six status colours. A
+    token change that breaks one fails before any page is scanned.
+- **`ScrollRegion`** (`components/common/scroll-region.tsx`): a box that
+  scrolls its own content, as a named region the keyboard can reach.
+- **`text-status-*` Tailwind classes** over the existing `--status-*`
+  variables (with `bg-` and `border-` and an opacity), for a word or icon that
+  carries a status. This is the first piece of P0-2.
+
+### Fixed — what the first scan found (82 nodes, five rules)
+
+- **Scroll regions the keyboard could not reach (24).** These were the report
+  tables, the dashboard's scrolling panels, the deployment-key table and its
+  commands, the services table on Admin → Status, the alert-accuracy chart and
+  a script's content and changes. They, and the same wrapper on the
+  sessions, support-request, unassigned-device and device lists, are now
+  `ScrollRegion`s. CI's first run found one more, which local runs missed
+  because it overflows only with CI's data on a phone: the containment page's
+  *Recently lifted* table.
+- **Unnamed controls (32).**
+  - The seven Account fields had labels that were not linked to their inputs.
+  - The branding colour picker had no name.
+  - So did the Patching customer `select`.
+  - Five Select triggers showing only a placeholder had none either: two on
+    Offboarding plus its filter, the technician page and technician
+    approvals.
+  - So did the RustDesk server card's refresh button.
+- **Contrast (26).**
+  - The docs index's reading times and group names were
+    `text-muted-foreground/80` at 11 px (3.4:1). They are now
+    `text-muted-foreground` at 12 px.
+  - *Add device*'s pending steps were faded with `opacity-60` (4.4:1). They
+    now have a dashed border.
+  - The device list faded stale metrics and the agent version of a device
+    that was not online (3.4:1 in dark). The words already say "stale · 6 h
+    ago", so the fade is gone.
+  - Emerald, amber and orange status text became `text-status-*`.
+  - The branding preview drew white on any accent (3.7:1 on the default
+    blue). It now takes `inkOn()`, as the sign-in page does (§54).
+  - `bg-destructive/10 text-destructive` (12 places) became
+    `text-status-critical` on the same tint.
+
+### Changed
+
+- **`--destructive`, in both themes.** It was `#DC2626` everywhere. As text
+  (an error line, a red ghost button such as *End* on Sessions) that is
+  4.49:1 on the light page background and 3.9:1 on the dark one. Light is now
+  `#B91C1C` (white 6.5:1, as text 6.0:1). Dark is `#F87171` with dark ink
+  (6.8:1, as text 6.8 on the background and 5.9 on a card), as dark
+  `--primary` already was. A red button is a deeper red in light mode and a
+  lighter red with dark text in dark mode.
+
+### Notes
+
+- A-7 (no sideways scroll at six widths) is unchanged: the suite still checks
+  375 and 1440. The six-width walk is P1-17.
+- The docs index's 11 px text was also a design-system rule breach (no text
+  under 12 px).
+
+Deploy: web only (the API is unchanged), no migration.
+
 ## [0.97.0] — 2026-11-29 · *Lodestar*
 
 Guided setup, part two (UX P1-10b; directive §18). The wizard can now run

@@ -132,7 +132,7 @@ export default function BackupSettingsPage() {
         </select>
       </div>
 
-      {note && <div className={`rounded-md border p-3 text-sm ${note.ok ? 'border-emerald-300 bg-emerald-50 text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-100' : 'border-destructive/40 bg-destructive/10 text-destructive'}`} data-testid="backup-settings-note">{note.text}</div>}
+      {note && <div className={`rounded-md border p-3 text-sm ${note.ok ? 'border-emerald-300 bg-emerald-50 text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-100' : 'border-destructive/40 bg-destructive/10 text-status-critical'}`} data-testid="backup-settings-note">{note.text}</div>}
       {q.error ? <p className="text-sm text-destructive">{apiError(q.error).message}</p> : null}
       {q.isLoading && <p className="text-sm text-muted-foreground">Loading…</p>}
 

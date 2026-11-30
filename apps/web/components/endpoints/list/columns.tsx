@@ -86,12 +86,13 @@ function DeviceWhere({ r }: { r: DeviceRow }) {
   );
 }
 
-const stale = 'text-muted-foreground opacity-60';
+// Stale values say so in words ("stale · 6 h ago"); fading them too put them under 4.5:1 (0.98).
+const stale = 'text-muted-foreground';
 const dash = <span className="text-muted-foreground">—</span>;
 
 function Pct({ label, v }: { label: string; v: number | null }) {
   if (v === null) return <span className="text-muted-foreground">{label} —</span>;
-  const hot = v >= 90 ? 'text-red-600 dark:text-red-400' : v >= 75 ? 'text-yellow-700 dark:text-yellow-300' : '';
+  const hot = v >= 90 ? 'text-status-critical' : v >= 75 ? 'text-status-warning' : '';
   return <span className={hot}>{label} {v}%</span>;
 }
 
@@ -169,9 +170,9 @@ export const COLUMNS: ColumnDef[] = [
       <div className="text-xs whitespace-nowrap" data-agent-current={r.agent.versionView?.current === true ? 'yes' : r.agent.versionView?.current === false ? 'no' : undefined}
         title={[r.agent.lastHeartbeatAt ? `Last heartbeat ${new Date(r.agent.lastHeartbeatAt).toLocaleString()}` : 'No heartbeat yet', agentVersionTitle(r.agent.versionView)].filter(Boolean).join('. ')}>
         <span>{r.agent.type === 'signed' ? 'Signed' : r.agent.type === 'standard' ? (/^linux/i.test(r.platform ?? '') ? 'Standard (Linux)' : /^(macos|mac|darwin|osx)\b/i.test(r.platform ?? '') ? 'Standard (macOS)' : 'Standard') : 'No agent report'}</span>
-        <p className={cn('text-muted-foreground', connectivityFrom(r, c.now) !== 'online' && 'opacity-60')}>
+        <p className="text-muted-foreground">
           {shownAgentVersion(r.agent.versionView, r.agent.version) ?? 'version unknown'}
-          {r.agent.versionView?.current === false && <span className="text-amber-700 dark:text-amber-400"> · update due</span>}
+          {r.agent.versionView?.current === false && <span className="text-status-warning"> · update due</span>}
           {connectivityFrom(r, c.now) === 'online' ? '' : ` · ${ago(r.agent.lastHeartbeatAt, c.now)}`}
         </p>
       </div>

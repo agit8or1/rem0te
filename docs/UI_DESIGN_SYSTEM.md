@@ -36,10 +36,18 @@ Platform Admin sets) is unchanged and drawn over these.
 | primary | `#2563EB`, white ink | `#60A5FA`, dark ink |
 | muted / secondary | `#EEF2F7` | `#1C2A40` |
 | muted-foreground | `#5B6B82` | `#94A3B8` |
-| destructive | `#DC2626`, white ink | the same |
+| destructive | `#B91C1C`, white ink | `#F87171`, dark ink |
 | border | `#D8E0EA` (decorative) | `#2A3A52` |
 | input | `#8A9BB0` | `#56677F` |
 | navigation | `#14243A`, text white and `#A9B8CC` | the same |
+
+**Destructive changed in 0.98.** It was `#DC2626` in both themes. As text
+(error lines, a red ghost button) that is 4.49:1 on the light page background
+and 3.9:1 on the dark one, both under AA, and the browser suite's axe scan
+found it on every page with an error or a destructive row action. Light now
+takes `#B91C1C` (the draft's *critical text-light*); dark takes `#F87171` with
+dark ink, as dark `--primary` already did. A red button is darker in light
+mode and lighter, with dark text, in dark mode.
 
 **One deliberate difference from the token draft:** dark `--primary` is the
 draft's *primary-text* (`#60A5FA`) with dark ink, not `#3B82F6` with white.
@@ -61,7 +69,8 @@ least 4.5:1.
 | Light | muted-foreground on background | 5.1 |
 | Light | white on primary | 5.2 |
 | Light | primary on card (links) | 5.2 |
-| Light | white on destructive | 4.8 |
+| Light | white on destructive | 6.5 |
+| Light | destructive on background (error text) | 6.0 |
 | Light | status info / success / warning / critical / pending on card | 5.9 / 5.0 / 5.0 / 6.5 / 7.1 |
 | Dark | foreground on background | 15.2 |
 | Dark | foreground on card | 13.3 |
@@ -70,7 +79,8 @@ least 4.5:1.
 | Dark | muted-foreground on popover | 5.6 |
 | Dark | dark ink on primary | 7.4 |
 | Dark | primary on card (links) | 6.4 |
-| Dark | white on destructive | 4.8 |
+| Dark | dark ink on destructive | 6.8 |
+| Dark | destructive on background / card (error text) | 6.8 / 5.9 |
 | Dark | status info / success / warning / critical / pending on card | 7.6 / 9.4 / 9.8 / 5.9 / 6.0 |
 | Both | menu: white on navigation | 15.6 |
 | Both | menu: muted on navigation | 7.8 |
@@ -81,8 +91,18 @@ least 4.5:1.
 and a background change. The status hues are for words and icons with a label;
 colour is never the only signal.
 
-**Not yet done** (UX_ROADMAP.md P0-2 and P0-3): the Tailwind `text-status-*`
-classes and the sweep of the 116 files that use `amber`, `yellow`, `orange`,
+**Status classes (0.98).** `text-status-info`, `-success`, `-warning`,
+`-critical`, `-pending` and `-unknown` (and `bg-`, `border-` with an opacity,
+such as `bg-status-success/10`) are Tailwind classes over these variables. Use
+them for a word or an icon that carries a status, never a palette colour.
+A tinted box takes `bg-destructive/10 text-status-critical`, not
+`text-destructive`.
+
+**Checked in CI (0.98).** `unit-a11y.mjs` computes every text pair above from
+`globals.css` and fails under 4.5:1. The browser suite runs axe on every page
+it opens (see [the accessibility baseline](#accessibility-in-ci)).
+
+**Not yet done** (UX_ROADMAP.md P0-2 and P0-3): the sweep of the 116 files that use `amber`, `yellow`, `orange`,
 `green` and `emerald` directly, the showcase page, and the drift check against
 the shared ClientSt0r specification (which was not published when this was
 written).
@@ -185,3 +205,32 @@ Access*. A sentence that sends someone somewhere uses the menu they see:
 or *endpoint* in any text the console shows, and on a retired menu path; the
 kept phrases and the files it leaves alone are listed in it, each with its
 reason.
+
+## Accessibility in CI
+
+From 0.98 the browser suite (`apps/web/scripts/e2e-ui.mjs`) runs axe-core over
+every page it opens through `go()`. That is once per route, viewport (desktop,
+phone) and theme, about 240 page views a run. It checks the WCAG 2.0, 2.1 and
+2.2 A and AA rules.
+
+What a run finds is compared with `apps/web/scripts/a11y-baseline.json`:
+
+- A rule not in the baseline for that page fails, and so does any violation on
+  a page the baseline has never seen.
+- A count above the baseline fails past a small tolerance (two nodes, or a
+  fifth). The tolerance covers lists whose length depends on timing.
+
+The baseline went in at **zero** in 0.98: 82 violations across five rules were
+fixed in the same release instead of being recorded. Keep it there.
+
+- **Fix the page, never the baseline.** `A11Y_BASELINE=write` rewrites it from a
+  run, but only ever lowers a count or drops a rule; it cannot raise one.
+- A box that scrolls on its own (a wide table, a long command) is a
+  `ScrollRegion` (`components/common/scroll-region.tsx`): a named region the
+  keyboard can reach.
+- A Select or input needs a name: a `Label` with `htmlFor` and the control's
+  `id`, or an `aria-label` when there is no visible label.
+- Do not fade text to show it is stale or inactive (`opacity-60`): say so in
+  words. A faded muted line falls under 4.5:1.
+- `A11Y=off` skips the scan for a debugging run and fails the run.
+

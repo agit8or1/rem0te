@@ -17,7 +17,7 @@ export function DocToc({ toc }: { toc: DocTocEntry[] }) {
   }, [toc]);
   return (
     <nav className="sticky top-6 max-h-[calc(100vh-3rem)] overflow-y-auto text-xs" aria-label="On this page" data-testid="docs-toc">
-      <div className="mb-2 font-semibold uppercase tracking-wider text-muted-foreground/80">On this page</div>
+      <div className="mb-2 font-semibold uppercase tracking-wider text-muted-foreground">On this page</div>
       <ul className="space-y-1 border-l">
         {toc.map((t) => (
           <li key={t.id}>

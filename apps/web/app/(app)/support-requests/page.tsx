@@ -22,6 +22,7 @@ import { RequestAttachments, type Attachment } from '@/components/support-reques
 import { useToast } from '@/hooks/use-toast';
 import { formatDate } from '@/lib/utils';
 import { Inbox, RefreshCw, PlayCircle, Zap, Monitor } from 'lucide-react';
+import { ScrollRegion } from '@/components/common/scroll-region';
 
 /** Shapes from apps/api/src/support-requests/support-requests.service.ts. */
 type RequestStatus = 'WAITING' | 'CLAIMED' | 'CONNECTING' | 'COMPLETED' | 'CANCELED' | 'EXPIRED';
@@ -181,7 +182,7 @@ export default function SupportRequestsPage() {
           </CardContent>
         </Card>
       ) : (
-        <div className="rounded-md border bg-background overflow-x-auto">
+        <ScrollRegion label="Support requests" className="rounded-md border bg-background overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b bg-muted/50">
@@ -230,7 +231,7 @@ export default function SupportRequestsPage() {
               ))}
             </tbody>
           </table>
-        </div>
+        </ScrollRegion>
       )}
 
       {selectedId && (

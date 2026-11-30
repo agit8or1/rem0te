@@ -14,6 +14,7 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { apiError } from '@/components/security-controls/shared';
 import { reauthSuffix, useAsks } from '@/lib/confirm-policy';
+import { ScrollRegion } from '@/components/common/scroll-region';
 
 /**
  * Security → Containment (0.28).
@@ -134,7 +135,7 @@ export default function ContainmentPage() {
       <PageHeader title="Containment" description="Stop writes while an incident is investigated — for every customer, or one. Viewing and the audit log keep working." />
       {isLoading && <p className="text-sm text-muted-foreground">Loading…</p>}
       {notice && (
-        <div className={`rounded-md border p-3 text-sm ${notice.ok ? 'border-emerald-300 bg-emerald-50 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-100' : 'border-destructive/40 bg-destructive/10 text-destructive'}`}>{notice.text}</div>
+        <div className={`rounded-md border p-3 text-sm ${notice.ok ? 'border-emerald-300 bg-emerald-50 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-100' : 'border-destructive/40 bg-destructive/10 text-status-critical'}`}>{notice.text}</div>
       )}
 
       {data && (
@@ -271,7 +272,8 @@ export default function ContainmentPage() {
           {data.history.length > 0 && (
             <Card>
               <CardHeader><CardTitle className="text-sm">Recently lifted</CardTitle></CardHeader>
-              <CardContent className="overflow-x-auto">
+              <CardContent>
+                <ScrollRegion label="Recently lifted pauses" className="overflow-x-auto">
                 <table className="w-full text-xs">
                   <thead className="text-left text-muted-foreground"><tr><th className="py-1 pr-3">Scope</th><th className="pr-3">Stopped</th><th className="pr-3">Why</th><th className="pr-3">From</th><th className="pr-3">Lifted</th><th>Why lifted</th></tr></thead>
                   <tbody>
@@ -287,6 +289,7 @@ export default function ContainmentPage() {
                     ))}
                   </tbody>
                 </table>
+                </ScrollRegion>
               </CardContent>
             </Card>
           )}

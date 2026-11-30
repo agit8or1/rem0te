@@ -94,21 +94,21 @@ function ProfileTab() {
           <p className="text-sm font-medium mb-2">Identity</p>
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1">
-              <Label>First name</Label>
-              <Input value={form.firstName} onChange={e => set('firstName', e.target.value)} />
+              <Label htmlFor="acct-first-name">First name</Label>
+              <Input id="acct-first-name" value={form.firstName} onChange={e => set('firstName', e.target.value)} />
             </div>
             <div className="space-y-1">
-              <Label>Last name</Label>
-              <Input value={form.lastName} onChange={e => set('lastName', e.target.value)} />
+              <Label htmlFor="acct-last-name">Last name</Label>
+              <Input id="acct-last-name" value={form.lastName} onChange={e => set('lastName', e.target.value)} />
             </div>
             <div className="space-y-1 col-span-2">
-              <Label>Email</Label>
-              <Input type="email" value={form.email} onChange={e => set('email', e.target.value)} />
+              <Label htmlFor="acct-email">Email</Label>
+              <Input id="acct-email" type="email" value={form.email} onChange={e => set('email', e.target.value)} />
             </div>
             {emailChanged && (
               <div className="space-y-1 col-span-2">
-                <Label>Current password</Label>
-                <Input
+                <Label htmlFor="acct-current-password">Current password</Label>
+                <Input id="acct-current-password"
                   type="password" autoComplete="current-password" value={currentPassword}
                   onChange={e => setCurrentPassword(e.target.value)}
                   placeholder="Required to change your email address"
@@ -116,12 +116,12 @@ function ProfileTab() {
               </div>
             )}
             <div className="space-y-1">
-              <Label>Phone</Label>
-              <Input value={form.phone} onChange={e => set('phone', e.target.value)} placeholder="+1 555 555 0100" />
+              <Label htmlFor="acct-phone">Phone</Label>
+              <Input id="acct-phone" value={form.phone} onChange={e => set('phone', e.target.value)} placeholder="+1 555 555 0100" />
             </div>
             <div className="space-y-1">
-              <Label>Job title</Label>
-              <Input value={form.jobTitle} onChange={e => set('jobTitle', e.target.value)} placeholder="e.g. Support Technician" />
+              <Label htmlFor="acct-job-title">Job title</Label>
+              <Input id="acct-job-title" value={form.jobTitle} onChange={e => set('jobTitle', e.target.value)} placeholder="e.g. Support Technician" />
             </div>
           </div>
         </div>
@@ -129,34 +129,34 @@ function ProfileTab() {
           <p className="text-sm font-medium mb-2">Mailing address</p>
           <div className="grid grid-cols-6 gap-3">
             <div className="space-y-1 col-span-6">
-              <Label>Street</Label>
-              <Input value={form.address} onChange={e => set('address', e.target.value)} placeholder="123 Main St" />
+              <Label htmlFor="acct-street">Street</Label>
+              <Input id="acct-street" value={form.address} onChange={e => set('address', e.target.value)} placeholder="123 Main St" />
             </div>
             <div className="space-y-1 col-span-2">
-              <Label>City</Label>
-              <Input value={form.city} onChange={e => set('city', e.target.value)} />
+              <Label htmlFor="acct-city">City</Label>
+              <Input id="acct-city" value={form.city} onChange={e => set('city', e.target.value)} />
             </div>
             <div className="space-y-1 col-span-2">
-              <Label>State / region</Label>
-              <Input value={form.state} onChange={e => set('state', e.target.value)} />
+              <Label htmlFor="acct-state-region">State / region</Label>
+              <Input id="acct-state-region" value={form.state} onChange={e => set('state', e.target.value)} />
             </div>
             <div className="space-y-1 col-span-2">
-              <Label>Postal code</Label>
-              <Input value={form.postalCode} onChange={e => set('postalCode', e.target.value)} />
+              <Label htmlFor="acct-postal-code">Postal code</Label>
+              <Input id="acct-postal-code" value={form.postalCode} onChange={e => set('postalCode', e.target.value)} />
             </div>
             <div className="space-y-1 col-span-3">
-              <Label>Country</Label>
-              <Input value={form.country} onChange={e => set('country', e.target.value)} />
+              <Label htmlFor="acct-country">Country</Label>
+              <Input id="acct-country" value={form.country} onChange={e => set('country', e.target.value)} />
             </div>
             <div className="space-y-1 col-span-3">
-              <Label>Time Zone</Label>
-              <Input value={form.timeZone} onChange={e => set('timeZone', e.target.value)} placeholder="America/New_York" />
+              <Label htmlFor="acct-time-zone">Time Zone</Label>
+              <Input id="acct-time-zone" value={form.timeZone} onChange={e => set('timeZone', e.target.value)} placeholder="America/New_York" />
             </div>
           </div>
         </div>
         <div className="text-xs text-muted-foreground">
           Role: <span className="font-medium">{me?.roleType ?? '—'}</span>
-          {me?.isPlatformAdmin && <span className="ml-2 text-orange-600 font-medium">Platform Admin</span>}
+          {me?.isPlatformAdmin && <span className="ml-2 text-status-warning font-medium">Platform Admin</span>}
         </div>
         <Button onClick={() => mutation.mutate()} disabled={mutation.isPending}>
           {mutation.isPending ? 'Saving…' : 'Save changes'}
@@ -197,16 +197,16 @@ function PasswordTab() {
       </CardHeader>
       <CardContent className="space-y-4 max-w-md">
         <div className="space-y-1">
-          <Label>Current password</Label>
-          <Input type="password" value={current} onChange={e => setCurrent(e.target.value)} autoComplete="current-password" />
+          <Label htmlFor="acct-current-password">Current password</Label>
+          <Input id="acct-current-password" type="password" value={current} onChange={e => setCurrent(e.target.value)} autoComplete="current-password" />
         </div>
         <div className="space-y-1">
-          <Label>New password</Label>
-          <Input type="password" value={next} onChange={e => setNext(e.target.value)} autoComplete="new-password" placeholder="Minimum 8 characters" />
+          <Label htmlFor="acct-new-password">New password</Label>
+          <Input id="acct-new-password" type="password" value={next} onChange={e => setNext(e.target.value)} autoComplete="new-password" placeholder="Minimum 8 characters" />
         </div>
         <div className="space-y-1">
-          <Label>Confirm new password</Label>
-          <Input type="password" value={confirm} onChange={e => setConfirm(e.target.value)} autoComplete="new-password" />
+          <Label htmlFor="acct-confirm-new-password">Confirm new password</Label>
+          <Input id="acct-confirm-new-password" type="password" value={confirm} onChange={e => setConfirm(e.target.value)} autoComplete="new-password" />
           {mismatch && <p className="text-xs text-destructive">Passwords do not match</p>}
         </div>
         <Button onClick={() => mutation.mutate()} disabled={!valid || mutation.isPending}>
@@ -327,8 +327,8 @@ function MfaTab() {
             <code className="block text-xs bg-muted px-2 py-1.5 rounded break-all">{setupData.secret}</code>
           </div>
           <div className="space-y-1">
-            <Label>Verification code</Label>
-            <Input
+            <Label htmlFor="acct-verification-code">Verification code</Label>
+            <Input id="acct-verification-code"
               maxLength={6}
               value={setupCode}
               onChange={e => setSetupCode(e.target.value.replace(/\D/g, ''))}

@@ -13,6 +13,7 @@ import { usePermissions } from '@/lib/auth';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { ClientMap } from '@/components/dashboard/client-map';
 import { stageOf } from '@/lib/remote-states';
+import { ScrollRegion } from '@/components/common/scroll-region';
 
 /**
  * The technician dashboard (0.31).
@@ -391,9 +392,10 @@ function Panel({ title, action, className, testId, id, children }: {
         <CardTitle className="text-sm font-semibold">{title}</CardTitle>
         {action}
       </CardHeader>
-      <CardContent className="px-4 pb-3 pt-0 lg:min-h-0 lg:flex-1 lg:overflow-y-auto" data-panel-body>
+      {/* Scrolls on its own at desktop width, so it is reachable from the keyboard (0.98). */}
+      <ScrollRegion label={title} className="px-4 pb-3 pt-0 lg:min-h-0 lg:flex-1 lg:overflow-y-auto" data-panel-body>
         {children}
-      </CardContent>
+      </ScrollRegion>
     </Card>
   );
 }

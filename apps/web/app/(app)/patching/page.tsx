@@ -81,8 +81,8 @@ export default function PatchingPage() {
 
       {isPlatformAdmin && (
         <div className="mb-4 max-w-sm">
-          <Label className="text-xs">Customer</Label>
-          <select className={selectClass} value={businessId} onChange={(e) => { setPicked(e.target.value); setCreating(false); }}>
+          <Label className="text-xs" htmlFor="patching-customer">Customer</Label>
+          <select id="patching-customer" className={selectClass} value={businessId} onChange={(e) => { setPicked(e.target.value); setCreating(false); }}>
             <option value="">Choose a customer…</option>
             {businesses.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
           </select>
@@ -206,7 +206,7 @@ function CreateDeployment({ businessId, onDone }: { businessId: string; onDone: 
           {ready.map((x) => (
             <div key={x.id} className="flex flex-wrap items-center gap-2 text-xs">
               {testFirst ? (
-                <select className="h-8 rounded-md border border-input bg-background px-2 text-xs" value={ringOf[x.id] ?? ''} onChange={(e) => setRingOf((m) => ({ ...m, [x.id]: e.target.value === '' ? '' : Number(e.target.value) }))}>
+                <select aria-label="Ring" className="h-8 rounded-md border border-input bg-background px-2 text-xs" value={ringOf[x.id] ?? ''} onChange={(e) => setRingOf((m) => ({ ...m, [x.id]: e.target.value === '' ? '' : Number(e.target.value) }))}>
                   <option value="">not in this deployment</option>
                   {[0, 1, 2, 3, 4].map((r) => <option key={r} value={r}>{r === 0 ? 'ring 0 (test device)' : `ring ${r}`}</option>)}
                 </select>
