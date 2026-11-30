@@ -98,9 +98,10 @@ until the roadmap is reconciled and the checks below pass.**
    commit that starts it. A deficiency or outstanding work found along the
    way (a gap, a known bug, something not verified, a follow-up) is a new
    item too, even when this change does not fix it.
-2. **Move statuses honestly.** An item whose implementation or verification
-   changed gets its new status and evidence in the same commit. Nothing is
-   marked complete that has not been verified (below).
+2. **Grade honestly.** An item whose implementation, testing or readiness
+   changed gets its new grades, and the evidence in its `note`, in the same
+   commit. Built is graded as built; tested and ready only on evidence
+   (below).
 3. **Name every move in the changelog.** From 0.106.1 each release's section
    has a `Roadmap:` line naming the item ids it added or moved in backticks
    (``Roadmap: `ux.p1-14` (complete), `security.foo` (new, planned)``), or
@@ -121,23 +122,46 @@ roadmap, and `roadmap-reconcile.mjs --base` compares the roadmap with the
 commit the push builds on and writes its report to the job summary. Either
 one failing fails the push.
 
-**What the validators refuse**, so a figure cannot be inflated:
+**How progress is measured** (0.107, the owner's methodology of 2026-11-30;
+the full text is [`docs/development-status.md`](docs/development-status.md)).
+Three indicators, **never combined into one figure**:
 
-- *Complete* needs `production` or `lab` evidence (`docs/readiness.md`'s
-  levels). Simulation, API, pwsh and unit evidence reach
-  `awaiting_verification` at most; a `planned` item carries none.
-- An item that runs on agents names each platform. It is complete only when
-  complete on every one; one platform done is *Partial*.
-- Completion is items, never commits, lines or releases, rounded down, over
-  **every** tracked item: deferred and blocked items stay in the total.
-- **An item is never removed.** Work no longer pursued is marked `deferred`
-  with a `reason` and stays in the total, so dropping unfinished work cannot
-  raise the percentage. Completed items are history and stay.
-- **Completed work is not quietly undone.** An item, or a platform of one,
-  that was complete or operational and goes lower needs a `reopened` reason
-  on the item.
-- Every item added or moved since the base must be named in a `Roadmap:`
-  line, and every id a `Roadmap:` line names must exist.
+- **Development completion** grades what is built: complete 100%,
+  substantially built 75%, partly built 50%, early 25%, not started 0%. A
+  feature is complete when it is fully built, even if untested, unreviewed,
+  unaccepted or with minor or cosmetic bugs. A feature with missing
+  functionality or a major defect gets partial credit. Placeholders, mocks,
+  empty interfaces and stubs are *not started*.
+- **Testing and validation**: validated on a real machine (production or a
+  lab run) 100%; automated tests that CI runs 50%; none 0%.
+- **Production readiness**: in production use 100%; lab-proven 50%; neither 0%.
+
+Each figure is the mean over the current release's items. An item on several
+platforms counts once, as the mean of its current platforms. Future
+releases, optional enhancements and long-term phases are `scope: "future"`
+with a `scopeReason`. They stay listed but are left out of every figure.
+
+**What the validators refuse**, so no figure can be inflated:
+
+- `automated` testing that names no test file, a file that does not exist,
+  or one CI does not run (`ci.yml` or `scripts/run-e2e.sh`);
+- `validated` testing without lab or production readiness, and the reverse.
+  Only a real machine is evidence of either;
+- a `not_started` item carrying tests or readiness (a stub counted as
+  tested), or readiness on less than a substantial build;
+- future scope with no reason, two items with the same title (a feature
+  counted twice), and leftover schema 1 fields;
+- **an item removed.** An item is never removed: work not pursued now gets
+  future scope with its reason and stays listed. Completed items are history
+  and stay;
+- **completed work quietly undone.** An item, or a platform of one, that was
+  built in full or in production and goes lower needs a `reopened` reason;
+- an item added or regraded since the base that no `Roadmap:` line names,
+  or a `Roadmap:` line naming an id that does not exist.
+
+The automation calculates and refuses, and never grades. Grades change by
+hand, in the same commit as the work or the evidence, with the evidence in
+the item's `note`.
 
 Never edit a validator, a threshold or `ROADMAP_LINE_FROM` to make a change
 pass; fix the roadmap. Changing the rules themselves is a change of its own,

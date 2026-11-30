@@ -156,6 +156,7 @@ page and search across all of it (press <kbd>/</kbd>).
   review of trust changes, and what this build can and cannot enforce.
 - **[setup.md](setup.md)** — installation, configuration, ports, operations.
 - **[server-sizing.md](server-sizing.md)** — how big a server for 50 to 5,000 devices, from measured heartbeat cost and row sizes.
+- **[development-status.md](development-status.md)** — how the three progress figures (development, testing, production readiness) are measured from the roadmap.
 - **[data-retention.md](data-retention.md)** — what ages out of the database and when, what never does (the audit log), and the `RETENTION_*` settings.
 - **[updates.md](updates.md)** — the three things that can be out of date
   (Rem0te, the RustDesk clients, hbbs/hbbr) and how each is updated; automatic agent updates, and turning them on

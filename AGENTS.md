@@ -31,10 +31,14 @@ by hand.
 1. **Reconcile the change against the roadmap.** A new feature is a new item
    in its area. A deficiency or outstanding work you find is a new item, even
    when this change does not fix it.
-2. **Move statuses honestly**, in the same commit as the work. Nothing
-   unverified is complete: *complete* needs `production` or `lab` evidence;
-   simulation, API, pwsh and unit evidence reach `awaiting_verification` at
-   most. An item on several platforms is complete only on all of them.
+2. **Grade honestly**, in the same commit as the work. Each item (or each
+   platform of one) has three separate grades: `implementation` (complete
+   100, substantial 75, partial 50, early 25, not_started 0; fully built
+   counts as complete even untested), `testing` (validated on a real machine
+   100, automated tests CI runs 50, none 0) and `readiness` (production 100,
+   lab 50, none 0). Stubs and placeholders are not started. Long-term work is
+   `scope: "future"` with a `scopeReason`, and is excluded from the figures.
+   The full methodology is `docs/development-status.md`.
 3. **Name every move in the changelog**: each release's section has a
    `Roadmap:` line naming, in backticks, the item ids it added or moved, or
    `Roadmap: no item moved`.
@@ -47,11 +51,13 @@ by hand.
    node scripts/roadmap-reconcile.mjs
    ```
 
-**An item is never removed.** Work no longer pursued is marked `deferred`
-with a `reason` and stays in the total, so dropping unfinished work cannot
-raise the percentage. Completed items stay as history, and a completed item
-that goes lower needs a `reopened` reason. Never edit a validator, threshold
-or rule to make a change pass; fix the roadmap.
+**An item is never removed.** Work not pursued now gets future scope with its
+reason and stays listed. Completed items stay as history, and an item built
+in full or in production that goes lower needs a `reopened` reason. Testing
+and readiness claims are checked: automated testing names test files CI runs,
+and validated or production needs a real machine. The three figures are never
+combined into one. Never edit a validator, threshold or rule to make a
+change pass; fix the roadmap.
 
 CI recalculates all of it independently on every push and pull request (the
 required `check` job and `.github/workflows/dev-status.yml`) and fails when the

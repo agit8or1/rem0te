@@ -11,8 +11,8 @@
  *      with a reason, and stays in the total. Removing an unfinished item
  *      would raise the percentage without finishing anything.
  *   2. **Completed work is not quietly undone.** An item, or a platform of
- *      one, that was complete or operational and is now lower must say why in
- *      `reopened`.
+ *      one, that was built in full (or in production) and is now lower must
+ *      say why in `reopened`.
  *   3. **Every move is reconciled in the changelog.** From 0.106.1 each
  *      release's section has a `Roadmap:` line naming the item ids it moved,
  *      or saying `no item moved`. Every item added or whose status changed
@@ -28,12 +28,11 @@ import { execFileSync } from 'node:child_process';
 import { appendFileSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { rollUp } from './dev-status.mjs';
+import { gradesOf, IMPLEMENTATION_CREDIT, SCHEMA } from './dev-status.mjs';
 
 /** The first release whose changelog section must carry a `Roadmap:` line. */
 export const ROADMAP_LINE_FROM = '0.106.1';
 
-const DONE = new Set(['complete', 'operational']);
 const num = (v) => String(v).split('.').map(Number);
 export function cmpVersion(a, b) {
   const x = num(a), y = num(b);
@@ -41,12 +40,16 @@ export function cmpVersion(a, b) {
   return 0;
 }
 
-/** Each item's statuses: the roll-up, and one per platform. */
+/** Each item's grades (schema 2): one per platform, or its own, as implementation/testing/readiness/scope. */
 function grades(it) {
-  const out = { '': rollUp(it) };
-  for (const [p, g] of Object.entries(it.platforms ?? {})) out[p] = g.status;
+  const out = {};
+  for (const [p, g] of gradesOf(it)) {
+    const future = it.scope === 'future' || g.scope === 'future';
+    out[p] = { implementation: g.implementation, testing: g.testing, readiness: g.readiness, scope: future ? 'future' : 'current' };
+  }
   return out;
 }
+const word = (g) => (g ? `${g.implementation}/${g.testing}/${g.readiness}${g.scope === 'future' ? ' (future)' : ''}` : 'gone');
 
 /** What changed between two roadmaps, and what may not have. */
 export function compare(before, after) {
@@ -55,21 +58,25 @@ export function compare(before, after) {
   const now = new Map((after?.items ?? []).map((i) => [i.id, i]));
   const changed = [], added = [];
   for (const [id] of was) {
-    if (!now.has(id)) errors.push(`item ${id} was removed. An item is never removed: mark it deferred with a reason, so it stays in the total.`);
+    if (!now.has(id)) errors.push(`item ${id} was removed. An item is never removed: give it future scope with a scopeReason, so it stays listed.`);
   }
+  // The base used another schema (the move to schema 2, 0.107): the grades
+  // cannot be compared field by field, so only removals are checked.
+  const sameSchema = (before?.schema ?? SCHEMA) === (after?.schema ?? SCHEMA);
+  if (!sameSchema) return { errors, changed, added: [...now.keys()].filter((id) => !was.has(id)), schemaChanged: true };
   for (const [id, it] of now) {
     const old = was.get(id);
     if (!old) { added.push(id); continue; }
     const g0 = grades(old), g1 = grades(it);
     const moved = JSON.stringify(g0) !== JSON.stringify(g1);
-    if (moved) changed.push({ id, from: g0[''], to: g1[''] });
-    for (const [p, s0] of Object.entries(g0)) {
-      const s1 = g1[p];
-      if (DONE.has(s0) && s1 !== s0 && !DONE.has(s1 ?? '')) {
+    if (moved) changed.push({ id, from: Object.entries(g0).map(([p, g]) => `${p ? `${p} ` : ''}${word(g)}`).join(', '), to: Object.entries(g1).map(([p, g]) => `${p ? `${p} ` : ''}${word(g)}`).join(', ') });
+    for (const [p, a] of Object.entries(g0)) {
+      const b = g1[p];
+      const lowered = (a.implementation === 'complete' && (!b || IMPLEMENTATION_CREDIT[b.implementation] < 100))
+        || (a.readiness === 'production' && (!b || b.readiness !== 'production'));
+      if (lowered && (typeof it.reopened !== 'string' || it.reopened.trim().length < 10)) {
         const where = p ? `${id} on ${p}` : id;
-        if (typeof it.reopened !== 'string' || it.reopened.trim().length < 10) {
-          errors.push(`${where} was ${s0} and is now ${s1 ?? 'gone'}. Completed work is reopened only with a reason: set "reopened" on the item.`);
-        }
+        errors.push(`${where} was ${word(a)} and is now ${word(b)}. Completed work is reopened only with a reason: set "reopened" on the item.`);
       }
     }
   }
@@ -83,9 +90,10 @@ export function roadmapLines(changelog) {
   for (const part of parts) {
     const v = part.slice(0, part.indexOf(']'));
     if (!/^\d+\.\d+\.\d+$/.test(v)) continue;
-    const m = part.match(/^(?:\*\*)?Roadmap:(?:\*\*)?\s*(.+)$/m);
+    // The Roadmap paragraph: from "Roadmap:" to the next blank line, so a long list may wrap.
+    const m = part.match(/^(?:\*\*)?Roadmap:(?:\*\*)?[ \t]*((?:.+(?:\n|$))+)/m);
     if (!m) { out.set(v, null); continue; }
-    const text = m[1].trim();
+    const text = m[1].replace(/\s+/g, ' ').trim();
     const none = /^no item moved\b/i.test(text);
     const ids = [...text.matchAll(/`([a-z0-9]+(?:[.-][a-z0-9]+)*)`/g)].map((x) => x[1]);
     out.set(v, { none, ids, text });
@@ -95,7 +103,7 @@ export function roadmapLines(changelog) {
 
 /** Every problem reconciling a push, as sentences, with what moved. */
 export function reconcile({ before, after, changelog, baseVersion, version }) {
-  const { errors, changed, added } = before ? compare(before, after) : { errors: [], changed: [], added: [] };
+  const { errors, changed, added, schemaChanged } = before ? compare(before, after) : { errors: [], changed: [], added: [] };
   if (cmpVersion(version, ROADMAP_LINE_FROM) >= 0) {
     const lines = roadmapLines(changelog);
     const cur = lines.get(version);
@@ -115,7 +123,7 @@ export function reconcile({ before, after, changelog, baseVersion, version }) {
       if (!named.has(id)) errors.push(`${id} ${added.includes(id) ? 'was added' : 'changed status'} but no Roadmap line from ${lo} to ${version} names it. Reconcile it in CHANGELOG.md.`);
     }
   }
-  return { errors, changed, added };
+  return { errors, changed, added, schemaChanged: !!schemaChanged };
 }
 
 function git(args, root) {
@@ -142,7 +150,8 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     `Base: ${base ? `\`${base.slice(0, 12)}\` (${baseVersion ?? 'no version'})` : 'none found; only the changelog was checked'} → ${version}.`, '',
     ...(r.added.length ? [`Added: ${r.added.map((x) => `\`${x}\``).join(', ')}`, ''] : []),
     ...(r.changed.length ? ['| Item | Was | Now |', '|---|---|---|', ...r.changed.map((c) => `| \`${c.id}\` | ${c.from} | ${c.to} |`), ''] : []),
-    ...(!r.added.length && !r.changed.length ? ['No roadmap item moved.', ''] : []),
+    ...(r.schemaChanged ? ['The base used another roadmap schema: only removals were compared; grades are compared from the next push.', ''] : []),
+    ...(!r.added.length && !r.changed.length && !r.schemaChanged ? ['No roadmap item moved.', ''] : []),
     ...r.errors.map((e) => `- ✗ ${e}`),
   ];
   console.log(lines.join('\n'));

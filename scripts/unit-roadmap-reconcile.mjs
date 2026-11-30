@@ -16,10 +16,18 @@ let passed = 0; const failures = [];
 const check = (name, ok, detail = '') => { if (ok) passed++; else failures.push(`${name}${detail ? ` — ${detail}` : ''}`); };
 const has = (errs, re) => errs.some((e) => re.test(e));
 
-const item = (id, status, extra = {}) => ({ id, area: 'a', title: id, docs: 'x', status, evidence: status === 'complete' ? 'production' : 'none', ...extra });
-const rm = (...items) => ({ schema: 1, asOf: '2026-11-30', areas: [{ id: 'a', title: 'A' }], items });
-const base = rm(item('a.one', 'complete'), item('a.two', 'planned'), item('a.three', 'in_progress', { evidence: 'unit' }),
-  { id: 'a.four', area: 'a', title: 'four', docs: 'x', platforms: { windows: { status: 'complete', evidence: 'lab' }, linux: { status: 'planned', evidence: 'none' } } });
+// Schema 2 grades, by the old words the cases were written in.
+const G = {
+  complete: { implementation: 'complete', testing: 'validated', readiness: 'production' },
+  planned: { implementation: 'not_started', testing: 'none', readiness: 'none' },
+  in_progress: { implementation: 'partial', testing: 'automated', readiness: 'none', tests: ['t.mjs'] },
+  operational: { implementation: 'complete', testing: 'validated', readiness: 'production' },
+  built: { implementation: 'complete', testing: 'automated', readiness: 'none', tests: ['t.mjs'] },
+};
+const item = (id, status, extra = {}) => ({ id, area: 'a', title: id, docs: 'x', ...G[status], ...extra });
+const rm = (...items) => ({ schema: 2, asOf: '2026-11-30', areas: [{ id: 'a', title: 'A' }], items });
+const base = rm(item('a.one', 'complete'), item('a.two', 'planned'), item('a.three', 'in_progress'),
+  { id: 'a.four', area: 'a', title: 'four', docs: 'x', platforms: { windows: { implementation: 'complete', testing: 'validated', readiness: 'lab' }, linux: { ...G.planned } } });
 const log = (v, line) => `# Changelog\n\n## [${v}] — 2026-11-30 · *X*\n\nText.\n\n${line === undefined ? '' : `${line}\n`}\n---\n\n## [0.106.0] — 2026-11-30 · *Meridian*\n\nOld.\n`;
 
 // ── Versions ────────────────────────────────────────────────────────────────
@@ -27,25 +35,31 @@ check('versions compare numerically', cmpVersion('0.106.1', '0.99.9') === 1 && c
 check('the Roadmap line is required from 0.106.1', ROADMAP_LINE_FROM === '0.106.1');
 
 // ── No item disappears ──────────────────────────────────────────────────────
-let r = compare(base, rm(item('a.one', 'complete'), item('a.three', 'in_progress', { evidence: 'unit' }), base.items[3]));
+let r = compare(base, rm(item('a.one', 'complete'), item('a.three', 'in_progress'), base.items[3]));
 check('removing an unfinished item is refused', has(r.errors, /a\.two was removed/));
-r = compare(base, rm(item('a.two', 'planned'), item('a.three', 'in_progress', { evidence: 'unit' }), base.items[3]));
+r = compare(base, rm(item('a.two', 'planned'), item('a.three', 'in_progress'), base.items[3]));
 check('removing a completed item is refused', has(r.errors, /a\.one was removed/));
-r = compare(base, rm(...base.items.slice(0, 1), item('a.two', 'deferred', { reason: 'not this year' }), ...base.items.slice(2)));
-check('deferring with a reason is the way to drop work: allowed, and it is a move', !r.errors.length && r.changed.some((c) => c.id === 'a.two' && c.to === 'deferred'));
+r = compare(base, rm(...base.items.slice(0, 1), item('a.two', 'planned', { scope: 'future', scopeReason: 'not this release' }), ...base.items.slice(2)));
+check('moving to the future with a reason is the way to drop work: allowed, and it is a move', !r.errors.length && r.changed.some((c) => c.id === 'a.two' && /future/.test(c.to)));
 
 // ── Completed work is not quietly undone ────────────────────────────────────
-r = compare(base, rm(item('a.one', 'in_progress', { evidence: 'unit' }), ...base.items.slice(1)));
-check('complete → in progress without a reason is refused', has(r.errors, /a\.one was complete and is now in_progress/));
-r = compare(base, rm(item('a.one', 'in_progress', { evidence: 'unit', reopened: 'regressed on the 0.107 agent' }), ...base.items.slice(1)));
+r = compare(base, rm(item('a.one', 'in_progress'), ...base.items.slice(1)));
+check('built in full → partly built without a reason is refused', has(r.errors, /a\.one was complete\/validated\/production and is now partial/));
+r = compare(base, rm(item('a.one', 'in_progress', { reopened: 'regressed on the 0.107 agent' }), ...base.items.slice(1)));
 check('with "reopened" it is allowed', !r.errors.length);
-r = compare(base, rm(item('a.one', 'in_progress', { evidence: 'unit', reopened: 'x' }), ...base.items.slice(1)));
+r = compare(base, rm(item('a.one', 'in_progress', { reopened: 'x' }), ...base.items.slice(1)));
 check('a one-word reason is not a reason', has(r.errors, /reopened only with a reason/));
-r = compare(base, rm(item('a.one', 'operational', { evidence: 'production' }), ...base.items.slice(1)));
-check('complete → operational is not a reopening', !r.errors.length);
-const four = (w) => ({ ...base.items[3], platforms: { windows: w, linux: { status: 'planned', evidence: 'none' } } });
-r = compare(base, rm(...base.items.slice(0, 3), four({ status: 'awaiting_verification', evidence: 'unit' })));
+r = compare(base, rm(item('a.one', 'built'), ...base.items.slice(1)));
+check('leaving production without a reason is refused', has(r.errors, /a\.one was .* and is now complete\/automated\/none/));
+r = compare(base, rm(item('a.one', 'operational', { note: 'n' }), ...base.items.slice(1)));
+check('the same grades are not a move', !r.errors.length && !r.changed.length);
+const four = (w) => ({ ...base.items[3], platforms: { windows: w, linux: { ...G.planned } } });
+r = compare(base, rm(...base.items.slice(0, 3), four({ implementation: 'substantial', testing: 'automated', readiness: 'none', tests: ['t.mjs'] })));
 check('a platform that was complete is guarded too', has(r.errors, /a\.four on windows was complete/));
+r = compare({ ...base, schema: 1, items: base.items.map((i) => ({ id: i.id, area: 'a', title: i.id, docs: 'x', status: 'planned', evidence: 'none' })) }, base);
+check('across a schema change only removals are compared', !r.errors.length && r.schemaChanged === true && !r.changed.length);
+r = compare({ ...base, schema: 1 }, rm(...base.items.slice(1)));
+check('a removal is refused across a schema change too', has(r.errors, /a\.one was removed/));
 r = compare(base, rm(...base.items, item('a.five', 'planned')));
 check('a new item is reported as added', !r.errors.length && r.added.join() === 'a.five');
 r = compare(base, base);
@@ -55,6 +69,8 @@ check('nothing moved: nothing reported', !r.errors.length && !r.changed.length &
 const lines = roadmapLines(log('0.106.1', 'Roadmap: `a.one`, `a.five`'));
 check('the Roadmap line is parsed by version', JSON.stringify(lines.get('0.106.1').ids) === '["a.one","a.five"]' && lines.get('0.106.0') === null);
 check('"**Roadmap:**" also counts', roadmapLines(log('0.106.1', '**Roadmap:** `a.one`')).get('0.106.1').ids[0] === 'a.one');
+check('a Roadmap paragraph may wrap over several lines', JSON.stringify(roadmapLines(log('0.106.1', 'Roadmap: these moved:\n`a.one`,\n`a.five`')).get('0.106.1').ids) === '["a.one","a.five"]');
+check('the paragraph ends at a blank line', roadmapLines(log('0.106.1', 'Roadmap: `a.one`\n\n`a.five` is mentioned later')).get('0.106.1').ids.join() === 'a.one');
 check('"no item moved" is understood', roadmapLines(log('0.106.1', 'Roadmap: no item moved.')).get('0.106.1').none === true);
 
 const after = rm(...base.items, item('a.five', 'planned'));
@@ -62,7 +78,7 @@ const go = (line, v = '0.106.1', bv = '0.106.0', a = after) => reconcile({ befor
 check('a release from 0.106.1 with no Roadmap line is refused', has(go(undefined), /has no "Roadmap:" line/));
 check('an added item not named is refused', has(go('Roadmap: no item moved'), /a\.five was added but no Roadmap line/));
 check('naming it reconciles', go('Roadmap: `a.five` (new, planned)').length === 0);
-check('a moved item not named is refused', has(go('Roadmap: `a.five`', '0.106.1', '0.106.0', rm(item('a.one', 'complete'), item('a.two', 'in_progress', { evidence: 'unit' }), ...base.items.slice(2), item('a.five', 'planned'))), /a\.two changed status/));
+check('a moved item not named is refused', has(go('Roadmap: `a.five`', '0.106.1', '0.106.0', rm(item('a.one', 'complete'), item('a.two', 'in_progress'), ...base.items.slice(2), item('a.five', 'planned'))), /a\.two changed status/));
 check('an id that is not in the roadmap is refused', has(go('Roadmap: `a.five`, `a.nine`'), /names a\.nine, which is not in docs\/roadmap\.json/));
 check('"no item moved" naming ids is refused', has(go('Roadmap: no item moved `a.five`'), /no item moved but names/));
 check('a line with no backticked id is refused', has(go('Roadmap: the five one'), /names no item id in backticks/));

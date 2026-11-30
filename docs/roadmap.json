@@ -1,6 +1,6 @@
 {
-  "$comment": "The one authoritative Rem0te roadmap. scripts/dev-status.mjs validates it and generates ROADMAP.md, docs/dev-status.json, docs/dev-status.svg, docs/dev-status-dark.svg, README.md's status block and apps/web/lib/dev-status.generated.ts. Change an item's status in the same commit as the work that changes it, then run `node scripts/dev-status.mjs`. The rules are in ROADMAP.md under 'How an item is graded'.",
-  "schema": 1,
+  "$comment": "The one authoritative roadmap (0.103; schema 2 from 0.107). Each item, or each platform of one, grades implementation, testing and readiness separately; docs/development-status.md is the methodology. Edit this file, then run node scripts/dev-status.mjs.",
+  "schema": 2,
   "asOf": "2026-11-30",
   "areas": [
     {
@@ -49,1003 +49,1305 @@
       "id": "dm.enrolment",
       "area": "device-management",
       "title": "Enrolment, device secret and Add device",
+      "docs": "docs/readiness.md",
       "platforms": {
         "windows": {
-          "status": "complete",
-          "evidence": "production",
+          "implementation": "complete",
+          "testing": "validated",
+          "readiness": "production",
           "note": "Four production devices; Add device enrolment with inventory three minutes later (0.68)."
         },
         "linux": {
-          "status": "awaiting_verification",
-          "evidence": "api",
+          "implementation": "complete",
+          "testing": "automated",
+          "readiness": "none",
+          "tests": [
+            "apps/api/scripts/e2e-linux-agent.mjs"
+          ],
           "note": "Never installed as root under systemd on a real machine."
         },
         "macos": {
-          "status": "awaiting_verification",
-          "evidence": "api",
+          "implementation": "complete",
+          "testing": "automated",
+          "readiness": "none",
+          "tests": [
+            "apps/api/scripts/e2e-macos-agent.mjs",
+            "apps/api/scripts/unit-macos-agent.mjs"
+          ],
           "note": "Never installed under launchd on a real machine."
         }
-      },
-      "docs": "docs/readiness.md"
+      }
     },
     {
       "id": "dm.msi",
       "area": "device-management",
       "title": ".msi installer package",
+      "docs": "docs/readiness.md",
       "platforms": {
         "windows": {
-          "status": "awaiting_verification",
-          "evidence": "unit",
+          "implementation": "complete",
+          "testing": "automated",
+          "readiness": "none",
+          "tests": [
+            "apps/api/scripts/unit-windows-msi.mjs"
+          ],
           "note": "Built and read back on Linux; never run on Windows."
         }
-      },
-      "docs": "docs/readiness.md"
+      }
     },
     {
       "id": "dm.heartbeat",
       "area": "device-management",
       "title": "Heartbeat, online, offline and agent silent",
+      "docs": "docs/readiness.md",
       "platforms": {
         "windows": {
-          "status": "complete",
-          "evidence": "production"
+          "implementation": "complete",
+          "testing": "validated",
+          "readiness": "production"
         },
         "linux": {
-          "status": "awaiting_verification",
-          "evidence": "api"
+          "implementation": "complete",
+          "testing": "automated",
+          "readiness": "none",
+          "tests": [
+            "apps/api/scripts/e2e-linux-agent.mjs"
+          ]
         },
         "macos": {
-          "status": "awaiting_verification",
-          "evidence": "api"
+          "implementation": "complete",
+          "testing": "automated",
+          "readiness": "none",
+          "tests": [
+            "apps/api/scripts/e2e-macos-agent.mjs",
+            "apps/api/scripts/unit-macos-agent.mjs"
+          ]
         }
-      },
-      "docs": "docs/readiness.md"
+      }
     },
     {
       "id": "dm.inventory",
       "area": "device-management",
       "title": "Hardware, OS and software inventory",
+      "docs": "docs/readiness.md",
       "platforms": {
         "windows": {
-          "status": "complete",
-          "evidence": "production",
+          "implementation": "complete",
+          "testing": "validated",
+          "readiness": "production",
           "note": "430 inventory passes on the fleet."
         },
         "linux": {
-          "status": "partial",
-          "evidence": "api",
-          "note": "Hardware and OS only; no software inventory."
+          "implementation": "substantial",
+          "testing": "automated",
+          "readiness": "none",
+          "tests": [
+            "apps/api/scripts/e2e-linux-agent.mjs"
+          ],
+          "note": "Hardware, OS and disks; no installed-software list."
         },
         "macos": {
-          "status": "partial",
-          "evidence": "unit",
-          "note": "Hardware and OS only, tested against recorded output."
+          "implementation": "substantial",
+          "testing": "automated",
+          "readiness": "none",
+          "tests": [
+            "apps/api/scripts/e2e-macos-agent.mjs",
+            "apps/api/scripts/unit-macos-agent.mjs"
+          ],
+          "note": "Hardware, OS and disks; no installed-software list."
         }
-      },
-      "docs": "docs/readiness.md"
+      }
     },
     {
       "id": "dm.metrics",
       "area": "device-management",
       "title": "CPU, memory and disk with history",
+      "docs": "docs/readiness.md",
       "platforms": {
         "windows": {
-          "status": "complete",
-          "evidence": "production"
+          "implementation": "complete",
+          "testing": "validated",
+          "readiness": "production"
         },
         "linux": {
-          "status": "awaiting_verification",
-          "evidence": "api"
+          "implementation": "complete",
+          "testing": "automated",
+          "readiness": "none",
+          "tests": [
+            "apps/api/scripts/e2e-linux-agent.mjs",
+            "apps/api/scripts/e2e-metric-history.mjs"
+          ]
         },
         "macos": {
-          "status": "awaiting_verification",
-          "evidence": "api"
+          "implementation": "complete",
+          "testing": "automated",
+          "readiness": "none",
+          "tests": [
+            "apps/api/scripts/e2e-macos-agent.mjs",
+            "apps/api/scripts/unit-macos-agent.mjs",
+            "apps/api/scripts/e2e-metric-history.mjs"
+          ]
         }
-      },
-      "docs": "docs/readiness.md"
+      }
     },
     {
       "id": "dm.diagnostics",
       "area": "device-management",
       "title": "Diagnostics catalog and automatic snapshots",
+      "docs": "docs/readiness.md",
       "platforms": {
         "windows": {
-          "status": "complete",
-          "evidence": "production",
+          "implementation": "complete",
+          "testing": "validated",
+          "readiness": "production",
           "note": "Processes, services, network adapters, pending updates and service health run on the fleet."
         }
-      },
-      "docs": "docs/readiness.md"
+      }
     },
     {
       "id": "dm.diagnostics-palette",
       "area": "device-management",
       "title": "Read-only diagnostics palette (Defender, firewall, BitLocker, TPM and nine more)",
+      "docs": "docs/diagnostics.md",
+      "release": "0.76",
       "platforms": {
         "windows": {
-          "status": "complete",
-          "evidence": "lab",
+          "implementation": "complete",
+          "testing": "validated",
+          "readiness": "lab",
           "note": "Windows Server on GitHub's runner; never on a desktop or the fleet."
         }
-      },
-      "release": "0.76",
-      "docs": "docs/diagnostics.md"
+      }
     },
     {
       "id": "dm.adoption",
       "area": "device-management",
       "title": "Unassigned pool, deployment keys and adoption",
-      "status": "awaiting_verification",
-      "evidence": "api",
-      "note": "GPO, Intune and RMM deployment methods never run on a real fleet.",
+      "docs": "docs/readiness.md",
       "release": "0.57",
-      "docs": "docs/readiness.md"
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/e2e-adoption.mjs",
+        "apps/api/scripts/unit-adoption.mjs"
+      ],
+      "note": "GPO, Intune and RMM deployment methods never run on a real fleet."
     },
     {
       "id": "dm.agent-update",
       "area": "device-management",
       "title": "Agent self-update and migration to the signed agent",
+      "docs": "docs/updates.md",
       "platforms": {
         "windows": {
-          "status": "complete",
-          "evidence": "production",
+          "implementation": "complete",
+          "testing": "validated",
+          "readiness": "production",
           "note": "Ten signed self-updates and nine migrations on the fleet."
         },
         "linux": {
-          "status": "planned",
-          "evidence": "none",
+          "scope": "future",
+          "scopeReason": "The Linux and macOS agents are read-only by design (0.32); write actions wait for the Go agent port (docs/readiness.md, Phases 4–6).",
+          "implementation": "not_started",
+          "testing": "none",
+          "readiness": "none",
           "note": "Linux agents are never asked to update."
         },
         "macos": {
-          "status": "planned",
-          "evidence": "none",
+          "scope": "future",
+          "scopeReason": "The Linux and macOS agents are read-only by design (0.32); write actions wait for the Go agent port (docs/readiness.md, Phases 4–6).",
+          "implementation": "not_started",
+          "testing": "none",
+          "readiness": "none",
           "note": "macOS agents are never asked to update."
         }
-      },
-      "docs": "docs/updates.md"
+      }
     },
     {
       "id": "dm.signed-releases",
       "area": "device-management",
       "title": "Signed agent releases on this host",
-      "status": "complete",
-      "evidence": "production",
-      "note": "Every release is published with rem0te-signed-publish and taken by the fleet's signed agents.",
+      "docs": "docs/readiness.md",
       "release": "0.37",
-      "docs": "docs/readiness.md"
+      "implementation": "complete",
+      "testing": "validated",
+      "readiness": "production",
+      "note": "Every release is published with rem0te-signed-publish and taken by the fleet's signed agents."
     },
     {
       "id": "dm.agent-reliability",
       "area": "device-management",
       "title": "Agent reliability: minimum version, rollback after a failed update, self-test, key rotation",
-      "status": "planned",
-      "evidence": "none",
-      "note": "Roadmap phase 3.",
-      "docs": "docs/readiness.md"
+      "docs": "docs/readiness.md",
+      "scope": "future",
+      "scopeReason": "Roadmap Phase 3 (docs/readiness.md): long-term, not in the current release.",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Roadmap phase 3."
     },
     {
       "id": "dm.mobile-inventory",
       "area": "device-management",
       "title": "Mobile devices through Rem0te's own Apple MDM and Android EMM (enrolment, inventory)",
-      "status": "awaiting_verification",
-      "evidence": "api",
-      "note": "No real iPhone, iPad or Android device has enrolled; no call to Apple or Google.",
+      "docs": "docs/mobile-devices.md",
       "release": "0.84",
-      "docs": "docs/mobile-devices.md"
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/e2e-mdm-apple.mjs",
+        "apps/api/scripts/e2e-mdm-android.mjs",
+        "apps/api/scripts/unit-mdm-apple.mjs",
+        "apps/api/scripts/unit-mdm-android.mjs"
+      ],
+      "note": "No real iPhone, iPad or Android device has enrolled; no call to Apple or Google."
     },
     {
       "id": "dm.mobile-lost",
       "area": "device-management",
       "title": "Lost-device commands: lock and lost mode",
-      "status": "awaiting_verification",
-      "evidence": "api",
-      "note": "No real device has received a command.",
+      "docs": "docs/mobile-devices.md",
       "release": "0.86",
-      "docs": "docs/mobile-devices.md"
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/unit-mdm-lost-device.mjs",
+        "apps/api/scripts/e2e-mdm-android.mjs",
+        "apps/api/scripts/e2e-mdm-apple.mjs"
+      ],
+      "note": "No real device has received a command."
     },
     {
       "id": "dm.mobile-wipe",
       "area": "device-management",
       "title": "Erase, wipe and retire mobile devices",
-      "status": "deferred",
-      "evidence": "none",
-      "reason": "M5 of docs/own-mdm.md; destructive commands wait until lock and lost mode are proven on real devices.",
-      "docs": "docs/own-mdm.md"
+      "docs": "docs/own-mdm.md",
+      "scope": "future",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "scopeReason": "M5 of docs/own-mdm.md; destructive commands wait until lock and lost mode are proven on real devices."
     },
     {
       "id": "ra.rustdesk",
       "area": "remote-access",
       "title": "Remote sessions through RustDesk (Connect, presets, grants)",
+      "docs": "docs/connecting.md",
       "platforms": {
         "windows": {
-          "status": "complete",
-          "evidence": "production",
+          "implementation": "complete",
+          "testing": "validated",
+          "readiness": "production",
           "note": "109 completed sessions on the fleet."
         },
         "linux": {
-          "status": "awaiting_verification",
-          "evidence": "api"
+          "implementation": "complete",
+          "testing": "automated",
+          "readiness": "none",
+          "tests": [
+            "apps/api/scripts/e2e-linux-agent.mjs"
+          ]
         },
         "macos": {
-          "status": "awaiting_verification",
-          "evidence": "api"
+          "implementation": "complete",
+          "testing": "automated",
+          "readiness": "none",
+          "tests": [
+            "apps/api/scripts/e2e-macos-agent.mjs",
+            "apps/api/scripts/unit-macos-agent.mjs"
+          ]
         }
-      },
-      "docs": "docs/connecting.md"
+      }
     },
     {
       "id": "ra.credentials",
       "area": "remote-access",
       "title": "RustDesk password rotation, reinstall and client update",
+      "docs": "docs/readiness.md",
       "platforms": {
         "windows": {
-          "status": "complete",
-          "evidence": "production"
+          "implementation": "complete",
+          "testing": "validated",
+          "readiness": "production"
         },
         "linux": {
-          "status": "planned",
-          "evidence": "none",
+          "scope": "future",
+          "scopeReason": "The Linux and macOS agents are read-only by design (0.32); write actions wait for the Go agent port (docs/readiness.md, Phases 4–6).",
+          "implementation": "not_started",
+          "testing": "none",
+          "readiness": "none",
           "note": "Linux cannot be rotated from the console."
         },
         "macos": {
-          "status": "planned",
-          "evidence": "none",
+          "scope": "future",
+          "scopeReason": "The Linux and macOS agents are read-only by design (0.32); write actions wait for the Go agent port (docs/readiness.md, Phases 4–6).",
+          "implementation": "not_started",
+          "testing": "none",
+          "readiness": "none",
           "note": "macOS cannot be rotated from the console."
         }
-      },
-      "docs": "docs/readiness.md"
+      }
     },
     {
       "id": "ra.quick-connect",
       "area": "remote-access",
       "title": "Quick Connect for one-off support",
-      "status": "awaiting_verification",
-      "evidence": "api",
-      "docs": "docs/connecting.md"
+      "docs": "docs/connecting.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/e2e-business-access.mjs",
+        "apps/api/scripts/e2e-presets.mjs"
+      ]
     },
     {
       "id": "ra.msa-readiness",
       "area": "remote-access",
       "title": "Managed Secure Access readiness (RustDesk preflight)",
+      "docs": "docs/managed-secure-access.md",
+      "release": "0.69",
       "platforms": {
         "windows": {
-          "status": "complete",
-          "evidence": "lab",
+          "implementation": "complete",
+          "testing": "validated",
+          "readiness": "lab",
           "note": "Windows Server, as administrator and as SYSTEM, RustDesk 1.3.9 to 1.5.3."
         }
-      },
-      "release": "0.69",
-      "docs": "docs/managed-secure-access.md"
+      }
     },
     {
       "id": "ra.msa-sessions",
       "area": "remote-access",
       "title": "Managed Secure Access: one-time passwords, enforced permissions, revocation",
+      "docs": "docs/managed-secure-access.md",
+      "release": "0.73",
       "platforms": {
         "windows": {
-          "status": "awaiting_verification",
-          "evidence": "lab",
-          "note": "Apply, read back and revoke proven on Windows Server; never with a real remote connection, a desktop or the fleet. Behind MSA_GRANTS, off."
+          "implementation": "complete",
+          "testing": "automated",
+          "readiness": "none",
+          "tests": [
+            "apps/api/scripts/e2e-msa-sessions.mjs",
+            "apps/api/scripts/unit-msa-sessions.mjs",
+            "apps/api/scripts/e2e-msa-managed.mjs"
+          ],
+          "note": "Lab runs on Windows Server apply and read back; never a real remote connection. Off in production (MSA_GRANTS)."
         }
-      },
-      "release": "0.73",
-      "docs": "docs/managed-secure-access.md"
+      }
     },
     {
       "id": "ra.chat",
       "area": "remote-access",
       "title": "Chat with the person at the device, tray and self-help",
+      "docs": "docs/chat.md",
+      "release": "0.34",
       "platforms": {
         "windows": {
-          "status": "operational",
-          "evidence": "production",
+          "implementation": "complete",
+          "testing": "validated",
+          "readiness": "production",
           "note": "Two chats and two self-help runs on the fleet; chat files and elevated self-help unverified."
         },
         "linux": {
-          "status": "planned",
-          "evidence": "none"
+          "scope": "future",
+          "scopeReason": "The Linux and macOS agents are read-only by design (0.32); write actions wait for the Go agent port (docs/readiness.md, Phases 4–6).",
+          "implementation": "not_started",
+          "testing": "none",
+          "readiness": "none"
         },
         "macos": {
-          "status": "planned",
-          "evidence": "none"
+          "scope": "future",
+          "scopeReason": "The Linux and macOS agents are read-only by design (0.32); write actions wait for the Go agent port (docs/readiness.md, Phases 4–6).",
+          "implementation": "not_started",
+          "testing": "none",
+          "readiness": "none"
         }
-      },
-      "release": "0.34",
-      "docs": "docs/chat.md"
+      }
     },
     {
       "id": "ra.terminal",
       "area": "remote-access",
       "title": "Background terminal",
+      "docs": "docs/remote-terminal.md",
+      "release": "0.77",
       "platforms": {
         "windows": {
-          "status": "complete",
-          "evidence": "lab",
+          "implementation": "complete",
+          "testing": "validated",
+          "readiness": "lab",
           "note": "Windows Server as administrator and as SYSTEM; never on a desktop or the fleet."
         }
-      },
-      "release": "0.77",
-      "docs": "docs/remote-terminal.md"
+      }
     },
     {
       "id": "ra.files",
       "area": "remote-access",
       "title": "Background file transfer",
+      "docs": "docs/file-transfer.md",
+      "release": "0.78",
       "platforms": {
         "windows": {
-          "status": "complete",
-          "evidence": "lab",
+          "implementation": "complete",
+          "testing": "validated",
+          "readiness": "lab",
           "note": "Windows Server; never on a desktop or the fleet."
         }
-      },
-      "release": "0.78",
-      "docs": "docs/file-transfer.md"
+      }
     },
     {
       "id": "mon.basic",
       "area": "monitoring",
       "title": "Monitors: offline, disk, CPU, memory, uptime, agent silent",
+      "docs": "docs/monitoring.md",
       "platforms": {
         "windows": {
-          "status": "complete",
-          "evidence": "production"
+          "implementation": "complete",
+          "testing": "validated",
+          "readiness": "production"
         },
         "linux": {
-          "status": "awaiting_verification",
-          "evidence": "api"
+          "implementation": "complete",
+          "testing": "automated",
+          "readiness": "none",
+          "tests": [
+            "apps/api/scripts/e2e-linux-agent.mjs",
+            "apps/api/scripts/e2e-monitoring.mjs"
+          ]
         },
         "macos": {
-          "status": "awaiting_verification",
-          "evidence": "api"
+          "implementation": "complete",
+          "testing": "automated",
+          "readiness": "none",
+          "tests": [
+            "apps/api/scripts/e2e-macos-agent.mjs",
+            "apps/api/scripts/unit-macos-agent.mjs",
+            "apps/api/scripts/e2e-monitoring.mjs"
+          ]
         }
-      },
-      "docs": "docs/monitoring.md"
+      }
     },
     {
       "id": "mon.events-services",
       "area": "monitoring",
       "title": "Service and event-log monitors with classification",
+      "docs": "docs/monitoring.md",
       "platforms": {
         "windows": {
-          "status": "operational",
-          "evidence": "production",
+          "implementation": "complete",
+          "testing": "validated",
+          "readiness": "production",
           "note": "A real event alert on the fleet; the five-sample block (0.66) unverified."
         }
-      },
-      "docs": "docs/monitoring.md"
+      }
     },
     {
       "id": "mon.updates",
       "area": "monitoring",
       "title": "Updates-missing and update-failed alerts",
+      "docs": "docs/monitoring.md",
+      "release": "0.55",
       "platforms": {
         "windows": {
-          "status": "complete",
-          "evidence": "production"
+          "implementation": "complete",
+          "testing": "validated",
+          "readiness": "production"
         }
-      },
-      "release": "0.55",
-      "docs": "docs/monitoring.md"
+      }
     },
     {
       "id": "mon.notifications",
       "area": "monitoring",
       "title": "Notification policies, escalation and email",
-      "status": "awaiting_verification",
-      "evidence": "api",
-      "docs": "docs/email.md"
+      "docs": "docs/email.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/e2e-email.mjs",
+        "apps/api/scripts/e2e-monitoring.mjs",
+        "apps/api/scripts/unit-email.mjs"
+      ]
     },
     {
       "id": "mon.quality",
       "area": "monitoring",
       "title": "False positives and alert quality rules",
-      "status": "awaiting_verification",
-      "evidence": "api",
+      "docs": "docs/monitoring.md",
       "release": "0.67",
-      "docs": "docs/monitoring.md"
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/e2e-alert-quality-rules.mjs",
+        "apps/api/scripts/unit-alert-quality-rules.mjs"
+      ]
     },
     {
       "id": "mon.posture",
       "area": "monitoring",
       "title": "Defender, firewall, BitLocker, SMART and battery monitors; baselines and flapping",
-      "status": "planned",
-      "evidence": "none",
-      "note": "Roadmap phase 7. The diagnostics palette reads these on request; nothing monitors them.",
-      "docs": "docs/readiness.md"
+      "docs": "docs/readiness.md",
+      "scope": "future",
+      "scopeReason": "Roadmap Phase 7 (docs/readiness.md): long-term, not in the current release.",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Roadmap phase 7. The diagnostics palette reads these on request; nothing monitors them."
     },
     {
       "id": "pm.scan",
       "area": "patch-management",
       "title": "Update scan with other-manager detection",
+      "docs": "docs/staged-patching.md",
       "platforms": {
         "windows": {
-          "status": "complete",
-          "evidence": "production",
+          "implementation": "complete",
+          "testing": "validated",
+          "readiness": "production",
           "note": "218 scans on the fleet; the scan also passes on Windows Server in the lab."
         },
         "linux": {
-          "status": "awaiting_verification",
-          "evidence": "api",
+          "implementation": "complete",
+          "testing": "automated",
+          "readiness": "none",
+          "tests": [
+            "apps/api/scripts/e2e-linux-agent.mjs"
+          ],
           "note": "Read from the package cache."
         },
         "macos": {
-          "status": "awaiting_verification",
-          "evidence": "api",
+          "implementation": "complete",
+          "testing": "automated",
+          "readiness": "none",
+          "tests": [
+            "apps/api/scripts/e2e-macos-agent.mjs",
+            "apps/api/scripts/unit-macos-agent.mjs"
+          ],
           "note": "The last result only."
         }
-      },
-      "docs": "docs/staged-patching.md"
+      }
     },
     {
       "id": "pm.install",
       "area": "patch-management",
       "title": "Patch install: deployments and policies, all at once or canary first",
+      "docs": "docs/staged-patching.md",
       "platforms": {
         "windows": {
-          "status": "operational",
-          "evidence": "production",
+          "implementation": "complete",
+          "testing": "validated",
+          "readiness": "production",
           "note": "One real install (direct mode); rings, the canary gate and signed results proven only in simulation."
         },
         "linux": {
-          "status": "planned",
-          "evidence": "none",
+          "scope": "future",
+          "scopeReason": "The Linux and macOS agents are read-only by design (0.32); write actions wait for the Go agent port (docs/readiness.md, Phases 4–6).",
+          "implementation": "not_started",
+          "testing": "none",
+          "readiness": "none",
           "note": "Waits for the Go agent on Linux."
         },
         "macos": {
-          "status": "planned",
-          "evidence": "none",
+          "scope": "future",
+          "scopeReason": "The Linux and macOS agents are read-only by design (0.32); write actions wait for the Go agent port (docs/readiness.md, Phases 4–6).",
+          "implementation": "not_started",
+          "testing": "none",
+          "readiness": "none",
           "note": "Waits for the Go agent on macOS."
         }
-      },
-      "docs": "docs/staged-patching.md"
+      }
     },
     {
       "id": "pm.restart",
       "area": "patch-management",
       "title": "Restart scheduling and restart windows",
+      "docs": "docs/staged-patching.md",
+      "release": "0.60",
       "platforms": {
         "windows": {
-          "status": "awaiting_verification",
-          "evidence": "sim",
+          "implementation": "complete",
+          "testing": "automated",
+          "readiness": "none",
+          "tests": [
+            "apps/api/scripts/e2e-restart-windows.mjs",
+            "apps/api/scripts/e2e-restart-window-settings.mjs",
+            "apps/api/scripts/unit-restart-windows.mjs"
+          ],
           "note": "Has never restarted a real device."
         }
-      },
-      "release": "0.60",
-      "docs": "docs/staged-patching.md"
+      }
     },
     {
       "id": "pm.software-install",
       "area": "patch-management",
       "title": "Software install and uninstall through winget, hash pinned",
+      "docs": "docs/readiness.md",
+      "release": "0.34",
       "platforms": {
         "windows": {
-          "status": "awaiting_verification",
-          "evidence": "sim"
+          "implementation": "complete",
+          "testing": "automated",
+          "readiness": "none",
+          "tests": [
+            "apps/api/scripts/e2e-software-deploy.mjs",
+            "apps/api/scripts/unit-software.mjs"
+          ]
         },
         "linux": {
-          "status": "planned",
-          "evidence": "none"
+          "scope": "future",
+          "scopeReason": "The Linux and macOS agents are read-only by design (0.32); write actions wait for the Go agent port (docs/readiness.md, Phases 4–6).",
+          "implementation": "not_started",
+          "testing": "none",
+          "readiness": "none"
         },
         "macos": {
-          "status": "planned",
-          "evidence": "none"
+          "scope": "future",
+          "scopeReason": "The Linux and macOS agents are read-only by design (0.32); write actions wait for the Go agent port (docs/readiness.md, Phases 4–6).",
+          "implementation": "not_started",
+          "testing": "none",
+          "readiness": "none"
         }
-      },
-      "release": "0.34",
-      "docs": "docs/readiness.md"
+      }
     },
     {
       "id": "pm.software-remove",
       "area": "patch-management",
       "title": "Remove an installed program",
+      "docs": "docs/readiness.md",
+      "release": "0.41",
       "platforms": {
         "windows": {
-          "status": "complete",
-          "evidence": "lab",
+          "implementation": "complete",
+          "testing": "validated",
+          "readiness": "lab",
           "note": "One removal on the fleet; MSI and Inno forms in the Windows lab."
         }
-      },
-      "release": "0.41",
-      "docs": "docs/readiness.md"
+      }
     },
     {
       "id": "pm.lifecycle",
       "area": "patch-management",
       "title": "Patch lifecycle states, KB and CVE references, blackout windows",
-      "status": "partial",
-      "evidence": "unit",
-      "note": "0.94 shows each stage from facts; KB/CVE references and blackout windows are not built.",
-      "docs": "docs/readiness.md"
+      "docs": "docs/readiness.md",
+      "implementation": "partial",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/web/scripts/unit-patch-lifecycle.mjs"
+      ],
+      "note": "0.94 shows each stage from facts; KB/CVE references and blackout windows are not built."
     },
     {
       "id": "sc.library",
       "area": "scripting",
       "title": "Script library with review, approval and the signer's allowlist",
-      "status": "awaiting_verification",
-      "evidence": "api",
+      "docs": "docs/script-library.md",
       "release": "0.34",
-      "docs": "docs/script-library.md"
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/e2e-script-library.mjs",
+        "apps/api/scripts/unit-script-library.mjs"
+      ]
     },
     {
       "id": "sc.run",
       "area": "scripting",
       "title": "Script runs (windows.script.run)",
+      "docs": "docs/script-library.md",
       "platforms": {
         "windows": {
-          "status": "complete",
-          "evidence": "lab",
+          "implementation": "complete",
+          "testing": "validated",
+          "readiness": "lab",
           "note": "Windows PowerShell 5.1 on Windows Server: arguments as data, timeout kills the tree, output cap, memory limit."
         },
         "linux": {
-          "status": "planned",
-          "evidence": "none"
+          "scope": "future",
+          "scopeReason": "The Linux and macOS agents are read-only by design (0.32); write actions wait for the Go agent port (docs/readiness.md, Phases 4–6).",
+          "implementation": "not_started",
+          "testing": "none",
+          "readiness": "none"
         },
         "macos": {
-          "status": "planned",
-          "evidence": "none"
+          "scope": "future",
+          "scopeReason": "The Linux and macOS agents are read-only by design (0.32); write actions wait for the Go agent port (docs/readiness.md, Phases 4–6).",
+          "implementation": "not_started",
+          "testing": "none",
+          "readiness": "none"
         }
-      },
-      "docs": "docs/script-library.md"
+      }
     },
     {
       "id": "sc.maintenance-library",
       "area": "scripting",
       "title": "A reviewed library of read-only maintenance scripts",
-      "status": "planned",
-      "evidence": "none",
-      "note": "Roadmap phases 4 to 6.",
-      "docs": "docs/readiness.md"
+      "docs": "docs/readiness.md",
+      "scope": "future",
+      "scopeReason": "Roadmap Phases 4–6 (docs/readiness.md): not started and not in the current release.",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Roadmap phases 4 to 6."
     },
     {
       "id": "au.schedules",
       "area": "automation",
       "title": "Automation schedules (recurring script runs and installs)",
+      "docs": "docs/automation.md",
+      "release": "0.58",
       "platforms": {
         "windows": {
-          "status": "awaiting_verification",
-          "evidence": "sim"
+          "implementation": "complete",
+          "testing": "automated",
+          "readiness": "none",
+          "tests": [
+            "apps/api/scripts/e2e-automation-schedule.mjs",
+            "apps/api/scripts/unit-automation-schedule.mjs"
+          ]
         }
-      },
-      "release": "0.58",
-      "docs": "docs/automation.md"
+      }
     },
     {
       "id": "au.maintenance",
       "area": "automation",
       "title": "Maintenance actions: Spooler, service restart, reboot, log collection",
+      "docs": "docs/approved-actions.md",
+      "release": "0.32",
       "platforms": {
         "windows": {
-          "status": "awaiting_verification",
-          "evidence": "sim"
+          "implementation": "complete",
+          "testing": "automated",
+          "readiness": "none",
+          "tests": [
+            "apps/api/scripts/e2e-maintenance-actions.mjs"
+          ]
         }
-      },
-      "release": "0.32",
-      "docs": "docs/approved-actions.md"
+      }
     },
     {
       "id": "au.service-process",
       "area": "automation",
       "title": "Service control and End process",
+      "docs": "docs/approved-actions.md",
+      "release": "0.45",
       "platforms": {
         "windows": {
-          "status": "complete",
-          "evidence": "lab",
+          "implementation": "complete",
+          "testing": "validated",
+          "readiness": "lab",
           "note": "A real test service and process on Windows Server, PID reuse included."
         }
-      },
-      "release": "0.45",
-      "docs": "docs/approved-actions.md"
+      }
     },
     {
       "id": "au.retry",
       "area": "automation",
       "title": "Bounded retry of actions safe to repeat",
-      "status": "planned",
-      "evidence": "none",
-      "note": "Roadmap 2.2; 0.79 declared which actions are safe to repeat.",
-      "docs": "docs/approved-actions.md"
+      "docs": "docs/approved-actions.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Roadmap 2.2; 0.79 declared which actions are safe to repeat."
     },
     {
       "id": "au.remediation",
       "area": "automation",
       "title": "Alert-triggered remediation",
-      "status": "deferred",
-      "evidence": "none",
-      "reason": "Roadmap 2b, deferred in 0.95 until scheduled runs are proven on real devices.",
-      "docs": "docs/automation.md"
+      "docs": "docs/automation.md",
+      "scope": "future",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "scopeReason": "Roadmap 2b, deferred in 0.95 until scheduled runs are proven on real devices."
     },
     {
       "id": "sec.signer",
       "area": "security",
       "title": "Approval signer: signed plans, two-person or direct approval",
-      "status": "operational",
-      "evidence": "production",
-      "note": "Signed plans in production (direct mode); two-person approval proven only against the API.",
+      "docs": "docs/approved-actions.md",
       "release": "0.26",
-      "docs": "docs/approved-actions.md"
+      "implementation": "complete",
+      "testing": "validated",
+      "readiness": "production",
+      "note": "Signed plans in production (direct mode); two-person approval proven only against the API."
     },
     {
       "id": "sec.containment",
       "area": "security",
       "title": "Containment pauses, checked by the signer and the agent",
-      "status": "awaiting_verification",
-      "evidence": "sim",
-      "note": "Never used on the fleet.",
+      "docs": "docs/containment.md",
       "release": "0.28",
-      "docs": "docs/containment.md"
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/e2e-containment.mjs"
+      ],
+      "note": "Never used on the fleet."
     },
     {
       "id": "sec.audit",
       "area": "security",
       "title": "Sealed audit chain",
-      "status": "complete",
-      "evidence": "production",
+      "docs": "docs/security-model.md",
       "release": "0.28",
-      "docs": "docs/security-model.md"
+      "implementation": "complete",
+      "testing": "validated",
+      "readiness": "production"
     },
     {
       "id": "sec.sign-in",
       "area": "security",
       "title": "Sign-in with MFA and passkeys; confirm-it-is-you step-ups",
-      "status": "complete",
-      "evidence": "production",
-      "docs": "docs/security-model.md"
+      "docs": "docs/security-model.md",
+      "implementation": "complete",
+      "testing": "validated",
+      "readiness": "production"
     },
     {
       "id": "sec.sso",
       "area": "security",
       "title": "Single sign-on (OIDC, Keycloak)",
-      "status": "awaiting_verification",
-      "evidence": "api",
-      "note": "No real identity provider has been called.",
+      "docs": "docs/sso-keycloak.md",
       "release": "0.59",
-      "docs": "docs/sso-keycloak.md"
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/e2e-sso-identity.mjs",
+        "apps/api/scripts/unit-sso-identity.mjs"
+      ],
+      "note": "No real identity provider has been called."
     },
     {
       "id": "sec.host",
       "area": "security",
       "title": "Server security page and accepted risks",
-      "status": "complete",
-      "evidence": "production",
-      "note": "Reads the production host.",
+      "docs": "docs/server-security.md",
       "release": "0.74",
-      "docs": "docs/server-security.md"
+      "implementation": "complete",
+      "testing": "validated",
+      "readiness": "production",
+      "note": "Reads the production host."
     },
     {
       "id": "sec.review",
       "area": "security",
       "title": "Full attack-surface review",
-      "status": "planned",
-      "evidence": "none",
-      "note": "Roadmap phase 10.",
-      "docs": "docs/readiness.md"
+      "docs": "docs/readiness.md",
+      "scope": "future",
+      "scopeReason": "Roadmap Phase 10 (docs/readiness.md): long-term, not in the current release.",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Roadmap phase 10."
     },
     {
       "id": "in.ai",
       "area": "integrations",
       "title": "Ask AI about an event or alert, with your own provider key",
-      "status": "awaiting_verification",
-      "evidence": "api",
-      "note": "No real provider has been called.",
+      "docs": "docs/ai-and-tickets.md",
       "release": "0.48",
-      "docs": "docs/ai-and-tickets.md"
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/e2e-ai-psa.mjs",
+        "apps/api/scripts/unit-ai-psa.mjs"
+      ],
+      "note": "No real provider has been called."
     },
     {
       "id": "in.psa",
       "area": "integrations",
       "title": "PSA tickets: manual, from alerts and from the tray",
-      "status": "awaiting_verification",
-      "evidence": "api",
-      "note": "No real PSA has been called.",
+      "docs": "docs/ai-and-tickets.md",
       "release": "0.48",
-      "docs": "docs/ai-and-tickets.md"
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/e2e-ai-psa.mjs",
+        "apps/api/scripts/e2e-alert-tickets.mjs",
+        "apps/api/scripts/unit-ai-psa.mjs"
+      ],
+      "note": "No real PSA has been called."
     },
     {
       "id": "in.warranty",
       "area": "integrations",
       "title": "Warranty lookups (Dell, Lenovo, HP, Apple)",
-      "status": "awaiting_verification",
-      "evidence": "api",
-      "note": "No vendor API has been called.",
+      "docs": "docs/warranty.md",
       "release": "0.56",
-      "docs": "docs/warranty.md"
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/e2e-warranty.mjs",
+        "apps/api/scripts/e2e-warranty-vendors.mjs",
+        "apps/api/scripts/unit-warranty.mjs"
+      ],
+      "note": "No vendor API has been called."
     },
     {
       "id": "in.backups",
       "area": "integrations",
       "title": "Backup status, drills and RPO/RTO monitors",
-      "status": "awaiting_verification",
-      "evidence": "api",
-      "note": "No real St0r push or Comet server has been seen.",
+      "docs": "docs/backups.md",
       "release": "0.81",
-      "docs": "docs/backups.md"
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/e2e-backups.mjs",
+        "apps/api/scripts/unit-backups.mjs"
+      ],
+      "note": "No real St0r push or Comet server has been seen."
     },
     {
       "id": "cs.standalone",
       "area": "clientst0r-integration",
       "title": "Rem0te complete without Clientst0r; a peer's failure never blocks local work",
-      "status": "complete",
-      "evidence": "production",
-      "note": "Production runs with no peer; the browser suite walks a peer-less server and stalls a peer (0.102).",
+      "docs": "docs/ux/STANDALONE_REQUIREMENTS.md",
       "release": "0.102",
-      "docs": "docs/ux/STANDALONE_REQUIREMENTS.md"
+      "implementation": "complete",
+      "testing": "validated",
+      "readiness": "production",
+      "note": "Production runs with no peer; the browser suite walks a peer-less server and stalls a peer (0.102)."
     },
     {
       "id": "cs.ticket-analysis",
       "area": "clientst0r-integration",
       "title": "Ticket analysis jobs requested by Clientst0r",
-      "status": "blocked",
-      "evidence": "api",
-      "blockedBy": "Request signing differs (HMAC vs Ed25519) and there is no real Clientst0r instance to test against.",
-      "docs": "docs/integration-clientst0r.md"
+      "docs": "docs/integration-clientst0r.md",
+      "implementation": "substantial",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/e2e-integration.mjs",
+        "apps/api/scripts/unit-integration.mjs"
+      ],
+      "note": "Built, but its request signing (HMAC) does not match Clientst0r's (Ed25519): it cannot interoperate as it stands.",
+      "blockedBy": "Request signing differs (HMAC vs Ed25519) and there is no real Clientst0r instance to test against."
     },
     {
       "id": "cs.ai-summary",
       "area": "clientst0r-integration",
       "title": "Device AI summary through Clientst0r",
-      "status": "blocked",
-      "evidence": "api",
-      "blockedBy": "Clientst0r does not offer device_timeline_v1 (a proposed contract addition).",
+      "docs": "docs/integration-clientst0r.md",
       "release": "0.34",
-      "docs": "docs/integration-clientst0r.md"
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/e2e-ai-timeline.mjs",
+        "apps/api/scripts/unit-ai-timeline.mjs"
+      ],
+      "blockedBy": "Clientst0r does not offer device_timeline_v1 (a proposed contract addition)."
     },
     {
       "id": "cs.alerts-tickets",
       "area": "clientst0r-integration",
       "title": "Alerts and ticket requests sent to Clientst0r",
-      "status": "blocked",
-      "evidence": "api",
-      "blockedBy": "Contract revisions 3 to 6, and ticket_create_request_v1, are not agreed by Clientst0r.",
-      "docs": "docs/integration-clientst0r.md"
+      "docs": "docs/integration-clientst0r.md",
+      "implementation": "substantial",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/e2e-integration.mjs",
+        "apps/api/scripts/unit-integration.mjs"
+      ],
+      "note": "Built against contract revisions Clientst0r has not agreed; they may change.",
+      "blockedBy": "Contract revisions 3 to 6, and ticket_create_request_v1, are not agreed by Clientst0r."
     },
     {
       "id": "ux.p0-1",
       "area": "console",
       "title": "Audit, baselines and standalone requirements",
-      "status": "complete",
-      "evidence": "production",
+      "docs": "docs/ux/UX_ROADMAP.md",
       "release": "0.85",
-      "docs": "docs/ux/UX_ROADMAP.md"
+      "implementation": "complete",
+      "testing": "validated",
+      "readiness": "production"
     },
     {
       "id": "ux.p0-2",
       "area": "console",
       "title": "Design tokens and the drift check",
-      "status": "complete",
-      "evidence": "production",
+      "docs": "docs/ux/UX_ROADMAP.md",
       "release": "0.99",
-      "docs": "docs/ux/UX_ROADMAP.md"
+      "implementation": "complete",
+      "testing": "validated",
+      "readiness": "production"
     },
     {
       "id": "ux.p0-3",
       "area": "console",
       "title": "Shared status, feedback and confirmation components",
-      "status": "complete",
-      "evidence": "production",
+      "docs": "docs/ux/UX_ROADMAP.md",
       "release": "0.100",
-      "docs": "docs/ux/UX_ROADMAP.md"
+      "implementation": "complete",
+      "testing": "validated",
+      "readiness": "production"
     },
     {
       "id": "ux.p0-4",
       "area": "console",
       "title": "Application shell",
-      "status": "partial",
-      "evidence": "production",
+      "docs": "docs/ux/UX_ROADMAP.md",
       "release": "0.87",
-      "note": "Done except the nav search box and the pending-approvals indicator.",
-      "docs": "docs/ux/UX_ROADMAP.md"
+      "implementation": "substantial",
+      "testing": "validated",
+      "readiness": "production",
+      "note": "Done except the nav search box and the pending-approvals indicator."
     },
     {
       "id": "ux.p0-5",
       "area": "console",
       "title": "Standalone checks and integration fault isolation",
-      "status": "complete",
-      "evidence": "production",
+      "docs": "docs/ux/UX_ROADMAP.md",
       "release": "0.102",
-      "docs": "docs/ux/UX_ROADMAP.md"
+      "implementation": "complete",
+      "testing": "validated",
+      "readiness": "production"
     },
     {
       "id": "ux.p0-6",
       "area": "console",
       "title": "Dashboard definitions, panel choice, no squeezed cards",
-      "status": "complete",
-      "evidence": "production",
+      "docs": "docs/ux/UX_ROADMAP.md",
       "release": "0.101",
-      "docs": "docs/ux/UX_ROADMAP.md"
+      "implementation": "complete",
+      "testing": "validated",
+      "readiness": "production"
     },
     {
       "id": "ux.p0-7",
       "area": "console",
       "title": "Navigation and labelling defects",
-      "status": "complete",
-      "evidence": "production",
+      "docs": "docs/ux/UX_ROADMAP.md",
       "release": "0.101",
-      "docs": "docs/ux/UX_ROADMAP.md"
+      "implementation": "complete",
+      "testing": "validated",
+      "readiness": "production"
     },
     {
       "id": "ux.p0-8",
       "area": "console",
       "title": "Accessibility baseline in CI",
-      "status": "complete",
-      "evidence": "production",
+      "docs": "docs/ux/UX_ROADMAP.md",
       "release": "0.98",
-      "docs": "docs/ux/UX_ROADMAP.md"
+      "implementation": "complete",
+      "testing": "validated",
+      "readiness": "production"
     },
     {
       "id": "ux.p1-1",
       "area": "console",
       "title": "Terminology: Customer and Device",
-      "status": "complete",
-      "evidence": "production",
+      "docs": "docs/ux/UX_ROADMAP.md",
       "release": "0.87",
-      "docs": "docs/ux/UX_ROADMAP.md"
+      "implementation": "complete",
+      "testing": "validated",
+      "readiness": "production"
     },
     {
       "id": "ux.p1-2",
       "area": "console",
       "title": "Device workspace",
-      "status": "complete",
-      "evidence": "production",
+      "docs": "docs/ux/UX_ROADMAP.md",
       "release": "0.88",
-      "docs": "docs/ux/UX_ROADMAP.md"
+      "implementation": "complete",
+      "testing": "validated",
+      "readiness": "production"
     },
     {
       "id": "ux.p1-3",
       "area": "console",
       "title": "Device list",
-      "status": "complete",
-      "evidence": "production",
+      "docs": "docs/ux/UX_ROADMAP.md",
       "release": "0.89",
-      "docs": "docs/ux/UX_ROADMAP.md"
+      "implementation": "complete",
+      "testing": "validated",
+      "readiness": "production"
     },
     {
       "id": "ux.p1-4",
       "area": "console",
       "title": "Technician workspace modes",
-      "status": "complete",
-      "evidence": "production",
+      "docs": "docs/ux/UX_ROADMAP.md",
       "release": "0.90",
-      "docs": "docs/ux/UX_ROADMAP.md"
+      "implementation": "complete",
+      "testing": "validated",
+      "readiness": "production"
     },
     {
       "id": "ux.p1-5",
       "area": "console",
       "title": "Remote support states",
-      "status": "complete",
-      "evidence": "production",
+      "docs": "docs/ux/UX_ROADMAP.md",
       "release": "0.91",
-      "docs": "docs/ux/UX_ROADMAP.md"
+      "implementation": "complete",
+      "testing": "validated",
+      "readiness": "production"
     },
     {
       "id": "ux.p1-6",
       "area": "console",
       "title": "Alerts answer the eight questions",
-      "status": "complete",
-      "evidence": "production",
+      "docs": "docs/ux/UX_ROADMAP.md",
       "release": "0.92",
-      "docs": "docs/ux/UX_ROADMAP.md"
+      "implementation": "complete",
+      "testing": "validated",
+      "readiness": "production"
     },
     {
       "id": "ux.p1-7",
       "area": "console",
       "title": "Background tools, presented",
-      "status": "complete",
-      "evidence": "production",
+      "docs": "docs/ux/UX_ROADMAP.md",
       "release": "0.93",
-      "docs": "docs/ux/UX_ROADMAP.md"
+      "implementation": "complete",
+      "testing": "validated",
+      "readiness": "production"
     },
     {
       "id": "ux.p1-8",
       "area": "console",
       "title": "Patching, guided",
-      "status": "complete",
-      "evidence": "production",
+      "docs": "docs/ux/UX_ROADMAP.md",
       "release": "0.94",
-      "docs": "docs/ux/UX_ROADMAP.md"
+      "implementation": "complete",
+      "testing": "validated",
+      "readiness": "production"
     },
     {
       "id": "ux.p1-9",
       "area": "console",
       "title": "Software and automation, guided",
-      "status": "complete",
-      "evidence": "production",
+      "docs": "docs/ux/UX_ROADMAP.md",
       "release": "0.95",
-      "docs": "docs/ux/UX_ROADMAP.md"
+      "implementation": "complete",
+      "testing": "validated",
+      "readiness": "production"
     },
     {
       "id": "ux.p1-10",
       "area": "console",
       "title": "Guided setup",
-      "status": "complete",
-      "evidence": "production",
+      "docs": "docs/ux/UX_ROADMAP.md",
       "release": "0.97",
-      "docs": "docs/ux/UX_ROADMAP.md"
+      "implementation": "complete",
+      "testing": "validated",
+      "readiness": "production"
     },
     {
       "id": "ux.p1-11",
       "area": "console",
       "title": "Customer onboarding checklist",
-      "status": "complete",
-      "evidence": "production",
       "docs": "docs/ux/UX_ROADMAP.md",
-      "release": "0.104"
+      "release": "0.104",
+      "implementation": "complete",
+      "testing": "validated",
+      "readiness": "production"
     },
     {
       "id": "ux.p1-12",
       "area": "console",
       "title": "PSA workflows in the console",
-      "status": "blocked",
-      "evidence": "none",
-      "blockedBy": "Clientst0r contract revisions 3 to 6 are not agreed (INTEGRATION_COORDINATION.md).",
-      "docs": "docs/ux/UX_ROADMAP.md"
+      "docs": "docs/ux/UX_ROADMAP.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "blockedBy": "Clientst0r contract revisions 3 to 6 are not agreed (INTEGRATION_COORDINATION.md)."
     },
     {
       "id": "ux.p1-13",
       "area": "console",
       "title": "Security centre",
-      "status": "complete",
-      "evidence": "production",
       "docs": "docs/ux/UX_ROADMAP.md",
-      "release": "0.105"
+      "release": "0.105",
+      "implementation": "complete",
+      "testing": "validated",
+      "readiness": "production"
     },
     {
       "id": "ux.p1-14",
       "area": "console",
       "title": "Templates and presets",
-      "status": "planned",
-      "evidence": "none",
-      "docs": "docs/ux/UX_ROADMAP.md"
+      "docs": "docs/ux/UX_ROADMAP.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none"
     },
     {
       "id": "ux.p1-15",
       "area": "console",
       "title": "Reports: endpoint health preset",
-      "status": "complete",
-      "evidence": "production",
       "docs": "docs/ux/UX_ROADMAP.md",
-      "release": "0.106"
+      "release": "0.106",
+      "implementation": "complete",
+      "testing": "validated",
+      "readiness": "production"
     },
     {
       "id": "ux.p1-16",
       "area": "console",
       "title": "Console performance (background polling, 5,000 devices)",
-      "status": "planned",
-      "evidence": "none",
-      "docs": "docs/ux/UX_ROADMAP.md"
+      "docs": "docs/ux/UX_ROADMAP.md",
+      "implementation": "early",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Background polling pauses in a hidden tab since 0.87 (F-9); duplicate requests (F-20), one shared task poll and the 1,200 / 5,000-device measurement remain."
     },
     {
       "id": "ux.p1-17",
       "area": "console",
       "title": "Accessibility, full keyboard and screen-reader pass",
-      "status": "planned",
-      "evidence": "none",
-      "docs": "docs/ux/UX_ROADMAP.md"
+      "docs": "docs/ux/UX_ROADMAP.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none"
     },
     {
       "id": "ux.p1-18",
       "area": "console",
       "title": "Screenshot gallery and walkthrough regenerated",
-      "status": "planned",
-      "evidence": "none",
-      "docs": "docs/ux/UX_ROADMAP.md"
+      "docs": "docs/ux/UX_ROADMAP.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none"
     },
     {
       "id": "ux.p2",
       "area": "console",
       "title": "P2: the remaining UX directive items",
-      "status": "planned",
-      "evidence": "none",
-      "docs": "docs/ux/UX_ROADMAP.md"
+      "docs": "docs/ux/UX_ROADMAP.md",
+      "scope": "future",
+      "scopeReason": "The UX directive's P2 tier, after P1.",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none"
     },
     {
       "id": "console.roadmap-reconcile",
       "area": "console",
       "title": "Roadmap reconciliation and development statistics checked on every push",
-      "status": "awaiting_verification",
-      "evidence": "unit",
-      "note": "roadmap-reconcile.mjs and its unit test pass locally; complete once CI has reconciled a push on main.",
+      "docs": "AGENTS.md",
       "release": "0.106.1",
-      "docs": "AGENTS.md"
+      "implementation": "complete",
+      "testing": "validated",
+      "readiness": "production",
+      "tests": [
+        "scripts/unit-roadmap-reconcile.mjs"
+      ],
+      "note": "Runs in the required check job; reconciled the push that merged it (#234) on main."
     }
   ]
 }
