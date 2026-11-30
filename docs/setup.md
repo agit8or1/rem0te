@@ -149,6 +149,35 @@ The seed creates a Platform Admin — the Rem0te operator. Everything else hangs
 
 See [access-control.md](access-control.md) for the three-level model and the permission list.
 
+### Onboarding checklist (0.104)
+
+A new customer's **Overview** opens with *Getting this customer started*, a
+checklist of six steps. Each step's state is decided by the server from what
+it finds for that customer, never ticked by hand:
+
+| Step | Done when | Where it is done |
+|---|---|---|
+| Customer created | Always: the customer exists. | — |
+| Add a site *(optional)* | The customer has an active site. | The customer's **Sites** tab |
+| Group devices *(optional)* | The customer has a device group. | **Devices**, filtered to the customer → *Save filters as a rule group* |
+| Create a deployment key | A deployment key was ever made for the customer (a used-up, expired or revoked one still counts), or devices already joined another way. | **Deploy devices** (Platform Admin) |
+| First device joins | A device is enrolled in the customer. | The customer's **Downloads** tab, or a deployment key |
+| First inventory | A device has completed an inventory pass. A device that joined but has not reported yet is *Waiting*, never done. | — |
+
+- **Nothing is assumed.** Without *View computers* the three device steps
+  read *Not visible to you*, and a Business User counts only the devices
+  they can see.
+- **Skip, put away, start again.** A Platform Admin or the customer's
+  Business Owner can skip the two optional steps, put the checklist away,
+  or start it again. A skipped step that is in fact done shows as done.
+  Starting again clears skips and shows the checklist; it changes nothing
+  the steps are judged from. Each change is in the audit log as
+  `ONBOARDING_CHANGED`.
+- The **Customers** list shows each customer's progress ("3 of 6 done").
+
+The checklist changes no setting and grants nothing: each step links to the
+page that does the work, which keeps its own permissions and step-ups.
+
 ### Turn on Quick Connect (optional)
 
 Quick Connect ships **off**. To enable temporary support sessions for machines that are not managed

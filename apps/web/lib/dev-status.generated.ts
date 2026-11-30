@@ -5,21 +5,21 @@ export const DEV_STATUSES = ["complete","operational","awaiting_verification","i
 export type DevStatus = (typeof DEV_STATUSES)[number];
 export const DEV_STATUS_LABEL: Record<DevStatus, string> = {"complete":"Complete","operational":"Operational","awaiting_verification":"Awaiting verification","in_progress":"In progress","partial":"Partial","blocked":"Blocked","planned":"Planned","deferred":"Deferred"};
 export const DEV_STATUS = {
-  "version": "0.103.0",
+  "version": "0.104.0",
   "asOf": "2026-11-30",
   "overall": {
-    "complete": 30,
+    "complete": 31,
     "total": 84,
-    "percent": 35
+    "percent": 36
   },
   "counts": {
-    "complete": 30,
+    "complete": 31,
     "operational": 2,
     "awaiting_verification": 18,
     "in_progress": 0,
     "partial": 14,
     "blocked": 4,
-    "planned": 14,
+    "planned": 13,
     "deferred": 2
   },
   "platforms": [
@@ -112,9 +112,9 @@ export const DEV_STATUS = {
     {
       "id": "console",
       "title": "Console and UX",
-      "complete": 17,
+      "complete": 18,
       "total": 27,
-      "percent": 62
+      "percent": 66
     }
   ]
 } as const;

@@ -1,8 +1,8 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { useParams } from 'next/navigation';
+import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import {
   adoptionApi, businessesApi, endpointsApi, sitesApi,
@@ -24,12 +24,22 @@ import { Download, Plus, X, Zap } from 'lucide-react';
 import { AgentAutoUpdateCard } from '@/components/businesses/agent-auto-update-card';
 import { BusinessRestartWindowCard } from '@/components/restart-windows/restart-window-card';
 import { CustomerBar } from '@/components/layout/record-bar';
+import { OnboardingCard } from '@/components/businesses/onboarding-card';
+
+// 0.104: ?tab= opens a tab, so the onboarding checklist can link to Sites and Downloads.
+const TABS = ['overview', 'computers', 'people', 'downloads', 'sites'] as const;
 
 export default function BusinessDetailPage() {
   const { id } = useParams<{ id: string }>();
   const { toast } = useToast();
   const qc = useQueryClient();
   const { isPlatformAdmin, can } = usePermissions();
+  const router = useRouter();
+  const search = useSearchParams();
+  const asked = search.get('tab');
+  const [tab, setTab] = useState<string>((TABS as readonly string[]).includes(asked ?? '') ? (asked as string) : 'overview');
+  useEffect(() => { if (asked && (TABS as readonly string[]).includes(asked)) setTab(asked); }, [asked]);
+  const pickTab = (t: string) => { setTab(t); router.replace(t === 'overview' ? `/businesses/${id}` : `/businesses/${id}?tab=${t}`, { scroll: false }); };
 
   const { data: business, isLoading } = useQuery({
     queryKey: ['business', id],
@@ -114,7 +124,7 @@ export default function BusinessDetailPage() {
       </PageHeader>
       <CustomerBar id={b.id as string} name={b.name as string} />
 
-      <Tabs defaultValue="overview">
+      <Tabs value={tab} onValueChange={pickTab}>
         <TabsList>
           <TabsTrigger value="overview">Overview</TabsTrigger>
           <TabsTrigger value="computers">Devices ({endpointList.length})</TabsTrigger>
@@ -124,6 +134,8 @@ export default function BusinessDetailPage() {
         </TabsList>
 
         <TabsContent value="overview" className="mt-4 space-y-4">
+          <OnboardingCard businessId={id} />
+
           <Card>
             <CardHeader><CardTitle className="text-sm">Details</CardTitle></CardHeader>
             <CardContent className="space-y-3 text-sm">

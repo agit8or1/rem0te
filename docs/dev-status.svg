@@ -1,21 +1,21 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="880" height="460" viewBox="0 0 880 460" role="img" aria-labelledby="title desc">
-<title id="title">Rem0te development status</title><desc id="desc">Rem0te 0.103.0: 35% complete, 30 of 84 roadmap items verified complete. Complete 30, Operational 2, Awaiting verification 18, In progress 0, Partial 14, Blocked 4, Planned 14, Deferred 2. Windows agent 18 of 27, Linux agent 0 of 13, macOS agent 0 of 13.</desc>
+<title id="title">Rem0te development status</title><desc id="desc">Rem0te 0.104.0: 36% complete, 31 of 84 roadmap items verified complete. Complete 31, Operational 2, Awaiting verification 18, In progress 0, Partial 14, Blocked 4, Planned 13, Deferred 2. Windows agent 18 of 27, Linux agent 0 of 13, macOS agent 0 of 13.</desc>
 <style>text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}.bg{fill:#FFFFFF;stroke:#D8E0EA}.t{fill:#172033}.m{fill:#5B6B82}.k{fill:#EEF2F7}.s-complete{fill:#16A34A}.s-operational{fill:#0D9488}.s-awaiting_verification{fill:#7C3AED}.s-in_progress{fill:#0284C7}.s-partial{fill:#D97706}.s-blocked{fill:#DC2626}.s-planned{fill:#8A9BB0}.s-deferred{fill:#D8E0EA}@media (prefers-color-scheme:dark){.bg{fill:#152033;stroke:#2A3A52}.t{fill:#E2E8F0}.m{fill:#94A3B8}.k{fill:#1C2A40}.s-complete{fill:#4ADE80}.s-operational{fill:#2DD4BF}.s-awaiting_verification{fill:#A78BFA}.s-in_progress{fill:#38BDF8}.s-partial{fill:#FBBF24}.s-blocked{fill:#F87171}.s-planned{fill:#56677F}.s-deferred{fill:#2A3A52}}</style>
 <rect class="bg" x="0.5" y="0.5" width="879" height="459" rx="8"/>
 <text class="t" x="24" y="38" font-size="18" font-weight="600">Development status</text>
-<text class="m" x="856" y="38" font-size="13" text-anchor="end">v0.103.0 · roadmap as of 2026-11-30</text>
-<text class="t" x="24" y="78" font-size="30" font-weight="700">35%</text>
-<text class="m" x="102" y="76" font-size="14">30 of 84 roadmap items verified complete</text>
+<text class="m" x="856" y="38" font-size="13" text-anchor="end">v0.104.0 · roadmap as of 2026-11-30</text>
+<text class="t" x="24" y="78" font-size="30" font-weight="700">36%</text>
+<text class="m" x="102" y="76" font-size="14">31 of 84 roadmap items verified complete</text>
 <rect class="k" x="24" y="94" width="832" height="14" rx="3"/>
-<rect class="s-complete" x="24" y="94" width="297.1" height="14"><title>Complete: 30</title></rect>
-<rect class="s-operational" x="321.1" y="94" width="19.8" height="14"><title>Operational: 2</title></rect>
-<rect class="s-awaiting_verification" x="340.9" y="94" width="178.3" height="14"><title>Awaiting verification: 18</title></rect>
-<rect class="s-partial" x="519.2" y="94" width="138.7" height="14"><title>Partial: 14</title></rect>
-<rect class="s-blocked" x="657.9" y="94" width="39.6" height="14"><title>Blocked: 4</title></rect>
-<rect class="s-planned" x="697.5" y="94" width="138.7" height="14"><title>Planned: 14</title></rect>
+<rect class="s-complete" x="24" y="94" width="307" height="14"><title>Complete: 31</title></rect>
+<rect class="s-operational" x="331" y="94" width="19.8" height="14"><title>Operational: 2</title></rect>
+<rect class="s-awaiting_verification" x="350.8" y="94" width="178.3" height="14"><title>Awaiting verification: 18</title></rect>
+<rect class="s-partial" x="529.1" y="94" width="138.7" height="14"><title>Partial: 14</title></rect>
+<rect class="s-blocked" x="667.8" y="94" width="39.6" height="14"><title>Blocked: 4</title></rect>
+<rect class="s-planned" x="707.4" y="94" width="128.8" height="14"><title>Planned: 13</title></rect>
 <rect class="s-deferred" x="836.2" y="94" width="19.8" height="14"><title>Deferred: 2</title></rect>
 <rect class="s-complete" x="24" y="120" width="10" height="10" rx="2"/>
-<text class="t" x="40" y="130" font-size="13">Complete <tspan font-weight="600">30</tspan></text>
+<text class="t" x="40" y="130" font-size="13">Complete <tspan font-weight="600">31</tspan></text>
 <rect class="s-operational" x="232" y="120" width="10" height="10" rx="2"/>
 <text class="t" x="248" y="130" font-size="13">Operational <tspan font-weight="600">2</tspan></text>
 <rect class="s-awaiting_verification" x="440" y="120" width="10" height="10" rx="2"/>
@@ -27,7 +27,7 @@
 <rect class="s-blocked" x="232" y="142" width="10" height="10" rx="2"/>
 <text class="t" x="248" y="152" font-size="13">Blocked <tspan font-weight="600">4</tspan></text>
 <rect class="s-planned" x="440" y="142" width="10" height="10" rx="2"/>
-<text class="t" x="456" y="152" font-size="13">Planned <tspan font-weight="600">14</tspan></text>
+<text class="t" x="456" y="152" font-size="13">Planned <tspan font-weight="600">13</tspan></text>
 <rect class="s-deferred" x="648" y="142" width="10" height="10" rx="2"/>
 <text class="t" x="664" y="152" font-size="13">Deferred <tspan font-weight="600">2</tspan></text>
 <text class="m" x="24" y="192" font-size="12" font-weight="600" letter-spacing="0.5">PLATFORMS (ITEM × PLATFORM)</text>
@@ -78,7 +78,7 @@
 <text class="m" x="856" y="392" font-size="12" text-anchor="end">1/4 · 25%</text>
 <text class="t" x="456" y="414" font-size="13">Console and UX</text>
 <rect class="k" x="646" y="405" width="118" height="8" rx="2"/>
-<rect class="s-complete" x="646" y="405" width="74.3" height="8" rx="2"/>
-<text class="m" x="856" y="414" font-size="12" text-anchor="end">17/27 · 62%</text>
+<rect class="s-complete" x="646" y="405" width="78.7" height="8" rx="2"/>
+<text class="m" x="856" y="414" font-size="12" text-anchor="end">18/27 · 66%</text>
 <text class="m" x="24" y="440" font-size="12">Complete means verified in production or a lab run on a real machine. An item is complete only on every platform it names.</text>
 </svg>

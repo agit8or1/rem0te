@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import Link from 'next/link';
-import { businessesApi } from '@/lib/api-client';
+import { businessesApi, onboardingApi } from '@/lib/api-client';
 import { PageHeader } from '@/components/common/page-header';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -40,6 +40,9 @@ export default function BusinessesPage() {
     queryFn: () =>
       businessesApi.list(search ? { search } : undefined).then((r) => r.data?.data ?? []),
   });
+
+  // 0.104 (UX P1-11): each customer's onboarding progress, from the server.
+  const { data: onboarding } = useQuery({ queryKey: ['onboarding-list'], queryFn: () => onboardingApi.list() });
 
   const createMutation = useMutation({
     mutationFn: () =>
@@ -106,13 +109,14 @@ export default function BusinessesPage() {
                 <th className="text-left px-4 py-3 font-medium">Devices</th>
                 <th className="text-left px-4 py-3 font-medium">People</th>
                 <th className="text-left px-4 py-3 font-medium">Status</th>
+                <th className="text-left px-4 py-3 font-medium">Onboarding</th>
                 <th className="text-left px-4 py-3 font-medium">Created</th>
               </tr>
             </thead>
             <tbody className="divide-y">
               {businesses.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="text-center py-8 text-muted-foreground">
+                  <td colSpan={8} className="text-center py-8 text-muted-foreground">
                     No customers found.
                   </td>
                 </tr>
@@ -136,6 +140,13 @@ export default function BusinessesPage() {
                       <Badge variant={b.isActive ? 'default' : 'secondary'}>
                         {b.isActive ? 'Active' : 'Disabled'}
                       </Badge>
+                    </td>
+                    <td className="px-4 py-3 text-muted-foreground text-xs" data-testid={`onboarding-summary-${b.id}`}>
+                      {onboarding?.[b.id]
+                        ? onboarding[b.id].complete
+                          ? 'Complete'
+                          : <Link href={`/businesses/${b.id}`} className="hover:underline">{onboarding[b.id].done} of {onboarding[b.id].total} done</Link>
+                        : '—'}
                     </td>
                     <td className="px-4 py-3 text-muted-foreground text-xs">
                       {formatDate(b.createdAt)}

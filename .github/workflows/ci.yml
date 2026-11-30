@@ -549,6 +549,11 @@ jobs:
       - name: Integration status and capabilities cache (unit)
         run: node apps/api/scripts/unit-integration-status.mjs
 
+      # Customer onboarding checklist (0.104, UX P1-11): the pure step rules,
+      # 0109's CHECK, and the scope and single-writer rules around them.
+      - name: Onboarding checklist (unit)
+        run: node apps/api/scripts/unit-onboarding.mjs
+
       # Ask AI and PSA tickets (0.48): the redactor on realistic Windows
       # events, each provider's request shape, the typed-URL rule, field
       # encryption, the ticket draft and the webhook HMAC.

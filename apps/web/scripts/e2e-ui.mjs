@@ -4262,6 +4262,56 @@ async function designShowcaseUi(page, f, vp, label) {
   await cleanCheck(page, `${label} design system`);
 }
 
+/**
+ * 0.104 (UX P1-11): the customer onboarding checklist. Every state is the
+ * server's and reads as a word; an optional step to do can be skipped and
+ * brought back, and that is the only write; ?tab= opens the tab a step links
+ * to; the customers list shows each customer's progress.
+ */
+async function onboardingUi(page, f, vp, label) {
+  const writes = [];
+  const onReq = (r) => { if (r.method() !== 'GET' && /\/api\/v1\//.test(r.url())) writes.push(`${r.method()} ${new URL(r.url()).pathname}`); };
+  page.on('request', onReq);
+  const card = page.locator('[data-testid="onboarding-card"]');
+  await go(page, `/businesses/${f.A.id}`);
+  await card.waitFor({ timeout: 20_000 }).catch(() => {});
+  check(await card.isVisible().catch(() => false), `${label}: the customer's Overview opens with its onboarding checklist`);
+  const rows = await page.locator('[data-testid^="onboarding-step-"]').evaluateAll((els) => els.map((e) => [e.getAttribute('data-testid'), e.getAttribute('data-state'), e.querySelector('[data-tone]')?.textContent ?? '']));
+  const WORD = { done: 'Done', todo: 'To do', waiting: 'Waiting', skipped: 'Skipped', unknown: 'Not visible to you' };
+  check(rows.length === 6 && rows[0][0] === 'onboarding-step-customer' && rows[0][1] === 'done', `${label}: six steps, the customer done`, JSON.stringify(rows));
+  check(rows.every(([, st, word]) => WORD[st] === word), `${label}: every step's state reads as its word`, JSON.stringify(rows.map((r) => r.slice(1))));
+  const optional = rows.find(([id, st]) => /-(site|groups)$/.test(id) && st === 'todo');
+  if (optional) {
+    const id = optional[0].replace('onboarding-step-', '');
+    const stateOf = () => page.locator(`[data-testid="onboarding-step-${id}"]`).getAttribute('data-state').catch(() => '');
+    await page.locator(`[data-testid="onboarding-skip-${id}"]`).click().catch(() => {});
+    await page.waitForFunction((x) => document.querySelector(`[data-testid="onboarding-step-${x}"]`)?.getAttribute('data-state') === 'skipped', id, { timeout: 10_000 }).catch(() => {});
+    check(await stateOf() === 'skipped', `${label}: an optional step to do can be skipped`, await stateOf());
+    await page.locator(`[data-testid="onboarding-resume-${id}"]`).click().catch(() => {});
+    await page.waitForFunction((x) => document.querySelector(`[data-testid="onboarding-step-${x}"]`)?.getAttribute('data-state') === 'todo', id, { timeout: 10_000 }).catch(() => {});
+    check(await stateOf() === 'todo', `${label}: and brought back`, await stateOf());
+  }
+  check(await page.locator('[data-testid="onboarding-skip-way_in"], [data-testid="onboarding-skip-first_device"]').count() === 0, `${label}: a required step offers no Skip`);
+  if (vp === 'phone') await noSideScroll(page, `${label} onboarding checklist`);
+  page.off('request', onReq);
+  check(writes.every((w) => /^PUT \/api\/v1\/onboarding\/[^/]+\/steps\/(site|groups)\/skipped$/.test(w)) && writes.length === (optional ? 2 : 0),
+    `${label}: the checklist's only writes are its own skip and resume`, writes.join(', '));
+
+  await go(page, `/businesses/${f.A.id}?tab=sites`);
+  const sitesTab = page.getByRole('tab', { name: /^Sites/ });
+  await sitesTab.waitFor({ timeout: 15_000 }).catch(() => {});
+  check(await sitesTab.getAttribute('aria-selected').catch(() => '') === 'true', `${label}: ?tab=sites opens the Sites tab (where the site step links)`);
+  await go(page, `/businesses/${f.A.id}?tab=nonsense`);
+  const overviewTab = page.getByRole('tab', { name: 'Overview' });
+  await overviewTab.waitFor({ timeout: 15_000 }).catch(() => {});
+  check(await overviewTab.getAttribute('aria-selected').catch(() => '') === 'true', `${label}: an unknown tab falls back to Overview`);
+
+  await go(page, '/businesses');
+  const cell = page.locator(`[data-testid="onboarding-summary-${f.A.id}"]`);
+  await cell.waitFor({ timeout: 15_000 }).catch(() => {});
+  check(/^(Complete|\d of \d done)$/.test((await cell.innerText().catch(() => '')).trim()), `${label}: the customers list shows its onboarding progress`, await cell.innerText().catch(() => ''));
+}
+
 async function guidedSetupUi(page, f, vp, label) {
   const writes = [];
   const onReq = (r) => { if (r.method() !== 'GET' && /\/api\/v1\/(setup|platform|tenants|admin|email|psa|ai|monitoring|users|businesses)\b/.test(r.url())) writes.push(`${r.method()} ${new URL(r.url()).pathname}`); };
@@ -4338,6 +4388,7 @@ async function coverage035(page, f, vp, label) {
   await softwareCatalog(page, f, vp, label);
   await automationGuideUi(page, f, vp, label);
   await guidedSetupUi(page, f, vp, label);
+  await onboardingUi(page, f, vp, label);
   await designShowcaseUi(page, f, vp, label);
   await emailSettings(page, f, vp, label);
   await scheduledReports(page, f, vp, label);
