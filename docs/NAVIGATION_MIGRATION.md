@@ -85,6 +85,7 @@ menu or the palette, and the *Now* column must name the group it is in.
 | System status | Settings | `/admin/status` | Administration → System status |
 | Guided setup (0.96) | New | `/setup` | Administration → Guided setup |
 | Design system (0.99) | New | `/admin/ux` | Ctrl+K → Design system (Platform Admin) |
+| Security centre (0.105) | New | `/security` | Security → Security centre (Platform Admin) |
 | Updates | Settings | `/about` | Administration → Updates (others: profile menu → About) |
 | Security features | Settings → Security tab | `/settings/security/features` | Security → Security features (Advanced; a tab of Containment) |
 | Technician access | Settings → Security tab | `/settings/security/technician-access` | Security → Technician access (Advanced; a tab of Containment) |

@@ -160,6 +160,8 @@ export const NAV: NavSection[] = [
   {
     id: 'security', label: 'Security', icon: Shield, kind: 'group',
     items: [
+      // 0.105 (P1-13): one page over the reads below; it changes nothing.
+      { href: '/security', label: 'Security centre', icon: ShieldCheck, show: (c) => c.isPlatformAdmin, tier: S, hub: 'security', keywords: 'overview mfa audit signer certificates signed agent posture' },
       { href: '/settings/security/containment', label: 'Containment', icon: ShieldAlert, show: (c) => c.isBusinessOwner || c.canManageTechnicians, tier: S, hub: 'security', keywords: 'pause incident stop' },
       { href: '/audit', label: 'Audit log', icon: ScrollText, show: (c) => c.can(CAP.AUDIT_VIEW), tier: S, hub: 'security', keywords: 'activity history events log' },
       // F-13: "Security" was three places; this one is the host.

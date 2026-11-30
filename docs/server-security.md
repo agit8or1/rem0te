@@ -9,6 +9,34 @@ route answers 403 to anyone who is not a Platform Admin.
 It was rewritten in 0.74. The page before it showed failures as healthy, so if you
 remember it, read [What changed in 0.74](#what-changed-in-074) first.
 
+## Security centre (0.105)
+
+**Security → Security centre** (`/security`, Platform Admins) puts this
+server's protections on one page. It reads five pages' existing data — this
+page's posture, Audit integrity, Containment, Full agent and Remote readiness —
+and changes nothing; each section links to the page that does.
+
+It keeps two kinds of protection apart:
+
+| Enforced by this server | Enforced on each device |
+|---|---|
+| Sign-in protection (MFA, lockout) | Signed agent coverage |
+| Audit log integrity and its export | Signed agent releases |
+| Containment pauses (portal) | Signed pauses, checked by the agent |
+| The approval signer | Managed Secure Access readiness |
+| Certificates and HTTPS | |
+
+The server side holds for every device, whatever agent it runs. The device
+side holds even if this server were wrong, but only on devices running the
+signed agent, which is why coverage is the first thing it shows.
+
+- A read that fails leaves only its own sections *Unknown*, which is never
+  counted as a pass.
+- An accepted risk stays *Failing* or *Needs attention* and says it was
+  accepted.
+- Managed Secure Access readiness is always *For information*. With grants
+  off it says nothing is enforced on any device.
+
 ## The rule: unknown is never OK
 
 Every check ends in one of four states:

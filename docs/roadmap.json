@@ -983,9 +983,10 @@
       "id": "ux.p1-13",
       "area": "console",
       "title": "Security centre",
-      "status": "planned",
-      "evidence": "none",
-      "docs": "docs/ux/UX_ROADMAP.md"
+      "status": "complete",
+      "evidence": "production",
+      "docs": "docs/ux/UX_ROADMAP.md",
+      "release": "0.105"
     },
     {
       "id": "ux.p1-14",
