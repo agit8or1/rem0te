@@ -67,13 +67,13 @@ function SwatchRow({ s, vals }: { s: Swatch; vals: Record<string, string> }) {
   const ok = r === null || need === null ? null : r >= need;
   const style = s.kind === 'text' ? { color: `hsl(var(--${s.name}))` } : { background: `hsl(var(--${s.name}))` };
   return (
-    <li className="flex items-center gap-3 text-sm" data-testid={`ux-swatch-${s.name}`}>
+    <li className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm" data-testid={`ux-swatch-${s.name}`}>
       {s.kind === 'text'
         ? <span className="w-10 text-center text-base font-semibold" style={style} aria-hidden="true">Aa</span>
         : <span className="h-8 w-10 shrink-0 rounded border" style={s.kind === 'line' ? { borderColor: `hsl(var(--${s.name}))`, borderWidth: 3 } : style} aria-hidden="true">
             {s.kind === 'fill' && <span className="flex h-full items-center justify-center text-xs font-semibold" style={{ color: `hsl(var(--${s.on}))` }}>Aa</span>}
           </span>}
-      <span className="min-w-0 flex-1">
+      <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
         <span className="font-medium">{s.label}</span>{' '}
         <code className="text-xs text-muted-foreground">--{s.name}</code>
       </span>
@@ -105,7 +105,7 @@ export default function DesignShowcasePage() {
   }
 
   return (
-    <div className="space-y-6 p-6" data-density={density} data-testid="ux-showcase">
+    <div className="min-w-0 space-y-6 p-4 sm:p-6" data-density={density} data-testid="ux-showcase">
       <PageHeader
         title="Design system"
         description="Every colour, status and shared component, as they render in the theme and density that are on. Fixture text only: nothing here reads or changes anything on the server."
