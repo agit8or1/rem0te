@@ -1036,6 +1036,16 @@
       "status": "planned",
       "evidence": "none",
       "docs": "docs/ux/UX_ROADMAP.md"
+    },
+    {
+      "id": "console.roadmap-reconcile",
+      "area": "console",
+      "title": "Roadmap reconciliation and development statistics checked on every push",
+      "status": "awaiting_verification",
+      "evidence": "unit",
+      "note": "roadmap-reconcile.mjs and its unit test pass locally; complete once CI has reconciled a push on main.",
+      "release": "0.106.1",
+      "docs": "AGENTS.md"
     }
   ]
 }

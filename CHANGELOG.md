@@ -5,6 +5,44 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.106.1] — 2026-11-30 · *Meridian*
+
+A permanent development rule, at the owner's direction: every push is
+reconciled against `docs/roadmap.json`, and CI refuses one that is not.
+`dev-status.mjs --check` already refused an inflated status and stale
+generated files. It could not see what a push *removed*. Deleting an
+unfinished item from the roadmap raised the percentage without finishing
+anything, a completed item could be lowered silently, and nothing tied a
+release to the items it moved.
+
+### Added
+
+- **`scripts/roadmap-reconcile.mjs`** compares the roadmap with the commit a
+  push builds on (`--base`; locally, `origin/main`'s merge base):
+  - **an item is never removed**: work no longer pursued is `deferred` with
+    a reason, and stays in the total;
+  - **completed work is not quietly undone**: an item, or a platform of one,
+    that was complete or operational and goes lower needs a `reopened`
+    reason;
+  - **every move is named**: from this release each changelog section has a
+    `Roadmap:` line naming the item ids it added or moved, or `Roadmap: no
+    item moved`. Every added or moved item must be named, and every named id
+    must exist.
+- **CI runs it on every push and pull request**, in the required `check` job
+  (after the development status check) and in the development status
+  workflow. Both check out full history to read the base. The report goes
+  to the job summary.
+- **`unit-roadmap-reconcile.mjs`** (29 checks, in CI).
+- **`AGENTS.md`**, which repeats the rule for agents that do not read
+  `CLAUDE.md`. `CLAUDE.md`'s roadmap section is now the permanent rule:
+  reconcile, move statuses honestly, name the moves, regenerate, check,
+  then push.
+
+Roadmap: `console.roadmap-reconcile` (new, awaiting verification until CI
+has reconciled a push on `main`).
+
+---
+
 ## [0.106.0] — 2026-11-30 · *Meridian*
 
 An endpoint health report, titled *Device health* as the console names devices (UX P1-15; directive §23). Benchmark B10, "generate

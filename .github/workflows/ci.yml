@@ -21,6 +21,9 @@ jobs:
 
     steps:
       - uses: actions/checkout@v7
+        with:
+          # The roadmap reconciliation reads docs/roadmap.json at the base.
+          fetch-depth: 0
 
       # No `version:` here on purpose. The pnpm version is declared once, by
       # `packageManager` in package.json, and action-setup reads it from there.
@@ -51,6 +54,15 @@ jobs:
       # console figures are what it gives. A status changes with its work.
       - name: Development status
         run: node scripts/unit-dev-status.mjs && node scripts/dev-status.mjs --check
+
+      # Roadmap reconciliation (0.106.1, permanent: CLAUDE.md, AGENTS.md).
+      # Against the commit this builds on: no item removed, completed work
+      # reopened only with a reason, every item added or moved named in the
+      # changelog's Roadmap line. The report is in the job summary.
+      - name: Roadmap reconciliation
+        run: |
+          node scripts/unit-roadmap-reconcile.mjs
+          node scripts/roadmap-reconcile.mjs --base "${{ github.event.pull_request.base.sha || github.event.before }}"
 
       # Design tokens (0.99, UX P0-2): globals.css agrees with
       # docs/ux/design-tokens.json in both themes, and the counts the
