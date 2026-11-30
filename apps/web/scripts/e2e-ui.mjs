@@ -4269,11 +4269,16 @@ async function designShowcaseUi(page, f, vp, label) {
  * to; the customers list shows each customer's progress.
  */
 async function onboardingUi(page, f, vp, label) {
+  // A customer of its own with nothing set up, so the optional steps are to do.
+  const fresh = await prisma.customer.create({ data: { tenantId: f.tenant.id, name: `${TAG} Onboarding ${vp}` } });
+  created.businesses.push(fresh.id);
   const writes = [];
-  const onReq = (r) => { if (r.method() !== 'GET' && /\/api\/v1\//.test(r.url())) writes.push(`${r.method()} ${new URL(r.url()).pathname}`); };
+  // Opening a customer records it in "recently opened" (0.87); that is the
+  // navigation's write, not the checklist's.
+  const onReq = (r) => { if (r.method() !== 'GET' && /\/api\/v1\//.test(r.url()) && !/\/api\/v1\/me\/navigation\/recent$/.test(new URL(r.url()).pathname)) writes.push(`${r.method()} ${new URL(r.url()).pathname}`); };
   page.on('request', onReq);
   const card = page.locator('[data-testid="onboarding-card"]');
-  await go(page, `/businesses/${f.A.id}`);
+  await go(page, `/businesses/${fresh.id}`);
   await card.waitFor({ timeout: 20_000 }).catch(() => {});
   check(await card.isVisible().catch(() => false), `${label}: the customer's Overview opens with its onboarding checklist`);
   const rows = await page.locator('[data-testid^="onboarding-step-"]').evaluateAll((els) => els.map((e) => [e.getAttribute('data-testid'), e.getAttribute('data-state'), e.querySelector('[data-tone]')?.textContent ?? '']));
@@ -4281,6 +4286,7 @@ async function onboardingUi(page, f, vp, label) {
   check(rows.length === 6 && rows[0][0] === 'onboarding-step-customer' && rows[0][1] === 'done', `${label}: six steps, the customer done`, JSON.stringify(rows));
   check(rows.every(([, st, word]) => WORD[st] === word), `${label}: every step's state reads as its word`, JSON.stringify(rows.map((r) => r.slice(1))));
   const optional = rows.find(([id, st]) => /-(site|groups)$/.test(id) && st === 'todo');
+  check(!!optional, `${label}: a customer with nothing set up has its optional steps to do`, JSON.stringify(rows.map((r) => r.slice(0, 2))));
   if (optional) {
     const id = optional[0].replace('onboarding-step-', '');
     const stateOf = () => page.locator(`[data-testid="onboarding-step-${id}"]`).getAttribute('data-state').catch(() => '');
@@ -4297,17 +4303,17 @@ async function onboardingUi(page, f, vp, label) {
   check(writes.every((w) => /^PUT \/api\/v1\/onboarding\/[^/]+\/steps\/(site|groups)\/skipped$/.test(w)) && writes.length === (optional ? 2 : 0),
     `${label}: the checklist's only writes are its own skip and resume`, writes.join(', '));
 
-  await go(page, `/businesses/${f.A.id}?tab=sites`);
+  await go(page, `/businesses/${fresh.id}?tab=sites`);
   const sitesTab = page.getByRole('tab', { name: /^Sites/ });
   await sitesTab.waitFor({ timeout: 15_000 }).catch(() => {});
   check(await sitesTab.getAttribute('aria-selected').catch(() => '') === 'true', `${label}: ?tab=sites opens the Sites tab (where the site step links)`);
-  await go(page, `/businesses/${f.A.id}?tab=nonsense`);
+  await go(page, `/businesses/${fresh.id}?tab=nonsense`);
   const overviewTab = page.getByRole('tab', { name: 'Overview' });
   await overviewTab.waitFor({ timeout: 15_000 }).catch(() => {});
   check(await overviewTab.getAttribute('aria-selected').catch(() => '') === 'true', `${label}: an unknown tab falls back to Overview`);
 
   await go(page, '/businesses');
-  const cell = page.locator(`[data-testid="onboarding-summary-${f.A.id}"]`);
+  const cell = page.locator(`[data-testid="onboarding-summary-${fresh.id}"]`);
   await cell.waitFor({ timeout: 15_000 }).catch(() => {});
   check(/^(Complete|\d of \d done)$/.test((await cell.innerText().catch(() => '')).trim()), `${label}: the customers list shows its onboarding progress`, await cell.innerText().catch(() => ''));
 }
