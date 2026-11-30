@@ -3995,7 +3995,7 @@ async function designShowcaseUi(page, f, vp, label) {
   check(!swatches.some((t) => /fails/.test(t)), `${label}: no text pair the showcase measures fails AA`, swatches.filter((t) => /fails/.test(t)).join(' | '));
   check(await page.locator('[data-testid^="ux-status-"]').count() === 6, `${label}: all six statuses, each with a word`);
   const reqs = [];
-  const onReq = (r) => { if (/\/api\/v1\//.test(r.url()) && !/\/navigation\//.test(r.url())) reqs.push(`${r.method()} ${new URL(r.url()).pathname}`); };
+  const onReq = (r) => { if (/\/api\/v1\//.test(r.url()) && !/\/navigation(?:\/|$)/.test(new URL(r.url()).pathname)) reqs.push(`${r.method()} ${new URL(r.url()).pathname}`); };
   page.on('request', onReq);
   const other = before === 'dark' ? 'light' : 'dark';
   await page.locator(`[data-testid="ux-theme-${other}"]`).click();
