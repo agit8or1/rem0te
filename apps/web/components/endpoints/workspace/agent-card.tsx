@@ -47,14 +47,14 @@ function LocalUpgrade({ local, onCopy }: { local: { command: string; stuck: bool
       <summary className="cursor-pointer font-medium text-foreground">{local.stuck ? 'Stopped checking in after its upgrade: fix it on the device' : 'Upgrade on the device itself'}</summary>
       <div className="mt-2 space-y-1.5">
         {local.stuck && (
-          <p className="rounded-md border border-amber-500/40 bg-amber-500/5 p-2" data-testid="agent-local-upgrade-stuck">
+          <p className="rounded-md border border-status-warning-base/40 bg-status-warning-soft p-2" data-testid="agent-local-upgrade-stuck">
             It downloaded the upgrade to the full agent and has not checked in since, so nothing sent from here reaches it.
             Run this once on the device to finish the upgrade. It keeps the device’s enrolment.
           </p>
         )}
         <p>In PowerShell <span className="font-medium">as administrator</span> on the device, paste and run:</p>
         <div className="flex items-start gap-2">
-          <code className="block min-w-0 flex-1 break-all rounded bg-muted px-2 py-1.5 font-mono text-[11px] leading-snug" data-testid="agent-local-upgrade-command">{local.command}</code>
+          <code className="block min-w-0 flex-1 break-all rounded bg-muted px-2 py-1.5 font-mono text-xs leading-snug" data-testid="agent-local-upgrade-command">{local.command}</code>
           <Button size="sm" variant="ghost" className="h-7 px-2" aria-label="Copy the upgrade command" onClick={() => onCopy(local.command)}>
             <Copy className="h-3.5 w-3.5" />
           </Button>
@@ -120,7 +120,7 @@ function AutoUpdateBlock({ u, onCopy, endpointId, canEdit }: { u: AutoUpdateStat
     <div className="border-t pt-3 space-y-1.5 text-xs" data-testid="agent-auto-update" data-state={u.state} data-reason={u.reason}>
       <div className="flex items-center justify-between gap-2">
         <span className="font-medium text-sm">Automatic updates</span>
-        <Badge variant={u.state === 'up_to_date' ? 'secondary' : 'outline'} className={warn ? 'border-amber-500 text-amber-700 dark:text-amber-400' : ''}>
+        <Badge variant={u.state === 'up_to_date' ? 'secondary' : 'outline'} className={warn ? 'border-status-warning-base text-status-warning' : ''}>
           {AUTO_LABEL[u.state]}{u.state === 'failing' ? ` (${u.attempts.made} attempts)` : ''}
         </Badge>
       </div>
@@ -198,13 +198,13 @@ export function AgentCard({ endpointId, canEdit, alerts }: { endpointId: string;
         {isLoading ? <p className="text-muted-foreground">Loading…</p> : isError || !a ? <p className="text-muted-foreground">The agent’s details could not be loaded.</p> : (
           <>
             {silent && (
-              <div className="rounded-md border border-amber-500/40 bg-amber-500/5 p-2 text-xs space-y-0.5" data-testid="agent-silent-alert">
+              <div className="rounded-md border border-status-warning-base/40 bg-status-warning-soft p-2 text-xs space-y-0.5" data-testid="agent-silent-alert">
                 <p><span className="font-medium">Agent silent</span> — <Link className="underline" href={alertHref(silent)}>open alert</Link>, raised {ago(silent.firstSeenAt)}.</p>
                 <p className="text-muted-foreground">Remote control should still work: RustDesk is reachable. Update the agent below, or re-run the installer on the machine.</p>
               </div>
             )}
             {a.dualAgent && (
-              <div className="rounded-md border border-amber-500/40 bg-amber-500/5 p-2 text-xs space-y-1.5" data-testid="agent-dual-warning" role="alert">
+              <div className="rounded-md border border-status-warning-base/40 bg-status-warning-soft p-2 text-xs space-y-1.5" data-testid="agent-dual-warning" role="alert">
                 <p className="font-medium">{a.dualAgent.text}</p>
                 <p className="text-muted-foreground">{a.dualAgent.fix}</p>
                 <div className="flex items-start gap-2">
@@ -227,7 +227,7 @@ export function AgentCard({ endpointId, canEdit, alerts }: { endpointId: string;
             </Row>
             <Row label="Current">
               <span className="inline-flex flex-col items-end gap-0.5">
-                <Badge variant={a.current.state === 'current' ? 'secondary' : 'outline'} className={a.current.state === 'behind' ? 'border-amber-500 text-amber-700 dark:text-amber-400' : ''}>
+                <Badge variant={a.current.state === 'current' ? 'secondary' : 'outline'} className={a.current.state === 'behind' ? 'border-status-warning-base text-status-warning' : ''}>
                   {a.current.state === 'current' ? 'Current' : a.current.state === 'behind' ? 'Behind' : 'Unknown'}
                 </Badge>
                 <span className="text-xs text-muted-foreground">{a.current.text}</span>
@@ -243,7 +243,7 @@ export function AgentCard({ endpointId, canEdit, alerts }: { endpointId: string;
               </Row>
             )}
             {a.reinstall.pending && <Row label="Queued">{a.reinstall.dispatched ? 'Handed to the device; waiting for it to report back' : 'Waiting for the next check-in'}</Row>}
-            {a.updatesPaused && <p className="rounded-md border border-amber-500/40 bg-amber-500/5 p-2 text-xs">{a.updatesPaused}</p>}
+            {a.updatesPaused && <p className="rounded-md border border-status-warning-base/40 bg-status-warning-soft p-2 text-xs">{a.updatesPaused}</p>}
 
             {a.autoUpdate && (
               <AutoUpdateBlock u={a.autoUpdate} onCopy={copy} endpointId={endpointId} canEdit={canEdit} />

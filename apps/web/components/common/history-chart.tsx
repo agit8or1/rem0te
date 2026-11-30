@@ -166,11 +166,11 @@ export function HistoryChart({ s, label, testId }: { s: HistorySeries; label: st
           {[0, 50, 100].map((g) => (
             <g key={g}>
               <line x1={M.left} x2={M.left + iw} y1={y(g)} y2={y(g)} className="stroke-border" strokeWidth="1" />
-              <text x={M.left - 6} y={y(g)} dy="0.32em" textAnchor="end" className="fill-muted-foreground text-[10px] tabular-nums">{g}%</text>
+              <text x={M.left - 6} y={y(g)} dy="0.32em" textAnchor="end" className="fill-muted-foreground text-xs tabular-nums">{g}%</text>
             </g>
           ))}
           {tk.map((k) => (
-            <text key={k.t} x={x(k.t)} y={H - 6} textAnchor="middle" className="fill-muted-foreground text-[10px] tabular-nums">{k.label}</text>
+            <text key={k.t} x={x(k.t)} y={H - 6} textAnchor="middle" className="fill-muted-foreground text-xs tabular-nums">{k.label}</text>
           ))}
           {gaps.map((g, i) => {
             const x0 = Math.max(M.left, x(g.from)), x1 = Math.min(M.left + iw, x(g.to));
@@ -178,7 +178,7 @@ export function HistoryChart({ s, label, testId }: { s: HistorySeries; label: st
             return (
               <g key={i} data-gap="">
                 <rect x={x0} y={M.top} width={x1 - x0} height={ih} fill={`url(#${patternId})`} />
-                {x1 - x0 > 56 && <text x={(x0 + x1) / 2} y={M.top + ih / 2} dy="0.32em" textAnchor="middle" className="fill-muted-foreground text-[10px]">No data</text>}
+                {x1 - x0 > 56 && <text x={(x0 + x1) / 2} y={M.top + ih / 2} dy="0.32em" textAnchor="middle" className="fill-muted-foreground text-xs">No data</text>}
               </g>
             );
           })}
@@ -196,7 +196,7 @@ export function HistoryChart({ s, label, testId }: { s: HistorySeries; label: st
       )}
       {hover && (hv !== null || hover.gap) && (
         <div
-          className="pointer-events-none absolute top-0 z-10 rounded-md border bg-popover px-2 py-1 text-[11px] shadow-sm"
+          className="pointer-events-none absolute top-0 z-10 rounded-md border bg-popover px-2 py-1 text-xs shadow-sm"
           style={{ left: Math.min(Math.max(0, hover.x - 70), W - 150), width: 150 }}
           role="status"
         >

@@ -121,7 +121,7 @@ function Checked({ at, onRefresh, busy }: { at?: string | null; onRefresh?: () =
 
 function Mutation({ m, ok }: { m: { isError: boolean; isSuccess: boolean; error: unknown }; ok?: string }) {
   if (m.isError) return <p className="text-sm text-destructive" role="alert">{apiError(m.error).message}</p>;
-  if (m.isSuccess && ok) return <p className="text-sm text-green-700 dark:text-green-400">{ok}</p>;
+  if (m.isSuccess && ok) return <p className="text-sm text-status-success">{ok}</p>;
   return null;
 }
 
@@ -176,7 +176,7 @@ function OverviewTab() {
                 {summary.counts.fail} need attention · {summary.counts.unknown} unknown · {accCount} accepted · {summary.counts.pass} OK.
                 {' '}The score counts only what could be read ({summary.coverage}% of the checks); unknown is never counted as OK, and an accepted risk is not counted as OK either — it only carries no penalty.
               </p>
-              {summary.failing.critical > 0 && <p className="text-xs font-medium text-red-700 dark:text-red-400">{summary.failing.critical} critical finding{summary.failing.critical === 1 ? '' : 's'}.</p>}
+              {summary.failing.critical > 0 && <p className="text-xs font-medium text-status-critical">{summary.failing.critical} critical finding{summary.failing.critical === 1 ? '' : 's'}.</p>}
             </div>
           </div>
           <Checked at={q.data.generatedAt} onRefresh={() => refresh.mutate()} busy={refresh.isPending} />
@@ -256,7 +256,7 @@ function FindingRow({ f, onAccept }: { f: Finding; onAccept?: () => void }) {
         <p className="text-xs">Run on the server: <code className="rounded bg-muted px-1 py-0.5 font-mono">{MANUAL[f.id]}</code></p>
       )}
       {f.notAcceptableWhy && <p className="text-xs text-muted-foreground break-words" data-testid={`not-acceptable-${f.id}`}><span className="font-medium">Cannot be accepted:</span> {f.notAcceptableWhy}</p>}
-      <div className="flex flex-wrap items-center gap-3 text-[11px] text-muted-foreground">
+      <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
         <span>Read {when(f.checkedAt)}</span>
         {f.link && <Link href={f.link} className="underline">Open the setting</Link>}
         {f.acceptable && onAccept && !f.acceptance && (
@@ -279,7 +279,7 @@ function AcceptedRow({ f, onReopen, busy }: { f: Finding; onReopen: () => void; 
       </div>
       <p className="text-xs break-words"><span className="font-medium">Why:</span> {a.reason}</p>
       <p className="text-xs text-muted-foreground break-words">{f.evidence}</p>
-      <div className="flex flex-wrap items-center gap-3 text-[11px] text-muted-foreground">
+      <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
         <span>Accepted by {a.acceptedBy ?? 'unknown'} on {when(a.acceptedAt)}</span>
         <span>{a.expiresAt ? `Re-opens ${when(a.expiresAt)}` : 'No expiry'} · re-opens if the evidence changes</span>
         <Button size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={onReopen} disabled={busy} data-testid={`reopen-${f.id}`}>Re-open</Button>
@@ -316,7 +316,7 @@ function AcceptDialog({ finding, onClose, onDone }: { finding: Finding | null; o
           <div className="space-y-1">
             <Label htmlFor="accept-reason" className="text-xs">Why this is acceptable (3–300 characters)</Label>
             <Textarea id="accept-reason" maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} data-testid="accept-reason" />
-            <p className="text-[11px] text-muted-foreground">{len}/300</p>
+            <p className="text-xs text-muted-foreground">{len}/300</p>
           </div>
           <div className="space-y-1">
             <Label htmlFor="accept-expiry" className="text-xs">Re-open automatically after</Label>
@@ -383,7 +383,7 @@ function AccessRulesTab() {
       </Card>
 
       <Card data-testid="unenforced-rules">
-        <CardHeader><CardTitle className="flex items-center gap-2 text-sm"><AlertTriangle className="h-4 w-4 text-amber-600" aria-hidden />GeoIP blocking and IP allow / block lists: not enforced</CardTitle></CardHeader>
+        <CardHeader><CardTitle className="flex items-center gap-2 text-sm"><AlertTriangle className="h-4 w-4 text-status-warning" aria-hidden />GeoIP blocking and IP allow / block lists: not enforced</CardTitle></CardHeader>
         <CardContent className="space-y-3 text-sm">
           <p className="text-muted-foreground">
             Earlier versions of this page let you save country blocks and IP lists. Nothing in Rem0te ever read them, so they
@@ -512,7 +512,7 @@ function Fail2banTab() {
           </CardHeader>
           <CardContent className="space-y-3 pt-0">
             {j.error && <p className="text-xs text-muted-foreground break-words">{j.error}</p>}
-            {(j.journalMatches || j.fileList) && <p className="text-[11px] text-muted-foreground break-all">Reads: {j.journalMatches ? `journal ${j.journalMatches}` : j.fileList}</p>}
+            {(j.journalMatches || j.fileList) && <p className="text-xs text-muted-foreground break-all">Reads: {j.journalMatches ? `journal ${j.journalMatches}` : j.fileList}</p>}
             {editing === j.jail && <JailSettings jail={j.jail} onDone={() => void reread()} />}
             <form className="flex flex-col gap-2 sm:flex-row" onSubmit={(e) => { e.preventDefault(); ban.mutate({ jail: j.jail, ip: banIp[j.jail] ?? '' }); }}>
               <Input aria-label={`Address to ban in ${j.jail}`} className="font-mono" placeholder="Address to ban, e.g. 203.0.113.9" value={banIp[j.jail] ?? ''} onChange={(e) => setBanIp((s) => ({ ...s, [j.jail]: e.target.value.trim() }))} />
@@ -708,7 +708,7 @@ function OsUpdatesTab() {
           <CardHeader className="pb-2">
             <CardTitle className="flex items-center gap-2 text-sm">
               {j.running ? <><Loader2 className="h-4 w-4 animate-spin" aria-hidden />Running {j.phase}…</>
-                : j.exitCode === 0 ? <><CheckCircle2 className="h-4 w-4 text-green-600" aria-hidden />Finished {when(j.finishedAt)}</>
+                : j.exitCode === 0 ? <><CheckCircle2 className="h-4 w-4 text-status-success" aria-hidden />Finished {when(j.finishedAt)}</>
                 : <><XCircle className="h-4 w-4 text-destructive" aria-hidden />{j.phase} failed (exit {j.exitCode})</>}
             </CardTitle>
           </CardHeader>

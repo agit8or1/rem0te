@@ -22,8 +22,8 @@
  * which someone should be told before the customer notices.
  */
 function tone(pct: number) {
-  if (pct >= 92) return { bar: 'bg-red-500', text: 'text-red-600', ring: 'stroke-red-500' };
-  if (pct >= 80) return { bar: 'bg-amber-500', text: 'text-amber-600', ring: 'stroke-amber-500' };
+  if (pct >= 92) return { bar: 'bg-status-critical-base', text: 'text-status-critical', ring: 'stroke-status-critical-base' };
+  if (pct >= 80) return { bar: 'bg-status-warning-base', text: 'text-status-warning', ring: 'stroke-status-warning-base' };
   return { bar: 'bg-primary', text: 'text-foreground', ring: 'stroke-primary' };
 }
 
@@ -71,8 +71,8 @@ export function MeterGauge({
       <div className="h-1.5 w-full rounded-full bg-muted overflow-hidden">
         <div className={`h-full rounded-full ${t.bar} transition-all`} style={{ width: `${pct}%` }} />
       </div>
-      {detail && <div className="text-[11px] text-muted-foreground tabular-nums">{detail}</div>}
-      {footnote && <div className="text-[11px] text-muted-foreground/70">{footnote}</div>}
+      {detail && <div className="text-xs text-muted-foreground tabular-nums">{detail}</div>}
+      {footnote && <div className="text-xs text-muted-foreground/70">{footnote}</div>}
     </div>
   );
 }
@@ -126,7 +126,7 @@ export function RadialGauge({
       </div>
       <div className="min-w-0">
         <div className="text-xs font-medium truncate">{label}</div>
-        {sub && <div className="text-[11px] text-muted-foreground truncate tabular-nums">{sub}</div>}
+        {sub && <div className="text-xs text-muted-foreground truncate tabular-nums">{sub}</div>}
       </div>
     </div>
   );
@@ -150,7 +150,7 @@ export function Sparkline({
   height?: number;
 }) {
   if (!values.length) {
-    return <div style={{ height }} className="flex items-center text-[11px] text-muted-foreground">sampling…</div>;
+    return <div style={{ height }} className="flex items-center text-xs text-muted-foreground">sampling…</div>;
   }
   const max = Math.max(...values, 1);
   return (

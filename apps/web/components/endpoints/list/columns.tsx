@@ -125,13 +125,13 @@ export const COLUMNS: ColumnDef[] = [
         <div className="w-[calc(100vw-16.5rem)] min-w-[6.5rem] sm:w-auto sm:min-w-0">
           <span className="flex items-center gap-1">
             <Link href={`/endpoints/${r.id}`} className="font-medium hover:underline [overflow-wrap:anywhere] sm:whitespace-nowrap" data-testid="device-name">{r.name}</Link>
-            {c.favorite?.(r.id) && <Star className="h-3.5 w-3.5 shrink-0 fill-amber-400 text-amber-500" aria-label="Favourite" data-testid="row-favorite" />}
+            {c.favorite?.(r.id) && <Star className="h-3.5 w-3.5 shrink-0 fill-status-warning-base text-status-warning" aria-label="Favourite" data-testid="row-favorite" />}
           </span>
           {r.hostname && r.hostname.toLowerCase() !== r.name.toLowerCase() ? (
             <p className="text-xs text-muted-foreground truncate">{r.hostname}</p>
           ) : null}
           <DeviceWhere r={r} />
-          {r.status !== 'ACTIVE' ? <Badge variant="outline" className="mt-0.5 text-[10px]">{r.status === 'PENDING_ENROLLMENT' ? 'Pending enrollment' : r.status.toLowerCase()}</Badge> : null}
+          {r.status !== 'ACTIVE' ? <Badge variant="outline" className="mt-0.5 text-xs">{r.status === 'PENDING_ENROLLMENT' ? 'Pending enrollment' : r.status.toLowerCase()}</Badge> : null}
         </div>
       </div>
     ),
@@ -144,7 +144,7 @@ export const COLUMNS: ColumnDef[] = [
     cell: (r) => (r.groups.length === 0 ? dash : (
       <div className="flex flex-wrap gap-1 max-w-[220px]" title={r.groups.map((g) => g.name).join(', ')}>
         {r.groups.map((g) => (
-          <Badge key={g.id} variant={g.kind === 'rule' ? 'outline' : 'secondary'} className="text-[10px] font-normal"
+          <Badge key={g.id} variant={g.kind === 'rule' ? 'outline' : 'secondary'} className="text-xs font-normal"
             title={g.kind === 'rule' ? 'Rule group: in it because it matches the rule now' : undefined}>{g.name}</Badge>
         ))}
       </div>
@@ -222,7 +222,7 @@ export const COLUMNS: ColumnDef[] = [
         <div className={cn('text-xs', isStale && stale)} title={`${p.source === 'signed_agent_scan' ? 'Signed agent scan' : 'Standard agent scan'}${p.checkedAt ? `, ${new Date(p.checkedAt).toLocaleString()}` : ''}${isStale ? ' — stale' : ''}`}>
           <div className="flex items-center gap-1.5 whitespace-nowrap">
             <span>{p.pendingCount === null ? 'Unknown' : p.pendingCount === 0 ? 'Up to date' : `${p.pendingCount} pending`}</span>
-            {p.rebootPending ? <Badge variant="warning" className="text-[10px] px-1.5 py-0">restart</Badge> : null}
+            {p.rebootPending ? <Badge variant="warning" className="text-xs px-1.5 py-0">restart</Badge> : null}
           </div>
           <p className="text-muted-foreground">{isStale ? 'stale · ' : ''}{ago(p.checkedAt, c.now)}</p>
         </div>
@@ -244,7 +244,7 @@ export const COLUMNS: ColumnDef[] = [
           <div className="flex items-center gap-1.5">
             {info?.maker.kind === 'virtual' && w.state === 'unknown'
               ? <span className="text-muted-foreground" title={info.note ?? undefined}>Virtual machine</span>
-              : <Badge variant={variant} className="text-[10px] px-1.5 py-0 font-normal">{WARRANTY_STATE_LABEL[w.state]}</Badge>}
+              : <Badge variant={variant} className="text-xs px-1.5 py-0 font-normal">{WARRANTY_STATE_LABEL[w.state]}</Badge>}
             {link ? (
               <a href={link.url} target="_blank" rel="noopener noreferrer" className="text-muted-foreground hover:text-foreground"
                 title={`${info?.vendorLabel ?? 'Vendor'}: ${link.label}${link.serialInUrl ? '' : ' (copy the serial from the device page)'}`} aria-label={`${info?.vendorLabel ?? 'Vendor'} ${link.label}`}>

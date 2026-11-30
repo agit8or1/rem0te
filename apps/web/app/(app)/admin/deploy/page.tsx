@@ -18,6 +18,7 @@ import { usePermissions } from '@/lib/auth';
 import { EMPTY_PLACE, PlacePicker, errText, selectClass, type Place } from '@/components/adoption/place-picker';
 import { deploymentRecipes, type Recipe } from '@/components/adoption/recipes';
 import { ScrollRegion } from '@/components/common/scroll-region';
+import { useConfirm } from '@/components/providers/confirm-provider';
 
 /**
  * Devices → Deploy agents (0.57). Multi-use deployment keys for fleet
@@ -53,6 +54,7 @@ export default function DeployAgentsPage() {
 }
 
 function Keys({ enabled, onKey }: { enabled: boolean; onKey: (k: string) => void }) {
+  const confirmAsk = useConfirm();
   const qc = useQueryClient();
   const { toast } = useToast();
   const { data: keys = [], isLoading } = useQuery({ queryKey: ['adoption', 'keys'], queryFn: adoptionApi.keys, enabled });
@@ -110,7 +112,7 @@ function Keys({ enabled, onKey }: { enabled: boolean; onKey: (k: string) => void
             <KeyRound className="h-4 w-4 mr-1" /> Create key
           </Button>
           {shown?.key && (
-            <div className="rounded-md border border-amber-500/50 bg-amber-500/10 p-3 space-y-2" data-testid="deployment-key-once">
+            <div className="rounded-md border border-status-warning-base/40 bg-status-warning-soft p-3 space-y-2" data-testid="deployment-key-once">
               <p className="text-xs font-medium">Copy this key now. It is not stored and cannot be shown again.</p>
               <div className="flex gap-2 items-start">
                 <code className="flex-1 break-all text-xs font-mono">{shown.key}</code>
@@ -142,7 +144,7 @@ function Keys({ enabled, onKey }: { enabled: boolean; onKey: (k: string) => void
                     <td className="px-3 py-3 text-right">
                       {!k.revokedAt && (
                         <Button size="sm" variant="ghost" disabled={revoke.isPending}
-                          onClick={() => { if (window.confirm(`Revoke “${k.name}”? Installs still using it will stop enrolling.`)) revoke.mutate(k.id); }}>Revoke</Button>
+                          onClick={async () => { if (await confirmAsk({ title: `Revoke “${k.name}”?`, description: 'Installs still using this key stop enrolling. Devices already enrolled are not affected.', confirmLabel: 'Revoke', destructive: true })) revoke.mutate(k.id); }}>Revoke</Button>
                       )}
                     </td>
                   </tr>

@@ -108,7 +108,7 @@ export function FalsePositiveDialog({ alertId, onClose, onDone }: { alertId: str
                     <div className="text-xs font-medium">{data.proposedHandling.title} (a suggestion)</div>
                     <p className="text-xs text-muted-foreground">{data.proposedHandling.recommendation}</p>
                     <p className="text-xs text-muted-foreground">{data.proposedHandling.impact}</p>
-                    <p className="text-xs text-amber-700 dark:text-amber-400">{data.proposedHandling.caution}</p>
+                    <p className="text-xs text-status-warning">{data.proposedHandling.caution}</p>
                   </section>
                 )}
               </>

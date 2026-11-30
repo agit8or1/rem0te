@@ -198,7 +198,7 @@ function GrantLine({ g }: { g: Record<string, unknown> }) {
         <span className="text-xs text-muted-foreground">{computers}</span>
       </div>
       <div className="text-xs text-muted-foreground">{caps.join(', ') || 'no capabilities'}</div>
-      <div className="font-mono text-[11px] text-muted-foreground">{g.assignmentId}</div>
+      <div className="font-mono text-xs text-muted-foreground">{g.assignmentId}</div>
     </div>
   );
 }

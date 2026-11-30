@@ -116,7 +116,7 @@ function CopyButton({ text }: { text: string }) {
   }
   return (
     <Button variant="outline" size="sm" onClick={copy} className="shrink-0">
-      {copied ? <Check className="h-4 w-4 text-green-500" /> : <Copy className="h-4 w-4" />}
+      {copied ? <Check className="h-4 w-4 text-status-success" /> : <Copy className="h-4 w-4" />}
     </Button>
   );
 }
@@ -285,7 +285,7 @@ export default function DownloadPage() {
                 </div>
 
                 {!config?.configured && (
-                  <div className="rounded-lg border border-yellow-200 bg-yellow-50 dark:border-yellow-900 dark:bg-yellow-950/30 p-3 text-xs text-yellow-800 dark:text-yellow-200">
+                  <div className="rounded-lg border border-status-warning-base/40 bg-status-warning-soft p-3 text-xs text-status-warning">
                     Server not yet configured — scripts will download RustDesk but may not point to this
                     server. Ask your administrator to set the relay host in Settings → RustDesk.
                   </div>

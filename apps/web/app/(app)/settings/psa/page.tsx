@@ -108,7 +108,7 @@ function ScopeCard({ scope, businessId, ok, fail }: { scope: 'global' | 'busines
                     <option value="">Pick an address (add it below first)</option>
                     {recipients.map((r) => <option key={r.id} value={r.id}>{r.address}{r.verified ? '' : ' — waiting for confirmation'}</option>)}
                   </select>
-                  {picked && !picked.verified && <p className="text-xs text-amber-700 dark:text-amber-300">Waiting for confirmation: no ticket is sent until someone follows the link mailed to this address.</p>}
+                  {picked && !picked.verified && <p className="text-xs text-status-warning">Waiting for confirmation: no ticket is sent until someone follows the link mailed to this address.</p>}
                 </div>
               )}
               {f.kind === 'webhook' && (
@@ -156,7 +156,7 @@ export default function PsaSettingsPage() {
     <div className="max-w-4xl space-y-4 p-4 md:p-6">
       <Link href="/settings" className="inline-flex items-center text-sm text-muted-foreground hover:underline"><ArrowLeft className="mr-1 h-4 w-4" />Settings</Link>
       <PageHeader title="PSA / ticketing" description="Where “Create ticket” on an event-log entry or alert sends. A customer's own connector wins; otherwise the platform default is used." />
-      {notice && <div className={`rounded-md border p-3 text-sm ${notice.ok ? 'border-emerald-300 bg-emerald-50 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-100' : 'border-destructive/40 bg-destructive/10 text-status-critical'}`}>{notice.text}</div>}
+      {notice && <div className={`rounded-md border p-3 text-sm ${notice.ok ? 'border-status-success-base/40 bg-status-success-soft text-status-success' : 'border-destructive/40 bg-destructive/10 text-status-critical'}`}>{notice.text}</div>}
       {isPlatformAdmin && <ScopeCard scope="global" businessId={null} ok={ok} fail={fail} />}
       {owner && <ScopeCard scope="business" businessId={businessId} ok={ok} fail={fail} />}
       <p className="text-xs text-muted-foreground">

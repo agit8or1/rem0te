@@ -178,7 +178,7 @@ export function ChatInbox() {
       >
         <MessageSquare className="h-5 w-5" />
         {total > 0 && (
-          <span className="absolute -right-0.5 -top-0.5 min-w-[1.1rem] rounded-full bg-red-600 px-1 text-center text-[10px] font-semibold leading-[1.1rem] text-white" data-testid="chat-inbox-badge">
+          <span className="absolute -right-0.5 -top-0.5 min-w-[1.1rem] rounded-full bg-destructive px-1 text-center text-xs font-semibold leading-[1.1rem] text-destructive-foreground" data-testid="chat-inbox-badge">
             {total > 99 ? '99+' : total}
           </span>
         )}
@@ -203,7 +203,7 @@ export function ChatInbox() {
                     <span className="block truncate text-sm font-medium">{c.computerName}{c.businessName ? <span className="font-normal text-muted-foreground"> · {c.businessName}</span> : null}</span>
                     <span className="block truncate text-xs text-muted-foreground">{previewOf(c)}</span>
                   </span>
-                  {c.unread > 0 && <span className="mt-0.5 shrink-0 rounded-full bg-red-600 px-1.5 text-[11px] font-semibold text-white">{c.unread}</span>}
+                  {c.unread > 0 && <span className="mt-0.5 shrink-0 rounded-full bg-destructive px-1.5 text-xs font-semibold text-destructive-foreground">{c.unread}</span>}
                 </button>
               </li>
             ))}

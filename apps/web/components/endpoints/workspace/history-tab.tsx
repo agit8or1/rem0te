@@ -232,7 +232,7 @@ function OutboundDisclosure({ st }: { st: TimelineStatus }) {
           {showExact ? 'Hide the exact text' : 'Show the exact text'}
         </button>
         {showExact && (
-          <pre className="max-h-72 overflow-auto whitespace-pre-wrap rounded bg-muted p-2 font-mono text-[11px] text-foreground" data-testid="ai-summary-exact">
+          <pre className="max-h-72 overflow-auto whitespace-pre-wrap rounded bg-muted p-2 font-mono text-xs text-foreground" data-testid="ai-summary-exact">
             {st.preview.untrusted_segments.map((s) => `[${s.ref}]\n${s.text}`).join('\n\n')}
           </pre>
         )}
@@ -372,8 +372,8 @@ const TOOL_TITLE: Record<string, string> = {
   'net.test': 'Test the connection', 'net.details': 'Show network details', 'rustdesk.restart': 'Restart the remote support service',
 };
 const RUN_TONE: Record<TrayRun['status'], string> = {
-  succeeded: 'text-emerald-700 dark:text-emerald-300', failed: 'text-red-700 dark:text-red-300',
-  refused: 'text-amber-700 dark:text-amber-300', running: 'text-muted-foreground',
+  succeeded: 'text-status-success', failed: 'text-status-critical',
+  refused: 'text-status-warning', running: 'text-muted-foreground',
 };
 
 function TrayHistory({ endpointId }: { endpointId: string }) {
@@ -409,7 +409,7 @@ function TrayHistory({ endpointId }: { endpointId: string }) {
                         </button>
                         {r.summary && <p className="mt-0.5 text-xs text-muted-foreground">{r.summary}</p>}
                         {open === r.id && r.detail && r.detail.length > 0 && (
-                          <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap rounded bg-muted/40 p-2 text-[11px]">{r.detail.join('\n')}</pre>
+                          <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap rounded bg-muted/40 p-2 text-xs">{r.detail.join('\n')}</pre>
                         )}
                       </li>
                     ))}

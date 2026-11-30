@@ -234,7 +234,7 @@ export default function NewSchedulePage() {
                 {scripts.isError && <p className="text-xs text-destructive">{apiMessage(scripts.error, 'Could not load the script library.')}</p>}
                 {scripts.data && scripts.data.length === 0 && <p className="text-xs text-muted-foreground">No approved scripts you can see.</p>}
               </div>
-              {readiness.data && !readiness.data.you.canRun && <p className="text-xs flex gap-1 text-yellow-700 dark:text-yellow-400"><AlertTriangle className="h-3.5 w-3.5 mt-0.5" />Not on the approval signer&apos;s allowlist ({readiness.data.allowlist?.status.toLowerCase().replace(/_/g, ' ') ?? 'not proposed'}). Propose it from the script&apos;s page first.</p>}
+              {readiness.data && !readiness.data.you.canRun && <p className="text-xs flex gap-1 text-status-warning"><AlertTriangle className="h-3.5 w-3.5 mt-0.5" />Not on the approval signer&apos;s allowlist ({readiness.data.allowlist?.status.toLowerCase().replace(/_/g, ' ') ?? 'not proposed'}). Propose it from the script&apos;s page first.</p>}
               {decls.map((d) => (
                 <div key={d.name} className="space-y-1">
                   {d.type === 'boolean' ? (

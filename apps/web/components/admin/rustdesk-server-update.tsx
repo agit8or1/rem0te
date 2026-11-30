@@ -114,7 +114,7 @@ export function RustdeskServerUpdate({ isPlatformAdmin }: { isPlatformAdmin: boo
           </p>
         )}
 
-        <div className="rounded-md border border-amber-500/30 bg-amber-500/5 p-3 text-xs text-muted-foreground">
+        <div className="rounded-md border border-status-warning-base/40 bg-status-warning-soft p-3 text-xs text-muted-foreground">
           <strong className="text-foreground">Upgrading restarts hbbs and hbbr.</strong> hbbs keeps
           its online-peer map in memory only, so every device reads as offline for roughly 30
           seconds while they re-register. A Connect attempted in that window fails with

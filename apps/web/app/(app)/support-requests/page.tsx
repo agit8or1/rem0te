@@ -23,6 +23,7 @@ import { useToast } from '@/hooks/use-toast';
 import { formatDate } from '@/lib/utils';
 import { Inbox, RefreshCw, PlayCircle, Zap, Monitor } from 'lucide-react';
 import { ScrollRegion } from '@/components/common/scroll-region';
+import { StatusBadge, type Tone } from '@/components/common/status-badge';
 
 /** Shapes from apps/api/src/support-requests/support-requests.service.ts. */
 type RequestStatus = 'WAITING' | 'CLAIMED' | 'CONNECTING' | 'COMPLETED' | 'CANCELED' | 'EXPIRED';
@@ -67,14 +68,7 @@ const STATUS_LABEL: Record<RequestStatus, string> = {
   EXPIRED: 'Expired',
 };
 
-const STATUS_CLASS: Record<RequestStatus, string> = {
-  WAITING: 'bg-amber-100 text-amber-800 border-amber-200 dark:bg-amber-900 dark:text-amber-100 dark:border-amber-800',
-  CLAIMED: 'bg-blue-100 text-blue-800 border-blue-200 dark:bg-blue-900 dark:text-blue-100 dark:border-blue-800',
-  CONNECTING: 'bg-sky-50 text-sky-800 border-sky-200 dark:bg-sky-950 dark:text-sky-200 dark:border-sky-900',
-  COMPLETED: 'bg-green-100 text-green-800 border-green-200 dark:bg-green-900 dark:text-green-100 dark:border-green-800',
-  CANCELED: 'bg-muted text-muted-foreground border-border',
-  EXPIRED: 'bg-muted text-muted-foreground border-border border-dashed',
-};
+const REQUEST_TONE: Record<RequestStatus, Tone> = { WAITING: 'warning', CLAIMED: 'info', CONNECTING: 'info', COMPLETED: 'success', CANCELED: 'neutral', EXPIRED: 'neutral' };
 
 const EVENT_LABEL: Record<string, string> = {
   submitted: 'Submitted',
@@ -112,9 +106,7 @@ function apiError(e: unknown): { status?: number; message: string } {
 
 function RequestStatusBadge({ status }: { status: RequestStatus }) {
   return (
-    <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold whitespace-nowrap ${STATUS_CLASS[status] ?? STATUS_CLASS.CANCELED}`}>
-      {STATUS_LABEL[status] ?? status}
-    </span>
+    <StatusBadge tone={REQUEST_TONE[status] ?? 'neutral'} label={STATUS_LABEL[status] ?? status} className={status === 'EXPIRED' ? 'border-dashed' : undefined} />
   );
 }
 

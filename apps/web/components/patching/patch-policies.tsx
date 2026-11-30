@@ -63,7 +63,7 @@ export function PreflightCard() {
             <ul className="space-y-1.5">
               {data.checks.map((c) => (
                 <li key={c.id} className="flex gap-2">
-                  {c.ok ? <CheckCircle2 className="h-3.5 w-3.5 shrink-0 mt-0.5 text-green-600" /> : <XCircle className="h-3.5 w-3.5 shrink-0 mt-0.5 text-destructive" />}
+                  {c.ok ? <CheckCircle2 className="h-3.5 w-3.5 shrink-0 mt-0.5 text-status-success" /> : <XCircle className="h-3.5 w-3.5 shrink-0 mt-0.5 text-destructive" />}
                   <span><strong>{c.title}</strong> <span className="text-muted-foreground">(step {c.step})</span> — {c.detail}{c.fix && <span className="block text-muted-foreground">Fix: {c.fix}</span>}</span>
                 </li>
               ))}
@@ -284,7 +284,7 @@ function CreatePolicy({ businessId, onDone }: { businessId: string; onDone: () =
         {direct ? (
           <p className="text-xs text-muted-foreground" data-testid="pol-direct-note">Direct mode is on for this customer (set by the approval signer&apos;s operator): the policy is active as soon as you create it{askPropose ? ', after you confirm it is you' : ''}. Its plans never ask for more than it allows.</p>
         ) : (
-          <p className="text-xs text-muted-foreground flex gap-2"><AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5 text-yellow-600" />
+          <p className="text-xs text-muted-foreground flex gap-2"><AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5 text-status-warning" />
             The restart rules, the restart window and the RustDesk exception are part of what the approvers sign: a ring plan may never ask for more than it. {askPropose ? 'Proposing needs a fresh sign-in; approving' : 'Approving'} happens only on the approval signer.
           </p>
         )}

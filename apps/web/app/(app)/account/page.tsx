@@ -286,7 +286,7 @@ function MfaTab() {
     return (
       <Card>
         <CardHeader>
-          <CardTitle className="flex items-center gap-2 text-green-600"><ShieldCheck className="h-4 w-4" /> 2FA Enabled — Save Your Recovery Codes</CardTitle>
+          <CardTitle className="flex items-center gap-2 text-status-success"><ShieldCheck className="h-4 w-4" /> 2FA Enabled — Save Your Recovery Codes</CardTitle>
           <CardDescription>
             These codes can be used to access your account if you lose your authenticator. Each code can only be used once. Store them somewhere safe.
           </CardDescription>
@@ -297,7 +297,7 @@ function MfaTab() {
               <div key={i} className="flex items-center justify-between bg-muted rounded px-3 py-1.5">
                 <span className="tracking-wider">{code}</span>
                 <button onClick={() => copyCode(code, i)} className="ml-2 text-muted-foreground hover:text-foreground">
-                  {copiedIdx === i ? <Check className="h-3 w-3 text-green-600" /> : <Copy className="h-3 w-3" />}
+                  {copiedIdx === i ? <Check className="h-3 w-3 text-status-success" /> : <Copy className="h-3 w-3" />}
                 </button>
               </div>
             ))}
@@ -355,7 +355,7 @@ function MfaTab() {
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
           {mfaEnabled
-            ? <><ShieldCheck className="h-4 w-4 text-green-600" /> Two-Factor Authentication</>
+            ? <><ShieldCheck className="h-4 w-4 text-status-success" /> Two-Factor Authentication</>
             : <><ShieldOff className="h-4 w-4 text-muted-foreground" /> Two-Factor Authentication</>}
         </CardTitle>
         <CardDescription>
@@ -367,7 +367,7 @@ function MfaTab() {
       <CardContent className="space-y-4">
         {mfaEnabled ? (
           <>
-            <div className="flex items-center gap-2 text-sm text-green-600 font-medium">
+            <div className="flex items-center gap-2 text-sm text-status-success font-medium">
               <ShieldCheck className="h-4 w-4" /> 2FA is active
             </div>
             {!showDisable ? (
@@ -484,7 +484,7 @@ function PasskeysTab() {
                         To approve actions, give the operator the export below and read this fingerprint to them yourself. It holds only your passkey&apos;s public key.
                       </p>
                       <div className="flex items-center gap-2 mt-1">
-                        <code className="text-[11px] break-all bg-muted rounded px-1.5 py-1 max-w-md">{p.approvalExport}</code>
+                        <code className="text-xs break-all bg-muted rounded px-1.5 py-1 max-w-md">{p.approvalExport}</code>
                         <Button variant="outline" size="sm" onClick={() => { void navigator.clipboard?.writeText(p.approvalExport ?? ''); }}>Copy</Button>
                       </div>
                     </details>
@@ -671,7 +671,7 @@ function AccountTabs() {
   return (
     <>
       {linked && (
-        <div role="status" className="flex items-start gap-2 rounded-md border border-green-300 bg-green-50 px-3 py-2 text-sm text-green-800 dark:border-green-800 dark:bg-green-950 dark:text-green-200">
+        <div role="status" className="flex items-start gap-2 rounded-md border border-status-success-base/40 bg-status-success-soft px-3 py-2 text-sm text-status-success">
           <CheckCircle2 className="h-4 w-4 mt-0.5 shrink-0" />
           <span className="flex-1">The identity was linked to your account. You can now sign in with that provider.</span>
           <button onClick={dismiss} aria-label="Dismiss" className="opacity-70 hover:opacity-100"><X className="h-4 w-4" /></button>

@@ -117,7 +117,7 @@ export function ManagedSoftware({ endpointId }: { endpointId: string }) {
                 </div>
               )}
               {[data.install.warning, data.uninstall.warning].filter((w, i, a): w is string => !!w && a.indexOf(w) === i).map((w) => (
-                <p key={w} className="text-xs flex gap-2" data-software-warning><AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5 text-yellow-600" />{w}</p>
+                <p key={w} className="text-xs flex gap-2" data-software-warning><AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5 text-status-warning" />{w}</p>
               ))}
               <CatalogPicker entries={data.entries}>{(rows) => (
                 <div className="overflow-x-auto rounded-md border">
@@ -132,11 +132,11 @@ export function ManagedSoftware({ endpointId }: { endpointId: string }) {
                           <tr key={e.id} className="border-t align-top" data-managed-row>
                             <td className="px-3 py-1.5">
                               <Link className="font-medium underline" href={`/automation/software/${e.id}`}>{e.name}</Link> <span className="font-mono">{e.version}</span>{' '}
-                              <Badge variant="outline" className="text-[10px]">{e.scope === 'global' ? 'global' : 'this customer'}</Badge>
+                              <Badge variant="outline" className="text-xs">{e.scope === 'global' ? 'global' : 'this customer'}</Badge>
                               <span className="block text-muted-foreground font-mono">{e.packageId}</span>
                             </td>
                             <td className="px-3 py-1.5">
-                              <Badge variant={s.variant} className="text-[10px]">{s.label}</Badge>
+                              <Badge variant={s.variant} className="text-xs">{s.label}</Badge>
                               <span className="block text-muted-foreground" title={describeDetection(e.detection)}>
                                 {e.evidence ? `${e.evidence.version ? `${e.evidence.version} · ` : ''}from ${e.evidence.source === 'agent' ? 'a software plan' : 'the inventory'} ${ago(e.evidence.at)}${e.stale ? ' (stale)' : ''}` : 'no evidence yet'}
                               </span>
@@ -242,7 +242,7 @@ function WingetSearch({ canInstall, architecture, onInstall }: { canInstall: boo
               ))}
             </ul>
           ) : <p className="text-xs text-muted-foreground" data-testid="winget-no-results">{data.index.packages === 0 ? `No results for “${data.query}”: the index is empty (above), so nothing can be found yet.` : `Nothing in the winget catalog matches “${data.query}”.`}</p>}
-          {data.index.refreshedAt && <p className="text-[11px] text-muted-foreground">Installs for {architecture}, machine-wide.</p>}
+          {data.index.refreshedAt && <p className="text-xs text-muted-foreground">Installs for {architecture}, machine-wide.</p>}
         </>
       )}
     </div>
@@ -305,7 +305,7 @@ export function RequestDialog({ endpointId, direct, actionId, warning, title, fa
         ) : (
           <div className="space-y-3 text-sm">
             {isDirect && <p className="text-xs text-muted-foreground" data-testid="direct-mode-note">{DIRECT_REQUEST_NOTE}</p>}
-            {warning && <p className="text-xs flex gap-2"><AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5 text-yellow-600" />{warning}</p>}
+            {warning && <p className="text-xs flex gap-2"><AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5 text-status-warning" />{warning}</p>}
             {note && <p className="text-xs text-muted-foreground">{note}</p>}
             {action && (
               <ul className="list-disc pl-5 text-xs space-y-1">{action.warnings.map((w) => <li key={w}>{w}</li>)}</ul>

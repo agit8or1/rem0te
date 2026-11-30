@@ -45,13 +45,13 @@ export function ContainmentBanner() {
   }, [shown, data]);
   if (!shown) return null;
   return (
-    <div ref={ref} data-testid="containment-banner" role="status" className="border-b border-red-300 bg-red-50 px-4 py-2 text-sm text-red-900 dark:border-red-900 dark:bg-red-950 dark:text-red-100">
+    <div ref={ref} data-testid="containment-banner" role="status" className="border-b border-status-critical-base/40 bg-status-critical-soft px-4 py-2 text-sm text-status-critical">
       {data!.map((p) => (
         <div key={p.id} className="flex flex-wrap items-center gap-x-2">
           <OctagonPause className="h-4 w-4 shrink-0" />
           <strong>{p.scope === 'global' ? 'Write pause (all customers)' : `${p.businessName ?? 'This customer'} is suspended`}:</strong>
           <span>{p.kinds.map((k) => KIND[k] ?? k).join(', ')} stopped</span>
-          <span className="text-red-800/80 dark:text-red-200/80">— {p.reason}</span>
+          <span className="text-status-critical">— {p.reason}</span>
           <Link href="/settings/security/containment" className="ml-auto underline">Containment</Link>
         </div>
       ))}

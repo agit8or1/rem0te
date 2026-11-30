@@ -393,7 +393,7 @@ function AgentAutoUpdateCard({ setNotice }: { setNotice: (n: { ok: boolean; text
             </p>
             {d.failing.count > 0 && (
               <div className="space-y-1" data-testid="agent-auto-update-failing">
-                <p className="font-medium text-amber-700 dark:text-amber-400">{d.failing.count} device{d.failing.count === 1 ? '' : 's'} failing to update automatically</p>
+                <p className="font-medium text-status-warning">{d.failing.count} device{d.failing.count === 1 ? '' : 's'} failing to update automatically</p>
                 <ul className="space-y-0.5 text-xs">
                   {d.failing.computers.map((c) => (
                     <li key={c.id}><Link href={`/endpoints/${c.id}#agent-card`} className="underline">{c.name}</Link>{c.business ? ` · ${c.business.name}` : ''} · agent {shownAgentVersion(c.versionView, c.agentVersion) ?? '—'} · {c.attempts} attempts, last {fmt(c.lastAt)}</li>
@@ -425,7 +425,7 @@ function Computers({ rows, error }: { rows: ComputerRow[] | null; error: string 
       <CardHeader><CardTitle className="text-sm">Devices</CardTitle></CardHeader>
       <CardContent className="space-y-2">
         {error && <Notice n={{ ok: false, text: error }} />}
-        {rows && never > 0 && <p className="text-sm text-amber-700 dark:text-amber-400">{never} device{never === 1 ? '' : 's'} will never update automatically until someone fixes what is listed against {never === 1 ? 'it' : 'them'}.</p>}
+        {rows && never > 0 && <p className="text-sm text-status-warning">{never} device{never === 1 ? '' : 's'} will never update automatically until someone fixes what is listed against {never === 1 ? 'it' : 'them'}.</p>}
         {rows && rows.length === 0 && <p className="text-sm text-muted-foreground">No devices you can see in this customer.</p>}
         {rows && rows.length > 0 && (
           <div className="overflow-x-auto">
@@ -458,8 +458,8 @@ function Computers({ rows, error }: { rows: ComputerRow[] | null; error: string 
                     </td>
                     <td className="py-2 pr-3 font-mono">{r.version ? `v${r.version}` : '—'}{r.queued?.targetVersion && <span className="text-muted-foreground"> → v{r.queued.targetVersion}</span>}</td>
                     <td className="py-2">
-                      <Badge variant={STATE_BADGE[r.state].variant} className="mr-2 text-[10px]">{STATE_BADGE[r.state].label}</Badge>
-                      <span className={r.blocker?.permanent ? 'text-amber-700 dark:text-amber-400' : 'text-muted-foreground'}>{r.text}</span>
+                      <Badge variant={STATE_BADGE[r.state].variant} className="mr-2 text-xs">{STATE_BADGE[r.state].label}</Badge>
+                      <span className={r.blocker?.permanent ? 'text-status-warning' : 'text-muted-foreground'}>{r.text}</span>
                       {r.queued?.hold?.since && <span className="text-muted-foreground"> Since {fmt(r.queued.hold.since)}.</span>}
                     </td>
                   </tr>

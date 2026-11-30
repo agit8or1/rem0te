@@ -16,6 +16,7 @@ import { apiError } from '@/components/security-controls/shared';
 import { confirmSentence, reauthSuffix, useAsks } from '@/lib/confirm-policy';
 import { AppleEnrollmentStep, type AppleStep6View } from '@/components/mobile/apple-enrollment-step';
 import { AndroidEnterpriseSteps, AndroidQuotaStep, AndroidTestStep, useAndroidReturnNote, type AndroidStepsView } from '@/components/mobile/android-emm-steps';
+import { StatusBadge, type Tone } from '@/components/common/status-badge';
 
 /**
  * Settings → Mobile devices (0.83 Beacon; docs/own-mdm.md M1, docs/mobile-devices.md).
@@ -62,11 +63,11 @@ interface View {
   capabilities: Cap[];
 }
 
-const STATE: Record<State, { label: string; cls: string }> = {
-  available: { label: 'Available', cls: 'border-emerald-500/50 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300' },
-  requires_setup: { label: 'Requires setup', cls: 'border-amber-500/50 bg-amber-500/10 text-amber-900 dark:text-amber-200' },
-  planned: { label: 'Planned', cls: 'border-sky-500/50 bg-sky-500/10 text-sky-900 dark:text-sky-200' },
-  unsupported: { label: 'Unsupported', cls: 'border-muted-foreground/40 bg-muted text-muted-foreground' },
+const STATE: Record<State, { label: string; tone: Tone }> = {
+  available: { label: 'Available', tone: 'success' },
+  requires_setup: { label: 'Requires setup', tone: 'warning' },
+  planned: { label: 'Planned', tone: 'info' },
+  unsupported: { label: 'Unsupported', tone: 'neutral' },
 };
 const day = (s?: string | null) => (s ? new Date(s).toLocaleDateString() : '—');
 
@@ -89,7 +90,7 @@ const ANDROID_ITEMS: { key: string; title: string; detail: string; links: { href
 ];
 
 function Badge({ state, testId }: { state: State; testId?: string }) {
-  return <span className={`inline-flex shrink-0 items-center rounded-full border px-2 py-0.5 text-xs font-medium ${STATE[state].cls}`} data-testid={testId} data-state={state}>{STATE[state].label}</span>;
+  return <StatusBadge tone={STATE[state].tone} className="shrink-0" data-testid={testId} data-state={state} label={STATE[state].label} />;
 }
 function Ext({ href, children }: { href: string; children: ReactNode }) {
   return <a className="inline-flex items-center gap-1 underline underline-offset-2" href={href} target="_blank" rel="noopener noreferrer">{children}<ExternalLink className="h-3 w-3" /></a>;
@@ -214,7 +215,7 @@ export default function MobileDeviceSettingsPage() {
       <Link href="/settings" className="inline-flex items-center text-sm text-muted-foreground hover:underline"><ArrowLeft className="mr-1 h-4 w-4" />Settings</Link>
       <PageHeader title="Mobile devices" description="Set up Rem0te as the MDM for iPhones and iPads, and the EMM for Android. This page prepares the credentials Apple and Google require. Apple's steps never contact Apple: the links open its pages, and you upload what it gives you. From step 3 on, Android's steps call Google's Android Management API from this server." />
 
-      {note && <div className={`rounded-md border p-3 text-sm ${note.ok ? 'border-emerald-300 bg-emerald-50 text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-100' : 'border-destructive/40 bg-destructive/10 text-status-critical'}`} data-testid="mdm-settings-note" role="status">{note.text}</div>}
+      {note && <div className={`rounded-md border p-3 text-sm ${note.ok ? 'border-status-success-base/40 bg-status-success-soft text-status-success' : 'border-destructive/40 bg-destructive/10 text-status-critical'}`} data-testid="mdm-settings-note" role="status">{note.text}</div>}
       {q.error ? <p className="text-sm text-destructive">{apiError(q.error).message}</p> : null}
       {q.isLoading && <p className="text-sm text-muted-foreground">Loading…</p>}
 
@@ -381,7 +382,7 @@ export default function MobileDeviceSettingsPage() {
                 </Step>
 
                 <Step n={7} title="Renew every year — with the same Apple Account" state={capState('apple.renewal')} testId="mdm-apple-renewal">
-                  <div className="flex items-start gap-2 rounded-md border-2 border-amber-500 bg-amber-500/10 p-3 text-amber-950 dark:text-amber-100" data-testid="mdm-renewal-warning">
+                  <div className="flex items-start gap-2 rounded-md border-2 border-status-warning-base bg-status-warning-soft p-3 text-status-warning" data-testid="mdm-renewal-warning">
                     <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
                     <p><strong>Renew with the same Apple Account{d.apple.appleAccount ? ` (${d.apple.appleAccount})` : ''}.</strong> A certificate made with a different account has a different topic, and every enrolled iPhone and iPad would stop being managed until it enrolls again. Rem0te refuses such a certificate on renewal. At identity.apple.com, choose Renew next to the existing certificate and upload the same signed request (or a fresh one from step 3: it uses the same key).</p>
                   </div>
@@ -391,7 +392,7 @@ export default function MobileDeviceSettingsPage() {
                     {d.apple.reminders.lastSent !== null && ` Last reminder: ${d.apple.reminders.lastSent === 0 ? 'expired' : `${d.apple.reminders.lastSent} days`}.`}
                   </p>
                   {!d.apple.reminders.sweep && <p className="text-xs text-destructive">The MDM sweep is off on this server (MDM_SWEEP=off), so no reminder will be raised.</p>}
-                  {d.apple.reminders.heldByPause && <p className="text-xs text-amber-800 dark:text-amber-200">A notifications pause is in effect: reminders are held until it is lifted.</p>}
+                  {d.apple.reminders.heldByPause && <p className="text-xs text-status-warning">A notifications pause is in effect: reminders are held until it is lifted.</p>}
                 </Step>
 
                 <Step n={8} title="Apple Business Manager (optional)" state="planned" testId="mdm-apple-abm">

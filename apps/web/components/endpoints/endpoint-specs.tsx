@@ -153,7 +153,7 @@ function UsageBar({ used, total }: { used: number; total: number }) {
   if (!total) return null;
   const pct = Math.min(100, Math.max(0, (used / total) * 100));
   const tone =
-    pct >= 92 ? 'bg-red-500' : pct >= 80 ? 'bg-amber-500' : 'bg-primary';
+    pct >= 92 ? 'bg-status-critical-base' : pct >= 80 ? 'bg-status-warning-base' : 'bg-primary';
   return (
     <div className="h-1.5 w-full rounded-full bg-muted overflow-hidden">
       <div className={`h-full rounded-full ${tone}`} style={{ width: `${pct}%` }} />
@@ -198,7 +198,7 @@ function ClientUpdatePolicyRow({ endpointId }: { endpointId: string }) {
   return (
     <Row label="Client-update policy">
       <span className="text-xs" data-testid="client-update-policy">{where}{p ? ` — ${p.enabled ? 'on' : 'off'}` : ''}</span>
-      <div className="text-[11px] text-muted-foreground">{data.text}</div>
+      <div className="text-xs text-muted-foreground">{data.text}</div>
     </Row>
   );
 }
@@ -243,8 +243,8 @@ function UpdatesCard({ data, platform, onOpenPatches, endpointId }: { data: Inve
         )}
       </Row>
       {inv?.rebootRequired && (
-        <div className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-2 text-xs">
-          <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-600 mt-0.5" />
+        <div className="flex items-start gap-2 rounded-md border border-status-warning-base/40 bg-status-warning-soft p-2 text-xs">
+          <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-status-warning mt-0.5" />
           <span>
             This device is waiting on a restart to finish installing updates.
           </span>
@@ -265,7 +265,7 @@ function UpdatesCard({ data, platform, onOpenPatches, endpointId }: { data: Inve
                   contract needs nothing, and saying otherwise sends people
                   reinstalling a fleet for no reason. */}
               {data.agent.outdated && (
-                <div className="text-[11px] text-amber-600">
+                <div className="text-xs text-status-warning">
                   needs v{data.agent.required} or later
                 </div>
               )}
@@ -273,7 +273,7 @@ function UpdatesCard({ data, platform, onOpenPatches, endpointId }: { data: Inve
           ) : (
             <>
               <span className="text-muted-foreground">Not reported</span>
-              <div className="text-[11px] text-amber-600">
+              <div className="text-xs text-status-warning">
                 predates v0.14.0 — cannot collect
               </div>
             </>
@@ -292,7 +292,7 @@ function UpdatesCard({ data, platform, onOpenPatches, endpointId }: { data: Inve
             <span className="font-mono text-xs">
               v{data.rustdesk.stagedVersion}
             </span>
-            <div className="text-[11px] text-muted-foreground">
+            <div className="text-xs text-muted-foreground">
               {data.rustdesk.stagedSource === 'policy'
                 ? `automatic — applies inside its update policy's window${data.rustdesk.stagedHoldReason ? ` (waiting: ${HOLD_LABEL[data.rustdesk.stagedHoldReason] ?? data.rustdesk.stagedHoldReason})` : ''}`
                 : 'applies on the next heartbeat'}
@@ -447,8 +447,8 @@ export function EndpointSpecs({
           refuses to write anything it says until its installer is re-run — and
           that is invisible without saying so. */}
       {data && !data.agentBound && (
-        <div className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
-          <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600 mt-0.5" />
+        <div className="flex items-start gap-2 rounded-md border border-status-warning-base/40 bg-status-warning-soft p-3 text-sm">
+          <AlertTriangle className="h-4 w-4 shrink-0 text-status-warning mt-0.5" />
           <div>
             <div className="font-medium">This device cannot report its specs yet</div>
             <p className="text-muted-foreground text-xs mt-0.5">
@@ -473,8 +473,8 @@ export function EndpointSpecs({
           server does not hold — so it shows offline and ignores every
           request, including updates. */}
       {data?.secretMismatch && (
-        <div className="flex items-start gap-2 rounded-md border border-red-500/40 bg-red-500/10 p-3 text-sm">
-          <AlertTriangle className="h-4 w-4 shrink-0 text-red-600 mt-0.5" />
+        <div className="flex items-start gap-2 rounded-md border border-status-critical-base/40 bg-status-critical-soft p-3 text-sm">
+          <AlertTriangle className="h-4 w-4 shrink-0 text-status-critical mt-0.5" />
           <div className="space-y-1">
             <div className="font-medium">This device is calling in with a new device secret</div>
             <p className="text-muted-foreground text-xs">
@@ -485,7 +485,7 @@ export function EndpointSpecs({
               Accept it only if that address is where this device really is.
             </p>
             {data.secretMismatch.conflict ? (
-              <p className="text-xs font-medium text-red-700 dark:text-red-400">
+              <p className="text-xs font-medium text-status-critical">
                 More than one new secret has been offered for this RustDesk ID, so neither can be
                 accepted. Re-run the installer on the device from an enrollment link made for it.
               </p>
@@ -560,7 +560,7 @@ export function EndpointSpecs({
         title="Resources"
         icon={Gauge}
         aside={
-          <span className="text-[11px] text-muted-foreground">
+          <span className="text-xs text-muted-foreground">
             {inv?.liveSampledAt ? `sampled ${ago(inv.liveSampledAt)}` : 'not sampled yet'}
           </span>
         }
@@ -652,7 +652,7 @@ export function EndpointSpecs({
           <Row label="BIOS">
             {inv?.biosVersion ?? '—'}
             {inv?.biosDate && (
-              <div className="text-[11px] text-muted-foreground">
+              <div className="text-xs text-muted-foreground">
                 {formatDate(inv.biosDate)}
               </div>
             )}
@@ -696,7 +696,7 @@ export function EndpointSpecs({
                   pass, so this reads minutes old rather than hours. The
                   Resources card above is the live view; this card is the
                   installed-capacity detail. */}
-              <p className="text-[11px] text-muted-foreground pt-1">
+              <p className="text-xs text-muted-foreground pt-1">
                 Free memory as of {inv?.liveSampledAt ? ago(inv.liveSampledAt) : 'the last sample'}.
               </p>
             </>
@@ -726,7 +726,7 @@ export function EndpointSpecs({
                     </div>
                     <UsageBar used={total - free} total={total} />
                     {d.fsType && (
-                      <div className="text-[11px] text-muted-foreground">{d.fsType}</div>
+                      <div className="text-xs text-muted-foreground">{d.fsType}</div>
                     )}
                   </div>
                 );
@@ -743,7 +743,7 @@ export function EndpointSpecs({
               {(inv?.networks ?? []).map((n, i) => (
                 <div key={`${n.mac ?? n.name}-${i}`} className="space-y-0.5">
                   <div className="text-xs break-words">{n.name}</div>
-                  <div className="font-mono text-[11px] text-muted-foreground">
+                  <div className="font-mono text-xs text-muted-foreground">
                     {[n.ipv4, n.mac, n.gateway && `gw ${n.gateway}`]
                       .filter(Boolean)
                       .join(' · ') || '—'}

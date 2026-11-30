@@ -226,7 +226,7 @@ function DeployBuilder({ entry, onCancel }: { entry: Entry; onCancel: () => void
             {refused.fix && <p className="mt-1">{refused.fix}</p>}
           </div>
         )}
-        <p className="text-xs text-muted-foreground flex gap-2"><AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5 text-yellow-600" />
+        <p className="text-xs text-muted-foreground flex gap-2"><AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5 text-status-warning" />
           The deployment keeps this revision of the entry. If the entry is changed or archived later, no further ring is requested; make a new deployment from the current entry.
         </p>
         <div className="flex gap-2">

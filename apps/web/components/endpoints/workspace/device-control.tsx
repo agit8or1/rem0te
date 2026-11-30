@@ -164,8 +164,8 @@ export function ControlBanner({ c, which }: { c: DeviceControl; which: 'service'
     <div className="space-y-1 text-xs" data-testid={`control-banner-${which}`}>
       {a.possible
         ? <p className="text-muted-foreground">{which === 'service' ? 'Start, stop, restart or change a service’s startup type' : 'End a process'} from its row. {c.approval === 'direct' ? 'Direct mode: a request runs at the device’s next check-in.' : 'Each request waits for two approvers on the approval page.'}</p>
-        : <p className="text-amber-700 dark:text-amber-400 flex items-start gap-1" data-testid="control-unavailable"><AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-px" />{a.reason}{a.fix ? ` ${a.fix}` : ''}</p>}
-      <p className="text-amber-700 dark:text-amber-400" data-testid="control-unproven">{c.unproven}</p>
+        : <p className="text-status-warning flex items-start gap-1" data-testid="control-unavailable"><AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-px" />{a.reason}{a.fix ? ` ${a.fix}` : ''}</p>}
+      <p className="text-status-warning" data-testid="control-unproven">{c.unproven}</p>
     </div>
   );
 }
@@ -180,7 +180,7 @@ export function LastResult({ r }: { r: Recent | undefined }) {
   const open = !r.outcome && OPEN.includes(r.status) && OPEN_JOB.includes(r.jobStatus);
   const old = oldAgentRefusal(true, r.reason);
   return (
-    <p className="text-[11px] text-muted-foreground" data-testid="control-last" title={r.detail ?? undefined}>
+    <p className="text-xs text-muted-foreground" data-testid="control-last" title={r.detail ?? undefined}>
       {open ? (r.jobStatus === 'AWAITING_APPROVAL' ? 'Pending approval' : 'Waiting for the device’s next check-in')
         : `${(r.outcome ?? r.status).toLowerCase().replace(/_/g, ' ')}${r.reason ? ` (${r.reason.replace(/_/g, ' ')})` : ''} ${ago(r.at)}`}
       {old ? ` — ${old}` : ''}

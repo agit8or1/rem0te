@@ -298,7 +298,8 @@ rules a change is checked against are
   `INTEGRATION_COORDINATION.md` as a proposal first. New code adds no hex
   colour, no `amber`/`yellow`/`orange`/`emerald` status colour (use
   `text-status-*`, `bg-status-*-soft`, `bg-status-*-base`), no text under
-  12 px and no `window.confirm` (`docs/ux/SHARED_DESIGN_SYSTEM.md` §3). From
+  12 px and no `window.confirm` (ask with `useConfirm()`; a status is a
+  `StatusBadge` with a word) (`docs/ux/SHARED_DESIGN_SYSTEM.md` §3). From
   0.99 `scripts/check-design-tokens.mjs` (CI) enforces it: those counts sit
   under ceilings in `scripts/design-drift.json` that may fall, never rise,
   and `globals.css` must agree with `docs/ux/design-tokens.json` except the

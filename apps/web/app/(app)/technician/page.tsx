@@ -79,8 +79,8 @@ const INACTIVE_REASON: Record<string, string> = {
   denied: 'Denied by the Business Owner',
   business_disabled: 'The customer is disabled or archived',
 };
-const TEMP_STYLE = 'bg-amber-100 text-amber-800 dark:bg-amber-900/60 dark:text-amber-200';
-const SCHED_STYLE = 'bg-sky-100 text-sky-800 dark:bg-sky-900/60 dark:text-sky-200';
+const TEMP_STYLE = 'bg-status-warning-soft text-status-warning';
+const SCHED_STYLE = 'bg-status-info-soft text-status-info';
 
 function toLocalInput(d: Date): string {
   const p = (n: number) => String(n).padStart(2, '0');
@@ -113,7 +113,7 @@ function Stat({ label, value }: { label: string; value: number | null }) {
       <div className="text-lg font-semibold">
         {value === null ? <><span aria-hidden>—</span><span className="sr-only">not in your access</span></> : value}
       </div>
-      <div className="text-[11px] leading-tight text-muted-foreground">{label}</div>
+      <div className="text-xs leading-tight text-muted-foreground">{label}</div>
     </div>
   );
 }
@@ -162,7 +162,7 @@ export default function TechnicianOverviewPage() {
       />
 
       {technician && (
-        <div className="flex flex-wrap items-center gap-3 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+        <div className="flex flex-wrap items-center gap-3 rounded-md border border-status-warning-base/40 bg-status-warning-soft p-3 text-sm text-status-warning">
           <AlertTriangle className="h-4 w-4 shrink-0" />
           <span className="flex-1">You are currently working in <strong>{technician.businessName}</strong> as a technician.</span>
           {(user?.ownBusinessId || (user?.assignedBusinesses?.length ?? 0) > 1) && (
@@ -289,7 +289,7 @@ function MyAccess({ mine, capLabels }: { mine?: Mine; capLabels: Map<string, str
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="font-medium">{g.businessName}</span>
                     <Badge className={g.inactiveReason === 'pending_approval' ? TEMP_STYLE
-                      : g.inactiveReason === 'denied' ? 'bg-red-100 text-red-800 dark:bg-red-900/60 dark:text-red-200'
+                      : g.inactiveReason === 'denied' ? 'bg-status-critical-soft text-status-critical'
                         : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'}>
                       {INACTIVE_REASON[g.inactiveReason] ?? g.inactiveReason}
                     </Badge>
@@ -375,7 +375,7 @@ function RequestAccess({
       </CardHeader>
       <CardContent className="space-y-4 text-sm">
         {inTechnicianContext ? (
-          <div className="space-y-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+          <div className="space-y-2 rounded-md border border-status-warning-base/40 bg-status-warning-soft p-3 text-status-warning">
             {autoPinned ? (
               <p>
                 You have no customer of your own and exactly one assignment, so Rem0te always works in that customer for you,

@@ -203,10 +203,10 @@ function UpdatePanel({ isPlatformAdmin }: { isPlatformAdmin: boolean }) {
         {progress.length > 0 && (
           <div
             ref={logRef}
-            className="rounded bg-black/90 p-3 text-xs font-mono text-green-400 max-h-48 overflow-y-auto space-y-0.5"
+            className="rounded bg-black/90 p-3 text-xs font-mono text-status-success max-h-48 overflow-y-auto space-y-0.5"
           >
             {progress.map((p, i) => (
-              <div key={i} className={p.error ? 'text-red-400' : p.done ? 'text-green-300 font-semibold' : ''}>
+              <div key={i} className={p.error ? 'text-status-critical' : p.done ? 'text-status-success font-semibold' : ''}>
                 [{p.step}] {p.message}
               </div>
             ))}
@@ -214,7 +214,7 @@ function UpdatePanel({ isPlatformAdmin }: { isPlatformAdmin: boolean }) {
         )}
 
         {done && !lastProgress?.error && (
-          <div className="rounded-lg border border-green-300 bg-green-50 dark:border-green-800 dark:bg-green-950/30 p-3 text-sm text-green-800 dark:text-green-200">
+          <div className="rounded-lg border border-status-success-base/40 bg-status-success-soft p-3 text-sm text-status-success">
             Update applied successfully. The page will reload in 5 seconds…
           </div>
         )}
@@ -426,8 +426,8 @@ export default function AboutPage() {
                   </div>
                   <div className="flex items-center gap-2">
                     {svc.status === 'active'
-                      ? <CheckCircle2 className="h-4 w-4 text-green-500" />
-                      : <XCircle className="h-4 w-4 text-red-500" />}
+                      ? <CheckCircle2 className="h-4 w-4 text-status-success" />
+                      : <XCircle className="h-4 w-4 text-status-critical" />}
                     <Badge variant={svc.status === 'active' ? 'default' : 'destructive'} className="text-xs">
                       {svc.status}
                     </Badge>

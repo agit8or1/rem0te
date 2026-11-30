@@ -639,7 +639,7 @@ export function DeviceList() {
                           </DropdownMenuItem>
                         )}
                         <DropdownMenuItem disabled={!nav.ready || nav.favPending} onSelect={() => nav.toggleFavorite('device', r.id)} data-testid="row-toggle-favorite">
-                          <Star className={cn('h-4 w-4 mr-2', nav.favoriteOf('device', r.id) && 'fill-amber-400 text-amber-500')} aria-hidden="true" />
+                          <Star className={cn('h-4 w-4 mr-2', nav.favoriteOf('device', r.id) && 'fill-status-warning-base text-status-warning')} aria-hidden="true" />
                           {nav.favoriteOf('device', r.id) ? 'Remove from favourites' : 'Add to favourites'}
                         </DropdownMenuItem>
                         <DropdownMenuSeparator />

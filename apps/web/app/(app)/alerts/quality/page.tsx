@@ -17,6 +17,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { apiError } from '@/components/security-controls/shared';
 import { ScrollRegion } from '@/components/common/scroll-region';
+import { StatusBadge, type Tone } from '@/components/common/status-badge';
 
 /**
  * False Positives & Rule Improvements (0.67).
@@ -60,7 +61,7 @@ type Report = { id: string; alertId: string | null; title: string; monitor: stri
 
 const fmt = (d: string | null | undefined) => (d ? new Date(d).toLocaleString() : '—');
 const behaviourText = (b: QualityBehaviour) => b.kind === 'suppress' ? 'Suppress (events still recorded)' : b.kind === 'downgrade' ? `Lower to ${b.severity.toLowerCase()}` : b.kind === 'require_count' ? `Alert only at ${b.minCount}+ in one report` : `Alert only after ${b.reports} reports`;
-const STATUS_TONE: Record<string, string> = { active: 'bg-emerald-600 text-white hover:bg-emerald-600', pending: 'bg-amber-500 text-black hover:bg-amber-500' };
+const STATUS_TONE: Record<string, Tone> = { active: 'success', pending: 'warning' };
 
 export default function QualityPage() {
   const { user, can, isPlatformAdmin, isBusinessOwner, businessId } = usePermissions();
@@ -167,7 +168,7 @@ export default function QualityPage() {
             {rules.data?.rules.map((r) => (
               <div key={r.id} className="border-b last:border-b-0">
                 <button type="button" className="flex w-full flex-wrap items-center gap-2 p-3 text-left hover:bg-accent/50" aria-expanded={openRule === r.id} onClick={() => setOpenRule(openRule === r.id ? null : r.id)} data-testid="q-rule-row">
-                  <Badge className={STATUS_TONE[r.status]} variant={STATUS_TONE[r.status] ? 'default' : 'outline'}>{r.awaitingSecondApproval ? 'awaiting 2nd approval' : r.status.replace('_', ' ')}</Badge>
+                  <StatusBadge tone={STATUS_TONE[r.status] ?? 'neutral'} label={r.awaitingSecondApproval ? 'awaiting 2nd approval' : r.status.replace('_', ' ')} />
                   {r.risk === 'high' && <Badge variant="destructive">high risk</Badge>}
                   {r.reviewOverdue && <Badge variant="outline">review overdue</Badge>}
                   <span className="font-medium">{r.name}</span>
@@ -276,7 +277,7 @@ function RecCard({ r, configure, onPropose }: { r: Rec; configure: boolean; onPr
         <p><span className="text-muted-foreground">Issue:</span> {r.issue}</p>
         <p><span className="text-muted-foreground">Recommendation:</span> {r.recommendation}</p>
         <p><span className="text-muted-foreground">Impact:</span> {r.impact}</p>
-        <p className="text-amber-700 dark:text-amber-400"><span className="font-medium">Caution:</span> {r.caution}</p>
+        <p className="text-status-warning"><span className="font-medium">Caution:</span> {r.caution}</p>
         <p className="text-xs text-muted-foreground">{r.reportCount} report{r.reportCount === 1 ? '' : 's'} by {r.reporters} {r.reporters === 1 ? 'person' : 'people'} on {r.computers} device{r.computers === 1 ? '' : 's'}; last {fmt(r.lastReportedAt)}. More reports raise its priority; they never approve anything.</p>
         {r.status === 'open' && (
           <div className="flex flex-wrap gap-2 pt-1">

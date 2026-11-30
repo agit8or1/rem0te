@@ -5,7 +5,7 @@
  * API sends is drawn as text: names, models and the provider's compliance
  * reason come from a third party.
  */
-import { Badge } from '@/components/ui/badge';
+import { StatusBadge, type Tone } from '@/components/common/status-badge';
 
 export type ComplianceState = 'compliant' | 'noncompliant' | 'in_grace_period' | 'not_evaluated' | 'unknown';
 export type CommandState = 'queued' | 'sent' | 'acknowledged' | 'completed' | 'failed' | 'expired';
@@ -44,24 +44,24 @@ export interface Setup {
   prerequisites: { key: string; title: string; needs: string; plannedIn: string }[];
 }
 
-const COMPLIANCE_VARIANT: Record<ComplianceState, 'success' | 'destructive' | 'warning' | 'secondary'> = {
-  compliant: 'success', noncompliant: 'destructive', in_grace_period: 'warning', not_evaluated: 'secondary', unknown: 'secondary',
+const COMPLIANCE_TONE: Record<ComplianceState, Tone> = {
+  compliant: 'success', noncompliant: 'critical', in_grace_period: 'warning', not_evaluated: 'unknown', unknown: 'unknown',
 };
 
 export function ComplianceBadge({ state, label }: { state: ComplianceState; label: string }) {
-  return <Badge variant={COMPLIANCE_VARIANT[state] ?? 'secondary'} data-compliance={state}>{label}</Badge>;
+  return <StatusBadge tone={COMPLIANCE_TONE[state] ?? 'unknown'} data-compliance={state} label={label} />;
 }
 
-const STATE_VARIANT: Record<CommandState, 'success' | 'destructive' | 'warning' | 'secondary' | 'outline'> = {
-  queued: 'outline', sent: 'secondary', acknowledged: 'warning', completed: 'success', failed: 'destructive', expired: 'secondary',
+const STATE_TONE: Record<CommandState, Tone> = {
+  queued: 'pending', sent: 'pending', acknowledged: 'info', completed: 'success', failed: 'critical', expired: 'unknown',
 };
 
 export function CommandStateBadge({ state, label }: { state: CommandState; label: string }) {
-  return <Badge variant={STATE_VARIANT[state] ?? 'secondary'} data-state={state}>{label}</Badge>;
+  return <StatusBadge tone={STATE_TONE[state] ?? 'unknown'} data-state={state} label={label} />;
 }
 
 export function RequiresSetupBadge() {
-  return <Badge variant="warning" data-testid="mdm-requires-setup">Requires setup</Badge>;
+  return <StatusBadge tone="warning" data-testid="mdm-requires-setup" label="Requires setup" />;
 }
 
 export function formatBytes(n: number | null | undefined): string {

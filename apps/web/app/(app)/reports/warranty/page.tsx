@@ -102,7 +102,7 @@ export default function WarrantyReportPage() {
                     <Link key="d" href={`/endpoints/${d.device.id}`} className="font-medium hover:underline">{d.device.name}</Link>,
                     where(d.business, d.site),
                     [d.manufacturer, d.model].filter(Boolean).join(' ') || '—',
-                    <span key="s" className={d.state === 'expired' ? 'text-red-600 dark:text-red-400' : 'text-amber-700 dark:text-amber-300'}>{WARRANTY_STATE_LABEL[d.state]}</span>,
+                    <span key="s" className={d.state === 'expired' ? 'text-status-critical' : 'text-status-warning'}>{WARRANTY_STATE_LABEL[d.state]}</span>,
                     day(d.endsAt),
                     d.daysLeft ?? '—',
                     d.coverage ?? '—',

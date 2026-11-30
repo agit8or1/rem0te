@@ -85,7 +85,7 @@ export default function SoftwareCompliancePage() {
                     <Link key="d" href={`/endpoints/${d.device.id}?tab=software`} className="font-medium hover:underline">{d.device.name}</Link>,
                     where(d.business, d.site),
                     d.entry.name,
-                    <span key="s" className={d.state === 'unknown' ? 'text-muted-foreground' : 'text-amber-600 dark:text-amber-400'}>{STATE[d.state] ?? d.state}{d.stale ? ' (stale)' : ''}</span>,
+                    <span key="s" className={d.state === 'unknown' ? 'text-muted-foreground' : 'text-status-warning'}>{STATE[d.state] ?? d.state}{d.stale ? ' (stale)' : ''}</span>,
                     d.detectedVersion ?? '—',
                     d.evidence === 'agent' ? 'Software plan' : d.evidence === 'inventory' ? 'Inventory' : '—',
                     d.evidenceAt ? ago(d.evidenceAt) : '—',

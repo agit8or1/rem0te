@@ -22,7 +22,7 @@ export function FavoriteButton({ kind, refId, label, compact = false }: { kind: 
       onClick={() => toggleFavorite(kind, refId)} aria-pressed={on} data-testid="record-favorite" title={title} aria-label={compact ? title : undefined}>
       {/* 0.87 review: on a phone the label took a row of its own; the star alone says it there.
           0.88: `compact` (the device header) is the star alone at every width; the name says the rest. */}
-      <Star className={cn('h-4 w-4', !compact && 'sm:mr-1.5', on && 'fill-amber-400 text-amber-500')} aria-hidden="true" />
+      <Star className={cn('h-4 w-4', !compact && 'sm:mr-1.5', on && 'fill-status-warning-base text-status-warning')} aria-hidden="true" />
       {!compact && <span className="sr-only sm:not-sr-only">{on ? 'Favourite' : 'Add to favourites'}</span>}
     </Button>
   );

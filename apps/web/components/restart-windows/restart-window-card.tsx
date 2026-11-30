@@ -26,6 +26,7 @@ import { describeOccurrence } from '@/lib/tasks';
 import type { PolicyWindowInput } from '@/lib/patching';
 import { WindowEditor, defaultWindowDraft, draftReady, windowFromDraft, type WindowDraft } from '@/components/patching/window-editor';
 import { IGNORE_REMOTE_SESSION_LABEL, SIGNED_IN_USER_NOTE } from '@/components/endpoints/restart-options';
+import { StatusBadge as Shared } from '@/components/common/status-badge';
 
 type Rule = 'if_required' | 'always';
 type PolicyView = {
@@ -71,11 +72,11 @@ function draftFrom(w: PolicyWindowInput | null | undefined, tz: string | null | 
 
 /** A policy's state in words, with "Waiting for approval" said plainly. */
 function StatusBadge({ p, inForce }: { p: PolicyView | null; inForce: boolean }) {
-  if (!p) return <Badge variant="destructive">Gone</Badge>;
-  if (p.status === 'AWAITING_APPROVAL') return <Badge variant="warning" data-testid="restart-window-waiting">Pending approval</Badge>;
-  if (p.status === 'ACTIVE' && p.paused) return <Badge variant="secondary">Paused</Badge>;
-  if (p.status === 'ACTIVE' && inForce) return <Badge variant="success">In force{p.direct ? ' (direct mode)' : ''}</Badge>;
-  return <Badge variant="destructive">{p.status === 'ACTIVE' ? 'Expired' : p.status.toLowerCase().replace(/_/g, ' ')}</Badge>;
+  if (!p) return <Shared tone="critical" label="Gone" />;
+  if (p.status === 'AWAITING_APPROVAL') return <Shared tone="pending" data-testid="restart-window-waiting" label="Pending approval" />;
+  if (p.status === 'ACTIVE' && p.paused) return <Shared tone="pending" label="Paused" />;
+  if (p.status === 'ACTIVE' && inForce) return <Shared tone="success" label={`In force${p.direct ? ' (direct mode)' : ''}`} />;
+  return <Shared tone="critical" label={p.status === 'ACTIVE' ? 'Expired' : p.status.toLowerCase().replace(/_/g, ' ')} />;
 }
 
 function PolicySummary({ p, testid }: { p: PolicyView; testid: string }) {
@@ -83,16 +84,16 @@ function PolicySummary({ p, testid }: { p: PolicyView; testid: string }) {
   return (
     <div className="space-y-1 text-xs" data-testid={testid}>
       <p><span className="font-medium">{RULE_LABEL[p.rule]}</span>, {p.description}.</p>
-      {p.ignoreRemoteSession && <p className="text-amber-700 dark:text-amber-400">{IGNORE_REMOTE_SESSION_LABEL}.</p>}
+      {p.ignoreRemoteSession && <p className="text-status-warning">{IGNORE_REMOTE_SESSION_LABEL}.</p>}
       {p.nextWindow && <p><span className="text-muted-foreground">Next window:</span> <strong>{describeOccurrence(p.nextWindow, tz)}</strong></p>}
       {p.status === 'AWAITING_APPROVAL' && (
-        <p className="text-amber-700 dark:text-amber-400">
+        <p className="text-status-warning">
           Pending approval on the approval signer ({p.approvals} of 2 passkey approvals). Until then it restarts nothing.
           {p.approvalUrl && <> <a className="underline" href={p.approvalUrl} target="_blank" rel="noopener noreferrer">Open the approval page</a>.</>}
         </p>
       )}
       <p className="text-muted-foreground">Set by {p.setBy}{p.expiresAt ? ` · set before 0.63, so it expires ${new Date(p.expiresAt).toLocaleDateString()}; Change → Save sets it again without an expiry` : ''}.</p>
-      {p.lastNote && <p className="text-amber-700 dark:text-amber-400">{p.lastNote.message}</p>}
+      {p.lastNote && <p className="text-status-warning">{p.lastNote.message}</p>}
     </div>
   );
 }
@@ -181,7 +182,7 @@ function SettingBlock({ s, label, editable, ask, direct, tz, zones, onSave, onCl
       {s?.mode === 'window' && s.window && <PolicySummary p={s.window} testid={`${testid}-summary`} />}
       {s?.mode === 'window' && !s.inForce && s.notInForceBecause && s.window?.status !== 'AWAITING_APPROVAL' && <p className="text-xs text-destructive">Not in force: {s.notInForceBecause}.</p>}
       {s?.pending && (
-        <div className="rounded-md bg-amber-50 dark:bg-amber-950/40 p-2" data-testid={`${testid}-pending`}>
+        <div className="rounded-md bg-status-warning-soft p-2" data-testid={`${testid}-pending`}>
           <p className="text-xs font-medium">A change is pending approval — the window above stays in force until it is approved:</p>
           <PolicySummary p={s.pending} testid={`${testid}-pending-summary`} />
         </div>
@@ -238,7 +239,7 @@ export function BusinessRestartWindowCard({ businessId }: { businessId: string }
         </p>
         {data.readiness.why && <p className="text-xs text-destructive" data-testid="restart-window-not-ready">{data.readiness.why}</p>}
         {data.contained && <p className="text-xs text-destructive">Containment pauses actions for this customer: no restart is asked for until it is lifted.</p>}
-        {!data.readiness.sweep.enabled && <p className="text-xs text-amber-700 dark:text-amber-400">This API has the restart-window sweep switched off (RESTART_WINDOW_SWEEP=off): no restart is asked for.</p>}
+        {!data.readiness.sweep.enabled && <p className="text-xs text-status-warning">This API has the restart-window sweep switched off (RESTART_WINDOW_SWEEP=off): no restart is asked for.</p>}
         <SettingBlock s={data.business} label={`Customer — ${data.businessName}`} editable={edit} ask={ask} direct={direct} tz={tz} zones={data.siteTimezones} busy={busy} testid="restart-window-business"
           onSave={(b) => setBiz.mutate(b)} onClear={() => clearBiz.mutate()} />
         {data.groups.map((g) => (
@@ -325,7 +326,7 @@ export function ComputerRestartWindowCard({ endpointId }: { endpointId: string }
         )}
         {!eff && <p className="text-xs" data-testid="endpoint-restart-window-none"><span className="font-medium">None</span> — this device is never restarted automatically.</p>}
         {data.notInForce.map((s) => (
-          <p key={s.id} className="text-xs text-amber-700 dark:text-amber-400" data-testid="endpoint-restart-window-not-in-force">
+          <p key={s.id} className="text-xs text-status-warning" data-testid="endpoint-restart-window-not-in-force">
             {s.source}: {s.window?.status === 'AWAITING_APPROVAL' ? 'pending approval on the approval signer — it governs this device once approved' : `not in force — ${s.notInForceBecause}`}.
             {s.window?.approvalUrl && s.window.status === 'AWAITING_APPROVAL' && <> <a className="underline" href={s.window.approvalUrl} target="_blank" rel="noopener noreferrer">Approval page</a>.</>}
           </p>

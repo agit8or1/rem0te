@@ -203,8 +203,8 @@ export function deviceStatus(ep: Record<string, unknown>): DeviceStatus {
 }
 
 export const STATUS_DOT: Record<DeviceStatus['tone'], string> = {
-  online: 'bg-green-500',
-  degraded: 'bg-amber-500',
+  online: 'bg-status-success-base',
+  degraded: 'bg-status-warning-base',
   offline: 'bg-gray-400',
   inactive: 'bg-gray-400',
 };

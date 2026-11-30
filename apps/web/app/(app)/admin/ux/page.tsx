@@ -20,6 +20,13 @@ import { PageHeader } from '@/components/common/page-header';
 import { ScrollRegion } from '@/components/common/scroll-region';
 import { ConfirmDialog } from '@/components/common/confirm-dialog';
 import { MeterGauge } from '@/components/common/gauge';
+import { StatusBadge, TONES } from '@/components/common/status-badge';
+import { EmptyState } from '@/components/common/empty-state';
+import { ErrorState } from '@/components/common/error-state';
+import { SkeletonRows } from '@/components/common/skeleton';
+import { Spinner } from '@/components/common/spinner';
+import { useConfirm } from '@/components/providers/confirm-provider';
+import { Inbox } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -93,6 +100,7 @@ export default function DesignShowcasePage() {
   const { toast } = useToast();
   const [density, setDensity] = useState<'comfortable' | 'compact'>('comfortable');
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const confirmAsk = useConfirm();
   const names = [...new Set([
     ...SWATCH_GROUPS.flatMap((g) => g.swatches.flatMap((s) => [s.name, ...(s.on ? [s.on] : [])])),
     ...STATUSES.flatMap((st) => [`status-${st}`, `status-${st}-soft`, `status-${st}-base`]),
@@ -158,6 +166,28 @@ export default function DesignShowcasePage() {
               );
             })}
           </ul>
+        </CardContent>
+      </Card>
+
+      <Card data-testid="ux-feedback">
+        <CardHeader className="pb-2"><CardTitle className="text-base">Status badges, empty, error and loading</CardTitle></CardHeader>
+        <CardContent className="space-y-4">
+          <div className="flex flex-wrap gap-2" data-testid="ux-status-badges">
+            {TONES.map((t) => <StatusBadge key={t} tone={t} label={t === 'neutral' ? 'Neutral (not a status)' : STATUS_WORD[t]} />)}
+          </div>
+          <div className="grid gap-4 lg:grid-cols-2">
+            <EmptyState icon={Inbox} title="No support requests" description="Requests people open from the tray appear here. Nothing is waiting." action={<Button size="sm" variant="outline">Open the tray guide</Button>} />
+            <ErrorState title="The device list could not be loaded." detail="502 BAD_GATEWAY" retrySafe retry={() => undefined} />
+          </div>
+          <div className="grid gap-4 lg:grid-cols-2">
+            <SkeletonRows rows={4} label="Loading the sample list" />
+            <div className="space-y-2">
+              <Spinner label="Reading the sample" showLabel />
+              <Button variant="outline" size="sm" data-testid="ux-ask" onClick={async () => { const ok = await confirmAsk({ title: 'Revoke the sample key?', description: 'Fixture text: nothing is revoked.', confirmLabel: 'Revoke', destructive: true }); toast({ title: ok ? 'Confirmed' : 'Cancelled', description: 'Fixture text.' }); }}>
+                Ask with useConfirm
+              </Button>
+            </div>
+          </div>
         </CardContent>
       </Card>
 
@@ -254,6 +284,7 @@ export default function DesignShowcasePage() {
                 <DropdownMenuContent>
                   <DropdownMenuItem>Open</DropdownMenuItem>
                   <DropdownMenuItem>Copy the reference</DropdownMenuItem>
+                  <DropdownMenuItem data-testid="ux-menu-confirm" onClick={async () => { const ok = await confirmAsk({ title: 'Remove the sample?', description: 'Asked from a menu item. Fixture text: nothing is removed.', confirmLabel: 'Remove', destructive: true }); toast({ title: ok ? 'Confirmed' : 'Cancelled', description: 'Fixture text.' }); }}>Remove (asks first)</DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
               <Button variant="outline" onClick={() => toast({ title: 'Saved', description: 'Fixture text: nothing was saved.' })}>Show a toast</Button>

@@ -97,6 +97,7 @@ const DEVIATIONS = {
   'dark status-pending-base': { want: '#8B5CF6', draft: v(S.pending.base), why: 'the draft base #7C3AED is 2.86:1 on the dark card; a fill or icon needs 3:1' },
   'dark status-critical-base': { want: '#EF4444', draft: v(S.critical.base), why: 'the draft base #DC2626 is 2.99:1 on a dark popover' },
   'light status-warning-base': { want: '#CA6A05', draft: v(S.warning.base), why: 'the draft base #D97706 is 2.97:1 on the light page background' },
+  'light status-critical-soft': { want: '#FEEAEA', draft: v(S.critical['soft-light']), why: "muted text on the draft's #FEE2E2 is 4.44:1 (a tinted banner's secondary line)" },
   'light status-warning-soft': { want: '#FFF7E0', draft: v(S.warning['soft-light']), why: "warning text on the draft's #FEF3C7 is 4.50:1, with no margin for rounding" },
 };
 for (const [key, d] of Object.entries(DEVIATIONS)) {
@@ -134,8 +135,11 @@ const MEASURES = {
   yellowClasses: /\b(?:bg|text|border|ring|from|to|via|fill|stroke|outline|divide|decoration|shadow|accent|caret)-yellow-\d/g,
   orangeClasses: /\b(?:bg|text|border|ring|from|to|via|fill|stroke|outline|divide|decoration|shadow|accent|caret)-orange-\d/g,
   emeraldClasses: /\b(?:bg|text|border|ring|from|to|via|fill|stroke|outline|divide|decoration|shadow|accent|caret)-emerald-\d/g,
+  // 0.100 (P0-3): the other palette hues that stood for a status (red critical, green healthy, blue/sky info, purple/indigo pending).
+  otherStatusHueClasses: /\b(?:bg|text|border|ring|from|to|via|fill|stroke|outline|divide|decoration|shadow|accent|caret)-(?:red|rose|green|lime|sky|blue|purple|indigo|violet)-\d/g,
   textUnder12px: /\btext-\[(?:[0-9]|1[01])(?:\.\d+)?px\]/g,
-  windowConfirm: /\bwindow\.confirm\s*\(/g,
+  // window.confirm and the bare global confirm( (0.100: five of the thirteen were bare); never a method such as api.confirm(.
+  windowConfirm: /(?<![\w.$])(?:window\.)?confirm\(/g,
 };
 // The generated docs bundle is prose; the design system's own showcase names colours on purpose.
 const SKIP = new Set(['lib/docs-content.generated.ts']);

@@ -75,7 +75,7 @@ export default function ScheduleDetailPage() {
       <p className="text-xs"><Link className="underline" href="/automation/schedules">All schedules</Link></p>
 
       {d.status === 'AWAITING_APPROVAL' && (
-        <div className="rounded-md border border-yellow-300 bg-yellow-50 p-3 text-sm dark:border-yellow-800 dark:bg-yellow-950/40" data-testid="schedule-awaiting">
+        <div className="rounded-md border border-status-warning-base/40 bg-status-warning-soft p-3 text-sm" data-testid="schedule-awaiting">
           Nothing runs until two approvers who are not its author{d.task.startsWith('Run') ? ' and did not write the script' : ''} approve it on the approval signer.{' '}
           <a className="underline inline-flex items-center gap-1" href={d.approvalUrl} target="_blank" rel="noopener noreferrer"><ExternalLink className="h-3.5 w-3.5" />Open the approval page</a>
         </div>
@@ -153,7 +153,7 @@ export default function ScheduleDetailPage() {
             {d.occurrences.map((o) => (
               <li key={o.occurrence} className="rounded-md border p-3 text-sm" data-occurrence={o.occurrence}>
                 <p className="font-medium">Window from {formatDate(o.occurrence)} <span className="text-xs text-muted-foreground">· {o.succeeded} succeeded, {o.failed} failed{o.pending ? `, ${o.pending} pending` : ''}</span></p>
-                {o.note && !o.plans.length && <p className="text-xs text-yellow-700 dark:text-yellow-400">{o.note.message}</p>}
+                {o.note && !o.plans.length && <p className="text-xs text-status-warning">{o.note.message}</p>}
                 {o.plans.map((p) => (
                   <div key={p.attempt} className="mt-2 space-y-1">
                     <p className="text-xs text-muted-foreground">Plan {p.attempt}{p.jobId ? <> (<Link className="underline" href={`/automation/tasks`}>{p.jobId.slice(0, 8)}</Link>)</> : ''} · {p.jobStatus?.toLowerCase().replace(/_/g, ' ')} · valid {p.notBefore ? formatDate(p.notBefore) : '—'} to {p.notAfter ? formatDate(p.notAfter) : '—'}</p>

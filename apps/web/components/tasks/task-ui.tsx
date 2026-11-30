@@ -41,8 +41,8 @@ export function TaskSteps({ t }: { t: TaskView }) {
         return (
           <li key={s.stage} className="flex items-center gap-1" data-step={s.stage} data-current={current || undefined}>
             {i > 0 && <span className="h-px w-3 bg-border" aria-hidden />}
-            {done ? (s.stage === 'done' && bad ? <X className="h-3.5 w-3.5 text-destructive" /> : <Check className="h-3.5 w-3.5 text-green-600" />)
-              : current ? (t.overdue ? <AlertTriangle className="h-3.5 w-3.5 text-amber-600" /> : <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" />)
+            {done ? (s.stage === 'done' && bad ? <X className="h-3.5 w-3.5 text-destructive" /> : <Check className="h-3.5 w-3.5 text-status-success" />)
+              : current ? (t.overdue ? <AlertTriangle className="h-3.5 w-3.5 text-status-warning" /> : <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" />)
                 : <Circle className="h-3 w-3 text-muted-foreground/50" />}
             <span className={cn(current ? 'font-medium' : 'text-muted-foreground')}>{s.label}</span>
           </li>
@@ -115,7 +115,7 @@ export function TaskRow({ t, showComputer = false, expanded = false }: { t: Task
       </div>
       <TaskSteps t={t} />
       <p className="text-sm text-muted-foreground" data-testid="task-text">{t.text}</p>
-      {t.overdue && t.overdueText && <p className="text-sm text-amber-700 dark:text-amber-400">{t.overdueText}</p>}
+      {t.overdue && t.overdueText && <p className="text-sm text-status-warning">{t.overdueText}</p>}
       <p className="text-xs text-muted-foreground">
         Requested {fmt(t.requestedAt)}
         {t.scheduledFor ? ` · scheduled for ${fmt(t.scheduledFor)}` : ''}

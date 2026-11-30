@@ -124,7 +124,7 @@ function PolicyForm({ initial, pending, canSave }: { initial: Controls; pending:
       </div>
 
       {pending.length > 0 && (
-        <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+        <div className="rounded-md border border-status-warning-base/40 bg-status-warning-soft p-3 text-sm text-status-warning">
           {pending.length} change{pending.length === 1 ? ' is' : 's are'} waiting for independent review. See the Reviews tab.
         </div>
       )}

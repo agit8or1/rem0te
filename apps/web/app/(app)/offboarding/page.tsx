@@ -150,7 +150,7 @@ function OffboardingInner() {
       <div className="p-6">
         <PageHeader title="Offboarding" />
         <Card><CardContent className="flex items-start gap-2 p-6 text-sm">
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-status-warning" />
           You are working in {technician.businessName} as a technician. Switch back to your own customer to offboard people.
         </CardContent></Card>
       </div>
@@ -227,7 +227,7 @@ function OffboardingInner() {
                     {isPlatformAdmin && <td className="px-4 py-2 text-muted-foreground">{p.businessName ?? '—'}</td>}
                     <td className="px-4 py-2">
                       {p.online
-                        ? <span className="flex items-center gap-1 text-green-700 dark:text-green-400"><Wifi className="h-3.5 w-3.5" />Online, waiting for check-in</span>
+                        ? <span className="flex items-center gap-1 text-status-success"><Wifi className="h-3.5 w-3.5" />Online, waiting for check-in</span>
                         : <span className="flex items-center gap-1 text-muted-foreground"><WifiOff className="h-3.5 w-3.5" />Offline{p.lastSeenAt ? ` since ${formatDate(p.lastSeenAt)}` : ''}</span>}
                     </td>
                     <td className="px-4 py-2 text-xs text-muted-foreground">{formatDate(p.stagedAt)}</td>
@@ -487,7 +487,7 @@ function StartOffboarding({
                 ? `${rotateIds.length} device credential(s) will be rotated. Each stays pending, and the old password keeps working there, until the device confirms.`
                 : 'No credentials will be rotated.'}
             </li>
-            {notRotated > 0 && <li className="text-amber-700 dark:text-amber-400">{notRotated} device(s) they had a password for will NOT be rotated. That password keeps working.</li>}
+            {notRotated > 0 && <li className="text-status-warning">{notRotated} device(s) they had a password for will NOT be rotated. That password keeps working.</li>}
             <li>Sessions already open are not ended.</li>
           </ul>
           <p className="text-xs text-muted-foreground">You may be asked to confirm your identity first.</p>
@@ -588,7 +588,7 @@ function PreviewBody({
                         {c.how.join(', ')} · last {formatDate(c.lastObtainedAt)}
                       </span>
                       {!c.canRotate && (
-                        <span className="block text-xs text-amber-700 dark:text-amber-400">
+                        <span className="block text-xs text-status-warning">
                           Cannot rotate from here: no agent is bound to this device. Change its RustDesk password on the device itself.
                         </span>
                       )}
@@ -601,7 +601,7 @@ function PreviewBody({
               })}
             </div>
             {notRotated > 0 && (
-              <p className="text-xs text-amber-700 dark:text-amber-400">
+              <p className="text-xs text-status-warning">
                 {notRotated} device(s) will keep the password this person saw.
               </p>
             )}
@@ -610,7 +610,7 @@ function PreviewBody({
       </section>
 
       {preview.sharedPasswords.length > 0 && (
-        <section className="space-y-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+        <section className="space-y-2 rounded-md border border-status-warning-base/40 bg-status-warning-soft p-3 text-status-warning">
           <h3 className="flex items-center gap-2 font-semibold"><AlertTriangle className="h-4 w-4" />Shared passwords</h3>
           <p className="text-xs">
             These devices use the same password. Rotating one changes only that one; the others keep the password this person may know.
@@ -620,7 +620,7 @@ function PreviewBody({
             <div key={i} className="flex flex-wrap gap-1">
               {g.computers.map((c) => (
                 <Link key={c.endpointId} href={`/endpoints/${c.endpointId}`}>
-                  <Badge variant="outline" className="border-amber-400 font-normal dark:border-amber-700">{c.name}</Badge>
+                  <Badge variant="outline" className="border-status-warning-base/40 font-normal">{c.name}</Badge>
                 </Link>
               ))}
             </div>

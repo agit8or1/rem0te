@@ -103,7 +103,7 @@ export function PatchSummaryCard({ s, platform, aside, className }: { s: Summary
       <CardHeading title="Patch status" icon={ShieldCheck} aside={aside} />
       <CardContent className="space-y-3 text-xs">
         <dl className="space-y-1.5">
-          {row('Evidence', <span className="flex flex-wrap items-center gap-2">{SOURCE[s.evidence.source]}<Badge variant={FRESH[s.evidence.freshness]} className="text-[10px]">{s.evidence.freshness === 'none' ? 'unknown' : s.evidence.freshness}</Badge>{s.evidence.at && <span className="text-muted-foreground">{formatDate(s.evidence.at)} · {age(s.evidence.ageHours)}</span>}</span>)}
+          {row('Evidence', <span className="flex flex-wrap items-center gap-2">{SOURCE[s.evidence.source]}<Badge variant={FRESH[s.evidence.freshness]} className="text-xs">{s.evidence.freshness === 'none' ? 'unknown' : s.evidence.freshness}</Badge>{s.evidence.at && <span className="text-muted-foreground">{formatDate(s.evidence.at)} · {age(s.evidence.ageHours)}</span>}</span>)}
           {row('Last successful scan', s.evidence.lastSuccessfulScanAt ? formatDate(s.evidence.lastSuccessfulScanAt) : 'none')}
           {row('Last boot', s.lastBootAt ? formatDate(s.lastBootAt) : 'unknown')}
           {row('Connection', connectivityOf(s.online.isOnline, s.online.lastSeenAt) === 'offline' ? `offline${s.online.lastSeenAt ? ` since ${formatDate(s.online.lastSeenAt)}` : ''}` : connectivityLabel(connectivityOf(s.online.isOnline, s.online.lastSeenAt), s.online.lastSeenAt))}
@@ -116,7 +116,7 @@ export function PatchSummaryCard({ s, platform, aside, className }: { s: Summary
           <p className="rounded-md border p-2 text-muted-foreground">{s.managedBy.explanation}</p>
         )}
         {s.warnings.filter((w) => w !== s.managedBy.explanation).map((w) => (
-          <p key={w} className="flex gap-2"><AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5 text-yellow-600" />{w}</p>
+          <p key={w} className="flex gap-2"><AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5 text-status-warning" />{w}</p>
         ))}
         {s.confirmations.length > 0 && (
           <div className="space-y-1">
@@ -124,7 +124,7 @@ export function PatchSummaryCard({ s, platform, aside, className }: { s: Summary
             {s.confirmations.map((c, i) => (
               <div key={`${c.kb ?? c.title}-${i}`} className="flex flex-wrap items-center gap-2">
                 <strong>{c.kb ?? c.title}</strong>
-                <Badge variant={c.confirmedByLaterScan ? 'success' : c.state === 'failed' ? 'destructive' : 'outline'} className="text-[10px]">
+                <Badge variant={c.confirmedByLaterScan ? 'success' : c.state === 'failed' ? 'destructive' : 'outline'} className="text-xs">
                   {c.confirmedByLaterScan ? 'confirmed by a later scan' : c.state.replace(/_/g, ' ')}
                 </Badge>
                 {c.detail && <span className="text-muted-foreground">{oldAgentUpdateRefusal(c.detail) ?? c.detail}</span>}
@@ -254,7 +254,7 @@ function InstallUpdates({ endpointId, p, onOpenAgentCard }: { endpointId: string
                   </span>
                   {u.installedByJob ? (
                     <span className="mt-0.5 flex flex-wrap items-center gap-1.5" data-testid="patch-installed-waiting" data-waiting={u.installedByJob.waiting}>
-                      <Badge variant={u.installedByJob.waiting === 'restart' ? 'warning' : 'success'} className="text-[10px]">
+                      <Badge variant={u.installedByJob.waiting === 'restart' ? 'warning' : 'success'} className="text-xs">
                         {u.installedByJob.waiting === 'restart' ? 'installed, waiting for restart' : 'installed, waiting for a scan'}
                       </Badge>
                       <span className="text-muted-foreground">{u.notInstallableBecause}</span>
@@ -346,12 +346,12 @@ function AfterInstallCard({ endpointId, a, checkedAt, onScan, scanning, zones }:
       <CardContent className="space-y-3 text-xs">
         <TaskSteps t={t} />
         <p className="text-sm" data-testid="patch-after-text">{t.text}</p>
-        {t.overdue && t.overdueText && <p className="text-amber-700 dark:text-amber-400">{t.overdueText}</p>}
+        {t.overdue && t.overdueText && <p className="text-status-warning">{t.overdueText}</p>}
         {t.cancelJobId && <CancelTask jobId={t.cancelJobId} />}
         {finished && a.restartRequired && !a.scannedSince && (
-          <div className="rounded-md border border-yellow-300 bg-yellow-50 p-3 dark:border-yellow-800 dark:bg-yellow-950/40 space-y-2" data-testid="patch-restart-banner">
+          <div className="rounded-md border border-status-warning-base/40 bg-status-warning-soft p-3 space-y-2" data-testid="patch-restart-banner">
             <p className="flex gap-2 text-sm">
-              <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-yellow-600" />
+              <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-status-warning" />
               <span>Installed {a.installed} update{a.installed === 1 ? '' : 's'}{a.failed ? `, ${a.failed} failed` : ''} — restart required. The update list refreshes after the restart.</span>
             </p>
             <RestartWindowSentence endpointId={endpointId} className="text-xs" />
@@ -437,7 +437,7 @@ export function EndpointPatches({ endpointId, platform, onOpenAgentCard }: { end
               {b?.checkedAt ? `Last scanned ${formatDate(b.checkedAt)}` : 'Not scanned yet — the agent scans automatically within 12 hours of its first check-in.'}
             </p>
             {b?.rebootRequired && (
-              <p className="text-xs flex gap-2"><AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5 text-yellow-600" />A restart is pending. Rem0te restarts a device only through an approved restart: one requested from the Actions tab or the device list, a restart window, or a patch policy’s restart rule.</p>
+              <p className="text-xs flex gap-2"><AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5 text-status-warning" />A restart is pending. Rem0te restarts a device only through an approved restart: one requested from the Actions tab or the device list, a restart window, or a patch policy’s restart rule.</p>
             )}
             {b?.rebootRequired && <RestartWindowSentence endpointId={endpointId} className="text-xs pl-5" />}
             {b?.checkedAt && <p className="text-xs">{b.updates.length === 0 ? (os === 'Windows' ? 'Windows Update offers nothing.' : 'No pending updates reported.') : `${b.updates.length} update${b.updates.length === 1 ? '' : 's'} offered.`}</p>}
@@ -458,7 +458,7 @@ export function EndpointPatches({ endpointId, platform, onOpenAgentCard }: { end
                 <div key={`${u.kb ?? ''}-${i}`} className="rounded-md border p-2 text-xs space-y-1">
                   <div className="flex flex-wrap items-center gap-2">{u.kb && <strong>{u.kb}</strong>}<span>{u.title}</span></div>
                   <div className="flex flex-wrap items-center gap-2 text-muted-foreground">
-                    {u.severity && <Badge variant={u.severity === 'Critical' ? 'destructive' : 'outline'} className="text-[10px]">{u.severity}</Badge>}
+                    {u.severity && <Badge variant={u.severity === 'Critical' ? 'destructive' : 'outline'} className="text-xs">{u.severity}</Badge>}
                     {u.sizeBytes ? <span>{size(u.sizeBytes)}</span> : null}
                   </div>
                 </div>
@@ -501,7 +501,7 @@ export function EndpointPatches({ endpointId, platform, onOpenAgentCard }: { end
           {/* 0.94 (UX P1-8): who owns updates, in plain English; Rem0te never overrides it. */}
           {p.managers.length > 0 && <UpdateOwnership state="external" managers={p.managers} />}
           {p.reboot?.pending && (
-            <p className="text-xs flex gap-2"><AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5 text-yellow-600" />A restart is pending ({p.reboot.sources.map((s) => REBOOT_SOURCE[s] ?? s).join(', ')}). Installed updates take effect after a restart: someone restarts it, an approved restart is requested, its restart window does it, or a patch policy’s restart rule does.</p>
+            <p className="text-xs flex gap-2"><AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5 text-status-warning" />A restart is pending ({p.reboot.sources.map((s) => REBOOT_SOURCE[s] ?? s).join(', ')}). Installed updates take effect after a restart: someone restarts it, an approved restart is requested, its restart window does it, or a patch policy’s restart rule does.</p>
           )}
           {p.reboot?.pending && <RestartWindowSentence endpointId={endpointId} className="text-xs pl-5" />}
           <p className="text-xs">
@@ -522,10 +522,10 @@ export function EndpointPatches({ endpointId, platform, onOpenAgentCard }: { end
                   <span>{u.title}</span>
                 </div>
                 <div className="flex flex-wrap items-center gap-2 text-muted-foreground">
-                  <Badge variant="outline" className="text-[10px]">{u.className ?? 'Unclassified'}</Badge>
-                  {u.severity && <Badge variant={u.severity === 'Critical' ? 'destructive' : 'outline'} className="text-[10px]">{u.severity}</Badge>}
+                  <Badge variant="outline" className="text-xs">{u.className ?? 'Unclassified'}</Badge>
+                  {u.severity && <Badge variant={u.severity === 'Critical' ? 'destructive' : 'outline'} className="text-xs">{u.severity}</Badge>}
                   <span>{size(u.sizeBytes)}{u.downloaded ? ', downloaded' : ''}{u.rebootBehavior > 0 ? ', may need a restart' : ''}</span>
-                  {u.installable ? <Badge variant="success" className="text-[10px]">installable</Badge> : <span>not installable: {u.notInstallableBecause}</span>}
+                  {u.installable ? <Badge variant="success" className="text-xs">installable</Badge> : <span>not installable: {u.notInstallableBecause}</span>}
                 </div>
               </div>
             ))}
@@ -538,7 +538,7 @@ export function EndpointPatches({ endpointId, platform, onOpenAgentCard }: { end
         <CardContent className="space-y-1 text-xs">
           {p.history.length === 0 ? <p className="text-muted-foreground">None reported.</p> : p.history.map((h, i) => (
             <div key={`${h.updateId}-${h.date}-${i}`} className="flex flex-wrap items-center gap-2">
-              <Badge variant={RESULT[h.result] ?? 'outline'} className="text-[10px]">{h.result.replace(/_/g, ' ')}</Badge>
+              <Badge variant={RESULT[h.result] ?? 'outline'} className="text-xs">{h.result.replace(/_/g, ' ')}</Badge>
               <span className="text-muted-foreground">{h.date ? formatDate(h.date) : ''}</span>
               <span>{h.operation !== 'install' ? `${h.operation}: ` : ''}{h.kb ? <strong>{h.kb} </strong> : null}{h.title}</span>
               {h.hresult && h.result !== 'succeeded' && <code>{h.hresult}</code>}

@@ -5,6 +5,87 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.100.0] — 2026-11-29 · *Unison*
+
+Shared status, feedback and confirmation components, and one hue per status
+across the console (UX P0-3; directive §5, §24; audit F-3, F-11; acceptance
+V-2, V-5, A-6).
+
+### Added
+
+- **`StatusBadge`** (`components/common/status-badge.tsx`). It has six
+  status tones plus `neutral`, and its `label` is required, so a status is
+  never colour alone. These badges now draw it, each mapping its own state to
+  a tone:
+  - alert severity and state, automatic tickets, quality-rule status;
+  - script status and risk, schedules, restart windows;
+  - mobile compliance and commands, the mobile setup steps;
+  - event-log levels, diagnostics runs and health;
+  - rollouts and update jobs, support requests.
+- **`useConfirm()`** (`components/providers/confirm-provider.tsx`, mounted in
+  `app/layout.tsx`). It is one themed dialog that returns a promise. Escape,
+  Cancel and clicking outside answer no. It opens on the next tick, because a
+  question asked from a dropdown item otherwise leaves Radix's
+  `pointer-events: none` on the page. The browser suite checks that case.
+- **`EmptyState`, `ErrorState`, `Skeleton` / `SkeletonRows`, `Spinner`.**
+  - `ErrorState` says what failed, whether trying again is safe, and what to
+    do next. It offers *Try again* only for a read (`retrySafe`).
+  - `Skeleton` pulses only with `motion-safe`.
+  - `Spinner` stands still under reduced motion and always names what it
+    waits for.
+
+  All of them are on the `/admin/ux` showcase. Pages adopt them as they are
+  touched.
+- **The drift check counts more.**
+  - `otherStatusHueClasses` covers `red`, `green`, `blue`, `sky`, `indigo`,
+    `purple` and the rest.
+  - `windowConfirm` now also catches a bare `confirm(`: five of the thirteen
+    calls were bare, and the 0.99 count missed them.
+
+### Changed
+
+- **Every palette status class is now a status token: 1,132 replacements in
+  about 130 files.**
+  - amber, yellow and orange became warning; green and emerald, success; red,
+    critical; sky and blue, info; purple and indigo, pending.
+  - Words became `text-status-*`. Light or translucent backgrounds became
+    `bg-status-*-soft`, solid ones `bg-status-*-base`, and borders
+    `border-status-*-base/40`.
+  - The hand-paired `dark:` variants went too: the tokens change with the
+    theme. That is 495 down to 35, and the 35 left are not status colours.
+
+  A warning now looks the same on every page in both themes. Slate, gray and
+  zinc are surfaces, not statuses, and stay. The two unread-count bubbles use
+  `bg-destructive text-destructive-foreground`, because white on the dark
+  critical base is 3.8:1.
+- **Light critical tint is `#FEEAEA`, not the draft's `#FEE2E2`**, a sixth
+  listed deviation. The sweep put muted text on that tint (the dashboard's
+  site-outage banner), where it measured 4.44:1. `unit-a11y.mjs` now checks
+  muted text on every status tint in both themes.
+- **No text under 12 px.** All 129 `text-[10px]` and `text-[11px]` became
+  `text-xs` (V-5).
+- **All 13 `window.confirm` / `confirm(` calls are now `useConfirm()`, in
+  nine files** (F-11). They cover API keys, deployment keys, monitors and the
+  auto-ticket rule, unassigned devices, users, Access Control (three), device
+  groups (two), the enrollment link and the public support-request page. Each
+  says what will happen and names its button (*Revoke*, *Remove*, *Delete
+  group*).
+- **Tests.** The map-marker check reads its expected fills from the page,
+  because the status bases differ by theme. The connectivity-dot checks
+  (`e2e-ui.mjs`, `unit-polish.mjs`) name the token classes.
+
+### Removed
+
+- `components/common/status-indicator.tsx`, which was imported nowhere.
+
+### Ceilings
+
+`scripts/design-drift.json` is now zero for amber, yellow, orange, emerald,
+the other status hues, text under 12 px and `window.confirm`. The 23 hex
+literals remain: map basemap, branding defaults and the contrast helper.
+
+Deploy: web only, no migration.
+
 ## [0.99.0] — 2026-11-29 · *Swatch*
 
 The design-token layer, its drift check and the design system's showcase (UX

@@ -50,22 +50,22 @@ interface Overview {
 }
 
 const BACKUP: Record<State['backup'], { label: string; tone: string }> = {
-  ok: { label: 'Backed up', tone: 'text-green-700 dark:text-green-400' },
+  ok: { label: 'Backed up', tone: 'text-status-success' },
   running: { label: 'Running', tone: 'text-muted-foreground' },
-  stale: { label: 'Stale', tone: 'text-amber-700 dark:text-amber-300' },
-  failing: { label: 'Failing', tone: 'text-red-600 dark:text-red-400' },
-  never: { label: 'No backup yet', tone: 'text-amber-700 dark:text-amber-300' },
+  stale: { label: 'Stale', tone: 'text-status-warning' },
+  failing: { label: 'Failing', tone: 'text-status-critical' },
+  never: { label: 'No backup yet', tone: 'text-status-warning' },
 };
 const COMPLETION: Record<string, string> = { succeeded: 'Succeeded', partial: 'Partial', failed: 'Failed', cancelled: 'Cancelled', running: 'Running', unknown: 'Unknown' };
 const INTEGRITY: Record<string, string> = { passed: 'Passed', failed: 'Failed', not_checked: 'Not checked' };
 const RESTORE: Record<string, string> = { verified: 'Verified', failed: 'Failed', not_tested: 'Not tested' };
 const DRILL: Record<State['drill'], string> = { verified: 'Verified', failed: 'Last drill failed', never_tested: 'Never tested', simulated_only: 'Simulated only (not verified)' };
 const SCOPE: Record<string, string> = { file: 'file', volume: 'volume', full_image: 'full image', application: 'application' };
-const tone = (v: string) => (v === 'failed' ? 'text-red-600 dark:text-red-400' : v === 'verified' || v === 'passed' || v === 'succeeded' ? 'text-green-700 dark:text-green-400' : 'text-muted-foreground');
+const tone = (v: string) => (v === 'failed' ? 'text-status-critical' : v === 'verified' || v === 'passed' || v === 'succeeded' ? 'text-status-success' : 'text-muted-foreground');
 const when = (s: string | null | undefined) => (s ? new Date(s).toLocaleString() : '—');
 const measure = (m: Measure) => (m.targetMinutes === null
   ? <span className="text-muted-foreground">{m.measuredMinutes === null ? 'No target' : `${duration(m.measuredMinutes)} · no target`}</span>
-  : <span className={m.exceeded ? 'text-red-600 dark:text-red-400' : m.exceeded === false ? 'text-green-700 dark:text-green-400' : 'text-muted-foreground'}>
+  : <span className={m.exceeded ? 'text-status-critical' : m.exceeded === false ? 'text-status-success' : 'text-muted-foreground'}>
     {m.measuredMinutes === null ? 'Not measured' : duration(m.measuredMinutes)} / {duration(m.targetMinutes)}{m.from === 'business' ? ' (business)' : ''}
   </span>);
 
@@ -108,7 +108,7 @@ export default function BackupsPage() {
                 <p>A <strong>successful job</strong> means the provider finished it. Its <strong>integrity check</strong> is a separate fact, and a <strong>verified restore</strong> is a third: only a restore drill that really ran (not simulated), on an isolated target, and checked what it restored. A successful backup is never shown as verified.</p>
                 <p>Computed {new Date(d.generatedAt).toLocaleString()} from what the provider last reported. Nothing here starts a backup, a restore or a failover.</p>
               </Definition>
-              {d.needs && <div className="rounded-md border border-amber-500/50 bg-amber-500/10 p-3 text-sm" data-testid="backups-needs" data-state={d.state}>
+              {d.needs && <div className="rounded-md border border-status-warning-base/40 bg-status-warning-soft p-3 text-sm" data-testid="backups-needs" data-state={d.state}>
                 <p className="font-medium">{d.state === 'requires_setup' ? 'Requires setup' : 'Waiting for the first report'}</p>
                 <p className="mt-1">{d.needs}</p>
               </div>}
@@ -136,9 +136,9 @@ export default function BackupsPage() {
                       a.state.lastJob ? <span key="i" className={tone(a.state.lastJob.integrity)} data-integrity={a.state.lastJob.integrity}>{INTEGRITY[a.state.lastJob.integrity] ?? a.state.lastJob.integrity}</span> : '—',
                       a.state.lastJob ? <span key="r" className={tone(a.state.lastJob.restoreTest)} data-restore={a.state.lastJob.restoreTest}>{RESTORE[a.state.lastJob.restoreTest] ?? a.state.lastJob.restoreTest}</span> : '—',
                       a.state.verified
-                        ? <span key="v" data-drill={a.state.drill}><span className={a.state.drill === 'failed' ? 'text-amber-700 dark:text-amber-300' : 'text-green-700 dark:text-green-400'}>{a.state.drill === 'failed' ? 'Last drill failed; before that ' : ''}{ago(a.state.verified.at)}</span>
+                        ? <span key="v" data-drill={a.state.drill}><span className={a.state.drill === 'failed' ? 'text-status-warning' : 'text-status-success'}>{a.state.drill === 'failed' ? 'Last drill failed; before that ' : ''}{ago(a.state.verified.at)}</span>
                           <span className="block text-xs text-muted-foreground">point {when(a.state.verified.recoveryPointAt)} · {SCOPE[a.state.verified.scope] ?? a.state.verified.scope} · {a.state.verified.elapsedSeconds === null ? 'time not reported' : duration(a.state.verified.elapsedSeconds / 60)}</span></span>
-                        : <span key="v" className={a.state.drill === 'failed' ? 'text-red-600 dark:text-red-400' : 'text-muted-foreground'} data-drill={a.state.drill}>{DRILL[a.state.drill]}</span>,
+                        : <span key="v" className={a.state.drill === 'failed' ? 'text-status-critical' : 'text-muted-foreground'} data-drill={a.state.drill}>{DRILL[a.state.drill]}</span>,
                       measure(a.state.rpo),
                       measure(a.state.rto),
                     ])}
@@ -204,7 +204,7 @@ function Objectives({ d }: { d: Overview }) {
         ) : (
           <p>{d.objective ? `RPO ${d.objective.rpoMinutes ? duration(d.objective.rpoMinutes) : 'not set'} · RTO ${d.objective.rtoMinutes ? duration(d.objective.rtoMinutes) : 'not set'}` : 'No targets set.'} Setting them needs monitoring:configure for the whole customer.</p>
         )}
-        {note && <p className={note.ok ? 'text-green-700 dark:text-green-400' : 'text-destructive'}>{note.text}</p>}
+        {note && <p className={note.ok ? 'text-status-success' : 'text-destructive'}>{note.text}</p>}
       </div>
     </Section>
   );

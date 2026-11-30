@@ -128,7 +128,7 @@ export function DeviceTerminalTab({ endpointId, ep }: { endpointId: string; ep: 
 
   return (
     <div className="space-y-4" data-testid="terminal-tab">
-      <div className="flex items-start gap-2 rounded-md border border-red-300 bg-red-50 p-3 text-sm text-red-900 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200" role="note" data-testid="terminal-identity">
+      <div className="flex items-start gap-2 rounded-md border border-status-critical-base/40 bg-status-critical-soft p-3 text-sm text-status-critical" role="note" data-testid="terminal-identity">
         <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
         <p><strong>SYSTEM — full control of this device.</strong> A terminal runs cmd or PowerShell in the background as the agent does, with no screen sharing and nothing shown to the person at the device. Every session is recorded in the audit log with its reason; what is typed and printed is kept only when this customer keeps transcripts.</p>
       </div>

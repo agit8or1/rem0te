@@ -83,7 +83,7 @@ function Command({ text, label }: { text: string; label: string }) {
 
 function Step({ n, title, state, children }: { n: number; title: string; state: 'done' | 'todo' | 'warn'; children: React.ReactNode }) {
   const Icon = state === 'done' ? CheckCircle2 : state === 'warn' ? AlertTriangle : Circle;
-  const tone = state === 'done' ? 'text-emerald-600 dark:text-emerald-400' : state === 'warn' ? 'text-amber-600 dark:text-amber-400' : 'text-muted-foreground';
+  const tone = state === 'done' ? 'text-status-success' : state === 'warn' ? 'text-status-warning' : 'text-muted-foreground';
   return (
     <li className="relative flex gap-3 pb-6 last:pb-0" data-testid={`full-agent-step-${n}`} data-state={state}>
       <span className="absolute left-[11px] top-7 bottom-0 w-px bg-border" aria-hidden />
@@ -220,7 +220,7 @@ export default function FullAgentPage() {
       />
       {!allowed ? <p className="text-sm text-muted-foreground">This page needs the View devices permission.</p> : (
         <>
-          <div className="rounded-md border border-amber-500/40 bg-amber-500/5 p-3 text-xs" data-testid="full-agent-honest">
+          <div className="rounded-md border border-status-warning-base/40 bg-status-warning-soft p-3 text-xs" data-testid="full-agent-honest">
             The signed agent and its tray have not yet run on real Windows. The first device that moves — the canary — is the first time; that is why
             the rest wait for it.
           </div>
@@ -262,7 +262,7 @@ export default function FullAgentPage() {
                           {' '}· build <code>{s.published.agent.sha256.slice(0, 12)}…</code>. This portal is {s.published.portalVersion}.
                         </p>
                         {s.published.tray && <p className="text-xs text-muted-foreground">Tray: build <code>{s.published.tray.sha256.slice(0, 12)}…</code>{s.published.tray.version ? ` (${s.published.tray.version})` : ''}.</p>}
-                        {s.published.behind && <p className="text-amber-700 dark:text-amber-400">The published agent is not this portal&apos;s version. Publish again:</p>}
+                        {s.published.behind && <p className="text-status-warning">The published agent is not this portal&apos;s version. Publish again:</p>}
                         {s.published.behind === null && <p className="text-xs text-muted-foreground">The signed target carries no version, so it cannot be compared with this portal.</p>}
                         {s.published.behind !== false && <Command text={s.published.command} label="the publish command" />}
                       </>
@@ -277,7 +277,7 @@ export default function FullAgentPage() {
 
                   <Step n={3} title="Timestamp kept fresh" state={s.timestamp.state === 'fresh' ? 'done' : s.timestamp.state === 'unknown' ? 'todo' : 'warn'}>
                     {s.timestamp.expires ? (
-                      <p className={s.timestamp.state === 'fresh' ? '' : 'text-amber-700 dark:text-amber-400'}>
+                      <p className={s.timestamp.state === 'fresh' ? '' : 'text-status-warning'}>
                         The timestamp this portal serves {s.timestamp.state === 'expired' ? 'expired' : 'expires'} {formatDate(s.timestamp.expires)}
                         {s.timestamp.hoursLeft !== null && s.timestamp.hoursLeft > 0 ? ` (in ${s.timestamp.hoursLeft < 48 ? `${s.timestamp.hoursLeft} h` : `${Math.floor(s.timestamp.hoursLeft / 24)} days`})` : ''}.
                         {s.timestamp.state === 'expired' && ' Every agent refuses updates until it is re-signed.'}

@@ -90,7 +90,7 @@ export function DeviceMonitoringTab({ endpointId }: { endpointId: string }) {
               {data.rules.map((r) => (
                 <li key={r.key} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
                   <span className="font-medium" title={`Rule key: ${r.key}`}>{r.name}</span>
-                  <Badge variant="outline" className="text-[10px]">{MONITOR_KIND_LABEL[r.kind] ?? r.kind}</Badge>
+                  <Badge variant="outline" className="text-xs">{MONITOR_KIND_LABEL[r.kind] ?? r.kind}</Badge>
                   <span className="text-xs text-muted-foreground">{describeMonitor(r.kind, r.params)}</span>
                   <span className="ml-auto flex items-center gap-2 text-xs text-muted-foreground">
                     <span>{r.severity.toLowerCase()}</span>
@@ -111,7 +111,7 @@ export function DeviceMonitoringTab({ endpointId }: { endpointId: string }) {
                   <div key={s.name} className="flex flex-wrap items-center gap-2 text-xs">
                     <span className="font-medium">{rule?.name ?? 'Service'}</span>
                     <code className="text-muted-foreground">{s.name}</code>
-                    <Badge variant={s.status === 'Running' ? 'secondary' : 'destructive'} className="text-[10px]">{s.status.toLowerCase()}</Badge>
+                    <Badge variant={s.status === 'Running' ? 'secondary' : 'destructive'} className="text-xs">{s.status.toLowerCase()}</Badge>
                     {s.startType && <span className="text-muted-foreground">starts {s.startType.toLowerCase()}</span>}
                   </div>
                 );
@@ -147,7 +147,7 @@ export function DeviceMonitoringTab({ endpointId }: { endpointId: string }) {
                   {data.changes.map((c) => (
                     <tr key={c.id} className="border-t align-top">
                       <td className="py-1 pr-3 whitespace-nowrap" title={formatDate(c.detectedAt)}>{ago(c.detectedAt)}</td>
-                      <td className="py-1 pr-3 whitespace-nowrap"><Badge variant="outline" className="text-[10px]">{CHANGE_LABEL[c.category] ?? c.category} {c.change}</Badge></td>
+                      <td className="py-1 pr-3 whitespace-nowrap"><Badge variant="outline" className="text-xs">{CHANGE_LABEL[c.category] ?? c.category} {c.change}</Badge></td>
                       <td className="py-1 pr-3">{c.subject}</td><td className="py-1 pr-3 text-muted-foreground">{c.before ?? ''}</td><td className="py-1">{c.after ?? ''}</td>
                     </tr>
                   ))}

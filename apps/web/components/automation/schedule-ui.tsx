@@ -8,10 +8,10 @@
  */
 import { useQuery } from '@tanstack/react-query';
 import { automationApi, type AutomationOfflineInput, type AutomationRecurrenceInput } from '@/lib/api-client';
-import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { formatDate } from '@/lib/utils';
+import { StatusBadge as Shared, type Tone } from '@/components/common/status-badge';
 
 export const selectClass = 'flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-sm';
 export const HOURLY_EVERY = [1, 2, 3, 4, 6, 8, 12] as const;
@@ -27,12 +27,13 @@ export const STATUS: Record<string, { label: string; variant: 'success' | 'warni
   EXPIRED: { label: 'Expired', variant: 'outline' },
 };
 
+const SCHEDULE_TONE: Record<string, Tone> = { AWAITING_APPROVAL: 'pending', ACTIVE: 'success', REJECTED: 'critical', REVOKED: 'critical', EXPIRED: 'unknown' };
 export function StatusBadge({ status, paused }: { status: string; paused?: boolean }) {
   const s = STATUS[status] ?? { label: status.toLowerCase(), variant: 'outline' as const };
   return (
     <span className="inline-flex gap-1" data-testid="schedule-status" data-status={status} data-paused={paused ? '1' : '0'}>
-      <Badge variant={s.variant}>{s.label}</Badge>
-      {paused && <Badge variant="secondary">Paused</Badge>}
+      <Shared tone={SCHEDULE_TONE[status] ?? 'neutral'} label={s.label} />
+      {paused && <Shared tone="pending" label="Paused" />}
     </span>
   );
 }

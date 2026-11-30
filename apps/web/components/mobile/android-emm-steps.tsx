@@ -166,7 +166,7 @@ export function AndroidEnterpriseSteps({ view, ask, onNote, part }: { view: Andr
         </div>
       )}
       {signupLink && (
-        <div className="space-y-2 rounded-md border-2 border-amber-500 bg-amber-500/10 p-3 text-xs" data-testid="mdm-android-signup-link">
+        <div className="space-y-2 rounded-md border-2 border-status-warning-base bg-status-warning-soft p-3 text-xs" data-testid="mdm-android-signup-link">
           <p className="font-semibold">Sign-up link for {signupLink.businessName}; works once, until {when(signupLink.expiresAt)}.</p>
           <p className="break-all font-mono">{signupLink.url}</p>
           <div className="flex flex-wrap gap-2">
@@ -237,7 +237,7 @@ export function AndroidEnterpriseSteps({ view, ask, onNote, part }: { view: Andr
           </div>
         )}
         {shown && (
-          <div className="space-y-2 rounded-md border-2 border-amber-500 bg-amber-500/10 p-3 text-xs" data-testid="mdm-android-token-shown">
+          <div className="space-y-2 rounded-md border-2 border-status-warning-base bg-status-warning-soft p-3 text-xs" data-testid="mdm-android-token-shown">
             <p className="font-semibold">Shown once, for {shown.businessName} ({shown.personalUsage === 'allowed' ? 'work profile' : 'fully managed'}); expires {when(shown.expiresAt)}.</p>
             {/* eslint-disable-next-line @next/next/no-img-element -- a data URL made by the API; nothing is fetched */}
             <img src={shown.qrDataUrl} alt="Enrollment QR code" width={240} height={240} className="rounded bg-white p-1" data-testid="mdm-android-token-qr" />

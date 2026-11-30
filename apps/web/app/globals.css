@@ -65,7 +65,7 @@
     --status-warning-base: 30.8 95.2% 40.6%;    /* #CA6A05: the draft's #D97706 is 2.97:1 on the light background */
     --status-warning-soft: 44.5 100% 93.9%;    /* #FFF7E0: the draft's #FEF3C7 leaves warning text at 4.5:1 exactly */
     --status-critical-base: 0 72.2% 50.6%;    /* #DC2626 */
-    --status-critical-soft: 0 93.3% 94.1%;    /* #FEE2E2 */
+    --status-critical-soft: 0 90.9% 95.7%;    /* #FEEAEA: muted text on the draft's #FEE2E2 is 4.44:1 */
     --status-pending-base: 262.1 83.3% 57.8%;    /* #7C3AED */
     --status-pending-soft: 251.4 91.3% 95.5%;    /* #EDE9FE */
     --status-unknown-base: 215.4 16.3% 46.9%;    /* #64748B */

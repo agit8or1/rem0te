@@ -46,7 +46,7 @@ export function ChatAttachment({ endpointId, conversationId, a, mine }: { endpoi
         <span className="truncate">{a.fileName}</span>
         <span className="shrink-0 opacity-75">({formatBytes(a.sizeBytes)})</span>
       </a>
-      {broken && <p className="text-[11px] opacity-75">The picture is no longer on the server.</p>}
+      {broken && <p className="text-xs opacity-75">The picture is no longer on the server.</p>}
     </div>
   );
 }

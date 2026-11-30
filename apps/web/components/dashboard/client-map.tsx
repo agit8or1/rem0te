@@ -331,9 +331,9 @@ export function ClientMap({ businessId, embedded }: { businessId?: string; embed
           <span className="ml-auto flex items-center gap-1.5 text-xs font-normal text-muted-foreground">
             {data && (
               <>
-                <Badge variant="secondary" className="text-[10px] px-1.5 py-0">{data.located} located</Badge>
+                <Badge variant="secondary" className="text-xs px-1.5 py-0">{data.located} located</Badge>
                 {data.unlocatable > 0 && (
-                  <Badge variant="outline" className="text-[10px] px-1.5 py-0"
+                  <Badge variant="outline" className="text-xs px-1.5 py-0"
                          title="Private address, or not yet checked in">
                     {data.unlocatable} unlocatable
                   </Badge>
@@ -412,10 +412,10 @@ export function ClientMap({ businessId, embedded }: { businessId?: string; embed
                        onClick={() => setSelected(isSel ? null : p)}
                        className="cursor-pointer">
                       <circle cx={x} cy={y} r={r * 2.6}
-                              className={off ? 'fill-slate-500/15' : silent ? 'fill-amber-500/25' : 'fill-emerald-500/25'} />
+                              className={off ? 'fill-slate-500/15' : silent ? 'fill-status-warning-base/25' : 'fill-status-success-base/25'} />
                       <circle
                         cx={x} cy={y} r={r}
-                        className={off ? 'fill-slate-500' : silent ? 'fill-amber-500' : 'fill-emerald-500'}
+                        className={off ? 'fill-slate-500' : silent ? 'fill-status-warning-base' : 'fill-status-success-base'}
                         data-connectivity={off ? 'offline' : silent ? 'agent_silent' : 'online'}
                         data-place={placeLabel(p)}
                         stroke={isSel ? '#0f172a' : '#ffffff'}
@@ -504,19 +504,19 @@ export function ClientMap({ businessId, embedded }: { businessId?: string; embed
                     {hover.p.total} device{hover.p.total === 1 ? '' : 's'} · {hover.p.online} online{hover.p.agentSilent ? ` · ${hover.p.agentSilent} agent silent` : ''}
                   </div>
                   {hover.p.accuracy === 'country' && (
-                    <div className="text-amber-600 dark:text-amber-500">Country-level estimate</div>
+                    <div className="text-status-warning">Country-level estimate</div>
                   )}
                 </div>
               )}
             </div>
 
-            <div className="mt-1.5 flex shrink-0 items-center justify-between gap-3 flex-wrap text-[10px] text-muted-foreground">
+            <div className="mt-1.5 flex shrink-0 items-center justify-between gap-3 flex-wrap text-xs text-muted-foreground">
               <span className="flex items-center gap-2.5">
                 <span className="flex items-center gap-1">
-                  <span className="h-2 w-2 rounded-full bg-emerald-500" /> online
+                  <span className="h-2 w-2 rounded-full bg-status-success-base" /> online
                 </span>
                 <span className="flex items-center gap-1" title={connectivityHint('agent_silent')}>
-                  <span className="h-2 w-2 rounded-full bg-amber-500" /> reachable, agent silent
+                  <span className="h-2 w-2 rounded-full bg-status-warning-base" /> reachable, agent silent
                 </span>
                 <span className="flex items-center gap-1">
                   <span className="h-2 w-2 rounded-full bg-slate-500" /> offline
@@ -531,7 +531,7 @@ export function ClientMap({ businessId, embedded }: { businessId?: string; embed
             </div>
 
             {(data?.approximate ?? 0) > 0 && (
-              <p className="mt-1 flex shrink-0 items-start gap-1 text-[10px] text-muted-foreground">
+              <p className="mt-1 flex shrink-0 items-start gap-1 text-xs text-muted-foreground">
                 <Info className="h-3 w-3 mt-px shrink-0" />
                 <span>
                   {data!.approximate} dashed marker{data!.approximate === 1 ? '' : 's'} — country-level
@@ -545,7 +545,7 @@ export function ClientMap({ businessId, embedded }: { businessId?: string; embed
                 <div className="flex items-center justify-between gap-2">
                   <div>
                     <div className="text-sm font-medium">{placeLabel(selected)}</div>
-                    <div className="text-[11px] text-muted-foreground">
+                    <div className="text-xs text-muted-foreground">
                       {selected.total} device{selected.total === 1 ? '' : 's'} · {selected.online} online{selected.agentSilent ? ` · ${selected.agentSilent} agent silent` : ''}
                     </div>
                   </div>

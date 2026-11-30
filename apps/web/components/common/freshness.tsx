@@ -31,7 +31,7 @@ export function FreshnessLine({ value, className }: { value: Freshness; classNam
         {value.at ? relativeAge(value.at, now) : 'not reported yet'}
       </span>
       {stale && (
-        <span className="rounded border border-amber-300 bg-amber-50 px-1 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100">stale</span>
+        <span className="rounded border border-status-warning-base/40 bg-status-warning-soft px-1 text-xs text-status-warning">stale</span>
       )}
     </p>
   );

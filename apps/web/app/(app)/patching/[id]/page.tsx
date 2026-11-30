@@ -248,7 +248,7 @@ function RingCard({ r, d, onChanged }: { r: Ring; d: Deployment; onChanged: () =
                   </td>
                   {c.updates.map((s) => {
                     const v = updateStateOf(s.state);
-                    return <td key={s.key} className="py-1 pr-2"><Badge variant={v.variant} className="text-[10px]" title={s.detail ?? undefined}>{v.label}</Badge>{s.detail && ['failed', 'refused', 'unknown', 'canceled', 'superseded', 'excluded'].includes(s.state) && <span className="block text-muted-foreground max-w-[14rem]" data-testid={oldAgentUpdateRefusal(s.detail) ? 'old-agent-update' : undefined}>{oldAgentUpdateRefusal(s.detail) ?? s.detail}</span>}</td>;
+                    return <td key={s.key} className="py-1 pr-2"><Badge variant={v.variant} className="text-xs" title={s.detail ?? undefined}>{v.label}</Badge>{s.detail && ['failed', 'refused', 'unknown', 'canceled', 'superseded', 'excluded'].includes(s.state) && <span className="block text-muted-foreground max-w-[14rem]" data-testid={oldAgentUpdateRefusal(s.detail) ? 'old-agent-update' : undefined}>{oldAgentUpdateRefusal(s.detail) ?? s.detail}</span>}</td>;
                   })}
                 </tr>
               ))}
@@ -270,7 +270,7 @@ function Reconcile({ jobId, endpointId, onDone }: { jobId: string; endpointId: s
     onSuccess: () => { setOpen(false); onDone(); },
     onError: (e) => toast({ title: 'Not recorded', description: apiMessage(e, 'Could not reconcile.'), variant: 'destructive' }),
   });
-  if (!open) return <Button size="sm" variant="outline" className="h-6 mt-1 text-[11px]" onClick={() => setOpen(true)}>Reconcile</Button>;
+  if (!open) return <Button size="sm" variant="outline" className="h-6 mt-1 text-xs" onClick={() => setOpen(true)}>Reconcile</Button>;
   return (
     <div className="mt-1 space-y-1 rounded-md border border-destructive/40 p-2 max-w-xs">
       <p>Uncertain: the installer did not finish reporting. It will not run again. Check Update history on the device, then record what you found.</p>

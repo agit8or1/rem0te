@@ -145,7 +145,7 @@ function DiffView({ id, from, to, onClose }: { id: string; from: number; to: num
             {d.tooLarge ? <p className="text-xs">The versions differ too much to show line by line. Read each version in full.</p> : (
               <ScrollRegion label="Changes from the previous version" className="overflow-x-auto"><pre className="rounded-md border bg-muted/30 p-2 text-xs leading-5" data-diff>
                 {d.lines.map((l, i) => (
-                  <div key={i} className={l.op === '+' ? 'bg-green-100 text-green-900 dark:bg-green-950 dark:text-green-100' : l.op === '-' ? 'bg-red-100 text-red-900 dark:bg-red-950 dark:text-red-100' : ''}>
+                  <div key={i} className={l.op === '+' ? 'bg-status-success-soft text-status-success' : l.op === '-' ? 'bg-status-critical-soft text-status-critical' : ''}>
                     <span className="select-none text-muted-foreground inline-block w-6">{l.op}</span>{l.text || ' '}
                   </div>
                 ))}
@@ -219,7 +219,7 @@ function VersionView({ id, v, onChanged }: { id: string; v: VersionData; onChang
       {v.status === 'APPROVED' && <ScriptRunPanel versionId={v.id} />}
 
       <Card>
-        <CardHeader className="pb-3"><CardTitle className="text-sm flex items-center gap-2"><AlertTriangle className="h-4 w-4 text-yellow-600" />Static checks{v.staticChecks.findings.length ? ` · ${v.staticChecks.findings.length} warning${v.staticChecks.findings.length === 1 ? '' : 's'}${danger ? `, ${danger} serious` : ''}` : ''}</CardTitle></CardHeader>
+        <CardHeader className="pb-3"><CardTitle className="text-sm flex items-center gap-2"><AlertTriangle className="h-4 w-4 text-status-warning" />Static checks{v.staticChecks.findings.length ? ` · ${v.staticChecks.findings.length} warning${v.staticChecks.findings.length === 1 ? '' : 's'}${danger ? `, ${danger} serious` : ''}` : ''}</CardTitle></CardHeader>
         <CardContent className="space-y-2 text-sm" data-static-checks>
           <p className="text-xs text-muted-foreground">Warnings, not a verdict. These are pattern matches: they point at lines worth reading. A script with no warnings isn&apos;t thereby safe, and nothing here is blocked by a warning. Read the script.</p>
           {v.staticChecks.findings.length === 0 ? <p className="text-xs">No patterns matched.</p> : (
@@ -240,7 +240,7 @@ function VersionView({ id, v, onChanged }: { id: string; v: VersionData; onChang
         <CardContent>
           <ScrollRegion label="Script" className="overflow-x-auto"><pre className="rounded-md border bg-muted/30 p-2 text-xs leading-5" data-script-content>
             {lines.map((l, i) => (
-              <div key={i} className={flagged.has(i + 1) ? 'bg-yellow-100 dark:bg-yellow-950' : ''}>
+              <div key={i} className={flagged.has(i + 1) ? 'bg-status-warning-soft' : ''}>
                 <span className="select-none text-muted-foreground inline-block w-10 text-right pr-3">{i + 1}</span>{l || ' '}
               </div>
             ))}

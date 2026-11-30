@@ -189,7 +189,7 @@ function TrmmLanding() {
                     <div className="flex items-center gap-2">
                       <ConnectivityIndicator x={c} short />
                       <span className="font-medium text-sm truncate">{c.name}</span>
-                      {c.platform && <Badge variant="secondary" className="text-[10px]">{c.platform}</Badge>}
+                      {c.platform && <Badge variant="secondary" className="text-xs">{c.platform}</Badge>}
                     </div>
                     <p className="text-xs text-muted-foreground truncate">
                       {c.customer?.name ?? 'Unassigned'}
@@ -252,10 +252,10 @@ function Problem({
   title: string; children: React.ReactNode; tone?: 'info' | 'warn';
 }) {
   return (
-    <Card className={tone === 'warn' ? 'border-amber-500/40 bg-amber-500/5' : undefined}>
+    <Card className={tone === 'warn' ? 'border-status-warning-base/40 bg-status-warning-soft' : undefined}>
       <CardHeader className="pb-2">
         <CardTitle className="text-sm flex items-center gap-2">
-          {tone === 'warn' && <AlertTriangle className="h-4 w-4 text-amber-600" />}
+          {tone === 'warn' && <AlertTriangle className="h-4 w-4 text-status-warning" />}
           {title}
         </CardTitle>
       </CardHeader>

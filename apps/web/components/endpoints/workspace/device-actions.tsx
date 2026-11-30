@@ -265,7 +265,7 @@ export function DeviceActions({
                     <ArchiveRestore className="h-4 w-4 mr-2" />Restore device…
                   </DropdownMenuItem>
                 ) : (
-                  <DropdownMenuItem className="text-red-600 focus:text-red-600 dark:text-red-400 dark:focus:text-red-400" onSelect={() => setConfirm('archive')}>
+                  <DropdownMenuItem className="text-status-critical focus:text-status-critical" onSelect={() => setConfirm('archive')}>
                     <Archive className="h-4 w-4 mr-2" />Archive device…
                   </DropdownMenuItem>
                 )}

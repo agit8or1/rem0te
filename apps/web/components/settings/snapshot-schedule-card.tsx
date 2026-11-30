@@ -62,9 +62,9 @@ export function SnapshotScheduleCard() {
           own check-in, so a device that is not checking in is not asked. Refresh on each tab still asks at once.
         </p>
         {isLoading && <p className="text-muted-foreground">Loading…</p>}
-        {isError && <p className="text-red-600">Could not read the schedule.</p>}
+        {isError && <p className="text-status-critical">Could not read the schedule.</p>}
         {data && !data.processEnabled && (
-          <p className="flex items-start gap-2 text-amber-700 dark:text-amber-400"><AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
+          <p className="flex items-start gap-2 text-status-warning"><AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
             This server runs with SNAPSHOT_SWEEP=off, so nothing is asked for automatically whatever is saved here.</p>
         )}
         {draft && (
@@ -81,7 +81,7 @@ export function SnapshotScheduleCard() {
                     value={draft.minutes[k.key]} onChange={(e) => setDraft({ ...draft, minutes: { ...draft.minutes, [k.key]: Number(e.target.value) } })}>
                     {[...new Set([...INTERVALS, draft.minutes[k.key]])].sort((a, b) => a - b).map((m) => <option key={m} value={m}>{label(m)}</option>)}
                   </select>
-                  <p className="text-[11px] text-muted-foreground">{k.size}</p>
+                  <p className="text-xs text-muted-foreground">{k.size}</p>
                 </div>
               ))}
               <div className="space-y-1">
@@ -90,10 +90,10 @@ export function SnapshotScheduleCard() {
                   value={draft.watchMinutes} onChange={(e) => setDraft({ ...draft, watchMinutes: Number(e.target.value) })}>
                   {[...new Set([...WATCH, draft.watchMinutes])].sort((a, b) => a - b).map((m) => <option key={m} value={m}>{m === 0 ? 'Off' : `Every ${m} minutes`}</option>)}
                 </select>
-                <p className="text-[11px] text-muted-foreground">The device checks in every 3 minutes.</p>
+                <p className="text-xs text-muted-foreground">The device checks in every 3 minutes.</p>
               </div>
             </div>
-            <p className="text-[11px] text-muted-foreground max-w-2xl">
+            <p className="text-xs text-muted-foreground max-w-2xl">
               At most {data?.perMinute ?? 120} scheduled snapshots start per minute across the server (SNAPSHOT_MAX_PER_MINUTE), so the
               first round after an upgrade or an outage is spread out. Only the newest automatic snapshot of each kind is kept per
               device. Sizing: docs/server-sizing.md.

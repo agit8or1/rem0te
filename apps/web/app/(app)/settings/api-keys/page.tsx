@@ -14,6 +14,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { apiError } from '@/components/security-controls/shared';
 import { useAsks } from '@/lib/confirm-policy';
+import { useConfirm } from '@/components/providers/confirm-provider';
 
 /**
  * Administration → API keys (0.29).
@@ -49,6 +50,7 @@ const SCOPE_HINT: Record<string, string> = {
 const fmt = (d: string | null) => (d ? new Date(d).toLocaleString() : '—');
 
 export default function ApiKeysPage() {
+  const confirmAsk = useConfirm();
   const { user, isPlatformAdmin, isBusinessOwner, businessId, businessName } = usePermissions();
   const qc = useQueryClient();
   const [target, setTarget] = useState('');
@@ -115,11 +117,11 @@ export default function ApiKeysPage() {
         description="Keys for the public API at /api/v1/pub/v1. Each key belongs to one customer and can do only what its scopes allow."
       />
       {notice && (
-        <div className={`rounded-md border p-3 text-sm ${notice.ok ? 'border-emerald-300 bg-emerald-50 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-100' : 'border-destructive/40 bg-destructive/10 text-status-critical'}`}>{notice.text}</div>
+        <div className={`rounded-md border p-3 text-sm ${notice.ok ? 'border-status-success-base/40 bg-status-success-soft text-status-success' : 'border-destructive/40 bg-destructive/10 text-status-critical'}`}>{notice.text}</div>
       )}
 
       {created && (
-        <Card className="border-amber-300 dark:border-amber-800" data-testid="apikey-created">
+        <Card className="border-status-warning-base/40" data-testid="apikey-created">
           <CardHeader><CardTitle className="text-sm">Copy “{created.name}” now — it is not shown again</CardTitle></CardHeader>
           <CardContent className="space-y-2 text-sm">
             <div className="flex items-center gap-2">
@@ -211,13 +213,13 @@ export default function ApiKeysPage() {
                           {!k.revokedAt && expired && <Badge variant="secondary" className="ml-2">expired</Badge>}
                         </td>
                         <td className="pr-3"><code className="text-xs">{k.keyPrefix}…</code></td>
-                        <td className="pr-3"><div className="flex flex-wrap gap-1">{k.scopes.map((s) => <Badge key={s} variant="outline" className="font-mono text-[10px]">{s}</Badge>)}</div></td>
+                        <td className="pr-3"><div className="flex flex-wrap gap-1">{k.scopes.map((s) => <Badge key={s} variant="outline" className="font-mono text-xs">{s}</Badge>)}</div></td>
                         <td className="pr-3 whitespace-nowrap">{fmt(k.lastUsedAt)}</td>
                         <td className="pr-3 whitespace-nowrap">{k.expiresAt ? fmt(k.expiresAt) : 'never'}</td>
                         <td className="text-right">
                           {!k.revokedAt && (
                             <Button size="sm" variant="ghost" disabled={revoke.isPending}
-                              onClick={() => { if (window.confirm(`Revoke “${k.name}”? Anything using it stops working at once.`)) revoke.mutate(k.id); }}>
+                              onClick={async () => { if (await confirmAsk({ title: `Revoke “${k.name}”?`, description: 'Anything using this key stops working at once. A revoked key cannot be restored.', confirmLabel: 'Revoke', destructive: true })) revoke.mutate(k.id); }}>
                               <Trash2 className="mr-1 h-4 w-4" />Revoke
                             </Button>
                           )}

@@ -171,7 +171,7 @@ export function DeviceFilesTab({ endpointId, ep }: { endpointId: string; ep: Rec
 
   return (
     <div className="space-y-4" data-testid="files-tab">
-      <div className="flex items-start gap-2 rounded-md border border-red-300 bg-red-50 p-3 text-sm text-red-900 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200" role="note" data-testid="files-identity">
+      <div className="flex items-start gap-2 rounded-md border border-status-critical-base/40 bg-status-critical-soft p-3 text-sm text-status-critical" role="note" data-testid="files-identity">
         <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
         <p><strong>SYSTEM — full control of this device.</strong> The agent reads and writes files as SYSTEM, anywhere on a local drive, with nothing shown to the person at the device. Every transfer is recorded in the audit log with its path, reason and SHA-256; the server keeps no copy of the file.</p>
       </div>
@@ -446,7 +446,7 @@ function TransferProgress({ ep, stallMinutes, endpointId, job, onDone, onDismiss
           <span className="flex items-center gap-1 text-xs" data-testid="files-progress-state">
             {live && !failed && <Loader2 className="h-3 w-3 animate-spin" />}
             {failed && <AlertTriangle className="h-3 w-3 text-destructive" />}
-            {t?.state === 'completed' && (job.kind === 'upload' || verified) && <CheckCircle2 className="h-3 w-3 text-green-600 dark:text-green-400" />}
+            {t?.state === 'completed' && (job.kind === 'upload' || verified) && <CheckCircle2 className="h-3 w-3 text-status-success" />}
             {text}
           </span>
         </div>

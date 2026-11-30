@@ -40,7 +40,7 @@ export default function VerifyEmailPage() {
               <Button onClick={confirm} disabled={state.kind === 'busy'}>{state.kind === 'busy' ? 'Confirming…' : 'Confirm this address'}</Button>
             </>
           )}
-          {state.kind === 'done' && <p className="text-emerald-700 dark:text-emerald-300">{state.text}</p>}
+          {state.kind === 'done' && <p className="text-status-success">{state.text}</p>}
           {state.kind === 'error' && <p className="text-destructive">{state.text}</p>}
         </CardContent>
       </Card>

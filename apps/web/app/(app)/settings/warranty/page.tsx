@@ -74,7 +74,7 @@ function VendorCard({ v, onSaved, onError }: { v: WarrantyVendorView; onSaved: (
     <Card data-testid={`warranty-vendor-${v.vendor}`}>
       <CardHeader><CardTitle className="flex items-center gap-2 text-sm">{v.label} {v.enabled ? <Badge>on</Badge> : <Badge variant="outline">off</Badge>}</CardTitle></CardHeader>
       <CardContent className="space-y-3 text-sm">
-        <p className="rounded-md border border-amber-300 bg-amber-50 p-2 text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-100">
+        <p className="rounded-md border border-status-warning-base/40 bg-status-warning-soft p-2 text-status-warning">
           Switching this on sends serial numbers to {v.label}: the serial (and nothing else about the device — no name, model, customer, user or address) of every {v.label} device, at most once every 30 days each.
         </p>
         {h.standIn && <p className="rounded-md border p-2 text-xs text-muted-foreground" data-testid={`warranty-standin-${v.vendor}`}>New in 0.61: this lookup has been tested only against a stand-in that follows {v.label}’s published examples, never against {v.label} itself. Use Check now on one device first and read the result.</p>}
@@ -85,7 +85,7 @@ function VendorCard({ v, onSaved, onError }: { v: WarrantyVendorView; onSaved: (
           <div className="space-y-1">
             <Label htmlFor={`w-${v.vendor}-client`}>{h.clientId}</Label>
             <Input id={`w-${v.vendor}-client`} className="font-mono md:w-96" value={clientId} onChange={(e) => setClientId(e.target.value)} />
-            {v.clientId && clientId.trim() !== v.clientId && v.secretSet && !secret ? <p className="text-xs text-amber-700 dark:text-amber-300">A different {h.clientId.toLowerCase()} removes the saved {h.secret.toLowerCase()} unless you enter one with it.</p> : null}
+            {v.clientId && clientId.trim() !== v.clientId && v.secretSet && !secret ? <p className="text-xs text-status-warning">A different {h.clientId.toLowerCase()} removes the saved {h.secret.toLowerCase()} unless you enter one with it.</p> : null}
           </div>
         )}
         {h.keyId && (
@@ -119,7 +119,7 @@ export default function WarrantySettingsPage() {
     <div className="max-w-4xl space-y-4 p-4 md:p-6">
       <Link href="/settings" className="inline-flex items-center text-sm text-muted-foreground hover:underline"><ArrowLeft className="mr-1 h-4 w-4" />Settings</Link>
       <PageHeader title="Warranty" description="Automatic hardware warranty lookups from the vendor. Off unless switched on here; warranty dates can always be entered by hand on a device's Hardware card." />
-      {notice && <div className={`rounded-md border p-3 text-sm ${notice.ok ? 'border-emerald-300 bg-emerald-50 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-100' : 'border-destructive/40 bg-destructive/10 text-status-critical'}`}>{notice.text}</div>}
+      {notice && <div className={`rounded-md border p-3 text-sm ${notice.ok ? 'border-status-success-base/40 bg-status-success-soft text-status-success' : 'border-destructive/40 bg-destructive/10 text-status-critical'}`}>{notice.text}</div>}
       {error ? <p className="text-sm text-muted-foreground">{apiError(error).message}</p> : null}
       {data && (
         <>

@@ -32,12 +32,12 @@ import type { Patches } from '@/components/endpoints/endpoint-patches';
  */
 
 const STATE_STYLE: Record<ToolState, { cls: string; Icon: typeof Activity }> = {
-  available: { cls: 'bg-green-100 text-green-800 dark:bg-green-950 dark:text-green-200', Icon: Activity },
-  needs_approval: { cls: 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-200', Icon: ShieldCheck },
-  needs_newer_agent: { cls: 'bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200', Icon: Hourglass },
+  available: { cls: 'bg-status-success-soft text-status-success', Icon: Activity },
+  needs_approval: { cls: 'bg-status-info-soft text-status-info', Icon: ShieldCheck },
+  needs_newer_agent: { cls: 'bg-status-warning-soft text-status-warning', Icon: Hourglass },
   unsupported: { cls: 'bg-muted text-muted-foreground', Icon: Ban },
-  contained: { cls: 'bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-200', Icon: PauseCircle },
-  offline: { cls: 'bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200', Icon: WifiOff },
+  contained: { cls: 'bg-status-critical-soft text-status-critical', Icon: PauseCircle },
+  offline: { cls: 'bg-status-warning-soft text-status-warning', Icon: WifiOff },
   not_permitted: { cls: 'bg-muted text-muted-foreground', Icon: Lock },
   not_configured: { cls: 'bg-muted text-muted-foreground', Icon: ShieldQuestion },
   inactive: { cls: 'bg-muted text-muted-foreground', Icon: AlertTriangle },
@@ -182,13 +182,13 @@ function ToolRow({ t, titles, onPick }: { t: ToolView; titles: Record<string, st
     <>
       <span className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
         <span className="text-sm font-medium">{t.label}</span>
-        <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium ${s.cls}`} data-testid="tool-state">
+        <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ${s.cls}`} data-testid="tool-state">
           <s.Icon className="h-3 w-3" aria-hidden="true" />{STATE_LABEL[t.state]}
         </span>
       </span>
       <span className="block text-xs text-muted-foreground">{t.reason === t.description || t.reason === 'Ready.' ? t.description : <>{t.description} <span className="text-foreground/80">{t.reason}</span></>}</span>
       {t.note && (
-        <span className="block text-[11px] text-muted-foreground" data-testid="tool-note" data-repeat={t.note.repeat.safe ? 'safe' : 'unsafe'} data-rollback={t.note.rollback.kind}
+        <span className="block text-xs text-muted-foreground" data-testid="tool-note" data-repeat={t.note.repeat.safe ? 'safe' : 'unsafe'} data-rollback={t.note.rollback.kind}
           title={`${t.note.rollback.how} ${t.note.repeat.why}`}>
           {noteLine(t.note, titles)}
         </span>

@@ -117,7 +117,7 @@ export default function SupportIntakePage() {
         {submit.isSuccess && statusUrl ? (
           <section className="rounded-lg border bg-card p-6 sm:p-8 shadow-sm space-y-4">
             <div className="flex items-center gap-2">
-              <CheckCircle2 className="h-5 w-5 text-green-600 dark:text-green-400" aria-hidden="true" />
+              <CheckCircle2 className="h-5 w-5 text-status-success" aria-hidden="true" />
               <h1 className="text-xl font-semibold">Request received</h1>
             </div>
             <p className="text-sm text-muted-foreground">

@@ -430,7 +430,7 @@ function ProviderCard({
 
         {test && (
           <div className={test.ok
-            ? 'rounded-md border border-green-300 bg-green-50 p-3 text-sm text-green-800 dark:border-green-800 dark:bg-green-950 dark:text-green-200'
+            ? 'rounded-md border border-status-success-base/40 bg-status-success-soft p-3 text-sm text-status-success'
             : 'rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive'}>
             {test.ok ? (
               <div className="space-y-1">
@@ -441,7 +441,7 @@ function ProviderCard({
                 <p>PKCE (S256) advertised: {test.pkce ? 'yes' : 'no — sign-in may fail if the provider does not accept PKCE'}</p>
                 <p>End-session (RP-initiated logout): {test.endSession ? 'yes' : 'no'} · Back-channel logout: {test.backchannelLogout ? 'yes' : 'no'} · private_key_jwt: {test.privateKeyJwt ? 'yes' : 'no'}</p>
                 {test.acrValues && test.acrValues.length > 0 && <p className="break-all">acr values advertised: {test.acrValues.join(', ')}</p>}
-                <p className="text-xs opacity-80">This only checks discovery. It does not sign anyone in; try a real sign-in before relying on it.</p>
+                <p className="text-xs">This only checks discovery. It does not sign anyone in; try a real sign-in before relying on it.</p>
               </div>
             ) : (
               <p className="flex items-start gap-2"><XCircle className="h-4 w-4 mt-0.5 shrink-0" /> Discovery failed: {test.error}</p>

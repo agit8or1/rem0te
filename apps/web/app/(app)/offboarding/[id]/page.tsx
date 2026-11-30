@@ -62,10 +62,10 @@ function shouldPoll(c: Case | undefined): boolean {
 }
 
 const STEP_ICON: Record<StepState, { icon: typeof Check; className: string; label: string }> = {
-  done: { icon: Check, className: 'text-green-700 bg-green-100 dark:text-green-300 dark:bg-green-900/60', label: 'Done' },
-  pending: { icon: Clock, className: 'text-amber-800 bg-amber-100 dark:text-amber-200 dark:bg-amber-900/60', label: 'Pending' },
+  done: { icon: Check, className: 'text-status-success bg-status-success-soft', label: 'Done' },
+  pending: { icon: Clock, className: 'text-status-warning bg-status-warning-soft', label: 'Pending' },
   skipped: { icon: CircleSlash, className: 'text-muted-foreground bg-muted', label: 'Nothing to do' },
-  failed: { icon: X, className: 'text-red-700 bg-red-100 dark:text-red-300 dark:bg-red-900/60', label: 'Failed' },
+  failed: { icon: X, className: 'text-status-critical bg-status-critical-soft', label: 'Failed' },
 };
 
 export default function OffboardingCasePage() {
@@ -174,9 +174,9 @@ export default function OffboardingCasePage() {
                           </td>
                           <td className="px-4 py-2">
                             {r.online && connectivityOf(r.online, r.lastSeenAt) === 'agent_silent'
-                              ? <span className="flex items-center gap-1 text-amber-700 dark:text-amber-400" title={connectivityHint('agent_silent')}><Wifi className="h-3.5 w-3.5" />{connectivityLabel('agent_silent', r.lastSeenAt)}</span>
+                              ? <span className="flex items-center gap-1 text-status-warning" title={connectivityHint('agent_silent')}><Wifi className="h-3.5 w-3.5" />{connectivityLabel('agent_silent', r.lastSeenAt)}</span>
                               : r.online
-                              ? <span className="flex items-center gap-1 text-green-700 dark:text-green-400"><Wifi className="h-3.5 w-3.5" />Online</span>
+                              ? <span className="flex items-center gap-1 text-status-success"><Wifi className="h-3.5 w-3.5" />Online</span>
                               : <span className="flex items-center gap-1 text-muted-foreground"><WifiOff className="h-3.5 w-3.5" />Offline{r.lastSeenAt ? ` · seen ${formatDate(r.lastSeenAt)}` : ''}</span>}
                           </td>
                           <td className="px-4 py-2 text-xs text-muted-foreground">{formatDate(r.stagedAt)}</td>

@@ -78,7 +78,7 @@ export default function AiSettingsPage() {
     <div className="max-w-4xl space-y-4 p-4 md:p-6">
       <Link href="/settings" className="inline-flex items-center text-sm text-muted-foreground hover:underline"><ArrowLeft className="mr-1 h-4 w-4" />Settings</Link>
       <PageHeader title="AI" description="The model provider behind “Ask AI” on event-log entries and alerts. Off until a provider and key are saved and it is switched on." />
-      {notice && <div className={`rounded-md border p-3 text-sm ${notice.ok ? 'border-emerald-300 bg-emerald-50 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-100' : 'border-destructive/40 bg-destructive/10 text-status-critical'}`}>{notice.text}</div>}
+      {notice && <div className={`rounded-md border p-3 text-sm ${notice.ok ? 'border-status-success-base/40 bg-status-success-soft text-status-success' : 'border-destructive/40 bg-destructive/10 text-status-critical'}`}>{notice.text}</div>}
       {error ? <p className="text-sm text-muted-foreground">{apiError(error).message}</p> : null}
       {data && f && (
         <Card data-testid="ai-settings">
@@ -134,7 +134,7 @@ export default function AiSettingsPage() {
               <Input id="ai-key" type="password" autoComplete="new-password" className="md:w-96" placeholder={data.keySet ? `set · …${data.keyLast4 ?? ''} — leave blank to keep` : 'Not set'} value={f.apiKey} onChange={(e) => set({ apiKey: e.target.value, clearKey: false })} />
               {data.keySet && <p className="text-xs text-muted-foreground">Saved key: set · …{data.keyLast4}</p>}
               {data.keySet && <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={f.clearKey} onChange={(e) => set({ clearKey: e.target.checked, apiKey: '' })} />Remove the saved key</label>}
-              {moved && data.keySet && !f.apiKey && <p className="text-xs text-amber-700 dark:text-amber-300">You changed the provider, base URL or key header: the saved key will be removed unless you enter it again, so it is never sent somewhere other than where it was entered for.</p>}
+              {moved && data.keySet && !f.apiKey && <p className="text-xs text-status-warning">You changed the provider, base URL or key header: the saved key will be removed unless you enter it again, so it is never sent somewhere other than where it was entered for.</p>}
               <p className="text-xs text-muted-foreground">Stored encrypted on this server and never shown again. Changes are audited; the key never is.</p>
             </div>
             <div className="flex flex-wrap gap-2">

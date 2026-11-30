@@ -1411,7 +1411,7 @@ async function agentSilentUi(page, f, label) {
   const stText = (await st.innerText()).trim();
   const hint = await st.locator('dd').getAttribute('title');
   const dotCls = await st.locator('span[aria-hidden="true"]').getAttribute('class');
-  check(stText.includes('Reachable (RustDesk) · agent silent 12 d') && /bg-amber-500/.test(dotCls ?? '') && /remote control should work/.test(hint ?? '') && /Update agent/.test(hint ?? ''),
+  check(stText.includes('Reachable (RustDesk) · agent silent 12 d') && /bg-status-warning-base/.test(dotCls ?? '') && /remote control should work/.test(hint ?? '') && /Update agent/.test(hint ?? ''),
     `${label}: its device page header says "Reachable (RustDesk) · agent silent 12 d" in amber, with a tooltip naming what still works and Update agent`, `${stText} | ${dotCls} | ${hint}`);
   // 0.37.2: Remote Support lists every reachable computer; a silent agent's card is amber, never the green "Online" it used to hard-code.
   await go(page, '/sessions');
@@ -1422,7 +1422,7 @@ async function agentSilentUi(page, f, label) {
   const cardDot = await card.locator('span[title]').first().getAttribute('class').catch(() => null);
   const cardText = (await card.innerText().catch(() => '')).trim();
   const counts = (await page.locator('[data-testid="reachable-counts"]').innerText().catch(() => '')).trim();
-  check(cardTone === 'degraded' && /bg-amber-500/.test(cardDot ?? '') && !/bg-green-500/.test(cardDot ?? '') && /agent silent 12 d/.test(cardText) && /Agent last checked in 12d ago/.test(cardText) && /\d+ agent silent/.test(counts),
+  check(cardTone === 'degraded' && /bg-status-warning-base/.test(cardDot ?? '') && !/bg-status-success-base/.test(cardDot ?? '') && /agent silent 12 d/.test(cardText) && /Agent last checked in 12d ago/.test(cardText) && /\d+ agent silent/.test(counts),
     `${label}: Remote Support draws the agent-silent computer amber with "agent silent 12 d" and counts it apart from online ones`, `${cardTone} | ${cardDot} | ${cardText.replace(/\s+/g, ' ')} | ${counts}`);
   await go(page, '/dashboard');
   await settled(page);
@@ -1563,7 +1563,22 @@ let fpProposed = false;
 
 // ── 0.36 ────────────────────────────────────────────────────────────────────
 
-const FILL = { online: 'rgb(16, 185, 129)', agent_silent: 'rgb(245, 158, 11)', offline: 'rgb(100, 116, 139)' }; // emerald-500, amber-500, slate-500
+// 0.100: the markers take the status base colours, which differ by theme, so
+// the expected fills are read from the page through the same classes.
+const FILL_CLASS = { online: 'fill-status-success-base', agent_silent: 'fill-status-warning-base', offline: 'fill-slate-500' };
+async function expectedFills(page) {
+  return page.evaluate((classes) => {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    document.body.appendChild(svg);
+    const out = {};
+    for (const [k, c] of Object.entries(classes)) {
+      const el = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+      el.setAttribute('class', c); svg.appendChild(el); out[k] = getComputedStyle(el).fill;
+    }
+    svg.remove();
+    return out;
+  }, FILL_CLASS);
+}
 /** The marker drawn for a fixture place, or null: its state, its computed fill, and whether it is on screen. */
 async function marker(page, city) {
   const m = page.locator(`[data-testid="dashboard-map"] circle[data-place="${city}"]`);
@@ -1583,6 +1598,8 @@ async function mapMarkers(page, label) {
   await page.locator('[data-testid="dashboard-map"]').waitFor({ timeout: 20_000 });
   await page.locator(`[data-testid="dashboard-map"] circle[data-place="${GEO.silent.city}"]`).waitFor({ timeout: 20_000 }).catch(() => {});
   const [s, o, x] = [await marker(page, GEO.silent.city), await marker(page, GEO.online.city), await marker(page, GEO.offline.city)];
+  const FILL = await expectedFills(page);
+  check(new Set(Object.values(FILL)).size === 3, `${label}: the three marker colours differ`, JSON.stringify(FILL));
   check(s?.state === 'agent_silent' && s.fill === FILL.agent_silent && s.w > 0,
     `${label}: the map draws the agent-silent computer's marker (${GEO.silent.city}) amber, not green`, JSON.stringify(s));
   check(o?.state === 'online' && o.fill === FILL.online && x?.state === 'offline' && x.fill === FILL.offline,
@@ -3993,7 +4010,7 @@ async function designShowcaseUi(page, f, vp, label) {
   const swatches = await page.locator('[data-testid^="ux-swatch-"]').evaluateAll((els) => els.map((e) => e.innerText));
   check(swatches.length >= 14 && swatches.every((t) => /#[0-9A-F]{6}/.test(t)), `${label}: every swatch shows the colour this theme renders`, swatches.filter((t) => !/#[0-9A-F]{6}/.test(t)).join(' | '));
   check(!swatches.some((t) => /fails/.test(t)), `${label}: no text pair the showcase measures fails AA`, swatches.filter((t) => /fails/.test(t)).join(' | '));
-  check(await page.locator('[data-testid^="ux-status-"]').count() === 6, `${label}: all six statuses, each with a word`);
+  check(await page.locator('[data-testid="ux-statuses"] li[data-testid^="ux-status-"]').count() === 6, `${label}: all six statuses, each with a word`);
   const reqs = [];
   const onReq = (r) => { if (/\/api\/v1\//.test(r.url()) && !/\/navigation(?:\/|$)/.test(new URL(r.url()).pathname)) reqs.push(`${r.method()} ${new URL(r.url()).pathname}`); };
   page.on('request', onReq);
@@ -4006,6 +4023,29 @@ async function designShowcaseUi(page, f, vp, label) {
   await page.waitForTimeout(300);
   page.off('request', onReq);
   check(reqs.length === 0, `${label}: switching theme and density asks the server nothing`, reqs.join(', '));
+  // 0.100 (P0-3): useConfirm, the one confirmation dialog that replaced window.confirm.
+  const dlg = page.getByRole('dialog').filter({ hasText: 'Revoke the sample key?' });
+  await page.locator('[data-testid="ux-ask"]').click();
+  await dlg.waitFor({ timeout: 5_000 }).catch(() => {});
+  check(await dlg.isVisible().catch(() => false), `${label}: useConfirm opens a dialog with the question as its title`);
+  await page.keyboard.press('Escape');
+  await page.getByText('Cancelled', { exact: true }).first().waitFor({ timeout: 5_000 }).catch(() => {});
+  check(await page.getByText('Cancelled', { exact: true }).first().isVisible().catch(() => false), `${label}: Escape answers no`);
+  await page.locator('[data-testid="ux-ask"]').click();
+  await dlg.getByRole('button', { name: 'Revoke' }).click({ timeout: 5_000 }).catch(() => {});
+  await page.getByText('Confirmed', { exact: true }).first().waitFor({ timeout: 5_000 }).catch(() => {});
+  check(await page.getByText('Confirmed', { exact: true }).first().isVisible().catch(() => false), `${label}: the confirm button answers yes`);
+  // Asked from a menu item: the page must stay usable afterwards (Radix's pointer-events trap).
+  await page.getByRole('button', { name: 'A menu' }).click();
+  await page.locator('[data-testid="ux-menu-confirm"]').click();
+  const mdlg = page.getByRole('dialog').filter({ hasText: 'Remove the sample?' });
+  await mdlg.waitFor({ timeout: 5_000 }).catch(() => {});
+  check(await mdlg.isVisible().catch(() => false), `${label}: a confirmation asked from a menu item opens`);
+  await mdlg.getByRole('button', { name: 'Cancel' }).click({ timeout: 5_000 }).catch(() => {});
+  await mdlg.waitFor({ state: 'hidden', timeout: 5_000 }).catch(() => {});
+  await page.waitForTimeout(300);
+  check(await page.evaluate(() => getComputedStyle(document.body).pointerEvents) !== 'none', `${label}: after it closes the page still takes clicks`);
+  check(await page.locator('[data-testid="ux-status-badges"] [data-tone]').count() === 7, `${label}: the showcase draws StatusBadge in all seven tones`);
   // Put the context's theme back for the checks that follow.
   await page.locator(`[data-testid="ux-theme-${before === 'dark' ? 'dark' : 'light'}"]`).click();
   await cleanCheck(page, `${label} design system`);

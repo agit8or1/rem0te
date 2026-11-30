@@ -80,7 +80,7 @@ function useNow(everyMs = 15_000) {
 }
 
 const SEV_DOT: Record<string, string> = {
-  critical: 'bg-red-500', warning: 'bg-amber-500', info: 'bg-sky-500',
+  critical: 'bg-status-critical-base', warning: 'bg-status-warning-base', info: 'bg-status-info-base',
 };
 const where = (b: Biz, d: Dev) => [b?.name, d?.name].filter(Boolean).join(' · ');
 
@@ -162,10 +162,10 @@ export default function DashboardPage() {
           only on the fitted desktop layout (0.36): on a phone the page scrolls,
           and a capped strip cut the sentence and hid "Open alerts". */}
       {liveOutages.length > 0 && (
-        <div className="shrink-0 rounded-lg border border-red-300 lg:max-h-24 lg:overflow-y-auto bg-red-50 p-3 text-sm dark:border-red-900 dark:bg-red-950/40" role="alert" data-testid="dashboard-outages">
+        <div className="shrink-0 rounded-lg border border-status-critical-base/40 lg:max-h-24 lg:overflow-y-auto bg-status-critical-soft p-3 text-sm" role="alert" data-testid="dashboard-outages">
           {liveOutages.map((o) => (
             <div key={o.id} className="flex flex-wrap items-center gap-x-2">
-              <AlertOctagon className="h-4 w-4 text-red-600 dark:text-red-400" />
+              <AlertOctagon className="h-4 w-4 text-status-critical" />
               <span className="font-medium">Site outage: {o.site?.name ?? 'a site'}{o.business ? ` (${o.business.name})` : ''}</span>
               <span className="text-muted-foreground">{o.devices} device{o.devices === 1 ? '' : 's'} stopped reporting together, since {ago(o.since, now)}</span>
               <Link href="/alerts" className="ml-auto text-xs underline underline-offset-2">Open alerts</Link>
@@ -239,7 +239,7 @@ export default function DashboardPage() {
                       </span>
                       <span className="block text-xs text-muted-foreground">{i.reason}</span>
                     </span>
-                    <span className="shrink-0 text-[11px] text-muted-foreground tabular-nums">{ago(i.since, now)}</span>
+                    <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{ago(i.since, now)}</span>
                   </Link>
                 </li>
               ))}
@@ -288,7 +288,7 @@ export default function DashboardPage() {
                 const body = (
                   <>
                     <span className="block text-sm font-medium truncate">{c.business.name}</span>
-                    <span className={`block text-xs ${c.outages || c.critical ? 'text-red-600 dark:text-red-400' : 'text-muted-foreground'}`}>{parts.join(' · ')}</span>
+                    <span className={`block text-xs ${c.outages || c.critical ? 'text-status-critical' : 'text-muted-foreground'}`}>{parts.join(' · ')}</span>
                   </>
                 );
                 return (
@@ -341,7 +341,7 @@ export default function DashboardPage() {
                         <span className="font-medium">{a.actor ?? 'System'}</span> {a.label}
                         {a.business && <span className="text-muted-foreground"> · {a.business.name}</span>}
                       </span>
-                      <span className="shrink-0 text-[11px] text-muted-foreground tabular-nums">{ago(a.at, now)}</span>
+                      <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{ago(a.at, now)}</span>
                     </span>
                   );
                   return <li key={a.id}>{a.href ? <Link href={a.href} className="block hover:bg-muted/40 rounded-sm px-1 -mx-1">{line}</Link> : <span className="block px-1 -mx-1">{line}</span>}</li>;
@@ -365,7 +365,7 @@ export default function DashboardPage() {
                         <span className="block text-sm truncate">{r.name}</span>
                         <span className="block text-xs text-muted-foreground truncate">{r.business?.name ? `${r.business.name} · ` : ''}your session {ago(r.lastSessionAt, now)}</span>
                       </span>
-                      <span className={`shrink-0 text-[11px] ${connectivityFrom(r, now) === 'agent_silent' ? CONNECTIVITY_TEXT.agent_silent : 'text-muted-foreground'}`} title={connectivityHint(connectivityFrom(r, now))}>{connectivityFrom(r, now) === 'online' ? 'online' : connectivityFrom(r, now) === 'agent_silent' ? `agent silent ${ago(r.lastSeenAt, now)}` : `seen ${ago(r.lastSeenAt, now)}`}</span>
+                      <span className={`shrink-0 text-xs ${connectivityFrom(r, now) === 'agent_silent' ? CONNECTIVITY_TEXT.agent_silent : 'text-muted-foreground'}`} title={connectivityHint(connectivityFrom(r, now))}>{connectivityFrom(r, now) === 'online' ? 'online' : connectivityFrom(r, now) === 'agent_silent' ? `agent silent ${ago(r.lastSeenAt, now)}` : `seen ${ago(r.lastSeenAt, now)}`}</span>
                     </Link>
                   </li>
                 ))}
@@ -441,8 +441,8 @@ function InProgress({ d, now }: { d: Overview; now: number }) {
 function PatchBreakdown({ p, now }: { p: NonNullable<Overview['patch']>; now: number }) {
   if (p.total === 0) return <Empty icon={ShieldCheck}>No devices.</Empty>;
   const seg = [
-    { n: p.upToDate, label: 'up to date', cls: 'bg-green-500' },
-    { n: p.needsUpdates, label: 'updates pending', cls: 'bg-amber-500' },
+    { n: p.upToDate, label: 'up to date', cls: 'bg-status-success-base' },
+    { n: p.needsUpdates, label: 'updates pending', cls: 'bg-status-warning-base' },
     { n: p.stale, label: `scan older than ${p.staleAfterHours} h`, cls: 'bg-muted-foreground/40' },
     { n: p.noScan, label: 'never scanned', cls: 'bg-slate-300 dark:bg-slate-600' },
   ];
@@ -500,7 +500,7 @@ function RecentAlerts({ r, now }: { r: NonNullable<Overview['recentAlerts']>; no
                 {[where(a.business, a.device), a.state === 'ACKNOWLEDGED' ? 'acknowledged' : null, a.suppressed ? 'maintenance window' : null, a.ticket ? `ticket ${a.ticket.ref ?? 'opened'}` : null].filter(Boolean).join(' · ')}
               </span>
             </span>
-            <span className="shrink-0 text-[11px] text-muted-foreground tabular-nums">{ago(a.since, now)}</span>
+            <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{ago(a.since, now)}</span>
           </Link>
         </li>
       ))}
@@ -524,17 +524,17 @@ function Tile({
   label: string; value: number | string; sub: string; icon: React.ComponentType<{ className?: string }>;
   href: string; tone?: 'bad' | 'warn'; title?: string;
 }) {
-  const border = tone === 'bad' ? 'border-l-4 border-l-red-500' : tone === 'warn' ? 'border-l-4 border-l-amber-500' : '';
+  const border = tone === 'bad' ? 'border-l-4 border-l-status-critical-base' : tone === 'warn' ? 'border-l-4 border-l-status-warning-base' : '';
   return (
     <Link href={href} className="block h-full" title={title}>
       <Card className={`h-full transition-colors hover:bg-muted/40 ${border}`}>
         <CardContent className="p-3">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] leading-tight text-muted-foreground">{label}</span>
+            <span className="text-xs leading-tight text-muted-foreground">{label}</span>
             <Icon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
           </div>
           <div className="text-xl font-bold leading-tight tabular-nums">{typeof value === 'number' ? value.toLocaleString() : value}</div>
-          <p className="text-[11px] leading-snug text-muted-foreground line-clamp-2">{sub}</p>
+          <p className="text-xs leading-snug text-muted-foreground line-clamp-2">{sub}</p>
         </CardContent>
       </Card>
     </Link>

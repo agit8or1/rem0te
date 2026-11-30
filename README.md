@@ -9,7 +9,7 @@ people and its own history. Rem0te is the portal around a self-hosted RustDesk
 server that keeps them organised and separate.
 
 [![CI](https://github.com/agit8or1/rem0te/actions/workflows/ci.yml/badge.svg)](https://github.com/agit8or1/rem0te/actions/workflows/ci.yml)
-[![Version](https://img.shields.io/badge/version-0.99.0-blue)](https://github.com/agit8or1/rem0te/releases)
+[![Version](https://img.shields.io/badge/version-0.100.0-blue)](https://github.com/agit8or1/rem0te/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![Stars](https://img.shields.io/github/stars/agit8or1/rem0te?style=flat)](https://github.com/agit8or1/rem0te)
 
@@ -65,6 +65,23 @@ it, its default and its limits: **Security → Security features**, and
 [docs/security-model.md](docs/security-model.md).
 
 Found a problem? Report it privately: [SECURITY.md](.github/SECURITY.md).
+
+## What's new in 0.88 to 0.100
+
+- **Guided setup** (`/setup`, 0.96–0.97): the first-run steps in order, each judged from what the server can
+  actually see, with the address, email and AI checks run in place and RustDesk reach counted from the ID server.
+  Optional steps can be skipped; setup is complete without a PSA or AI.
+- **Clearer everyday screens** (0.88–0.95): a compact device header with how old each tab's data is; customer and
+  site on every device row and saved views; workspace modes (L1/L2/L3) that change the menu, never what you may do;
+  one set of remote-support states everywhere; alerts that answer what happened, how fresh the evidence is and
+  whether anything verified the fix; background tools with deadlines and audit links; patching and software flows
+  that explain each stage and never install or restart just because a template was picked.
+- **Accessibility checked on every build** (0.98): the browser suite runs axe on every page it opens, in both themes
+  on desktop and phone, against a baseline of zero.
+- **One design system** (0.99–0.100): colour tokens checked against the shared specification in CI, one hue per
+  status in both themes, no text under 12 px, a single status badge and a single themed confirmation in place of
+  the browser's own prompt. Platform Admins can see every token and component at `/admin/ux`.
+  [UI design system](docs/UI_DESIGN_SYSTEM.md) · [UX roadmap](docs/ux/UX_ROADMAP.md)
 
 ## What's new in 0.87
 

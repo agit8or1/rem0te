@@ -24,6 +24,7 @@ import {
 import { useToast } from '@/hooks/use-toast';
 import { usePermissions } from '@/lib/auth';
 import { cn, formatDate } from '@/lib/utils';
+import { useConfirm } from '@/components/providers/confirm-provider';
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -56,8 +57,8 @@ interface CapabilityGroup {
 }
 
 const LEVEL_STYLE: Record<string, string> = {
-  'Platform Admin': 'bg-purple-100 text-purple-800 dark:bg-purple-900 dark:text-purple-200',
-  'Business Owner': 'bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200',
+  'Platform Admin': 'bg-status-pending-soft text-status-pending',
+  'Business Owner': 'bg-status-info-soft text-status-info',
   'Business User': 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300',
 };
 
@@ -82,8 +83,8 @@ function Overview({ businessCount, userCount, adminCount }: {
       detail: 'The Rem0te operator. Creates and manages every customer, every device and every platform setting.',
       icon: ShieldCheck,
       count: `${adminCount} ${adminCount === 1 ? 'admin' : 'admins'}`,
-      ring: 'border-purple-300 dark:border-purple-800 bg-purple-50/60 dark:bg-purple-950/30',
-      badge: 'text-purple-700 dark:text-purple-300',
+      ring: 'border-status-pending-base/40 bg-status-pending-soft',
+      badge: 'text-status-pending',
     },
     {
       title: 'BUSINESS OWNER / ADMIN',
@@ -91,8 +92,8 @@ function Overview({ businessCount, userCount, adminCount }: {
       detail: 'Complete control of their own customer — its devices, its people, its history. Nothing outside it.',
       icon: Building2,
       count: `${businessCount} ${businessCount === 1 ? 'business' : 'businesses'}`,
-      ring: 'border-blue-300 dark:border-blue-800 bg-blue-50/60 dark:bg-blue-950/30',
-      badge: 'text-blue-700 dark:text-blue-300',
+      ring: 'border-status-info-base/40 bg-status-info-soft',
+      badge: 'text-status-info',
     },
     {
       title: 'BUSINESS USER',
@@ -156,6 +157,7 @@ function Overview({ businessCount, userCount, adminCount }: {
 // ─── Businesses tab ──────────────────────────────────────────────────────────
 
 function BusinessesTab() {
+  const confirmAsk = useConfirm();
   const qc = useQueryClient();
   const { toast } = useToast();
   const [search, setSearch] = useState('');
@@ -285,8 +287,8 @@ function BusinessesTab() {
                           size="sm"
                           variant="ghost"
                           title="Delete — only possible when the customer is empty"
-                          onClick={() => {
-                            if (confirm(`Delete ${b.name}? This only works if it has no devices, users or session history.`)) {
+                          onClick={async () => {
+                            if (await confirmAsk({ title: `Delete ${b.name}?`, description: 'This only works if the customer has no devices, users or session history.', confirmLabel: 'Delete', destructive: true })) {
                               remove.mutate(b.id);
                             }
                           }}
@@ -453,6 +455,7 @@ function PermissionsDialog({
 // ─── Business Users tab ──────────────────────────────────────────────────────
 
 function BusinessUsersTab({ businesses }: { businesses: Business[] }) {
+  const confirmAsk = useConfirm();
   const qc = useQueryClient();
   const { toast } = useToast();
   const { isPlatformAdmin } = usePermissions();
@@ -630,8 +633,8 @@ function BusinessUsersTab({ businesses }: { businesses: Business[] }) {
                         <Button
                           size="sm"
                           variant="ghost"
-                          onClick={() => {
-                            if (confirm(`Remove ${fullName(m.user)} from ${m.business?.name ?? 'this customer'}?`)) {
+                          onClick={async () => {
+                            if (await confirmAsk({ title: `Remove ${fullName(m.user)} from ${m.business?.name ?? 'this customer'}?`, description: 'They lose access to this customer at once.', confirmLabel: 'Remove', destructive: true })) {
                               removeUser.mutate(m.user.id);
                             }
                           }}
@@ -743,6 +746,7 @@ function BusinessUsersTab({ businesses }: { businesses: Business[] }) {
 // ─── Platform Admins tab ─────────────────────────────────────────────────────
 
 function PlatformAdminsTab() {
+  const confirmAsk = useConfirm();
   const qc = useQueryClient();
   const { toast } = useToast();
   const { user } = usePermissions();
@@ -848,8 +852,8 @@ function PlatformAdminsTab() {
                         <Button
                           size="sm"
                           variant="ghost"
-                          onClick={() => {
-                            if (confirm(`Revoke Platform Admin from ${fullName(a)}?`)) {
+                          onClick={async () => {
+                            if (await confirmAsk({ title: `Revoke Platform Admin from ${fullName(a)}?`, description: 'They keep any customer access they hold, but no longer administer the platform.', confirmLabel: 'Revoke', destructive: true })) {
                               setAdmin.mutate({ userId: a.id, enabled: false });
                             }
                           }}

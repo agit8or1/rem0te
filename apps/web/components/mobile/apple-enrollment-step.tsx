@@ -163,7 +163,7 @@ export function AppleEnrollmentStep({ view, ask, onView, onNote }: {
               <Button size="sm" disabled={!biz || create.isPending} onClick={() => { setShown(null); create.mutate(); }} data-testid="mdm-link-create">{`Create link${reauthSuffix(askEnroll)}`}</Button>
             </div>
             {shown && (
-              <div className="space-y-1 rounded-md border-2 border-amber-500 bg-amber-500/10 p-3 text-xs" data-testid="mdm-link-shown">
+              <div className="space-y-1 rounded-md border-2 border-status-warning-base bg-status-warning-soft p-3 text-xs" data-testid="mdm-link-shown">
                 <p className="font-semibold">Shown once, for {shown.businessName}; expires {when(shown.expiresAt)}.</p>
                 <p className="break-all font-mono" data-testid="mdm-link-url">{shown.url}</p>
                 <Button size="sm" variant="outline" onClick={() => { void navigator.clipboard?.writeText(shown.url); onNote({ ok: true, text: 'Link copied.' }); }}><Copy className="mr-1 h-3 w-3" />Copy</Button>

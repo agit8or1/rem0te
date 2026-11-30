@@ -220,7 +220,7 @@ export function Figure({ label, value, hint, tone }: { label: string; value: Rea
     <div className="rounded-lg border bg-card p-4 min-w-0">
       <div className="text-xs text-muted-foreground">{label}</div>
       <div className={cn('mt-1 text-2xl font-semibold tabular-nums',
-        tone === 'good' && 'text-green-600 dark:text-green-400', tone === 'warn' && 'text-amber-600 dark:text-amber-400', tone === 'bad' && 'text-red-600 dark:text-red-400')}>
+        tone === 'good' && 'text-status-success', tone === 'warn' && 'text-status-warning', tone === 'bad' && 'text-status-critical')}>
         {value}
       </div>
       {hint && <div className="mt-1 text-xs text-muted-foreground">{hint}</div>}
@@ -321,7 +321,7 @@ export interface RetentionCoverage { alertDays: number; periodDays: number; comp
 export function RetentionNote({ r }: { r?: RetentionCoverage }) {
   if (!r) return null;
   return (
-    <div className={`flex gap-2 rounded-md border p-3 text-xs ${r.complete ? 'bg-muted/40 text-muted-foreground' : 'border-yellow-500/50 bg-yellow-500/10'}`} data-testid="retention-note">
+    <div className={`flex gap-2 rounded-md border p-3 text-xs ${r.complete ? 'bg-muted/40 text-muted-foreground' : 'border-status-warning-base/40 bg-status-warning-soft'}`} data-testid="retention-note">
       <Info className="h-4 w-4 shrink-0 mt-0.5" />
       <p>
         {r.complete

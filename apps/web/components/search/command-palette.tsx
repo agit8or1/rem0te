@@ -124,14 +124,14 @@ function matchPages(pages: ReturnType<typeof allPages>, q: string): Item[] {
 function Mark({ text, q }: { text: string; q: string }) {
   const i = q ? text.toLowerCase().indexOf(q.toLowerCase()) : -1;
   if (i < 0) return <>{text}</>;
-  return <>{text.slice(0, i)}<mark className="rounded-sm bg-yellow-200/70 px-0 text-inherit dark:bg-yellow-500/30">{text.slice(i, i + q.length)}</mark>{text.slice(i + q.length)}</>;
+  return <>{text.slice(0, i)}<mark className="rounded-sm bg-status-warning-soft px-0 text-inherit">{text.slice(i, i + q.length)}</mark>{text.slice(i + q.length)}</>;
 }
 
 const TONE = {
-  ok: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400',
+  ok: 'bg-status-success-soft text-status-success',
   muted: 'bg-muted text-muted-foreground',
-  warn: 'bg-amber-500/15 text-amber-700 dark:text-amber-400',
-  bad: 'bg-red-500/15 text-red-700 dark:text-red-400',
+  warn: 'bg-status-warning-soft text-status-warning',
+  bad: 'bg-status-critical-soft text-status-critical',
 };
 
 function errorText(e: unknown): string {

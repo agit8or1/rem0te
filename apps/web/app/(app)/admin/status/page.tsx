@@ -132,7 +132,7 @@ function fmtUptime(seconds: number) {
 }
 
 function UsageBar({ percent, color = 'bg-primary' }: { percent: number; color?: string }) {
-  const c = percent > 90 ? 'bg-destructive' : percent > 70 ? 'bg-yellow-500' : color;
+  const c = percent > 90 ? 'bg-destructive' : percent > 70 ? 'bg-status-warning-base' : color;
   return (
     <div className="h-2 w-full rounded-full bg-muted overflow-hidden">
       <div className={`h-full rounded-full transition-all ${c}`} style={{ width: `${Math.min(percent, 100)}%` }} />

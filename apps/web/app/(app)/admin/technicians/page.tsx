@@ -141,13 +141,13 @@ const APPROVAL_LABEL: Record<string, string> = {
 
 const APPROVAL_STYLE: Record<string, string> = {
   NOT_REQUIRED: 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300',
-  PENDING: 'bg-amber-100 text-amber-800 dark:bg-amber-900/60 dark:text-amber-200',
-  APPROVED: 'bg-green-100 text-green-800 dark:bg-green-900/60 dark:text-green-200',
-  DENIED: 'bg-red-100 text-red-800 dark:bg-red-900/60 dark:text-red-200',
+  PENDING: 'bg-status-warning-soft text-status-warning',
+  APPROVED: 'bg-status-success-soft text-status-success',
+  DENIED: 'bg-status-critical-soft text-status-critical',
 };
 
-const TEMP_STYLE = 'bg-amber-100 text-amber-800 dark:bg-amber-900/60 dark:text-amber-200';
-const SCHED_STYLE = 'bg-sky-100 text-sky-800 dark:bg-sky-900/60 dark:text-sky-200';
+const TEMP_STYLE = 'bg-status-warning-soft text-status-warning';
+const SCHED_STYLE = 'bg-status-info-soft text-status-info';
 
 function personName(u: { firstName?: string | null; lastName?: string | null; email: string } | null | undefined) {
   if (!u) return '—';
@@ -469,7 +469,7 @@ export default function TechniciansAdminPage() {
       />
 
       {technician && (
-        <div className="flex items-start gap-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+        <div className="flex items-start gap-2 rounded-md border border-status-warning-base/40 bg-status-warning-soft p-3 text-sm text-status-warning">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
           You are working in {technician.businessName} as a technician. Switch back to your own account (customer switcher, top left) to manage technician access; the server refuses changes made from a technician context.
         </div>
@@ -589,7 +589,7 @@ function PeopleTab({ vocab, capLabels, isPlatformAdmin }: { vocab?: Vocabulary; 
                         {p.platformPermissions.length === 0 ? <span className="text-xs text-muted-foreground">—</span> : (
                           <div className="flex flex-wrap gap-1">
                             {p.platformPermissions.map((k) => (
-                              <Badge key={k} className="bg-purple-100 text-purple-800 dark:bg-purple-900/60 dark:text-purple-200">{permLabels[k]?.label ?? k}</Badge>
+                              <Badge key={k} className="bg-status-pending-soft text-status-pending">{permLabels[k]?.label ?? k}</Badge>
                             ))}
                           </div>
                         )}

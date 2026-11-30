@@ -86,7 +86,7 @@ export function TemporaryAccessCard({
   if (!refusal && open.length === 0) return null;
 
   return (
-    <Card className="border-sky-300 dark:border-sky-800">
+    <Card className="border-status-info-base/40">
       <CardHeader className="pb-3">
         <div className="flex items-start justify-between gap-3">
           <div>

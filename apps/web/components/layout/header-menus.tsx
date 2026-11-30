@@ -104,7 +104,7 @@ export function ContextSelector() {
           <button type="button" className={cn(headerButton, 'max-w-[14rem] border bg-card text-foreground')} aria-label={`Switch customer: ${label}`} data-testid="context-selector">
             <Building2 className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
             <span className="hidden min-w-0 truncate sm:inline">{label}</span>
-            {technician && <span className="hidden rounded bg-amber-500/15 px-1 text-xs font-medium text-amber-800 dark:text-amber-300 md:inline">Technician</span>}
+            {technician && <span className="hidden rounded bg-status-warning-soft px-1 text-xs font-medium text-status-warning md:inline">Technician</span>}
             <ChevronsUpDown className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           </button>
         </DropdownMenuTrigger>
@@ -199,7 +199,7 @@ export function FavoritesMenu() {
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <button type="button" className={headerButton} aria-label="Favourites and recent" data-testid="favorites-trigger">
-          <Star className={cn('h-4 w-4', fav && 'fill-amber-400 text-amber-500')} aria-hidden="true" />
+          <Star className={cn('h-4 w-4', fav && 'fill-status-warning-base text-status-warning')} aria-hidden="true" />
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="max-h-[75vh] w-80 overflow-y-auto" data-testid="favorites-menu">
@@ -364,8 +364,8 @@ export function ProfileMenu() {
         {staff && (
           <>
             <DropdownMenuLabel className="text-xs text-muted-foreground">Support Rem0te</DropdownMenuLabel>
-            <DropdownMenuItem asChild><a href="https://github.com/agit8or1/rem0te" target="_blank" rel="noopener noreferrer" className="gap-2"><Star className="h-4 w-4 text-yellow-500" />Star on GitHub</a></DropdownMenuItem>
-            <DropdownMenuItem asChild><a href="https://github.com/sponsors/agit8or1" target="_blank" rel="noopener noreferrer" className="gap-2"><Heart className="h-4 w-4 text-red-500" />Sponsors page</a></DropdownMenuItem>
+            <DropdownMenuItem asChild><a href="https://github.com/agit8or1/rem0te" target="_blank" rel="noopener noreferrer" className="gap-2"><Star className="h-4 w-4 text-status-warning" />Star on GitHub</a></DropdownMenuItem>
+            <DropdownMenuItem asChild><a href="https://github.com/sponsors/agit8or1" target="_blank" rel="noopener noreferrer" className="gap-2"><Heart className="h-4 w-4 text-status-critical" />Sponsors page</a></DropdownMenuItem>
             <DropdownMenuItem asChild><a href="https://mspreboot.com" target="_blank" rel="noopener noreferrer" className="gap-2"><Globe className="h-4 w-4" />mspreboot.com</a></DropdownMenuItem>
             <DropdownMenuSeparator />
           </>
