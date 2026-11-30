@@ -79,6 +79,28 @@ about the release cadence, not the PR cadence. A second dev group PR appearing
 days after the first usually means someone rewrote the first one's branch, as
 happened with #34 and #35 — Dependabot re-raises whatever it still wants.
 
+## The roadmap moves with the work
+
+`docs/roadmap.json` is the one authoritative roadmap (0.103). `ROADMAP.md`,
+`docs/dev-status.svg`, `docs/dev-status.json`, README.md's status block and
+`apps/web/lib/dev-status.generated.ts` are generated from it by
+`node scripts/dev-status.mjs` and never edited by hand.
+
+**A change that moves an item changes its status in the same commit**, then
+regenerates. CI runs `dev-status.mjs --check` and fails when the generated
+files disagree; `.github/workflows/dev-status.yml` does the same on every
+push. The validator holds the grading rules, so it refuses an inflated status
+rather than trusting the edit:
+
+- *Complete* needs `production` or `lab` evidence (`docs/readiness.md`'s
+  levels). Simulation, API, pwsh and unit evidence reach
+  `awaiting_verification` at most; a `planned` item carries none.
+- An item that runs on agents names each platform. It is complete only when
+  complete on every one; one platform done is *Partial*.
+- Completion is items, never commits, lines or releases, rounded down.
+
+A new feature is a new item, in its area, in the commit that starts it.
+
 ## Getting a change onto `main`
 
 `main` is protected by a repository ruleset: deletions and force pushes are

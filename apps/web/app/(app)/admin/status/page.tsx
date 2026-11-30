@@ -8,6 +8,7 @@ import { Badge } from '@/components/ui/badge';
 import { Cpu, HardDrive, MemoryStick, Activity, RefreshCw, Server, Archive } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { ScrollRegion } from '@/components/common/scroll-region';
+import { DevStatusCard } from '@/components/admin/dev-status-card';
 
 interface ServiceStatus {
   name: string;
@@ -250,6 +251,7 @@ export default function StatusPage() {
         </div>
       )}
       <RetentionCard />
+      <DevStatusCard />
     </div>
   );
 }

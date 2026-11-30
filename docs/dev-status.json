@@ -1,0 +1,669 @@
+{
+  "schema": 1,
+  "version": "0.103.0",
+  "asOf": "2026-11-30",
+  "unit": "roadmap item",
+  "rule": "Completion = items verified complete / all tracked items. An item naming platforms is complete only when complete on every one. Percentages are rounded down.",
+  "overall": {
+    "complete": 30,
+    "total": 84,
+    "percent": 35
+  },
+  "counts": {
+    "complete": 30,
+    "operational": 2,
+    "awaiting_verification": 18,
+    "in_progress": 0,
+    "partial": 14,
+    "blocked": 4,
+    "planned": 14,
+    "deferred": 2
+  },
+  "platforms": [
+    {
+      "id": "windows",
+      "title": "Windows agent",
+      "complete": 18,
+      "total": 27,
+      "percent": 66,
+      "counts": {
+        "complete": 18,
+        "operational": 3,
+        "awaiting_verification": 6,
+        "in_progress": 0,
+        "partial": 0,
+        "blocked": 0,
+        "planned": 0,
+        "deferred": 0
+      }
+    },
+    {
+      "id": "linux",
+      "title": "Linux agent",
+      "complete": 0,
+      "total": 13,
+      "percent": 0,
+      "counts": {
+        "complete": 0,
+        "operational": 0,
+        "awaiting_verification": 6,
+        "in_progress": 0,
+        "partial": 1,
+        "blocked": 0,
+        "planned": 6,
+        "deferred": 0
+      }
+    },
+    {
+      "id": "macos",
+      "title": "macOS agent",
+      "complete": 0,
+      "total": 13,
+      "percent": 0,
+      "counts": {
+        "complete": 0,
+        "operational": 0,
+        "awaiting_verification": 6,
+        "in_progress": 0,
+        "partial": 1,
+        "blocked": 0,
+        "planned": 6,
+        "deferred": 0
+      }
+    }
+  ],
+  "areas": [
+    {
+      "id": "device-management",
+      "title": "Device management",
+      "complete": 3,
+      "total": 14,
+      "percent": 21,
+      "counts": {
+        "complete": 3,
+        "operational": 0,
+        "awaiting_verification": 4,
+        "in_progress": 0,
+        "partial": 5,
+        "blocked": 0,
+        "planned": 1,
+        "deferred": 1
+      }
+    },
+    {
+      "id": "remote-access",
+      "title": "Remote access",
+      "complete": 3,
+      "total": 8,
+      "percent": 37,
+      "counts": {
+        "complete": 3,
+        "operational": 0,
+        "awaiting_verification": 2,
+        "in_progress": 0,
+        "partial": 3,
+        "blocked": 0,
+        "planned": 0,
+        "deferred": 0
+      }
+    },
+    {
+      "id": "monitoring",
+      "title": "Monitoring",
+      "complete": 1,
+      "total": 6,
+      "percent": 16,
+      "counts": {
+        "complete": 1,
+        "operational": 1,
+        "awaiting_verification": 2,
+        "in_progress": 0,
+        "partial": 1,
+        "blocked": 0,
+        "planned": 1,
+        "deferred": 0
+      }
+    },
+    {
+      "id": "patch-management",
+      "title": "Patch management",
+      "complete": 1,
+      "total": 6,
+      "percent": 16,
+      "counts": {
+        "complete": 1,
+        "operational": 0,
+        "awaiting_verification": 1,
+        "in_progress": 0,
+        "partial": 3,
+        "blocked": 0,
+        "planned": 1,
+        "deferred": 0
+      }
+    },
+    {
+      "id": "scripting",
+      "title": "Scripting",
+      "complete": 0,
+      "total": 3,
+      "percent": 0,
+      "counts": {
+        "complete": 0,
+        "operational": 0,
+        "awaiting_verification": 1,
+        "in_progress": 0,
+        "partial": 1,
+        "blocked": 0,
+        "planned": 1,
+        "deferred": 0
+      }
+    },
+    {
+      "id": "automation",
+      "title": "Automation",
+      "complete": 1,
+      "total": 5,
+      "percent": 20,
+      "counts": {
+        "complete": 1,
+        "operational": 0,
+        "awaiting_verification": 2,
+        "in_progress": 0,
+        "partial": 0,
+        "blocked": 0,
+        "planned": 1,
+        "deferred": 1
+      }
+    },
+    {
+      "id": "security",
+      "title": "Security",
+      "complete": 3,
+      "total": 7,
+      "percent": 42,
+      "counts": {
+        "complete": 3,
+        "operational": 1,
+        "awaiting_verification": 2,
+        "in_progress": 0,
+        "partial": 0,
+        "blocked": 0,
+        "planned": 1,
+        "deferred": 0
+      }
+    },
+    {
+      "id": "integrations",
+      "title": "Integrations",
+      "complete": 0,
+      "total": 4,
+      "percent": 0,
+      "counts": {
+        "complete": 0,
+        "operational": 0,
+        "awaiting_verification": 4,
+        "in_progress": 0,
+        "partial": 0,
+        "blocked": 0,
+        "planned": 0,
+        "deferred": 0
+      }
+    },
+    {
+      "id": "clientst0r-integration",
+      "title": "Clientst0r integration",
+      "complete": 1,
+      "total": 4,
+      "percent": 25,
+      "counts": {
+        "complete": 1,
+        "operational": 0,
+        "awaiting_verification": 0,
+        "in_progress": 0,
+        "partial": 0,
+        "blocked": 3,
+        "planned": 0,
+        "deferred": 0
+      }
+    },
+    {
+      "id": "console",
+      "title": "Console and UX",
+      "complete": 17,
+      "total": 27,
+      "percent": 62,
+      "counts": {
+        "complete": 17,
+        "operational": 0,
+        "awaiting_verification": 0,
+        "in_progress": 0,
+        "partial": 1,
+        "blocked": 1,
+        "planned": 8,
+        "deferred": 0
+      }
+    }
+  ],
+  "items": [
+    {
+      "id": "dm.enrolment",
+      "area": "device-management",
+      "status": "partial"
+    },
+    {
+      "id": "dm.msi",
+      "area": "device-management",
+      "status": "awaiting_verification"
+    },
+    {
+      "id": "dm.heartbeat",
+      "area": "device-management",
+      "status": "partial"
+    },
+    {
+      "id": "dm.inventory",
+      "area": "device-management",
+      "status": "partial"
+    },
+    {
+      "id": "dm.metrics",
+      "area": "device-management",
+      "status": "partial"
+    },
+    {
+      "id": "dm.diagnostics",
+      "area": "device-management",
+      "status": "complete"
+    },
+    {
+      "id": "dm.diagnostics-palette",
+      "area": "device-management",
+      "status": "complete"
+    },
+    {
+      "id": "dm.adoption",
+      "area": "device-management",
+      "status": "awaiting_verification"
+    },
+    {
+      "id": "dm.agent-update",
+      "area": "device-management",
+      "status": "partial"
+    },
+    {
+      "id": "dm.signed-releases",
+      "area": "device-management",
+      "status": "complete"
+    },
+    {
+      "id": "dm.agent-reliability",
+      "area": "device-management",
+      "status": "planned"
+    },
+    {
+      "id": "dm.mobile-inventory",
+      "area": "device-management",
+      "status": "awaiting_verification"
+    },
+    {
+      "id": "dm.mobile-lost",
+      "area": "device-management",
+      "status": "awaiting_verification"
+    },
+    {
+      "id": "dm.mobile-wipe",
+      "area": "device-management",
+      "status": "deferred"
+    },
+    {
+      "id": "ra.rustdesk",
+      "area": "remote-access",
+      "status": "partial"
+    },
+    {
+      "id": "ra.credentials",
+      "area": "remote-access",
+      "status": "partial"
+    },
+    {
+      "id": "ra.quick-connect",
+      "area": "remote-access",
+      "status": "awaiting_verification"
+    },
+    {
+      "id": "ra.msa-readiness",
+      "area": "remote-access",
+      "status": "complete"
+    },
+    {
+      "id": "ra.msa-sessions",
+      "area": "remote-access",
+      "status": "awaiting_verification"
+    },
+    {
+      "id": "ra.chat",
+      "area": "remote-access",
+      "status": "partial"
+    },
+    {
+      "id": "ra.terminal",
+      "area": "remote-access",
+      "status": "complete"
+    },
+    {
+      "id": "ra.files",
+      "area": "remote-access",
+      "status": "complete"
+    },
+    {
+      "id": "mon.basic",
+      "area": "monitoring",
+      "status": "partial"
+    },
+    {
+      "id": "mon.events-services",
+      "area": "monitoring",
+      "status": "operational"
+    },
+    {
+      "id": "mon.updates",
+      "area": "monitoring",
+      "status": "complete"
+    },
+    {
+      "id": "mon.notifications",
+      "area": "monitoring",
+      "status": "awaiting_verification"
+    },
+    {
+      "id": "mon.quality",
+      "area": "monitoring",
+      "status": "awaiting_verification"
+    },
+    {
+      "id": "mon.posture",
+      "area": "monitoring",
+      "status": "planned"
+    },
+    {
+      "id": "pm.scan",
+      "area": "patch-management",
+      "status": "partial"
+    },
+    {
+      "id": "pm.install",
+      "area": "patch-management",
+      "status": "partial"
+    },
+    {
+      "id": "pm.restart",
+      "area": "patch-management",
+      "status": "awaiting_verification"
+    },
+    {
+      "id": "pm.software-install",
+      "area": "patch-management",
+      "status": "planned"
+    },
+    {
+      "id": "pm.software-remove",
+      "area": "patch-management",
+      "status": "complete"
+    },
+    {
+      "id": "pm.lifecycle",
+      "area": "patch-management",
+      "status": "partial"
+    },
+    {
+      "id": "sc.library",
+      "area": "scripting",
+      "status": "awaiting_verification"
+    },
+    {
+      "id": "sc.run",
+      "area": "scripting",
+      "status": "partial"
+    },
+    {
+      "id": "sc.maintenance-library",
+      "area": "scripting",
+      "status": "planned"
+    },
+    {
+      "id": "au.schedules",
+      "area": "automation",
+      "status": "awaiting_verification"
+    },
+    {
+      "id": "au.maintenance",
+      "area": "automation",
+      "status": "awaiting_verification"
+    },
+    {
+      "id": "au.service-process",
+      "area": "automation",
+      "status": "complete"
+    },
+    {
+      "id": "au.retry",
+      "area": "automation",
+      "status": "planned"
+    },
+    {
+      "id": "au.remediation",
+      "area": "automation",
+      "status": "deferred"
+    },
+    {
+      "id": "sec.signer",
+      "area": "security",
+      "status": "operational"
+    },
+    {
+      "id": "sec.containment",
+      "area": "security",
+      "status": "awaiting_verification"
+    },
+    {
+      "id": "sec.audit",
+      "area": "security",
+      "status": "complete"
+    },
+    {
+      "id": "sec.sign-in",
+      "area": "security",
+      "status": "complete"
+    },
+    {
+      "id": "sec.sso",
+      "area": "security",
+      "status": "awaiting_verification"
+    },
+    {
+      "id": "sec.host",
+      "area": "security",
+      "status": "complete"
+    },
+    {
+      "id": "sec.review",
+      "area": "security",
+      "status": "planned"
+    },
+    {
+      "id": "in.ai",
+      "area": "integrations",
+      "status": "awaiting_verification"
+    },
+    {
+      "id": "in.psa",
+      "area": "integrations",
+      "status": "awaiting_verification"
+    },
+    {
+      "id": "in.warranty",
+      "area": "integrations",
+      "status": "awaiting_verification"
+    },
+    {
+      "id": "in.backups",
+      "area": "integrations",
+      "status": "awaiting_verification"
+    },
+    {
+      "id": "cs.standalone",
+      "area": "clientst0r-integration",
+      "status": "complete"
+    },
+    {
+      "id": "cs.ticket-analysis",
+      "area": "clientst0r-integration",
+      "status": "blocked"
+    },
+    {
+      "id": "cs.ai-summary",
+      "area": "clientst0r-integration",
+      "status": "blocked"
+    },
+    {
+      "id": "cs.alerts-tickets",
+      "area": "clientst0r-integration",
+      "status": "blocked"
+    },
+    {
+      "id": "ux.p0-1",
+      "area": "console",
+      "status": "complete"
+    },
+    {
+      "id": "ux.p0-2",
+      "area": "console",
+      "status": "complete"
+    },
+    {
+      "id": "ux.p0-3",
+      "area": "console",
+      "status": "complete"
+    },
+    {
+      "id": "ux.p0-4",
+      "area": "console",
+      "status": "partial"
+    },
+    {
+      "id": "ux.p0-5",
+      "area": "console",
+      "status": "complete"
+    },
+    {
+      "id": "ux.p0-6",
+      "area": "console",
+      "status": "complete"
+    },
+    {
+      "id": "ux.p0-7",
+      "area": "console",
+      "status": "complete"
+    },
+    {
+      "id": "ux.p0-8",
+      "area": "console",
+      "status": "complete"
+    },
+    {
+      "id": "ux.p1-1",
+      "area": "console",
+      "status": "complete"
+    },
+    {
+      "id": "ux.p1-2",
+      "area": "console",
+      "status": "complete"
+    },
+    {
+      "id": "ux.p1-3",
+      "area": "console",
+      "status": "complete"
+    },
+    {
+      "id": "ux.p1-4",
+      "area": "console",
+      "status": "complete"
+    },
+    {
+      "id": "ux.p1-5",
+      "area": "console",
+      "status": "complete"
+    },
+    {
+      "id": "ux.p1-6",
+      "area": "console",
+      "status": "complete"
+    },
+    {
+      "id": "ux.p1-7",
+      "area": "console",
+      "status": "complete"
+    },
+    {
+      "id": "ux.p1-8",
+      "area": "console",
+      "status": "complete"
+    },
+    {
+      "id": "ux.p1-9",
+      "area": "console",
+      "status": "complete"
+    },
+    {
+      "id": "ux.p1-10",
+      "area": "console",
+      "status": "complete"
+    },
+    {
+      "id": "ux.p1-11",
+      "area": "console",
+      "status": "planned"
+    },
+    {
+      "id": "ux.p1-12",
+      "area": "console",
+      "status": "blocked"
+    },
+    {
+      "id": "ux.p1-13",
+      "area": "console",
+      "status": "planned"
+    },
+    {
+      "id": "ux.p1-14",
+      "area": "console",
+      "status": "planned"
+    },
+    {
+      "id": "ux.p1-15",
+      "area": "console",
+      "status": "planned"
+    },
+    {
+      "id": "ux.p1-16",
+      "area": "console",
+      "status": "planned"
+    },
+    {
+      "id": "ux.p1-17",
+      "area": "console",
+      "status": "planned"
+    },
+    {
+      "id": "ux.p1-18",
+      "area": "console",
+      "status": "planned"
+    },
+    {
+      "id": "ux.p2",
+      "area": "console",
+      "status": "planned"
+    }
+  ]
+}

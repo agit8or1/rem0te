@@ -46,6 +46,12 @@ jobs:
       - name: Versions and changelog
         run: node scripts/check-versions.mjs
 
+      # Development status (0.103): docs/roadmap.json is valid, the grading
+      # rules hold, and the generated ROADMAP.md, README block, card, JSON and
+      # console figures are what it gives. A status changes with its work.
+      - name: Development status
+        run: node scripts/unit-dev-status.mjs && node scripts/dev-status.mjs --check
+
       # Design tokens (0.99, UX P0-2): globals.css agrees with
       # docs/ux/design-tokens.json in both themes, and the counts the
       # component inventory tracks (hex literals, amber/yellow/orange/emerald

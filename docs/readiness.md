@@ -10,6 +10,10 @@ disagree; those pages are being brought in line with it.
 
 Audited at v0.68.0 (2026-11-19). Re-audit with each minor release.
 
+From 0.103 the item-by-item status, with this page's evidence levels, is
+[`docs/roadmap.json`](https://github.com/agit8or1/rem0te/blob/main/docs/roadmap.json), shown as the repository's
+[ROADMAP.md](https://github.com/agit8or1/rem0te/blob/main/ROADMAP.md).
+
 ## Evidence levels
 
 From strongest to weakest. Each row in the matrix names the strongest it has.
