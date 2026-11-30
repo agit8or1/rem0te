@@ -478,6 +478,7 @@ enum ActivityAction {
   // 0.96 guided setup: an optional step skipped or brought back.
   SETUP_STEP_SKIPPED
   SETUP_STEP_RESUMED
+  ONBOARDING_CHANGED
 }
 
 // ─── Tenant ───────────────────────────────────────────────────────────────────
@@ -776,6 +777,10 @@ model Customer {
   // 0.59: off | optional | required (0080 CHECK). required refuses password
   // and local-passkey sign-in for this business's linked accounts.
   ssoMode              String   @default("off")
+  // Onboarding checklist (0.104, UX P1-11): skipped optional steps (0109
+  // CHECK: OPTIONAL_ONBOARDING_STEPS) and when it was put away. Reset clears both.
+  onboardingSkipped     String[]  @default([])
+  onboardingDismissedAt DateTime?
 
   technicianAssignments TechnicianAssignment[]
   supportRequests       SupportRequest[]

@@ -964,10 +964,11 @@
     {
       "id": "ux.p1-11",
       "area": "console",
-      "title": "Onboarding checklist",
-      "status": "planned",
-      "evidence": "none",
-      "docs": "docs/ux/UX_ROADMAP.md"
+      "title": "Customer onboarding checklist",
+      "status": "complete",
+      "evidence": "production",
+      "docs": "docs/ux/UX_ROADMAP.md",
+      "release": "0.104"
     },
     {
       "id": "ux.p1-12",

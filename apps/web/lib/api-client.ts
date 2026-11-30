@@ -1082,6 +1082,26 @@ export const integrationsApi = {
   status: () => api.get<{ success: boolean; data: IntegrationStatus }>('/integrations/status'),
 };
 
+// Customer onboarding checklist (0.104, UX P1-11). Every state is the server's.
+export type OnboardingState = 'done' | 'todo' | 'waiting' | 'skipped' | 'unknown';
+export interface OnboardingStep {
+  id: 'customer' | 'site' | 'groups' | 'way_in' | 'first_device' | 'first_inventory';
+  title: string; optional: boolean; state: OnboardingState; detail: string; why: string;
+  link: string; linkLabel: string; adminOnly?: boolean;
+}
+export interface OnboardingSummary { done: number; total: number; complete: boolean; next: OnboardingStep['id'] | null }
+export interface OnboardingStatus {
+  steps: OnboardingStep[]; summary: OnboardingSummary; dismissed: boolean;
+  may: { change: boolean; deploymentKeys: boolean };
+}
+export const onboardingApi = {
+  list: () => api.get('/onboarding').then((r) => r.data?.data as Record<string, OnboardingSummary & { dismissed: boolean }>),
+  get: (businessId: string) => api.get(`/onboarding/${businessId}`).then((r) => r.data?.data as OnboardingStatus),
+  skip: (businessId: string, step: string, value: boolean) => api.put(`/onboarding/${businessId}/steps/${step}/skipped`, { value }).then((r) => r.data?.data as OnboardingStatus),
+  dismiss: (businessId: string, value: boolean) => api.put(`/onboarding/${businessId}/dismissed`, { value }).then((r) => r.data?.data as OnboardingStatus),
+  reset: (businessId: string) => api.post(`/onboarding/${businessId}/reset`).then((r) => r.data?.data as OnboardingStatus),
+};
+
 export const navigationApi = {
   get: () => api.get<{ success: boolean; data: NavigationState }>('/me/navigation'),
   setPreferences: (p: NavPreferencesInput) => api.put<{ success: boolean; data: NavigationState }>('/me/navigation/preferences', p),

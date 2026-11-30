@@ -5,6 +5,62 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.104.0] — 2026-11-30 · *Harbor*
+
+A new customer now says what is left to do (UX P1-11; directive §19). Until
+now a Platform Admin added a customer and then had to remember the rest:
+a site, groups, a deployment key, the first device, and whether it ever
+reported. Nothing said a customer was half set up.
+
+### Added
+
+- **Onboarding checklist** on the customer's Overview, *Getting this
+  customer started*:
+  - **Six steps, each judged by the server from what it finds:** customer,
+    site, groups, a way in (a deployment key, or devices that joined another
+    way), first device, first inventory.
+  - **A device that joined but has not reported an inventory is *Waiting*,
+    never done.**
+  - **Nothing is assumed from what the reader cannot see.** Without
+    *View computers* the three device steps read *Not visible to you*. A
+    Business User counts only the devices the device list shows them.
+  - **Skip, put away, start again.** Site and groups are optional and may
+    be skipped. A Platform Admin or the customer's Business Owner may also
+    put the checklist away or start it again. A skipped step that is in fact
+    done shows done, and starting again changes no fact. Each change is
+    audited once as `ONBOARDING_CHANGED`, with the op and step only.
+  - **Each step links to the page that does the work:** the Sites tab, the
+    device list, *Deploy devices* (Platform Admin) or Downloads. The
+    checklist changes no setting and grants nothing.
+- **The customer page's tabs follow `?tab=`**, so a step can open Sites or
+  Downloads directly. An unknown tab opens Overview.
+- **The Customers list** has an *Onboarding* column ("3 of 6 done",
+  *Complete*).
+- **API:** `GET /onboarding` (every listable customer's summary, at most
+  500), `GET /onboarding/:id`, `PUT /onboarding/:id/steps/:step/skipped`,
+  `PUT /onboarding/:id/dismissed`, `POST /onboarding/:id/reset`. Another
+  customer is refused as `GET /businesses/:id` refuses it.
+- **Migration 0109:** `Customer.onboardingSkipped` (CHECK: `site`, `groups`
+  only) and `onboardingDismissedAt`.
+- **§103** in the security invariants, `unit-onboarding.mjs` (in CI),
+  `e2e-onboarding.mjs` (port 4121, in `run-e2e.sh`), and `onboardingUi` in
+  the browser suite.
+
+### Fixed
+
+- **A skip flag of `"yes"` was taken as `true`.** The global validation
+  pipe converts types implicitly, so a DTO field declared `boolean` turned
+  any non-empty string, `"false"` included, into `true` before `IsBoolean`
+  saw it. Guided setup's skip route (0.96) had this. It and the new
+  onboarding routes now accept only a JSON `true` or `false`.
+
+### Deploy
+
+Schema change: run `prisma migrate deploy` (0109), rsync `prisma/`, and
+regenerate the client at the target.
+
+---
+
 ## [0.103.0] — 2026-11-30 · *Ledger*
 
 One roadmap, one set of figures. Until now the roadmap lived in four places

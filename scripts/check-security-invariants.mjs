@@ -9207,6 +9207,30 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   console.log('\n§102 Standalone checks (0.102): one status read, one capabilities cache with a breaker, peer-only controls left out');
 }
 
+// ── §103 (0.104): customer onboarding checklist ─────────────────────────────
+//     UX P1-11 (directive §19). A checklist judged from counts the reader may
+//     already see, scoped to one customer; the only write is its own state.
+{
+  const code = (t) => t.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const steps = read('apps/api/src/onboarding/onboarding-steps.ts');
+  check('onboarding-steps.ts is pure (no import, no clock)', !/^import /m.test(steps) && !/Date\.now|new Date/.test(code(steps)), 'onboarding-steps.ts');
+  const svc = code(read('apps/api/src/onboarding/onboarding.service.ts'));
+  check('onboarding reads name the customer through assertBusinessInScope, and devices through endpointVisibilityWhere with computers:view',
+    (svc.match(/assertBusinessInScope\(actor, businessId\)/g) || []).length === 2 && /this\.acl\.endpointVisibilityWhere\(actor\)/.test(svc) && /CAP\.COMPUTERS_VIEW/.test(svc), 'onboarding.service.ts');
+  const writes = svc.match(/\.(?:create|update|updateMany|upsert|delete|deleteMany|createMany|executeRaw\w*)\(/g) || [];
+  check('onboarding writes only the customer\'s own checklist fields, conditionally',
+    writes.length === 3 && (svc.match(/customer\.updateMany\(/g) || []).length === 3 && [...svc.matchAll(/data: \{([^}]*)\}/g)].every((m) => /^\s*(onboardingSkipped|onboardingDismissedAt)/.test(m[1])), 'onboarding.service.ts writes');
+  check('changing the checklist is a Platform Admin\'s or the Business Owner\'s, and audited',
+    /actor\.isPlatformAdmin \|\| this\.acl\.isBusinessOwner\(actor\)/.test(svc) && /action: 'ONBOARDING_CHANGED'/.test(svc), 'onboarding.service.ts mayChange / record');
+  const sql = read('apps/api/prisma/migrations/0109_customer_onboarding/migration.sql');
+  check('0109 CHECKs the skipped steps to the optional ones', /"onboardingSkipped" <@ ARRAY\['site', 'groups'\]::TEXT\[\]/.test(sql) && /OPTIONAL_ONBOARDING_STEPS = \['site', 'groups'\] as const/.test(steps), '0109 / OPTIONAL_ONBOARDING_STEPS');
+  check('onboarding and setup flags accept only JSON true or false',
+    /@IsIn\(\[true, false\]\) value!: unknown;/.test(read('apps/api/src/onboarding/onboarding.controller.ts')) && /@IsIn\(\[true, false\]\) skipped!: unknown;/.test(read('apps/api/src/setup/setup.controller.ts')), 'FlagDto / SkipDto');
+  check('suites: unit-onboarding in CI, e2e-onboarding in run-e2e.sh',
+    /unit-onboarding\.mjs/.test(read('.github/workflows/ci.yml')) && /\bonboarding\b/.test(read('scripts/run-e2e.sh').match(/for t in credentials[^;]*/)?.[0] ?? ''), 'ci.yml / run-e2e.sh');
+  console.log('\n§103 Onboarding checklist (0.104): facts only, scoped to one customer, writes only its own state');
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);

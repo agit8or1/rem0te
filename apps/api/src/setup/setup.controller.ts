@@ -1,13 +1,15 @@
 import { Body, Controller, Get, Param, Put, UseGuards } from '@nestjs/common';
-import { IsBoolean } from 'class-validator';
+import { IsIn } from 'class-validator';
 import { PlatformAdminGuard } from '../common/guards/platform-admin.guard';
 import { Actor } from '../common/decorators/actor.decorator';
 import { RateLimit } from '../common/throttling';
 import type { ActorContext } from '../rbac/access-control.service';
 import { SetupService } from './setup.service';
 
+// 0.104: `unknown`, not `boolean`: the global pipe's implicit conversion made
+// any non-empty string true before IsBoolean saw it. IsIn compares strictly.
 class SkipDto {
-  @IsBoolean() skipped!: boolean;
+  @IsIn([true, false]) skipped!: unknown;
 }
 
 /**
@@ -29,6 +31,6 @@ export class SetupController {
   @Put('steps/:step/skip')
   @RateLimit(30)
   async skip(@Actor() actor: ActorContext, @Param('step') step: string, @Body() dto: SkipDto) {
-    return { success: true, data: await this.setup.setSkipped(actor, step, dto.skipped) };
+    return { success: true, data: await this.setup.setSkipped(actor, step, dto.skipped === true) };
   }
 }
