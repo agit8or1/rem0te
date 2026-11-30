@@ -98,7 +98,7 @@ menu or the palette, and the *Now* column must name the group it is in.
 | About | Sidebar footer | `/about` | Profile menu → About; Administration → Updates for a Platform Admin |
 
 The **Settings** page keeps its tabs (General, Security pages, Confirm it is
-you, Monitoring & API, Quick Connect, RustDesk, Branding, Network / Ports).
+you, Monitoring & API, Quick Connect, RustDesk, Branding, Network / ports).
 Its *Access Control* tab is gone: it was a tab that left the page
 (UX_AUDIT.md F-13). Access control is in the Security group.
 

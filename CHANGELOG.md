@@ -5,6 +5,33 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.101.1] — 2026-11-30 · *Vista*
+
+The last of UX P0-7 (critical navigation and labelling defects; directive
+§3, §6): the Title Case labels the audit listed, and the ones like them a
+sweep of headings, labels, buttons, tabs and help titles found.
+
+### Fixed
+
+- **Sentence case.** *Short code* (Customers), *Time zone* (My account),
+  *Get remote support*, *One-click install (recommended)* and *Manual
+  download* (the public download page), and eight Help titles (*API keys*,
+  *Mobile devices (MDM)*, *Using Rem0te on a phone*, *Searching everything
+  (Ctrl+K)*, *System specs, updates and event logs*, *Remote access
+  readiness …*, *MSP technicians and support requests*, *The server's public
+  address*). Product and role names keep their capitals (*Quick Connect*,
+  *Business Owner*, *Managed Secure Access*). `docs/NAVIGATION_MIGRATION.md`
+  names the Settings tab *Network / ports*, as the page has since 0.87.
+- The quick-start page's **Go to Connect** button opens Quick Connect, and
+  now says *Go to Quick Connect*.
+
+The rest of P0-7 had already shipped: *Access Control* and the three
+Securities in 0.87, *Network / ports* in 0.87.1 and the green *Full agent*
+chip, which read as a health status, in 0.88 (P1-2). No route, field or test
+id changed.
+
+---
+
 ## [0.101.0] — 2026-11-30 · *Vista*
 
 The dashboard says what it counts, never shows an unmeasured zero as

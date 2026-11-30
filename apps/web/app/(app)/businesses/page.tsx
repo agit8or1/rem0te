@@ -165,7 +165,7 @@ export default function BusinessesPage() {
               />
             </div>
             <div className="space-y-2">
-              <Label htmlFor="b-code">Short Code</Label>
+              <Label htmlFor="b-code">Short code</Label>
               <Input
                 id="b-code"
                 value={form.code}

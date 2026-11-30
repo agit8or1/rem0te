@@ -182,7 +182,7 @@ export default function DownloadPage() {
 
       <main className="mx-auto max-w-4xl px-6 py-12 space-y-8">
         <div className="text-center space-y-3">
-          <h1 className="text-3xl font-bold">Get Remote Support</h1>
+          <h1 className="text-3xl font-bold">Get remote support</h1>
           <p className="text-muted-foreground max-w-xl mx-auto">
             Install the remote support client. Your technician can connect to your computer at any
             time — no action needed on your end after setup.
@@ -209,11 +209,11 @@ export default function DownloadPage() {
           <TabsList className="grid w-full grid-cols-2">
             <TabsTrigger value="oneclick" className="flex items-center gap-2">
               <Zap className="h-4 w-4" />
-              One-Click Install (Recommended)
+              One-click install (recommended)
             </TabsTrigger>
             <TabsTrigger value="manual" className="flex items-center gap-2">
               <Download className="h-4 w-4" />
-              Manual Download
+              Manual download
             </TabsTrigger>
           </TabsList>
 
