@@ -5,6 +5,76 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.101.0] — 2026-11-30 · *Vista*
+
+The dashboard says what it counts, never shows an unmeasured zero as
+healthy, lets each person choose which cards they see, and stops squeezing
+its cards on laptop screens (UX P0-6; directive §8; audit F-6; acceptance
+U-3, U-6).
+
+### Added
+
+- **A definition on every figure and card.** An ⓘ button beside each of the
+  eight figures and nine cards opens what is counted, what is left out and a
+  link to the records behind it (*Devices* → the device list, *Patch
+  compliance* → the patch report, *Recent activity* → the audit log; the map
+  has no link because it is the records). The text lives in one pure module,
+  `apps/web/lib/dashboard-panels.ts`, tested by `unit-dashboard.mjs` (in CI).
+- **Panels, chosen per person.** *Panels* (top right) offers *Your role*
+  (the default), *Technician* (every card), *Owner* (devices needing
+  attention, customers affected, patch status, recent alerts, recent
+  activity and the map, without the work queue, work in hand or the
+  person's own recent devices) or cards ticked one by one. A Business Owner
+  who is neither a technician nor a Platform Admin gets the owner set by
+  default. The choice is two columns on `UserNavPreference`
+  (`dashboardLayout`, `dashboardPanels`; migration 0108 CHECKs both against
+  the closed lists) and travels with the account. It is presentation only
+  (§96): a card the server sends as null is never drawn whatever the
+  choice, and hiding one hides nothing anywhere else. *Hide device
+  locations*, a per-browser `localStorage` flag since 0.32, is now the map's
+  entry in the same choice.
+
+### Changed
+
+- **Unknown is not healthy (U-3).** With no monitor configured, *Critical
+  alerts* reads **No monitors** instead of 0; *Restart pending* names the
+  devices never scanned, which cannot report a restart; *Work on next* and
+  *Devices needing attention* say "no monitor is configured", "alerts are not
+  visible to you" or "no devices yet" instead of "nothing needs you".
+- **No squeezed cards (F-6).** The 0.35 one-screen layout now applies only in
+  a window of at least 1280 × 1000 (a 1080p screen) with every card shown
+  (Tailwind's new `fit:` screen). At 1440 × 900 it had squeezed each card to
+  a line or two, and at 1280 × 800 the audit found *Work on next* and *Patch
+  status* cut mid-line. Below that size, or with cards hidden, each card is
+  as tall as its list and the page scrolls; the eight figures sit four across
+  until 1536 px and their lines wrap instead of being cut off. The
+  containment-strip check moved from 1440 × 900 to 1920 × 1080.
+- The map card is titled *Device locations* (it said *Client locations*).
+
+### Tests
+
+- `unit-dashboard.mjs` (new, in CI): every definition and link, the role and
+  owner sets, the API model and 0108 agreeing with the web's lists, the
+  unknown-state wording, the page drawing a card only when the server sent it
+  and the person's set includes it, the `fit:` gate, and the design-token
+  rules on the new files.
+- `unit-navigation.mjs`: the two preference fields, refused values and
+  `canonicalPanels`.
+- `e2e-ui.mjs`: `dashboardPanelsUi` opens a figure's and a card's definition,
+  saves the owner set, reloads, ticks a card back and restores the role's set;
+  `dashboardFit` proves the fit at 1920 × 1080 and, at 1440 × 900,
+  1366 × 768 and 1280 × 800, that no card or figure clips its content.
+- §96 gains three checks: 0108's lists equal the API's and the web's, the
+  module is pure, and the API only echoes and stores the preference.
+
+### Deploy
+
+Migration 0108 adds two columns with defaults: run `prisma migrate deploy`,
+copy `prisma/` and regenerate the client at the target (CLAUDE.md, *A schema
+change needs two more steps*).
+
+---
+
 ## [0.100.1] — 2026-11-30 · *Unison*
 
 Dependency updates, and three header controls named by what they show.

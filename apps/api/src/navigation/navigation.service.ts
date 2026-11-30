@@ -10,7 +10,7 @@ import { BusinessesService } from '../businesses/businesses.service';
 import { SitesService } from '../sites/sites.service';
 import { anyRight, libraryWhere, listScope, viewOf } from '../script-library/access';
 import {
-  DEFAULT_PREFS, FAVORITE_CAP, ItemDto, PrefsDto, RECENT_CAP, canonicalGroups,
+  DEFAULT_PREFS, FAVORITE_CAP, ItemDto, PrefsDto, RECENT_CAP, canonicalGroups, canonicalPanels,
   type ItemInput, type NavKind, type NavList,
 } from './model';
 
@@ -79,6 +79,8 @@ export class NavigationService {
         pinnedGroups: row?.pinnedGroups ?? DEFAULT_PREFS.pinnedGroups,
         density: row?.density ?? DEFAULT_PREFS.density,
         workspace: row?.workspace ?? DEFAULT_PREFS.workspace,
+        dashboardLayout: row?.dashboardLayout ?? DEFAULT_PREFS.dashboardLayout,
+        dashboardPanels: row?.dashboardPanels ?? DEFAULT_PREFS.dashboardPanels,
         contextBusiness: context,
       },
       favorites: resolved.filter((r) => r.list === 'favorite'),
@@ -184,6 +186,8 @@ export class NavigationService {
       ...(d.pinnedGroups !== undefined ? { pinnedGroups: canonicalGroups(d.pinnedGroups) } : {}),
       ...(d.density !== undefined ? { density: d.density } : {}),
       ...(d.workspace !== undefined ? { workspace: d.workspace } : {}),
+      ...(d.dashboardLayout !== undefined ? { dashboardLayout: d.dashboardLayout } : {}),
+      ...(d.dashboardPanels !== undefined ? { dashboardPanels: canonicalPanels(d.dashboardPanels) } : {}),
       ...(d.contextBusinessId !== undefined ? { contextBusinessId: d.contextBusinessId } : {}),
     };
     await this.prisma.userNavPreference.upsert({ where: { userId: actor.userId }, create: { userId: actor.userId, ...data }, update: data });

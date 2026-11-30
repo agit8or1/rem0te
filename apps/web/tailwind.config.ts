@@ -9,6 +9,11 @@ const config: Config = {
   ],
   theme: {
     extend: {
+      // 0.101 (UX P0-6): a desktop window big enough for the dashboard to fit
+      // without scrolling and still show several rows per panel (a 1080p
+      // window). Below it the dashboard's rows take their content's height and
+      // the page scrolls, so no panel is squeezed to a line or two (F-6).
+      screens: { fit: { raw: '(min-width: 1280px) and (min-height: 1000px)' } },
       colors: {
         border: 'hsl(var(--border))',
         input: 'hsl(var(--input))',

@@ -27,8 +27,9 @@ Shipped so far:
 | P0-8 (axe in CI, baseline zero) | 0.98 |
 | P0-2 (tokens, drift check, showcase) | 0.99 |
 | P0-3 (StatusBadge, `useConfirm`, one hue per status) | 0.100 |
+| P0-6 (dashboard definitions, panel choice, no squeezed cards) | 0.101 |
 
-Planned next: P0-5, P0-6, the rest of P0-7, and P1-11 and P1-13 to P1-18. P1-12 is blocked on contract revisions 3–6.
+Planned next: P0-5, the rest of P0-7, and P1-11 and P1-13 to P1-18. P1-12 is blocked on contract revisions 3–6.
 
 ## Current audit — 0.73.2 (main 3554921, 0.73.0)
 

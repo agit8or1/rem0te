@@ -30,7 +30,7 @@ Section numbers (§) are the directive's. Findings (F-n) are
 | P0-3 Shared status, feedback and confirmation components | 0.100.0 | **Done** (*Unison*): `StatusBadge` (six tones plus neutral, label required) drawn by the local badge functions; `EmptyState`, `ErrorState`, `Skeleton`, `Spinner`; `useConfirm()` in all 13 `window.confirm` places; every palette status class (1,132) on the status tokens and every 10–11 px text at 12 px, held at zero by the drift check (V-2, V-5); A-6 met. Pages adopt the empty, error and loading components as they are touched |
 | P0-4 Application shell | 0.87.0 | **Done** except the nav search box (the Ctrl+K palette searches pages instead) and the pending-approvals indicator. The app switcher renders nothing (S-4) |
 | P0-5 Standalone checks and integration fault isolation | — | Planned |
-| P0-6 Dashboard | — | Planned; unblocked by P0-3 |
+| P0-6 Dashboard | 0.101.0 | **Done** (*Vista*): a definition with a link to its records on every figure and card (`lib/dashboard-panels.ts`); *No monitors* / *No data* / *never scanned* instead of a healthy zero; the one-screen layout only from 1280 × 1000 with every card, otherwise cards as tall as their lists and the page scrolls (F-6); technician and owner panel sets, or ticked one by one, stored per person (`UserNavPreference.dashboardLayout` / `dashboardPanels`, 0108, §96) |
 | P0-7 Critical navigation and labelling defects | 0.87.0 | **Partly done**: Access Control and the three Securities. Title Case strays and the *Full agent* chip remain |
 | P0-8 Accessibility baseline in CI | 0.98.0 | **Done** (*Legible*): axe-core 4.11.1 as a pinned devDependency (4.14.1 from 0.100.1, which added label-in-name); the browser suite scans every page it opens (about 240 page views, both themes, desktop and phone) against `a11y-baseline.json`, which is **zero**: the first run's 82 nodes (scroll regions, unnamed Selects and inputs, contrast) were fixed rather than recorded. `--destructive` changed in both themes (text was 4.49:1 light, 3.9:1 dark). `unit-a11y.mjs` checks every token text pair at 4.5:1. `target-size` is in the rules and found nothing |
 | P1-1 Terminology: Customer and Device | 0.87.1 | Done (`check-terminology.mjs` in CI) |
@@ -144,6 +144,19 @@ draft, each a value that fails its own contrast floor (UI_DESIGN_SYSTEM.md).
 - Unknown and stale distinct from healthy in every panel (U-3).
 - Role defaults (technician, owner) as a choice of which panels show, stored
   per person. Drag-and-resize layouts are P2 (owner decision 6).
+
+**Done in 0.101.0** (*Vista*). The definitions are one pure module,
+`apps/web/lib/dashboard-panels.ts`, opened from an ⓘ button beside every
+figure and card title. The one-screen layout stays (owner decision 6 keeps
+layout fixed), but only in a window of at least 1280 × 1000 with every card
+shown: at 1440 × 900 it squeezed every card to a line or two, worse than the
+1280 × 800 the audit measured once the tiles stopped truncating. Below that,
+cards are as tall as their lists and the page scrolls, and the eight figures
+go four across until 1536 px. The panel choice is two columns on
+`UserNavPreference` (0108), presentation only (§96): `role` (the default),
+`technician`, `owner` or `custom`. The owner set leaves out the work queue,
+work in hand and the person's own recent devices. The 0.32 per-browser
+*Hide device locations* became part of it.
 
 ### P0-7. Critical navigation and labelling defects
 

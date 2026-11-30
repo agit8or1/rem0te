@@ -8929,6 +8929,24 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     /\.\.\.\(d\.workspace !== undefined \? \{ workspace: d\.workspace \} : \{\}\)/.test(navSvc)
       && /workspace: row\?\.workspace \?\? DEFAULT_PREFS\.workspace,/.test(navSvc) && (navSvc.match(/\bworkspace\b/g) ?? []).length === 6,
     `${(navSvc.match(/\bworkspace\b/g) ?? []).length} uses`);
+  // 0.101 (UX P0-6): which dashboard panels show is presentation only.
+  const sql108 = read('apps/api/prisma/migrations/0108_dashboard_panels/migration.sql');
+  const dashWeb = code(read('apps/web/lib/dashboard-panels.ts'));
+  const webList = (name) => [...((dashWeb.match(new RegExp(`export const ${name} = \\[([^\\]]*)\\] as const;`)) ?? ['', ''])[1]).matchAll(/'([^']+)'/g)].map((x) => x[1]);
+  check('0108\'s CHECKs name model.ts\'s DASHBOARD_LAYOUTS and DASHBOARD_PANELS, in order, and the web\'s lists are the same; default role, at most nine',
+    same(tsList('DASHBOARD_LAYOUTS'), [...((sql108.match(/"dashboardLayout" IN \(([^)]*)\)/) ?? ['', ''])[1]).matchAll(/'([^']+)'/g)].map((x) => x[1]))
+      && same(tsList('DASHBOARD_PANELS'), [...((sql108.match(/<@ ARRAY\[([^\]]*)\]/) ?? ['', ''])[1]).matchAll(/'([^']+)'/g)].map((x) => x[1]))
+      && same(tsList('DASHBOARD_LAYOUTS'), webList('DASHBOARD_LAYOUTS')) && same(tsList('DASHBOARD_PANELS'), webList('DASHBOARD_PANELS'))
+      && /DEFAULT 'role'/.test(sql108) && /cardinality\("dashboardPanels"\), 0\) <= 9/.test(sql108),
+    `web ${webList('DASHBOARD_PANELS').join(',')}`);
+  check('lib/dashboard-panels.ts is pure and names no permission: no import, no capability, no fetch',
+    !/^\s*import\b/m.test(dashWeb) && !/\bCAP\b|\bcan\(|fetch\(|api\./.test(dashWeb));
+  check('the panel choice is the caller\'s own preference, echoed and stored and used for nothing else in the API',
+    /\.\.\.\(d\.dashboardLayout !== undefined \? \{ dashboardLayout: d\.dashboardLayout \} : \{\}\)/.test(navSvc)
+      && /\.\.\.\(d\.dashboardPanels !== undefined \? \{ dashboardPanels: canonicalPanels\(d\.dashboardPanels\) \} : \{\}\)/.test(navSvc)
+      && (navSvc.match(/\bdashboard(?:Layout|Panels)\b/g) ?? []).length === 12
+      && !walk('apps/api/src').some((f) => /\.ts$/.test(f) && !f.startsWith(`${N}/`) && /\bdashboard(?:Layout|Panels)\b/.test(code(read(f)))),
+    `${(navSvc.match(/\bdashboard(?:Layout|Panels)\b/g) ?? []).length} uses`);
   const pageRe = (model.match(/export const PAGE_REF = \/(.*)\/;/) ?? ['', ''])[1].replace(/\(\?:/g, '(').replace(/\\\//g, '/');
   const recRe = (model.match(/export const RECORD_REF = \/(.*)\/;/) ?? ['', ''])[1];
   check('a page reference is a console path (PAGE_REF = 0104\'s ref CHECK, ≤ 120); a record reference is an id (RECORD_REF = the CHECK)',

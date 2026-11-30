@@ -52,7 +52,7 @@
  * 0.36 adds: the login page's brand band and the public Quick Connect page's
  * step numbers and download buttons reach 4.5:1 on a pale, a dark and the
  * default accent; with a containment banner showing, the dashboard still fits
- * 1440 × 900 without scrolling; and the dashboard map draws an agent-silent
+ * its window without scrolling (1440 × 900 until 0.101, 1920 × 1080 since); and the dashboard map draws an agent-silent
  * computer's marker amber, beside a green (online) and a grey (offline) one,
  * with a Business Owner seeing only their own business's markers. The map
  * resolves addresses through the API's own GeoipService against a fixture
@@ -1358,18 +1358,21 @@ async function devicePageGroups(page, f, vp, label) {
 }
 
 /**
- * 0.35: the dashboard fits the screen at the common desktop sizes — neither
- * the document nor <main> (the shell's scroller) scrolls — with the map shown,
- * every panel inside the viewport and long lists scrolling in their own card.
- * At 375 px it stacks and scrolls down, never sideways.
+ * 0.35: the dashboard fits the screen — neither the document nor <main>
+ * (the shell's scroller) scrolls — with the map shown, every panel inside
+ * the viewport and long lists scrolling in their own card. 0.101 (UX P0-6,
+ * F-6): only a window of 1280 × 1000 or more gets that (1920 × 1080 here);
+ * at 1440 × 900, 1366 × 768 and 1280 × 800 it squeezed every panel to a line
+ * or two, so there the page scrolls instead and no panel or tile clips its
+ * own content. At 375 px it stacks and scrolls down, never sideways.
  */
 async function dashboardFit(browser, f, vp, theme, label) {
-  const sizes = vp === 'phone' ? [null] : [[1440, 900], [1366, 768]];
+  const sizes = vp === 'phone' ? [null] : [[1920, 1080], [1440, 900], [1366, 768], [1280, 800]];
   for (const size of sizes) {
     const ctx = size
       ? await browser.newContext({ viewport: { width: size[0], height: size[1] }, extraHTTPHeaders: { 'x-forwarded-for': ip() } })
       : await newContext(browser, vp, theme);
-    if (size) await ctx.addInitScript((t) => { try { localStorage.setItem('theme', t); localStorage.removeItem('dashboard.map'); } catch { /* */ } }, theme);
+    if (size) await ctx.addInitScript((t) => { try { localStorage.setItem('theme', t); } catch { /* */ } }, theme);
     try {
       const tag = size ? `${label} ${size[0]}×${size[1]}` : label;
       const page = await signIn(ctx, f.admin.email, tag, theme);
@@ -1383,6 +1386,19 @@ async function dashboardFit(browser, f, vp, theme, label) {
         continue;
       }
       await page.locator('[data-testid="dashboard-map"]').waitFor({ timeout: 10_000 });
+      if (size[1] < 1000) {
+        const c = await page.evaluate(() => ({
+          clipped: [...document.querySelectorAll('[data-panel-body]')].filter((el) => el.scrollHeight > el.clientHeight + 1).map((el) => el.getAttribute('aria-label')),
+          tiles: [...document.querySelectorAll('[data-testid^="tile-"] a')].filter((el) => el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1).map((el) => el.closest('[data-testid]').getAttribute('data-testid')),
+          docW: document.documentElement.scrollWidth, vw: innerWidth,
+          scrolls: document.querySelector('main').scrollHeight > document.querySelector('main').clientHeight,
+        }));
+        check(c.clipped.length === 0, `${tag}: no dashboard panel clips its own list; the page scrolls instead (F-6)`, c.clipped.join(', '));
+        check(c.tiles.length === 0 && c.docW <= c.vw, `${tag}: no figure's line is cut off, and nothing overflows sideways`, `${c.tiles.join(', ')} ${c.docW}/${c.vw}`);
+        check(c.scrolls, `${tag}: below 1000 px tall the dashboard scrolls rather than squeezing its panels`);
+        await cleanCheck(page, `${tag} dashboard`);
+        continue;
+      }
       const m = await page.evaluate(() => {
         const main = document.querySelector('main');
         const panels = [...document.querySelectorAll('[data-testid="dashboard-grid"] > *')].map((el) => { const r = el.getBoundingClientRect(); return { id: el.getAttribute('data-testid'), bottom: Math.round(r.bottom), right: Math.round(r.right) }; });
@@ -1394,6 +1410,67 @@ async function dashboardFit(browser, f, vp, theme, label) {
       await cleanCheck(page, `${tag} dashboard`);
     } finally { await ctx.close(); }
   }
+}
+
+/**
+ * 0.101 (UX P0-6): every figure and panel says what it counts and links to
+ * its records; which panels show is the person's own stored choice
+ * (technician, owner, or ticked one by one), it survives a reload, and the
+ * page puts it back to the role's set afterwards.
+ */
+async function dashboardPanelsUi(page, vp, label) {
+  await go(page, '/dashboard');
+  await page.locator('[data-testid="dashboard-grid"]').waitFor({ timeout: 20_000 });
+  await settled(page);
+  const tiles = await page.locator('[data-testid^="tile-"]').count();
+  const tileDefs = await page.locator('[data-testid^="tile-"] [data-testid^="definition-"]').count();
+  const panels = await page.locator('[data-testid="dashboard-grid"] > [data-testid^="dashboard-"]').count();
+  const panelDefs = await page.locator('[data-testid="dashboard-grid"] [data-testid^="definition-"]').count();
+  check(tiles >= 6 && tileDefs === tiles && panels >= 7 && panelDefs === panels, `${label}: every dashboard figure and panel has a "what this counts" button`, `${tileDefs}/${tiles} tiles, ${panelDefs}/${panels} panels`);
+  await page.locator('[data-testid="definition-devices"]').click();
+  const def = page.locator('[data-testid="definition-devices-content"]');
+  await def.waitFor({ timeout: 5_000 }).catch(() => {});
+  const defText = (await def.innerText().catch(() => '')).replace(/\s+/g, ' ');
+  const defHref = await def.getByRole('menuitem').getAttribute('href').catch(() => null);
+  check(/Online means the agent checked in within 30 minutes/.test(defText) && defHref === '/endpoints', `${label}: the Devices figure says what it counts and links to the devices`, `${defText.slice(0, 120)} | ${defHref}`);
+  await page.keyboard.press('Escape');
+  check(!(await def.isVisible().catch(() => false)), `${label}: Escape closes the definition`);
+  const name = await page.locator('[data-testid="definition-attention"]').getAttribute('aria-label');
+  check(name === 'What Devices needing attention counts', `${label}: a panel's definition button is named for the panel`, String(name));
+
+  const saved = () => page.waitForResponse((r) => /\/me\/navigation\/preferences$/.test(r.url()) && r.request().method() === 'PUT', { timeout: 10_000 }).catch(() => null);
+  try {
+    await page.locator('[data-testid="dashboard-panels-trigger"]').click();
+    let put = saved();
+    await page.locator('[data-testid="dashboard-layout-owner"]').click();
+    const r1 = await put;
+    check(r1?.status() === 200, `${label}: choosing the owner panels is saved with the navigation preferences`, String(r1?.status()));
+    await page.keyboard.press('Escape');
+    await page.reload();
+    await page.locator('[data-testid="dashboard-grid"]').waitFor({ timeout: 20_000 });
+    await settled(page);
+    const q = await page.locator('[data-testid="dashboard-queue"]').count();
+    const att = await page.locator('[data-testid="dashboard-attention"]').count();
+    const fitted = await page.locator('[data-testid="dashboard"]').getAttribute('data-fitted');
+    check(q === 0 && att === 1 && fitted === 'false', `${label}: after a reload the owner set still shows: no work queue, devices needing attention, and the page flows rather than fitting`, `queue ${q}, attention ${att}, fitted ${fitted}`);
+    await page.locator('[data-testid="dashboard-panels-trigger"]').click();
+    put = saved();
+    await page.locator('[data-testid="dashboard-panel-queue"]').click();
+    const r2 = await put;
+    const body = r2 ? JSON.parse(r2.request().postData() ?? '{}') : {};
+    check(body.dashboardLayout === 'custom' && Array.isArray(body.dashboardPanels) && body.dashboardPanels[0] === 'queue' && !body.dashboardPanels.includes('in-progress'),
+      `${label}: ticking a panel makes the set "My choice", in reading order`, JSON.stringify(body));
+    await page.keyboard.press('Escape');
+    check(await page.locator('[data-testid="dashboard-queue"]').count() === 1, `${label}: the ticked panel appears without a reload`);
+  } finally {
+    await page.locator('[data-testid="dashboard-panels-trigger"]').click().catch(() => {});
+    const put = saved();
+    await page.locator('[data-testid="dashboard-layout-role"]').click().catch(() => {});
+    await put;
+    await page.keyboard.press('Escape').catch(() => {});
+  }
+  check(await page.locator('[data-testid="dashboard-in-progress"]').count() === 1, `${label}: back on the role's set, every panel shows again`);
+  if (vp === 'desktop') await cleanCheck(page, `${label} dashboard panels`);
 }
 
 /** 0.35: reachable with a silent agent is amber and says so — never a green "Online". */
@@ -1623,7 +1700,8 @@ async function mapMarkersOwner(page, label) {
 }
 
 /**
- * With a containment banner showing, the dashboard still fits 1440 × 900:
+ * With a containment banner showing, the dashboard still fits 1920 × 1080
+ * (0.101: the one-screen layout starts at 1280 × 1000; it was 1440 × 900):
  * it is sized to the viewport less the top bar AND the banner
  * (--containment-banner-h), so neither the document nor <main> scrolls and
  * every panel stays inside the window. The pause is on business B and lives
@@ -1633,10 +1711,10 @@ async function dashboardBanner(browser, f, theme, label) {
   const pause = await prisma.containmentPause.create({ data: {
     scope: 'BUSINESS', customerId: f.B.id, kinds: ['updates'], reason: `UI suite ${TAG}: dashboard layout under a banner`, setById: f.admin.id, setBy: 'msp',
   } });
-  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, extraHTTPHeaders: { 'x-forwarded-for': ip() } });
-  await ctx.addInitScript((t) => { try { localStorage.setItem('theme', t); localStorage.removeItem('dashboard.map'); } catch { /* */ } }, theme);
+  const ctx = await browser.newContext({ viewport: { width: 1920, height: 1080 }, extraHTTPHeaders: { 'x-forwarded-for': ip() } });
+  await ctx.addInitScript((t) => { try { localStorage.setItem('theme', t); } catch { /* */ } }, theme);
   try {
-    const tag = `${label} 1440×900 with a containment banner`;
+    const tag = `${label} 1920×1080 with a containment banner`;
     const page = await signIn(ctx, f.admin.email, tag, theme);
     await go(page, '/dashboard');
     const banner = page.locator('[data-testid="containment-banner"]');
@@ -1654,7 +1732,7 @@ async function dashboardBanner(browser, f, theme, label) {
     check(m.banner > 0 && Math.abs(parseFloat(m.varH) - m.banner) <= 1, `${tag}: the banner (${m.banner} px) publishes its height as --containment-banner-h (${m.varH})`, JSON.stringify(m));
     check(m.doc <= m.vh && m.mainScroll <= m.mainClient + 1, `${tag}: the dashboard still fits — the document (${m.doc} ≤ ${m.vh}) and the page (${m.mainScroll} ≤ ${m.mainClient}) do not scroll`, JSON.stringify(m));
     check(m.panels.length >= 7 && m.panels.every((p) => p.bottom <= m.vh + 1), `${tag}: all ${m.panels.length} panels are inside the viewport`, JSON.stringify(m.panels));
-    await page.screenshot({ path: path.join(OUT_DIR, `dashboard-banner-1440x900-${theme}.png`) });
+    await page.screenshot({ path: path.join(OUT_DIR, `dashboard-banner-1920x1080-${theme}.png`) });
     await cleanCheck(page, `${tag} dashboard`);
   } finally {
     await ctx.close();
@@ -1989,8 +2067,23 @@ async function apiKeys(browser, f, vp, theme, label) {
     await cleanCheck(page, `${label} API keys`, stepUp403);
 
     // 0.35: the Business Owner's dashboard words the Linux computer's restart as Linux's.
+    // 0.101 (P0-6): an owner's default panels leave out the work queue, where
+    // that line is; the owner picks the technician set to see it, then goes back.
     await go(page, '/dashboard');
+    check(await page.locator('[data-testid="dashboard-queue"]').count() === 0 && await page.locator('[data-testid="dashboard-attention"]').count() === 1,
+      `${label}: a Business Owner's dashboard shows the owner panels by default, without the work queue`);
+    const pick = async (id) => {
+      await page.locator('[data-testid="dashboard-panels-trigger"]').click();
+      const put = page.waitForResponse((r) => /\/me\/navigation\/preferences$/.test(r.url()) && r.request().method() === 'PUT', { timeout: 10_000 }).catch(() => null);
+      await page.locator(`[data-testid="dashboard-layout-${id}"]`).click();
+      await put;
+      await page.keyboard.press('Escape');
+    };
+    await pick('technician');
+    await page.locator('[data-testid="dashboard-queue"]').waitFor({ timeout: 10_000 }).catch(() => {});
+    await settled(page);
     const dash = await page.locator('main').innerText();
+    await pick('role');
     check(/Linux is waiting for a restart/.test(dash) && !/Windows is waiting for a restart/.test(dash), `${label}: the dashboard says "Linux is waiting for a restart" for the Linux computer`, dash.match(/.{0,80}waiting for a restart.{0,40}/)?.[0] ?? '(no restart line)');
     if (vp === 'desktop') await mapMarkersOwner(page, label);
     await go(page, '/reports/patch-compliance');
@@ -2190,6 +2283,7 @@ async function combo(browser, f, vp, theme) {
     await filtersSheet(page, vp, label);
     await deviceListP13(page, f, vp, label);
     await agentSilentUi(page, f, label);
+    await dashboardPanelsUi(page, vp, label);
     await alertExplanation(page, f, vp, label);
     await falsePositiveUi(page, f, vp, label);
     if (vp === 'desktop') await mapMarkers(page, label);
