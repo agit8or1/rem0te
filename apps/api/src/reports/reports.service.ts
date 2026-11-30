@@ -16,6 +16,8 @@ import { SOFTWARE_INSTALL, SOFTWARE_UNINSTALL } from '../actions/catalog';
 import {
   daysLeft, supportInfo, warrantyGap, warrantyState, WARRANTY_GAP_LABEL, WARRANTY_GAPS, WARRANTY_SOURCE_LABEL, WARRANTY_STATE_LABEL, type WarrantyGapReason, type WarrantyState,
 } from '../warranty/vendors';
+import { HEARTBEAT_STALE_MS } from '../common/connectivity';
+import { endpointHealth, HEALTH_DEFINITION, HEALTH_STATES, LOW_DISK_PERCENT, type HealthState } from './endpoint-health';
 import { EVIDENCE_STALE_DAYS, complianceOf, evidenceFor, programsOf, tallyCompliance, type ComplianceState } from '../software/definition';
 
 /**
@@ -56,7 +58,7 @@ import { EVIDENCE_STALE_DAYS, complianceOf, evidenceFor, programsOf, tallyCompli
  * written with logOrFail before the file leaves.
  */
 
-export const REPORT_KEYS = ['patch-compliance', 'agent-coverage', 'alert-frequency', 'offline-time', 'software-compliance', 'warranty'] as const;
+export const REPORT_KEYS = ['patch-compliance', 'agent-coverage', 'alert-frequency', 'offline-time', 'software-compliance', 'warranty', 'endpoint-health'] as const;
 export type ReportKey = (typeof REPORT_KEYS)[number];
 
 export const PERIOD_DAYS = [1, 7, 30, 90, 365] as const;
@@ -238,6 +240,103 @@ export class ReportsService {
       device: r.device, business: r.business, site: r.site, platform: r.platform, windows: r.windows,
       state: r.c.state, source: r.c.source, scanAt: iso(r.c.scanAt), pendingCount: r.c.freshness === 'none' ? null : r.c.pendingCount,
       rebootRequired: r.c.rebootRequired, isOnline: r.isOnline, lastSeenAt: iso(r.lastSeenAt),
+    };
+  }
+
+  // ── Endpoint health (0.106, UX P1-15) ─────────────────────────────────────
+
+  /**
+   * One row per visible device, judged by `endpoint-health.ts` from what is
+   * stored: the heartbeat, the agent, the patch state (the patch report's own
+   * `deviceCompliance`), the system disk, and open alerts. Alerts are read
+   * only with monitoring:alerts, through the alert reports' own `alertsWhere`;
+   * without it the alert fact is missing, never zero.
+   */
+  private async healthRows(actor: ActorContext, q: ReportQuery, now: Date) {
+    const eps = await this.prisma.endpoint.findMany({
+      where: this.devicesWhere(actor, q),
+      select: {
+        id: true, name: true, hostname: true, platform: true, isOnline: true, lastSeenAt: true, agentVersion: true, updateChannel: true,
+        customer: { select: { id: true, name: true } }, site: { select: { id: true, name: true } },
+        inventory: { select: { ...PATCH_INVENTORY_SELECT, systemDiskFreeMb: true, systemDiskTotalMb: true } },
+      },
+    });
+    const seeAlerts = this.acl.can(actor, CAP.ALERTS_VIEW);
+    const alertCounts = new Map<string, { critical: number; warning: number; info: number }>();
+    if (seeAlerts && eps.length) {
+      const g = await this.prisma.monitorAlert.groupBy({
+        by: ['endpointId', 'severity'] as const,
+        where: { AND: [this.alertsWhere(actor, q), { endpointId: { in: eps.map((e) => e.id) } }, { state: { in: ['OPEN', 'ACKNOWLEDGED'] } }] },
+        _count: { _all: true },
+      });
+      for (const x of g) {
+        if (!x.endpointId) continue;
+        const c = alertCounts.get(x.endpointId) ?? { critical: 0, warning: 0, info: 0 };
+        if (x.severity === 'CRITICAL') c.critical += x._count._all; else if (x.severity === 'WARNING') c.warning += x._count._all; else c.info += x._count._all;
+        alertCounts.set(x.endpointId, c);
+      }
+    }
+    return eps.map((e) => {
+      const c = deviceCompliance(e.inventory, e, now);
+      const inv = e.inventory;
+      const diskFreePercent = inv?.systemDiskTotalMb && inv.systemDiskFreeMb !== null && inv.systemDiskFreeMb !== undefined
+        ? Math.round((1000 * inv.systemDiskFreeMb) / inv.systemDiskTotalMb) / 10 : null;
+      const facts = {
+        sinceSeenMs: e.lastSeenAt ? Math.max(0, now.getTime() - e.lastSeenAt.getTime()) : null,
+        agent: agentType(e) as 'signed' | 'standard' | 'none',
+        windows: isWindows(e.platform),
+        patch: c.state, pendingCount: c.freshness === 'none' ? 0 : c.pendingCount, rebootRequired: c.rebootRequired,
+        diskFreePercent,
+        alerts: seeAlerts ? alertCounts.get(e.id) ?? { critical: 0, warning: 0, info: 0 } : null,
+      };
+      return {
+        device: { id: e.id, name: label(e) }, business: e.customer as Ref | null, site: e.site as Ref | null,
+        platform: e.platform, lastSeenAt: e.lastSeenAt, facts,
+        health: endpointHealth(facts, { reportingMs: HEARTBEAT_STALE_MS, silentDays: q.silentDays }),
+      };
+    });
+  }
+
+  async endpointHealth(actor: ActorContext, q: ReportQuery) {
+    const now = new Date();
+    const head = this.head(actor, q, now);
+    const [rows, facets] = await Promise.all([this.healthRows(actor, q, now), this.facets(actor, 'devices')]);
+    type Row = (typeof rows)[number];
+    const RANK_H: Record<HealthState, number> = { unhealthy: 0, attention: 1, unknown: 2, healthy: 3 };
+    const summarise = (l: Row[]) => ({
+      total: l.length,
+      ...Object.fromEntries(HEALTH_STATES.map((s) => [s, l.filter((r) => r.health.state === s).length])) as Record<HealthState, number>,
+    });
+    const sites = new Map<string, Row[]>();
+    for (const r of rows) { const k = `${r.business?.id ?? ''}|${r.site?.id ?? ''}`; const l = sites.get(k) ?? []; l.push(r); sites.set(k, l); }
+    const reasons = new Map<string, { code: string; level: string; count: number }>();
+    for (const r of rows) for (const x of r.health.reasons) {
+      const v = reasons.get(x.code) ?? { code: x.code, level: x.level, count: 0 };
+      v.count++; reasons.set(x.code, v);
+    }
+    const notHealthy = rows.filter((r) => r.health.state !== 'healthy')
+      .sort((a, b) => RANK_H[a.health.state] - RANK_H[b.health.state] || b.health.reasons.length - a.health.reasons.length || a.device.name.localeCompare(b.device.name));
+    return {
+      ...head,
+      silentDays: q.silentDays,
+      definition: HEALTH_DEFINITION,
+      lowDiskPercent: LOW_DISK_PERCENT,
+      alertsVisible: this.acl.can(actor, CAP.ALERTS_VIEW),
+      totals: summarise(rows),
+      reasons: [...reasons.values()].sort((a, b) => RANK_H[a.level as HealthState] - RANK_H[b.level as HealthState] || b.count - a.count),
+      bySite: [...sites.values()].map((l) => ({ business: l[0].business, site: l[0].site, ...summarise(l) }))
+        .sort((a, b) => byName(a.business, b.business) || byName(a.site, b.site)),
+      devices: notHealthy.slice(0, PAGE_LIST_MAX).map((r) => this.healthView(r)),
+      devicesTotal: notHealthy.length,
+      facets,
+    };
+  }
+
+  private healthView(r: Awaited<ReturnType<ReportsService['healthRows']>>[number]) {
+    return {
+      device: r.device, business: r.business, site: r.site, platform: r.platform, lastSeenAt: iso(r.lastSeenAt),
+      state: r.health.state, reasons: r.health.reasons.map((x) => ({ code: x.code, level: x.level, text: x.text })),
+      agent: r.facts.agent, patch: r.facts.windows ? r.facts.patch : null, diskFreePercent: r.facts.diskFreePercent, alerts: r.facts.alerts,
     };
   }
 
@@ -710,6 +809,16 @@ export class ReportsService {
         r.source ? WARRANTY_SOURCE_LABEL[r.source] ?? r.source : '', r.coverage ?? '', iso(r.checkedAt) ?? '',
         r.gap ? `${WARRANTY_GAP_LABEL[r.gap.reason]}: ${r.gap.text}` : '',
       ]);
+    } else if (report === 'endpoint-health') {
+      const rows = (await this.healthRows(actor, q, now))
+        .sort((a, b) => byName(a.business, b.business) || byName(a.site, b.site) || a.device.name.localeCompare(b.device.name));
+      header = ['Business', 'Site', 'Device', 'Platform', 'Health', 'Reasons', 'Agent', 'Windows Update', 'Pending updates', 'Restart pending', 'System disk free %', 'Open critical alerts', 'Open warning alerts', 'Last seen (UTC)'];
+      lines = rows.map((r) => [
+        r.business?.name ?? '', r.site?.name ?? '', r.device.name, r.platform ?? '', r.health.state, r.health.reasons.map((x) => x.text).join(' '),
+        r.facts.agent, r.facts.windows ? r.facts.patch : 'not applicable', r.facts.windows && r.facts.patch !== 'no_scan' ? r.facts.pendingCount : '',
+        r.facts.windows ? yn(r.facts.rebootRequired) : '', r.facts.diskFreePercent ?? '',
+        r.facts.alerts ? r.facts.alerts.critical : 'not visible', r.facts.alerts ? r.facts.alerts.warning : 'not visible', iso(r.lastSeenAt) ?? '',
+      ]);
     } else if (report === 'software-compliance') {
       const { rows } = await this.softwareRows(actor, q, now);
       rows.sort((a, b) => a.entry.name.localeCompare(b.entry.name) || byName(a.business, b.business) || byName(a.site, b.site) || a.device.name.localeCompare(b.device.name));
@@ -735,7 +844,7 @@ export class ReportsService {
         filters: {
           businessId: q.businessId ?? null, siteId: q.siteId ?? null,
           ...(report === 'alert-frequency' || report === 'offline-time' ? { days: q.days } : {}),
-          ...(report === 'agent-coverage' ? { silentDays: q.silentDays } : {}),
+          ...(report === 'agent-coverage' || report === 'endpoint-health' ? { silentDays: q.silentDays } : {}),
         },
         viaTechnicianAssignment: !!actor.technician,
         // 0.34: a scheduled report's CSV is this same export, evaluated as the schedule's owner.

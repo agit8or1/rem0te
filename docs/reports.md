@@ -6,6 +6,7 @@ behind it says *No data*, and an empty report says what is missing.
 
 | Report | Answers | Needs |
 |---|---|---|
+| **Device health** (0.106) | One state per device, from reporting, agent, updates, disk space and open alerts; *Reports* opens it | View devices (alerts count only with monitoring:alerts) |
 | **Patch compliance** | Which devices are up to date with Windows Update, per customer and site, and which have no current scan | View devices |
 | **Agent coverage** | Which agent each device runs and at what version; devices without a device secret; devices not heard from in N days; non-Windows devices with no inventory | View devices |
 | **Alert frequency** | How many alerts each customer, site, device and monitor type raised in a period, and how long they took to resolve | monitoring:alerts |
@@ -34,6 +35,26 @@ their own permissions.
 3. **Customer** — then Site; the filters stay in the address bar.
 4. **Export CSV** — the report as on screen, with the same visibility.
 5. **The totals** — each a count of devices, with *No data* where there is no scan to count from.
+
+## Device health
+
+*Reports* opens on this report, and **Export CSV** is one click from there. Each device gets one state,
+decided by the server (`apps/api/src/reports/endpoint-health.ts`) from what it stores:
+
+| State | When |
+|---|---|
+| **Unhealthy** | An open critical alert; the system disk under 5% free; not heard from for the *Not heard from in* period (7 days by default) |
+| **Needs attention** | No heartbeat in the last 30 minutes; updates waiting or a Windows Update scan out of date; a restart pending; an open warning alert; the system disk under 10% free (the recommended monitor's threshold); no agent |
+| **Unknown** | Nothing above, but a fact is missing: never reported, a Windows device with no scan, disk space not reported, or alerts you may not read |
+| **Healthy** | Every fact present, and none of the above |
+
+- **A missing fact is never healthy.** Without monitoring:alerts the alert counts are *not visible*, so no
+  device can be Healthy for you, and the export says *not visible* rather than 0.
+- Open means open or acknowledged, as on the Alerts page. Informational alerts are not a reason.
+- Linux and macOS devices have no Windows Update scan to have, so updates are not judged for them.
+- The page lists the devices that are not healthy, worst first, with every reason in words. The export has
+  every device, healthy ones too.
+- It cannot be scheduled yet; the other device reports can.
 
 ## Patch compliance
 
@@ -178,6 +199,6 @@ link.
 
 ## API
 
-`GET /api/v1/reports/{patch-compliance|agent-coverage|alert-frequency|offline-time|software-compliance}` and the same path with
+`GET /api/v1/reports/{endpoint-health|patch-compliance|agent-coverage|alert-frequency|offline-time|software-compliance}` and the same path with
 `/export.csv`, taking `businessId`, `siteId`, `days` (1, 7, 30, 90, 365) and `silentDays` (1, 3, 7, 14, 30,
 90). Other values are a 400. See the [API reference](API-REFERENCE.md).

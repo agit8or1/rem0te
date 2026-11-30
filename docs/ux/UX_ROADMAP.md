@@ -46,7 +46,8 @@ Section numbers (§) are the directive's. Findings (F-n) are
 | P1-12 PSA workflows | — | **Blocked** on contract revisions 3–6 (`INTEGRATION_COORDINATION.md`) |
 | P1-11 Onboarding checklist | 0.104.0 | Done (*Harbor*): six steps judged from facts, skip, put away and start again |
 | P1-13 Security centre | 0.105.0 | Done (*Bastion*): one page over five existing reads, portal-enforced and device-enforced apart |
-| P1-14 to P1-18, P2 | — | Planned. Details are in the [P1](#p1) table |
+| P1-15 Reports | 0.106.0 | Done (*Meridian*): the Device health report (the directive's *endpoint health*); *Reports* opens it (B10 met) |
+| P1-14, P1-16 to P1-18, P2 | — | Planned. Details are in the [P1](#p1) table |
 
 ## P0
 
@@ -202,7 +203,7 @@ work in hand and the person's own recent devices. The 0.32 per-browser
 | P1-12 PSA workflows | §17 | Only what the agreed contract supports. **Blocked** on revisions 3–6 (`INTEGRATION_COORDINATION.md`) |
 | P1-13 Security centre | §21 | One page over existing reads (MFA coverage, signer health, signed-agent coverage, MSA readiness, containment, audit chain, certificates); portal-enforced and endpoint-enforced kept apart. **Done in 0.105.0** (*Bastion*): `/security`, `lib/security-centre.ts` |
 | P1-14 Templates and presets | §20 | Preview, explicit confirmation, never grants privilege or bypasses approval |
-| P1-15 Reports | §23 | An *Endpoint health* report preset (§28's three-click target has no single report today, B10) |
+| P1-15 Reports | §23 | An *Endpoint health* report preset (§28's three-click target has no single report today, B10). **Done in 0.106.0** (*Meridian*): `/reports/endpoint-health`, `reports/endpoint-health.ts` |
 | P1-16 Performance | §25 | Background polling (F-9): pause when hidden except the chat inbox's unread count, one shared task poll; the console at 1,200 / 5,000 synthetic computers, measured and recorded |
 | P1-17 Accessibility, full pass | §26 | Keyboard and screen-reader walk per page group; 768, 1440, 2560 px |
 | P1-18 Screenshot gallery regenerated | §27 | After P0-2 to P0-4 land, so the gallery shows the new shell; the 0.53 walkthrough video likewise |

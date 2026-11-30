@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
  * End-to-end proof of the Reports (0.32): GET /reports/patch-compliance,
- * /reports/agent-coverage, /reports/alert-frequency, /reports/offline-time
- * and each one's /export.csv.
+ * /reports/agent-coverage, /reports/alert-frequency, /reports/offline-time,
+ * (0.106) /reports/endpoint-health, and each one's /export.csv.
  *
  *   - two businesses: Ash (A, two sites) and Beech (B), with computers on
  *     every agent type, bound and missing device secrets, fresh / stale /
@@ -404,6 +404,49 @@ async function all() {
   check(r.status === 200 && !leaks(r.text, aMarkers).length && aa[0]?.customerId === B.id && aa[0]?.metadata?.filters?.businessId === B.id, 'a Platform Admin export narrowed to B is audited against B and has nothing of Ash', JSON.stringify(aa[0]?.metadata));
   r = await csv(S.userA, 'patch-compliance', { businessId: B.id });
   check(r.status === 403, 'export naming a foreign business is a 403', msg(r));
+
+  // ── Endpoint health (0.106, UX P1-15) ─────────────────────────────────────
+  section('Endpoint health — one state per device, a missing fact never healthy');
+  // System disk figures for three of A's computers; the rest report none.
+  const disk = (e, free, total = 100_000) => prisma.endpointInventory.upsert({ where: { endpointId: e.id }, create: { endpointId: e.id, systemDiskFreeMb: free, systemDiskTotalMb: total }, update: { systemDiskFreeMb: free, systemDiskTotalMb: total } });
+  await disk(a1, 50_000); await disk(a2, 3_000); await disk(a5, 8_000);
+  r = await get(S.ownerA, 'endpoint-health');
+  check(r.status === 200, 'loads', msg(r));
+  d = r.data;
+  eq(leaks(r.text, bMarkers), [], 'nothing of Beech anywhere in the response');
+  eq(d.totals, { total: 6, unhealthy: 2, attention: 3, unknown: 0, healthy: 1 }, 'totals: A-PC1 healthy; A-PC2 and A-PC3 unhealthy; A-PC4, A-LNX1 and the formula one need attention');
+  const row = (e) => d.devices.find((x) => x.device.id === e.id);
+  check(!row(a1) && d.devicesTotal === 5, 'the healthy one is not listed; five are');
+  eq(row(a2)?.reasons.map((x) => x.code), ['disk_critical', 'critical_alert', 'updates_missing', 'restart_pending'], 'A-PC2: 3% disk and an open critical alert (unhealthy), two updates and a restart waiting; the suppressed info alert is not a reason');
+  eq([row(a3)?.state, row(a3)?.reasons.map((x) => x.code)], ['unhealthy', ['silent', 'scan_stale', 'warning_alert', 'disk_unknown']], 'A-PC3: silent 10 days, stale scan, its open Offline alert, disk not reported');
+  eq([row(a4)?.state, row(a4)?.reasons.map((x) => x.code)], ['attention', ['no_agent', 'never_reported', 'no_scan', 'disk_unknown']], 'A-PC4: never reported, no agent, no scan, no disk: attention for the agent, the rest unknown');
+  eq([row(a5)?.state, row(a5)?.reasons.map((x) => x.code), row(a5)?.patch], ['attention', ['not_reporting', 'disk_low'], null], 'A-LNX1: not reporting now, 8% disk; not Windows, so no scan is expected');
+  eq(d.devices.map((x) => x.state), ['unhealthy', 'unhealthy', 'attention', 'attention', 'attention'], 'listed worst first');
+  check(d.alertsVisible === true && typeof d.definition === 'string' && /never counted as healthy/.test(d.definition), 'states its definition; alerts visible to the owner');
+  eq(d.bySite.map((g) => [g.site?.id ?? null, g.total, g.healthy, g.unhealthy]).sort(), [[branch.id, 2, 0, 1], [hq.id, 3, 1, 1], [null, 1, 0, 0]].sort(), 'per site');
+  r = await get(S.ownerA, 'endpoint-health', { silentDays: 14 });
+  check(r.data.devices.find((x) => x.device.id === a3.id)?.reasons[0]?.code === 'not_reporting', 'silentDays=14: A-PC3 (10 days) is no longer silent, only not reporting');
+  r = await get(S.userA, 'endpoint-health');
+  eq([leaks(r.text, [...bMarkers, a3.id, a5.id, a6.id]), r.data.totals.total], [[], 3], 'Business User: only their three computers');
+  // The view-only user sees A-PC1, the one healthy computer, but may not read alerts.
+  await prisma.computerAccess.create({ data: { tenantId: tenant.id, endpointId: a1.id, userId: viewOnly.id } });
+  r = await get(S.viewOnly, 'endpoint-health');
+  check(r.status === 200 && r.data.alertsVisible === false && r.data.totals.total === 1 && r.data.totals.unknown === 1 && r.data.totals.healthy === 0 && r.data.devices.every((x) => x.alerts === null && x.reasons.some((y) => y.code === 'alerts_hidden')),
+    'without monitoring:alerts: alerts are not visible, so nothing is healthy (never "no alerts")', msg(r));
+  r = await get(S.bare, 'endpoint-health');
+  check(r.status === 403, 'no capability: a 403', msg(r));
+  r = await get(S.ownerB, 'endpoint-health');
+  check(r.status === 200 && !leaks(r.text, aMarkers).length && r.data.totals.total === 2, 'Owner of B: their two, nothing of Ash', msg(r));
+  const own = await get(S.ownerA, 'endpoint-health'), adm = await get(S.admin, 'endpoint-health', { businessId: A.id });
+  check(JSON.stringify(adm.data.totals) === JSON.stringify(own.data.totals), 'Platform Admin narrowed to A: the owner\'s totals');
+  r = await csv(S.ownerA, 'endpoint-health');
+  lines = r.text.replace(/^\uFEFF/, '').trim().split('\r\n');
+  check(r.status === 200 && lines.length === 1 + 6 && lines[0].startsWith('"Business","Site","Device","Platform","Health","Reasons"') && !leaks(r.text, bMarkers).length, 'export: every device (6), healthy ones too', `lines ${lines.length}`);
+  check(lines.some((l) => l.includes(`"'${a6name.replace(/"/g, '""')}"`)), 'formula names neutralised in the health export');
+  const ha = (await audits(ownerA)).filter((x) => x.resourceId === 'endpoint-health');
+  check(ha.length === 1 && ha[0].metadata?.rows === 6 && ha[0].metadata?.filters?.silentDays === 7, 'the export is audited with its row count and silent period', JSON.stringify(ha[0]?.metadata));
+  r = await csv(S.viewOnly, 'endpoint-health');
+  check(r.status === 200 && r.text.includes('"not visible"'), 'an export without monitoring:alerts says the alert counts are not visible, never zero');
   void x2; void x3; void x7; void x8; void o2; void o3; void o4; void o6;
 }
 

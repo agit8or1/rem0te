@@ -241,6 +241,12 @@ jobs:
       - name: Security centre (unit)
         run: node apps/web/scripts/unit-security-centre.mjs
 
+      # Endpoint health report (0.106, UX P1-15): healthy only from facts,
+      # alerts only with monitoring:alerts, the 10% disk threshold the
+      # recommended monitor's (reports/endpoint-health.ts).
+      - name: Endpoint health report (unit)
+        run: node apps/api/scripts/unit-endpoint-health.mjs
+
       - name: Patching, guided (unit)
         run: node apps/web/scripts/unit-patch-lifecycle.mjs
 

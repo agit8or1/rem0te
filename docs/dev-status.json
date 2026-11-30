@@ -1,22 +1,22 @@
 {
   "schema": 1,
-  "version": "0.105.0",
+  "version": "0.106.0",
   "asOf": "2026-11-30",
   "unit": "roadmap item",
   "rule": "Completion = items verified complete / all tracked items. An item naming platforms is complete only when complete on every one. Percentages are rounded down.",
   "overall": {
-    "complete": 32,
+    "complete": 33,
     "total": 84,
-    "percent": 38
+    "percent": 39
   },
   "counts": {
-    "complete": 32,
+    "complete": 33,
     "operational": 2,
     "awaiting_verification": 18,
     "in_progress": 0,
     "partial": 14,
     "blocked": 4,
-    "planned": 12,
+    "planned": 11,
     "deferred": 2
   },
   "platforms": [
@@ -229,17 +229,17 @@
     {
       "id": "console",
       "title": "Console and UX",
-      "complete": 19,
+      "complete": 20,
       "total": 27,
-      "percent": 70,
+      "percent": 74,
       "counts": {
-        "complete": 19,
+        "complete": 20,
         "operational": 0,
         "awaiting_verification": 0,
         "in_progress": 0,
         "partial": 1,
         "blocked": 1,
-        "planned": 6,
+        "planned": 5,
         "deferred": 0
       }
     }
@@ -643,7 +643,7 @@
     {
       "id": "ux.p1-15",
       "area": "console",
-      "status": "planned"
+      "status": "complete"
     },
     {
       "id": "ux.p1-16",
