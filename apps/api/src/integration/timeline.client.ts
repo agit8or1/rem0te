@@ -1,4 +1,5 @@
 import { randomUUID } from 'crypto';
+import { CapabilityCache, capsTimings } from './capability-cache';
 import { CONTRACT, PeerCapabilities, TimelineInferenceRequest, TimelineInferenceResponse } from './contract';
 import { GatewayError } from './gateway.client';
 import type { Peer } from './peers';
@@ -31,6 +32,16 @@ export async function fetchPeerCapabilities(peer: Peer): Promise<PeerCapabilitie
   if (parsed.data.peer_id !== peer.id) throw new GatewayError('RESPONSE_MISMATCH', 'Capabilities document names a different peer', false);
   return parsed.data;
 }
+
+/**
+ * 0.102 (UX P0-5, F-16): the one cache every caller reads the peer's
+ * capabilities through: 60 s believed, a failure keeps the peer from being
+ * asked for 60 s, and concurrent callers share one request.
+ */
+export const peerCapabilities = new CapabilityCache(fetchPeerCapabilities, {
+  ...capsTimings(process.env),
+  codeOf: (e) => (e instanceof GatewayError ? e.code : 'CAPABILITIES_FAILED'),
+});
 
 export interface TimelineResult {
   requestId: string;

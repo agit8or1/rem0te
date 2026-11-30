@@ -221,7 +221,7 @@ export const CONFIRM_CATALOG = [
     description: "Changing a business user's capabilities or role, or offboarding someone." },
   { key: 'technicians.manage', group: 'Security & access', label: 'Technician access', default: 'off',
     prompt: 'manage technician access',
-    description: 'Technician assignments, groups and platform permissions, and ClientSt0r mappings.' },
+    description: 'Technician assignments, groups and platform permissions, and integration mappings.' },
   { key: 'sso.configure', group: 'Security & access', label: 'Single sign-on', default: 'off',
     prompt: 'change single sign-on settings',
     description: 'Configuring an OIDC provider, or linking and unlinking an account (including confirming a suggested link).' },

@@ -9,7 +9,7 @@ people and its own history. Rem0te is the portal around a self-hosted RustDesk
 server that keeps them organised and separate.
 
 [![CI](https://github.com/agit8or1/rem0te/actions/workflows/ci.yml/badge.svg)](https://github.com/agit8or1/rem0te/actions/workflows/ci.yml)
-[![Version](https://img.shields.io/badge/version-0.101.1-blue)](https://github.com/agit8or1/rem0te/releases)
+[![Version](https://img.shields.io/badge/version-0.102.0-blue)](https://github.com/agit8or1/rem0te/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![Stars](https://img.shields.io/github/stars/agit8or1/rem0te?style=flat)](https://github.com/agit8or1/rem0te)
 
@@ -66,7 +66,7 @@ it, its default and its limits: **Security → Security features**, and
 
 Found a problem? Report it privately: [SECURITY.md](.github/SECURITY.md).
 
-## What's new in 0.88 to 0.101
+## What's new in 0.88 to 0.102
 
 - **Guided setup** (`/setup`, 0.96–0.97): the first-run steps in order, each judged from what the server can
   actually see, with the address, email and AI checks run in place and RustDesk reach counted from the ID server.
@@ -85,6 +85,9 @@ Found a problem? Report it privately: [SECURITY.md](.github/SECURITY.md).
 - **A dashboard that says what it counts** (0.101): every figure and card explains itself and links to its records;
   nothing unmeasured shows as a healthy zero; choose technician or owner cards, or your own, saved to your account;
   cards no longer squeezed to a line or two on laptop screens.
+- **Standalone, checked on every build** (0.102): with no ClientSt0r peer, nothing that needs one is drawn, and the
+  browser suite walks every page of a peer-less server to prove it; a slow or down peer is asked once a minute and
+  never slows a page.
 
 ## What's new in 0.87
 

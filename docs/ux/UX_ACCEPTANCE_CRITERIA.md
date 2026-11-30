@@ -13,7 +13,7 @@ Status column: **Baseline** is where the console stood at 0.85.1, from
 
 | Id | Criterion | How it is checked | Baseline |
 |---|---|---|---|
-| S-1 … S-7 | The rules in [STANDALONE_REQUIREMENTS.md](STANDALONE_REQUIREMENTS.md) | The docs stack with nothing configured; the browser suite; P0-5's automated walk | Partly met (see that page) |
+| S-1 … S-7 | The rules in [STANDALONE_REQUIREMENTS.md](STANDALONE_REQUIREMENTS.md) | The docs stack with nothing configured; the browser suite; P0-5's automated walk | Met (0.102; S-3 keeps owner decision 2), walked on every run by `standaloneWalk` |
 
 ## Truthfulness
 
@@ -58,7 +58,7 @@ Status column: **Baseline** is where the console stood at 0.85.1, from
 |---|---|---|---|
 | P-1 | An idle page makes no more background requests than its data needs; nothing polls while the tab is hidden unless it must alert the person | The idle walker (`idle.mjs`) | See UX_AUDIT.md §Background traffic |
 | P-2 | No request is made twice during one page load | The walker's duplicate count | Three pages duplicate a request (business detail, settings, about; UX_AUDIT.md F-20) |
-| P-3 | A slow or absent peer adds no time to a page that does not show peer data | Docs stack with a stalled loopback peer | Not measured yet |
+| P-3 | A slow or absent peer adds no time to a page that does not show peer data | Docs stack with a stalled loopback peer | **Met (0.102)**: `e2e-ui.mjs` stalls its reference peer; the device page and its History tab draw within 1.5 s of the healthy time, and the summary's own section reports the timeout |
 | P-4 | Claims of scale name the fleet size, hardware and dataset measured | `docs/server-sizing.md` style | Measured to 5,000 synthetic computers (heartbeats, group policy); UI not measured at scale |
 
 ## Workflows (§28)

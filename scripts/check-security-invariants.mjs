@@ -2367,8 +2367,8 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     'signedGetCapabilities must take its URL from peer.capabilitiesUrl');
   const gate = svc.slice(svc.indexOf('async gate('), svc.indexOf('async status('));
   check('containment is asked before the peer is contacted at all',
-    gate.indexOf("activePause(this.prisma, 'integration'") > 0 && gate.indexOf("activePause(this.prisma, 'integration'") < gate.indexOf('this.peerCaps('),
-    "gate() must call activePause('integration') before peerCaps()");
+    gate.indexOf("activePause(this.prisma, 'integration'") > 0 && gate.indexOf("activePause(this.prisma, 'integration'") < gate.indexOf('peerCapabilities.get('),
+    "gate() must call activePause('integration') before peerCapabilities.get() (0.102: the shared cache)");
   check('nothing is sent until the peer advertises device_timeline_v1 with a profile the peers file allows',
     /inference_tasks\.find\(\(t\) => t\.task === TIMELINE_TASK\)/.test(gate) && /peer\.modelProfiles\.includes\(p\)/.test(gate),
     'gate() must require the task in the peer capabilities and intersect profiles with the peers file');
@@ -2381,7 +2381,7 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     gen.indexOf("action: 'AI_TIMELINE_REQUESTED'") > 0 && /await this\.audit\.logOrFail\(\{\s*\.\.\.base, action: 'AI_TIMELINE_REQUESTED'/.test(gen)
       && gen.indexOf('logOrFail') < gen.indexOf('requestTimeline(') && !/meta: \{[^}]*(segments|content|text|summary:)/.test(gen),
     'logOrFail(AI_TIMELINE_REQUESTED) before requestTimeline(); no segments/content/text/summary in audit meta');
-  const snap = svc.slice(svc.indexOf('private async snapshot('), svc.indexOf('private async peerCaps('));
+  const snap = svc.slice(svc.indexOf('private async snapshot('), svc.indexOf('async gate('));
   const forbidden = ['name:', 'hostname:', 'ipAddress', 'customer', 'site', 'tags', 'author', 'contactName', 'contactEmail', 'notes: true', 'technician', 'rustdesk', 'inventory'];
   const selected = forbidden.filter((f) => snap.includes(f));
   check('the summary reads only the fields it sends: no name, hostname, address, business, site, tags, authors, contacts or RustDesk',
@@ -9171,6 +9171,40 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     /unit-guided-setup\.mjs/.test(read('.github/workflows/ci.yml')) && /setup-current/.test(read('apps/web/scripts/e2e-ui.mjs')) && /setup-skip/.test(read('apps/web/scripts/e2e-ui.mjs')),
     'ci.yml / e2e-ui.mjs');
   console.log('\n§101 Guided setup (0.96): facts only, nothing but skips written, no peer required');
+}
+
+// ── §102 (0.102): standalone checks and integration fault isolation ─────────
+//     UX P0-5 (directive §2, §17, §29; audit F-4, F-16; acceptance S-1, S-2,
+//     P-3). The console learns whether a ClientSt0r peer exists from one
+//     read that names no peer and contacts nothing, and leaves out what needs
+//     one. Every read of the peer's capabilities goes through one cache with
+//     a breaker, so a down or slow peer is asked once a minute, not on every
+//     view.
+{
+  const code = (t) => t.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const cache = read('apps/api/src/integration/capability-cache.ts');
+  check('capability-cache.ts imports only types',
+    !/^import (?!type )/m.test(cache), 'apps/api/src/integration/capability-cache.ts');
+  check('a down peer is asked at most once a minute, whatever the TTL',
+    /openMs: Math\.min\(ttlMs, 60_000\)/.test(cache) && /hit\.ok \? this\.opts\.ttlMs : this\.opts\.openMs/.test(cache) && /this\.inflight\.get\(peer\.id\)/.test(cache), 'capsTimings / get');
+  const integ = ['timeline.service.ts', 'ticket-request.client.ts', 'timeline.client.ts', 'worker.service.ts', 'jobs.service.ts'].map((f) => code(read(`apps/api/src/integration/${f}`))).join('\n');
+  const all = walk('apps/api/src').filter((f) => !f.endsWith('integration/timeline.client.ts')).map((f) => code(read(f))).join('\n');
+  check('one capabilities cache, and nothing but it calls fetchPeerCapabilities',
+    (code(read('apps/api/src/integration/timeline.client.ts')).match(/new CapabilityCache\(/g) || []).length === 1 && !/fetchPeerCapabilities\(/.test(all) && /peerCapabilities\.get\(peer\)/.test(integ),
+    'timeline.client.ts: peerCapabilities');
+  const ctl = code(read('apps/api/src/integration/integration-status.controller.ts'));
+  check('the integration status is any signed-in person\'s, names no peer and contacts nothing',
+    /@UseGuards\(JwtAuthGuard\)/.test(ctl) && /@Get\('status'\)/.test(ctl) && !/peer\.id|\.host|kid|Key|fetch|prisma|peerCapabilities|signed/.test(ctl), 'integration-status.controller.ts');
+  const psa = code(read('apps/api/src/psa/psa.service.ts'));
+  check('the ClientSt0r PSA connector is offered only with a peer, or when it is the saved one',
+    /kinds: offeredKinds\(row\?\.kind\)/.test(psa) && !/kinds: KINDS\.map/.test(psa), 'psa.service.ts getConnector');
+  const mon = code(read('apps/web/app/(app)/settings/monitoring/page.tsx'));
+  check('a notification policy offers alerts to ClientSt0r only with a peer, or while it already does',
+    /const showTicketing = !!peer\?\.configured \|\| edit\.ticketing\.enabled;/.test(mon) && /\{showTicketing && <div/.test(mon), 'settings/monitoring Notify');
+  check('suites: unit-integration-status in CI; e2e-ui stalls the peer and walks a standalone server',
+    /unit-integration-status\.mjs/.test(read('.github/workflows/ci.yml')) && /async function standaloneWalk\(/.test(read('apps/web/scripts/e2e-ui.mjs')) && /peer\.state\.stall = true/.test(read('apps/web/scripts/e2e-ui.mjs')),
+    'ci.yml / e2e-ui.mjs');
+  console.log('\n§102 Standalone checks (0.102): one status read, one capabilities cache with a breaker, peer-only controls left out');
 }
 
 if (failures.length > 0) {

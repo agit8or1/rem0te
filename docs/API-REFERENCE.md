@@ -3,8 +3,8 @@
 _Generated from the controllers by `scripts/gen-api-reference.mjs`. Do not edit by hand._
 
 Every route is prefixed with `/api/v1` unless its path is shown in full (the ticket-rmm-v1
-integration, under `/api/integration/v1`). There are **714** of them across
-**110** controllers.
+integration, under `/api/integration/v1`). There are **717** of them across
+**112** controllers.
 
 For request and response shapes, worked examples and error codes, see
 [PUBLIC-API.md](PUBLIC-API.md) — this page is the complete surface, that one is the guide.
@@ -619,6 +619,14 @@ Admins and Business Owners are not confined by it; see
 | `POST` | `/api/integration/v1/alerts/:alert_id/ticket` | signed peer (ticket-rmm-v1) | — |
 | `GET` | `/api/integration/v1/alerts/events` | signed peer (ticket-rmm-v1) | — |
 
+## Integration status
+
+`apps/api/src/integration/integration-status.controller.ts`
+
+| Method | Path | Access | Capability |
+|---|---|---|---|
+| `GET` | `/api/v1/integrations/status` | signed in, throttled | — |
+
 ## Launcher
 
 `apps/api/src/launcher/launcher.controller.ts`
@@ -1151,6 +1159,15 @@ Admins and Business Owners are not confined by it; see
 | `POST` | `/api/v1/sessions/:id/events` | signed in | `COMPUTERS_CONNECT` |
 | `GET` | `/api/v1/sessions/stats` | signed in | `SESSIONS_VIEW` |
 | `POST` | `/api/v1/sessions/telemetry` | public, throttled | — |
+
+## Setup
+
+`apps/api/src/setup/setup.controller.ts`
+
+| Method | Path | Access | Capability |
+|---|---|---|---|
+| `GET` | `/api/v1/setup/status` | Platform Admin, throttled | — |
+| `PUT` | `/api/v1/setup/steps/:step/skip` | Platform Admin, throttled | — |
 
 ## Sites businessesbusinessIdsites
 

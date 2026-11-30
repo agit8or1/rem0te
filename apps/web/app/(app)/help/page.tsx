@@ -1926,7 +1926,7 @@ const SECTIONS: Section[] = [
         </p>
         <p>
           From 0.28, writes can be <strong className="text-foreground">paused</strong> while an incident is looked at:
-          approved actions, remote connections, agent updates and ClientSt0r jobs — and, from 0.34, outbound email — for every customer or for one. A red
+          approved actions, remote connections, agent updates and integrations — and, from 0.34, outbound email — for every customer or for one. A red
           strip at the top of the page says what is stopped and why; a refused click says <em>CONTAINED</em>. A Customer
           Owner can suspend their own customer, and only they can lift that. A pause set by the MSP is lifted by someone
           other than whoever set it, with a fresh sign-in unless <em>Lifting a containment pause</em> is set to Don&apos;t ask. The audit log is now tamper-evident: every entry is

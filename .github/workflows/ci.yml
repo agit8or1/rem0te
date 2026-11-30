@@ -537,6 +537,12 @@ jobs:
       - name: AI summary tests
         run: node apps/api/scripts/unit-ai-timeline.mjs
 
+      # Standalone checks (0.102, UX P0-5): the ClientSt0r capabilities cache
+      # and its breaker (a down peer asked once a minute, one request shared by
+      # concurrent views), and the integration status read that names no peer.
+      - name: Integration status and capabilities cache (unit)
+        run: node apps/api/scripts/unit-integration-status.mjs
+
       # Ask AI and PSA tickets (0.48): the redactor on realistic Windows
       # events, each provider's request shape, the typed-URL rule, field
       # encryption, the ticket draft and the webhook HMAC.

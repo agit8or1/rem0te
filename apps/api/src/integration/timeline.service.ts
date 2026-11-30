@@ -5,9 +5,8 @@ import { AccessControlService, type ActorContext } from '../rbac/access-control.
 import { CAP } from '../rbac/capabilities';
 import { activePause, pauseMessage } from '../containment/pause';
 import { loadTrust, type Peer } from './peers';
-import type { PeerCapabilities } from './contract';
 import { GatewayError } from './gateway.client';
-import { fetchPeerCapabilities, requestTimeline, timelineRequest } from './timeline.client';
+import { peerCapabilities, requestTimeline, timelineRequest } from './timeline.client';
 import { buildTimelinePayload, TIMELINE_FIELDS, TIMELINE_NOT_SENT, TIMELINE_TASK, MAX_NOTES, MAX_SESSIONS, type TimelineSnapshot } from './timeline';
 
 export type GateCode =
@@ -18,9 +17,6 @@ type Gate =
   | { ok: true; code: 'READY'; message: string; peer: Peer; organizationId: string; modelProfile: string }
   | { ok: false; code: Exclude<GateCode, 'READY'>; message: string; peerId?: string; organizationId?: string };
 
-/** How long the peer's capabilities document is believed. A failure is retried sooner. */
-const CAPS_TTL_MS = Number(process.env.INTEGRATION_CAPABILITIES_TTL_MS ?? 60_000);
-const CAPS_FAIL_TTL_MS = Math.min(CAPS_TTL_MS, 15_000);
 const NEEDS = `Needs ClientSt0r support for ${TIMELINE_TASK}`;
 
 /**
@@ -42,7 +38,6 @@ const NEEDS = `Needs ClientSt0r support for ${TIMELINE_TASK}`;
 @Injectable()
 export class AiTimelineService {
   private readonly logger = new Logger('AiTimeline');
-  private readonly caps = new Map<string, { at: number; ok: true; doc: PeerCapabilities } | { at: number; ok: false; code: string }>();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -65,15 +60,7 @@ export class AiTimelineService {
     return { ...ep, notes: ep.noteRels, sessions: ep.supportSessions };
   }
 
-  private async peerCaps(peer: Peer): Promise<{ ok: true; doc: PeerCapabilities } | { ok: false; code: string }> {
-    const hit = this.caps.get(peer.id);
-    if (hit && Date.now() - hit.at < (hit.ok ? CAPS_TTL_MS : CAPS_FAIL_TTL_MS)) return hit;
-    let v: { at: number; ok: true; doc: PeerCapabilities } | { at: number; ok: false; code: string };
-    try { v = { at: Date.now(), ok: true, doc: await fetchPeerCapabilities(peer) }; }
-    catch (e) { v = { at: Date.now(), ok: false, code: e instanceof GatewayError ? e.code : 'CAPABILITIES_FAILED' }; }
-    this.caps.set(peer.id, v);
-    return v;
-  }
+
 
   /** Whether a summary can be requested for this business now. Contacts the peer only for its capabilities, and never under a pause. */
   async gate(customerId: string | null): Promise<Gate> {
@@ -90,7 +77,7 @@ export class AiTimelineService {
     const peer = trust.peers.get(m.peerId)!;
     const ids = { peerId: peer.id, organizationId: m.externalOrgId };
     if (!peer.capabilitiesUrl) return { ok: false, code: 'PEER_UNSUPPORTED', message: `${NEEDS}. The peers file names no capabilitiesUrl for ${peer.id}, so rem0te cannot tell whether ClientSt0r offers it.`, ...ids };
-    const caps = await this.peerCaps(peer);
+    const caps = await peerCapabilities.get(peer);
     if (!caps.ok) return { ok: false, code: 'PEER_UNREACHABLE', message: `Could not read ClientSt0r's capabilities (${caps.code}). Try again shortly.`, ...ids };
     const task = caps.doc.inference_tasks.find((t) => t.task === TIMELINE_TASK);
     if (!task) return { ok: false, code: 'PEER_UNSUPPORTED', message: `${NEEDS}. ClientSt0r's capabilities do not list it yet.`, ...ids };
