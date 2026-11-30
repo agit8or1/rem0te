@@ -181,7 +181,7 @@ async function all() {
   check(r.status === 401, 'unauthenticated is a 401', msg(r));
   r = await nav(S.ownerA);
   check(r.status === 200 && /no-store/.test(r.headers.get('cache-control') ?? ''), 'GET /me/navigation is 200, no-store', msg(r));
-  check(JSON.stringify(r.data?.preferences) === JSON.stringify({ mode: 'standard', sidebarCollapsed: false, pinnedGroups: [], density: 'comfortable', workspace: 'all', contextBusiness: null }), 'defaults: Standard, expanded, nothing pinned, comfortable, every page, no customer', JSON.stringify(r.data?.preferences));
+  check(JSON.stringify(r.data?.preferences) === JSON.stringify({ mode: 'standard', sidebarCollapsed: false, pinnedGroups: [], density: 'comfortable', workspace: 'all', dashboardLayout: 'role', dashboardPanels: [], contextBusiness: null }), 'defaults: Standard, expanded, nothing pinned, comfortable, every page, no customer', JSON.stringify(r.data?.preferences));
   check(r.data?.caps?.favorites === 50 && r.data?.caps?.recent === 15, 'caps are 50 favourites and 15 recent', JSON.stringify(r.data?.caps));
   r = await prefs(S.ownerA, { mode: 'advanced', sidebarCollapsed: true, pinnedGroups: ['security', 'devices', 'security'], density: 'compact' });
   check(r.status === 200 && r.data.preferences.mode === 'advanced' && r.data.preferences.sidebarCollapsed === true && r.data.preferences.density === 'compact', 'every field is saved', msg(r));
