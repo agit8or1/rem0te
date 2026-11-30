@@ -70,7 +70,7 @@ function rig({ fail = false, delayMs = 0 } = {}) {
 {
   const r = rig({ delayMs: 1 });
   const reads = Array.from({ length: 20 }, () => r.cache.get(peer));
-  await new Promise((ok) => setImmediate(ok));
+  await new Promise((ok) => setTimeout(ok, 0));
   r.release();
   const out = await Promise.all(reads);
   check('twenty concurrent reads of an empty cache send one request and share it', r.calls === 1 && out.every((x) => x.ok), `calls ${r.calls}`);
