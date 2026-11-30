@@ -134,7 +134,7 @@ export function ContextSelector() {
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <button type="button" className={cn(headerButton, 'max-w-[14rem] border bg-card', current ? 'text-foreground' : '')}
-          aria-label={current ? `Customer in view: ${current.name}` : 'Choose a customer to keep in view'} data-testid="context-selector">
+          aria-label={current ? `Customer in view: ${current.name}` : 'All customers: choose a customer to keep in view'} data-testid="context-selector">
           <Building2 className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
           <span className="hidden min-w-0 truncate sm:inline">{current?.name ?? 'All customers'}</span>
           <ChevronsUpDown className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -312,7 +312,7 @@ export function ProfileMenu() {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <button type="button" className={cn(headerButton, 'px-1')} aria-label={`Account menu for ${name}`} data-testid="profile-menu-trigger">
+        <button type="button" className={cn(headerButton, 'px-1')} aria-label={`${initials}: account menu for ${name}`} data-testid="profile-menu-trigger">
           <span className="flex h-7 w-7 items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground" aria-hidden="true">{initials}</span>
         </button>
       </DropdownMenuTrigger>
