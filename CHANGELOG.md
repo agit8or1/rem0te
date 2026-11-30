@@ -5,6 +5,83 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.99.0] — 2026-11-29 · *Swatch*
+
+The design-token layer, its drift check and the design system's showcase (UX
+P0-2; directive §4, §5).
+
+### Added
+
+- **Three variables per status.** Each of the six statuses (info, success,
+  warning, critical, pending, unknown) now has three variables, in both
+  themes, from `docs/ux/design-tokens.json`:
+  - `--status-*`, the text colour it already had;
+  - `--status-*-base`, for fills, icons alone and 3 px bars (3:1, non-text);
+  - `--status-*-soft`, the tint behind status words.
+
+  Their Tailwind classes are `text-status-*`, `bg-status-*-base` and
+  `bg-status-*-soft`. `unit-a11y.mjs` checks:
+  - each status's words on its own tint at 4.5:1;
+  - each base on the background, card and popover at 3:1, in both themes.
+- **`scripts/check-design-tokens.mjs`** (CI, *Design tokens and drift*):
+  - **Variables:** every surface, text, border, focus, primary,
+    destructive, navigation and status variable in `globals.css` must match
+    the token file in both themes, apart from the deviations it lists with
+    their reasons. It also fails if a deviation stops differing.
+  - **Counts:** the numbers `COMPONENT_INVENTORY.md` tracks may not rise.
+    They are hex literals, `amber`/`yellow`/`orange`/`emerald` classes, text
+    under 12 px and `window.confirm`. Ceilings are in
+    `scripts/design-drift.json`, and `--lower` holds a gain.
+  - **The showcase:** the page makes no request and is a Platform Admin's.
+- **`/admin/ux`, the design system's showcase** (Platform Admin, found from
+  Ctrl+K). It shows:
+  - every colour variable with the value the current theme renders and its
+    measured contrast, marked AA or failing;
+  - the six statuses in all three forms;
+  - every shared component: buttons, badges, form controls (with an error),
+    dialog, confirm, menu, toast, meter, progress, tabs, a scrolling table and
+    the type scale.
+
+  Its theme switch is the console's own browser setting, and density is
+  previewed on the page only. It makes no request. The browser suite opens
+  it in every viewport and theme, so axe scans it too, and checks that
+  switching asks the server nothing. It is not in the menu, because the
+  Administration group would no longer fit a 1080p screen
+  (`unit-nav-model.mjs`).
+
+### Changed
+
+- **Five deviations from the token draft**, each because the draft value fails
+  its own floor:
+
+  | Theme | Variable | Draft | Shipped | Reason |
+  |---|---|---|---|---|
+  | dark | pending base | `#7C3AED` | `#8B5CF6` | 2.86:1 on the card |
+  | dark | critical base | `#DC2626` | `#EF4444` | 2.99:1 on a popover |
+  | light | warning base | `#D97706` | `#CA6A05` | 2.97:1 on the page background |
+  | light | warning tint | `#FEF3C7` | `#FFF7E0` | warning text on the draft tint is 4.497:1 after rounding |
+  | dark | primary ink | white | dark ink | as since 0.87 |
+
+  UI_DESIGN_SYSTEM.md has the table. They are worth raising with the shared
+  specification when ClientSt0r publishes it.
+- **The Badge's `success` and `warning` variants** use the status tokens (text
+  on its own tint) instead of `green-100`/`yellow-100` with hand-paired dark
+  colours. This took five `yellow` classes out, and the ceiling holds the gain.
+- **Dark `--destructive` is exactly `#F87171`.** 0.98's HSL triple drew
+  `#F97474`; the new check caught it.
+- **The drift check parses declarations only**, never comments. A comment in
+  the dark block that named a variable followed by a colon had read as a
+  declaration.
+
+### Not done here
+
+The sweep of existing pages from palette colours to the status classes (405
+`amber`, 113 `yellow`, 8 `orange`, 103 `emerald`) is P0-3, as are
+`StatusBadge`, `EmptyState`, `ErrorState`, `Skeleton` and the eight
+`window.confirm` calls.
+
+Deploy: web only, no migration.
+
 ## [0.98.0] — 2026-11-29 · *Legible*
 
 The accessibility baseline in CI (UX P0-8; directive §26, acceptance A-1 to

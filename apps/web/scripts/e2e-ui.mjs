@@ -3980,6 +3980,37 @@ async function automationGuideUi(page, f, vp, label) {
 // the server. It changes nothing but which optional steps are skipped; a
 // required step has no skip; a skip survives a reload; what Rem0te cannot
 // check (RustDesk from outside, backups of this server) is never Done.
+// 0.99 (UX P0-2): the design system's showcase. Every variable resolves to a
+// colour, every text pair it measures is AA, the theme switch is the
+// console's own and makes no request, and the page makes none of its own.
+async function designShowcaseUi(page, f, vp, label) {
+  const before = await page.evaluate(() => { try { return localStorage.getItem('theme'); } catch { return null; } });
+  await go(page, '/admin/ux');
+  const root = page.locator('[data-testid="ux-showcase"]');
+  await root.waitFor({ timeout: 15_000 }).catch(() => {});
+  check(await root.isVisible().catch(() => false), `${label}: the design system's showcase opens for a Platform Admin`);
+  await page.waitForFunction(() => [...document.querySelectorAll('[data-testid^="ux-swatch-"] code')].every((c) => /^#[0-9A-F]{6}$|^--/.test(c.textContent ?? '')), null, { timeout: 5_000 }).catch(() => {});
+  const swatches = await page.locator('[data-testid^="ux-swatch-"]').evaluateAll((els) => els.map((e) => e.innerText));
+  check(swatches.length >= 14 && swatches.every((t) => /#[0-9A-F]{6}/.test(t)), `${label}: every swatch shows the colour this theme renders`, swatches.filter((t) => !/#[0-9A-F]{6}/.test(t)).join(' | '));
+  check(!swatches.some((t) => /fails/.test(t)), `${label}: no text pair the showcase measures fails AA`, swatches.filter((t) => /fails/.test(t)).join(' | '));
+  check(await page.locator('[data-testid^="ux-status-"]').count() === 6, `${label}: all six statuses, each with a word`);
+  const reqs = [];
+  const onReq = (r) => { if (/\/api\/v1\//.test(r.url()) && !/\/navigation(?:\/|$)/.test(new URL(r.url()).pathname)) reqs.push(`${r.method()} ${new URL(r.url()).pathname}`); };
+  page.on('request', onReq);
+  const other = before === 'dark' ? 'light' : 'dark';
+  await page.locator(`[data-testid="ux-theme-${other}"]`).click();
+  await page.waitForFunction((d) => document.documentElement.classList.contains('dark') === d, other === 'dark', { timeout: 5_000 }).catch(() => {});
+  check(await page.evaluate(() => document.documentElement.classList.contains('dark')) === (other === 'dark'), `${label}: the theme switch is the console's own (html.dark follows it)`);
+  await page.locator('[data-testid="ux-density-compact"]').click();
+  check(await root.getAttribute('data-density') === 'compact', `${label}: density previews on the page`);
+  await page.waitForTimeout(300);
+  page.off('request', onReq);
+  check(reqs.length === 0, `${label}: switching theme and density asks the server nothing`, reqs.join(', '));
+  // Put the context's theme back for the checks that follow.
+  await page.locator(`[data-testid="ux-theme-${before === 'dark' ? 'dark' : 'light'}"]`).click();
+  await cleanCheck(page, `${label} design system`);
+}
+
 async function guidedSetupUi(page, f, vp, label) {
   const writes = [];
   const onReq = (r) => { if (r.method() !== 'GET' && /\/api\/v1\/(setup|platform|tenants|admin|email|psa|ai|monitoring|users|businesses)\b/.test(r.url())) writes.push(`${r.method()} ${new URL(r.url()).pathname}`); };
@@ -4056,6 +4087,7 @@ async function coverage035(page, f, vp, label) {
   await softwareCatalog(page, f, vp, label);
   await automationGuideUi(page, f, vp, label);
   await guidedSetupUi(page, f, vp, label);
+  await designShowcaseUi(page, f, vp, label);
   await emailSettings(page, f, vp, label);
   await scheduledReports(page, f, vp, label);
   await agentCardAndMigrations(page, f, vp, label);

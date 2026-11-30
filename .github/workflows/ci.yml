@@ -46,6 +46,13 @@ jobs:
       - name: Versions and changelog
         run: node scripts/check-versions.mjs
 
+      # Design tokens (0.99, UX P0-2): globals.css agrees with
+      # docs/ux/design-tokens.json in both themes, and the counts the
+      # component inventory tracks (hex literals, amber/yellow/orange/emerald
+      # classes, text under 12 px, window.confirm) do not rise.
+      - name: Design tokens and drift
+        run: node scripts/check-design-tokens.mjs
+
       # Protections that failed silently once already: a rate-limit decorator
       # naming a throttler that is not configured, a pre-MFA token accepted as a
       # session, the device heartbeat trusting a RustDesk ID, an unrestricted
