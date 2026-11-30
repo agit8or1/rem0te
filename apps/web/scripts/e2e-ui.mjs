@@ -2067,8 +2067,23 @@ async function apiKeys(browser, f, vp, theme, label) {
     await cleanCheck(page, `${label} API keys`, stepUp403);
 
     // 0.35: the Business Owner's dashboard words the Linux computer's restart as Linux's.
+    // 0.101 (P0-6): an owner's default panels leave out the work queue, where
+    // that line is; the owner picks the technician set to see it, then goes back.
     await go(page, '/dashboard');
+    check(await page.locator('[data-testid="dashboard-queue"]').count() === 0 && await page.locator('[data-testid="dashboard-attention"]').count() === 1,
+      `${label}: a Business Owner's dashboard shows the owner panels by default, without the work queue`);
+    const pick = async (id) => {
+      await page.locator('[data-testid="dashboard-panels-trigger"]').click();
+      const put = page.waitForResponse((r) => /\/me\/navigation\/preferences$/.test(r.url()) && r.request().method() === 'PUT', { timeout: 10_000 }).catch(() => null);
+      await page.locator(`[data-testid="dashboard-layout-${id}"]`).click();
+      await put;
+      await page.keyboard.press('Escape');
+    };
+    await pick('technician');
+    await page.locator('[data-testid="dashboard-queue"]').waitFor({ timeout: 10_000 }).catch(() => {});
+    await settled(page);
     const dash = await page.locator('main').innerText();
+    await pick('role');
     check(/Linux is waiting for a restart/.test(dash) && !/Windows is waiting for a restart/.test(dash), `${label}: the dashboard says "Linux is waiting for a restart" for the Linux computer`, dash.match(/.{0,80}waiting for a restart.{0,40}/)?.[0] ?? '(no restart line)');
     if (vp === 'desktop') await mapMarkersOwner(page, label);
     await go(page, '/reports/patch-compliance');
