@@ -149,7 +149,7 @@ function ProfileTab() {
               <Input id="acct-country" value={form.country} onChange={e => set('country', e.target.value)} />
             </div>
             <div className="space-y-1 col-span-3">
-              <Label htmlFor="acct-time-zone">Time Zone</Label>
+              <Label htmlFor="acct-time-zone">Time zone</Label>
               <Input id="acct-time-zone" value={form.timeZone} onChange={e => set('timeZone', e.target.value)} placeholder="America/New_York" />
             </div>
           </div>

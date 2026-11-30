@@ -63,7 +63,7 @@ const SECTIONS: Section[] = [
   },
   {
     id: 'remote-access-readiness',
-    title: 'Remote Access Readiness (Managed Secure Access)',
+    title: 'Remote access readiness (Managed Secure Access)',
     content: (
       <div className="space-y-3 text-sm text-muted-foreground">
         <p>
@@ -320,7 +320,7 @@ const SECTIONS: Section[] = [
   },
   {
     id: 'phone-width',
-    title: 'Using Rem0te on a Phone',
+    title: 'Using Rem0te on a phone',
     content: (
       <div className="space-y-3 text-sm text-muted-foreground">
         <p>
@@ -339,7 +339,7 @@ const SECTIONS: Section[] = [
   },
   {
     id: 'global-search',
-    title: 'Searching Everything (Ctrl+K)',
+    title: 'Searching everything (Ctrl+K)',
     content: (
       <div className="space-y-3 text-sm text-muted-foreground">
         <p>
@@ -706,7 +706,7 @@ const SECTIONS: Section[] = [
   },
   {
     id: 'specs-and-event-logs',
-    title: 'System Specs, Updates and Event Logs',
+    title: 'System specs, updates and event logs',
     content: (
       <div className="space-y-3 text-sm text-muted-foreground">
         <p>
@@ -1155,7 +1155,7 @@ const SECTIONS: Section[] = [
   },
   {
     id: 'mobile-devices',
-    title: 'Mobile Devices (MDM)',
+    title: 'Mobile devices (MDM)',
     content: (
       <div className="space-y-3 text-sm text-muted-foreground">
         <p>
@@ -1429,7 +1429,7 @@ const SECTIONS: Section[] = [
   },
   {
     id: 'api-keys',
-    title: 'API Keys',
+    title: 'API keys',
     content: (
       <div className="space-y-3 text-sm text-muted-foreground">
         <p>
@@ -1533,7 +1533,7 @@ const SECTIONS: Section[] = [
   },
   {
     id: 'technicians-and-requests',
-    title: 'MSP Technicians and Support Requests',
+    title: 'MSP technicians and support requests',
     content: (
       <div className="space-y-3 text-sm text-muted-foreground">
         <p>
@@ -2178,7 +2178,7 @@ const SECTIONS: Section[] = [
   },
   {
     id: 'public-address',
-    title: "The Server's Public Address",
+    title: "The server's public address",
     content: (
       <div className="space-y-3 text-sm text-muted-foreground">
         <p>

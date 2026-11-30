@@ -134,7 +134,7 @@ export default function QuickstartPage() {
           <Link href="/quick-connect">
             <Button>
               <Link2 className="h-4 w-4 mr-2" />
-              Go to Connect
+              Go to Quick Connect
             </Button>
           </Link>
         )}
