@@ -17,7 +17,7 @@
         "properties": {
           "externalId": {
             "type": "string",
-            "pattern": "^[A-Za-z0-9._:-]{1,132}$",
+            "pattern": "^[A-Za-z0-9._:-]{1,128}$",
             "description": "St0r's own stable id for the asset. The same id in a later push updates the same asset."
           },
           "name": {
@@ -63,7 +63,7 @@
               "properties": {
                 "externalId": {
                   "type": "string",
-                  "pattern": "^[A-Za-z0-9._:-]{1,132}$",
+                  "pattern": "^[A-Za-z0-9._:-]{1,128}$",
                   "description": "St0r's id for the job. Re-sending the same id updates the job; a finished job is never put back to running."
                 },
                 "startedAt": {
@@ -163,7 +163,7 @@
               "properties": {
                 "externalId": {
                   "type": "string",
-                  "pattern": "^[A-Za-z0-9._:-]{1,132}$",
+                  "pattern": "^[A-Za-z0-9._:-]{1,128}$",
                   "description": "St0r's id for the point. A drill names it."
                 },
                 "pointAt": {
@@ -187,7 +187,7 @@
                   "anyOf": [
                     {
                       "type": "string",
-                      "pattern": "^[A-Za-z0-9._:-]{1,132}$"
+                      "pattern": "^[A-Za-z0-9._:-]{1,128}$"
                     },
                     {
                       "type": "null"
@@ -212,12 +212,12 @@
               "properties": {
                 "externalId": {
                   "type": "string",
-                  "pattern": "^[A-Za-z0-9._:-]{1,132}$",
+                  "pattern": "^[A-Za-z0-9._:-]{1,128}$",
                   "description": "St0r's id for the drill."
                 },
                 "recoveryPointExternalId": {
                   "type": "string",
-                  "pattern": "^[A-Za-z0-9._:-]{1,132}$",
+                  "pattern": "^[A-Za-z0-9._:-]{1,128}$",
                   "description": "Required: the recovery point this drill restored. A drill that does not name one is refused; one naming a point Rem0te does not hold verifies nothing."
                 },
                 "recoveryPointAt": {
