@@ -4318,6 +4318,32 @@ async function onboardingUi(page, f, vp, label) {
   check(/^(Complete|\d of \d done)$/.test((await cell.innerText().catch(() => '')).trim()), `${label}: the customers list shows its onboarding progress`, await cell.innerText().catch(() => ''));
 }
 
+/**
+ * 0.105 (UX P1-13): the security centre. Both sides are drawn, every section
+ * settles on a state with a word (never left Checking), the device side never
+ * reads as the portal's, and the page makes no write.
+ */
+async function securityCentreUi(page, vp, label) {
+  const writes = [];
+  const onReq = (r) => { if (r.method() !== 'GET' && /\/api\/v1\//.test(r.url()) && !/\/api\/v1\/me\/navigation\/recent$/.test(new URL(r.url()).pathname)) writes.push(`${r.method()} ${new URL(r.url()).pathname}`); };
+  page.on('request', onReq);
+  await go(page, '/security');
+  await page.locator('[data-testid="security-side-portal"]').waitFor({ timeout: 20_000 }).catch(() => {});
+  await page.waitForFunction(() => !document.querySelector('[data-testid^="security-section-"][data-state="checking"]'), null, { timeout: 30_000 }).catch(() => {});
+  const rows = await page.locator('[data-testid^="security-section-"]').evaluateAll((els) => els.map((e) => [e.getAttribute('data-testid').replace('security-section-', ''), e.getAttribute('data-state'), e.getAttribute('data-enforced-by'), e.querySelector('[data-tone]')?.textContent ?? '']));
+  const WORD = { ok: 'OK', attention: 'Needs attention', critical: 'Failing', info: 'For information', unknown: 'Unknown' };
+  check(rows.length === 9, `${label}: the security centre draws nine sections`, JSON.stringify(rows.map((r) => r[0])));
+  check(rows.every(([, st, , word]) => WORD[st] === word), `${label}: every section settles on a state with its word`, JSON.stringify(rows.map((r) => r.slice(0, 2))));
+  check(await page.locator('[data-testid="security-side-portal"] [data-enforced-by="endpoint"], [data-testid="security-side-endpoint"] [data-enforced-by="portal"]').count() === 0
+    && await page.locator('[data-testid="security-side-endpoint"] [data-testid="security-section-signed_agents"]').count() === 1,
+    `${label}: what devices enforce is drawn apart from what the server enforces`);
+  check(rows.find((r) => r[0] === 'msa_readiness')?.[1] === 'info', `${label}: MSA readiness is information, never OK`);
+  check(/Nothing needs attention|failing|need attention|unknown/.test(await page.locator('[data-testid="security-headline"]').innerText().catch(() => '')), `${label}: a headline that counts what is not OK`);
+  if (vp === 'phone') await noSideScroll(page, `${label} security centre`);
+  page.off('request', onReq);
+  check(writes.length === 0, `${label}: the security centre writes nothing`, writes.join(', '));
+}
+
 async function guidedSetupUi(page, f, vp, label) {
   const writes = [];
   const onReq = (r) => { if (r.method() !== 'GET' && /\/api\/v1\/(setup|platform|tenants|admin|email|psa|ai|monitoring|users|businesses)\b/.test(r.url())) writes.push(`${r.method()} ${new URL(r.url()).pathname}`); };
@@ -4395,6 +4421,7 @@ async function coverage035(page, f, vp, label) {
   await automationGuideUi(page, f, vp, label);
   await guidedSetupUi(page, f, vp, label);
   await onboardingUi(page, f, vp, label);
+  await securityCentreUi(page, vp, label);
   await designShowcaseUi(page, f, vp, label);
   await emailSettings(page, f, vp, label);
   await scheduledReports(page, f, vp, label);

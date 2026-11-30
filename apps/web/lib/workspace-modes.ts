@@ -54,7 +54,7 @@ const L3_PAGES = [
   '/settings/monitoring', '/alerts/quality', '/backups',
   '/admin/unassigned', '/admin/deploy', '/endpoints/full-agent', '/endpoints/agent-migrations', '/mobile-devices',
   '/endpoints/managed-sessions', '/endpoints/remote-readiness',
-  '/settings/security/containment', '/audit', '/admin/security', '/admin/access', '/admin/sso',
+  '/security', '/settings/security/containment', '/audit', '/admin/security', '/admin/access', '/admin/sso',
   '/settings/security/features', '/settings/security/technician-access', '/settings/security/update-signing',
   '/reports/agent-coverage', '/reports/alert-frequency', '/reports/offline-time',
 ] as const;

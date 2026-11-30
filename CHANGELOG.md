@@ -5,6 +5,48 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.105.0] — 2026-11-30 · *Bastion*
+
+The server's protections on one page (UX P1-13; directive §21). Until now,
+answering "is this server protected?" meant visiting five pages: Server
+security for MFA, the signer and certificates; Containment for pauses and the
+audit chain; Full agent for signed-agent coverage; Update signing; and Remote
+readiness. Nothing on any of them said which protections the server applies
+and which a device applies to itself.
+
+### Added
+
+- **Security → Security centre** (`/security`, Platform Admins), two columns:
+  - **Enforced by this server:** sign-in protection (MFA, lockout), audit log
+    integrity and its export, containment pauses, the approval signer,
+    certificates and HTTPS.
+  - **Enforced on each device:** signed agent coverage, signed releases,
+    signed pauses the agent checks, Managed Secure Access readiness.
+  - The device side says that only devices running the signed agent enforce
+    anything, and coverage shows how many do.
+- **Display only, over five existing reads** (`/admin/security/posture`,
+  `/audit/integrity`, `/containment`, `/agent-signing/overview`,
+  `/msa/readiness`), with the same cache keys as their own pages. No new
+  route, no write. Each section links to the page that changes it.
+- **Rules (`lib/security-centre.ts`, pure):**
+  - A read that fails leaves only its own sections *Unknown*, never a pass.
+  - A check the server could not decide is *Unknown*.
+  - An accepted risk stays *Failing* or *Needs attention* and says it was
+    accepted.
+  - Managed Secure Access readiness is always *For information*; with grants
+    off it says nothing is enforced on any device.
+- **§104** in the security invariants, `unit-security-centre.mjs` (in CI),
+  and `securityCentreUi` in the browser suite. A row in
+  `docs/NAVIGATION_MIGRATION.md`; `/security` is in the L3 workspace.
+
+### Changed
+
+- `e2e-ui.mjs`'s onboarding check (0.104) uses a customer of its own, so
+  skip and resume are exercised, and no longer counts the recently-opened
+  write as the checklist's.
+
+---
+
 ## [0.104.0] — 2026-11-30 · *Harbor*
 
 A new customer now says what is left to do (UX P1-11; directive §19). Until

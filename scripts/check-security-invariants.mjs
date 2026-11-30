@@ -9231,6 +9231,23 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   console.log('\n§103 Onboarding checklist (0.104): facts only, scoped to one customer, writes only its own state');
 }
 
+// ── §104 (0.105): the security centre ────────────────────────────────────────
+//     UX P1-13 (directive §21). Display only: five existing reads, no route of
+//     its own, and nothing it shows is a pass unless the server decided one.
+{
+  const lib = read('apps/web/lib/security-centre.ts');
+  check('security-centre.ts is pure (no import, no clock, no fetch)', !/^import /m.test(lib) && !/Date\.now|new Date|fetch\(/.test(lib), 'apps/web/lib/security-centre.ts');
+  check('a failed or loading read is never OK', /if \('loading' in r\) return \{ state: 'checking'/.test(lib) && /if \('error' in r\) return \{ state: 'unknown'/.test(lib) && /if \(f\.status === 'unknown'\) return 'unknown';/.test(lib), 'notRead / findingState');
+  check('Managed Secure Access readiness is never OK', /id: 'msa_readiness'[\s\S]*?state: 'info',/.test(lib), 'msa_readiness');
+  const page = read('apps/web/app/(app)/security/page.tsx');
+  check('the security centre writes nothing and reads only as a Platform Admin',
+    !/useMutation|\.post\(|\.put\(|\.patch\(|\.delete\(/.test(page) && /enabled: on/.test(page) && /const on = !!isPlatformAdmin;/.test(page), 'app/(app)/security/page.tsx');
+  check('no API route is named for the security centre', !walk('apps/api/src').some((f) => /@Controller\('security-cent/.test(read(f))), 'apps/api/src');
+  check('suites: unit-security-centre in CI, securityCentreUi in the browser suite',
+    /unit-security-centre\.mjs/.test(read('.github/workflows/ci.yml')) && /async function securityCentreUi\(/.test(read('apps/web/scripts/e2e-ui.mjs')), 'ci.yml / e2e-ui.mjs');
+  console.log('\n§104 Security centre (0.105): five existing reads, unknown never OK, portal and device protections apart, no writes');
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);
