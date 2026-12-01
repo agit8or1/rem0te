@@ -25,7 +25,7 @@ export function CatalogFilterBar({ value, onChange, shown, total }: { value: Cat
     <div className="flex flex-wrap items-center gap-2" data-testid="catalog-filter">
       <Input aria-label="Search the catalog" placeholder="Search by name, package id, publisher or version" className="h-9 max-w-sm text-xs" value={value.q} onChange={(e) => onChange({ ...value, q: e.target.value })} data-testid="catalog-search" />
       <select aria-label="Scope" className={sel} value={value.scope} onChange={(e) => onChange({ ...value, scope: e.target.value as CatalogFilter['scope'] })} data-testid="catalog-scope">
-        <option value="">Global and customer</option><option value="global">Global only</option><option value="business">Customer only</option>
+        <option value="">Master catalog and customer</option><option value="global">Master catalog only</option><option value="business">Customer only</option>
       </select>
       <select aria-label="Where the hash came from" className={sel} value={value.hash} onChange={(e) => onChange({ ...value, hash: e.target.value as CatalogFilter['hash'] })} data-testid="catalog-hash">
         <option value="">Any hash source</option><option value="winget_pkgs">Hash from winget-pkgs</option><option value="admin_pasted">Hash pasted</option>
@@ -49,7 +49,7 @@ export function ScriptFilterBar({ value, onChange, shown, total }: { value: Scri
         <option value="">Any risk</option><option value="low">Low risk</option><option value="medium">Medium risk</option><option value="high">High risk</option>
       </select>
       <select aria-label="Scope" className={sel} value={value.scope} onChange={(e) => onChange({ ...value, scope: e.target.value as ScriptFilter['scope'] })} data-testid="script-scope">
-        <option value="">Global and customer</option><option value="global">Global only</option><option value="business">Customer only</option>
+        <option value="">Master catalog and customer</option><option value="global">Master catalog only</option><option value="business">Customer only</option>
       </select>
       <Count shown={shown} total={total} one="script" many="scripts" />
     </div>

@@ -109,7 +109,7 @@ export class ScriptRunService implements OnModuleInit, OnModuleDestroy {
     return actor.capabilities.includes(cap);
   }
   private platformReviewer(actor: ActorContext) { return actor.isPlatformAdmin || (actor.platformPermissions ?? []).includes(PLATFORM_PERM.APPROVALS_REVIEW); }
-  private libraryUser(actor: ActorContext) { return this.hasBusinessCap(actor, CAP.SCRIPTS_AUTHOR) || this.hasBusinessCap(actor, CAP.SCRIPTS_REVIEW); }
+  private libraryUser(actor: ActorContext) { return this.hasBusinessCap(actor, CAP.SCRIPTS_AUTHOR) || this.hasBusinessCap(actor, CAP.SCRIPTS_REVIEW) || this.hasBusinessCap(actor, CAP.SCRIPTS_ENABLE); }
 
   /** The version, if this person may see it in the library. Anything else is a 404, as there. */
   private async load(actor: ActorContext, versionId: string): Promise<VersionRow> {
@@ -118,16 +118,23 @@ export class ScriptRunService implements OnModuleInit, OnModuleDestroy {
       : null;
     const s = v?.script;
     const visible = !!s && (s.scope === 'GLOBAL'
-      ? this.platformReviewer(actor) || (this.libraryUser(actor) && v!.status === 'APPROVED')
+      ? this.platformReviewer(actor) || this.catalogEnabler(actor) || (this.libraryUser(actor) && v!.status === 'APPROVED')
       : actor.isPlatformAdmin || (s.customerId === actor.businessId && this.libraryUser(actor)));
     if (!v || !visible) throw new NotFoundException('Script version not found');
     return v;
   }
 
+  /**
+   * 0.111: enabling a script (proposing it to the signer's allowlist, or
+   * revoking it) is L3 and above only — the owner's rule of 2026-12-01.
+   * Reviewing it in the library no longer carries it. The library's access.ts holds the same rule (mayEnable).
+   */
   private mayPropose(actor: ActorContext, s: Script) {
-    if (s.scope === 'GLOBAL') return this.platformReviewer(actor);
-    return actor.isPlatformAdmin || (s.customerId === actor.businessId && this.hasBusinessCap(actor, CAP.SCRIPTS_REVIEW));
+    if (s.scope === 'GLOBAL') return this.catalogEnabler(actor);
+    return actor.isPlatformAdmin || (!!actor.businessId && s.customerId === actor.businessId && this.hasBusinessCap(actor, CAP.SCRIPTS_ENABLE));
   }
+  /** The same rule as the library's access.ts `catalogEnabler` (§108 checks they agree). */
+  private catalogEnabler(actor: ActorContext) { return actor.isPlatformAdmin || (actor.platformPermissions ?? []).includes(PLATFORM_PERM.SCRIPTS_ENABLE); }
 
   /** 0.40: is the signer's default policy (which governs its allowlist) in direct mode? Any failure is no. */
   private async allowlistDirect(): Promise<boolean> {
@@ -194,7 +201,7 @@ export class ScriptRunService implements OnModuleInit, OnModuleDestroy {
   async propose(actor: ActorContext, versionId: string, freshMethod?: string | null) {
     const v = await this.load(actor, versionId);
     const s = v.script;
-    if (!this.mayPropose(actor, s)) throw new ForbiddenException({ code: 'NOT_A_REVIEWER', message: s.scope === 'GLOBAL' ? 'Proposing a global script needs a Platform Admin or an independent reviewer.' : 'Proposing a script to the approval signer needs the Review scripts permission for this business.' });
+    if (!this.mayPropose(actor, s)) throw new ForbiddenException({ code: 'SCRIPTS_ENABLE_REQUIRED', message: s.scope === 'GLOBAL' ? 'Enabling a master catalog script needs a Platform Admin or the Enable master catalog scripts permission (L3 and above).' : 'Enabling a script needs the Enable scripts permission for this customer (L3 and above).' });
     if (v.status !== 'APPROVED' || !v.decidedById || !v.decidedAt || v.approvedSha256 !== v.contentSha256) throw new ConflictException({ code: 'NOT_APPROVED', message: 'Only a version approved in the library can be proposed to the approval signer.' });
     const all = await this.entries(v.id);
     if (all.some((e) => e.status === 'REVOKED')) throw new ConflictException({ code: 'SCRIPT_REVOKED', message: 'This version was removed from the approval signer\'s allowlist. Revocation is permanent: edit it into a new version and have that reviewed.' });
@@ -232,7 +239,7 @@ export class ScriptRunService implements OnModuleInit, OnModuleDestroy {
 
   async revoke(actor: ActorContext, versionId: string, raw: unknown) {
     const v = await this.load(actor, versionId);
-    if (!this.mayPropose(actor, v.script)) throw new ForbiddenException({ code: 'NOT_A_REVIEWER', message: 'Revoking needs the same permission as proposing.' });
+    if (!this.mayPropose(actor, v.script)) throw new ForbiddenException({ code: 'SCRIPTS_ENABLE_REQUIRED', message: 'Revoking needs the same permission as enabling (L3 and above).' });
     const d = RevokeDto.safeParse(raw);
     if (!d.success) throw bad(d.error);
     const live = (await this.entries(v.id)).find((e) => LIVE.includes(e.status));

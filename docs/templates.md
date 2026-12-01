@@ -39,7 +39,7 @@ you set that one by hand.
 | Alert escalation | Nothing to template: Rem0te notifies and can open a PSA ticket, and escalation belongs to the PSA |
 | Customer onboarding | The onboarding checklist on each customer's Overview |
 | Customer offboarding | Nothing to template: there is no customer offboarding flow yet |
-| Software deployment, approved scripts | No template yet; the script library ships empty on purpose |
+| Software deployment, approved scripts | No template. From 0.111 the master catalog ships a starter set of scripts, each in review until someone approves it and an L3 or above enables it ([Script library](script-library.md)) |
 | Reports | The ready-made reports, four of which can be sent on a schedule |
 | NOC wallboards | Nothing to template yet (a later phase) |
 | Security reporting | The Security centre |

@@ -31,8 +31,10 @@ interface Row {
   latest: { version: number; status: string; risk: string; createdAt: string };
   approved: { version: number; contentSha256: string } | null;
   inReview: number; versions: number; view: 'full' | 'approved_only';
+  /** 0.111: shipped by Rem0te in the master catalog's starter set. */
+  starter?: boolean;
 }
-interface ListData { scripts: Row[]; you: { canCreateBusiness: boolean; canCreateGlobal: boolean; businessId: string | null } }
+interface ListData { scripts: Row[]; you: { canCreateBusiness: boolean; canCreateGlobal: boolean; canEnableCatalog?: boolean; canEnableBusiness?: boolean; businessId: string | null } }
 
 export default function ScriptLibraryPage() {
   const { isPlatformAdmin } = usePermissions();
@@ -57,12 +59,22 @@ export default function ScriptLibraryPage() {
         {canCreate && !creating && <Button size="sm" onClick={() => setCreating(true)}><Plus className="h-4 w-4 mr-1" />New script</Button>}
       </PageHeader>
       <ScriptRunNotice />
+      {data && (
+        <p className="mb-4 text-xs text-muted-foreground max-w-3xl" data-testid="script-catalog-note">
+          The <strong className="text-foreground">master catalog</strong> holds scripts for every customer, including a starter set
+          Rem0te ships for review. Nothing in it runs until it is approved in review and then <strong className="text-foreground">enabled</strong>,
+          which only L3 technicians and above can do; the approval signer&apos;s approvers still decide it.{' '}
+          {data.you.canEnableCatalog || data.you.canEnableBusiness
+            ? 'You can enable scripts.'
+            : 'You cannot enable scripts; an L3 technician or above does.'}
+        </p>
+      )}
 
       {isPlatformAdmin && (
         <div className="mb-4 max-w-sm">
           <Label htmlFor="sl-biz" className="text-xs">Customer</Label>
           <select id="sl-biz" className={selectClass} value={picked} onChange={(e) => { setPicked(e.target.value); setCreating(false); }}>
-            <option value="">Every customer, and global scripts</option>
+            <option value="">Every customer, and the master catalog</option>
             {businesses.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
           </select>
         </div>
@@ -84,7 +96,8 @@ export default function ScriptLibraryPage() {
                 <div className="flex flex-wrap items-center gap-2">
                   <FileCode2 className="h-4 w-4 text-muted-foreground" />
                   <strong className="break-all">{s.name}</strong>
-                  <Badge variant="outline">{s.scope === 'global' ? 'Global' : s.businessName ?? 'Customer'}</Badge>
+                  <Badge variant="outline">{s.scope === 'global' ? 'Master catalog' : s.businessName ?? 'Customer'}</Badge>
+                  {s.starter && <Badge variant="secondary" data-testid="script-starter">Starter</Badge>}
                   <StatusBadge status={s.latest.status} />
                   <RiskBadge risk={s.latest.risk} />
                 </div>
@@ -92,7 +105,7 @@ export default function ScriptLibraryPage() {
                   Version {s.latest.version} · {formatDate(s.latest.createdAt)}
                   {s.approved ? ` · approved: version ${s.approved.version}` : ' · nothing approved yet'}
                   {s.inReview ? ` · ${s.inReview} in review` : ''}
-                  {s.view === 'approved_only' ? ' · read-only (approved global versions)' : ''}
+                  {s.view === 'approved_only' ? ' · read-only (approved master catalog versions)' : ''}
                 </p>
               </Link>
               ))}
@@ -131,7 +144,7 @@ function CreateScript({ you, businesses, onDone }: { you: ListData['you']; busin
                 <Label htmlFor="ns-scope" className="text-xs">Scope</Label>
                 <select id="ns-scope" className={selectClass} value={scope} onChange={(e) => setScope(e.target.value as 'business' | 'global')}>
                   <option value="business">One customer</option>
-                  <option value="global">Global (every customer)</option>
+                  <option value="global">Master catalog (every customer)</option>
                 </select>
               </div>
             )}

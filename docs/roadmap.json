@@ -796,6 +796,48 @@
       "note": "Roadmap phases 4 to 6."
     },
     {
+      "id": "sc.master-catalog",
+      "area": "scripting",
+      "title": "Master catalog with a starter set of scripts",
+      "docs": "docs/script-library.md",
+      "release": "0.111",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/unit-script-catalog.mjs",
+        "apps/api/scripts/e2e-script-library.mjs"
+      ],
+      "readiness": "none",
+      "note": "0.111: global scripts are the master catalog; the API adds six starter scripts (DNS flush, print queue, old temporary files, Group Policy refresh, clock resync, disk health) once each, as version 1 In review by 'Rem0te starter catalog', never approving, changing or enabling one. unit-script-catalog.mjs checks each against the library's rules and parses it with pwsh 7 in CI; e2e-script-library.mjs proves the seeding on a scratch database. Not one starter script has run on real Windows (Windows PowerShell 5.1), so readiness is none."
+    },
+    {
+      "id": "sc.enable-l3",
+      "area": "scripting",
+      "title": "Only L3 and above enable scripts (scripts:enable)",
+      "docs": "docs/script-library.md",
+      "release": "0.111",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/e2e-script-run.mjs",
+        "apps/api/scripts/unit-script-catalog.mjs",
+        "apps/api/scripts/unit-presets.mjs"
+      ],
+      "readiness": "none",
+      "note": "0.111, the owner's rule of 2026-12-01: proposing an approved version to the approval signer's allowlist, and revoking it, needs scripts:enable (a Business Owner; the L3 — Senior Technician preset; a Business User only if given it) or, for a master-catalog script, a Platform Admin or the platform permission of the same name. Reviewing no longer carries it. The signer's own approval rules are unchanged. e2e-script-run.mjs refuses a reviewer without it (SCRIPTS_ENABLE_REQUIRED); unit tests cover the presets and both copies of the rule. Not yet used in production."
+    },
+    {
+      "id": "sc.master-catalog-updates",
+      "area": "scripting",
+      "title": "Starter catalog updates reach existing installs",
+      "docs": "docs/script-library.md",
+      "scope": "future",
+      "scopeReason": "Deferred from 0.111: the starter set is added once per name and never changed, so a later release that improves a starter script does not reach an install that already has it. Shipping one as a new version in review needs its own design (who is its author, and what if the MSP edited it).",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none"
+    },
+    {
       "id": "au.schedules",
       "area": "automation",
       "title": "Automation schedules (recurring script runs and installs)",

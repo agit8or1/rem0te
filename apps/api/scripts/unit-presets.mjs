@@ -46,10 +46,21 @@ t('L3 adds advanced diagnostics and elevation / patches / higher-risk fixes by r
   assert.equal(p.diagnostics, 'advanced'); assert.equal(p.elevation, 'request'); assert.equal(p.patches, 'request');
   assert.equal(p.fixRequests, 'higher_risk'); assert.equal(p.standardWorkstationsOnly, false); assert.equal(p.remoteControl, 'request');
 });
-t('every tier: unattended, clipboard, file transfer, scripts, fleet, approval, credential, enrollment off', () => {
+t('0.111: only L3 enables scripts (scripts:enable), and enabling runs nothing', () => {
+  assert.equal(tier('L3').scripts, 'enable');
+  assert.deepEqual(P.presetCapabilities(tier('L3')).sort(), ['computers:event_logs', 'computers:view', 'monitoring:alerts', 'scripts:enable', 'support:requests']);
+  for (const k of ['L1', 'L2']) assert.ok(!P.presetCapabilities(tier(k)).includes('scripts:enable'), k);
+  // Enabling never brings the right to request a run, to write or to review a script.
+  for (const c of ['actions:request', 'scripts:author', 'scripts:review']) assert.ok(!P.presetCapabilities(tier('L3')).includes(c), c);
+  // Turning it on for a tier is a widening, so it goes to independent review.
+  assert.deepEqual(P.presetWidening(tier('L2'), { ...tier('L2'), scripts: 'enable' }), ['scripts: off → enable']);
+  assert.equal(P.PresetPolicy.safeParse({ ...tier('L3'), scripts: 'run' }).success, false);
+});
+t('every tier: unattended, clipboard, file transfer, fleet, approval, credential, enrollment off (scripts off below L3)', () => {
   for (const k of ['L1', 'L2', 'L3']) {
     const p = tier(k);
-    for (const f of ['unattended', 'clipboard', 'fileTransfer', 'scripts', 'fleetExecution', 'fixApproval', 'credentialReveal', 'enrollment']) assert.equal(p[f], 'off', `${k}.${f}`);
+    for (const f of ['unattended', 'clipboard', 'fileTransfer', 'fleetExecution', 'fixApproval', 'credentialReveal', 'enrollment']) assert.equal(p[f], 'off', `${k}.${f}`);
+    if (k !== 'L3') assert.equal(p.scripts, 'off', `${k}.scripts`);
   }
 });
 t('no preset — nor any valid policy — yields a launch, credential or admin capability', () => {

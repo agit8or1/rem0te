@@ -44,6 +44,50 @@ stream.
 4. **The content** — exactly the bytes the hash is of.
 5. **Approve** — offered only to someone who did not write the content, and it asks for a fresh sign-in.
 
+## The master catalog and enabling (0.111)
+
+Global scripts are now called the **master catalog**: scripts written once for every customer. Rem0te ships a
+**starter set** in it, so a new install's library isn't empty:
+
+| Script | Risk | What it does |
+|---|---|---|
+| Flush the DNS resolver cache | low | `Clear-DnsClientCache`, then counts what is left |
+| Clear a stuck print queue | medium | Stops the Print Spooler, deletes the job files in the spool folder, starts it again |
+| Clear old temporary files | medium | Deletes files older than *Days* (1–365) from the Windows and profile temporary folders; never follows a junction or link |
+| Refresh Group Policy for the computer | low | `gpupdate /target:computer /force /wait:120`; never logs anyone off or restarts |
+| Resynchronise the clock | low | `w32tm /resync`, then `w32tm /query /status` |
+| Report disk health | low | Read-only: each physical disk's health and each lettered volume's free space |
+
+None of them downloads anything, restarts the computer or touches security software. **Not one has run on a real
+Windows computer**: each passes the library's own rules and parses under PowerShell 7 in CI
+(`unit-script-catalog.mjs`), which is not Windows PowerShell 5.1.
+
+**Nothing in the master catalog runs because Rem0te shipped it.** The API adds each starter script once, when no
+master-catalog script has its name, as version 1 **In review**, written by *Rem0te starter catalog* (not a person).
+It never changes, re-adds, approves or enables one. From there it is an ordinary script:
+
+1. A Platform Admin or an independent reviewer reads it and approves or rejects it (*Review*).
+2. Someone at **L3 or above** enables it: **Enable: propose to the approval signer** on the version's Run panel.
+3. The approval signer's own approvers decide its allowlist entry, as for any script (two passkeys, or direct mode).
+
+### Only L3 and above enable a script
+
+Enabling is proposing an approved version to the signer's allowlist, and revoking it. From 0.111 it has its own
+permission, **Enable scripts** (`scripts:enable`), at the owner's request ("only L3 techs and above should be able to
+enable scripts for use"). Reviewing a script no longer carries it:
+
+- **A customer's script.** The business capability `scripts:enable`. A Business Owner holds it. A Business User
+  holds it only if given it; it is not a default. Of the technician presets only **L3 — Senior Technician**
+  produces it (`scripts: enable`), on an assignment covering the whole customer. Turning it on for another tier is
+  a widening, so it goes to independent review. 0110 gives it to the shipped L3 preset only if that preset's
+  scripts setting is still the shipped *off*. A preset an admin changed keeps their choice.
+- **A master-catalog script.** The platform permission **Enable master catalog scripts** (`scripts:enable`), set by
+  a Platform Admin on *Administration → Technicians*, or a Platform Admin. It is a platform permission because an
+  enabled global script can run for every customer.
+
+The signer's rules are unchanged (§39): enabling decides nothing on the signer, and a run is still a signed plan
+the agent verifies.
+
 ## Where a version stands (0.95)
 
 A version's card shows four steps: **Written**, **Reviewed** (someone other
@@ -73,8 +117,9 @@ second path. The portal holds no key the agent accepts.
 
 1. **Library review.** An author writes a version; someone else with the review permission approves it with a fresh
    sign-in, over the hash they saw.
-2. **Proposal to the signer's allowlist.** A reviewer (for a global script, a Platform Admin or independent reviewer)
-   chooses **Propose to the approval signer**. The portal sends the signer the content, its declared parameters, its
+2. **Proposal to the signer's allowlist (enabling).** Someone with **Enable scripts** (L3 and above; for a
+   master-catalog script, a Platform Admin or the platform permission, 0.111) chooses **Enable: propose to the
+   approval signer**. The portal sends the signer the content, its declared parameters, its
    contributors and who reviewed it. The signer **hashes the content itself** and refuses the proposal if it isn't
    the SHA-256 the portal named.
 3. **Allowlist approval, on the signer.** Two different people on the approval roster open the signer's page for the
@@ -262,16 +307,17 @@ for 90 days. Write scripts that print what the technician needs, not everything 
 
 | | Customer script | Global script |
 |---|---|---|
-| **See** | `scripts:author` or `scripts:review` in that customer, a Business Owner, a Platform Admin | Platform Admins and independent reviewers (`approvals:review`) see every version; a customer's authors and reviewers see approved versions only |
+| **See** | `scripts:author`, `scripts:review` or `scripts:enable` in that customer, a Business Owner, a Platform Admin | Platform Admins, independent reviewers (`approvals:review`) and catalog enablers (platform `scripts:enable`) see every version; a customer's authors, reviewers and enablers see approved versions only |
 | **Write, edit, submit, withdraw** | `scripts:author` (a Business Owner holds it) | A Platform Admin |
 | **Approve, reject** | `scripts:review`, and not a contributor (0.40: may be, when the signer's default policy is direct) | A Platform Admin or an independent reviewer, not a contributor (likewise) |
-| **Propose to the signer, revoke** | `scripts:review` | A Platform Admin or an independent reviewer |
+| **Enable (propose to the signer), revoke** | `scripts:enable` (0.111: L3 and above; a Business Owner holds it) | A Platform Admin, or the platform permission `scripts:enable` (0.111) |
 | **Request a run** | Library visibility **and** `actions:request` (higher risk) on every device named, of that customer | Library visibility and `actions:request` on every device named, of one customer |
 | **Add to the allowlist, approve a run** | Two people on the approval signer's roster for that customer, not the proposer or requester, not a contributor. 0.40 direct mode: nobody — the proposal (signer's `default` direct) or the request (the customer direct) is the decision, after a fresh sign-in | Two roster approvers for every customer (`*`); likewise |
 
 A technician working in a customer through an assignment needs the capability on a grant that covers the **whole
 customer**. A grant for named devices doesn't confer library rights, because a script isn't scoped to a device.
-A preset-backed grant takes its capabilities from the preset, and no preset grants library rights.
+A preset-backed grant takes its capabilities from the preset. The only library right a preset grants is
+`scripts:enable`, and only L3 — Senior Technician's (0.111).
 
 ## Parameters
 
@@ -325,7 +371,8 @@ The signer doesn't run its own static checks; its approvers read the content on 
 | Where | Code | Meaning |
 |---|---|---|
 | Portal | `NOT_APPROVED` | The version isn't approved in the library |
-| Portal | `NOT_A_REVIEWER` | Proposing or revoking needs the review permission (global: Platform Admin or independent reviewer) |
+| Portal | `NOT_A_REVIEWER` | Reviewing needs the review permission (global: Platform Admin or independent reviewer) |
+| Portal | `SCRIPTS_ENABLE_REQUIRED` | Enabling (proposing) or revoking needs Enable scripts, L3 and above (master catalog: Platform Admin or the platform permission) (0.111) |
 | Portal | `SCRIPT_NOT_ALLOWLISTED` | The version has no ACTIVE entry on the signer's allowlist |
 | Portal | `SCRIPT_REVOKED` | The version's content was revoked; propose a new version |
 | Portal | `PARAMS_NOT_ALLOWED` | The arguments don't fit the declared parameters, or the timeout isn't on the list |

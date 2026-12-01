@@ -35,6 +35,7 @@ export const CAP = {
   MONITORING_CONFIGURE: 'monitoring:configure',
   SCRIPTS_AUTHOR: 'scripts:author',
   SCRIPTS_REVIEW: 'scripts:review',
+  SCRIPTS_ENABLE: 'scripts:enable',
   // 0.80: read mobile devices from an MDM provider (off for a Business User by default).
   MOBILE_VIEW: 'mobile:view',
   // 0.86: lock a mobile device, start or stop lost mode (off for a Business User by default).

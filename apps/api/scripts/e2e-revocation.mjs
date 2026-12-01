@@ -206,9 +206,9 @@ async function all() {
   const bea = await mkUser('bea-birch-reviewer'), bob = await mkUser('bob-birch-owner');
   const olivia = await mkUser('olivia-approver', { platformPermissions: ['technicians:manage'] }), quinn = await mkUser('quinn-approver', { platformPermissions: ['technicians:manage'] });
   await member(abe, acme, roleUser, ['computers:view', 'scripts:author']);
-  await member(rae, acme, roleUser, ['computers:view', 'scripts:review']);
+  await member(rae, acme, roleUser, ['computers:view', 'scripts:review', 'scripts:enable']); // 0.111: L3 and above enable
   await member(owen, acme, roleOwner);
-  await member(bea, birch, roleUser, ['computers:view', 'scripts:review', 'scripts:author', 'actions:request']);
+  await member(bea, birch, roleUser, ['computers:view', 'scripts:review', 'scripts:author', 'scripts:enable', 'actions:request']);
   await member(bob, birch, roleOwner);
   await prisma.technicianAssignment.create({ data: { tenantId: tenant.id, customerId: acme.id, userId: sam.id, capabilities: ['computers:view', 'actions:request', 'scripts:author'] } });
   const mkEp = async (biz, hostname) => {
