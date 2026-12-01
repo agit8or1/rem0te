@@ -93,6 +93,16 @@ and every run is a signed plan the agent verifies.
   script will not reach an install that already has it
   (`sc.master-catalog-updates`).
 
+### Security (development only)
+
+- minimatch GHSA-hqmv-qgp3-jx75 (memory exhaustion through the global pattern
+  cache, 11.0.3–11.0.7), raised the day this release was cut. The 11.0.3 copy
+  came through `@typescript-eslint` at lint time. `pnpm-workspace.yaml`'s
+  existing override now floors the 10/11 line at 11.0.8, which resolves to
+  11.0.9. No production install carries minimatch
+  (`pnpm why minimatch -r --prod` is empty), so the target's npm tree does
+  not move.
+
 ### Rule change
 
 §23 now lets the library import `./starter-catalog`, a file with no imports,
