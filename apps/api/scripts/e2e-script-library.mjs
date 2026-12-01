@@ -219,7 +219,7 @@ async function all() {
   check(v1.staticChecks?.findings?.some((f) => f.rule === 'invoke_expression' && f.line === 4 && f.severity === 'danger') && /not thereby safe/.test(v1.staticChecks.disclaimer), 'Invoke-Expression is flagged on line 4, with the disclaimer that no findings is not safe', JSON.stringify(v1.staticChecks));
   check(v1.execution?.available === false && v1.you.canSubmit === false && v1.you.canReview === false, 'not runnable; the reviewer cannot submit, and nothing is in review yet');
   const keysOf = (o) => (o && typeof o === 'object' ? Object.entries(o).flatMap(([k, x]) => [k, ...keysOf(x)]) : []);
-  check(!keysOf(r.body).some((k) => /^(run|runs|execute|exec|dispatch|endpoints?|endpointIds|targets|schedule)$/i.test(k)) && Object.keys(v1.you).every((k) => /^(canSubmit|canWithdraw|canReview|selfReview|cannotReviewBecause|canEdit)$/.test(k)), 'the response offers nothing to run: no run, target or endpoint field, and only review permissions', keysOf(r.body).join(','));
+  check(!keysOf(r.body).some((k) => /^(run|runs|execute|exec|dispatch|endpoints?|endpointIds|targets|schedule)$/i.test(k)) && Object.keys(v1.you).every((k) => /^(canSubmit|canWithdraw|canReview|selfReview|cannotReviewBecause|canEdit|canEnable)$/.test(k)), 'the response offers nothing to run: no run, target or endpoint field, and only review permissions (and, 0.111, whether you may enable, which is the Run panel\'s)', keysOf(r.body).join(','));
 
   section('Submit and withdraw: the author only');
   r = await req('POST', `/scripts/${sA}/versions/1/review`, { s: await stepUp(S.rae), body: { decision: 'approve', expectedSha256: sha(SPOOLER), note: 'early' } });
@@ -372,6 +372,43 @@ async function all() {
   check(r.status === 200 && r.data.contributors === undefined, 'an Acme author can read the approved global version, without the contributor list', msg(r));
   r = await req('GET', `/scripts/${sG}/versions/1`, { s: S.vic });
   check(r.status === 404, 'but not someone without library rights');
+
+  section('The master catalog\'s starter set (0.111): seeded in review, never approved or enabled by Rem0te');
+  {
+    const { createRequire } = await import('node:module');
+    const cat = createRequire(import.meta.url)(path.join(dist, 'script-library', 'starter-catalog.js'));
+    const names = cat.STARTER_SCRIPTS.map((x) => x.name);
+    let rows = [];
+    for (let i = 0; i < 40; i++) {
+      rows = await prisma.script.findMany({ where: { scope: 'GLOBAL', name: { in: names } }, include: { versions: true } });
+      if (rows.length === names.length) break;
+      await new Promise((res) => setTimeout(res, 250));
+    }
+    check(rows.length === names.length, `every starter script is in the master catalog once (${rows.length}/${names.length})`);
+    const ours = rows.filter((x) => x.createdById === cat.STARTER_AUTHOR_ID);
+    // On a database that already reviewed them (a second run), a starter's version 1 may be decided;
+    // it is never approved by the starter author, and never created twice.
+    check(ours.every((x) => x.versions.length >= 1 && x.versions.find((v) => v.version === 1)?.authorId === cat.STARTER_AUTHOR_ID && x.versions.every((v) => v.decidedById !== cat.STARTER_AUTHOR_ID)),
+      'each starter version 1 is written by the starter catalog, which decides nothing');
+    const fresh1 = ours.filter((x) => x.versions.length === 1 && x.versions[0].status === 'IN_REVIEW');
+    check(fresh1.every((x) => x.versions[0].contributorIds.length === 1 && x.versions[0].contributorIds[0] === cat.STARTER_AUTHOR_ID && x.versions[0].submittedAt), 'an undecided starter is In review, with the starter catalog its only contributor');
+    check((await prisma.scriptAllowlistEntry.count({ where: { scriptVersionId: { in: ours.flatMap((x) => x.versions.map((v) => v.id)) }, proposedById: cat.STARTER_AUTHOR_ID } })) === 0, 'Rem0te enables nothing: no allowlist entry is proposed by the starter catalog');
+    let r = await req('GET', '/scripts', { s: S.admin1 });
+    const starterRows = (r.data?.scripts ?? []).filter((x) => x.starter);
+    check(r.status === 200 && starterRows.length === ours.length && starterRows.every((x) => x.scope === 'global'), 'a Platform Admin sees them in the library, marked Starter', msg(r));
+    if (fresh1.length) {
+      r = await req('GET', '/scripts', { s: S.abe });
+      const seen = new Set((r.data?.scripts ?? []).map((x) => x.id));
+      check(r.status === 200 && fresh1.every((x) => !seen.has(x.id)), 'a customer\'s author does not see a starter script before it is approved', msg(r));
+      r = await req('GET', `/scripts/${fresh1[0].id}/versions/1`, { s: S.rita });
+      check(r.status === 200 && r.data.author?.name === cat.STARTER_AUTHOR_NAME && r.data.you.canReview === true, 'an independent reviewer may review it; the author is named "Rem0te starter catalog"', msg(r));
+      check(r.data?.you?.canEnable === false, 'and reviewing is not enabling: the reviewer may not enable it (0.111)', msg(r));
+      r = await req('GET', `/scripts/${fresh1[0].id}/versions/1`, { s: S.admin1 });
+      check(r.status === 200 && r.data.you.canEnable === true, 'a Platform Admin may enable a master-catalog script', msg(r));
+    }
+    const audits = await prisma.activityLog.count({ where: { action: 'SCRIPT_CREATED', resourceId: { in: ours.map((x) => x.id) }, actorId: null } });
+    check(audits === ours.length, 'each starter script was audited when it was added, with no actor', `${audits}/${ours.length}`);
+  }
 
   section('No way to run anything');
   for (const [m, p] of [['POST', `/scripts/${sA}/versions/1/run`], ['POST', `/scripts/${sA}/run`], ['POST', `/scripts/${sA}/versions/1/execute`], ['POST', `/scripts/${sA}/versions/1/dispatch`], ['POST', `/endpoints/${ep.id}/scripts`], ['POST', `/scripts/${sA}/versions/1/approve`]]) {

@@ -917,7 +917,7 @@ check(
   const code = (s) => s.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
   // 0.34: the pure parameter/hash rules live in actions/script-run (zod and
   // node:crypto only, also loaded by the signer); the library takes them from there.
-  const ALLOWED = /^(node:crypto|zod|express|@nestjs\/common|@prisma\/client|\.\/(definition|static-checks|access|script-library\.(service|controller))|\.\.\/(prisma\/prisma\.service|audit\/audit\.(service|module)|rbac\/(access-control\.service|capabilities|platform-permissions)|security-controls\/review|common\/guards\/jwt-auth\.guard|common\/decorators\/actor\.decorator|common\/throttling|auth\/step-up\.service|actions\/script-run|actions\/approval-mode))$/;
+  const ALLOWED = /^(node:crypto|zod|express|@nestjs\/common|@prisma\/client|\.\/(definition|static-checks|access|starter-catalog|script-library\.(service|controller))|\.\.\/(prisma\/prisma\.service|audit\/audit\.(service|module)|rbac\/(access-control\.service|capabilities|platform-permissions)|security-controls\/review|common\/guards\/jwt-auth\.guard|common\/decorators\/actor\.decorator|common\/throttling|auth\/step-up\.service|actions\/script-run|actions\/approval-mode))$/;
   const importsOf = (s) => [...s.matchAll(/^\s*(?:import|export)\b[^;]*?\bfrom\s*['"]([^'"]+)['"]|\b(?:require|import)\(\s*['"]([^'"]+)['"]/gm)].map((m) => m[1] ?? m[2]);
   const badImports = files.flatMap((f) => importsOf(src[f]).filter((i) => !ALLOWED.test(i)).map((i) => `${f} imports ${i}`));
   const touches = files.flatMap((f) => [...code(src[f]).matchAll(/\b(actionJob|actionTarget|ActionsService|SignerClient|createPlan|endpointCommand|diagnosticRun|rustdeskNode|EnrollmentService|DiagnosticsCatalogService|PatchingService|heartbeat|forHeartbeat|envelope)\b|\.endpoint\./gi)].map((m) => `${f}: ${m[0]}`));
@@ -9333,6 +9333,54 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     /onCloseAutoFocus=\{\(e\) => \{\s*const el = returnFocusTo\?\.current;\s*if \(el && el\.isConnected\) \{ e\.preventDefault\(\); el\.focus\(\); \}/.test(pal) && /returnFocusTo=\{returnTo\}/.test(bar), 'command-palette.tsx / top-bar.tsx');
   check('no element takes a positive tabindex', ![...walk('apps/web/app'), ...walk('apps/web/components')].some((f) => /tabIndex=\{[1-9]|tabIndex="[1-9]|tabindex="[1-9]/.test(read(f))), 'apps/web');
   console.log('\n§107 Keyboard, focus and width (0.110): walked by the browser suite, search and popups give focus back');
+}
+
+// ── §108 (0.111): the master catalog, and who enables a script ──────────────
+//     The owner's rule of 2026-12-01: only L3 technicians and above enable
+//     scripts for use. Enabling is proposing an approved version to the
+//     approval signer's allowlist (or revoking it); the signer's own approvers
+//     still decide it, and §39 is unchanged. Rem0te ships a starter set in
+//     the master catalog, in review, and approves or enables none of it.
+{
+  const code = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const cat = read('apps/api/src/script-library/starter-catalog.ts');
+  check('the starter catalog is pure data: no import, clock, database or process',
+    !/^\s*import\b|require\(/m.test(code(cat)) && !/Date\.now|new Date|prisma|fetch\(|child_process/.test(code(cat)) && /export const STARTER_AUTHOR_ID = 'rem0te-starter-catalog';/.test(cat), 'starter-catalog.ts');
+  check('no starter script downloads, restarts, touches Defender or the execution policy, or reads a credential',
+    !/Invoke-WebRequest|Invoke-RestMethod|DownloadString|Net\.WebClient|Restart-Computer|Stop-Computer|shutdown\.exe|MpPreference|WinDefend|Set-ExecutionPolicy|Get-Credential|Invoke-Expression/i.test(cat), 'starter-catalog.ts');
+  const lib = code(read('apps/api/src/script-library/script-library.service.ts'));
+  const seed = (lib.match(/async seedStarterCatalog\(\)[\s\S]*?\n  \}\n/) ?? [''])[0];
+  check('seeding only adds: a missing global name, written as a draft and moved to In review, audited, never approved or changed',
+    /findFirst\(\{ where: \{ scope: 'GLOBAL', name: st\.name \}/.test(seed) && /data: \{ status: 'IN_REVIEW', submittedAt: new Date\(\) \}/.test(seed)
+    && !/APPROVED|decidedById|approvedSha256|\.script\.update|deleteMany|\.delete\(/.test(seed) && /authorId: STARTER_AUTHOR_ID, contributorIds: \[STARTER_AUTHOR_ID\]/.test(seed)
+    && /action: 'SCRIPT_CREATED'/.test(seed) && /onModuleInit\(\) \{[\s\S]*?this\.seedStarterCatalog\(\)/.test(lib), 'ScriptLibraryService.seedStarterCatalog');
+  const acc = code(read('apps/api/src/script-library/access.ts'));
+  const run = code(read('apps/api/src/script-run/script-run.service.ts'));
+  const runMay = (run.match(/private mayPropose\(actor: ActorContext, s: Script\) \{[\s\S]*?\n  \}/) ?? [''])[0];
+  check('enabling is L3 and above, the same rule in the library and in script-run, and reviewing alone never enables',
+    /export function catalogEnabler\(actor: ActorContext\): boolean \{\s*return actor\.isPlatformAdmin \|\| \(actor\.platformPermissions \?\? \[\]\)\.includes\(PLATFORM_PERM\.SCRIPTS_ENABLE\);/.test(acc)
+    && /if \(s\.scope === 'GLOBAL'\) return catalogEnabler\(actor\);\s*return actor\.isPlatformAdmin \|\| \(!!actor\.businessId && s\.customerId === actor\.businessId && hasBusinessCap\(actor, CAP\.SCRIPTS_ENABLE\)\);/.test(acc)
+    && /if \(s\.scope === 'GLOBAL'\) return this\.catalogEnabler\(actor\);\s*return actor\.isPlatformAdmin \|\| \(!!actor\.businessId && s\.customerId === actor\.businessId && this\.hasBusinessCap\(actor, CAP\.SCRIPTS_ENABLE\)\);/.test(runMay)
+    && /private catalogEnabler\(actor: ActorContext\) \{ return actor\.isPlatformAdmin \|\| \(actor\.platformPermissions \?\? \[\]\)\.includes\(PLATFORM_PERM\.SCRIPTS_ENABLE\); \}/.test(run)
+    && !/SCRIPTS_REVIEW|platformReviewer|APPROVALS_REVIEW/.test(runMay), 'access.ts mayEnable / script-run mayPropose');
+  check('propose and revoke both refuse without it (SCRIPTS_ENABLE_REQUIRED)',
+    (run.match(/if \(!this\.mayPropose\(actor, (?:s|v\.script)\)\) throw new ForbiddenException\(\{ code: 'SCRIPTS_ENABLE_REQUIRED'/g) ?? []).length === 2, 'script-run.service.ts');
+  const caps = read('apps/api/src/rbac/capabilities.ts');
+  const defaults = (caps.match(/export const DEFAULT_BUSINESS_USER_CAPABILITIES: Capability\[\] = \[[\s\S]*?\];/) ?? [''])[0];
+  check('scripts:enable is a business capability no Business User holds by default, and a platform permission for the master catalog',
+    /SCRIPTS_ENABLE: 'scripts:enable',/.test(caps) && !/SCRIPTS_ENABLE/.test(defaults) && /SCRIPTS_ENABLE: 'scripts:enable',/.test(read('apps/api/src/rbac/platform-permissions.ts')), 'capabilities.ts / platform-permissions.ts');
+  const pre = read('apps/api/src/security-controls/presets.ts');
+  const derive = (pre.match(/export function presetCapabilities[\s\S]*?\n\}/) ?? [''])[0];
+  check('of the presets only L3 enables, through scripts: "enable", and turning it on is a widening',
+    /scripts: z\.enum\(\['off', 'enable'\]\),/.test(pre) && /if \(p\.scripts === 'enable'\) caps\.push\(CAP\.SCRIPTS_ENABLE\);/.test(derive) && (derive.match(/SCRIPTS_ENABLE/g) ?? []).length === 1
+    && /scripts: \{ off: 0, enable: 1 \},/.test(pre) && /const L1: PresetPolicy = \{[\s\S]*?scripts: 'off',[\s\S]*?\};/.test(pre) && /const L3: PresetPolicy = \{[\s\S]*?scripts: 'enable',\s*\};/.test(pre), 'presets.ts');
+  const mig = read('apps/api/prisma/migrations/0110_script_master_catalog/migration.sql');
+  check('0110 moves only the shipped L3 preset, and only while it still says "off"',
+    /WHERE "key" = 'l3-senior' AND "builtIn" = true AND "policy" ->> 'scripts' = 'off';/.test(mig) && (code(mig.replace(/--.*$/gm, '')).match(/\bUPDATE\b/g) ?? []).length === 1 && !/DELETE|INSERT|DROP|ALTER/i.test(mig.replace(/--.*$/gm, '')), '0110_script_master_catalog');
+  check('suites: unit-script-catalog in CI; the starter set and the enable rule in e2e-script-library and e2e-script-run',
+    /unit-script-catalog\.mjs/.test(read('.github/workflows/ci.yml')) && /section\('The master catalog\\'s starter set/.test(read('apps/api/scripts/e2e-script-library.mjs'))
+    && /'Rex \(Review scripts, no Enable scripts\) cannot enable → 403 SCRIPTS_ENABLE_REQUIRED'/.test(read('apps/api/scripts/e2e-script-run.mjs')), 'ci.yml / e2e suites');
+  console.log('\n§108 The master catalog (0.111): a starter set in review, enabled only by L3 and above, the signer still deciding');
 }
 
 if (failures.length > 0) {

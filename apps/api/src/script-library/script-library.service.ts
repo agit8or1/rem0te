@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, type OnModuleInit } from '@nestjs/common';
 import { Prisma, type ActivityAction, type Script, type ScriptVersion } from '@prisma/client';
 import { z } from 'zod';
 import { PrismaService } from '../prisma/prisma.service';
@@ -9,7 +9,8 @@ import { assertFresh } from '../security-controls/review';
 import { ApprovalModeProbe } from '../actions/approval-mode';
 import { VersionFields, contentProblem, contributorsOf, hashVersion, lineDiff, type ParameterDecl } from './definition';
 import { staticCheck } from './static-checks';
-import { anyRight, hasBusinessCap, libraryWhere, listScope, platformReviewer, viewOf, type ScriptView } from './access';
+import { anyRight, catalogEnabler, hasBusinessCap, libraryWhere, listScope, mayEnable, platformReviewer, viewOf, type ScriptView } from './access';
+import { STARTER_AUTHOR_ID, STARTER_AUTHOR_NAME, STARTER_SCRIPTS } from './starter-catalog';
 
 /**
  * The script library (docs/script-library.md): scripts, immutable versions
@@ -51,13 +52,60 @@ function bad(e: z.ZodError) {
 }
 
 @Injectable()
-export class ScriptLibraryService {
+export class ScriptLibraryService implements OnModuleInit {
+  private readonly log = new Logger('ScriptLibrary');
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly acl: AccessControlService,
     private readonly approvalMode: ApprovalModeProbe,
   ) {}
+
+  onModuleInit() {
+    // Never blocks start-up, and a failure only means no starter scripts yet.
+    void this.seedStarterCatalog().catch((e) => this.log.warn(`starter catalog not seeded: ${(e as Error).message}`));
+  }
+
+  /**
+   * 0.111: the master catalog's starter set (starter-catalog.ts). Each script
+   * is created only when no global script has its name, as version 1 written
+   * as a draft and moved to In review (0035's trigger allows nothing else),
+   * by the starter catalog, so any reviewer may decide it. Nothing is ever
+   * changed, approved or enabled here. Returns how many were added.
+   */
+  async seedStarterCatalog(): Promise<number> {
+    let added = 0;
+    for (const st of STARTER_SCRIPTS) {
+      if (await this.prisma.script.findFirst({ where: { scope: 'GLOBAL', name: st.name }, select: { id: true } })) continue;
+      const d = VersionFields.parse({ description: st.description, risk: st.risk, parameters: st.parameters, content: st.content });
+      if (contentProblem(d.content)) throw new Error(`starter script "${st.name}" is not valid content`);
+      const h = hashVersion(d);
+      try {
+        await this.prisma.$transaction(async (tx) => {
+          const s = await tx.script.create({ data: { scope: 'GLOBAL', customerId: null, tenantId: null, name: st.name, createdById: STARTER_AUTHOR_ID } });
+          const v = await tx.scriptVersion.create({
+            data: {
+              scriptId: s.id, version: 1, description: d.description, language: d.language, targetOs: d.targetOs, risk: d.risk,
+              parameters: d.parameters as unknown as Prisma.InputJsonValue, content: d.content, ...h, authorId: STARTER_AUTHOR_ID, contributorIds: [STARTER_AUTHOR_ID],
+            },
+          });
+          const r = await tx.scriptVersion.updateMany({ where: { id: v.id, status: 'DRAFT' }, data: { status: 'IN_REVIEW', submittedAt: new Date() } });
+          if (r.count !== 1) throw new Error('starter version did not move to review');
+          const meta = { ...this.versionMeta(s, v), starter: true };
+          await tx.activityLog.create({ data: this.audit.entry({ action: 'SCRIPT_CREATED', resource: 'script', resourceId: s.id, meta }) });
+          await tx.activityLog.create({ data: this.audit.entry({ action: 'SCRIPT_VERSION_SUBMITTED', resource: 'script_version', resourceId: v.id, meta }) });
+        });
+        added++;
+      } catch (e) {
+        // Another instance seeded it first (the global-name index): fine.
+        if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') continue;
+        throw e;
+      }
+    }
+    if (added) this.log.log(`added ${added} starter script(s) to the master catalog, each in review`);
+    return added;
+  }
 
   // ── Who may do what ────────────────────────────────────────────────────────
 
@@ -112,13 +160,16 @@ export class ScriptLibraryService {
     const want = [...new Set(ids.filter((x): x is string => !!x))];
     if (!want.length) return new Map<string, { id: string; name: string }>();
     const rows = await this.prisma.user.findMany({ where: { id: { in: want } }, select: { id: true, email: true, firstName: true, lastName: true } });
-    return new Map(rows.map((u) => [u.id, { id: u.id, name: [u.firstName, u.lastName].filter(Boolean).join(' ') || u.email }]));
+    const out = new Map(rows.map((u) => [u.id, { id: u.id, name: [u.firstName, u.lastName].filter(Boolean).join(' ') || u.email }]));
+    // 0.111: the starter catalog is not a person, and never a user id.
+    if (want.includes(STARTER_AUTHOR_ID)) out.set(STARTER_AUTHOR_ID, { id: STARTER_AUTHOR_ID, name: STARTER_AUTHOR_NAME });
+    return out;
   }
 
   // ── Reading ────────────────────────────────────────────────────────────────
 
   async list(actor: ActorContext, businessId?: string) {
-    if (!this.anyRight(actor)) throw new ForbiddenException({ code: 'NOT_ALLOWED', message: 'The script library needs the Write scripts or Review scripts permission.' });
+    if (!this.anyRight(actor)) throw new ForbiddenException({ code: 'NOT_ALLOWED', message: 'The script library needs the Write scripts, Review scripts or Enable scripts permission.' });
     const scope = listScope(actor, businessId);
     if (!actor.isPlatformAdmin && businessId && businessId !== actor.businessId) throw new ForbiddenException('You do not have access to that customer');
     const where: Prisma.ScriptWhereInput = libraryWhere(actor, scope);
@@ -140,6 +191,7 @@ export class ScriptLibraryService {
         inReview: versions.filter((v) => v.status === 'IN_REVIEW').length,
         versions: versions.length,
         view,
+        starter: s.createdById === STARTER_AUTHOR_ID,
       });
     }
     return {
@@ -147,6 +199,9 @@ export class ScriptLibraryService {
       you: {
         canCreateBusiness: !!scope && (actor.isPlatformAdmin || this.hasBusinessCap(actor, CAP.SCRIPTS_AUTHOR)),
         canCreateGlobal: actor.isPlatformAdmin,
+        // 0.111: who may enable (propose to the approval signer): L3 and above.
+        canEnableCatalog: catalogEnabler(actor),
+        canEnableBusiness: !!scope && (actor.isPlatformAdmin || this.hasBusinessCap(actor, CAP.SCRIPTS_ENABLE)),
         businessId: scope,
       },
       // 0.34: an approved version can be run, but not from here — through the
@@ -176,7 +231,8 @@ export class ScriptLibraryService {
         contentSha256: v.contentSha256, contentBytes: v.contentBytes, author: ppl.get(v.authorId) ?? null, createdAt: v.createdAt, submittedAt: v.submittedAt,
         decidedBy: v.decidedById ? (ppl.get(v.decidedById) ?? null) : null, decidedAt: v.decidedAt,
       })),
-      you: { canAuthor: view === 'full' && this.canAuthor(actor, s), canReview: view === 'full' && this.canReview(actor, s) },
+      starter: s.createdById === STARTER_AUTHOR_ID,
+      you: { canAuthor: view === 'full' && this.canAuthor(actor, s), canReview: view === 'full' && this.canReview(actor, s), canEnable: mayEnable(actor, s) },
     };
   }
 
@@ -211,6 +267,8 @@ export class ScriptLibraryService {
           : contributor && !solo ? 'You wrote or edited this content, so someone else must review it.'
           : v.status !== 'IN_REVIEW' ? 'Only a version in review can be approved or rejected.' : null,
         canEdit: view === 'full' && this.canAuthor(actor, s),
+        // 0.111: enabling is the Run panel's (script-run); this only says whether you may.
+        canEnable: mayEnable(actor, s),
       },
       execution: { available: v.status === 'APPROVED' },
     };

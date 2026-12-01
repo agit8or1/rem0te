@@ -10,7 +10,9 @@ import { createHash } from 'node:crypto';
  *   - and what counts as WIDENING trust, which needs independent review.
  *
  * Capabilities are derived from a preset's policy, never typed in by hand,
- * and the derivation can only ever produce the read-side capabilities below.
+ * and the derivation can only ever produce the read-side capabilities below,
+ * plus (0.111) `scripts:enable`, which proposes a script to the approval
+ * signer's allowlist and runs nothing.
  * In particular a preset can never yield `computers:connect`, `computers:edit`,
  * `computers:add`, `computers:remove`, `support:quick_connect` or
  * `users:manage`: remote launch for a preset-backed grant is decided by the
@@ -52,7 +54,8 @@ export const PresetPolicy = z.object({
   fileTransfer: ModeZ,
   credentialReveal: z.literal('off'),
   enrollment: z.literal('off'),
-  scripts: z.literal('off'),
+  // 0.111: 'enable' lets the tier enable scripts (scripts:enable). Never run.
+  scripts: z.enum(['off', 'enable']),
   patches: z.enum(['off', 'request']),
   fixRequests: z.enum(['off', 'low_risk', 'higher_risk']),
   fixApproval: z.literal('off'),
@@ -76,6 +79,8 @@ const L2: PresetPolicy = {
 const L3: PresetPolicy = {
   ...L2, diagnostics: 'advanced', standardWorkstationsOnly: false,
   elevation: 'request', patches: 'request', fixRequests: 'higher_risk', maxSessionMinutes: 120,
+  // 0.111: the owner's rule — only L3 and above enable scripts for use.
+  scripts: 'enable',
 };
 
 export const BUILT_IN_PRESETS: { key: string; tier: Tier; name: string; description: string; policy: PresetPolicy }[] = [
@@ -84,16 +89,18 @@ export const BUILT_IN_PRESETS: { key: string; tier: Tier; name: string; descript
   { key: 'l2-technician', tier: 'L2', name: 'L2 — Technician', policy: L2,
     description: 'L1 plus bounded read-only diagnostics on assigned standard workstations, attended view-only, and requests for low-risk fixes. Interactive control only through a temporary, independently approved grant with fresh authentication.' },
   { key: 'l3-senior', tier: 'L3', name: 'L3 — Senior Technician', policy: L3,
-    description: 'L2 plus advanced diagnostics and eligibility to request time-limited control, elevation, higher-risk fixes and staged patch work. The tier grants no approval, execution, enrollment, administration or cross-customer access.' },
+    description: 'L2 plus advanced diagnostics and eligibility to request time-limited control, elevation, higher-risk fixes and staged patch work, and enabling scripts from this customer\'s library on a whole-customer assignment (the approval signer\'s approvers still decide). The tier grants no approval, execution, enrollment, administration or cross-customer access.' },
 ];
 
-/** What a preset grants as business capabilities. Read-side only, by construction. */
+/** What a preset grants as business capabilities. Read-side only by construction, plus scripts:enable (0.111). */
 export function presetCapabilities(p: PresetPolicy): Capability[] {
   const caps: Capability[] = [];
   // v0.29: alerts are about the same computers the inventory shows.
   if (p.inventoryView === 'allowed') caps.push(CAP.COMPUTERS_VIEW, CAP.ALERTS_VIEW);
   if (p.supportRequests === 'allowed') caps.push(CAP.SUPPORT_REQUESTS);
   if (p.eventLogs === 'allowed') caps.push(CAP.COMPUTERS_EVENT_LOGS);
+  // 0.111: enabling is proposing to the signer's allowlist; it runs nothing.
+  if (p.scripts === 'enable') caps.push(CAP.SCRIPTS_ENABLE);
   return caps;
 }
 
@@ -219,6 +226,7 @@ export function presetWidening(before: PresetPolicy, after: PresetPolicy): strin
     inventoryView: { off: 0, allowed: 1 }, supportRequests: { off: 0, allowed: 1 }, eventLogs: { off: 0, allowed: 1 },
     diagnostics: { off: 0, basic: 1, advanced: 2 }, patches: { off: 0, request: 1 },
     fixRequests: { off: 0, low_risk: 1, higher_risk: 2 },
+    scripts: { off: 0, enable: 1 },
   };
   const a = after as unknown as Record<string, string>, b = before as unknown as Record<string, string>;
   for (const [k, m] of Object.entries(score)) {
@@ -252,7 +260,7 @@ export const CONTROL_STATUS: Record<keyof PresetPolicy, { label: string; locked?
   fileTransfer: { label: 'File transfer', unavailable: 'RustDesk enforces file transfer on the controlled computer. rem0te sets it per session only under Managed Secure Access (off); a Legacy computer keeps RustDesk\'s default (on).' },
   credentialReveal: { label: 'Credential reveal', locked: 'Never granted by a preset.' },
   enrollment: { label: 'Enrollment', locked: 'A tier never grants enrollment.' },
-  scripts: { label: 'Scripts', locked: 'No preset runs scripts; there is no signed script catalog.' },
+  scripts: { label: 'Enable scripts for use (propose to the approval signer; never runs one)' },
   patches: { label: 'Staged patch work', unavailable: 'Patch installation is not implemented; requests are recorded only.' },
   // Since 0.26 a request can become a signed plan: the catalog has one action
   // (start the Print Spooler). Requesting is all a tier grants — approval is

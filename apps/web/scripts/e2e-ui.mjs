@@ -2612,7 +2612,8 @@ async function scriptRunPanel(page, f, vp, label) {
     check(/No approval signer is configured on this server, so scripts cannot be run here/.test(t) && /Not yet run on a real Windows computer/.test(t),
       `${label}: Run panel (${which}) says no approval signer is configured and that it has not run on real Windows`, t.slice(0, 300));
     if (sc === f.c.unproposed) {
-      check(/Not proposed yet/.test(t) && !buttons.some((b) => /Propose|Request a run/.test(b)), `${label}: never proposed: "Not proposed yet", and no Propose or Request a run without a signer`, buttons.join(' | '));
+      // 0.111: "Not enabled yet" (enabling is proposing, L3 and above); direct mode still says "Not proposed yet".
+      check(/Not (enabled|proposed) yet/.test(t) && !buttons.some((b) => /Propose|Enable|Request a run/.test(b)), `${label}: never proposed: "Not enabled yet", and no Enable or Request a run without a signer`, buttons.join(' | '));
     } else {
       check(/On the signer's allowlist/.test(t) && !buttons.some((b) => /Request a run|Revoke/.test(b)), `${label}: on the allowlist but no signer: the entry is shown, and neither Request a run nor Revoke is offered`, buttons.join(' | '));
     }
@@ -4174,6 +4175,10 @@ async function automationGuideUi(page, f, vp, label) {
   await go(page, '/automation/scripts');
   await page.locator('[data-testid="script-search"]').waitFor({ timeout: 15_000 }).catch(() => {});
   const total = await page.locator('[data-script-row]').count();
+  // 0.111: the master catalog — who enables (L3 and above), and the starter set, marked.
+  const catalogNote = await page.locator('[data-testid="script-catalog-note"]').innerText().catch(() => '');
+  check(/master catalog/.test(catalogNote) && /L3 technicians and above/.test(catalogNote) && await page.locator('[data-testid="script-starter"]').count() >= 1,
+    `${label}: the library names the master catalog, says only L3 and above enable, and marks the starter set`, catalogNote.slice(0, 160));
   await page.locator('[data-testid="script-search"]').fill(`${TAG} Clock`);
   const narrowed = await page.locator('[data-script-row]').allInnerTexts();
   check(total >= 1 && narrowed.length >= 1 && narrowed.length <= total && narrowed.every((t) => t.includes('Clock')),

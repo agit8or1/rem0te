@@ -102,7 +102,7 @@ export function ScriptRunPanel({ versionId }: { versionId: string }) {
     mutationFn: () => scriptRunsApi.propose(versionId),
     onSuccess: (x) => {
       const active = (x.data?.data as { status?: string } | undefined)?.status === 'ACTIVE';
-      toast(active ? { title: 'Added to the allowlist', description: 'Approved automatically (direct mode). It can be run now.' } : { title: 'Proposed to the approval signer', description: 'Two approvers who did not write it must add it there.' });
+      toast(active ? { title: 'Enabled', description: 'Added to the allowlist automatically (direct mode). It can be run now.' } : { title: 'Proposed to the approval signer', description: 'Two approvers who did not write it must add it there.' });
       refresh();
     },
     onError: fail('Not proposed'),
@@ -130,7 +130,10 @@ export function ScriptRunPanel({ versionId }: { versionId: string }) {
           <p className="text-xs font-medium flex items-center gap-2">Approval signer allowlist {st && <Badge variant={st.variant}>{st.label}</Badge>}</p>
           {!e && !r.revoked && <p className="text-xs text-muted-foreground">{r.allowlistDirect
             ? `Not proposed yet. The approval signer is in direct mode: proposing it adds its SHA-256 to the signer\u2019s allowlist at once${askPropose ? ', after you confirm it is you' : ''}.`
-            : <>Not proposed yet. A reviewer proposes it; two approvers on the approval roster who did not write it then read it on the signer&apos;s page and add its SHA-256.</>}</p>}
+            : <>Not enabled yet. Someone at L3 or above enables it by proposing it here; two approvers on the approval roster who did not write it then read it on the signer&apos;s page and add its SHA-256.</>}</p>}
+          {!e && !r.revoked && !r.you.canPropose && r.version.status === 'APPROVED' && (
+            <p className="text-xs" data-testid="script-enable-needs-l3">Enabling a script needs the Enable scripts permission (L3 and above).</p>
+          )}
           {e && <p className="text-xs text-muted-foreground">Entry for content <code className="font-mono">{shortHash(e.contentSha256)}</code>, proposed {formatDate(e.createdAt)}.{e.revokedAt ? ` Revoked ${formatDate(e.revokedAt)}${e.revokeReason ? `: ${e.revokeReason}` : ''}.` : ''}</p>}
           {r.revoked && <p className="text-xs">This content was revoked. Revocation is permanent: the approval signer will never allow these exact bytes again. Edit it into a new version and have that reviewed.</p>}
           {e?.status === 'AWAITING_APPROVAL' && !r.allowlistDirect && (
@@ -139,7 +142,7 @@ export function ScriptRunPanel({ versionId }: { versionId: string }) {
             </Button>
           )}
           {r.you.canPropose && r.signerConfigured && (
-            <Button size="sm" disabled={propose.isPending} onClick={() => propose.mutate()}><ShieldCheck className="h-4 w-4 mr-1" />Propose to the approval signer</Button>
+            <Button size="sm" disabled={propose.isPending} onClick={() => propose.mutate()}><ShieldCheck className="h-4 w-4 mr-1" />Enable: propose to the approval signer</Button>
           )}
         </div>
 

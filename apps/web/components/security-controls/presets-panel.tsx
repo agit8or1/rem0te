@@ -43,6 +43,8 @@ const OPTIONS: Partial<Record<PolicyField, string[]>> = {
   fileTransfer: ['off'],
   patches: ['off', 'request'],
   fixRequests: ['off', 'low_risk', 'higher_risk'],
+  // 0.111: enabling a script proposes it to the approval signer; it runs nothing.
+  scripts: ['off', 'enable'],
 };
 
 interface Preview {

@@ -5,6 +5,128 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.111.0] — 2026-12-01 · *Repertoire*
+
+The script library is no longer empty, and only L3 technicians and above can
+enable a script for use. The owner asked: "why is the script library empty?
+Also only l3 techs and above should be able to enable scripts for use. So a
+master catalog." The library had shipped empty on purpose since 0.34;
+production held no scripts at all.
+
+Roadmap: `sc.master-catalog` (new, complete, automated tests), `sc.enable-l3` (new, complete, automated tests), `sc.master-catalog-updates` (new, future: a later change to a starter script does not reach an install that already has it).
+
+### The master catalog
+
+Global scripts are now called the **master catalog**: scripts for every
+customer. Rem0te ships a **starter set** in it:
+
+- flush the DNS resolver cache;
+- clear a stuck print queue;
+- clear old temporary files (a *Days* parameter, 1–365; never follows a
+  junction or link out of a temporary folder);
+- refresh Group Policy for the computer;
+- resynchronise the clock;
+- report disk health (read-only).
+
+They are Windows PowerShell 5.1, run as SYSTEM, and take typed parameters.
+None downloads anything, restarts the computer or touches security software.
+
+**Nothing in the master catalog runs because Rem0te shipped it.** On start, the
+API adds each starter script once, and only when no master-catalog script has
+its name:
+
+- as version 1, **In review**, written by *Rem0te starter catalog* (not a
+  person, so any reviewer may decide it);
+- audited as `SCRIPT_CREATED` and `SCRIPT_VERSION_SUBMITTED` with no actor.
+
+It never changes, re-adds, approves or enables one, and a starter script then
+goes the ordinary way: a Platform Admin or an independent reviewer approves
+it, someone at L3 or above enables it, and the approval signer's approvers
+decide its allowlist entry. The library list marks the set *Starter* and says
+who enables.
+
+### Only L3 and above enable a script
+
+*Enabling* is proposing an approved version to the approval signer's
+allowlist, and revoking it. Until now the review permission carried it. It is
+now its own permission, **Enable scripts** (`scripts:enable`):
+
+- **A customer's script.** The business capability. A Business Owner holds it;
+  a Business User only if given it. Of the technician presets only
+  **L3 — Senior Technician** produces it, through the preset's new
+  `scripts: enable` setting, on a whole-customer assignment. Turning it on for
+  another tier is a widening and goes to independent review.
+- **A master-catalog script.** A Platform Admin, or the new platform
+  permission **Enable master catalog scripts**, which a Platform Admin grants
+  on *Administration → Technicians*. It is a platform permission because an
+  enabled global script can run for every customer.
+
+The library's `access.ts` and the script-run module hold the same rule, and
+§108 checks that they agree.
+
+**Who loses what on upgrade.**
+
+- Someone who proposed scripts with only *Review scripts* is now refused, with
+  `403 SCRIPTS_ENABLE_REQUIRED`. Give them *Enable scripts* if they are L3 or
+  above.
+- An independent reviewer can still approve master-catalog scripts but no
+  longer enables them.
+- Allowlist entries already on the signer are untouched.
+
+Migration 0110 gives the shipped L3 preset `scripts: enable` only if its
+scripts setting is still the shipped *off*. A preset an admin changed keeps
+their choice, and cloned presets are not touched. Every grant made from the
+shipped L3 preset therefore gains the right to enable that customer's scripts.
+That is the owner's rule; check *Security → Technician access* if your L3s
+should not have it.
+
+**The signer's rules are unchanged** (§39). Enabling decides nothing on the
+signer: two passkey approvers there, or direct mode, still add every entry,
+and every run is a signed plan the agent verifies.
+
+### Not yet proven
+
+- **Real Windows.** Not one starter script has run on Windows. Each passes the
+  library's own rules and parses under PowerShell 7 in CI
+  (`unit-script-catalog.mjs`), which is not Windows PowerShell 5.1.
+- **Updates to starter scripts.** A later release that improves a starter
+  script will not reach an install that already has it
+  (`sc.master-catalog-updates`).
+
+### Security (development only)
+
+- minimatch GHSA-hqmv-qgp3-jx75 (memory exhaustion through the global pattern
+  cache, 11.0.3–11.0.7), raised the day this release was cut. The 11.0.3 copy
+  came through `@typescript-eslint` at lint time. `pnpm-workspace.yaml`'s
+  existing override now floors the 10/11 line at 11.0.8, which resolves to
+  11.0.9. No production install carries minimatch
+  (`pnpm why minimatch -r --prod` is empty), so the target's npm tree does
+  not move.
+
+### Rule change
+
+§23 now lets the library import `./starter-catalog`, a file with no imports,
+no clock and no database. This is a separate commit in this release, because
+it changes an invariant. §108 (new) checks:
+
+- the starter catalog is pure;
+- seeding only adds, never approves, and is audited;
+- enabling is L3 and above, the same rule in both places;
+- propose and revoke both refuse without it;
+- the presets and migration 0110 do what is described above.
+
+### Tests
+
+- `unit-script-catalog.mjs` (new, in CI): every starter script, and the enable
+  rule for nine kinds of actor.
+- `e2e-script-library.mjs`: the starter set seeded, in review, enabled by
+  nobody.
+- `e2e-script-run.mjs`: a reviewer without Enable scripts refused.
+- `unit-presets.mjs`: only L3 enables.
+- `e2e-revocation.mjs` and `e2e-automation-schedule.mjs`: their proposers now
+  hold the permission.
+- `e2e-ui.mjs`: the library's note and the Starter badge.
+
 ## [0.110.0] — 2026-12-01 · *Wayfinder*
 
 Accessibility, the full pass (UX P1-17, directive §26): every page walked by

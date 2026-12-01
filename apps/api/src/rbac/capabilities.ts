@@ -76,6 +76,15 @@ export const CAP = {
   // A technician needs these on a grant covering the whole business.
   SCRIPTS_AUTHOR: 'scripts:author',
   SCRIPTS_REVIEW: 'scripts:review',
+  // Enabling a script for use (0.111 Catalog): proposing an approved version
+  // to the approval signer's allowlist, and revoking it. The owner's rule of
+  // 2026-12-01: only L3 technicians and above enable scripts. A Business
+  // Owner holds it; a Business User does not by default; of the technician
+  // presets only L3 — Senior Technician produces it. It runs nothing and
+  // approves nothing on the signer: two passkey approvers there (or direct
+  // mode) still decide every entry. A master-catalog (global) script is
+  // enabled with the platform permission of the same name instead.
+  SCRIPTS_ENABLE: 'scripts:enable',
 
   // Mobile devices (0.80 Tablet): reading the phones and tablets an MDM
   // provider reports for this business — inventory, ownership, compliance
@@ -227,7 +236,8 @@ export const CAPABILITY_GROUPS: {
     group: 'Automation',
     items: [
       { key: CAP.SCRIPTS_AUTHOR, label: 'Write scripts', description: "Add scripts to this customer's library, edit them (each edit is a new version) and submit versions for review. Never approves a run." },
-      { key: CAP.SCRIPTS_REVIEW, label: 'Review scripts', description: "Approve or reject someone else's script version. Never one they wrote or edited. Approving needs a fresh sign-in, and runs nothing; with this permission they can also propose an approved version to the approval signer's allowlist, which its own approvers decide." },
+      { key: CAP.SCRIPTS_REVIEW, label: 'Review scripts', description: "Approve or reject someone else's script version. Never one they wrote or edited. Approving needs a fresh sign-in, and runs nothing." },
+      { key: CAP.SCRIPTS_ENABLE, label: 'Enable scripts (L3 and above)', description: "Propose an approved script version to the approval signer's allowlist, so it can be run, and revoke it. Its own approvers still decide every entry. Meant for senior (L3) technicians and above." },
     ],
   },
   {

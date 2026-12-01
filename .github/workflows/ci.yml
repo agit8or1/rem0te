@@ -151,6 +151,12 @@ jobs:
       - name: Presets and launch-policy unit tests
         run: node apps/api/scripts/unit-presets.mjs
 
+      # The master catalog (0.111): every starter script against the library's
+      # own rules and, with the runner's pwsh, parsed; and who may enable a
+      # script (L3 and above), the same in the library and in script-run.
+      - name: Script master catalog unit tests
+        run: node apps/api/scripts/unit-script-catalog.mjs
+
       # The two Windows installer variants (0.24): static checks on the signed
       # one, and — with the runner's pwsh — a parse of both plus execution of
       # the signed parameter block against hostile parameter files.

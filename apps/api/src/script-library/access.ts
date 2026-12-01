@@ -31,26 +31,47 @@ export function hasBusinessCap(actor: ActorContext, cap: Capability): boolean {
   return actor.capabilities.includes(cap);
 }
 
+/**
+ * 0.111: may enable (propose to the signer's allowlist, or revoke) a
+ * master-catalog script. Platform Admin or the `scripts:enable` platform
+ * permission (L3 and above), never a business capability: a global script,
+ * once enabled, can run for every customer.
+ */
+export function catalogEnabler(actor: ActorContext): boolean {
+  return actor.isPlatformAdmin || (actor.platformPermissions ?? []).includes(PLATFORM_PERM.SCRIPTS_ENABLE);
+}
+
+/** 0.111: may enable this script for use. Only L3 and above (the owner's rule). */
+export function mayEnable(actor: ActorContext, s: { scope: string; customerId: string | null }): boolean {
+  if (s.scope === 'GLOBAL') return catalogEnabler(actor);
+  return actor.isPlatformAdmin || (!!actor.businessId && s.customerId === actor.businessId && hasBusinessCap(actor, CAP.SCRIPTS_ENABLE));
+}
+
+const LIBRARY_CAPS = [CAP.SCRIPTS_AUTHOR, CAP.SCRIPTS_REVIEW, CAP.SCRIPTS_ENABLE] as const;
+function libraryCap(actor: ActorContext): boolean { return LIBRARY_CAPS.some((c) => hasBusinessCap(actor, c)); }
+
 export function platformReviewer(actor: ActorContext): boolean {
   return actor.isPlatformAdmin || (actor.platformPermissions ?? []).includes(PLATFORM_PERM.APPROVALS_REVIEW);
 }
 
 /** Any right in the library at all: without one, the list route refuses. */
 export function anyRight(actor: ActorContext): boolean {
-  return platformReviewer(actor) || hasBusinessCap(actor, CAP.SCRIPTS_AUTHOR) || hasBusinessCap(actor, CAP.SCRIPTS_REVIEW);
+  return platformReviewer(actor) || catalogEnabler(actor) || libraryCap(actor);
 }
 
 /** How much of a script this person may see, or null (then it is a 404). */
 export function viewOf(actor: ActorContext, s: { scope: string; customerId: string | null }): ScriptView | null {
   if (s.scope === 'GLOBAL') {
-    if (platformReviewer(actor)) return 'full';
-    // A business's authors and reviewers see the global scripts that have
-    // been approved, as reference. Never their drafts.
-    return hasBusinessCap(actor, CAP.SCRIPTS_AUTHOR) || hasBusinessCap(actor, CAP.SCRIPTS_REVIEW) ? 'approved_only' : null;
+    // 0.111: whoever may enable a master-catalog script sees it in full, as
+    // the reviewers do: they decide whether its content runs anywhere.
+    if (platformReviewer(actor) || catalogEnabler(actor)) return 'full';
+    // A business's authors, reviewers and enablers see the global scripts that
+    // have been approved, as reference. Never their drafts.
+    return libraryCap(actor) ? 'approved_only' : null;
   }
   if (actor.isPlatformAdmin) return 'full';
   if (!actor.businessId || s.customerId !== actor.businessId) return null;
-  return hasBusinessCap(actor, CAP.SCRIPTS_AUTHOR) || hasBusinessCap(actor, CAP.SCRIPTS_REVIEW) ? 'full' : null;
+  return libraryCap(actor) ? 'full' : null;
 }
 
 /**
@@ -60,7 +81,7 @@ export function viewOf(actor: ActorContext, s: { scope: string; customerId: stri
  * the list is narrowed to (a Platform Admin may name one or none).
  */
 export function libraryWhere(actor: ActorContext, scope: string | null): Prisma.ScriptWhereInput {
-  const bizVisible = !!scope && (actor.isPlatformAdmin || hasBusinessCap(actor, CAP.SCRIPTS_AUTHOR) || hasBusinessCap(actor, CAP.SCRIPTS_REVIEW));
+  const bizVisible = !!scope && (actor.isPlatformAdmin || libraryCap(actor));
   return actor.isPlatformAdmin && !scope
     ? {}
     : { OR: [{ scope: 'GLOBAL' }, ...(bizVisible ? [{ customerId: scope! }] : [])] };

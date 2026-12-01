@@ -211,11 +211,13 @@ async function all() {
   const hash = await argon2.hash(PW, { type: argon2.argon2id });
   const mkUser = async (tag, extra = {}) => { const u = await prisma.user.create({ data: { email: `sr-${tag}-${sfx}@test.invalid`, passwordHash: hash, firstName: 'SR', lastName: tag, status: 'ACTIVE', ...extra } }); created.users.push(u.id); return u; };
   const member = (u, biz, role, capabilities = []) => prisma.membership.create({ data: { userId: u.id, tenantId: tenant.id, customerId: biz.id, roleId: role.id, capabilities } });
-  const abe = await mkUser('abe-author'), rae = await mkUser('rae-reviewer'), sam = await mkUser('sam-l3'), bea = await mkUser('bea-birch-reviewer'), owen = await mkUser('owen-owner');
+  const abe = await mkUser('abe-author'), rae = await mkUser('rae-reviewer'), rex = await mkUser('rex-reviewer-only'), sam = await mkUser('sam-l3'), bea = await mkUser('bea-birch-reviewer'), owen = await mkUser('owen-owner');
   const olivia = await mkUser('olivia-approver', { platformPermissions: ['technicians:manage'] }), quinn = await mkUser('quinn-approver', { platformPermissions: ['technicians:manage'] });
   await member(abe, acme, roleUser, ['computers:view', 'scripts:author']);
-  await member(rae, acme, roleUser, ['computers:view', 'scripts:review']);
-  await member(bea, birch, roleUser, ['computers:view', 'scripts:review', 'scripts:author', 'actions:request']);
+  // 0.111: Rae is L3 and above: she reviews and enables. Rex only reviews.
+  await member(rae, acme, roleUser, ['computers:view', 'scripts:review', 'scripts:enable']);
+  await member(rex, acme, roleUser, ['computers:view', 'scripts:review']);
+  await member(bea, birch, roleUser, ['computers:view', 'scripts:review', 'scripts:author', 'scripts:enable', 'actions:request']);
   await member(owen, acme, roleOwner);
   // Sam: a technician for Acme (a whole-business custom grant) who may request actions and see the library.
   // (A preset-backed grant takes its capabilities from the preset alone, and no preset grants library rights.)
@@ -235,14 +237,14 @@ async function all() {
     abe: syntheticPasskey({ userId: abe.id, name: 'SR abe' }),
   };
   for (const k of Object.values(pk)) await prisma.userMfaMethod.create({ data: { userId: k.userId, type: 'WEBAUTHN', isActive: true, credentialId: k.credentialId, publicKey: Buffer.from(k.publicKey, 'base64url'), signCount: 0, name: 'Test key' } });
-  check(true, 'two businesses, four computers, seven people');
+  check(true, 'two businesses, four computers, eight people');
 
   start('signer', path.join(dist, 'approval-signer', 'main.js'), signerEnv);
   start('api', path.join(dist, 'main.js'), apiEnv);
   await waitUp(`http://127.0.0.1:${SIGNER_INTERNAL}/internal/v1/keys`, 'signer');
   await waitUp(`${API}/health`, 'api');
   const S = {};
-  for (const [k, u] of Object.entries({ abe, rae, sam, bea, owen, olivia, quinn })) S[k] = await login(u.email);
+  for (const [k, u] of Object.entries({ abe, rae, rex, sam, bea, owen, olivia, quinn })) S[k] = await login(u.email);
 
   section('Roster and keys');
   for (const [who, scope] of [['olivia', '*'], ['quinn', '*'], ['abe', acme.id]]) {
@@ -295,7 +297,12 @@ async function all() {
   let entry;
   {
     let r = await req('POST', `/script-runs/versions/${versionId}/allowlist`, { s: fresh(S.abe) });
-    check(r.status === 403 && code(r) === 'NOT_A_REVIEWER', 'Abe (author only) cannot propose → 403 NOT_A_REVIEWER', msg(r));
+    check(r.status === 403 && code(r) === 'SCRIPTS_ENABLE_REQUIRED', 'Abe (author only) cannot enable → 403 SCRIPTS_ENABLE_REQUIRED', msg(r));
+    // 0.111: reviewing is not enabling. Only L3 and above (scripts:enable) propose to the signer.
+    r = await req('POST', `/script-runs/versions/${versionId}/allowlist`, { s: fresh(S.rex) });
+    check(r.status === 403 && code(r) === 'SCRIPTS_ENABLE_REQUIRED', 'Rex (Review scripts, no Enable scripts) cannot enable → 403 SCRIPTS_ENABLE_REQUIRED', msg(r));
+    r = await req('GET', `/script-runs/versions/${versionId}`, { s: S.rex });
+    check(r.status === 200 && r.data.you.canPropose === false, 'and the Run panel does not offer him Enable', msg(r));
     r = await req('POST', '/script-runs', { s: fresh(S.sam), business: acme.id, body: { scriptVersionId: versionId, endpointIds: [fd.id], parameters: { Name: 'world' }, timeoutMinutes: 5, reason: 'Ticket 12: greet' } });
     check(r.status === 409 && code(r) === 'SCRIPT_NOT_ALLOWLISTED', 'a run before the signer has it → 409 SCRIPT_NOT_ALLOWLISTED', msg(r));
     r = await req('POST', `/script-runs/versions/${versionId}/allowlist`, { s: fresh(S.rae) });

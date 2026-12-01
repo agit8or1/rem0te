@@ -1,21 +1,21 @@
 {
   "schema": 2,
-  "version": "0.110.0",
+  "version": "0.111.0",
   "asOf": "2026-12-01",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 81,
+    "items": 83,
     "development": 92,
-    "testing": 76,
-    "readiness": 52
+    "testing": 75,
+    "readiness": 51
   },
-  "tracked": 88,
-  "futureItems": 7,
-  "grades": 95,
+  "tracked": 91,
+  "futureItems": 8,
+  "grades": 97,
   "levels": {
     "implementation": {
-      "complete": 83,
+      "complete": 85,
       "substantial": 7,
       "partial": 1,
       "early": 0,
@@ -23,13 +23,13 @@
     },
     "testing": {
       "validated": 51,
-      "automated": 40,
+      "automated": 42,
       "none": 4
     },
     "readiness": {
       "production": 44,
       "lab": 7,
-      "none": 44
+      "none": 46
     }
   },
   "builtUntested": [
@@ -58,6 +58,8 @@
     "pm.restart (windows)",
     "pm.software-install (windows)",
     "sc.library",
+    "sc.master-catalog",
+    "sc.enable-l3",
     "au.schedules (windows)",
     "au.maintenance (windows)",
     "sec.containment",
@@ -153,6 +155,10 @@
       "reason": "Roadmap Phases 4–6 (docs/readiness.md): not started and not in the current release."
     },
     {
+      "id": "sc.master-catalog-updates",
+      "reason": "Deferred from 0.111: the starter set is added once per name and never changed, so a later release that improves a starter script does not reach an install that already has it. Shipping one as a new version in review needs its own design (who is its author, and what if the MSP edited it)."
+    },
+    {
       "id": "au.remediation",
       "reason": "Roadmap 2b, deferred in 0.95 until scheduled runs are proven on real devices."
     },
@@ -227,10 +233,10 @@
     {
       "id": "scripting",
       "title": "Scripting",
-      "items": 2,
+      "items": 4,
       "development": 100,
-      "testing": 75,
-      "readiness": 25
+      "testing": 62,
+      "readiness": 12
     },
     {
       "id": "automation",
@@ -555,6 +561,27 @@
     },
     {
       "id": "sc.maintenance-library",
+      "area": "scripting",
+      "scope": "future"
+    },
+    {
+      "id": "sc.master-catalog",
+      "area": "scripting",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sc.enable-l3",
+      "area": "scripting",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sc.master-catalog-updates",
       "area": "scripting",
       "scope": "future"
     },
