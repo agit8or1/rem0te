@@ -1,5 +1,6 @@
 'use client';
 
+import { useCurrentUser } from '@/lib/auth';
 import { Suspense, useState, useEffect, useSyncExternalStore } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -24,7 +25,8 @@ function ProfileTab() {
   const { toast } = useToast();
   const qc = useQueryClient();
 
-  const { data: me } = useQuery({ queryKey: ['me'], queryFn: () => authApi.me().then(r => r.data?.data) });
+  // 0.108 (F-20): the shell's own read of /auth/me, not a second one under another key.
+  const { data: me } = useCurrentUser();
   const { data: profile } = useQuery({
     queryKey: ['auth-profile'],
     queryFn: () => authApi.profile().then(r => r.data?.data),

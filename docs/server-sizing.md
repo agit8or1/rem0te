@@ -1,6 +1,6 @@
 # Server sizing
 
-*Added in 0.33; heartbeat figures re-measured in 0.34; the automatic-snapshot cost measured in 0.36.* How big a server to give Rem0te for 50, 250, 1,000 and 5,000 devices, and why.
+*Added in 0.33; heartbeat figures re-measured in 0.34; the automatic-snapshot cost measured in 0.36; the console's reads measured in 0.108.* How big a server to give Rem0te for 50, 250, 1,000 and 5,000 devices, and why.
 
 Every figure here is labelled:
 
@@ -259,6 +259,43 @@ The ID server (hbbs) and relay (hbbr) are separate programs; Rem0te only reads h
   plus headers and TLS), ≈ 0.35 Mbit/s at 5,000 devices, plus ≈ 14 KB per inventory every 6 hours. Client
   downloads (the RustDesk installer, tens of MB each) dominate during a rollout.
 
+## The console at 1,200 and 5,000 devices (0.108)
+
+*Measured on 2026-12-01* with `apps/api/scripts/bench-console.mjs`, on the same shared host as above (load
+average 0.7–1.5 during the runs). The script starts its own API against a scratch database, creates synthetic
+customers (one per 30 devices), two sites each, devices with inventory (an 80-entry software list), patch
+evidence and alerts (one open alert per 12 devices, two resolved per device), signs in as a Platform Admin and times
+each read the console makes, as the browser makes it, seven times. The figures are medians in milliseconds,
+for the Platform Admin, who sees every device.
+
+"Before" is 0.107.0. "After" at 5,000 is the range over two runs, because reads that did not change moved by
+up to 60 ms between runs on this host. A dash is a read that was not recorded before.
+
+{table}
+
+**What changed in 0.108:**
+
+- **The device list's shared-name check.** A row's name is marked when another device you can see has the
+  same name (0.89). It was one case-insensitive match per name, evaluated against every visible device: 1.8 s
+  of a 200-row page at 5,000. It now finds the few devices with those names first, then applies the same
+  visibility rule to them.
+- **Large report and dashboard reads.** Prisma built each row's customer, site, endpoint and inventory as a
+  nested object, row by row, and on thousands of rows that cost more than the query: the alert-frequency report
+  spent 1.1 s of 1.3 s doing it, against 32 ms of SQL. They are now loaded once each, by id, after the scoped
+  read (`apps/api/src/common/related.ts`). The visibility rule is still the report's own `where`.
+
+**What is left** (`ux.large-fleet-aggregates` in the roadmap): the dashboard and the four device reports
+still read every visible device into the API and count there, so they grow linearly with the fleet (about
+0.35 to 0.7 s at 5,000 here). Beyond 5,000 devices they should be counted in the database.
+
+**The console's own traffic.** Polling stops in a hidden tab except the chat inbox's unread count (0.87). One
+task poll serves your own tasks everywhere (0.108): the top bar's watcher polls them every 5 s while one moves
+and refreshes the other task views when it changes, so a device page with your own task running makes one
+request every 5 s and one every 15 s, not two every 5 s. And every page asks the API for each URL once per
+load: the browser suite checks twelve pages for it.
+
+None of this has been measured on a real fleet of this size.
+
 ## Re-measuring
 
 The numbers above come from a script you can run against your own hardware — on a **scratch** database, never
@@ -274,3 +311,13 @@ DATABASE_URL=postgresql://…/rem0te_bench_test \
 It creates synthetic devices with bound device secrets and a scratch hbbs peer database (so the shared `sqlite3`
 peer read runs as it would in production, without touching the real one), warms them up with one inventory each, measures
 steady-state heartbeats, prints table sizes, and removes its fixtures. It needs `sqlite3` installed.
+
+The console's reads (0.108) have their own script, with the same refusals:
+
+```bash
+cd apps/api && npx nest build
+DATABASE_URL=postgresql://…/rem0te_bench_test BENCH_DEVICES=5000 node scripts/bench-console.mjs
+```
+
+`BENCH_OUT=<file>` also writes the results as JSON. It removes its fixtures at the end; `BENCH_KEEP=1` keeps them
+for profiling and prints the tag that `BENCH_CLEANUP=<tag>` removes.

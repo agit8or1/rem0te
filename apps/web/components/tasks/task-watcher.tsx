@@ -17,6 +17,7 @@ import { CAP, usePermissions } from '@/lib/auth';
 import { useToast } from '@/hooks/use-toast';
 import { ToastAction } from '@/components/ui/toast';
 import { STATE_LABEL, type TaskState } from '@/lib/tasks';
+import { pulseOf } from '@/lib/task-poll';
 
 type Mine = {
   now: string; inFlight: number; running: number; pollMs: number;
@@ -28,6 +29,7 @@ export function TaskWatcher() {
   const enabled = !!user && can(CAP.COMPUTERS_VIEW);
   const since = useRef<string | null>(null);
   const told = useRef<Set<string>>(new Set());
+  const pulse = useRef<string | null>(null);
   const { toast } = useToast();
   const router = useRouter();
   const qc = useQueryClient();
@@ -48,8 +50,11 @@ export function TaskWatcher() {
     if (!data) return;
     const first = since.current === null;
     since.current = data.now;
+    // 0.108 (P1-16): the one shared task poll (lib/task-poll.ts). A count that moved refreshes the task views too.
+    const was = pulse.current;
+    pulse.current = pulseOf(data);
     if (first) { data.finished.forEach((f) => told.current.add(f.id + f.finishedAt)); return; }
-    let any = false;
+    let any = was !== pulse.current;
     for (const f of data.finished) {
       const k = f.id + f.finishedAt;
       if (told.current.has(k)) continue;

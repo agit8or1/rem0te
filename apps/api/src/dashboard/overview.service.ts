@@ -1,6 +1,7 @@
 import { ForbiddenException, Injectable } from '@nestjs/common';
 import { Prisma, type ActionTargetStatus, type ActivityAction, type SessionStatus } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { inventoriesOf, withBusinessAndSite } from '../common/related';
 import { AccessControlService, type ActorContext } from '../rbac/access-control.service';
 import { CAP } from '../rbac/capabilities';
 import { MonitoringAdminService } from '../monitoring/monitoring-admin.service';
@@ -115,9 +116,15 @@ export class DashboardOverviewService {
           select: {
             id: true, name: true, hostname: true, isOnline: true, lastSeenAt: true, platform: true, warrantyEndsAt: true,
             serialNumber: true, warrantyLookupAt: true, warrantyLookupResult: true,
-            customer: { select: { id: true, name: true } },
-            inventory: { select: { ...PATCH_INVENTORY_SELECT, manufacturer: true, model: true, serialNumber: true } },
+            customerId: true, siteId: true,
           },
+        }).then(async (rows) => {
+          // 0.108 (UX P1-16): by id after the scoped read, not nested (common/related.ts).
+          const [named, inv] = await Promise.all([
+            withBusinessAndSite(this.prisma, rows),
+            inventoriesOf(this.prisma, rows.map((e) => e.id), { ...PATCH_INVENTORY_SELECT, manufacturer: true, model: true, serialNumber: true }),
+          ]);
+          return named.map((e) => ({ ...e, inventory: inv.get(e.id) ?? null }));
         })
       : [];
     const epById = new Map(endpoints.map((e) => [e.id, e]));

@@ -1,8 +1,9 @@
 'use client';
 
+import { useCurrentUser } from '@/lib/auth';
 import { useState, useEffect, FormEvent } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { authApi, platformApi } from '@/lib/api-client';
+import { platformApi } from '@/lib/api-client';
 import { PageHeader } from '@/components/common/page-header';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -15,15 +16,13 @@ export default function BrandingPage() {
   const { toast } = useToast();
   const qc = useQueryClient();
 
-  const { data: me } = useQuery({
-    queryKey: ['me'],
-    queryFn: () => authApi.me().then((r) => r.data?.data),
-  });
+  // 0.108 (F-20): the shell's own read of /auth/me, not a second one under another key.
+  const { data: me } = useCurrentUser();
 
   const tenantId: string = me?.tenantId ?? '';
 
   const { data: tenant } = useQuery({
-    queryKey: ['tenant', tenantId],
+    queryKey: ['platform', tenantId], // 0.108 (F-20): the sidebar's key (brand-accent.ts), one fetch
     queryFn: () => platformApi.get(tenantId).then((r) => r.data?.data),
     enabled: !!tenantId,
   });
@@ -65,7 +64,7 @@ export default function BrandingPage() {
       }),
     onSuccess: () => {
       toast({ title: 'Branding saved' });
-      qc.invalidateQueries({ queryKey: ['tenant'] });
+      qc.invalidateQueries({ queryKey: ['platform', tenantId] });
     },
     onError: () => toast({ title: 'Error', variant: 'destructive' }),
   });

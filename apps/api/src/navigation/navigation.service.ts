@@ -240,6 +240,8 @@ export class NavigationService {
       const over = await tx.userNavItem.findMany({ where: { userId: actor.userId, list: 'recent' }, orderBy: [{ usedAt: 'desc' }, { id: 'asc' }], skip: RECENT_CAP, select: { id: true } });
       if (over.length) await tx.userNavItem.deleteMany({ where: { userId: actor.userId, list: 'recent', id: { in: over.map((o) => o.id) } } });
     });
-    return { recorded: true };
+    // 0.108 (P1-16, F-20): the new state, as the favourite writes return it, so
+    // the console keeps this answer instead of reading /me/navigation again.
+    return this.view(actor);
   }
 }

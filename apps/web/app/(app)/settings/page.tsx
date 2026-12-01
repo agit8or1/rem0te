@@ -2,8 +2,8 @@
 
 import { useState, useEffect, useRef, FormEvent } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { authApi, platformApi, supportRequestsApi } from '@/lib/api-client';
-import { usePermissions } from '@/lib/auth';
+import { platformApi, supportRequestsApi } from '@/lib/api-client';
+import { usePermissions, useCurrentUser } from '@/lib/auth';
 import { ConfirmDialog } from '@/components/common/confirm-dialog';
 import { PublicAddressCard } from '@/components/settings/public-address-card';
 import { SnapshotScheduleCard } from '@/components/settings/snapshot-schedule-card';
@@ -41,15 +41,13 @@ export default function SettingsPage() {
     if (t && ['general', 'security', 'confirm', 'monitoring', 'quick-connect', 'rustdesk', 'branding', 'network'].includes(t)) setTab(t);
   }, []);
 
-  const { data: me } = useQuery({
-    queryKey: ['me'],
-    queryFn: () => authApi.me().then((r) => r.data?.data),
-  });
+  // 0.108 (F-20): the shell's own read of /auth/me, not a second one under another key.
+  const { data: me } = useCurrentUser();
 
   const tenantId: string = me?.tenantId ?? '';
 
   const { data: tenant } = useQuery({
-    queryKey: ['tenant', tenantId],
+    queryKey: ['platform', tenantId], // 0.108 (F-20): the sidebar's key (brand-accent.ts), one fetch
     queryFn: () => platformApi.get(tenantId).then((r) => r.data?.data),
     enabled: !!tenantId,
   });
@@ -141,7 +139,7 @@ export default function SettingsPage() {
     mutationFn: () => platformApi.update(tenantId, { name }),
     onSuccess: () => {
       toast({ title: 'Platform name updated' });
-      qc.invalidateQueries({ queryKey: ['tenant'] });
+      qc.invalidateQueries({ queryKey: ['platform', tenantId] });
     },
     onError: () => toast({ title: 'Error', variant: 'destructive' }),
   });
@@ -159,7 +157,7 @@ export default function SettingsPage() {
       }),
     onSuccess: () => {
       toast({ title: 'Settings saved' });
-      qc.invalidateQueries({ queryKey: ['tenant'] });
+      qc.invalidateQueries({ queryKey: ['platform', tenantId] });
     },
     onError: () => toast({ title: 'Error', variant: 'destructive' }),
   });
@@ -193,7 +191,7 @@ export default function SettingsPage() {
       }),
     onSuccess: () => {
       toast({ title: 'Branding saved' });
-      qc.invalidateQueries({ queryKey: ['tenant'] });
+      qc.invalidateQueries({ queryKey: ['platform', tenantId] });
     },
     onError: () => toast({ title: 'Error', variant: 'destructive' }),
   });

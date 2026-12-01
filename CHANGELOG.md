@@ -5,6 +5,68 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.108.0] — 2026-12-01 · *Quickstep*
+
+The console at fleet size (UX P1-16, directive §25): measured at 1,200 and
+5,000 synthetic devices, the slow reads fixed, one shared task poll, and no
+page asking the API for the same thing twice.
+
+### Fixed
+
+- **A 200-row device list took 2.1 s at 5,000 devices**, 1.8 s of it in the
+  check that marks a name shared with another device you can see (0.89). It was
+  one case-insensitive match per name, run against every visible device. It now
+  finds the devices with those names first and applies the same visibility rule
+  to those few: 300 ms. The first page went from 813 ms to about 300 ms.
+- **The reports and the dashboard spent most of their time building objects.**
+  Prisma assembled each row's customer, site, endpoint and inventory one row at
+  a time; the alert-frequency report spent 1.1 s of 1.3 s doing it, against
+  32 ms of SQL. Those are now loaded once each, by id, after the report's own
+  scoped read (`apps/api/src/common/related.ts`), so nothing changes in who sees
+  what. At 5,000 devices: alert frequency 1,306 → about 690 ms, agent coverage
+  669 → 355, patch compliance 580 → 355–386, the dashboard 662 → about 500.
+- **Every page recorded as a recent item read `/me/navigation` twice.**
+  Recording the visit invalidated the whole menu state. The visit's answer is
+  now the new state, as a favourite's already was, and the console keeps it.
+  Found by the new per-load check below.
+- **`/auth/me` and `/platform/:id` were fetched twice on Settings, About,
+  Account, Quickstart and Branding (F-20).** Those pages had their own query
+  keys for reads the shell already makes; they now use the shell's.
+
+### Changed
+
+- **One shared task poll.** The top bar's task watcher polls your own tasks
+  every 5 s while one moves, and refreshes the device's task card and the Tasks
+  page when it changes. Those views poll fast only while they show someone
+  else's moving task; for your own they poll every 15 s for the stages in
+  between (`apps/web/lib/task-poll.ts`). A device page with your own task
+  running makes one request every 5 s and one every 15 s instead of two every
+  5 s. Polling already stopped in a hidden tab, except the chat inbox's unread
+  count (0.87).
+
+### Added
+
+- `apps/api/scripts/bench-console.mjs`: the console's reads, timed at any fleet
+  size on a scratch database (`BENCH_DEVICES`, `BENCH_OUT`, `BENCH_KEEP` /
+  `BENCH_CLEANUP`). The results are in `docs/server-sizing.md`.
+- The browser suite loads twelve pages and fails if any asks the API for the
+  same URL twice in one load.
+- `e2e-device-list.mjs` covers the shared-name mark (six checks: only among the
+  devices the caller can see), which no test covered before.
+  `unit-task-poll.mjs` is in CI.
+
+### Not fixed
+
+The dashboard and the four device reports still read every visible device into
+the API and count there: 0.35 to 0.7 s at 5,000 here, and linear in the fleet.
+That is a new roadmap item, `ux.large-fleet-aggregates`. Nothing here has been
+measured on a real fleet.
+
+Roadmap: `ux.p1-16` (complete, automated tests), `ux.large-fleet-aggregates`
+(new, not started).
+
+---
+
 ## [0.107.0] — 2026-11-30 · *Ledger*
 
 Development status, measured three ways (the owner's methodology of

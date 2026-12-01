@@ -393,6 +393,32 @@ async function all() {
   check(csv.status === 200 && techAudit?.customerId === A.id && techAudit.metadata?.viaTechnicianAssignment === true, 'a technician export is audited against business A, marked as via an assignment');
   csv = await exportCsv(S.admin, { search: 'SHARED' });
   check(csv.status === 200 && bNames.slice(0, 3).every((n) => csv.text.includes(n)), 'negative control: the admin export of the same search contains B');
+
+  // 0.108 (P1-16): a shared name is found among the candidates by name first,
+  // then the visibility rule over those few (it was one OR per name over every
+  // visible computer). A name counts as shared only with a computer the caller
+  // can see. Created last: the checks above count Business A's computers.
+  section('Shared names: only among the computers the caller can see');
+  await mkEp(A, `${TAG}-twin`); await mkEp(A, `${TAG}-TWIN`);
+  await mkEp(A, `${TAG}-cross`); await mkEp(B, `${TAG}-CROSS`);
+  await mkEp(A, `${TAG}-grant`); await mkEp(A, `${TAG}-GRANT`, { mode: 'ASSIGNED_USERS' });
+  await mkEp(A, `${TAG}-alone`);
+  const shared = async (sess, name) => {
+    const x = await list(sess, { search: name, pageSize: 200 });
+    return (x.data?.rows ?? []).filter((y) => y.name.toLowerCase() === name.toLowerCase()).map((y) => y.nameShared);
+  };
+  let sh = await shared(S.ownerA, `${TAG}-twin`);
+  check(sh.length === 2 && sh.every(Boolean), 'two visible computers named alike, in another case: both are marked', JSON.stringify(sh));
+  sh = await shared(S.ownerA, `${TAG}-cross`);
+  check(sh.length === 1 && sh[0] === false, "Owner A: a namesake in Business B is not counted (A cannot see it)", JSON.stringify(sh));
+  sh = await shared(S.admin, `${TAG}-cross`);
+  check(sh.length === 2 && sh.every(Boolean), 'negative control: the Platform Admin sees both, and both are marked', JSON.stringify(sh));
+  sh = await shared(S.userA, `${TAG}-grant`);
+  check(sh.length === 1 && sh[0] === false, 'Business User: an ASSIGNED_USERS namesake not granted to them is not counted', JSON.stringify(sh));
+  sh = await shared(S.ownerA, `${TAG}-grant`);
+  check(sh.length === 2 && sh.every(Boolean), 'Owner A sees both and both are marked', JSON.stringify(sh));
+  sh = await shared(S.ownerA, `${TAG}-alone`);
+  check(sh.length === 1 && sh[0] === false, 'a name nobody else has is not marked', JSON.stringify(sh));
 }
 
 async function cleanup() {

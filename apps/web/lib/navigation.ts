@@ -128,7 +128,8 @@ export function useRecordVisits() {
     if (last.current === key) return;
     last.current = key;
     const timer = setTimeout(() => {
-      navigationApi.recordVisit(t.kind, t.ref).then(() => qc.invalidateQueries({ queryKey: NAV_KEY })).catch(() => { /* a refused visit is simply not recorded */ });
+      // 0.108 (P1-16, F-20): the answer is the new state; keeping it saves a second read of /me/navigation.
+      navigationApi.recordVisit(t.kind, t.ref).then((r) => qc.setQueryData(NAV_KEY, r.data.data)).catch(() => { /* a refused visit is simply not recorded */ });
     }, 800);
     return () => clearTimeout(timer);
   }, [pathname, user, qc]);

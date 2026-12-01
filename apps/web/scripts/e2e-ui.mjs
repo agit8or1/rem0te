@@ -1168,6 +1168,29 @@ async function addDevice(page, f, vp, label) {
   await cleanCheck(page, `${label} Add device`, (p) => stepUp403(p) || (p.kind === 'http' && p.status === 503 && ['MSI_NEEDS_SIGNED_AGENT', 'MSI_BUILDER_UNAVAILABLE'].includes(p.code)));
 }
 
+// ── One read per load (0.108, UX P1-16, F-20) ───────────────────────────────
+// The audit's walker found /auth/me fetched under two query keys on Settings,
+// About and the business page, and /platform/:id twice on Settings. A full
+// load of each page below may ask the API for any URL once, from navigation
+// until the page settles; a second identical GET is a shared read under two
+// keys (or two observers that disagree), never a poll this early.
+async function requestsOnce(page, f, label) {
+  const pages = ['/dashboard', '/endpoints', `/endpoints/${f.main.id}`, `/businesses/${f.A.id}`, '/settings', '/settings/branding', '/about', '/account', '/quickstart', '/automation/tasks', '/alerts', '/reports'];
+  for (const href of pages) {
+    const seen = new Map();
+    const onReq = (r) => {
+      if (r.method() !== 'GET' || !r.url().startsWith(`${WEB}/api/v1/`)) return;
+      const u = r.url().slice(WEB.length);
+      seen.set(u, (seen.get(u) ?? 0) + 1);
+    };
+    page.on('request', onReq);
+    try { await go(page, href); } finally { page.off('request', onReq); }
+    const twice = [...seen].filter(([, n]) => n > 1).map(([u, n]) => `${u} ×${n}`);
+    check(twice.length === 0, `${label}: ${href} asks the API for each URL once per load (${seen.size} reads)`, twice.join('\n      '));
+  }
+  await cleanCheck(page, `${label}: one read per load`);
+}
+
 async function reports(page, label, vp) {
   await go(page, '/reports');
   await page.waitForURL((u) => u.pathname !== '/reports', { timeout: 15_000 }).catch(() => {});
@@ -2319,6 +2342,7 @@ async function combo(browser, f, vp, theme) {
     await backupSettingsUi(page, f, vp, theme, label);
     await mdmSettingsUi(page, f, vp, theme, label);
     if (theme === 'light') await mainPagesSweep(page, f, vp, label);
+    if (theme === 'light' && vp === 'desktop') await requestsOnce(page, f, label);
   } finally { await ctx.close(); }
   await navShell(browser, f, vp, theme, label);
   await mobileRequiresSetup(browser, f, vp, theme, label);

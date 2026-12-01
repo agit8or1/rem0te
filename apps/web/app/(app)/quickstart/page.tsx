@@ -1,8 +1,9 @@
 'use client';
 
+import { useCurrentUser } from '@/lib/auth';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { authApi, platformApi } from '@/lib/api-client';
+import { platformApi } from '@/lib/api-client';
 import { PageHeader } from '@/components/common/page-header';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -20,15 +21,13 @@ const STEPS = [
 export default function QuickstartPage() {
   const [step, setStep] = useState(0);
 
-  const { data: me } = useQuery({
-    queryKey: ['me'],
-    queryFn: () => authApi.me().then((r) => r.data?.data),
-  });
+  // 0.108 (F-20): the shell's own read of /auth/me, not a second one under another key.
+  const { data: me } = useCurrentUser();
 
   const tenantId: string = me?.tenantId ?? '';
 
   const { data: tenantData } = useQuery({
-    queryKey: ['tenant', tenantId],
+    queryKey: ['platform', tenantId], // 0.108 (F-20): the sidebar's key (brand-accent.ts), one fetch
     queryFn: () => platformApi.get(tenantId).then((r) => r.data?.data),
     enabled: !!tenantId,
   });

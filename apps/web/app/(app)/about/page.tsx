@@ -1,5 +1,6 @@
 'use client';
 
+import { useCurrentUser } from '@/lib/auth';
 import { useState, useEffect, useRef } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { adminApi, updateApi } from '@/lib/api-client';
@@ -274,11 +275,9 @@ function ChangelogPanel({ isPlatformAdmin }: { isPlatformAdmin: boolean }) {
 // ─── About Page ───────────────────────────────────────────────────────────────
 
 export default function AboutPage() {
-  const { data: meData } = useQuery({
-    queryKey: ['me'],
-    queryFn: () => import('@/lib/api-client').then((m) => m.authApi.me().then((r) => r.data?.data)),
-  });
-  const isPlatformAdmin = !!(meData as Record<string, unknown> | undefined)?.isPlatformAdmin;
+  // 0.108 (F-20): the shell's own read of /auth/me, not a second one under another key.
+  const { data: meData } = useCurrentUser();
+  const isPlatformAdmin = !!meData?.isPlatformAdmin;
 
   const { data } = useQuery({
     queryKey: ['admin-status'],

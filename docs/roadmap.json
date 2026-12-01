@@ -1301,10 +1301,27 @@
       "area": "console",
       "title": "Console performance (background polling, 5,000 devices)",
       "docs": "docs/ux/UX_ROADMAP.md",
-      "implementation": "early",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/web/scripts/unit-task-poll.mjs",
+        "apps/web/scripts/e2e-ui.mjs",
+        "apps/api/scripts/e2e-device-list.mjs",
+        "apps/api/scripts/e2e-reports.mjs",
+        "apps/api/scripts/e2e-dashboard.mjs"
+      ],
+      "readiness": "none",
+      "note": "0.108: measured at 1,200 and 5,000 synthetic devices (apps/api/scripts/bench-console.mjs, docs/server-sizing.md). The device list's shared-name read (2.1 s of a 200-row page at 5,000) and the reports' and dashboard's nested relation loading fixed; one shared task poll (lib/task-poll.ts); the F-20 duplicate reads fixed and guarded per load in the browser suite. Polling already paused in a hidden tab (0.87, F-9). Not yet measured on a real fleet."
+    },
+    {
+      "id": "ux.large-fleet-aggregates",
+      "area": "console",
+      "title": "Dashboard and device reports computed in the database",
+      "docs": "docs/server-sizing.md",
+      "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Background polling pauses in a hidden tab since 0.87 (F-9); duplicate requests (F-20), one shared task poll and the 1,200 / 5,000-device measurement remain."
+      "note": "Found in 0.108 (P1-16): the dashboard overview and the device reports read every visible device (and its patch evidence) into the API and count there. About 0.35 to 0.65 s at 5,000 synthetic devices and linear in the fleet. Beyond 5,000, aggregate in SQL behind the same scoped where."
     },
     {
       "id": "ux.p1-17",
