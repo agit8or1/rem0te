@@ -1107,7 +1107,7 @@ export const navigationApi = {
   setPreferences: (p: NavPreferencesInput) => api.put<{ success: boolean; data: NavigationState }>('/me/navigation/preferences', p),
   addFavorite: (kind: NavItemKind, ref: string) => api.post<{ success: boolean; data: NavigationState }>('/me/navigation/favorites', { kind, ref }),
   removeFavorite: (id: string) => api.delete<{ success: boolean; data: NavigationState }>(`/me/navigation/favorites/${encodeURIComponent(id)}`),
-  recordVisit: (kind: NavItemKind, ref: string) => api.post('/me/navigation/recent', { kind, ref }),
+  recordVisit: (kind: NavItemKind, ref: string) => api.post<{ success: boolean; data: NavigationState }>('/me/navigation/recent', { kind, ref }),
 };
 
 // Scheduled RustDesk client updates (0.32). Turning a policy on, or removing a

@@ -16,6 +16,7 @@ import { useQuery } from '@tanstack/react-query';
 import { tasksApi } from '@/lib/api-client';
 import { CAP, usePermissions } from '@/lib/auth';
 import { TYPE_LABEL, type TaskList } from '@/lib/tasks';
+import { viewPollMs } from '@/lib/task-poll';
 import { PageHeader } from '@/components/common/page-header';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -29,7 +30,7 @@ const STATES: { v: string; label: string }[] = [
 const select = 'flex h-9 rounded-md border border-input bg-background px-3 py-1 text-sm shadow-sm';
 
 export default function TasksPage() {
-  const { can } = usePermissions();
+  const { can, user } = usePermissions();
   const [state, setState] = useState('all');
   const [type, setType] = useState('');
   useEffect(() => {
@@ -43,7 +44,8 @@ export default function TasksPage() {
     queryKey: ['tasks', 'list', state, type],
     enabled: can(CAP.COMPUTERS_VIEW),
     queryFn: () => tasksApi.list({ state, ...(type ? { type } : {}) }).then((r) => r.data.data as TaskList),
-    refetchInterval: (q) => (q.state.data as TaskList | undefined)?.pollMs ?? 60_000,
+    // 0.108 (P1-16): the watcher polls your own tasks; this polls fast only for someone else's (lib/task-poll.ts).
+    refetchInterval: (q) => viewPollMs(q.state.data as TaskList | undefined, user?.id, 60_000),
   });
   if (!can(CAP.COMPUTERS_VIEW)) return <div className="p-6 text-sm text-muted-foreground">You need View devices to see tasks.</div>;
   return (

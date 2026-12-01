@@ -377,8 +377,19 @@ export class EndpointListService {
   private async sharedNames(actor: ActorContext, rows: SqlRow[], status: ListQuery['status']): Promise<Set<string>> {
     const names = [...new Set(rows.map((r) => r.name.toLowerCase()))];
     if (!names.length) return new Set();
+    // 0.108 (P1-16): the candidates first, by one bound array, then the
+    // visibility rule over those few only. An OR of one case-insensitive
+    // match per name was evaluated against every visible computer: 1.8 s of
+    // a 200-row page at 5,000 devices. The rule is the same scopedWhere.
+    const candidates = await this.prisma.$queryRaw<{ id: string; name: string }[]>`
+      SELECT e.id, lower(e.name) AS name FROM "Endpoint" e WHERE lower(e.name) = ANY(${names}::text[])`;
+    // A name held by one computer in the whole table is held by one visible one at most.
+    const seen = new Map<string, number>();
+    for (const c of candidates) seen.set(c.name, (seen.get(c.name) ?? 0) + 1);
+    const dupes = candidates.filter((c) => (seen.get(c.name) ?? 0) > 1);
+    if (!dupes.length) return new Set();
     const same = await this.prisma.endpoint.findMany({
-      where: { AND: [this.scopedWhere(actor, { status }), { OR: names.map((n) => ({ name: { equals: n, mode: 'insensitive' as const } })) }] },
+      where: { AND: [this.scopedWhere(actor, { status }), { id: { in: dupes.map((c) => c.id) } }] },
       select: { name: true },
     });
     const n = new Map<string, number>();

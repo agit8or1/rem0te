@@ -899,7 +899,8 @@ check(
       && ex.indexOf("await this.audit.logOrFail({\n      action: 'REPORT_EXPORTED'") > 0 && ex.indexOf('logOrFail') < ex.indexOf('return { filename'),
     'exportCsv must refuse above the cap, quote through csvCell and logOrFail REPORT_EXPORTED before returning');
   check('reports: a device secret is reported as bound or not, never returned',
-    (rsvc.match(/agentSecretHash/g) ?? []).length === 2 && /rustdeskNode: \{ select: \{ agentSecretHash: true \} \}/.test(rsvc) && /e\.rustdeskNode\.agentSecretHash \? 'bound'/.test(rsvc),
+    // 0.108 (P1-16): the node is read by id after the scoped read, no longer nested; still exactly the select and the mapping.
+    (rsvc.match(/agentSecretHash/g) ?? []).length === 2 && /rustdeskNode\.findMany\(\{ where: \{ endpointId: \{ in: [^}]*\} \}, select: \{ endpointId: true, agentSecretHash: true \} \}\)/.test(rsvc) && /e\.rustdeskNode\.agentSecretHash \? 'bound'/.test(rsvc),
     'agentSecretHash may appear only in the select and the bound/none mapping');
 }
 
@@ -8955,7 +8956,7 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     pageRe);
   check('the web sends a favourite or a visit as { kind, ref } only',
     /addFavorite: \(kind: NavItemKind, ref: string\) => api\.post<[^>]*>\('\/me\/navigation\/favorites', \{ kind, ref \}\)/.test(read('apps/web/lib/api-client.ts'))
-      && /recordVisit: \(kind: NavItemKind, ref: string\) => api\.post\('\/me\/navigation\/recent', \{ kind, ref \}\)/.test(read('apps/web/lib/api-client.ts')),
+      && /recordVisit: \(kind: NavItemKind, ref: string\) => api\.post(<[^>]*>)?\('\/me\/navigation\/recent', \{ kind, ref \}\)/.test(read('apps/web/lib/api-client.ts')),
     'apps/web/lib/api-client.ts');
 
   // Global search's 0.87 groups.

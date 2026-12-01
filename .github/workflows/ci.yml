@@ -247,6 +247,12 @@ jobs:
       - name: Background tools (unit)
         run: node apps/web/scripts/unit-tool-ops.mjs
 
+      # One shared task poll (0.108, UX P1-16): a task view polls fast only
+      # for someone else's moving task; the watcher covers your own
+      # (lib/task-poll.ts).
+      - name: Shared task poll (unit)
+        run: node apps/web/scripts/unit-task-poll.mjs
+
       # Security centre (0.105, UX P1-13): unknown is never OK, an accepted
       # risk is not OK, readiness is not enforcement, the two sides apart,
       # every posture id one the server writes (lib/security-centre.ts).

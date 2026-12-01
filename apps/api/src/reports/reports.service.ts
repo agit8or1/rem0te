@@ -17,6 +17,7 @@ import {
   daysLeft, supportInfo, warrantyGap, warrantyState, WARRANTY_GAP_LABEL, WARRANTY_GAPS, WARRANTY_SOURCE_LABEL, WARRANTY_STATE_LABEL, type WarrantyGapReason, type WarrantyState,
 } from '../warranty/vendors';
 import { HEARTBEAT_STALE_MS } from '../common/connectivity';
+import { inventoriesOf, withBusinessAndSite, withDevice } from '../common/related';
 import { endpointHealth, HEALTH_DEFINITION, HEALTH_STATES, LOW_DISK_PERCENT, type HealthState } from './endpoint-health';
 import { EVIDENCE_STALE_DAYS, complianceOf, evidenceFor, programsOf, tallyCompliance, type ComplianceState } from '../software/definition';
 
@@ -179,15 +180,24 @@ export class ReportsService {
 
   // ── Patch compliance ──────────────────────────────────────────────────────
 
+  /**
+   * 0.108 (UX P1-16): business, site and the given inventory columns for a
+   * device read, by id once the scoped `where` has chosen the rows
+   * (common/related.ts). The shape is what a nested select returned.
+   */
+  private async related<R extends { id: string; customerId: string | null; siteId: string | null }, S extends Prisma.EndpointInventorySelect>(rows: R[], inventory: S) {
+    const [named, inv] = await Promise.all([withBusinessAndSite(this.prisma, rows), inventoriesOf(this.prisma, rows.map((r) => r.id), inventory)]);
+    return named.map((r) => ({ ...r, inventory: inv.get(r.id) ?? null }));
+  }
+
   private async patchRows(actor: ActorContext, q: ReportQuery, now: Date) {
     const eps = await this.prisma.endpoint.findMany({
       where: this.devicesWhere(actor, q),
       select: {
         id: true, name: true, hostname: true, platform: true, isOnline: true, lastSeenAt: true,
-        customer: { select: { id: true, name: true } }, site: { select: { id: true, name: true } },
-        inventory: { select: PATCH_INVENTORY_SELECT },
+        customerId: true, siteId: true,
       },
-    });
+    }).then((r) => this.related(r, PATCH_INVENTORY_SELECT));
     return eps.map((e) => ({
       device: { id: e.id, name: label(e) }, business: e.customer as Ref | null, site: e.site as Ref | null,
       platform: e.platform, windows: isWindows(e.platform), isOnline: e.isOnline, lastSeenAt: e.lastSeenAt,
@@ -257,10 +267,9 @@ export class ReportsService {
       where: this.devicesWhere(actor, q),
       select: {
         id: true, name: true, hostname: true, platform: true, isOnline: true, lastSeenAt: true, agentVersion: true, updateChannel: true,
-        customer: { select: { id: true, name: true } }, site: { select: { id: true, name: true } },
-        inventory: { select: { ...PATCH_INVENTORY_SELECT, systemDiskFreeMb: true, systemDiskTotalMb: true } },
+        customerId: true, siteId: true,
       },
-    });
+    }).then((r) => this.related(r, { ...PATCH_INVENTORY_SELECT, systemDiskFreeMb: true, systemDiskTotalMb: true }));
     const seeAlerts = this.acl.can(actor, CAP.ALERTS_VIEW);
     const alertCounts = new Map<string, { critical: number; warning: number; info: number }>();
     if (seeAlerts && eps.length) {
@@ -348,11 +357,16 @@ export class ReportsService {
       select: {
         id: true, name: true, hostname: true, platform: true, isOnline: true, lastSeenAt: true, createdAt: true,
         agentVersion: true, updateChannel: true, agentSha256: true, signedSeenAt: true,
-        customer: { select: { id: true, name: true } }, site: { select: { id: true, name: true } },
-        // Whether a secret is bound — never the hash itself.
-        rustdeskNode: { select: { agentSecretHash: true } },
-        inventory: { select: { collectedAt: true } },
+        customerId: true, siteId: true,
       },
+    }).then(async (r) => {
+      // Whether a secret is bound — never the hash itself, which stays in this function.
+      const [rows, nodes] = await Promise.all([
+        this.related(r, { collectedAt: true }),
+        r.length ? this.prisma.rustdeskNode.findMany({ where: { endpointId: { in: r.map((e) => e.id) } }, select: { endpointId: true, agentSecretHash: true } }) : [],
+      ]);
+      const byId = new Map(nodes.map((n) => [n.endpointId, n]));
+      return rows.map((e) => ({ ...e, rustdeskNode: byId.get(e.id) ?? null }));
     });
     const served = this.updateTrust.servedAgent();
     return eps.map((e) => ({
@@ -441,8 +455,7 @@ export class ReportsService {
       select: {
         id: true, kind: true, ruleKey: true, severity: true, state: true, title: true, suppressed: true, parentId: true,
         firstSeenAt: true, resolvedAt: true, resolvedById: true,
-        customer: { select: { id: true, name: true } }, site: { select: { id: true, name: true } },
-        endpoint: { select: { id: true, name: true, hostname: true } },
+        customerId: true, siteId: true, endpointId: true,
       },
       orderBy: [{ firstSeenAt: 'asc' }, { id: 'asc' }],
       take: ALERT_ROWS_MAX + 1,
@@ -450,7 +463,7 @@ export class ReportsService {
     if (rows.length > ALERT_ROWS_MAX) {
       throw new BadRequestException({ code: 'REPORT_TOO_LARGE', message: `More than ${ALERT_ROWS_MAX} alerts were raised in this period. Choose a shorter period or one customer.` });
     }
-    return rows;
+    return withDevice(this.prisma, await withBusinessAndSite(this.prisma, rows));
   }
 
   async alertFrequency(actor: ActorContext, q: ReportQuery) {
@@ -516,12 +529,11 @@ export class ReportsService {
       },
       select: {
         id: true, state: true, firstSeenAt: true, resolvedAt: true, resolvedById: true, resolveNote: true, detail: true,
-        customer: { select: { id: true, name: true } }, site: { select: { id: true, name: true } },
-        endpoint: { select: { id: true, name: true, hostname: true } },
+        customerId: true, siteId: true, endpointId: true,
       },
       orderBy: [{ firstSeenAt: 'asc' }, { id: 'asc' }],
       take: ALERT_ROWS_MAX + 1,
-    });
+    }).then(async (r) => withDevice(this.prisma, await withBusinessAndSite(this.prisma, r)));
     if (rows.length > ALERT_ROWS_MAX) {
       throw new BadRequestException({ code: 'REPORT_TOO_LARGE', message: `More than ${ALERT_ROWS_MAX} offline alerts fall in this period. Choose a shorter period or one customer.` });
     }
@@ -622,11 +634,10 @@ export class ReportsService {
     const eps = await this.prisma.endpoint.findMany({
       where: this.devicesWhere(actor, q),
       select: {
-        id: true, name: true, hostname: true, platform: true, customerId: true,
-        customer: { select: { id: true, name: true } }, site: { select: { id: true, name: true } },
-        inventory: { select: { software: true, collectedAt: true } },
+        id: true, name: true, hostname: true, platform: true,
+        customerId: true, siteId: true,
       },
-    });
+    }).then((r) => this.related(r, { software: true, collectedAt: true }));
     const windows = eps.filter((e) => isWindows(e.platform));
     const businesses = [...new Set(windows.map((e) => e.customerId).filter((x): x is string => !!x))];
     // Global entries, and the entries of businesses this caller can see computers in.
@@ -699,10 +710,9 @@ export class ReportsService {
         id: true, name: true, hostname: true, serialNumber: true,
         warrantyStartsAt: true, warrantyEndsAt: true, warrantySource: true, warrantyCoverage: true, warrantyCheckedAt: true,
         warrantyLookupAt: true, warrantyLookupResult: true,
-        customer: { select: { id: true, name: true } }, site: { select: { id: true, name: true } },
-        inventory: { select: { manufacturer: true, model: true, serialNumber: true } },
+        customerId: true, siteId: true,
       },
-    });
+    }).then((r) => this.related(r, { manufacturer: true, model: true, serialNumber: true }));
     // 0.61: which lookups are switched on — only the vendor names, to say why a computer has no date.
     const enabled = (await this.prisma.warrantyVendor.findMany({ where: { enabled: true, secretEnc: { not: null } }, select: { vendor: true } })).map((v) => v.vendor);
     const order: Record<WarrantyState, number> = { expired: 0, expiring_30: 1, expiring_60: 2, expiring_90: 3, active: 4, unknown: 5 };

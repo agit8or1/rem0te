@@ -13,6 +13,8 @@ import { useQuery } from '@tanstack/react-query';
 import { ListChecks } from 'lucide-react';
 import { tasksApi } from '@/lib/api-client';
 import type { TaskList } from '@/lib/tasks';
+import { useCurrentUser } from '@/lib/auth';
+import { viewPollMs } from '@/lib/task-poll';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -20,10 +22,12 @@ import { LastChecked, TaskRow } from './task-ui';
 
 export function DeviceTasks({ endpointId }: { endpointId: string }) {
   const [open, setOpen] = useState(false);
+  const { data: user } = useCurrentUser();
   const { data, isError } = useQuery<TaskList>({
     queryKey: ['tasks', 'endpoint', endpointId],
     queryFn: () => tasksApi.endpoint(endpointId).then((r) => r.data.data as TaskList),
-    refetchInterval: (q) => (q.state.data as TaskList | undefined)?.pollMs ?? 60_000,
+    // 0.108 (P1-16): the watcher polls your own tasks; this polls fast only for someone else's (lib/task-poll.ts).
+    refetchInterval: (q) => viewPollMs(q.state.data as TaskList | undefined, user?.id, 60_000),
     retry: false,
   });
   if (isError || !data || data.tasks.length === 0) return null;

@@ -291,6 +291,9 @@ async function all() {
   check(r.status === 201 || r.status === 200, 'a Business A user adds a company-wide computer', msg(r));
   r = await visit(S.userA, 'device', a1.id);
   check(r.status === 201 || r.status === 200, '…and it is recorded as recent', msg(r));
+  // 0.108 (F-20): the answer is the caller's new state, as a favourite write's is, so the console reads nothing again.
+  check(refs(r.data?.recent ?? [])[0] === `device:${a1.id}` && refs(r.data?.favorites ?? []).includes(`device:${a1.id}`) && r.data?.caps?.recent === 15,
+    '…and the answer is the new state: the visit first in recent items, the favourites, the caps', msg(r));
   await prisma.endpoint.update({ where: { id: a1.id }, data: { accessMode: 'ASSIGNED_USERS' } });
   r = await nav(S.userA);
   check(r.status === 200 && !refs(r.data.favorites).includes(`device:${a1.id}`) && !refs(r.data.recent).includes(`device:${a1.id}`), 'after it is restricted to assigned people, it is in neither list', msg(r));
