@@ -7,16 +7,16 @@ export const DEV_STATUS = {
   "version": "0.109.0",
   "asOf": "2026-12-01",
   "overall": {
-    "items": 80,
+    "items": 81,
     "development": 91,
-    "testing": 75,
-    "readiness": 52
+    "testing": 74,
+    "readiness": 51
   },
   "futureItems": 7,
-  "grades": 94,
+  "grades": 95,
   "levels": {
     "implementation": {
-      "complete": 82,
+      "complete": 83,
       "substantial": 6,
       "partial": 1,
       "early": 0,
@@ -25,12 +25,12 @@ export const DEV_STATUS = {
     "testing": {
       "validated": 50,
       "automated": 39,
-      "none": 5
+      "none": 6
     },
     "readiness": {
       "production": 43,
       "lab": 7,
-      "none": 44
+      "none": 45
     }
   },
   "platforms": [
@@ -111,10 +111,10 @@ export const DEV_STATUS = {
     {
       "id": "security",
       "title": "Security",
-      "items": 6,
+      "items": 7,
       "development": 100,
-      "testing": 83,
-      "readiness": 66
+      "testing": 71,
+      "readiness": 57
     },
     {
       "id": "integrations",

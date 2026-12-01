@@ -1347,6 +1347,17 @@
       "note": "Found in CI on 0.108 (PR #236, one failure in 117): the sweep marks a temporary rule expired, then writes its event and its ALERT_QUALITY_RULE_EXPIRED audit row (quality-rules.service.ts), and the test read the audit row the moment the status moved. 0.109 waits for the row (until, 10 s). Test-only: the service is unchanged."
     },
     {
+      "id": "security.dependency-advisories-2026-12",
+      "area": "security",
+      "title": "cross-spawn and glob advisories of 2026-12-01 pinned",
+      "docs": "docs/SECURITY-AUDIT.md",
+      "release": "0.109",
+      "implementation": "complete",
+      "testing": "none",
+      "readiness": "none",
+      "note": "pnpm audit started failing on 2026-12-01 for two new advisories: cross-spawn GHSA-ghv9-86vm-4v8m (critical, Windows batch-file command injection, >=7.0.0 <7.1.0; reaches production through argon2 -> cross-env, though the server is Linux) and glob GHSA-qxr8-q827-836c (moderate, build and lint only). 0.109 pins cross-spawn >=7.1.0 <8 and glob >=14.0.6 <15 in pnpm-workspace.yaml (7.1.2 and 14.0.7 resolved), and the generated production manifest carries both. Supersedes Dependabot #237 and #238 (glob 15 was a major and too new for minimumReleaseAge). CI's audit job is the check; no test file."
+    },
+    {
       "id": "ux.p1-17",
       "area": "console",
       "title": "Accessibility, full keyboard and screen-reader pass",

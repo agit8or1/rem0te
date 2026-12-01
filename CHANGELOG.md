@@ -12,7 +12,22 @@ workstations, servers and critical infrastructure, previewed by the server and
 added only as previewed, and a Templates page that says, for each of the
 directive's seventeen areas, whether Rem0te has a template today and where.
 
-Roadmap: `ux.p1-14` (substantially built, automated tests), `ux.p1-16` (validated, in production), `monitoring.quality-rule-expiry-test-race` (new, complete, automated tests).
+Roadmap: `ux.p1-14` (substantially built, automated tests), `ux.p1-16` (validated, in production), `monitoring.quality-rule-expiry-test-race` (new, complete, automated tests), `security.dependency-advisories-2026-12` (new, complete).
+
+### Security
+
+- **Two new dependency advisories, pinned** (`pnpm-workspace.yaml`). `pnpm
+  audit` began failing on 2026-12-01, on every branch, for cross-spawn
+  GHSA-ghv9-86vm-4v8m (critical: command injection on Windows when spawning
+  batch files, >=7.0.0 <7.1.0) and glob GHSA-qxr8-q827-836c (moderate: `ignore`
+  patterns lack the brace-expansion limit, >=13.0.5 <=14.0.5). cross-spawn
+  reaches the production install through argon2 -> cross-env; the server is
+  Linux, so the Windows-only flaw is not reachable there, but the target's npm
+  tree moves to 7.1.2 all the same, so **this deploy regenerates the production
+  manifest and runs `npm install --omit=dev` at the target**. glob is build and
+  lint only and stays on the 14 line (14.0.7): Dependabot's glob 15.0.0 (#238)
+  is a major and was younger than CI's minimumReleaseAge. Both Dependabot PRs
+  (#237, #238) are closed as superseded, since Dependabot cannot see these pins.
 
 ### Added
 
