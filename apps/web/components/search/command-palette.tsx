@@ -140,7 +140,12 @@ function errorText(e: unknown): string {
   return r?.data?.message ?? 'Search failed. Try again.';
 }
 
-export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenChange: (v: boolean) => void }) {
+export function CommandPalette({ open, onOpenChange, returnFocusTo }: {
+  open: boolean;
+  onOpenChange: (v: boolean) => void;
+  /** Focused on close, when it is still in the page (UX P1-17). */
+  returnFocusTo?: React.RefObject<HTMLElement | null>;
+}) {
   const router = useRouter();
   const [text, setText] = useState('');
   const [q, setQ] = useState('');
@@ -222,6 +227,10 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
+        onCloseAutoFocus={(e) => {
+          const el = returnFocusTo?.current;
+          if (el && el.isConnected) { e.preventDefault(); el.focus(); }
+        }}
         data-testid="global-search"
         className="top-0 flex h-[100dvh] max-w-xl translate-y-0 flex-col gap-0 overflow-hidden p-0 data-[state=closed]:slide-out-to-top-0 data-[state=open]:slide-in-from-top-0 sm:top-[10vh] sm:h-auto sm:max-h-[75vh]"
       >

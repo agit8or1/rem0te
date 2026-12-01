@@ -1353,18 +1353,23 @@
       "docs": "docs/SECURITY-AUDIT.md",
       "release": "0.109",
       "implementation": "complete",
-      "testing": "none",
-      "readiness": "none",
-      "note": "pnpm audit started failing on 2026-12-01 for two new advisories: cross-spawn GHSA-ghv9-86vm-4v8m (critical, Windows batch-file command injection, >=7.0.0 <7.1.0; reaches production through argon2 -> cross-env, though the server is Linux) and glob GHSA-qxr8-q827-836c (moderate, build and lint only). 0.109 pins cross-spawn >=7.1.0 <8 and glob >=14.0.6 <15 in pnpm-workspace.yaml (7.1.2 and 14.0.7 resolved), and the generated production manifest carries both. Supersedes Dependabot #237 and #238 (glob 15 was a major and too new for minimumReleaseAge). CI's audit job is the check; no test file."
+      "testing": "validated",
+      "readiness": "production",
+      "note": "In production from 0.109.0 (2026-12-01): the generated manifest installed on the server with npm install --omit=dev, and /opt/reboot-remote/api/node_modules/cross-spawn is 7.1.2. pnpm audit started failing on 2026-12-01 for two new advisories: cross-spawn GHSA-ghv9-86vm-4v8m (critical, Windows batch-file command injection, >=7.0.0 <7.1.0; reaches production through argon2 -> cross-env, though the server is Linux) and glob GHSA-qxr8-q827-836c (moderate, build and lint only). 0.109 pins cross-spawn >=7.1.0 <8 and glob >=14.0.6 <15 in pnpm-workspace.yaml (7.1.2 and 14.0.7 resolved), and the generated production manifest carries both. Supersedes Dependabot #237 and #238 (glob 15 was a major and too new for minimumReleaseAge). CI's audit job is the check; no test file."
     },
     {
       "id": "ux.p1-17",
       "area": "console",
       "title": "Accessibility, full keyboard and screen-reader pass",
       "docs": "docs/ux/UX_ROADMAP.md",
-      "implementation": "not_started",
-      "testing": "none",
-      "readiness": "none"
+      "release": "0.110",
+      "implementation": "substantial",
+      "testing": "automated",
+      "tests": [
+        "apps/web/scripts/e2e-ui.mjs"
+      ],
+      "readiness": "none",
+      "note": "0.110 walked all 71 console pages without a record id on the scratch stack: Tab through each (name, visible focus indicator, on screen, no positive tabindex), 438 popup triggers opened and closed by keyboard (focus in, focus back), and six widths (390-2560) for sideways scroll. Fixed: date and time inputs had no focus ring, search and the chats panel (and the emoji picker) did not give focus back, Quick start overflowed 390 px; the device list's count is a status region. e2e-ui.mjs keyboardPass now walks 33 page groups with axe at 768 and 2560. Substantial, not complete: no real screen reader (NVDA, JAWS, VoiceOver) has been run, and record pages beyond one device and one customer were not walked."
     },
     {
       "id": "ux.p1-18",

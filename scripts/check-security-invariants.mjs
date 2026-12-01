@@ -9313,6 +9313,28 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   console.log('\n§106 Templates and presets (0.109): read-only monitors, added only as previewed and confirmed, nothing overwritten, nothing granted');
 }
 
+// ── §107 (0.110): keyboard, focus and width ─────────────────────────────────
+//     UX P1-17 (directive §26, acceptance A-4 and A-7). Not a security
+//     protection, but one that fails silently: axe sees none of it. The
+//     browser suite walks it; these keep the walk and the fixes in place.
+{
+  const ui = read('apps/web/scripts/e2e-ui.mjs');
+  check('the browser suite runs the keyboard and width walk at six widths, and a partial run cannot skip it silently',
+    /async function keyboardPass\(browser, f\)/.test(ui) && /const A11Y_WIDTHS = \[390, 768, 1280, 1440, 1920, 2560\];/.test(ui)
+    && /if \(!only\.length \|\| only\.includes\('keyboard'\)\) await keyboardPass\(browser, f\);\s*if \(only\.length\) \{ fail\+\+;/.test(ui), 'apps/web/scripts/e2e-ui.mjs');
+  check('the walk fails a stop with no name, no focus indicator or off screen, and any positive tabindex',
+    /!x\.name && 'no name', !x\.ring && 'no focus indicator', !x\.onScreen && 'off screen'/.test(ui) && /Number\(e\.getAttribute\('tabindex'\)\) > 0/.test(ui), 'keyboardPass');
+  const input = read('apps/web/components/ui/input.tsx');
+  check('date and time inputs show their focus ring on :focus (Chrome does not match :focus-visible on them)',
+    /const SEGMENTED = new Set\(\['time', 'date', 'datetime-local', 'month', 'week'\]\);/.test(input) && /SEGMENTED\.has\(type\) && 'focus:outline-none focus:ring-2 focus:ring-ring/.test(input), 'components/ui/input.tsx');
+  const pal = read('apps/web/components/search/command-palette.tsx');
+  const bar = read('apps/web/components/layout/top-bar.tsx');
+  check('closing search gives focus back to what had it',
+    /onCloseAutoFocus=\{\(e\) => \{\s*const el = returnFocusTo\?\.current;\s*if \(el && el\.isConnected\) \{ e\.preventDefault\(\); el\.focus\(\); \}/.test(pal) && /returnFocusTo=\{returnTo\}/.test(bar), 'command-palette.tsx / top-bar.tsx');
+  check('no element takes a positive tabindex', ![...walk('apps/web/app'), ...walk('apps/web/components')].some((f) => /tabIndex=\{[1-9]|tabIndex="[1-9]|tabindex="[1-9]/.test(read(f))), 'apps/web');
+  console.log('\n§107 Keyboard, focus and width (0.110): walked by the browser suite, search and popups give focus back');
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);

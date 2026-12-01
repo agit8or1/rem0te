@@ -570,6 +570,7 @@ const a11yLower = [];
 let a11yScans = 0;
 async function a11yScan(page) {
   if (A11Y_OFF) return;
+  if (page.context().a11yCombo === null) return; // a width walk that axe does not cover (keyboardPass)
   const combo = page.context().a11yCombo ?? 'other';
   const key = `${combo} ${routeKey(page.url())}`;
   if (key in a11yObserved) return;
@@ -4991,6 +4992,156 @@ async function mobileRequiresSetup(browser, f, vp, theme, label) {
   } finally { await ctx.close(); }
 }
 
+/**
+ * Keyboard, focus and width (0.110, UX P1-17; directive §26, acceptance A-4
+ * and A-7). axe cannot see any of this, so it is walked:
+ *
+ *  - the skip link is the first stop and lands in <main>;
+ *  - on every page group, Tab reaches each control with a name, a visible
+ *    focus indicator (an outline or a ring) and on screen, and no element
+ *    takes a positive tabindex;
+ *  - the shell's popups (search, chats, the profile menu) take focus when
+ *    they open and give it back to what opened them when they close;
+ *  - a search on the device list is announced (a status region with the
+ *    count, apart from the "updated … ago" that ticks);
+ *  - no page group scrolls sideways at 390, 768, 1280, 1440, 1920 or 2560 px,
+ *    and axe runs at the two widths the light/dark combinations do not
+ *    (768 and 2560).
+ */
+const A11Y_WIDTHS = [390, 768, 1280, 1440, 1920, 2560];
+const A11Y_AXE_WIDTHS = [768, 2560];
+function a11yGroups(f) {
+  return [
+    '/dashboard', '/endpoints', `/endpoints/${f.main.id}`, `/endpoints/${f.main.id}?tab=monitoring`, `/endpoints/${f.main.id}?tab=actions`,
+    '/businesses', `/businesses/${f.A.id}`, '/alerts', '/alerts/quality', '/patching', '/automation/scripts', '/automation/software',
+    '/automation/schedules/new', '/automation/tasks', '/reports', '/reports/schedules', '/reports/endpoint-health', '/security', '/audit',
+    '/settings', '/settings/monitoring', '/settings/templates', '/settings/security/technician-access', '/users', '/mobile-devices',
+    '/backups', '/setup', '/quickstart', '/admin/security', '/admin/ux', '/docs', '/technician', '/account',
+  ];
+}
+/** The focused element, as the walk sees it. */
+const focusInfo = (page) => page.evaluate(() => {
+  const el = document.activeElement;
+  if (!el || el === document.body || el === document.documentElement) return null;
+  const cs = getComputedStyle(el);
+  const r = el.getBoundingClientRect();
+  const byIds = (ids) => ids.split(/\s+/).map((i) => document.getElementById(i)?.textContent ?? '').join(' ');
+  const name = (el.getAttribute('aria-label') || (el.getAttribute('aria-labelledby') ? byIds(el.getAttribute('aria-labelledby')) : '')
+    || (el.labels ? [...el.labels].map((l) => l.textContent).join(' ') : '') || el.innerText || el.getAttribute('title')
+    || el.getAttribute('placeholder') || (el.tagName === 'INPUT' ? el.value : '') || el.querySelector?.('img[alt]')?.alt || '').trim();
+  const ring = (cs.outlineStyle !== 'none' && parseFloat(cs.outlineWidth) > 0) || (!!cs.boxShadow && cs.boxShadow !== 'none');
+  const id = `${el.tagName.toLowerCase()}${el.id ? `#${el.id}` : ''}${el.getAttribute('data-testid') ? `[${el.getAttribute('data-testid')}]` : ''}`;
+  // The element itself marks whether the walk has been here (two "Copy" buttons share a name).
+  const again = el.hasAttribute('data-kbwalk');
+  el.setAttribute('data-kbwalk', '');
+  return { id, again, name: name.slice(0, 60), ring, onScreen: r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth, testid: el.getAttribute('data-testid') ?? '' };
+});
+async function keyboardPass(browser, f) {
+  section('Keyboard, focus and width (0.110, UX P1-17)');
+  const ctx = await newContext(browser, 'desktop', 'light');
+  const page = await signIn(ctx, f.admin.email, 'keyboard', 'light');
+  try {
+    // The skip link: the first Tab, and Enter lands in <main>.
+    await go(page, '/dashboard');
+    await page.evaluate(() => { document.activeElement?.blur?.(); window.scrollTo(0, 0); });
+    await page.keyboard.press('Tab');
+    const first = await focusInfo(page);
+    check(first?.testid === 'skip-link' && first.onScreen && first.ring, 'keyboard: the first Tab is "Skip to content", shown with a focus ring', JSON.stringify(first));
+    await page.keyboard.press('Enter');
+    check(await page.evaluate(() => document.activeElement?.id === 'main-content'), 'keyboard: the skip link moves focus to the page content');
+
+    const groups = a11yGroups(f);
+    let stops = 0;
+    for (const href of groups) {
+      await go(page, href);
+      await page.evaluate(() => { document.activeElement?.blur?.(); window.scrollTo(0, 0); });
+      const bad = [];
+      const seen = new Set();
+      let gaps = 0;
+      for (let i = 0; i < 90; i++) {
+        await page.keyboard.press('Tab');
+        const x = await focusInfo(page);
+        if (!x) { if (seen.size && ++gaps >= 2) break; continue; } // past the last control: the walk is done
+        if (x.again) break;                          // wrapped round to a control already walked
+        seen.add(seen.size);
+        const p = [!x.name && 'no name', !x.ring && 'no focus indicator', !x.onScreen && 'off screen'].filter(Boolean);
+        if (p.length) bad.push(`${x.id} "${x.name}": ${p.join(', ')}`);
+      }
+      stops += seen.size;
+      const positive = await page.evaluate(() => [...document.querySelectorAll('[tabindex]')].filter((e) => Number(e.getAttribute('tabindex')) > 0).map((e) => e.outerHTML.slice(0, 80)));
+      check(seen.size >= 5 && bad.length === 0 && positive.length === 0,
+        `keyboard: ${routeKey(page.url())}: ${seen.size} stops, each named, with a visible focus indicator and on screen; no positive tabindex`,
+        [...bad.slice(0, 8), ...positive.slice(0, 3)].join('\n      ') || `${seen.size} stops`);
+    }
+    check(stops > groups.length * 10, `keyboard: ${stops} stops walked over ${groups.length} page groups`);
+
+    // The shell's popups: focus goes in, and comes back to what opened them.
+    await go(page, '/about');
+    const at = () => page.evaluate(() => document.activeElement?.getAttribute('data-testid') ?? document.activeElement?.tagName);
+    const trig = page.getByTestId('global-search-trigger');
+    await trig.focus(); await page.keyboard.press('Enter');
+    await page.getByTestId('global-search').waitFor({ timeout: 10_000 });
+    check(await at() === 'global-search-input', 'search: opening it with Enter puts focus in the search box', await at());
+    await page.keyboard.press('Escape');
+    await page.getByTestId('global-search').waitFor({ state: 'detached', timeout: 10_000 }).catch(() => {});
+    await page.waitForFunction(() => document.activeElement?.getAttribute('data-testid') === 'global-search-trigger', null, { timeout: 5_000 }).catch(() => {});
+    check(await at() === 'global-search-trigger', 'search: Escape gives focus back to the search button', await at());
+    const chats = page.getByTestId('chat-inbox-trigger');
+    if (await chats.count()) {
+      await chats.focus(); await page.keyboard.press('Enter');
+      await page.getByTestId('chat-inbox-panel').waitFor({ timeout: 10_000 });
+      check(await page.evaluate(() => !!document.activeElement?.closest('[data-testid="chat-inbox-panel"]')), 'chats: opening the panel moves focus into it', await at());
+      await page.keyboard.press('Escape');
+      check(await at() === 'chat-inbox-trigger' && !(await page.getByTestId('chat-inbox-panel').count()), 'chats: Escape closes it and gives focus back to its button', await at());
+    }
+    // Ctrl+K from inside the page: focus returns to where it was.
+    await page.getByTestId('skip-link').focus();
+    await page.keyboard.press('Control+k');
+    await page.getByTestId('global-search').waitFor({ timeout: 10_000 });
+    await page.keyboard.press('Escape');
+    await page.getByTestId('global-search').waitFor({ state: 'detached', timeout: 10_000 }).catch(() => {});
+    await page.waitForFunction(() => document.activeElement?.getAttribute('data-testid') === 'skip-link', null, { timeout: 5_000 }).catch(() => {});
+    check(await at() === 'skip-link', 'search: Ctrl+K then Escape gives focus back to the control that had it', await at());
+    // A Radix menu: the profile menu, by keyboard.
+    const prof = page.getByTestId('profile-menu-trigger');
+    await prof.focus(); await page.keyboard.press('Enter');
+    await page.locator('[role=menu]').first().waitFor({ timeout: 10_000 });
+    check(await page.evaluate(() => !!document.activeElement?.closest('[role=menu]')), 'profile menu: Enter opens it with focus on an item');
+    await page.keyboard.press('Escape');
+    await page.locator('[role=menu]').first().waitFor({ state: 'detached', timeout: 10_000 }).catch(() => {});
+    check(await prof.evaluate((e) => e === document.activeElement), 'profile menu: Escape gives focus back to its button');
+
+    // A search on the device list is announced.
+    await go(page, '/endpoints');
+    const live = page.getByTestId('list-count-live');
+    const before = (await live.textContent())?.trim() ?? '';
+    check(await live.getAttribute('role') === 'status' && /^\d+ devices?$/.test(before), 'device list: the count is in a status region', before);
+    await page.getByPlaceholder(/Search/).first().fill('zz-no-such-device-zz');
+    await page.waitForFunction(() => document.querySelector('[data-testid="list-count-live"]')?.textContent?.trim() === '0 devices', null, { timeout: 15_000 }).catch(() => {});
+    check((await live.textContent())?.trim() === '0 devices', 'device list: a search that matches nothing is announced as "0 devices"', await live.textContent());
+    await cleanCheck(page, 'keyboard pass');
+  } finally { await ctx.close(); }
+
+  // Six widths: no sideways scroll on any page group; axe where the
+  // light/dark combinations do not already run it.
+  for (const w of A11Y_WIDTHS) {
+    const wctx = await browser.newContext({ viewport: { width: w, height: w < 500 ? 844 : 900 }, ...(w < 500 ? { isMobile: true, hasTouch: true, deviceScaleFactor: 2 } : {}), extraHTTPHeaders: { 'x-forwarded-for': ip() } });
+    wctx.a11yCombo = A11Y_AXE_WIDTHS.includes(w) ? `w${w}/light` : null;
+    await wctx.addInitScript(() => { try { localStorage.setItem('theme', 'light'); } catch { /* storage unavailable */ } });
+    const wp = await signIn(wctx, f.admin.email, `${w} px`, 'light');
+    try {
+      const wide = [];
+      for (const href of a11yGroups(f)) {
+        await go(wp, href);
+        const o = await overflow(wp);
+        if (o.doc > 1 || o.main > 1) wide.push(`${href}: ${JSON.stringify(o)}`);
+      }
+      check(wide.length === 0, `${w} px: none of ${a11yGroups(f).length} page groups scrolls sideways`, wide.join('\n      '));
+      await cleanCheck(wp, `${w} px walk`);
+    } finally { await wctx.close(); }
+  }
+}
+
 async function main() {
   section('Stack');
   await ensureSeeded();
@@ -5034,6 +5185,7 @@ async function main() {
     }
     for (const vp of ['desktop', 'phone']) if (!only.length || only.some((c) => c.startsWith(`${vp}/`))) await snapshotAutoUpdate(browser, f, vp);
     if (!only.length || only.includes('assist')) await assistWindow(browser, f);
+    if (!only.length || only.includes('keyboard')) await keyboardPass(browser, f);
     if (only.length) { fail++; failures.push(`UI_COMBOS=${only.join(',')}: a partial run`); }
     a11yReport();
     if (!only.length || only.includes('standalone')) {

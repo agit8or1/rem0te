@@ -49,7 +49,8 @@ Section numbers (§) are the directive's. Findings (F-n) are
 | P1-15 Reports | 0.106.0 | Done (*Meridian*): the Device health report (the directive's *endpoint health*); *Reports* opens it (B10 met) |
 | P1-16 Performance | 0.108.0 | Done (*Quickstep*): measured at 1,200 and 5,000 synthetic devices, the slow reads fixed, one shared task poll, no duplicate reads per page |
 | P1-14 Templates and presets | 0.109.0 | Substantially built (*Blueprint*): monitoring profiles with preview, confirmation and undo; the Templates page and five starting presets |
-| P1-14 (remaining templates), P1-17, P1-18, P2 | — | Planned. Details are in the [P1](#p1) table |
+| P1-17 Accessibility, full pass | 0.110.0 | Substantially built (*Wayfinder*): keyboard, focus return and six widths walked and in the browser suite; no real screen reader yet |
+| P1-14 (remaining templates), P1-18, P2 | — | Planned. Details are in the [P1](#p1) table |
 
 ## P0
 
@@ -207,7 +208,7 @@ work in hand and the person's own recent devices. The 0.32 per-browser
 | P1-14 Templates and presets | §20 | Preview, explicit confirmation, never grants privilege or bypasses approval. **Substantially built in 0.109.0** (*Blueprint*): Workstations, Servers and Critical infrastructure monitoring profiles (server preview, added only as previewed after a confirmation, an existing monitor never changed, undo); `/settings/templates` maps the seventeen areas (seven with a template) and gives the five starting presets as reading lists that change nothing. Not yet: templates for device groups, restart and maintenance windows, notifications, software and scripts |
 | P1-15 Reports | §23 | An *Endpoint health* report preset (§28's three-click target has no single report today, B10). **Done in 0.106.0** (*Meridian*): `/reports/endpoint-health`, `reports/endpoint-health.ts` |
 | P1-16 Performance | §25 | Background polling (F-9): pause when hidden except the chat inbox's unread count, one shared task poll; the console at 1,200 / 5,000 synthetic computers, measured and recorded |
-| P1-17 Accessibility, full pass | §26 | Keyboard and screen-reader walk per page group; 768, 1440, 2560 px |
+| P1-17 Accessibility, full pass | §26 | Keyboard and screen-reader walk per page group; 768, 1440, 2560 px. **Substantially built in 0.110.0** (*Wayfinder*): 71 pages tabbed, 438 popups opened and closed by keyboard, six widths; four defects fixed (date/time focus ring, search and chats focus return, Quick start at 390); the walk is `keyboardPass` in the browser suite. Not yet: a real screen reader |
 | P1-18 Screenshot gallery regenerated | §27 | After P0-2 to P0-4 land, so the gallery shows the new shell; the 0.53 walkthrough video likewise |
 
 ## P2

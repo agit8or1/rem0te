@@ -660,6 +660,11 @@ export function DeviceList() {
       </ScrollRegion>
 
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+        {/* Announced when a search or filter changes the count, without the
+            "updated … ago" that ticks beside it (UX P1-17). */}
+        <span className="sr-only" role="status" data-testid="list-count-live">
+          {data ? `${data.total} device${data.total === 1 ? '' : 's'}` : ''}
+        </span>
         <span>
           {data ? `${from}–${to} of ${data.total} device${data.total === 1 ? '' : 's'}` : ''}
           {data ? ` · updated ${ago(data.generatedAt, now)}` : ''}
