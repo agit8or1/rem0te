@@ -113,7 +113,7 @@ export const SHOTS = [
     } },
   { name: 'device-views-light', path: '/endpoints', theme: 'light', wait: 'table', settle: 800,
     before: async (p) => { await p.click('button:has-text("Views")'); await p.waitForSelector('[role="menu"]', { timeout: 10000 }); } },
-  { name: 'business-computers-dark', path: '@business', theme: 'dark', click: ['button:has-text("Computers")'], settle: 2500 },
+  { name: 'business-computers-dark', path: '@business', theme: 'dark', click: ['button:has-text("Devices (")'], settle: 2500 },
   { name: 'device-detail-light', maxHeight: 1100, path: '@endpoint', theme: 'light', settle: 3500 },
   { name: 'device-overview-narrow-light', path: '@endpoint', theme: 'light', viewport: 'narrow', settle: 3500 },
   { name: 'device-resources-light', path: '@endpoint', theme: 'light', settle: 3500,
@@ -250,7 +250,7 @@ export const SHOTS = [
       await pickBusiness('main select', 'Harbor Logistics')(p);
       await p.waitForSelector('[data-testid="company-policies"] summary', { timeout: 10000 });
       await p.click('[data-testid="company-policies"] summary:has-text("Left out")');
-      await p.click('[data-testid="company-policies"] summary:has-text("Each computer")');
+      await p.click('[data-testid="company-policies"] summary:has-text("Each device")');
       await p.evaluate(() => document.querySelector('[data-testid="company-policies"]').scrollIntoView({ block: 'start' }));
     } })),
   ...['light', 'dark'].map((theme) => ({ name: `patch-policy-setting-${theme}`, path: '@endpoint:HARB-DISPATCH-01?tab=patches', theme, settle: 1000,
@@ -284,7 +284,6 @@ export const SHOTS = [
       await p.waitForSelector('[data-testid="pol-monthly"]', { timeout: 10000 });
       await p.click('[data-testid="pol-monthly"]');
       await p.fill('[data-testid="pol-offset"]', '2');
-      await p.fill('input[type="number"][max="90"]', '90');
       await p.waitForSelector('[data-testid="pol-occurrence"] >> nth=2', { timeout: 10000 });
       await toTop('[data-testid="pol-window"]')(p);
     } })),
@@ -293,7 +292,7 @@ export const SHOTS = [
     before: async (p) => {
       await p.waitForTimeout(6000); // the watcher's first answer sets where it reads from
       await finishTask();
-      await p.waitForSelector('[data-testid="task-toast"]', { timeout: 30000 });
+      await p.waitForSelector('[data-testid="task-toast"]', { timeout: 90000 }); // the watcher polls every 15–60 s (0.108)
     } })),
   // 0.49: Settings → Confirm it is you.
   ...['light', 'dark'].map((theme) => ({ name: `confirm-it-is-you-${theme}`, path: '/settings?tab=confirm', theme, height: 1300, wait: '[data-testid="confirm-policy"]', settle: 1200 })),
