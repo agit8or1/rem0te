@@ -253,6 +253,15 @@ jobs:
       - name: Shared task poll (unit)
         run: node apps/web/scripts/unit-task-poll.mjs
 
+      # Templates and presets (0.109, UX P1-14): every monitoring profile rule
+      # passes createRule's own checks and only reads; a profile never
+      # overwrites a monitor and adds only what was confirmed; the catalog
+      # is the directive's areas with real links and grants nothing.
+      - name: Monitoring profiles (unit)
+        run: node apps/api/scripts/unit-monitor-profiles.mjs
+      - name: Templates and presets (unit)
+        run: node apps/web/scripts/unit-templates.mjs
+
       # Security centre (0.105, UX P1-13): unknown is never OK, an accepted
       # risk is not OK, readiness is not enforcement, the two sides apart,
       # every posture id one the server writes (lib/security-centre.ts).

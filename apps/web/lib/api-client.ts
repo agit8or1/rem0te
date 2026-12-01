@@ -948,6 +948,16 @@ export type MonitorKindId = 'OFFLINE' | 'DISK_FREE' | 'CPU_HIGH' | 'MEMORY_HIGH'
 /** A notification destination: a webhook, or (0.34) a confirmed email recipient of the policy's own scope. */
 export type NotifyDestination = { label: string; url: string } | { label: string; recipientId: string };
 const bq = (businessId?: string | null) => ({ params: businessId ? { businessId } : {} });
+export type MonitorProfileId = 'workstation' | 'server' | 'critical';
+export type ProfileTarget = { profile: MonitorProfileId; scope: 'global' | 'business' | 'group'; businessId?: string; groupId?: string; priority?: number };
+export type ProfileRuleView = { key: string; kind: MonitorKindId; name: string; severity: Severity; params: Record<string, unknown>; why: string };
+export type MonitorProfileView = { id: MonitorProfileId; label: string; forWhat: string; where: string; rules: ProfileRuleView[] };
+export type ProfilePreview = {
+  profile: MonitorProfileId; keys: string[]; priorityTaken: string[]; fits: boolean;
+  add: ProfileRuleView[];
+  keep: { key: string; same: boolean; profile: ProfileRuleView; existing: { key: string; kind: string; name: string; severity: string; enabled: boolean; params: Record<string, unknown> } }[];
+};
+
 export const monitoringApi = {
   summary: (businessId?: string | null) => api.get('/monitoring/summary', bq(businessId)),
   alerts: (q: { state?: string; severity?: string; endpointId?: string; kind?: string; fingerprint?: string; before?: string; limit?: number; businessId?: string | null }) => {
@@ -967,6 +977,9 @@ export const monitoringApi = {
   addRecommended: (scope: 'global' | 'business', businessId?: string) => api.post('/monitoring/rules/recommended', businessId ? { scope, businessId } : { scope }),
   // 0.81: a backup agent's monitor template (opt-in).
   addTemplate: (template: string, scope: 'global' | 'business', businessId?: string) => api.post('/monitoring/rules/templates', businessId ? { template, scope, businessId } : { template, scope }),
+  // 0.109 (UX P1-14): a monitoring profile, previewed (a read) and then added exactly as previewed.
+  previewProfile: (t: ProfileTarget) => api.post<{ success: boolean; data: ProfilePreview }>('/monitoring/rules/profiles/preview', t),
+  addProfile: (t: ProfileTarget & { confirm: string[] }) => api.post<{ success: boolean; data: { profile: string; added: { id: string; key: string }[]; kept: string[] } }>('/monitoring/rules/profiles', t),
   updateRule: (id: string, data: { name?: string; enabled?: boolean; severity?: Severity; params?: Record<string, unknown>; priority?: number }) => api.patch(`/monitoring/rules/${id}`, data),
   deleteRule: (id: string) => api.delete(`/monitoring/rules/${id}`),
   suppressions: (businessId?: string | null) => api.get('/monitoring/suppressions', bq(businessId)),

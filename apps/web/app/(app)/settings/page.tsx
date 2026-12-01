@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useRef, FormEvent } from 'react';
+import Link from 'next/link';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { platformApi, supportRequestsApi } from '@/lib/api-client';
 import { usePermissions, useCurrentUser } from '@/lib/auth';
@@ -198,7 +199,7 @@ export default function SettingsPage() {
 
   return (
     <div className="p-6 space-y-6 max-w-4xl">
-      <PageHeader title="Settings" description="Platform configuration" />
+      <PageHeader title="Settings" description="Platform configuration" actions={<Button variant="outline" asChild><Link href="/settings/templates">Templates and presets</Link></Button>} />
 
       <Tabs value={tab} onValueChange={setTab}>
         <TabsList className="h-auto flex-wrap">

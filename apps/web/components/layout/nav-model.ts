@@ -31,7 +31,7 @@ import {
   Cpu, Fingerprint, FileCode2, FileText, Gauge, HardDriveDownload, Headset, Inbox, KeyRound, LayoutDashboard, LayoutGrid, ListChecks, Lock, Mail,
   SwatchBook, Monitor, MonitorCheck, MonitorPlay, MonitorX, Package, PackageCheck, Palette, PlayCircle, Plus, RefreshCw, ScrollText, Server, Settings, Shield,
   HeartPulse, ShieldAlert, ShieldCheck, ShieldHalf, ShieldQuestion, Siren, SlidersHorizontal, Smartphone, Sparkles, Ticket, TimerReset, UserCheck, UserCog, UserMinus, Users,
-  WifiOff, Workflow, Wrench, Zap, PenLine, Download,
+  WifiOff, Workflow, Wrench, Zap, PenLine, Download, LayoutTemplate,
 } from 'lucide-react';
 import { CAP, type Capability } from '@/lib/auth';
 import { inWorkspace, workspaceOf } from '@/lib/workspace-modes';
@@ -210,6 +210,9 @@ export const EXTRA_PAGES: NavLeaf[] = [
   // 0.99: the design system's showcase (UX P0-2), every token and shared component in fixture text. Found from
   // Ctrl+K and Help, not the menu: it is for whoever builds the console, and the Administration group is full.
   { href: '/admin/ux', label: 'Design system', icon: SwatchBook, show: (c) => c.isPlatformAdmin, tier: A, keywords: 'colours tokens components showcase theme accessibility' },
+  // 0.109: where the templates are, and the starting presets (UX P1-14). Display only; found from Ctrl+K, Settings
+  // and Monitoring policies, because the Administration group is full.
+  { href: '/settings/templates', label: 'Templates and presets', icon: LayoutTemplate, show: (c) => c.isBusinessOwner || c.canManageTechnicians, tier: S, keywords: 'starting presets profiles defaults solo msp internal it recommended monitoring' },
 ];
 
 

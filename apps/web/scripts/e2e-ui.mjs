@@ -4376,6 +4376,81 @@ async function securityCentreUi(page, vp, label) {
   check(writes.length === 0, `${label}: the security centre writes nothing`, writes.join(', '));
 }
 
+/**
+ * 0.109 (UX P1-14): the Templates page draws the directive's seventeen areas
+ * and five starting presets and writes nothing; on Monitoring policies a
+ * profile is previewed (a read), added only after the confirmation and only
+ * as previewed, and undone after its own confirmation, leaving the customer
+ * as it was.
+ */
+async function templatesUi(page, f, vp, label) {
+  const writes = [];
+  const onReq = (r) => { if (r.method() !== 'GET' && /\/api\/v1\//.test(r.url()) && !/\/api\/v1\/me\/navigation\//.test(new URL(r.url()).pathname)) writes.push(`${r.method()} ${new URL(r.url()).pathname}`); };
+  page.on('request', onReq);
+  await go(page, '/settings/templates');
+  const cats = page.locator('[data-testid="tpl-categories"] [data-category]');
+  await cats.first().waitFor({ timeout: 20_000 }).catch(() => {});
+  const rows = await cats.evaluateAll((els) => els.map((e) => [e.getAttribute('data-category'), e.getAttribute('data-status'), e.querySelector('[data-tone]')?.textContent ?? '']));
+  const WORD = { available: 'Template available', not_yet: 'No template yet', no_feature: 'Nothing to template' };
+  check(rows.length === 17 && rows.every(([, st, w]) => WORD[st] === w), `${label}: the Templates page lists seventeen areas, each with its status in words`, JSON.stringify(rows.slice(0, 3)));
+  const steps = () => page.locator('[data-testid="tpl-preset-steps"] li').allInnerTexts().catch(() => []);
+  const solo = await steps();
+  await page.locator('[data-testid="tpl-preset-internal-it"]').check().catch(() => {});
+  const internal = await steps();
+  check(solo.length >= 3 && internal.length >= 3 && solo.join('|') !== internal.join('|') && /one customer for the organisation/.test(internal.join(' ')),
+    `${label}: choosing a kind of organisation shows its own steps`, internal.join(' | ').slice(0, 200));
+  if (vp === 'phone') await noSideScroll(page, `${label} templates`);
+  check(writes.length === 0, `${label}: the Templates page writes nothing`, writes.join(', '));
+  await cleanCheck(page, `${label} templates`);
+
+  const keysAtA = () => page.evaluate(async (id) => {
+    const r = await (await fetch(`/api/v1/monitoring/rules?businessId=${id}`)).json();
+    return (r?.data?.rules ?? []).filter((x) => x.scopeKey === `b:${id}`).map((x) => x.key).sort();
+  }, f.A.id);
+  const before = await keysAtA();
+  writes.length = 0;
+  await go(page, `/settings/monitoring?businessId=${f.A.id}`);
+  const card = page.locator('[data-testid="mon-profiles"]');
+  await card.waitFor({ timeout: 20_000 }).catch(() => {});
+  await card.locator('summary').click().catch(() => {});
+  await page.locator('[data-testid="mon-profile-critical"]').check().catch(() => {});
+  await page.locator('[data-testid="mon-profile-preview"]').click().catch(() => {});
+  const plan = page.locator('[data-testid="mon-profile-plan"]');
+  await plan.waitFor({ timeout: 15_000 }).catch(() => {});
+  const adds = await plan.locator('[data-add]').evaluateAll((els) => els.map((e) => e.getAttribute('data-add')).sort());
+  const kept = await plan.locator('[data-keep]').evaluateAll((els) => els.map((e) => e.getAttribute('data-keep')));
+  check(adds.length + kept.length === 14 && adds.every((k) => !before.includes(k)) && kept.every((k) => before.includes(k)),
+    `${label}: the preview lists what the profile would add and keeps what is already there`, `add ${adds.join(',')} keep ${kept.join(',')}`);
+  check(JSON.stringify(writes) === '["POST /api/v1/monitoring/rules/profiles/preview"]' && JSON.stringify(await keysAtA()) === JSON.stringify(before), `${label}: previewing writes nothing`, writes.join(', '));
+  await page.locator('[data-testid="mon-profile-add"]').click().catch(() => {});
+  const dlg = page.getByRole('alertdialog').or(page.getByRole('dialog')).first();
+  await dlg.waitFor({ timeout: 10_000 }).catch(() => {});
+  const dt = await dlg.innerText().catch(() => '');
+  check(new RegExp(`Add ${adds.length} monitors? from Critical infrastructure`).test(dt) && /nothing runs on a device and no one gains access/.test(dt), `${label}: adding asks first, naming the count`, dt.slice(0, 200));
+  await dlg.getByRole('button', { name: 'Cancel' }).click().catch(() => {});
+  await sleep(300);
+  check(JSON.stringify(await keysAtA()) === JSON.stringify(before), `${label}: cancelling adds nothing`);
+  await page.locator('[data-testid="mon-profile-add"]').click().catch(() => {});
+  await dlg.waitFor({ timeout: 10_000 }).catch(() => {});
+  await dlg.getByRole('button', { name: /^Add \d+ monitors?$/ }).click().catch(() => {});
+  await page.locator('[data-testid="mon-profile-applied"]').waitFor({ timeout: 15_000 }).catch(() => {});
+  const after = await keysAtA();
+  check(adds.length > 0 && adds.every((k) => after.includes(k)) && after.length === before.length + adds.length, `${label}: confirming adds exactly the previewed monitors`, `${before.length} → ${after.length}`);
+  await page.locator('[data-testid="mon-profile-undo"]').click().catch(() => {});
+  await dlg.waitFor({ timeout: 10_000 }).catch(() => {});
+  check(/Remove the \d+ monitors? Critical infrastructure added/.test(await dlg.innerText().catch(() => '')), `${label}: undo asks first`);
+  await dlg.getByRole('button', { name: 'Remove them' }).click().catch(() => {});
+  await page.locator('[data-testid="mon-profile-applied"]').waitFor({ state: 'detached', timeout: 15_000 }).catch(() => {});
+  check(JSON.stringify(await keysAtA()) === JSON.stringify(before), `${label}: undo leaves the customer's monitors as they were`);
+  page.off('request', onReq);
+  const adding = writes.filter((w) => w === 'POST /api/v1/monitoring/rules/profiles');
+  check(adding.length === 1 && writes.filter((w) => /^DELETE \/api\/v1\/monitoring\/rules\//.test(w)).length === adds.length
+    && writes.every((w) => /^(POST \/api\/v1\/monitoring\/rules\/profiles(\/preview)?|DELETE \/api\/v1\/monitoring\/rules\/[A-Za-z0-9_-]+)$/.test(w)),
+    `${label}: one add after the confirmation, and undo is one delete per added monitor`, writes.join(', '));
+  if (vp === 'phone') await noSideScroll(page, `${label} monitoring profiles`);
+  await cleanCheck(page, `${label} monitoring profiles`);
+}
+
 async function guidedSetupUi(page, f, vp, label) {
   const writes = [];
   const onReq = (r) => { if (r.method() !== 'GET' && /\/api\/v1\/(setup|platform|tenants|admin|email|psa|ai|monitoring|users|businesses)\b/.test(r.url())) writes.push(`${r.method()} ${new URL(r.url()).pathname}`); };
@@ -4454,6 +4529,7 @@ async function coverage035(page, f, vp, label) {
   await guidedSetupUi(page, f, vp, label);
   await onboardingUi(page, f, vp, label);
   await securityCentreUi(page, vp, label);
+  await templatesUi(page, f, vp, label);
   await designShowcaseUi(page, f, vp, label);
   await emailSettings(page, f, vp, label);
   await scheduledReports(page, f, vp, label);

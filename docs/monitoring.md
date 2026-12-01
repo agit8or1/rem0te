@@ -75,6 +75,44 @@ an upgrade or by the seed, and the click adds only the starters missing at that
 scope. A scope where someone pressed *Add recommended* before 0.36.1 has no
 agent-silent monitor until someone presses it again or adds it by hand.
 
+### Monitoring profiles (0.109)
+
+*Monitoring policies → Monitors → Monitoring profiles* offers three starting
+sets, each an ordinary list of monitors with the reason for every value:
+
+| Profile | For | Highlights |
+|---|---|---|
+| Workstations | desktops and laptops | offline after 60 minutes (*info*), restart pending for 7 days, updates outstanding for 30 days |
+| Servers | servers that should always be on | offline after 5 minutes (*critical*), data drives at 15 %, 10 busy samples, not restarted for 45 days, updates outstanding for 14 days |
+| Critical infrastructure | domain controllers, DNS, DHCP, Hyper-V hosts | thresholds at 20 % and *critical*, updates outstanding for 7 days, and the `NTDS`, `DNS`, `DHCPServer` and `vmms` services where those roles are installed |
+
+A profile is added to the whole scope (global, or the customer picked) or to
+one device group with a priority, the usual way to give workstations and
+servers different thresholds inside one customer. It works in three steps:
+
+1. **Preview** asks the server what it would do and writes nothing. It lists
+   each monitor to add, and each key already at that scope, which is **kept
+   exactly as it is**. Where yours differs, it shows both values so you can
+   edit yours afterwards. A priority another group of the customer already uses
+   for one of the keys is named here.
+2. **Add** asks you to confirm the count, then adds exactly the monitors the
+   preview listed. If the scope changed in between, nothing is written and you
+   are asked to preview again (`409 PROFILE_CHANGED`). Each monitor is created
+   through the same path as *New monitor*: the same permission, validation and
+   audit entry (`MONITOR_RULE_CHANGED`, `op: create`).
+3. **Undo** removes the monitors that profile added, one ordinary delete
+   each, after its own confirmation. Monitors that were there before are not
+   touched. It is offered until you leave the page; after that, remove them
+   from the list like any other monitor.
+
+The keys are the recommended set's where they mean the same thing, so a
+profile and *Add recommended* never watch one thing twice. Every kind only
+reads what the agent or the inventory already reports. The role services use
+`alertIfMissing: false`, so a device without the role raises nothing. No
+profile runs anything on a device, changes who is notified or grants anyone
+access. The [Templates and presets](templates.md) page lists every template
+area and where to find it.
+
 ### Agent silent (0.36)
 
 A device can be *reachable* without *reporting*. `isOnline` stays true while

@@ -230,6 +230,74 @@ async function all() {
   r = await req('GET', '/monitoring/rules', { s: S.bea, business: birch.id });
   check(r.status === 200 && r.data.rules.every((x) => x.scopeKey === 'global' || x.businessId === birch.id), 'Birch\'s owner sees the global monitors and none of Acme\'s', msg(r));
 
+  section('Monitoring profiles (0.109): preview, confirm exactly that, never overwrite');
+  {
+    const B = `b:${birch.id}`;
+    const atB = () => prisma.monitorRule.findMany({ where: { scopeKey: B }, orderBy: { key: 'asc' } });
+    r = await req('POST', '/monitoring/rules/profiles/preview', { s: S.bea, business: birch.id, body: { profile: 'workstation', scope: 'business', businessId: birch.id } });
+    check(r.status === 200 && r.data.add.length === 8 && r.data.keep.length === 0 && r.data.fits === true, 'Birch\'s owner previews the Workstations profile: eight to add, nothing here yet', msg(r));
+    check(JSON.stringify(r.data?.keys) === JSON.stringify([...(r.data?.keys ?? [])].sort()) && r.data.add.every((x) => typeof x.why === 'string' && x.why.length > 10), 'the preview names its keys (sorted) and says why each value', msg(r));
+    check((await atB()).length === 0, 'a preview writes nothing');
+    r = await req('POST', '/monitoring/rules/profiles/preview', { s: S.owen, business: acme.id, body: { profile: 'workstation', scope: 'business', businessId: birch.id } });
+    check(r.status === 403 || r.status === 404, 'Acme\'s owner cannot preview for Birch', msg(r));
+    r = await req('POST', '/monitoring/rules/profiles/preview', { s: S.uma, business: acme.id, body: { profile: 'workstation', scope: 'business', businessId: acme.id } });
+    check(r.status === 403, 'a Business User without monitoring:configure cannot preview', msg(r));
+    r = await req('POST', '/monitoring/rules/profiles/preview', { s: S.bea, business: birch.id, body: { profile: 'workstation', scope: 'global' } });
+    check(r.status === 403, 'a Business Owner cannot preview a global profile', msg(r));
+    r = await req('POST', '/monitoring/rules/profiles/preview', { s: S.bea, business: birch.id, body: { profile: 'everything', scope: 'business', businessId: birch.id } });
+    check(r.status === 400, 'an unknown profile is refused', msg(r));
+    r = await req('POST', '/monitoring/rules/profiles', { s: S.bea, business: birch.id, body: { profile: 'workstation', scope: 'business', businessId: birch.id, confirm: [], params: { minutes: 5 } } });
+    check(r.status === 400 && (await atB()).length === 0, 'an unknown field is refused, and nothing written', msg(r));
+
+    r = await req('POST', '/monitoring/rules', { s: S.bea, business: birch.id, body: { scope: 'business', businessId: birch.id, key: 'offline', kind: 'OFFLINE', name: 'Offline (Birch)', severity: 'WARNING', params: { minutes: 30 } } });
+    check(r.status === 201, 'Birch already has its own offline monitor (30 minutes, warning)', msg(r));
+    const before = await req('POST', '/monitoring/rules/profiles/preview', { s: S.bea, business: birch.id, body: { profile: 'workstation', scope: 'business', businessId: birch.id } });
+    const kept = before.data?.keep?.[0];
+    check(before.data?.add?.length === 7 && kept?.key === 'offline' && kept.same === false && kept.existing.params.minutes === 30 && kept.profile.params.minutes === 60, 'the preview now keeps offline as it is and shows both values', msg(before));
+    r = await req('POST', '/monitoring/rules/profiles', { s: S.bea, business: birch.id, body: { profile: 'workstation', scope: 'business', businessId: birch.id, confirm: [...before.data.keys, 'offline'] } });
+    check(r.status === 409 && code(r) === 'PROFILE_CHANGED' && (await atB()).length === 1, 'confirming anything but what the preview said is refused, and nothing is written', msg(r));
+    r = await req('POST', '/monitoring/rules/profiles', { s: S.bea, business: birch.id, body: { profile: 'workstation', scope: 'business', businessId: birch.id, confirm: before.data.keys } });
+    check(r.status === 201 && r.data.added.length === 7 && JSON.stringify(r.data.kept) === '["offline"]', 'confirming the preview adds exactly its seven and keeps offline', msg(r));
+    const added = r.data?.added ?? [];
+    const rows = await atB();
+    const off = rows.find((x) => x.key === 'offline');
+    check(rows.length === 8 && off?.params?.minutes === 30 && off.severity === 'WARNING' && off.name === 'Offline (Birch)', 'Birch\'s own offline monitor is untouched', JSON.stringify(off));
+    const audits = await prisma.activityLog.findMany({ where: { action: 'MONITOR_RULE_CHANGED', customerId: birch.id, resourceId: { in: added.map((x) => x.id) } } });
+    check(audits.length === 7 && audits.every((x) => x.metadata?.op === 'create' && x.actorId === bea.id), 'each added monitor is an ordinary audited create by the person who confirmed', String(audits.length));
+    r = await req('POST', '/monitoring/rules/profiles/preview', { s: S.bea, business: birch.id, body: { profile: 'workstation', scope: 'business', businessId: birch.id } });
+    check(r.data?.add?.length === 0 && r.data.keep.length === 8, 'applied again, it would add nothing', msg(r));
+    r = await req('POST', '/monitoring/rules/profiles', { s: S.bea, business: birch.id, body: { profile: 'workstation', scope: 'business', businessId: birch.id, confirm: [] } });
+    check(r.status === 201 && r.data.added.length === 0 && (await atB()).length === 8, 'and adds nothing', msg(r));
+    let undone = 0;
+    for (const a of added) { const d = await req('DELETE', `/monitoring/rules/${a.id}`, { s: S.bea, business: birch.id }); if (d.status === 200) undone++; }
+    const left = await atB();
+    check(undone === 7 && left.length === 1 && left[0].key === 'offline', 'undo is the ordinary delete of what it added: only Birch\'s own monitor is left', JSON.stringify(left.map((x) => x.key)));
+
+    const servers = await prisma.endpointGroup.create({ data: { tenantId: tenant.id, customerId: birch.id, name: `MO Servers ${sfx}` } });
+    const dcs = await prisma.endpointGroup.create({ data: { tenantId: tenant.id, customerId: birch.id, name: `MO DCs ${sfx}` } });
+    const g = (groupId, profile, priority) => ({ profile, scope: 'group', businessId: birch.id, groupId, ...(priority ? { priority } : {}) });
+    r = await req('POST', '/monitoring/rules/profiles/preview', { s: S.bea, business: birch.id, body: g(servers.id, 'server') });
+    check(r.status === 400 && code(r) === 'PRIORITY_REQUIRED', 'a group profile needs a priority', msg(r));
+    r = await req('POST', '/monitoring/rules/profiles/preview', { s: S.bea, business: birch.id, body: g(servers.id, 'server', 20) });
+    check(r.status === 200 && r.data.add.length === 11 && r.data.priorityTaken.length === 0, 'the Servers profile for Birch\'s servers group at priority 20: eleven to add', msg(r));
+    r = await req('POST', '/monitoring/rules/profiles', { s: S.bea, business: birch.id, body: { ...g(servers.id, 'server', 20), confirm: r.data.keys } });
+    check(r.status === 201 && r.data.added.length === 11, 'added', msg(r));
+    const grp = await prisma.monitorRule.findMany({ where: { groupId: servers.id } });
+    check(grp.length === 11 && grp.every((x) => x.priority === 20 && x.customerId === birch.id), 'as group monitors at priority 20', String(grp.length));
+    r = await req('POST', '/monitoring/rules/profiles/preview', { s: S.bea, business: birch.id, body: g(dcs.id, 'critical', 20) });
+    check(r.status === 200 && r.data.priorityTaken.length === 10, 'another group at the same priority: the preview names the ten keys whose priority is taken', msg(r));
+    const taken = await req('POST', '/monitoring/rules/profiles', { s: S.bea, business: birch.id, body: { ...g(dcs.id, 'critical', 20), confirm: r.data.keys } });
+    check(taken.status === 409 && code(taken) === 'PRIORITY_TAKEN' && (await prisma.monitorRule.count({ where: { groupId: dcs.id } })) === 0, 'and adding it is refused before anything is written', msg(taken));
+    r = await req('POST', '/monitoring/rules/profiles/preview', { s: S.bea, business: birch.id, body: g(dcs.id, 'critical', 5) });
+    r = await req('POST', '/monitoring/rules/profiles', { s: S.bea, business: birch.id, body: { ...g(dcs.id, 'critical', 5), confirm: r.data.keys } });
+    const svc = await prisma.monitorRule.findMany({ where: { groupId: dcs.id, kind: 'SERVICE_STOPPED' } });
+    check(r.status === 201 && r.data.added.length === 14 && svc.length === 4 && svc.every((x) => x.params.alertIfMissing === false), 'at priority 5 it adds fourteen, its four role services raising nothing where the role is absent', msg(r));
+    const otherBiz = await req('POST', '/monitoring/rules/profiles/preview', { s: S.owen, business: acme.id, body: { profile: 'server', scope: 'group', businessId: acme.id, groupId: servers.id, priority: 30 } });
+    check(otherBiz.status === 404, 'another customer\'s group is a 404', msg(otherBiz));
+    // Leave Birch as the sections below expect it: no monitors of its own.
+    await prisma.monitorRule.deleteMany({ where: { customerId: birch.id } });
+  }
+
   section('The heartbeat asks; the report answers');
   r = await heartbeat(fdA, live(20_000));
   check(r.status < 300 && JSON.stringify(r.data?.monitor?.services) === '["Spooler"]', 'Acme FRONTDESK is asked about the Spooler', msg(r));
@@ -515,6 +583,8 @@ async function cleanup() {
     await prisma.monitorAlert.deleteMany({ where: { customerId: { in: ids } } });
     await prisma.rustdeskNode.deleteMany({ where: { endpointId: { in: eps.map((e) => e.id) } } });
     await prisma.endpoint.deleteMany({ where: { id: { in: eps.map((e) => e.id) } } });
+    await prisma.monitorRule.deleteMany({ where: { customerId: { in: ids } } });
+    await prisma.endpointGroup.deleteMany({ where: { customerId: { in: ids } } });
     await prisma.site.deleteMany({ where: { customerId: { in: ids } } });
     await prisma.membership.deleteMany({ where: { customerId: { in: ids } } });
     await prisma.customer.deleteMany({ where: { id: { in: ids } } });

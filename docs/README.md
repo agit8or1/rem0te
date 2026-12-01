@@ -62,6 +62,8 @@ page and search across all of it (press <kbd>/</kbd>).
 - **[monitoring.md](monitoring.md)** — monitors (offline, disk, CPU, memory,
   services, event log, pending restart), inheritance, alerts, site outages,
   maintenance windows, escalation and ClientSt0r tickets (0.29).
+- **[templates.md](templates.md)** — templates and presets (0.109): where each template lives, the
+  workstation, server and critical-infrastructure monitoring profiles, and starting presets for five kinds of organisation.
 - **[group-policies.md](group-policies.md)** — monitors and client-update policies for a device group (0.35):
   device > group > site > customer, priorities between groups, membership computed at each evaluation,
   what the pages show, and the measured cost at 5,000 devices.
