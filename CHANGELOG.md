@@ -25,6 +25,14 @@ The screenshot gallery, regenerated (UX P1-18), and one sentence 0.111 missed.
   `docs/screenshots.md` gives the command with the email. The console was
   right throughout.
 
+### Security (development only)
+
+- **terser 5.46.0 → 5.51.4** (GHSA alert 42, input sourcemap `sourcesContent`
+  leaks source). It reaches the tree only through `@nestjs/cli`'s webpack and
+  the launcher's vite, both devDependencies, so nothing at the target changes.
+  A `pnpm-workspace.yaml` override (`>=5.51.3 <6.0.0`), beside 0.111's
+  minimatch one.
+
 ### Changed
 
 - **The GitHub gallery** (`docs/images/github`, `docs/screenshots.md`) is
