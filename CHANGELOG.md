@@ -5,6 +5,52 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.111.1] — 2026-12-01 · *Repertoire*
+
+The screenshot gallery, regenerated (UX P1-18), and one sentence 0.111 missed.
+
+### Fixed
+
+- **The Script library's "How a script runs" notice still said a reviewer
+  proposes a script to the approval signer.** Since 0.111 proposing is
+  *enabling*, and needs someone at L3 or above (`scripts:enable`); a reviewer
+  who is not refused with `SCRIPTS_ENABLE_REQUIRED`. The notice now says so.
+  The Run panel already did. Found while reviewing the new gallery image.
+- **The "your task finished" toast never appeared in the gallery capture.**
+  `GET /tasks/mine` reports only tasks the signed-in person requested, and the
+  demo install's requester, Morgan Reyes, is seeded with a password nobody
+  keeps, so the capture's operator never owned it; a 90-second wait timed out
+  every time. `_docs-demo-almanac.ts finish <email>` now makes that operator
+  the requester before marking the install succeeded (docs database only), and
+  `docs/screenshots.md` gives the command with the email. The console was
+  right throughout.
+
+### Security (development only)
+
+- **terser 5.46.0 → 5.51.4** (GHSA alert 42, input sourcemap `sourcesContent`
+  leaks source). It reaches the tree only through `@nestjs/cli`'s webpack and
+  the launcher's vite, both devDependencies, so nothing at the target changes.
+  A `pnpm-workspace.yaml` override (`>=5.51.3 <6.0.0`), beside 0.111's
+  minimatch one.
+
+### Changed
+
+- **The GitHub gallery** (`docs/images/github`, `docs/screenshots.md`) is
+  recaptured on the 0.111.1 docs stack: the navigation shell, *Devices* and
+  *customer* wording, and every page as it is now. Six pages added since the
+  last regeneration get an image: the master catalog's starter set, the
+  Security centre, Templates and presets, Guided setup, False positives and
+  rules, and the Device health report. `capture-media.mjs` follows the
+  wording changes ("Devices (", "Each device") and no longer fills the
+  monthly window's expiry field, which 0.63 removed.
+- **Not regenerated:** the 0.53 walkthrough video, which is published as a
+  release asset and is left for the owner to decide, and the in-app numbered
+  guide images in `docs/screenshots/`.
+
+Roadmap: `ux.p1-18` (new grades: substantially built)
+
+---
+
 ## [0.111.0] — 2026-12-01 · *Repertoire*
 
 The script library is no longer empty, and only L3 technicians and above can

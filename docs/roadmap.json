@@ -1418,9 +1418,11 @@
       "area": "console",
       "title": "Screenshot gallery and walkthrough regenerated",
       "docs": "docs/ux/UX_ROADMAP.md",
-      "implementation": "not_started",
+      "implementation": "substantial",
       "testing": "none",
-      "readiness": "none"
+      "readiness": "none",
+      "release": "0.111",
+      "note": "0.111.1: the GitHub gallery (docs/images/github, 97 images) recaptured on the docs stack at 0.111.1, with six new pages (master catalog, Security centre, Templates, Guided setup, False positives and rules, Device health report). The task-finished toast captures again: the demo install's requester could not sign in, so tasks/mine never reported it; `_docs-demo-almanac.ts finish <email>` makes the capture's operator the requester. Substantial, not complete: the 0.53 walkthrough video is not regenerated (a release asset, left for the owner to decide) and the in-app numbered guide images (docs/screenshots, screenshots.mjs) were not recaptured. Screenshots are not tests: testing none."
     },
     {
       "id": "ux.p2",

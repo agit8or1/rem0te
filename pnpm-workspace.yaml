@@ -68,6 +68,7 @@ overrides:
   # expansions (memory exhaustion), >=11.0.3 <=11.0.7. Same consumers, so the
   # floor moves to 11.0.8 for the same 10/11 line; 3.x is outside it.
   'minimatch@>=10.0.0 <11.0.8': '>=11.0.8 <12.0.0'
+  'terser@>=5.0.0 <5.51.3': '>=5.51.3 <6.0.0'
   # GHSA-mrwp-f3q8-3g9p: custom credential headers followed cross-realm
   # redirects. Reaches us through the web app's axios.
   'follow-redirects': '>=1.16.2'

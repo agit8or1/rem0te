@@ -25,13 +25,13 @@ capture — see [Regenerating these](#regenerating-these).
 | Section | What it covers |
 |---|---|
 | [Overview and dashboards](#overview-and-dashboards) | The dashboard, search, the customer list |
-| [Visual insights and monitoring](#visual-insights-and-monitoring) | Client map, alerts, live sessions, history, audit, host health |
+| [Visual insights and monitoring](#visual-insights-and-monitoring) | Client map, alerts, false positives, live sessions, history, audit, host health, the Security centre |
 | [Devices](#devices) | The device list, bulk actions, saved views, one device, Linux and macOS |
 | [Device tabs](#device-tabs) | Performance, processes, services, network, patches, the latest install and scheduling one, tasks, event log, Ask AI and Create ticket, actions, chat |
 | [Everyday workflows](#everyday-workflows) | Adding a device, downloads, Quick Connect, launching from Tactical RMM |
-| [Reports, automation and patching](#reports-automation-and-patching) | Reports, the script library, the winget catalog, client-update windows, patch policies, monthly windows, Automation → Tasks |
-| [Access and administration](#access-and-administration) | The three-level model, capabilities, accounts |
-| [Configuration](#configuration) | Platform settings, branding, AI, PSA / ticketing, releases, documentation |
+| [Reports, automation and patching](#reports-automation-and-patching) | Reports and Device health, the script library and master catalog, the winget catalog, client-update windows, patch policies, monthly windows, Automation → Tasks |
+| [Access and administration](#access-and-administration) | The three-level model, capabilities, accounts, guided setup |
+| [Configuration](#configuration) | Platform settings, branding, AI, PSA / ticketing, releases, documentation, templates |
 | [Regenerating these](#regenerating-these) | How to rebuild the gallery without touching production |
 
 Most features appear once, in whichever theme suits them; the dashboard, device
@@ -133,6 +133,19 @@ and `hbbr` — so you can tell a platform problem from a customer problem.
 <a href="images/github/security-overview-light.png"><img src="images/github/security-overview-light.png" alt="The platform security page in light theme summarising security posture checks."></a>
 
 The platform's own security surface, in one place.
+
+### Security centre — light
+<a href="images/github/security-centre-light.png"><img src="images/github/security-centre-light.png" alt="The Security centre in light theme: protections enforced by this server (sign-in MFA, audit log integrity, containment pauses, the approval signer, certificates and HTTPS) beside those enforced on each device (signed agent coverage, signed releases, signed pauses, Managed Secure Access readiness), each with OK, Needs attention, Failing or For information and a link to the page that manages it."></a>
+
+Every protection read from the page that manages it, split by who enforces it. Nothing here changes a
+setting, and unknown is never counted as a pass. The demo server fails two checks on purpose: its
+administrators have no MFA and it is served over plain HTTP.
+
+### False positives and alert quality — light
+<a href="images/github/alert-quality-light.png"><img src="images/github/alert-quality-light.png" alt="Monitoring, False positives and rules, in light theme: filters, eight counters (all zero), the most reported monitors, devices, customers and reasons, alert accuracy week by week, recommendations, alert quality rules and monitoring quality."></a>
+
+Reports of alerts that were not real problems, the rules they suggest, and alert accuracy by week. A
+report is a record, never a change; a rule only lowers what a monitor raises, after approval.
 
 ---
 
@@ -419,6 +432,12 @@ why a Connect can fail, and what to do about it.
 
 ## Reports, automation and patching
 
+### Device health — light
+<a href="images/github/device-health-report-light.png"><img src="images/github/device-health-report-light.png" alt="The Device health report in light theme: 6 healthy of 34, 22 needing attention, 6 unhealthy and 0 unknown, what each state means, why devices are not healthy with a count per reason, and a table by customer and site."></a>
+
+One state per device from its stored record: reporting, agent, updates, disk space and open alerts. A
+missing fact is Unknown, never healthy.
+
 ### Patch compliance — light
 <a href="images/github/reports-patch-light.png"><img src="images/github/reports-patch-light.png" alt="The Patch compliance report in light theme: 28 percent compliant, 74 percent coverage, nine coverage gaps and six restart pending, then a table by business."></a>
 
@@ -435,7 +454,7 @@ Measured from the Offline monitor's episodes. There is no availability percentag
 because the time each computer was monitored is not recorded.
 
 ### Script library — dark
-<a href="images/github/script-library-dark.png"><img src="images/github/script-library-dark.png" alt="The Script library in dark theme with How a script runs (only an approved version, only as a signed action, approved twice) and what is and is not proven yet, above three scripts with their scope, review state and risk."></a>
+<a href="images/github/script-library-dark.png"><img src="images/github/script-library-dark.png" alt="The Script library in dark theme with How a script runs (only an approved version, only as a signed action, enabled by someone at L3 or above and approved on the signer) and what is and is not proven yet, above the master catalog's scripts and a customer's script with their scope, review state and risk."></a>
 
 Scripts written, versioned and reviewed in the portal, and run only as signed
 actions. The notice says what has been proven and what has not.
@@ -444,6 +463,13 @@ actions. The notice says what has been proven and what has not.
 <a href="images/github/script-review-light.png"><img src="images/github/script-review-light.png" alt="Version 2 of Clear stuck print queue in review in light theme: its versions, hashes, static checks, the content, and Approve and Reject."></a>
 
 The reviewer approves an exact hash, and cannot be the person who wrote the content.
+
+### The master catalog — light
+<a href="images/github/master-catalog-light.png"><img src="images/github/master-catalog-light.png" alt="The Script library in light theme: a note that the master catalog holds scripts for every customer, including a starter set, and that only L3 technicians and above enable a script; below it the six starter scripts, each marked Master catalog, Starter and In review, with their risk."></a>
+
+The starter set Rem0te ships (0.111). Each script arrives in review; nothing in it
+runs until a reviewer approves it, someone at L3 or above enables it, and the
+approval signer's approvers add it.
 
 ### Browsing the winget catalog — light
 <a href="images/github/winget-browse-light.png"><img src="images/github/winget-browse-light.png" alt="The Software catalog page in light theme: the winget community catalog with the catalog to build, a filter, A to Z letters, three packages ticked and Add 3 selected to the global catalog."></a>
@@ -525,6 +551,12 @@ Every account on the platform, across all businesses.
 
 Your own profile, password and two-factor enrolment, each on its own tab.
 
+### Guided setup — light
+<a href="images/github/guided-setup-light.png"><img src="images/github/guided-setup-light.png" alt="Guided setup in light theme: the Remote support track with 6 of 12 finished, each step marked Done, To do, Needs attention or Check by hand, and step 2, Branding, open with what to do, what it makes available, Open Settings → Branding and Skip this step."></a>
+
+Every part of setting up the server, in order, each judged from what the server can see. Optional steps
+can be skipped; a step is Done only from a fact.
+
 ---
 
 ## Configuration
@@ -571,6 +603,12 @@ The running version and the release history, parsed from `CHANGELOG.md`.
 <a href="images/github/documentation-light.png"><img src="images/github/documentation-light.png" alt="The in-app documentation browser in light theme with a searchable index of guides."></a>
 
 The same guides that live in `docs/`, searchable inside the app.
+
+### Templates and presets — light
+<a href="images/github/templates-light.png"><img src="images/github/templates-light.png" alt="Settings, Templates and presets, in light theme: starting presets for a solo IT professional with four linked steps, then templates by area, each marked Template available, No template yet or Nothing to template, with a link to the page where it is applied."></a>
+
+Where to start for your kind of organisation, and which templates exist. Nothing on this page changes a
+setting; each template is applied, previewed and confirmed on its own page.
 
 ---
 
@@ -621,7 +659,7 @@ DATABASE_URL=… npx tsx prisma/_docs-demo-refresh.ts    # last, right before ca
 WEB_URL=http://127.0.0.1:4000 EMAIL=… PASSWORD=… \
   node apps/web/scripts/capture-media.mjs          # gallery -> docs/images/github/
 WEB_URL=… EMAIL=… PASSWORD=… ONLY=task-toast-light,task-toast-dark \
-  TASK_FINISH_CMD='DATABASE_URL=… npx tsx prisma/_docs-demo-almanac.ts finish' \
+  TASK_FINISH_CMD='DATABASE_URL=… npx tsx prisma/_docs-demo-almanac.ts finish <EMAIL>' \
   node apps/web/scripts/capture-media.mjs          # the toast (changes the data; re-seed after)
 WEB_URL=http://127.0.0.1:4000 EMAIL=… PASSWORD=… TASK_FINISH_CMD=… \
   node apps/web/scripts/capture-video.mjs          # recording -> media/raw/
@@ -716,7 +754,9 @@ writes:
 - a two-ring deployment, *Defender and MSRT — depots*, with nothing requested yet, for the deployment's
   *Schedule canary*.
 
-`_docs-demo-almanac.ts finish` marks the HARB-GATEHOUSE install succeeded. That is the one change a capture makes
+`_docs-demo-almanac.ts finish <email>` makes `<email>` (the capture's own operator) the HARB-GATEHOUSE install's
+requester and marks it succeeded. The toast is for a task *you* started, and the seeded requester cannot sign in,
+so without the email no toast appears. That is the one change a capture makes
 to the data: the toast shots and the walkthrough's Tasks chapter run it through `TASK_FINISH_CMD` so the toast
 appears, and the module is re-run afterwards.
 
