@@ -200,6 +200,16 @@ page, focus return after every dialog, screen-reader announcements of live
 updates, reduced motion (no global `prefers-reduced-motion` handling exists),
 and 768 / 1440 / 2560 px. P1-17 is that pass.
 
+**P1-17, 0.110.0.** Walked on all 71 pages without a record id: Tab through
+each (a name, a visible focus indicator and on screen at every stop; no
+positive tabindex), 438 popup triggers opened with Enter and closed with
+Escape, and 390 / 768 / 1280 / 1440 / 1920 / 2560 px. Found and fixed: date
+and time inputs with no focus ring (4 pages), search and the chats panel not
+giving focus back (every page), Quick start 11 px too wide at 390. Live
+updates: toasts are Radix's live region, chats and finished tasks toast, and
+the device list's count is now a status region. Reduced motion was met in
+0.100.0 (A-6). Still not done: a real screen reader.
+
 ## Performance and background traffic
 
 Time to network idle at 1280 px, light, on the scratch stack (one host, a

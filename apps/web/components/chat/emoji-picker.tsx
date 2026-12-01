@@ -13,10 +13,15 @@ import { EMOJI } from '@/lib/emoji';
 export function EmojiPicker({ onPick, disabled }: { onPick: (emoji: string) => void; disabled?: boolean }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  // Keyboard (UX P1-17): focus goes to the first emoji, and back to the
+  // button on Escape or after a pick.
+  const close = () => { setOpen(false); trigger.current?.focus(); };
   useEffect(() => {
     if (!open) return;
+    ref.current?.querySelector<HTMLElement>('[data-testid="chat-emoji-panel"] button')?.focus();
     const away = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false); };
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { setOpen(false); trigger.current?.focus(); } };
     document.addEventListener('mousedown', away);
     document.addEventListener('keydown', key);
     return () => { document.removeEventListener('mousedown', away); document.removeEventListener('keydown', key); };
@@ -24,11 +29,13 @@ export function EmojiPicker({ onPick, disabled }: { onPick: (emoji: string) => v
   return (
     <div className="relative" ref={ref}>
       <button
+        ref={trigger}
         type="button"
         onClick={() => setOpen((v) => !v)}
         disabled={disabled}
         aria-label="Insert an emoji"
         aria-expanded={open}
+        aria-haspopup="dialog"
         data-testid="chat-emoji-open"
         className="flex h-8 w-8 items-center justify-center rounded-md border text-muted-foreground hover:bg-accent hover:text-accent-foreground disabled:opacity-50"
       >
@@ -46,8 +53,8 @@ export function EmojiPicker({ onPick, disabled }: { onPick: (emoji: string) => v
               key={e}
               type="button"
               aria-label={e}
-              onClick={() => { onPick(e); setOpen(false); }}
-              className="flex h-8 w-8 items-center justify-center rounded text-lg hover:bg-accent focus:bg-accent focus:outline-none"
+              onClick={() => { onPick(e); close(); }}
+              className="flex h-8 w-8 items-center justify-center rounded text-lg hover:bg-accent focus:bg-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               {e}
             </button>

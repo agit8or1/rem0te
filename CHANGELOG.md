@@ -5,6 +5,83 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.110.0] — 2026-12-01 · *Wayfinder*
+
+Accessibility, the full pass (UX P1-17, directive §26): every page walked by
+keyboard, every dialog and menu opened and closed by keyboard, and every page
+at six widths. axe (0.98) already ran on every page the browser suite opens;
+this is what axe cannot see. Four defects were found and fixed, and the walk
+is now part of the browser suite so they stay fixed.
+
+Roadmap: `ux.p1-17` (substantially built, automated tests), `security.dependency-advisories-2026-12` (validated, in production: 0.109.0's deploy installed cross-spawn 7.1.2 on the server).
+
+### How it was walked
+
+Against the browser suite's scratch stack, signed in as a Platform Admin, on
+all 71 console pages without a record id:
+
+- **Keyboard.** Tab up to 120 times per page. Each stop must have an
+  accessible name, a visible focus indicator (an outline or a ring) and be on
+  screen; no element may take a positive tabindex. 70 pages were clean; four
+  had the first defect below.
+- **Dialogs and menus.** Every visible trigger that declares a popup
+  (`aria-haspopup` dialog, menu or listbox): 438 of them. Enter must open it
+  with focus inside, Escape must close it with focus back on the trigger.
+  Every page's own dialogs and menus passed; the two shell popups below did
+  not.
+- **Widths.** 390, 768, 1280, 1440, 1920 and 2560 px: no sideways page scroll.
+  One page failed, at 390.
+
+### Fixed
+
+- **Date and time inputs showed no focus ring** (Monitoring alert quality's
+  dates, a new automation schedule's window, report schedules' time, the
+  technician's request window). Chrome moves keyboard focus into a date or
+  time field's own segments and does not match `:focus-visible` on the input,
+  so the shared `Input` drew nothing. Those types now ring on `:focus`
+  (`components/ui/input.tsx`).
+- **Closing search dropped focus on the page body.** The palette is a
+  controlled Radix dialog with no trigger element, so Radix had nothing to
+  return to and a keyboard user started again from the top. The top bar now
+  remembers what had focus when search opened (the button, or wherever Ctrl+K
+  was pressed) and the palette gives it back on close if it is still in the
+  page.
+- **The chats panel did not take focus.** It is a hand-built popup: opening it
+  left focus on the button, and Escape from inside it fell to the body. It now
+  moves focus to its first control on open and back to the button on Escape.
+  The chat emoji picker had the same shape and the same fix, and its emoji now
+  show a focus ring, not only a background.
+- **Quick start was 11 px wider than a 390 px phone.** Its four-step strip did
+  not wrap. It wraps now, is a `nav` named "Quick start steps", and marks the
+  current step with `aria-current="step"`.
+
+### Added
+
+- **Announced counts.** The device list's count sits in a status region on its
+  own ("12 devices"), so a search or filter is announced, without the
+  "updated … ago" beside it that changes every few seconds.
+- **The walk, in the browser suite** (`keyboardPass` in `e2e-ui.mjs`,
+  `UI_COMBOS=keyboard` runs only it): the skip link is the first stop and lands
+  in the content; 33 page groups (the dashboard, device list, a device and
+  three of its tabs, customers, alerts, patching, automation, reports,
+  security, audit, settings, people, mobile, backups, setup, admin, docs,
+  account) are tabbed through with the checks above (1,955 stops on the
+  scratch stack; the walk marks each element it visits, so two controls with
+  the same name are two stops); search, chats and the
+  profile menu are opened and closed by keyboard; the device list's search is
+  checked to be announced; and every page group is loaded at the six widths,
+  with axe at 768 and 2560 (the light and dark runs already cover 375 and
+  1440).
+- **§107** in `check-security-invariants.mjs` keeps the walk, the six widths
+  and the three focus fixes in place.
+
+### Not done
+
+No real screen reader (NVDA, JAWS, VoiceOver) has been run against the
+console. The walk checks what a screen reader would be given (names, roles,
+focus, status regions), not what one says. P1-17 is graded substantially built
+until one has.
+
 ## [0.109.0] — 2026-12-01 · *Blueprint*
 
 Templates and presets (UX P1-14, directive §20): monitoring profiles for

@@ -147,10 +147,17 @@ export function ChatInbox() {
     return () => { mo.disconnect(); document.title = document.title.replace(TITLE_PREFIX, ''); };
   }, [total, pathname]);
 
+  // Keyboard (UX P1-17): opening moves focus into the panel, and Escape
+  // puts it back on the button, as the console's other dialogs do.
   useEffect(() => {
     if (!open) return;
+    box.current?.querySelector<HTMLElement>('[data-testid="chat-inbox-panel"] button, [data-testid="chat-inbox-panel"] a')?.focus();
     const away = (e: MouseEvent) => { if (box.current && !box.current.contains(e.target as Node)) setOpen(false); };
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      setOpen(false);
+      box.current?.querySelector<HTMLElement>('[data-testid="chat-inbox-trigger"]')?.focus();
+    };
     document.addEventListener('mousedown', away);
     document.addEventListener('keydown', key);
     return () => { document.removeEventListener('mousedown', away); document.removeEventListener('keydown', key); };

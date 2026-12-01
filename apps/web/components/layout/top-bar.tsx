@@ -12,7 +12,7 @@
  * 48 px tall. Below `sm` the search button shrinks to an icon and the
  * breadcrumbs and labels drop out, so nothing wraps at 390 px.
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Menu, PanelLeftClose, PanelLeftOpen, Search } from 'lucide-react';
 import { CommandPalette } from '@/components/search/command-palette';
 import { ChatInbox } from '@/components/chat/chat-inbox';
@@ -26,6 +26,9 @@ import { AlertsBell, Breadcrumbs, ContextSelector, FavoritesMenu, HelpLink, Prof
 export function TopBar() {
   const { user } = usePermissions();
   const [open, setOpen] = useState(false);
+  // Where focus was when search opened, so closing it puts focus back there
+  // (UX P1-17: it fell to the page body, and a keyboard user started over).
+  const returnTo = useRef<HTMLElement | null>(null);
   const mac = useIsMac();
   const drawer = useNavDrawer();
   const { prefs, setPrefs } = useNavigation();
@@ -34,7 +37,10 @@ export function TopBar() {
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'k') {
         e.preventDefault();
-        setOpen((v) => !v);
+        setOpen((v) => {
+          if (!v) returnTo.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+          return !v;
+        });
       }
     };
     window.addEventListener('keydown', onKey);
@@ -74,7 +80,7 @@ export function TopBar() {
       <div className="flex min-w-0 flex-1 justify-center px-1">
         <button
           type="button"
-          onClick={() => setOpen(true)}
+          onClick={(e) => { returnTo.current = e.currentTarget; setOpen(true); }}
           aria-haspopup="dialog"
           aria-keyshortcuts="Control+K Meta+K"
           data-testid="global-search-trigger"
@@ -100,7 +106,7 @@ export function TopBar() {
         <span className="hidden sm:contents"><HelpLink /></span>
         <ProfileMenu />
       </div>
-      <CommandPalette open={open} onOpenChange={setOpen} />
+      <CommandPalette open={open} onOpenChange={setOpen} returnFocusTo={returnTo} />
     </header>
   );
 }

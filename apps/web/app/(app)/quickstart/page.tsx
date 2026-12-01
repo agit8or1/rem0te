@@ -67,8 +67,8 @@ export default function QuickstartPage() {
         every part of it, step by step (Platform Admins).
       </p>
 
-      {/* Progress indicator */}
-      <div className="flex items-center gap-2">
+      {/* Progress indicator. It wraps on a phone (UX P1-17: four steps were 11 px wider than 390). */}
+      <nav aria-label="Quick start steps" className="flex flex-wrap items-center gap-x-2 gap-y-1">
         {STEPS.map((s, i) => {
           // The per-step icon was replaced by the check/circle indicator below.
           const done = i < step;
@@ -76,7 +76,9 @@ export default function QuickstartPage() {
           return (
             <div key={i} className="flex items-center gap-2">
               <button
+                type="button"
                 onClick={() => setStep(i)}
+                aria-current={active ? 'step' : undefined}
                 className="flex items-center gap-1.5 text-sm font-medium transition-colors"
               >
                 {done ? (
@@ -96,7 +98,7 @@ export default function QuickstartPage() {
             </div>
           );
         })}
-      </div>
+      </nav>
 
       {/* Step content */}
       <div>
