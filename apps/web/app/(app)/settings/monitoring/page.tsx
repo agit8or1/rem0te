@@ -18,6 +18,8 @@ import { apiError } from '@/components/security-controls/shared';
 import { reauthSuffix, useAsks } from '@/lib/confirm-policy';
 import { deviceGroupsApi } from '@/components/endpoints/list/api';
 import { useConfirm } from '@/components/providers/confirm-provider';
+import { ProfilesCard } from '@/components/monitoring/profiles-card';
+import type { MonitorProfileView } from '@/lib/api-client';
 
 /**
  * Monitoring → Monitoring policies (0.29).
@@ -38,7 +40,7 @@ type Rule = {
 type Starter = { key: string; kind: MonitorKindId; name: string; severity: Severity; params: Record<string, unknown> };
 /** 0.81: a backup agent's monitor template, offered here and never added by itself. */
 type Template = { id: string; vendor: string; label: string; description: string; source: string; rules: Starter[] };
-type Rules = { rules: Rule[]; recommended: Starter[]; templates?: Template[]; may: { global: boolean; business: boolean } };
+type Rules = { rules: Rule[]; recommended: Starter[]; templates?: Template[]; profiles?: MonitorProfileView[]; may: { global: boolean; business: boolean } };
 /** Kinds whose recommended starter fills in New monitor's key, name, severity and params when picked (0.36; from the recommended set since 0.36.1). */
 const PREFILL: readonly MonitorKindId[] = ['AGENT_SILENT'];
 type Window = { id: string; scopeKey: string; ruleKeys: string[]; reason: string; startsAt: string; endsAt: string; revokedAt: string | null; active: boolean };
@@ -174,7 +176,7 @@ export default function MonitoringSettingsPage() {
       <PageHeader
         title="Monitoring"
         description="What is watched, when alerts stay quiet, and who is told. Nothing here changes a device — monitors only read what the agent already reports."
-        actions={<Button variant="outline" asChild><Link href="/alerts">Open alerts</Link></Button>}
+        actions={<div className="flex flex-wrap gap-2"><Button variant="outline" asChild><Link href="/settings/templates">Templates and presets</Link></Button><Button variant="outline" asChild><Link href="/alerts">Open alerts</Link></Button></div>}
       />
       {msp && !ownBusiness && (
         <div className="space-y-1">
@@ -343,6 +345,12 @@ function Monitors({ businessId, ok, fail }: Props) {
             <ParamFields kind={kind} value={params} onChange={setParams} />
             <Button size="sm" disabled={!key || !name || create.isPending} onClick={() => create.mutate()}>Add monitor</Button>
           </div>
+        )}
+        {mayHere && (data.profiles?.length ?? 0) > 0 && (
+          <ProfilesCard
+            businessId={businessId} profiles={data.profiles!} groups={businessId ? (groups.data?.groups ?? []) : []} mayGlobal={data.may.global}
+            paramsText={paramsText} ok={ok} fail={fail} onChanged={refresh}
+          />
         )}
         {mayHere && (data.templates?.length ?? 0) > 0 && (
           <details className="rounded-md border p-3" data-testid="mon-templates">

@@ -438,7 +438,9 @@ async function all() {
   check((await openAlert(b1.id))?.severity === 'WARNING', 'once past its end it no longer applies');
   const exp = await until(async () => (await prisma.alertQualityRule.findUnique({ where: { id: R8 } })).status === 'expired', 20_000);
   check(exp, 'the sweep marks it expired');
-  check(!!(await prisma.activityLog.findFirst({ where: { action: 'ALERT_QUALITY_RULE_EXPIRED', resourceId: R8 } })), 'audited (ALERT_QUALITY_RULE_EXPIRED)');
+  // The sweep marks the rule expired first and writes its event and audit row after (quality-rules.service.ts),
+  // so wait for the row rather than reading it the moment the status moves (a CI flake, 0.108).
+  check(!!(await until(() => prisma.activityLog.findFirst({ where: { action: 'ALERT_QUALITY_RULE_EXPIRED', resourceId: R8 } }), 10_000)), 'audited (ALERT_QUALITY_RULE_EXPIRED)');
   const expMail = await until(() => mailTo(ownerB.email).find((m) => /expired/.test(m.subject) && m.text.includes(R8)), 15_000);
   check(!!expMail, 'Birch\'s confirmed owner is told by mail');
   await prisma.alertQualityRule.update({ where: { id: R3 }, data: { reviewAt: new Date(Date.now() - 1000) } });

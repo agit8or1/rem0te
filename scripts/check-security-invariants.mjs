@@ -9268,6 +9268,51 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   console.log('\n§105 Endpoint health (0.106): facts only, a missing fact never healthy, alerts only for their readers');
 }
 
+// ── §106 (0.109): templates and presets ──────────────────────────────────────
+//     UX P1-14 (directive §20). A template never grants privileged execution
+//     or bypasses approval, and never overwrites an existing configuration
+//     without confirmation. Monitoring profiles are read-only monitors added
+//     through createRule, only as previewed; the catalog and the page change
+//     nothing.
+{
+  const prof = read('apps/api/src/monitoring/monitor-profiles.ts');
+  check('monitor-profiles.ts is pure: imports only ./engine, no clock, no database',
+    [...prof.matchAll(/from '([^']+)'/g)].every((m) => m[1] === './engine') && !/Date\.now|new Date|prisma|fetch\(/.test(prof), 'monitoring/monitor-profiles.ts');
+  const kinds = [...prof.matchAll(/kind: '([A-Z_]+)'/g)].map((m) => m[1]);
+  check('profiles use only read-only monitor kinds (no warranty or backup provider, nothing that acts)',
+    kinds.length > 0 && kinds.every((k) => ['OFFLINE', 'DISK_FREE', 'CPU_HIGH', 'MEMORY_HIGH', 'SERVICE_STOPPED', 'EVENT_MATCH', 'REBOOT_PENDING', 'AGENT_SILENT', 'DRIVE_FREE', 'UPTIME_LONG', 'UPDATES_MISSING', 'UPDATE_FAILED'].includes(k)), kinds.join(','));
+  check('every profile service monitor raises nothing where the service is absent',
+    (prof.match(/kind: 'SERVICE_STOPPED'/g) ?? []).length === (prof.replace(/\/\*\*[\s\S]*?\*\//g, '').match(/alertIfMissing: false/g) ?? []).length, 'monitor-profiles.ts');
+  check('no profile names an action, a script, a restart setting, a capability or an approval',
+    !/actionId|scriptId|windows\.|restart(Rule|Window)|ignoreRemoteSession|CAP\.|capabilit|approv/i.test(prof.replace(/\/\*\*[\s\S]*?\*\//g, '').replace(/why: '[^']*'/g, '')), 'monitor-profiles.ts');
+  const adm = read('apps/api/src/monitoring/monitoring-admin.service.ts');
+  const fn = (name) => (adm.match(new RegExp(`  (?:private )?async ${name}\\([\\s\\S]*?\\n  \\}\\n`)) ?? [''])[0];
+  const planFn = fn('profilePlan'), prev = fn('previewProfile'), addFn = fn('addProfile');
+  check('the plan is scoped first (scopeFor) and the preview only reads',
+    /const s = await this\.scopeFor\(a, t\);/.test(planFn) && !/\.(create|update|upsert|delete)(Many)?\(/.test(planFn + prev) && !/createRule/.test(prev), 'profilePlan / previewProfile');
+  check('a profile adds only what was confirmed, refusing anything else before the first write',
+    /PROFILE_CHANGED/.test(addFn) && addFn.indexOf('PROFILE_CHANGED') < addFn.indexOf('this.createRule(') && addFn.indexOf('priorityTaken(') < addFn.indexOf('this.createRule('), 'addProfile');
+  check('a profile writes only through createRule and never changes an existing monitor',
+    /this\.createRule\(a, /.test(addFn) && !/monitorRule\.(create|update|upsert|delete)|updateRule/.test(addFn), 'addProfile');
+  const ctl = read('apps/api/src/monitoring/monitoring.controller.ts');
+  check('the two profile routes call the service and nothing else',
+    /@Post\('rules\/profiles\/preview'\)\s*@HttpCode\(HttpStatus\.OK\)\s*async previewProfile\(@Actor\(\) a: ActorContext, @Body\(\) body: unknown\) \{ return \{ success: true, data: await this\.svc\.previewProfile\(a, body\) \}; \}/.test(ctl)
+    && /@Post\('rules\/profiles'\)\s*async addProfile\(@Actor\(\) a: ActorContext, @Body\(\) body: unknown\) \{ return \{ success: true, data: await this\.svc\.addProfile\(a, body\) \}; \}/.test(ctl), 'monitoring.controller.ts');
+  const cat = read('apps/web/lib/templates-catalog.ts');
+  check('templates-catalog.ts is pure and names no capability, role or approval mode',
+    !/^import /m.test(cat) && !/Date\.now|new Date|fetch\(|CAP\.|isPlatformAdmin|['"]direct['"]/.test(cat), 'lib/templates-catalog.ts');
+  const page = read('apps/web/app/(app)/settings/templates/page.tsx');
+  check('the Templates page makes no request', !/useQuery|useMutation|api-client|fetch\(/.test(page), 'settings/templates/page.tsx');
+  const card = read('apps/web/components/monitoring/profiles-card.tsx');
+  check('the profiles card asks before it adds or undoes, and only adds the preview\'s keys',
+    /await confirmAsk\([\s\S]*?\);\s*if \(yes\) add\.mutate\(\{ t, keys: preview\.keys \}\);/.test(card) && /await confirmAsk\([\s\S]*?destructive: true,?\s*\}\);\s*if \(yes\) undo\.mutate\(applied\.ids\);/.test(card)
+    && (card.match(/add\.mutate\(/g) ?? []).length === 1 && (card.match(/undo\.mutate\(/g) ?? []).length === 1 && !/updateRule|createRule|window\.confirm/.test(card), 'components/monitoring/profiles-card.tsx');
+  check('suites: unit-monitor-profiles and unit-templates in CI, profiles in e2e-monitoring, templatesUi in the browser suite',
+    /unit-monitor-profiles\.mjs/.test(read('.github/workflows/ci.yml')) && /unit-templates\.mjs/.test(read('.github/workflows/ci.yml'))
+    && /section\('Monitoring profiles/.test(read('apps/api/scripts/e2e-monitoring.mjs')) && /async function templatesUi\(/.test(read('apps/web/scripts/e2e-ui.mjs')), 'ci.yml / e2e-monitoring.mjs / e2e-ui.mjs');
+  console.log('\n§106 Templates and presets (0.109): read-only monitors, added only as previewed and confirmed, nothing overwritten, nothing granted');
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);

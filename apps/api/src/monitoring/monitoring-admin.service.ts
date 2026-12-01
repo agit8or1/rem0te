@@ -22,6 +22,7 @@ import { explainAlert } from './explain';
 import { answerAlert, freshnessOf } from './alert-questions';
 import { AUTO_CREATOR, PsaService } from '../psa/psa.service';
 import { BACKUP_AGENT_TEMPLATES, TEMPLATE_IDS } from './backup-agent-templates';
+import { MONITOR_PROFILES, PROFILE_IDS, planKeys, planProfile } from './monitor-profiles';
 
 const bad = (e: z.ZodError) => new BadRequestException({ code: 'INVALID_REQUEST', message: e.issues.map((i) => `${i.path.join('.') || 'body'}: ${i.message}`).join('; ') });
 const ID = /^[A-Za-z0-9_-]{8,64}$/;
@@ -354,7 +355,7 @@ export class MonitoringAdminService {
     let mayConfigure = false;
     if (scope) { try { this.assertConfigure(a, scope); mayConfigure = true; } catch { /* read-only */ } }
     return {
-      rules: rows.map((r) => this.ruleView(r)), recommended: RECOMMENDED, templates: BACKUP_AGENT_TEMPLATES, severities: SEVERITIES,
+      rules: rows.map((r) => this.ruleView(r)), recommended: RECOMMENDED, templates: BACKUP_AGENT_TEMPLATES, profiles: MONITOR_PROFILES, severities: SEVERITIES,
       may: { global: this.isMsp(a), business: mayConfigure },
     };
   }
@@ -470,6 +471,77 @@ export class MonitoringAdminService {
       added.push(await this.createRule(a, { scope: d.data.scope, ...(s.customerId ? { businessId: s.customerId } : {}), key: r.key, kind: r.kind, name: r.name, severity: r.severity, params: r.params }));
     }
     return { added, template: t.id };
+  }
+
+  // ── Monitoring profiles (0.109, UX P1-14) ─────────────────────────────────
+
+  private static readonly ProfileTarget = z.object({
+    profile: z.enum(PROFILE_IDS),
+    scope: z.enum(['global', 'business', 'group']),
+    businessId: z.string().regex(ID).optional(),
+    groupId: z.string().regex(ID).optional(),
+    priority: z.number().int().min(1).max(999).optional(),
+  }).strict();
+
+  /**
+   * What a profile would add at a scope, and what is already there and kept.
+   * A read: scopeFor checks who may configure the scope, and nothing is
+   * written. Group monitors need a priority, and a priority another group of
+   * the business already uses for one of the keys is named here, before
+   * anything is asked.
+   */
+  private async profilePlan(a: ActorContext, t: z.infer<typeof MonitoringAdminService.ProfileTarget>) {
+    if (t.scope === 'group' && t.priority === undefined) throw new BadRequestException({ code: 'PRIORITY_REQUIRED', message: 'A device-group profile needs a priority (1 first): it decides between two groups a device is in.' });
+    if (t.scope !== 'group' && (t.priority !== undefined || t.groupId)) throw new BadRequestException({ code: 'INVALID_REQUEST', message: 'Only a device-group profile names a group and a priority.' });
+    const s = await this.scopeFor(a, t);
+    const profile = MONITOR_PROFILES.find((p) => p.id === t.profile)!;
+    const existing = await this.prisma.monitorRule.findMany({ where: { scopeKey: s.scopeKey }, select: { key: true, kind: true, name: true, severity: true, enabled: true, params: true } });
+    const plan = planProfile(profile, existing);
+    const priorityTaken = s.groupId && plan.add.length
+      ? (await this.prisma.monitorRule.findMany({ where: { customerId: s.customerId, priority: t.priority!, groupId: { not: null }, key: { in: plan.add.map((r) => r.key) } }, select: { key: true } })).map((r) => r.key).sort()
+      : [];
+    const room = LIMITS.rulesPerScope - existing.length;
+    return { s, plan, priorityTaken, room };
+  }
+
+  async previewProfile(a: ActorContext, raw: unknown) {
+    const d = MonitoringAdminService.ProfileTarget.safeParse(raw ?? {});
+    if (!d.success) throw bad(d.error);
+    const { plan, priorityTaken, room } = await this.profilePlan(a, d.data);
+    return { ...plan, keys: planKeys(plan), priorityTaken, fits: plan.add.length <= room };
+  }
+
+  /**
+   * Add a profile's missing monitors, only if they are exactly the ones the
+   * person confirmed (`confirm`, the preview's `keys`): anything else is a
+   * 409 with the new preview, and nothing is written. Each monitor goes
+   * through createRule (scope, permission, validation, audit). A monitor
+   * that already exists at the scope is never changed, and one that appears
+   * between the check and its create is reported as kept.
+   */
+  async addProfile(a: ActorContext, raw: unknown) {
+    const d = MonitoringAdminService.ProfileTarget.extend({ confirm: z.array(z.string().regex(RULE_KEY)).max(64) }).strict().safeParse(raw ?? {});
+    if (!d.success) throw bad(d.error);
+    const { confirm, ...t } = d.data;
+    const { s, plan, priorityTaken, room } = await this.profilePlan(a, t);
+    const keys = planKeys(plan);
+    if (keys.join(',') !== [...confirm].sort().join(',')) throw new ConflictException({ code: 'PROFILE_CHANGED', message: 'The monitors at this scope changed since the preview. Preview it again and confirm what it says now.', preview: { ...plan, keys, priorityTaken, fits: plan.add.length <= room } });
+    if (priorityTaken.length) throw this.priorityTaken(priorityTaken[0], t.priority!);
+    if (plan.add.length > room) throw new BadRequestException({ code: 'TOO_MANY', message: `At most ${LIMITS.rulesPerScope} monitors at one scope; this profile would add ${plan.add.length} and there is room for ${Math.max(0, room)}.` });
+    const added = [];
+    const kept = plan.keep.map((k) => k.key);
+    for (const r of plan.add) {
+      try {
+        added.push(await this.createRule(a, {
+          scope: t.scope, ...(s.customerId ? { businessId: s.customerId } : {}), ...(s.groupId ? { groupId: s.groupId, priority: t.priority } : {}),
+          key: r.key, kind: r.kind, name: r.name, severity: r.severity, params: r.params,
+        }));
+      } catch (e) {
+        if ((e as { response?: { code?: string } }).response?.code === 'KEY_EXISTS') { kept.push(r.key); continue; }
+        throw e;
+      }
+    }
+    return { profile: plan.profile, added, kept };
   }
 
   async listSuppressions(a: ActorContext, businessId?: string | null) {

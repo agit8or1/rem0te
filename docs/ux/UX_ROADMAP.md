@@ -47,7 +47,9 @@ Section numbers (§) are the directive's. Findings (F-n) are
 | P1-11 Onboarding checklist | 0.104.0 | Done (*Harbor*): six steps judged from facts, skip, put away and start again |
 | P1-13 Security centre | 0.105.0 | Done (*Bastion*): one page over five existing reads, portal-enforced and device-enforced apart |
 | P1-15 Reports | 0.106.0 | Done (*Meridian*): the Device health report (the directive's *endpoint health*); *Reports* opens it (B10 met) |
-| P1-14, P1-16 to P1-18, P2 | — | Planned. Details are in the [P1](#p1) table |
+| P1-16 Performance | 0.108.0 | Done (*Quickstep*): measured at 1,200 and 5,000 synthetic devices, the slow reads fixed, one shared task poll, no duplicate reads per page |
+| P1-14 Templates and presets | 0.109.0 | Substantially built (*Blueprint*): monitoring profiles with preview, confirmation and undo; the Templates page and five starting presets |
+| P1-14 (remaining templates), P1-17, P1-18, P2 | — | Planned. Details are in the [P1](#p1) table |
 
 ## P0
 
@@ -202,7 +204,7 @@ work in hand and the person's own recent devices. The 0.32 per-browser
 | P1-11 Onboarding checklist | §19 | Customer → site → groups → deployment key → first inventory, resettable. **Done in 0.104.0** (*Harbor*): `onboarding/onboarding-steps.ts`, the customer Overview card and the Customers list column |
 | P1-12 PSA workflows | §17 | Only what the agreed contract supports. **Blocked** on revisions 3–6 (`INTEGRATION_COORDINATION.md`) |
 | P1-13 Security centre | §21 | One page over existing reads (MFA coverage, signer health, signed-agent coverage, MSA readiness, containment, audit chain, certificates); portal-enforced and endpoint-enforced kept apart. **Done in 0.105.0** (*Bastion*): `/security`, `lib/security-centre.ts` |
-| P1-14 Templates and presets | §20 | Preview, explicit confirmation, never grants privilege or bypasses approval |
+| P1-14 Templates and presets | §20 | Preview, explicit confirmation, never grants privilege or bypasses approval. **Substantially built in 0.109.0** (*Blueprint*): Workstations, Servers and Critical infrastructure monitoring profiles (server preview, added only as previewed after a confirmation, an existing monitor never changed, undo); `/settings/templates` maps the seventeen areas (seven with a template) and gives the five starting presets as reading lists that change nothing. Not yet: templates for device groups, restart and maintenance windows, notifications, software and scripts |
 | P1-15 Reports | §23 | An *Endpoint health* report preset (§28's three-click target has no single report today, B10). **Done in 0.106.0** (*Meridian*): `/reports/endpoint-health`, `reports/endpoint-health.ts` |
 | P1-16 Performance | §25 | Background polling (F-9): pause when hidden except the chat inbox's unread count, one shared task poll; the console at 1,200 / 5,000 synthetic computers, measured and recorded |
 | P1-17 Accessibility, full pass | §26 | Keyboard and screen-reader walk per page group; 768, 1440, 2560 px |

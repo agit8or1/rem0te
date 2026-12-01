@@ -5,6 +5,142 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.109.0] — 2026-12-01 · *Blueprint*
+
+Templates and presets (UX P1-14, directive §20): monitoring profiles for
+workstations, servers and critical infrastructure, previewed by the server and
+added only as previewed, and a Templates page that says, for each of the
+directive's seventeen areas, whether Rem0te has a template today and where.
+
+Roadmap: `ux.p1-14` (substantially built, automated tests), `ux.p1-16` (validated, in production), `monitoring.quality-rule-expiry-test-race` (new, complete, automated tests), `security.dependency-advisories-2026-12` (new, complete).
+
+### Security
+
+- **Two new dependency advisories, pinned** (`pnpm-workspace.yaml`). `pnpm
+  audit` began failing on 2026-12-01, on every branch, for cross-spawn
+  GHSA-ghv9-86vm-4v8m (critical: command injection on Windows when spawning
+  batch files, >=7.0.0 <7.1.0) and glob GHSA-qxr8-q827-836c (moderate: `ignore`
+  patterns lack the brace-expansion limit, >=13.0.5 <=14.0.5). cross-spawn
+  reaches the production install through argon2 -> cross-env; the server is
+  Linux, so the Windows-only flaw is not reachable there, but the target's npm
+  tree moves to 7.1.2 all the same, so **this deploy regenerates the production
+  manifest and runs `npm install --omit=dev` at the target**. glob is build and
+  lint only and stays on the 14 line (14.0.7): Dependabot's glob 15.0.0 (#238)
+  is a major and was younger than CI's minimumReleaseAge. Both Dependabot PRs
+  (#237, #238) are closed as superseded, since Dependabot cannot see these pins.
+
+### Added
+
+- **Monitoring profiles** (*Monitoring policies → Monitors → Monitoring
+  profiles*). There are three, each with the reason for every value:
+  - **Workstations:** offline after an hour at *info*, a week of pending
+    restart, and updates outstanding for 30 days.
+  - **Servers:** offline after five minutes at *critical*, data drives at
+    15 %, ten busy samples, not restarted for 45 days, and updates
+    outstanding for 14 days.
+  - **Critical infrastructure:** tighter and *critical*, plus the `NTDS`,
+    `DNS`, `DHCPServer` and `vmms` services, each `alertIfMissing: false`,
+    so a device without the role raises nothing.
+
+  The keys are the recommended set's where they mean the same thing, so a
+  profile and *Add recommended* never watch one thing twice.
+  `monitoring/monitor-profiles.ts` is pure data plus `planProfile`.
+- **Preview, confirm, undo.**
+  - `POST /monitoring/rules/profiles/preview` writes nothing. It returns what
+    would be added, and each key already at the scope, which is kept as it
+    is and shown with both values when it differs. It also names a group
+    priority another group of the customer already uses.
+  - `POST /monitoring/rules/profiles` takes the preview's keys as `confirm`
+    and adds exactly those, each through `createRule`, so with the same
+    permission, validation and `MONITOR_RULE_CHANGED` audit entry as *New
+    monitor*. Anything else is `409 PROFILE_CHANGED` with nothing written. A
+    taken priority is `409 PRIORITY_TAKEN` before the first write. An
+    existing monitor is never changed.
+  - The card asks before it adds (naming the count) and before it undoes.
+    Undo is one ordinary delete per monitor it added.
+- **Templates and presets page** (`/settings/templates`, from Ctrl+K and the
+  Settings and Monitoring policies headers; the Administration menu is full).
+  It covers the directive's seventeen areas, each with a status in words and
+  the page that holds it:
+  - **Have a template today (7):** technician access presets, the three
+    monitoring profiles, the patch policy templates, the onboarding
+    checklist, reports and the Security centre.
+  - **No template yet (6):** device groups, restart windows, maintenance
+    windows, notifications, software bundles and starter scripts.
+  - **Nothing to template (4):** alert escalation (Rem0te has no escalation
+    chain; that belongs to the PSA), customer offboarding (no such flow
+    exists) and NOC wallboards (P2).
+
+  The page also has five starting presets (solo IT, small MSP, medium MSP,
+  internal IT, larger MSP), each a numbered list of links. The page makes no
+  request and changes nothing. `lib/templates-catalog.ts` is pure and names
+  no capability, role or approval mode.
+- **Docs.** `docs/templates.md` (in the in-app bundle) and *Monitoring
+  profiles* in `docs/monitoring.md`.
+- **Security invariant §106.** It checks:
+  - the profiles are pure and use read-only kinds;
+  - the profiles name no action, restart setting, capability or approval;
+  - every role service raises nothing where the service is absent;
+  - the plan is scoped first and the preview only reads;
+  - an add is refused before its first write unless it matches the
+    confirmation;
+  - writes go only through `createRule`, and no monitor is updated;
+  - the card asks before it adds or undoes;
+  - the Templates page makes no request.
+
+### Fixed
+
+- **A CI flake in `e2e-alert-quality-rules`** (one failure in 117 on PR #236).
+  - **What happens:** when a temporary rule expires, the sweep marks the rule
+    `expired` first and writes its event and `ALERT_QUALITY_RULE_EXPIRED`
+    audit row a moment later.
+  - **The flake:** the test read the audit row as soon as the status moved,
+    and could look too early.
+  - **The fix:** it now waits for the row (up to 10 s). The service is
+    unchanged.
+
+### Roadmap
+
+- **`ux.p1-14`: substantially built, with automated tests.** The templates
+  listed under *No template yet* are what is missing, and they are named in
+  the item's note. Production readiness stays at none until this is
+  deployed.
+- **`ux.p1-16`: validated and in production** from 0.108.0's deploy on
+  2026-12-01. Its 5,000-device figures are still synthetic, and its note
+  says so.
+
+### Tests
+
+- `apps/api/scripts/unit-monitor-profiles.mjs` (264 checks, in CI). It checks:
+  - every profile rule passes `parseParams` and `RuleInput`, and is a
+    read-only kind;
+  - a shared key has the recommended set's kind;
+  - `planProfile` never adds an existing key and says when one differs;
+  - the service adds only through `createRule` and only what was confirmed.
+- `apps/web/scripts/unit-templates.mjs` (115 checks, in CI). It checks:
+  - the directive's areas and organisations, in its order;
+  - every link is a console page that exists;
+  - the catalogue is pure;
+  - the page makes no request;
+  - the card asks before writing and sends only the preview's keys.
+- `e2e-monitoring.mjs` has a new *Monitoring profiles* section (142 checks in
+  all), covering:
+  - preview writes nothing;
+  - who may preview;
+  - an existing `offline` monitor is kept untouched, with both values shown;
+  - a mismatched confirmation is refused with nothing written;
+  - each add is audited;
+  - applying again adds nothing;
+  - undo restores the customer;
+  - a group profile needs a priority, and a taken one is named and refused;
+  - the critical profile's services carry `alertIfMissing: false`;
+  - another customer's group is a 404.
+- The browser suite's `templatesUi`:
+  - the Templates page draws seventeen areas with words and writes nothing;
+  - the presets switch;
+  - a profile on a customer is previewed, cancelled (nothing added),
+    confirmed (exactly the previewed monitors), and undone (as before).
+
 ## [0.108.0] — 2026-12-01 · *Quickstep*
 
 The console at fleet size (UX P1-16, directive §25): measured at 1,200 and

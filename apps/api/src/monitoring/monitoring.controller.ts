@@ -59,6 +59,14 @@ export class MonitoringController {
   @Post('rules/templates')
   async template(@Actor() a: ActorContext, @Body() body: unknown) { return { success: true, data: await this.svc.addTemplate(a, body) }; }
 
+  /** 0.109: a monitoring profile — preview (a read), then add exactly what was previewed. */
+  @Post('rules/profiles/preview')
+  @HttpCode(HttpStatus.OK)
+  async previewProfile(@Actor() a: ActorContext, @Body() body: unknown) { return { success: true, data: await this.svc.previewProfile(a, body) }; }
+
+  @Post('rules/profiles')
+  async addProfile(@Actor() a: ActorContext, @Body() body: unknown) { return { success: true, data: await this.svc.addProfile(a, body) }; }
+
   @Patch('rules/:id')
   async updateRule(@Actor() a: ActorContext, @Param('id') id: string, @Body() body: unknown) { return { success: true, data: await this.svc.updateRule(a, id, body) }; }
 

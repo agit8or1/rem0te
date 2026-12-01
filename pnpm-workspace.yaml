@@ -51,7 +51,15 @@ overrides:
   'esbuild': '>=0.25.0 <0.27.3'
   # GHSA-3g3m-2fjr-6pw4 (AbortSignal cancellation bypass), >=9.0.0 <=14.0.1.
   # Reaches us only through @nestjs/cli (build time).
-  'glob': '>=14.0.2'
+  # GHSA-qxr8-q827-836c (ignore patterns lack the braceExpandMax limit),
+  # >=13.0.5 <=14.0.5. Kept on the 14 line: 15.0.0 is too new for CI's
+  # minimumReleaseAge and is a major (Dependabot #238).
+  'glob': '>=14.0.6 <15.0.0'
+  # GHSA-ghv9-86vm-4v8m (command injection on Windows spawning batch files),
+  # >=7.0.0 <7.1.0. Reaches production through argon2 -> cross-env, and lint
+  # through eslint. The server is Linux, so not reachable there, but it is a
+  # production install, so the target's npm tree moves too.
+  'cross-spawn': '>=7.1.0 <8.0.0'
   # GHSA-g3hv-75wg-m249 (globparts amplification DoS), >=7.0.0 <11.0.1.
   # Reaches us only through @typescript-eslint/typescript-estree (lint time),
   # which asks for ^10. Scoped to the 10 line: the 3.x copies eslint 8/9 use

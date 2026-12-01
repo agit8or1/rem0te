@@ -1,7 +1,7 @@
 {
   "$comment": "The one authoritative roadmap (0.103; schema 2 from 0.107). Each item, or each platform of one, grades implementation, testing and readiness separately; docs/development-status.md is the methodology. Edit this file, then run node scripts/dev-status.mjs.",
   "schema": 2,
-  "asOf": "2026-11-30",
+  "asOf": "2026-12-01",
   "areas": [
     {
       "id": "device-management",
@@ -1281,10 +1281,18 @@
       "id": "ux.p1-14",
       "area": "console",
       "title": "Templates and presets",
-      "docs": "docs/ux/UX_ROADMAP.md",
-      "implementation": "not_started",
-      "testing": "none",
-      "readiness": "none"
+      "docs": "docs/templates.md",
+      "release": "0.109",
+      "implementation": "substantial",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/unit-monitor-profiles.mjs",
+        "apps/web/scripts/unit-templates.mjs",
+        "apps/api/scripts/e2e-monitoring.mjs",
+        "apps/web/scripts/e2e-ui.mjs"
+      ],
+      "readiness": "none",
+      "note": "0.109: Workstations, Servers and Critical infrastructure monitoring profiles (monitoring/monitor-profiles.ts): previewed by the server, added only as previewed after a confirmation, an existing monitor never changed, undo after its own confirmation. /settings/templates maps the directive's seventeen areas (seven with a template today, counting the existing patch templates, access presets, onboarding checklist, reports and Security centre) and gives the five starting presets as reading lists that change nothing. Not built: templates for device groups, restart windows, maintenance windows, notifications, software bundles and starter scripts. Escalation chains, customer offboarding and wallboards have no feature to template."
     },
     {
       "id": "ux.p1-15",
@@ -1301,8 +1309,9 @@
       "area": "console",
       "title": "Console performance (background polling, 5,000 devices)",
       "docs": "docs/ux/UX_ROADMAP.md",
+      "release": "0.108",
       "implementation": "complete",
-      "testing": "automated",
+      "testing": "validated",
       "tests": [
         "apps/web/scripts/unit-task-poll.mjs",
         "apps/web/scripts/e2e-ui.mjs",
@@ -1310,8 +1319,8 @@
         "apps/api/scripts/e2e-reports.mjs",
         "apps/api/scripts/e2e-dashboard.mjs"
       ],
-      "readiness": "none",
-      "note": "0.108: measured at 1,200 and 5,000 synthetic devices (apps/api/scripts/bench-console.mjs, docs/server-sizing.md). The device list's shared-name read (2.1 s of a 200-row page at 5,000) and the reports' and dashboard's nested relation loading fixed; one shared task poll (lib/task-poll.ts); the F-20 duplicate reads fixed and guarded per load in the browser suite. Polling already paused in a hidden tab (0.87, F-9). Not yet measured on a real fleet."
+      "readiness": "production",
+      "note": "0.108: measured at 1,200 and 5,000 synthetic devices (apps/api/scripts/bench-console.mjs, docs/server-sizing.md). The device list's shared-name read (2.1 s of a 200-row page at 5,000) and the reports' and dashboard's nested relation loading fixed; one shared task poll (lib/task-poll.ts); the F-20 duplicate reads fixed and guarded per load in the browser suite. Polling already paused in a hidden tab (0.87, F-9). In production from 2026-12-01 (0.108.0 deployed and signed-published, the API reporting v0.108.0). The 5,000-device figures remain synthetic: production's own fleet is far smaller, so they have not been measured on a real fleet of that size."
     },
     {
       "id": "ux.large-fleet-aggregates",
@@ -1322,6 +1331,31 @@
       "testing": "none",
       "readiness": "none",
       "note": "Found in 0.108 (P1-16): the dashboard overview and the device reports read every visible device (and its patch evidence) into the API and count there. About 0.35 to 0.65 s at 5,000 synthetic devices and linear in the fleet. Beyond 5,000, aggregate in SQL behind the same scoped where."
+    },
+    {
+      "id": "monitoring.quality-rule-expiry-test-race",
+      "area": "monitoring",
+      "title": "Alert quality rule expiry test waits for its audit row",
+      "docs": "docs/monitoring.md",
+      "release": "0.109",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/e2e-alert-quality-rules.mjs"
+      ],
+      "readiness": "none",
+      "note": "Found in CI on 0.108 (PR #236, one failure in 117): the sweep marks a temporary rule expired, then writes its event and its ALERT_QUALITY_RULE_EXPIRED audit row (quality-rules.service.ts), and the test read the audit row the moment the status moved. 0.109 waits for the row (until, 10 s). Test-only: the service is unchanged."
+    },
+    {
+      "id": "security.dependency-advisories-2026-12",
+      "area": "security",
+      "title": "cross-spawn and glob advisories of 2026-12-01 pinned",
+      "docs": "docs/SECURITY-AUDIT.md",
+      "release": "0.109",
+      "implementation": "complete",
+      "testing": "none",
+      "readiness": "none",
+      "note": "pnpm audit started failing on 2026-12-01 for two new advisories: cross-spawn GHSA-ghv9-86vm-4v8m (critical, Windows batch-file command injection, >=7.0.0 <7.1.0; reaches production through argon2 -> cross-env, though the server is Linux) and glob GHSA-qxr8-q827-836c (moderate, build and lint only). 0.109 pins cross-spawn >=7.1.0 <8 and glob >=14.0.6 <15 in pnpm-workspace.yaml (7.1.2 and 14.0.7 resolved), and the generated production manifest carries both. Supersedes Dependabot #237 and #238 (glob 15 was a major and too new for minimumReleaseAge). CI's audit job is the check; no test file."
     },
     {
       "id": "ux.p1-17",
