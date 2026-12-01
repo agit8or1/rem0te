@@ -223,6 +223,14 @@ export const SHOTS = [
   { name: 'reports-alerts-light', path: '/reports/alert-frequency', theme: 'light', wait: 'text=Export CSV', settle: 2500 },
   { name: 'script-library-dark', path: '/automation/scripts', theme: 'dark', wait: 'text=Clear stuck print queue', settle: 1500 },
   { name: 'script-review-light', path: '@script:Clear stuck print queue', theme: 'light', wait: 'text=Static checks', settle: 1500 },
+  // 0.111: the master catalog — the starter set Rem0te ships, each in review, and who enables (L3 and above).
+  { name: 'master-catalog-light', path: '/automation/scripts', theme: 'light', height: 1500, wait: '[data-testid="script-starter"]', settle: 1500 },
+  // 0.111.1 (UX P1-18): pages added since the gallery was last regenerated.
+  { name: 'security-centre-light', path: '/security', theme: 'light', height: 1400, settle: 2500 },
+  { name: 'templates-light', path: '/settings/templates', theme: 'light', height: 1400, settle: 1500 },
+  { name: 'guided-setup-light', path: '/setup', theme: 'light', height: 1400, wait: '[data-testid="setup-steps"]', settle: 2000 },
+  { name: 'alert-quality-light', path: '/alerts/quality', theme: 'light', height: 1300, settle: 2500 },
+  { name: 'device-health-report-light', path: '/reports/endpoint-health', theme: 'light', height: 1400, wait: '[data-testid="health-totals"]', settle: 2000 },
   // 0.43: browsing the winget index and ticking packages. Never presses Add: that reads manifests from winget-pkgs.
   { name: 'winget-browse-light', path: '/automation/software', theme: 'light', settle: 1200,
     before: async (p) => {

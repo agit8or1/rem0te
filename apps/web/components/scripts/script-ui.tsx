@@ -38,7 +38,7 @@ export function ScriptRunNotice() {
       <div className="space-y-1">
         <p className="font-medium">How a script runs</p>
         <p>
-          Only an approved version runs, and only as a signed action. A reviewer proposes it to the approval signer, two approvers
+          Only an approved version runs, and only as a signed action. Someone at L3 or above enables it by proposing it to the approval signer, two approvers
           who did not write it add its exact SHA-256 to the signer&apos;s own allowlist, and each run is approved there again by two
           approvers. The agent checks the signature and the hash before it runs anything, as SYSTEM in Windows PowerShell, with a
           timeout and the first 64 KB of its output kept, redacted. In direct mode, which only the approval signer&apos;s operator

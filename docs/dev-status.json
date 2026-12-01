@@ -1,12 +1,12 @@
 {
   "schema": 2,
-  "version": "0.111.0",
+  "version": "0.111.1",
   "asOf": "2026-12-01",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
     "items": 83,
-    "development": 92,
+    "development": 93,
     "testing": 75,
     "readiness": 51
   },
@@ -16,10 +16,10 @@
   "levels": {
     "implementation": {
       "complete": 85,
-      "substantial": 7,
+      "substantial": 8,
       "partial": 1,
       "early": 0,
-      "not_started": 4
+      "not_started": 3
     },
     "testing": {
       "validated": 51,
@@ -73,7 +73,8 @@
     "cs.alerts-tickets",
     "ux.p1-14",
     "monitoring.quality-rule-expiry-test-race",
-    "ux.p1-17"
+    "ux.p1-17",
+    "ux.p1-18"
   ],
   "incomplete": [
     "dm.inventory (linux)",
@@ -274,7 +275,7 @@
       "id": "console",
       "title": "Console and UX",
       "items": 28,
-      "development": 86,
+      "development": 89,
       "testing": 85,
       "readiness": 82
     }
@@ -967,7 +968,7 @@
       "id": "ux.p1-18",
       "area": "console",
       "scope": "current",
-      "development": 0,
+      "development": 75,
       "testing": 0,
       "readiness": 0
     },

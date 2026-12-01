@@ -31,7 +31,8 @@
  *     requested, so its page offers Start now or Schedule for the next ring.
  *   - (0.52) the Tacoma warehouse site's time zone, America/Los_Angeles, so the
  *     schedule picker names the computer's site zone first.
- *   - `finish` writes the gatehouse install's answer (2 installed, no restart)
+ *   - `finish [email]` writes the gatehouse install's answer (2 installed, no restart),
+ *     first making `email` (the capture's operator) its requester
  *     as the agent would report it. The walkthrough runs it while the Tasks
  *     page is open, so the console's "your task finished" toast appears.
  *
@@ -71,9 +72,17 @@ type Upd = (typeof U)[keyof typeof U];
 /** One update's line of the agent's result (AgentResult in src/actions/actions.service.ts). */
 const ok = (u: Upd, state = 'installed', hresult = '0x00000000') => ({ updateId: u.updateId, revision: u.revision, kb: u.kb, state, hresult });
 
-async function finish() {
+async function finish(asEmail?: string) {
   const t = await prisma.actionTarget.findFirst({ where: { job: { reason: { contains: GATEHOUSE_JOB } } }, include: { job: true } });
   if (!t) throw new Error('the gatehouse install is missing: run this module without "finish" first');
+  // The toast is for "a task you started" (tasks/mine filters on the requester), and the seeded
+  // requester, Morgan, cannot sign in. `finish <email>` makes the capture's own operator the
+  // requester first, so the toast appears for whoever is signed in. Scratch data only.
+  if (asEmail) {
+    const who = await prisma.user.findFirst({ where: { email: asEmail } });
+    if (!who) throw new Error(`no user ${asEmail} in this database`);
+    await prisma.actionJob.update({ where: { id: t.jobId }, data: { requestedById: who.id } });
+  }
   const at = new Date();
   const result = {
     outcome: 'succeeded',
@@ -250,6 +259,6 @@ async function main() {
   });
 }
 
-(process.argv[2] === 'finish' ? finish() : main())
+(process.argv[2] === 'finish' ? finish(process.argv[3]) : main())
   .catch((e) => { console.error(e); process.exit(1); })
   .finally(() => prisma.$disconnect());
