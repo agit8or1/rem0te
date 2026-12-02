@@ -75,11 +75,11 @@ menu or the palette, and the *Now* column must name the group it is in.
 | Single sign-on | Settings | `/admin/sso` | Security → Single sign-on (Advanced; a tab of Containment) |
 | Client updates | Settings | `/settings/client-updates` | Patching → Client updates (Advanced; a tab of Patch management) |
 | Client rollouts | Settings | `/admin/rollouts` | Patching → Client rollouts (Advanced; a tab of Patch management) |
-| Email | Settings | `/settings/email` | Administration → Email (Advanced; a tab of Settings) |
-| AI | Settings | `/settings/ai` | Administration → AI (Advanced; a tab of Settings) |
-| Warranty | Settings | `/settings/warranty` | Administration → Warranty (Advanced; a tab of Settings) |
-| Backups | Settings | `/settings/backups` | Administration → Backup connections (Advanced; a tab of Settings) |
-| Mobile devices | Settings | `/settings/mobile-devices` | Administration → Mobile device setup (Advanced; a tab of Settings) |
+| Email | Settings | `/settings/email` | Administration → Integrations → Email (from 0.113 a tab of Settings and linked from Integrations, no menu row) |
+| AI | Settings | `/settings/ai` | Administration → Integrations → AI (from 0.113 a tab of Settings and linked from Integrations, no menu row) |
+| Warranty | Settings | `/settings/warranty` | Administration → Integrations → Warranty (from 0.113 a tab of Settings and linked from Integrations, no menu row) |
+| Backups | Settings | `/settings/backups` | Administration → Integrations → Backup connections (from 0.113 a tab of Settings and linked from Integrations, no menu row) |
+| Mobile devices | Settings | `/settings/mobile-devices` | Administration → Integrations → Mobile device setup (from 0.113 a tab of Settings and linked from Integrations, no menu row) |
 | PSA / ticketing | Settings | `/settings/psa` | Administration → PSA / ticketing (Advanced; a tab of Settings) |
 | Security | Settings | `/admin/security` | Security → Server security |
 | System status | Settings | `/admin/status` | Administration → System status |
@@ -88,6 +88,7 @@ menu or the palette, and the *Now* column must name the group it is in.
 | Security centre (0.105) | New | `/security` | Security → Security centre (Platform Admin) |
 | Device health (0.106) | New | `/reports/endpoint-health` | Reports → Device health (Reports opens it) |
 | Templates and presets (0.109) | New | `/settings/templates` | Ctrl+K → Templates and presets; linked from Settings and Monitoring policies |
+| Integrations (0.113) | New | `/settings/integrations` | Administration → Integrations (a tab of Settings; Platform Admin) |
 | Updates | Settings | `/about` | Administration → Updates (others: profile menu → About) |
 | Security features | Settings → Security tab | `/settings/security/features` | Security → Security features (Advanced; a tab of Containment) |
 | Technician access | Settings → Security tab | `/settings/security/technician-access` | Security → Technician access (Advanced; a tab of Containment) |

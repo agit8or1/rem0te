@@ -135,6 +135,27 @@ current [technician assignment](technicians.md) — and hold **Ticket analysis (
 (`integration:ticket_analysis`) there. Business Owners hold it automatically; Business Users and technician
 assignments need it granted. Removing it stops in-flight jobs before their next model call.
 
+### 5. Check it in the console (0.113)
+
+**Administration → Integrations** (`/settings/integrations`, Platform Admin) shows what the server loaded,
+read-only:
+
+- whether `INTEGRATION_PEERS_FILE` is set and loads, and for each peer its audience, the inference, events and
+  capabilities hosts, the model profiles, whether a client certificate is pinned, and the request and
+  delegation key **ids** (never a key);
+- what the peer says it offers: its signed capabilities document, read through the same cache as everything
+  else (at most once a minute per peer, five seconds each, never under a global *Integrations* pause), with
+  the reason in words when it cannot be read;
+- the organization and technician mappings, each with its customer or user.
+
+Nothing on the page changes anything. Peers are changed in the file and mappings through the routes above;
+that is deliberate, so a signed-in session cannot add a peer or swap its key. With no peers file the page says
+so in one line. The same page links every other integration (API keys, PSA, AI, Email, single sign-on,
+warranty, backups, mobile devices).
+
+The other direction, ClientSt0r *reading devices from* Rem0te, needs no peer: create an API key with the
+`computers:read` scope for the customer under **Administration → API keys** and give it to ClientSt0r.
+
 ## When something goes wrong
 
 | Symptom | Cause |

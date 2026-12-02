@@ -3,7 +3,7 @@
 _Generated from the controllers by `scripts/gen-api-reference.mjs`. Do not edit by hand._
 
 Every route is prefixed with `/api/v1` unless its path is shown in full (the ticket-rmm-v1
-integration, under `/api/integration/v1`). There are **727** of them across
+integration, under `/api/integration/v1`). There are **729** of them across
 **114** controllers.
 
 For request and response shapes, worked examples and error codes, see
@@ -587,7 +587,9 @@ Admins and Business Owners are not confined by it; see
 | `DELETE` | `/api/v1/admin/integration/mappings/organizations/:id` | Platform Admin | — |
 | `POST` | `/api/v1/admin/integration/mappings/technicians` | Platform Admin | — |
 | `DELETE` | `/api/v1/admin/integration/mappings/technicians/:id` | Platform Admin | — |
+| `GET` | `/api/v1/admin/integration/overview` | Platform Admin, throttled | — |
 | `GET` | `/api/v1/admin/integration/peers` | Platform Admin | — |
+| `GET` | `/api/v1/admin/integration/peers/:id/capabilities` | Platform Admin, throttled | — |
 
 ## Integration apiintegrationv integration
 

@@ -2385,6 +2385,7 @@ async function combo(browser, f, vp, theme) {
     await backupsUi(page, f, vp, theme, label);
     await backupSettingsUi(page, f, vp, theme, label);
     await mdmSettingsUi(page, f, vp, theme, label);
+    await integrationsUi(page, f, vp, theme, label);
     if (theme === 'light') await mainPagesSweep(page, f, vp, label);
     if (theme === 'light' && vp === 'desktop') await requestsOnce(page, f, label);
   } finally { await ctx.close(); }
@@ -3863,7 +3864,7 @@ async function standaloneWalk(browser, f, api) {
     await openAllNavGroups(page.locator('nav[aria-label="Main"]').first());
     const hrefs = await page.locator('aside a[href^="/"]').evaluateAll((els) => els.map((e) => e.getAttribute('href')));
     const extra = ['/settings', '/settings/monitoring', '/settings/psa', '/settings/security/containment', '/settings/security/features', '/settings/email', '/settings/ai',
-      '/settings/warranty', '/settings/backups', '/settings/client-updates', '/admin/status', '/admin/security', '/admin/access', '/setup', '/about', '/audit', '/users',
+      '/settings/warranty', '/settings/backups', '/settings/client-updates', '/settings/integrations', '/admin/status', '/admin/security', '/admin/access', '/setup', '/about', '/audit', '/users',
       '/reports/patch-compliance', '/reports/agent-coverage', '/reports/warranty', '/automation/scripts', '/automation/software', '/automation/tasks', '/automation/schedules',
       '/patching', '/backups', '/mobile-devices', '/alerts/quality', '/support-requests', '/alerts', '/sessions', '/quick-connect',
       `/endpoints/${f.main.id}`, `/endpoints/${f.main.id}?tab=history`, `/endpoints/${f.main.id}?tab=actions`, `/businesses/${f.A.id}`];
@@ -3875,7 +3876,14 @@ async function standaloneWalk(browser, f, api) {
       await go(page, h);
       const where = [h];
       const grab = async (w) => {
-        for (const l of (await page.locator('main').innerText().catch(() => '')).split('\n')) if (/ClientSt0r/i.test(l) && !HISTORY.test(h) && !INVENTORY_TAB.test(w)) found.push(`${w}: ${l.trim().slice(0, 120)}`);
+        const lines = (await page.locator('main').innerText().catch(() => '')).split('\n').filter((l) => /ClientSt0r/i.test(l));
+        // 0.113: Settings → Integrations is where it is set up; S-1 allows that one quiet line there, and nothing more.
+        if (h === '/settings/integrations') {
+          const quiet = (await page.getByTestId('integrations-clientst0r-none').innerText().catch(() => '')).trim();
+          check(!!quiet && lines.length === 1 && lines[0].trim() === quiet, `${label}: Settings → Integrations says, in one line, that no peer is configured`, lines.join(' | '));
+          return;
+        }
+        for (const l of lines) if (!HISTORY.test(h) && !INVENTORY_TAB.test(w)) found.push(`${w}: ${l.trim().slice(0, 120)}`);
       };
       await grab(h);
       const tabs = await page.locator('main [role="tab"]').all();
@@ -4831,6 +4839,37 @@ async function seedMdmSetup(f) {
  * push certificate warns that devices are orphaned. No sideways scroll at
  * 375 px.
  */
+/**
+ * Settings → Integrations (0.113): read-only. Against the suite's reference
+ * peer (which offers only ticket_triage_v1) and its organization mapping to
+ * business A: the peer's hosts and key ids, never a key; what it offers, read
+ * from the peer through the shared cache; the mapping; links to the other
+ * integrations, which have no menu row of their own; nothing that changes
+ * anything.
+ */
+async function integrationsUi(page, f, vp, theme, label) {
+  await go(page, '/settings/integrations');
+  await page.getByTestId(`integrations-peer-${peer.ID}`).waitFor({ timeout: 15_000 }).catch(() => {});
+  await page.getByTestId('integrations-caps-list').waitFor({ timeout: 15_000 }).catch(() => {});
+  const card = await page.getByTestId(`integrations-peer-${peer.ID}`).innerText().catch(() => '');
+  check(card.includes(`127.0.0.1:${PEER_PORT}`) && /req-1/.test(card) && /del-1/.test(card) && /triage-fast/.test(card) && /Client certificate pinned\s*No/.test(card),
+    `${label}: Integrations shows the peer's hosts, profiles, key ids and pinning`, card.slice(0, 300));
+  check(!/BEGIN|PUBLIC KEY|PRIVATE/.test(await page.locator('main').innerText().catch(() => '')), `${label}: and no key material`);
+  const caps = await page.getByTestId('integrations-caps-list').innerText().catch(() => '');
+  check(/ticket_triage_v1/.test(caps) && /Not used by this version/.test(caps), `${label}: what the peer offers, read from the peer`, caps.slice(0, 200));
+  const orgs = await page.getByTestId('integrations-orgs').innerText().catch(() => '');
+  check(new RegExp(`org-ui-`).test(orgs) && orgs.includes(f.A.name), `${label}: the organization mapping names its customer`, orgs.slice(0, 200));
+  check(await page.locator(':is([data-testid="integrations-peers"], [data-testid="integrations-others"]) :is(button, input, select, textarea)').count() === 0, `${label}: the page changes nothing (no button or field)`);
+  const links = await page.locator('[data-testid="integrations-others"] a').evaluateAll((els) => els.map((e) => e.getAttribute('href')));
+  check(['/settings/email', '/settings/ai', '/settings/warranty', '/settings/backups', '/settings/mobile-devices', '/settings/psa'].every((h) => links.includes(h)), `${label}: it links every other integration`, links.join(','));
+  if (vp === 'desktop') {
+    const rows = await page.locator('aside [data-nav-item]').evaluateAll((els) => els.map((e) => e.getAttribute('data-nav-item')));
+    check(!rows.includes('/settings/email') && !rows.includes('/settings/backups'), `${label}: the set-up pages it gathers have no menu row of their own`, rows.filter((r) => r.startsWith('/settings')).join(','));
+  }
+  await noSideScroll(page, `${label} Integrations`);
+  await cleanCheck(page, `${label} Integrations`);
+}
+
 async function mdmSettingsUi(page, f, vp, theme, label) {
   await go(page, '/settings/mobile-devices');
   await page.getByTestId('mdm-apple').waitFor({ timeout: 15_000 }).catch(() => {});

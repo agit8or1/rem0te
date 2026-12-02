@@ -1160,6 +1160,22 @@
       "note": "Found in 0.112: /settings is shown to a Business Owner but its General, Security pages and RustDesk cards edit platform-wide settings only a Platform Admin may read or change. 0.112 stopped the two Platform Admin reads for an owner (no more 403s); the cards themselves still render for an owner and should be split or hidden."
     },
     {
+      "id": "ux.settings-integrations",
+      "area": "console",
+      "title": "Settings → Integrations overview",
+      "docs": "docs/integration-clientst0r.md",
+      "release": "0.113",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/web/scripts/unit-integrations-overview.mjs",
+        "apps/web/scripts/unit-nav-model.mjs",
+        "apps/web/scripts/e2e-ui.mjs"
+      ],
+      "readiness": "none",
+      "note": "0.113: a read-only Administration → Integrations page (Platform Admin). Shows the ClientSt0r peers file as loaded (hosts, model profiles, key ids, pinning; never a key), what each peer says it offers (its signed capabilities, read through the shared cache after the global integration pause), and the organization and technician mappings; with no peer, one line pointing at the guide (S-1). Links every other integration; AI, Email, Warranty, Backup connections and Mobile device setup became tabs with no menu row of their own. Peers stay in the root-owned file and mappings change only through the admin API: the console still cannot add or change a peer (pairing in the console is the Agit8or Connect directive, not built). Tested by unit tests and the browser suite against a loopback reference peer; not yet run against a real ClientSt0r."
+    },
+    {
       "id": "ux.p0-5",
       "area": "console",
       "title": "Standalone checks and integration fault isolation",

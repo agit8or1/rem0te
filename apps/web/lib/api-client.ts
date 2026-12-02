@@ -1,6 +1,7 @@
 import type { AgentVersionView } from '@/lib/agent-version';
 import axios from 'axios';
 import type { PolicyWindowInput } from './patching';
+import type { IntegrationOverview, PeerCapsView } from './integrations-overview';
 
 // Always use a relative path so browser requests go to the same origin,
 // avoiding CORS issues regardless of the port the user accesses the UI on.
@@ -1098,6 +1099,9 @@ export type NavPreferencesInput = Partial<Omit<NavPreferences, 'contextBusiness'
 export interface IntegrationStatus { clientst0r: { configured: boolean; readable: boolean } }
 export const integrationsApi = {
   status: () => api.get<{ success: boolean; data: IntegrationStatus }>('/integrations/status'),
+  // Settings → Integrations (0.113), Platform Admin, read-only.
+  overview: () => api.get<{ success: boolean; data: IntegrationOverview }>('/admin/integration/overview'),
+  capabilities: (peerId: string) => api.get<{ success: boolean; data: PeerCapsView }>(`/admin/integration/peers/${encodeURIComponent(peerId)}/capabilities`),
 };
 
 // Customer onboarding checklist (0.104, UX P1-11). Every state is the server's.

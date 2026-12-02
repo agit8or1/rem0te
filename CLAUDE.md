@@ -2672,6 +2672,18 @@ reads hbbs only through `EnrollmentService.peerRegisteredWithHbbs` (§36's
 shared snapshot); setup spawns nothing and opens no socket. `install.sh`
 deletes `SEED_ADMIN_PASSWORD` from `api.env` after the seed and prints `/setup`.
 
+
+§109 (0.113) is Administration → Integrations (`/settings/integrations`), a
+**read-only** page. `GET /admin/integration/overview` (Platform Admin) reads
+the loaded peers file and the mappings: hosts, profiles, pinning and key
+**ids**, never a key; it writes nothing and contacts no peer. `GET
+/admin/integration/peers/:id/capabilities` answers only for a peer the file
+names, checks the global `integration` pause first, then reads through the one
+shared `peerCapabilities` cache (§16, 0.102), and writes nothing. The page has
+no mutation. Peers stay in the root-owned file: nothing in the console adds or
+changes one. With no peer it says so in one line (S-1), which `e2e-ui.mjs`'s
+standalone walk allows only there. Unit: `unit-integrations-overview.mjs` (in
+CI); browser: `e2e-ui.mjs` (`integrationsUi`, against the reference peer).
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
 
 ## Docs

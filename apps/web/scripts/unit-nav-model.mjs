@@ -117,7 +117,8 @@ for (const [role, c] of Object.entries(ROLES)) {
     const visible = M.visibleItems(s, c);
     const standard = M.sidebarItems(s, c, 'standard');
     const advanced = M.sidebarItems(s, c, 'advanced');
-    check(`${role}/${s.id}: Advanced lists every visible entry`, advanced.length === visible.length);
+    // 0.113: an entry marked menu: false is no sidebar row; it is a tab of its hub and linked from Settings → Integrations (below).
+    check(`${role}/${s.id}: Advanced lists every visible entry the menu draws`, advanced.length === visible.filter((l) => l.menu !== false).length);
     for (const l of visible) {
       check(`${role}: ${l.href} is in the palette's Pages`, pages.has(l.href));
       if (standard.includes(l)) continue;
@@ -132,6 +133,31 @@ for (const [role, c] of Object.entries(ROLES)) {
   for (const s of NAV) for (const l of M.sidebarItems(s, c, 'advanced')) check(`${role}: ${l.href} shown only when show() says so`, l.show(c));
 }
 for (const l of leaves) if (l.tier === 'advanced') check(`${l.href}: an advanced entry has a hub`, !!l.hub);
+
+// ── Entries left out of the menu's rows (0.113) ─────────────────────────────
+// Only the integration set-up pages, each a tab of its hub beside a row the
+// menu draws, each linked from Settings → Integrations, and each still found
+// by Find a page.
+{
+  const ts2 = require('typescript');
+  const io = readFileSync(join(WEB, 'lib', 'integrations-overview.ts'), 'utf8');
+  const iojs = ts2.transpileModule(io, { compilerOptions: { module: ts2.ModuleKind.CommonJS, target: ts2.ScriptTarget.ES2021 } }).outputText;
+  const IOm = { exports: {} }; new Function('module', 'exports', iojs)(IOm, IOm.exports);
+  const linked = new Set(IOm.exports.OTHER_INTEGRATIONS.map((i) => i.href));
+  const off = leaves.filter((l) => l.menu === false);
+  check('menu: false is only the five integration set-up pages', off.map((l) => l.href).sort().join() === ['/settings/ai', '/settings/backups', '/settings/email', '/settings/mobile-devices', '/settings/warranty'].join(), off.map((l) => l.href).join());
+  const pa = ROLES.platformAdmin;
+  const integ = leaves.find((l) => l.href === '/settings/integrations');
+  check('Settings → Integrations is a menu row of the admin hub', !!integ && integ.menu !== false && integ.hub === 'admin');
+  for (const l of off) {
+    check(`${l.href}: linked from Settings → Integrations`, linked.has(l.href));
+    check(`${l.href}: shown only where Integrations is`, ['platformAdmin', 'businessOwner', 'businessUser', 'technician'].every((r) => !l.show(ROLES[r]) || integ.show(ROLES[r])));
+    const tabs = M.hubTabs(l.href, pa);
+    check(`${l.href}: a tab of its hub`, !!tabs && tabs.items.some((i) => i.href === l.href) && tabs.items.some((i) => i.href === '/settings/integrations'));
+    check(`${l.href}: Find a page still finds it`, M.findPages(pa, l.label).some((p) => p.href === l.href));
+    for (const mode of ['standard', 'advanced']) check(`${l.href}: no sidebar row in ${mode}`, NAV.every((sec) => !M.sidebarItems(sec, pa, mode).includes(l)));
+  }
+}
 
 // ── Groups agree with the API and 0104 ──────────────────────────────────────
 const apiModel = readFileSync(join(API, 'src', 'navigation', 'model.ts'), 'utf8');
