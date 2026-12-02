@@ -13,6 +13,9 @@
  * person to confirm it is them is the server's decision (restart.window).
  */
 import { useState } from 'react';
+import { FormTemplatePicker } from '@/components/common/form-template-picker';
+import { templateWindow } from '@/components/patching/policy-template';
+import { RESTART_TEMPLATES, restartPreview } from '@/lib/form-templates';
 import Link from 'next/link';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Power } from 'lucide-react';
@@ -124,6 +127,9 @@ function WindowForm({ id, initial, tz, zones, allowOff, priority, onSave, onCanc
       )}
       {mode === 'window' ? (
         <>
+          <FormTemplatePicker id={id} label="Restart window template" templates={RESTART_TEMPLATES} preview={restartPreview}
+            onApply={(t) => { setRule(t.rule); setDraft((d) => templateWindow(t, d)); }}
+            after="Check the time zone, then save. The RustDesk exception is left as it was." />
           <div className="space-y-1">
             <label className="text-xs font-medium" htmlFor={`${id}-rule`}>When</label>
             <select id={`${id}-rule`} className="w-full rounded-md border bg-background p-2 text-xs md:w-[28rem]" value={rule} onChange={(e) => setRule(e.target.value as Rule)} data-testid={`${id}-rule`}>

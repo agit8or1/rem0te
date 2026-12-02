@@ -276,6 +276,10 @@ jobs:
         run: node apps/api/scripts/unit-monitor-profiles.mjs
       - name: Templates and presets (unit)
         run: node apps/web/scripts/unit-templates.mjs
+      # Form templates (0.114): every template fills only its own fields with
+      # values the server accepts, and filling one in never saves anything.
+      - name: Form templates (unit)
+        run: node apps/web/scripts/unit-form-templates.mjs
 
       # Security centre (0.105, UX P1-13): unknown is never OK, an accepted
       # risk is not OK, readiness is not enforcement, the two sides apart,
