@@ -41,7 +41,7 @@ None yet. Inventory and targets: [COMPONENT_INVENTORY.md](COMPONENT_INVENTORY.md
 | Global search, Ctrl+K | Yes (devices, businesses, sites, people, open alerts) |
 | Favourites, recent records | "Your recent devices" on the dashboard only; no favourites |
 | Notifications | Chat inbox and task toasts; no general notification centre |
-| Pending approvals | A dashboard tile; no header indicator |
+| Pending approvals | A dashboard tile, and from 0.112 a header indicator (only when something waits; links, never an Approve button) |
 | Help and documentation | Yes (sidebar, `/docs`, `/help`) |
 | User profile | Yes (My Account) |
 | Theme selection | Light/dark toggle; *System* is stored but cannot be chosen again once toggled |

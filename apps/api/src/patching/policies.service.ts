@@ -745,6 +745,27 @@ export class PatchPolicyService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
+   * 0.112 (UX P0-4): current policies awaiting approval on the signer, each
+   * read through scoped(), for the header's pending-approvals indicator. At
+   * most `cap + 1` are returned, so the caller can say "or more".
+   */
+  async findVisibleAwaiting(actor: ActorContext, cap: number) {
+    const rows = await this.prisma.patchPolicy.findMany({
+      where: { AND: [actor.isPlatformAdmin ? {} : { customerId: actor.businessId ?? '-' }, { supersededAt: null }, { status: 'AWAITING_APPROVAL' }] },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], take: cap * 2, select: { id: true },
+    });
+    const out: { id: string; name: string; createdAt: Date; businessId: string; businessName: string | null }[] = [];
+    for (const r0 of rows) {
+      if (out.length > cap) break;
+      try {
+        const r = await this.scoped(actor, r0.id);
+        out.push({ id: r.id, name: r.name, createdAt: r.createdAt, businessId: r.customerId, businessName: (r.document as unknown as PolicyDoc).businessName ?? null });
+      } catch { /* not visible to this caller */ }
+    }
+    return out;
+  }
+
+  /**
    * 0.53: what a window would be — its description and its next openings —
    * computed by the same functions the signer runs, so the editor shows what
    * the signer will hold the policy to. Reads nothing and writes nothing.

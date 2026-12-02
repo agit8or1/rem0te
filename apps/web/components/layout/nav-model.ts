@@ -274,6 +274,54 @@ export function allPages(ctx: NavCtx): (NavLeaf & { group: string })[] {
   return out;
 }
 
+/**
+ * The menu's search box (0.112, UX P0-4): the menu's own entries this person
+ * may see, whose label, group or keywords contain every word typed (case
+ * folded). Only narrows `show`: never lists an entry the menu hides, and
+ * ignores mode and workspace, so a page left out of the short menu is found.
+ */
+export function findPages(ctx: NavCtx, q: string): (NavLeaf & { group: string })[] {
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return [];
+  const seen = new Set<string>();
+  const hit: { leaf: NavLeaf & { group: string }; rank: number }[] = [];
+  for (const s of NAV) for (const i of s.items) {
+    if (!i.show(ctx) || seen.has(i.href)) continue;
+    seen.add(i.href);
+    const label = i.label.toLowerCase();
+    const hay = `${label} ${s.label.toLowerCase()} ${(i.keywords ?? '').toLowerCase()}`;
+    if (!words.every((w) => hay.includes(w))) continue;
+    // A label that starts with the first word comes first, then a label containing it, then the rest.
+    const rank = label.startsWith(words[0]) ? 0 : label.includes(words[0]) ? 1 : 2;
+    hit.push({ leaf: { ...i, group: s.label }, rank });
+  }
+  return hit.sort((a, b) => a.rank - b.rank).map((h) => h.leaf);
+}
+
+/**
+ * Which tabs to draw in a row of `room` pixels: the most that fit in order,
+ * leaving `moreWidth` for the More button when any are left out, with the
+ * current tab swapped in for the last one if it would otherwise be hidden.
+ * Pure (0.112, section-tabs.tsx); tested by unit-nav-model.mjs.
+ */
+export function fitTabs(widths: number[], room: number, moreWidth: number, current: number): { shown: number[]; hidden: number[] } {
+  const all = widths.map((_, i) => i);
+  if (widths.reduce((a, b) => a + b, 0) <= room) return { shown: all, hidden: [] };
+  const shown: number[] = [];
+  let used = moreWidth;
+  for (const i of all) {
+    if (used + widths[i] > room) break;
+    shown.push(i);
+    used += widths[i];
+  }
+  if (current >= 0 && !shown.includes(current)) {
+    // Drop from the end until the current tab fits, then add it.
+    while (shown.length && used + widths[current] > room) used -= widths[shown.pop()!];
+    shown.push(current);
+  }
+  return { shown, hidden: all.filter((i) => !shown.includes(i)) };
+}
+
 /** The label a stored page favourite is shown with, or null for a page the menu does not know. */
 export function pageLabel(href: string): { label: string; group: string; icon: LucideIcon } | null {
   for (const s of NAV) for (const i of s.items) if (i.href === href) return { label: i.label, group: s.label, icon: i.icon };

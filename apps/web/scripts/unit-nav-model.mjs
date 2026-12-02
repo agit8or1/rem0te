@@ -236,5 +236,46 @@ for (const mode of ['standard', 'advanced']) {
   check('sidebarItems defaults to every page ("all")', NAV.every((s) => JSON.stringify(M.sidebarItems(s, ROLES.platformAdmin, 'advanced')) === JSON.stringify(M.sidebarItems(s, ROLES.platformAdmin, 'advanced', 'all'))));
 }
 
+// ── The menu's search box (0.112, UX P0-4): findPages ────────────────────────
+{
+  const F = M.findPages;
+  check('findPages: nothing typed finds nothing', F(ROLES.platformAdmin, '').length === 0 && F(ROLES.platformAdmin, '   ').length === 0);
+  for (const [role, c] of Object.entries(ROLES)) {
+    const shown = new Set(NAV.flatMap((s) => M.visibleItems(s, c).map((i) => i.href)));
+    // Every visible entry is found by its own label, and nothing hidden is ever found.
+    for (const s of NAV) for (const i of s.items) {
+      const hit = F(c, i.label).some((r) => r.href === i.href);
+      if (shown.has(i.href)) check(`findPages ${role}: "${i.label}" finds ${i.href}`, hit);
+    }
+    for (const q of ['a', 'e', 'settings', 'security', 'patch', 'devices', 'script']) {
+      const leak = F(c, q).filter((r) => !shown.has(r.href));
+      check(`findPages ${role}: "${q}" finds nothing the menu hides`, leak.length === 0, leak.map((r) => r.href).join(', '));
+    }
+  }
+  const pa = ROLES.platformAdmin;
+  check('findPages: case does not matter', JSON.stringify(F(pa, 'SETTINGS').map((r) => r.href)) === JSON.stringify(F(pa, 'settings').map((r) => r.href)));
+  check('findPages: every word must match', F(pa, 'patch zzzz-no-such-word').length === 0);
+  check('findPages: keywords match (clientst0r finds PSA / ticketing)', F(pa, 'clientst0r').some((r) => r.href === '/settings/psa'));
+  check('findPages: a label starting with the word comes first', F(pa, 'tasks')[0]?.href === '/automation/tasks', F(pa, 'tasks').map((r) => r.href).join(', '));
+  check('findPages: each result names its group', F(pa, 'warranty').every((r) => typeof r.group === 'string' && r.group.length > 0));
+  check('findPages: no URL twice', (() => { const h = F(pa, 'e').map((r) => r.href); return new Set(h).size === h.length; })());
+  // Workspace and mode never hide a result: an advanced entry is found in Standard.
+  const adv = leaves.find((l) => l.tier === 'advanced' && l.show(pa));
+  check('findPages: finds an advanced entry (mode is not consulted)', !!adv && F(pa, adv.label).some((r) => r.href === adv.href));
+}
+
+// ── Section tabs in one row (0.112): fitTabs ─────────────────────────────────
+{
+  const T = M.fitTabs;
+  const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  check('fitTabs: everything fits, no More', eq(T([100, 100, 100], 300, 80, 0), { shown: [0, 1, 2], hidden: [] }));
+  check('fitTabs: room for More is kept', eq(T([100, 100, 100, 100], 300, 80, 0), { shown: [0, 1], hidden: [2, 3] }));
+  check('fitTabs: the current tab is always shown', T([100, 100, 100, 100, 100], 300, 80, 4).shown.includes(4));
+  check('fitTabs: the current tab replaces the last that fit', eq(T([100, 100, 100, 100, 100], 300, 80, 4), { shown: [0, 4], hidden: [1, 2, 3] }));
+  check('fitTabs: a wide current tab drops more', eq(T([100, 100, 100, 100, 180], 300, 80, 4), { shown: [4], hidden: [0, 1, 2, 3] }));
+  check('fitTabs: shown and hidden cover every tab once', (() => { const r = T([90, 120, 80, 150, 60, 110, 95], 400, 70, 5); const all = [...r.shown, ...r.hidden].sort((a, b) => a - b); return eq(all, [0, 1, 2, 3, 4, 5, 6]); })());
+  check('fitTabs: no room still shows the current tab', eq(T([100, 100], 10, 80, 1).shown, [1]));
+}
+
 console.log(`unit-nav-model: ${passed} passed, ${failures.length} failed`);
 if (failures.length) { for (const f of failures) console.log(`  ✗ ${f}`); process.exit(1); }

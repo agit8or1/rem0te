@@ -20,16 +20,21 @@
  * pages and leaves out a group with none (the page you are on is still
  * listed); a line at the foot names it and goes back to every page.
  *
+ * Expanded (and in the drawer), a "Find a page" box at the top filters the
+ * menu's own entries by label, group and keywords (0.112, findPages): every
+ * page this person may see, whatever the mode or workspace. Esc clears it.
+ * Collapsed, the rail has no box; Ctrl+K searches pages and records.
+ *
  * Collapsed, mode and pinned groups are the person's own preferences, kept
  * on the server (GET/PUT /me/navigation). Hiding an entry is a convenience,
  * never the control: every route checks permissions itself.
  */
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { BookOpen, ChevronDown, Pin, PinOff, Shield } from 'lucide-react';
+import { BookOpen, ChevronDown, Pin, PinOff, Search, Shield, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { NAV, locate, sidebarItems, under, visibleItems, type NavLeaf, type NavSection } from './nav-model';
+import { NAV, findPages, locate, sidebarItems, under, visibleItems, type NavLeaf, type NavSection } from './nav-model';
 import { workspaceOf } from '@/lib/workspace-modes';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { cn } from '@/lib/utils';
@@ -194,6 +199,10 @@ export function Sidebar({ className, inDrawer = false }: { className?: string; i
   });
 
   const navRef = useRef<HTMLElement>(null);
+  const [find, setFind] = useState('');
+  useEffect(() => { setFind(''); }, [pathname]);
+  const found = useMemo(() => findPages(ctx, find), [ctx, find]);
+  const finding = !collapsed && find.trim().length > 0;
   return (
     <aside
       className={cn('nav-shell group/nav relative flex h-screen shrink-0 flex-col bg-[var(--nav-bg)] text-[var(--nav-fg)] transition-[width] duration-150 motion-reduce:transition-none', className)}
@@ -220,9 +229,53 @@ export function Sidebar({ className, inDrawer = false }: { className?: string; i
         )}
       </div>
 
+      {!collapsed && (
+        <div className="shrink-0 px-2 pt-2" role="search" aria-label="Find a page in the menu">
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--nav-fg-muted)]" aria-hidden="true" />
+            <input type="search" value={find} onChange={(e) => setFind(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Escape' && find) { e.preventDefault(); e.stopPropagation(); setFind(''); } }}
+              placeholder="Find a page" aria-label="Find a page" aria-controls={finding ? 'nav-find-results' : undefined} autoComplete="off" spellCheck={false}
+              data-testid="nav-find"
+              className="h-8 w-full rounded-md border border-[var(--nav-border)] bg-transparent pl-7 pr-7 text-sm text-[var(--nav-fg)] placeholder:text-[var(--nav-fg-muted)] outline-none focus-visible:ring-2 focus-visible:ring-[var(--nav-focus)] [&::-webkit-search-cancel-button]:hidden" />
+            {find && (
+              <button type="button" onClick={() => setFind('')} aria-label="Clear the page search" data-testid="nav-find-clear"
+                className="absolute right-1 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded text-[var(--nav-fg-muted)] outline-none hover:text-[var(--nav-fg)] focus-visible:ring-2 focus-visible:ring-[var(--nav-focus)]">
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            )}
+          </div>
+          <p className="sr-only" role="status" aria-live="polite">{finding ? `${found.length} page${found.length === 1 ? '' : 's'} found` : ''}</p>
+        </div>
+      )}
+
       <nav ref={navRef} className={cn('nav-scroll min-h-0 flex-1 overflow-y-auto overflow-x-hidden py-2', collapsed ? 'px-2' : 'px-2')} aria-label="Main"
         onScroll={() => setTip(null)}>
-        <ul className="space-y-0.5">{NAV.map(group)}</ul>
+        {finding ? (
+          found.length ? (
+            <ul id="nav-find-results" className="space-y-0.5" aria-label="Pages found" data-testid="nav-find-results">
+              {found.map((i) => {
+                const active = here?.leaf?.href === i.href;
+                const Icon = i.icon;
+                return (
+                  <li key={i.href}>
+                    <Link href={i.href} className={cn(row(active), 'h-auto py-1.5')} aria-current={active ? 'page' : undefined} data-nav-item={i.href}>
+                      <Icon className="h-[18px] w-[18px] shrink-0" aria-hidden="true" />
+                      <span className="min-w-0">
+                        <span className="block truncate">{i.label}</span>
+                        <span className="block truncate text-xs font-normal text-[var(--nav-fg-muted)]">{i.group}</span>
+                      </span>
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <p id="nav-find-results" className="px-2.5 py-2 text-sm text-[var(--nav-fg-muted)]" data-testid="nav-find-none">No page matches. Ctrl+K also searches devices and customers.</p>
+          )
+        ) : (
+          <ul className="space-y-0.5">{NAV.map(group)}</ul>
+        )}
       </nav>
 
       {/* 0.96.1: the documentation, always in the menu, for everyone, in every mode and workspace. */}

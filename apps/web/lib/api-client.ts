@@ -1059,6 +1059,11 @@ export interface SearchResults {
     policies?: SearchGroup<{ id: string; name: string; kind: 'patch' | 'schedule'; status: string; business: { id: string; name: string | null } }> | null;
   };
 }
+// 0.112 (UX P0-4): the header's pending-approvals indicator. Read-only.
+export const pendingApprovalsApi = {
+  pending: () => api.get<{ success: boolean; data: import('./pending-approvals').PendingSummary }>('/approvals/pending'),
+};
+
 export const searchApi = {
   search: (q: string, signal?: AbortSignal) => api.get<{ success: boolean; data: SearchResults }>('/search', { params: { q }, signal }),
 };

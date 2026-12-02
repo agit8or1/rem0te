@@ -3,8 +3,8 @@
 _Generated from the controllers by `scripts/gen-api-reference.mjs`. Do not edit by hand._
 
 Every route is prefixed with `/api/v1` unless its path is shown in full (the ticket-rmm-v1
-integration, under `/api/integration/v1`). There are **726** of them across
-**113** controllers.
+integration, under `/api/integration/v1`). There are **727** of them across
+**114** controllers.
 
 For request and response shapes, worked examples and error codes, see
 [PUBLIC-API.md](PUBLIC-API.md) — this page is the complete surface, that one is the guide.
@@ -885,6 +885,14 @@ Admins and Business Owners are not confined by it; see
 | `POST` | `/api/v1/patching/series` | signed in, throttled | — |
 | `POST` | `/api/v1/patching/series/:id/retire` | signed in | — |
 | `POST` | `/api/v1/patching/window-preview` | signed in, throttled | — |
+
+## Pending approvals
+
+`apps/api/src/pending-approvals/pending-approvals.controller.ts`
+
+| Method | Path | Access | Capability |
+|---|---|---|---|
+| `GET` | `/api/v1/approvals/pending` | signed in, throttled | — |
 
 ## Psa endpointsidtickets
 

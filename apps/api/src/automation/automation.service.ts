@@ -607,6 +607,27 @@ export class AutomationService implements OnModuleInit, OnModuleDestroy {
     return out;
   }
 
+  /**
+   * 0.112 (UX P0-4): schedules (not restart windows) awaiting approval on the
+   * signer, each through scoped(), for the header's pending-approvals
+   * indicator. At most `cap + 1` are returned.
+   */
+  async findVisibleAwaiting(actor: ActorContext, cap: number) {
+    const rows = await this.prisma.automationPolicy.findMany({
+      where: { AND: [actor.isPlatformAdmin ? {} : { customerId: actor.businessId ?? '-' }, { taskKind: { not: 'restart' } }, { status: 'AWAITING_APPROVAL' }] },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], take: cap * 2, select: { id: true },
+    });
+    const out: { id: string; name: string; createdAt: Date; businessId: string; businessName: string | null }[] = [];
+    for (const r0 of rows) {
+      if (out.length > cap) break;
+      try {
+        const r = await this.scoped(actor, r0.id);
+        out.push({ id: r.id, name: r.name, createdAt: r.createdAt, businessId: r.customerId, businessName: (r.document as unknown as AutomationDoc).businessName ?? null });
+      } catch { /* not visible to this caller */ }
+    }
+    return out;
+  }
+
   private mayManage(actor: ActorContext, r: AutomationPolicy) {
     return actor.isPlatformAdmin || r.createdById === actor.userId || (!actor.technician && actor.businessId === r.customerId && this.acl.isBusinessOwner(actor));
   }

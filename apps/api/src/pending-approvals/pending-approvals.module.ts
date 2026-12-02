@@ -1,0 +1,14 @@
+import { Module } from '@nestjs/common';
+import { RbacModule } from '../rbac/rbac.module';
+import { PatchingModule } from '../patching/patching.module';
+import { AutomationModule } from '../automation/automation.module';
+import { TechniciansModule } from '../technicians/technicians.module';
+import { PendingApprovalsController } from './pending-approvals.controller';
+import { PendingApprovalsService } from './pending-approvals.service';
+
+@Module({
+  imports: [RbacModule, PatchingModule, AutomationModule, TechniciansModule],
+  controllers: [PendingApprovalsController],
+  providers: [PendingApprovalsService],
+})
+export class PendingApprovalsModule {}

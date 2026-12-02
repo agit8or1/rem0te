@@ -1144,10 +1144,20 @@
       "title": "Application shell",
       "docs": "docs/ux/UX_ROADMAP.md",
       "release": "0.87",
-      "implementation": "substantial",
+      "implementation": "complete",
       "testing": "validated",
       "readiness": "production",
-      "note": "Done except the nav search box and the pending-approvals indicator."
+      "note": "0.87 built the shell; 0.112 added the last two pieces: the pending-approvals indicator in the header (GET /approvals/pending, read-only, each kind through its own page's rule) and the menu's Find a page box. 0.112 also made the section tabs one row with More, which removed a sideways scroll bar under the header on Administration pages. The application switcher renders nothing until ClientSt0r acknowledges the consoleUrl proposal (S-4). Testing and readiness are from 0.87's production shell; the 0.112 parts are covered by unit-pending-approvals.mjs, unit-nav-model.mjs and e2e-ui.mjs."
+    },
+    {
+      "id": "ux.settings-owner-split",
+      "area": "console",
+      "title": "Settings page split between Business Owner and Platform Admin",
+      "docs": "docs/ux/UX_ROADMAP.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.112: /settings is shown to a Business Owner but its General, Security pages and RustDesk cards edit platform-wide settings only a Platform Admin may read or change. 0.112 stopped the two Platform Admin reads for an owner (no more 403s); the cards themselves still render for an owner and should be split or hidden."
     },
     {
       "id": "ux.p0-5",

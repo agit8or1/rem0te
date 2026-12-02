@@ -44,13 +44,16 @@ export default function SettingsPage() {
 
   // 0.108 (F-20): the shell's own read of /auth/me, not a second one under another key.
   const { data: me } = useCurrentUser();
+  // 0.112.1: the tenant and platform settings are a Platform Admin's reads; a Business Owner
+  // opening Settings was sent two 403s (GET /platform/:id, GET /admin/platform-settings).
+  const { isPlatformAdmin } = usePermissions();
 
   const tenantId: string = me?.tenantId ?? '';
 
   const { data: tenant } = useQuery({
     queryKey: ['platform', tenantId], // 0.108 (F-20): the sidebar's key (brand-accent.ts), one fetch
     queryFn: () => platformApi.get(tenantId).then((r) => r.data?.data),
-    enabled: !!tenantId,
+    enabled: !!tenantId && isPlatformAdmin,
   });
 
   const [name, setName] = useState('');
@@ -111,6 +114,7 @@ export default function SettingsPage() {
   const { data: platformSettings } = useQuery({
     queryKey: ['platform-settings'],
     queryFn: () => platformApi.getSettings().then((r) => r.data?.data),
+    enabled: isPlatformAdmin,
   });
 
   useEffect(() => {
