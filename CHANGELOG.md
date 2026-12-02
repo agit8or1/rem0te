@@ -51,6 +51,16 @@ scroll bar.
   puts the rest under *More* (`fitTabs()`), measured from an inert copy of the
   row so the real labels decide. Every hub uses it; one that fits is
   unchanged.
+- **Two 403s whenever a Business Owner opened Settings.** The page read the
+  tenant (`GET /platform/:id`) and the platform settings
+  (`GET /admin/platform-settings`) for everyone, and both are a Platform
+  Admin's, so an owner's browser logged two failed requests on every visit.
+  Both reads now wait for a Platform Admin, as the sidebar's branding read
+  already did. The cards that edit platform-wide settings still render for an
+  owner; splitting the page is `ux.settings-owner-split`.
+- **Find a page's `aria-controls` named a list that was not there** until
+  something was typed (axe: `aria-valid-attr-value`, on every page). It is
+  set only while the results are drawn.
 
 ### Tests
 
@@ -64,7 +74,7 @@ scroll bar.
 - `check-security-invariants.mjs` §96: the pending-approvals service joins
   search and navigation as a reader of `script-library/access.ts`.
 
-Roadmap: `ux.p0-4` (complete)
+Roadmap: `ux.p0-4` (complete), `ux.settings-owner-split` (new, planned)
 
 ---
 

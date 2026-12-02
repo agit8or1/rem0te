@@ -235,7 +235,7 @@ export function Sidebar({ className, inDrawer = false }: { className?: string; i
             <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--nav-fg-muted)]" aria-hidden="true" />
             <input type="search" value={find} onChange={(e) => setFind(e.target.value)}
               onKeyDown={(e) => { if (e.key === 'Escape' && find) { e.preventDefault(); e.stopPropagation(); setFind(''); } }}
-              placeholder="Find a page" aria-label="Find a page" aria-controls="nav-find-results" autoComplete="off" spellCheck={false}
+              placeholder="Find a page" aria-label="Find a page" aria-controls={finding ? 'nav-find-results' : undefined} autoComplete="off" spellCheck={false}
               data-testid="nav-find"
               className="h-8 w-full rounded-md border border-[var(--nav-border)] bg-transparent pl-7 pr-7 text-sm text-[var(--nav-fg)] placeholder:text-[var(--nav-fg-muted)] outline-none focus-visible:ring-2 focus-visible:ring-[var(--nav-focus)] [&::-webkit-search-cancel-button]:hidden" />
             {find && (
