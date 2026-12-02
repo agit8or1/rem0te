@@ -121,6 +121,7 @@ export const OFF_SWITCHES: ReadonlyArray<{ name: string; severity: Severity; cos
   { name: 'PATCH_POLICY_SWEEP', severity: 'medium', cost: 'Patch policies stop proposing rings and company-wide revisions.' },
   { name: 'AUTOMATION_SWEEP', severity: 'medium', cost: 'Automation schedules never run.' },
   { name: 'RESTART_WINDOW_SWEEP', severity: 'medium', cost: 'Restart windows never restart anything.' },
+  { name: 'ACTION_RETRY_SWEEP', severity: 'low', cost: 'Actions approved with retries are not retried after a passing failure.' },
   { name: 'CLIENT_UPDATE_SWEEP', severity: 'medium', cost: 'Scheduled RustDesk client updates never queue.' },
   { name: 'REPORT_SCHEDULE_SWEEP', severity: 'low', cost: 'Scheduled reports are not sent.' },
   { name: 'TRAY_SWEEP', severity: 'low', cost: 'Expired /assist codes and sessions are not deleted, and stuck self-help runs are never closed.' },

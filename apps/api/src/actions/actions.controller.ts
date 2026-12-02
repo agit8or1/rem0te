@@ -30,7 +30,9 @@ export class ActionsController {
     // 0.40.1: or with businessId, for the patching and software deployment pages.
     const approval = endpointId ? await this.actions.approvalModeFor(actor, endpointId)
       : businessId ? await this.actions.approvalModeForBusiness(actor, businessId) : null;
-    return { success: true, data: { ...this.actions.catalog(), approval } };
+    // 0.116 (§110): whether the signer answering can hold a retry allowance; the Actions tab offers retries only then.
+    const retries = endpointId ? await this.actions.retriesSupported() : false;
+    return { success: true, data: { ...this.actions.catalog(), approval, retries } };
   }
 
   @Get('endpoints/:id/actions')

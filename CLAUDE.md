@@ -2188,7 +2188,9 @@ ships inert in the next signed agent build, and an older agent is unaffected.
 On the portal both are only served, by `GET /actions/catalog` and the job
 view; nothing decides on them. Roadmap 2.2's bounded retry is the release
 that may read `repeat.safe`, and it changes §89's last two checks in the same
-commit. Adding a catalog action means declaring both on both sides and in the
+commit. It did, in 0.116 (§110): `retryRefusal` in `actions/retry.ts` is the
+one reader that decides, the signer's view and approval page serve `repeat`,
+and the agent still reads neither field. Adding a catalog action means declaring both on both sides and in the
 fixture and the `docs/approved-actions.md` table. The same release counts a
 multi-computer plan's targets for the Actions tab (`actions/target-tally.ts`,
 counts only) and marks it *Partial*. Unit: `unit-action-rollback.mjs` (in CI)
@@ -2684,6 +2686,59 @@ no mutation. Peers stay in the root-owned file: nothing in the console adds or
 changes one. With no peer it says so in one line (S-1), which `e2e-ui.mjs`'s
 standalone walk allows only there. Unit: `unit-integrations-overview.mjs` (in
 CI); browser: `e2e-ui.mjs` (`integrationsUi`, against the reference peer).
+
+§110 (0.116) is bounded retry (roadmap 2.2, `docs/approved-actions.md`). A
+request on the Actions tab may ask, never by default, for up to two retries
+after a passing failure. The agent is unchanged: a retry is an ordinary
+signed plan with its own job id.
+
+- **One pure module**, `actions/retry.ts` (node:crypto, the canonical JSON,
+  the script-run id, catalog types), on the signer build's ALLOWED list. It
+  holds the bounds (`RETRY_MAX` 2, `RETRY_WITHIN_HOURS` 24), the closed list
+  of passing failures (`window_closed`; `expired`, `remote_session_open`,
+  `session_state_unknown`; `download_failed`), `retryRefusal` (not
+  `repeat.safe`, or a script run), `retryDue` and `retryPlanProblem`.
+- **Approval.** The allowance is `{ max: 1 | 2, withinHours: 24 }`, admitted
+  by `admitRetryAllowance` after admission and the pause, portal requests
+  only, and part of the proposal's identity. The approval page shows it, and
+  the WebAuthn challenge and `/decide` use `approvalDigest` (the plan digest
+  and the allowance under `rem0te-retry-v1\n`).
+- **The signer decides.** `POST /internal/v1/plans/:id/retries` admits the
+  plan like any other, checks the pause, then `signRetry`: an original job
+  (never a retry) that is SIGNED with an allowance, `retryPlanProblem` (the
+  same action, params, reason, requester, origin, policy and display;
+  approved computers with their approved identity; at most `max` per
+  computer from its own ledger; a window from now, no longer than the
+  approved one, ending within 24 hours of it), and every approver still on
+  the roster for the business (`approver_removed`). The retry carries the
+  original approve decisions. The capability is `retries: 1`.
+- **The portal decides when.** `ActionsService.createPlan` refuses an unsafe
+  action (`RETRY_NOT_SAFE`) and anything but a person's plain portal request
+  (`RETRY_NOT_ALLOWED`), needs the capability (`SIGNER_TOO_OLD`) and cancels
+  a proposal whose echoed allowance differs. `ActionRetryService`
+  (`ACTION_RETRY_SWEEP`, every 60 s) rolls up closed windows, waits 15
+  minutes after an answered failure (shortened only under `NODE_ENV=test`)
+  and for the device to report, waits out an `actions` pause, claims the
+  target by one conditional update from null, then calls `createPlan` as the
+  requester with `retryOf`. It never calls the signer itself and writes no
+  `ActionJob`; only it writes a target's `retryState`. Every outcome is
+  audited on the root job (`ACTION_RETRY_REQUESTED`, `_REFUSED`,
+  `_EXHAUSTED`).
+- **0111** bounds `retryMax` and `retryAttempt` to 1–2, keeps a retry from
+  allowing retries, and closes `retryState` (`claimed`, `requested`,
+  `refused`, `exhausted`).
+- **The console** offers the option unticked, only for an action safe to
+  repeat and only when `GET /actions/catalog` says `retries` (the signer's
+  capability, read at most once a minute).
+- `ACTION_RETRY_SWEEP=off` is exact, exported by `run-e2e.sh`, set by
+  `e2e-ui.mjs` and named in §84's `OFF_SWITCHES`. **Never set it in
+  production.**
+
+Reinstall the approval signer from 0.116 before relying on it. Behavioural
+proof: `e2e-action-retry.mjs` (ports 4111–4113, `RELEASE_BIN` / `ACTION_SIM`,
+in `run-e2e.sh`). Unit: `unit-action-retry.mjs` (in CI) and
+`unit-approval-signer.mjs`. **No retry has run on real Windows.**
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
 
 ## Docs

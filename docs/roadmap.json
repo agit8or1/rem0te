@@ -892,10 +892,16 @@
       "area": "automation",
       "title": "Bounded retry of actions safe to repeat",
       "docs": "docs/approved-actions.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "release": "0.116",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/unit-action-retry.mjs",
+        "apps/api/scripts/unit-approval-signer.mjs",
+        "apps/api/scripts/e2e-action-retry.mjs"
+      ],
       "readiness": "none",
-      "note": "Roadmap 2.2; 0.79 declared which actions are safe to repeat."
+      "note": "Roadmap 2.2; 0.79 declared which actions are safe to repeat. 0.116: a request on the Actions tab may ask (never by default) for up to two retries after a passing failure (never delivered before the window closed, expired, a RustDesk session open or unreadable, a failed download), only for an action safe to repeat and never a script run. The approvers see the allowance on the signer's page and their passkey signs it (approvalDigest). The signer signs each retry itself under the original approvals (signRetry): the same plan on approved computers, at most two per computer, within 24 hours, every approver still on the roster. The portal's ActionRetryService decides when, as the requester through createPlan. unit-action-retry.mjs and unit-approval-signer.mjs in CI; e2e-action-retry.mjs (run-e2e.sh) runs a RustDesk restart that meets an open session, two signed retries on the agent's real decision code against a simulated Windows, exhaustion and the refusals. Never run on real Windows, so not lab-proven; the signer must be reinstalled from 0.116."
     },
     {
       "id": "au.remediation",

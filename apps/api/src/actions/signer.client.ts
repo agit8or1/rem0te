@@ -33,7 +33,14 @@ export class SignerClient {
 
   /** A business's rules on the signer, or 'default' (which also governs the script allowlist). Read only. */
   policy(businessId: string) { return this.call<{ customerSignoff: boolean; approval?: 'direct' | 'signed' }>('GET', `/internal/v1/policy/${encodeURIComponent(businessId)}`); }
-  submit(plan: unknown) { return this.call<{ jobId?: string; digest?: string; status?: string; direct?: boolean; approvalUrl?: string; error?: string; message?: string }>('POST', '/internal/v1/plans', { plan }); }
+  /** 0.116: `retry` is the allowance the approvers will be asked to sign with the plan; the signer echoes what it holds. */
+  submit(plan: unknown, retry?: { max: number; withinHours: number }) {
+    return this.call<{ jobId?: string; digest?: string; status?: string; direct?: boolean; retry?: { max: number; withinHours: number } | null; approvalUrl?: string; error?: string; message?: string }>('POST', '/internal/v1/plans', retry ? { plan, retry } : { plan });
+  }
+  /** 0.116 (§110): ask the signer to sign a retry of an approved job. It decides; a refusal comes back as 409 with the code. */
+  submitRetry(parentJobId: string, plan: unknown) {
+    return this.call<{ jobId?: string; digest?: string; status?: string; retryOf?: string; approvalUrl?: string; error?: string; message?: string }>('POST', `/internal/v1/plans/${parentJobId}/retries`, { plan });
+  }
   status(jobId: string) {
     return this.call<{ status?: string; digest?: string; decisions?: { name: string; role: string; decision: string; at: string }[]; envelope?: { schema: string; kid: string; plan: string; sig: string } | null; error?: string }>('GET', `/internal/v1/plans/${jobId}`);
   }
@@ -42,7 +49,7 @@ export class SignerClient {
   // The portal proposes a policy and may revoke one. It cannot approve one
   // (that is passkeys on the signer's own page), cannot un-revoke one, and
   // cannot make the signer sign a plan the policy does not cover.
-  capabilities() { return this.call<{ patchPolicies?: number; patchStaging?: number; neverExpires?: number; kid?: string; roster?: { approvers: number }; approval?: { default: 'direct' | 'signed'; directBusinesses: number } }>('GET', '/internal/v1/capabilities'); }
+  capabilities() { return this.call<{ patchPolicies?: number; patchStaging?: number; neverExpires?: number; retries?: number; kid?: string; roster?: { approvers: number }; approval?: { default: 'direct' | 'signed'; directBusinesses: number } }>('GET', '/internal/v1/capabilities'); }
   keys() { return this.call<{ keys?: { kid: string }[] }>('GET', '/internal/v1/keys'); }
   submitPolicy(policy: unknown) { return this.call<{ policyId?: string; digest?: string; status?: string; direct?: boolean; approvalUrl?: string; error?: string; message?: string }>('POST', '/internal/v1/policies', { policy }); }
   policyStatus(id: string) {

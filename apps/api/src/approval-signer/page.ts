@@ -24,10 +24,13 @@ const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '
 
 interface View {
   jobId: string; status: string; digest: string; plan: Plan;
-  action: { title: string; description: string; warnings: string[]; verification: string; doesNotProve: string[] };
+  action: { title: string; description: string; warnings: string[]; verification: string; doesNotProve: string[]; repeat?: { safe: boolean; why: string } };
   decisions: { name: string; role: string; decision: string; at: string }[];
   /** windows.script.run (0.34): the content from this signer's allowlist; null when the entry is gone. */
   scriptContent?: string | null;
+  /** 0.116: the retries the approvers allow by approving, and the job a retry carries the approval of. */
+  retry?: { max: number; withinHours: number } | null;
+  retryOf?: string | null;
 }
 
 export function renderApprovalPage(v: View, nonce: string): string {
@@ -76,6 +79,8 @@ ${row('Requested by', `${esc(p.requestedBy.name)} <span class="mut">via ${esc(p.
 ${row('Origin', p.origin.kind === 'ai_suggestion' ? `<strong>AI suggestion</strong>${p.origin.ticketRef ? ` from ticket ${esc(p.origin.ticketRef)}` : ''} — nothing runs without your explicit approval` : 'Technician')}
 ${row('Reason', esc(p.reason))}
 ${row('May run', `${fmt(p.window.notBefore)} → ${fmt(p.window.notAfter)}`)}
+${v.retry ? row('Retries', `<strong data-retry="${esc(v.retry.max)}">If it fails for a passing reason, this signer may retry it up to ${esc(v.retry.max)} time${v.retry.max === 1 ? '' : 's'} on each computer, within ${esc(v.retry.withinHours)} hours of the window above closing, without asking you again.</strong> A passing reason is: it never reached the computer, its window closed first, a technician was connected through RustDesk, or a download failed. Each retry is this exact plan: the same action, parameters, reason and computers, signed with your approval. <span class="mut">${esc(v.action.repeat?.why ?? '')}</span>`) : ''}
+${v.retryOf ? row('Retry of', `<code>${esc(v.retryOf)}</code>, signed with that plan's approvals`) : ''}
 ${row('Needs', esc(needs))}
 ${row('Afterwards', `${esc(v.action.verification)} It does <em>not</em> show ${v.action.doesNotProve.map(esc).join(', ')}.`)}
 ${row('Agent build', `<code>${esc(p.artifact.sha256)}</code>`)}
@@ -84,7 +89,7 @@ ${row('Status', `<strong id="status">${esc(v.status.replace(/_/g, ' ').toLowerCa
 ${row('Decisions', v.decisions.length ? v.decisions.map((d) => `${esc(d.name)} — ${esc(d.decision)} as ${esc(d.role)}, ${fmt(d.at)}`).join('<br>') : '<span class="mut">none yet</span>')}
 </table>
 ${v.status === 'AWAITING_APPROVAL' ? `
-<p>Deciding asks for your passkey. Your decision is bound to the digest above and to nothing else.</p>
+<p>Deciding asks for your passkey. Your decision is bound to the digest above${v.retry ? ' and to the retries allowed' : ''}, and to nothing else.</p>
 <label>Decide as <select id="role"><option value="approver">approver</option>${p.policy.customerSignoff ? '<option value="customer">customer sign-off</option>' : ''}</select></label>
 <p><button class="primary" id="approve">Approve with passkey</button><button id="reject">Reject</button></p>` : ''}
 <div id="msg" role="status"></div>
