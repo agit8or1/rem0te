@@ -39,15 +39,15 @@ you set that one by hand.
 | Alert escalation | Nothing to template: Rem0te notifies and can open a PSA ticket, and escalation belongs to the PSA |
 | Customer onboarding | The onboarding checklist on each customer's Overview |
 | Customer offboarding | Nothing to template: there is no customer offboarding flow yet |
-| Software deployment | No template yet: there are no ready-made software bundles |
+| Software deployment | Software bundles in the winget catalog (0.115, [below](#software-bundles-0115)) |
 | Approved scripts | From 0.111 the master catalog ships a starter set of scripts, each in review until someone approves it and an L3 or above enables it ([Script library](script-library.md)) |
 | Reports | The ready-made reports, four of which can be sent on a schedule |
 | NOC wallboards | Nothing to template yet (a later phase) |
 | Security reporting | The Security centre |
 
 The page counts how many areas have a template. The areas without one are
-listed in the roadmap item `ux.p1-14`: software bundles, and the three areas
-with no feature to template.
+listed in the roadmap item `ux.p1-14`: the three areas with no feature to
+template.
 
 ## Form templates (0.114)
 
@@ -69,3 +69,32 @@ form, the fields a template may fill and the fields it never fills.
 `apps/web/scripts/unit-form-templates.mjs` (in CI) holds every template to
 both lists. It also checks that each value is one the server accepts, and
 that filling in only sets form state.
+
+## Software bundles (0.115)
+
+*Automation → Software → winget catalog* has a *Start from a template* box
+for whoever may add to the catalog chosen above it (a Platform Admin for the
+global catalog, the Business Owner or a Platform Admin for a customer's).
+
+| Bundle | Packages |
+|---|---|
+| Workstation basics | Google.Chrome, Mozilla.Firefox, 7zip.7zip, Adobe.Acrobat.Reader.64-bit, VideoLAN.VLC |
+| Meetings and chat | Zoom.Zoom, Microsoft.Teams, SlackTechnologies.Slack |
+| Runtimes | Microsoft.VCRedist.2015+.x64, Microsoft.DotNet.DesktopRuntime.8, Microsoft.DotNet.DesktopRuntime.9 |
+| Technician tools | Notepad++.Notepad++, Microsoft.PowerShell, WinSCP.WinSCP, PuTTY.PuTTY, WiresharkFoundation.Wireshark |
+
+**Fill in the form** looks each package up in this server's copy of the
+winget index (the same read the table makes) and ticks it. It says what it
+did not tick, and why:
+
+- the package is already in the target catalog (or, for a customer's
+  catalog, in the global one);
+- the index has no installable version of it;
+- this server's copy of the index does not list it.
+
+Nothing is added until you use **Add N selected**. That is the ordinary bulk
+add: at most 25 packages, a fresh sign-in where your policy asks for one,
+each package's installer and SHA-256 read from its winget-pkgs manifest, and
+one audit entry per package. A bundle names package ids only. It never names
+a version, a hash, an installer or a catalog. Adding a package to a catalog
+installs it nowhere; a deployment does that, with its own approval.

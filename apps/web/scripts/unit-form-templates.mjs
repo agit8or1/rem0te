@@ -12,7 +12,11 @@
 // 3. The forms: the picker makes no request, and each form's onApply only
 //    sets form state — no mutate, save or create. The notification picker is
 //    drawn only for someone who may change the policy.
-// 4. The Templates page lists the four areas as available.
+// 4. Software bundles (0.115): every id is one the API and the index search
+//    accept, never RustDesk or Rem0te, within the bulk cap; applying one
+//    only reads the index and ticks rows, and "Add N selected" stays the one
+//    write.
+// 5. The Templates page lists the five areas as available.
 
 import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
@@ -120,6 +124,52 @@ for (const t of M.NOTIFY_TEMPLATES) {
   check(`notify ${t.id}: the preview says destinations are not set`, M.notifyPreview(t).some((l) => /Destinations: not set/.test(l)));
 }
 
+// ── Software bundles (0.115) ────────────────────────────────────────────────
+const actCatalog = code(read(API, 'src', 'actions', 'catalog.ts'));
+const reOf = (s, name) => { const m = s.match(new RegExp(`export const ${name} = (/.*/[a-z]*);`)); return m ? eval(m[1]) : null; };
+const PACKAGE_ID_RE = reOf(actCatalog, 'PACKAGE_ID_RE');
+const PROTECTED = reOf(actCatalog, 'PROTECTED_PROGRAM_RE');
+const SEARCH_RE = reOf(code(read(API, 'src', 'software', 'winget-index.ts')), 'SEARCH_RE');
+const apiBulkMax = Number((code(read(API, 'src', 'software', 'definition.ts')).match(/export const BULK_MAX_PACKAGES = (\d+);/) ?? [])[1]);
+check('the API\'s package id, protected-program and search rules were read', !!PACKAGE_ID_RE && !!PROTECTED && !!SEARCH_RE);
+check('the bundle cap is the API\'s bulk cap', M.SOFTWARE_BUNDLE_MAX === apiBulkMax, String(apiBulkMax));
+check('version, hash, installer and catalog are never bundle fields', ['version', 'sha256', 'installerUrl', 'scope', 'businessId'].every((k) => M.SOFTWARE_NEVER.includes(k) && !M.SOFTWARE_FIELDS.includes(k)));
+unique('software', M.SOFTWARE_BUNDLES);
+check('at least three software bundles', M.SOFTWARE_BUNDLES.length >= 3);
+for (const t of M.SOFTWARE_BUNDLES) {
+  onlyFields('software', t, M.SOFTWARE_FIELDS, M.SOFTWARE_NEVER);
+  check(`software ${t.id}: one to ${apiBulkMax} packages`, t.packageIds.length >= 1 && t.packageIds.length <= apiBulkMax);
+  check(`software ${t.id}: no package twice`, new Set(t.packageIds.map((x) => x.toLowerCase())).size === t.packageIds.length);
+  for (const id of t.packageIds) {
+    check(`software ${t.id}: ${id} is a package id the API accepts`, PACKAGE_ID_RE.test(id) && id.length <= 128);
+    check(`software ${t.id}: ${id} can be searched for`, SEARCH_RE.test(id));
+    check(`software ${t.id}: ${id} is not RustDesk or Rem0te`, !id.split('.').some((seg) => PROTECTED.test(seg)) && !/rustdesk|rem0te/i.test(id));
+  }
+  const pv = M.softwarePreview(t).join('\n');
+  check(`software ${t.id}: the preview names every package, says hashes come from winget-pkgs and that it never picks the catalog`,
+    t.packageIds.every((id) => pv.includes(id)) && /winget-pkgs/.test(pv) && /never picks/.test(pv));
+}
+{
+  const t = { id: 'x', label: 'x', why: '', packageIds: ['A.One', 'B.Two', 'C.Three', 'D.Four'] };
+  const o = M.bundleOutcome(t, [
+    { packageId: 'a.one', installable: true, there: false },
+    { packageId: 'B.Two', installable: true, there: true },
+    { packageId: 'C.Three', installable: false, there: false },
+  ]);
+  check('bundleOutcome: ticks only an installable package not already in the catalog, matched without case',
+    JSON.stringify(o) === JSON.stringify({ tick: ['a.one'], there: ['B.Two'], notInstallable: ['C.Three'], missing: ['D.Four'] }), JSON.stringify(o));
+  const sum = M.bundleSummary(o);
+  check('bundleSummary says what was not ticked and why', /1 ticked/.test(sum) && /Already in the catalog: B\.Two/.test(sum) && /No installable version.*C\.Three/.test(sum) && /Not in this server's copy.*D\.Four/.test(sum));
+}
+const browser = read(WEB, 'components', 'software', 'winget-browser.tsx');
+check('the browser\'s bulk cap is the bundle cap', new RegExp(`const BULK_MAX = ${M.SOFTWARE_BUNDLE_MAX};`).test(browser));
+const lookUp = (code(browser).match(/const lookUpBundle = async[\s\S]*?\n  \};\n/) ?? [''])[0];
+check('applying a bundle only reads the index', lookUp.length > 0 && /softwareApi\.wingetBrowse\(/.test(lookUp)
+  && !/wingetAddMany|mutate|\.post\(|\.put\(|\.delete\(|setRemoving|setTarget/.test(lookUp), lookUp.slice(0, 200));
+check('applying a bundle ticks only what bundleOutcome ticks', /bundleOutcome\(/.test(lookUp) && /setSelected\(new Map\(exact\.filter\(\(r\) => tick\.has/.test(lookUp));
+check('the bundle picker is drawn only for someone who may add to the target catalog', /\{canWrite && \(\s*<FormTemplatePicker id="software-bundle"/.test(browser));
+check('"Add N selected" is still the one bulk write', (code(browser).match(/softwareApi\.wingetAddMany\(/g) ?? []).length === 1);
+
 // ── The forms ───────────────────────────────────────────────────────────────
 const picker = read(WEB, 'components', 'common', 'form-template-picker.tsx');
 check('the picker makes no request', !/useQuery|useMutation|api-client|[^e]fetch\(|\.post\(|\.put\(|\.delete\(/.test(code(picker)));
@@ -129,12 +179,13 @@ const forms = {
   'restart windows': read(WEB, 'components', 'restart-windows', 'restart-window-card.tsx'),
   monitoring: read(WEB, 'app', '(app)', 'settings', 'monitoring', 'page.tsx'),
   'device groups': read(WEB, 'components', 'endpoints', 'list', 'device-list.tsx'),
+  'software bundles': browser,
 };
 const applies = [];
 for (const [name, s] of Object.entries(forms)) {
   for (const m of code(s).matchAll(/<FormTemplatePicker id=\{?"?([^"\s{}]+)"?\}?[\s\S]*?onApply=\{([\s\S]*?)\}\s*after=/g)) applies.push([name, m[1], m[2]]);
 }
-check('four forms use the picker', applies.length === 4, applies.map((a) => a[1]).join(','));
+check('five forms use the picker', applies.length === 5, applies.map((a) => a[1]).join(','));
 for (const [name, id, body] of applies) {
   check(`${name} (${id}): applying only sets form state`, !/mutate|mutation|Api\.|save\(|create|onSave|\.post|\.put/.test(body), body.trim());
   check(`${name} (${id}): applying sets something`, /\bset[A-Z]\w*\(/.test(body));
@@ -149,7 +200,7 @@ check('device groups: applying keeps the customer and site', !/businessId/.test(
 
 // ── The Templates page ──────────────────────────────────────────────────────
 const { M: C } = load(join(WEB, 'lib', 'templates-catalog.ts'));
-for (const id of ['device-groups', 'restart-windows', 'maintenance-windows', 'notifications']) {
+for (const id of ['device-groups', 'restart-windows', 'maintenance-windows', 'notifications', 'software-deployment']) {
   const c = C.CATEGORIES.find((x) => x.id === id);
   check(`Templates page: ${id} is available`, c?.status === 'available' && !/no template yet|no ready-made/i.test(c.text));
 }

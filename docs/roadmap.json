@@ -1355,8 +1355,8 @@
       "area": "console",
       "title": "Templates and presets",
       "docs": "docs/templates.md",
-      "release": "0.114",
-      "implementation": "substantial",
+      "release": "0.115",
+      "implementation": "complete",
       "testing": "automated",
       "tests": [
         "apps/api/scripts/unit-monitor-profiles.mjs",
@@ -1366,7 +1366,7 @@
         "apps/web/scripts/unit-form-templates.mjs"
       ],
       "readiness": "none",
-      "note": "0.109: Workstations, Servers and Critical infrastructure monitoring profiles (monitoring/monitor-profiles.ts): previewed by the server, added only as previewed after a confirmation, an existing monitor never changed, undo after its own confirmation. /settings/templates maps the directive's seventeen areas (seven with a template today, counting the existing patch templates, access presets, onboarding checklist, reports and Security centre) and gives the five starting presets as reading lists that change nothing. 0.111 added the script master catalog's starter set. 0.114 adds form templates (lib/form-templates.ts): seven rule device groups, three restart windows (only 'if required', never the RustDesk exception), three maintenance windows and three notification escalations (every destination left empty). Each only fills in its form; the form's own button saves, with its confirmation and approval. unit-form-templates.mjs (CI) holds each template to its allowed fields and to values the server accepts; e2e-ui.mjs applies the notification and maintenance templates and sees no write. Not built: software bundles. Escalation chains, customer offboarding and wallboards have no feature to template."
+      "note": "0.109: Workstations, Servers and Critical infrastructure monitoring profiles (monitoring/monitor-profiles.ts): previewed by the server, added only as previewed after a confirmation, an existing monitor never changed, undo after its own confirmation. /settings/templates maps the directive's seventeen areas (seven with a template today, counting the existing patch templates, access presets, onboarding checklist, reports and Security centre) and gives the five starting presets as reading lists that change nothing. 0.111 added the script master catalog's starter set. 0.114 adds form templates (lib/form-templates.ts): seven rule device groups, three restart windows (only 'if required', never the RustDesk exception), three maintenance windows and three notification escalations (every destination left empty). Each only fills in its form; the form's own button saves, with its confirmation and approval. unit-form-templates.mjs (CI) holds each template to its allowed fields and to values the server accepts; e2e-ui.mjs applies the notification and maintenance templates and sees no write. 0.115 adds software bundles (workstation basics, meetings and chat, runtimes, technician tools): applying one looks each winget package id up with the browse GET and ticks what the index has and the target catalog lacks; only the browser's existing Add N selected writes (25 cap, step-up, per-entry audit). unit-form-templates.mjs holds every id to the API's package-id, search and protected-program rules; e2e-ui.mjs applies a bundle against a seeded index and sees two ticked, one named missing, and no write. Every area with a feature now has a template; escalation chains, customer offboarding and wallboards have no feature to template."
     },
     {
       "id": "ux.p1-15",

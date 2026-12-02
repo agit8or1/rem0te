@@ -5,6 +5,59 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.115.0] — 2026-12-02 · *Kitbag*
+
+Software bundles: the last template area with a feature behind it
+(`ux.p1-14`, now complete).
+
+### Added
+
+- **Software bundles in the winget catalog** (*Automation → Software*). Four
+  bundles: Workstation basics (Chrome, Firefox, 7-Zip, Acrobat Reader, VLC),
+  Meetings and chat (Zoom, Teams, Slack), Runtimes (Visual C++ 2015+ x64,
+  .NET Desktop Runtime 8 and 9) and Technician tools (Notepad++, PowerShell 7,
+  WinSCP, PuTTY, Wireshark). They use the 0.114 template picker, shown only
+  to someone who may add to the catalog chosen above it.
+  - **Fill in the form** looks each package id up in this server's copy of
+    the winget index. It uses the same read-only browse GET as the table,
+    one per package, and an id matches only exactly (case aside).
+  - It ticks a package only when the index has an installable version and
+    the target catalog (or, for a customer's, the global one) does not
+    already hold it. It then names everything else and why: already in the
+    catalog, no installable version, or not in this server's copy of the
+    index. A server whose index is older or partial just ticks fewer.
+  - **Add N selected** is still the one write: the 0.43 bulk path, with its
+    25-package cap, step-up and one audit entry per package. Each package's
+    installer and SHA-256 come from its winget-pkgs manifest then, never from
+    the bundle. A bundle names package ids only: no version, hash, installer,
+    architecture or catalog.
+- The Templates page lists Software deployment as available, and
+  `docs/templates.md` describes the bundles.
+
+### Tests
+
+- `unit-form-templates.mjs` (CI, now 242 checks) covers the bundles:
+  - every package id passes the API's `PACKAGE_ID_RE` and the index search's
+    `SEARCH_RE`, both read from the API source;
+  - no id is RustDesk or Rem0te (`PROTECTED_PROGRAM_RE`);
+  - each bundle is within the API's `BULK_MAX_PACKAGES`, which must equal
+    the browser's `BULK_MAX`, with no package twice;
+  - `bundleOutcome` ticks only an installable package missing from the
+    catalog;
+  - the bundle lookup calls only `softwareApi.wingetBrowse`, and
+    `wingetAddMany` is still called once in the browser;
+  - five forms use the picker.
+- `e2e-ui.mjs` (`softwareCatalog`) seeds two of the meetings bundle's three
+  packages into the scratch index and applies the bundle. It expects two
+  ticked, Slack named as missing, *Add 2 selected* waiting, and no non-GET
+  request to `/api/v1/software`. It removes only the index rows it added.
+- Checked by hand on the docs stack at 1440 and 390 px. Technician tools
+  ticked four and named PowerShell as missing from that index. Workstation
+  basics ticked three and named Firefox and VLC as already in the catalog.
+  There were no console errors, no sideways scroll and no writes.
+
+Roadmap: `ux.p1-14` (complete: software bundles built)
+
 ## [0.114.0] — 2026-12-02 · *Stencil*
 
 Form templates: starting points for rule device groups, restart windows,

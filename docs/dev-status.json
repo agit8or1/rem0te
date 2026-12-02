@@ -1,6 +1,6 @@
 {
   "schema": 2,
-  "version": "0.114.0",
+  "version": "0.115.0",
   "asOf": "2026-12-01",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
@@ -15,8 +15,8 @@
   "grades": 99,
   "levels": {
     "implementation": {
-      "complete": 88,
-      "substantial": 7,
+      "complete": 89,
+      "substantial": 6,
       "partial": 1,
       "early": 0,
       "not_started": 3
@@ -86,7 +86,6 @@
     "cs.ticket-analysis",
     "cs.alerts-tickets",
     "ux.p1-12",
-    "ux.p1-14",
     "ux.large-fleet-aggregates",
     "ux.p1-17",
     "ux.p1-18"
@@ -276,7 +275,7 @@
       "id": "console",
       "title": "Console and UX",
       "items": 30,
-      "development": 90,
+      "development": 91,
       "testing": 83,
       "readiness": 76
     }
@@ -929,7 +928,7 @@
       "id": "ux.p1-14",
       "area": "console",
       "scope": "current",
-      "development": 75,
+      "development": 100,
       "testing": 50,
       "readiness": 0
     },
