@@ -5,6 +5,48 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.113.1] — 2026-12-02 · *Switchboard*
+
+Settings for a Business Owner: only what they can use (`ux.settings-owner-split`).
+
+### Fixed
+
+- **A Business Owner's Settings page offered platform settings they could
+  neither read nor save.** Every `/platform` route and
+  `/admin/platform-settings` is a Platform Admin's. An owner was still shown:
+  - the platform name and the download-page switch (General);
+  - the Quick Connect master switch;
+  - the Security policy (MFA for all users, session timeout, password length);
+  - the RustDesk, Branding and Network / ports tabs.
+
+  The fields were empty and Save answered 403. 0.112.0 stopped the two reads
+  that failed on every visit; this hides what is left.
+  - An owner now sees their support link, chat recording, the confirmation
+    settings (read-only, as before), the Monitoring and API keys links, and
+    the Security pages the menu offers them.
+  - `?tab=rustdesk` and the other admin tabs open General for them.
+  - The page says platform-wide settings are a Platform Admin's.
+- **Administration → Branding was in an owner's menu**, and its page loaded
+  nothing and refused every save: branding is the platform's. The menu entry
+  is now a Platform Admin's, and the page says so to anyone else.
+- **Quick start** read `GET /platform/:id` for everyone. A non-admin got a 403
+  and "Not set — go to Settings → RustDesk tab", a tab they cannot open. It
+  now says the server settings are a Platform Admin's, and that the download
+  page's clients already point at this server.
+
+### Tests
+
+- `e2e-ui.mjs` (`navShell`, signed in as a Business Owner):
+  - Settings has no RustDesk, Branding or Network tab, no platform name, and
+    no platform-wide setting on Security pages or Quick Connect;
+  - `?tab=rustdesk` opens General;
+  - Branding and Quick start say the settings are a Platform Admin's;
+  - no failed request.
+- `unit-nav-model.mjs`: Integrations and Branding are on the list of pages
+  no owner, Business User or technician is offered.
+
+Roadmap: `ux.settings-owner-split` (complete)
+
 ## [0.113.0] — 2026-12-02 · *Switchboard*
 
 **Administration → Integrations**: one page that shows where this server

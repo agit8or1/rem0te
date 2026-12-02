@@ -2201,6 +2201,24 @@ async function navShell(browser, f, vp, theme, label) {
         await page.keyboard.press('Escape');
       }
 
+      // 0.114 (ux.settings-owner-split): a Business Owner is shown only what they can use on Settings.
+      const tabs = await page.locator('main [role="tab"]').allInnerTexts();
+      check(tabs.length > 0 && !tabs.some((t) => /RustDesk|Branding|Network/.test(t)), `${label}: an owner's Settings has no RustDesk, Branding or Network tab`, tabs.join(','));
+      const body = await page.locator('main').innerText();
+      check(!/Platform name|Show Download Client link/.test(body), `${label}: nor the platform's name or download-page switch`);
+      await go(page, '/settings?tab=rustdesk');
+      check(await page.locator('main [role="tab"][data-state="active"]').innerText().catch(() => '') === 'General', `${label}: ?tab=rustdesk opens General for an owner`);
+      for (const t of ['Security pages', 'Quick Connect']) {
+        await page.locator('main [role="tab"]', { hasText: t }).click().catch(() => {}); await settled(page);
+        const txt = await page.locator('main').innerText();
+        check(!/Require MFA for all users|master switch/.test(txt), `${label}: the ${t} tab has no platform-wide setting for an owner`);
+      }
+      await go(page, '/settings/branding');
+      check(await page.getByTestId('branding-admin-only').isVisible().catch(() => false), `${label}: Branding says it is a Platform Admin's`);
+      await go(page, '/quickstart');
+      check(await page.getByTestId('quickstart-server-admin').isVisible().catch(() => false), `${label}: Quick start says the server settings are a Platform Admin's, not "Not set"`);
+      await cleanCheck(page, `${label} owner settings`);
+
       // 0.112: the pending-approvals indicator is drawn exactly when the API says something waits.
       const pending = await page.evaluate(() => fetch('/api/v1/approvals/pending', { credentials: 'include' }).then((r) => r.json()).then((j) => j?.data?.total ?? null).catch(() => null));
       const trigger = page.locator('[data-testid="pending-approvals-trigger"]');

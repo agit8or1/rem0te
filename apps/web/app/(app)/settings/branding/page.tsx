@@ -1,6 +1,6 @@
 'use client';
 
-import { useCurrentUser } from '@/lib/auth';
+import { useCurrentUser, usePermissions } from '@/lib/auth';
 import { useState, useEffect, FormEvent } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { platformApi } from '@/lib/api-client';
@@ -18,13 +18,15 @@ export default function BrandingPage() {
 
   // 0.108 (F-20): the shell's own read of /auth/me, not a second one under another key.
   const { data: me } = useCurrentUser();
+  // 0.114: branding is the platform's (PATCH /platform/:id/branding is a Platform Admin's), not a customer's.
+  const { isPlatformAdmin } = usePermissions();
 
   const tenantId: string = me?.tenantId ?? '';
 
   const { data: tenant } = useQuery({
     queryKey: ['platform', tenantId], // 0.108 (F-20): the sidebar's key (brand-accent.ts), one fetch
     queryFn: () => platformApi.get(tenantId).then((r) => r.data?.data),
-    enabled: !!tenantId,
+    enabled: !!tenantId && isPlatformAdmin,
   });
 
   const [form, setForm] = useState({
@@ -68,6 +70,8 @@ export default function BrandingPage() {
     },
     onError: () => toast({ title: 'Error', variant: 'destructive' }),
   });
+
+  if (!isPlatformAdmin) return <div className="p-6 text-sm text-muted-foreground" data-testid="branding-admin-only">The portal&apos;s branding is set by a Platform Admin.</div>;
 
   return (
     <div className="p-6 space-y-6 max-w-2xl">

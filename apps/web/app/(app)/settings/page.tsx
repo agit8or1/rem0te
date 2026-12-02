@@ -5,6 +5,8 @@ import Link from 'next/link';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { platformApi, supportRequestsApi } from '@/lib/api-client';
 import { usePermissions, useCurrentUser } from '@/lib/auth';
+import { useNavCtx } from '@/lib/navigation';
+import { allPages } from '@/components/layout/nav-model';
 import { ConfirmDialog } from '@/components/common/confirm-dialog';
 import { PublicAddressCard } from '@/components/settings/public-address-card';
 import { SnapshotScheduleCard } from '@/components/settings/snapshot-schedule-card';
@@ -31,6 +33,10 @@ const REQUIRED_PORTS = [
   { port: '21119', proto: 'TCP', service: 'RustDesk hbbr', note: 'WebSocket relay' },
 ];
 
+const ALL_TABS = ['general', 'security', 'confirm', 'monitoring', 'quick-connect', 'rustdesk', 'branding', 'network'] as const;
+/** The tabs only a Platform Admin is shown: everything on them is a /platform setting. */
+const ADMIN_TABS = ['rustdesk', 'branding', 'network'] as const;
+
 export default function SettingsPage() {
   const { toast } = useToast();
   const qc = useQueryClient();
@@ -39,7 +45,7 @@ export default function SettingsPage() {
   const [tab, setTab] = useState('general');
   useEffect(() => {
     const t = new URLSearchParams(window.location.search).get('tab');
-    if (t && ['general', 'security', 'confirm', 'monitoring', 'quick-connect', 'rustdesk', 'branding', 'network'].includes(t)) setTab(t);
+    if (t && (ALL_TABS as readonly string[]).includes(t)) setTab(t);
   }, []);
 
   // 0.108 (F-20): the shell's own read of /auth/me, not a second one under another key.
@@ -47,6 +53,13 @@ export default function SettingsPage() {
   // 0.112.1: the tenant and platform settings are a Platform Admin's reads; a Business Owner
   // opening Settings was sent two 403s (GET /platform/:id, GET /admin/platform-settings).
   const { isPlatformAdmin } = usePermissions();
+  // 0.114 (ux.settings-owner-split): a Business Owner sees only what they can use. The platform's
+  // name, download page, Quick Connect switch, security policy, RustDesk, branding and ports are a
+  // Platform Admin's (every /platform and /admin/platform-settings route is); a link card shows only
+  // when the menu offers that person its page.
+  const ctx = useNavCtx();
+  const visible = new Set(allPages(ctx).map((p) => p.href));
+  const shownTab = isPlatformAdmin || !(ADMIN_TABS as readonly string[]).includes(tab) ? tab : 'general';
 
   const tenantId: string = me?.tenantId ?? '';
 
@@ -203,18 +216,22 @@ export default function SettingsPage() {
 
   return (
     <div className="p-6 space-y-6 max-w-4xl">
-      <PageHeader title="Settings" description="Platform configuration" actions={<Button variant="outline" asChild><Link href="/settings/templates">Templates and presets</Link></Button>} />
+      <PageHeader title="Settings" description={isPlatformAdmin ? 'Platform configuration' : 'Your settings. Platform-wide settings (RustDesk, branding, Quick Connect, sign-in policy) are a Platform Admin\'s.'} actions={<Button variant="outline" asChild><Link href="/settings/templates">Templates and presets</Link></Button>} />
 
-      <Tabs value={tab} onValueChange={setTab}>
+      <Tabs value={shownTab} onValueChange={setTab}>
         <TabsList className="h-auto flex-wrap">
           <TabsTrigger value="general">General</TabsTrigger>
           <TabsTrigger value="security">Security pages</TabsTrigger>
           <TabsTrigger value="confirm">Confirm it is you</TabsTrigger>
           <TabsTrigger value="monitoring">Monitoring &amp; API</TabsTrigger>
           <TabsTrigger value="quick-connect">Quick Connect</TabsTrigger>
-          <TabsTrigger value="rustdesk">RustDesk</TabsTrigger>
-          <TabsTrigger value="branding">Branding</TabsTrigger>
-          <TabsTrigger value="network">Network / ports</TabsTrigger>
+          {isPlatformAdmin && (
+            <>
+              <TabsTrigger value="rustdesk">RustDesk</TabsTrigger>
+              <TabsTrigger value="branding">Branding</TabsTrigger>
+              <TabsTrigger value="network">Network / ports</TabsTrigger>
+            </>
+          )}
           {/* F-13 (0.87): "Access Control" was a tab that left the page. It is Security → Access control in the menu now. */}
         </TabsList>
 
@@ -223,120 +240,126 @@ export default function SettingsPage() {
           <SupportLinkCard />
           <ChatRecordingCard />
 
-          <Card>
-            <CardHeader><CardTitle className="text-sm">General</CardTitle></CardHeader>
-            <CardContent>
-              <form onSubmit={(e: FormEvent) => { e.preventDefault(); updateNameMutation.mutate(); }} className="space-y-4">
-                <div className="space-y-2">
-                  <Label htmlFor="tenant-name">Platform name</Label>
-                  <Input
-                    id="tenant-name"
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    required
-                  />
-                </div>
-                <Button type="submit" disabled={updateNameMutation.isPending}>
-                  {updateNameMutation.isPending ? 'Saving…' : 'Save'}
-                </Button>
-              </form>
-            </CardContent>
-          </Card>
+          {isPlatformAdmin && (
+            <Card>
+              <CardHeader><CardTitle className="text-sm">General</CardTitle></CardHeader>
+              <CardContent>
+                <form onSubmit={(e: FormEvent) => { e.preventDefault(); updateNameMutation.mutate(); }} className="space-y-4">
+                  <div className="space-y-2">
+                    <Label htmlFor="tenant-name">Platform name</Label>
+                    <Input
+                      id="tenant-name"
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                      required
+                    />
+                  </div>
+                  <Button type="submit" disabled={updateNameMutation.isPending}>
+                    {updateNameMutation.isPending ? 'Saving…' : 'Save'}
+                  </Button>
+                </form>
+              </CardContent>
+            </Card>
+          )}
 
-          <Card>
-            <CardHeader><CardTitle className="text-sm">Download page</CardTitle></CardHeader>
-            <CardContent className="space-y-4">
-              <p className="text-sm text-muted-foreground">
-                The public download page (<code className="text-xs bg-muted px-1 py-0.5 rounded">/download</code>) allows
-                end users to download the RustDesk client with your server pre-configured. It is accessible without
-                logging in.
-              </p>
-              <div className="flex items-center gap-3">
-                <input
-                  type="checkbox"
-                  id="show-download"
-                  checked={showDownloadPage}
-                  onChange={(e) => setShowDownloadPage(e.target.checked)}
-                  className="h-4 w-4"
-                />
-                <Label htmlFor="show-download">Show Download Client link in navigation</Label>
-              </div>
-              <Button
-                onClick={() => updateSettingsMutation.mutate({ showDownloadPage })}
-                disabled={updateSettingsMutation.isPending}
-              >
-                {updateSettingsMutation.isPending ? 'Saving…' : 'Save'}
-              </Button>
-            </CardContent>
-          </Card>
+          {isPlatformAdmin && (
+            <Card>
+              <CardHeader><CardTitle className="text-sm">Download page</CardTitle></CardHeader>
+              <CardContent className="space-y-4">
+                <p className="text-sm text-muted-foreground">
+                  The public download page (<code className="text-xs bg-muted px-1 py-0.5 rounded">/download</code>) allows
+                  end users to download the RustDesk client with your server pre-configured. It is accessible without
+                  logging in.
+                </p>
+                <div className="flex items-center gap-3">
+                  <input
+                    type="checkbox"
+                    id="show-download"
+                    checked={showDownloadPage}
+                    onChange={(e) => setShowDownloadPage(e.target.checked)}
+                    className="h-4 w-4"
+                  />
+                  <Label htmlFor="show-download">Show Download Client link in navigation</Label>
+                </div>
+                <Button
+                  onClick={() => updateSettingsMutation.mutate({ showDownloadPage })}
+                  disabled={updateSettingsMutation.isPending}
+                >
+                  {updateSettingsMutation.isPending ? 'Saving…' : 'Save'}
+                </Button>
+              </CardContent>
+            </Card>
+          )}
 
         </TabsContent>
 
         <TabsContent value="quick-connect" className="mt-4 space-y-4">
-          <Card>
-            <CardHeader><CardTitle className="text-sm">Quick Connect</CardTitle></CardHeader>
-            <CardContent className="space-y-4">
-              <p className="text-sm text-muted-foreground">
-                Allows users to download a temporary support client and provide its ID and password
-                to an authorized Rem0te user.
-              </p>
-              <div className="flex items-center gap-3">
-                <input
-                  type="checkbox"
-                  id="qc-master"
-                  className="h-4 w-4"
-                  checked={quickConnect.quickConnectEnabled}
-                  onChange={(e) => setQuickConnect((q) => ({ ...q, quickConnectEnabled: e.target.checked }))}
-                />
-                <Label htmlFor="qc-master">
-                  Quick Connect {quickConnect.quickConnectEnabled ? 'ON' : 'OFF'} (master switch)
-                </Label>
-              </div>
-              <p className="rounded-md border bg-muted/40 p-3 text-xs text-muted-foreground">
-                This is the master switch. With it off, Quick Connect is unavailable everywhere,
-                whatever individual customers or users are set to. With it on, each customer can
-                still be enabled or disabled separately, and each Business User additionally needs
-                the <strong>Use Quick Connect</strong> permission.
-              </p>
-
-              <div className="space-y-2">
-                <Label>Client builds to offer</Label>
-                {([
-                  ['quickConnectWindows', 'Windows', 'preconfigured .exe'],
-                  ['quickConnectLinux', 'Linux', 'launcher script, verified'],
-                  ['quickConnectMacos', 'macOS', 'launcher script, untested on real hardware'],
-                ] as const).map(([key, label, note]) => (
-                  <div key={key} className="flex items-center gap-3">
-                    <input
-                      type="checkbox"
-                      id={key}
-                      className="h-4 w-4"
-                      checked={quickConnect[key]}
-                      onChange={(e) => setQuickConnect((q) => ({ ...q, [key]: e.target.checked }))}
-                    />
-                    <Label htmlFor={key}>
-                      {label} <span className="text-muted-foreground">— {note}</span>
-                    </Label>
-                  </div>
-                ))}
-                <p className="text-xs text-muted-foreground">
-                  Every client is delivered already pointed at this server, so the person
-                  downloading it never enters a relay host, ID server or key. Windows gets
-                  RustDesk&apos;s own signed installer, named so RustDesk reads the config from its
-                  filename. macOS and Linux get a launcher script that runs RustDesk from a
-                  throwaway home directory — nothing is installed and an existing RustDesk
-                  configuration on that machine is never touched.
+          {isPlatformAdmin && (
+            <Card>
+              <CardHeader><CardTitle className="text-sm">Quick Connect</CardTitle></CardHeader>
+              <CardContent className="space-y-4">
+                <p className="text-sm text-muted-foreground">
+                  Allows users to download a temporary support client and provide its ID and password
+                  to an authorized Rem0te user.
                 </p>
-              </div>
+                <div className="flex items-center gap-3">
+                  <input
+                    type="checkbox"
+                    id="qc-master"
+                    className="h-4 w-4"
+                    checked={quickConnect.quickConnectEnabled}
+                    onChange={(e) => setQuickConnect((q) => ({ ...q, quickConnectEnabled: e.target.checked }))}
+                  />
+                  <Label htmlFor="qc-master">
+                    Quick Connect {quickConnect.quickConnectEnabled ? 'ON' : 'OFF'} (master switch)
+                  </Label>
+                </div>
+                <p className="rounded-md border bg-muted/40 p-3 text-xs text-muted-foreground">
+                  This is the master switch. With it off, Quick Connect is unavailable everywhere,
+                  whatever individual customers or users are set to. With it on, each customer can
+                  still be enabled or disabled separately, and each Business User additionally needs
+                  the <strong>Use Quick Connect</strong> permission.
+                </p>
 
-              <Button
-                onClick={() => saveQuickConnect.mutate()}
-                disabled={saveQuickConnect.isPending}
-              >
-                {saveQuickConnect.isPending ? 'Saving…' : 'Save'}
-              </Button>
-            </CardContent>
-          </Card>
+                <div className="space-y-2">
+                  <Label>Client builds to offer</Label>
+                  {([
+                    ['quickConnectWindows', 'Windows', 'preconfigured .exe'],
+                    ['quickConnectLinux', 'Linux', 'launcher script, verified'],
+                    ['quickConnectMacos', 'macOS', 'launcher script, untested on real hardware'],
+                  ] as const).map(([key, label, note]) => (
+                    <div key={key} className="flex items-center gap-3">
+                      <input
+                        type="checkbox"
+                        id={key}
+                        className="h-4 w-4"
+                        checked={quickConnect[key]}
+                        onChange={(e) => setQuickConnect((q) => ({ ...q, [key]: e.target.checked }))}
+                      />
+                      <Label htmlFor={key}>
+                        {label} <span className="text-muted-foreground">— {note}</span>
+                      </Label>
+                    </div>
+                  ))}
+                  <p className="text-xs text-muted-foreground">
+                    Every client is delivered already pointed at this server, so the person
+                    downloading it never enters a relay host, ID server or key. Windows gets
+                    RustDesk&apos;s own signed installer, named so RustDesk reads the config from its
+                    filename. macOS and Linux get a launcher script that runs RustDesk from a
+                    throwaway home directory — nothing is installed and an existing RustDesk
+                    configuration on that machine is never touched.
+                  </p>
+                </div>
+
+                <Button
+                  onClick={() => saveQuickConnect.mutate()}
+                  disabled={saveQuickConnect.isPending}
+                >
+                  {saveQuickConnect.isPending ? 'Saving…' : 'Save'}
+                </Button>
+              </CardContent>
+            </Card>
+          )}
 
           <Card>
             <CardHeader><CardTitle className="text-sm">Public page</CardTitle></CardHeader>
@@ -353,31 +376,35 @@ export default function SettingsPage() {
         </TabsContent>
 
         <TabsContent value="monitoring" className="mt-4 space-y-4">
-          <Card>
-            <CardHeader><CardTitle className="text-sm">Monitoring</CardTitle></CardHeader>
-            <CardContent className="flex flex-wrap items-center justify-between gap-3">
-              <p className="max-w-xl text-sm text-muted-foreground">
-                Monitors (offline, disk, CPU, memory, services, event log, pending restart), inherited global → customer →
-                site → device; maintenance windows; and who is notified, with escalation and tickets.
-              </p>
-              <Button variant="outline" onClick={() => router.push('/settings/monitoring')}>
-                <Siren className="mr-2 h-4 w-4" />Open Monitoring
-              </Button>
-            </CardContent>
-          </Card>
+          {visible.has('/settings/monitoring') && (
+            <Card>
+              <CardHeader><CardTitle className="text-sm">Monitoring</CardTitle></CardHeader>
+              <CardContent className="flex flex-wrap items-center justify-between gap-3">
+                <p className="max-w-xl text-sm text-muted-foreground">
+                  Monitors (offline, disk, CPU, memory, services, event log, pending restart), inherited global → customer →
+                  site → device; maintenance windows; and who is notified, with escalation and tickets.
+                </p>
+                <Button variant="outline" onClick={() => router.push('/settings/monitoring')}>
+                  <Siren className="mr-2 h-4 w-4" />Open Monitoring
+                </Button>
+              </CardContent>
+            </Card>
+          )}
           <SnapshotScheduleCard />
-          <Card>
-            <CardHeader><CardTitle className="text-sm">API keys</CardTitle></CardHeader>
-            <CardContent className="flex flex-wrap items-center justify-between gap-3">
-              <p className="max-w-xl text-sm text-muted-foreground">
-                Keys for the public API (/api/v1/pub/v1). Each belongs to one customer, carries only the scopes you pick,
-                and is shown once when it is created.
-              </p>
-              <Button variant="outline" onClick={() => router.push('/settings/api-keys')}>
-                <KeyRound className="mr-2 h-4 w-4" />Open API keys
-              </Button>
-            </CardContent>
-          </Card>
+          {visible.has('/settings/api-keys') && (
+            <Card>
+              <CardHeader><CardTitle className="text-sm">API keys</CardTitle></CardHeader>
+              <CardContent className="flex flex-wrap items-center justify-between gap-3">
+                <p className="max-w-xl text-sm text-muted-foreground">
+                  Keys for the public API (/api/v1/pub/v1). Each belongs to one customer, carries only the scopes you pick,
+                  and is shown once when it is created.
+                </p>
+                <Button variant="outline" onClick={() => router.push('/settings/api-keys')}>
+                  <KeyRound className="mr-2 h-4 w-4" />Open API keys
+                </Button>
+              </CardContent>
+            </Card>
+          )}
         </TabsContent>
 
         <TabsContent value="confirm" className="mt-4">
@@ -388,337 +415,353 @@ export default function SettingsPage() {
           <p className="text-sm text-muted-foreground" data-testid="settings-security-moved">
             These pages are also in the menu&apos;s <strong className="font-medium text-foreground">Security</strong> group, with containment, the audit log and access control.
           </p>
-          <Card>
-            <CardHeader><CardTitle className="text-sm">Security features</CardTitle></CardHeader>
-            <CardContent className="flex flex-wrap items-center justify-between gap-3">
-              <p className="max-w-xl text-sm text-muted-foreground">
-                Read-only: every safeguard, the layer that enforces it, its default, what it needs, and — where the
-                server can observe it — the effective state. Anything it cannot observe reads Unknown.
-              </p>
-              <Button variant="outline" onClick={() => router.push('/settings/security/features')}>
-                <ShieldCheck className="mr-2 h-4 w-4" />Open Security features
-              </Button>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardHeader><CardTitle className="text-sm">Technician access</CardTitle></CardHeader>
-            <CardContent className="flex flex-wrap items-center justify-between gap-3">
-              <p className="max-w-xl text-sm text-muted-foreground">
-                L1 / L2 / L3 presets, the platform access policy, the effective-access inspector, and the independent-review
-                queue for changes that widen trust.
-              </p>
-              <Button variant="outline" onClick={() => router.push('/settings/security/technician-access')}>
-                <ShieldCheck className="mr-2 h-4 w-4" />Open Technician access
-              </Button>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardHeader><CardTitle className="text-sm">Containment</CardTitle></CardHeader>
-            <CardContent className="flex flex-wrap items-center justify-between gap-3">
-              <p className="max-w-xl text-sm text-muted-foreground">
-                Stop approved actions, remote connections, agent updates and integrations — for every customer or one —
-                while an incident is investigated. Also shows whether the audit log is intact.
-              </p>
-              <Button variant="outline" onClick={() => router.push('/settings/security/containment')}>
-                <ShieldCheck className="mr-2 h-4 w-4" />Open Containment
-              </Button>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardHeader><CardTitle className="text-sm">Update signing</CardTitle></CardHeader>
-            <CardContent className="flex flex-wrap items-center justify-between gap-3">
-              <p className="max-w-xl text-sm text-muted-foreground">
-                The offline-signed update repository this portal mirrors, which agents verify what they install, and
-                whether legacy agents may still run portal-served installers.
-              </p>
-              <div className="flex flex-wrap gap-2">
-                <Button variant="outline" onClick={() => router.push('/settings/security/update-signing')}>
-                  <ShieldCheck className="mr-2 h-4 w-4" />Open Update signing
-                </Button>
-                {/* 0.37: the whole move to the signed agent, step by step. */}
-                <Button variant="outline" onClick={() => router.push('/endpoints/full-agent')} data-testid="settings-full-agent">
-                  Full agent: set up and move devices
-                </Button>
-              </div>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardHeader><CardTitle className="text-sm">Security policy</CardTitle></CardHeader>
-            <CardContent>
-              <form
-                onSubmit={(e: FormEvent) => { e.preventDefault(); updateSettingsMutation.mutate({}); }}
-                className="space-y-4"
-              >
-                <div className="flex items-center gap-3">
-                  <input
-                    type="checkbox"
-                    id="require-mfa"
-                    checked={requireMfa}
-                    onChange={(e) => setRequireMfa(e.target.checked)}
-                    className="h-4 w-4"
-                  />
-                  <Label htmlFor="require-mfa">Require MFA for all users</Label>
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="session-timeout">Session timeout (minutes)</Label>
-                  <Input
-                    id="session-timeout"
-                    type="number"
-                    min={5}
-                    max={10080}
-                    value={sessionTimeout}
-                    onChange={(e) => setSessionTimeout(parseInt(e.target.value, 10))}
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="password-min">Minimum password length</Label>
-                  <Input
-                    id="password-min"
-                    type="number"
-                    min={8}
-                    max={64}
-                    value={passwordMinLength}
-                    onChange={(e) => setPasswordMinLength(parseInt(e.target.value, 10))}
-                  />
-                </div>
-                <Button type="submit" disabled={updateSettingsMutation.isPending}>
-                  {updateSettingsMutation.isPending ? 'Saving…' : 'Save security settings'}
-                </Button>
-              </form>
-            </CardContent>
-          </Card>
-        </TabsContent>
-
-        <TabsContent value="rustdesk" className="mt-4">
-          <Card>
-            <CardHeader><CardTitle className="text-sm">RustDesk Integration</CardTitle></CardHeader>
-            <CardContent>
-              <form
-                onSubmit={(e: FormEvent) => { e.preventDefault(); updateSettingsMutation.mutate({}); }}
-                className="space-y-4"
-              >
-                <div className="space-y-2">
-                  <Label htmlFor="relay-host">Relay host</Label>
-                  <Input
-                    id="relay-host"
-                    placeholder="relay.example.com or IP address"
-                    value={rustdeskRelayHost}
-                    onChange={(e) => setRustdeskRelayHost(e.target.value)}
-                  />
-                  <p className="text-xs text-muted-foreground">
-                    The hostname or IP address of this server (used by RustDesk clients to connect).
-                  </p>
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="public-key">Public key</Label>
-                  <Input
-                    id="public-key"
-                    placeholder="Base64-encoded public key from /var/lib/rustdesk-server/id_ed25519.pub"
-                    value={rustdeskPublicKey}
-                    onChange={(e) => setRustdeskPublicKey(e.target.value)}
-                  />
-                </div>
-                <Button type="submit" disabled={updateSettingsMutation.isPending}>
-                  {updateSettingsMutation.isPending ? 'Saving…' : 'Save RustDesk settings'}
-                </Button>
-              </form>
-            </CardContent>
-          </Card>
-        </TabsContent>
-
-        <TabsContent value="branding" className="mt-4">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          {visible.has('/settings/security/features') && (
             <Card>
-              <CardHeader><CardTitle className="text-sm">Brand settings</CardTitle></CardHeader>
+              <CardHeader><CardTitle className="text-sm">Security features</CardTitle></CardHeader>
+              <CardContent className="flex flex-wrap items-center justify-between gap-3">
+                <p className="max-w-xl text-sm text-muted-foreground">
+                  Read-only: every safeguard, the layer that enforces it, its default, what it needs, and — where the
+                  server can observe it — the effective state. Anything it cannot observe reads Unknown.
+                </p>
+                <Button variant="outline" onClick={() => router.push('/settings/security/features')}>
+                  <ShieldCheck className="mr-2 h-4 w-4" />Open Security features
+                </Button>
+              </CardContent>
+            </Card>
+          )}
+          {visible.has('/settings/security/technician-access') && (
+            <Card>
+              <CardHeader><CardTitle className="text-sm">Technician access</CardTitle></CardHeader>
+              <CardContent className="flex flex-wrap items-center justify-between gap-3">
+                <p className="max-w-xl text-sm text-muted-foreground">
+                  L1 / L2 / L3 presets, the platform access policy, the effective-access inspector, and the independent-review
+                  queue for changes that widen trust.
+                </p>
+                <Button variant="outline" onClick={() => router.push('/settings/security/technician-access')}>
+                  <ShieldCheck className="mr-2 h-4 w-4" />Open Technician access
+                </Button>
+              </CardContent>
+            </Card>
+          )}
+          {visible.has('/settings/security/containment') && (
+            <Card>
+              <CardHeader><CardTitle className="text-sm">Containment</CardTitle></CardHeader>
+              <CardContent className="flex flex-wrap items-center justify-between gap-3">
+                <p className="max-w-xl text-sm text-muted-foreground">
+                  Stop approved actions, remote connections, agent updates and integrations — for every customer or one —
+                  while an incident is investigated. Also shows whether the audit log is intact.
+                </p>
+                <Button variant="outline" onClick={() => router.push('/settings/security/containment')}>
+                  <ShieldCheck className="mr-2 h-4 w-4" />Open Containment
+                </Button>
+              </CardContent>
+            </Card>
+          )}
+          {isPlatformAdmin && (
+            <Card>
+              <CardHeader><CardTitle className="text-sm">Update signing</CardTitle></CardHeader>
+              <CardContent className="flex flex-wrap items-center justify-between gap-3">
+                <p className="max-w-xl text-sm text-muted-foreground">
+                  The offline-signed update repository this portal mirrors, which agents verify what they install, and
+                  whether legacy agents may still run portal-served installers.
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  <Button variant="outline" onClick={() => router.push('/settings/security/update-signing')}>
+                    <ShieldCheck className="mr-2 h-4 w-4" />Open Update signing
+                  </Button>
+                  {/* 0.37: the whole move to the signed agent, step by step. */}
+                  <Button variant="outline" onClick={() => router.push('/endpoints/full-agent')} data-testid="settings-full-agent">
+                    Full agent: set up and move devices
+                  </Button>
+                </div>
+              </CardContent>
+            </Card>
+          )}
+          {isPlatformAdmin && (
+            <Card>
+              <CardHeader><CardTitle className="text-sm">Security policy</CardTitle></CardHeader>
               <CardContent>
                 <form
-                  onSubmit={(e: FormEvent) => { e.preventDefault(); updateBrandingMutation.mutate(); }}
+                  onSubmit={(e: FormEvent) => { e.preventDefault(); updateSettingsMutation.mutate({}); }}
                   className="space-y-4"
                 >
-                  <div className="space-y-2">
-                    <Label htmlFor="portal-title">Portal title</Label>
-                    <Input
-                      id="portal-title"
-                      value={branding.portalTitle}
-                      onChange={(e) => setBranding((b) => ({ ...b, portalTitle: e.target.value }))}
-                      placeholder="My Support Portal"
-                    />
-                  </div>
-                  <div className="space-y-2">
-                    <Label>Logo</Label>
-                    <div className="flex items-center gap-3">
-                      {branding.logoUrl && (
-                        <img
-                          src={branding.logoUrl}
-                          alt="Current logo"
-                          className="h-10 w-auto max-w-[80px] object-contain rounded border bg-muted p-1"
-                          onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }}
-                        />
-                      )}
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        disabled={logoUploading}
-                        onClick={() => logoInputRef.current?.click()}
-                      >
-                        {logoUploading ? 'Uploading…' : branding.logoUrl ? 'Replace logo' : 'Upload logo'}
-                      </Button>
-                      {branding.logoUrl && (
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          className="text-muted-foreground"
-                          onClick={() => setBranding((b) => ({ ...b, logoUrl: '' }))}
-                        >
-                          Remove
-                        </Button>
-                      )}
-                    </div>
+                  <div className="flex items-center gap-3">
                     <input
-                      ref={logoInputRef}
-                      type="file"
-                      accept="image/jpeg,image/png,image/gif,image/webp,image/svg+xml"
-                      className="hidden"
-                      onChange={handleLogoUpload}
+                      type="checkbox"
+                      id="require-mfa"
+                      checked={requireMfa}
+                      onChange={(e) => setRequireMfa(e.target.checked)}
+                      className="h-4 w-4"
                     />
-                    <p className="text-xs text-muted-foreground">JPEG, PNG, GIF, WebP or SVG — max 2 MB. Will be resized as needed.</p>
+                    <Label htmlFor="require-mfa">Require MFA for all users</Label>
                   </div>
                   <div className="space-y-2">
-                    <Label htmlFor="accent-color">Accent color</Label>
-                    <div className="flex gap-2">
-                      <input
-                        type="color"
-                        value={branding.accentColor}
-                        onChange={(e) => setBranding((b) => ({ ...b, accentColor: e.target.value }))}
-                        className="h-10 w-12 rounded border cursor-pointer"
-                      />
-                      <Input
-                        value={branding.accentColor}
-                        onChange={(e) => setBranding((b) => ({ ...b, accentColor: e.target.value }))}
-                        placeholder="#3B82F6"
-                        maxLength={7}
-                      />
-                    </div>
-                  </div>
-                  <div className="space-y-2">
-                    <Label htmlFor="support-email">Support email</Label>
+                    <Label htmlFor="session-timeout">Session timeout (minutes)</Label>
                     <Input
-                      id="support-email"
-                      type="email"
-                      value={branding.supportEmail}
-                      onChange={(e) => setBranding((b) => ({ ...b, supportEmail: e.target.value }))}
-                      placeholder="support@example.com"
+                      id="session-timeout"
+                      type="number"
+                      min={5}
+                      max={10080}
+                      value={sessionTimeout}
+                      onChange={(e) => setSessionTimeout(parseInt(e.target.value, 10))}
                     />
                   </div>
                   <div className="space-y-2">
-                    <Label htmlFor="support-phone">Support phone</Label>
+                    <Label htmlFor="password-min">Minimum password length</Label>
                     <Input
-                      id="support-phone"
-                      value={branding.supportPhone}
-                      onChange={(e) => setBranding((b) => ({ ...b, supportPhone: e.target.value }))}
-                      placeholder="+1-555-0100"
+                      id="password-min"
+                      type="number"
+                      min={8}
+                      max={64}
+                      value={passwordMinLength}
+                      onChange={(e) => setPasswordMinLength(parseInt(e.target.value, 10))}
                     />
                   </div>
-                  <div className="space-y-2">
-                    <Label htmlFor="footer-text">Footer text</Label>
-                    <Input
-                      id="footer-text"
-                      value={branding.footerText}
-                      onChange={(e) => setBranding((b) => ({ ...b, footerText: e.target.value }))}
-                      placeholder="© 2025 My MSP. All rights reserved."
-                    />
-                  </div>
-                  <Button type="submit" disabled={updateBrandingMutation.isPending}>
-                    {updateBrandingMutation.isPending ? 'Saving…' : 'Save branding'}
+                  <Button type="submit" disabled={updateSettingsMutation.isPending}>
+                    {updateSettingsMutation.isPending ? 'Saving…' : 'Save security settings'}
                   </Button>
                 </form>
               </CardContent>
             </Card>
+          )}
+        </TabsContent>
 
+        {isPlatformAdmin && (
+          <TabsContent value="rustdesk" className="mt-4">
             <Card>
-              <CardHeader><CardTitle className="text-sm">Preview</CardTitle></CardHeader>
+              <CardHeader><CardTitle className="text-sm">RustDesk Integration</CardTitle></CardHeader>
               <CardContent>
-                <div className="rounded-lg border overflow-hidden">
-                  <div
-                    className="px-4 py-3 flex items-center gap-3"
-                    style={{ backgroundColor: branding.accentColor }}
-                  >
-                    {branding.logoUrl && (
-                      <img
-                        src={branding.logoUrl}
-                        alt="Logo"
-                        className="h-8 w-auto object-contain"
-                        onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }}
-                      />
-                    )}
-                    <span className="text-white font-semibold text-sm">
-                      {branding.portalTitle || 'Support portal'}
-                    </span>
+                <form
+                  onSubmit={(e: FormEvent) => { e.preventDefault(); updateSettingsMutation.mutate({}); }}
+                  className="space-y-4"
+                >
+                  <div className="space-y-2">
+                    <Label htmlFor="relay-host">Relay host</Label>
+                    <Input
+                      id="relay-host"
+                      placeholder="relay.example.com or IP address"
+                      value={rustdeskRelayHost}
+                      onChange={(e) => setRustdeskRelayHost(e.target.value)}
+                    />
+                    <p className="text-xs text-muted-foreground">
+                      The hostname or IP address of this server (used by RustDesk clients to connect).
+                    </p>
                   </div>
-                  <div className="p-4 bg-background">
-                    <p className="text-sm text-muted-foreground">Portal content preview</p>
-                    {branding.supportEmail && (
-                      <p className="text-xs text-muted-foreground mt-2">
-                        Support: {branding.supportEmail}
-                      </p>
-                    )}
+                  <div className="space-y-2">
+                    <Label htmlFor="public-key">Public key</Label>
+                    <Input
+                      id="public-key"
+                      placeholder="Base64-encoded public key from /var/lib/rustdesk-server/id_ed25519.pub"
+                      value={rustdeskPublicKey}
+                      onChange={(e) => setRustdeskPublicKey(e.target.value)}
+                    />
                   </div>
-                  {branding.footerText && (
-                    <div className="px-4 py-2 bg-muted text-xs text-muted-foreground border-t">
-                      {branding.footerText}
-                    </div>
-                  )}
-                </div>
+                  <Button type="submit" disabled={updateSettingsMutation.isPending}>
+                    {updateSettingsMutation.isPending ? 'Saving…' : 'Save RustDesk settings'}
+                  </Button>
+                </form>
               </CardContent>
             </Card>
-          </div>
-        </TabsContent>
+          </TabsContent>
+        )}
 
-        <TabsContent value="network" className="mt-4 space-y-4">
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-sm">Required open ports</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              <p className="text-sm text-muted-foreground">
-                The following ports must be open on your server&apos;s firewall / security group for Rem0te
-                to function correctly.
-              </p>
-              <div className="overflow-auto rounded-lg border">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="border-b bg-muted/50">
-                      <th className="px-4 py-2 text-left font-medium text-muted-foreground">Port</th>
-                      <th className="px-4 py-2 text-left font-medium text-muted-foreground">Protocol</th>
-                      <th className="px-4 py-2 text-left font-medium text-muted-foreground">Service</th>
-                      <th className="px-4 py-2 text-left font-medium text-muted-foreground">Purpose</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {REQUIRED_PORTS.map((row) => (
-                      <tr key={`${row.port}-${row.proto}`} className="border-b last:border-0">
-                        <td className="px-4 py-3">
-                          <code className="font-mono font-semibold">{row.port}</code>
-                        </td>
-                        <td className="px-4 py-3">
-                          <Badge variant="secondary" className="text-xs font-mono">{row.proto}</Badge>
-                        </td>
-                        <td className="px-4 py-3 font-medium">{row.service}</td>
-                        <td className="px-4 py-3 text-muted-foreground">{row.note}</td>
+        {isPlatformAdmin && (
+          <TabsContent value="branding" className="mt-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              <Card>
+                <CardHeader><CardTitle className="text-sm">Brand settings</CardTitle></CardHeader>
+                <CardContent>
+                  <form
+                    onSubmit={(e: FormEvent) => { e.preventDefault(); updateBrandingMutation.mutate(); }}
+                    className="space-y-4"
+                  >
+                    <div className="space-y-2">
+                      <Label htmlFor="portal-title">Portal title</Label>
+                      <Input
+                        id="portal-title"
+                        value={branding.portalTitle}
+                        onChange={(e) => setBranding((b) => ({ ...b, portalTitle: e.target.value }))}
+                        placeholder="My Support Portal"
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <Label>Logo</Label>
+                      <div className="flex items-center gap-3">
+                        {branding.logoUrl && (
+                          <img
+                            src={branding.logoUrl}
+                            alt="Current logo"
+                            className="h-10 w-auto max-w-[80px] object-contain rounded border bg-muted p-1"
+                            onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }}
+                          />
+                        )}
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled={logoUploading}
+                          onClick={() => logoInputRef.current?.click()}
+                        >
+                          {logoUploading ? 'Uploading…' : branding.logoUrl ? 'Replace logo' : 'Upload logo'}
+                        </Button>
+                        {branding.logoUrl && (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            className="text-muted-foreground"
+                            onClick={() => setBranding((b) => ({ ...b, logoUrl: '' }))}
+                          >
+                            Remove
+                          </Button>
+                        )}
+                      </div>
+                      <input
+                        ref={logoInputRef}
+                        type="file"
+                        accept="image/jpeg,image/png,image/gif,image/webp,image/svg+xml"
+                        className="hidden"
+                        onChange={handleLogoUpload}
+                      />
+                      <p className="text-xs text-muted-foreground">JPEG, PNG, GIF, WebP or SVG — max 2 MB. Will be resized as needed.</p>
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="accent-color">Accent color</Label>
+                      <div className="flex gap-2">
+                        <input
+                          type="color"
+                          value={branding.accentColor}
+                          onChange={(e) => setBranding((b) => ({ ...b, accentColor: e.target.value }))}
+                          className="h-10 w-12 rounded border cursor-pointer"
+                        />
+                        <Input
+                          value={branding.accentColor}
+                          onChange={(e) => setBranding((b) => ({ ...b, accentColor: e.target.value }))}
+                          placeholder="#3B82F6"
+                          maxLength={7}
+                        />
+                      </div>
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="support-email">Support email</Label>
+                      <Input
+                        id="support-email"
+                        type="email"
+                        value={branding.supportEmail}
+                        onChange={(e) => setBranding((b) => ({ ...b, supportEmail: e.target.value }))}
+                        placeholder="support@example.com"
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="support-phone">Support phone</Label>
+                      <Input
+                        id="support-phone"
+                        value={branding.supportPhone}
+                        onChange={(e) => setBranding((b) => ({ ...b, supportPhone: e.target.value }))}
+                        placeholder="+1-555-0100"
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="footer-text">Footer text</Label>
+                      <Input
+                        id="footer-text"
+                        value={branding.footerText}
+                        onChange={(e) => setBranding((b) => ({ ...b, footerText: e.target.value }))}
+                        placeholder="© 2025 My MSP. All rights reserved."
+                      />
+                    </div>
+                    <Button type="submit" disabled={updateBrandingMutation.isPending}>
+                      {updateBrandingMutation.isPending ? 'Saving…' : 'Save branding'}
+                    </Button>
+                  </form>
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardHeader><CardTitle className="text-sm">Preview</CardTitle></CardHeader>
+                <CardContent>
+                  <div className="rounded-lg border overflow-hidden">
+                    <div
+                      className="px-4 py-3 flex items-center gap-3"
+                      style={{ backgroundColor: branding.accentColor }}
+                    >
+                      {branding.logoUrl && (
+                        <img
+                          src={branding.logoUrl}
+                          alt="Logo"
+                          className="h-8 w-auto object-contain"
+                          onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }}
+                        />
+                      )}
+                      <span className="text-white font-semibold text-sm">
+                        {branding.portalTitle || 'Support portal'}
+                      </span>
+                    </div>
+                    <div className="p-4 bg-background">
+                      <p className="text-sm text-muted-foreground">Portal content preview</p>
+                      {branding.supportEmail && (
+                        <p className="text-xs text-muted-foreground mt-2">
+                          Support: {branding.supportEmail}
+                        </p>
+                      )}
+                    </div>
+                    {branding.footerText && (
+                      <div className="px-4 py-2 bg-muted text-xs text-muted-foreground border-t">
+                        {branding.footerText}
+                      </div>
+                    )}
+                  </div>
+                </CardContent>
+              </Card>
+            </div>
+          </TabsContent>
+        )}
+
+        {isPlatformAdmin && (
+          <TabsContent value="network" className="mt-4 space-y-4">
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-sm">Required open ports</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                <p className="text-sm text-muted-foreground">
+                  The following ports must be open on your server&apos;s firewall / security group for Rem0te
+                  to function correctly.
+                </p>
+                <div className="overflow-auto rounded-lg border">
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr className="border-b bg-muted/50">
+                        <th className="px-4 py-2 text-left font-medium text-muted-foreground">Port</th>
+                        <th className="px-4 py-2 text-left font-medium text-muted-foreground">Protocol</th>
+                        <th className="px-4 py-2 text-left font-medium text-muted-foreground">Service</th>
+                        <th className="px-4 py-2 text-left font-medium text-muted-foreground">Purpose</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-              <p className="text-xs text-muted-foreground">
-                Ports 80 and 443 are handled by Caddy. RustDesk ports (21115–21119) are handled by the
-                hbbs/hbbr services installed on this server.
-              </p>
-            </CardContent>
-          </Card>
-        </TabsContent>
+                    </thead>
+                    <tbody>
+                      {REQUIRED_PORTS.map((row) => (
+                        <tr key={`${row.port}-${row.proto}`} className="border-b last:border-0">
+                          <td className="px-4 py-3">
+                            <code className="font-mono font-semibold">{row.port}</code>
+                          </td>
+                          <td className="px-4 py-3">
+                            <Badge variant="secondary" className="text-xs font-mono">{row.proto}</Badge>
+                          </td>
+                          <td className="px-4 py-3 font-medium">{row.service}</td>
+                          <td className="px-4 py-3 text-muted-foreground">{row.note}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  Ports 80 and 443 are handled by Caddy. RustDesk ports (21115–21119) are handled by the
+                  hbbs/hbbr services installed on this server.
+                </p>
+              </CardContent>
+            </Card>
+          </TabsContent>
+        )}
 
       </Tabs>
     </div>

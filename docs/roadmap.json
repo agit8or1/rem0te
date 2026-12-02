@@ -1154,10 +1154,15 @@
       "area": "console",
       "title": "Settings page split between Business Owner and Platform Admin",
       "docs": "docs/ux/UX_ROADMAP.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.112: /settings is shown to a Business Owner but its General, Security pages and RustDesk cards edit platform-wide settings only a Platform Admin may read or change. 0.112 stopped the two Platform Admin reads for an owner (no more 403s); the cards themselves still render for an owner and should be split or hidden."
+      "note": "Found in 0.112 (two 403s for an owner on /settings, stopped then). 0.113.1: Settings shows a Business Owner only what they can use. The platform name, download-page switch, Quick Connect master switch, Security policy, and the RustDesk, Branding and Network tabs are a Platform Admin's, as every /platform route is; link cards follow the menu. /settings/branding left the owner's menu and says it is a Platform Admin's; Quick start no longer reads /platform for an owner and says where the server settings live instead of \"Not set\". Browser suite (navShell, as an owner) and unit-nav-model.",
+      "release": "0.113.1",
+      "tests": [
+        "apps/web/scripts/unit-nav-model.mjs",
+        "apps/web/scripts/e2e-ui.mjs"
+      ]
     },
     {
       "id": "ux.settings-integrations",
