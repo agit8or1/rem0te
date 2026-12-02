@@ -22,6 +22,11 @@
  *                        destination each; never a destination, never
  *                        tickets. Nobody is notified until a person names
  *                        who.
+ *   software bundles     (0.115) winget package ids to TICK in the catalog
+ *                        browser; never a version, hash, installer or
+ *                        catalog. Each id is looked up in the server's copy
+ *                        of the winget index, and only "Add N selected"
+ *                        adds anything, through the ordinary bulk path.
  */
 
 // ── Device groups ───────────────────────────────────────────────────────────
@@ -134,6 +139,36 @@ export const NOTIFY_TEMPLATES: readonly NotifyTemplate[] = [
     why: 'Only critical alerts still open after 15 minutes notify; everything else stays on the Alerts page.' },
 ];
 
+// ── Software bundles (0.115) ────────────────────────────────────────────────
+
+export const SOFTWARE_FIELDS = ['packageIds'] as const;
+export const SOFTWARE_NEVER = ['version', 'sha256', 'installerUrl', 'scope', 'businessId', 'architecture'] as const;
+/** The bulk add's own cap (BULK_MAX in winget-browser.tsx and the API's TOO_MANY_PACKAGES). */
+export const SOFTWARE_BUNDLE_MAX = 25;
+
+export interface SoftwareBundle {
+  id: string;
+  label: string;
+  why: string;
+  /** winget package ids, exactly as winget-pkgs names them. */
+  packageIds: string[];
+}
+
+export const SOFTWARE_BUNDLES: readonly SoftwareBundle[] = [
+  { id: 'workstation-basics', label: 'Workstation basics',
+    packageIds: ['Google.Chrome', 'Mozilla.Firefox', '7zip.7zip', 'Adobe.Acrobat.Reader.64-bit', 'VideoLAN.VLC'],
+    why: 'Two browsers, an archive tool, a PDF reader and a media player: what most office desktops are asked for first.' },
+  { id: 'meetings', label: 'Meetings and chat',
+    packageIds: ['Zoom.Zoom', 'Microsoft.Teams', 'SlackTechnologies.Slack'],
+    why: 'The common meeting and chat clients, for customers who use more than one.' },
+  { id: 'runtimes', label: 'Runtimes',
+    packageIds: ['Microsoft.VCRedist.2015+.x64', 'Microsoft.DotNet.DesktopRuntime.8', 'Microsoft.DotNet.DesktopRuntime.9'],
+    why: 'The Visual C++ and .NET desktop runtimes that line-of-business applications most often need.' },
+  { id: 'technician', label: 'Technician tools',
+    packageIds: ['Notepad++.Notepad++', 'Microsoft.PowerShell', 'WinSCP.WinSCP', 'PuTTY.PuTTY', 'WiresharkFoundation.Wireshark'],
+    why: 'An editor, PowerShell 7, file transfer, SSH and a packet capture tool, for the computers technicians work from.' },
+];
+
 // ── Previews ────────────────────────────────────────────────────────────────
 
 const DAY: Record<string, string> = { mon: 'Mon', tue: 'Tue', wed: 'Wed', thu: 'Thu', fri: 'Fri', sat: 'Sat', sun: 'Sun' };
@@ -169,6 +204,37 @@ export function notifyPreview(t: NotifyTemplate): string[] {
     'Destinations: not set by the template. Each level gets an empty one for you to fill in',
     'Tickets: unchanged',
   ];
+}
+
+export function softwarePreview(t: SoftwareBundle): string[] {
+  return [
+    `Packages: ${t.packageIds.join(', ')}`,
+    'Ticked in the list below if this server\'s copy of the winget index has them; one already in the catalog is not ticked',
+    'Version, installer and hash: read from winget-pkgs when you add them, as for any package',
+    'Catalog: the one chosen above (the template never picks one)',
+  ];
+}
+
+/** What looking a bundle up found: ticked, already there, not installable, or not in the index. */
+export function bundleOutcome(t: SoftwareBundle, found: { packageId: string; installable: boolean; there: boolean }[]): { tick: string[]; there: string[]; notInstallable: string[]; missing: string[] } {
+  const by = new Map(found.map((f) => [f.packageId.toLowerCase(), f]));
+  const out = { tick: [] as string[], there: [] as string[], notInstallable: [] as string[], missing: [] as string[] };
+  for (const id of t.packageIds) {
+    const f = by.get(id.toLowerCase());
+    if (!f) out.missing.push(id);
+    else if (f.there) out.there.push(f.packageId);
+    else if (!f.installable) out.notInstallable.push(f.packageId);
+    else out.tick.push(f.packageId);
+  }
+  return out;
+}
+
+export function bundleSummary(o: ReturnType<typeof bundleOutcome>): string {
+  const parts = [`${o.tick.length} ticked`];
+  if (o.there.length) parts.push(`Already in the catalog: ${o.there.join(', ')}`);
+  if (o.notInstallable.length) parts.push(`No installable version in the index: ${o.notInstallable.join(', ')}`);
+  if (o.missing.length) parts.push(`Not in this server's copy of the winget index: ${o.missing.join(', ')}`);
+  return `${parts.join('. ')}.`;
 }
 
 const RULE_WORDS: Record<string, (v: string | boolean) => string> = {

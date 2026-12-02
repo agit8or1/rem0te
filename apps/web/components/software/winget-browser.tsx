@@ -14,6 +14,8 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { WingetIndexStatus, refusalText, selectClass, type WingetIndex } from './software-ui';
+import { FormTemplatePicker } from '@/components/common/form-template-picker';
+import { SOFTWARE_BUNDLES, SOFTWARE_BUNDLE_MAX, bundleOutcome, bundleSummary, softwarePreview, type SoftwareBundle } from '@/lib/form-templates';
 
 /**
  * The winget community catalog as a table (0.43): every package in the
@@ -24,6 +26,11 @@ import { WingetIndexStatus, refusalText, selectClass, type WingetIndex } from '.
  * request (at most 25, one fresh sign-in, each through the one-click add
  * path: manifest, installer, detection rule, audited); "Remove" archives the
  * target's entries through the ordinary archive route.
+ *
+ * Software bundles (0.115, UX P1-14) only tick rows: each package id is
+ * looked up with the same read-only browse GET, and an exact match that is
+ * installable and not already in the target catalog is ticked. Nothing is
+ * added until "Add N selected", the one write, with its cap and step-up.
  */
 
 interface Mark { scope: 'global' | 'business'; businessId: string | null; businessName: string | null; entryId: string; version: string; revision: number }
@@ -67,6 +74,7 @@ export function WingetBrowser({ isPlatformAdmin, businesses, initialBusinessId, 
   const [selected, setSelected] = useState<Map<string, Row>>(new Map());
   const [results, setResults] = useState<Map<string, RowResult>>(new Map());
   const [removing, setRemoving] = useState<{ row: Row; mark: Mark }[] | null>(null);
+  const [bundleNote, setBundleNote] = useState<string | null>(null);
 
   useEffect(() => { if (isPlatformAdmin && initialBusinessId !== undefined) setTarget(initialBusinessId); }, [isPlatformAdmin, initialBusinessId]);
   // Filter as you type, a moment after the typing stops.
@@ -76,7 +84,7 @@ export function WingetBrowser({ isPlatformAdmin, businesses, initialBusinessId, 
   }, [typed]);
   useEffect(() => { setPage(1); }, [q]);
   // A new target catalog: what was ticked or reported was for the old one.
-  useEffect(() => { setSelected(new Map()); setResults(new Map()); }, [target]);
+  useEffect(() => { setSelected(new Map()); setResults(new Map()); setBundleNote(null); }, [target]);
 
   const params = { q: q || undefined, page, pageSize: 50, sort: sort || undefined, publisher: publisher || undefined, letter: letter || undefined, businessId: isPlatformAdmin && target ? target : undefined };
   const browse = useQuery({
@@ -114,6 +122,23 @@ export function WingetBrowser({ isPlatformAdmin, businesses, initialBusinessId, 
     },
     onError: (e) => toast({ title: 'Nothing added', description: refusalText(e, 'The packages could not be added.'), variant: 'destructive' }),
   });
+
+  /** Look a bundle's packages up (read-only GETs, one per package) and tick what can be added. */
+  const lookUpBundle = async (t: SoftwareBundle) => {
+    setBundleNote('Looking the packages up in the winget index…');
+    const businessId = isPlatformAdmin && target ? target : undefined;
+    try {
+      const pages = await Promise.all(t.packageIds.slice(0, SOFTWARE_BUNDLE_MAX).map((id) =>
+        softwareApi.wingetBrowse({ q: id, page: 1, pageSize: 10, sort: 'relevance', businessId }).then((r) => (r.data.data as Page).results)));
+      const exact = pages.flatMap((rows, i) => rows.filter((r) => lower(r.packageId) === lower(t.packageIds[i])));
+      const o = bundleOutcome(t, exact.map((r) => ({ packageId: r.packageId, installable: r.installable, there: !!there(r) })));
+      const tick = new Set(o.tick.map(lower));
+      setSelected(new Map(exact.filter((r) => tick.has(lower(r.packageId))).map((r) => [lower(r.packageId), r])));
+      setBundleNote(bundleSummary(o));
+    } catch (e) {
+      setBundleNote(refusalText(e, 'The packages could not be looked up. Nothing was ticked.'));
+    }
+  };
 
   const toggle = (r: Row) => setSelected((m) => { const n = new Map(m); const k = lower(r.packageId); if (n.has(k)) n.delete(k); else n.set(k, r); return n; });
   const rows = d?.results ?? [];
@@ -170,6 +195,12 @@ export function WingetBrowser({ isPlatformAdmin, businesses, initialBusinessId, 
           ))}
         </div>
 
+        {canWrite && (
+          <FormTemplatePicker id="software-bundle" label="Software bundle" templates={SOFTWARE_BUNDLES} preview={softwarePreview}
+            onApply={(t) => { setBundleNote(null); void lookUpBundle(t); }}
+            after="Check what is ticked, then use Add selected. Nothing is added until then." />
+        )}
+        {canWrite && bundleNote && <p className="text-xs text-muted-foreground" role="status" data-testid="software-bundle-status">{bundleNote}</p>}
         {canWrite && (
           <div className="flex flex-wrap items-center gap-2 rounded-md border bg-muted/30 p-2 text-xs" data-testid="winget-selection">
             <span>{picked.length ? `${picked.length} selected` : `Tick packages to add them to, or remove them from, ${targetLabel}.`}</span>

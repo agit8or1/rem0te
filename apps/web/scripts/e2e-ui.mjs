@@ -4309,6 +4309,37 @@ async function automationGuideUi(page, f, vp, label) {
   check(await page.locator('[data-testid="catalog-no-match"]').isVisible().catch(() => false), `${label}: a pasted-hash entry is filtered out by "hash from winget-pkgs"`);
   if (vp === 'phone') await noSideScroll(page, `${label} catalog search`);
 
+  // A software bundle (0.115) only ticks rows: two of the meetings bundle's three packages are in this
+  // scratch index, so two are ticked, the third is named as missing, and nothing is written.
+  const bundleRows = [{ packageId: 'Zoom.Zoom', name: 'Zoom Workplace', publisher: 'zoom', moniker: 'zoom', latestVersion: '6.4.1.1234' },
+    { packageId: 'Microsoft.Teams', name: 'Microsoft Teams', publisher: 'microsoftcorporation', moniker: 'teams', latestVersion: '25060.205.3499.6849' }];
+  const had = new Set((await prisma.wingetPackage.findMany({ where: { packageId: { in: bundleRows.map((r) => r.packageId) } }, select: { packageId: true } })).map((r) => r.packageId));
+  const seeded = bundleRows.filter((r) => !had.has(r.packageId));
+  await prisma.wingetPackage.createMany({ data: seeded });
+  try {
+    await go(page, '/automation/software');
+    const tpl = page.locator('[data-testid="software-bundle-template"]');
+    await tpl.waitFor({ timeout: 15_000 }).catch(() => {});
+    const writes = [];
+    const onWrite = (r) => { if (r.method() !== 'GET' && /\/api\/v1\/software/.test(r.url())) writes.push(`${r.method()} ${new URL(r.url()).pathname}`); };
+    page.on('request', onWrite);
+    await page.locator('[data-testid="software-bundle-template-meetings"]').check().catch(() => {});
+    const pv = await page.locator('[data-testid="software-bundle-template-preview"]').innerText().catch(() => '');
+    check(/Zoom\.Zoom/.test(pv) && /winget-pkgs/.test(pv) && /never picks/.test(pv), `${label}: a software bundle's preview names its packages and leaves the catalog and hashes alone`, pv.slice(0, 300));
+    await page.locator('[data-testid="software-bundle-template-apply"]').click().catch(() => {});
+    const st = page.locator('[data-testid="software-bundle-status"]');
+    await page.waitForFunction(() => /ticked/.test(document.querySelector('[data-testid="software-bundle-status"]')?.textContent ?? ''), null, { timeout: 15_000 }).catch(() => {});
+    const said = await st.innerText().catch(() => '');
+    check(/^2 ticked/.test(said) && /Not in this server's copy of the winget index: SlackTechnologies\.Slack/.test(said), `${label}: applying a bundle ticks what the index has and names what it lacks`, said);
+    const addBtn = await page.locator('[data-testid="winget-add-selected"]').innerText().catch(() => '');
+    check(/Add 2 selected/.test(addBtn), `${label}: the ticked packages wait on the browser's own Add button`, addBtn);
+    page.off('request', onWrite);
+    check(writes.length === 0, `${label}: applying a bundle writes nothing`, writes.join(', '));
+    if (vp === 'phone') await noSideScroll(page, `${label} software bundle`);
+  } finally {
+    if (seeded.length) await prisma.wingetPackage.deleteMany({ where: { packageId: { in: seeded.map((r) => r.packageId) } } });
+  }
+
   // A deployment whose device refused the installer: the result is explained from the agent's reason.
   const depId = 'ui-e2e-explained';
   const fake = async (route) => route.fulfill({ json: { success: true, data: {
