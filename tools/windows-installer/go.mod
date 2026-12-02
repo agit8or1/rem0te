@@ -4,7 +4,7 @@ go 1.27
 
 require (
 	github.com/sigstore/sigstore v1.11.3
-	github.com/theupdateframework/go-tuf/v2 v2.4.2
+	github.com/theupdateframework/go-tuf/v2 v2.6.0
 	github.com/wailsapp/go-webview2 v1.0.23
 	golang.org/x/sys v0.50.0
 )
