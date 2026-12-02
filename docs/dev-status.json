@@ -1,12 +1,12 @@
 {
   "schema": 2,
-  "version": "0.113.0",
+  "version": "0.113.1",
   "asOf": "2026-12-01",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
     "items": 85,
-    "development": 93,
+    "development": 94,
     "testing": 74,
     "readiness": 50
   },
@@ -15,16 +15,16 @@
   "grades": 99,
   "levels": {
     "implementation": {
-      "complete": 87,
+      "complete": 88,
       "substantial": 7,
       "partial": 1,
       "early": 0,
-      "not_started": 4
+      "not_started": 3
     },
     "testing": {
       "validated": 51,
-      "automated": 43,
-      "none": 5
+      "automated": 44,
+      "none": 4
     },
     "readiness": {
       "production": 44,
@@ -71,6 +71,7 @@
     "cs.ticket-analysis",
     "cs.ai-summary",
     "cs.alerts-tickets",
+    "ux.settings-owner-split",
     "ux.settings-integrations",
     "ux.p1-14",
     "monitoring.quality-rule-expiry-test-race",
@@ -84,7 +85,6 @@
     "au.retry",
     "cs.ticket-analysis",
     "cs.alerts-tickets",
-    "ux.settings-owner-split",
     "ux.p1-12",
     "ux.p1-14",
     "ux.large-fleet-aggregates",
@@ -276,8 +276,8 @@
       "id": "console",
       "title": "Console and UX",
       "items": 30,
-      "development": 87,
-      "testing": 81,
+      "development": 90,
+      "testing": 83,
       "readiness": 76
     }
   ],
@@ -777,8 +777,8 @@
       "id": "ux.settings-owner-split",
       "area": "console",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {

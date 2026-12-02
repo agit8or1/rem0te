@@ -1,6 +1,6 @@
 'use client';
 
-import { useCurrentUser } from '@/lib/auth';
+import { useCurrentUser, usePermissions } from '@/lib/auth';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { platformApi } from '@/lib/api-client';
@@ -23,13 +23,16 @@ export default function QuickstartPage() {
 
   // 0.108 (F-20): the shell's own read of /auth/me, not a second one under another key.
   const { data: me } = useCurrentUser();
+  // 0.114: the RustDesk server settings are a Platform Admin's read (GET /platform/:id).
+  // Anyone else is not asked for them, and the steps say where they live instead of "Not set".
+  const { isPlatformAdmin } = usePermissions();
 
   const tenantId: string = me?.tenantId ?? '';
 
   const { data: tenantData } = useQuery({
     queryKey: ['platform', tenantId], // 0.108 (F-20): the sidebar's key (brand-accent.ts), one fetch
     queryFn: () => platformApi.get(tenantId).then((r) => r.data?.data),
-    enabled: !!tenantId,
+    enabled: !!tenantId && isPlatformAdmin,
   });
 
   const tenant = tenantData as Record<string, unknown> | undefined;
@@ -104,13 +107,14 @@ export default function QuickstartPage() {
       <div>
         {step === 0 && (
           <StepVerifyServer
+            canRead={isPlatformAdmin}
             relayHost={relayHost}
             publicKey={publicKey}
             configCommand={configCommand}
           />
         )}
         {step === 1 && (
-          <StepInstallRustDesk configCommand={configCommand} relayHost={relayHost} />
+          <StepInstallRustDesk configCommand={configCommand} relayHost={relayHost} canRead={isPlatformAdmin} />
         )}
         {step === 2 && (
           <StepEnrollDevice downloadPageUrl={downloadPageUrl} />
@@ -153,14 +157,34 @@ function CodeBlock({ children }: { children: string }) {
 }
 
 function StepVerifyServer({
+  canRead,
   relayHost,
   publicKey,
   configCommand,
 }: {
+  canRead: boolean;
   relayHost: string;
   publicKey: string;
   configCommand: string | null;
 }) {
+  if (!canRead) {
+    return (
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2 text-base">
+            <Server className="h-4 w-4" />
+            Step 1 — Server settings
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          <p className="text-sm text-muted-foreground" data-testid="quickstart-server-admin">
+            The RustDesk server settings (relay host and key) are set by a Platform Admin. Clients from the
+            download page are already pointed at this server, so there is nothing to check here.
+          </p>
+        </CardContent>
+      </Card>
+    );
+  }
   return (
     <Card>
       <CardHeader>
@@ -238,9 +262,11 @@ function StepVerifyServer({
 function StepInstallRustDesk({
   configCommand,
   relayHost,
+  canRead,
 }: {
   configCommand: string | null;
   relayHost: string;
+  canRead: boolean;
 }) {
   return (
     <Card>
@@ -293,7 +319,9 @@ function StepInstallRustDesk({
                 </>
               ) : (
                 <p className="text-muted-foreground">
-                  Complete Step 1 first (set the relay host in Settings) to get the config command.
+                  {canRead
+                    ? 'Complete Step 1 first (set the relay host in Settings) to get the config command.'
+                    : 'Download RustDesk from this server\'s download page: it is already pointed at this server.'}
                 </p>
               )}
               {relayHost && (
