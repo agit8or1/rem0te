@@ -1,21 +1,21 @@
 {
   "schema": 2,
-  "version": "0.112.0",
+  "version": "0.113.0",
   "asOf": "2026-12-01",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 84,
-    "development": 92,
+    "items": 85,
+    "development": 93,
     "testing": 74,
     "readiness": 50
   },
-  "tracked": 92,
+  "tracked": 93,
   "futureItems": 8,
-  "grades": 98,
+  "grades": 99,
   "levels": {
     "implementation": {
-      "complete": 86,
+      "complete": 87,
       "substantial": 7,
       "partial": 1,
       "early": 0,
@@ -23,13 +23,13 @@
     },
     "testing": {
       "validated": 51,
-      "automated": 42,
+      "automated": 43,
       "none": 5
     },
     "readiness": {
       "production": 44,
       "lab": 7,
-      "none": 47
+      "none": 48
     }
   },
   "builtUntested": [
@@ -71,6 +71,7 @@
     "cs.ticket-analysis",
     "cs.ai-summary",
     "cs.alerts-tickets",
+    "ux.settings-integrations",
     "ux.p1-14",
     "monitoring.quality-rule-expiry-test-race",
     "ux.p1-17",
@@ -274,10 +275,10 @@
     {
       "id": "console",
       "title": "Console and UX",
-      "items": 29,
+      "items": 30,
       "development": 87,
-      "testing": 82,
-      "readiness": 79
+      "testing": 81,
+      "readiness": 76
     }
   ],
   "items": [
@@ -778,6 +779,14 @@
       "scope": "current",
       "development": 0,
       "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "ux.settings-integrations",
+      "area": "console",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {

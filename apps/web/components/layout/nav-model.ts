@@ -31,7 +31,7 @@ import {
   Cpu, Fingerprint, FileCode2, FileText, Gauge, HardDriveDownload, Headset, Inbox, KeyRound, LayoutDashboard, LayoutGrid, ListChecks, Lock, Mail,
   SwatchBook, Monitor, MonitorCheck, MonitorPlay, MonitorX, Package, PackageCheck, Palette, PlayCircle, Plus, RefreshCw, ScrollText, Server, Settings, Shield,
   HeartPulse, ShieldAlert, ShieldCheck, ShieldHalf, ShieldQuestion, Siren, SlidersHorizontal, Smartphone, Sparkles, Ticket, TimerReset, UserCheck, UserCog, UserMinus, Users,
-  WifiOff, Workflow, Wrench, Zap, PenLine, Download, LayoutTemplate,
+  WifiOff, Workflow, Wrench, Zap, PenLine, Download, LayoutTemplate, Plug,
 } from 'lucide-react';
 import { CAP, type Capability } from '@/lib/auth';
 import { inWorkspace, workspaceOf } from '@/lib/workspace-modes';
@@ -62,6 +62,12 @@ export type NavLeaf = {
   keywords?: string;
   /** A stable test id, kept from before 0.87 where one existed. */
   testId?: string;
+  /**
+   * 0.113: false keeps the entry out of the sidebar's rows. It is still a tab
+   * of its hub, found by Find a page and Ctrl+K, and linked from the page that
+   * gathers it (Settings → Integrations for the integration set-up pages).
+   */
+  menu?: false;
 };
 
 export type NavSection = {
@@ -185,12 +191,13 @@ export const NAV: NavSection[] = [
       // An owner's job in their own business, never through an assignment.
       { href: '/technician-approvals', label: 'Technician approvals', icon: UserCheck, show: (c) => c.isBusinessOwner && !c.technician, tier: A, hub: 'admin', keywords: 'approve technicians' },
       { href: '/offboarding', label: 'Offboarding', icon: UserMinus, show: (c) => c.isBusinessOwner && !c.technician, tier: A, hub: 'admin', keywords: 'leaver remove access' },
+      { href: '/settings/integrations', label: 'Integrations', icon: Plug, show: (c) => c.isPlatformAdmin, tier: S, hub: 'admin', keywords: 'clientst0r agit8or connect peers pairing mappings api keys' },
       { href: '/settings/psa', label: 'PSA / ticketing', icon: Ticket, show: (c) => c.isPlatformAdmin || (c.isBusinessOwner && !c.technician), tier: A, hub: 'admin', keywords: 'integrations tickets clientst0r webhook' },
-      { href: '/settings/ai', label: 'AI', icon: Sparkles, show: (c) => c.isPlatformAdmin, tier: A, hub: 'admin', keywords: 'integrations provider' },
-      { href: '/settings/email', label: 'Email', icon: Mail, show: (c) => c.isPlatformAdmin, tier: A, hub: 'admin', keywords: 'smtp relay notifications' },
-      { href: '/settings/warranty', label: 'Warranty', icon: BadgeCheck, show: (c) => c.isPlatformAdmin, tier: A, hub: 'admin', keywords: 'integrations dell lenovo hp apple' },
-      { href: '/settings/backups', label: 'Backup connections', icon: Archive, show: (c) => c.isPlatformAdmin, tier: A, hub: 'admin', keywords: 'integrations st0r comet push' },
-      { href: '/settings/mobile-devices', label: 'Mobile device setup', icon: Smartphone, show: (c) => c.isPlatformAdmin, tier: A, hub: 'admin', keywords: 'mdm apple push google android' },
+      { href: '/settings/ai', label: 'AI', icon: Sparkles, show: (c) => c.isPlatformAdmin, tier: A, menu: false, hub: 'admin', keywords: 'integrations provider' },
+      { href: '/settings/email', label: 'Email', icon: Mail, show: (c) => c.isPlatformAdmin, tier: A, menu: false, hub: 'admin', keywords: 'smtp relay notifications' },
+      { href: '/settings/warranty', label: 'Warranty', icon: BadgeCheck, show: (c) => c.isPlatformAdmin, tier: A, menu: false, hub: 'admin', keywords: 'integrations dell lenovo hp apple' },
+      { href: '/settings/backups', label: 'Backup connections', icon: Archive, show: (c) => c.isPlatformAdmin, tier: A, menu: false, hub: 'admin', keywords: 'integrations st0r comet push' },
+      { href: '/settings/mobile-devices', label: 'Mobile device setup', icon: Smartphone, show: (c) => c.isPlatformAdmin, tier: A, menu: false, hub: 'admin', keywords: 'mdm apple push google android' },
       { href: '/settings/api-keys', label: 'API keys', icon: BookMarked, show: (c) => c.isBusinessOwner, tier: A, hub: 'admin', keywords: 'integrations tokens' },
       { href: '/settings/branding', label: 'Branding', icon: Palette, show: (c) => c.isBusinessOwner, tier: A, hub: 'admin', keywords: 'logo colour accent' },
       // 0.96: the resumable setup wizard over the existing settings (UX P1-10a).
@@ -251,8 +258,9 @@ export function visibleItems(section: NavSection, ctx: NavCtx): NavLeaf[] {
  */
 export function sidebarItems(section: NavSection, ctx: NavCtx, mode: 'standard' | 'advanced', workspace: string = 'all'): NavLeaf[] {
   const items = visibleItems(section, ctx);
-  if (workspaceOf(workspace).pages) return items.filter((i) => inWorkspace(workspace, i.href));
-  return mode === 'advanced' ? items : items.filter((i) => i.tier === 'standard');
+  const inMenu = (i: NavLeaf) => i.menu !== false; // 0.113: only narrows, as a workspace does
+  if (workspaceOf(workspace).pages) return items.filter((i) => inWorkspace(workspace, i.href)).filter(inMenu);
+  return (mode === 'advanced' ? items : items.filter((i) => i.tier === 'standard')).filter(inMenu);
 }
 
 /** The tabs drawn above a page: its hub's visible entries (only on the entry's own page). */

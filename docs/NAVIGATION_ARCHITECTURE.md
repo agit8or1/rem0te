@@ -44,6 +44,11 @@ Each page (a *leaf*) has:
 - `tier` — `standard` or `advanced` (below).
 - `hub` — the section-tab row the page belongs to, if any.
 - `keywords` — extra words the palette matches.
+- `menu: false` (0.113) — no sidebar row of its own. Only the five integration
+  set-up pages (AI, Email, Warranty, Backup connections, Mobile device setup)
+  carry it: each is still a tab of the Administration hub, found by *Find a
+  page* and Ctrl+K, and linked from **Administration → Integrations**, which
+  took their place in the menu. `unit-nav-model.mjs` checks all four.
 
 `locate(path)` finds the group and leaf for any path (the longest matching
 `href`, then a group's `also` list), which drives the highlighted row, the
@@ -54,7 +59,8 @@ searches. `hubTabs(path, ctx)` gives the tab row.
 
 Each person chooses a mode in the profile menu; it is stored with their
 preferences. **Standard** lists only `tier: 'standard'` pages in the sidebar
-(29 for a Platform Admin). **Advanced** lists everything (58).
+(Integrations joined them in 0.113). **Advanced** lists everything but the `menu: false`
+entries.
 
 Standard mode never makes a page unreachable. Every advanced page has a `hub`,
 so it is a section tab on a standard page's tab row, and every page is in the

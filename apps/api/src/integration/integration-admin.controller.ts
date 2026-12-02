@@ -9,8 +9,14 @@ import type { ActorContext } from '../rbac/access-control.service';
 import { loadTrust } from './peers';
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { StepUpService } from '../auth/step-up.service';
+import { Header } from '@nestjs/common';
+import { RateLimit } from '../common/throttling';
+import { activePause } from '../containment/pause';
+import { peerCapabilities } from './timeline.client';
 
 const EXT = /^[A-Za-z0-9._:@-]+$/;
+/** Settings → Integrations lists at most this many mappings of each kind (then says there are more). */
+const OVERVIEW_ROWS = 200;
 class OrgMappingDto {
   @IsString() @Length(1, 64) peerId!: string;
   @IsString() @Length(1, 128) @Matches(EXT) externalOrgId!: string;
@@ -51,6 +57,68 @@ export class IntegrationAdminController {
       })) : [],
       configured: !!t,
     };
+  }
+
+  /**
+   * Settings → Integrations (0.113): everything this server knows about its
+   * ClientSt0r peers, in one read. **Read-only**: the peers file is root's and
+   * is never written from the console, and mappings change only through the
+   * routes below. Contacts no peer; a peer's capabilities are a separate read
+   * (below), so a slow peer never holds the page.
+   */
+  @Get('overview')
+  @RateLimit(60)
+  @Header('Cache-Control', 'no-store')
+  async overview() {
+    const named = !!process.env.INTEGRATION_PEERS_FILE;
+    let trust: ReturnType<typeof loadTrust> = null; let readable = true;
+    try { trust = loadTrust(); } catch { readable = false; }
+    const peers = trust ? [...trust.peers.values()].map((p) => ({
+      id: p.id, audience: p.audience, inferenceHost: p.inferenceUrl.host, eventsHost: p.eventsUrl.host,
+      capabilitiesHost: p.capabilitiesUrl?.host ?? null, modelProfiles: p.modelProfiles, mtlsPinned: p.clientCertSha256.length > 0,
+      requestKeyIds: p.requestKeys.map((k) => k.kid), delegationKeyIds: p.delegationKeys.map((k) => k.kid),
+    })) : [];
+    const [orgs, techs] = await Promise.all([
+      this.prisma.integrationOrgMapping.findMany({ where: { revokedAt: null }, orderBy: { createdAt: 'asc' }, take: OVERVIEW_ROWS + 1,
+        select: { id: true, peerId: true, externalOrgId: true, customerId: true, createdAt: true } }),
+      this.prisma.integrationTechnicianMapping.findMany({ where: { revokedAt: null }, orderBy: { createdAt: 'asc' }, take: OVERVIEW_ROWS + 1,
+        select: { id: true, peerId: true, externalOrgId: true, externalTechnicianId: true, userId: true, createdAt: true } }),
+    ]);
+    const [bizs, users] = await Promise.all([
+      this.prisma.customer.findMany({ where: { id: { in: [...new Set(orgs.map((o) => o.customerId))] } }, select: { id: true, name: true } }),
+      this.prisma.user.findMany({ where: { id: { in: [...new Set(techs.map((t) => t.userId))] } }, select: { id: true, firstName: true, lastName: true, email: true } }),
+    ]);
+    const bizName = new Map(bizs.map((b) => [b.id, b.name]));
+    const userName = new Map(users.map((u) => [u.id, [u.firstName, u.lastName].filter(Boolean).join(' ') || u.email]));
+    return {
+      success: true,
+      data: {
+        file: { named, readable },
+        peers,
+        organizations: orgs.slice(0, OVERVIEW_ROWS).map((o) => ({ ...o, businessName: bizName.get(o.customerId) ?? null, knownPeer: !!trust?.peers.has(o.peerId) })),
+        technicians: techs.slice(0, OVERVIEW_ROWS).map((t) => ({ ...t, userName: userName.get(t.userId) ?? null, knownPeer: !!trust?.peers.has(t.peerId) })),
+        more: orgs.length > OVERVIEW_ROWS || techs.length > OVERVIEW_ROWS,
+      },
+    };
+  }
+
+  /**
+   * What one peer says it offers (its signed capabilities document), through
+   * the shared cache and breaker (capability-cache.ts): at most one request a
+   * minute per peer, five seconds each. Never under a global `integration`
+   * pause, and never for a peer the file does not name. Writes nothing.
+   */
+  @Get('peers/:id/capabilities')
+  @RateLimit(30)
+  @Header('Cache-Control', 'no-store')
+  async capabilities(@Param('id') id: string) {
+    const peer = loadTrust()?.peers.get(id);
+    if (!peer) throw new NotFoundException('Unknown peer');
+    if (!peer.capabilitiesUrl) return { success: true, data: { ok: false, code: 'NO_CAPABILITIES_URL' } };
+    if (await activePause(this.prisma, 'integration', null)) return { success: true, data: { ok: false, code: 'CONTAINED' } };
+    const caps = await peerCapabilities.get(peer);
+    if (!caps.ok) return { success: true, data: { ok: false, code: caps.code } };
+    return { success: true, data: { ok: true, contract: caps.doc.contract, tasks: caps.doc.inference_tasks.map((t) => ({ task: t.task, profiles: t.model_profiles })), features: caps.doc.features ?? [] } };
   }
 
   @Get('mappings')

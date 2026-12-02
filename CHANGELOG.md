@@ -5,6 +5,77 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.113.0] — 2026-12-02 · *Switchboard*
+
+**Administration → Integrations**: one page that shows where this server
+connects to other systems. Until now the ClientSt0r connection had no screen at
+all. Its peers lived in a root-owned file on the server and its mappings behind
+admin API routes, so "where is the ClientSt0r setup?" had no answer in the
+console.
+
+### Added
+
+- **Administration → Integrations** (`/settings/integrations`, Platform Admin).
+  **Read-only.** For the ClientSt0r peers:
+  - what the server loaded from `INTEGRATION_PEERS_FILE`: each peer's
+    audience, inference, events and capabilities hosts, model profiles,
+    whether a client certificate is pinned, and the request and delegation
+    key ids (never a key);
+  - what each peer says it offers, from its signed capabilities document, with
+    what each one turns on in Rem0te, or the reason in words when it cannot be
+    read;
+  - the organization and technician mappings, each with its customer or user.
+
+  With no peers file, the page says so in one line that points to the
+  integration guide. It shows nothing else about ClientSt0r (S-1, S-3). Below
+  that, it links every other integration: API keys (another system reading
+  devices from this server), PSA / ticketing, AI, Email, single sign-on,
+  warranty, backups and mobile devices.
+- `GET /admin/integration/overview` and
+  `GET /admin/integration/peers/:id/capabilities` (Platform Admin, read-only).
+  - The overview contacts no peer, so a slow or down peer never holds the page
+    (S-6). The capabilities read is a separate request.
+  - The capabilities read answers only for a peer the file names, and never
+    under a global *Integrations* pause. It goes through the one shared cache:
+    at most one request a minute per peer, five seconds each.
+  - Neither route writes anything.
+
+### Changed
+
+- **AI, Email, Warranty, Backup connections and Mobile device setup no longer
+  have menu rows of their own.** The Administration group had grown one row
+  too tall for a 1,080-pixel screen. The five pages are still tabs of
+  Administration, are found by *Find a page* and Ctrl+K, and are linked from
+  Integrations, which took their place. This relaxes 0.87's "no page reached
+  only from a tab" for these five pages only, and `unit-nav-model.mjs` holds
+  the replacement rule. Their URLs are unchanged.
+- **Peers are still not editable in the console, deliberately**: a stolen
+  admin session must not be able to add a peer or swap its key. Pairing from
+  the console (the Agit8or Connect directive) is not built.
+
+### Security
+
+- §109: the overview writes nothing, contacts no peer and returns no key
+  material. The capabilities read checks the pause before the shared cache. The
+  page has no mutation.
+
+### Tests
+
+- `apps/web/scripts/unit-integrations-overview.mjs` (new, in CI), 77 checks:
+  - peers-file states agree with `GET /integrations/status`;
+  - every capabilities code the fetcher or the route returns has words;
+  - the two names Rem0te asks a peer for are explained;
+  - the linked pages exist;
+  - the read-only and standalone rules, checked in the source.
+- `unit-nav-model.mjs`: `menu: false` is only those five pages, and each is a
+  tab of its hub, findable, and linked from Integrations.
+- `e2e-ui.mjs` (`integrationsUi`), against the suite's reference peer: hosts,
+  key ids and no key; what the peer offers, read from the peer; the mapping;
+  no control; the gathered pages have no menu row. The standalone walk now
+  opens Integrations and allows there only its one line.
+
+Roadmap: `ux.settings-integrations` (new, complete)
+
 ## [0.112.0] — 2026-12-02 · *Masthead*
 
 The application shell, finished (UX P0-4): a pending-approvals indicator in the

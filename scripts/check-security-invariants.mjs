@@ -9384,6 +9384,28 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   console.log('\n§108 The master catalog (0.111): a starter set in review, enabled only by L3 and above, the signer still deciding');
 }
 
+// ── §109 (0.113): Settings → Integrations, read-only ────────────────────────
+//     The page shows the ClientSt0r peers file and the mappings. Peers stay
+//     root's: nothing in the console writes the file or names its path, the
+//     overview contacts no peer, and the capabilities read goes through the
+//     one shared cache after the global integration pause.
+{
+  const code = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const ctl = code(read('apps/api/src/integration/integration-admin.controller.ts'));
+  const ov = (ctl.match(/async overview\(\) \{[\s\S]*?\n  \}\n/) ?? [''])[0];
+  const cap = (ctl.match(/async capabilities\(@Param\('id'\) id: string\) \{[\s\S]*?\n  \}\n/) ?? [''])[0];
+  check('the overview only reads: no write, no peer contact, no key material, no peers-file path',
+    ov.length > 0 && /@UseGuards\(PlatformAdminGuard\)/.test(ctl) && !/\.(create|update|upsert|delete|deleteMany|updateMany|createMany)\(|peerCapabilities|signed|fetch\(|\.key\b|INTEGRATION_PEERS_FILE[^;]*[,}]\s*\w+:\s*process/.test(ov)
+    && /named = !!process\.env\.INTEGRATION_PEERS_FILE;/.test(ov) && !/path:|file: process/.test(ov), 'IntegrationAdminController.overview');
+  check('a peer\'s capabilities: a known peer only, the global integration pause first, then the shared cache; nothing written',
+    cap.length > 0 && cap.indexOf("activePause(this.prisma, 'integration', null)") > 0 && cap.indexOf("activePause(this.prisma, 'integration', null)") < cap.indexOf('peerCapabilities.get(peer)')
+    && /loadTrust\(\)\?\.peers\.get\(id\)/.test(cap) && /throw new NotFoundException/.test(cap) && !/\.(create|update|upsert|delete)\(|audit\./.test(cap), 'IntegrationAdminController.capabilities');
+  const web = code(read('apps/web/app/(app)/settings/integrations/page.tsx'));
+  check('the page posts, puts and deletes nothing',
+    !/\.(post|put|patch|delete)\(|useMutation/.test(web), 'settings/integrations/page.tsx');
+  console.log('\n§109 Settings → Integrations (0.113): read-only, peers stay in the root-owned file');
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);
