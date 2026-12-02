@@ -923,8 +923,9 @@ check(
   const touches = files.flatMap((f) => [...code(src[f]).matchAll(/\b(actionJob|actionTarget|ActionsService|SignerClient|createPlan|endpointCommand|diagnosticRun|rustdeskNode|EnrollmentService|DiagnosticsCatalogService|PatchingService|heartbeat|forHeartbeat|envelope)\b|\.endpoint\./gi)].map((m) => `${f}: ${m[0]}`));
   // 0.87 (§96): access.ts — pure, who may see which script — is the one file
   // other modules may import, and only global search and favourites do, so a
-  // script is found and named only where it could be opened.
-  const ACCESS_READERS = ['apps/api/src/search/search.service.ts', 'apps/api/src/navigation/navigation.service.ts'];
+  // script is found and named only where it could be opened. 0.112 (UX P0-4):
+  // the header's pending-approvals indicator, for the same reason.
+  const ACCESS_READERS = ['apps/api/src/search/search.service.ts', 'apps/api/src/navigation/navigation.service.ts', 'apps/api/src/pending-approvals/pending-approvals.service.ts'];
   const reachIn = walk('apps/api/src').filter((f) => !f.startsWith(dir) && f !== 'apps/api/src/app.module.ts' && /from ['"][./]*script-library\//.test(read(f)))
     .filter((f) => !(ACCESS_READERS.includes(f) && [...read(f).matchAll(/from ['"]([./]*script-library\/[^'"]+)['"]/g)].every((m) => m[1] === '../script-library/access')));
   const accessSrc = code(src[`${dir}/access.ts`] ?? '');

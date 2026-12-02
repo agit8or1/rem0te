@@ -6,7 +6,8 @@
  * Left to right: the menu button (below `md` it opens the drawer; from `md`
  * up it collapses the sidebar to its icon rail), breadcrumbs, the customer
  * the person is working in, global search (Ctrl+K / ⌘K from anywhere),
- * quick actions, favourites and recent items, critical alerts, the chat
+ * quick actions, favourites and recent items, critical alerts, pending
+ * approvals (0.112, only when something waits), the chat
  * inbox (0.44), task progress (0.52), help and the profile menu.
  *
  * 48 px tall. Below `sm` the search button shrinks to an icon and the
@@ -21,7 +22,7 @@ import { usePermissions } from '@/lib/auth';
 import { useIsMac, useNavigation } from '@/lib/navigation';
 import { cn } from '@/lib/utils';
 import { NAV_DRAWER_ID, useNavDrawer } from './nav-drawer';
-import { AlertsBell, Breadcrumbs, ContextSelector, FavoritesMenu, HelpLink, ProfileMenu, QuickActions, headerButton } from './header-menus';
+import { AlertsBell, Breadcrumbs, ContextSelector, FavoritesMenu, HelpLink, PendingApprovals, ProfileMenu, QuickActions, headerButton } from './header-menus';
 
 export function TopBar() {
   const { user } = usePermissions();
@@ -101,6 +102,7 @@ export function TopBar() {
         <span className="hidden sm:contents"><QuickActions /></span>
         <FavoritesMenu />
         <span className="hidden sm:contents"><AlertsBell /></span>
+        <span className="hidden sm:contents"><PendingApprovals /></span>
         <ChatInbox />
         <TaskWatcher />
         <span className="hidden sm:contents"><HelpLink /></span>

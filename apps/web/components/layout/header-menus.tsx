@@ -16,13 +16,14 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Bell, Building2, Check, ChevronRight, ChevronsUpDown, CircleHelp, Globe, Heart, LayoutGrid, LogOut, Monitor, Moon, Plus, Star,
-  StarOff, Sun, UserCircle, X, Info,
+  StarOff, Sun, UserCircle, X, Info, Hourglass,
 } from 'lucide-react';
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem,
   DropdownMenuSeparator, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { authApi, businessesApi, monitoringApi, setActiveBusiness, type NavItem } from '@/lib/api-client';
+import { authApi, businessesApi, monitoringApi, pendingApprovalsApi, setActiveBusiness, type NavItem } from '@/lib/api-client';
+import { PENDING_LABEL, PENDING_LIST_HREF, badgeText, decidedOnText, indicatorLabel, knownGroups, type PendingSummary } from '@/lib/pending-approvals';
 import { CAP, usePermissions } from '@/lib/auth';
 import { useTheme } from '@/lib/theme-provider';
 import { targetOf, useNavCtx, useNavigation } from '@/lib/navigation';
@@ -277,6 +278,63 @@ export function AlertsBell() {
         </span>
       )}
     </Link>
+  );
+}
+
+// ── Pending approvals (0.112, UX P0-4) ───────────────────────────────────────
+
+/**
+ * What is waiting for an approval that this person may see (GET
+ * /approvals/pending, each group through its own page's rule). Read-only: it
+ * links to the pages that show each thing and approves nothing; signer
+ * approvals are made on the approval signer. Drawn only when something is
+ * waiting. Polled every minute, never in a hidden tab.
+ */
+export function PendingApprovals() {
+  const { user } = usePermissions();
+  const { data } = useQuery({
+    queryKey: ['approvals', 'pending'],
+    queryFn: () => pendingApprovalsApi.pending().then((r) => (r.data?.data ?? null) as PendingSummary | null),
+    enabled: !!user, refetchInterval: 60_000, refetchIntervalInBackground: false, retry: false, staleTime: 30_000,
+  });
+  const groups = knownGroups(data);
+  const badge = badgeText(data);
+  if (!user || !badge || groups.length === 0) return null;
+  const label = indicatorLabel(data);
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button type="button" className={cn(headerButton, 'relative')} aria-label={label} title={label} data-testid="pending-approvals-trigger">
+          <Hourglass className="h-4 w-4" aria-hidden="true" />
+          <span className="absolute -right-0.5 -top-0.5 min-w-[1.1rem] rounded-full border border-status-pending-base/40 bg-status-pending-soft px-1 text-center text-xs font-semibold leading-[1.1rem] text-status-pending" aria-hidden="true">
+            {badge}
+          </span>
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="max-h-[80vh] w-80 overflow-y-auto" data-testid="pending-approvals-menu">
+        <DropdownMenuLabel className="text-xs text-muted-foreground">Pending approval</DropdownMenuLabel>
+        {groups.map((g, gi) => (
+          <div key={g.kind} data-pending-kind={g.kind}>
+            {gi > 0 && <DropdownMenuSeparator />}
+            <DropdownMenuItem asChild>
+              <Link href={PENDING_LIST_HREF[g.kind]} className="flex items-baseline justify-between gap-2 font-semibold">
+                <span className="truncate">{PENDING_LABEL[g.kind]}</span>
+                <span className="shrink-0 tabular-nums">{g.more ? `${g.count}+` : g.count}</span>
+              </Link>
+            </DropdownMenuItem>
+            {g.items.map((i) => (
+              <DropdownMenuItem key={i.id} asChild>
+                <Link href={i.href} className="flex min-w-0 flex-col items-start gap-0 pl-4">
+                  <span className="block w-full truncate text-sm">{i.title}{i.detail ? ` · ${i.detail}` : ''}</span>
+                  {i.business?.name && <span className="block w-full truncate text-xs text-muted-foreground">{i.business.name}</span>}
+                </Link>
+              </DropdownMenuItem>
+            ))}
+            <p className="px-2 pb-1.5 pt-0.5 text-xs text-muted-foreground">{decidedOnText(g.kind)}</p>
+          </div>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 

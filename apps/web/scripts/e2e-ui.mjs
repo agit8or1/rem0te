@@ -2170,6 +2170,49 @@ async function navShell(browser, f, vp, theme, label) {
       await docs.click().catch(() => {});
       await page.waitForURL(/\/docs$/, { timeout: 10_000 }).catch(() => {});
       check(/\/docs$/.test(page.url()) && await docs.getAttribute('aria-current') === 'page', `${label}: it opens the documentation and marks itself current`, page.url());
+
+      // 0.112 (UX P0-4): the menu's "Find a page" box filters the menu's own entries.
+      const find = page.locator('[data-testid="nav-find"]');
+      await find.fill('users');
+      const results = page.locator('[data-testid="nav-find-results"] a');
+      await results.first().waitFor({ timeout: 5_000 }).catch(() => {});
+      const hrefs = await results.evaluateAll((els) => els.map((e) => e.getAttribute('href')));
+      check(hrefs.includes('/users'), `${label}: Find a page lists Users for "users"`, hrefs.join(', '));
+      await find.fill('zzzz-no-such-page');
+      check(await page.locator('[data-testid="nav-find-none"]').isVisible().catch(() => false), `${label}: and says when nothing matches`);
+      await find.press('Escape');
+      check(await find.inputValue() === '' && await page.locator('[data-testid="sidebar"] [data-group], [data-testid="sidebar"] [data-nav]').count() > 0, `${label}: Esc clears it and the groups come back`);
+
+      // 0.112: the hub tabs stay on one row (no sideways scroll bar); the rest go under More.
+      await go(page, '/settings');
+      await page.waitForTimeout(500);
+      const row = await page.evaluate(() => {
+        const nav = document.querySelector('[data-section-tabs]');
+        const r = nav?.querySelector(':scope > div:not([data-tabs-measure])');
+        return r ? { scroll: r.scrollWidth, client: r.clientWidth, height: r.getBoundingClientRect().height, links: r.querySelectorAll('a').length, current: !!r.querySelector('a[aria-current="page"]') } : null;
+      });
+      check(!!row && row.scroll <= row.client + 1 && row.height < 60 && row.current, `${label}: the Settings tabs are one row, nothing scrolls sideways, the current page is shown`, JSON.stringify(row));
+      const more = page.locator('[data-testid="section-tabs-more"]');
+      if (await more.count()) {
+        await more.click();
+        const menu = page.locator('[data-testid="section-tabs-more-menu"]');
+        await menu.waitFor({ timeout: 5_000 }).catch(() => {});
+        check(await menu.locator('a').count() > 0, `${label}: More lists the tabs left out`);
+        await page.keyboard.press('Escape');
+      }
+
+      // 0.112: the pending-approvals indicator is drawn exactly when the API says something waits.
+      const pending = await page.evaluate(() => fetch('/api/v1/approvals/pending', { credentials: 'include' }).then((r) => r.json()).then((j) => j?.data?.total ?? null).catch(() => null));
+      const trigger = page.locator('[data-testid="pending-approvals-trigger"]');
+      await page.waitForTimeout(1500);
+      check(pending !== null && (pending > 0) === (await trigger.count() > 0), `${label}: the pending-approvals indicator shows only when something waits`, `total ${pending}, drawn ${await trigger.count()}`);
+      if (pending > 0) {
+        await trigger.click();
+        const menu = page.locator('[data-testid="pending-approvals-menu"]');
+        await menu.waitFor({ timeout: 5_000 }).catch(() => {});
+        check(await menu.isVisible() && !(await menu.locator('button:has-text("Approve")').count()), `${label}: it lists what waits and offers no Approve button`);
+        await page.keyboard.press('Escape');
+      }
     }
 
     // The palette: Business B is never offered to Business A's owner.

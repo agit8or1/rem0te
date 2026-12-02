@@ -2576,7 +2576,7 @@ still checks for itself. (§94 is 0.85's; §95 is 0.86's, #205.)
 - **Named through the record's own rule on every read**: the device list's
   `scopedWhere`, `GET /businesses`' and `GET /sites`' `listWhere`, the
   library's `libraryWhere` + `viewOf` (`script-library/access.ts`, pure, which
-  only search and navigation import). Losing access hides an item; saving one
+  only search, navigation and (0.112) the pending-approvals indicator import). Losing access hides an item; saving one
   not visible is a 404, as is a context customer the caller cannot list.
 - **Bounded**: 50 favourites (`FAVORITES_FULL`) counted, and recent items
   trimmed to 15, inside the write's transaction, after a per-person

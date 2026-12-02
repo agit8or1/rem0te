@@ -5,6 +5,69 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.112.0] — 2026-12-02 · *Masthead*
+
+The application shell, finished (UX P0-4): a pending-approvals indicator in the
+header, a *Find a page* box in the menu, and section tabs that no longer draw a
+scroll bar.
+
+### Added
+
+- **Pending approvals in the header.** An hourglass with a count, drawn only
+  when something waits for an approval this person may see. Its menu lists
+  each kind with its count and the five oldest, each a link to the page that
+  already shows it, and says where it is decided: requested actions, patch
+  policies, automation schedules and scripts proposed for use on the approval
+  signer; script versions on the script's page; technician access requests on
+  *Technician approvals*. It approves nothing.
+  - One new route, `GET /approvals/pending` (`apps/api/src/pending-approvals/`),
+    read-only, signed in, rate-limited, not audited. Each kind is read through
+    its own page's rule and nothing wider: a requested action only when every
+    device it names is visible (the dashboard tile's rule), a policy or
+    schedule through its detail page's `scoped()`
+    (`PatchPolicyService.findVisibleAwaiting`,
+    `AutomationService.findVisibleAwaiting`), a script through `viewOf`, a
+    review through the library's review rule less versions the person wrote
+    or edited, and technician requests through
+    `TechniciansService.pendingApprovals`. Counts stop at 50 ("50+").
+  - Polled once a minute, never in a hidden tab, and not drawn below 640 px,
+    where the dashboard's *Pending approval* tile remains.
+  - Not counted: restart windows awaiting approval (their page is the
+    customer's).
+- **Find a page** at the top of the expanded menu and the phone drawer.
+  Typing lists the menu's own entries whose label, group or keywords contain
+  every word, each with its group; Esc clears it. It finds every page this
+  person may see whatever the mode or workspace, and never one the menu hides
+  (`findPages()` in `nav-model.ts`). Ctrl+K still searches devices, customers
+  and the rest.
+
+### Fixed
+
+- **A sideways scroll bar under the header on Settings.** The tab row above a
+  hub's pages scrolled sideways, and Administration's sixteen tabs (Settings,
+  Users, Technicians, … Updates) were wider than the page at every desktop
+  width, so a scroll bar sat under the header on every Administration page.
+  The row now shows the tabs that fit, the current page always among them, and
+  puts the rest under *More* (`fitTabs()`), measured from an inert copy of the
+  row so the real labels decide. Every hub uses it; one that fits is
+  unchanged.
+
+### Tests
+
+- `apps/web/scripts/unit-pending-approvals.mjs` (new, in CI): the kinds agree
+  with the API's in order, the wording, and read-only from the source (one
+  GET, no write, each kind through its page's rule).
+- `unit-nav-model.mjs`: *Find a page* finds every visible entry by its label
+  and nothing hidden, for five roles; `fitTabs`.
+- `e2e-ui.mjs` (`navShell`): *Find a page*, the Settings tabs on one row with
+  *More*, and the indicator drawn exactly when the API says something waits.
+- `check-security-invariants.mjs` §96: the pending-approvals service joins
+  search and navigation as a reader of `script-library/access.ts`.
+
+Roadmap: `ux.p0-4` (complete)
+
+---
+
 ## [0.111.1] — 2026-12-01 · *Repertoire*
 
 The screenshot gallery, regenerated (UX P1-18), and one sentence 0.111 missed.

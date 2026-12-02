@@ -51,6 +51,7 @@ import { NotesModule } from './notes/notes.module';
 import { DashboardModule } from './dashboard/dashboard.module';
 import { ReportsModule } from './reports/reports.module';
 import { SearchModule } from './search/search.module';
+import { PendingApprovalsModule } from './pending-approvals/pending-approvals.module';
 import { NavigationModule } from './navigation/navigation.module';
 import { GeoipModule } from './geoip/geoip.module';
 import { AdminModule } from './admin/admin.module';
@@ -153,6 +154,7 @@ import { TrayModule } from './tray/tray.module';
     DashboardModule,
     ReportsModule,
     SearchModule,
+    PendingApprovalsModule,
     NavigationModule,
     GeoipModule,
     AdminModule,

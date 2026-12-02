@@ -17,8 +17,9 @@ page relaxes a server check.
 |---|---|---|
 | The menu model | `apps/web/components/layout/nav-model.ts` | The one list of groups and pages. Pure: no fetch, no React state |
 | The sidebar | `components/layout/sidebar.tsx` | Draws the model: expanded (232 px) or collapsed (60 px), and the phone drawer |
-| The header | `components/layout/top-bar.tsx`, `header-menus.tsx` | Toggle, breadcrumbs, customer context, search, quick actions, favourites, alerts, chat, tasks, help, profile |
-| Section tabs | `components/layout/section-tabs.tsx` | The tab row above a hub's pages, from `hubTabs()` |
+| The header | `components/layout/top-bar.tsx`, `header-menus.tsx` | Toggle, breadcrumbs, customer context, search, quick actions, favourites, alerts, pending approvals (0.112), chat, tasks, help, profile |
+| Section tabs | `components/layout/section-tabs.tsx` | The tab row above a hub's pages, from `hubTabs()`; one row, the rest under *More* (`fitTabs()`, 0.112) |
+| Pending approvals | `apps/api/src/pending-approvals/`, `apps/web/lib/pending-approvals.ts` | `GET /approvals/pending`, read-only: what waits for an approval that this person may see (0.112) |
 | The palette | `components/search/command-palette.tsx` | Ctrl/Cmd+K: server search plus pages, recent items and quick actions |
 | Per-person state | `apps/web/lib/navigation.ts` | Reads and writes `/me/navigation`; mirrors it in `localStorage` (`nav.prefs`) so the first paint is right |
 | Shell effects | `components/layout/shell-effects.tsx` | Records visits; applies density (`html[data-density]`) |
@@ -93,6 +94,13 @@ every role and mode.
 - **Phones and narrow tablets** (below 768 px): the same component inside a
   modal drawer from the header's menu button (focus kept inside, Esc and a tap
   outside close it, following a link closes it).
+- **Find a page** (0.112, expanded and in the drawer): a box at the top of
+  the menu. Typing lists the menu's own entries whose label, group or
+  keywords contain every word (`findPages()`), with each one's group, in
+  place of the groups; Esc or the clear button brings them back. It lists
+  every page this person may see whatever the mode or workspace, and never
+  one the menu hides. It searches pages only; Ctrl+K also searches devices,
+  customers and the rest. The collapsed rail has no box.
 - The footer is the version line. Help, Documentation, About, My account and
   sign out moved to the header.
 
@@ -101,7 +109,8 @@ every role and mode.
 From the left: the drawer button (phones) or the collapse toggle
 (`aria-pressed`), breadcrumbs (group › page › record, from `locate()`), the
 **customer context**, the search button (Ctrl/Cmd+K), quick actions, favourites,
-the critical-alerts bell, chat, tasks, help, and the profile menu.
+the critical-alerts bell, pending approvals (only when something waits), chat,
+tasks, help, and the profile menu.
 
 - **Customer context.** A technician switches the customer they work in (the
   0.20 cookie, as before). A Platform Admin can *keep a customer in view*: the
@@ -115,6 +124,31 @@ the critical-alerts bell, chat, tasks, help, and the profile menu.
   *Support Rem0te*.
 - **Alerts bell.** Critical active alerts the person can see (the alerts list's
   own query, limit 10), polled every 60 s and not while the tab is hidden.
+- **Pending approvals** (0.112). An hourglass with a count, drawn only when
+  something waits, from `GET /approvals/pending`, polled every 60 s and not in
+  a hidden tab. Its menu lists, per kind, the count and the five oldest, each
+  a link to the page that already shows it, and says where it is decided.
+  The kinds, each read through its own page's rule:
+
+  | Kind | Read through | Decided |
+  |---|---|---|
+  | Requested actions | `computers:view`; every device the plan names visible (the dashboard tile's rule) | On the approval signer |
+  | Patch policies | `computers:view`; the policy page's `scoped()` | On the approval signer |
+  | Automation schedules (not restart windows) | `computers:view`; the schedule page's `scoped()` | On the approval signer |
+  | Scripts proposed for use | The script seen in full (`viewOf`) | On the approval signer |
+  | Script versions to review | The library's review rule, less versions the person wrote or edited | On the script's page |
+  | Technician access requests | `TechniciansService.pendingApprovals` (the customer's owner, or a Platform Admin) | On Technician approvals |
+
+  It approves nothing and has no write route. Each count stops at 50 ("50+").
+  Restart windows awaiting approval are not counted (their page is the
+  customer's). In direct mode an author may review their own script version;
+  the indicator still leaves it out. Below 640 px it is not drawn; the
+  dashboard's *Pending approval* tile remains.
+- **Section tabs** (0.112). One row: the tabs that fit, the current page always
+  among them, and the rest under *More*. Widths come from an inert copy of
+  the row, so the choice follows the real labels. Before 0.112 the row
+  scrolled sideways, and Administration's sixteen tabs drew a scroll bar
+  under the header.
 - **Polling.** The task watcher no longer polls in a hidden tab, and the chat
   inbox slows to a quarter of its rate (UX_AUDIT.md F-9).
 
@@ -194,10 +228,11 @@ provider is set (owner decision 3b). See
 
 | Suite | What it proves |
 |---|---|
-| `apps/web/scripts/unit-nav-model.mjs` (CI) | Every leaf is a page; no duplicates; nine groups agreeing with the API and 0104; every pre-0.87 URL in the migration table is reachable and in the group it says; Standard mode hides no page; role visibility; the 1080p budget |
+| `apps/web/scripts/unit-nav-model.mjs` (CI) | Every leaf is a page; no duplicates; nine groups agreeing with the API and 0104; every pre-0.87 URL in the migration table is reachable and in the group it says; Standard mode hides no page; role visibility; the 1080p budget; *Find a page* never lists a hidden entry (0.112); `fitTabs` (0.112) |
+| `apps/web/scripts/unit-pending-approvals.mjs` (CI) | The indicator's kinds agree with the API's; wording; read-only from the source (one GET, no write, each kind through its page's rule) |
 | `apps/api/scripts/unit-navigation.mjs` (CI) | The closed lists, the page and record reference rules, the strict request bodies |
 | `apps/api/scripts/e2e-nav-prefs.mjs` (port 4101, `run-e2e.sh`) | Preferences, favourites, caps, own rows only, losing access hides, recent items, nothing stored is a name, not audited, search scripts and policies isolated |
-| `apps/web/scripts/e2e-ui.mjs` (CI) | Collapse and its persistence after a reload with the browser copy cleared, the flyout, the palette with no other customer, favourites, the drawer, every old route, standalone |
+| `apps/web/scripts/e2e-ui.mjs` (CI) | Collapse and its persistence after a reload with the browser copy cleared, the flyout, the palette with no other customer, favourites, the drawer, every old route, standalone; *Find a page*, the Settings tabs on one row with *More*, the pending-approvals indicator drawn exactly when something waits (0.112) |
 | `scripts/check-security-invariants.mjs` §96 | The rules above, statically |
 
 ## What it looks like
