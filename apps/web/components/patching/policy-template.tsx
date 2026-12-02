@@ -15,7 +15,7 @@ import { POLICY_TEMPLATES, templatePreview, type PolicyTemplate } from '@/lib/pa
 import type { WindowDraft } from '@/components/patching/window-editor';
 
 /** The template's window on top of the form's draft, keeping the form's time zone. */
-export function templateWindow(t: PolicyTemplate, cur: WindowDraft): WindowDraft {
+export function templateWindow(t: Pick<PolicyTemplate, 'window'>, cur: WindowDraft): WindowDraft {
   const w = t.window;
   if (w.kind === 'weekly') return { ...cur, kind: 'weekly', days: new Set(w.days), start: w.start, end: w.end };
   return { ...cur, kind: 'monthly', monthly: 'weekday', week: w.week, weekday: w.weekday, offsetDays: w.offsetDays, start: w.start, end: w.end };

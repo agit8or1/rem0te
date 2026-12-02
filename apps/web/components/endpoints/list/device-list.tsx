@@ -24,8 +24,10 @@ import { COLUMNS, DEFAULT_COLUMNS, HIDE_BELOW, HIDE_BELOW_PX, ago, type CellCont
 import { BULK_MAX, describeRule, deviceGroupsApi, deviceListApi, deviceViewsApi, refusalMessage, ruleFromFilters, storedFilters, toParams, viewFilters } from './api';
 import { clearLegacyViews, loadLegacyViews, loadPrefs, savePrefs, type LegacyView } from './prefs';
 import { BulkBar, BulkResultDialog, GroupsDialog } from './bulk';
-import { EMPTY_FILTERS, type BulkResponse, type Density, type DeviceFilters, type DeviceRow, type SavedView, type SortKey } from './types';
+import { EMPTY_FILTERS, RULE_KEYS, type BulkResponse, type Density, type DeviceFilters, type DeviceRow, type SavedView, type SortKey } from './types';
 import { ScrollRegion } from '@/components/common/scroll-region';
+import { FormTemplatePicker } from '@/components/common/form-template-picker';
+import { GROUP_TEMPLATES, groupPreview } from '@/lib/form-templates';
 
 const PAGE_SIZES = [25, 50, 100, 200];
 const ALL = '__all__'; // Radix Select cannot carry an empty value.
@@ -829,6 +831,12 @@ export function DeviceList() {
             const has = Object.keys(rule).length > 0;
             return (
               <>
+                <FormTemplatePicker id="rule-group" label="Rule group template" templates={GROUP_TEMPLATES} preview={groupPreview}
+                  onApply={(t) => {
+                    setFilters((f) => ({ ...f, ...Object.fromEntries(RULE_KEYS.filter((k) => k !== 'siteId').map((k) => [k, EMPTY_FILTERS[k]])), ...(t.rule as Partial<DeviceFilters>) }));
+                    setRuleName(t.name); setPage(1);
+                  }}
+                  after="The list behind this dialog now shows who it would hold today." />
                 <p className="text-sm"><span className="text-muted-foreground">Rule: </span>{has ? describeRule(rule, siteName) : 'set at least one filter first (online, platform, site, updates…)'}</p>
                 {left.length > 0 && (
                   <p className="text-xs text-muted-foreground">

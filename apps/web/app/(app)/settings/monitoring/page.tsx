@@ -1,5 +1,7 @@
 'use client';
 
+import { FormTemplatePicker } from '@/components/common/form-template-picker';
+import { MAINTENANCE_TEMPLATES, NOTIFY_TEMPLATES, maintenancePreview, notifyPreview } from '@/lib/form-templates';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -441,6 +443,9 @@ function Windows({ businessId, ok, fail }: Props) {
             Holds notifications only. Alerts are still raised and shown here with a <BellOff className="inline h-3 w-3" /> marker, and anything still open when the window ends is notified then.
             This is not containment — to stop changes reaching devices, use Security → Containment.
           </p>
+          <FormTemplatePicker id="mon-window" label="Maintenance window template" templates={MAINTENANCE_TEMPLATES} preview={maintenancePreview}
+            onApply={(t) => { setReason(t.reason); setHours(t.hours); setKeys(t.ruleKeys.join(', ')); }}
+            after="Choose when it starts, then set the window." />
           <div className="grid gap-2 md:grid-cols-4">
             <div className="space-y-1 md:col-span-2"><Label>Reason</Label><Input value={reason} maxLength={300} placeholder="Server room power work" onChange={(e) => setReason(e.target.value)} /></div>
             <div className="space-y-1"><Label>Starts (blank = now)</Label><Input type="datetime-local" value={startsAt} onChange={(e) => setStartsAt(e.target.value)} /></div>
@@ -515,6 +520,11 @@ function Notify({ businessId, ok, fail }: Props) {
         </p>
         <EmailOffNotice enabled={mail?.enabled} />
         {!may && <p className="text-muted-foreground">Only {businessId ? 'a Business Owner of this customer or the MSP' : 'the MSP'} can change this; addresses are shown shortened.</p>}
+        {may && (
+          <FormTemplatePicker id="mon-policy" label="Notification template" templates={NOTIFY_TEMPLATES} preview={notifyPreview}
+            onApply={(t) => setLevels(t.levels.map((l) => ({ afterMinutes: l.afterMinutes, minSeverity: l.minSeverity, destinations: [{ label: '', url: '' }] })))}
+            after="Name who is told at each level, then save. Until you do, nobody is notified by these levels." />
+        )}
         {edit.levels.map((l, i) => (
           <div key={i} className="space-y-2 rounded-md border p-3">
             <strong className="block">Level {i + 1}</strong>

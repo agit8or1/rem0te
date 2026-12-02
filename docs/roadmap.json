@@ -1355,17 +1355,18 @@
       "area": "console",
       "title": "Templates and presets",
       "docs": "docs/templates.md",
-      "release": "0.109",
+      "release": "0.114",
       "implementation": "substantial",
       "testing": "automated",
       "tests": [
         "apps/api/scripts/unit-monitor-profiles.mjs",
         "apps/web/scripts/unit-templates.mjs",
         "apps/api/scripts/e2e-monitoring.mjs",
-        "apps/web/scripts/e2e-ui.mjs"
+        "apps/web/scripts/e2e-ui.mjs",
+        "apps/web/scripts/unit-form-templates.mjs"
       ],
       "readiness": "none",
-      "note": "0.109: Workstations, Servers and Critical infrastructure monitoring profiles (monitoring/monitor-profiles.ts): previewed by the server, added only as previewed after a confirmation, an existing monitor never changed, undo after its own confirmation. /settings/templates maps the directive's seventeen areas (seven with a template today, counting the existing patch templates, access presets, onboarding checklist, reports and Security centre) and gives the five starting presets as reading lists that change nothing. Not built: templates for device groups, restart windows, maintenance windows, notifications, software bundles and starter scripts. Escalation chains, customer offboarding and wallboards have no feature to template."
+      "note": "0.109: Workstations, Servers and Critical infrastructure monitoring profiles (monitoring/monitor-profiles.ts): previewed by the server, added only as previewed after a confirmation, an existing monitor never changed, undo after its own confirmation. /settings/templates maps the directive's seventeen areas (seven with a template today, counting the existing patch templates, access presets, onboarding checklist, reports and Security centre) and gives the five starting presets as reading lists that change nothing. 0.111 added the script master catalog's starter set. 0.114 adds form templates (lib/form-templates.ts): seven rule device groups, three restart windows (only 'if required', never the RustDesk exception), three maintenance windows and three notification escalations (every destination left empty). Each only fills in its form; the form's own button saves, with its confirmation and approval. unit-form-templates.mjs (CI) holds each template to its allowed fields and to values the server accepts; e2e-ui.mjs applies the notification and maintenance templates and sees no write. Not built: software bundles. Escalation chains, customer offboarding and wallboards have no feature to template."
     },
     {
       "id": "ux.p1-15",
@@ -1403,7 +1404,7 @@
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found in 0.108 (P1-16): the dashboard overview and the device reports read every visible device (and its patch evidence) into the API and count there. About 0.35 to 0.65 s at 5,000 synthetic devices and linear in the fleet. Beyond 5,000, aggregate in SQL behind the same scoped where."
+      "note": "Found in 0.108 (P1-16): the dashboard overview and the device reports read every visible device (and its patch evidence) into the API and count there. About 0.35 to 0.65 s at 5,000 synthetic devices and linear in the fleet. Beyond 5,000, aggregate in SQL behind the same scoped where. Profiled again on 2026-12-02 (0.113.0, 5,000 synthetic devices, Platform Admin): overview 548 ms, device health 508, patch compliance 381, agent coverage 363. Of the overview, reading the devices is about 150 ms and their patch inventories about 226 ms, while classifying every device with deviceCompliance takes about 29 ms. So the cost is the rows read, not the counting. Counting in SQL needs patch compliance as a database expression kept equal to deviceCompliance (the one rule the dashboard and the report share), so it waits until a fleet beyond 5,000 needs it."
     },
     {
       "id": "monitoring.quality-rule-expiry-test-race",

@@ -3824,6 +3824,31 @@ async function integrationFaultIsolation(browser, f) {
     check(await page.locator('[data-testid="notify-ticketing"]').isVisible() && await page.locator('[data-testid="notify-ticketing-why"]').count() === 0,
       `${label}: with a peer, a notification policy offers alerts to ClientSt0r, with no reason against it`);
 
+    // 0.114 (UX P1-14): form templates fill in the form and send nothing.
+    {
+      const writes = [];
+      const onReq = (r) => { if (r.method() !== 'GET' && /\/api\/v1\/monitoring/.test(r.url())) writes.push(`${r.method()} ${r.url()}`); };
+      page.on('request', onReq);
+      await page.locator('[data-testid="mon-policy-template-escalate"]').check();
+      const pv = await page.locator('[data-testid="mon-policy-template-preview"]').innerText();
+      await page.locator('[data-testid="mon-policy-template-apply"]').click();
+      await page.locator('[data-testid="mon-policy-template-applied"]').waitFor({ timeout: 5_000 });
+      const levels = await page.locator('[data-testid="mon-policy"] strong', { hasText: /^Level \d$/ }).count();
+      check(/Destinations: not set by the template/.test(pv) && levels === 2,
+        `${label}: a notification template previews, then fills in two levels with no destination`, `levels ${levels}; ${pv.slice(0, 200)}`);
+      await page.getByRole('tab', { name: 'Maintenance windows' }).click();
+      await page.locator('[data-testid="mon-window-template-patch-night"]').check();
+      await page.locator('[data-testid="mon-window-template-apply"]').click();
+      const box = page.locator('[data-testid="mon-window-new"]');
+      const reason = await box.getByPlaceholder('Server room power work').inputValue();
+      const keys = await box.getByPlaceholder('offline, disk-free').inputValue();
+      check(/^Patch night/.test(reason) && keys === 'offline, agent-silent, reboot-pending',
+        `${label}: a maintenance window template fills in the reason and the monitors held`, `reason "${reason}", keys "${keys}"`);
+      await sleep(300);
+      check(writes.length === 0, `${label}: filling in from a template saves nothing`, writes.join(' '));
+      page.off('request', onReq);
+    }
+
     // How long the device page takes to draw its own records: the header, then
     // the History tab's sessions. goto, not go(): go() waits for the network to
     // go quiet, which a stalled peer would hold up by design.

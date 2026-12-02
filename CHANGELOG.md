@@ -5,6 +5,59 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.114.0] — 2026-12-02 · *Stencil*
+
+Form templates: starting points for rule device groups, restart windows,
+maintenance windows and notification policies (`ux.p1-14`).
+
+### Added
+
+- **Start from a template (optional)** on four forms, on the pattern of the
+  0.94 patch policy templates. Choosing one shows what it would fill in.
+  **Fill in the form** changes the form and nothing else. Nothing is saved,
+  approved or sent until the form's own button, which keeps its
+  confirmation and approval.
+
+  | Form | Templates | Never filled by a template |
+  |---|---|---|
+  | Devices → *Save filters as a rule group* | Servers, Workstations, Not seen for a week, Updates pending, Restart pending, Agent out of date, Warranty ends within 90 days | The customer. Other rule filters on the list are cleared and the site kept, so the list behind the dialog shows who the group would hold today. |
+  | Restart window (customer, group or device) | Workstations: nightly, Weekend, Servers: Sunday after Patch Tuesday | "Always restart", the RustDesk exception, priority and "No automatic restarts". Every template restarts only when Windows says it is needed, and keeps the form's time zone. |
+  | Monitoring policies → Maintenance windows | Planned server work, Patch night, Network change | The start (blank is now) and the scope |
+  | Monitoring policies → Notifications | Critical at once then everything, Escalate if nobody acknowledges, Critical only | Every destination and the ticket setting. Each level gets an empty destination, so nobody is told until someone names who. Drawn only for someone who may change the policy. |
+
+  The templates are `apps/web/lib/form-templates.ts`, which is pure. It
+  names, per form, what a template may fill (`*_FIELDS`) and what it never
+  fills (`*_NEVER`). The picker is one component,
+  `components/common/form-template-picker.tsx`, and makes no request.
+- The Templates page (`/settings/templates`) and `docs/templates.md` list
+  these four areas as having a template. Software bundles are the one area
+  still without one.
+
+### Tests
+
+- `apps/web/scripts/unit-form-templates.mjs` (155 checks, in CI):
+  - every template fills only its own fields;
+  - a group rule uses the API's `RULE_KEYS` and values the device list
+    accepts;
+  - a restart window is "if required" and at least 30 minutes long;
+  - a maintenance window names real monitor keys and lasts 1–336 hours;
+  - notification levels carry no destination and never go back in time;
+  - in each of the four forms, applying a template only sets form state.
+- `e2e-ui.mjs` applies a notification template (two levels, no destination)
+  and a maintenance window template (reason and monitors filled in), and
+  sees no write to the monitoring API.
+
+### Measured
+
+- `ux.large-fleet-aggregates` was profiled again at 5,000 synthetic devices.
+  Of the dashboard overview's 548 ms, about 150 ms is reading the devices and
+  226 ms their patch inventories. Classifying them takes 29 ms. Counting in
+  SQL would need a second copy of the patch compliance rule that the
+  dashboard and the report share, so it stays deferred until a fleet beyond
+  5,000 needs it. The figures are in its roadmap note.
+
+Roadmap: `ux.p1-14` (form templates; software bundles still open), `ux.large-fleet-aggregates` (measured, still not started)
+
 ## [0.113.1] — 2026-12-02 · *Switchboard*
 
 Settings for a Business Owner: only what they can use (`ux.settings-owner-split`).
