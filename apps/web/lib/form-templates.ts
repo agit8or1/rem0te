@@ -166,7 +166,7 @@ export const SOFTWARE_BUNDLES: readonly SoftwareBundle[] = [
     why: 'The Visual C++ and .NET desktop runtimes that line-of-business applications most often need.' },
   { id: 'technician', label: 'Technician tools',
     packageIds: ['Notepad++.Notepad++', 'Microsoft.PowerShell', 'WinSCP.WinSCP', 'PuTTY.PuTTY', 'WiresharkFoundation.Wireshark'],
-    why: 'An editor, PowerShell 7, file transfer, SSH and a packet capture tool, for the computers technicians work from.' },
+    why: 'An editor, PowerShell 7, file transfer, SSH and a packet capture tool, for the devices technicians work from.' },
 ];
 
 // ── Previews ────────────────────────────────────────────────────────────────
