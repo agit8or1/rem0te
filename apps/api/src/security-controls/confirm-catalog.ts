@@ -88,6 +88,9 @@ export const CONFIRM_CATALOG = [
   { key: 'restart.window', group: 'Approved actions & scripts', label: 'Restart windows', default: 'off',
     prompt: 'set a restart window',
     description: 'Setting or changing a restart window on a customer, device group or device (0.60), or removing one so a device inherits another. Setting "no automatic restarts", and removing a customer\'s window, never ask.' },
+  { key: 'patching.blackout', group: 'Approved actions & scripts', label: 'Ending a blackout window', default: 'off',
+    prompt: 'end a blackout window early',
+    description: 'Ending a blackout window early, or cancelling one that has not started (0.117), so the updates, restarts and deployments it held go ahead. Setting a blackout never asks.' },
 
   // ── Agents ──────────────────────────────────────────────────────────────
   { key: 'agent.migrate', group: 'Agents', label: 'Upgrade to the full agent', default: 'off',

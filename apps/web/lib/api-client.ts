@@ -1472,6 +1472,15 @@ export const automationApi = {
 export type RestartWindowBody =
   | { mode: 'window'; rule: 'if_required' | 'always'; window: PolicyWindowInput; ignoreRemoteSession?: true; priority?: number; reason?: string }
   | { mode: 'off'; priority?: number; reason?: string };
+// 0.117 (§111): blackout windows. The portal holds updates, software
+// deployment rings and scheduled plans during one; ending one early may ask
+// to confirm it is you (patching.blackout).
+export const blackoutsApi = {
+  list: (businessId: string) => api.get('/patching/blackouts', { params: { businessId } }),
+  create: (body: { businessId: string | null; name: string; startsAt: string; endsAt: string }) => api.post('/patching/blackouts', body),
+  end: (id: string) => api.post(`/patching/blackouts/${encodeURIComponent(id)}/end`),
+};
+
 export const restartWindowsApi = {
   business: (businessId: string) => api.get(`/restart-windows/businesses/${encodeURIComponent(businessId)}`),
   setBusiness: (businessId: string, body: RestartWindowBody) => api.put(`/restart-windows/businesses/${encodeURIComponent(businessId)}`, body),

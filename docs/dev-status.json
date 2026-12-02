@@ -1,21 +1,21 @@
 {
   "schema": 2,
-  "version": "0.116.0",
-  "asOf": "2026-12-01",
+  "version": "0.117.0",
+  "asOf": "2026-12-02",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 85,
+    "items": 86,
     "development": 95,
     "testing": 75,
-    "readiness": 50
+    "readiness": 49
   },
-  "tracked": 93,
-  "futureItems": 8,
-  "grades": 99,
+  "tracked": 95,
+  "futureItems": 9,
+  "grades": 100,
   "levels": {
     "implementation": {
-      "complete": 90,
+      "complete": 91,
       "substantial": 6,
       "partial": 1,
       "early": 0,
@@ -23,13 +23,13 @@
     },
     "testing": {
       "validated": 51,
-      "automated": 45,
+      "automated": 46,
       "none": 3
     },
     "readiness": {
       "production": 44,
       "lab": 7,
-      "none": 48
+      "none": 49
     }
   },
   "builtUntested": [
@@ -57,6 +57,7 @@
     "pm.scan (macos)",
     "pm.restart (windows)",
     "pm.software-install (windows)",
+    "pm.blackout",
     "sc.library",
     "sc.master-catalog",
     "sc.enable-l3",
@@ -144,6 +145,10 @@
       "reason": "The Linux and macOS agents are read-only by design (0.32); write actions wait for the Go agent port (docs/readiness.md, Phases 4–6)."
     },
     {
+      "id": "pm.blackout-recurring",
+      "reason": "Not asked for yet: 0.117's one-off date ranges cover the request; a recurrence would reuse the shared occurrence function (§66) when someone needs it."
+    },
+    {
       "id": "sc.run (linux)",
       "reason": "The Linux and macOS agents are read-only by design (0.32); write actions wait for the Go agent port (docs/readiness.md, Phases 4–6)."
     },
@@ -226,10 +231,10 @@
     {
       "id": "patch-management",
       "title": "Patch management",
-      "items": 6,
-      "development": 91,
-      "testing": 69,
-      "readiness": 30
+      "items": 7,
+      "development": 92,
+      "testing": 66,
+      "readiness": 26
     },
     {
       "id": "scripting",
@@ -543,6 +548,19 @@
       "development": 50,
       "testing": 50,
       "readiness": 0
+    },
+    {
+      "id": "pm.blackout",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "pm.blackout-recurring",
+      "area": "patch-management",
+      "scope": "future"
     },
     {
       "id": "sc.library",

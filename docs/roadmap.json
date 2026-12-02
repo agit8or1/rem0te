@@ -1,7 +1,7 @@
 {
   "$comment": "The one authoritative roadmap (0.103; schema 2 from 0.107). Each item, or each platform of one, grades implementation, testing and readiness separately; docs/development-status.md is the methodology. Edit this file, then run node scripts/dev-status.mjs.",
   "schema": 2,
-  "asOf": "2026-12-01",
+  "asOf": "2026-12-02",
   "areas": [
     {
       "id": "device-management",
@@ -731,7 +731,7 @@
     {
       "id": "pm.lifecycle",
       "area": "patch-management",
-      "title": "Patch lifecycle states, KB and CVE references, blackout windows",
+      "title": "Patch lifecycle states, KB and CVE references",
       "docs": "docs/readiness.md",
       "implementation": "partial",
       "testing": "automated",
@@ -739,7 +739,34 @@
       "tests": [
         "apps/web/scripts/unit-patch-lifecycle.mjs"
       ],
-      "note": "0.94 shows each stage from facts; KB/CVE references and blackout windows are not built."
+      "note": "0.94 shows each stage from facts; KB/CVE references are not built. Blackout windows, once part of this item, are pm.blackout (0.117)."
+    },
+    {
+      "id": "pm.blackout",
+      "area": "patch-management",
+      "title": "Blackout windows: the portal holds updates, deployments and scheduled plans",
+      "docs": "docs/staged-patching.md",
+      "release": "0.117",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/unit-blackouts.mjs",
+        "apps/api/scripts/e2e-blackouts.mjs"
+      ],
+      "readiness": "none",
+      "note": "0.117: date ranges (at most 31 days) per customer, or for every customer (Platform Admin). While one is in force the portal asks for and hands over no update install, software deployment ring, or plan under a patch policy, automation schedule or restart window; a person's own request on the Actions tab and a redelivery are not held. Portal-enforced only: the signer and agent are unchanged, and a plan already delivered runs as signed. Setting one never asks; ending one early names patching.blackout. unit-blackouts.mjs in CI; e2e-blackouts.mjs (run-e2e.sh) holds and releases a plan on the real delivery path against the signer and a simulated agent. Never used on the fleet."
+    },
+    {
+      "id": "pm.blackout-recurring",
+      "area": "patch-management",
+      "title": "Recurring blackout windows (every month-end, every year-end)",
+      "docs": "docs/staged-patching.md",
+      "scope": "future",
+      "scopeReason": "Not asked for yet: 0.117's one-off date ranges cover the request; a recurrence would reuse the shared occurrence function (§66) when someone needs it.",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found while building pm.blackout (0.117). Today each blackout is set by hand, up to 400 days ahead."
     },
     {
       "id": "sc.library",
