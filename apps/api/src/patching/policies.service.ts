@@ -12,6 +12,7 @@ import { AccessPolicyService } from '../security-controls/access-policy.service'
 import { ActionsService } from '../actions/actions.service';
 import { SignerClient } from '../actions/signer.client';
 import { ContainmentService } from '../containment/containment.service';
+import { BlackoutService } from '../blackouts/blackout.service';
 import { UpdateTrustService } from '../update-trust/update-trust.service';
 import { PUBLISH_COMMAND } from '../update-trust/agent-migration';
 import { MAX_RING_TARGETS, MAX_UPDATES_PER_PLAN, REBOOT_SCHEDULE, UPDATE_INSTALL, UpdateReboot } from '../actions/catalog';
@@ -133,6 +134,7 @@ export class PatchPolicyService implements OnModuleInit, OnModuleDestroy {
     private readonly actions: ActionsService,
     private readonly signer: SignerClient,
     private readonly containment: ContainmentService,
+    private readonly blackouts: BlackoutService,
     private readonly updateTrust: UpdateTrustService,
     private readonly patching: PatchingService,
   ) {}
@@ -276,6 +278,8 @@ export class PatchPolicyService implements OnModuleInit, OnModuleDestroy {
     const rec = (ok: boolean, code: string, message: string, extra: Partial<LastProposal> = {}, audit = true) => this.record(r, { windowKey, ok, code, message, ...extra }, audit, now);
 
     if (await this.containment.blocking('actions', r.customerId)) return rec(false, 'contained', 'Containment pauses actions for this business; nothing is proposed until it is lifted.');
+    // 0.117 (§111): a blackout holds this customer's planned changes: nothing is proposed until it ends.
+    { const bo = await this.blackouts.activeFor(r.customerId, now); if (bo) return rec(false, 'blackout', `The blackout "${bo.name}" holds updates for this customer until ${bo.endsAt.toISOString()}; nothing is proposed until it ends.`); }
     const actor = await this.actors.contextFor(doc.createdBy.userId, r.tenantId ?? '', r.customerId);
     if (!actor) return rec(false, 'author_inactive', `${doc.createdBy.name}, who created the policy, is no longer active or no longer reaches this business. Plans are requested on the author's behalf, so nothing is proposed. Revoke it and create a new one.`);
 
@@ -415,6 +419,7 @@ export class PatchPolicyService implements OnModuleInit, OnModuleDestroy {
     const notAfter = new Date(Math.min(occ.end.getTime() - POLICY_RESTART_DELAY_MINUTES * 60_000, now.getTime() + Math.min(RESTART_PLAN_MS, MAX_RESTART_PLAN_HOURS * 3_600_000), expiryMsOf(doc) ?? 0));
     if (notAfter.getTime() - now.getTime() < MIN_RESTART_PLAN_MS) return;
     if (await this.containment.blocking('actions', r.customerId)) return;
+    if (await this.blackouts.activeFor(r.customerId, now)) return; // 0.117 (§111): a blackout holds this customer's planned changes
     const actor = await this.actors.contextFor(doc.createdBy.userId, r.tenantId ?? '', r.customerId);
     if (!actor) return;
     for (const c of doc.rings.flat()) {

@@ -879,6 +879,59 @@ device's Patch policy card says *Restart planned for …*, or when the next rest
 > **Not proven on Windows.** Restart windows, *only if required* and the exception have been tested against the
 > simulated agent only.
 
+## Blackout windows (0.117)
+
+A blackout is a date range in which nothing planned changes a customer's devices: a quarter close, a go-live, a
+holiday when nobody is on call. Set one on the **Patching** page, in the *Blackout windows* card, for the customer
+you're looking at. A Platform Admin can also tick *Every customer*.
+
+While a blackout is in force, the portal holds:
+
+- every Windows update install: a deployment ring, a patch policy's rings, a company-wide policy's revisions, and an
+  install from a device's Patches tab;
+- every software deployment ring;
+- every plan made under an approved schedule: a patch policy, an automation schedule or a restart window.
+
+Held means the portal neither asks the approval signer for the plan nor hands an already-signed one to the device. A
+sweep skips quietly and says why on the policy or schedule (*The blackout "Year end" holds …*). A plan that was
+signed before the blackout began waits and goes at the first check-in after it ends, if its window is still open. If
+its window closes first, it expires unrun, as under a containment pause; ask for it again.
+
+It does **not** hold:
+
+- a person's own request for a single action on a device's Actions tab (a service restart, a restart, logs, one
+  software install). Someone is deciding that now;
+- a plan the device has already received. It runs as signed;
+- anything on the approval signer or the agent. **The blackout is the portal's alone.** The signer and the agent
+  have no idea it exists, so it is a scheduling guard, not a security boundary. Containment
+  (*Pause actions*) is the control for "nothing may run".
+
+Rules:
+
+- At most 31 days each, starting within 400 days, at most 50 not yet over per customer. Times are entered in the
+  browser's time zone and stored in UTC.
+- A blackout is never edited. End it and set another.
+- **Setting one never asks you to confirm it is you**: it only holds work back. **Ending one early, or cancelling
+  one that hasn't started, may ask** (*Settings → Confirm it is you → Ending a blackout window*,
+  `patching.blackout`, off by default), because what it held then goes ahead.
+- Who: the people who may set the customer's restart window. That means a Business Owner, a technician whose
+  assignment grants `computers:edit` and `actions:request` over the whole customer, or the MSP. A blackout for every
+  customer is a Platform Admin's to set and to end.
+- Both are audited: `PATCH_BLACKOUT_SET` and `PATCH_BLACKOUT_ENDED`.
+
+| Code | Meaning |
+|---|---|
+| `BLACKOUT_ACTIVE` | A blackout holds this customer: the plan wasn't asked for. The message names it and when it ends |
+| `BLACKOUT_TOO_LONG` | Longer than 31 days |
+| `BAD_BLACKOUT_TIME` | The end isn't after the start, it's already over, or it starts more than 400 days ahead |
+| `BAD_BLACKOUT_NAME` | The name is empty, over 120 characters, or holds a control character |
+| `TOO_MANY_BLACKOUTS` | 50 not yet over for this customer already |
+| `BLACKOUT_OVER` | Ending one that has already ended |
+
+> **Not proven on the fleet.** `e2e-blackouts.mjs` holds a signed plan through two check-ins, releases it when the
+> blackout ends, and shows a redelivery and a person's own request going through. It runs against the approval signer
+> and the simulated agent. Recurring blackouts (every month-end) are not built.
+
 ## Setting it up
 
 Staged patching needs [approved actions](approved-actions.md#setting-it-up) to be set up already: the approval signer,

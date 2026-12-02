@@ -140,7 +140,7 @@ export class ActionRetryService implements OnModuleInit, OnModuleDestroy {
 }
 
 /** createPlan answers that mean "not yet", not "never": the claim is given back. */
-const WAIT_CODES = new Set(['ACTION_PENDING', 'ENDPOINT_NOT_READY', 'CONTAINED']);
+const WAIT_CODES = new Set(['ACTION_PENDING', 'ENDPOINT_NOT_READY', 'CONTAINED', 'BLACKOUT_ACTIVE']);
 
 function errCode(e: unknown): string {
   const r = (e as { getResponse?: () => unknown }).getResponse?.();

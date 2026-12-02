@@ -27,6 +27,8 @@ import { compareVersions } from '../common/agent-contract';
 import { RESTART_FLAGS_MIN_AGENT, restartFlagsUsed } from './catalog';
 import { targetTally } from './target-tally';
 import { RETRY_MAX, RETRY_WITHIN_HOURS, retryRefusal } from './retry';
+import { BlackoutService } from '../blackouts/blackout.service';
+import { heldPlan } from '../blackouts/blackout';
 
 /**
  * Approved actions, portal side (v0.26; one plan, many computers since
@@ -210,6 +212,7 @@ export class ActionsService {
     private readonly signer: SignerClient,
     private readonly containment: ContainmentService,
     private readonly relay: RevocationRelay,
+    private readonly blackouts: BlackoutService,
   ) {}
 
   /** 0.116: the signer supports retries (capabilities.retries), read at most once a minute; unknown is no. */
@@ -416,6 +419,13 @@ export class ActionsService {
       if (pending) throw new ConflictException({ code: 'ACTION_PENDING', message: `An earlier request for this action on ${ep.hostname ?? ep.name} is still ${pending.status.toLowerCase().replace(/_/g, ' ')}. Resolve it first.`, jobId: pending.jobId, endpointId: ep.id });
     }
     const first = eps[0];
+    // 0.117 (§111): a blackout holds updates, software deployment rings and
+    // anything under an approved schedule. Nothing is asked of the signer.
+    const blackoutHeld = heldPlan({ actionId: action.id, deployment: !!r.deployment, softwareDeployment: !!r.softwareDeployment, underPolicy: !!r.underPolicy });
+    if (blackoutHeld) {
+      const bo = await this.blackouts.activeFor(first.customerId!);
+      if (bo) throw new ConflictException({ code: 'BLACKOUT_ACTIVE', message: `The blackout "${bo.name}" holds updates, restarts and deployments for this customer until ${bo.endsAt.toISOString()}.`, blackoutId: bo.id, endsAt: bo.endsAt });
+    }
     // A ring is admitted against the fleet-abuse limit once, here: it is one
     // decision, approved as one plan. Single-computer plans are admitted at
     // dispatch, as in 0.26.
@@ -489,7 +499,7 @@ export class ActionsService {
         integrationPeer: r.integration?.peer ?? null, integrationKey: r.integration?.key ?? null,
         deploymentId: r.deployment?.id ?? null, ring: r.deployment?.ring ?? r.softwareDeployment?.ring ?? null,
         softwareDeploymentId: r.softwareDeployment?.id ?? null,
-        retryMax: allowance?.max ?? null, retryOfId: r.retryOf?.rootId ?? null, retryAttempt: r.retryOf?.attempt ?? null,
+        retryMax: allowance?.max ?? null, retryOfId: r.retryOf?.rootId ?? null, retryAttempt: r.retryOf?.attempt ?? null, blackoutHeld,
         targets: { create: eps.map((ep) => ({ endpointId: ep.id })) },
       },
       include: { targets: true },
@@ -737,6 +747,8 @@ export class ActionsService {
       const held = !!(await this.containment.blocking('actions', job.customerId));
       if (t.status === 'PENDING') {
         if (held) continue;
+        // 0.117 (§111): a blackout holds the first delivery of a plan it covers. It waits, and expires unrun if its window closes first.
+        if (job.blackoutHeld && await this.blackouts.activeFor(job.customerId, now)) continue;
         if (now < job.notBefore) continue; // not yet; nothing to say
         const blocked = now >= job.notAfter ? 'window_closed' : await this.dispatchBlock(job, endpointId);
         if (blocked) {

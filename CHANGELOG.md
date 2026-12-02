@@ -5,6 +5,59 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.117.0] — 2026-12-02 · *Furlough*
+
+Blackout windows (`pm.blackout`, split out of `pm.lifecycle`). Until now the
+only way to keep a patch policy, a restart window or an automation schedule
+from touching a customer during a quarter close or a go-live was to pause each
+one by hand, or to set a containment pause, which also stops every request a
+technician makes. A blackout holds the planned work and nothing else.
+
+### Added
+
+- **Blackout windows** (*Patching → Blackout windows*), per customer, or for
+  every customer (Platform Admin). Each is a named date range of at most 31
+  days, starting within 400 days. While one is in force the portal asks for no
+  update install, software deployment ring, or plan under a patch policy,
+  automation schedule or restart window (`BLACKOUT_ACTIVE`). It also hands
+  none over that was signed before it began. The sweeps skip quietly and say
+  why on the policy or schedule. A held plan goes at the first check-in after
+  the blackout ends, or expires unrun if its window closes first. The retry
+  sweep (0.116) waits a blackout out.
+- What is **not** held: a person's own request for a single action on a
+  device's Actions tab, and a redelivery of a plan the device already has.
+  The decision is made once, when a plan is created (`blackouts/blackout.ts`
+  `heldPlan`), and stored on the job (`ActionJob.blackoutHeld`), so delivery
+  never re-derives where a plan came from.
+- **Setting one never asks to confirm it is you; ending one early does** when
+  `patching.blackout` (new §62 key, default `off`) says so, because what it
+  held then goes ahead. A blackout is never edited: 0112's trigger refuses any
+  change but ending it, once. Both are audited (`PATCH_BLACKOUT_SET`,
+  `PATCH_BLACKOUT_ENDED`). Who may: the people who may set the customer's
+  restart window.
+- `docs/staged-patching.md` *Blackout windows*, CLAUDE.md §111, and security
+  invariant §111. `unit-blackouts.mjs` (52 checks, in CI) and
+  `e2e-blackouts.mjs` (31 checks, ports 4121–4123, in `run-e2e.sh`): a plan
+  held through two check-ins on the real delivery path, released when the
+  owner ends the blackout after a fresh sign-in, a redelivery and a person's
+  own request going through, and every customer's blackout holding too.
+
+### Deploy
+
+Apply migration 0112 and regenerate the Prisma client at the target. The
+approval signer and the agent are unchanged; nothing is reinstalled.
+
+### Not proven
+
+Never used on the fleet. **It is the portal's hold, not a security
+boundary:** the signer and the agent do not know about blackouts, and a plan
+already delivered runs as signed. `e2e-blackouts.mjs` marks a service-restart
+plan as held rather than building an update deployment; `createPlan`'s
+refusal and the sweeps' checks are held by the unit test and §111. Recurring
+blackouts are not built (`pm.blackout-recurring`, future).
+
+Roadmap: `pm.blackout` (new, complete, automated), `pm.blackout-recurring` (new, future), `pm.lifecycle` (blackout windows moved out)
+
 ## [0.116.0] — 2026-12-02 · *Encore*
 
 Bounded retry of actions that are safe to repeat (roadmap 2.2, `au.retry`).

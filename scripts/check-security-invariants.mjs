@@ -4566,6 +4566,7 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     'automation/automation.controller.ts': ['automation.policy'],
     'automation/automation.service.ts': ['actions.direct'],
     'restart-windows/restart-windows.service.ts': ['restart.window'],
+    'blackouts/blackout.service.ts': ['patching.blackout'],
     'client-updates/client-updates.service.ts': ['agent.autoupdate.business', 'updates.schedule'],
     'containment/containment.controller.ts': ['containment.lift'],
     'email/email.controller.ts': ['email.recipients', 'email.relay'],
@@ -9477,6 +9478,44 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     /^export ACTION_RETRY_SWEEP=off$/m.test(read('scripts/run-e2e.sh')) && /ACTION_RETRY_SWEEP: 'off'/.test(read('apps/web/scripts/e2e-ui.mjs'))
       && /name: 'ACTION_RETRY_SWEEP'/.test(read('apps/api/src/admin/host-security/posture.ts')) && / restart-windows action-retry; do/.test(read('scripts/run-e2e.sh')), 'switch lists');
   console.log('\n§110 Bounded retry (0.116): approved once with the allowance, signed under the original approvals, at most twice per device');
+}
+
+// ── §111 (0.117): patch blackout windows ────────────────────────────────────
+//     The portal's hold: during a blackout it asks for and hands over no update
+//     install, software deployment ring or plan under an approved schedule.
+//     The signer and agent know nothing of it; a blackout never relaxes
+//     anything. Setting one never asks; ending one early names
+//     patching.blackout. Written only by BlackoutService, never deleted.
+{
+  const pure = read('apps/api/src/blackouts/blackout.ts');
+  check('blackout.ts is pure: no import, no clock', !/^\s*import\s/m.test(pure) && !/require\(|Date\.now\(|new Date\(\)/.test(pure), 'blackouts/blackout.ts');
+  check('heldPlan holds every update install, deployment ring, software deployment ring and policy plan',
+    /return p\.actionId === UPDATE_INSTALL \|\| !!p\.deployment \|\| !!p\.softwareDeployment \|\| !!p\.underPolicy;/.test(pure), 'heldPlan');
+  const svc = read('apps/api/src/blackouts/blackout.service.ts');
+  const writers = walk('apps/api/src').filter((f) => f.endsWith('.ts') && /patchBlackout\.(create|update|updateMany|upsert|delete|deleteMany)\(/.test(read(f)));
+  check('only BlackoutService writes PatchBlackout, and nothing deletes one',
+    writers.length === 1 && writers[0].endsWith('blackouts/blackout.service.ts') && !/patchBlackout\.delete/.test(svc), writers.join(', '));
+  const create = svc.slice(svc.indexOf('async create('), svc.indexOf('async end('));
+  const end = svc.slice(svc.indexOf('async end('));
+  check('setting never asks; ending checks scope, then the editor, then assertFresh naming patching.blackout, then one conditional write, then the audit row',
+    !/assertFresh/.test(create) && end.indexOf('this.editRefusal(') < end.indexOf("assertFresh(freshMethod, { action: 'patching.blackout'")
+      && end.indexOf("assertFresh(") < end.indexOf('patchBlackout.updateMany({ where: { id, endedAt: null }') && end.indexOf('updateMany(') < end.indexOf("'PATCH_BLACKOUT_ENDED'"), 'blackout.service.ts');
+  check('every customer\'s blackout is a Platform Admin\'s; a customer\'s is checked against its scope', /if \(customerId === null\) return a\.isPlatformAdmin \? null/.test(svc) && /assertBusinessInScope\(actor, businessId\)/.test(svc), 'editRefusal');
+  const acts = read('apps/api/src/actions/actions.service.ts');
+  check('createPlan refuses a held plan while a blackout holds the customer, before the signer is asked',
+    acts.indexOf("code: 'BLACKOUT_ACTIVE'") > 0 && acts.indexOf("code: 'BLACKOUT_ACTIVE'") < acts.indexOf('const signerPolicy = await this.signer.policy('), 'ActionsService.createPlan');
+  check('delivery holds only a held plan\'s first delivery; redelivery is never held',
+    /if \(t\.status === 'PENDING'\) \{\s*if \(held\) continue;\s*\/\/[^\n]*\n\s*if \(job\.blackoutHeld && await this\.blackouts\.activeFor\(job\.customerId, now\)\) continue;/.test(acts)
+      && (acts.match(/blackouts\.activeFor\(/g) ?? []).length === 2, 'forHeartbeat');
+  for (const f of ['patching/policies.service.ts', 'restart-windows/restart-windows.service.ts', 'automation/automation.service.ts'])
+    check(`${f} skips while a blackout holds the customer`, /this\.blackouts\.activeFor\(/.test(read(`apps/api/src/${f}`)), f);
+  check('the retry sweep waits a blackout out', /'BLACKOUT_ACTIVE'\]\);/.test(read('apps/api/src/actions/action-retry.service.ts')), 'WAIT_CODES');
+  check('the signer and the agent know nothing of blackouts',
+    walk('apps/api/src/approval-signer').every((f) => !/blackout/i.test(read(f))) && !/blackout/i.test(read('tools/windows-installer/internal/action/action.go')), 'approval-signer, agent');
+  const mig = read('apps/api/prisma/migrations/0112_patch_blackouts/migration.sql');
+  check('0112: name and span CHECKed, ended all-or-nothing, an ended blackout never changes and none is edited',
+    /char_length\("name"\) BETWEEN 1 AND 120/.test(mig) && /"endsAt" - "startsAt" <= interval '31 days'/.test(mig) && /an ended blackout does not change/.test(mig) && /never edited/.test(mig), '0112_patch_blackouts');
+  console.log('\n§111 Blackout windows (0.117): the portal holds updates, deployments and scheduled plans; ending one early may ask');
 }
 
 if (failures.length > 0) {

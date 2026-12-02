@@ -18,6 +18,7 @@ import { DEPLOYMENT_STATUS } from '@/lib/patching';
 import { useAsks } from '@/lib/confirm-policy';
 import { PoliciesCard, PreflightCard } from '@/components/patching/patch-policies';
 import { CompanyPoliciesCard } from '@/components/patching/company-policies';
+import { BlackoutsCard } from '@/components/patching/blackouts-card';
 import { RebootChoice, type RebootRule } from '@/components/patching/patch-reboot-choice';
 import { MAX_ALL_AT_ONCE, MAX_PER_PLAN, StagingChoice, chunkRings } from '@/components/patching/staging-choice';
 import { useApprovalMode } from '@/hooks/use-approval-mode';
@@ -93,6 +94,7 @@ export default function PatchingPage() {
 
       {creating && businessId && <CreateDeployment businessId={businessId} onDone={() => { setCreating(false); refetch(); }} />}
 
+      {businessId && <BlackoutsCard businessId={businessId} />}
       {businessId && <CompanyPoliciesCard businessId={businessId} />}
 
       {businessId && <PoliciesCard businessId={businessId} />}

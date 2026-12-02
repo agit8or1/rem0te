@@ -17,6 +17,7 @@ import {
 } from '../actions/automation-policy';
 import { AutomationService } from '../automation/automation.service';
 import { ContainmentService } from '../containment/containment.service';
+import { BlackoutService } from '../blackouts/blackout.service';
 import { GroupMembershipService } from '../group-policy/membership.service';
 import { PRIORITY_MAX, PRIORITY_MIN } from '../group-policy/precedence';
 import { Posture } from '../patching/posture';
@@ -114,6 +115,7 @@ export class RestartWindowsService implements OnModuleInit, OnModuleDestroy {
     private readonly signer: SignerClient,
     private readonly automation: AutomationService,
     private readonly containment: ContainmentService,
+    private readonly blackouts: BlackoutService,
     private readonly membership: GroupMembershipService,
   ) {}
 
@@ -212,6 +214,12 @@ export class RestartWindowsService implements OnModuleInit, OnModuleDestroy {
     // Containment pauses every action of the business, restarts included.
     if (await this.containment.blocking('actions', customerId)) {
       for (const o of open.values()) await this.note(o.s.policy!, 'contained', 'Containment pauses actions for this business; no restart is asked for until it is lifted.', now);
+      return 0;
+    }
+    // 0.117 (§111): a blackout holds this customer's planned changes.
+    const bo = await this.blackouts.activeFor(customerId, now);
+    if (bo) {
+      for (const o of open.values()) await this.note(o.s.policy!, 'blackout', `The blackout "${bo.name}" holds restarts for this customer until ${bo.endsAt.toISOString()}.`, now);
       return 0;
     }
     const eps = await this.prisma.endpoint.findMany({
