@@ -64,7 +64,7 @@ export default function PolicyPage() {
   const { id } = useParams<{ id: string }>();
   const { toast } = useToast();
   const qc = useQueryClient();
-  const { data: p, isLoading } = useQuery({
+  const { data: p, isLoading, error } = useQuery({
     queryKey: ['patch-policy', id],
     queryFn: () => patchingApi.policy(id).then((r) => r.data.data as Policy),
     refetchInterval: (q) => (['AWAITING_APPROVAL', 'ACTIVE'].includes((q.state.data as Policy | undefined)?.status ?? '') ? 20_000 : false),
@@ -83,7 +83,10 @@ export default function PolicyPage() {
     if (why && why.trim().length >= 3) revoke.mutate(why.trim());
   };
 
-  if (isLoading || !p) return <p className="p-4 md:p-6 text-sm text-muted-foreground">Loading…</p>;
+  if (isLoading) return <p className="p-4 md:p-6 text-sm text-muted-foreground">Loading…</p>;
+  // 0.120: a policy that cannot be read (not found, another customer's, the API down) says so,
+  // instead of "Loading…" for ever.
+  if (error || !p) return <p className="p-4 md:p-6 text-sm text-status-critical" data-testid="patch-policy-error">{apiMessage(error, 'This policy could not be loaded.')} <Link className="underline" href="/patching">Patching</Link></p>;
   const d = p.document;
   const row = (k: string, v: React.ReactNode) => (<div className="flex flex-wrap gap-x-2"><dt className="text-muted-foreground w-44 shrink-0">{k}</dt><dd className="min-w-0">{v}</dd></div>);
 

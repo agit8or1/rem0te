@@ -472,6 +472,12 @@ async function cleanup() {
     ['backups', () => prisma.backupConnection.deleteMany({ where: { customerId: { in: ids } } })],
     ['scripts', () => prisma.script.deleteMany({ where: { customerId: { in: ids } } })],
     ['branding', restoreBranding],
+    ['record-page fixtures', async () => {
+      await prisma.softwareDeployment.deleteMany({ where: { customerId: { in: ids } } });
+      await prisma.patchDeployment.deleteMany({ where: { customerId: { in: ids } } });
+      await prisma.softwareCatalogEntry.deleteMany({ where: { customerId: { in: ids } } });
+      return prisma.offboardingCase.deleteMany({ where: { customerId: { in: ids } } });
+    }],
     ['sites', () => prisma.site.deleteMany({ where: { customerId: { in: ids } } })],
     ['MDM connectors', () => prisma.mdmConnector.deleteMany({ where: { customerId: { in: ids } } })],
     ['memberships', () => prisma.membership.deleteMany({ where: { OR: [{ customerId: { in: ids } }, { userId: { in: created.users } }] } })],
@@ -5180,7 +5186,43 @@ function a11yGroups(f) {
     '/automation/schedules/new', '/automation/tasks', '/reports', '/reports/schedules', '/reports/endpoint-health', '/security', '/audit',
     '/settings', '/settings/monitoring', '/settings/templates', '/settings/security/technician-access', '/users', '/mobile-devices',
     '/backups', '/setup', '/quickstart', '/admin/security', '/admin/ux', '/docs', '/technician', '/account',
+    ...(f.records ? recordGroups(f) : []),
   ];
+}
+/**
+ * Record pages beyond one device and one customer (0.120, UX P1-17): the
+ * rest of a Windows device's tabs, a Linux device, the second customer, a
+ * script, a catalog entry, a patch deployment, an offboarding case and two
+ * mobile devices. Each is a real record seeded by this suite. Policies,
+ * schedules, software deployments and agent rollouts are not here: their
+ * pages read signer documents or plans this suite cannot make honestly.
+ */
+function recordGroups(f) {
+  const tab = (t) => `/endpoints/${f.main.id}?tab=${t}`;
+  return [
+    tab('performance'), tab('software'), tab('patches'), tab('diagnostics'), tab('chat'), tab('history'),
+    `/endpoints/${f.linux.id}`, `/businesses/${f.B.id}`, `/automation/scripts/${f.script.id}`,
+    `/automation/software/${f.records.entry}`, `/patching/${f.records.deployment}`, `/offboarding/${f.records.offboarding}`,
+    `/mobile-devices/${f.mobile.pixel.id}`, `/mobile-devices/${f.mobile.iphone.id}`,
+  ];
+}
+/** The records recordGroups walks that no other section makes: plain rows, nothing signed. */
+async function seedRecordPages(f) {
+  const entry = await prisma.softwareCatalogEntry.create({ data: {
+    scope: 'BUSINESS', tenantId: f.tenant.id, customerId: f.A.id, packageId: '7zip.7zip', name: '7-Zip', publisher: 'Igor Pavlov', version: '24.08',
+    installerSha256: 'a'.repeat(64), hashSource: 'ADMIN_PASTED', architecture: 'x64',
+    detection: { kind: 'display_name', name: '7-Zip', match: 'prefix', compare: 'gte', version: '24.08' }, createdById: f.admin.id, updatedById: f.admin.id,
+  } });
+  // Canceled, so opening it moves nothing (an ACTIVE one is settled lazily on read).
+  const deployment = await prisma.patchDeployment.create({ data: {
+    tenantId: f.tenant.id, customerId: f.A.id, name: `${TAG} November security`, status: 'CANCELED', staging: 'none',
+    updates: [{ updateId: '5a1b2c3d-0000-4000-8000-000000000001', revision: 201, kb: 'KB5044284', title: '2026-11 Cumulative Update for Windows 11 (KB5044284)' }],
+    rings: [{ endpointIds: [f.main.id] }], soakHours: 0, failureThreshold: 0, windowHours: 8, createdById: f.admin.id,
+  } });
+  const offboarding = await prisma.offboardingCase.create({ data: {
+    tenantId: f.tenant.id, subjectUserId: f.member.id, customerId: f.A.id, startedById: f.admin.id, steps: { steps: [], rotations: [] }, notes: `${TAG} keyboard walk`,
+  } });
+  return { entry: entry.id, deployment: deployment.id, offboarding: offboarding.id };
 }
 /** The focused element, as the walk sees it. */
 const focusInfo = (page) => page.evaluate(() => {
@@ -5200,7 +5242,8 @@ const focusInfo = (page) => page.evaluate(() => {
   return { id, again, name: name.slice(0, 60), ring, onScreen: r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth, testid: el.getAttribute('data-testid') ?? '' };
 });
 async function keyboardPass(browser, f) {
-  section('Keyboard, focus and width (0.110, UX P1-17)');
+  section('Keyboard, focus and width (0.110, UX P1-17; record pages 0.120)');
+  f.records = await seedRecordPages(f);
   const ctx = await newContext(browser, 'desktop', 'light');
   const page = await signIn(ctx, f.admin.email, 'keyboard', 'light');
   try {
@@ -5214,6 +5257,7 @@ async function keyboardPass(browser, f) {
     check(await page.evaluate(() => document.activeElement?.id === 'main-content'), 'keyboard: the skip link moves focus to the page content');
 
     const groups = a11yGroups(f);
+    const recordHrefs = new Set(recordGroups(f));
     let stops = 0;
     for (const href of groups) {
       await go(page, href);
@@ -5231,6 +5275,13 @@ async function keyboardPass(browser, f) {
         if (p.length) bad.push(`${x.id} "${x.name}": ${p.join(', ')}`);
       }
       stops += seen.size;
+      // A record page is walked only if the record itself rendered: a 404 or an
+      // error page has as many named stops (the menu) and proves nothing.
+      if (recordHrefs.has(href)) {
+        const main = await page.locator('main').innerText().catch(() => '');
+        const broken = /not found|could not be (loaded|found)|something went wrong|failed to load/i.test(main);
+        check(!broken && main.trim().length > 40, `keyboard: ${href.replace(/[a-z0-9]{20,}/g, ':id')}: the record rendered (not a 404 or an error)`, main.slice(0, 200));
+      }
       const positive = await page.evaluate(() => [...document.querySelectorAll('[tabindex]')].filter((e) => Number(e.getAttribute('tabindex')) > 0).map((e) => e.outerHTML.slice(0, 80)));
       check(seen.size >= 5 && bad.length === 0 && positive.length === 0,
         `keyboard: ${routeKey(page.url())}: ${seen.size} stops, each named, with a visible focus indicator and on screen; no positive tabindex`,
@@ -5283,6 +5334,15 @@ async function keyboardPass(browser, f) {
     await page.waitForFunction(() => document.querySelector('[data-testid="list-count-live"]')?.textContent?.trim() === '0 devices', null, { timeout: 15_000 }).catch(() => {});
     check((await live.textContent())?.trim() === '0 devices', 'device list: a search that matches nothing is announced as "0 devices"', await live.textContent());
     await cleanCheck(page, 'keyboard pass');
+    // 0.120: a deployment or policy that cannot be read said "Loading…" for ever.
+    // After cleanCheck: these two pages are meant to get a 404.
+    for (const [href, testid] of [['/patching/no-such-deployment', 'patch-deployment-error'], ['/patching/policies/no-such-policy', 'patch-policy-error']]) {
+      await go(page, href);
+      const shown = await page.getByTestId(testid).waitFor({ timeout: 30_000 }).then(() => true).catch(() => false);
+      const text = shown ? await page.getByTestId(testid).innerText() : await page.locator('main').innerText().catch(() => '');
+      check(shown && !/Loading/.test(text) && await page.getByTestId(testid).getByRole('link', { name: 'Patching' }).count() === 1,
+        `${href}: an unknown id says it could not be loaded, with a way back, instead of "Loading…" for ever`, text.slice(0, 200));
+    }
   } finally { await ctx.close(); }
 
   // Six widths: no sideways scroll on any page group; axe where the

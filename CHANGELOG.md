@@ -5,6 +5,55 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.119.1] — 2026-12-03 · *Census*
+
+Record pages in the keyboard walk (`ux.p1-17`), and a fix the walk found.
+0.110's walk covered every page without a record id, but among the record
+pages only one device and one customer.
+
+### Fixed
+
+- **A patch deployment or patch policy that cannot be read** (an unknown id,
+  another customer's, or the API down) said *Loading…* indefinitely. Its query
+  error was never read: both pages returned the loading line whenever there
+  was no data. They now say it could not be loaded, with the API's message
+  and a link back to *Patching*, as the schedule, catalog-entry and software
+  deployment pages already did.
+
+### Added
+
+- `e2e-ui.mjs` `keyboardPass` walks 14 more record pages, at six widths, with
+  axe at 768 and 2560 px:
+  - the main device's Performance, Software, Patches, Diagnostics, Chat and
+    History tabs;
+  - a Linux device and the second customer;
+  - a script, a software catalog entry and a patch deployment;
+  - an offboarding case and two mobile devices.
+
+  It seeds the plain-data records itself: a catalog entry, a canceled
+  deployment (so opening it changes nothing) and an offboarding case. Each
+  record page must render the record, not a 404 or an error, before its stops
+  count, because a 404 page has as many named stops (the menu). The two
+  unknown-id pages are checked for the new message.
+- Result on the scratch stack:
+  - every new page passes: each stop named, with a visible focus indicator
+    and on screen, and no positive tabindex;
+  - no sideways scroll at 390 to 2560 px;
+  - axe: 133 page views, no violation.
+
+### Not walked
+
+Patch policies, automation schedules, software deployments and agent rollouts
+were not walked. Their pages read signer documents or signed plans that this
+suite cannot make honestly, so seeding them would test a fake. No real screen
+reader (NVDA, JAWS, VoiceOver) has been run.
+
+### Deploy
+
+Web only.
+
+Roadmap: `ux.p1-17` (substantial, record pages walked)
+
 ## [0.119.0] — 2026-12-03 · *Census*
 
 Installed software from the Linux and macOS agents (`dm.inventory`, now
@@ -79,6 +128,7 @@ and the macOS list from fixture bundles on Linux.
 
 Roadmap: `dm.inventory` (linux and macos complete, installed software)
 
+||||||| parent of 38b61541 (v0.119.1 Census: record pages in the keyboard walk; patch pages no longer load for ever (ux.p1-17))
 ## [0.118.0] — 2026-12-03 · *Footnote*
 
 KB and CVE references (`pm.lifecycle`, now complete). When Patch Tuesday

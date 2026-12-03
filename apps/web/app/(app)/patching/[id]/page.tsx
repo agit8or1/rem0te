@@ -78,7 +78,7 @@ export default function DeploymentPage() {
   const { id } = useParams<{ id: string }>();
   const { toast } = useToast();
   const qc = useQueryClient();
-  const { data: d, isLoading } = useQuery({
+  const { data: d, isLoading, error } = useQuery({
     queryKey: ['patch-deployment', id],
     queryFn: () => patchingApi.get(id).then((r) => r.data.data as Deployment),
     refetchInterval: (q) => ((q.state.data as Deployment | undefined)?.status === 'ACTIVE' ? 20_000 : false),
@@ -128,7 +128,10 @@ export default function DeploymentPage() {
     if (why && why.trim().length >= 3) setStatus.mutate({ to, why: why.trim() });
   };
 
-  if (isLoading || !d) return <p className="p-4 md:p-6 text-sm text-muted-foreground">Loading…</p>;
+  if (isLoading) return <p className="p-4 md:p-6 text-sm text-muted-foreground">Loading…</p>;
+  // 0.120: a deployment that cannot be read (not found, another customer's, the API down) says so,
+  // instead of "Loading…" for ever.
+  if (error || !d) return <p className="p-4 md:p-6 text-sm text-status-critical" data-testid="patch-deployment-error">{apiMessage(error, 'This deployment could not be loaded.')} <Link className="underline" href="/patching">Patching</Link></p>;
   const nextRing = d.next.ring !== null ? d.rings[d.next.ring] : null;
   const ringsNow = toRequest().map((i) => d.rings[i]).filter(Boolean);
   const computersNow = ringsNow.reduce((n, r) => n + r.computers.length, 0);
