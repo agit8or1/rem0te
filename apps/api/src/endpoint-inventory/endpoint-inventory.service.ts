@@ -248,9 +248,13 @@ export class EndpointInventoryService {
     const r = raw as Record<string, unknown>;
     const prev = await this.prisma.endpointInventory.findUnique({
       where: { endpointId },
-      select: { collectedAt: true, manufacturer: true, model: true, serialNumber: true, biosVersion: true, cpuModel: true, cpuCores: true, memoryTotalMb: true, osCaption: true, osBuild: true, domain: true, disks: true, networks: true, software: true },
+      select: { collectedAt: true, manufacturer: true, model: true, serialNumber: true, biosVersion: true, cpuModel: true, cpuCores: true, memoryTotalMb: true, osCaption: true, osBuild: true, domain: true, disks: true, networks: true, software: true, softwareCount: true },
     });
     const software = sanitizeSoftware(r.software);
+    // 0.119: the Linux and macOS agents send how many they found before
+    // their 500-entry cap. The count is that total when it is at least the
+    // list; otherwise (and from every Windows agent) the list's length.
+    const softwareCount = software ? (int(r.softwareTotal, software.length, 1_000_000) ?? software.length) : undefined;
 
     const data = {
       manufacturer: str(r.manufacturer, 128),
@@ -279,7 +283,7 @@ export class EndpointInventoryService {
       gpus: this.sanitizeGpus(r.gpus),
       networks: this.sanitizeNetworks(r.networks),
 
-      ...(software ? { software: software as unknown as Prisma.InputJsonValue, softwareCount: software.length } : {}),
+      ...(software ? { software: software as unknown as Prisma.InputJsonValue, softwareCount } : {}),
       collectedAt: new Date(),
     };
     await this.upsert(endpointId, data);
@@ -301,7 +305,12 @@ export class EndpointInventoryService {
     });
     if (!prev?.collectedAt) return;
     try {
-      const changes = diffInventory(snap(prev as unknown as Record<string, unknown>, prev.software), snap(data, software ?? null));
+      // A list the cap cut short is not compared: the cap keeps the first 500
+      // by name, so one install early in the alphabet would push a program
+      // off the end and read as its removal.
+      const cut = (list: unknown, count: number | null | undefined) => Array.isArray(list) && count != null && count > list.length;
+      const compare = !cut(prev.software, prev.softwareCount) && !cut(software, softwareCount);
+      const changes = diffInventory(snap(prev as unknown as Record<string, unknown>, compare ? prev.software : null), snap(data, compare ? software ?? null : null));
       if (changes.length) {
         const ep = await this.prisma.endpoint.findUnique({ where: { id: endpointId }, select: { customerId: true } });
         await this.prisma.endpointChange.createMany({ data: changes.map((c) => ({ endpointId, customerId: ep?.customerId ?? null, ...c, subject: c.subject.slice(0, 200), before: c.before?.slice(0, 200) ?? null, after: c.after?.slice(0, 200) ?? null })) });

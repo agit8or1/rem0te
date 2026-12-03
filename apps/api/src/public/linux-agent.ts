@@ -35,13 +35,15 @@ import { assemblePosixAgent, POSIX_AGENT_HEREDOC, POSIX_COMMANDS, POSIX_HEARTBEA
  * the sanitisers, the config and secret checks, post(), the heartbeat body and
  * the command loop — live in posix-agent.ts and are shared with the macOS
  * agent; this file holds what is Linux about it (paths, /proc, os-release,
- * DMI, apt/dnf/zypper). The fragments are String.raw so shell backslashes
+ * DMI, apt/dnf/zypper, and from 0.119 the installed-package list from dpkg
+ * or rpm). The fragments are String.raw so shell backslashes
  * survive untouched, which is why the script never uses the `${…}`
  * parameter-expansion form: in a template literal that would be an
  * interpolation. `__AGENT_VERSION__` is the only substitution.
  *
  * Test overrides (REM0TE_AGENT_CONF, REM0TE_AGENT_SECRET_FILE,
- * REM0TE_RUSTDESK_CONFIG, REM0TE_OS_RELEASE, REM0TE_DMI_DIR, and TMPDIR) only
+ * REM0TE_RUSTDESK_CONFIG, REM0TE_OS_RELEASE, REM0TE_DMI_DIR, REM0TE_APT_STATES
+ * and TMPDIR) only
  * change where it reads from, so apps/api/scripts/e2e-linux-agent.mjs can run
  * the generated script unprivileged inside a temp directory.
  */
@@ -116,6 +118,8 @@ AGENT_PLATFORM=linux
 OS_LABEL=Linux
 OS_RELEASE=/etc/os-release
 DMI_DIR=/sys/class/dmi/id
+APT_STATES=/var/lib/apt/extended_states
+if [ -n "$REM0TE_APT_STATES" ]; then APT_STATES=$REM0TE_APT_STATES; fi
 if [ -n "$REM0TE_AGENT_CONF" ]; then CONF=$REM0TE_AGENT_CONF; fi
 if [ -n "$REM0TE_AGENT_SECRET_FILE" ]; then SECRET_FILE=$REM0TE_AGENT_SECRET_FILE; fi
 if [ -n "$REM0TE_RUSTDESK_CONFIG" ]; then RD_CONFIGS=$REM0TE_RUSTDESK_CONFIG; fi
@@ -241,7 +245,48 @@ inventory_json() {
   jstr biosVersion "$(dmi bios_version 128)"; jstr biosDate "$bios_date"
   jstr cpuModel "$(txt "$cpu_model" 128)"; jnum cpuCores "$cores"; jnum cpuThreads "$threads"; jnum cpuMhz "$mhz"
   jnum memoryTotalMb "$mem_total"; jnum memoryFreeMb "$mem_free"
-  printf ',"disks":[%s]}' "$(disks_json)"
+  printf ',"disks":[%s]' "$(disks_json)"
+  software_fields
+  printf '}'
+}
+
+# Installed software (0.119), asked of the package database, never changed.
+# dpkg: installed packages (status "i", held or not), leaving out those apt records as installed
+# automatically for another package (the extended_states file apt-mark reads;
+# unreadable means every package), with the maintainer as the publisher and
+# its e-mail address dropped. rpm: every package but the gpg-pubkey entries,
+# with the vendor. dpkg-query's fields are written with $d{...}: the agent's
+# text may not contain the parameter-expansion form (posix-agent.ts).
+software_list() {
+  if command -v dpkg-query >/dev/null 2>&1; then
+    d='$'
+    out=$(dpkg-query -W --showformat="$d{db:Status-Abbrev}\t$d{binary:Package}\t$d{Version}\t$d{Maintainer}\n" 2>/dev/null) || out=''
+    auto=''
+    [ -r "$APT_STATES" ] && auto=$APT_STATES
+    if [ -n "$out" ]; then
+      printf '%s\n' "$out" | awk -F '\t' -v auto="$auto" '
+        BEGIN {
+          if (auto != "") while ((getline l < auto) > 0) {
+            if (l ~ /^Package: /) { p = substr(l, 10); a = "" }
+            else if (l ~ /^Architecture: /) a = substr(l, 15)
+            else if (l ~ /^Auto-Installed: 1/) { au[p] = 1; if (a != "") au[p ":" a] = 1 }
+          }
+        }
+        # binary:Package carries ":arch" only for a Multi-Arch: same package,
+        # so both spellings of each automatic entry are recorded above.
+        $1 ~ /^.i/ && $2 != "" && !($2 in au) {
+          m = $4; sub(/[[:space:]]*<.*$/, "", m)
+          print $2 "\t" $3 "\t" m
+        }'
+      return 0
+    fi
+  fi
+  if command -v rpm >/dev/null 2>&1; then
+    out=$(rpm -qa --qf '%{NAME}\t%{VERSION}-%{RELEASE}\t%{VENDOR}\n' 2>/dev/null) || return 1
+    printf '%s\n' "$out" | awk -F '\t' 'NF >= 2 && $1 != "" && $1 != "gpg-pubkey" { v = $3; if (v == "(none)") v = ""; print $1 "\t" $2 "\t" v }'
+    return 0
+  fi
+  return 1
 }
 
 # Pending package updates, read from what the package manager already knows.

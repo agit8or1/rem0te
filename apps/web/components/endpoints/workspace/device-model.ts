@@ -106,9 +106,9 @@ export interface AgentType {
   explanation: string;
   /**
    * The read-only POSIX agent — Linux (0.32) or macOS (0.33): it reports
-   * heartbeat, inventory and pending updates and acts on nothing the server
-   * sends, so there is no software list, no event log and nothing to queue on
-   * the computer.
+   * heartbeat, inventory, pending updates and (0.119) installed software, and
+   * acts on nothing the server sends, so there is no event log, no uninstall
+   * and nothing to queue on the computer.
    */
   readOnlyOs?: 'Linux' | 'macOS';
 }
@@ -134,8 +134,8 @@ export function agentType(ep: Record<string, unknown>): AgentType {
       kind: 'standard',
       label: `Standard (${os})`,
       explanation: os === 'Linux'
-        ? 'Reports inventory and pending package updates (read-only). No software list or event logs, and it runs nothing the console sends.'
-        : 'Reports inventory and the updates macOS last found (read-only). No software list or event logs, and it runs nothing the console sends.',
+        ? 'Reports inventory, installed packages and pending package updates (read-only). No event logs, and it runs nothing the console sends.'
+        : 'Reports inventory, installed applications and the updates macOS last found (read-only). No event logs, and it runs nothing the console sends.',
       readOnlyOs: os,
     };
   }
@@ -166,7 +166,7 @@ export function agentType(ep: Record<string, unknown>): AgentType {
 }
 
 export const reportsInventory = (a: AgentType) => a.kind === 'signed' || a.kind === 'standard' || a.kind === 'unknown';
-/** Installed software and event logs: the Windows agents only. */
+/** Event logs, processes, services and network: the Windows agents only (installed software is every reporting agent's from 0.119). */
 export const reportsWindowsDetail = (a: AgentType) => reportsInventory(a) && !a.readOnlyOs;
 /** Something the console can queue on the computer (reinstall): not the read-only Linux or macOS agent. */
 export const acceptsQueuedWork = (a: AgentType) => reportsInventory(a) && !a.readOnlyOs;

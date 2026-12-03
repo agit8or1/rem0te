@@ -32,16 +32,27 @@ import { ManagedSoftware, RemoveProgramDialog, useEndpointSoftware, type Install
  * key is, so Uninstall appears exactly where the agent acts. An inventory
  * that predates that is one banner with Refresh inventory, not the same
  * reason on every row. RustDesk and Rem0te are never offered.
+ *
+ * 0.119: the read-only Linux and macOS agents send a list too (installed
+ * packages; applications in /Applications). Their tab is the list alone: no
+ * Managed software and no Uninstall, because those agents act on nothing.
+ * They send how many they found before the 500-entry cap, and the tab says
+ * when the list is the first 500 by name.
  */
-export function DeviceSoftwareTab({ endpointId }: { endpointId: string }) {
+export const SOFTWARE_SOURCE: Record<'Linux' | 'macOS', string> = {
+  Linux: 'From the package database: dpkg on Debian and Ubuntu, leaving out packages apt installed only as dependencies of others; rpm elsewhere.',
+  macOS: 'The applications in /Applications and the folders directly inside it. Apple\'s own apps in /System/Applications are not listed.',
+};
+
+export function DeviceSoftwareTab({ endpointId, readOnlyOs }: { endpointId: string; readOnlyOs?: 'Linux' | 'macOS' }) {
   const [filter, setFilter] = useState('');
   const [removing, setRemoving] = useState<InstalledProgram | null>(null);
   const { data, error } = useMonitoringView(endpointId);
-  const { data: sw } = useEndpointSoftware(endpointId);
+  const { data: sw } = useEndpointSoftware(endpointId, !readOnlyOs);
   if (error || !data) {
     return (
       <div className="space-y-4">
-        <ManagedSoftware endpointId={endpointId} />
+        {!readOnlyOs && <ManagedSoftware endpointId={endpointId} />}
         <p className="text-sm text-muted-foreground">{error ? apiError(error).message : 'Loading…'}</p>
       </div>
     );
@@ -52,12 +63,14 @@ export function DeviceSoftwareTab({ endpointId }: { endpointId: string }) {
   const changes = data.changes.filter((c) => c.category === 'software').slice(0, 10);
   // The server's view of the same list carries each program's key and how it would be removed.
   const programOf = (s: { name: string; version: string | null }) => sw?.installed.find((p) => p.name === s.name && p.version === s.version) ?? null;
-  const canRemove = !!sw && (sw.remove.possible || sw.uninstall.possible);
-  const stale = sw?.inventory?.needsRefresh ?? null;
+  const canRemove = !readOnlyOs && !!sw && (sw.remove.possible || sw.uninstall.possible);
+  const stale = readOnlyOs ? null : sw?.inventory?.needsRefresh ?? null;
+  const listed = data.software?.length ?? 0;
+  const cut = data.softwareCount != null && data.softwareCount > listed;
 
   return (
     <div className="space-y-4">
-      <ManagedSoftware endpointId={endpointId} />
+      {!readOnlyOs && <ManagedSoftware endpointId={endpointId} />}
       <Card data-testid="mon-software">
         <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0 pb-3">
           <div>
@@ -72,29 +85,33 @@ export function DeviceSoftwareTab({ endpointId }: { endpointId: string }) {
         </CardHeader>
         <CardContent className="text-sm space-y-2">
           {canRemove && stale && <RefreshInventoryBanner endpointId={endpointId} why={stale} />}
-          {!data.software && <p className="text-muted-foreground">Not reported yet. The agent sends it with its next full inventory (agents from 0.29).</p>}
+          {readOnlyOs && <p className="text-xs text-muted-foreground" data-testid="software-source">{SOFTWARE_SOURCE[readOnlyOs]}</p>}
+          {cut && <p className="text-xs text-muted-foreground" data-testid="software-cut">Showing the first {listed} by name of {data.softwareCount}: the agent sends at most {listed}.</p>}
+          {!data.software && <p className="text-muted-foreground">Not reported yet. The agent sends it with its next full inventory ({readOnlyOs ? `${readOnlyOs} agents from 0.119` : 'agents from 0.29'}).</p>}
           {data.software && (
             <div className="max-h-[32rem] overflow-auto rounded-md border">
               <table className="w-full text-left text-xs">
                 <thead className="sticky top-0 bg-card text-muted-foreground">
-                  <tr><th className="px-3 py-1.5 font-medium">Name</th><th className="px-3 font-medium">Version</th><th className="px-3 font-medium">Publisher</th><th className="px-3 font-medium">Installed</th><th className="px-3 font-medium" /></tr>
+                  <tr><th className="px-3 py-1.5 font-medium">Name</th><th className="px-3 font-medium">Version</th><th className="px-3 font-medium">Publisher</th><th className="px-3 font-medium">Installed</th>{!readOnlyOs && <th className="px-3 font-medium" />}</tr>
                 </thead>
                 <tbody>
                   {rows.map((s, i) => (
                     <tr key={`${s.name}-${i}`} className="border-t">
                       <td className="px-3 py-1">{s.name}</td><td className="px-3 font-mono">{s.version ?? ''}</td>
                       <td className="px-3">{s.publisher ?? ''}</td><td className="px-3 whitespace-nowrap">{s.installedOn ? new Date(s.installedOn).toLocaleDateString() : ''}</td>
-                      <td className="px-3 py-1 text-right whitespace-nowrap">
-                        <UninstallCell p={programOf(s)} canRemove={canRemove} bannered={!!stale} remove={sw?.remove.possible ?? false} uninstall={sw?.uninstall.possible ?? false} onClick={setRemoving} />
-                      </td>
+                      {!readOnlyOs && (
+                        <td className="px-3 py-1 text-right whitespace-nowrap">
+                          <UninstallCell p={programOf(s)} canRemove={canRemove} bannered={!!stale} remove={sw?.remove.possible ?? false} uninstall={sw?.uninstall.possible ?? false} onClick={setRemoving} />
+                        </td>
+                      )}
                     </tr>
                   ))}
-                  {rows.length === 0 && <tr><td colSpan={5} className="px-3 py-3 text-muted-foreground">Nothing matches “{filter}”.</td></tr>}
+                  {rows.length === 0 && <tr><td colSpan={readOnlyOs ? 4 : 5} className="px-3 py-3 text-muted-foreground">Nothing matches “{filter}”.</td></tr>}
                 </tbody>
               </table>
             </div>
           )}
-          {sw && !canRemove && sw.remove.reason && (
+          {!readOnlyOs && sw && !canRemove && sw.remove.reason && (
             <p className="mt-2 text-xs text-muted-foreground" data-not-possible="Uninstall">Uninstall is not possible: {sw.remove.reason}{sw.remove.fix ? ` ${sw.remove.fix}` : ''}</p>
           )}
         </CardContent>

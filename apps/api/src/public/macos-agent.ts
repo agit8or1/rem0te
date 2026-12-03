@@ -24,7 +24,8 @@ import { assemblePosixAgent, POSIX_AGENT_HEREDOC, POSIX_COMMANDS, POSIX_HEARTBEA
  *     marketing name and firmware from `system_profiler SPHardwareDataType`,
  *     bounded to SP_TIMEOUT seconds and on the 6-hour inventory pass only;
  *   - pending updates from what macOS itself last found — see updates_list —
- *     never from running `softwareupdate`.
+ *     never from running `softwareupdate`;
+ *   - installed applications (0.119) from the bundles in /Applications.
  *
  * Paths: everything under /Library/Rem0te (root:wheel 0755), never
  * /usr/local, which Homebrew makes writable by an admin user on Intel Macs —
@@ -32,7 +33,8 @@ import { assemblePosixAgent, POSIX_AGENT_HEREDOC, POSIX_COMMANDS, POSIX_HEARTBEA
  * account. PATH is fixed to the system directories for the same reason.
  *
  * Test overrides (REM0TE_AGENT_CONF, REM0TE_AGENT_SECRET_FILE,
- * REM0TE_RUSTDESK_CONFIG, REM0TE_RUSTDESK_APP, REM0TE_TEST_PATH and TMPDIR)
+ * REM0TE_RUSTDESK_CONFIG, REM0TE_RUSTDESK_APP, REM0TE_APPS_DIR, REM0TE_TEST_PATH
+ * and TMPDIR)
  * only change where it reads from and which commands it finds, so
  * apps/api/scripts/e2e-macos-agent.mjs can run the generated script
  * unprivileged, on Linux, against stubs of the macOS commands.
@@ -132,11 +134,13 @@ SECRET_FILE=/Library/Rem0te/agent.secret
 RD_CONFIG=''
 RD_APP=/Applications/RustDesk.app
 SU_DOMAIN=/Library/Preferences/com.apple.SoftwareUpdate
+APPS_DIR=/Applications
 # How old macOS's own last update check may be before the list is "unknown"
 # rather than presented as current: the Patches tab's stale threshold.
 SU_MAX_AGE_HOURS=36
 # system_profiler's ceiling, in seconds; it is usually done in one or two.
 SP_TIMEOUT=15
+if [ -n "$REM0TE_APPS_DIR" ]; then APPS_DIR=$REM0TE_APPS_DIR; fi
 if [ -n "$REM0TE_AGENT_CONF" ]; then CONF=$REM0TE_AGENT_CONF; fi
 if [ -n "$REM0TE_AGENT_SECRET_FILE" ]; then SECRET_FILE=$REM0TE_AGENT_SECRET_FILE; fi
 if [ -n "$REM0TE_RUSTDESK_CONFIG" ]; then RD_CONFIG=$REM0TE_RUSTDESK_CONFIG; fi
@@ -357,7 +361,40 @@ inventory_json() {
   jstr biosVersion "$(txt "$firmware" 128)"
   jstr cpuModel "$(txt "$cpu_model" 128)"; jnum cpuCores "$cores"; jnum cpuThreads "$threads"; jnum cpuMhz "$mhz"
   jnum memoryTotalMb "$mem_total"; jnum memoryFreeMb "$mem_free"
-  printf ',"disks":[%s]}' "$(disks_json)"
+  printf ',"disks":[%s]' "$(disks_json)"
+  software_fields
+  printf '}'
+}
+
+# Installed software (0.119): the application bundles in /Applications and
+# one folder below it (/Applications/Utilities, a vendor's folder), named as
+# Finder names them, with CFBundleShortVersionString (or CFBundleVersion)
+# from each bundle's Info.plist. A binary plist is converted to stdout, never
+# in place, as RustDesk's is. Apple's own apps live in /System/Applications
+# and are left out, as Windows leaves its components out of Programs and
+# Features. No publisher: a bundle does not name one.
+plist_string() { sed -n "/<key>$1<\/key>/{n;s/.*<string>\(.*\)<\/string>.*/\1/p;}" "$TMPD/app.plist" | head -n 1; }
+software_list() {
+  [ -d "$APPS_DIR" ] || return 1
+  for app in "$APPS_DIR"/*.app "$APPS_DIR"/*/*.app; do
+    [ -d "$app" ] || continue
+    [ -L "$app" ] && continue
+    name=$(printf '%s' "$app" | sed 's#.*/##; s#\.app$##')
+    ver=''
+    # The same variable and command as RustDesk's read (§32 allows no other plutil).
+    plist="$app/Contents/Info.plist"
+    if [ -f "$plist" ] && [ ! -L "$plist" ]; then
+      if [ "$(head -c 6 "$plist" 2>/dev/null)" = bplist ]; then
+        plutil -convert xml1 -o - "$plist" 2>/dev/null | head -c 262144 > "$TMPD/app.plist"
+      else
+        head -c 262144 "$plist" > "$TMPD/app.plist" 2>/dev/null
+      fi
+      ver=$(plist_string CFBundleShortVersionString)
+      [ -n "$ver" ] || ver=$(plist_string CFBundleVersion)
+    fi
+    printf '%s\t%s\t\n' "$name" "$ver"
+  done
+  return 0
 }
 
 # Pending updates: what macOS itself last found, never a check of our own.

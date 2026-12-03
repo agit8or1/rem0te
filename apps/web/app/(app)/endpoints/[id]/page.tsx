@@ -236,15 +236,17 @@ export default function EndpointDetailPage() {
   const sessions = (ep.supportSessions as SessionRow[] | undefined) ?? [];
   const showReview = canReview && !reviewError && !!review;
 
-  // Only tabs with something real behind them. Software and Event logs come
-  // from the Windows agents; the read-only Linux and macOS agents report
-  // inventory and pending updates (Overview, Patches).
+  // Only tabs with something real behind them. Event logs, processes,
+  // services and network come from the Windows agents; the read-only Linux
+  // and macOS agents report inventory, pending updates and (0.119) installed
+  // software (Overview, Software, Patches).
   const tabs: WorkspaceTab[] = [
     'overview',
     // Metric history (0.33): from the heartbeat, so any agent that reports — not RustDesk only.
     ...(canView && reportsInventory(agent) ? (['performance'] as const) : []),
     ...(canView ? (['monitoring'] as const) : []),
-    ...(canView && windowsDetail ? (['software', 'processes', 'services', 'network'] as const) : []),
+    ...(canView && (windowsDetail || (reportsInventory(agent) && !!agent.readOnlyOs)) ? (['software'] as const) : []),
+    ...(canView && windowsDetail ? (['processes', 'services', 'network'] as const) : []),
     ...(canView ? (['patches'] as const) : []),
     ...(canEventLogs && windowsDetail ? (['events'] as const) : []),
     ...(canView ? (['diagnostics', 'actions'] as const) : []),
@@ -409,7 +411,7 @@ export default function EndpointDetailPage() {
 
         {tabs.includes('software') && (
           <TabsContent value="software" className="mt-4">
-            {active === 'software' && <DeviceSoftwareTab endpointId={id} />}
+            {active === 'software' && <DeviceSoftwareTab endpointId={id} readOnlyOs={agent.readOnlyOs} />}
           </TabsContent>
         )}
 

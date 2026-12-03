@@ -15,7 +15,12 @@
  *   - it is read-only: a staged rotation, reinstall, client update or event
  *     log query is not acted on, and the console refuses to stage them;
  *   - "unknown" when there is no apt, dnf or zypper, and no re-asking every
- *     heartbeat after that; dnf and zypper output parsed from stubs.
+ *     heartbeat after that; dnf and zypper output parsed from stubs;
+ *   - installed software (0.119): this host's dpkg database against
+ *     `apt-mark showmanual`, then stubbed dpkg-query and rpm (automatic
+ *     dependencies left out, hostile names reduced, the 500 cap and its
+ *     count, no change history from a cut list, nothing sent without a
+ *     package database).
  *
  *   cd apps/api && npx nest build
  *   DATABASE_URL=postgresql://…/<name containing scratch or test> node scripts/e2e-linux-agent.mjs
@@ -111,7 +116,7 @@ const encryptPassword = (text) => {
 // ── The sandbox ─────────────────────────────────────────────────────────────
 // Tools the agent uses. A "minimal" PATH holds links to these only, so the
 // absence of a package manager is real rather than simulated by a flag.
-const TOOLS = ['sh', 'curl', 'sed', 'grep', 'awk', 'tr', 'cut', 'head', 'cat', 'wc', 'stat', 'id', 'mktemp', 'rm', 'sleep', 'date', 'uname', 'df', 'readlink', 'nproc', 'hostname'];
+const TOOLS = ['sh', 'curl', 'sed', 'grep', 'awk', 'tr', 'cut', 'head', 'cat', 'wc', 'stat', 'id', 'mktemp', 'rm', 'sleep', 'date', 'uname', 'df', 'readlink', 'nproc', 'hostname', 'sort'];
 const which = (t) => { try { return execFileSync('sh', ['-c', `command -v ${t}`], { encoding: 'utf8' }).trim(); } catch { return ''; } };
 const MARK_CMDS = ['rustdesk', 'systemctl', 'apt-get', 'reboot', 'shutdown', 'dpkg', 'yum', 'rpm-ostree', 'bash', 'python3', 'wget'];
 
@@ -273,6 +278,12 @@ async function all() {
   let c = await cmds(A.id);
   check(c.length === 2 && c.every((x) => x.status === 'SUCCEEDED'), 'INVENTORY_REFRESH and UPDATE_SCAN both SUCCEEDED', JSON.stringify(c.map((x) => [x.type, x.status, x.error])));
   check(aptN !== null && i?.pendingUpdateCount === Math.min(aptN, 100) && i.updatesCheckedAt, `pending updates from apt list --upgradable: ${i?.pendingUpdateCount} (apt says ${aptN})`);
+  // Installed software (0.119): this host's own dpkg database, against apt's own answer.
+  const manualN = (() => { try { return execFileSync('apt-mark', ['showmanual'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).split('\n').filter(Boolean).length; } catch { return null; } })();
+  const sw0 = Array.isArray(i?.software) ? i.software : [];
+  check(manualN !== null && Math.abs((i?.softwareCount ?? -99) - manualN) <= 2 && sw0.length === Math.min(i.softwareCount, 500) && sw0.every((x) => x.name && !/["\\]/.test(x.name)),
+    `installed software from dpkg, apt's automatic dependencies left out: ${i?.softwareCount} (apt-mark showmanual says ${manualN}), ${sw0.length} listed`);
+  check(sw0.every((x, k) => k === 0 || sw0[k - 1].name.localeCompare(x.name) <= 0) && sw0.every((x) => !/</.test(x.publisher ?? '')), 'sorted by name, and no maintainer e-mail address kept', JSON.stringify(sw0.slice(0, 3)));
   check(!markers(sbA) && tmpEmpty(sbA), 'nothing on the marker list ran, and the agent cleaned its temp directory', markers(sbA));
   const sec = sbA.file('secret');
   check(!run.out.includes(A.secret) && !/agentSecret/.test(run.out), 'the secret never appears in the agent\'s output');
@@ -285,7 +296,12 @@ async function all() {
   stub(sbA, 'hostname', `printf 'evil&calc"x\\\\y\\n.example.com'`);
   stub(sbA, 'who', `printf 'bob;rm\\tpts/0\\nalice    pts/1\\n"x\\\\    tty1\\nalice  pts/2\\n'`);
   stub(sbA, 'df', `case "$*" in *T*) printf 'Filesystem Type 1024-blocks Used Available Capacity Mounted on\\n/dev/sda1 ext4 1000 400 600 40%% /\\n/dev/sdb1 xfs 2000000 1 1999999 1%% /mnt/da"ta\\\\ with spaces and more\\ntmpfs tmpfs 10 0 10 0%% /run\\n';; *) printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\\n/dev/sda1 1000 400 600 40%% /\\n';; esac`, 'min');
-  stub(sbA, 'dpkg-query', `printf 'rustdesk\\t1.4.2\\n'`, 'min');
+  // dpkg-query: RustDesk's version when asked for it; the installed list when
+  // asked with a format. An automatic dependency (apt's extended_states), a
+  // removed package with its configuration left ("rc"), a held one ("hi"), a
+  // Multi-Arch: same package and a hostile name.
+  stub(sbA, 'dpkg-query', `case "$*" in *showformat*) printf 'ii \\tnginx\\t1.24.0-2ubuntu7\\tUbuntu Developers <ubuntu-devel@lists.ubuntu.com>\\nii \\tlibnginx-mod\\t1.24.0\\tUbuntu Developers <x@y>\\nrc \\toldpkg\\t1.0\\tSomeone\\nhi \\tpostgresql-16\\t16.4-1\\tDebian PostgreSQL Maintainers <a@b>\\nii \\tlibc6:amd64\\t2.39-0ubuntu8\\tUbuntu Developers <c@d>\\nii \\tlibssl3:amd64\\t3.0.13\\tUbuntu Developers <e@f>\\nii \\tev"il\\\\pkg$(touch ${pwn})\\t1.0\\tMal "Q" <m@m>\\n';; *) printf 'rustdesk\\t1.4.2\\n';; esac`, 'min');
+  fs.writeFileSync(sbA.file('extended_states'), 'Package: libnginx-mod\nArchitecture: amd64\nAuto-Installed: 1\n\nPackage: libssl3\nArchitecture: amd64\nAuto-Installed: 1\n\nPackage: nginx\nArchitecture: amd64\nAuto-Installed: 0\n');
   stub(sbA, 'dpkg', 'exit 0', 'min');
   stub(sbA, 'apt', `printf 'Listing...\\nopenssl/noble-updates,noble-security 3.0.13-0ubuntu3.5 amd64 [upgradable from: 3.0.13-0ubuntu3.4]\\ncurl/noble-updates 8.5.0-2ubuntu10.6 amd64 [upgradable from: 8.5.0-2ubuntu10.5]\\nev"il\\\\pkg$(touch ${pwn})/noble 1.0 all [upgradable from: 0.9]\\n'`, 'min');
   fs.writeFileSync(sbA.file('dmi/sys_vendor'), 'Acme "Quoted" \\ Vendor\x07\n');
@@ -297,7 +313,7 @@ async function all() {
   fs.rmSync(sbA.file('bin/dpkg'));
   r = await req('POST', `/endpoints/${A.id}/inventory/refresh`, { s: S.owen });
   check(r.status === 200 || r.status === 201, 'the owner asks for a refresh', msg(r));
-  run = await runAgent(agentPath, sbA, { mode: 'minimal', env: { REM0TE_OS_RELEASE: sbA.file('os-release'), REM0TE_DMI_DIR: sbA.file('dmi') } });
+  run = await runAgent(agentPath, sbA, { mode: 'minimal', env: { REM0TE_OS_RELEASE: sbA.file('os-release'), REM0TE_DMI_DIR: sbA.file('dmi'), REM0TE_APT_STATES: sbA.file('extended_states') } });
   check(run.code === 0 && /2 command\(s\) answered/.test(run.out), 'the run is accepted (every field within the heartbeat limits)', run.out);
   e = await ep(A.id); i = await inv(A.id);
   check(!fs.existsSync(pwn), 'no $( ) or backtick in os-release or a package name was evaluated');
@@ -311,6 +327,12 @@ async function all() {
   check(i.pendingUpdateCount === 3 && pend[0].title === 'openssl 3.0.13-0ubuntu3.5 (installed 3.0.13-0ubuntu3.4)' && pend[0].severity === 'Security' && !pend[1].severity, 'apt list parsed: title with both versions, Security from a -security pocket', JSON.stringify(pend));
   check(!/["\\]/.test(pend[2].title) && !CONTROL.test(pend[2].title), `a hostile package name arrives as inert text: "${pend[2]?.title}"`);
   check(e.rustdeskNode.version === '1.4.2', 'RustDesk version from the package database (dpkg-query)', e.rustdeskNode.version);
+  const swA = (i.software ?? []).map((x) => `${x.name}|${x.version ?? ''}|${x.publisher ?? ''}`);
+  check(i.softwareCount === 4 && swA.length === 4 && swA.includes('nginx|1.24.0-2ubuntu7|Ubuntu Developers') && swA.includes('postgresql-16|16.4-1|Debian PostgreSQL Maintainers') && swA.includes('libc6:amd64|2.39-0ubuntu8|Ubuntu Developers'),
+    'dpkg: installed and held packages listed, the maintainer without the e-mail address', JSON.stringify(swA));
+  check(!swA.some((x) => /^(libnginx-mod|libssl3|oldpkg)/.test(x)), 'apt\'s automatic dependencies (with and without an architecture) and a removed package are left out', JSON.stringify(swA));
+  const evil = swA.find((x) => x.startsWith('ev'));
+  check(!!evil && !/["\\]/.test(evil) && !CONTROL.test(evil), `a hostile package name arrives as inert text: "${evil}"`);
   check(!markers(sbA), 'nothing on the marker list ran', markers(sbA));
 
   section('The server reduces device strings too, for a caller holding the secret but not using the agent');
@@ -427,6 +449,7 @@ async function all() {
   const upd = cc.find((x) => x.type === 'UPDATE_SCAN');
   check(upd?.status === 'FAILED' && /unknown: none of apt, dnf or zypper/.test(upd.error ?? ''), 'no package manager: the scan is reported failed, with "unknown" as the reason', JSON.stringify([upd?.status, upd?.error]));
   check(i?.pendingUpdateCount == null && i?.updatesCheckedAt == null && i?.collectedAt, 'nothing claims "0 pending": the count stays unknown, and the rest of the inventory landed');
+  check(i?.software == null && i?.softwareCount == null, 'no package database (rpm answers with an error): no software list, never "nothing installed"', JSON.stringify([i?.software, i?.softwareCount]));
   run = await runAgent(agentPath, sbC, { mode: 'minimal' });
   cc = await cmds(C.id);
   check(cc.filter((x) => x.type === 'UPDATE_SCAN').length === 1 && /0 command\(s\)/.test(run.out), 'the next heartbeat does not ask again (no failed row every three minutes)', JSON.stringify(cc.map((x) => [x.type, x.status])));
@@ -449,6 +472,29 @@ async function all() {
   await runAgent(agentPath, sbC, { mode: 'minimal' });
   i = await inv(C.id);
   check(i.pendingUpdateCount === 2 && i.pendingUpdates[0].title === 'vim 9.1-1.1 (installed 9.0-1.1)' && i.rebootRequired === true, 'zypper --no-refresh list-updates parsed, and zypper needs-rebooting (102) reads as restart pending', JSON.stringify([i.pendingUpdates, i.rebootRequired]));
+
+  section('Installed software from rpm: the vendor, gpg-pubkey left out, the 500 cap counted, a cut list not diffed');
+  // bin/rpm is the sandbox's "rustdesk is not installed" stub; this one also lists.
+  const rpmList = (n, extra = '') => `${extra}gpg-pubkey\\t5a6340b3-6229229e\\t(none)\\n${Array.from({ length: n }, (_, k) => `pkg-${String(k).padStart(4, '0')}\\t1.${k}-1.el9\\tRed Hat, Inc.\\n`).join('')}`;
+  const rpmStub = (list) => { fs.rmSync(sbC.file('bin/rpm')); fs.writeFileSync(sbC.file('bin/rpm'), `#!/bin/sh\ncase "$*" in *-qa*) printf '${list}';; *) echo "package rustdesk is not installed"; exit 1;; esac\n`, { mode: 0o755 }); };
+  rpmStub(rpmList(3, 'zlib\\t1.2.13-1\\t(none)\\n'));
+  await req('POST', `/endpoints/${C.id}/inventory/refresh`, { s: S.owen });
+  await runAgent(agentPath, sbC, { mode: 'minimal' });
+  i = await inv(C.id);
+  check(i.softwareCount === 4 && i.software.length === 4 && i.software[0].name === 'pkg-0000' && i.software[0].publisher === 'Red Hat, Inc.' && i.software.at(-1).name === 'zlib' && i.software.at(-1).publisher == null && !i.software.some((x) => x.name === 'gpg-pubkey'),
+    'rpm -qa: name, version-release and vendor; "(none)" is no vendor; gpg-pubkey left out', JSON.stringify(i.software));
+  rpmStub(rpmList(600));
+  await req('POST', `/endpoints/${C.id}/inventory/refresh`, { s: S.owen });
+  await runAgent(agentPath, sbC, { mode: 'minimal' });
+  i = await inv(C.id);
+  check(i.softwareCount === 600 && i.software.length === 500 && i.software.at(-1).name === 'pkg-0499', `600 packages: the first 500 by name are listed and the count says 600 (${i.software.length}, ${i.softwareCount})`);
+  const before = await prisma.endpointChange.count({ where: { endpointId: C.id, category: 'software' } });
+  rpmStub(rpmList(600, 'aaa-new\\t1-1\\tRed Hat, Inc.\\n'));
+  await req('POST', `/endpoints/${C.id}/inventory/refresh`, { s: S.owen });
+  await runAgent(agentPath, sbC, { mode: 'minimal' });
+  i = await inv(C.id);
+  const after = await prisma.endpointChange.count({ where: { endpointId: C.id, category: 'software' } });
+  check(i.softwareCount === 601 && i.software[0].name === 'aaa-new' && after === before, `a cut list is not compared: installing one package early in the alphabet records no change (${before} -> ${after}), and nothing reads as removed`);
   check(!markers(sbC) && !markers(sbB), 'no marker ran on the other two computers either');
 }
 

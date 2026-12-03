@@ -5,6 +5,80 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.119.0] — 2026-12-03 · *Census*
+
+Installed software from the Linux and macOS agents (`dm.inventory`, now
+complete on every platform). A Linux server or a Mac had no *Software* tab:
+the read-only agents reported hardware, OS, disks and pending updates, but
+not what was installed. So "which machines run nginx?" or "which version of
+Chrome is on the Macs?" had no answer in Rem0te for anything but Windows.
+
+### Added
+
+- **Linux** (`linux-agent.ts`, `software_list`): the installed packages,
+  from the package database, on the 6-hour inventory pass.
+  - **dpkg** (Debian, Ubuntu): installed packages, held or not. Packages apt
+    marks as automatic dependencies are left out, read from
+    `/var/lib/apt/extended_states`, the file `apt-mark showmanual` uses (every
+    package when it is unreadable). The publisher is the maintainer, without
+    the e-mail address.
+  - **rpm** (RHEL, Fedora, SUSE): every package except the `gpg-pubkey`
+    entries. The publisher is the vendor.
+
+  It only runs `dpkg-query -W` and `rpm -qa`. With neither, the agent sends
+  no list, so the tab says *not reported*, never "nothing installed".
+- **macOS** (`macos-agent.ts`): the application bundles in `/Applications`
+  and the folders directly inside it.
+  - Each app is named as Finder names it, with the version from its
+    `Info.plist` (`CFBundleShortVersionString`, else `CFBundleVersion`).
+  - A binary plist goes through the same `plutil -convert xml1 -o -` as
+    RustDesk's. Symbolic links are skipped.
+  - `/System/Applications` (Apple's own apps) is not listed, as Windows
+    leaves its components out of Programs and Features.
+  - Bundles name no publisher, so none is shown.
+- **One shared emitter** (`posix-agent.ts` `software_fields`): sorts by name,
+  reduces every field as `txt` does, and keeps the first 500 (what the server
+  keeps). It also sends `softwareTotal`, the count before the cap.
+- **The server** records that total as the software count when it is at
+  least the list's length. It does not compare a list the cap cut short for
+  change history: the cap keeps the first 500 by name, so one install early
+  in the alphabet would push a package off the end and read as its removal.
+  Windows is unchanged.
+- **The Software tab** now opens for the read-only agents. It shows the list
+  alone, with where it came from and *Showing the first 500 by name of N*
+  when cut. There is no Managed software and no Uninstall: those agents act
+  on nothing. The Agent card's explanation no longer says "No software list".
+- `docs/inventory.md`, the in-app help, CLAUDE.md §113 and security
+  invariant §113 (the commands each list may run, the one emitter, the
+  server's count and diff rule, no uninstall in the tab).
+- `e2e-linux-agent.mjs` (95 checks) checks this host's real dpkg database
+  against `apt-mark showmanual`, then stubbed dpkg-query and rpm. The stubs
+  cover:
+  - automatic dependencies, with and without an architecture;
+  - a removed package and a held one;
+  - a hostile name;
+  - 600 packages cut to 500, and no change history from a cut list;
+  - no list without a package database.
+- `e2e-macos-agent.mjs` (115 checks) adds a fixture `/Applications`: XML and
+  binary plists, `CFBundleVersion` only, no `Info.plist`, a symbolic link, a
+  file named `.app`, a hostile name, an empty vendor folder, and the same
+  result under `bash --posix` (and zsh's sh emulation where installed).
+
+### Deploy
+
+No migration, and no signed agent change. Deploy the portal. Linux and Mac
+computers pick up the new agent only when their installer is re-run (they are
+never asked to update, `dm.agent-update`). Until then they keep reporting
+without a list, and their Software tab says *not reported*.
+
+### Not proven
+
+None of it has run on a real Linux server under systemd or on a Mac: the
+Linux list was read from this host's dpkg database as an unprivileged user,
+and the macOS list from fixture bundles on Linux.
+
+Roadmap: `dm.inventory` (linux and macos complete, installed software)
+
 ## [0.118.0] — 2026-12-03 · *Footnote*
 
 KB and CVE references (`pm.lifecycle`, now complete). When Patch Tuesday
