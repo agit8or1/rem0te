@@ -1516,6 +1516,161 @@
         "scripts/unit-roadmap-reconcile.mjs"
       ],
       "note": "Runs in the required check job; reconciled the push that merged it (#234) on main."
+    },
+    {
+      "id": "sec.center-design",
+      "area": "security",
+      "title": "Security & Compliance Center: audit, capability matrix and design",
+      "docs": "docs/security-center-design.md",
+      "release": "0.119.3",
+      "implementation": "complete",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Design only (directive of 2026-12-03, §23): audit of what exists, OS capability matrix, control framework, phased plan S0–S7 and owner decisions D1–D7. Nothing runs differently."
+    },
+    {
+      "id": "sec.assessment-windows",
+      "area": "security",
+      "title": "Windows security collectors and stored findings with evidence and freshness",
+      "docs": "docs/security-center-design.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Phase S1. Extends the read-only palette (§86) to UAC, SMBv1, NTLM, RDP, LSASS, Credential Guard, PowerShell logging, Defender preferences, listeners, certificates; stores findings. Supersedes the reads in mon.posture. Owner decision D1 (2026-12-03): daily schedule agreed."
+    },
+    {
+      "id": "sec.assessment-posix",
+      "area": "security",
+      "title": "macOS and Linux security reads within the read-only agents",
+      "docs": "docs/security-center-design.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Phase S1b: FileVault/LUKS, firewall, admin group, XProtect; must stay inside §24 and §32."
+    },
+    {
+      "id": "sec.exceptions",
+      "area": "security",
+      "title": "Finding exceptions and risk acceptance with expiry",
+      "docs": "docs/security-center-design.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Generalises host-security acceptance (§84 acceptance.ts) to device findings."
+    },
+    {
+      "id": "sec.scores",
+      "area": "security",
+      "title": "Security Posture and Endpoint Health scores with coverage, freshness and confidence",
+      "docs": "docs/security-center-design.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Phase S2: two independent 0–100 scores, critical failure caps, no score under 50% coverage, daily history."
+    },
+    {
+      "id": "sec.vulnerabilities",
+      "area": "security",
+      "title": "Vulnerability management: CVE, CVSS, CISA KEV and EPSS",
+      "docs": "docs/security-center-design.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Phase S3, starting from the CVE ids Windows Update attaches (§112). Owner decision D2 (2026-12-03): feeds off until a Platform Admin enables them."
+    },
+    {
+      "id": "sec.policy-engine",
+      "area": "security",
+      "title": "Security policy engine in audit mode: revisions, assignment, precedence, conflicts",
+      "docs": "docs/security-center-design.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Phase S4: reuses group-policy/precedence.ts widened with OS and device type; effective-policy preview; drift; management authority detection; templates."
+    },
+    {
+      "id": "in.security-api",
+      "area": "integrations",
+      "title": "Security PSA API, OpenAPI, cursor sync and signed webhooks",
+      "docs": "docs/security-center-design.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Phase S5: pub/v1/security with security:read, per-key throttling, generic webhooks on the AlertEventsService pipeline."
+    },
+    {
+      "id": "cs.security",
+      "area": "clientst0r-integration",
+      "title": "Clientst0r security findings and scores",
+      "docs": "docs/security-center-design.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "blockedBy": "A contract revision proposed in INTEGRATION_COORDINATION.md and agreed by Clientst0r."
+    },
+    {
+      "id": "ux.security-center",
+      "area": "console",
+      "title": "Security & Compliance Center pages and the device Security tab",
+      "docs": "docs/security-center-design.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Phase S2: customer, site, device and finding drill-down under /security/compliance; /security stays the portal posture page."
+    },
+    {
+      "id": "sec.reports",
+      "area": "security",
+      "title": "Security reports: PDF, branding and scheduled delivery",
+      "docs": "docs/security-center-design.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Phases S2 to S5; JSON and CSV first through the report kit."
+    },
+    {
+      "id": "sec.enforcement",
+      "area": "security",
+      "title": "Security setting enforcement on Windows, one control family at a time",
+      "docs": "docs/security-center-design.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "scope": "future",
+      "scopeReason": "Owner decision D3: each family adds closed actions to the §14 catalog and is a signed agent release; not started until agreed."
+    },
+    {
+      "id": "sec.local-admin-passwords",
+      "area": "security",
+      "title": "Local administrator password rotation, escrow and just-in-time elevation",
+      "docs": "docs/security-center-design.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "scope": "future",
+      "scopeReason": "Owner decision D4: a new class of recoverable secret; design in docs/security-center-design.md §3.8 awaits agreement."
+    },
+    {
+      "id": "sec.posix-enforcement",
+      "area": "security",
+      "title": "Security setting changes on macOS and Linux",
+      "docs": "docs/security-center-design.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "scope": "future",
+      "scopeReason": "Owner decision D5: reverses the read-only agents of §24 and §32."
+    },
+    {
+      "id": "sec.ai-analysis",
+      "area": "security",
+      "title": "Optional AI analysis of security findings",
+      "docs": "docs/security-center-design.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "scope": "future",
+      "scopeReason": "Phase S7, after findings and scores exist; off by default."
     }
   ]
 }

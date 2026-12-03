@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.119.2",
+  "version": "0.119.3",
   "asOf": "2026-12-03",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 86,
-    "development": 96,
-    "testing": 75,
-    "readiness": 49
+    "items": 97,
+    "development": 86,
+    "testing": 66,
+    "readiness": 44
   },
-  "tracked": 95,
-  "futureItems": 9,
-  "grades": 100,
+  "tracked": 110,
+  "futureItems": 13,
+  "grades": 111,
   "levels": {
     "implementation": {
-      "complete": 94,
+      "complete": 95,
       "substantial": 4,
       "partial": 0,
       "early": 0,
-      "not_started": 2
+      "not_started": 12
     },
     "testing": {
       "validated": 51,
       "automated": 46,
-      "none": 3
+      "none": 14
     },
     "readiness": {
       "production": 44,
       "lab": 7,
-      "none": 49
+      "none": 60
     }
   },
   "builtUntested": [
@@ -79,7 +79,8 @@
     "ux.p1-14",
     "monitoring.quality-rule-expiry-test-race",
     "ux.p1-17",
-    "ux.p1-18"
+    "ux.p1-18",
+    "sec.center-design"
   ],
   "incomplete": [
     "cs.ticket-analysis",
@@ -87,7 +88,17 @@
     "ux.p1-12",
     "ux.large-fleet-aggregates",
     "ux.p1-17",
-    "ux.p1-18"
+    "ux.p1-18",
+    "sec.assessment-windows",
+    "sec.assessment-posix",
+    "sec.exceptions",
+    "sec.scores",
+    "sec.vulnerabilities",
+    "sec.policy-engine",
+    "in.security-api",
+    "cs.security",
+    "ux.security-center",
+    "sec.reports"
   ],
   "future": [
     {
@@ -173,6 +184,22 @@
     {
       "id": "ux.p2",
       "reason": "The UX directive's P2 tier, after P1."
+    },
+    {
+      "id": "sec.enforcement",
+      "reason": "Owner decision D3: each family adds closed actions to the §14 catalog and is a signed agent release; not started until agreed."
+    },
+    {
+      "id": "sec.local-admin-passwords",
+      "reason": "Owner decision D4: a new class of recoverable secret; design in docs/security-center-design.md §3.8 awaits agreement."
+    },
+    {
+      "id": "sec.posix-enforcement",
+      "reason": "Owner decision D5: reverses the read-only agents of §24 and §32."
+    },
+    {
+      "id": "sec.ai-analysis",
+      "reason": "Phase S7, after findings and scores exist; off by default."
     }
   ],
   "platforms": [
@@ -253,34 +280,34 @@
     {
       "id": "security",
       "title": "Security",
-      "items": 7,
-      "development": 100,
-      "testing": 85,
-      "readiness": 71
+      "items": 15,
+      "development": 53,
+      "testing": 40,
+      "readiness": 33
     },
     {
       "id": "integrations",
       "title": "Integrations",
-      "items": 4,
-      "development": 100,
-      "testing": 50,
+      "items": 5,
+      "development": 80,
+      "testing": 40,
       "readiness": 0
     },
     {
       "id": "clientst0r-integration",
       "title": "Clientst0r integration",
-      "items": 4,
-      "development": 87,
-      "testing": 62,
-      "readiness": 25
+      "items": 5,
+      "development": 70,
+      "testing": 50,
+      "readiness": 20
     },
     {
       "id": "console",
       "title": "Console and UX",
-      "items": 30,
-      "development": 91,
-      "testing": 83,
-      "readiness": 76
+      "items": 31,
+      "development": 88,
+      "testing": 80,
+      "readiness": 74
     }
   ],
   "items": [
@@ -1016,6 +1043,114 @@
       "development": 100,
       "testing": 100,
       "readiness": 100
+    },
+    {
+      "id": "sec.center-design",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sec.assessment-windows",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sec.assessment-posix",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sec.exceptions",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sec.scores",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sec.vulnerabilities",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sec.policy-engine",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "in.security-api",
+      "area": "integrations",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "cs.security",
+      "area": "clientst0r-integration",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "ux.security-center",
+      "area": "console",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sec.reports",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sec.enforcement",
+      "area": "security",
+      "scope": "future"
+    },
+    {
+      "id": "sec.local-admin-passwords",
+      "area": "security",
+      "scope": "future"
+    },
+    {
+      "id": "sec.posix-enforcement",
+      "area": "security",
+      "scope": "future"
+    },
+    {
+      "id": "sec.ai-analysis",
+      "area": "security",
+      "scope": "future"
     }
   ]
 }

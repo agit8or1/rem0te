@@ -4,33 +4,33 @@
 export const DEV_INDICATORS = [["development","Development completion"],["testing","Testing and validation"],["readiness","Production readiness"]] as const;
 export type DevIndicator = (typeof DEV_INDICATORS)[number][0];
 export const DEV_STATUS = {
-  "version": "0.119.2",
+  "version": "0.119.3",
   "asOf": "2026-12-03",
   "overall": {
-    "items": 86,
-    "development": 96,
-    "testing": 75,
-    "readiness": 49
+    "items": 97,
+    "development": 86,
+    "testing": 66,
+    "readiness": 44
   },
-  "futureItems": 9,
-  "grades": 100,
+  "futureItems": 13,
+  "grades": 111,
   "levels": {
     "implementation": {
-      "complete": 94,
+      "complete": 95,
       "substantial": 4,
       "partial": 0,
       "early": 0,
-      "not_started": 2
+      "not_started": 12
     },
     "testing": {
       "validated": 51,
       "automated": 46,
-      "none": 3
+      "none": 14
     },
     "readiness": {
       "production": 44,
       "lab": 7,
-      "none": 49
+      "none": 60
     }
   },
   "platforms": [
@@ -111,34 +111,34 @@ export const DEV_STATUS = {
     {
       "id": "security",
       "title": "Security",
-      "items": 7,
-      "development": 100,
-      "testing": 85,
-      "readiness": 71
+      "items": 15,
+      "development": 53,
+      "testing": 40,
+      "readiness": 33
     },
     {
       "id": "integrations",
       "title": "Integrations",
-      "items": 4,
-      "development": 100,
-      "testing": 50,
+      "items": 5,
+      "development": 80,
+      "testing": 40,
       "readiness": 0
     },
     {
       "id": "clientst0r-integration",
       "title": "Clientst0r integration",
-      "items": 4,
-      "development": 87,
-      "testing": 62,
-      "readiness": 25
+      "items": 5,
+      "development": 70,
+      "testing": 50,
+      "readiness": 20
     },
     {
       "id": "console",
       "title": "Console and UX",
-      "items": 30,
-      "development": 91,
-      "testing": 83,
-      "readiness": 76
+      "items": 31,
+      "development": 88,
+      "testing": 80,
+      "readiness": 74
     }
   ]
 } as const;

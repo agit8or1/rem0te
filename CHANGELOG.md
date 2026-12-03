@@ -5,6 +5,50 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.119.3] — 2026-12-03 · *Census*
+
+The Endpoint Security & Compliance Center, audited and designed. The owner's
+directive of 2026-12-03 asks for a policy engine, firewall, application, USB
+and local-administrator control, OS hardening, two scores, vulnerability
+management, a PSA API and more. Its §23 says to audit the code base and
+design before building anything, and this release is only that. Nothing runs
+differently on the server or on any device.
+
+### Added
+
+- `docs/security-center-design.md` (maintainer material, not in the in-app
+  docs). It holds:
+  - what exists and what is reused: the precedence resolver
+    (`group-policy/precedence.ts`), the server's own findings, score and
+    accepted risks (§84), the read-only palette (§86), the approval signer,
+    the signed alert-event pipeline and the credential reveal flow;
+  - what does not exist: no device findings or scores, no score history, no
+    vulnerability feed, no OpenAPI for the public API, no generic signed
+    webhooks, no PDF reports, and no code that changes a security setting on
+    any OS;
+  - the OS capability matrix, today and planned;
+  - the control framework, the scores (unknown and stale are never passing;
+    no score under 50 % coverage; a critical failure caps it), audit-mode
+    policies, coexistence with other management tools, enforcement through
+    signed agent actions that capture, apply, verify and restore,
+    local administrator passwords, vulnerabilities, the PSA API and
+    webhooks, permissions and the console;
+  - phases S1 to S7, where S1 to S5 never change a device;
+  - seven decisions for the owner (D1 to D7), each of which changes a
+    standing rule in CLAUDE.md: scheduled security reads, vulnerability
+    feeds, enforcement per control family, password escrow, changes on macOS
+    and Linux, site-level permissions, and licensed benchmark content.
+- The owner's first answers, recorded in the page: D1, daily read-only
+  security checks; D2, vulnerability feeds off until a Platform Admin enables
+  them; D3, the first enforcement area chosen later.
+- Fifteen roadmap items for the work. The design is complete; nine items are
+  not started, one of them blocked on a Clientst0r contract revision; enforcement, passwords, macOS and Linux changes and AI analysis
+  are future scope until the owner decides.
+
+Docs and roadmap only.
+
+Roadmap: `sec.center-design` (new, complete), `sec.assessment-windows` (new, planned), `sec.assessment-posix` (new, planned), `sec.exceptions` (new, planned), `sec.scores` (new, planned), `sec.vulnerabilities` (new, planned), `sec.policy-engine` (new, planned), `in.security-api` (new, planned), `cs.security` (new, planned), `ux.security-center` (new, planned), `sec.reports` (new, planned), `sec.enforcement` (new, future), `sec.local-admin-passwords` (new, future), `sec.posix-enforcement` (new, future), `sec.ai-analysis` (new, future)
+
 ## [0.119.2] — 2026-12-03 · *Census*
 
 The in-app guide images (`ux.p1-18`): the 71 numbered-callout screenshots in
