@@ -2794,6 +2794,26 @@ Unit: `unit-patch-references.mjs` (in CI). Behavioural:
 `TestScanKeepsOnlyWellFormedCVEs`. **No real Windows Update scan has
 reported a CVE yet.**
 
+§113 (0.119) is installed software from the Linux and macOS agents
+(`docs/inventory.md`). They stay read-only (§24, §32).
+
+- **Linux.** `software_list` asks only `dpkg-query -W` (leaving out what
+  apt's `extended_states` marks automatic) and `rpm -qa`.
+- **macOS.** It reads only the bundles under `APPS_DIR` and one folder
+  below, skips symbolic links, and converts a binary `Info.plist` only
+  through §32's one `plutil -convert xml1 -o - "$plist"`.
+- **One emitter.** `software_fields` in `posix-agent.ts` reduces every field
+  as `txt` does, caps at the server's 500 (`LIMITS.software`) and counts
+  before the cap (`softwareTotal`). A platform that cannot list sends
+  nothing, never an empty list.
+- **The server** takes the total as `softwareCount` only when it is at least
+  the list's length, and never diffs a cut list for change history.
+- **The Software tab** shows a read-only agent's list with no Managed
+  software and no Uninstall.
+
+Behavioural: `e2e-linux-agent.mjs` and `e2e-macos-agent.mjs` (both in
+`run-e2e.sh`). **Never run on a real server under systemd or on a Mac.**
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
 
 ## Docs

@@ -23,7 +23,10 @@
  *     softwareupdate: "unknown" when there was none or it is stale, and no
  *     re-asking every heartbeat after that;
  *   - system_profiler is bounded: a hung one costs SP_TIMEOUT seconds, not the
- *     run.
+ *     run;
+ *   - installed applications (0.119) from the bundles in /Applications and
+ *     one folder below it, with a binary Info.plist converted to stdout, and
+ *     no list at all where there is no /Applications.
  *
  *   cd apps/api && npx nest build
  *   DATABASE_URL=postgresql://…/<name containing scratch or test> node scripts/e2e-macos-agent.mjs
@@ -123,7 +126,7 @@ const plistDate = (msAgo) => new Date(Date.now() - msAgo).toISOString().replace(
 // ── The sandbox ─────────────────────────────────────────────────────────────
 // Real POSIX tools the agent shares with Linux, linked into min/. Everything
 // macOS-specific is a stub in bin/, which comes first.
-const TOOLS = ['sh', 'curl', 'sed', 'grep', 'awk', 'tr', 'cut', 'head', 'cat', 'wc', 'stat', 'id', 'mktemp', 'rm', 'sleep', 'date', 'readlink'];
+const TOOLS = ['sh', 'curl', 'sed', 'grep', 'awk', 'tr', 'cut', 'head', 'cat', 'wc', 'stat', 'id', 'mktemp', 'rm', 'sleep', 'date', 'readlink', 'sort'];
 const which = (t) => { try { return execFileSync('sh', ['-c', `command -v ${t}`], { encoding: 'utf8' }).trim(); } catch { return ''; } };
 // Commands that change a Mac's state. If the agent ever runs one, it is caught
 // writing to markers.log.
@@ -356,6 +359,7 @@ async function all() {
   check(i.pendingUpdateCount === 2 && i.pendingUpdates[0].title === 'macOS Sonoma 14.6' && i.pendingUpdates[1].title === 'Safari 17.6' && i.rebootRequired == null && i.updatesCheckedAt,
     `pending updates from macOS's last check (defaults read): ${JSON.stringify(i.pendingUpdates?.map((u) => u.title))}; restart pending stays unknown`);
   check(fs.readFileSync(sbA.file('sp.calls'), 'utf8').trim() === 'SPHardwareDataType', 'system_profiler is asked for SPHardwareDataType only, and only on the inventory pass');
+  check(i.software == null && i.softwareCount == null, 'no /Applications on this host: no software list, never "nothing installed"', JSON.stringify([i.software, i.softwareCount]));
   check(!markers(sbA) && tmpEmpty(sbA), 'no state-changing command ran (softwareupdate, launchctl, shutdown, defaults write, …), and the temp directory was cleaned', markers(sbA));
   check(!run.out.includes(A.secret) && !/agentSecret/.test(run.out), 'the secret never appears in the agent\'s output');
 
@@ -415,6 +419,45 @@ async function all() {
   check(e.rustdeskNode.version === '1.4.4' && plCalls.length === 1 && plCalls[0] === `-convert xml1 -o - ${sbA.file('RustDesk.app/Contents/Info.plist')}`, `plutil -convert xml1 -o - (to stdout): ${JSON.stringify(plCalls)}`);
   check(fs.readFileSync(sbA.file('RustDesk.app/Contents/Info.plist')).equals(bin), 'the bundle\'s Info.plist is unchanged');
   fs.writeFileSync(sbA.file('RustDesk.app/Contents/Info.plist'), INFO_PLIST('1.4.2'));
+
+  section('Installed applications (0.119): the bundles in /Applications and one folder below it');
+  const apps = sbA.file('Applications');
+  const bundle = (rel, plist) => { fs.mkdirSync(path.join(apps, rel, 'Contents'), { recursive: true }); if (plist != null) fs.writeFileSync(path.join(apps, rel, 'Contents', 'Info.plist'), plist); };
+  bundle('Firefox.app', INFO_PLIST('128.0.3'));
+  bundle('Utilities/Terminal Helper.app', Buffer.concat([Buffer.from('bplist00'), randomBytes(40)]));
+  bundle('Only Version.app', INFO_PLIST('x').replace('CFBundleShortVersionString', 'CFBundleVersion').replace('<string>x</string>', '<string>2041</string>'));
+  bundle('NoPlist.app', null);
+  bundle(`Ev"il$(touch PWNED)\\.app`, INFO_PLIST(`9" $(touch PWNED)`));
+  fs.mkdirSync(sbA.file('elsewhere/Linked.app/Contents'), { recursive: true });
+  fs.writeFileSync(sbA.file('elsewhere/Linked.app/Contents/Info.plist'), INFO_PLIST('6.6'));
+  fs.symlinkSync(sbA.file('elsewhere/Linked.app'), path.join(apps, 'Linked.app'));
+  fs.writeFileSync(path.join(apps, 'NotABundle.app'), 'a file, not a bundle');
+  fs.writeFileSync(sbA.fx('plist.xml'), INFO_PLIST('3.1'));
+  fs.rmSync(sbA.file('plutil.calls'), { force: true });
+  await req('POST', `/endpoints/${A.id}/inventory/refresh`, { s: S.owen });
+  run = await runAgent(agentPath, sbA, { env: { REM0TE_APPS_DIR: apps } });
+  check(run.code === 0 && /2 command\(s\) answered/.test(run.out), 'the inventory run with applications succeeds', run.out);
+  i = await inv(A.id);
+  const swM = (i.software ?? []).map((x) => `${x.name}|${x.version ?? ''}|${x.publisher ?? ''}`);
+  check(i.softwareCount === 5 && swM.includes('Firefox|128.0.3|') && swM.includes('Terminal Helper|3.1|') && swM.includes('Only Version|2041|') && swM.includes('NoPlist||'),
+    'named as Finder names them, CFBundleShortVersionString (or CFBundleVersion), a binary plist through plutil, a bundle without Info.plist by name; no publisher', JSON.stringify(swM));
+  check(!swM.some((x) => /Linked|NotABundle/.test(x)), 'a symbolic link and a file named .app are not listed', JSON.stringify(swM));
+  const evilApp = swM.find((x) => x.startsWith('Ev'));
+  check(!!evilApp && !/["\\]/.test(evilApp) && !fs.existsSync(pwn), `a hostile bundle name and version arrive as inert text and are never evaluated: "${evilApp}"`);
+  const plCalls2 = fs.readFileSync(sbA.file('plutil.calls'), 'utf8').trim().split('\n');
+  check(plCalls2.length === 1 && plCalls2[0] === `-convert xml1 -o - ${path.join(apps, 'Utilities/Terminal Helper.app/Contents/Info.plist')}`, `plutil converts only the one binary Info.plist, to stdout: ${JSON.stringify(plCalls2)}`);
+  check(!markers(sbA) && tmpEmpty(sbA), 'nothing on the marker list ran, and the temp directory was cleaned', markers(sbA));
+  // An empty vendor folder leaves "*/*.app" unmatched: the loop must skip the literal pattern in every shell.
+  fs.mkdirSync(path.join(apps, 'Empty Vendor'));
+  for (const shell of ['bash --posix', 'zsh (sh emulation)']) {
+    const [bin] = SHELLS[shell](sbA);
+    if (!bin || !fs.existsSync(bin)) { check(true, `${shell}: not installed here — skipped (set ZSH_BIN)`); continue; }
+    await req('POST', `/endpoints/${A.id}/inventory/refresh`, { s: S.owen });
+    run = await runAgent(agentPath, sbA, { shell, env: { REM0TE_APPS_DIR: apps } });
+    i = await inv(A.id);
+    check(run.code === 0 && i.softwareCount === 5 && (i.software ?? []).some((x) => x.name === 'Terminal Helper'), `${shell}: the same five applications`, run.out);
+  }
+  fs.writeFileSync(sbA.fx('plist.xml'), INFO_PLIST('1.4.4'));
 
   // ── Read-only ──────────────────────────────────────────────────────────────
   section('Read-only: nothing the server stages is acted on, and the console refuses to stage it');

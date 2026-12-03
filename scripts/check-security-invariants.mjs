@@ -9555,6 +9555,40 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   console.log('\n§112 KB and CVE references (0.118): one pattern on both sides, four link hosts, a scoped read-only search');
 }
 
+// ── §113 (0.119): installed software from the Linux and macOS agents ────────
+//     The read-only agents list what is installed and still change nothing:
+//     the Linux list asks only dpkg-query -W and rpm -qa, the macOS list
+//     reads bundles under APPS_DIR (a binary Info.plist only through §32's
+//     one plutil form), and one shared emitter reduces and caps it. A
+//     platform that cannot list sends nothing, and the server never diffs a
+//     list the cap cut short. The console offers no uninstall for them.
+{
+  const linuxCode = shellCode('apps/api/src/public/linux-agent.ts');
+  const macCode = shellCode('apps/api/src/public/macos-agent.ts');
+  const posixCode = shellCode('apps/api/src/public/posix-agent.ts');
+  const fnBody = (code, name) => { const i = code.indexOf(`${name}() {`); return i < 0 ? '' : code.slice(i, code.indexOf('\n}\n', i)); };
+  const lin = fnBody(linuxCode, 'software_list');
+  check('the Linux software list asks only dpkg-query -W and rpm -qa, and fails rather than claim nothing',
+    /dpkg-query -W --showformat=/.test(lin) && /rpm -qa --qf /.test(lin) && (lin.match(/\b(dpkg-query|rpm|apt|apt-mark|dnf|zypper|yum)\b[^\n]*/g) ?? []).every((l) => /^dpkg-query( -W|\s*>)|^rpm( -qa| >)/.test(l))
+      && /\n  return 1$/.test(lin), 'linux-agent.ts software_list');
+  const mac = fnBody(macCode, 'software_list');
+  check('the macOS software list reads bundles under APPS_DIR only, skips links, and converts a binary plist only to stdout',
+    /for app in "\$APPS_DIR"\/\*\.app "\$APPS_DIR"\/\*\/\*\.app; do/.test(mac) && /\[ -L "\$app" \] && continue/.test(mac)
+      && (mac.match(/\bplutil\b[^\n]*/g) ?? []).every((l) => l.startsWith('plutil -convert xml1 -o - "$plist"')) && !/\b(mdfind|system_profiler|lsregister|codesign|spctl|pkgutil)\b/.test(mac), 'macos-agent.ts software_list');
+  const emit = fnBody(posixCode, 'software_fields');
+  check('one shared emitter reduces every field, caps at the server\'s 500 and counts before the cap; both agents call it inside inventory_json',
+    /SW_MAX=500\b/.test(posixCode) && /gsub\(\/\[\^ -~\]\/, "", s\); gsub\(\/\["\\\\\]\/, "", s\)/.test(emit) && /if \(shown >= max\) next/.test(emit) && /softwareTotal/.test(emit)
+      && /^\s*software: 500,/m.test(read('apps/api/src/monitoring/engine.ts'))
+      && [linuxCode, macCode].every((c) => /printf ',"disks":\[%s\]' "\$\(disks_json\)"\n\s*software_fields\n\s*printf '\}'/.test(fnBody(c, 'inventory_json') + '\n}')), 'posix-agent.ts software_fields');
+  const inv = read('apps/api/src/endpoint-inventory/endpoint-inventory.service.ts');
+  check('the server counts the device\'s total only when it is at least the list, and never diffs a cut list',
+    /int\(r\.softwareTotal, software\.length, 1_000_000\) \?\? software\.length/.test(inv) && /const compare = !cut\(prev\.software, prev\.softwareCount\) && !cut\(software, softwareCount\);/.test(inv), 'EndpointInventoryService.recordInventory');
+  const tab = read('apps/web/components/endpoints/workspace/software-tab.tsx');
+  check('the Software tab offers no managed software or uninstall to a read-only agent',
+    /useEndpointSoftware\(endpointId, !readOnlyOs\)/.test(tab) && /const canRemove = !readOnlyOs && /.test(tab) && (tab.match(/<ManagedSoftware /g) ?? []).length === (tab.match(/!readOnlyOs && <ManagedSoftware /g) ?? []).length, 'software-tab.tsx');
+  console.log('\n§113 Installed software from the Linux and macOS agents (0.119): read-only lists, one capped emitter, no diff of a cut list');
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);

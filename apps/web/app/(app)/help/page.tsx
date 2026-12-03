@@ -1676,7 +1676,8 @@ const SECTIONS: Section[] = [
           device secret from the enrolment, and reports the OS, kernel, uptime, CPU, memory, disks, logged-on users, the
           RustDesk version and pending package updates from apt, dnf or zypper (without refreshing them; <em>unknown</em>{' '}
           when there is none). It acts on nothing the console sends, so rotating the password, reinstalling or updating
-          RustDesk on a Linux device means re-running the installer there; it has no software list or event logs. Remove
+          RustDesk on a Linux device means re-running the installer there; it has no event logs. From 0.119 it also lists
+          installed packages on the <em>Software</em> tab (read-only). Remove
           it with the installer&apos;s <code>--uninstall</code>. More in{' '}
           <Link href="/docs/inventory#linux-devices-032" className="underline text-foreground">Inventory</Link>.
         </p>
@@ -1684,7 +1685,7 @@ const SECTIONS: Section[] = [
           From 0.33 the macOS installer does the same when it is run with <code>sudo</code>: a read-only agent in{' '}
           <code>/Library/Rem0te</code>, run by a LaunchDaemon every 3 minutes, shown as <em>Standard (macOS)</em>. It reports
           the macOS version, kernel, uptime, CPU, memory, volumes, the console user, the model and serial, the RustDesk
-          version, and the updates macOS itself last found. It never runs <code>softwareupdate</code>: if macOS has not
+          version, the updates macOS itself last found and (0.119) the applications in <code>/Applications</code>. It never runs <code>softwareupdate</code>: if macOS has not
           checked in the last 36 hours the scan says <em>unknown</em> rather than showing an old list, and restart pending
           is always unknown on a Mac. Like the Linux agent it acts on nothing the console sends. It has been tested
           against recorded macOS output, not yet on a Mac. More in{' '}

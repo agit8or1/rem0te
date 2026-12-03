@@ -173,6 +173,22 @@ knows; nothing refreshes a repository or changes a package:
 | zypper | `zypper --non-interactive --no-refresh list-updates` | `zypper needs-rebooting` |
 | none of them | — the scan is reported **failed: "Pending updates unknown"**, never as "0 pending" | unknown |
 
+**Installed software** (0.119) is sent with the inventory pass and shown on
+the device's *Software* tab, read-only (no Managed software, no Uninstall):
+
+| Package database | What is listed | Publisher |
+|---|---|---|
+| dpkg (Debian, Ubuntu) | installed packages (held or not), leaving out those apt marked as installed automatically for another package (`/var/lib/apt/extended_states`, the file `apt-mark showmanual` reads; every package when it is unreadable) | the maintainer, without the e-mail address |
+| rpm (RHEL, Fedora, SUSE) | every package but the `gpg-pubkey` entries | the vendor |
+| neither | nothing is sent: the tab says *not reported*, never "nothing installed" | — |
+
+The agent sorts by name, keeps the first 500 (what the server keeps) and
+sends how many it found; the tab says *Showing the first 500 by name of N*
+when the cap cut it short, and a cut list is not compared for change
+history, because one install early in the alphabet would push a package off
+the end and read as its removal. It uses `dpkg-query -W` and `rpm -qa`,
+which only read.
+
 A scan the agent answers with a failure is not re-staged on the next heartbeat;
 the automatic collection waits an hour before asking again (an operator's
 *Scan now* is not held back). Before this, a device that could not answer was
@@ -186,7 +202,7 @@ expiring. Credential rotation, reinstall, RustDesk client updates, monitor
 queries (services, events), diagnostics and approved actions are ignored; the
 console refuses to stage rotation, reinstall and event-log queries for a Linux
 device (`LINUX_AGENT_READ_ONLY`), and a one-click client update skips it.
-There is no software list. Everything it sends is reduced on the device to
+Everything it sends is reduced on the device to
 printable ASCII without `"` or `\`, host names to `A-Za-z0-9._-`, and the
 server strips control characters again from every device-reported name
 (`enrollment/device-text.ts`) on heartbeat and claim, for Windows too.
@@ -283,7 +299,12 @@ rotation, reinstall, client updates, monitor queries, diagnostics and actions. T
 reinstall and event-log queries for a Mac (`MACOS_AGENT_READ_ONLY`), and a one-click client update skips it.
 Beyond Linux's list it never runs `launchctl`, `shutdown`, `pmset`, `systemsetup`, `defaults write` or anything that
 installs; a binary `Info.plist` is converted with `plutil -convert xml1 -o -`, to standard output, never in place.
-No software list.
+
+**Installed software** (0.119): the application bundles in `/Applications` and the folders directly inside it
+(`/Applications/Utilities`, a vendor's folder), named as Finder names them, with `CFBundleShortVersionString` (or
+`CFBundleVersion`) from each bundle's `Info.plist`. Apple's own apps in `/System/Applications` are left out, as
+Windows leaves its components out of Programs and Features; a symbolic link is skipped, and there is no publisher
+(a bundle does not name one). The 500 cap, the count and *not reported* work as on Linux.
 
 **How far this is proven: integration-tested only.** `apps/api/scripts/e2e-macos-agent.mjs` runs the real generated
 script against a real API and database — but on Linux, unprivileged, with every macOS command replaced by a stub

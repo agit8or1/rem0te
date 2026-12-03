@@ -68,11 +68,12 @@ const STATE: Record<Row['compliance'], { label: string; variant: 'success' | 'wa
 const words = (s: string) => s.toLowerCase().replace(/_/g, ' ');
 
 /** The computer's software as the server sees it; the Software tab's two cards share one query. */
-export function useEndpointSoftware(endpointId: string) {
+export function useEndpointSoftware(endpointId: string, enabled = true) {
   return useQuery({
     queryKey: ['endpoint-software', endpointId],
     queryFn: () => softwareApi.endpoint(endpointId).then((r) => r.data.data as EndpointSoftware),
     retry: false,
+    enabled,
   });
 }
 

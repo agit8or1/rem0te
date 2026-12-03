@@ -138,23 +138,23 @@
           "note": "430 inventory passes on the fleet."
         },
         "linux": {
-          "implementation": "substantial",
+          "implementation": "complete",
           "testing": "automated",
           "readiness": "none",
           "tests": [
             "apps/api/scripts/e2e-linux-agent.mjs"
           ],
-          "note": "Hardware, OS and disks; no installed-software list."
+          "note": "Hardware, OS, disks and (0.119) installed packages from dpkg (apt's automatic dependencies left out) or rpm, first 500 by name with the total. Read from this host's dpkg database and stubs; never on a real server under systemd."
         },
         "macos": {
-          "implementation": "substantial",
+          "implementation": "complete",
           "testing": "automated",
           "readiness": "none",
           "tests": [
             "apps/api/scripts/e2e-macos-agent.mjs",
             "apps/api/scripts/unit-macos-agent.mjs"
           ],
-          "note": "Hardware, OS and disks; no installed-software list."
+          "note": "Hardware, OS, disks and (0.119) the application bundles in /Applications, first 500 by name with the total. Tested against fixture bundles on Linux; never on a Mac."
         }
       }
     },

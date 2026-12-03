@@ -14,7 +14,8 @@
  *   POSIX_TRANSPORT    a private temporary directory and post()
  *   platform live      the per-heartbeat values, in the variables named below
  *   POSIX_HEARTBEAT    the heartbeat body, the POST, and "authenticated or stop"
- *   platform collect   inventory_json and updates_json (setting UPD_ERR)
+ *   platform collect   inventory_json and updates_json (setting UPD_ERR), and
+ *                      software_list for POSIX_HEARTBEAT's software_fields
  *   POSIX_COMMANDS     the response read for command ids and three fixed names
  *
  * The live variables POSIX_HEARTBEAT reads: host, os_name, rdv, have_users,
@@ -146,6 +147,32 @@ esac
 # ---- Collections ------------------------------------------------------------
 jstr() { [ -n "$2" ] && printf ',"%s":"%s"' "$1" "$2"; }
 jnum() { isnum "$2" && printf ',"%s":%s' "$1" "$2"; }
+
+# Installed software (0.119): the platform's software_list prints one
+# "name TAB version TAB publisher" line per package or application. Here it is
+# sorted by name, reduced the way txt reduces (printable ASCII without " or \,
+# clamped to the server's lengths), capped at SW_MAX (the server keeps 500),
+# and counted before the cap, so a list the cap cut short says how long it
+# was. A platform that cannot list, or lists nothing, sends no "software" at
+# all: never "nothing is installed".
+SW_MAX=500
+software_fields() {
+  software_list > "$TMPD/sw.list" 2>/dev/null || return 0
+  LC_ALL=C sort -t "$(printf '\t')" -k1,1 "$TMPD/sw.list" > "$TMPD/sw.sorted" 2>/dev/null || return 0
+  awk -F '\t' -v max="$SW_MAX" '
+    function clean(s, n) { gsub(/[^ -~]/, "", s); gsub(/["\\]/, "", s); return substr(s, 1, n) }
+    {
+      name = clean($1, 200)
+      if (name == "" || (name in seen)) next
+      seen[name] = 1; total++
+      if (shown >= max) next
+      printf "%s{\"name\":\"%s\"", (shown++ ? "," : ",\"software\":["), name
+      v = clean($2, 64); if (v != "") printf ",\"version\":\"%s\"", v
+      p = clean($3, 128); if (p != "") printf ",\"publisher\":\"%s\"", p
+      printf "}"
+    }
+    END { if (shown) printf "],\"softwareTotal\":%d", total }' "$TMPD/sw.sorted"
+}
 `;
 
 export const POSIX_COMMANDS = String.raw`
