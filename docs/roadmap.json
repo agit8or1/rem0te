@@ -1627,10 +1627,24 @@
       "area": "integrations",
       "title": "Security PSA API, OpenAPI, cursor sync and signed webhooks",
       "docs": "docs/security-center-design.md",
+      "implementation": "early",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Phase S5. 0.121 built the groundwork only: the public API is throttled per key (KeyAwareThrottlerGuard, by the key's record id; unknown keys by address) and docs/contracts/public-api/openapi.json is generated from the compiled controller and checked in CI (gen-public-openapi.mjs --check). Proven by unit-public-api-limits.mjs (19 checks, the real ThrottlerGuard, no database) and e2e-public-api-limits.mjs (32 checks, a scratch API on 4151: two keys from one address independent, one key from two addresses shared, every read operation in the document answered). Not built: pub/v1/security routes and their scopes, cursor pagination and updatedSince, generic signed webhooks. Never used by a real PSA.",
+      "tests": [
+        "apps/api/scripts/e2e-public-api-limits.mjs",
+        "apps/api/scripts/unit-public-api-limits.mjs"
+      ]
+    },
+    {
+      "id": "in.enrollment-token-list",
+      "area": "integrations",
+      "title": "Enrollment token lists return the raw one-time token",
+      "docs": "docs/PUBLIC-API.md",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Phase S5: pub/v1/security with security:read, per-key throttling, generic webhooks on the AlertEventsService pipeline."
+      "note": "Found in 0.121's public API audit, not fixed: DeviceClaimToken.token is stored in the clear and EnrollmentService.listClaimTokens returns whole rows, so GET /pub/v1/enrollment/tokens (enrollment:write) and the console's GET /enrollment/tokens (computers:view) hand back every unexpired token's raw value, while minting says the token is shown once. To decide: hash at rest and redact the lists, or document that the list re-shows it."
     },
     {
       "id": "cs.security",

@@ -1,3 +1,4 @@
+import { SetMetadata } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 
 /**
@@ -17,6 +18,22 @@ import { Throttle } from '@nestjs/throttler';
 export const THROTTLER_BURST = 'burst';   // very short window, absorbs floods
 export const THROTTLER_MAIN = 'main';     // per-minute budget, what routes override
 
+/**
+ * The global budgets. Named here (0.121) so the public API's OpenAPI document
+ * states the numbers the guard enforces, read from this file rather than
+ * copied. `app.module.ts` configures exactly these.
+ */
+export const BURST_DEFAULT = { ttl: 1000, limit: 20 } as const;   // 20 a second
+export const MAIN_DEFAULT = { ttl: 60_000, limit: 300 } as const; // 300 a minute
+
 /** Per-route request budget. `ttlMs` defaults to one minute. */
 export const RateLimit = (limit: number, ttlMs = 60_000) =>
   Throttle({ [THROTTLER_MAIN]: { limit, ttl: ttlMs } });
+
+/**
+ * Count a controller's requests per API key rather than per client address
+ * (0.121). Read by KeyAwareThrottlerGuard: only a request bearing a key the
+ * database knows is counted by key; anything else by address, as before.
+ */
+export const THROTTLE_BY_API_KEY = 'rem0te:throttle-by-api-key';
+export const ThrottleByApiKey = () => SetMetadata(THROTTLE_BY_API_KEY, true);

@@ -1,6 +1,7 @@
 import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { ApiKeysService, ApiScope } from './apikeys.service';
+import { bearerFrom } from './bearer';
 
 // Route-level metadata for scope requirements. Applied via @RequireScopes(...).
 export const API_SCOPES_KEY = 'api:scopes';
@@ -12,10 +13,10 @@ export class ApiKeyAuthGuard implements CanActivate {
   async canActivate(ctx: ExecutionContext): Promise<boolean> {
     const req = ctx.switchToHttp().getRequest();
     const auth = (req.headers.authorization || req.headers.Authorization || '') as string;
-    const m = auth.match(/^Bearer\s+(rk_[a-f0-9]{40,64})$/i);
-    if (!m) throw new UnauthorizedException('Missing or malformed API key');
+    const raw = bearerFrom(auth);
+    if (!raw) throw new UnauthorizedException('Missing or malformed API key');
 
-    const resolved = await this.svc.resolveBearer(m[1]);
+    const resolved = await this.svc.resolveBearer(raw);
     if (!resolved) throw new UnauthorizedException('API key invalid, revoked, or expired');
 
     // Shape the request user like a JwtPayload so every downstream isolation

@@ -42,10 +42,11 @@ const SCOPE_HINT: Record<string, string> = {
   'users:read': 'List people',
   'users:write': 'Invite people',
   'computers:read': 'List and read devices',
-  'computers:write': 'Change devices',
-  'sessions:read': 'Read session history',
+  // 0.121: three scopes no route requires yet. Kept so keys holding them stay valid.
+  'computers:write': 'Reserved: no route uses it yet',
+  'sessions:read': 'Reserved: no route uses it yet',
   'enrollment:write': 'Create enrollment tokens (installs a device into the customer)',
-  'audit:read': 'Read the audit log',
+  'audit:read': 'Reserved: no route uses it yet',
 };
 const fmt = (d: string | null) => (d ? new Date(d).toLocaleString() : '—');
 

@@ -21,11 +21,11 @@ import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { ThrottlerModule } from '@nestjs/throttler';
 import { APP_GUARD, APP_FILTER } from '@nestjs/core';
-import { ThrottlerGuard } from '@nestjs/throttler';
 import { PermissionsGuard } from './common/guards/permissions.guard';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { CapabilitiesGuard } from './common/guards/capabilities.guard';
-import { THROTTLER_BURST, THROTTLER_MAIN } from './common/throttling';
+import { BURST_DEFAULT, MAIN_DEFAULT, THROTTLER_BURST, THROTTLER_MAIN } from './common/throttling';
+import { KeyAwareThrottlerGuard } from './common/key-throttler.guard';
 
 import configuration from './config/configuration';
 import { GlobalExceptionFilter } from './common/filters/global-exception.filter';
@@ -103,16 +103,8 @@ import { TrayModule } from './tray/tray.module';
     // exist is silently ignored. Both names come from common/throttling.ts,
     // which is also where RateLimit() builds its key.
     ThrottlerModule.forRoot([
-      {
-        name: THROTTLER_BURST,
-        ttl: 1000,
-        limit: 20,
-      },
-      {
-        name: THROTTLER_MAIN,
-        ttl: 60000,
-        limit: 300,
-      },
+      { name: THROTTLER_BURST, ...BURST_DEFAULT },
+      { name: THROTTLER_MAIN, ...MAIN_DEFAULT },
     ]),
     PrismaModule,
     CommonModule,
@@ -196,7 +188,9 @@ import { TrayModule } from './tray/tray.module';
   providers: [
     {
       provide: APP_GUARD,
-      useClass: ThrottlerGuard,
+      // 0.121: the throttler, counting a controller marked
+      // @ThrottleByApiKey() per key rather than per client address.
+      useClass: KeyAwareThrottlerGuard,
     },
     {
       provide: APP_GUARD,

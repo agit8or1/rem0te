@@ -1,0 +1,2852 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Rem0te public API",
+    "version": "v1",
+    "description": "The API-key surface for RMM and PSA integrations. Generated from the compiled controller, DTOs and\n`public-api/openapi-meta.ts` by `scripts/gen-public-openapi.mjs`; do not edit by hand. The guide is\n`docs/PUBLIC-API.md`.\n\nRate limits are counted per API key, not per client address: 20 requests a second and\n300 a minute on each route. A request with no key, or one the server does not know, is counted by address.\n\nScopes that no route requires yet, reserved: `computers:write`, `sessions:read`, `audit:read`. A key may hold them; they grant nothing today."
+  },
+  "servers": [
+    {
+      "url": "https://{host}",
+      "variables": {
+        "host": {
+          "default": "rem0te.example.com"
+        }
+      }
+    }
+  ],
+  "security": [
+    {
+      "apiKey": []
+    }
+  ],
+  "tags": [
+    {
+      "name": "businesses"
+    },
+    {
+      "name": "computers"
+    },
+    {
+      "name": "enrollment"
+    },
+    {
+      "name": "users"
+    },
+    {
+      "name": "whoami"
+    }
+  ],
+  "paths": {
+    "/api/v1/pub/v1/businesses": {
+      "post": {
+        "operationId": "createBusiness",
+        "summary": "Create a business (always refused)",
+        "description": "Creating a business is a Platform Admin's, and an API key never is one. Kept so the route answers 403, not 404.",
+        "tags": [
+          "businesses"
+        ],
+        "security": [
+          {
+            "apiKey": [
+              "companies:write"
+            ]
+          }
+        ],
+        "x-required-scopes": [
+          "companies:write"
+        ],
+        "x-rate-limit": {
+          "tracker": "api-key",
+          "burst": {
+            "limit": 20,
+            "ttl": 1000
+          },
+          "main": {
+            "limit": 300,
+            "ttl": 60000
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApiCreateCompanyDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Success",
+            "headers": {
+              "X-RateLimit-Limit-burst": {
+                "$ref": "#/components/headers/X-RateLimit-Limit-burst"
+              },
+              "X-RateLimit-Remaining-burst": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining-burst"
+              },
+              "X-RateLimit-Reset-burst": {
+                "$ref": "#/components/headers/X-RateLimit-Reset-burst"
+              },
+              "X-RateLimit-Limit-main": {
+                "$ref": "#/components/headers/X-RateLimit-Limit-main"
+              },
+              "X-RateLimit-Remaining-main": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining-main"
+              },
+              "X-RateLimit-Reset-main": {
+                "$ref": "#/components/headers/X-RateLimit-Reset-main"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "description": "Record id (cuid)"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "email": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "city": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "state": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "country": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "isActive": {
+                          "type": "boolean"
+                        },
+                        "quickConnectEnabled": {
+                          "type": "boolean"
+                        },
+                        "createdAt": {
+                          "type": "string",
+                          "description": "ISO 8601 date-time"
+                        },
+                        "_count": {
+                          "type": "object",
+                          "properties": {
+                            "endpoints": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "sites": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "required": [
+                            "endpoints",
+                            "sites"
+                          ],
+                          "additionalProperties": {}
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "name",
+                        "isActive",
+                        "createdAt"
+                      ],
+                      "additionalProperties": {}
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "data"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation: a field is missing, malformed, or not in the schema",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, a malformed, unknown, revoked or expired key, or the key lacks the route's scope (`Missing required scopes: …`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Always: an API key is never a Platform Admin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over 20 requests a second or 300 a minute on this route, counted per key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After-burst": {
+                "description": "Seconds until the burst window lets requests through",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After-main": {
+                "description": "Seconds until the per-minute window lets requests through",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "operationId": "listBusinesses",
+        "summary": "The key's own business",
+        "description": "Always exactly one element. `search` narrows by name.",
+        "tags": [
+          "businesses"
+        ],
+        "security": [
+          {
+            "apiKey": [
+              "companies:read"
+            ]
+          }
+        ],
+        "x-required-scopes": [
+          "companies:read"
+        ],
+        "x-rate-limit": {
+          "tracker": "api-key",
+          "burst": {
+            "limit": 20,
+            "ttl": 1000
+          },
+          "main": {
+            "limit": 300,
+            "ttl": 60000
+          }
+        },
+        "parameters": [
+          {
+            "name": "search",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "X-RateLimit-Limit-burst": {
+                "$ref": "#/components/headers/X-RateLimit-Limit-burst"
+              },
+              "X-RateLimit-Remaining-burst": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining-burst"
+              },
+              "X-RateLimit-Reset-burst": {
+                "$ref": "#/components/headers/X-RateLimit-Reset-burst"
+              },
+              "X-RateLimit-Limit-main": {
+                "$ref": "#/components/headers/X-RateLimit-Limit-main"
+              },
+              "X-RateLimit-Remaining-main": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining-main"
+              },
+              "X-RateLimit-Reset-main": {
+                "$ref": "#/components/headers/X-RateLimit-Reset-main"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "description": "Record id (cuid)"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "code": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "email": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "city": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "state": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "country": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "isActive": {
+                            "type": "boolean"
+                          },
+                          "quickConnectEnabled": {
+                            "type": "boolean"
+                          },
+                          "createdAt": {
+                            "type": "string",
+                            "description": "ISO 8601 date-time"
+                          },
+                          "_count": {
+                            "type": "object",
+                            "properties": {
+                              "endpoints": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              "sites": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              }
+                            },
+                            "required": [
+                              "endpoints",
+                              "sites"
+                            ],
+                            "additionalProperties": {}
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "name",
+                          "isActive",
+                          "createdAt"
+                        ],
+                        "additionalProperties": {}
+                      }
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "data"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, a malformed, unknown, revoked or expired key, or the key lacks the route's scope (`Missing required scopes: …`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over 20 requests a second or 300 a minute on this route, counted per key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After-burst": {
+                "description": "Seconds until the burst window lets requests through",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After-main": {
+                "description": "Seconds until the per-minute window lets requests through",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/pub/v1/businesses/{id}": {
+      "get": {
+        "operationId": "getBusiness",
+        "summary": "One business",
+        "description": "Another business's id is a 404.",
+        "tags": [
+          "businesses"
+        ],
+        "security": [
+          {
+            "apiKey": [
+              "companies:read"
+            ]
+          }
+        ],
+        "x-required-scopes": [
+          "companies:read"
+        ],
+        "x-rate-limit": {
+          "tracker": "api-key",
+          "burst": {
+            "limit": 20,
+            "ttl": 1000
+          },
+          "main": {
+            "limit": 300,
+            "ttl": 60000
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Record id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "X-RateLimit-Limit-burst": {
+                "$ref": "#/components/headers/X-RateLimit-Limit-burst"
+              },
+              "X-RateLimit-Remaining-burst": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining-burst"
+              },
+              "X-RateLimit-Reset-burst": {
+                "$ref": "#/components/headers/X-RateLimit-Reset-burst"
+              },
+              "X-RateLimit-Limit-main": {
+                "$ref": "#/components/headers/X-RateLimit-Limit-main"
+              },
+              "X-RateLimit-Remaining-main": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining-main"
+              },
+              "X-RateLimit-Reset-main": {
+                "$ref": "#/components/headers/X-RateLimit-Reset-main"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "description": "Record id (cuid)"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "email": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "city": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "state": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "country": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "isActive": {
+                          "type": "boolean"
+                        },
+                        "quickConnectEnabled": {
+                          "type": "boolean"
+                        },
+                        "createdAt": {
+                          "type": "string",
+                          "description": "ISO 8601 date-time"
+                        },
+                        "_count": {
+                          "type": "object",
+                          "properties": {
+                            "endpoints": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "sites": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "required": [
+                            "endpoints",
+                            "sites"
+                          ],
+                          "additionalProperties": {}
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "name",
+                        "isActive",
+                        "createdAt"
+                      ],
+                      "additionalProperties": {}
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "data"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, a malformed, unknown, revoked or expired key, or the key lacks the route's scope (`Missing required scopes: …`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not the key's business, or no such business",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over 20 requests a second or 300 a minute on this route, counted per key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After-burst": {
+                "description": "Seconds until the burst window lets requests through",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After-main": {
+                "description": "Seconds until the per-minute window lets requests through",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/pub/v1/companies": {
+      "post": {
+        "operationId": "createBusiness_companies",
+        "summary": "Create a business (always refused)",
+        "description": "Creating a business is a Platform Admin's, and an API key never is one. Kept so the route answers 403, not 404.\n\nAlias of `/api/v1/pub/v1/businesses`, kept for integrations built against 0.6/0.7.",
+        "deprecated": true,
+        "tags": [
+          "businesses"
+        ],
+        "security": [
+          {
+            "apiKey": [
+              "companies:write"
+            ]
+          }
+        ],
+        "x-required-scopes": [
+          "companies:write"
+        ],
+        "x-rate-limit": {
+          "tracker": "api-key",
+          "burst": {
+            "limit": 20,
+            "ttl": 1000
+          },
+          "main": {
+            "limit": 300,
+            "ttl": 60000
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApiCreateCompanyDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Success",
+            "headers": {
+              "X-RateLimit-Limit-burst": {
+                "$ref": "#/components/headers/X-RateLimit-Limit-burst"
+              },
+              "X-RateLimit-Remaining-burst": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining-burst"
+              },
+              "X-RateLimit-Reset-burst": {
+                "$ref": "#/components/headers/X-RateLimit-Reset-burst"
+              },
+              "X-RateLimit-Limit-main": {
+                "$ref": "#/components/headers/X-RateLimit-Limit-main"
+              },
+              "X-RateLimit-Remaining-main": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining-main"
+              },
+              "X-RateLimit-Reset-main": {
+                "$ref": "#/components/headers/X-RateLimit-Reset-main"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "description": "Record id (cuid)"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "email": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "city": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "state": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "country": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "isActive": {
+                          "type": "boolean"
+                        },
+                        "quickConnectEnabled": {
+                          "type": "boolean"
+                        },
+                        "createdAt": {
+                          "type": "string",
+                          "description": "ISO 8601 date-time"
+                        },
+                        "_count": {
+                          "type": "object",
+                          "properties": {
+                            "endpoints": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "sites": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "required": [
+                            "endpoints",
+                            "sites"
+                          ],
+                          "additionalProperties": {}
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "name",
+                        "isActive",
+                        "createdAt"
+                      ],
+                      "additionalProperties": {}
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "data"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation: a field is missing, malformed, or not in the schema",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, a malformed, unknown, revoked or expired key, or the key lacks the route's scope (`Missing required scopes: …`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Always: an API key is never a Platform Admin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over 20 requests a second or 300 a minute on this route, counted per key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After-burst": {
+                "description": "Seconds until the burst window lets requests through",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After-main": {
+                "description": "Seconds until the per-minute window lets requests through",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "operationId": "listBusinesses_companies",
+        "summary": "The key's own business",
+        "description": "Always exactly one element. `search` narrows by name.\n\nAlias of `/api/v1/pub/v1/businesses`, kept for integrations built against 0.6/0.7.",
+        "deprecated": true,
+        "tags": [
+          "businesses"
+        ],
+        "security": [
+          {
+            "apiKey": [
+              "companies:read"
+            ]
+          }
+        ],
+        "x-required-scopes": [
+          "companies:read"
+        ],
+        "x-rate-limit": {
+          "tracker": "api-key",
+          "burst": {
+            "limit": 20,
+            "ttl": 1000
+          },
+          "main": {
+            "limit": 300,
+            "ttl": 60000
+          }
+        },
+        "parameters": [
+          {
+            "name": "search",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "X-RateLimit-Limit-burst": {
+                "$ref": "#/components/headers/X-RateLimit-Limit-burst"
+              },
+              "X-RateLimit-Remaining-burst": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining-burst"
+              },
+              "X-RateLimit-Reset-burst": {
+                "$ref": "#/components/headers/X-RateLimit-Reset-burst"
+              },
+              "X-RateLimit-Limit-main": {
+                "$ref": "#/components/headers/X-RateLimit-Limit-main"
+              },
+              "X-RateLimit-Remaining-main": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining-main"
+              },
+              "X-RateLimit-Reset-main": {
+                "$ref": "#/components/headers/X-RateLimit-Reset-main"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "description": "Record id (cuid)"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "code": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "email": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "city": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "state": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "country": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "isActive": {
+                            "type": "boolean"
+                          },
+                          "quickConnectEnabled": {
+                            "type": "boolean"
+                          },
+                          "createdAt": {
+                            "type": "string",
+                            "description": "ISO 8601 date-time"
+                          },
+                          "_count": {
+                            "type": "object",
+                            "properties": {
+                              "endpoints": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              "sites": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              }
+                            },
+                            "required": [
+                              "endpoints",
+                              "sites"
+                            ],
+                            "additionalProperties": {}
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "name",
+                          "isActive",
+                          "createdAt"
+                        ],
+                        "additionalProperties": {}
+                      }
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "data"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, a malformed, unknown, revoked or expired key, or the key lacks the route's scope (`Missing required scopes: …`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over 20 requests a second or 300 a minute on this route, counted per key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After-burst": {
+                "description": "Seconds until the burst window lets requests through",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After-main": {
+                "description": "Seconds until the per-minute window lets requests through",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/pub/v1/companies/{id}": {
+      "get": {
+        "operationId": "getBusiness_companies",
+        "summary": "One business",
+        "description": "Another business's id is a 404.\n\nAlias of `/api/v1/pub/v1/businesses/{id}`, kept for integrations built against 0.6/0.7.",
+        "deprecated": true,
+        "tags": [
+          "businesses"
+        ],
+        "security": [
+          {
+            "apiKey": [
+              "companies:read"
+            ]
+          }
+        ],
+        "x-required-scopes": [
+          "companies:read"
+        ],
+        "x-rate-limit": {
+          "tracker": "api-key",
+          "burst": {
+            "limit": 20,
+            "ttl": 1000
+          },
+          "main": {
+            "limit": 300,
+            "ttl": 60000
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Record id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "X-RateLimit-Limit-burst": {
+                "$ref": "#/components/headers/X-RateLimit-Limit-burst"
+              },
+              "X-RateLimit-Remaining-burst": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining-burst"
+              },
+              "X-RateLimit-Reset-burst": {
+                "$ref": "#/components/headers/X-RateLimit-Reset-burst"
+              },
+              "X-RateLimit-Limit-main": {
+                "$ref": "#/components/headers/X-RateLimit-Limit-main"
+              },
+              "X-RateLimit-Remaining-main": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining-main"
+              },
+              "X-RateLimit-Reset-main": {
+                "$ref": "#/components/headers/X-RateLimit-Reset-main"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "description": "Record id (cuid)"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "email": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "city": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "state": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "country": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "isActive": {
+                          "type": "boolean"
+                        },
+                        "quickConnectEnabled": {
+                          "type": "boolean"
+                        },
+                        "createdAt": {
+                          "type": "string",
+                          "description": "ISO 8601 date-time"
+                        },
+                        "_count": {
+                          "type": "object",
+                          "properties": {
+                            "endpoints": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "sites": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "required": [
+                            "endpoints",
+                            "sites"
+                          ],
+                          "additionalProperties": {}
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "name",
+                        "isActive",
+                        "createdAt"
+                      ],
+                      "additionalProperties": {}
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "data"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, a malformed, unknown, revoked or expired key, or the key lacks the route's scope (`Missing required scopes: …`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not the key's business, or no such business",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over 20 requests a second or 300 a minute on this route, counted per key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After-burst": {
+                "description": "Seconds until the burst window lets requests through",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After-main": {
+                "description": "Seconds until the per-minute window lets requests through",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/pub/v1/computers": {
+      "get": {
+        "operationId": "listComputers",
+        "summary": "The business's devices, a page at a time",
+        "description": "The only paginated route: page through until `page >= pages`.",
+        "tags": [
+          "computers"
+        ],
+        "security": [
+          {
+            "apiKey": [
+              "computers:read"
+            ]
+          }
+        ],
+        "x-required-scopes": [
+          "computers:read"
+        ],
+        "x-rate-limit": {
+          "tracker": "api-key",
+          "burst": {
+            "limit": 20,
+            "ttl": 1000
+          },
+          "main": {
+            "limit": 300,
+            "ttl": 60000
+          }
+        },
+        "parameters": [
+          {
+            "name": "search",
+            "in": "query",
+            "required": false,
+            "description": "Free-text search",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "description": "Administrative state, e.g. ACTIVE",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "platform",
+            "in": "query",
+            "required": false,
+            "description": "windows, linux or macos",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "description": "Page number, from 1",
+            "schema": {
+              "default": 1,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Page size; above 200 is capped at 200",
+            "schema": {
+              "default": 50,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "X-RateLimit-Limit-burst": {
+                "$ref": "#/components/headers/X-RateLimit-Limit-burst"
+              },
+              "X-RateLimit-Remaining-burst": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining-burst"
+              },
+              "X-RateLimit-Reset-burst": {
+                "$ref": "#/components/headers/X-RateLimit-Reset-burst"
+              },
+              "X-RateLimit-Limit-main": {
+                "$ref": "#/components/headers/X-RateLimit-Limit-main"
+              },
+              "X-RateLimit-Remaining-main": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining-main"
+              },
+              "X-RateLimit-Reset-main": {
+                "$ref": "#/components/headers/X-RateLimit-Reset-main"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "endpoints": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "description": "Record id (cuid)"
+                              },
+                              "name": {
+                                "type": "string"
+                              },
+                              "hostname": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "status": {
+                                "type": "string",
+                                "description": "Administrative state: ACTIVE, ARCHIVED, PENDING_ENROLLMENT"
+                              },
+                              "platform": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "osVersion": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "isOnline": {
+                                "type": "boolean",
+                                "description": "Reachable: a recent heartbeat or a live RustDesk registration"
+                              },
+                              "connectivity": {
+                                "type": "string",
+                                "enum": [
+                                  "online",
+                                  "agent_silent",
+                                  "offline"
+                                ]
+                              },
+                              "lastSeenAt": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "description": "ISO 8601 date-time"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "customerId": {
+                                "type": "string",
+                                "description": "Record id (cuid)"
+                              },
+                              "rustdeskNode": {
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "rustdeskId": {
+                                        "type": [
+                                          "string",
+                                          "null"
+                                        ]
+                                      },
+                                      "lastSeenAt": {
+                                        "anyOf": [
+                                          {
+                                            "type": "string",
+                                            "description": "ISO 8601 date-time"
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      },
+                                      "hasPassword": {
+                                        "type": "boolean",
+                                        "description": "The password itself is never returned"
+                                      }
+                                    },
+                                    "required": [
+                                      "rustdeskId",
+                                      "lastSeenAt",
+                                      "hasPassword"
+                                    ],
+                                    "additionalProperties": {}
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "name",
+                              "hostname",
+                              "status",
+                              "platform",
+                              "isOnline",
+                              "lastSeenAt",
+                              "customerId"
+                            ],
+                            "additionalProperties": {}
+                          }
+                        },
+                        "total": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "page": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "limit": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "pages": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "endpoints",
+                        "total",
+                        "page",
+                        "limit",
+                        "pages"
+                      ],
+                      "additionalProperties": {}
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "data"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, a malformed, unknown, revoked or expired key, or the key lacks the route's scope (`Missing required scopes: …`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over 20 requests a second or 300 a minute on this route, counted per key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After-burst": {
+                "description": "Seconds until the burst window lets requests through",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After-main": {
+                "description": "Seconds until the per-minute window lets requests through",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/pub/v1/computers/{id}": {
+      "get": {
+        "operationId": "getComputer",
+        "summary": "One device",
+        "description": "Another business's id is a 404.",
+        "tags": [
+          "computers"
+        ],
+        "security": [
+          {
+            "apiKey": [
+              "computers:read"
+            ]
+          }
+        ],
+        "x-required-scopes": [
+          "computers:read"
+        ],
+        "x-rate-limit": {
+          "tracker": "api-key",
+          "burst": {
+            "limit": 20,
+            "ttl": 1000
+          },
+          "main": {
+            "limit": 300,
+            "ttl": 60000
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Record id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "X-RateLimit-Limit-burst": {
+                "$ref": "#/components/headers/X-RateLimit-Limit-burst"
+              },
+              "X-RateLimit-Remaining-burst": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining-burst"
+              },
+              "X-RateLimit-Reset-burst": {
+                "$ref": "#/components/headers/X-RateLimit-Reset-burst"
+              },
+              "X-RateLimit-Limit-main": {
+                "$ref": "#/components/headers/X-RateLimit-Limit-main"
+              },
+              "X-RateLimit-Remaining-main": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining-main"
+              },
+              "X-RateLimit-Reset-main": {
+                "$ref": "#/components/headers/X-RateLimit-Reset-main"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "description": "Record id (cuid)"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "hostname": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "status": {
+                          "type": "string",
+                          "description": "Administrative state: ACTIVE, ARCHIVED, PENDING_ENROLLMENT"
+                        },
+                        "platform": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "osVersion": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "isOnline": {
+                          "type": "boolean",
+                          "description": "Reachable: a recent heartbeat or a live RustDesk registration"
+                        },
+                        "connectivity": {
+                          "type": "string",
+                          "enum": [
+                            "online",
+                            "agent_silent",
+                            "offline"
+                          ]
+                        },
+                        "lastSeenAt": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "description": "ISO 8601 date-time"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "customerId": {
+                          "type": "string",
+                          "description": "Record id (cuid)"
+                        },
+                        "rustdeskNode": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "rustdeskId": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
+                                "lastSeenAt": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "description": "ISO 8601 date-time"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "hasPassword": {
+                                  "type": "boolean",
+                                  "description": "The password itself is never returned"
+                                }
+                              },
+                              "required": [
+                                "rustdeskId",
+                                "lastSeenAt",
+                                "hasPassword"
+                              ],
+                              "additionalProperties": {}
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "name",
+                        "hostname",
+                        "status",
+                        "platform",
+                        "isOnline",
+                        "lastSeenAt",
+                        "customerId"
+                      ],
+                      "additionalProperties": {}
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "data"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, a malformed, unknown, revoked or expired key, or the key lacks the route's scope (`Missing required scopes: …`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not the key's business, or no such device",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over 20 requests a second or 300 a minute on this route, counted per key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After-burst": {
+                "description": "Seconds until the burst window lets requests through",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After-main": {
+                "description": "Seconds until the per-minute window lets requests through",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/pub/v1/enrollment/tokens": {
+      "get": {
+        "operationId": "listEnrollment",
+        "summary": "Enrollment tokens of the key's business",
+        "tags": [
+          "enrollment"
+        ],
+        "security": [
+          {
+            "apiKey": [
+              "enrollment:write"
+            ]
+          }
+        ],
+        "x-required-scopes": [
+          "enrollment:write"
+        ],
+        "x-rate-limit": {
+          "tracker": "api-key",
+          "burst": {
+            "limit": 20,
+            "ttl": 1000
+          },
+          "main": {
+            "limit": 300,
+            "ttl": 60000
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "X-RateLimit-Limit-burst": {
+                "$ref": "#/components/headers/X-RateLimit-Limit-burst"
+              },
+              "X-RateLimit-Remaining-burst": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining-burst"
+              },
+              "X-RateLimit-Reset-burst": {
+                "$ref": "#/components/headers/X-RateLimit-Reset-burst"
+              },
+              "X-RateLimit-Limit-main": {
+                "$ref": "#/components/headers/X-RateLimit-Limit-main"
+              },
+              "X-RateLimit-Remaining-main": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining-main"
+              },
+              "X-RateLimit-Reset-main": {
+                "$ref": "#/components/headers/X-RateLimit-Reset-main"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "description": "Record id (cuid)"
+                          },
+                          "expiresAt": {
+                            "type": "string",
+                            "description": "ISO 8601 date-time"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "expiresAt"
+                        ],
+                        "additionalProperties": {}
+                      }
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "data"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, a malformed, unknown, revoked or expired key, or the key lacks the route's scope (`Missing required scopes: …`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over 20 requests a second or 300 a minute on this route, counted per key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After-burst": {
+                "description": "Seconds until the burst window lets requests through",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After-main": {
+                "description": "Seconds until the per-minute window lets requests through",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "mintEnrollment",
+        "summary": "Mint a one-time install command",
+        "description": "The token is bound to the key's own business and returned once.",
+        "tags": [
+          "enrollment"
+        ],
+        "security": [
+          {
+            "apiKey": [
+              "enrollment:write"
+            ]
+          }
+        ],
+        "x-required-scopes": [
+          "enrollment:write"
+        ],
+        "x-rate-limit": {
+          "tracker": "api-key",
+          "burst": {
+            "limit": 20,
+            "ttl": 1000
+          },
+          "main": {
+            "limit": 300,
+            "ttl": 60000
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApiMintEnrollmentDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Success",
+            "headers": {
+              "X-RateLimit-Limit-burst": {
+                "$ref": "#/components/headers/X-RateLimit-Limit-burst"
+              },
+              "X-RateLimit-Remaining-burst": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining-burst"
+              },
+              "X-RateLimit-Reset-burst": {
+                "$ref": "#/components/headers/X-RateLimit-Reset-burst"
+              },
+              "X-RateLimit-Limit-main": {
+                "$ref": "#/components/headers/X-RateLimit-Limit-main"
+              },
+              "X-RateLimit-Remaining-main": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining-main"
+              },
+              "X-RateLimit-Reset-main": {
+                "$ref": "#/components/headers/X-RateLimit-Reset-main"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "description": "Record id (cuid)"
+                        },
+                        "token": {
+                          "type": "string",
+                          "description": "Raw, shown once"
+                        },
+                        "expiresAt": {
+                          "type": "string",
+                          "description": "ISO 8601 date-time"
+                        },
+                        "install": {
+                          "type": "object",
+                          "properties": {
+                            "platform": {
+                              "type": "string",
+                              "enum": [
+                                "windows",
+                                "linux",
+                                "macos"
+                              ]
+                            },
+                            "url": {
+                              "type": "string"
+                            },
+                            "command": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "platform",
+                            "url",
+                            "command"
+                          ],
+                          "additionalProperties": {}
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "token",
+                        "expiresAt",
+                        "install"
+                      ],
+                      "additionalProperties": {}
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "data"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation, or an assigned user who is not an active member of the business",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, a malformed, unknown, revoked or expired key, or the key lacks the route's scope (`Missing required scopes: …`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`businessId` names another business",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over 20 requests a second or 300 a minute on this route, counted per key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After-burst": {
+                "description": "Seconds until the burst window lets requests through",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After-main": {
+                "description": "Seconds until the per-minute window lets requests through",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/pub/v1/users": {
+      "get": {
+        "operationId": "listUsers",
+        "summary": "The people in the key's business",
+        "tags": [
+          "users"
+        ],
+        "security": [
+          {
+            "apiKey": [
+              "users:read"
+            ]
+          }
+        ],
+        "x-required-scopes": [
+          "users:read"
+        ],
+        "x-rate-limit": {
+          "tracker": "api-key",
+          "burst": {
+            "limit": 20,
+            "ttl": 1000
+          },
+          "main": {
+            "limit": 300,
+            "ttl": 60000
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "X-RateLimit-Limit-burst": {
+                "$ref": "#/components/headers/X-RateLimit-Limit-burst"
+              },
+              "X-RateLimit-Remaining-burst": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining-burst"
+              },
+              "X-RateLimit-Reset-burst": {
+                "$ref": "#/components/headers/X-RateLimit-Reset-burst"
+              },
+              "X-RateLimit-Limit-main": {
+                "$ref": "#/components/headers/X-RateLimit-Limit-main"
+              },
+              "X-RateLimit-Remaining-main": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining-main"
+              },
+              "X-RateLimit-Reset-main": {
+                "$ref": "#/components/headers/X-RateLimit-Reset-main"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "description": "Record id (cuid)"
+                          },
+                          "userId": {
+                            "type": "string",
+                            "description": "Record id (cuid)"
+                          },
+                          "customerId": {
+                            "type": "string",
+                            "description": "Record id (cuid)"
+                          },
+                          "isActive": {
+                            "type": "boolean"
+                          },
+                          "capabilities": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            },
+                            "description": "Empty means the role defaults apply"
+                          },
+                          "role": {
+                            "type": "object",
+                            "properties": {
+                              "name": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "name"
+                            ],
+                            "additionalProperties": {}
+                          },
+                          "user": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "description": "Record id (cuid)"
+                              },
+                              "email": {
+                                "type": "string"
+                              },
+                              "firstName": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "lastName": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "jobTitle": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "status": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "email",
+                              "firstName",
+                              "lastName",
+                              "status"
+                            ],
+                            "additionalProperties": {}
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "userId",
+                          "customerId",
+                          "isActive",
+                          "capabilities",
+                          "role",
+                          "user"
+                        ],
+                        "additionalProperties": {}
+                      }
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "data"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, a malformed, unknown, revoked or expired key, or the key lacks the route's scope (`Missing required scopes: …`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over 20 requests a second or 300 a minute on this route, counted per key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After-burst": {
+                "description": "Seconds until the burst window lets requests through",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After-main": {
+                "description": "Seconds until the per-minute window lets requests through",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/pub/v1/users/invite": {
+      "post": {
+        "operationId": "inviteUser",
+        "summary": "Add a Business User",
+        "description": "`BUSINESS_OWNER` needs a Platform Admin, so a key can add only Business Users.",
+        "tags": [
+          "users"
+        ],
+        "security": [
+          {
+            "apiKey": [
+              "users:write"
+            ]
+          }
+        ],
+        "x-required-scopes": [
+          "users:write"
+        ],
+        "x-rate-limit": {
+          "tracker": "api-key",
+          "burst": {
+            "limit": 20,
+            "ttl": 1000
+          },
+          "main": {
+            "limit": 300,
+            "ttl": 60000
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApiInviteUserDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Success",
+            "headers": {
+              "X-RateLimit-Limit-burst": {
+                "$ref": "#/components/headers/X-RateLimit-Limit-burst"
+              },
+              "X-RateLimit-Remaining-burst": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining-burst"
+              },
+              "X-RateLimit-Reset-burst": {
+                "$ref": "#/components/headers/X-RateLimit-Reset-burst"
+              },
+              "X-RateLimit-Limit-main": {
+                "$ref": "#/components/headers/X-RateLimit-Limit-main"
+              },
+              "X-RateLimit-Remaining-main": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining-main"
+              },
+              "X-RateLimit-Reset-main": {
+                "$ref": "#/components/headers/X-RateLimit-Reset-main"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {},
+                      "additionalProperties": {}
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "data"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation, or `level: BUSINESS_OWNER` (only a Platform Admin can create one)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, a malformed, unknown, revoked or expired key, or the key lacks the route's scope (`Missing required scopes: …`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The email already belongs to a member of this or another business",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over 20 requests a second or 300 a minute on this route, counted per key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After-burst": {
+                "description": "Seconds until the burst window lets requests through",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After-main": {
+                "description": "Seconds until the per-minute window lets requests through",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/pub/v1/whoami": {
+      "get": {
+        "operationId": "whoami",
+        "summary": "The key's business, id and scopes",
+        "description": "The cheapest call for checking a key works. Fields are at the top level; there is no `data`.",
+        "tags": [
+          "whoami"
+        ],
+        "security": [
+          {
+            "apiKey": []
+          }
+        ],
+        "x-required-scopes": [],
+        "x-rate-limit": {
+          "tracker": "api-key",
+          "burst": {
+            "limit": 20,
+            "ttl": 1000
+          },
+          "main": {
+            "limit": 300,
+            "ttl": 60000
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "X-RateLimit-Limit-burst": {
+                "$ref": "#/components/headers/X-RateLimit-Limit-burst"
+              },
+              "X-RateLimit-Remaining-burst": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining-burst"
+              },
+              "X-RateLimit-Reset-burst": {
+                "$ref": "#/components/headers/X-RateLimit-Reset-burst"
+              },
+              "X-RateLimit-Limit-main": {
+                "$ref": "#/components/headers/X-RateLimit-Limit-main"
+              },
+              "X-RateLimit-Remaining-main": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining-main"
+              },
+              "X-RateLimit-Reset-main": {
+                "$ref": "#/components/headers/X-RateLimit-Reset-main"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "businessId": {
+                      "type": "string",
+                      "description": "Record id (cuid)"
+                    },
+                    "apiKeyId": {
+                      "type": "string",
+                      "description": "Record id (cuid)"
+                    },
+                    "scopes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "timestamp": {
+                      "type": "string",
+                      "description": "ISO 8601 date-time"
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "businessId",
+                    "apiKeyId",
+                    "scopes",
+                    "timestamp"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, a malformed, unknown, revoked or expired key, or the key lacks the route's scope (`Missing required scopes: …`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over 20 requests a second or 300 a minute on this route, counted per key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After-burst": {
+                "description": "Seconds until the burst window lets requests through",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After-main": {
+                "description": "Seconds until the per-minute window lets requests through",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "apiKey": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "rk_<48 hex>",
+        "description": "An API key from Settings → API keys, bound to one customer. Each operation lists the scopes it needs in its security requirement and in `x-required-scopes`; a missing scope is 401."
+      }
+    },
+    "headers": {
+      "X-RateLimit-Limit-burst": {
+        "description": "Requests allowed in the burst window (the operation's x-rate-limit)",
+        "schema": {
+          "type": "integer"
+        }
+      },
+      "X-RateLimit-Remaining-burst": {
+        "description": "Requests left in the burst window",
+        "schema": {
+          "type": "integer"
+        }
+      },
+      "X-RateLimit-Reset-burst": {
+        "description": "Seconds until the burst window resets",
+        "schema": {
+          "type": "integer"
+        }
+      },
+      "X-RateLimit-Limit-main": {
+        "description": "Requests allowed in the main window (the operation's x-rate-limit)",
+        "schema": {
+          "type": "integer"
+        }
+      },
+      "X-RateLimit-Remaining-main": {
+        "description": "Requests left in the main window",
+        "schema": {
+          "type": "integer"
+        }
+      },
+      "X-RateLimit-Reset-main": {
+        "description": "Seconds until the main window resets",
+        "schema": {
+          "type": "integer"
+        }
+      }
+    },
+    "schemas": {
+      "Error": {
+        "type": "object",
+        "required": [
+          "success",
+          "statusCode",
+          "code",
+          "message",
+          "path",
+          "timestamp"
+        ],
+        "properties": {
+          "success": {
+            "const": false
+          },
+          "statusCode": {
+            "type": "integer"
+          },
+          "code": {
+            "type": "string",
+            "description": "UNAUTHORIZED, FORBIDDEN, NOT_FOUND, TOO_MANY_REQUESTS, BAD_REQUEST, CONFLICT, or a route-specific code"
+          },
+          "message": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "timestamp": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "ApiCreateCompanyDto": {
+        "type": "object",
+        "properties": {
+          "address": {
+            "minLength": 0,
+            "maxLength": 256,
+            "type": "string"
+          },
+          "city": {
+            "minLength": 0,
+            "maxLength": 96,
+            "type": "string"
+          },
+          "code": {
+            "minLength": 0,
+            "maxLength": 64,
+            "type": "string"
+          },
+          "country": {
+            "minLength": 0,
+            "maxLength": 96,
+            "type": "string"
+          },
+          "email": {
+            "type": "string",
+            "format": "email"
+          },
+          "name": {
+            "minLength": 1,
+            "maxLength": 128,
+            "type": "string"
+          },
+          "notes": {
+            "minLength": 0,
+            "maxLength": 2048,
+            "type": "string"
+          },
+          "phone": {
+            "minLength": 0,
+            "maxLength": 32,
+            "type": "string"
+          },
+          "postalCode": {
+            "minLength": 0,
+            "maxLength": 32,
+            "type": "string"
+          },
+          "state": {
+            "minLength": 0,
+            "maxLength": 96,
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "ApiInviteUserDto": {
+        "type": "object",
+        "properties": {
+          "capabilities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "email": {
+            "type": "string",
+            "format": "email"
+          },
+          "firstName": {
+            "type": "string"
+          },
+          "lastName": {
+            "type": "string"
+          },
+          "level": {
+            "enum": [
+              "BUSINESS_OWNER",
+              "BUSINESS_USER"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "email",
+          "level"
+        ],
+        "additionalProperties": false
+      },
+      "ApiMintEnrollmentDto": {
+        "type": "object",
+        "properties": {
+          "accessMode": {
+            "enum": [
+              "ASSIGNED_USERS",
+              "COMPANY_WIDE"
+            ],
+            "type": "string"
+          },
+          "assignedUserIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "businessId": {
+            "type": "string"
+          },
+          "description": {
+            "minLength": 0,
+            "maxLength": 256,
+            "type": "string"
+          },
+          "expiresInDays": {
+            "maximum": 30,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "platform": {
+            "enum": [
+              "windows",
+              "linux",
+              "macos"
+            ],
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "x-api-scopes": {
+    "all": [
+      "companies:read",
+      "companies:write",
+      "users:read",
+      "users:write",
+      "computers:read",
+      "computers:write",
+      "sessions:read",
+      "enrollment:write",
+      "audit:read"
+    ],
+    "reserved": [
+      "computers:write",
+      "sessions:read",
+      "audit:read"
+    ]
+  }
+}

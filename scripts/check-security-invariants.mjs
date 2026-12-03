@@ -1731,6 +1731,44 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   check('the API key and device-group suites run in CI',
     /\benrol-stepup\b/.test(read('scripts/run-e2e.sh')) && /\bdevice-views\b/.test(read('scripts/run-e2e.sh')) && /unit-device-views\.mjs/.test(read('.github/workflows/ci.yml')),
     'run-e2e.sh must run enrol-stepup and device-views; ci.yml unit-device-views');
+
+  // 0.121 (in.security-api): the public API is counted per key, by the key's
+  // record id, never by the bearer; everything else by address, as before;
+  // and its OpenAPI document is generated and checked in CI.
+  const appModule = read('apps/api/src/app.module.ts');
+  const ktg = read('apps/api/src/common/key-throttler.guard.ts');
+  const bearer = read('apps/api/src/apikeys/bearer.ts');
+  const pubCtl = read('apps/api/src/public-api/public-api.controller.ts');
+  const ktgCode = strip(ktg);
+  check('the global throttler is the key-aware one, still configured with both named throttlers',
+    /provide: APP_GUARD,\s*(?:\/\/[^\n]*\n\s*)*useClass: KeyAwareThrottlerGuard,/.test(appModule) && !/useClass: ThrottlerGuard\b/.test(appModule)
+      && /\{ name: THROTTLER_BURST, \.\.\.BURST_DEFAULT \}/.test(appModule) && /\{ name: THROTTLER_MAIN, \.\.\.MAIN_DEFAULT \}/.test(appModule)
+      && /export class KeyAwareThrottlerGuard extends ThrottlerGuard \{/.test(ktg),
+    'app.module.ts: APP_GUARD useClass KeyAwareThrottlerGuard (extends ThrottlerGuard); ThrottlerModule.forRoot with burst and main');
+  const getTracker = ktgCode.slice(ktgCode.indexOf('protected async getTracker('), ktgCode.indexOf('private async keyIdOf('));
+  const keyIdOf = ktgCode.slice(ktgCode.indexOf('private async keyIdOf('));
+  check('the public API is tracked by the key\'s record id, never by the bearer, and an unknown key by address',
+    [...getTracker.matchAll(/return ([^;]+);/g)].map((m) => m[1]).join('|') === 'address|address|trackerFor(await pending, address)'
+      && /const raw = bearerFrom\(header\);\s*if \(!raw\) return null;/.test(keyIdOf)
+      && /where: \{ keyHash: apiKeyHash\(raw\) \},\s*select: \{ id: true, revokedAt: true, expiresAt: true \},/.test(keyIdOf)
+      && /return row && keyCounts\(row, new Date\(\)\) \? row\.id : null;/.test(keyIdOf)
+      && (keyIdOf.match(/\braw\b/g) ?? []).length === 3
+      && !/logger|console\.|this\.logger/i.test(ktgCode)
+      && /return keyId \? `\$\{API_KEY_TRACKER_PREFIX\}\$\{keyId\}` : address;/.test(bearer)
+      && /^import \{ createHash \} from 'node:crypto';\n(?!import)/m.test(bearer) && (bearer.match(/^import /gm) ?? []).length === 1,
+    'getTracker returns the address or trackerFor(record id); the raw key is only hashed for the lookup and is never logged; bearer.ts is pure');
+  const marked = walk('apps/api/src').filter((f) => /@ThrottleByApiKey\(\)/.test(strip(read(f))));
+  check('only the API-key controller is counted per key, and it shares the auth guard\'s bearer rule',
+    JSON.stringify(marked) === JSON.stringify(['apps/api/src/public-api/public-api.controller.ts'])
+      && /@UseGuards\(ApiKeyAuthGuard\)\n@RateLimit\(\d+\)\n(?:\/\/[^\n]*\n)*@ThrottleByApiKey\(\)\nexport class PublicApiController/.test(pubCtl)
+      && /const raw = bearerFrom\(auth\);/.test(read('apps/api/src/apikeys/apikey-auth.guard.ts'))
+      && !/rk_\[a-f0-9\]/.test(read('apps/api/src/apikeys/apikey-auth.guard.ts')),
+    `@ThrottleByApiKey on: ${marked.join(', ')}`);
+  const ci = read('.github/workflows/ci.yml');
+  check('the public API\'s OpenAPI document is checked in CI, with the throttler\'s unit test and e2e',
+    /node scripts\/gen-public-openapi\.mjs --check/.test(ci) && /node apps\/api\/scripts\/unit-public-api-limits\.mjs/.test(ci)
+      && /\bpublic-api-limits\b/.test(read('scripts/run-e2e.sh')) && existsSync(join(ROOT, 'docs/contracts/public-api/openapi.json')),
+    'ci.yml: gen-public-openapi.mjs --check and unit-public-api-limits.mjs; run-e2e.sh: public-api-limits');
 }
 
 // 35. Rule-based device groups (0.34). A rule group's members are computed on

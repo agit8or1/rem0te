@@ -31,24 +31,65 @@ server-side we store only a SHA-256 hash. Keys support:
   Admin. Keys created before v0.8.0 had no business and were revoked by migration
   `0009` — re-issue them per business.
 - **scopes** — one or more of `companies:read`, `companies:write`, `users:read`,
-  `users:write`, `computers:read`, `computers:write`, `sessions:read`,
-  `enrollment:write`, `audit:read`. **Creating any key needs a fresh
-  re-authentication** (0.34; 0.33 asked only for `enrollment:write`): the API
-  answers `403 STEP_UP_REQUIRED` (`apikey.create`), the console asks you to
-  confirm it is you and sends the same request again, so the form is kept. A key
-  is long-lived access that keeps working after you sign out, which is why every
-  scope is gated, not only the one that enrols computers. Access is checked first:
-  another business is a 403, an unknown one a 404, no valid scope a 400 — none of
-  them prompts. `API_KEY_CREATED` records the step-up method.
+  `users:write`, `computers:read`, `enrollment:write`, and the three reserved
+  scopes below. **Creating a key asks you to confirm it is you only when
+  Settings → Confirm it is you says so** for *API keys* (`apikey.create`). From
+  0.64 that is off by default, like every other function there, so a fresh
+  install asks only at sign-in; a Platform Admin can turn it on. When it is on,
+  the API answers `403 STEP_UP_REQUIRED` (`apikey.create`), the console asks you
+  to confirm it is you and sends the same request again, so the form is kept.
+  It covers every scope, not only the one that enrols computers, because a key
+  is long-lived access that keeps working after you sign out. Access is checked
+  first: another business is a 403, an unknown one a 404, no valid scope a
+  400 — none of them prompts. `API_KEY_CREATED` records the step-up method, or
+  none.
+- **Reserved scopes** — `computers:write`, `sessions:read` and `audit:read` are
+  accepted on a key but **no route requires them yet**, so they grant nothing.
+  They are kept rather than removed so that keys already holding them stay valid
+  (a key's scopes can never be edited); a future route may use them, and a key
+  that holds one then gains that route. Tick them only if you want that.
 - **expiresInDays** — optional TTL (1–3650), null = never expires
 
 Revocation is immediate and never needs a step-up. **Keys cannot be edited**: there
 is no route that changes a key's scopes or restores a revoked key, so creating one is
 the only way to get a key's access. To change what a key may do, create a new key
-(which asks you to confirm it is you) and revoke the old one. Rate-limited to 300
-req/min per key.
+(which may ask you to confirm it is you) and revoke the old one. See
+[Rate limits](#rate-limits).
 
 Every route enforces its declared scope; missing scopes → HTTP 401.
+
+## Rate limits
+
+From 0.121 the public API counts requests **per API key**, not per client
+address: two integrations behind one NAT address no longer share a budget, and
+one key spread over many addresses no longer gets one budget per address. The
+budgets are the server's global ones, per route:
+
+| Window | Limit | Headers on every answer |
+| --- | --- | --- |
+| 1 second | 20 requests | `X-RateLimit-Limit-burst`, `X-RateLimit-Remaining-burst`, `X-RateLimit-Reset-burst` |
+| 1 minute | 300 requests | `X-RateLimit-Limit-main`, `X-RateLimit-Remaining-main`, `X-RateLimit-Reset-main` |
+
+"Per route" means each path has its own budget for a key (`/computers` and
+`/users` do not draw on each other; `/businesses` and its `/companies` alias
+share one). Over a limit the answer is `429 TOO_MANY_REQUESTS` with
+`Retry-After-burst` or `Retry-After-main` in seconds.
+
+A request with no key, or with a key the server does not know (malformed,
+unknown, revoked or expired), is counted by client address as before, so a
+made-up key buys no fresh budget. The counter holds the key's record id, never
+the key itself. Counters live in the API process's memory, so a restart starts
+every budget again.
+
+## OpenAPI
+
+The machine-readable description is
+[`docs/contracts/public-api/openapi.json`](https://github.com/agit8or1/rem0te/blob/main/docs/contracts/public-api/openapi.json)
+(OpenAPI 3.1). It is generated from the controller, its request classes and the
+rate limits by `scripts/gen-public-openapi.mjs`, and CI fails when it and the
+code disagree. Each operation names its scopes (in its security requirement and
+`x-required-scopes`) and its rate limit (`x-rate-limit`). Response shapes list
+the documented fields and leave objects open: a new field is not a break.
 
 ## Endpoints
 
@@ -84,7 +125,9 @@ built against v0.6/v0.7.
   }
   ```
   `level` is `BUSINESS_USER` or `BUSINESS_OWNER`. Creating a **Business Owner**
-  requires Platform Admin, so an API key gets 403 — it can only add Business Users.
+  requires Platform Admin, so an API key gets 400 (`Only a Platform Admin can create
+  a Business Owner`) — it can only add Business Users. An email that already belongs
+  to a member of this or another business is a 409.
   Omitting `capabilities` applies the defaults (`computers:view`,
   `computers:connect`). See [access-control.md](access-control.md) for the full
   capability vocabulary.
@@ -100,9 +143,10 @@ built against v0.6/v0.7.
 ### Managed enrollment (one-command installers)
 
 - `POST /pub/v1/enrollment/tokens` — scope `enrollment:write`. No step-up: an API key
-  cannot do one. Instead, *creating* the key needs a fresh re-authentication in the
-  console (0.33 for `enrollment:write`, 0.34 for every key), and every token a key mints is audited with
-  `mintedVia: "api-key"` and the key's id. See [sign-in.md](sign-in.md#install-links-and-api-keys).
+  cannot do one. The scope itself is the gate: only a key with `enrollment:write` may
+  mint without a fresh sign-in, *creating* that key asks you to confirm it is you when
+  Settings → Confirm it is you says so (off by default from 0.64), and every token a
+  key mints is audited with `mintedVia: "api-key"` and the key's id. See [sign-in.md](sign-in.md#install-links-and-api-keys).
   ```json
   {
     "accessMode":       "ASSIGNED_USERS" | "COMPANY_WIDE",
@@ -312,11 +356,11 @@ Errors share one envelope:
 | Situation | Status | `message` |
 | --- | --- | --- |
 | No or malformed `Authorization` header | 401 | `Missing or malformed API key` |
-| Revoked, expired or unknown key | 401 | `Missing or malformed API key` |
+| Revoked, expired or unknown key | 401 | `API key invalid, revoked, or expired` |
 | Key lacks the route's scope | **401** | `Missing required scopes: <list>` |
 | Action needs Platform Admin | 403 | varies |
 | Id belongs to another business | 404 | `Not found` |
-| Over 300 req/min | 429 | rate limit |
+| Over 20 a second or 300 a minute on a route, per key | 429 | rate limit; `Retry-After-burst` / `Retry-After-main` |
 
 **A missing scope returns 401, not 403.** Branch on `message`, or check
 `whoami` first — retrying a 401 as if the key were invalid will not help.
@@ -358,8 +402,8 @@ single-use and carries the business and access rules with it, so the machine
 running it cannot choose which business it joins.
 
 Polling guidance: `lastSeenAt` only moves every 3 minutes (the agent heartbeat),
-so polling faster than that gains nothing and will hit the 300 req/min limit on
-any fleet of size.
+so polling faster than that gains nothing and will hit the key's 300-a-minute
+limit on any fleet of size.
 
 ## Security notes
 
@@ -371,7 +415,8 @@ any fleet of size.
   — those are stamped on the token at mint time.
 - Bearer tokens must be transmitted over HTTPS. Keys are hashed at rest
   (SHA-256); the raw value is only returned to the caller at creation.
-- Rate limit: 300 req/min/key.
+- Rate limits are per key (see [Rate limits](#rate-limits)); the counter holds
+  the key's record id, never the key.
 - All key issuance and revocation is audited (`API_KEY_CREATED`, `API_KEY_REVOKED`).
 
 ## Regression test
@@ -379,3 +424,10 @@ any fleet of size.
 `apps/api/scripts/e2e-public-api.mjs` walks the full API-key flow (mint → whoami
 → list → create → mint enrollment → scope-enforcement → revoke → verify
 revocation blocks). Run with `DATABASE_URL=... node apps/api/scripts/e2e-public-api.mjs`.
+
+`apps/api/scripts/e2e-public-api-limits.mjs` (0.121, its own API on port 4151)
+proves the per-key limits — two keys from one address are independent, one key
+from two addresses shares a budget, unknown and revoked keys count by address —
+and calls every read operation in the OpenAPI document against the running API.
+`apps/api/scripts/unit-public-api-limits.mjs` runs the throttler with no
+database. Both run in CI.
