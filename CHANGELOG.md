@@ -5,6 +5,115 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.120.0] — 2026-12-03 · *Sentry*
+
+Windows security checks and stored findings: phase S1 of the Security &
+Compliance Center (`docs/security-center-design.md`). Rem0te now reads about
+thirty security settings from every Windows computer once a day and keeps a
+judgement of each. Nothing changes on any computer: every read is a
+read-only catalog check, and a finding is the server's reading of the
+result.
+
+**This widens §50, at the owner's request** (decision D1 of 2026-12-03:
+"daily read-only security checks"). Until now only the three snapshot keys
+could run with no one asking. From 0.120 exactly nine can: those three and
+the six security keys. The list is the same in
+`diagnostics-catalog/security-schedule.ts` (`AUTOMATIC_KEYS`), in migration
+0113's CHECK (`DiagnosticRun_automatic_keys_only`, replacing 0059's
+`DiagnosticRun_automatic_snapshot_only`) and in §50. Event-log text, a full
+inventory pass, a DNS lookup and a port test still need a person.
+
+### Added
+
+- **A new read-only check, `security_baseline`** (*Security settings*, agent
+  0.120.0). It sits inside §86's guarded palette block and reads:
+  - fourteen registry values from one closed list (`REG_VALUES`, rendered
+    into the agent so it reads exactly those): UAC, the NTLM level,
+    outgoing NTLM, LSA protection, anonymous enumeration, AutoRun,
+    PowerShell script block and module logging, Remote Desktop and its
+    Network Level Authentication, and the SMB 1.0 client driver. Each
+    value comes back as set, not set, key missing or unreadable, never as a
+    default, with Group Policy's value and an MDM hint where they exist;
+  - the SMB 1.0 server, Credential Guard and VBS (`Win32_DeviceGuard`), and
+    the Guest account by its RID;
+  - Defender's preferences: ASR rules and modes, PUA, cloud, network
+    protection and Controlled Folder Access. **Exclusions are counted on
+    the computer**: their paths, extensions and processes never leave it;
+  - listening TCP ports with process names only, at most 100.
+
+  It reads no command line, executable path, account name or SID. The
+  console labels it *Never run on real Windows*.
+- **The control catalog**, `security-center/controls.ts`, a pure module.
+  It has 33 controls in nine categories, each with a severity, a critical
+  flag, why, fix, the evidence it reads and a judge.
+  - Unknown is never pass.
+  - A Windows default is used only where Microsoft documents it, and the
+    evidence says so ("Not set; Windows' default: …"). An LSA protection
+    value that is not set is unknown, because Windows 11 can turn it on
+    without one.
+  - The five 0.76 checks are judged as the Diagnostics tab judges them.
+- **Stored findings.** Migration 0113 adds `EndpointSecurityFinding` (one
+  row per computer and control) and `SecurityFindingEvent` (status changes
+  only). The closed lists are CHECKed. Triggers keep a finding in its
+  computer's business and drop a computer's findings when it moves.
+  - Assessment happens in one place: when a security check's result
+    arrives.
+  - Writes are conditional on the evidence time, so an older result never
+    overwrites a newer one.
+  - Nothing is audited per finding.
+- **Freshness.** A finding older than four days reads as unknown, worked
+  out on read.
+- **`GET /endpoints/:id/security-findings`**: every control, its effective
+  status, evidence, who manages it, coverage, freshness and the last fifty
+  changes. It is *View computers*, scoped like the diagnostics reads.
+- **The daily schedule.** Each Windows computer runs the six security keys
+  once a day, at a minute taken from its id, so a fleet spreads across the
+  day.
+  - A check a person ran since then counts.
+  - A failed run is retried after six hours.
+  - An API process starts at most 60 a minute.
+  - `SECURITY_SWEEP=off` stops it. The switch is exact, exported by
+    `run-e2e.sh`, set by `e2e-ui.mjs` and flagged by Admin → Security.
+- `docs/security-findings.md`, in the in-app docs under *Security and
+  incidents*. `docs/diagnostics.md` covers the new check and the schedule.
+- Invariant §114, with §20, §50 and §86 updated for the ninth automatic key
+  and the 26th catalog key.
+
+### Changed
+
+- *Run all security checks* runs six checks. On an agent older than 0.120
+  it runs the five it can, and *Security settings* says it needs 0.120.0.
+- `catalog.ts` stays import-free: the collector's lists live there, not in
+  a separate module, because the web's unit test transpiles it alone.
+
+### Tested
+
+- `unit-security-findings.mjs` (in CI): 310 checks. They cover the catalog
+  and 0113's lists, every judge against empty, hostile and stale input, the
+  sanitiser, the schedule over 2,000 computers and the guard by mutation.
+  With pwsh, the collector runs against stub cmdlets in a hardened, a weak
+  and a Server world, with planted exclusions, command lines and SIDs that
+  must not reach a post.
+- `e2e-security-findings.mjs` (ports 4141–4142, in `run-e2e.sh`): 43
+  checks. They cover staging for exactly the six keys and never for an old
+  agent, a Mac, a pooled computer or with the switch off; the 0113 CHECK;
+  findings judged, moved, kept from older results and made stale; scoping;
+  and a move between businesses.
+- `unit-security-findings.mjs` also caught a real bug: an unread
+  Administrators group would have passed *Few local administrators*. It is
+  now unknown unless the agent says it read the group.
+
+Finding history (`SecurityFindingEvent`) is not yet pruned by the retention
+sweep (`sec.finding-history-retention`); it grows only when a status changes.
+
+**It has never run on real Windows** (`sec.baseline-lab`). Publish the
+0.120 agent (`rem0te-signed-publish`) before relying on *Security settings*;
+the other five checks run daily on any 0.76 or later agent from the moment
+the API is deployed. Migration 0113 must be applied, and the Prisma client
+regenerated at the target, before the API starts.
+
+Roadmap: `sec.assessment-windows` (moved: not started → substantially built, automated tests), `sec.baseline-lab` (new, planned), `sec.certificates` (new, planned), `sec.finding-history-retention` (new, planned)
+
 ## [0.119.3] — 2026-12-03 · *Census*
 
 The Endpoint Security & Compliance Center, audited and designed. The owner's

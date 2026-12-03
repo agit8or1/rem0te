@@ -20,6 +20,12 @@ import {
   type CatalogEntry, type SnapshotKey,
 } from './catalog';
 import { interpret, osSupport } from './interpret';
+import { SecurityFindingsService } from '../security-center/security-findings.service';
+import { baselineInterpretation } from '../security-center/controls';
+import {
+  SECURITY_PER_MINUTE, SECURITY_QUIET_CAP_MS, SECURITY_SCAN_KEYS, dueSecurityKeys, isAutomaticKey, isSecurityScanKey,
+  securityQuietUntil, securitySweepEnabled, type SecurityKeyHistory, type SecurityScanKey,
+} from './security-schedule';
 import {
   Pacer, QUIET_CAP_MS, QUIET_MAX_ENTRIES, WATCH_WINDOW_MS, automaticState, dueKeys, ineligible, isWindows, parseScheduleUpdate, perMinuteFrom,
   quietUntil, scheduleFrom, sweepEnabled, type KeyHistory, type SnapshotSchedule,
@@ -64,6 +70,11 @@ export class DiagnosticsCatalogService {
   private readonly quiet = new Map<string, number>();
   /** SNAPSHOT_QUIET=off: check the schedule on every heartbeat (a suite that moves run times in the database). */
   private readonly quietEnabled = process.env.SNAPSHOT_QUIET !== 'off';
+  /** SECURITY_SWEEP=off (0.120): this process asks for no security check on its own (Run still works). */
+  private readonly securityEnabled = securitySweepEnabled(process.env);
+  private readonly securityPacer = new Pacer(SECURITY_PER_MINUTE);
+  /** endpointId → until when its heartbeats need not look at the security schedule (as `quiet`, for security keys). */
+  private readonly securityQuiet = new Map<string, number>();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -74,6 +85,7 @@ export class DiagnosticsCatalogService {
     private readonly policy: AccessPolicyService,
     private readonly inventory: EndpointInventoryService,
     private readonly monitoring: MonitoringService,
+    private readonly findings: SecurityFindingsService,
   ) {}
 
   private can(actor: ActorContext, cap: Capability) {
@@ -306,7 +318,10 @@ export class DiagnosticsCatalogService {
       result: readable ? r.result : null,
       resultWithheld: !readable && r.result !== null,
       // 0.76: what it means, item by item, judged at the time it was read.
-      interpretation: readable && r.status === 'COMPLETED' && r.result ? interpret(r.key, r.result, r.completedAt?.toISOString() ?? null) : null,
+      // 0.120: security_baseline is read through its controls (security-center/controls.ts).
+      interpretation: readable && r.status === 'COMPLETED' && r.result
+        ? (r.key === 'security_baseline' ? baselineInterpretation(r.result, r.completedAt?.toISOString() ?? null) : interpret(r.key, r.result, r.completedAt?.toISOString() ?? null))
+        : null,
     };
   }
 
@@ -331,7 +346,7 @@ export class DiagnosticsCatalogService {
       }
       if (!why) continue;
       const n = await this.prisma.diagnosticRun.updateMany({ where: { id: r.id, status: r.status }, data: { status: 'EXPIRED', error: why, completedAt: new Date() } });
-      if (n.count) { this.quiet.delete(r.endpointId); await this.auditDone(r, 'expired', { reason: why.split(':')[0] }); }
+      if (n.count) { this.quiet.delete(r.endpointId); this.securityQuiet.delete(r.endpointId); await this.auditDone(r, 'expired', { reason: why.split(':')[0] }); }
     }
   }
 
@@ -442,6 +457,77 @@ export class DiagnosticsCatalogService {
     }
   }
 
+  /** Per security key on one computer, as keyHistory does for snapshots. One query. */
+  private async securityHistory(endpointId: string): Promise<Record<SecurityScanKey, SecurityKeyHistory>> {
+    const rows = await this.prisma.$queryRaw<{ key: string; last_ok: Date | null; last_auto: Date | null; last_auto_status: string | null; open: boolean }[]>`
+      SELECT r."key",
+        max(r."completedAt") FILTER (WHERE r."status" = 'COMPLETED') AS last_ok,
+        max(r."requestedAt") FILTER (WHERE r."requestedById" IS NULL) AS last_auto,
+        (array_agg(r."status"::text ORDER BY r."requestedAt" DESC) FILTER (WHERE r."requestedById" IS NULL))[1] AS last_auto_status,
+        bool_or(r."status" IN ('REQUESTED', 'DELIVERED', 'RUNNING')) AS open
+      FROM "DiagnosticRun" r
+      WHERE r."endpointId" = ${endpointId} AND r."key" IN ('defender_status', 'firewall_status', 'bitlocker_status', 'secure_boot_tpm', 'local_admins', 'security_baseline')
+      GROUP BY r."key"`;
+    const out = {} as Record<SecurityScanKey, SecurityKeyHistory>;
+    for (const k of SECURITY_SCAN_KEYS) {
+      const r = rows.find((x) => x.key === k);
+      out[k] = {
+        lastCompletedAt: r?.last_ok ?? null, lastAutoRequestedAt: r?.last_auto ?? null,
+        lastAutoFailed: r?.last_auto_status === 'FAILED' || r?.last_auto_status === 'EXPIRED', open: !!r?.open,
+      };
+    }
+    return out;
+  }
+
+  /**
+   * 0.120 (owner decision D1, §50 widened, §114): stage the security checks
+   * this computer is due for, once a day at its own slot
+   * (security-schedule.ts). Called only from forHeartbeat, which only an
+   * authenticated heartbeat from an agent that may act and is not pooled
+   * reaches. Writes no audit entry (see auditDone); the findings these runs
+   * produce are not audited one by one either.
+   */
+  private async scheduleSecurity(endpointId: string) {
+    if (!this.securityEnabled) return;
+    const q = this.securityQuiet.get(endpointId);
+    if (q !== undefined) {
+      if (q > Date.now()) return;
+      this.securityQuiet.delete(endpointId);
+    }
+    const [ep, node] = await Promise.all([
+      this.prisma.endpoint.findUnique({ where: { id: endpointId }, select: { status: true, platform: true, agentVersion: true, lastSeenAt: true, tenantId: true, customerId: true } }),
+      this.prisma.rustdeskNode.findUnique({ where: { endpointId }, select: { agentSecretHash: true } }),
+    ]);
+    const now = Date.now();
+    if (!ep || ineligible({ ...ep, agentBound: !!node?.agentSecretHash }, now)) return;
+    // Never for a computer in the unassigned pool (§70); the heartbeat returns before here for one, and this says so again.
+    if (!ep.tenantId || !ep.customerId) return;
+    const history = await this.securityHistory(endpointId);
+    const due = dueSecurityKeys(endpointId, now, history, (k) => agentTooOld(catalogEntry(k)!, ep.agentVersion));
+    if (!due.length) {
+      const until = securityQuietUntil(endpointId, history, now, SECURITY_QUIET_CAP_MS);
+      if (until !== null && this.quietEnabled) {
+        if (this.securityQuiet.size >= QUIET_MAX_ENTRIES) this.securityQuiet.clear();
+        this.securityQuiet.set(endpointId, until);
+      }
+    }
+    for (const key of due) {
+      if (!this.securityPacer.take(now)) break;
+      await this.pruneAutomatic(endpointId, key, null);
+      try {
+        await this.prisma.diagnosticRun.create({
+          data: {
+            endpointId, tenantId: ep.tenantId, customerId: ep.customerId, key,
+            requestedById: null, expiresAt: new Date(now + minutes(PICKUP_TTL_MINUTES)),
+          },
+        });
+      } catch (e) {
+        // The partial unique index: another heartbeat staged it first.
+        if ((e as { code?: string })?.code !== 'P2002') throw e;
+      }
+    }
+  }
+
   /**
    * Automatic runs are housekeeping: only the newest completed one of a key
    * is worth keeping (older ones would pile up at 5,000 computers × 4 a day
@@ -450,7 +536,7 @@ export class DiagnosticsCatalogService {
    * never touched here; they age out under the retention sweep (0.34), which
    * covers automatic runs too.
    */
-  private async pruneAutomatic(endpointId: string, key: SnapshotKey, keep: string | null) {
+  private async pruneAutomatic(endpointId: string, key: SnapshotKey | SecurityScanKey, keep: string | null) {
     const newest = keep ?? (await this.prisma.diagnosticRun.findFirst({
       where: { endpointId, key, requestedById: null, status: 'COMPLETED' }, orderBy: { completedAt: 'desc' }, select: { id: true },
     }))?.id;
@@ -499,6 +585,11 @@ export class DiagnosticsCatalogService {
       // Never cost the computer the runs a person asked for.
       this.logger.warn(`Automatic snapshots for ${endpointId}: ${String(e)}`);
     }
+    try {
+      await this.scheduleSecurity(endpointId);
+    } catch (e) {
+      this.logger.warn(`Scheduled security checks for ${endpointId}: ${String(e)}`);
+    }
     const due = await this.prisma.diagnosticRun.findMany({
       where: { endpointId, status: 'REQUESTED' },
       // A person's request before an automatic snapshot (requestedById null
@@ -512,10 +603,11 @@ export class DiagnosticsCatalogService {
     for (const r of due) {
       const entry = catalogEntry(r.key);
       // An automatic run has no requester to re-check; it was decided on this
-      // heartbeat, from this computer's own state, for a snapshot key only.
+      // heartbeat, from this computer's own state, for a snapshot key or
+      // (0.120) a scheduled security key only (AUTOMATIC_KEYS).
       // 0.76: stored parameters are checked again, with the same rule, before they leave.
       const reparsed = parseDiagnosticParams(r.key, r.params ?? undefined);
-      const why = !entry ? 'unknown_key' : !ep ? 'endpoint_missing' : !reparsed.ok ? 'bad_params' : r.requestedById === null ? (isSnapshotKey(r.key) ? null : 'not_a_snapshot') : await this.requesterStillAllowed(r, entry, ep);
+      const why = !entry ? 'unknown_key' : !ep ? 'endpoint_missing' : !reparsed.ok ? 'bad_params' : r.requestedById === null ? (isAutomaticKey(r.key) ? null : 'not_automatic') : await this.requesterStillAllowed(r, entry, ep);
       if (why) {
         const n = await this.prisma.diagnosticRun.updateMany({ where: { id: r.id, status: 'REQUESTED' }, data: { status: 'FAILED', error: `Not delivered: the person who requested this is no longer allowed to (${why}).`, completedAt: new Date() } });
         if (n.count) await this.auditDone(r, 'failed', { reason: why });
@@ -549,6 +641,7 @@ export class DiagnosticsCatalogService {
   async report(endpointId: string, dto: { runId: string; key: string; state: string; result?: unknown; error?: string }) {
     if (!isCatalogKey(dto.key)) return dto.key === 'unknown' && dto.state === 'failed' ? this.refusedByAgent(endpointId, dto.runId) : { accepted: false, reason: 'unknown_key' };
     this.quiet.delete(endpointId);
+    this.securityQuiet.delete(endpointId);
     const run = await this.prisma.diagnosticRun.findFirst({ where: { id: dto.runId, endpointId } });
     if (!run) return { accepted: false, reason: 'unknown_run' };
     if (run.key !== dto.key) return { accepted: false, reason: 'key_mismatch' };
@@ -577,15 +670,20 @@ export class DiagnosticsCatalogService {
       return { accepted: !!n.count };
     }
     const capped = capResult(shaped, resultCapFor(run.key));
+    const completedAt = new Date();
     const n = await this.prisma.diagnosticRun.updateMany({
       where: { id: run.id, status: run.status },
       data: {
         status: 'COMPLETED', result: capped.result as Prisma.InputJsonValue, resultBytes: capped.bytes, truncated: capped.truncated,
-        error: null, completedAt: new Date(), startedAt: run.startedAt ?? new Date(),
+        error: null, completedAt, startedAt: run.startedAt ?? new Date(),
       },
     });
     if (n.count) await this.auditDone(run, 'completed', { resultBytes: capped.bytes, truncated: capped.truncated, duration: entry.duration });
     if (n.count && run.requestedById === null && isSnapshotKey(run.key)) await this.pruneAutomatic(endpointId, run.key, run.id);
+    if (n.count && run.requestedById === null && isSecurityScanKey(run.key)) await this.pruneAutomatic(endpointId, run.key, run.id);
+    // 0.120 (§114): the one place assessment starts. Every completed security
+    // check, a person's or a scheduled one, is judged into stored findings.
+    if (n.count) await this.findings.assess({ id: run.id, endpointId, key: run.key, result: capped.result, completedAt: completedAt, requestedById: run.requestedById });
     return { accepted: !!n.count };
   }
 

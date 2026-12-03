@@ -794,6 +794,21 @@ deletes only finished automatic runs and never touches `ActivityLog`; and
 Behavioural proof: `e2e-auto-snapshots.mjs` (ports 3571–3573); unit:
 `unit-snapshot-schedule.mjs`.
 
+**0.120 widens §50 at the owner's request** (decision D1 of 2026-12-03,
+`docs/security-center-design.md`): the six read-only security keys
+(`defender_status`, `firewall_status`, `bitlocker_status`, `secure_boot_tpm`,
+`local_admins`, `security_baseline`) may also run with no requester, once a day
+per computer at a minute taken from its id. The list of keys that may run with
+no requester is now exactly nine, the same in `security-schedule.ts`
+(`AUTOMATIC_KEYS`), in 0113's CHECK (`DiagnosticRun_automatic_keys_only`,
+replacing 0059's) and in §50. There are two requester-less creates:
+`scheduleAutomatic` for the snapshot keys and `scheduleSecurity` for the
+security keys, both only from `forHeartbeat`. The delivery check is
+`isAutomaticKey`. `SECURITY_SWEEP=off` is exact, exported by `run-e2e.sh`, set
+by `e2e-ui.mjs` and named in §84's `OFF_SWITCHES`. Nothing else is relaxed: the
+runs are still read-only catalog keys, not audited one by one, and pruned
+without touching `ActivityLog`. §114 holds the findings.
+
 0.36 added §51 to §55, one per branch, numbered in merge order. Each branch
 wrote its section as §51; the integrator renumbers, so a branch's own notes
 and fragment say §51 whatever its final number.
@@ -2813,6 +2828,46 @@ reported a CVE yet.**
 
 Behavioural: `e2e-linux-agent.mjs` and `e2e-macos-agent.mjs` (both in
 `run-e2e.sh`). **Never run on a real server under systemd or on a Mac.**
+
+§114 (0.120) is Windows security checks and stored findings
+(`docs/security-findings.md`, roadmap `sec.assessment-windows`). Read-only: a
+finding is the portal's judgement of evidence the computer reported, and
+nothing changes on the computer.
+
+- **The collector.** `security_baseline` is one more catalog key, inside §86's
+  guarded palette block. It reads registry values from one closed list
+  (`REG_VALUES` in `catalog.ts`, rendered into the agent by `psSpecLines`),
+  SMB 1.0, Device Guard, the Guest account by its RID, Defender's preferences
+  and the listening TCP ports. Exclusions are only counted
+  (`Get-Rem0tePalCount`): their paths never leave the computer. No command
+  line, executable path, account name or SID is read. An unreadable value is
+  `unreadable`, never a default.
+- **Pure.** `catalog.ts` stays import-free. `security-center/controls.ts`
+  imports only `node:crypto`, `interpret.ts` and a type from `catalog.ts`, and
+  reads no clock. `security-schedule.ts` imports only `./catalog`.
+- **Unknown and stale are never pass.** A judge that cannot read its value is
+  unknown, and a Windows default is used only where Windows documents it, with
+  the evidence saying so. A finding older than its control's freshness limit
+  (four days) reads as unknown, computed on read (`effectiveStatus`). The five
+  0.76 keys are judged through `interpret.ts`.
+- **One writer, one call site.** Only `SecurityFindingsService` writes
+  `EndpointSecurityFinding` and `SecurityFindingEvent`. `assess` is called
+  once, in `DiagnosticsCatalogService.report`, after the run's conditional
+  COMPLETED write. Its updates are conditional on the `checkedAt` it read, so
+  an older result never overwrites a newer one. It writes no audit row and
+  logs no evidence. An event is a status change only.
+- **The route.** `GET /endpoints/:id/security-findings` is `computers:view`,
+  through `assertEndpointInScope` and `endpointVisibilityWhere`, and has no
+  write twin.
+- **0113** CHECKs the statuses, severities, categories, methods and
+  managed-by values in `controls.ts`'s order. Its triggers keep a finding in
+  its computer's business and tenant, and delete a computer's findings and
+  their history when it changes business.
+
+Behavioural proof: `e2e-security-findings.mjs` (ports 4141–4142, in
+`run-e2e.sh`). Unit: `unit-security-findings.mjs` (in CI; with `PWSH`, the
+collector against stub cmdlets in three worlds).
+**It has never run on real Windows.**
 
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
 

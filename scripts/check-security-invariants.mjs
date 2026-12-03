@@ -775,8 +775,8 @@ check(
       && /export function isCatalogKey\(k: unknown\): k is DiagnosticKey \{\s*return typeof k === 'string' && BY_KEY\.has\(k\);/.test(cat),
     'request() and report() must refuse a non-catalog key first; report() must match the run\'s key');
   const mig = read('apps/api/prisma/migrations/0031_diagnostic_runs/migration.sql');
-  // 0042 (0.33) and 0092 (0.76) redefine the key list; the newest definition is the one in force.
-  const migKeys = read('apps/api/prisma/migrations/0092_diagnostics_palette/migration.sql');
+  // 0042 (0.33), 0092 (0.76) and 0113 (0.120) redefine the key list; the newest definition is the one in force.
+  const migKeys = read('apps/api/prisma/migrations/0113_security_findings/migration.sql');
   const dbKeys = [...(/"DiagnosticRun_key_catalog" CHECK \("key" IN \(([\s\S]*?)\)\)/.exec(migKeys)?.[1] ?? '').matchAll(/'([a-z_]+)'/g)].map((m) => m[1]);
   check('the database refuses a key outside the catalog', JSON.stringify(dbKeys) === JSON.stringify(keys), `CHECK lists: ${dbKeys.join(',')}`);
   // 0.76: a key and, for dns_lookup and tcp_port only, the closed schema of
@@ -799,8 +799,9 @@ check(
   check('a diagnostic result needs the device secret', /secretMatches\(node\.agentSecretHash, dto\.agentSecret\)/.test(dr) && /UnauthorizedException/.test(dr), 'diagnostic-result must authenticate like command-result');
   check('only an authenticated heartbeat is handed diagnostic runs', /if \(authenticated\) \{\s*try \{\s*diagnostics = await this\.diagnostics\.forHeartbeat\(node\.endpointId\);/.test(enr), 'forHeartbeat must be gated on authenticated');
   // 0.35: a run with no requester (an automatic snapshot, §50) has nobody to
-  // re-check; every run that has one still is.
-  check('a run is re-authorized against its requester at delivery', /const why = !entry \? 'unknown_key' : !ep \? 'endpoint_missing' : !reparsed\.ok \? 'bad_params' : r\.requestedById === null \? \(isSnapshotKey\(r\.key\) \? null : 'not_a_snapshot'\) : await this\.requesterStillAllowed\(r, entry, ep\);/.test(dsvc), 'forHeartbeat must check the requester before DELIVERED');
+  // re-check; every run that has one still is. 0.120 (owner decision D1,
+  // §114): the scheduled security keys join the snapshot keys (AUTOMATIC_KEYS).
+  check('a run is re-authorized against its requester at delivery', /const why = !entry \? 'unknown_key' : !ep \? 'endpoint_missing' : !reparsed\.ok \? 'bad_params' : r\.requestedById === null \? \(isAutomaticKey\(r\.key\) \? null : 'not_automatic'\) : await this\.requesterStillAllowed\(r, entry, ep\);/.test(dsvc), 'forHeartbeat must check the requester before DELIVERED');
 }
 
 // 21. Scheduled client updates (0.32). A business's update policy makes the
@@ -3030,33 +3031,63 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
 //     but the schedule change is, Platform Admin only; pruning deletes only
 //     finished automatic runs and never touches ActivityLog; and the off
 //     switch is exact and set for the e2e runner and the browser suite.
+//
+//     0.120 WIDENS this at the owner's request (decision D1 of 2026-12-03,
+//     docs/security-center-design.md §5): the six read-only security keys
+//     (security-schedule.ts SECURITY_SCAN_KEYS) may also run with no
+//     requester, once a day per computer. The list of keys that may is now
+//     exactly nine — the three snapshot keys and those six — in the TS
+//     (AUTOMATIC_KEYS), in migration 0113's CHECK and here; the second
+//     requester-less create lives in scheduleSecurity, keyed by
+//     dueSecurityKeys walking SECURITY_SCAN_KEYS. §114 holds the rest.
 {
   const svc = read('apps/api/src/diagnostics-catalog/diagnostics-catalog.service.ts');
   const sch = read('apps/api/src/diagnostics-catalog/snapshot-schedule.ts');
+  const ssch = read('apps/api/src/diagnostics-catalog/security-schedule.ts');
   const sql = read('apps/api/prisma/migrations/0059_auto_snapshots/migration.sql');
+  const sql113 = read('apps/api/prisma/migrations/0113_security_findings/migration.sql');
   const ctl = read('apps/api/src/diagnostics-catalog/diagnostics-catalog.controller.ts');
   const body = (name) => { const i = svc.indexOf(`  ${name}(`); const j = svc.indexOf('\n  }\n', i); return i < 0 ? '' : svc.slice(i, j); };
   const asyncBody = (name) => body(`async ${name}`) || body(`private async ${name}`);
-  check('automatic runs are snapshot keys only: the database refuses any other key without a requester',
+  // The exact list of keys that may run with no requester: §50's three and, from 0.120 (D1), §114's six.
+  const AUTO = ['process_list', 'service_list', 'network_adapters', 'defender_status', 'firewall_status', 'bitlocker_status', 'secure_boot_tpm', 'local_admins', 'security_baseline'];
+  const autoSql = [...(/ADD CONSTRAINT "DiagnosticRun_automatic_keys_only" CHECK \(\s*"requestedById" IS NOT NULL OR "key" IN \(([\s\S]*?)\)\s*\);/.exec(sql113)?.[1] ?? '').matchAll(/'([a-z_]+)'/g)].map((m) => m[1]);
+  const scanTs = [...(/export const SECURITY_SCAN_KEYS = \[([^\]]*)\] as const;/.exec(ssch)?.[1] ?? '').matchAll(/'([a-z_]+)'/g)].map((m) => m[1]);
+  check('automatic runs are the nine listed keys only: the database refuses any other key without a requester',
     /ADD CONSTRAINT "DiagnosticRun_automatic_snapshot_only" CHECK \(\s*"requestedById" IS NOT NULL OR "key" IN \('process_list', 'service_list', 'network_adapters'\)\s*\);/.test(sql)
+      && /ALTER TABLE "DiagnosticRun" DROP CONSTRAINT "DiagnosticRun_automatic_snapshot_only";/.test(sql113)
+      && JSON.stringify(autoSql) === JSON.stringify(AUTO) && JSON.stringify(scanTs) === JSON.stringify(AUTO.slice(3))
+      && /export const AUTOMATIC_KEYS: readonly DiagnosticKey\[\] = \[\.\.\.SNAPSHOT_KEYS, \.\.\.SECURITY_SCAN_KEYS\];/.test(ssch)
       && /CREATE UNIQUE INDEX "DiagnosticRun_one_open_automatic" ON "DiagnosticRun"\("endpointId", "key"\)\s*WHERE "requestedById" IS NULL AND "status" IN \('REQUESTED', 'DELIVERED', 'RUNNING'\);/.test(sql),
-    'migration 0059: DiagnosticRun_automatic_snapshot_only and the one-open-automatic partial unique index');
+    `migration 0113: DiagnosticRun_automatic_keys_only names ${autoSql.join(',')}; SECURITY_SCAN_KEYS ${scanTs.join(',')}; the 0059 one-open-automatic index`);
   const sched = asyncBody('scheduleAutomatic');
-  check('the scheduler stages only what dueKeys returns, and dueKeys walks SNAPSHOT_KEYS',
+  const ssec = asyncBody('scheduleSecurity');
+  check('the schedulers stage only what dueKeys / dueSecurityKeys return, walking SNAPSHOT_KEYS / SECURITY_SCAN_KEYS',
     /for \(const key of SNAPSHOT_KEYS\) \{/.test(sch.slice(sch.indexOf('export function dueKeys('), sch.indexOf('export function automaticState(')))
+      && /return SECURITY_SCAN_KEYS\.filter\(/.test(ssch.slice(ssch.indexOf('export function dueSecurityKeys('), ssch.indexOf('export function securityQuietUntil(')))
       && /const due = dueKeys\(schedule, now,/.test(sched) && /for \(const d of due\) \{/.test(sched) && /key: d\.key,\s*requestedById: null, expiresAt:/.test(sched)
-      && (svc.match(/requestedById: null, expiresAt:/g) ?? []).length === 1 && !/diagnosticRun\.(create|createMany|upsert)\(/.test(svc.replace(sched, '').replace(asyncBody('request'), '')),
-    'one requester-less create in the service, inside scheduleAutomatic, keyed by dueKeys');
+      && /const due = dueSecurityKeys\(endpointId, now, history,/.test(ssec) && /for \(const key of due\) \{/.test(ssec) && /endpointId, tenantId: ep\.tenantId, customerId: ep\.customerId, key,\s*requestedById: null, expiresAt:/.test(ssec)
+      && (svc.match(/requestedById: null, expiresAt:/g) ?? []).length === 2 && !/diagnosticRun\.(create|createMany|upsert)\(/.test(svc.replace(sched, '').replace(ssec, '').replace(asyncBody('request'), '')),
+    'two requester-less creates in the service: one in scheduleAutomatic keyed by dueKeys, one in scheduleSecurity keyed by dueSecurityKeys');
+  check('the security scheduler runs only from forHeartbeat, for an eligible, assigned computer, with SECURITY_SWEEP on, and only for an agent that has the key',
+    (svc.match(/this\.scheduleSecurity\(/g) ?? []).length === 1 && /await this\.scheduleSecurity\(endpointId\);/.test(asyncBody('forHeartbeat'))
+      && /if \(!this\.securityEnabled\) return;/.test(ssec) && /if \(!ep \|\| ineligible\(\{ \.\.\.ep, agentBound: !!node\?\.agentSecretHash \}, now\)\) return;/.test(ssec)
+      && /if \(!ep\.tenantId \|\| !ep\.customerId\) return;/.test(ssec) && /agentTooOld\(catalogEntry\(k\)!, ep\.agentVersion\)/.test(ssec)
+      && /export const securitySweepEnabled = \(env: Record<string, string \| undefined>\) => env\.SECURITY_SWEEP !== 'off';/.test(ssch)
+      && /\nexport SECURITY_SWEEP=off\n/.test(read('scripts/run-e2e.sh')) && /SECURITY_SWEEP: 'off',/.test(read('apps/web/scripts/e2e-ui.mjs'))
+      && /name: 'SECURITY_SWEEP'/.test(read('apps/api/src/admin/host-security/posture.ts')),
+    "scheduleSecurity: called once from forHeartbeat; securityEnabled, ineligible, tenant and business, agentTooOld per key; SECURITY_SWEEP exact, exported by run-e2e.sh, set by e2e-ui.mjs, in OFF_SWITCHES");
   check('the scheduler runs only from forHeartbeat, and only for an eligible computer with the switches on',
     (svc.match(/this\.scheduleAutomatic\(/g) ?? []).length === 1 && /await this\.scheduleAutomatic\(endpointId\);/.test(asyncBody('forHeartbeat'))
       && /if \(!this\.autoEnabled\) return;/.test(sched) && /if \(!schedule\.enabled\) return;/.test(sched)
       && /if \(!ep \|\| ineligible\(\{ \.\.\.ep, agentBound: !!node\?\.agentSecretHash \}, now\)\) return;/.test(sched)
       && /if \(authenticated\) \{\s*try \{\s*diagnostics = await this\.diagnostics\.forHeartbeat\(node\.endpointId\);/.test(read('apps/api/src/enrollment/enrollment.service.ts')),
     'scheduleAutomatic called once, from forHeartbeat; forHeartbeat called only under `if (authenticated)`');
-  check('a requester-less run skips the requester re-check only for a snapshot key',
-    /r\.requestedById === null \? \(isSnapshotKey\(r\.key\) \? null : 'not_a_snapshot'\) : await this\.requesterStillAllowed\(r, entry, ep\)/.test(asyncBody('forHeartbeat'))
+  check('a requester-less run skips the requester re-check only for an automatic key (the nine)',
+    /r\.requestedById === null \? \(isAutomaticKey\(r\.key\) \? null : 'not_automatic'\) : await this\.requesterStillAllowed\(r, entry, ep\)/.test(asyncBody('forHeartbeat'))
+      && /export function isAutomaticKey\(k: unknown\): k is DiagnosticKey \{\s*return typeof k === 'string' && \(AUTOMATIC_KEYS as readonly string\[\]\)\.includes\(k\);/.test(ssch)
       && /if \(!r\.requestedById\) return 'no_requester';/.test(svc),
-    "forHeartbeat: requestedById === null ? (isSnapshotKey ? null : 'not_a_snapshot') : requesterStillAllowed");
+    "forHeartbeat: requestedById === null ? (isAutomaticKey ? null : 'not_automatic') : requesterStillAllowed");
   const snap = asyncBody('snapshot');
   check('reading a snapshot marks it watched only after visibility and the capability are checked',
     snap.indexOf('this.markWatched(endpointId, key)') > snap.indexOf('await this.assertVisible(actor, endpointId, cap);')
@@ -3074,8 +3105,8 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   check('pruning deletes only finished automatic runs, and nothing here touches the audit log',
     /deleteMany\(\{\s*where: \{ endpointId, key, requestedById: null, status: \{ in: \[\.\.\.DONE\] \}/.test(prune)
       && /const DONE = \['COMPLETED', 'FAILED', 'EXPIRED'\] as const;/.test(svc)
-      && !/activityLog\.(update|delete|upsert)|"ActivityLog"/.test(svc + sch),
-    'pruneAutomatic: requestedById null and a finished status; no ActivityLog write in the diagnostics service or the schedule');
+      && !/activityLog\.(update|delete|upsert)|"ActivityLog"/.test(svc + sch + ssch),
+    'pruneAutomatic: requestedById null and a finished status; no ActivityLog write in the diagnostics service or the schedules');
   check('SNAPSHOT_SWEEP=off is exact, and set for run-e2e.sh and the browser suite',
     /export const sweepEnabled = \(env: Record<string, string \| undefined>\) => env\.SNAPSHOT_SWEEP !== 'off';/.test(sch)
       && /\nexport SNAPSHOT_SWEEP=off\n/.test(read('scripts/run-e2e.sh'))
@@ -7413,7 +7444,8 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   const mig = read('apps/api/prisma/migrations/0092_diagnostics_palette/migration.sql');
   const PAL = ['defender_status', 'firewall_status', 'bitlocker_status', 'secure_boot_tpm', 'local_admins', 'dns_lookup', 'tcp_port', 'route_table', 'time_sync', 'windows_activation', 'unexpected_shutdowns', 'scheduled_tasks', 'signed_in_sessions'];
   const keys = [...(/export const DIAGNOSTIC_KEYS = \[([\s\S]*?)\] as const;/.exec(cat)?.[1] ?? '').matchAll(/'([a-z_]+)'/g)].map((m) => m[1]);
-  check('palette: the thirteen keys are catalog keys, after the twelve, in order', JSON.stringify(keys.slice(12)) === JSON.stringify(PAL) && keys.length === 25, keys.join(','));
+  // 0.120 appended security_baseline (§114) after the thirteen.
+  check('palette: the thirteen keys are catalog keys, after the twelve, in order', JSON.stringify(keys.slice(12, 25)) === JSON.stringify(PAL) && keys.length === 26 && keys[25] === 'security_baseline', keys.join(','));
   check('palette: every served script goes through assertPaletteBlockSafe',
     /function template\(v: Variant, host: string \| null\): string \{\s*return assertPaletteBlockSafe\(templateText\(v, host\)\);\s*\}/.test(ws)
       && /const PALETTE_ALLOWED_COMMANDS = \/\^\(Get-\[A-Za-z0-9\]\+\|Test-Path\|Join-Path\|Select-Object\|Sort-Object\|Confirm-SecureBootUEFI\|New-Object\|Test-Rem0tePal\[A-Za-z\]\+\)\$\/;/.test(ws)
@@ -9587,6 +9619,106 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   check('the Software tab offers no managed software or uninstall to a read-only agent',
     /useEndpointSoftware\(endpointId, !readOnlyOs\)/.test(tab) && /const canRemove = !readOnlyOs && /.test(tab) && (tab.match(/<ManagedSoftware /g) ?? []).length === (tab.match(/!readOnlyOs && <ManagedSoftware /g) ?? []).length, 'software-tab.tsx');
   console.log('\n§113 Installed software from the Linux and macOS agents (0.119): read-only lists, one capped emitter, no diff of a cut list');
+}
+
+// ── §114 (0.120): Windows security checks and stored findings ───────────────
+//     sec.assessment-windows, docs/security-findings.md. Read-only, and the
+//     findings are the portal's judgement of evidence, never a change:
+//       - the security_baseline collector is in §86's guarded palette block;
+//         it reads exclusions only through Get-Rem0tePalCount, reads no
+//         command line, path or account name, and the sanitiser keeps counts,
+//         port numbers and process names that pass PROCESS_NAME_RE only;
+//       - the catalog stays import-free; controls.ts imports only node:crypto,
+//         interpret.ts and catalog.ts (a type), and reads no clock;
+//         security-schedule.ts imports only ./catalog;
+//       - only SecurityFindingsService writes EndpointSecurityFinding and
+//         SecurityFindingEvent; it is called from exactly one place, after a
+//         run's conditional COMPLETED write in report(); it writes no audit
+//         row and logs no evidence; its updates are conditional on the
+//         checkedAt it read;
+//       - the one route is a GET under computers:view, through
+//         assertEndpointInScope and endpointVisibilityWhere, and staleness is
+//         computed on read (effectiveStatus): unknown and stale are never pass;
+//       - migration 0113's closed lists agree with controls.ts, in order, and
+//         its triggers keep a finding in its computer's business and drop the
+//         findings of a computer that moves;
+//       - the catalog says simulated_only, and CLAUDE.md says it has never run
+//         on real Windows.
+//     The widening of §50 (which keys run with no requester) is checked there.
+{
+  const SRC = 'apps/api/src';
+  const cat = read(`${SRC}/diagnostics-catalog/catalog.ts`);
+  const ws = read(`${SRC}/public/windows-script.ts`);
+  const ctl = read(`${SRC}/security-center/controls.ts`);
+  const ssch = read(`${SRC}/diagnostics-catalog/security-schedule.ts`);
+  const fsvc = read(`${SRC}/security-center/security-findings.service.ts`);
+  const fctl = read(`${SRC}/security-center/security-findings.controller.ts`);
+  const dsvc = read(`${SRC}/diagnostics-catalog/diagnostics-catalog.service.ts`);
+  const sql = read('apps/api/prisma/migrations/0113_security_findings/migration.sql');
+  const imports = (src) => [...src.matchAll(/^import [^;]*? from '([^']+)';/gm)].map((m) => m[1]);
+  const a = ws.indexOf('\n# ---- Read-only palette (0.76)');
+  const pal = ws.slice(a, ws.indexOf('\n# ---- Snapshots (0.33)', a));
+  const fn = pal.slice(pal.indexOf('function Get-Rem0tePalBaseline {'));
+  check('security_baseline: the collector is inside the guarded palette block and is called once, from the catalog switch',
+    a > 0 && pal.includes('function Get-Rem0tePalBaseline {') && (ws.match(/Get-Rem0tePalBaseline\b/g) ?? []).length === 2 && /'security_baseline' \{ \\\$out = Get-Rem0tePalBaseline \}/.test(ws),
+    'windows-script.ts: Get-Rem0tePalBaseline in the palette block, one switch arm');
+  check('security_baseline: exclusions are only counted; no command line, path, user name or SID value is read',
+    (fn.match(/\\\$m\.Exclusion(Path|Extension|Process)\b/g) ?? []).length === 3 && (fn.match(/Get-Rem0tePalCount \\\$m\.Exclusion(Path|Extension|Process)\)/g) ?? []).length === 3
+      && !/CommandLine|ExecutablePath|\.Path\b|\.UserName|IncludeUserName|\.MainModule/.test(fn) && (fn.match(/\.SID\b/g) ?? []).length === 1 && /-like 'S-1-5-21-\*-501'/.test(fn),
+    'Get-Rem0tePalBaseline');
+  const sanAt = cat.indexOf("case 'security_baseline': {");
+  const san = cat.slice(sanAt, cat.indexOf('default:', sanAt));
+  check('security_baseline: the sanitiser keeps exclusion counts only, and listener process names that pass the rule',
+    sanAt > 0 && san.length > 500 && /exclusionCounts: \{ path: /.test(san) && !/exclusionPath|ExclusionPath|commandLine|\bpath: str\(/.test(san) && /PROCESS_NAME_RE\.test\(pn\)/.test(san) && /for \(const spec of REG_VALUES\)/.test(san),
+    'catalog.ts sanitizeResult security_baseline');
+  check('security_baseline: the catalog says simulated_only and needs agent 0.120.0',
+    /key: 'security_baseline'[\s\S]{0,400}minAgent: BASELINE_MIN_AGENT[\s\S]{0,80}evidence: 'simulated_only'/.test(cat) && /export const BASELINE_MIN_AGENT = '0\.120\.0';/.test(cat), 'catalog.ts');
+  check('the catalog stays import-free; controls.ts and security-schedule.ts import only pure modules and read no clock',
+    imports(cat).length === 0
+      && JSON.stringify(imports(ctl).sort()) === JSON.stringify(['../diagnostics-catalog/catalog', '../diagnostics-catalog/interpret', 'node:crypto'])
+      && JSON.stringify(imports(ssch)) === JSON.stringify(['./catalog'])
+      && ![ctl, ssch].some((x) => /Date\.now\(\)|new Date\(\)|process\.env\.[A-Z]/.test(x)),
+    `controls.ts: ${imports(ctl).join(', ')}; security-schedule.ts: ${imports(ssch).join(', ')}`);
+  const writers = walk(SRC).filter((f) => /\.(endpointSecurityFinding|securityFindingEvent)\.(create|createMany|update|updateMany|upsert|delete|deleteMany)\(|"(EndpointSecurityFinding|SecurityFindingEvent)"/.test(read(f)));
+  check('only SecurityFindingsService writes the two finding tables',
+    writers.length === 1 && writers[0].endsWith('security-center/security-findings.service.ts'), writers.join(', '));
+  const assessCalls = walk(SRC).flatMap((f) => (read(f).match(/\.findings\.assess\(/g) ?? []).map(() => f));
+  const repAt = dsvc.indexOf('async report(');
+  const rep = dsvc.slice(repAt, dsvc.indexOf('\n  }\n', repAt));
+  check('assessment starts in one place: report(), after the run\'s conditional COMPLETED write, and only when it took',
+    assessCalls.length === 1 && assessCalls[0].endsWith('diagnostics-catalog.service.ts')
+      && /if \(n\.count\) await this\.findings\.assess\(\{ id: run\.id, endpointId, key: run\.key, result: capped\.result, completedAt: completedAt,/.test(rep)
+      && rep.indexOf("status: 'COMPLETED'") > 0 && rep.indexOf("status: 'COMPLETED'") < rep.indexOf('this.findings.assess('),
+    'DiagnosticsCatalogService.report');
+  check('findings are not audited one by one, nothing logs evidence, and an update is conditional on the evidence time read',
+    !/AuditService|activityLog|\.audit\.|logOrFail/.test(fsvc) && !/logger\.(log|warn|error|debug)\([^)]*(evidence|basis|result)/.test(fsvc)
+      && /where: \{ endpointId: run\.endpointId, controlId: c\.id, checkedAt: prev\.checkedAt \}/.test(fsvc) && /if \(prev && prev\.checkedAt >= run\.completedAt\) return/.test(fsvc),
+    'security-findings.service.ts');
+  check('the findings route is one GET under computers:view, scoped like the diagnostics reads; staleness is computed on read',
+    (fctl.match(/@(Get|Post|Put|Patch|Delete)\(/g) ?? []).length === 1 && /@Get\(\)\s*@RequireCapability\(CAP\.COMPUTERS_VIEW\)/.test(fctl) && /@UseGuards\(JwtAuthGuard, CapabilitiesGuard\)/.test(fctl)
+      && /this\.acl\.assertCapability\(actor, 'computers:view'\);\s*await this\.acl\.assertEndpointInScope\(actor, endpointId, 'computers:view'\);\s*const ep = await this\.prisma\.endpoint\.findFirst\(\{ where: \{ AND: \[this\.acl\.endpointVisibilityWhere\(actor\), \{ id: endpointId \}\] \}/.test(fsvc)
+      && /effectiveStatus\(c, row\.status, row\.checkedAt, now\) : 'unknown'/.test(fsvc),
+    'security-findings.controller.ts / forDevice');
+  check('unknown and stale are never pass: effectiveStatus returns unknown for a stale or unknown status, and an unreadable value is unknown',
+    /return isStale\(control, checkedAt, now\) \? 'unknown' : \(status as ControlStatus\);/.test(ctl) && /if \(!\(CONTROL_STATUSES as readonly string\[\]\)\.includes\(status\)\) return 'unknown';/.test(ctl)
+      && /if \(e\.kind === 'unreadable'\) return judged\('unknown'/.test(ctl), 'controls.ts');
+  const lst = (re) => [...(re.exec(sql)?.[1] ?? '').matchAll(/'([a-z0-9_]+)'/g)].map((m) => m[1]);
+  const tsList = (name) => [...(new RegExp(`export const ${name} = \\[([^\\]]*)\\] as const;`).exec(ctl)?.[1] ?? '').matchAll(/'([a-z0-9_]+)'/g)].map((m) => m[1]);
+  const cols = [['status', 'CONTROL_STATUSES'], ['severity', 'SEVERITIES'], ['category', 'CATEGORIES'], ['method', 'METHODS']];
+  check('0113: the closed lists agree with controls.ts, in order',
+    cols.every(([col, name]) => tsList(name).length > 1 && JSON.stringify(lst(new RegExp(`"EndpointSecurityFinding_${col}_check" CHECK \\("${col}" IN \\(([^)]*)\\)\\)`))) === JSON.stringify(tsList(name)))
+      && JSON.stringify(lst(/"EndpointSecurityFinding_managed_check" CHECK \("managedBy" IS NULL OR "managedBy" IN \(([^)]*)\)\)/)) === JSON.stringify(tsList('MANAGED_BY')),
+    'migration 0113 CHECKs vs CONTROL_STATUSES / SEVERITIES / CATEGORIES / METHODS / MANAGED_BY');
+  check('0113: a finding stays in its computer\'s business, and a moved computer leaves its findings behind',
+    /CREATE TRIGGER security_finding_same_business BEFORE INSERT OR UPDATE ON "EndpointSecurityFinding"/.test(sql) && /CREATE TRIGGER security_finding_event_same_business BEFORE INSERT OR UPDATE ON "SecurityFindingEvent"/.test(sql)
+      && /AFTER UPDATE OF "customerId", "tenantId" ON "Endpoint"/.test(sql) && /DELETE FROM "EndpointSecurityFinding" WHERE "endpointId" = NEW\.id;/.test(sql),
+    'migration 0113 triggers');
+  const md = read('CLAUDE.md');
+  const at = md.indexOf('§114 (0.120)');
+  const para = at < 0 ? '' : md.slice(at, md.indexOf('\nCI runs it on every push', at));
+  check('CLAUDE.md\'s §114 paragraph says it has never run on real Windows',
+    at > 0 && para.includes('**It has never run on real Windows.**'), 'CLAUDE.md');
+  console.log('\n§114 Windows security checks and stored findings (0.120): read-only collector, one writer, judged on arrival, unknown and stale never pass');
 }
 
 if (failures.length > 0) {

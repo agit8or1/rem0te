@@ -33,7 +33,7 @@ const check = (name, ok, detail = '') => { if (ok) passed++; else failures.push(
 const KEYS = ['refresh_inventory', 'disk_space', 'service_health', 'recent_system_errors', 'top_processes', 'network_connectivity', 'dns_resolution', 'pending_updates', 'reboot_status'];
 // 0.76: the read-only palette, run under pwsh by unit-diagnostics-palette.mjs.
 const PALETTE = ['defender_status', 'firewall_status', 'bitlocker_status', 'secure_boot_tpm', 'local_admins', 'dns_lookup', 'tcp_port', 'route_table', 'time_sync', 'windows_activation', 'unexpected_shutdowns', 'scheduled_tasks', 'signed_in_sessions'];
-const ALL_KEYS = [...KEYS, 'process_list', 'service_list', 'network_adapters', ...PALETTE];
+const ALL_KEYS = [...KEYS, 'process_list', 'service_list', 'network_adapters', ...PALETTE, 'security_baseline'];
 
 // ── The catalog ─────────────────────────────────────────────────────────────
 {
@@ -100,8 +100,8 @@ const ALL_KEYS = [...KEYS, 'process_list', 'service_list', 'network_adapters', .
   check('capResult: a small result is untouched', !small.truncated && small.result.a.length === 3);
   check('capResult: an unshrinkable result becomes a marker', c.capResult({ s: 'y'.repeat(10_000) }, 1_000).result.tooLarge === true);
   check('the stored cap is 32 KB and under the database backstop of 64 KB', c.MAX_RESULT_BYTES === 32_768 && /octet_length\("result"::text\) <= 65536/.test(readFileSync(join(here, '..', 'prisma', 'migrations', '0031_diagnostic_runs', 'migration.sql'), 'utf8')));
-  // The newest migration that redefines the constraint (0042 added the snapshot keys, 0092 the palette).
-  const mig = readFileSync(join(here, '..', 'prisma', 'migrations', '0092_diagnostics_palette', 'migration.sql'), 'utf8');
+  // The newest migration that redefines the constraint (0042 added the snapshot keys, 0092 the palette, 0113 security_baseline).
+  const mig = readFileSync(join(here, '..', 'prisma', 'migrations', '0113_security_findings', 'migration.sql'), 'utf8');
   const dbKeys = [...(/"DiagnosticRun_key_catalog" CHECK \("key" IN \(([\s\S]*?)\)\)/.exec(mig)?.[1] ?? '').matchAll(/'([a-z_]+)'/g)].map((m) => m[1]);
   check('the database CHECK lists exactly the catalog keys', JSON.stringify(dbKeys) === JSON.stringify(ALL_KEYS), JSON.stringify(dbKeys));
 }

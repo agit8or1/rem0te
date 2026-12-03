@@ -22,6 +22,125 @@
  * catalog to ClientSt0r as `diagnostics_readonly`.
  */
 
+// ── security_baseline (0.120, §114) ──────────────────────────────────────────
+/**
+ * The security_baseline collector: the closed list of what it reads, shared
+ * by the three places that must agree. It lives in this file because the
+ * catalog stays import-free (the web's unit test transpiles it alone).
+ *
+ *   - the agent's block (public/windows-script.ts, Get-Rem0tePalBaseline)
+ *     holds psSpecLines()'s output written out, so it reads exactly these
+ *     values and no other. It is written out rather than imported because
+ *     windows-script.ts must import nothing (build-signed-installer.mjs
+ *     --from-source and the Windows lab load it alone);
+ *     unit-security-findings.mjs fails when the two disagree;
+ *   - the server's sanitiser (catalog.ts, sanitizeResult) keeps exactly
+ *     these ids and drops anything else;
+ *   - the controls (security-center/controls.ts) judge them.
+ *
+ * Read-only: every entry is a registry value
+ * that is read, never written, and the block runs under §86's guard.
+ *
+ * **Unread is never a default.** Each value comes back in one of four
+ * states: `set` (with its number), `absent` (the key exists, the value is
+ * not set, so Windows uses its own default), `nokey` (the key does not
+ * exist) and `unreadable` (reading failed). Only a control decides what
+ * `absent` or `nokey` means, and says so in its evidence; `unreadable` is
+ * always Unknown.
+ *
+ * **Who manages it.** `policy` names the HKLM\SOFTWARE\Policies value that
+ * Group Policy writes and that Windows applies over the local one, where one
+ * exists; `mdm` names the PolicyManager (Intune and other MDM) value under
+ * HKLM\SOFTWARE\Microsoft\PolicyManager\current\device. Both are hints: the
+ * value read wins, and the hint only says which authority set it.
+ */
+
+export type RegState = 'set' | 'absent' | 'nokey' | 'unreadable';
+export const REG_STATES: readonly RegState[] = ['set', 'absent', 'nokey', 'unreadable'];
+
+export interface RegValueSpec {
+  /** Stable id, the key in the result. */
+  id: string;
+  /** HKLM: path and value name read on the device. */
+  path: string;
+  name: string;
+  /** The Group Policy value Windows applies over the local one, if any. */
+  policy?: { path: string; name: string };
+  /** The MDM PolicyManager area and value name, if any. */
+  mdm?: { area: string; name: string };
+}
+
+const SYS_POL = 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System';
+const LSA = 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Lsa';
+const TS = 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Terminal Server';
+const TS_POL = 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows NT\\Terminal Services';
+const SECOPT = 'LocalPoliciesSecurityOptions';
+
+/** Every registry value security_baseline reads, in order. Adding one is a new agent block (a heartbeat-script release). */
+export const REG_VALUES: readonly RegValueSpec[] = [
+  { id: 'uacEnableLua', path: SYS_POL, name: 'EnableLUA', mdm: { area: SECOPT, name: 'UserAccountControl_RunAllAdministratorsInAdminApprovalMode' } },
+  { id: 'uacConsentPromptBehaviorAdmin', path: SYS_POL, name: 'ConsentPromptBehaviorAdmin', mdm: { area: SECOPT, name: 'UserAccountControl_BehaviorOfTheElevationPromptForAdministrators' } },
+  { id: 'uacPromptOnSecureDesktop', path: SYS_POL, name: 'PromptOnSecureDesktop', mdm: { area: SECOPT, name: 'UserAccountControl_SwitchToTheSecureDesktopWhenPromptingForElevation' } },
+  { id: 'smb1ClientStart', path: 'HKLM:\\SYSTEM\\CurrentControlSet\\Services\\mrxsmb10', name: 'Start' },
+  { id: 'lmCompatibilityLevel', path: LSA, name: 'LmCompatibilityLevel', mdm: { area: SECOPT, name: 'NetworkSecurity_LANManagerAuthenticationLevel' } },
+  { id: 'restrictSendingNtlm', path: `${LSA}\\MSV1_0`, name: 'RestrictSendingNTLMTraffic', mdm: { area: SECOPT, name: 'NetworkSecurity_RestrictNTLM_OutgoingNTLMTrafficToRemoteServers' } },
+  { id: 'rdpDenyConnections', path: TS, name: 'fDenyTSConnections', policy: { path: TS_POL, name: 'fDenyTSConnections' } },
+  { id: 'rdpUserAuthentication', path: `${TS}\\WinStations\\RDP-Tcp`, name: 'UserAuthentication', policy: { path: TS_POL, name: 'UserAuthentication' } },
+  { id: 'lsaRunAsPpl', path: LSA, name: 'RunAsPPL', mdm: { area: 'LocalSecurityAuthority', name: 'ConfigureLsaProtectedProcess' } },
+  { id: 'psScriptBlockLogging', path: 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\PowerShell\\ScriptBlockLogging', name: 'EnableScriptBlockLogging' },
+  { id: 'psModuleLogging', path: 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\PowerShell\\ModuleLogging', name: 'EnableModuleLogging' },
+  { id: 'noDriveTypeAutoRun', path: 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\Explorer', name: 'NoDriveTypeAutoRun', mdm: { area: 'Autoplay', name: 'SetDefaultAutoRunBehavior' } },
+  { id: 'restrictAnonymous', path: LSA, name: 'RestrictAnonymous', mdm: { area: SECOPT, name: 'NetworkAccess_DoNotAllowAnonymousEnumerationOfSamAccountsAndShares' } },
+  { id: 'restrictAnonymousSam', path: LSA, name: 'RestrictAnonymousSAM', mdm: { area: SECOPT, name: 'NetworkAccess_DoNotAllowAnonymousEnumerationOfSAMAccounts' } },
+];
+export const REG_VALUE_IDS = REG_VALUES.map((v) => v.id);
+
+/** The PolicyManager root the agent reads hints under. */
+export const MDM_ROOT = 'HKLM:\\SOFTWARE\\Microsoft\\PolicyManager\\current\\device';
+
+/** Attack surface reduction rule ids: a GUID. Actions: 0 off, 1 block, 2 audit, 5 not configured, 6 warn. */
+export const ASR_ID_RE = /^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$/;
+export const ASR_ACTIONS = [0, 1, 2, 5, 6] as const;
+/** At most this many ASR rules and listening sockets are kept. */
+export const MAX_ASR_RULES = 32;
+export const MAX_LISTENERS = 100;
+/** A listening process's name, never a path: the agent checks the same characters (PROCESS_NAME_PS). */
+export const PROCESS_NAME_RE = /^[A-Za-z0-9 ._()+-]{1,64}$/;
+export const PROCESS_NAME_PS = '^[A-Za-z0-9 ._()+-]{1,64}$';
+
+/**
+ * Who configures each Defender preference the collector reads: the Group
+ * Policy value and the MDM (Defender CSP) value, read for their presence only.
+ */
+export interface DefenderHintSpec { id: string; policy: { path: string; name: string }; mdm: { area: string; name: string } }
+const DEF_POL = 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows Defender';
+const DEF_EG = `${DEF_POL}\\Windows Defender Exploit Guard`;
+export const DEFENDER_HINTS: readonly DefenderHintSpec[] = [
+  { id: 'asr', policy: { path: `${DEF_EG}\\ASR`, name: 'ExploitGuard_ASR_Rules' }, mdm: { area: 'Defender', name: 'AttackSurfaceReductionRules' } },
+  { id: 'pua', policy: { path: DEF_POL, name: 'PUAProtection' }, mdm: { area: 'Defender', name: 'PUAProtection' } },
+  { id: 'cloud', policy: { path: `${DEF_POL}\\Spynet`, name: 'SpynetReporting' }, mdm: { area: 'Defender', name: 'AllowCloudProtection' } },
+  { id: 'networkProtection', policy: { path: `${DEF_EG}\\Network Protection`, name: 'EnableNetworkProtection' }, mdm: { area: 'Defender', name: 'EnableNetworkProtection' } },
+  { id: 'controlledFolderAccess', policy: { path: `${DEF_EG}\\Controlled Folder Access`, name: 'EnableControlledFolderAccess' }, mdm: { area: 'Defender', name: 'EnableControlledFolderAccess' } },
+];
+export const DEFENDER_HINT_IDS = DEFENDER_HINTS.map((h) => h.id);
+
+/**
+ * The spec lines of the agent's block, rendered from REG_VALUES and
+ * DEFENDER_HINTS: id, path, name, policy path, policy name, MDM area, MDM
+ * name — single-quoted PowerShell strings, so no field may hold a quote.
+ */
+export function psSpecLines(): { reg: string; hints: string } {
+  const q = (s: string | undefined) => {
+    const v = s ?? '';
+    if (/['\r\n`$]/.test(v)) throw new Error(`security_baseline: a spec field holds a character it must not: ${v}`);
+    return `'${v}'`;
+  };
+  const reg = REG_VALUES.map((v) => `    ,@(${[v.id, v.path, v.name, v.policy?.path, v.policy?.name, v.mdm?.area, v.mdm?.name].map(q).join(', ')})`).join('\n');
+  const hints = DEFENDER_HINTS.map((h) => `    ,@(${[h.id, h.policy.path, h.policy.name, h.mdm.area, h.mdm.name].map(q).join(', ')})`).join('\n');
+  return { reg, hints };
+}
+
+
 export const DIAGNOSTIC_KEYS = [
   'refresh_inventory',
   'disk_space',
@@ -51,6 +170,8 @@ export const DIAGNOSTIC_KEYS = [
   'unexpected_shutdowns',
   'scheduled_tasks',
   'signed_in_sessions',
+  // 0.120: the Windows security baseline (sec.assessment-windows, §114).
+  'security_baseline',
 ] as const;
 export type DiagnosticKey = (typeof DIAGNOSTIC_KEYS)[number];
 
@@ -92,8 +213,8 @@ export interface CatalogEntry {
   minAgent?: string;
   /** 0.76: the closed parameter schema, for the two keys that take one (PARAM_SCHEMAS). */
   params?: 'dns_lookup' | 'tcp_port';
-  /** 0.76: where it has run for real. Every palette key: GitHub's Windows Server runner only, until fleet evidence exists. */
-  evidence?: 'lab_windows_server';
+  /** 0.76: where it has run for real. Every palette key: GitHub's Windows Server runner only, until fleet evidence exists. 0.120's security_baseline: stubs only. */
+  evidence?: 'lab_windows_server' | 'simulated_only';
 }
 
 export type DiagnosticGroup = 'general' | 'security' | 'networking' | 'maintenance';
@@ -105,8 +226,10 @@ export const DIAGNOSTIC_GROUPS: readonly { id: DiagnosticGroup; label: string }[
 ];
 /** The release that added the palette keys. */
 export const PALETTE_MIN_AGENT = '0.76.0';
-/** "Run all security checks" runs exactly these, in this order. */
-export const SECURITY_KEYS = ['defender_status', 'firewall_status', 'bitlocker_status', 'secure_boot_tpm', 'local_admins'] as const;
+/** The release that added security_baseline (0.120). */
+export const BASELINE_MIN_AGENT = '0.120.0';
+/** "Run all security checks" runs exactly these, in this order. 0.120 added security_baseline. */
+export const SECURITY_KEYS = ['defender_status', 'firewall_status', 'bitlocker_status', 'secure_boot_tpm', 'local_admins', 'security_baseline'] as const;
 
 const W = ['windows'] as const;
 const RO = { risk: 'read_only', expectedImpact: 'none', approvals: 'none (read-only)', supportedOs: W } as const;
@@ -240,6 +363,12 @@ export const CATALOG: readonly CatalogEntry[] = [
     key: 'signed_in_sessions', label: 'Signed-in users', ...RO, ...PAL, group: 'maintenance', capability: VIEW, duration: 'seconds',
     description: 'Who is signed in to Windows now: one row per session with a desktop (the owner of its Explorer), with the session number and since when.',
     capabilityReason: 'The signed-in account names the Processes tab already shows as process owners.',
+  },
+  // ── 0.120: the Windows security baseline (sec.assessment-windows) ──
+  {
+    key: 'security_baseline', label: 'Security settings', ...RO, minAgent: BASELINE_MIN_AGENT, evidence: 'simulated_only', group: 'security', capability: VIEW, duration: 'seconds',
+    description: 'User Account Control, SMB 1.0, NTLM level, Remote Desktop and its Network Level Authentication, LSA protection, Credential Guard and virtualization-based security, PowerShell logging, AutoRun, the Guest account, anonymous enumeration, Defender preferences (attack surface reduction rules, PUA, cloud protection, network protection, Controlled Folder Access, how many exclusions) and the listening TCP ports with their process names, each with whether Group Policy or an MDM sets it. Reads only. Exclusions are counted on the computer and their paths never leave it; command lines are never read.',
+    capabilityReason: 'Settings and their states, port numbers and process names: what the Services and Processes tabs already show. No exclusion path, command line, account or secret is collected.',
   },
 ];
 
@@ -460,6 +589,24 @@ const W32TIME_TYPES = ['NT5DS', 'NTP', 'NoSync', 'AllSync'] as const;
 export const SHUTDOWN_KINDS = ['kernel_power', 'unexpected_shutdown', 'bugcheck'] as const;
 const SHUTDOWN_IDS: Record<(typeof SHUTDOWN_KINDS)[number], number> = { kernel_power: 41, unexpected_shutdown: 6008, bugcheck: 1001 };
 const TASK_STATES = ['Ready', 'Running', 'Disabled', 'Queued', 'Unknown'] as const;
+
+// 0.120 security_baseline: a registry reading in one of four states. A
+// missing or malformed one is `unreadable`, never a default (REG_VALUES above).
+const regState = (v: unknown): RegState => oneOf(v, REG_STATES, 'unreadable');
+function regReading(v: unknown, withPolicy: boolean, withMdm: boolean) {
+  const x = (v && typeof v === 'object' && !Array.isArray(v) ? v : {}) as Record<string, unknown>;
+  const state = regState(x.state);
+  const out: Record<string, unknown> = { state, value: state === 'set' ? int(x.value, -2_147_483_648, 4_294_967_295) : null };
+  if (withPolicy) {
+    const ps = regState(x.policyState);
+    out.policyState = ps;
+    out.policyValue = ps === 'set' ? int(x.policyValue, -2_147_483_648, 4_294_967_295) : null;
+  }
+  if (withMdm) out.mdmState = regState(x.mdmState);
+  return out;
+}
+const intList = (v: unknown, min: number, max: number, cap: number) =>
+  [...new Set((Array.isArray(v) ? v : []).map((n) => int(n, min, max)).filter((n): n is number => n !== null))].slice(0, cap).sort((a, b) => a - b);
 
 const procRow = (p: Record<string, unknown>) => {
   // Process names, not paths: anything after a separator is dropped.
@@ -817,6 +964,57 @@ export function sanitizeResult(key: string, raw: unknown): Record<string, unknow
           return { sessionId: int(x.sessionId, 0, 65535), user: u && ACCOUNT_RE.test(u) ? u : null, since: iso(x.since) };
         }).filter((x) => x.sessionId !== null),
       };
+    case 'security_baseline': {
+      const reg = (r.registry && typeof r.registry === 'object' && !Array.isArray(r.registry) ? r.registry : {}) as Record<string, unknown>;
+      const registry: Record<string, unknown> = {};
+      for (const spec of REG_VALUES) registry[spec.id] = regReading(reg[spec.id], !!spec.policy, !!spec.mdm);
+      const sub = (v: unknown) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {}) as Record<string, unknown>;
+      const smb = sub(r.smb1Server), dg = sub(r.deviceGuard), g = sub(r.guest), d = sub(r.defender), l = sub(r.listeners);
+      const dRead = bool(d.read) === true, dSupported = dRead && bool(d.supported) === true;
+      const hintsIn = sub(d.hints);
+      const hints: Record<string, unknown> = {};
+      for (const h of DEFENDER_HINTS) { const x = sub(hintsIn[h.id]); hints[h.id] = { policyState: regState(x.policyState), mdmState: regState(x.mdmState) }; }
+      const ex = sub(d.exclusionCounts);
+      const lRead = bool(l.read) === true;
+      return {
+        registry,
+        smb1Server: { read: bool(smb.read) === true, enabled: bool(smb.read) === true ? bool(smb.enabled) : null, error: str(smb.error, 200) },
+        deviceGuard: {
+          read: bool(dg.read) === true,
+          vbsStatus: bool(dg.read) === true ? int(dg.vbsStatus, 0, 2) : null,
+          servicesRunning: intList(dg.servicesRunning, 0, 16, 8),
+          servicesConfigured: intList(dg.servicesConfigured, 0, 16, 8),
+          error: str(dg.error, 200),
+        },
+        guest: { read: bool(g.read) === true, found: bool(g.read) === true && bool(g.found) === true, enabled: bool(g.read) === true && bool(g.found) === true ? bool(g.enabled) : null, error: str(g.error, 200) },
+        defender: {
+          read: dRead,
+          supported: dSupported,
+          asrRules: dSupported ? list(d.asrRules, MAX_ASR_RULES).map((a) => {
+            const id = str(a.id, 36);
+            const action = int(a.action, 0, 6);
+            return { id: id && ASR_ID_RE.test(id) ? id.toLowerCase() : null, action: action !== null && (ASR_ACTIONS as readonly number[]).includes(action) ? action : null };
+          }).filter((a) => a.id) : [],
+          puaProtection: dSupported ? int(d.puaProtection, 0, 2) : null,
+          mapsReporting: dSupported ? int(d.mapsReporting, 0, 2) : null,
+          networkProtection: dSupported ? int(d.networkProtection, 0, 2) : null,
+          controlledFolderAccess: dSupported ? int(d.controlledFolderAccess, 0, 6) : null,
+          // Counts only: an exclusion's path, extension or process never reaches the server.
+          exclusionCounts: { path: dSupported ? int(ex.path, 0, 100_000) : null, extension: dSupported ? int(ex.extension, 0, 100_000) : null, process: dSupported ? int(ex.process, 0, 100_000) : null },
+          hints,
+          error: str(d.error, 200),
+        },
+        listeners: {
+          read: lRead,
+          count: lRead ? int(l.count, 0, 1_000_000) : null,
+          ports: lRead ? list(l.ports, MAX_LISTENERS).map((x) => {
+            const a = str(x.address, 64), pn = str(x.process, 64);
+            return { address: a && IP_RE.test(a) ? a : null, port: int(x.port, 0, 65535), process: pn && PROCESS_NAME_RE.test(pn) ? pn : null };
+          }).filter((x) => x.port !== null) : [],
+          error: str(l.error, 200),
+        },
+      };
+    }
     default:
       return null;
   }

@@ -1,0 +1,146 @@
+import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import { PrismaService } from '../prisma/prisma.service';
+import { AccessControlService, type ActorContext } from '../rbac/access-control.service';
+import { isWindows } from '../diagnostics-catalog/snapshot-schedule';
+import {
+  ASSESSED_KEYS, CONTROLS, CONTROLS_VERSION, controlsForKey, coverageOf, effectiveStatus, fingerprintOf, isStale,
+  type ControlStatus,
+} from './controls';
+
+/** The facts of a completed security run that assessment needs. */
+export interface CompletedRun {
+  id: string;
+  endpointId: string;
+  key: string;
+  result: unknown;
+  completedAt: Date;
+  requestedById: string | null;
+}
+
+/**
+ * Stored security findings (0.120, sec.assessment-windows, §114).
+ *
+ * The only writer of EndpointSecurityFinding and SecurityFindingEvent.
+ * `assess` is called from one place — DiagnosticsCatalogService.report, when
+ * a security check's result has been stored — and judges that result with
+ * the controls that read its key. Writes are conditional on the evidence
+ * being newer than what is stored, so two results arriving out of order
+ * never put an older reading on top. Nothing is audited per finding: a
+ * daily check on every device would bury the audit log, as automatic
+ * snapshots would (§50); the run itself is the record.
+ *
+ * Reads (`forDevice`) go through the same scope and visibility rule as the
+ * diagnostics reads (computers:view, assertEndpointInScope and
+ * endpointVisibilityWhere), and compute staleness on read: a finding past
+ * its control's freshness limit is unknown.
+ */
+@Injectable()
+export class SecurityFindingsService {
+  private readonly logger = new Logger(SecurityFindingsService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly acl: AccessControlService,
+  ) {}
+
+  /** Judge one completed security run and store what changed. Never throws into the caller. */
+  async assess(run: CompletedRun): Promise<{ written: number; events: number }> {
+    if (!(ASSESSED_KEYS as readonly string[]).includes(run.key)) return { written: 0, events: 0 };
+    try {
+      const ep = await this.prisma.endpoint.findUnique({ where: { id: run.endpointId }, select: { tenantId: true, customerId: true, platform: true } });
+      // A pooled computer has no business to keep findings for (§70), and only Windows is assessed.
+      if (!ep?.tenantId || !ep.customerId || !isWindows(ep.platform)) return { written: 0, events: 0 };
+      const evidenceAt = run.completedAt.toISOString();
+      let written = 0, events = 0;
+      for (const c of controlsForKey(run.key)) {
+        const j = c.judge(run.result, evidenceAt);
+        const fingerprint = fingerprintOf(c.id, j.status, j.basis);
+        const evidence = j.evidence.slice(0, 500) || '—';
+        const data = {
+          category: c.category, severity: c.severity, status: j.status, evidence, basis: j.basis as Prisma.InputJsonValue,
+          fingerprint, method: c.method, runId: run.id, managedBy: j.managedBy, checkedAt: run.completedAt, assessedAt: new Date(),
+        };
+        const r = await this.prisma.$transaction(async (tx) => {
+          const prev = await tx.endpointSecurityFinding.findUnique({ where: { endpointId_controlId: { endpointId: run.endpointId, controlId: c.id } }, select: { status: true, checkedAt: true } });
+          if (prev && prev.checkedAt >= run.completedAt) return { wrote: false, event: false };
+          if (!prev) {
+            try {
+              await tx.endpointSecurityFinding.create({ data: { ...data, endpointId: run.endpointId, tenantId: ep.tenantId!, customerId: ep.customerId!, controlId: c.id, statusSince: run.completedAt } });
+            } catch (e) {
+              // Another result for this computer created it first; the next one will update it.
+              if ((e as { code?: string })?.code === 'P2002') return { wrote: false, event: false };
+              throw e;
+            }
+          } else {
+            // Conditional: only over an older reading, as read above.
+            const n = await tx.endpointSecurityFinding.updateMany({
+              where: { endpointId: run.endpointId, controlId: c.id, checkedAt: prev.checkedAt },
+              data: { ...data, tenantId: ep.tenantId!, customerId: ep.customerId!, ...(prev.status !== j.status ? { statusSince: run.completedAt } : {}) },
+            });
+            if (!n.count) return { wrote: false, event: false };
+          }
+          const changed = !prev || prev.status !== j.status;
+          if (changed) {
+            await tx.securityFindingEvent.create({
+              data: { endpointId: run.endpointId, tenantId: ep.tenantId!, customerId: ep.customerId!, controlId: c.id, fromStatus: prev?.status ?? null, toStatus: j.status, fingerprint, checkedAt: run.completedAt },
+            });
+          }
+          return { wrote: true, event: changed };
+        });
+        if (r.wrote) written++;
+        if (r.event) events++;
+      }
+      return { written, events };
+    } catch (e) {
+      // A finding that could not be stored is a missing finding (unknown), never a passing one.
+      this.logger.warn(`Security assessment of run ${run.id} failed: ${String(e)}`);
+      return { written: 0, events: 0 };
+    }
+  }
+
+  /**
+   * One computer's findings: every control, its stored judgement or none,
+   * the effective status (stale is unknown), coverage and freshness, and
+   * the recent status changes.
+   */
+  async forDevice(actor: ActorContext, endpointId: string) {
+    this.acl.assertCapability(actor, 'computers:view');
+    await this.acl.assertEndpointInScope(actor, endpointId, 'computers:view');
+    const ep = await this.prisma.endpoint.findFirst({ where: { AND: [this.acl.endpointVisibilityWhere(actor), { id: endpointId }] }, select: { id: true, platform: true } });
+    if (!ep) throw new NotFoundException('Computer not found');
+    const supported = isWindows(ep.platform);
+    const [rows, events] = await Promise.all([
+      this.prisma.endpointSecurityFinding.findMany({ where: { endpointId } }),
+      this.prisma.securityFindingEvent.findMany({ where: { endpointId }, orderBy: { at: 'desc' }, take: 50 }),
+    ]);
+    const now = Date.now();
+    const byId = new Map(rows.map((r) => [r.controlId, r]));
+    const controls = supported ? CONTROLS : [];
+    const findings = controls.map((c) => {
+      const row = byId.get(c.id);
+      const stale = row ? isStale(c, row.checkedAt, now) : false;
+      const effective: ControlStatus = row ? effectiveStatus(c, row.status, row.checkedAt, now) : 'unknown';
+      return {
+        controlId: c.id, category: c.category, severity: c.severity, critical: c.critical,
+        title: c.title, why: c.why, fix: c.fix, key: c.key, path: c.path, method: c.method, freshnessHours: Math.round(c.freshnessMs / 3_600_000),
+        status: effective,
+        stored: row ? { status: row.status, evidence: row.evidence, fingerprint: row.fingerprint, managedBy: row.managedBy, checkedAt: row.checkedAt, assessedAt: row.assessedAt, statusSince: row.statusSince, runId: row.runId } : null,
+        stale,
+        reason: !row ? 'not_checked' : stale ? 'stale' : null,
+      };
+    });
+    const cov = coverageOf(findings.map((f) => f.status));
+    const decidedAt = findings.filter((f) => f.status === 'pass' || f.status === 'fail').map((f) => f.stored!.checkedAt.getTime());
+    return {
+      supported,
+      controlsVersion: CONTROLS_VERSION,
+      coverage: { ...cov, ratio: cov.applicable ? Math.round((cov.decided / cov.applicable) * 1000) / 1000 : null },
+      // The oldest evidence that decided anything: how old the picture is.
+      oldestDecidedAt: decidedAt.length ? new Date(Math.min(...decidedAt)).toISOString() : null,
+      newestCheckedAt: rows.length ? new Date(Math.max(...rows.map((r) => r.checkedAt.getTime()))).toISOString() : null,
+      findings,
+      events: events.map((e) => ({ controlId: e.controlId, fromStatus: e.fromStatus, toStatus: e.toStatus, checkedAt: e.checkedAt, at: e.at })),
+    };
+  }
+}

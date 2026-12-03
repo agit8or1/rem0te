@@ -62,7 +62,7 @@ interface CatalogItem {
   /** 0.76: the closed parameter schema, for the two keys that take one. */
   params?: ParamSchema;
   /** 0.76: where it has run for real. */
-  evidence?: 'lab_windows_server';
+  evidence?: 'lab_windows_server' | 'simulated_only';
 }
 type HealthState = 'healthy' | 'warning' | 'critical' | 'unknown' | 'unsupported';
 interface Finding { id: string; label: string; state: HealthState; detail: string; evidenceAt: string | null }
@@ -391,6 +391,26 @@ function Result({ run }: { run: Run }) {
       );
     case 'signed_in_sessions':
       return <Table head={['Session', 'User', 'Since']} rows={arr(r.sessions).map((x) => [<span key="i" className="font-mono">{s(x.sessionId)}</span>, s(x.user), x.since ? formatDate(x.since as string) : '—'])} />;
+    case 'security_baseline': {
+      // The settings themselves are the findings above (the server's controls); this is the raw port list.
+      const l = (r.listeners ?? {}) as Record<string, unknown>;
+      const ex = ((r.defender as Record<string, unknown> | undefined)?.exclusionCounts ?? {}) as Record<string, unknown>;
+      return (
+        <div className="space-y-2" data-baseline-viewer="">
+          {(r.defender as Record<string, unknown> | undefined)?.supported === true && (
+            <p className="text-xs text-muted-foreground">Defender exclusions: {s(ex.path)} path, {s(ex.extension)} extension, {s(ex.process)} process. Counted on the device; what they exclude is never sent.</p>
+          )}
+          {l.read === true
+            ? (
+              <>
+                <p className="text-xs text-muted-foreground">{s(l.count)} listening TCP ports{arr(l.ports).length < Number(l.count ?? 0) ? `, the first ${arr(l.ports).length} shown` : ''}. Process names only; command lines are never read.</p>
+                <Table head={['Address', 'Port', 'Process']} rows={arr(l.ports).map((x) => [<span key="a" className="font-mono">{s(x.address)}</span>, <span key="p" className="font-mono">{s(x.port)}</span>, s(x.process)])} />
+              </>
+            )
+            : <p className="text-xs text-muted-foreground">The listening ports could not be read{l.error ? `: ${s(l.error)}` : '.'}</p>}
+        </div>
+      );
+    }
     default:
       return <p className="text-sm text-muted-foreground">No viewer for this diagnostic.</p>;
   }
@@ -615,6 +635,12 @@ export function EndpointDiagnosticsCatalog({ endpointId, focusKey }: {
               <span data-lab-only="" className="inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-xs text-muted-foreground"
                 title="This check has run for real only on GitHub's Windows Server runner (the lab), never on a Windows 10 or 11 desktop or a customer's device. Treat its reading as new.">
                 <FlaskConical className="h-3 w-3" />Tested only on GitHub&rsquo;s Windows Server runner
+              </span>
+            )}
+            {item.evidence === 'simulated_only' && (
+              <span data-simulated-only="" className="inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-xs text-muted-foreground"
+                title="This check has never run on real Windows: it has been tested only against simulated Windows commands. Treat its reading as new.">
+                <FlaskConical className="h-3 w-3" />Never run on real Windows
               </span>
             )}
           </div>

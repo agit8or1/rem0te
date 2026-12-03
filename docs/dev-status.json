@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.119.3",
+  "version": "0.120.0",
   "asOf": "2026-12-03",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 97,
-    "development": 86,
-    "testing": 66,
-    "readiness": 44
+    "items": 100,
+    "development": 84,
+    "testing": 65,
+    "readiness": 42
   },
-  "tracked": 110,
+  "tracked": 113,
   "futureItems": 13,
-  "grades": 111,
+  "grades": 114,
   "levels": {
     "implementation": {
       "complete": 95,
-      "substantial": 4,
+      "substantial": 5,
       "partial": 0,
       "early": 0,
-      "not_started": 12
+      "not_started": 14
     },
     "testing": {
       "validated": 51,
-      "automated": 46,
-      "none": 14
+      "automated": 47,
+      "none": 16
     },
     "readiness": {
       "production": 44,
       "lab": 7,
-      "none": 60
+      "none": 63
     }
   },
   "builtUntested": [
@@ -80,7 +80,8 @@
     "monitoring.quality-rule-expiry-test-race",
     "ux.p1-17",
     "ux.p1-18",
-    "sec.center-design"
+    "sec.center-design",
+    "sec.assessment-windows"
   ],
   "incomplete": [
     "cs.ticket-analysis",
@@ -90,6 +91,9 @@
     "ux.p1-17",
     "ux.p1-18",
     "sec.assessment-windows",
+    "sec.baseline-lab",
+    "sec.certificates",
+    "sec.finding-history-retention",
     "sec.assessment-posix",
     "sec.exceptions",
     "sec.scores",
@@ -280,10 +284,10 @@
     {
       "id": "security",
       "title": "Security",
-      "items": 15,
-      "development": 53,
-      "testing": 40,
-      "readiness": 33
+      "items": 18,
+      "development": 48,
+      "testing": 36,
+      "readiness": 27
     },
     {
       "id": "integrations",
@@ -1054,6 +1058,30 @@
     },
     {
       "id": "sec.assessment-windows",
+      "area": "security",
+      "scope": "current",
+      "development": 75,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.baseline-lab",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sec.certificates",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sec.finding-history-retention",
       "area": "security",
       "scope": "current",
       "development": 0,
