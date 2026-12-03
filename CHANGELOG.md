@@ -5,6 +5,81 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.116.0] — 2026-12-02 · *Encore*
+
+Bounded retry of actions that are safe to repeat (roadmap 2.2, `au.retry`).
+Until now a restart of RustDesk that met an open session, or a service restart
+whose window closed while the device was offline, simply ended: someone had to
+notice, request it again and get it approved again. Now the request can say,
+before anyone approves it, that it may be retried.
+
+### Added
+
+- **Actions tab: "Retry up to 2 times if it fails for a passing reason".**
+  Never ticked by default, and shown only for an action that is safe to repeat
+  (§89's table: service start and restart, cancelling a restart, collecting
+  logs) and only when the approval signer answering supports it. A scheduled
+  restart and a script run are never retried. Passing reasons are a closed
+  list: never delivered before the window closed, delivered after it closed,
+  a technician connected through RustDesk (or the device could not tell), a
+  failed download. Anything else, and every uncertain outcome, is not retried.
+- **The approvers approve the allowance, once.** The signer's approval page
+  says the plan may be retried up to twice on each device within 24 hours of
+  its window closing, without asking them again, and their passkey signs it:
+  the WebAuthn challenge covers a digest of the plan digest and the allowance
+  (`rem0te-retry-v1`), so an approval without retries cannot be stretched to
+  one with them.
+- **The signer signs each retry itself** (`POST /internal/v1/plans/:id/retries`,
+  capability `retries: 1`), with the original approvals, only if it is the
+  same action, parameters, reason, requester, origin, policy and display, on
+  devices of the approved plan with their approved identity, at most twice per
+  device, in a window that opens now, is no longer than the approved one and
+  ends within 24 hours of it, and only while every approver is still on its
+  roster for that customer (`approver_removed` otherwise). A retry allows no
+  retries of its own.
+- **The portal decides when** (`ActionRetryService`, `ACTION_RETRY_SWEEP`,
+  every minute): 15 minutes after a failure the device reported, or as soon as
+  an offline device reports again; never while an `actions` pause holds. It
+  claims each finished target once, then asks through the ordinary request
+  path as the original requester, so every check (access now, device class,
+  agent, one request at a time) applies again before the signer's. The
+  device's row on the Actions tab says *Retried*, *Not retried* with the
+  reason, or that the retries ran out; the audit log has
+  `ACTION_RETRY_REQUESTED`, `ACTION_RETRY_REFUSED` and `ACTION_RETRY_EXHAUSTED`
+  on the original job.
+- Migration `0111_action_retry`: `ActionJob.retryMax` / `retryOfId` /
+  `retryAttempt` and `ActionTarget.retryState` / `retryJobId` / `retryNote` /
+  `retryAt`, with CHECKs (1–2 retries, a retry never allows retries, four
+  closed states) and the three audit actions.
+- Security invariants §110; §89's portal check now allows exactly one reader
+  that decides on `repeat.safe` (`retryRefusal`), as CLAUDE.md said roadmap
+  2.2 would.
+- Tests: `unit-action-retry.mjs` (63 checks, CI), 31 new checks in
+  `unit-approval-signer.mjs`, and `e2e-action-retry.mjs` (34 checks, ports
+  4111–4113, in `run-e2e.sh`): a RustDesk restart meets an open session, is
+  retried twice under the original approvals on the agent's real decision
+  code against a simulated Windows, succeeds, then a second device runs out
+  of retries, and the signer refuses forged retries.
+
+### Deploy
+
+**Reinstall the approval signer from 0.116** (`build-approval-signer.mjs`)
+before relying on retries. Until then the console does not offer the option,
+and a request that asks for it is refused (`SIGNER_TOO_OLD`). The agent is
+unchanged: a retry is an ordinary signed plan. Apply migration 0111 and
+regenerate the Prisma client at the target. `ACTION_RETRY_SWEEP=off` is for
+test stacks only.
+
+### Not proven
+
+No retry has run on real Windows. The RustDesk session count and the service
+manager are simulated. Whether a failure really was passing is the portal's
+word: a compromised portal could retry an approved, safe-to-repeat action on
+an approved device after a failure that was not passing, at most twice within
+a day.
+
+Roadmap: `au.retry` (complete, automated)
+
 ## [0.115.0] — 2026-12-02 · *Kitbag*
 
 Software bundles: the last template area with a feature behind it

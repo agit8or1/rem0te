@@ -172,6 +172,12 @@ jobs:
           node apps/api/scripts/unit-approval-signer.mjs
           node apps/api/scripts/build-approval-signer.mjs --list
 
+      # Bounded retry (0.116, §110): the pure rules the portal and the signer
+      # share — which actions, which failures pass, when a retry is due, what
+      # the signer holds a retry to — and the sweep's static rules.
+      - name: Action retry tests
+        run: node apps/api/scripts/unit-action-retry.mjs
+
       # Patch policies (0.32): the pure policy evaluator the signer runs before
       # signing a ring plan under an approved policy — every refusal, the
       # maintenance-window arithmetic across DST, the shared ring gate — and

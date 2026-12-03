@@ -377,14 +377,14 @@ check(
 {
   const signerDir = 'apps/api/src/approval-signer';
   const signerFiles = readdirSync(join(ROOT, signerDir)).filter((f) => f.endsWith('.ts')).map((f) => `${signerDir}/${f}`);
-  const ALLOWED_IMPORT = /^(node:|crypto$|\.\/|@simplewebauthn\/server$|zod$|\.\.\/actions\/catalog$|\.\.\/actions\/patch-policy$|\.\.\/actions\/automation-policy$|\.\.\/actions\/device-result$|\.\.\/actions\/script-run$|\.\.\/integration\/crypto$)/;
+  const ALLOWED_IMPORT = /^(node:|crypto$|\.\/|@simplewebauthn\/server$|zod$|\.\.\/actions\/catalog$|\.\.\/actions\/patch-policy$|\.\.\/actions\/automation-policy$|\.\.\/actions\/device-result$|\.\.\/actions\/script-run$|\.\.\/actions\/retry$|\.\.\/integration\/crypto$)/;
   const importsOf = (src) => [...src.matchAll(/(?:from|require\()\s*['"]([^'"]+)['"]/g)].map((m) => m[1]);
   const bad = [];
   // 0.32: the patch-policy evaluator (and the posture module it judges with)
   // run inside the signer, so they are held to the same rule; so (0.34) is
   // the device-result verifier, and the script-run rules (argument schema,
   // plan block, allowlist proposal), and (0.58) the automation-policy evaluator.
-  for (const f of [...signerFiles, 'apps/api/src/actions/catalog.ts', 'apps/api/src/integration/crypto.ts', 'apps/api/src/actions/patch-policy.ts', 'apps/api/src/patching/posture.ts', 'apps/api/src/actions/device-result.ts', 'apps/api/src/actions/script-run.ts', 'apps/api/src/actions/automation-policy.ts']) {
+  for (const f of [...signerFiles, 'apps/api/src/actions/catalog.ts', 'apps/api/src/integration/crypto.ts', 'apps/api/src/actions/patch-policy.ts', 'apps/api/src/patching/posture.ts', 'apps/api/src/actions/device-result.ts', 'apps/api/src/actions/script-run.ts', 'apps/api/src/actions/automation-policy.ts', 'apps/api/src/actions/retry.ts']) {
     const own = f.startsWith(signerDir) ? ALLOWED_IMPORT : /^(node:|crypto$|zod$|\.\/crypto$|\.\/catalog$|\.\/device-result$|\.\/script-run$|\.\/patch-policy$|\.\.\/actions\/catalog$|\.\.\/actions\/device-result$|\.\.\/patching\/posture$|\.\.\/integration\/crypto$)/;
     for (const i of importsOf(read(f))) if (!own.test(i)) bad.push(`${f} imports ${i}`);
   }
@@ -4069,8 +4069,8 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     'action.go verify/isDirect and script.go SAME_PERSON');
 
   // 6. The portal: a direct request needs a fresh sign-in, and is a person's.
-  const cp = fn(asvc, 'async createPlan(actor: ActorContext, r: PlanRequest)', 9000);
-  const iDir = cp.search(/const direct = signerPolicy\.body\.approval === DIRECT;\s*if \(direct && !r\.underPolicy\) assertDirectRequest\(origin\.via, r\.freshMethod\);/);
+  const cp = fn(asvc, 'async createPlan(actor: ActorContext, r: PlanRequest)', 12000);
+  const iDir = cp.search(/const direct = signerPolicy\.body\.approval === DIRECT;\s*(?:\/\/[^\n]*\n\s*)?if \(direct && !r\.underPolicy && !r\.retryOf\) assertDirectRequest\(origin\.via, r\.freshMethod\);/);
   const adr = fn(asvc, 'function assertDirectRequest(', 900);
   const callers = [
     ['actions', fn(asvc, 'async request(actor: ActorContext, endpointId: string, raw: unknown', 1600)],
@@ -4090,7 +4090,7 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   ];
   const prop = fn(read('apps/api/src/script-run/script-run.service.ts'), 'async propose(actor: ActorContext, versionId: string, freshMethod', 3000);
   check('direct: a portal request in direct mode needs a fresh sign-in before it is submitted, ClientSt0r is refused, and every request path passes the sign-in on',
-    iDir > 0 && iDir < cp.indexOf('this.signer.submit(plan)') && iDir < cp.indexOf('const plan: Plan = {')
+    iDir > 0 && iDir < cp.indexOf('this.signer.submit(plan, allowance)') && iDir < cp.indexOf('const plan: Plan = {')
       && /if \(via === 'clientst0r'\) throw new ForbiddenException\(\{ code: 'DIRECT_MODE_PORTAL_ONLY'/.test(adr) && /assertFresh\(freshMethod \?\? null, \{ action: 'actions\.direct'/.test(adr)
       && /customerSignoff: direct \? false : !!signerPolicy\.body\.customerSignoff, \.\.\.\(direct \? \{ approval: DIRECT \} : \{\}\)/.test(cp)
       && callers.every(([, ok]) => ok) && ctls.every(([, ok]) => ok)
@@ -5063,7 +5063,7 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   check('restart flags need a 0.54 agent: the portal refuses them for an older one before signing',
     /export const RESTART_FLAGS_MIN_AGENT = '0\.54\.0';/.test(tsCat)
       && /if \(flags\.length && \(!ep\.agentVersion \|\| compareVersions\(ep\.agentVersion, RESTART_FLAGS_MIN_AGENT\) < 0\)\) \{\s*throw new ConflictException\(\{ code: 'ENDPOINT_NOT_READY'/.test(asvc)
-      && asvc.indexOf('RESTART_FLAGS_MIN_AGENT) < 0') < asvc.indexOf('this.signer.submit(plan)'),
+      && asvc.indexOf('RESTART_FLAGS_MIN_AGENT) < 0') < asvc.indexOf('this.signer.submit(plan, allowance)'),
     'createPlan must refuse restart flags on an agent older than RESTART_FLAGS_MIN_AGENT');
   check('restart exception: under a policy only when the approved policy has it, for install and restart plans alike',
     (pp.match(/if \(params\.ignoreRemoteSession !== undefined && !\(params\.ignoreRemoteSession === true && doc\.ignoreRemoteSession === true\)\) return no\('override_not_allowed'/g) ?? []).length === 2
@@ -5109,7 +5109,7 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     'restart-options.tsx and policy-restart.tsx default the box to unticked and send the flag only when ticked');
   const unitR = (() => { try { return read('apps/api/scripts/unit-restart-windows.mjs'); } catch { return ''; } })();
   check('restart windows: the suites run, and pre-0.54 policy documents keep their digest',
-    /unit-restart-windows\.mjs/.test(read('.github/workflows/ci.yml')) && / service-process task-progress restart-windows; do/.test(read('scripts/run-e2e.sh'))
+    /unit-restart-windows\.mjs/.test(read('.github/workflows/ci.yml')) && / service-process task-progress restart-windows( [a-z-]+)*; do/.test(read('scripts/run-e2e.sh'))
       && /P\.policyDigest\(parsed\) === '466423a5bb889e289b536d62ac25ddf66450179770f1161c576003fc3644f99b'/.test(unitR),
     'unit-restart-windows.mjs in CI (pinning the 0.52 digest), e2e-restart-windows.mjs in run-e2e.sh');
 }
@@ -7834,9 +7834,18 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   // Every file that loads the catalog, and any .rollback / .repeat it reads (a call, e.g. String#repeat, is not a read).
   const tsReaders = walk('apps/api/src').filter((f) => f.endsWith('.ts') && !f.endsWith('actions/catalog.ts'))
     .filter((f) => /from '(?:\.\/|(?:\.\.\/)+actions\/)catalog'/.test(read(f)) && /\.(rollback|repeat)\b(?!\s*\()/.test(read(f)));
-  check('§89: on the portal they are only served (the catalog route and the job view), never decided on',
-    JSON.stringify(tsReaders.map((f) => f.slice(f.indexOf('apps/api/src')))) === JSON.stringify(['apps/api/src/actions/actions.service.ts'])
-      && (read('apps/api/src/actions/actions.service.ts').match(/\.(rollback|repeat)\b(?!\()/g) ?? []).length === 4,
+  // 0.116 (roadmap 2.2, §110): bounded retry is the one decision on them, and
+  // it reads only repeat.safe, in retryRefusal (actions/retry.ts, shared with
+  // the signer). Everything else still only serves them.
+  const rel = tsReaders.map((f) => f.slice(f.indexOf('apps/api/src'))).sort();
+  const retrySrc = read('apps/api/src/actions/retry.ts');
+  const refusal = retrySrc.slice(retrySrc.indexOf('export function retryRefusal('), retrySrc.indexOf('\n}\n', retrySrc.indexOf('export function retryRefusal(')));
+  check('§89: on the portal they are served (the catalog route, the job view, the approval page) and decided on only by retryRefusal (§110)',
+    JSON.stringify(rel) === JSON.stringify(['apps/api/src/actions/actions.service.ts', 'apps/api/src/actions/retry.ts', 'apps/api/src/approval-signer/page.ts', 'apps/api/src/approval-signer/server.ts'])
+      && (read('apps/api/src/actions/actions.service.ts').match(/\.(rollback|repeat)\b(?!\()/g) ?? []).length === 4
+      && (retrySrc.match(/\.(rollback|repeat)\b(?!\()/g) ?? []).length === 1 && /if \(!a\.repeat\?\.safe\) return /.test(refusal)
+      && (read('apps/api/src/approval-signer/server.ts').match(/\.(rollback|repeat)\b(?!\()/g) ?? []).length === 1 && /repeat: a\.repeat \}/.test(read('apps/api/src/approval-signer/server.ts'))
+      && (read('apps/api/src/approval-signer/page.ts').match(/\.(rollback|repeat)\b(?!\()/g) ?? []).length === 1 && /v\.action\.repeat\?\.why/.test(read('apps/api/src/approval-signer/page.ts')),
     tsReaders.join(', '));
   check('§89: the docs table, the console and the suites carry it',
     /## Rollback and repeating an action \(0\.79\)/.test(read('docs/approved-actions.md'))
@@ -9404,6 +9413,70 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   check('the page posts, puts and deletes nothing',
     !/\.(post|put|patch|delete)\(|useMutation/.test(web), 'settings/integrations/page.tsx');
   console.log('\n§109 Settings → Integrations (0.113): read-only, peers stay in the root-owned file');
+}
+
+// ── §110 (0.116): bounded retry of actions safe to repeat ───────────────────
+//     Approved once, with the allowance in the passkey challenge; signed by
+//     the signer under the original approvals only for the same plan, on the
+//     approved computers, at most twice each, within 24 hours; asked for by the
+//     portal only after a passing failure. The agent is unchanged.
+{
+  const code = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const retry = read('apps/api/src/actions/retry.ts');
+  const core = code(read('apps/api/src/approval-signer/core.ts'));
+  const srv = code(read('apps/api/src/approval-signer/server.ts'));
+  const svc = code(read('apps/api/src/actions/actions.service.ts'));
+  const sweep = code(read('apps/api/src/actions/action-retry.service.ts'));
+  const imports = [...retry.matchAll(/from '([^']+)'/g)].map((m) => m[1]);
+  check('retry.ts is pure and on the signer build\'s list: node:crypto, the canonical JSON, the script-run id and catalog types only',
+    JSON.stringify(imports) === JSON.stringify(['node:crypto', '../integration/crypto', './script-run', './catalog']) && /import type \{ CatalogAction, Plan \} from '\.\/catalog'/.test(retry)
+      && !/Date\.now\(\)|new Date\(\)/.test(code(retry)) && /\/\^actions\\\/retry\\\.js\$\//.test(read('apps/api/scripts/build-approval-signer.mjs')), imports.join(', '));
+  check('the bounds: two retries, 24 hours, and the closed list of passing failures',
+    /export const RETRY_MAX = 2;/.test(retry) && /export const RETRY_WITHIN_HOURS = 24;/.test(retry)
+      && /export const TRANSIENT_NOT_EXECUTED = \['expired', 'remote_session_open', 'session_state_unknown'\] as const;/.test(retry)
+      && /export const TRANSIENT_FAILED = \['download_failed'\] as const;/.test(retry) && /export const UNDELIVERED = 'window_closed';/.test(retry), 'actions/retry.ts');
+  check('the passkey signs the allowance: challenge and decide both use approvalDigest',
+    /digest: approvalDigest\(j\), decision, role/.test(srv) && /if \(approvalDigest\(cur\) !== c\.digest\) throw new Refused\('plan_changed'\)/.test(srv)
+      && /return j\.retry \? retryApprovalDigest\(j\.digest, j\.retry\) : j\.digest;/.test(core) && !/digest: j\.digest, decision, role/.test(srv), 'server.ts /challenge and /decide');
+  check('a proposal\'s allowance is admitted by admitRetryAllowance after admission and the pause, and is part of its identity',
+    srv.indexOf('const retry = admitRetryAllowance(plan, b.retry);') > srv.indexOf("throw new Refused('paused'")
+      && /existing\.digest !== digest \|\| JSON\.stringify\(existing\.retry \?\? null\) !== JSON\.stringify\(retry\)/.test(srv), 'POST /internal/v1/plans');
+  const sr = core.slice(core.indexOf('export function signRetry('), core.indexOf('\n}\n', core.indexOf('export function signRetry(')));
+  check('signRetry: an original job approved with retries, retryPlanProblem, every approver still on the roster, then the original approvals',
+    sr.indexOf("if (parent.retryOf)") > 0 && sr.indexOf('if (!parent.retry)') > 0 && sr.indexOf("parent.status !== 'SIGNED'") > 0
+      && sr.indexOf('retryPlanProblem(parent.plan, parent.retry, plan, used, now)') > sr.indexOf("parent.status !== 'SIGNED'")
+      && sr.indexOf("Refused('approver_removed'") > sr.indexOf('retryPlanProblem(') && sr.indexOf('signJob(job, k, now)') > sr.indexOf("Refused('approver_removed'")
+      && /decisions: approvals, envelope: null/.test(sr) && /parent\.retries = \[\.\.\.ledger,/.test(sr), 'core.ts signRetry');
+  const route = srv.slice(srv.indexOf("m[2] === '/retries'"), srv.indexOf("const j = m[1] ? store.job(m[1]) : null;"));
+  check('the retries route admits the plan like any other, checks the pause, then signRetry; it has no approve path',
+    route.indexOf('admitPlan(b.plan') > 0 && route.indexOf('assertNotPaused(') > route.indexOf('admitPlan(') && route.indexOf('signRetry(parent, plan, digest, store.roster(), k, now())') > route.indexOf('assertNotPaused(')
+      && !/decisions\.push|quorumMet/.test(route), 'server.ts /retries');
+  const pdef = retry.slice(retry.indexOf('export function retryPlanProblem('));
+  check('retryPlanProblem compares action, params, reason, requester, origin, policy, display and each target, and bounds the window',
+    ['retry.action, parent.action', 'retry.params, parent.params', 'retry.reason !== parent.reason', 'retry.requestedBy, parent.requestedBy', 'retry.origin, parent.origin', 'retry.policy, parent.policy', 'retry.display, parent.display', 'same(t, p)', 'used(t.endpointId) >= a.max', 'na - nb > pna - pnb', 'na > pna + a.withinHours * 3_600_000'].every((x) => pdef.includes(x)),
+    'actions/retry.ts retryPlanProblem');
+  check('the portal asks for retries only on a person\'s plain request, refuses an unsafe action first, and needs the signer\'s capability',
+    /if \(r\.retry\) \{\s*const why = retryRefusal\(action\);/.test(svc) && /caps\.body\.retries !== 1\) throw new ConflictException\(\{ code: 'SIGNER_TOO_OLD'/.test(svc)
+      && /: r\.retryOf\s*\? await this\.signer\.submitRetry\(r\.retryOf\.rootId, plan\)\s*: await this\.signer\.submit\(plan, allowance\);/.test(svc), 'ActionsService.createPlan');
+  check('the sweep: off is exact; it claims conditionally, waits out the actions pause, acts as the requester through createPlan, and audits every outcome',
+    /process\.env\.ACTION_RETRY_SWEEP !== 'off'/.test(sweep) && sweep.indexOf("containment.blocking('actions'") < sweep.indexOf("retryState: 'claimed'")
+      && /this\.actors\.contextFor\(root\.requestedById/.test(sweep) && /this\.actions\.createPlan\(actor,/.test(sweep) && !/signer\b/.test(sweep)
+      && !/actionJob\.(create|update|upsert|delete)/.test(sweep) && ['ACTION_RETRY_REQUESTED', 'ACTION_RETRY_REFUSED', 'ACTION_RETRY_EXHAUSTED'].every((a) => sweep.includes(`'${a}'`)), 'action-retry.service.ts');
+  const writers = walk('apps/api/src').filter((f) => f.endsWith('.ts') && !f.endsWith('action-retry.service.ts') && /retryState:\s*'/.test(read(f)));
+  check('only the sweep writes a target\'s retry state', writers.length === 0, writers.join(', '));
+  const mig = read('apps/api/prisma/migrations/0111_action_retry/migration.sql');
+  check('0111: the allowance and attempt bounded, a retry never allows retries, the target states closed',
+    /"retryMax" BETWEEN 1 AND 2/.test(mig) && /"retryAttempt" BETWEEN 1 AND 2/.test(mig) && /"retryOfId" IS NOT NULL AND "retryAttempt" IS NOT NULL AND "retryMax" IS NULL/.test(mig)
+      && /"retryState" IN \('claimed', 'requested', 'refused', 'exhausted'\)/.test(mig), '0111_action_retry');
+  const goAction = read('tools/windows-installer/internal/action/action.go');
+  check('the agent is unchanged: it names no retry field', !/[Rr]etry(Of|Max|Attempt|Allowance)|"retry"/.test(goAction), 'internal/action/action.go');
+  check('the console offers it unticked, only when the catalog says the signer can hold it and the action is safe to repeat',
+    /const \[allowRetry, setAllowRetry\] = useState\(false\);/.test(read('apps/web/components/endpoints/endpoint-actions.tsx'))
+      && /const retryOffered = !!catalog\?\.retries && !!action\?\.repeat\?\.safe/.test(read('apps/web/components/endpoints/endpoint-actions.tsx')), 'endpoint-actions.tsx');
+  check('ACTION_RETRY_SWEEP=off: exported by run-e2e.sh, set by e2e-ui, named in the posture; its suite runs in run-e2e.sh',
+    /^export ACTION_RETRY_SWEEP=off$/m.test(read('scripts/run-e2e.sh')) && /ACTION_RETRY_SWEEP: 'off'/.test(read('apps/web/scripts/e2e-ui.mjs'))
+      && /name: 'ACTION_RETRY_SWEEP'/.test(read('apps/api/src/admin/host-security/posture.ts')) && / restart-windows action-retry; do/.test(read('scripts/run-e2e.sh')), 'switch lists');
+  console.log('\n§110 Bounded retry (0.116): approved once with the allowance, signed under the original approvals, at most twice per device');
 }
 
 if (failures.length > 0) {

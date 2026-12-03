@@ -26,6 +26,7 @@ import { Schedule, scheduledStart } from '../common/schedule';
 import { compareVersions } from '../common/agent-contract';
 import { RESTART_FLAGS_MIN_AGENT, restartFlagsUsed } from './catalog';
 import { targetTally } from './target-tally';
+import { RETRY_MAX, RETRY_WITHIN_HOURS, retryRefusal } from './retry';
 
 /**
  * Approved actions, portal side (v0.26; one plan, many computers since
@@ -69,6 +70,12 @@ export const RequestDto = z.object({
    * heartbeat hands nothing out before then and the agent refuses it early.
    */
   restartAt: Schedule.optional(),
+  /**
+   * 0.116 (§110): ask the approvers to allow up to RETRY_MAX retries after a
+   * passing failure. Never by default, and only for an action that is safe
+   * to repeat (actions/retry.ts).
+   */
+  retry: z.boolean().optional(),
 }).strict();
 export type RequestDto = z.infer<typeof RequestDto>;
 
@@ -163,6 +170,15 @@ export interface PlanRequest {
   underPolicy?: { policyId: string; digest: string; evidence: unknown; kind?: 'automation' };
   /** 0.34, windows.script.run: the signer's allowlist entry for the version (script-run.ts ScriptBlock). */
   script?: ScriptBlock;
+  /** 0.116 (§110): ask the approvers to allow retries (a person's request only). */
+  retry?: boolean;
+  /**
+   * 0.116: this plan IS a retry of an approved root job, made by
+   * ActionRetryService. The signer signs it with the root's approvals or
+   * refuses it; it copies the root's requester, origin, reason, parameters
+   * and display, which the signer checks are unchanged.
+   */
+  retryOf?: { rootId: string; attempt: number; rootPlan: Plan };
   /**
    * 0.40: how the requester last re-authenticated (StepUpService), from the
    * controller. In direct mode a plan runs as soon as it is requested, so a
@@ -195,6 +211,17 @@ export class ActionsService {
     private readonly containment: ContainmentService,
     private readonly relay: RevocationRelay,
   ) {}
+
+  /** 0.116: the signer supports retries (capabilities.retries), read at most once a minute; unknown is no. */
+  private retryCaps: { at: number; ok: boolean } | null = null;
+  async retriesSupported(): Promise<boolean> {
+    if (!this.signer.configured()) return false;
+    if (this.retryCaps && Date.now() - this.retryCaps.at < 60_000) return this.retryCaps.ok;
+    const c = await this.signer.capabilities().catch(() => null);
+    const ok = c?.status === 200 && c.body.retries === 1;
+    this.retryCaps = { at: Date.now(), ok };
+    return ok;
+  }
 
   catalog() {
     return {
@@ -317,7 +344,7 @@ export class ActionsService {
     const window = dto.restartAt ? restartWindow(action, dto) : undefined;
     const job = await this.createPlan(actor, {
       action, endpointIds: [endpointId], params: dto.params, reason: dto.reason, startsInMinutes: dto.startsInMinutes, windowHours: dto.windowHours, origin, integration,
-      ...(window ? { window } : {}), freshMethod,
+      ...(window ? { window } : {}), ...(dto.retry ? { retry: true } : {}), freshMethod,
     });
     return this.view(job, actor);
   }
@@ -332,6 +359,18 @@ export class ActionsService {
     const origin = r.origin ?? { kind: 'technician' as const, ticketRef: null, via: 'portal' as const };
     if (r.endpointIds.length < 1 || r.endpointIds.length > action.maxTargets || new Set(r.endpointIds).size !== r.endpointIds.length) {
       throw new BadRequestException({ code: 'BAD_TARGETS', message: `This action names 1 to ${action.maxTargets} distinct devices per plan.` });
+    }
+    // 0.116 (§110): retries only for an action safe to repeat, asked for by a
+    // person in the portal, on a plain request (a policy, deployment or
+    // automation plan has its own rules). The signer checks all of it again.
+    if (r.retry) {
+      const why = retryRefusal(action);
+      if (why) throw new BadRequestException({ code: 'RETRY_NOT_SAFE', message: why });
+      if (origin.via !== 'portal' || r.underPolicy || r.deployment || r.softwareDeployment || r.script || r.retryOf) {
+        throw new BadRequestException({ code: 'RETRY_NOT_ALLOWED', message: 'Retries can be allowed only on a request made here, not on a policy, deployment, automation or ClientSt0r plan.' });
+      }
+      const caps = await this.signer.capabilities().catch(() => null);
+      if (caps?.status !== 200 || caps.body.retries !== 1) throw new ConflictException({ code: 'SIGNER_TOO_OLD', message: 'The approval signer does not support retries yet: reinstall it from 0.116 or later, or request without retries.' });
     }
     const eps: Ep[] = [];
     for (const id of r.endpointIds) {
@@ -394,7 +433,8 @@ export class ActionsService {
     // nobody signed in behind it, is refused rather than run unseen. A ring
     // signed under a patch policy was decided when the policy was made.
     const direct = signerPolicy.body.approval === DIRECT;
-    if (direct && !r.underPolicy) assertDirectRequest(origin.via, r.freshMethod);
+    // 0.116: a retry was decided when its root was requested (and approved).
+    if (direct && !r.underPolicy && !r.retryOf) assertDirectRequest(origin.via, r.freshMethod);
     const now = new Date();
     const notBefore = r.window?.notBefore ?? new Date(now.getTime() + r.startsInMinutes * 60_000);
     const notAfter = r.window?.notAfter ?? new Date(notBefore.getTime() + r.windowHours * 3600_000);
@@ -406,7 +446,8 @@ export class ActionsService {
       artifact: { target: 'windows/rem0te-agent.exe', sha256: this.updateTrust.agentTarget()!.sha256 },
       params: r.params,
       targets,
-      requestedBy: { userId: actor.userId, name: ([user?.firstName, user?.lastName].filter(Boolean).join(' ') || user?.email || actor.userId).slice(0, 120), via: origin.via },
+      // 0.116: a retry names its root's requester exactly, as the signer requires.
+      requestedBy: r.retryOf ? r.retryOf.rootPlan.requestedBy : { userId: actor.userId, name: ([user?.firstName, user?.lastName].filter(Boolean).join(' ') || user?.email || actor.userId).slice(0, 120), via: origin.via },
       origin: { kind: origin.kind, ticketRef: origin.ticketRef },
       reason: r.reason,
       policy: { risk, approvalsRequired: approvalsRequiredFor(risk, direct), customerSignoff: direct ? false : !!signerPolicy.body.customerSignoff, ...(direct ? { approval: DIRECT } : {}) },
@@ -422,14 +463,22 @@ export class ActionsService {
     // 0.34: the script rules the signer and the agent apply, applied here first (§ 39).
     const scriptProblem = scriptPlanProblem(check.data);
     if (scriptProblem) throw new BadRequestException({ code: 'PARAMS_NOT_ALLOWED', message: `This plan does not describe its script consistently (${scriptProblem}).` });
+    const allowance = r.retry ? { max: RETRY_MAX, withinHours: RETRY_WITHIN_HOURS } : undefined;
     const submitted = r.underPolicy
       ? r.underPolicy.kind === 'automation'
         ? await this.signer.submitUnderAutomation(r.underPolicy.policyId, { plan, policyDigest: r.underPolicy.digest })
         : await this.signer.submitUnderPolicy(r.underPolicy.policyId, { plan, policyDigest: r.underPolicy.digest, evidence: r.underPolicy.evidence })
-      : await this.signer.submit(plan);
+      : r.retryOf
+        ? await this.signer.submitRetry(r.retryOf.rootId, plan)
+        : await this.signer.submit(plan, allowance);
     if (submitted.status !== 201 || !submitted.body.approvalUrl || submitted.body.digest !== planDigest(plan)) {
       // Under a policy, the signer's own code says which bound the plan crossed.
-      throw new ConflictException({ code: r.underPolicy ? 'POLICY_REFUSED' : 'APPROVAL_SIGNER_REFUSED', signerCode: submitted.body.error ?? null, message: submitted.body.message ?? submitted.body.error ?? 'The approval signer refused the plan.' });
+      throw new ConflictException({ code: r.underPolicy ? 'POLICY_REFUSED' : r.retryOf ? 'RETRY_REFUSED' : 'APPROVAL_SIGNER_REFUSED', signerCode: submitted.body.error ?? null, message: submitted.body.message ?? submitted.body.error ?? 'The approval signer refused the plan.' });
+    }
+    // 0.116: the signer must hold exactly the allowance asked for, or the approvers would sign something else.
+    if (allowance && JSON.stringify((submitted.body as { retry?: unknown }).retry ?? null) !== JSON.stringify(allowance)) {
+      await this.signer.cancel(plan.jobId).catch(() => undefined);
+      throw new ConflictException({ code: 'SIGNER_TOO_OLD', message: 'The approval signer did not record the retries asked for; nothing was requested. Reinstall it from 0.116 or later.' });
     }
     const job = await this.prisma.actionJob.create({
       data: {
@@ -440,6 +489,7 @@ export class ActionsService {
         integrationPeer: r.integration?.peer ?? null, integrationKey: r.integration?.key ?? null,
         deploymentId: r.deployment?.id ?? null, ring: r.deployment?.ring ?? r.softwareDeployment?.ring ?? null,
         softwareDeploymentId: r.softwareDeployment?.id ?? null,
+        retryMax: allowance?.max ?? null, retryOfId: r.retryOf?.rootId ?? null, retryAttempt: r.retryOf?.attempt ?? null,
         targets: { create: eps.map((ep) => ({ endpointId: ep.id })) },
       },
       include: { targets: true },
@@ -450,11 +500,12 @@ export class ActionsService {
       meta: { endpointIds: eps.map((e) => e.id), action: `${action.id}@${action.version}`, params: r.params, risk,
         // 0.54: the RustDesk-session exception and a restart's chosen time, said plainly.
         ...((r.params as { ignoreRemoteSession?: unknown }).ignoreRemoteSession === true ? { ignoreRemoteSession: true } : {}),
-        ...(action.id === REBOOT_SCHEDULE.id && r.window ? { notBefore: notBefore.toISOString() } : {}), approvalsRequired: plan.policy.approvalsRequired, customerSignoff: plan.policy.customerSignoff, approval: direct ? DIRECT : 'signed', origin: origin.kind, via: origin.via, ticketRef: origin.ticketRef, digest: job.digest, deployment: r.deployment ?? null, softwareDeployment: r.softwareDeployment ?? null, underPolicy: r.underPolicy?.policyId ?? null, ...(r.underPolicy?.kind === 'automation' ? { automation: true } : {}) },
+        ...(action.id === REBOOT_SCHEDULE.id && r.window ? { notBefore: notBefore.toISOString() } : {}), approvalsRequired: plan.policy.approvalsRequired, customerSignoff: plan.policy.customerSignoff, approval: direct ? DIRECT : 'signed', origin: origin.kind, via: origin.via, ticketRef: origin.ticketRef, digest: job.digest, deployment: r.deployment ?? null, softwareDeployment: r.softwareDeployment ?? null, underPolicy: r.underPolicy?.policyId ?? null, ...(r.underPolicy?.kind === 'automation' ? { automation: true } : {}),
+        ...(allowance ? { retryAllowed: allowance.max } : {}), ...(r.retryOf ? { retryOf: r.retryOf.rootId, attempt: r.retryOf.attempt } : {}) },
     });
     // Signed already, by the signer's own decision (under a policy, or in
     // direct mode at admission): pull the envelope now.
-    if (r.underPolicy || direct) { await this.refresh(job); return (await this.prisma.actionJob.findUnique({ where: { id: job.id }, include: { targets: true } }))!; }
+    if (r.underPolicy || direct || r.retryOf) { await this.refresh(job); return (await this.prisma.actionJob.findUnique({ where: { id: job.id }, include: { targets: true } }))!; }
     return job;
   }
 
@@ -489,11 +540,15 @@ export class ActionsService {
       approvers: j.approvers, dispatchedAt: j.dispatchedAt, deliveries: j.deliveries, outcome: j.outcome, result: shown(j.result), resultAt: j.resultAt,
       reconciled: j.reconciledAt ? { at: j.reconciledAt, byId: j.reconciledById, note: j.reconcileNote } : null,
       deploymentId: j.deploymentId, ring: j.ring, softwareDeploymentId: j.softwareDeploymentId,
+      // 0.116 (§110): retries the approvers allowed, or which retry this is.
+      retry: j.retryMax ? { max: j.retryMax, withinHours: RETRY_WITHIN_HOURS } : null,
+      retryOf: j.retryOfId ? { jobId: j.retryOfId, attempt: j.retryAttempt } : null,
       script: script ? { name: script.name, version: script.version, scriptId: script.scriptId, versionId: script.versionId, contentSha256: script.contentSha256 } : undefined,
       targets: targets.map((t) => ({
         endpointId: t.endpointId, hostname: names.get(t.endpointId) ?? null, status: t.status, statusReason: t.statusReason,
         deliveries: t.deliveries, dispatchedAt: t.dispatchedAt, outcome: t.outcome, result: shown(t.result), resultAt: t.resultAt,
         reconciled: t.reconciledAt ? { at: t.reconciledAt, byId: t.reconciledById, note: t.reconcileNote } : null,
+        retry: t.retryState ? { state: t.retryState, jobId: t.retryJobId, note: t.retryNote, at: t.retryAt } : null,
         ...(script ? { scriptOutput: scriptOutputView(outputs.get(t.id), t.resultAt) } : {}),
       })),
       createdAt: j.createdAt, updatedAt: j.updatedAt,

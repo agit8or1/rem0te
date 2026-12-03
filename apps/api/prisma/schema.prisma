@@ -479,6 +479,10 @@ enum ActivityAction {
   SETUP_STEP_SKIPPED
   SETUP_STEP_RESUMED
   ONBOARDING_CHANGED
+  // 0.116 bounded retry (§110): a retry asked for, refused, or out of retries; on the root job.
+  ACTION_RETRY_REQUESTED
+  ACTION_RETRY_REFUSED
+  ACTION_RETRY_EXHAUSTED
 }
 
 // ─── Tenant ───────────────────────────────────────────────────────────────────
@@ -3056,6 +3060,13 @@ model ActionJob {
   // 0.34: the software deployment this ring plan belongs to (windows.software.*).
   softwareDeploymentId String?
   softwareDeployment   SoftwareDeployment? @relation(fields: [softwareDeploymentId], references: [id], onDelete: SetNull)
+  /// 0.116 (§110): retries the approvers allowed (1 or 2); only on a root job.
+  retryMax             Int?
+  /// 0.116: on a retry, the root job whose approval it carries, and which attempt it is.
+  retryOfId            String?
+  retryOf              ActionJob?          @relation("ActionRetry", fields: [retryOfId], references: [id], onDelete: SetNull)
+  retries              ActionJob[]         @relation("ActionRetry")
+  retryAttempt         Int?
   createdAt            DateTime            @default(now())
   updatedAt            DateTime            @updatedAt
 
@@ -3067,6 +3078,7 @@ model ActionJob {
   // 0.52 task progress: "what I started" (TasksService.mine).
   @@index([requestedById, createdAt])
   @@index([status])
+  @@index([retryOfId])
 }
 
 // ─── Staged patching (v0.27) ────────────────────────────────────────────────
@@ -3103,6 +3115,11 @@ model ActionTarget {
   reconciledById  String?
   reconciledAt    DateTime?
   reconcileNote   String?
+  /// 0.116 (§110): claimed | requested (retryJobId) | refused | exhausted; written once.
+  retryState      String?
+  retryJobId      String?
+  retryNote       String?
+  retryAt         DateTime?
   createdAt       DateTime           @default(now())
   updatedAt       DateTime           @updatedAt
 

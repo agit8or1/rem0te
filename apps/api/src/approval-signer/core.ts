@@ -28,7 +28,7 @@
 import { createHash, createPrivateKey, createPublicKey, sign as edSign, verify as edVerify, type KeyObject } from 'node:crypto';
 import { canonicalJson } from '../integration/crypto';
 import {
-  APPROVALS_REQUIRED, DIRECT, ENVELOPE_SCHEMA, PLAN_SIGNING_PREFIX, Plan, REBOOT_SCHEDULE, planDigest, validatePlanAction, type Envelope,
+  APPROVALS_REQUIRED, DIRECT, ENVELOPE_SCHEMA, PLAN_SIGNING_PREFIX, Plan, REBOOT_SCHEDULE, catalogEntry, planDigest, validatePlanAction, type Envelope,
 } from '../actions/catalog';
 import {
   POLICY_PROPOSAL_DAYS, PolicyDoc, RingEvidence as RingEvidenceSchema, expiryMsOf, evaluatePolicyPlan, occurrenceAt, policyDigest, policyQuorum, policySigningBytes, validatePolicyDoc,
@@ -39,6 +39,7 @@ import {
   AUTOMATION_PROPOSAL_DAYS, AutomationDoc, RESTART_LEDGER_KEEP_DAYS, automationDigest, automationLedgerEntry, automationQuorum, automationSigningBytes, evaluateAutomationPlan, validateAutomationDoc,
   type AutomationApproval, type AutomationLedgerEntry, type AutomationStatus,
 } from '../actions/automation-policy';
+import { parseAllowance, retryApprovalDigest, retryPlanProblem, retryRefusal, type RetryAllowance } from '../actions/retry';
 import {
   SCRIPT_ALLOWLIST_APPROVALS, SCRIPT_RUN_ACTION, ScriptProposal, argumentsProblem, canonical, contentProblem, scriptBlockOf, sha256Hex,
 } from '../actions/script-run';
@@ -76,6 +77,15 @@ export interface JobRecord {
   envelope: Envelope | null;
   createdAt: string;
   updatedAt: string;
+  /**
+   * 0.116 (§110): retries the approvers allowed when they approved it. Set
+   * once, at the proposal; the approvers' passkeys sign it (approvalDigest).
+   */
+  retry?: RetryAllowance;
+  /** 0.116: every retry signed under this job, per computer. */
+  retries?: { jobId: string; endpointIds: string[]; signedAt: string; notBefore: string; notAfter: string }[];
+  /** 0.116: on a retry, the job whose approval it carries. */
+  retryOf?: string;
 }
 /**
  * One single-use WebAuthn challenge. `kind: 'policy'` (0.32) is a policy
@@ -94,6 +104,65 @@ export const fingerprint = (m: Pick<RosterMember, 'credentialId' | 'publicKey'>)
 
 
 export { planDigest };
+
+/**
+ * What an approver's passkey signs for this job (0.116): the plan digest,
+ * or, when the job allows retries, the digest and the allowance together.
+ */
+export function approvalDigest(j: Pick<JobRecord, 'digest' | 'retry'>): string {
+  return j.retry ? retryApprovalDigest(j.digest, j.retry) : j.digest;
+}
+
+/**
+ * The retry allowance a proposal asks for (0.116), or null for none. Only
+ * for a catalog action that is safe to repeat (§89), never a script, and
+ * only from the portal: a ClientSt0r proposal never carries one.
+ */
+export function admitRetryAllowance(plan: Plan, raw: unknown): RetryAllowance | null {
+  if (raw === undefined || raw === null) return null;
+  const a = parseAllowance(raw);
+  if (!a) throw new Refused('invalid_retry', 'a retry allowance is { max: 1 or 2, withinHours: 24 }');
+  const entry = catalogEntry(plan.action.id, plan.action.version);
+  const why = entry ? retryRefusal(entry) : 'not a catalog action';
+  if (why) throw new Refused('retry_not_allowed', why);
+  if (plan.requestedBy.via !== 'portal') throw new Refused('retry_not_allowed', 'only a request made in the portal may allow retries');
+  return a;
+}
+
+/**
+ * Sign a retry of an approved job (0.116, §110), with that job's approvals
+ * and nobody asked again. The retry is admitted like any plan (the caller's
+ * admitPlan, pause and policy), then held to the allowance: the same action,
+ * parameters, reason, requester, origin, policy and display, computers of
+ * the approved plan with their approved identity, at most `max` retries per
+ * computer, and a window that ends within the allowance's hours of the
+ * approved one. Every approver must still be on the roster for the
+ * business: a person removed since approves nothing more.
+ */
+export function signRetry(
+  parent: JobRecord, plan: Plan, digest: string, roster: Roster, k: { key: KeyObject; kid: string }, now: Date,
+): JobRecord {
+  if (parent.retryOf) throw new Refused('retry_not_allowed', 'only the original job allows retries, never a retry');
+  if (!parent.retry) throw new Refused('retry_not_allowed', 'this job was not approved with retries');
+  if (parent.status !== 'SIGNED' || !parent.envelope) throw new Refused('retry_not_allowed', `this job is ${parent.status.toLowerCase()}`);
+  const ledger = parent.retries ?? [];
+  const used = (id: string) => ledger.filter((e) => e.endpointIds.includes(id)).length;
+  const problem = retryPlanProblem(parent.plan, parent.retry, plan, used, now);
+  if (problem) throw new Refused(problem.code, problem.message);
+  const approvals = parent.decisions.filter((d) => d.decision === 'approve');
+  for (const d of approvals) {
+    const m = roster.members.find((x) => credentialSha256(x) === d.credentialSha256 && x.userId === d.userId);
+    if (!m || !rolesFor(m, plan).includes(d.role)) throw new Refused('approver_removed', `${d.name} is no longer on the roster for this business, so the approval no longer stands`);
+  }
+  const job: JobRecord = {
+    jobId: plan.jobId, status: 'AWAITING_APPROVAL', plan, digest, decisions: approvals, envelope: null,
+    createdAt: now.toISOString(), updatedAt: now.toISOString(), retryOf: parent.jobId,
+  };
+  signJob(job, k, now);
+  parent.retries = [...ledger, { jobId: plan.jobId, endpointIds: plan.targets.map((t) => t.endpointId), signedAt: now.toISOString(), notBefore: plan.window.notBefore, notAfter: plan.window.notAfter }];
+  parent.updatedAt = now.toISOString();
+  return job;
+}
 
 /**
  * The WebAuthn challenge for one decision: a hash over the challenge id, the

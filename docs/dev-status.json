@@ -1,13 +1,13 @@
 {
   "schema": 2,
-  "version": "0.115.0",
+  "version": "0.116.0",
   "asOf": "2026-12-01",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
     "items": 85,
-    "development": 94,
-    "testing": 74,
+    "development": 95,
+    "testing": 75,
     "readiness": 50
   },
   "tracked": 93,
@@ -15,16 +15,16 @@
   "grades": 99,
   "levels": {
     "implementation": {
-      "complete": 89,
+      "complete": 90,
       "substantial": 6,
       "partial": 1,
       "early": 0,
-      "not_started": 3
+      "not_started": 2
     },
     "testing": {
       "validated": 51,
-      "automated": 44,
-      "none": 4
+      "automated": 45,
+      "none": 3
     },
     "readiness": {
       "production": 44,
@@ -62,6 +62,7 @@
     "sc.enable-l3",
     "au.schedules (windows)",
     "au.maintenance (windows)",
+    "au.retry",
     "sec.containment",
     "sec.sso",
     "in.ai",
@@ -82,7 +83,6 @@
     "dm.inventory (linux)",
     "dm.inventory (macos)",
     "pm.lifecycle",
-    "au.retry",
     "cs.ticket-analysis",
     "cs.alerts-tickets",
     "ux.p1-12",
@@ -243,8 +243,8 @@
       "id": "automation",
       "title": "Automation",
       "items": 4,
-      "development": 75,
-      "testing": 50,
+      "development": 100,
+      "testing": 62,
       "readiness": 12
     },
     {
@@ -614,8 +614,8 @@
       "id": "au.retry",
       "area": "automation",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {

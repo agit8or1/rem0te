@@ -219,8 +219,8 @@ action, and on every job in the history.
   it. *None*: nothing Rem0te can send undoes it, and the text says what a person can do. *Read-only*: it changes
   nothing.
 - **Safe to repeat** means a second run of the same action with the same parameters changes nothing the first did not.
-  It is what the bounded retry planned next (roadmap 2.2) will be allowed to retry. **Nothing retries automatically
-  in 0.79**: an uncertain outcome is still reconciled by a person before any new request, as above.
+  It is what decides whether an action may be retried (0.116, [below](#retrying-after-a-passing-failure-0116)). An
+  uncertain outcome is still reconciled by a person before any new request, as above, and is never retried.
 
 | Action | Rollback | How | Safe to repeat | Why |
 |---|---|---|---|---|
@@ -780,6 +780,65 @@ Snapshots taken automatically and the 12-hourly inventory scan are not listed: n
 The count beside the chat icon in the top bar is your own tasks in progress, and links to this page filtered to
 them.
 
+## Retrying after a passing failure (0.116)
+
+A request on the **Actions** tab can ask, before anyone approves it, for up to **two retries** if it fails for a
+passing reason. The option is **never ticked by default**, and it is offered only:
+
+- for an action that is safe to repeat (the table above): service start and restart, cancelling a restart and
+  collecting logs on this tab. A scheduled restart and a script run never are;
+- when the approval signer answering is 0.116 or later. With an older one the option isn't shown.
+
+**What the approvers see.** The approval page says, above *Needs*, that the signer may retry the plan up to twice on
+each device within 24 hours of its window closing, without asking them again, and which failures count. Their
+passkey signs that allowance with the plan: the WebAuthn challenge covers a digest of the plan digest **and** the
+allowance (`rem0te-retry-v1`), so an approval given without it can't be stretched to one with it, and the reverse.
+In direct mode the request is signed at once, as any direct request is.
+
+**What counts as passing.** A closed list (`actions/retry.ts`, shared by the portal and the signer):
+
+| Ended as | Why it passes |
+|---|---|
+| Canceled, `window_closed` | Nobody delivered the plan before its window closed (the device was offline) |
+| Not executed, `expired` | The device received it after its window had closed |
+| Not executed, `remote_session_open` / `session_state_unknown` | A technician was connected through RustDesk, or the device could not tell |
+| Failed, `download_failed` | A download failed |
+
+**Everything else is never retried**: a failure the device reported for any other reason, a refusal, an uncertain
+outcome (still reconciled by a person, as above), a cancellation, and anything on another tab (patch rings, policies,
+automation schedules, software deployments and ClientSt0r requests have their own rules).
+
+**When.** The retry sweep runs every minute. A failure the device reported waits 15 minutes first (a session to close,
+a network to return); a plan nobody delivered waits for the device to report again. Either way the device must be
+reporting. The retry is the same request, a new job on the same device, with a window from now as long as the
+original's, ending at most 24 hours after the original window closed. It is checked like any request (your access to
+the device now, its class, its agent, one request at a time) and then sent to the signer, which decides.
+
+**What the signer holds a retry to.** It signs a retry only of a job it signed with an allowance, never of a retry,
+and only when the retry is the same action, parameters, reason, requester, origin, policy and display, names devices
+of the approved plan with the identity they had when approved, opens now, is no longer than the approved window, and
+ends within 24 hours of it. At most two per device, counted in its own record of the job. Every approver must still
+be on its roster for that customer: an approver removed since voids the allowance (`approver_removed`). The retry
+carries the original approvals; nobody is asked again.
+
+**What the console shows.** The job says *Retries allowed*. When it ends for a passing reason the device's row says
+*Retried* (and the retry appears above it as *Retry 1 of an earlier request*), *Not retried* with the signer's or the
+portal's reason, or *Not retried: retried 2 times, the most allowed*. Each is in the audit log on the original job:
+`ACTION_RETRY_REQUESTED`, `ACTION_RETRY_REFUSED` or `ACTION_RETRY_EXHAUSTED`.
+
+**Containment.** A pause on approved actions holds every retry until it is lifted (the retry is made then, if the
+24 hours have not run out). The signer's own pause refuses them.
+
+**The agent is unchanged.** A retry is an ordinary signed plan with its own job id; the agent's journal still never
+runs one job twice. `ACTION_RETRY_SWEEP=off` stops the sweep (test stacks set it); never set it in production.
+
+**Deploy.** Reinstall the approval signer from 0.116 before anyone relies on retries. Until then the option isn't
+offered, and a request that asks for it anyway is refused (`SIGNER_TOO_OLD`).
+
+**What the signer can't know.** Whether a failure really was passing is the portal's word. A compromised portal
+could ask for a retry of an action the approvers allowed retries for, after a failure that was not passing: the same
+approved, safe-to-repeat action, on the approved device, at most twice more, within a day. That is the bound.
+
 ## Refusal codes
 
 | Code | Meaning |
@@ -798,6 +857,9 @@ them.
 | `APPROVAL_SIGNER_ERROR`, `APPROVAL_SIGNER_REFUSED`, `APPROVAL_SIGNER_UNREACHABLE` | The signer didn't answer, or refused the plan (e.g. `policy_mismatch` after a policy change, `paused` while the signer holds a pause, or for a script run `script_not_allowlisted`) |
 | `STEP_UP_REQUIRED` | 0.40 direct mode: confirm it is you (a fresh sign-in) before a request that is signed at once |
 | `DIRECT_MODE_PORTAL_ONLY` | 0.40: a ClientSt0r proposal for a customer in direct mode. Only a person signed in to the portal can request one |
+| `RETRY_NOT_SAFE`, `RETRY_NOT_ALLOWED` | 0.116: retries were asked for an action not safe to repeat, or on anything but a request made on the Actions tab |
+| `SIGNER_TOO_OLD` | 0.116: retries were asked for, and the approval signer is older than 0.116 |
+| `RETRY_REFUSED` | 0.116: the signer refused a retry (`retry_mismatch`, `retry_target_not_in_plan`, `retry_target_changed`, `retry_limit`, `retry_window`, `retry_not_allowed`, `approver_removed`); shown on the device's row as *Not retried* |
 | `PROTECTED_SERVICE`, `PROTECTED_PROCESS` | 0.45: a service or process that is never changed from here (see [What is protected](#what-is-protected)). The device refuses it again (`protected_service`, `protected_process`) |
 | `SERVICE_NOT_IN_SNAPSHOT`, `PROCESS_NOT_IN_SNAPSHOT` | 0.45: the device's latest service or process list doesn't show that service (with that display name) or that process (that id, name and start time). Refresh the tab |
 | `SERVICE_CONTROL_NOT_POSSIBLE`, `PROCESS_STOP_NOT_POSSIBLE` | 0.45: the tab's reason: an agent without the action, offline, no signer, a pause, your access, or an earlier request on the device still open |
@@ -843,6 +905,7 @@ agent built without them).
 | **Fixture-tested, 0.34** | `internal/action` Go tests for the software actions against a stub winget run through the agent's real exec path (success, already installed, hash and manifest mismatch, winget missing or too old, managed elsewhere, timeout, not effective, restart required, argument injection in every field); `unit-approval-signer.mjs` adds the software admission, two-approver and 25-device cases; `e2e-software-deploy.mjs` runs the catalog, single installs and uninstalls, rings, compliance and isolation through the portal, the signer and the agent's real decision code. winget, App Installer under SYSTEM, the uninstall registry and file versions are simulated |
 | **Fixture-tested, 0.45** | Service control and ending a process: `internal/action` Go tests (`svcproc_test.go`: closed parameters, the refusal lists, every operation with read-back, no change, failures, the RustDesk session check, a reused process id, trees, the signed pause, interruption, direct plans). `unit-service-process.mjs` (109 checks) compares the portal's parameters, charsets and protected lists with the agent's Go source. `e2e-service-process.mjs` (96 checks) runs every operation in direct and signed mode through the portal, the signer and the agent's real decision code against a simulated service manager and process table, including plans a compromised portal would forge. **The service control manager and OpenProcess / TerminateProcess calls have not run on real Windows** |
 | **Fixture-tested, 0.52** | Task progress and scheduled installs: `unit-task-progress.mjs` and `e2e-task-progress.mjs` (see [Staged patching](staged-patching.md#what-has-been-proven-and-what-hasnt)), against the simulated agent. Scheduling has not run on real Windows |
+| **Fixture-tested, 0.116** | Bounded retry: `unit-action-retry.mjs` (the shared rules: which actions, which failures pass, when a retry is due, what the signer holds a retry to, and the sweep's static rules) and `unit-approval-signer.mjs` (the allowance on admission, on the approval page and in the passkey challenge; every retry refusal; two retries and no third; an approver removed). `e2e-action-retry.mjs` runs a RustDesk restart that waits for an open session, its signed retry on the agent's real decision code, exhaustion, and the refusals, through the portal, the signer and the simulated agent. **No retry has run on real Windows** |
 | **Paired lab** (real Windows workstation, real authenticator, real ClientSt0r) | **Not done.** (0.34: nor Windows PowerShell 5.1, the SYSTEM context or the job object for script runs, nor winget under SYSTEM for the software actions.) The Windows calls (service control manager, registry product type, `rustdesk --get-id`, and from 0.32 `shutdown.exe`, `wevtutil.exe` and the RustDesk process count) are compiled and vetted for Windows but haven't run on a lab machine |
 | **Production-ready** | **No.** It needs the paired lab first, and an operator who has done the key and roster ceremonies |
 

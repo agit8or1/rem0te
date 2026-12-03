@@ -585,6 +585,107 @@ check('canceling a signed plan does not unsign it (the portal stops delivery ins
   check('`revocations show` prints what the next statement will list', shown?.seq === seq0 + 2 && shown.software.includes('entry_old_00001') && shown.kid === keysDoc.keys[0].kid, o.stdout + o.stderr);
 }
 
+// ── 0.116 (§110): retries the approvers allow, signed without asking again ──
+{
+  const R = require(join(dist, 'actions', 'retry.js'));
+  const A = { max: 2, withinHours: 24 };
+  const caps = (await j(`${INTERNAL}/internal/v1/capabilities`)).body;
+  check('retry: the signer says it supports retries', caps?.retries === 1, JSON.stringify(caps));
+  const submitR = (p, retry) => j(`${INTERNAL}/internal/v1/plans`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ plan: p, retry }) });
+  const retryPost = (parentId, p) => j(`${INTERNAL}/internal/v1/plans/${parentId}/retries`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ plan: p }) });
+  const again = (parent, over = {}) => ({ ...parent, jobId: jobId(), createdAt: new Date().toISOString(), window: { notBefore: new Date().toISOString(), notAfter: new Date(Date.now() + 2 * 3_600_000).toISOString() }, ...over });
+
+  let x = await submitR(plan(), { max: 3, withinHours: 24 });
+  check('retry: more than two retries is refused', x.status >= 400 && x.body.error === 'invalid_retry', JSON.stringify(x.body));
+  x = await submitR(plan(), { max: 2, withinHours: 48 });
+  check('retry: a longer horizon is refused', x.body?.error === 'invalid_retry');
+  x = await submitR(plan(), { max: 2, withinHours: 24, extra: 1 });
+  check('retry: an unknown field in the allowance is refused', x.body?.error === 'invalid_retry');
+  x = await submitR(plan({ requestedBy: { userId: people.requester.userId, name: people.requester.name, via: 'clientst0r' } }), A);
+  check('retry: a ClientSt0r request cannot allow retries', x.body?.error === 'retry_not_allowed', JSON.stringify(x.body));
+  const code = (f) => { try { f(); return null; } catch (e) { return e.code; } };
+  check('retry: a scheduled restart is never retried (not safe to repeat)', code(() => core.admitRetryAllowance({ action: { id: 'windows.reboot.schedule', version: 1 }, requestedBy: { via: 'portal' } }, A)) === 'retry_not_allowed');
+  check('retry: a script run is never retried', code(() => core.admitRetryAllowance({ action: { id: 'windows.script.run', version: 1 }, requestedBy: { via: 'portal' } }, A)) === 'retry_not_allowed');
+  check('retry: no allowance is no allowance', core.admitRetryAllowance(plan(), undefined) === null && core.admitRetryAllowance(plan(), null) === null);
+
+  const pr = plan();
+  x = await submitR(pr, A);
+  check('retry: a safe action is admitted with its allowance, echoed back', x.status === 201 && JSON.stringify(x.body.retry) === JSON.stringify(A), JSON.stringify(x.body));
+  const prDigest = x.body.digest;
+  x = await submitR(pr, { max: 1, withinHours: 24 });
+  check('retry: the same job with a different allowance is a different proposal', x.status === 409 && x.body.error === 'job_id_reused');
+  x = await submitR(pr, undefined);
+  check('retry: the same job without its allowance is a different proposal', x.status === 409 && x.body.error === 'job_id_reused');
+  x = await submitR(pr, A);
+  check('retry: the same proposal again is the same job', x.status === 201 && x.body.jobId === pr.jobId);
+  const rhtml = await (await fetch(`${PUBLIC}/approve/${pr.jobId}`)).text();
+  check('retry: the approval page tells the approvers what they allow', /data-retry="2"/.test(rhtml) && /up to 2 times on each computer/.test(rhtml) && /without asking you again/.test(rhtml) && /bound to the digest above and to the retries allowed/.test(rhtml));
+  const plainHtml = await (await fetch(`${PUBLIC}/approve/${p1.jobId}`)).text();
+  check('retry: a job without retries says nothing about them', !/data-retry=/.test(plainHtml) && !/retries allowed/.test(plainHtml));
+
+  let c = await pubPost(pr.jobId, '/challenge', { decision: 'approve', role: 'approver' });
+  check('retry: the passkey challenge covers the allowance, not the plan digest alone',
+    c.body.options.challenge === core.webauthnChallenge({ id: c.body.challengeId, digest: R.retryApprovalDigest(prDigest, A), decision: 'approve', role: 'approver' })
+      && c.body.options.challenge !== core.webauthnChallenge({ id: c.body.challengeId, digest: prDigest, decision: 'approve', role: 'approver' }));
+  const plainChallenge = core.webauthnChallenge({ id: c.body.challengeId, digest: prDigest, decision: 'approve', role: 'approver' });
+  x = await pubPost(pr.jobId, '/decide', { challengeId: c.body.challengeId, assertion: people.olivia.assert(c.body.options, { origin: ORIGIN, challenge: plainChallenge }) });
+  check('retry: an approval signed over the plan alone does not count', x.status === 403, JSON.stringify(x.body));
+
+  const early = await retryPost(pr.jobId, again(pr));
+  check('retry: nothing is retried before the job is approved', early.status === 409 && early.body.error === 'retry_not_allowed', JSON.stringify(early.body));
+  x = await decide(pr.jobId, people.olivia);
+  check('retry: the job with an allowance is approved as usual', x.status === 200 && x.body.status === 'SIGNED', JSON.stringify(x.body));
+
+  check('retry (pure): different parameters are refused', R.retryPlanProblem(pr, A, again(pr, { params: { service: 'W32Time' } }), () => 0, new Date())?.code === 'retry_mismatch');
+  check('retry (pure): a different action is refused', R.retryPlanProblem(pr, A, again(pr, { action: { id: 'windows.service.restart', version: 1 } }), () => 0, new Date())?.code === 'retry_mismatch');
+  check('retry (pure): what the approvers were shown cannot change', R.retryPlanProblem(pr, A, again(pr, { display: { updates: [] } }), () => 0, new Date())?.code === 'retry_mismatch');
+  x = await retryPost(pr.jobId, again(pr, { reason: 'something else' }));
+  check('retry: a different reason is refused', x.body?.error === 'retry_mismatch');
+  x = await retryPost(pr.jobId, again(pr, { requestedBy: { userId: people.olivia.userId, name: people.olivia.name, via: 'portal' } }));
+  check('retry: a different requester is refused', x.body?.error === 'retry_mismatch');
+  x = await retryPost(pr.jobId, again(pr, { targets: [{ ...pr.targets[0], endpointId: 'ep_other_0001', hostname: 'OTHER' }] }));
+  check('retry: a computer the approvers did not approve is refused', x.body?.error === 'retry_target_not_in_plan', JSON.stringify(x.body));
+  x = await retryPost(pr.jobId, again(pr, { targets: [{ ...pr.targets[0], deviceSecretSha256: 'c'.repeat(64) }] }));
+  check('retry: the approved computer with another identity is refused', x.body?.error === 'retry_target_changed');
+  x = await retryPost(pr.jobId, again(pr, { window: { notBefore: new Date().toISOString(), notAfter: new Date(Date.now() + 6 * 3_600_000).toISOString() } }));
+  check('retry: a window longer than the approved one is refused', x.body?.error === 'retry_window', JSON.stringify(x.body));
+  x = await retryPost(pr.jobId, again(pr, { window: { notBefore: new Date(Date.now() + 3_600_000).toISOString(), notAfter: new Date(Date.now() + 2 * 3_600_000).toISOString() } }));
+  check('retry: a window that opens later than now is refused', x.body?.error === 'retry_window');
+
+  const r1 = again(pr);
+  x = await retryPost(pr.jobId, r1);
+  check('retry: the same plan again is signed at once, with the approvals of the job it retries', x.status === 201 && x.body.status === 'SIGNED' && x.body.retryOf === pr.jobId && x.body.digest === core.planDigest(r1), JSON.stringify(x.body));
+  const rs = (await j(`${INTERNAL}/internal/v1/plans/${r1.jobId}`)).body;
+  const rsigned = verifyEnvelope(rs.envelope);
+  check('retry: its envelope verifies and names the original approver', !!rsigned && rsigned.approvers.length === 1 && rsigned.approvers[0].userId === people.olivia.userId && rsigned.jobId === r1.jobId);
+  x = await retryPost(pr.jobId, r1);
+  check('retry: the same retry asked twice is the same job, not a second retry', x.status === 201 && x.body.jobId === r1.jobId);
+  x = await retryPost(r1.jobId, again(pr));
+  check('retry: a retry allows no retries of its own', x.body?.error === 'retry_not_allowed');
+  x = await retryPost(pr.jobId, again(pr));
+  check('retry: the second retry is signed', x.status === 201 && x.body.status === 'SIGNED');
+  x = await retryPost(pr.jobId, again(pr));
+  check('retry: a third retry of the same computer is refused', x.body?.error === 'retry_limit', JSON.stringify(x.body));
+  const view = (await j(`${INTERNAL}/internal/v1/plans/${pr.jobId}`)).body;
+  check('retry: the job records what was signed under it', view.retries?.length === 2 && JSON.stringify(view.retry) === JSON.stringify(A), JSON.stringify(view.retries));
+  x = await retryPost(p1.jobId, again(p1));
+  check('retry: a job approved without retries is never retried', x.body?.error === 'retry_not_allowed');
+
+  // Pure: an approver removed from the roster since approves nothing more.
+  const parent = { jobId: pr.jobId, status: 'SIGNED', plan: pr, digest: prDigest, retry: A, envelope: { schema: 'x', kid: 'x', plan: 'x', sig: 'x' }, createdAt: '', updatedAt: '',
+    decisions: [{ userId: people.olivia.userId, name: people.olivia.name, credentialSha256: core.credentialSha256(people.olivia), role: 'approver', decision: 'approve', at: new Date().toISOString() }] };
+  const rp = again(pr);
+  const k = { key: privateKey, kid: 'unit' };
+  const without = { members: [member(people.quinn, [BIZ_A])] };
+  check('retry (pure): an approver no longer on the roster voids the allowance', code(() => core.signRetry(JSON.parse(JSON.stringify(parent)), rp, core.planDigest(rp), without, k, new Date())) === 'approver_removed');
+  const disabled = { members: [member(people.olivia, ['*'], [], { disabled: true })] };
+  check('retry (pure): a disabled approver voids it too', code(() => core.signRetry(JSON.parse(JSON.stringify(parent)), rp, core.planDigest(rp), disabled, k, new Date())) === 'approver_removed');
+  const p0 = JSON.parse(JSON.stringify(parent));
+  const signedR = core.signRetry(p0, rp, core.planDigest(rp), { members: [member(people.olivia, ['*'])] }, k, new Date());
+  check('retry (pure): with the approver still there it is signed and recorded on the job it retries', signedR.status === 'SIGNED' && signedR.retryOf === pr.jobId && p0.retries.length === 1);
+  check('retry (pure): approvalDigest is the plan digest without retries', core.approvalDigest({ digest: 'd', retry: undefined }) === 'd' && core.approvalDigest({ digest: 'd', retry: A }) === R.retryApprovalDigest('d', A));
+}
+
 // ── restart: state survives, a used challenge stays used ───────────────────
 const p8 = plan();
 await submit(p8);

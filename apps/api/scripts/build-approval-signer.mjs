@@ -38,7 +38,8 @@ if (!out && !listOnly) { console.error('usage: build-approval-signer.mjs --out D
 // 0.32: the patch-policy evaluator and the posture rule it shares with the portal (both pure: zod and node: only).
 // 0.34: the device-result verifier it checks each computer's signed result with (zod and node:crypto only).
 // 0.58: the automation-policy evaluator (pure, as patch-policy).
-const ALLOWED = [/^approval-signer\//, /^actions\/catalog\.js$/, /^actions\/automation-policy\.js$/, /^actions\/script-run\.js$/, /^actions\/patch-policy\.js$/, /^actions\/device-result\.js$/, /^patching\/posture\.js$/, /^integration\/crypto\.js$/];
+// 0.116: the bounded-retry rules (pure; node:crypto, catalog's types, script-run and crypto).
+const ALLOWED = [/^approval-signer\//, /^actions\/catalog\.js$/, /^actions\/retry\.js$/, /^actions\/automation-policy\.js$/, /^actions\/script-run\.js$/, /^actions\/patch-policy\.js$/, /^actions\/device-result\.js$/, /^patching\/posture\.js$/, /^integration\/crypto\.js$/];
 const DIRECT_DEPS = ['@simplewebauthn/server', 'zod'];
 
 const require = createRequire(import.meta.url);

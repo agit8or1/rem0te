@@ -18,7 +18,9 @@
  *             POST /internal/v1/automations, GET /internal/v1/automations/:id,
  *             POST /internal/v1/automations/:id/revoke and /plans (0.58:
  *             automation policies — propose, mirror, revoke one-way, and ask
- *             for an occurrence's plan, which this process decides)
+ *             for an occurrence's plan, which this process decides),
+ *             POST /internal/v1/plans/:id/retries (0.116: a retry of a job
+ *             whose approvers allowed retries, which this process decides)
  *   public    (behind the reverse proxy, on its OWN origin — not the
  *             portal's, so no script the portal serves can reach into it):
  *             GET /approve/:id, GET /approve/:id/state,
@@ -34,7 +36,7 @@ import { randomBytes } from 'node:crypto';
 import { verifyAuthenticationResponse, type AuthenticationResponseJSON } from '@simplewebauthn/server';
 import { catalogEntry } from '../actions/catalog';
 import {
-  admitPlan, credentialSha256, webauthnChallenge, loadSigningKey, policyFor, recordDecision, Refused, rolesFor, signJob, keysDocument,
+  admitPlan, admitRetryAllowance, approvalDigest, signRetry, credentialSha256, webauthnChallenge, loadSigningKey, policyFor, recordDecision, Refused, rolesFor, signJob, keysDocument,
   admitPolicy, approvalsOf, effectivePolicyStatus, policyRolesFor, recordPolicyDecision, signPolicy, signUnderPolicy,
   deviceIdentity, deviceKeyChangedMessage, newPins, pinConflicts,
   allowlistDirect, admitScriptProposal, assertScriptAllowed, effectiveScriptStatus, recordScriptDecision, scriptRolesFor,
@@ -119,7 +121,9 @@ function view(j: JobRecord) {
   const a = catalogEntry(j.plan.action.id, j.plan.action.version)!;
   return {
     jobId: j.jobId, status: j.status, digest: j.digest, plan: j.plan,
-    action: { title: a.title, description: a.description, warnings: a.warnings, verification: a.verification, doesNotProve: a.doesNotProve },
+    action: { title: a.title, description: a.description, warnings: a.warnings, verification: a.verification, doesNotProve: a.doesNotProve, repeat: a.repeat },
+    // 0.116: what the approvers allow by approving, and what was signed under it.
+    retry: j.retry ?? null, retryOf: j.retryOf ?? null, retries: (j.retries ?? []).map((r) => ({ jobId: r.jobId, computers: r.endpointIds.length, signedAt: r.signedAt })),
     decisions: j.decisions.map((d) => ({ name: d.name, role: d.role, decision: d.decision, at: d.at })),
   };
 }
@@ -567,7 +571,7 @@ export function startSigner(cfg: SignerConfig): { internal: Server; pub: Server;
         const people = new Set(store.roster().members.filter((x) => !x.disabled && x.approve.length).map((x) => x.userId));
         const pol = store.policy();
         const directBusinesses = Object.keys(pol.businesses).filter((b) => policyFor(pol, b).approval === 'direct').length;
-        return send(res, 200, { patchPolicies: 1, patchStaging: 1, scripts: 1, revocations: 1, direct: 1, automations: 1, restartWindows: 1, neverExpires: 1, kid: k.kid, roster: { approvers: people.size }, approval: { default: policyFor({ default: pol.default, businesses: {} }, '-').approval, directBusinesses } });
+        return send(res, 200, { patchPolicies: 1, patchStaging: 1, scripts: 1, revocations: 1, direct: 1, automations: 1, restartWindows: 1, neverExpires: 1, retries: 1, kid: k.kid, roster: { approvers: people.size }, approval: { default: policyFor({ default: pol.default, businesses: {} }, '-').approval, directBusinesses } });
       }
       const pol = policyRoute(url.pathname);
       if (pol) return await internalPolicy(req, res, pol);
@@ -577,17 +581,19 @@ export function startSigner(cfg: SignerConfig): { internal: Server; pub: Server;
       if (aut) return await internalAutomation(req, res, aut);
       if (!m) return send(res, 404, { error: 'not_found' });
       if (req.method === 'POST' && !m[1]) {
-        const b = await body(req) as { plan?: unknown };
+        const b = await body(req) as { plan?: unknown; retry?: unknown };
         const out = await store.exclusive(() => {
           const { plan, digest } = admitPlan(b.plan, store.policy(), now(), (id) => store.scriptEntry(id), softwareRevoked);
           const held = store.activePause(plan.targets[0]?.businessId ?? null);
           if (held) throw new Refused('paused', `the approval signer is paused${held.scope === 'business' ? ' for this business' : ''}: ${held.reason}`);
+          // 0.116: retries the approvers will be asked to allow, fixed now.
+          const retry = admitRetryAllowance(plan, b.retry);
           const existing = store.job(plan.jobId);
           if (existing) {
-            if (existing.digest !== digest) throw new Refused('job_id_reused', 'a different plan already has this job id');
+            if (existing.digest !== digest || JSON.stringify(existing.retry ?? null) !== JSON.stringify(retry)) throw new Refused('job_id_reused', 'a different plan already has this job id');
             return existing;
           }
-          const j: JobRecord = { jobId: plan.jobId, status: 'AWAITING_APPROVAL', plan, digest, decisions: [], envelope: null, createdAt: now().toISOString(), updatedAt: now().toISOString() };
+          const j: JobRecord = { jobId: plan.jobId, status: 'AWAITING_APPROVAL', plan, digest, decisions: [], envelope: null, createdAt: now().toISOString(), updatedAt: now().toISOString(), ...(retry ? { retry } : {}) };
           // 0.40, direct mode: admitPlan has already checked everything it
           // checks for any plan, the pause is checked above, and the plan
           // says direct only because this business's policy here does. It is
@@ -599,15 +605,38 @@ export function startSigner(cfg: SignerConfig): { internal: Server; pub: Server;
           store.saveJob(j);
           return j;
         });
-        return send(res, 201, { jobId: out.jobId, digest: out.digest, status: out.status, direct: out.plan.policy.approval === 'direct', approvalUrl: `${cfg.origin}/approve/${out.jobId}` });
+        return send(res, 201, { jobId: out.jobId, digest: out.digest, status: out.status, direct: out.plan.policy.approval === 'direct', retry: out.retry ?? null, approvalUrl: `${cfg.origin}/approve/${out.jobId}` });
+      }
+      // 0.116 (§110): a retry of an approved job, signed with its approvals or refused.
+      if (req.method === 'POST' && m[1] && m[2] === '/retries') {
+        const b = await body(req) as { plan?: { jobId?: unknown } };
+        const out = await store.exclusive(() => {
+          const parent = store.job(m[1]!);
+          if (!parent) throw new Refused('not_found');
+          const { plan, digest } = admitPlan(b.plan, store.policy(), now(), (id) => store.scriptEntry(id), softwareRevoked);
+          assertNotPaused(plan.targets[0].businessId);
+          const existing = store.job(plan.jobId);
+          if (existing) {
+            // The same retry again (a repeated request): the same answer.
+            if (existing.digest !== digest || existing.retryOf !== parent.jobId) throw new Refused('job_id_reused', 'a different plan already has this job id');
+            return existing;
+          }
+          const job = signRetry(parent, plan, digest, store.roster(), k, now());
+          store.saveJob(job);
+          store.saveJob(parent);
+          console.log(`[approval-signer] signed retry ${job.jobId} of ${parent.jobId} (${plan.action.id}@${plan.action.version}, ${plan.targets.length} computer(s), ${parent.retries!.length} retr${parent.retries!.length === 1 ? 'y' : 'ies'} so far)`);
+          return job;
+        });
+        return send(res, 201, { jobId: out.jobId, digest: out.digest, status: out.status, retryOf: out.retryOf, approvalUrl: `${cfg.origin}/approve/${out.jobId}` });
       }
       const j = m[1] ? store.job(m[1]) : null;
       if (!j) return send(res, 404, { error: 'not_found' });
       if (req.method === 'GET' && !m[2]) {
         expireIfDue(j);
-        return send(res, 200, { jobId: j.jobId, status: j.status, digest: j.digest, decisions: view(j).decisions, envelope: j.envelope });
+        const v = view(j);
+        return send(res, 200, { jobId: j.jobId, status: j.status, digest: j.digest, decisions: v.decisions, envelope: j.envelope, retry: v.retry, retryOf: v.retryOf, retries: v.retries });
       }
-      if (req.method === 'POST' && m[2]) {
+      if (req.method === 'POST' && m[2] === '/cancel') {
         const out = await store.exclusive(() => {
           const cur = store.job(j.jobId)!;
           if (cur.status === 'AWAITING_APPROVAL') { cur.status = 'CANCELED'; cur.updatedAt = now().toISOString(); store.saveJob(cur); }
@@ -658,7 +687,8 @@ export function startSigner(cfg: SignerConfig): { internal: Server; pub: Server;
         const role = b.role === 'customer' ? 'customer' : b.role === 'approver' ? 'approver' : null;
         if (!decision || !role) throw new Refused('bad_request', 'decision and role are required');
         if (j.status !== 'AWAITING_APPROVAL') throw new Refused('not_awaiting', `this plan is ${j.status.toLowerCase()}`);
-        const c: Challenge = { id: randomBytes(32).toString('base64url'), jobId: j.jobId, digest: j.digest, decision, role, expiresAt: new Date(now().getTime() + CHALLENGE_TTL_MS).toISOString(), used: false };
+        // 0.116: with retries allowed, the passkey signs the allowance too.
+        const c: Challenge = { id: randomBytes(32).toString('base64url'), jobId: j.jobId, digest: approvalDigest(j), decision, role, expiresAt: new Date(now().getTime() + CHALLENGE_TTL_MS).toISOString(), used: false };
         store.saveChallenge(c);
         return send(res, 200, { challengeId: c.id, options: { challenge: webauthnChallenge(c), rpId: cfg.rpId, timeout: CHALLENGE_TTL_MS, userVerification: 'required', allowCredentials: [] } });
       }
@@ -672,7 +702,7 @@ export function startSigner(cfg: SignerConfig): { internal: Server; pub: Server;
         if (Date.parse(c.expiresAt) <= now().getTime()) throw new Refused('challenge_expired');
         c.used = true; store.saveChallenge(c); // consumed before verification: a failed attempt cannot be retried with it
         const cur = expireIfDue(store.job(j.jobId)!);
-        if (cur.digest !== c.digest) throw new Refused('plan_changed');
+        if (approvalDigest(cur) !== c.digest) throw new Refused('plan_changed');
         const member = await verifiedMember(c, b.assertion);
         if (store.activePause(cur.plan.targets[0]?.businessId ?? null)) throw new Refused('paused', 'approvals were paused while you decided');
         // 0.34: a script revoked after the plan was proposed is never signed.
@@ -732,7 +762,7 @@ function automationRoute(p: string): [string | undefined, string | undefined] | 
   return null;
 }
 
-/** /internal/v1/plans, /plans/<job>, /plans/<job>/cancel → [path, job?, '/cancel'?]; else null. */
+/** /internal/v1/plans, /plans/<job>, /plans/<job>/(cancel|retries) → [path, job?, '/cancel' | '/retries'?]; else null. */
 function planRoute(p: string): [string, string | undefined, string | undefined] | null {
   const base = '/internal/v1/plans';
   if (p === base) return [p, undefined, undefined];
@@ -741,6 +771,7 @@ function planRoute(p: string): [string, string | undefined, string | undefined] 
   if (!/^[a-f0-9]{32}$/.test(rest[0])) return null;
   if (rest.length === 1) return [p, rest[0], undefined];
   if (rest.length === 2 && rest[1] === 'cancel') return [p, rest[0], '/cancel'];
+  if (rest.length === 2 && rest[1] === 'retries') return [p, rest[0], '/retries'];
   return null;
 }
 

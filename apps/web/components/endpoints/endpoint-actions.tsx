@@ -62,6 +62,9 @@ interface Job {
   result: { observed?: Record<string, string>; detail?: string; reason?: string } | null; resultAt: string | null;
   reconciled: { at: string; byId: string; note: string } | null;
   createdAt: string;
+  /** 0.116 (§110): retries the approvers allowed, or which retry this job is. */
+  retry?: { max: number; withinHours: number } | null;
+  retryOf?: { jobId: string; attempt: number } | null;
   // 0.34: a script run names its script; each target carries its output (or that it was pruned).
   script?: { name: string; version: number; scriptId: string; versionId: string; contentSha256: string };
   // v0.27: one plan can name several computers (a patch ring). From one
@@ -70,7 +73,8 @@ interface Job {
   /** 0.79: how every computer of the plan stands, counted (only when it names more than one). */
   ringTally?: TargetTally;
   targets: { endpointId: string; hostname: string | null; status: string; statusReason: string | null; outcome: string | null;
-    result: JobResult | null; reconciled: { at: string; note: string } | null; scriptOutput?: ScriptOutput | { pruned: true } | null }[];
+    result: JobResult | null; reconciled: { at: string; note: string } | null; scriptOutput?: ScriptOutput | { pruned: true } | null;
+    retry?: { state: 'claimed' | 'requested' | 'refused' | 'exhausted'; jobId: string | null; note: string | null; at: string } | null }[];
 }
 type JobResult = {
   observed?: Record<string, string>; detail?: string; reason?: string;
@@ -167,6 +171,8 @@ export function EndpointActions({ endpointId, isOnline, unavailableReason, agent
   const qc = useQueryClient();
   const [reason, setReason] = useState('');
   const [confirmed, setConfirmed] = useState(false);
+  /** 0.116: never ticked by default. */
+  const [allowRetry, setAllowRetry] = useState(false);
   const [picked, setPicked] = useState<string | null>(initialAction ?? null);
   const [choice, setChoice] = useState<string>('');
   // 0.54: a restart's time, only-if-required and the RustDesk exception (never ticked by default).
@@ -174,7 +180,7 @@ export function EndpointActions({ endpointId, isOnline, unavailableReason, agent
 
   const { data: catalog } = useQuery({
     queryKey: ['actions-catalog', endpointId],
-    queryFn: () => actionsApi.catalog(endpointId).then((r) => r.data.data as { configured: boolean; actions: CatalogAction[]; approval: 'direct' | 'signed' | null }),
+    queryFn: () => actionsApi.catalog(endpointId).then((r) => r.data.data as { configured: boolean; actions: CatalogAction[]; approval: 'direct' | 'signed' | null; retries?: boolean }),
   });
   // 0.40: the business's approval mode on the signer, read only.
   const directMode = catalog?.approval === 'direct';
@@ -201,15 +207,18 @@ export function EndpointActions({ endpointId, isOnline, unavailableReason, agent
   const serviceName = action?.id === 'windows.service.start' ? 'Spooler'
     : action?.id === 'windows.service.restart' && choiceValue ? String(choiceValue.value) : null;
   const alreadyRunning = action?.id === 'windows.service.start' && svcState === 'Running';
-  const pick = (id: string) => { setPicked(id); setChoice(''); setConfirmed(false); };
+  const pick = (id: string) => { setPicked(id); setChoice(''); setConfirmed(false); setAllowRetry(false); };
+  // 0.116 (§110): offered only for an action safe to repeat, and only when the signer can hold the allowance.
+  const retryOffered = !!catalog?.retries && !!action?.repeat?.safe && action?.id !== 'windows.script.run';
   const request = useMutation({
     mutationFn: () => actionsApi.request(endpointId, {
       actionId: action!.id, version: action!.version, params: params(action!), reason: reason.trim(),
       windowHours: Math.min(4, action!.maxWindowHours ?? 4),
       ...(action!.id === 'windows.reboot.schedule' ? restartAtBody(restartOpts) : {}),
+      ...(retryOffered && allowRetry ? { retry: true } : {}),
     }),
     onSuccess: (r) => {
-      setReason(''); setConfirmed(false); refresh(); setRestartOpts(defaultRestart({}));
+      setReason(''); setConfirmed(false); setAllowRetry(false); refresh(); setRestartOpts(defaultRestart({}));
       const j = r.data?.data as Job | undefined;
       toast(j?.direct ? { title: 'Approved automatically', description: DIRECT_TOAST } : { title: 'Requested', description: 'Nothing runs until the approvers authorize it on the approval page.' });
     },
@@ -339,6 +348,18 @@ export function EndpointActions({ endpointId, isOnline, unavailableReason, agent
                   <Label htmlFor="action-reason" className="text-xs">{directMode ? 'Why (recorded in the audit log)' : 'Why (shown to the approvers)'}</Label>
                   <Textarea id="action-reason" rows={2} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} placeholder={PLACEHOLDER[action.id] ?? 'e.g. Ticket 42: what is wrong'} />
                 </div>
+                {retryOffered && (
+                  <label className="flex items-start gap-2 text-xs" data-testid="action-retry">
+                    <input type="checkbox" className="mt-0.5" checked={allowRetry} onChange={(e) => setAllowRetry(e.target.checked)} data-testid="action-retry-box" />
+                    <span>
+                      <strong className="font-medium">Retry up to 2 times if it fails for a passing reason</strong>
+                      <span className="block text-muted-foreground">
+                        A passing reason is: it never reached the device, its window closed first, a technician was connected through RustDesk, or a download failed.
+                        Each retry is this same request on this device, within 24 hours, {directMode ? 'signed automatically' : 'signed with the approval given now, so the approvers see this on the approval page'}. Anything else is never retried.
+                      </span>
+                    </span>
+                  </label>
+                )}
                 <label className="flex items-start gap-2 text-xs">
                   <input type="checkbox" className="mt-0.5" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />
                   {action.acknowledge}
@@ -370,6 +391,16 @@ export function EndpointActions({ endpointId, isOnline, unavailableReason, agent
  * 0.79 (§89): how an action is undone and whether a second run is harmless,
  * from the catalog the server serves. Before a request, and on every job.
  */
+/** 0.116: what became of a finished target that could have been retried, in words. */
+function retryStateText(r: NonNullable<Job['targets'][number]['retry']>): string {
+  switch (r.state) {
+    case 'claimed': return 'Asking for a retry now.';
+    case 'requested': return `Retried: ${r.note ?? 'a new request was made'} (see the newer request above).`;
+    case 'refused': return `Not retried: ${r.note ?? 'the retry was refused'}.`;
+    case 'exhausted': return `Not retried: ${r.note ?? 'no retries left'}.`;
+  }
+}
+
 function NoteView({ note, titles, testId, compact = false }: { note: ActionNote; titles: Record<string, string>; testId: string; compact?: boolean }) {
   const via = note.rollback.kind === 'inverse' && note.rollback.via ? titles[note.rollback.via] ?? note.rollback.via : null;
   return (
@@ -433,6 +464,9 @@ function JobRow({ job: j, titles, onCancel, onChanged }: { job: Job; titles: Rec
       {j.direct && <p className="text-xs text-muted-foreground" data-testid="direct-approved">{directApproved(j.requestedByName, j.createdAt)}</p>}
       {oldAgentRefusal(j.direct, mine?.statusReason ?? j.statusReason) && <p className="text-xs" data-testid="old-agent-refusal">{oldAgentRefusal(j.direct, mine?.statusReason ?? j.statusReason)}</p>}
       {j.approvers?.length ? <p className="text-xs text-muted-foreground">Approved by {j.approvers.map((a) => `${a.name}${a.role === 'customer' ? ' (customer)' : ''}`).join(', ')}</p> : null}
+      {j.retry && <p className="text-xs text-muted-foreground" data-testid="job-retry">Retries allowed: up to {j.retry.max} if it fails for a passing reason, within {j.retry.withinHours} hours of the window closing.</p>}
+      {j.retryOf && <p className="text-xs text-muted-foreground" data-testid="job-retry-of">Retry {j.retryOf.attempt} of an earlier request, signed with that request&apos;s approval.</p>}
+      {mine?.retry && <p className="text-xs" data-testid="job-retry-state" data-state={mine.retry.state}>{retryStateText(mine.retry)}</p>}
       {j.statusReason && <p className="text-xs text-muted-foreground">Reason: {j.statusReason.replace(/_/g, ' ')}</p>}
       {(j.statusReason === 'revoked' || mine?.statusReason === 'revoked') && <p className="text-xs text-muted-foreground">The script or software entry this runs was revoked after the plan was signed, so it will never run here.</p>}
       {(j.ringSize ?? 1) > 1 && mine && <p className="text-xs text-muted-foreground">This device: {mine.status.toLowerCase().replace(/_/g, ' ')}{mine.statusReason ? ` (${mine.statusReason.replace(/_/g, ' ')})` : ''}</p>}
