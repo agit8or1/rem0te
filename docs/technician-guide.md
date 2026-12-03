@@ -722,7 +722,7 @@ page; or the *Add device* tab) walks through it in six steps on one page:
 
 ![Add device, step 3: the install command, and step 4 waiting for the device](screenshots/guide/add-device-3.png)
 
-1. **Run the installer** — shown once. (The token is replaced with a placeholder in this screenshot, which predates 0.64: from 0.64 this step has two tabs, *Download installer* and *Command*, described below.)
+1. **Run the installer** — shown once, on two tabs: *Download installer* and *Command*, described below. (The token is replaced with a placeholder in this screenshot.)
 2. **Wait for the device** — checks every few seconds; *Revoke this link* cancels an unused one.
 3. **First health** — fills in from what the server actually receives once the device checks in.
 

@@ -14,6 +14,10 @@ export const MASKS = [
   { match: /\b[a-f0-9]{32,}\b/gi, to: 'SAMPLE-TOKEN-VALUE' },
   // Public API keys (0.29 shows them on Settings → API keys, prefix only).
   { match: /\brk_[A-Za-z0-9_-]{4,}/g, to: 'rk_SAMPLE' },
+  // The Updates page reads this host's own kernel release (uname -r), which
+  // names the live server's exact patch level. A demo device's OS string
+  // ("Ubuntu 24.04.1 LTS") has no such suffix and is left alone (0.119.2).
+  { match: /\b\d+\.\d+\.\d+-\d+-[a-z]+\b/g, to: '6.x.y-generic' },
   // RustDesk IDs are synthetic here, but the gallery should still model the
   // habit of not publishing them.
   { match: /\b\d{9}\b/g, to: '•••••••••' },

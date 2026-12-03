@@ -227,9 +227,19 @@ func TestLabTerminalSystemChild(t *testing.T) {
 	}
 	// File transfer first (0.78): result.json is what the outer test waits for.
 	fb, _ := json.Marshal(exerciseFiles("system"))
-	_ = os.WriteFile(filepath.Join(systemDir, "files.json"), fb, 0o644)
+	writeWhole(filepath.Join(systemDir, "files.json"), fb)
 	b, _ := json.Marshal(exercise())
-	_ = os.WriteFile(filepath.Join(systemDir, "result.json"), b, 0o644)
+	writeWhole(filepath.Join(systemDir, "result.json"), b)
+}
+
+// writeWhole puts b at path in one rename, so the outer test, which polls
+// for the file, never reads it half-written (0.119.2: "unexpected end of
+// JSON input" once in the lab).
+func writeWhole(path string, b []byte) {
+	tmp := path + ".tmp"
+	if os.WriteFile(tmp, b, 0o644) == nil {
+		_ = os.Rename(tmp, path)
+	}
 }
 
 func TestLabTerminalAsSystem(t *testing.T) {
@@ -265,12 +275,16 @@ func TestLabTerminalAsSystem(t *testing.T) {
 	run("/Run", "/TN", task)
 	out := filepath.Join(systemDir, "result.json")
 	var b []byte
-	if !labWait("SYSTEM result", 4*time.Minute, func() bool { var e error; b, e = os.ReadFile(out); return e == nil }) {
-		t.Fatal("no result from the SYSTEM run within 4 minutes")
-	}
+	// Read until it parses: a child built before writeWhole wrote in place.
 	var r labResult
-	if err := json.Unmarshal(b, &r); err != nil {
-		t.Fatal(err)
+	if !labWait("SYSTEM result", 4*time.Minute, func() bool {
+		var e error
+		if b, e = os.ReadFile(out); e != nil {
+			return false
+		}
+		return json.Unmarshal(b, &r) == nil
+	}) {
+		t.Fatalf("no complete result from the SYSTEM run within 4 minutes (last read %d bytes)", len(b))
 	}
 	if r.Whoami != `nt authority\system` {
 		t.Errorf("the shell ran as %q, not SYSTEM", r.Whoami)

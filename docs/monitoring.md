@@ -632,14 +632,15 @@ was notified is told.
 1. Level 1 fires at once for warnings and above.
 2. Level 2 fires after 30 minutes unacknowledged, for critical alerts only.
 3. Offer alerts at or above a severity to ClientSt0r for a ticket.
-4. Saving asks you to confirm it is you.
+4. **Save** — asks you to confirm it is you only when *Settings → Confirm it is you* asks for
+   `monitoring.notify` (off by default from 0.64).
 
 A customer uses its own policy if it has one, otherwise the global one.
 
 - A customer's policy is set by a **Business Owner** of that customer or the
   MSP; the global one by the MSP.
-- **Saving asks you to re-authenticate**: a destination receives alert text,
-  including computer names.
+- **Saving can ask you to re-authenticate** (`monitoring.notify` in *Settings → Confirm it is you*, off by
+  default from 0.64): a destination receives alert text, including device names.
 - A customer destination must be `https` on a public host name — no IP
   addresses, `localhost` or internal names. The audit log records hosts only,
   because a webhook URL's path is often its secret; people who cannot change

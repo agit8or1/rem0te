@@ -5,6 +5,68 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.119.2] — 2026-12-03 · *Census*
+
+The in-app guide images (`ux.p1-18`): the 71 numbered-callout screenshots in
+`/docs` were last taken at 0.96.1, and many no longer matched the console.
+
+### Fixed
+
+- **Eleven guide captures failed against today's screens.** `screenshots.mjs`
+  still expected:
+  - a confirm-it-is-you dialog when making an install link, and *Save
+    (re-authenticate)* buttons (re-authentication is off by default from 0.64);
+  - an expiry field on the patch policy forms (policies never expire from
+    0.63);
+  - a *Why* box on a deployment ring (direct mode has none, 0.62);
+  - *business* and *computer* where the console now says *customer* and
+    *device*;
+  - *By business* on `/reports`, which opens Device health from 0.104 (the shot
+    is Patch compliance).
+
+  Each one is fixed, and the keys under the images that changed say what the
+  image now shows: the deployment's *Schedule install canary*, the ticket
+  reference, and *Save* asking only when the policy says so.
+- **Seven guide images drew callouts on blank space under the app.** The
+  console scrolls inside `<main>`, so a target below the window is never
+  drawn. The script still put a box at its position, which made the document
+  taller, and the full-page shot captured empty background with a numbered
+  line on it. A target off the window now counts as not found, so the run
+  warns instead of writing a broken image, and the shot is the window only.
+  The seven now scroll to their target or use a taller window.
+- **`_docs-demo-refresh.ts` left Windows Update scans behind.** A day after
+  seeding, every scan was past the 36-hour cut-off, and Patch compliance read
+  *No data*. The refresh now moves scans forward together, keeping their
+  spacing. It does not move a scan that predates the device's last update
+  install: that device is "installed, waiting for the next scan", and the
+  install result belongs to a signed plan, so it stays put.
+- **The Updates page named this host's kernel release** (`uname -r`, the live
+  server's patch level) in the guide and gallery captures. `capture-masks.mjs`
+  replaces it.
+- **The Windows lab's `TestLabTerminalAsSystem` could read its SYSTEM child's
+  result half-written.** The child ran as a scheduled task and wrote
+  `result.json` in place; the parent polled until the file existed and parsed
+  it once. This PR's lab run read it mid-write: `unexpected end of JSON input`,
+  with no Go code changed. The child now writes each file under a temporary
+  name and renames it into place, and the parent waits until the file parses.
+  This changes the test only; the agent is unchanged.
+
+### Checked
+
+All 71 images were read before commit. None shows the live deployment's host
+names, a public address, a token, a key or a real e-mail address. The MAC
+addresses on the Network tab are the demo seed's.
+
+### Not done
+
+The 0.53 walkthrough video is not regenerated.
+
+### Deploy
+
+Web only (the in-app docs).
+
+Roadmap: `ux.p1-18` (substantial, guide images recaptured)
+
 ## [0.119.1] — 2026-12-03 · *Census*
 
 Record pages in the keyboard walk (`ux.p1-17`), and a fix the walk found.
