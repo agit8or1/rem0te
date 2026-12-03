@@ -19,7 +19,7 @@ can be used to send arbitrary text to a provider or a PSA.
 2. **Ask AI** — greyed out, with *Not configured* on hover, until a Platform Admin sets a provider.
 3. **Create ticket** — shown only to someone with `tickets:create`, and greyed out, with the reason on hover, until a
    connector is set up.
-4. **Ticket created · T-10481** — this entry already has a ticket; the reference is the PSA's own. The button then
+4. **Ticket created · PSA-48213** — this entry already has a ticket; the reference is the PSA's own. The button then
    reads *Ticket again*.
 
 The images on this page come from the documentation server, where the AI provider and the PSA are loopback
@@ -106,7 +106,8 @@ never the entry, the prompt or the answer.
 3. **Provider** — Anthropic, OpenAI or an OpenAI-compatible service.
 4. **Model** — Anthropic's three, or *Other* to type one.
 5. **API key** — write-only: once saved it shows as *set · …* and its last four characters.
-6. **Save (re-authenticate)** — asks you to confirm it is you every time.
+6. **Save** — reads *Save (re-authenticate)* when *Settings → Confirm it is you* asks for `ai.settings` (off by
+   default from 0.64).
 7. **Test** — a tiny prompt with the saved settings; the result and time are shown below it.
 
 One provider at a time:

@@ -46,6 +46,9 @@ if (!(process.env.DATABASE_URL ?? '').includes('reboot_remote_docs')) {
 }
 const OUT_DIR = process.env.OUT_DIR ?? path.resolve(HERE, '../../../docs/screenshots');
 const VIEWPORT = { width: 1440, height: 900 };
+// The Patches tab has two schedule choices (the restart card's and the install
+// card's); this is the install card's.
+const INSTALL_CHOICE = '[data-testid="schedule-choice"]:has([data-testid="schedule-use-policy-window"])';
 
 // Only pages that docs/*.md actually embed are captured. Everything else was
 // being written, committed and shipped into apps/web/public/docs-img without a
@@ -175,7 +178,7 @@ const CALLOUT_PAGES = [
   // 0.29 — monitoring and alerts.
   {
     name: 'guide/alerts',
-    height: 1240,
+    height: 1700,
     path: '/alerts',
     before: async (page) => {
       await page.waitForSelector('text=Tacoma warehouse', { timeout: 15_000 });
@@ -205,7 +208,7 @@ const CALLOUT_PAGES = [
       { find: '[role="tablist"]' },
       { find: { text: 'Add recommended', tag: 'button' } },
       { find: { text: 'overridden below', tag: 'div' } },
-      { find: { text: 'Switch off for this business', tag: 'button' } },
+      { find: { text: 'Switch off for this customer', tag: 'button' } },
     ],
   },
   {
@@ -224,7 +227,7 @@ const CALLOUT_PAGES = [
       { find: { text: 'Level 1', tag: 'div' } },
       { find: { text: 'Level 2', tag: 'div' } },
       { find: { text: 'Offer alerts to ClientSt0r', tag: 'label' } },
-      { find: { text: 'Save (re-authenticate)', tag: 'button' } },
+      { find: { text: 'Save', tag: 'button', exact: true } },
     ],
   },
   {
@@ -310,6 +313,7 @@ const CALLOUT_PAGES = [
   },
   {
     name: 'guide/device-views',
+    height: 1300,
     path: '/endpoints',
     before: async (page) => {
       await page.waitForSelector('table', { timeout: 15_000 });
@@ -485,9 +489,12 @@ const CALLOUT_PAGES = [
       await page.click('[data-testid="place-next"]');
       await page.check('input[name="ad-os"] >> nth=0');
       await page.click('[data-testid="make-link"]');
-      await page.waitForSelector('#stepup-value', { timeout: 10_000 });
-      await page.fill('#stepup-value', CAPTURE_PASSWORD);
-      await page.click('[role="dialog"] button[type="submit"]');
+      // Confirm it is you asks only when the policy says so (off by default from 0.64).
+      const asked = await page.waitForSelector('#stepup-value, [data-testid="wait-waiting"]', { timeout: 15_000 });
+      if (await asked.evaluate((el) => el.id === 'stepup-value')) {
+        await page.fill('#stepup-value', CAPTURE_PASSWORD);
+        await page.click('[role="dialog"] button[type="submit"]');
+      }
       await page.waitForSelector('[data-testid="wait-waiting"]', { timeout: 15_000 });
       await page.waitForTimeout(800);
     },
@@ -500,12 +507,13 @@ const CALLOUT_PAGES = [
   {
     name: 'guide/reports',
     height: 1000,
-    path: '/reports',
-    before: async (page) => { await page.waitForSelector('text=By business', { timeout: 15_000 }); await page.waitForTimeout(600); },
+    // /reports opens Device health from 0.104; this shot is Patch compliance.
+    path: '/reports/patch-compliance',
+    before: async (page) => { await page.waitForSelector('text=Coverage', { timeout: 15_000 }); await page.waitForTimeout(600); },
     callouts: [
-      { find: { text: 'Patch compliance', tag: 'a' } },
-      { find: 'a[href="/reports/offline-time"]' },
-      { find: { text: 'Business', tag: 'label' } },
+      { find: 'main a[href="/reports/patch-compliance"]' },
+      { find: 'main a[href="/reports/offline-time"]' },
+      { find: { text: 'Customer', tag: 'label' } },
       { find: { text: 'Export CSV', tag: 'button' } },
       { find: { text: 'Compliant', tag: 'div' }, card: true },
     ],
@@ -556,7 +564,7 @@ const CALLOUT_PAGES = [
     before: async (page) => {
       await page.waitForSelector('#cu-business', { timeout: 15_000 });
       await page.selectOption('#cu-business', { label: 'Harbor Logistics' });
-      await page.waitForSelector('text=Computers', { timeout: 10_000 });
+      await page.waitForSelector('text=customer policy', { timeout: 10_000 });
       await page.waitForTimeout(1200);
     },
     callouts: [
@@ -572,7 +580,7 @@ const CALLOUT_PAGES = [
   },
   {
     name: 'guide/patch-policies',
-    height: 1760,
+    height: 2100,
     path: '/patching',
     before: async (page) => {
       await page.waitForSelector('[data-testid="patching-preflight"]', { timeout: 15_000 });
@@ -726,7 +734,7 @@ const CALLOUT_PAGES = [
       { find: '#ai-provider' },
       { find: '#ai-model-pick' },
       { find: '#ai-key' },
-      { find: { text: 'Save (re-authenticate)', tag: 'button' } },
+      { find: { text: 'Save', tag: 'button', exact: true } },
       { find: '[data-testid="ai-test"] button' },
     ],
   },
@@ -750,7 +758,21 @@ const CALLOUT_PAGES = [
     name: 'guide/event-log-ai',
     height: 1300,
     path: '@endpoint:HARB-DISPATCH-01?tab=events',
-    before: async (page) => { await page.waitForSelector('text=Ticket created', { timeout: 15_000 }); await page.waitForTimeout(800); },
+    before: async (page) => {
+      // One entry already ticketed. The demo seeds none, so send one through the
+      // dialog to the docs stack's loopback webhook stand-in (it answers PSA-48213).
+      await page.waitForSelector('button:has-text("Create ticket")', { timeout: 15_000 });
+      if (!(await page.$('text=Ticket created'))) {
+        await page.click('button:has-text("Create ticket") >> nth=1');
+        await page.waitForSelector('#ticket-subject', { timeout: 10_000 });
+        await page.click('[role="dialog"] button:text-is("Send")');
+        await page.waitForSelector('[role="dialog"] >> text=Ticket created', { timeout: 15_000 });
+        await page.keyboard.press('Escape');
+        await page.reload();
+      }
+      await page.waitForSelector('text=Ticket created', { timeout: 15_000 });
+      await page.waitForTimeout(800);
+    },
     callouts: [
       { find: '[data-testid="tab-events"]' },
       { find: { text: 'Ask AI', tag: 'button' } },
@@ -809,7 +831,7 @@ const CALLOUT_PAGES = [
   {
     name: 'guide/confirm-it-is-you',
     // Tall enough for Devices & enrolment (callout 5).
-    height: 1900,
+    height: 2400,
     path: '/settings?tab=confirm',
     before: async (page) => { await page.waitForSelector('[data-testid="confirm-policy"]', { timeout: 15_000 }); await page.waitForTimeout(600); },
     callouts: [
@@ -847,7 +869,7 @@ const CALLOUT_PAGES = [
       await page.selectOption('main select >> nth=0', { label: 'Harbor Logistics' });
       await page.waitForSelector('[data-testid="company-policies"] summary', { timeout: 10_000 });
       await page.click('[data-testid="company-policies"] summary:has-text("Left out")');
-      await page.click('[data-testid="company-policies"] summary:has-text("Each computer")');
+      await page.click('[data-testid="company-policies"] summary:has-text("Each device")');
       await page.evaluate(() => document.querySelector('[data-testid="company-policies"]').scrollIntoView({ block: 'start' }));
       await page.waitForTimeout(800);
     },
@@ -879,7 +901,11 @@ const CALLOUT_PAGES = [
     name: 'guide/agent-auto-update-business',
     height: 1000,
     path: '@business:Harbor Logistics',
-    before: async (page) => { await page.waitForSelector('[data-testid="business-agent-auto-update-select"]', { timeout: 15_000 }); await page.waitForTimeout(600); },
+    before: async (page) => {
+      await page.waitForSelector('[data-testid="business-agent-auto-update-select"]', { timeout: 15_000 });
+      await page.evaluate(() => document.querySelector('[data-testid="business-agent-auto-update-select"]').scrollIntoView({ block: 'center' }));
+      await page.waitForTimeout(600);
+    },
     callouts: [
       { find: '[data-testid="business-agent-auto-update-select"]' },
       { find: '[data-testid="business-agent-auto-update-effective"]' },
@@ -992,14 +1018,15 @@ const CALLOUT_PAGES = [
       // The one update still installable (its install failed), then the policy window's next opening.
       await page.click('label:has-text("KB5070112") input[type="checkbox"]');
       await page.click('[data-testid="schedule-use-policy-window"]');
-      await page.evaluate(() => document.querySelector('[data-testid="schedule-choice"]').scrollIntoView({ block: 'center' }));
+      // The install card's choice: the restart card above it has one too.
+      await page.evaluate((sel) => document.querySelector(sel).scrollIntoView({ block: 'center' }), INSTALL_CHOICE);
       await page.waitForTimeout(800);
     },
     callouts: [
-      { find: '[data-testid="schedule-later"]' },
+      { find: `${INSTALL_CHOICE} [data-testid="schedule-later"]` },
       { find: '[data-testid="schedule-use-policy-window"]' },
-      { find: '[data-testid="schedule-at"]' },
-      { find: '[data-testid="schedule-tz"]' },
+      { find: `${INSTALL_CHOICE} [data-testid="schedule-at"]` },
+      { find: `${INSTALL_CHOICE} [data-testid="schedule-tz"]` },
       { find: '[data-testid="patch-install-go"]' },
     ],
   },
@@ -1008,17 +1035,17 @@ const CALLOUT_PAGES = [
     height: 1100,
     path: '@deployment:Defender and MSRT — depots',
     before: async (page) => {
+      // The docs stack's signer is in direct mode (0.40), which has no "Why"
+      // box (0.62): the plan is signed when the button is pressed.
       await page.waitForSelector('[data-testid="schedule-choice"]', { timeout: 15_000 });
-      await page.fill('#ring-reason', 'Defender and MSRT for both depots, after the morning scan run');
       await page.click('[data-testid="schedule-later"]');
       await page.waitForTimeout(800);
     },
     callouts: [
-      { find: '#ring-reason' },
       { find: '[data-testid="schedule-later"]' },
       { find: '[data-testid="schedule-at"]' },
       { find: '[data-testid="schedule-tz"]' },
-      { find: { text: 'Schedule canary', tag: 'button' } },
+      { find: '[data-testid="ring-request"]' },
     ],
   },
   {
@@ -1032,7 +1059,6 @@ const CALLOUT_PAGES = [
       await page.waitForSelector('[data-testid="pol-monthly"]', { timeout: 10_000 });
       await page.click('[data-testid="pol-monthly"]');
       await page.fill('[data-testid="pol-offset"]', '2');
-      await page.fill('input[type="number"][max="90"]', '90');
       await page.waitForSelector('[data-testid="pol-occurrence"] >> nth=2', { timeout: 10_000 });
       await page.evaluate(() => document.querySelector('[data-testid="pol-window"]').scrollIntoView({ block: 'center' }));
       await page.waitForTimeout(800);
@@ -1058,7 +1084,6 @@ const CALLOUT_PAGES = [
       await page.click('[data-testid="ser-monthly"]');
       await page.click('[data-testid="ser-monthly-day"]');
       await page.fill('[data-testid="ser-day"]', '5');
-      await page.fill('input[type="number"][max="90"]', '90');
       await page.waitForSelector('[data-testid="ser-occurrence"] >> nth=2', { timeout: 10_000 });
       await page.evaluate(() => document.querySelector('[data-testid="ser-window"]').scrollIntoView({ block: 'center' }));
       await page.waitForTimeout(800);
@@ -1340,6 +1365,11 @@ async function captureWithCallouts(page, spec, outDir, theme) {
 
       const r = el.getBoundingClientRect();
       if (!r.width || !r.height) continue;
+      // Off the window counts as not found. `main` scrolls on its own, so a
+      // target below the fold is never drawn; marking it anyway put a bare
+      // box on blank background under the app (0.119.2). Grow the spec's
+      // `height` or scroll in `before` instead.
+      if (r.top >= window.innerHeight - 8 || r.bottom <= 8) continue;
       n += 1;
 
       const pad = 4;
@@ -1379,7 +1409,9 @@ async function captureWithCallouts(page, spec, outDir, theme) {
 
   const file = path.join(outDir, `${spec.name}${theme === 'dark' ? '-dark' : ''}.png`);
   await mkdir(path.dirname(file), { recursive: true });
-  await page.screenshot({ path: file, fullPage: true });
+  // The window only: the app scrolls inside <main>, so nothing below it is ever
+  // drawn, and a "full page" shot only added blank background under the app.
+  await page.screenshot({ path: file, fullPage: false });
   await page.evaluate(() => document.getElementById('rem0te-callouts')?.remove());
   if (spec.height) await page.setViewportSize(VIEWPORT);
 

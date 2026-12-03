@@ -365,12 +365,14 @@ A deployment's next ring has the same choice:
 
 ![The page of a hand-made deployment, Defender and MSRT — depots, whose canary is about to be scheduled](screenshots/guide/deployment-schedule.png)
 
-1. **Why** — recorded in the audit log (shown to the approvers in signed mode).
-2. **Schedule** — instead of *Start now*.
-3. **Date and time** and
-4. **Time zone**, as above.
-5. **Schedule canary** — or *Schedule ring n*. A ring proposed by a patch policy has no schedule: it runs in the
-   policy's own window.
+1. **Schedule** — instead of *Start now*.
+2. **Date and time** and
+3. **Time zone**, as above.
+4. **Schedule install canary** — or *Schedule install ring n*. A ring proposed by a patch policy has no schedule: it
+   runs in the policy's own window.
+
+This server is in direct mode, so the plan is signed when the button is pressed. In signed mode the card also asks
+**Why** (shown to the approvers, and recorded in the audit log), and the button reads *Schedule canary*.
 
 What happens:
 

@@ -95,6 +95,27 @@ async function main() {
     });
   }
 
+  // Windows Update scans keep their own clocks. They were minutes to hours old
+  // when seeded; a day later every one is past the 36-hour compliance cut-off
+  // and Patch compliance reads "No data". Move them forward by the same
+  // amount, so the newest is 20 minutes old and the spacing between them (and
+  // so which ones are stale) is kept.
+  const newest = await prisma.endpointInventory.aggregate({ _max: { updatesCheckedAt: true, patchScannedAt: true } });
+  const newestAt = Math.max(newest._max.updatesCheckedAt?.getTime() ?? 0, newest._max.patchScannedAt?.getTime() ?? 0);
+  const shiftMs = newestAt ? Math.max(0, ago(20 * MIN).getTime() - newestAt) : 0;
+  if (shiftMs > 0) {
+    const shift = `${Math.round(shiftMs)} milliseconds`;
+    await prisma.$executeRaw`UPDATE "EndpointInventory" SET "updatesCheckedAt" = "updatesCheckedAt" + ${shift}::interval WHERE "updatesCheckedAt" IS NOT NULL`;
+    // Except a patch scan older than the device's last update install: that
+    // device is "installed, waiting for the next scan", which holds only while
+    // the scan predates the result, and the result is a signed plan's, so it
+    // does not move.
+    await prisma.$executeRaw`UPDATE "EndpointInventory" i SET "patchScannedAt" = i."patchScannedAt" + ${shift}::interval
+      WHERE i."patchScannedAt" IS NOT NULL AND NOT EXISTS (
+        SELECT 1 FROM "ActionTarget" t JOIN "ActionJob" j ON j."id" = t."jobId"
+        WHERE t."endpointId" = i."endpointId" AND j."actionId" = 'windows.update.install' AND t."resultAt" > i."patchScannedAt")`;
+  }
+
   // Sessions still in flight should look like they started minutes ago.
   const live = await prisma.supportSession.findMany({
     where: { status: { in: ['SESSION_STARTED', 'LAUNCH_REQUESTED', 'CLIENT_OPENED'] } },
@@ -106,7 +127,7 @@ async function main() {
     });
   }
 
-  console.log(`refreshed: ${online.length} online, ${silent.length} agent silent, ${offline.length} offline, ${live.length} live sessions, ${inv.length} inventory samples`);
+  console.log(`refreshed: ${online.length} online, ${silent.length} agent silent, ${offline.length} offline, ${live.length} live sessions, ${inv.length} inventory samples, scans moved ${Math.round(shiftMs / 60000)} min`);
 }
 
 main().finally(() => prisma.$disconnect());
