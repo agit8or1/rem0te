@@ -20,6 +20,14 @@ pages only one device and one customer.
   and a link back to *Patching*, as the schedule, catalog-entry and software
   deployment pages already did.
 
+- **The browser suite's "one read per load" check counted the chat inbox's
+  poll as a duplicate.** It flags any URL a page load asks for twice, which
+  catches one read under two query keys. The shell polls `/chat/inbox` every
+  10 s, and on a slow CI runner `/about` took longer than that to settle. The
+  inbox was then asked twice, 10 s apart, and the check failed (#256's first
+  run). A repeat now counts only within 5 s of the one before it: two keys for
+  one read fire together, and a poll does not.
+
 ### Added
 
 - `e2e-ui.mjs` `keyboardPass` walks 14 more record pages, at six widths, with

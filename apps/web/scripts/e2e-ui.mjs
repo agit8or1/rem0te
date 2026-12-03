@@ -1182,19 +1182,26 @@ async function addDevice(page, f, vp, label) {
 // About and the business page, and /platform/:id twice on Settings. A full
 // load of each page below may ask the API for any URL once, from navigation
 // until the page settles; a second identical GET is a shared read under two
-// keys (or two observers that disagree), never a poll this early.
+// keys (or two observers that disagree), never a poll this early. A repeat
+// is counted only within SAME_READ_MS of the one before it: two keys for one
+// read fire together, while the shell's own polls (the chat inbox, every 10 s)
+// repeat when a slow runner takes longer than that to settle a page (0.119.1:
+// /about on CI, the inbox asked twice, 10 s apart).
+const SAME_READ_MS = 5_000;
 async function requestsOnce(page, f, label) {
   const pages = ['/dashboard', '/endpoints', `/endpoints/${f.main.id}`, `/businesses/${f.A.id}`, '/settings', '/settings/branding', '/about', '/account', '/quickstart', '/automation/tasks', '/alerts', '/reports'];
   for (const href of pages) {
-    const seen = new Map();
+    const seen = new Map(); // url -> { n: repeats within SAME_READ_MS, at: last request }
     const onReq = (r) => {
       if (r.method() !== 'GET' || !r.url().startsWith(`${WEB}/api/v1/`)) return;
       const u = r.url().slice(WEB.length);
-      seen.set(u, (seen.get(u) ?? 0) + 1);
+      const now = Date.now();
+      const prev = seen.get(u);
+      seen.set(u, { n: (prev?.n ?? 0) + (!prev || now - prev.at < SAME_READ_MS ? 1 : 0), at: now });
     };
     page.on('request', onReq);
     try { await go(page, href); } finally { page.off('request', onReq); }
-    const twice = [...seen].filter(([, n]) => n > 1).map(([u, n]) => `${u} ×${n}`);
+    const twice = [...seen].filter(([, v]) => v.n > 1).map(([u, v]) => `${u} ×${v.n}`);
     check(twice.length === 0, `${label}: ${href} asks the API for each URL once per load (${seen.size} reads)`, twice.join('\n      '));
   }
   await cleanCheck(page, `${label}: one read per load`);
