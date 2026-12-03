@@ -88,6 +88,8 @@ export interface UpdateIdentity { updateId: string; revision: number }
 export const patchingApi = {
   endpoint: (endpointId: string) => api.get(`/endpoints/${endpointId}/patches`),
   candidates: (businessId: string) => api.get('/patching/candidates', { params: { businessId } }),
+  /** 0.118: which visible computers are still offered a KB or CVE (§112). businessId narrows; empty is every customer the caller sees. */
+  references: (q: string, businessId?: string) => api.get('/patching/references', { params: { q, ...(businessId ? { businessId } : {}) } }),
   list: (businessId: string) => api.get('/patching/deployments', { params: { businessId } }),
   get: (id: string) => api.get(`/patching/deployments/${id}`),
   create: (body: { businessId: string; name: string; updates: UpdateIdentity[]; rings: string[][]; soakHours: number; failureThreshold: number; windowHours: number; reboot?: 'never' | 'if_required_in_window'; staging?: PatchStaging }) =>

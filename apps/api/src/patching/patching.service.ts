@@ -18,6 +18,8 @@ import { REBOOT_SCHEDULE, catalogEntry } from '../actions/catalog';
 import { actionTask, patchScanTask, type TaskView } from '../tasks/lifecycle';
 import { CLASSIFICATIONS, MANAGER_LABEL, Posture, eligibility, idKey } from './posture';
 import { patchSummaryFor, type PatchSummary } from './summary-db';
+import { parseReference, type ReferenceQuery } from './references';
+import { CAP } from '../rbac/capabilities';
 
 /**
  * Staged Windows patching (v0.27).
@@ -273,6 +275,55 @@ export class PatchingService {
   // ── Building a deployment ─────────────────────────────────────────────────
 
   /** The computers of a business this person could put in a deployment, and the updates they are offered. */
+  // ── KB and CVE references (0.118) ─────────────────────────────────────────
+
+  /**
+   * Which of the caller's computers Windows Update still offers an update
+   * carrying this KB or CVE, and (for a KB) which recorded installing it.
+   * Read only, from what the computers last reported; nothing is asked of a
+   * computer or of any outside service. The where is the device reports'
+   * (`computers:view`, endpointVisibilityWhere, ACTIVE), narrowed to a
+   * business the caller may name. Computers that never reported Windows
+   * Update are counted, never assumed patched.
+   */
+  async references(actor: ActorContext, rawQ: unknown, businessId?: string) {
+    this.acl.assertCapability(actor, CAP.COMPUTERS_VIEW);
+    const q = parseReference(rawQ);
+    if (!q) this.bad('BAD_REFERENCE', 'Enter a KB number (KB5034441) or a CVE id (CVE-2024-21351).');
+    if (businessId !== undefined && businessId !== '' && !Id.safeParse(businessId).success) this.bad('INVALID_REQUEST', 'businessId is not an id');
+    const visible: Prisma.EndpointWhereInput = { AND: [this.acl.endpointVisibilityWhere(actor, businessId || undefined), { status: 'ACTIVE' }] };
+    const pendingMatch: Prisma.EndpointInventoryWhereInput = q.kind === 'kb'
+      ? { pendingUpdates: { array_contains: [{ kb: q.value }] } }
+      : { pendingUpdates: { array_contains: [{ cves: [q.value] }] } };
+    const select = { id: true, name: true, hostname: true, customerId: true, customer: { select: { name: true } }, inventory: { select: { pendingUpdates: true, updatesCheckedAt: true } } } as const;
+    const missingRows = await this.prisma.endpoint.findMany({
+      where: { AND: [visible, { inventory: { is: pendingMatch } }] },
+      select, orderBy: { name: 'asc' }, take: REFERENCE_LIMIT + 1,
+    });
+    const missing = missingRows.slice(0, REFERENCE_LIMIT).map((e) => ({
+      id: e.id, name: e.hostname ?? e.name, business: e.customer?.name ?? null, checkedAt: e.inventory?.updatesCheckedAt ?? null,
+      updates: matchingUpdates(e.inventory?.pendingUpdates, q),
+    }));
+    let installed: { id: string; name: string; business: string | null; checkedAt: Date | null }[] = [];
+    let installedMore = false;
+    if (q.kind === 'kb') {
+      const rows = await this.prisma.endpoint.findMany({
+        where: { AND: [visible, { id: { notIn: missingRows.map((e) => e.id) } }, { inventory: { is: { patchPosture: { path: ['history'], array_contains: [{ kb: q.value, operation: 'install', result: 'succeeded' }] } } } }] },
+        select: { id: true, name: true, hostname: true, customer: { select: { name: true } }, inventory: { select: { patchScannedAt: true } } },
+        orderBy: { name: 'asc' }, take: REFERENCE_LIMIT + 1,
+      });
+      installedMore = rows.length > REFERENCE_LIMIT;
+      installed = rows.slice(0, REFERENCE_LIMIT).map((e) => ({ id: e.id, name: e.hostname ?? e.name, business: e.customer?.name ?? null, checkedAt: e.inventory?.patchScannedAt ?? null }));
+    }
+    const notReported = await this.prisma.endpoint.count({
+      where: { AND: [visible, { platform: 'windows' }, { OR: [{ inventory: { is: null } }, { inventory: { is: { updatesCheckedAt: null } } }] }] },
+    });
+    return {
+      query: q, missing, missingMore: missingRows.length > REFERENCE_LIMIT, installed, installedMore, notReported,
+      limit: REFERENCE_LIMIT,
+    };
+  }
+
   async candidates(actor: ActorContext, businessId: string) {
     if (!Id.safeParse(businessId).success) this.bad('INVALID_REQUEST', 'businessId is required');
     const eps = await this.prisma.endpoint.findMany({
@@ -696,4 +747,20 @@ export class PatchingService {
     await this.audit.log({ tenantId: d.tenantId ?? undefined, customerId: d.customerId, actorId: actor.userId, actorIp: actor.ip, action: 'PATCH_DEPLOYMENT_UPDATED', resource: 'patch_deployment', resourceId: id, meta: { status, reason: dto.data!.reason } });
     return this.detail(actor, id);
   }
+}
+
+/** At most this many computers in each list of a KB or CVE search. */
+export const REFERENCE_LIMIT = 500;
+
+/** The pending updates on one computer that carry the reference searched for (title, KB, severity and CVEs). */
+function matchingUpdates(raw: unknown, q: ReferenceQuery): { title: string; kb: string | null; severity: string | null; cves: string[] }[] {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  for (const u of raw as { title?: unknown; kb?: unknown; severity?: unknown; cves?: unknown }[]) {
+    const cves = Array.isArray(u?.cves) ? u.cves.filter((c): c is string => typeof c === 'string') : [];
+    const hit = q.kind === 'kb' ? u?.kb === q.value : cves.includes(q.value);
+    if (hit) out.push({ title: typeof u.title === 'string' ? u.title : '', kb: typeof u.kb === 'string' ? u.kb : null, severity: typeof u.severity === 'string' ? u.severity : null, cves });
+    if (out.length >= 10) break;
+  }
+  return out;
 }

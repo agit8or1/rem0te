@@ -123,6 +123,13 @@ export class PatchingController {
     return { success: true, data: await this.series.retire(actor, id, body) };
   }
 
+  /** 0.118: which of the caller's computers are still offered a KB or CVE. Read only, computers:view (§112). */
+  @Get('patching/references')
+  @RateLimit(30)
+  async references(@Actor() actor: ActorContext, @Query('q') q: string, @Query('businessId') businessId?: string) {
+    return { success: true, data: await this.patching.references(actor, q, businessId) };
+  }
+
   @Get('patching/candidates')
   async candidates(@Actor() actor: ActorContext, @Query('businessId') businessId: string) {
     return { success: true, data: await this.patching.candidates(actor, businessId) };

@@ -1,7 +1,7 @@
 {
   "$comment": "The one authoritative roadmap (0.103; schema 2 from 0.107). Each item, or each platform of one, grades implementation, testing and readiness separately; docs/development-status.md is the methodology. Edit this file, then run node scripts/dev-status.mjs.",
   "schema": 2,
-  "asOf": "2026-12-02",
+  "asOf": "2026-12-03",
   "areas": [
     {
       "id": "device-management",
@@ -732,14 +732,17 @@
       "id": "pm.lifecycle",
       "area": "patch-management",
       "title": "Patch lifecycle states, KB and CVE references",
-      "docs": "docs/readiness.md",
-      "implementation": "partial",
+      "docs": "docs/staged-patching.md",
+      "implementation": "complete",
       "testing": "automated",
       "readiness": "none",
       "tests": [
-        "apps/web/scripts/unit-patch-lifecycle.mjs"
+        "apps/web/scripts/unit-patch-lifecycle.mjs",
+        "apps/api/scripts/unit-patch-references.mjs",
+        "apps/api/scripts/e2e-patch-references.mjs"
       ],
-      "note": "0.94 shows each stage from facts; KB/CVE references are not built. Blackout windows, once part of this item, are pm.blackout (0.117)."
+      "release": "0.118",
+      "note": "0.94 shows each stage from facts. 0.118 adds KB and CVE references: the agent reports Windows Update's CveIDs (checked by one pattern on both sides), KB and CVE numbers link to Microsoft support, the Update Catalog, MSRC and NVD, and a scoped read-only search lists which devices are still offered a KB or CVE, which recorded installing a KB, and how many never reported. unit-patch-references.mjs (60 checks, CI), e2e-patch-references.mjs (28 checks, run-e2e.sh) and the Go TestScanKeepsOnlyWellFormedCVEs. No real Windows Update scan has reported a CVE yet. Blackout windows, once part of this item, are pm.blackout (0.117)."
     },
     {
       "id": "pm.blackout",

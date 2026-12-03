@@ -45,6 +45,13 @@ export const PostureUpdate = z.object({
   title: Text(300), classification: z.union([Guid, z.literal('')]), className: Text(64).optional(), severity: Text(32).optional(),
   downloaded: z.boolean(), rebootBehavior: z.number().int().min(0).max(2), userInput: z.boolean(), eulaAccepted: z.boolean(), browseOnly: z.boolean(),
   sizeBytes: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
+  /**
+   * 0.118: the CVE ids Windows Update attaches (the agent's cleanCVEs already
+   * applied). A reference, never read by eligibility. The pattern and cap are
+   * references.ts's CVE_RE and MAX_CVES, written out because the approval
+   * signer's build loads this file and not that one (§14); §112 checks they agree.
+   */
+  cves: z.array(z.string().regex(/^CVE-[0-9]{4}-[0-9]{4,7}$/)).max(20).optional(),
 }).strict();
 export type PostureUpdate = z.infer<typeof PostureUpdate>;
 
