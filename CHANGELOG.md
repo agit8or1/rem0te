@@ -43,6 +43,13 @@ The in-app guide images (`ux.p1-18`): the 71 numbered-callout screenshots in
 - **The Updates page named this host's kernel release** (`uname -r`, the live
   server's patch level) in the guide and gallery captures. `capture-masks.mjs`
   replaces it.
+- **The Windows lab's `TestLabTerminalAsSystem` could read its SYSTEM child's
+  result half-written.** The child ran as a scheduled task and wrote
+  `result.json` in place; the parent polled until the file existed and parsed
+  it once. This PR's lab run read it mid-write: `unexpected end of JSON input`,
+  with no Go code changed. The child now writes each file under a temporary
+  name and renames it into place, and the parent waits until the file parses.
+  This changes the test only; the agent is unchanged.
 
 ### Checked
 
