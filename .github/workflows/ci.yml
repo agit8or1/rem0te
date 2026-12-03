@@ -178,6 +178,9 @@ jobs:
       - name: Action retry tests
         run: node apps/api/scripts/unit-action-retry.mjs
 
+      - name: Blackout window tests
+        run: node apps/api/scripts/unit-blackouts.mjs
+
       # Patch policies (0.32): the pure policy evaluator the signer runs before
       # signing a ring plan under an approved policy — every refusal, the
       # maintenance-window arithmetic across DST, the shared ring gate — and

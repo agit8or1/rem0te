@@ -2739,6 +2739,35 @@ proof: `e2e-action-retry.mjs` (ports 4111–4113, `RELEASE_BIN` / `ACTION_SIM`,
 in `run-e2e.sh`). Unit: `unit-action-retry.mjs` (in CI) and
 `unit-approval-signer.mjs`. **No retry has run on real Windows.**
 
+§111 (0.117) is patch blackout windows (`docs/staged-patching.md`). **It is
+the portal's hold, never a security boundary**: the signer and the agent know
+nothing of it (§111 checks that neither names one), and nothing is relaxed.
+
+- **One pure module**, `blackouts/blackout.ts` (no import, no clock).
+  `heldPlan` holds every `windows.update.install`, every deployment and
+  software-deployment ring, and every `underPolicy` plan. A person's own
+  request on the Actions tab is not held.
+- **Decided once.** `createPlan` refuses a held plan (`BLACKOUT_ACTIVE`)
+  before the signer is asked, and stores the decision as
+  `ActionJob.blackoutHeld`. `forHeartbeat` holds only a held PENDING
+  target's first delivery, never a redelivery. Those are the only two
+  `activeFor` calls in `ActionsService`. The patch policy, restart window and
+  automation sweeps skip quietly. The retry sweep counts `BLACKOUT_ACTIVE` as
+  "not yet".
+- **Writers.** Only `BlackoutService` writes `PatchBlackout`, and nothing
+  deletes one. 0112 CHECKs the name and the 31-day span, makes ending
+  all-or-nothing, and its trigger refuses any change but ending an open one.
+- **Who.** Every customer's blackout (`customerId` null) is a Platform
+  Admin's. A customer's follows restart windows' `editRefusal`.
+- **Setting never asks.** Ending one early, or cancelling one not yet
+  started, names `patching.blackout` (§62, default `off`) before the one
+  conditional write. Both are audited (`PATCH_BLACKOUT_SET` / `_ENDED`).
+
+Unit: `unit-blackouts.mjs` (in CI). Behavioural: `e2e-blackouts.mjs` (ports
+4121–4123, `RELEASE_BIN` / `ACTION_SIM`, in `run-e2e.sh`). It refuses a
+database with an open blackout for every customer, because that would hold
+every other suite's plans. **Never used on the fleet.**
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
 
 ## Docs

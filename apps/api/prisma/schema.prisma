@@ -483,6 +483,9 @@ enum ActivityAction {
   ACTION_RETRY_REQUESTED
   ACTION_RETRY_REFUSED
   ACTION_RETRY_EXHAUSTED
+  // 0.117 blackout windows (§111): set, or ended early.
+  PATCH_BLACKOUT_SET
+  PATCH_BLACKOUT_ENDED
 }
 
 // ─── Tenant ───────────────────────────────────────────────────────────────────
@@ -809,6 +812,8 @@ model Customer {
   clientUpdatePolicies ClientUpdatePolicy[]
   /// 0.60: restart window settings of this business, its groups and its computers.
   restartWindowSettings RestartWindowSetting[]
+  // 0.117 (§111): blackout windows set for this customer.
+  patchBlackouts        PatchBlackout[]
   scripts              Script[]
   softwareEntries      SoftwareCatalogEntry[]
   softwareDeployments  SoftwareDeployment[]
@@ -3067,6 +3072,8 @@ model ActionJob {
   retryOf              ActionJob?          @relation("ActionRetry", fields: [retryOfId], references: [id], onDelete: SetNull)
   retries              ActionJob[]         @relation("ActionRetry")
   retryAttempt         Int?
+  /// 0.117 (§111): a blackout holds this plan (blackouts/blackout.ts heldPlan), decided when it was made.
+  blackoutHeld         Boolean             @default(false)
   createdAt            DateTime            @default(now())
   updatedAt            DateTime            @updatedAt
 
@@ -5827,4 +5834,26 @@ model AppleCommand {
 
   @@index([appleDeviceId, queuedAt])
   @@index([state, expiresAt])
+}
+
+/// 0.117 (§111): a blackout window. While one is in force for a customer
+/// (its own, or every customer's when customerId is null), the portal asks
+/// for and hands over no update install, software deployment ring or plan
+/// under an approved schedule (blackouts/blackout.ts). Written only by
+/// BlackoutService; never deleted, only ended early.
+model PatchBlackout {
+  id          String    @id @default(cuid())
+  tenantId    String?
+  customerId  String?
+  customer    Customer? @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  name        String
+  startsAt    DateTime
+  endsAt      DateTime
+  createdById String
+  createdAt   DateTime  @default(now())
+  endedAt     DateTime?
+  endedById   String?
+
+  @@index([customerId, endsAt])
+  @@index([endsAt])
 }

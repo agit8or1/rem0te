@@ -13,6 +13,7 @@ import { ActionsService } from '../actions/actions.service';
 import { SignerClient } from '../actions/signer.client';
 import { DIRECT, SCRIPT_RUN, SOFTWARE_INSTALL, SOFTWARE_UNINSTALL, type CatalogAction } from '../actions/catalog';
 import { ContainmentService } from '../containment/containment.service';
+import { BlackoutService } from '../blackouts/blackout.service';
 import { GroupMembershipService } from '../group-policy/membership.service';
 import { ScriptRunService } from '../script-run/script-run.service';
 import { SoftwareService } from '../software/software.service';
@@ -109,6 +110,7 @@ export class AutomationService implements OnModuleInit, OnModuleDestroy {
     private readonly actions: ActionsService,
     private readonly signer: SignerClient,
     private readonly containment: ContainmentService,
+    private readonly blackouts: BlackoutService,
     private readonly membership: GroupMembershipService,
     private readonly scripts: ScriptRunService,
     private readonly software: SoftwareService,
@@ -259,6 +261,8 @@ export class AutomationService implements OnModuleInit, OnModuleDestroy {
     if (open) return rec(false, 'previous_run_open', `An earlier plan of this schedule (${open.id}) is still open until ${open.notAfter.toISOString()}. Runs never overlap.`, null, false);
 
     if (await this.containment.blocking('actions', r.customerId)) { await this.note(r, key, 'contained', 'Containment pauses actions for this business; nothing is proposed until it is lifted.'); return rec(false, 'contained', 'Containment pauses actions for this business; nothing is proposed until it is lifted.'); }
+    // 0.117 (§111): a blackout holds this customer's planned changes: this run is skipped.
+    { const bo = await this.blackouts.activeFor(r.customerId); if (bo) { const m = `The blackout "${bo.name}" holds scheduled runs for this customer until ${bo.endsAt.toISOString()}.`; await this.note(r, key, 'blackout', m); return rec(false, 'blackout', m); } }
     const actor = await this.actors.contextFor(doc.createdBy.userId, r.tenantId ?? '', r.customerId);
     if (!actor) { const m = `${doc.createdBy.name}, who created this schedule, is no longer active or no longer reaches this business. Runs are requested on the author's behalf, so nothing runs. Revoke it and make a new one.`; await this.note(r, key, 'author_inactive', m); return rec(false, 'author_inactive', m); }
     // The task must still be runnable. The signer decides this regardless; asking first keeps the history honest.
