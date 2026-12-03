@@ -6,6 +6,7 @@ import { Injectable, Logger, BadRequestException } from '@nestjs/common';
 import { Prisma, EndpointCommandType } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { Posture } from '../patching/posture';
+import { KB_RE, cleanCves } from '../patching/references';
 import { diffInventory, sanitizeSoftware, type InvSnapshot } from '../monitoring/engine';
 import { MetricsService } from '../metrics/metrics.service';
 
@@ -320,11 +321,15 @@ export class EndpointInventoryService {
         const o = (u ?? {}) as Record<string, unknown>;
         const title = str(o.title, 300);
         if (!title) return null;
+        const kb = str(o.kb, 32);
         return {
           title,
-          kb: str(o.kb, 32) ?? null,
+          // 0.118: a KB that is not one (the search matches it exactly) is none.
+          kb: kb && KB_RE.test(kb) ? kb : null,
           severity: str(o.severity, 32) ?? null,
           sizeBytes: int(o.sizeBytes, 0, Number.MAX_SAFE_INTEGER) ?? null,
+          // 0.118: kept only as far as each id is well formed (references.ts).
+          cves: cleanCves(o.cves),
         };
       })
       .filter((u): u is NonNullable<typeof u> => u !== null);
@@ -358,7 +363,7 @@ export class EndpointInventoryService {
       patchPosture: p.data as unknown as Prisma.InputJsonValue,
       patchScannedAt: scannedAt,
       ...(p.data.error ? {} : {
-        pendingUpdates: p.data.updates.map((u) => ({ title: u.title, kb: u.kb ?? null, severity: u.severity || null, sizeBytes: u.sizeBytes })),
+        pendingUpdates: p.data.updates.map((u) => ({ title: u.title, kb: u.kb ?? null, severity: u.severity || null, sizeBytes: u.sizeBytes, cves: u.cves ?? [] })),
         pendingUpdateCount: p.data.updates.length,
         rebootRequired: p.data.reboot.pending,
         updatesCheckedAt: scannedAt,

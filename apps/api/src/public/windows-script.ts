@@ -1529,7 +1529,10 @@ function Get-Rem0tePendingUpdates {
         if (\$pending.Count -ge 100) { break }
         \$kb = ''
         foreach (\$k in @(\$u.KBArticleIDs)) { if (\$k) { \$kb = 'KB' + [string]\$k; break } }
-        \$pending += @{ title = [string]\$u.Title; kb = \$kb; severity = [string]\$u.MsrcSeverity; sizeBytes = [double]\$u.MaxDownloadSize }
+        # 0.118: the CVE ids Microsoft attaches, a reference only; the server checks them again.
+        \$cves = @()
+        try { foreach (\$c in @(\$u.CveIDs)) { if (\$cves.Count -ge 20) { break }; if ([string]\$c -cmatch '^CVE-[0-9]{4}-[0-9]{4,7}\$') { \$cves += [string]\$c } } } catch {}
+        \$pending += @{ title = [string]\$u.Title; kb = \$kb; severity = [string]\$u.MsrcSeverity; sizeBytes = [double]\$u.MaxDownloadSize; cves = [string[]]\$cves }
     }
     \$reboot = \$false
     try { \$reboot = [bool](New-Object -ComObject Microsoft.Update.SystemInfo).RebootRequired } catch {}

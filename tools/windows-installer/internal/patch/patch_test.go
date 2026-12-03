@@ -1,6 +1,8 @@
 package patch
 
 import (
+	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -269,5 +271,38 @@ func TestInstallFilteredOnlyNarrows(t *testing.T) {
 	var none *Filter
 	if ok, _ := none.Allows(upg()); !ok {
 		t.Fatal("a nil filter must narrow nothing (Eligible still decides)")
+	}
+}
+
+// 0.118: CVE ids are a reference only. A malformed one is dropped, never
+// repaired; duplicates go; at most MaxCVEs stay, in order; none is omitted
+// from the JSON; and Eligible does not read them.
+func TestScanKeepsOnlyWellFormedCVEs(t *testing.T) {
+	f := &FakeWUA{}
+	u := cu()
+	u.CVEs = []string{"CVE-2024-21351", "cve-2024-1", "CVE-2024-21351", "CVE-2024-21351; calc", "CVE-2023-123456"}
+	for i := 0; i < 30; i++ {
+		u.CVEs = append(u.CVEs, fmt.Sprintf("CVE-2025-%05d", i))
+	}
+	f.Offered = append(f.Offered, u)
+	p := Scan(f, &FakeRegistry{}, time.Now())
+	got := p.Updates[0].CVEs
+	if len(got) != MaxCVEs || got[0] != "CVE-2024-21351" || got[1] != "CVE-2023-123456" || got[2] != "CVE-2025-00000" {
+		t.Fatalf("%v", got)
+	}
+	plain := cu()
+	plain.CVEs = []string{"nope"}
+	c, ok := cleanUpdate(plain)
+	if !ok || c.CVEs != nil {
+		t.Fatalf("%v %v", ok, c.CVEs)
+	}
+	b, _ := json.Marshal(c)
+	if strings.Contains(string(b), "cves") {
+		t.Fatalf("empty cves serialised: %s", b)
+	}
+	a, _ := Eligible(c)
+	c.CVEs = []string{"CVE-2024-21351"}
+	if e, _ := Eligible(c); e != a {
+		t.Fatal("Eligible read the CVE list")
 	}
 }

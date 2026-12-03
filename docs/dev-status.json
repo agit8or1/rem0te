@@ -1,12 +1,12 @@
 {
   "schema": 2,
-  "version": "0.117.0",
-  "asOf": "2026-12-02",
+  "version": "0.118.0",
+  "asOf": "2026-12-03",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
     "items": 86,
-    "development": 95,
+    "development": 96,
     "testing": 75,
     "readiness": 49
   },
@@ -15,9 +15,9 @@
   "grades": 100,
   "levels": {
     "implementation": {
-      "complete": 91,
+      "complete": 92,
       "substantial": 6,
-      "partial": 1,
+      "partial": 0,
       "early": 0,
       "not_started": 2
     },
@@ -57,6 +57,7 @@
     "pm.scan (macos)",
     "pm.restart (windows)",
     "pm.software-install (windows)",
+    "pm.lifecycle",
     "pm.blackout",
     "sc.library",
     "sc.master-catalog",
@@ -83,7 +84,6 @@
   "incomplete": [
     "dm.inventory (linux)",
     "dm.inventory (macos)",
-    "pm.lifecycle",
     "cs.ticket-analysis",
     "cs.alerts-tickets",
     "ux.p1-12",
@@ -232,7 +232,7 @@
       "id": "patch-management",
       "title": "Patch management",
       "items": 7,
-      "development": 92,
+      "development": 100,
       "testing": 66,
       "readiness": 26
     },
@@ -545,7 +545,7 @@
       "id": "pm.lifecycle",
       "area": "patch-management",
       "scope": "current",
-      "development": 50,
+      "development": 100,
       "testing": 50,
       "readiness": 0
     },

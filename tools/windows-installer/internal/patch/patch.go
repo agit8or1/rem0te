@@ -39,6 +39,12 @@ const (
 var guidRE = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 var kbRE = regexp.MustCompile(`^KB[0-9]{4,10}$`)
 
+// cveRE is the portal's CVE_RE (apps/api/src/patching/references.ts), the
+// same source (0.118). MaxCVEs is its MAX_CVES.
+var cveRE = regexp.MustCompile(`^CVE-[0-9]{4}-[0-9]{4,7}$`)
+
+const MaxCVEs = 20
+
 // ValidID reports whether s is a lowercase Windows Update identity GUID.
 func ValidID(s string) bool { return guidRE.MatchString(s) }
 
@@ -107,6 +113,10 @@ type Update struct {
 	EulaAccepted   bool  `json:"eulaAccepted"`
 	BrowseOnly     bool  `json:"browseOnly"`
 	SizeBytes      int64 `json:"sizeBytes"`
+	// CVEs (0.118): the CVE ids Windows Update attaches to this update
+	// (IUpdate.CveIDs). A reference to show, never a reason to install or
+	// refuse: Eligible does not read it.
+	CVEs []string `json:"cves,omitempty"`
 }
 
 func (u Update) ID() Identity { return Identity{u.UpdateID, u.Revision} }
@@ -344,7 +354,26 @@ func cleanUpdate(u Update) (Update, bool) {
 	if u.SizeBytes < 0 {
 		u.SizeBytes = 0
 	}
+	u.CVEs = cleanCVEs(u.CVEs)
 	return u, true
+}
+
+// cleanCVEs keeps the well-formed ids, in order, without duplicates, at
+// most MaxCVEs; anything else is dropped, never repaired (the portal's
+// cleanCves). None is nil, so the field is left out.
+func cleanCVEs(in []string) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, c := range in {
+		if len(out) >= MaxCVEs {
+			break
+		}
+		if cveRE.MatchString(c) && !seen[c] {
+			seen[c] = true
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 var historyResults = map[string]bool{"in_progress": true, "succeeded": true, "succeeded_with_errors": true, "failed": true, "aborted": true, "unknown": true}

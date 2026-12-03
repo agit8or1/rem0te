@@ -56,6 +56,16 @@ function Describe($u) {
     try { $rb = [int]$u.InstallationBehavior.RebootBehavior } catch {}
     $ui = $true
     try { $ui = [bool]$u.InstallationBehavior.CanRequestUserInput } catch {}
+    # 0.118: the CVE ids Microsoft attaches to the update, a reference only.
+    # Checked here and again by the agent (cleanCVEs); at most 20.
+    $cves = New-Object System.Collections.ArrayList
+    try {
+        foreach ($c in @($u.CveIDs)) {
+            if ($cves.Count -ge 20) { break }
+            $cs = [string]$c
+            if ($cs -cmatch '^CVE-[0-9]{4}-[0-9]{4,7}$' -and -not $cves.Contains($cs)) { [void]$cves.Add($cs) }
+        }
+    } catch {}
     return @{
         updateId       = ([string]$u.Identity.UpdateID).ToLowerInvariant()
         revision       = [int]$u.Identity.RevisionNumber
@@ -70,6 +80,7 @@ function Describe($u) {
         eulaAccepted   = [bool]$u.EulaAccepted
         browseOnly     = [bool]$u.BrowseOnly
         sizeBytes      = [int64]$u.MaxDownloadSize
+        cves           = [string[]]$cves.ToArray()
     }
 }
 

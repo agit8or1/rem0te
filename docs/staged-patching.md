@@ -932,6 +932,46 @@ Rules:
 > blackout ends, and shows a redelivery and a person's own request going through. It runs against the approval signer
 > and the simulated agent. Recurring blackouts (every month-end) are not built.
 
+## KB and CVE references (0.118)
+
+Each update a device is offered shows its KB number and the CVE ids Microsoft attaches to it, as links:
+
+- **KB5034441** opens Microsoft's support article, and *Catalog* opens the Microsoft Update Catalog entry;
+- each **CVE** opens Microsoft's Security Update Guide (the NIST National Vulnerability Database is offered in the
+  search below).
+
+They appear on a device's **Patches** tab, wherever an update is listed. Links open in a new tab, and Rem0te fetches
+nothing from those sites.
+
+**Find an update by KB or CVE** (the first card on the **Patching** page) answers *which of my devices still need
+this?* Type `KB5034441`, `5034441` or `CVE-2024-21351`. With a customer chosen it looks only there; without one, at
+every customer you can see. It lists:
+
+- **Still offered**: each device whose last Windows Update scan offered an update carrying that KB or CVE, with the
+  update and when the device reported;
+- **Installed** (KB only): each device whose Windows Update history records installing it. Only the signed agent
+  reports history;
+- **Unknown**: how many Windows devices have never reported Windows Update. They may need it too.
+
+Where the numbers come from, and what they do not say:
+
+- Windows Update's own answer on the device (`KBArticleIDs`, `CveIDs`). Rem0te keeps no vulnerability feed and asks
+  no outside service.
+- **A device missing from *Still offered* is not proof it is patched.** It may not have scanned since, or Windows
+  Update may not offer the fix to it at all (another product, a superseding update, or WSUS deciding).
+- An update that names no CVE is not "no vulnerability"; most non-security updates name none.
+- A device reports CVE ids only from agent 0.118 on. Until its next scan after that, its updates show KB numbers
+  only, and a CVE search does not find it.
+- The search needs *View computers*, sees only the devices you can see, and changes nothing. At most 500 devices per
+  list.
+
+| Code | Meaning |
+|---|---|
+| `BAD_REFERENCE` | Not a KB number (`KB` and 4–10 digits) or a CVE id (`CVE-yyyy-nnnn`) |
+
+> **Not proven on Windows.** Reading `CveIDs` has run only in tests and against a simulated agent: no real Windows
+> Update scan has reported one yet.
+
 ## Setting it up
 
 Staged patching needs [approved actions](approved-actions.md#setting-it-up) to be set up already: the approval signer,

@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { actionsApi, endpointsApi, patchingApi } from '@/lib/api-client';
 import { Button } from '@/components/ui/button';
+import { PatchRefs } from '@/components/patching/patch-references';
 import { Badge } from '@/components/ui/badge';
 import { CardHeading } from './card-heading';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -41,7 +42,7 @@ import { PatchLifecycleCard, UpdateOwnership } from '@/components/patching/patch
  */
 
 interface PatchUpdate {
-  updateId: string; revision: number; kb?: string; title: string; className?: string; severity?: string;
+  updateId: string; revision: number; kb?: string; title: string; className?: string; severity?: string; cves?: string[];
   downloaded: boolean; rebootBehavior: number; sizeBytes: number; installable: boolean; notInstallableBecause: string | null;
   /** 0.52: installed by the latest install job, and what Windows still waits for. */
   installedByJob?: { jobId: string; at: string; waiting: 'restart' | 'scan' } | null;
@@ -69,7 +70,7 @@ export interface Patches {
   managers: { id: string; label: string }[]; autoUpdate: string | null;
   reboot: { pending: boolean; sources: string[] } | null;
   updates: PatchUpdate[]; history: History[];
-  basic: { checkedAt: string | null; rebootRequired: boolean | null; updates: { title: string; kb: string | null; severity: string | null; sizeBytes: number | null }[] } | null;
+  basic: { checkedAt: string | null; rebootRequired: boolean | null; updates: { title: string; kb: string | null; severity: string | null; sizeBytes: number | null; cves?: string[] }[] } | null;
   /** 0.32: whether Install updates is offered here, and if not, why and what to do. */
   install: {
     possible: boolean; reason: string | null; fix: string | null; installable: number;
@@ -249,6 +250,7 @@ function InstallUpdates({ endpointId, p, onOpenAgentCard }: { endpointId: string
                 <input type="checkbox" className="mt-0.5" disabled={!u.installable} checked={u.installable && picked.has(k)} onChange={(e) => toggle(k, e.target.checked)} aria-label={u.title} />
                 <span className="min-w-0">
                   {u.kb && <strong>{u.kb} </strong>}{u.title}
+                  {(u.kb || u.cves?.length) ? <span className="block"><PatchRefs kb={u.kb} cves={u.cves} /></span> : null}
                   <span className="block text-muted-foreground">
                     {u.className ?? 'Unclassified'}{u.severity ? ` · ${u.severity}` : ''}{u.sizeBytes ? ` · ${size(u.sizeBytes)}` : ''}{u.downloaded ? ', downloaded' : ''}{u.rebootBehavior > 0 ? ' · may need a restart' : ''}
                   </span>
@@ -457,6 +459,7 @@ export function EndpointPatches({ endpointId, platform, onOpenAgentCard }: { end
               {b.updates.map((u, i) => (
                 <div key={`${u.kb ?? ''}-${i}`} className="rounded-md border p-2 text-xs space-y-1">
                   <div className="flex flex-wrap items-center gap-2">{u.kb && <strong>{u.kb}</strong>}<span>{u.title}</span></div>
+                  <PatchRefs kb={u.kb} cves={u.cves} />
                   <div className="flex flex-wrap items-center gap-2 text-muted-foreground">
                     {u.severity && <Badge variant={u.severity === 'Critical' ? 'destructive' : 'outline'} className="text-xs">{u.severity}</Badge>}
                     {u.sizeBytes ? <span>{size(u.sizeBytes)}</span> : null}
@@ -521,6 +524,7 @@ export function EndpointPatches({ endpointId, platform, onOpenAgentCard }: { end
                   {u.kb && <strong>{u.kb}</strong>}
                   <span>{u.title}</span>
                 </div>
+                <PatchRefs kb={u.kb} cves={u.cves} />
                 <div className="flex flex-wrap items-center gap-2 text-muted-foreground">
                   <Badge variant="outline" className="text-xs">{u.className ?? 'Unclassified'}</Badge>
                   {u.severity && <Badge variant={u.severity === 'Critical' ? 'destructive' : 'outline'} className="text-xs">{u.severity}</Badge>}

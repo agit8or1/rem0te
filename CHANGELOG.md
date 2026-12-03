@@ -5,6 +5,64 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.118.0] — 2026-12-03 · *Footnote*
+
+KB and CVE references (`pm.lifecycle`, now complete). When Patch Tuesday
+brings a headline CVE, the question is "which of my devices still need it?".
+Until now the answer meant opening each device's Patches tab and reading the
+KB numbers. The agent never reported CVE ids at all, although Windows Update
+attaches them to every security update.
+
+### Added
+
+- **The agent reports the CVE ids** Windows Update attaches to each offered
+  update (`IUpdate.CveIDs`), at most 20, in `wua.ps1` (signed agent) and the
+  heartbeat script's update scan (standard agent). Each id is checked against
+  one pattern on the computer, in Go (`cleanCVEs`) and in the portal
+  (`patching/references.ts` `CVE_RE`, `cleanCves`); a malformed one is
+  dropped, never repaired. `Eligible` never reads them, so nothing installs
+  or refuses on a CVE.
+- **Links**: on a device's Patches tab, each KB number links to Microsoft's
+  support article and the Update Catalog, and each CVE to Microsoft's
+  Security Update Guide. They come from one pure module with a
+  byte-identical web copy (`lib/patch-references.ts`), are https to four
+  listed hosts only, and open with `noopener noreferrer`. Rem0te fetches
+  nothing from them.
+- **Find an update by KB or CVE** (*Patching*, first card;
+  `GET /patching/references?q=`): which visible devices Windows Update still
+  offers an update carrying it, with the update and when each reported; for
+  a KB, which devices' Windows Update history records installing it (signed
+  agent); and how many Windows devices never reported, so a short list is
+  never read as "patched". It needs *View computers*, reads only under the
+  device reports' where (`endpointVisibilityWhere`, ACTIVE), narrows to one
+  customer when one is chosen, caps each list at 500 and writes nothing.
+  `BAD_REFERENCE` for anything but `KB` + 4–10 digits (or the bare number)
+  or `CVE-yyyy-nnnn`.
+- The standard agent's update scan now drops a KB value that is not a KB
+  number, as the signed agent's always did.
+- `docs/staged-patching.md` *KB and CVE references*, CLAUDE.md §112 and
+  security invariant §112. `unit-patch-references.mjs` (60 checks, in CI),
+  `e2e-patch-references.mjs` (28 checks, port 4131, in `run-e2e.sh`): both
+  agents' reports cleaned, a pre-0.118 posture still accepted, the search
+  across two customers and a Business User, and the refusals. Go:
+  `TestScanKeepsOnlyWellFormedCVEs`.
+
+### Deploy
+
+No migration (the ids live in the existing JSON columns). Deploy the portal
+**before** publishing the 0.118 agent: a 0.117 portal's strict posture schema
+refuses a scan that carries `cves`. Then `rem0te-signed-publish`, which also
+carries the heartbeat script change. Older agents keep reporting KB numbers
+only.
+
+### Not proven
+
+No real Windows Update scan has reported a CVE: `CveIDs` has been read only
+by the tests and the simulated agent. A device missing from *Still offered*
+may simply not have scanned since, or not be offered that fix at all.
+
+Roadmap: `pm.lifecycle` (complete, KB and CVE references)
+
 ## [0.117.0] — 2026-12-02 · *Furlough*
 
 Blackout windows (`pm.blackout`, split out of `pm.lifecycle`). Until now the

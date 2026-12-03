@@ -9518,6 +9518,43 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   console.log('\n§111 Blackout windows (0.117): the portal holds updates, deployments and scheduled plans; ending one early may ask');
 }
 
+// ── §112 (0.118): KB and CVE references ─────────────────────────────────────
+//     A reference only: the numbers Windows Update attaches to an update,
+//     reported by the agent, checked on both sides by one pattern, linked to
+//     four fixed hosts, and searchable through the device reports' where.
+//     Nothing is asked of a computer or an outside service, and eligibility
+//     never reads a CVE.
+{
+  const api = read('apps/api/src/patching/references.ts');
+  check('references.ts and its web copy are byte-identical, import nothing and read no clock',
+    api === read('apps/web/lib/patch-references.ts') && !/^\s*import\s/m.test(api) && !/require\(|Date\.now\(|new Date\(/.test(api), 'patching/references.ts, lib/patch-references.ts');
+  const hosts = (api.match(/REFERENCE_HOSTS = \[([^\]]*)\]/)?.[1] ?? '').match(/'[^']+'/g)?.map((h) => h.slice(1, -1)) ?? [];
+  const urls = api.match(/https?:\/\/[^\s`'"$]+/g) ?? [];
+  check('every reference link is https to one of the four listed hosts',
+    hosts.length === 4 && urls.length >= 4 && urls.every((u) => u.startsWith('https://') && hosts.includes(u.slice(8).split('/')[0])), urls.join(', '));
+  const go = read('tools/windows-installer/internal/patch/patch.go');
+  const cveSrc = api.match(/export const CVE_RE = \/(.+)\/;/)?.[1];
+  check('the agent checks CVEs with the portal\'s pattern and cap, and Eligible does not read them',
+    !!cveSrc && go.includes(`cveRE = regexp.MustCompile(\`${cveSrc}\`)`) && /MaxCVEs = 20\b/.test(go) && /MAX_CVES = 20;/.test(api)
+      && !/CVE/.test(go.slice(go.indexOf('func Eligible('), go.indexOf('\n}\n', go.indexOf('func Eligible(')))), 'internal/patch/patch.go');
+  const ps = read('tools/windows-installer/internal/patch/wua.ps1');
+  check('wua.ps1 only reads CveIDs and checks each id before reporting it',
+    /\$u\.CveIDs/.test(ps) && ps.includes(`-cmatch '${cveSrc}'`), 'wua.ps1');
+  const posture = read('apps/api/src/patching/posture.ts');
+  check('the posture keeps CVEs only by CVE_RE\'s pattern and MAX_CVES (written out: the signer build loads posture.ts); the standard scan only through cleanCves',
+    posture.includes(`cves: z.array(z.string().regex(/${cveSrc}/)).max(20).optional()`) && /cves: cleanCves\(o\.cves\)/.test(read('apps/api/src/endpoint-inventory/endpoint-inventory.service.ts')), 'posture.ts, endpoint-inventory');
+  const svc = read('apps/api/src/patching/patching.service.ts');
+  const m = svc.slice(svc.indexOf('async references('), svc.indexOf('async candidates('));
+  check('the search asserts computers:view, parses the query before any read, reads only under endpointVisibilityWhere, and writes nothing',
+    m.indexOf('assertCapability(actor, CAP.COMPUTERS_VIEW)') > 0 && m.indexOf('parseReference(') < m.indexOf('this.prisma.')
+      && /const visible[^\n]*endpointVisibilityWhere\(actor/.test(m) && (m.match(/this\.prisma\.endpoint\.(findMany|count)\(\{\s*where: \{ AND: \[visible/g) ?? []).length === (m.match(/this\.prisma\./g) ?? []).length
+      && !/\.(create|update|upsert|delete)(Many)?\(|audit\./.test(m), 'PatchingService.references');
+  const web = read('apps/web/components/patching/patch-references.tsx');
+  check('the console builds links only from the shared module and opens them with noopener noreferrer',
+    !/https?:\/\//.test(web.replace(/^\s*\*.*$/gm, '')) && (web.match(/<a /g) ?? []).length === 1 && /target="_blank" rel="noopener noreferrer"/.test(web), 'patch-references.tsx');
+  console.log('\n§112 KB and CVE references (0.118): one pattern on both sides, four link hosts, a scoped read-only search');
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);

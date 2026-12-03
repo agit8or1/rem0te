@@ -2768,6 +2768,32 @@ Unit: `unit-blackouts.mjs` (in CI). Behavioural: `e2e-blackouts.mjs` (ports
 database with an open blackout for every customer, because that would hold
 every other suite's plans. **Never used on the fleet.**
 
+§112 (0.118) is KB and CVE references (`docs/staged-patching.md`). A
+reference only: nothing installs, refuses or alerts on one.
+
+- **One pure module**, `patching/references.ts` (no import, no clock), with a
+  byte-identical web copy, `apps/web/lib/patch-references.ts`: `KB_RE`,
+  `CVE_RE`, `MAX_CVES` (20), the four link hosts (`REFERENCE_HOSTS`: Microsoft
+  support, the Update Catalog, MSRC, NVD), `cleanCves` and `parseReference`.
+  Every link is https to one of them, built only from a number that passed
+  the pattern; the console's one anchor opens it with `noopener noreferrer`.
+- **The agent** reads `IUpdate.CveIDs` in `wua.ps1`'s `Describe` and checks
+  each id there and again in Go (`cleanCVEs`, `cveRE` the same source as
+  `CVE_RE`, `MaxCVEs`); `Eligible` never reads it. The heartbeat script's
+  scan does the same. `posture.ts` writes the pattern out, because the
+  approval signer's build loads it and not `references.ts` (§14).
+- **The search**, `GET /patching/references`, asserts `computers:view`,
+  parses the query before any read, reads only under
+  `endpointVisibilityWhere` AND ACTIVE, and writes nothing (no audit row).
+  It counts Windows computers that never reported, so nothing missing is
+  read as patched.
+
+Publish the 0.118 agent for CVE ids; older agents report KB numbers only.
+Unit: `unit-patch-references.mjs` (in CI). Behavioural:
+`e2e-patch-references.mjs` (port 4131, in `run-e2e.sh`) and the Go
+`TestScanKeepsOnlyWellFormedCVEs`. **No real Windows Update scan has
+reported a CVE yet.**
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
 
 ## Docs
