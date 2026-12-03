@@ -118,6 +118,7 @@ const NOT_IN_APP = new Set([
   'github-about.md', // GitHub About panel copy + settings checklist, for maintainers
   'implementation-status.md', // 0.56: the expanded-RMM programme tracker, for maintainers
   'rmm-gap-analysis.md', // Planning record for maintainers: what works, what doesn't, what is next
+  'security-center-design.md', // 0.119.3: Security & Compliance Center audit and design, for maintainers
   // The GitHub gallery. Its images live in docs/images/github/, which this
   // script does not copy (it only mirrors docs/screenshots/), so bundling the
   // page would put 30 broken images inside /docs. It is a repository landing
