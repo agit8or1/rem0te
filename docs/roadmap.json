@@ -1536,8 +1536,7 @@
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "blockedBy": "Owner decision D1: security reads running on a schedule widens §50 (docs/security-center-design.md §5).",
-      "note": "Phase S1. Extends the read-only palette (§86) to UAC, SMBv1, NTLM, RDP, LSASS, Credential Guard, PowerShell logging, Defender preferences, listeners, certificates; stores findings. Supersedes the reads in mon.posture."
+      "note": "Phase S1. Extends the read-only palette (§86) to UAC, SMBv1, NTLM, RDP, LSASS, Credential Guard, PowerShell logging, Defender preferences, listeners, certificates; stores findings. Supersedes the reads in mon.posture. Owner decision D1 (2026-12-03): daily schedule agreed."
     },
     {
       "id": "sec.assessment-posix",
@@ -1577,8 +1576,7 @@
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "blockedBy": "Owner decision D2: the server would fetch NVD, KEV, EPSS and MSRC feeds for the first time.",
-      "note": "Phase S3, starting from the CVE ids Windows Update attaches (§112)."
+      "note": "Phase S3, starting from the CVE ids Windows Update attaches (§112). Owner decision D2 (2026-12-03): feeds off until a Platform Admin enables them."
     },
     {
       "id": "sec.policy-engine",

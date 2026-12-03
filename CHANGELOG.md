@@ -38,9 +38,11 @@ differently on the server or on any device.
     standing rule in CLAUDE.md: scheduled security reads, vulnerability
     feeds, enforcement per control family, password escrow, changes on macOS
     and Linux, site-level permissions, and licensed benchmark content.
+- The owner's first answers, recorded in the page: D1, daily read-only
+  security checks; D2, vulnerability feeds off until a Platform Admin enables
+  them; D3, the first enforcement area chosen later.
 - Fifteen roadmap items for the work. The design is complete; nine items are
-  not started, three of them blocked on D1, D2 or a Clientst0r contract
-  revision; enforcement, passwords, macOS and Linux changes and AI analysis
+  not started, one of them blocked on a Clientst0r contract revision; enforcement, passwords, macOS and Linux changes and AI analysis
   are future scope until the owner decides.
 
 Docs and roadmap only.

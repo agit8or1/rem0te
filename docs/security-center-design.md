@@ -467,6 +467,18 @@ explicit agreement. It is recorded the way §41, §62, §67, §75, §76 and §87
 - **D7. Licensed benchmark content.** Pursue a CIS SecureSuite membership for CIS-numbered
   templates, or keep to *aligned* templates in Rem0te's own words?
 
+### Decided (2026-12-03)
+
+- **D1: yes, daily.** The read-only security checks run once a day per device, randomised,
+  after enrolment and after a change, and on demand. They stay read-only under §86's guard.
+  This widens §50's list of what may run with no requester, and that change lands in S1's
+  own release with its invariant.
+- **D2: off until enabled.** The vulnerability feeds are fetched only after a Platform Admin
+  turns them on. Until then, vulnerabilities show only the CVE ids Windows Update reports.
+- **D3: decide later.** S1 to S5 come first. The first enforcement family is chosen once real
+  findings exist.
+- D4 to D7 are still open.
+
 ## 6. What this changes now
 
 Nothing runs differently. This page and the roadmap items are the start; each phase is its
