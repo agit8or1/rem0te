@@ -131,7 +131,7 @@ async function all() {
   section('The catalog: groups, agent version, OS support from the inventory');
   let r = await req('GET', `/endpoints/${pc.id}/diagnostics/catalog`, { s: S.owen });
   const items = Object.fromEntries((r.data?.items ?? []).map((i) => [i.key, i]));
-  check(r.status === 200 && Object.keys(items).length === 25 && r.data.agentVersion === '0.76.0', 'twenty-five entries, and the computer\'s agent version', msg(r));
+  check(r.status === 200 && Object.keys(items).length === 26 && r.data.agentVersion === '0.76.0', 'twenty-six entries (0.120 added security_baseline), and the computer\'s agent version', msg(r));
   check(PALETTE.every((k) => items[k] && items[k].minAgent === '0.76.0' && items[k].evidence === 'lab_windows_server' && items[k].needsNewerAgent === false && ['security', 'networking', 'maintenance'].includes(items[k].group)), 'every palette entry: a group, agent 0.76.0, lab-only evidence, runnable on a 0.76 agent');
   check(items.dns_lookup?.params === 'dns_lookup' && items.tcp_port?.params === 'tcp_port' && items.dns_lookup.capability === 'computers:connect' && Object.values(items).filter((i) => i.params).length === 2, 'only dns_lookup and tcp_port take parameters, and they need computers:connect');
   check(r.data.osSupport?.state === 'critical' && r.data.osSupport.build === '19045' && r.data.osSupport.endsOn === '2025-10-14' && r.data.osSupport.tableReviewed === '2026-11-20', 'Windows 10 22H2 Pro, from the stored inventory: Critical, ended 2025-10-14', JSON.stringify(r.data.osSupport));

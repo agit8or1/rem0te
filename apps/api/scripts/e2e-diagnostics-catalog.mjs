@@ -133,7 +133,7 @@ async function all() {
   const keys = r.data?.items?.map((i) => i.key) ?? [];
   // Twelve since 0.33: the three snapshot keys (process_list, service_list, network_adapters; e2e-system-inventory.mjs).
   // Twenty-five since 0.76: the thirteen palette keys (e2e-diagnostics-palette.mjs).
-  check(r.status === 200 && keys.length === 25 && keys.includes('recent_system_errors') && keys.includes('process_list') && keys.includes('tcp_port') && r.data.supported === true && r.data.agentBound === true, 'the owner is served twenty-five catalog entries for a bound Windows computer', msg(r));
+  check(r.status === 200 && keys.length === 26 && keys.includes('recent_system_errors') && keys.includes('process_list') && keys.includes('tcp_port') && r.data.supported === true && r.data.agentBound === true, 'the owner is served twenty-six catalog entries (0.120 added security_baseline) for a bound Windows computer', msg(r));
   check(r.data?.items?.every((i) => i.risk === 'read_only' && i.expectedImpact === 'none' && i.approvals === 'none (read-only)' && i.allowed), 'every entry is read-only, no impact, no approvals, and all are allowed to the owner');
   r = await req('GET', `/endpoints/${pc1.id}/diagnostics/catalog`, { s: S.uma });
   const umaAllowed = Object.fromEntries((r.data?.items ?? []).map((i) => [i.key, i.allowed]));

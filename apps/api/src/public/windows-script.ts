@@ -2210,6 +2210,139 @@ function Get-Rem0tePalSessions {
     }
     return @{ method = 'explorer'; userNamesRead = \$namesRead; sessions = \$out }
 }
+# 0.120: security_baseline (sec.assessment-windows). Registry values, the SMB
+# server's configuration, Device Guard, the Guest account, Defender's
+# preferences and the listening TCP ports - all read, nothing set. Each
+# registry value comes back as set (with its number), absent (the key exists,
+# the value does not), nokey or unreadable, so the server never mistakes an
+# unread value for a default. Exclusion lists are only counted: no path,
+# extension or process name of an exclusion leaves the device. Listening
+# ports carry the owning process's name only, never its path or command line.
+function Get-Rem0tePalReg([string]\$path, [string]\$name) {
+    if (-not (Test-Path -LiteralPath \$path)) { return @{ state = 'nokey'; value = \$null } }
+    \$p = \$null
+    try { \$p = Get-ItemProperty -LiteralPath \$path -ErrorAction Stop }
+    catch { return @{ state = 'unreadable'; value = \$null } }
+    \$prop = \$p.PSObject.Properties[\$name]
+    if (\$null -eq \$prop) { return @{ state = 'absent'; value = \$null } }
+    return @{ state = 'set'; value = (Get-Rem0tePalInt \$prop.Value) }
+}
+# How many items a Defender list holds. The items are never returned; a list
+# Windows hides from this account ("N/A: Must be an administrator...") is no count.
+function Get-Rem0tePalCount(\$v) {
+    if (\$null -eq \$v) { return 0 }
+    \$a = @(\$v)
+    if (\$a.Count -eq 1 -and ([string]\$a[0]) -like 'N/A*') { return \$null }
+    return [int]\$a.Count
+}
+function Get-Rem0tePalBaseline {
+    \$mdmRoot = 'HKLM:\\SOFTWARE\\Microsoft\\PolicyManager\\current\\device'
+    # id, path, value, Group Policy path, Group Policy value, MDM area, MDM value
+    \$specs = @(
+    ,@('uacEnableLua', 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System', 'EnableLUA', '', '', 'LocalPoliciesSecurityOptions', 'UserAccountControl_RunAllAdministratorsInAdminApprovalMode')
+    ,@('uacConsentPromptBehaviorAdmin', 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System', 'ConsentPromptBehaviorAdmin', '', '', 'LocalPoliciesSecurityOptions', 'UserAccountControl_BehaviorOfTheElevationPromptForAdministrators')
+    ,@('uacPromptOnSecureDesktop', 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System', 'PromptOnSecureDesktop', '', '', 'LocalPoliciesSecurityOptions', 'UserAccountControl_SwitchToTheSecureDesktopWhenPromptingForElevation')
+    ,@('smb1ClientStart', 'HKLM:\\SYSTEM\\CurrentControlSet\\Services\\mrxsmb10', 'Start', '', '', '', '')
+    ,@('lmCompatibilityLevel', 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Lsa', 'LmCompatibilityLevel', '', '', 'LocalPoliciesSecurityOptions', 'NetworkSecurity_LANManagerAuthenticationLevel')
+    ,@('restrictSendingNtlm', 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Lsa\\MSV1_0', 'RestrictSendingNTLMTraffic', '', '', 'LocalPoliciesSecurityOptions', 'NetworkSecurity_RestrictNTLM_OutgoingNTLMTrafficToRemoteServers')
+    ,@('rdpDenyConnections', 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Terminal Server', 'fDenyTSConnections', 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows NT\\Terminal Services', 'fDenyTSConnections', '', '')
+    ,@('rdpUserAuthentication', 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Terminal Server\\WinStations\\RDP-Tcp', 'UserAuthentication', 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows NT\\Terminal Services', 'UserAuthentication', '', '')
+    ,@('lsaRunAsPpl', 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Lsa', 'RunAsPPL', '', '', 'LocalSecurityAuthority', 'ConfigureLsaProtectedProcess')
+    ,@('psScriptBlockLogging', 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\PowerShell\\ScriptBlockLogging', 'EnableScriptBlockLogging', '', '', '', '')
+    ,@('psModuleLogging', 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\PowerShell\\ModuleLogging', 'EnableModuleLogging', '', '', '', '')
+    ,@('noDriveTypeAutoRun', 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\Explorer', 'NoDriveTypeAutoRun', '', '', 'Autoplay', 'SetDefaultAutoRunBehavior')
+    ,@('restrictAnonymous', 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Lsa', 'RestrictAnonymous', '', '', 'LocalPoliciesSecurityOptions', 'NetworkAccess_DoNotAllowAnonymousEnumerationOfSamAccountsAndShares')
+    ,@('restrictAnonymousSam', 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Lsa', 'RestrictAnonymousSAM', '', '', 'LocalPoliciesSecurityOptions', 'NetworkAccess_DoNotAllowAnonymousEnumerationOfSAMAccounts')
+    )
+    \$reg = @{}
+    foreach (\$s in \$specs) {
+        \$r = Get-Rem0tePalReg \$s[1] \$s[2]
+        if (\$s[3]) { \$pr = Get-Rem0tePalReg \$s[3] \$s[4]; \$r['policyState'] = \$pr.state; \$r['policyValue'] = \$pr.value }
+        if (\$s[5]) { \$r['mdmState'] = (Get-Rem0tePalReg (\$mdmRoot + '\\' + \$s[5]) \$s[6]).state }
+        \$reg[\$s[0]] = \$r
+    }
+    \$smb = @{ read = \$false; enabled = \$null; error = \$null }
+    try { \$c = Get-SmbServerConfiguration -ErrorAction Stop; \$smb['read'] = \$true; \$smb['enabled'] = Get-Rem0tePalBool \$c.EnableSMB1Protocol }
+    catch { \$smb['error'] = Get-Rem0teDiagErrText \$_ }
+    \$dg = @{ read = \$false; vbsStatus = \$null; servicesRunning = @(); servicesConfigured = @(); error = \$null }
+    try {
+        \$g = Get-CimInstance -Namespace 'root/Microsoft/Windows/DeviceGuard' -ClassName Win32_DeviceGuard -ErrorAction Stop | Select-Object -First 1
+        if (\$g) {
+            \$dg['read'] = \$true
+            \$dg['vbsStatus'] = Get-Rem0tePalInt \$g.VirtualizationBasedSecurityStatus
+            \$run = @(); foreach (\$x in @(\$g.SecurityServicesRunning)) { \$n = Get-Rem0tePalInt \$x; if (\$null -ne \$n) { \$run += \$n } }
+            \$cfg = @(); foreach (\$x in @(\$g.SecurityServicesConfigured)) { \$n = Get-Rem0tePalInt \$x; if (\$null -ne \$n) { \$cfg += \$n } }
+            \$dg['servicesRunning'] = \$run; \$dg['servicesConfigured'] = \$cfg
+        }
+    }
+    catch { \$dg['error'] = Get-Rem0teDiagErrText \$_ }
+    # The Guest account by its well-known RID (-501), so a renamed one is still found.
+    \$guest = @{ read = \$false; found = \$false; enabled = \$null; error = \$null }
+    try {
+        foreach (\$u in @(Get-LocalUser -ErrorAction Stop)) {
+            if ([string]\$u.SID -like 'S-1-5-21-*-501') { \$guest['found'] = \$true; \$guest['enabled'] = Get-Rem0tePalBool \$u.Enabled }
+        }
+        \$guest['read'] = \$true
+    }
+    catch { \$guest['error'] = Get-Rem0teDiagErrText \$_ }
+    \$def = @{ read = \$false; supported = \$false; error = \$null }
+    if (Get-Command -Name Get-MpPreference -ErrorAction SilentlyContinue) {
+        try {
+            \$m = Get-MpPreference -ErrorAction Stop
+            \$ids = @(\$m.AttackSurfaceReductionRules_Ids)
+            \$acts = @(\$m.AttackSurfaceReductionRules_Actions)
+            \$asr = @()
+            for (\$i = 0; \$i -lt \$ids.Count -and \$i -lt 32; \$i++) {
+                \$rid = Get-Rem0tePalMatch \$ids[\$i] '^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\$' 36
+                \$act = \$null
+                if (\$i -lt \$acts.Count) { \$act = Get-Rem0tePalInt \$acts[\$i] }
+                if (\$rid) { \$asr += @{ id = \$rid; action = \$act } }
+            }
+            \$hints = @{}
+            foreach (\$h in @(
+    ,@('asr', 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows Defender\\Windows Defender Exploit Guard\\ASR', 'ExploitGuard_ASR_Rules', 'Defender', 'AttackSurfaceReductionRules')
+    ,@('pua', 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows Defender', 'PUAProtection', 'Defender', 'PUAProtection')
+    ,@('cloud', 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows Defender\\Spynet', 'SpynetReporting', 'Defender', 'AllowCloudProtection')
+    ,@('networkProtection', 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows Defender\\Windows Defender Exploit Guard\\Network Protection', 'EnableNetworkProtection', 'Defender', 'EnableNetworkProtection')
+    ,@('controlledFolderAccess', 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows Defender\\Windows Defender Exploit Guard\\Controlled Folder Access', 'EnableControlledFolderAccess', 'Defender', 'EnableControlledFolderAccess')
+            )) {
+                \$hints[\$h[0]] = @{ policyState = (Get-Rem0tePalReg \$h[1] \$h[2]).state; mdmState = (Get-Rem0tePalReg (\$mdmRoot + '\\' + \$h[3]) \$h[4]).state }
+            }
+            \$def = @{
+                read = \$true; supported = \$true; asrRules = \$asr
+                puaProtection = (Get-Rem0tePalInt \$m.PUAProtection)
+                mapsReporting = (Get-Rem0tePalInt \$m.MAPSReporting)
+                networkProtection = (Get-Rem0tePalInt \$m.EnableNetworkProtection)
+                controlledFolderAccess = (Get-Rem0tePalInt \$m.EnableControlledFolderAccess)
+                exclusionCounts = @{ path = (Get-Rem0tePalCount \$m.ExclusionPath); extension = (Get-Rem0tePalCount \$m.ExclusionExtension); process = (Get-Rem0tePalCount \$m.ExclusionProcess) }
+                hints = \$hints
+                error = \$null
+            }
+        }
+        catch { \$def = @{ read = \$false; supported = \$false; error = (Get-Rem0teDiagErrText \$_) } }
+    }
+    else { \$def = @{ read = \$true; supported = \$false; error = \$null } }
+    \$ls = @{ read = \$false; count = \$null; ports = @(); error = \$null }
+    try {
+        \$names = @{}
+        foreach (\$pr in @(Get-Process -ErrorAction SilentlyContinue)) { \$names[[int]\$pr.Id] = [string]\$pr.ProcessName }
+        \$seen = @{}
+        \$rows = @()
+        foreach (\$t in @(Get-NetTCPConnection -State Listen -ErrorAction Stop)) {
+            \$k = [string]\$t.LocalAddress + '|' + [string]\$t.LocalPort
+            if (\$seen.ContainsKey(\$k)) { continue }
+            \$seen[\$k] = \$true
+            if (\$rows.Count -ge 100) { continue }
+            \$pn = \$null
+            \$op = [int]\$t.OwningProcess
+            if (\$names.ContainsKey(\$op)) { \$pn = Get-Rem0tePalMatch \$names[\$op] '^[A-Za-z0-9 ._()+-]{1,64}\$' 64 }
+            \$rows += @{ address = (Get-Rem0tePalMatch \$t.LocalAddress '^[0-9a-fA-F:.%]{2,64}\$' 64); port = (Get-Rem0tePalInt \$t.LocalPort); process = \$pn }
+        }
+        \$ls = @{ read = \$true; count = [int]\$seen.Count; ports = \$rows; error = \$null }
+    }
+    catch { \$ls['error'] = Get-Rem0teDiagErrText \$_ }
+    return @{ registry = \$reg; smb1Server = \$smb; deviceGuard = \$dg; guest = \$guest; defender = \$def; listeners = \$ls }
+}
 # ---- Snapshots (0.33): processes, services, network adapters --------------
 # Three more catalog keys, each a full list for the device workspace's
 # Processes, Services and Network tabs. Same rules as above: Get-* cmdlets
@@ -2316,7 +2449,7 @@ function Get-Rem0teSnapNetwork {
     return @{ adapters = \$ads }
 }
 if (\$state.agentSecret -and \$resp -and \$resp.data -and \$resp.data.diagnostics) {
-    \$diagKeys = @('refresh_inventory', 'disk_space', 'service_health', 'recent_system_errors', 'top_processes', 'network_connectivity', 'dns_resolution', 'pending_updates', 'reboot_status', 'process_list', 'service_list', 'network_adapters', 'defender_status', 'firewall_status', 'bitlocker_status', 'secure_boot_tpm', 'local_admins', 'dns_lookup', 'tcp_port', 'route_table', 'time_sync', 'windows_activation', 'unexpected_shutdowns', 'scheduled_tasks', 'signed_in_sessions')
+    \$diagKeys = @('refresh_inventory', 'disk_space', 'service_health', 'recent_system_errors', 'top_processes', 'network_connectivity', 'dns_resolution', 'pending_updates', 'reboot_status', 'process_list', 'service_list', 'network_adapters', 'defender_status', 'firewall_status', 'bitlocker_status', 'secure_boot_tpm', 'local_admins', 'dns_lookup', 'tcp_port', 'route_table', 'time_sync', 'windows_activation', 'unexpected_shutdowns', 'scheduled_tasks', 'signed_in_sessions', 'security_baseline')
     foreach (\$dr in @(\$resp.data.diagnostics | Select-Object -First 3)) {
         if (-not \$dr) { continue }
         \$rid = [string]\$dr.id
@@ -2352,6 +2485,7 @@ if (\$state.agentSecret -and \$resp -and \$resp.data -and \$resp.data.diagnostic
                 'unexpected_shutdowns' { \$out = Get-Rem0tePalShutdowns }
                 'scheduled_tasks' { \$out = Get-Rem0tePalTasks }
                 'signed_in_sessions' { \$out = Get-Rem0tePalSessions }
+                'security_baseline' { \$out = Get-Rem0tePalBaseline }
                 default { throw 'Not a catalog diagnostic' }
             }
             Send-Rem0teDiag \$rid \$dk 'completed' \$out \$null

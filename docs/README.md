@@ -151,6 +151,9 @@ page and search across all of it (press <kbd>/</kbd>).
 - **[server-security.md](server-security.md)** — Security → Server security (0.74): a posture score over SSH, firewall,
   listening ports, updates, restarts, fail2ban, certificates, security headers, MFA coverage, API keys, the audit
   chain and the API's own off switches; audited, confirmed fail2ban and OS-update actions; unknown is never OK.
+- **[security-findings.md](security-findings.md)** — security findings (0.120): daily read-only checks on every
+  Windows computer, judged per control into pass, fail, unknown or not applicable, with freshness, coverage and
+  history; unknown and stale are never pass.
 - **[incident-recovery.md](incident-recovery.md)** — the runbook: a compromised account, portal or database; key
   rotation; restoring from backup and checking the audit chain against the export.
 - **[technician-access.md](technician-access.md)** — technician presets (L1/L2/L3),

@@ -274,6 +274,7 @@ function startApi({ standalone = false } = {}) {
     // 0.35 automatic snapshots: the fixtures' snapshots are the only ones, and
     // snapshotAutoUpdate() below drives its device by hand.
     SNAPSHOT_SWEEP: 'off',
+    SECURITY_SWEEP: 'off',
     AGENT_AUTO_UPDATE: 'off',
     FRONTEND_URL: WEB, PUBLIC_API_URL: WEB,
     VERSION_FILE: path.join(ROOT, 'version.json'),
@@ -3396,6 +3397,9 @@ const PALETTE_TOOLS = {
   'time-sync': 'time_sync', activation: 'windows_activation', 'unexpected-shutdowns': 'unexpected_shutdowns', 'scheduled-tasks': 'scheduled_tasks', 'signed-in': 'signed_in_sessions',
 };
 const SECURITY_KEYS = ['defender_status', 'firewall_status', 'bitlocker_status', 'secure_boot_tpm', 'local_admins'];
+// 0.120 (§114): the sixth security check needs agent 0.120.0, which no fixture here runs, so
+// it is listed with a "needs a newer agent" line and is never part of Run all security checks.
+const BASELINE_KEY = 'security_baseline';
 /** What each fixture must show, tool by tool (lib/device-tools.ts; this suite has no approval signer). */
 function expectedTools(kind) {
   const e = {};
@@ -3549,7 +3553,8 @@ async function toolsPanel(page, f, vp, theme, label) {
  *     0.76.0, and its Run is disabled;
  *   - on desktop/light: a DNS lookup and a TCP test are requested with exactly
  *     their canonical parameters, shown in the run and the history, and
- *     "Run all security checks" queues exactly the five security keys, one run
+ *     "Run all security checks" queues exactly the five security keys the
+ *     agent can run (security_baseline needs 0.120.0), one run
  *     each. The runs it made are deleted again (never an audit row).
  */
 async function diagnosticsPaletteUi(page, f, vp, theme, label) {
@@ -3570,7 +3575,10 @@ async function diagnosticsPaletteUi(page, f, vp, theme, label) {
     const groups = await page.locator('[data-diag-group]').evaluateAll((els) => els.map((e) => e.getAttribute('data-diag-group')));
     check(groups.join('|') === 'security|networking|maintenance|general', `${label}: Diagnostics is grouped Security, Networking, Maintenance, General`, groups.join('|'));
     const secKeys = await page.locator('[data-diag-group="security"] [data-diag-key]').evaluateAll((els) => els.map((e) => e.getAttribute('data-diag-key')));
-    check(secKeys.join('|') === ['os_support', ...SECURITY_KEYS].join('|'), `${label}: Security lists the Windows support row, then the five security checks`, secKeys.join('|'));
+    check(secKeys.join('|') === ['os_support', ...SECURITY_KEYS, BASELINE_KEY].join('|'), `${label}: Security lists the Windows support row, then the six security checks`, secKeys.join('|'));
+    const bl = page.locator(`[data-diag-key="${BASELINE_KEY}"]`);
+    check(await bl.locator('[data-simulated-only]').count() === 1 && await bl.locator('[data-diag-needs-newer]').count() === 1 && await bl.locator('button[data-diag-run]').isDisabled(),
+      `${label}: Security settings says it has never run on real Windows, and on agent 0.78 that it needs 0.120.0, with Run disabled`);
     const os = page.locator('[data-diag-key="os_support"]');
     const osHealth = await os.locator('[data-health]').first().getAttribute('data-health').catch(() => null);
     check(osHealth === 'unknown' && !/Healthy/.test(await os.innerText()) && await os.locator('button[data-diag-run]').count() === 0,
@@ -3655,7 +3663,7 @@ async function diagnosticsPaletteUi(page, f, vp, theme, label) {
     const pal = rows.filter((r) => r.lab);
     check(pal.length === Object.keys(PALETTE_TOOLS).length && pal.every((r) => r.newer && r.disabled === true && !r.form),
       `${label}: on agent 0.73.0 every palette check says it needs a newer agent, with Run disabled and no form`, JSON.stringify(pal.filter((r) => !(r.newer && r.disabled && !r.form))));
-    check(rows.filter((r) => !r.lab && r.key !== 'os_support').every((r) => !r.newer), `${label}: …and the older checks do not`);
+    check(rows.filter((r) => !r.lab && r.key !== 'os_support' && r.key !== BASELINE_KEY).every((r) => !r.newer) && rows.find((r) => r.key === BASELINE_KEY)?.newer === true, `${label}: …and the older checks do not (Security settings needs 0.120.0 too)`);
     check(await page.locator('[data-diag-run-all="security"]').isDisabled(), `${label}: …and Run all security checks is disabled`);
     await cleanCheck(page, `${label} Diagnostics palette on an older agent`);
   } finally {

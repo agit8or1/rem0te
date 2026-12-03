@@ -1532,11 +1532,45 @@
       "id": "sec.assessment-windows",
       "area": "security",
       "title": "Windows security collectors and stored findings with evidence and freshness",
+      "docs": "docs/security-findings.md",
+      "implementation": "substantial",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Phase S1, 0.120. Built: the security_baseline collector (UAC, SMB 1.0, NTLM, RDP and NLA, LSA protection, Credential Guard and VBS, PowerShell logging, AutoRun, Guest, anonymous enumeration, Defender preferences with exclusions counted only, listening ports with process names, Group Policy and MDM hints); 33 controls in security-center/controls.ts; EndpointSecurityFinding and SecurityFindingEvent (migration 0113), judged when a result arrives, stale after four days; GET /endpoints/:id/security-findings; the six security keys daily per computer with no requester (owner decision D1, §50 widened). Not built: certificate checks (sec.certificates) and a console view of the findings (the Diagnostics tab shows the baseline check's controls). Tested by unit-security-findings.mjs (CI, stub cmdlets under pwsh) and e2e-security-findings.mjs (run-e2e.sh). Never run on real Windows (sec.baseline-lab), so readiness none.",
+      "tests": [
+        "apps/api/scripts/unit-security-findings.mjs",
+        "apps/api/scripts/e2e-security-findings.mjs"
+      ]
+    },
+    {
+      "id": "sec.baseline-lab",
+      "area": "security",
+      "title": "Run the security_baseline collector in the Windows lab",
+      "docs": "docs/security-findings.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.120: the collector has run only against stub cmdlets. Add it to tools/lab/windows (as the administrator and as SYSTEM, with a before/after configuration fingerprint), as the 0.76 palette was, before any finding is trusted."
+    },
+    {
+      "id": "sec.certificates",
+      "area": "security",
+      "title": "Windows certificate store checks (expiring and untrusted machine certificates)",
       "docs": "docs/security-center-design.md",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Phase S1. Extends the read-only palette (§86) to UAC, SMBv1, NTLM, RDP, LSASS, Credential Guard, PowerShell logging, Defender preferences, listeners, certificates; stores findings. Supersedes the reads in mon.posture. Owner decision D1 (2026-12-03): daily schedule agreed."
+      "note": "Found in 0.120: named in sec.assessment-windows's scope but not built. Read-only: LocalMachine My and Root, thumbprint, expiry and issuer only, never a private key."
+    },
+    {
+      "id": "sec.finding-history-retention",
+      "area": "security",
+      "title": "Retention for security finding history",
+      "docs": "docs/security-findings.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.120: SecurityFindingEvent grows by one row per status change and nothing prunes it (the retention sweep does not name it). Bounded by changes, not by checks, but a flapping control on a large fleet adds up. Decide a window with S2's score history."
     },
     {
       "id": "sec.assessment-posix",

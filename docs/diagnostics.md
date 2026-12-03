@@ -201,6 +201,35 @@ same things independently of the guard.
 **It has run only on GitHub's Windows Server runner**, and the console labels every palette check that way. See
 [How far this has been tested](#how-far-this-has-been-tested).
 
+## Security settings (0.120)
+
+One more check in the Security group, `security_baseline` (*Security settings*), so **Run all security checks**
+now runs six. It reads, and changes nothing:
+
+| What it reads | How | Never read |
+|---|---|---|
+| User Account Control (on, the administrators' prompt, the secure desktop), the NTLM level, LSA protection (RunAsPPL), anonymous enumeration, AutoRun, PowerShell script block and module logging, Remote Desktop and its Network Level Authentication, the SMB 1.0 client driver | Fourteen registry values from one closed list (`REG_VALUES` in `catalog.ts`), each reported as set (with its number), not set, key missing or unreadable. Where Group Policy or an MDM (Intune's PolicyManager) sets the value, that is reported too | Anything outside the list |
+| The SMB 1.0 server | `Get-SmbServerConfiguration` | Shares |
+| Credential Guard and virtualization-based security | `Win32_DeviceGuard` | — |
+| The Guest account, on or off | `Get-LocalUser`, found by its well-known RID (-501), so a renamed one is still found | Names, SIDs, other accounts |
+| Defender's preferences: attack surface reduction rules and their modes, PUA protection, cloud protection, network protection, Controlled Folder Access | `Get-MpPreference` | **What the exclusions are**: they are counted on the device, and only the counts are sent |
+| Listening TCP ports | `Get-NetTCPConnection -State Listen` and `Get-Process`, address, port and process name only (at most 100) | Command lines, executable paths, users |
+
+It needs agent **0.120.0** (the heartbeat script, as for the palette); an older agent is refused it with
+`DIAGNOSTIC_NEEDS_NEWER_AGENT`. **It has never run on real Windows**: only against stub cmdlets, and the console
+labels it *Never run on real Windows*. The result is read through the security controls (below), so its findings
+are the controls' pass, fail, unknown and not applicable.
+
+**Once a day, on its own (0.120).** The six security checks also run with no one asking: once a day per Windows
+computer, at a minute of the day taken from the computer's id, so a fleet's checks spread across the day. A check a
+person ran since that minute counts, and a failed automatic run is retried after six hours. These runs are not
+audited one by one (like automatic snapshots) and appear in the history as *Asked for automatically*.
+`SECURITY_SWEEP=off` in the API's environment stops them in that process (Run still works). This widened what may
+run with no requester: from 0.120 the database allows exactly the three snapshot keys and these six (migration
+0113).
+
+Each result is judged into stored findings: see [Security findings](security-findings.md).
+
 ## The Processes, Services and Network tabs
 
 From 0.33, a Windows device's page has three more tabs. Each shows the newest result of one catalog key, **when it
@@ -312,7 +341,8 @@ No snapshot is ever made up: a tab with nothing taken says *Never taken* and why
 **What is kept.** Only the newest completed automatic run of each key per device: an older one is deleted when a
 newer one completes, and a failed one when the next is asked for. People's runs are left to the
 [retention sweep](data-retention.md), which also covers automatic ones. The database refuses an automatic run of any
-key but the three snapshot keys, and a second open automatic run of a key (migration 0059).
+key but the three snapshot keys and, from 0.120, the six security keys (migration 0113, replacing 0059's CHECK), and
+a second open automatic run of a key (migration 0059).
 
 **Containment does not apply.** No pause kind covers reading: a pause stops writes, and viewing keeps working during
 one ([containment.md](containment.md)) — the same as the automatic inventory pass and a manual Refresh.
@@ -348,6 +378,7 @@ would mean widening what that agent reads and runs, so the tabs are not shown fo
 | The diagnostics block in `heartbeat.ps1` | **No** | Parsed by PowerShell 7.4's parser, both installer variants; run under pwsh against stub cmdlets (`unit-diagnostics-catalog.mjs`) | — |
 | Request, delivery, results, expiry, limits, cross-customer refusal, audit | — | — | Real API and database with a simulated heartbeat (`e2e-diagnostics-catalog.mjs`) |
 | The 0.76 palette (thirteen checks) | **Windows Server only**: GitHub's `windows-latest` runner, Windows PowerShell 5.1, as the administrator and as SYSTEM, read-only, with a before/after configuration fingerprint (`tools/lab/windows/diagnostics-lab.mjs`, the `agent-lab-windows (diagnostics palette)` job). Never on Windows 10/11 or the fleet | Parsed and run under pwsh against stubs in a desktop and a Server world, with secrets planted in the stubs that must not reach a post; the build-time guard proven by mutation (`unit-diagnostics-palette.mjs`) | Catalog, typed parameters, the 0092 CHECK, Remote connect, the agent-version refusal, results and interpretation (`e2e-diagnostics-palette.mjs`) |
+| `security_baseline` and the daily schedule (0.120) | **No** | Parsed; run under pwsh against stub cmdlets in a hardened, a weak and a Server world, with exclusions, command lines and SIDs planted that must not reach a post; the guard proven by mutation; the schedule's spread and retry (`unit-security-findings.mjs`) | Staged by the heartbeat for exactly the six keys, never for an old agent, a Mac, a pooled computer or with the switch off; the 0113 CHECK; findings judged, moved and scoped (`e2e-security-findings.mjs`) |
 | The 0.33 snapshot functions | **No** | Parsed with `ParseFile()`; run under pwsh 7.4 against stub `Get-Process` / `Get-CimInstance`, elevated and not, with hostile values and 1,505 processes (`unit-system-inventory.mjs`); the build-time guard proven by mutation | Request → heartbeat → result, hostile and oversized results, visibility, A/B isolation, capability, audit (`e2e-system-inventory.mjs`) |
 
 The stubs stand in for `Get-CimInstance`, `Get-Service`, `Get-WinEvent`, `Get-Process`, the registry and the TCP

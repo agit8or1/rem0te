@@ -1028,6 +1028,8 @@ model Endpoint {
   diskSamples       EndpointDiskSample[]
   commands          EndpointCommand[]
   diagnosticRuns    DiagnosticRun[]
+  securityFindings  EndpointSecurityFinding[]
+  securityFindingEvents SecurityFindingEvent[]
   aliases           EndpointAlias[]
   tags              EndpointTag[]
   noteRels          Note[]
@@ -1687,8 +1689,9 @@ model DiagnosticRun {
 
   // Not a relation, like EndpointCommand.requestedById: a run outlives its requester.
   // Null (0.35) means the server asked on its own — an automatic snapshot
-  // (diagnostics-catalog/snapshot-schedule.ts). The database allows that for
-  // the three snapshot keys only (migration 0059).
+  // (diagnostics-catalog/snapshot-schedule.ts) or, from 0.120, a scheduled
+  // security check (security-schedule.ts). The database allows that for the
+  // three snapshot keys and the six security keys only (migration 0113).
   requestedById String?
   requestedAt   DateTime  @default(now())
   deliveredAt   DateTime?
@@ -5856,4 +5859,55 @@ model PatchBlackout {
 
   @@index([customerId, endsAt])
   @@index([endsAt])
+}
+
+// 0.120 (sec.assessment-windows, §114): one row per computer and security
+// control — the newest judgement of the evidence the computer reported
+// (security-center/controls.ts). Written only by SecurityFindingsService, and
+// only when a security check's result arrives; nothing is audited per
+// finding (like automatic snapshots). `checkedAt` is when the computer read
+// the evidence; a finding older than its control's freshness limit is shown
+// as unknown, computed on read. Migration 0113 CHECKs the closed lists and
+// keeps the row in its computer's business.
+model EndpointSecurityFinding {
+  id          String   @id @default(cuid())
+  endpointId  String
+  endpoint    Endpoint @relation(fields: [endpointId], references: [id], onDelete: Cascade)
+  tenantId    String
+  customerId  String
+  controlId   String
+  category    String
+  severity    String
+  status      String
+  evidence    String
+  basis       Json
+  fingerprint String
+  method      String
+  runId       String?
+  managedBy   String?
+  checkedAt   DateTime
+  assessedAt  DateTime @default(now())
+  statusSince DateTime
+
+  @@unique([endpointId, controlId])
+  @@index([customerId, controlId, status])
+}
+
+// 0.120: a finding's status changed (or it was first seen). History for drift
+// (S2); nothing else is recorded here.
+model SecurityFindingEvent {
+  id          String   @id @default(cuid())
+  endpointId  String
+  endpoint    Endpoint @relation(fields: [endpointId], references: [id], onDelete: Cascade)
+  tenantId    String
+  customerId  String
+  controlId   String
+  fromStatus  String?
+  toStatus    String
+  fingerprint String
+  checkedAt   DateTime
+  at          DateTime @default(now())
+
+  @@index([endpointId, at])
+  @@index([customerId, at])
 }

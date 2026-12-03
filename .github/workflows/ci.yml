@@ -402,6 +402,16 @@ jobs:
       - name: Diagnostics palette tests
         run: node apps/api/scripts/unit-diagnostics-palette.mjs
 
+      # Windows security checks and stored findings (0.120, §114): the control
+      # catalog and migration 0113's lists, unknown and stale never pass, the
+      # Windows defaults said out loud, the fingerprint, the security_baseline
+      # sanitizer against hostile input, the daily randomised schedule, the
+      # palette guard over the collector — and, with the runner's pwsh, the
+      # collector run against stub cmdlets in a hardened, a weak and a Server
+      # world with no exclusion path, command line or SID reaching a post.
+      - name: Security findings tests
+        run: node apps/api/scripts/unit-security-findings.mjs
+
       # System inventory snapshots (0.33): the process / service / adapter
       # sanitisers, row and byte bounds, and the build-time guard on the
       # heartbeat's snapshot block (each refusal proven by mutation) — and,

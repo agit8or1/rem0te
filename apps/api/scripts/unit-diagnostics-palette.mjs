@@ -45,7 +45,8 @@ const stateOf = (i, id) => i?.findings?.find((f) => f.id === id)?.state;
 
 // ── The catalog ─────────────────────────────────────────────────────────────
 {
-  check('the thirteen palette keys follow the twelve, in order', JSON.stringify(c.DIAGNOSTIC_KEYS.slice(12)) === JSON.stringify(PALETTE));
+  // 0.120 appended security_baseline after them (unit-security-findings.mjs covers it).
+  check('the thirteen palette keys follow the twelve, in order', JSON.stringify(c.DIAGNOSTIC_KEYS.slice(12, 25)) === JSON.stringify(PALETTE) && c.DIAGNOSTIC_KEYS[25] === 'security_baseline' && c.DIAGNOSTIC_KEYS.length === 26);
   for (const k of PALETTE) {
     const e = c.catalogEntry(k);
     check(`${k}: read-only, no impact, no approvals, Windows, a group, agent 0.76.0, lab evidence only`,
@@ -53,7 +54,7 @@ const stateOf = (i, id) => i?.findings?.find((f) => f.id === id)?.state;
         && ['security', 'networking', 'maintenance'].includes(e.group) && e.minAgent === '0.76.0' && e.evidence === 'lab_windows_server' && !e.tab, JSON.stringify(e));
   }
   check('every entry has a group, and snapshot keys keep their tab', c.CATALOG.every((e) => ['general', 'security', 'networking', 'maintenance'].includes(e.group)) && c.CATALOG.filter((e) => e.tab).length === 3);
-  check('Run all security checks is exactly the five security keys', JSON.stringify(c.SECURITY_KEYS) === JSON.stringify(['defender_status', 'firewall_status', 'bitlocker_status', 'secure_boot_tpm', 'local_admins']) && c.SECURITY_KEYS.every((k) => c.catalogEntry(k).group === 'security'));
+  check('Run all security checks is exactly the six security keys (0.120 added security_baseline)', JSON.stringify(c.SECURITY_KEYS) === JSON.stringify(['defender_status', 'firewall_status', 'bitlocker_status', 'secure_boot_tpm', 'local_admins', 'security_baseline']) && c.SECURITY_KEYS.every((k) => c.catalogEntry(k).group === 'security'));
   check('only dns_lookup and tcp_port declare parameters', JSON.stringify(c.CATALOG.filter((e) => e.params).map((e) => e.key)) === '["dns_lookup","tcp_port"]');
   check('the two keys that take a target need computers:connect', ['dns_lookup', 'tcp_port'].every((k) => c.catalogEntry(k).capability === 'computers:connect'));
   check('BitLocker and activation say what is never read', /never read/i.test(c.catalogEntry('bitlocker_status').description) && /never read/i.test(c.catalogEntry('windows_activation').description) && /never read/i.test(c.catalogEntry('scheduled_tasks').description));
