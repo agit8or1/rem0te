@@ -1,6 +1,6 @@
 {
   "schema": 2,
-  "version": "0.119.0",
+  "version": "0.119.1",
   "asOf": "2026-12-03",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
