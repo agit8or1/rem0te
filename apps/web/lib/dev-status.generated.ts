@@ -8,7 +8,7 @@ export const DEV_STATUS = {
   "asOf": "2026-12-03",
   "overall": {
     "items": 101,
-    "development": 84,
+    "development": 85,
     "testing": 65,
     "readiness": 42
   },
@@ -16,11 +16,11 @@ export const DEV_STATUS = {
   "grades": 115,
   "levels": {
     "implementation": {
-      "complete": 95,
+      "complete": 96,
       "substantial": 5,
       "partial": 0,
       "early": 1,
-      "not_started": 14
+      "not_started": 13
     },
     "testing": {
       "validated": 51,
@@ -120,7 +120,7 @@ export const DEV_STATUS = {
       "id": "integrations",
       "title": "Integrations",
       "items": 6,
-      "development": 70,
+      "development": 87,
       "testing": 41,
       "readiness": 0
     },

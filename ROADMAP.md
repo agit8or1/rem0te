@@ -6,7 +6,7 @@ Version 0.121.0, roadmap as of 2026-12-03. The current release has **101 items**
 
 | Indicator | Current release | What it counts |
 |---|---|---|
-| **Development completion** | **84%** | How much is built. 95 of 115 built in full. |
+| **Development completion** | **85%** | How much is built. 96 of 115 built in full. |
 | **Testing and validation** | **65%** | Evidence that it works. 51 validated on a real machine, 48 by automated tests only. |
 | **Production readiness** | **42%** | Use on real machines. 44 in production, 7 lab-proven. |
 
@@ -63,21 +63,21 @@ Each current (item, platform) pair counts once for that platform.
 | [Scripting](#scripting) | 4 | 100% | 62% | 12% |
 | [Automation](#automation) | 4 | 100% | 62% | 12% |
 | [Security](#security) | 18 | 48% | 36% | 27% |
-| [Integrations](#integrations) | 6 | 70% | 41% | 0% |
+| [Integrations](#integrations) | 6 | 87% | 41% | 0% |
 | [Clientst0r integration](#clientst0r-integration) | 5 | 70% | 50% | 20% |
 | [Console and UX](#console) | 31 | 88% | 80% | 74% |
 
 ## Built, awaiting validation
 
-Built (at least substantially) but not yet proven on a real machine: 49.
+Built (at least substantially) but not yet proven on a real machine: 50.
 
-`dm.enrolment (linux)`, `dm.enrolment (macos)`, `dm.msi (windows)`, `dm.heartbeat (linux)`, `dm.heartbeat (macos)`, `dm.inventory (linux)`, `dm.inventory (macos)`, `dm.metrics (linux)`, `dm.metrics (macos)`, `dm.adoption`, `dm.mobile-inventory`, `dm.mobile-lost`, `ra.rustdesk (linux)`, `ra.rustdesk (macos)`, `ra.quick-connect`, `ra.msa-sessions (windows)`, `mon.basic (linux)`, `mon.basic (macos)`, `mon.notifications`, `mon.quality`, `pm.scan (linux)`, `pm.scan (macos)`, `pm.restart (windows)`, `pm.software-install (windows)`, `pm.lifecycle`, `pm.blackout`, `sc.library`, `sc.master-catalog`, `sc.enable-l3`, `au.schedules (windows)`, `au.maintenance (windows)`, `au.retry`, `sec.containment`, `sec.sso`, `in.ai`, `in.psa`, `in.warranty`, `in.backups`, `cs.ticket-analysis`, `cs.ai-summary`, `cs.alerts-tickets`, `ux.settings-owner-split`, `ux.settings-integrations`, `ux.p1-14`, `monitoring.quality-rule-expiry-test-race`, `ux.p1-17`, `ux.p1-18`, `sec.center-design`, `sec.assessment-windows`
+`dm.enrolment (linux)`, `dm.enrolment (macos)`, `dm.msi (windows)`, `dm.heartbeat (linux)`, `dm.heartbeat (macos)`, `dm.inventory (linux)`, `dm.inventory (macos)`, `dm.metrics (linux)`, `dm.metrics (macos)`, `dm.adoption`, `dm.mobile-inventory`, `dm.mobile-lost`, `ra.rustdesk (linux)`, `ra.rustdesk (macos)`, `ra.quick-connect`, `ra.msa-sessions (windows)`, `mon.basic (linux)`, `mon.basic (macos)`, `mon.notifications`, `mon.quality`, `pm.scan (linux)`, `pm.scan (macos)`, `pm.restart (windows)`, `pm.software-install (windows)`, `pm.lifecycle`, `pm.blackout`, `sc.library`, `sc.master-catalog`, `sc.enable-l3`, `au.schedules (windows)`, `au.maintenance (windows)`, `au.retry`, `sec.containment`, `sec.sso`, `in.ai`, `in.psa`, `in.warranty`, `in.backups`, `cs.ticket-analysis`, `cs.ai-summary`, `cs.alerts-tickets`, `ux.settings-owner-split`, `ux.settings-integrations`, `ux.p1-14`, `monitoring.quality-rule-expiry-test-race`, `ux.p1-17`, `ux.p1-18`, `sec.center-design`, `sec.assessment-windows`, `in.enrollment-token-list`
 
 ## Not yet complete
 
-Current items or platforms not built in full: 20.
+Current items or platforms not built in full: 19.
 
-`cs.ticket-analysis`, `cs.alerts-tickets`, `ux.p1-12`, `ux.large-fleet-aggregates`, `ux.p1-17`, `ux.p1-18`, `sec.assessment-windows`, `sec.baseline-lab`, `sec.certificates`, `sec.finding-history-retention`, `sec.assessment-posix`, `sec.exceptions`, `sec.scores`, `sec.vulnerabilities`, `sec.policy-engine`, `in.security-api`, `in.enrollment-token-list`, `cs.security`, `ux.security-center`, `sec.reports`
+`cs.ticket-analysis`, `cs.alerts-tickets`, `ux.p1-12`, `ux.large-fleet-aggregates`, `ux.p1-17`, `ux.p1-18`, `sec.assessment-windows`, `sec.baseline-lab`, `sec.certificates`, `sec.finding-history-retention`, `sec.assessment-posix`, `sec.exceptions`, `sec.scores`, `sec.vulnerabilities`, `sec.policy-engine`, `in.security-api`, `cs.security`, `ux.security-center`, `sec.reports`
 
 ## Future (excluded from the figures)
 
@@ -239,7 +239,7 @@ Development 48%, testing 36%, readiness 27% over 18 current items.
 <a id="integrations"></a>
 ## Integrations
 
-Development 70%, testing 41%, readiness 0% over 6 current items.
+Development 87%, testing 41%, readiness 0% over 6 current items.
 
 | Item | Development | Windows | Linux | macOS | Evidence and notes |
 |---|---|---|---|---|---|
@@ -248,7 +248,7 @@ Development 70%, testing 41%, readiness 0% over 6 current items.
 | [Warranty lookups (Dell, Lenovo, HP, Apple)](docs/warranty.md) | **100%** | — | — | — | Complete · Automated tests · Not ready. No vendor API has been called. Since 0.56. |
 | [Backup status, drills and RPO/RTO monitors](docs/backups.md) | **100%** | — | — | — | Complete · Automated tests · Not ready. No real St0r push or Comet server has been seen. Since 0.81. |
 | [Security PSA API, OpenAPI, cursor sync and signed webhooks](docs/security-center-design.md) | **25%** | — | — | — | Early · Automated tests · Not ready. Phase S5. 0.121 built the groundwork only: the public API is throttled per key (KeyAwareThrottlerGuard, by the key's record id; unknown keys by address) and docs/contracts/public-api/openapi.json is generated from the compiled controller and checked in CI (gen-public-openapi.mjs --check). Proven by unit-public-api-limits.mjs (19 checks, the real ThrottlerGuard, no database) and e2e-public-api-limits.mjs (32 checks, a scratch API on 4151: two keys from one address independent, one key from two addresses shared, every read operation in the document answered). Not built: pub/v1/security routes and their scopes, cursor pagination and updatedSince, generic signed webhooks. Never used by a real PSA. |
-| [Enrollment token lists return the raw one-time token](docs/PUBLIC-API.md) | **0%** | — | — | — | Not started · Not tested · Not ready. Found in 0.121's public API audit, not fixed: DeviceClaimToken.token is stored in the clear and EnrollmentService.listClaimTokens returns whole rows, so GET /pub/v1/enrollment/tokens (enrollment:write) and the console's GET /enrollment/tokens (computers:view) hand back every unexpired token's raw value, while minting says the token is shown once. To decide: hash at rest and redact the lists, or document that the list re-shows it. |
+| [Enrollment token lists leave out the stored token hash](docs/PUBLIC-API.md) | **100%** | — | — | — | Complete · Not tested · Not ready. Found in 0.121's public API audit and fixed in the same release. DeviceClaimToken.token holds the SHA-256 of the one-time token (the raw value is returned once, at minting, and every claim hashes what it is given), so the lists never exposed a usable token; they did return the hash. EnrollmentService.listClaimTokens now leaves it out, for both GET /enrollment/tokens and GET /pub/v1/enrollment/tokens; §34 checks it. No behavioural test: testing none. Since 0.121. |
 
 <a id="clientst0r-integration"></a>
 ## Clientst0r integration

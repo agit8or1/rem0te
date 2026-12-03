@@ -83,14 +83,18 @@ webhook; nothing changes on any device.
   removed. Keys already hold them and a key's scopes can never be edited,
   and a future route may use them.
 
-### Found, not fixed
+### Fixed
 
-- Enrollment token lists return the raw one-time token: `DeviceClaimToken.token`
-  is stored in the clear, and `GET /pub/v1/enrollment/tokens` and the
-  console's `GET /enrollment/tokens` return whole rows. Recorded as
-  `in.enrollment-token-list`.
+- The enrolment token lists returned the stored token hash. `GET
+  /enrollment/tokens` (console, View computers) and `GET
+  /pub/v1/enrollment/tokens` returned whole `DeviceClaimToken` rows, and that
+  row's `token` column is the SHA-256 of the one-time token. The raw token is
+  returned once, at minting, and every claim hashes what it is given, so a
+  listed hash never enrolled anything. Nobody needs it, though, so
+  `listClaimTokens` now leaves it out. §34 checks this. Nothing in the console
+  read the field.
 
-Roadmap: `in.security-api` (early, automated), `in.enrollment-token-list` (new, planned)
+Roadmap: `in.security-api` (early, automated), `in.enrollment-token-list` (new, complete)
 
 ## [0.120.0] — 2026-12-03 · *Sentry*
 

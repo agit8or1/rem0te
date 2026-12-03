@@ -1639,12 +1639,13 @@
     {
       "id": "in.enrollment-token-list",
       "area": "integrations",
-      "title": "Enrollment token lists return the raw one-time token",
+      "title": "Enrollment token lists leave out the stored token hash",
       "docs": "docs/PUBLIC-API.md",
-      "implementation": "not_started",
+      "implementation": "complete",
       "testing": "none",
       "readiness": "none",
-      "note": "Found in 0.121's public API audit, not fixed: DeviceClaimToken.token is stored in the clear and EnrollmentService.listClaimTokens returns whole rows, so GET /pub/v1/enrollment/tokens (enrollment:write) and the console's GET /enrollment/tokens (computers:view) hand back every unexpired token's raw value, while minting says the token is shown once. To decide: hash at rest and redact the lists, or document that the list re-shows it."
+      "note": "Found in 0.121's public API audit and fixed in the same release. DeviceClaimToken.token holds the SHA-256 of the one-time token (the raw value is returned once, at minting, and every claim hashes what it is given), so the lists never exposed a usable token; they did return the hash. EnrollmentService.listClaimTokens now leaves it out, for both GET /enrollment/tokens and GET /pub/v1/enrollment/tokens; §34 checks it. No behavioural test: testing none.",
+      "release": "0.121"
     },
     {
       "id": "cs.security",

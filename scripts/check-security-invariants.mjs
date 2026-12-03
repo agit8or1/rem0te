@@ -1769,6 +1769,13 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     /node scripts\/gen-public-openapi\.mjs --check/.test(ci) && /node apps\/api\/scripts\/unit-public-api-limits\.mjs/.test(ci)
       && /\bpublic-api-limits\b/.test(read('scripts/run-e2e.sh')) && existsSync(join(ROOT, 'docs/contracts/public-api/openapi.json')),
     'ci.yml: gen-public-openapi.mjs --check and unit-public-api-limits.mjs; run-e2e.sh: public-api-limits');
+  // 0.121: the enrolment token lists (console and public API) never carry the
+  // stored token hash; the raw token is returned once, at minting.
+  const enrolSvc = strip(read('apps/api/src/enrollment/enrollment.service.ts'));
+  const listFn = enrolSvc.slice(enrolSvc.indexOf('async listClaimTokens('), enrolSvc.indexOf('async claimTokenStatus('));
+  check('the enrolment token list leaves out the stored token hash',
+    /return rows\.map\(\(\{ token: _hash, \.\.\.row \}\) => row\);/.test(listFn) && !/return this\.prisma\.deviceClaimToken\.findMany/.test(listFn),
+    'EnrollmentService.listClaimTokens must return rows without `token`');
 }
 
 // 35. Rule-based device groups (0.34). A rule group's members are computed on
