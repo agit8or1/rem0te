@@ -69,19 +69,19 @@ export const WORKSPACES: readonly Workspace[] = [
     id: 'l1', label: 'L1 support',
     description: 'Devices, alerts, remote support, support requests and task status.',
     pages: L1_PAGES,
-    deviceGroups: ['overview', 'health', 'tools', 'remote', 'history', 'software', 'system'],
+    deviceGroups: ['overview', 'health', 'security', 'tools', 'remote', 'history', 'software', 'system'],
   },
   {
     id: 'l2', label: 'L2 support',
     description: 'L1, plus patching, software, scripts, services and processes.',
     pages: L2_PAGES,
-    deviceGroups: ['overview', 'health', 'tools', 'system', 'software', 'remote', 'history'],
+    deviceGroups: ['overview', 'health', 'security', 'tools', 'system', 'software', 'remote', 'history'],
   },
   {
     id: 'l3', label: 'L3 / administration of the fleet',
     description: 'L2, plus schedules, rollouts, agents, monitoring policies and security configuration.',
     pages: L3_PAGES,
-    deviceGroups: ['overview', 'tools', 'system', 'software', 'health', 'remote', 'history'],
+    deviceGroups: ['overview', 'tools', 'system', 'software', 'health', 'security', 'remote', 'history'],
   },
 ];
 

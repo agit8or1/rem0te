@@ -275,6 +275,8 @@ function startApi({ standalone = false } = {}) {
     // snapshotAutoUpdate() below drives its device by hand.
     SNAPSHOT_SWEEP: 'off',
     SECURITY_SWEEP: 'off',
+    // 0.122: the daily score rows; the Security tab computes its scores live.
+    SCORE_SWEEP: 'off',
     AGENT_AUTO_UPDATE: 'off',
     FRONTEND_URL: WEB, PUBLIC_API_URL: WEB,
     VERSION_FILE: path.join(ROOT, 'version.json'),
@@ -882,8 +884,8 @@ async function devicesAndWorkspace(page, f, vp, label) {
   check(await page.locator('main').innerText().then((t) => t.includes(`${TAG}-WS-01`)), `${label}: the device opens on its workspace`);
   // 0.87: the tabs are in groups; the group row lists every tab (data-tabs), the tab list only the open group's.
   const tabs = (await page.locator('[data-testid="workspace-groups"] [data-tabs]').evaluateAll((els) => els.map((e) => e.getAttribute('data-tabs')))).join(' ').split(' ').filter(Boolean);
-  const expected = ['overview', 'performance', 'monitoring', 'software', 'processes', 'services', 'network', 'patches', 'events', 'diagnostics', 'actions', 'history'];
-  check(expected.every((t) => tabs.includes(t)), `${label}: all twelve workspace tabs for a Windows agent`, tabs.join(','));
+  const expected = ['overview', 'performance', 'monitoring', 'security', 'software', 'processes', 'services', 'network', 'patches', 'events', 'diagnostics', 'actions', 'history'];
+  check(expected.every((t) => tabs.includes(t)), `${label}: all thirteen workspace tabs for a Windows agent (0.122 added Security)`, tabs.join(','));
   // 0.88 (P1-2): the compact header, checked by what it changed rather than
   // by a total that a device's own messages and agent buttons legitimately
   // lengthen: the identity row (name, status, customer, site, last seen) is
@@ -910,6 +912,9 @@ async function devicesAndWorkspace(page, f, vp, label) {
   const proof = {
     overview: (t) => t.includes('Contoso') || t.includes('Windows 11'),
     performance: async () => (await page.locator('[data-testid="performance-tab"] svg').count()) > 0,
+    // 0.122: both scores, each a number or "Not enough evidence", with a band in words, and the findings card.
+    security: async () => (await page.locator('[data-testid="score-posture-band"]').count()) === 1 && (await page.locator('[data-testid="score-health-band"]').count()) === 1
+      && (await page.locator('[data-testid="security-tab"]').innerText()).includes('Security findings'),
     processes: (t) => t.includes('explorer') && t.includes('OUTLOOK'),
     services: (t) => t.includes('Print Spooler'),
     network: (t) => t.includes('Intel(R) Ethernet Connection I219-LM'),

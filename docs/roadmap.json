@@ -1,7 +1,7 @@
 {
   "$comment": "The one authoritative roadmap (0.103; schema 2 from 0.107). Each item, or each platform of one, grades implementation, testing and readiness separately; docs/development-status.md is the methodology. Edit this file, then run node scripts/dev-status.mjs.",
   "schema": 2,
-  "asOf": "2026-12-03",
+  "asOf": "2026-12-04",
   "areas": [
     {
       "id": "device-management",
@@ -1596,11 +1596,65 @@
       "id": "sec.scores",
       "area": "security",
       "title": "Security Posture and Endpoint Health scores with coverage, freshness and confidence",
+      "docs": "docs/security-scores.md",
+      "implementation": "substantial",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Phase S2a, 0.122. Built: security-center/scores.ts (pure) with both scores, the nine default category weights, severity weights, the critical cap at 49, no score under 50% coverage, coverage, freshness and confidence with its reason in words, and the five bands; EndpointScoreDaily (migration 0114: one row per device per UTC day, today only, CHECKs on ranges and bands, same-business trigger) written by a bounded sweep (SCORE_SWEEP); GET /endpoints/:id/security-score (computers:view, scoped as the findings route). Not built: configurable weights (sec.score-weights), roll-ups per site, customer and tenant (sec.score-rollups), backups and alerts as health inputs (sec.score-health-permissions), history retention (sec.score-history-retention). Tested by unit-security-scores.mjs (CI) and e2e-security-scores.mjs (run-e2e.sh). Never computed from a real fleet, so readiness none.",
+      "tests": [
+        "apps/api/scripts/unit-security-scores.mjs",
+        "apps/api/scripts/e2e-security-scores.mjs"
+      ]
+    },
+    {
+      "id": "sec.score-weights",
+      "area": "security",
+      "title": "Customer-configurable security score weights and critical cap",
       "docs": "docs/security-center-design.md",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Phase S2: two independent 0–100 scores, critical failure caps, no score under 50% coverage, daily history."
+      "note": "Found in 0.122: design §3.4 says weights are configurable per customer (summing to 100) and the cap configurable downwards only. 0.122 uses the defaults in scores.ts CATEGORY_WEIGHTS; postureScore already takes weights as a parameter."
+    },
+    {
+      "id": "sec.score-rollups",
+      "area": "security",
+      "title": "Security and health score roll-ups per site, customer and tenant",
+      "docs": "docs/security-center-design.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.122: design §3.4 computes roll-ups from the daily rows so trends never recompute history. EndpointScoreDaily carries customerId and tenantId with a (customerId, day) index, but nothing aggregates it yet."
+    },
+    {
+      "id": "sec.score-health-permissions",
+      "area": "security",
+      "title": "Backup verdicts and open alerts as Endpoint Health inputs, within their permissions",
+      "docs": "docs/security-scores.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.122: the design lists backup verdicts as a health input, but they are readable only with backups:view and alerts only with monitoring:alerts, while the score is shown to anyone with computers:view. Left out rather than leaked; needs a per-reader score or a rule for what the aggregate may reveal."
+    },
+    {
+      "id": "sec.score-history-retention",
+      "area": "security",
+      "title": "Retention for daily score history",
+      "docs": "docs/security-scores.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.122: EndpointScoreDaily grows by one row per device per day and nothing prunes it (the retention sweep does not name it; 0114 lets nothing but today be written, which a prune by DELETE does not touch). Decide a window with sec.finding-history-retention."
+    },
+    {
+      "id": "sec.security-view-capability",
+      "area": "security",
+      "title": "The security:view capability for the Security & Compliance Center",
+      "docs": "docs/security-center-design.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.122: design §3.11 names security:view; the findings and score routes use computers:view until the Center pages arrive, and the device Security tab shows to anyone who can see the device."
     },
     {
       "id": "sec.vulnerabilities",
@@ -1662,10 +1716,13 @@
       "area": "console",
       "title": "Security & Compliance Center pages and the device Security tab",
       "docs": "docs/security-center-design.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "partial",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Phase S2: customer, site, device and finding drill-down under /security/compliance; /security stays the portal posture page."
+      "note": "Phase S2. 0.122 built the device Security tab group after Health: both scores with band, coverage, freshness and confidence in words, the findings by category with stale marking, and a 90-day trend on the hand-drawn history chart (gaps as gaps). e2e-ui.mjs opens it with axe; that run was not made locally for 0.122. Not built: the Center pages under /security/compliance (organisation, customer, site and device drill-down, summary rows, lists) and the security:view capability (sec.security-view-capability).",
+      "tests": [
+        "apps/web/scripts/e2e-ui.mjs"
+      ]
     },
     {
       "id": "sec.reports",

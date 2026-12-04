@@ -4,8 +4,9 @@ From 0.120 Rem0te keeps, for every Windows computer, a judgement of each of abou
 User Account Control on, is SMB 1.0 off, is the Windows volume encrypted, does Remote Desktop require Network Level
 Authentication. Each is **pass**, **fail**, **unknown** or **not applicable**, with the evidence it was judged on
 and when the computer read it. This is phase S1 of the Security & Compliance Center
-([design](https://github.com/agit8or1/rem0te/blob/main/docs/security-center-design.md)); scores, baselines,
-exceptions and reports come later.
+([design](https://github.com/agit8or1/rem0te/blob/main/docs/security-center-design.md)). From 0.122 the findings
+feed the device's **Security Posture Score** ([Security and health scores](security-scores.md)), shown with them on the
+device's Security tab; baselines, exceptions and reports come later.
 
 Nothing here changes a computer. The evidence comes from read-only checks the agent already runs
 ([Diagnostics](diagnostics.md)), and a finding is the server's reading of what came back.
@@ -84,6 +85,12 @@ status (stale already turned into unknown), the stored evidence, the fingerprint
 freshness and the last fifty status changes. It needs *View computers* and sees only computers you can see; any
 other computer is a 404, exactly as for its diagnostics. There is no write route. To assess now, run the security
 checks from the Diagnostics tab.
+
+## Scores
+
+The posture score is built from these findings and never from anything else. Unknown and stale findings count
+neither as passing nor as failing, below 50% coverage there is no score, and a failed critical control caps it at 49.
+The rules are in [Security and health scores](security-scores.md).
 
 ## Who can turn it off
 

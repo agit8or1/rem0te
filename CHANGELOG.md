@@ -5,6 +5,110 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.122.0] — 2026-12-04 · *Gauge*
+
+Phase S2a of the Security & Compliance Center (`docs/security-center-design.md`
+§3.4 and §3.12): every device gets a **Security Posture Score** and an
+**Endpoint Health Score** (*Device health* in the console), each 0–100 with
+its band, coverage, freshness and confidence, a daily history, and a
+**Security** tab on the device page. Display only: nothing alerts, enforces
+or sends anything on a score, and nothing changes on any device. No agent
+change. New page: `docs/security-scores.md`.
+
+### Added
+
+- **`security-center/scores.ts`**, pure: one type-only import of
+  `./controls`, no clock (every time is epoch ms passed in), no
+  environment, no database. §115 checks it.
+  - **Posture.** A category's score is passed severity weight ÷ decided
+    severity weight (critical 10, high 6, medium 3, low 1). The overall is
+    the weighted mean over the categories that decided anything,
+    re-normalised. Default category weights sum to 100
+    (`CATEGORY_WEIGHTS`): protection 18, identity 15, patching 15, network
+    12, encryption 12, hardening 10, logging, application and configuration
+    6 each. The directive names no numbers; these are Rem0te's.
+  - **Unknown, stale, excepted and unsupported never pass, and never
+    fail.** `scoredStatus` reads staleness from the control's freshness
+    limit (four days), and an exception before the stored status. Only
+    `pass` adds passed weight. Such controls only lower coverage. A Mac or
+    Linux device's controls are all `unsupported`, so it has no posture
+    score rather than a failing one.
+  - **A failed critical control caps the score at 49**
+    (`CRITICAL_CAP`; the four `critical: true` controls in `controls.ts`).
+    A stale or excepted one does not cap it.
+  - **Health** from facts the server already stores. The inputs and their
+    weights: reporting (25, against `HEARTBEAT_STALE_MS`), system disk free
+    (20), the last day's mean processor and memory (15), agent version
+    against the served version (15), the services monitors watch (10,
+    Windows), Windows Update's restart flag (10, Windows), and the newest
+    *Unexpected shutdowns* check (5, Windows). Each has a freshness limit.
+    An absent or stale input lowers coverage, never the score.
+  - **No score below 50% coverage**, for either score: `score: null`,
+    "Not enough evidence". Confidence is high (≥ 80% and nothing older than
+    two days), medium (≥ 65% and four days) or low, with the reason in
+    words. Bands are Excellent 90–100, Good 80–89, Needs Attention 70–79,
+    Poor 50–69 and Critical 0–49.
+- **`EndpointScoreDaily`** (migration 0114): one row per device per UTC
+  day, with both scores, bands, coverage, confidence, the business, the
+  tenant and the scores version.
+  - CHECKs hold the ranges and the band against the score. No number may
+    sit under 50% coverage, and a row with no number has low confidence.
+  - The 0113 same-business trigger keeps a row in its device's business,
+    and a moved device leaves its rows behind (as its findings).
+  - A trigger refuses any row but today's (UTC), so history is never
+    rewritten, even by hand.
+- **The score sweep** (`SecurityScoresService`, the only writer): every
+  10 minutes it upserts today's row for up to 200 assigned, active devices
+  whose row is missing or six hours old. It writes nothing for a device in
+  the pool, audits nothing and logs no score. `SCORE_SWEEP=off` is exact.
+  It is exported by `run-e2e.sh` (and passed to the scratch-API suites), set
+  by `e2e-ui.mjs`, and in §84's `OFF_SWITCHES` (Admin → Security flags it).
+  `SCORE_SWEEP_SECONDS` sets the interval (60–3600; 5 under
+  `NODE_ENV=test`).
+- **`GET /endpoints/:id/security-score`**: the live scores from the stored
+  findings and health facts, the posture categories and counts, the health
+  inputs with their words, and the last 90 daily rows. It is
+  `computers:view`, scoped exactly as `security-findings`
+  (`assertEndpointInScope`, then `endpointVisibilityWhere`). There is no
+  write route. `security:view` comes with the Center pages.
+- **The device's Security tab**, a group after Health. It shows:
+  - both scores, each with its band and confidence as `StatusBadge`s with
+    words, coverage, the oldest evidence and both reasons;
+  - the health inputs, each counted or not and why;
+  - a 90-day trend of each on the existing hand-drawn history chart. A day
+    with no row is a gap, and a day with no number breaks the line;
+  - the findings by category, with status, severity, evidence, when each
+    was checked, and stale marking.
+
+  `HistoryChart` takes an optional `unit` and `gapNote`; Performance is
+  unchanged.
+- `unit-security-scores.mjs` (CI, 93 checks) and `e2e-security-scores.mjs`
+  (ports 4161–4162, in `run-e2e.sh`). `e2e-ui.mjs` expects the Security tab
+  among the Windows tabs and checks both bands render, with its axe check.
+  The technician workspaces order the new group, and `unit-nav-model.mjs`
+  now expects eight groups.
+- §115 of `check-security-invariants.mjs`, and its paragraph in `CLAUDE.md`.
+  Eight mutations (an excepted pass counted, the cap at 59, the 50% rule at
+  30%, a clock in `scores.ts`, a non-failure counted as passing, an inexact
+  switch, the visibility check dropped, a write route) each fail it.
+- `docs/security-scores.md` (in the in-app docs), linked from
+  `docs/security-findings.md` and `docs/README.md`; `docs/API-REFERENCE.md`
+  regenerated.
+
+### Not measured yet (and why)
+
+- **Backup verdicts and open alerts are not health inputs**, although the
+  design lists backups. They are readable only with `backups:view` and
+  `monitoring:alerts`, while the score is shown to anyone who can see the
+  device, so a score built from them would leak them
+  (`sec.score-health-permissions`).
+- **SMART, battery and thermal data** have no collector.
+- **Unexpected shutdowns** count only when someone ran the check in the
+  last week; it is not scheduled.
+- **Nothing prunes the daily rows** (`sec.score-history-retention`).
+
+Roadmap: `sec.scores` (moved: not started → substantially built, automated tests), `ux.security-center` (moved: not started → partly built, automated tests), `sec.score-weights` (new, planned), `sec.score-rollups` (new, planned), `sec.score-health-permissions` (new, planned), `sec.score-history-retention` (new, planned), `sec.security-view-capability` (new, planned)
+
 ## [0.121.0] — 2026-12-03 · *Tally*
 
 Groundwork for the Security Center's PSA API (phase S5,

@@ -1030,7 +1030,9 @@ model Endpoint {
   diagnosticRuns    DiagnosticRun[]
   securityFindings  EndpointSecurityFinding[]
   securityFindingEvents SecurityFindingEvent[]
-  aliases           EndpointAlias[]
+  // 0.122: one row of both scores per UTC day (sec.scores, §115).
+  scoreDaily        EndpointScoreDaily[]
+  aliases          EndpointAlias[]
   tags              EndpointTag[]
   noteRels          Note[]
   supportSessions   SupportSession[]
@@ -5910,4 +5912,30 @@ model SecurityFindingEvent {
 
   @@index([endpointId, at])
   @@index([customerId, at])
+}
+
+// 0.122 (sec.scores, §115): both scores for one computer on one UTC day.
+// Written only by SecurityScoresService's sweep, which upserts today's row
+// and never another day's. A score is null when there was not enough
+// evidence (under 50% coverage); its band is then null too.
+model EndpointScoreDaily {
+  id                String   @id @default(cuid())
+  endpointId        String
+  endpoint          Endpoint @relation(fields: [endpointId], references: [id], onDelete: Cascade)
+  tenantId          String
+  customerId        String
+  day               DateTime @db.Date
+  scoresVersion     Int
+  postureScore      Int?
+  postureBand       String?
+  postureCoverage   Float?   @db.Real
+  postureConfidence String
+  healthScore       Int?
+  healthBand        String?
+  healthCoverage    Float?   @db.Real
+  healthConfidence  String
+  computedAt        DateTime
+
+  @@unique([endpointId, day])
+  @@index([customerId, day])
 }

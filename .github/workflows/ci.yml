@@ -421,6 +421,15 @@ jobs:
       - name: Security findings tests
         run: node apps/api/scripts/unit-security-findings.mjs
 
+      # Security Posture and Endpoint Health scores (0.122, §115): the
+      # weights, unknown / stale / excepted never passing or failing, the
+      # critical cap at 49, no score under 50% coverage, the bands at their
+      # edges, re-normalisation, confidence in words, every health input
+      # present, absent and stale, the sweep's exact switch, and migration
+      # 0114 agreeing with the lists.
+      - name: Security score tests
+        run: node apps/api/scripts/unit-security-scores.mjs
+
       # System inventory snapshots (0.33): the process / service / adapter
       # sanitisers, row and byte bounds, and the build-time guard on the
       # heartbeat's snapshot block (each refusal proven by mutation) — and,

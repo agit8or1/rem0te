@@ -154,6 +154,9 @@ page and search across all of it (press <kbd>/</kbd>).
 - **[security-findings.md](security-findings.md)** — security findings (0.120): daily read-only checks on every
   Windows computer, judged per control into pass, fail, unknown or not applicable, with freshness, coverage and
   history; unknown and stale are never pass.
+- **[security-scores.md](security-scores.md)** — security and health scores (0.122): the Security Posture and
+  Endpoint Health scores per device, 0–100 with bands, coverage, freshness and confidence; no number below 50%
+  coverage, a failed critical control caps posture at 49, and a daily history.
 - **[incident-recovery.md](incident-recovery.md)** — the runbook: a compromised account, portal or database; key
   rotation; restoring from backup and checking the audit chain against the export.
 - **[technician-access.md](technician-access.md)** — technician presets (L1/L2/L3),

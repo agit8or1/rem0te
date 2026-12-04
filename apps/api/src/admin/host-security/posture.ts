@@ -116,6 +116,7 @@ export const OFF_SWITCHES: ReadonlyArray<{ name: string; severity: Severity; cos
   { name: 'MONITOR_SWEEP', severity: 'high', cost: 'Alerts are not raised, resolved, notified or ticketed, and quality rules do not expire.' },
   { name: 'SNAPSHOT_SWEEP', severity: 'medium', cost: 'Automatic Processes, Services and Network snapshots stop.' },
   { name: 'SECURITY_SWEEP', severity: 'medium', cost: 'The daily security checks stop, so every security finding goes stale and reads as unknown (Run on the Diagnostics tab still works).' },
+  { name: 'SCORE_SWEEP', severity: 'low', cost: 'Daily security and health score rows are not written, so the device\'s score trend has gaps (the live scores still work).' },
   { name: 'RETENTION_SWEEP', severity: 'medium', cost: 'Old command, diagnostic and history rows are never pruned.' },
   { name: 'CHAT_RETENTION_SWEEP', severity: 'medium', cost: 'Finished chats and their files are never pruned.' },
   { name: 'SCRIPT_OUTPUT_SWEEP', severity: 'medium', cost: 'Script output is kept past its 90 days.' },

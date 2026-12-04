@@ -219,7 +219,7 @@ for (const mode of ['standard', 'advanced']) {
   check('workspaces: "all" is first and is every page (the default)', W.WORKSPACES[0].id === 'all' && W.WORKSPACES[0].pages === null && W.WORKSPACES[0].deviceGroups === null);
   const dm = readFileSync(join(WEB, 'components', 'endpoints', 'workspace', 'device-model.ts'), 'utf8');
   const groupIds = [...((dm.match(/export const TAB_GROUPS[\s\S]*?\n\];/) ?? [''])[0]).matchAll(/\{ id: '([a-z]+)'/g)].map((m) => m[1]);
-  check('workspaces: the device page has seven tab groups to order', groupIds.length === 7, groupIds.join(','));
+  check('workspaces: the device page has eight tab groups to order (0.122 added Security)', groupIds.length === 8, groupIds.join(','));
   let prev = null;
   for (const w of W.WORKSPACES.slice(1)) {
     for (const h of w.pages) check(`workspace ${w.id}: ${h} is a menu page`, allHrefs.has(h));

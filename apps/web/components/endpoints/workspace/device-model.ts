@@ -10,12 +10,13 @@ import type { AlertRow } from '@/components/monitoring/alerts';
 import { connectivityFrom, connectivityHint, connectivityLabel, HEARTBEAT_STALE_MS } from '@/lib/connectivity';
 
 export type WorkspaceTab =
-  | 'overview' | 'performance' | 'monitoring' | 'software' | 'processes' | 'services' | 'network' | 'patches' | 'events' | 'diagnostics' | 'actions' | 'terminal' | 'files' | 'chat' | 'history';
+  | 'overview' | 'performance' | 'monitoring' | 'security' | 'software' | 'processes' | 'services' | 'network' | 'patches' | 'events' | 'diagnostics' | 'actions' | 'terminal' | 'files' | 'chat' | 'history';
 
 export const TAB_LABEL: Record<WorkspaceTab, string> = {
   overview: 'Overview',
   performance: 'Performance',
   monitoring: 'Monitoring',
+  security: 'Security',
   software: 'Software',
   processes: 'Processes',
   services: 'Services',
@@ -36,10 +37,12 @@ export const TAB_LABEL: Record<WorkspaceTab, string> = {
  * group and the second holds its tabs. Every tab keeps its id, its `?tab=`
  * and its `tab-<id>` test id; a group button carries its tabs in `data-tabs`.
  */
-export type TabGroup = 'overview' | 'health' | 'software' | 'system' | 'tools' | 'remote' | 'history';
+export type TabGroup = 'overview' | 'health' | 'security' | 'software' | 'system' | 'tools' | 'remote' | 'history';
 export const TAB_GROUPS: { id: TabGroup; label: string; tabs: WorkspaceTab[] }[] = [
   { id: 'overview', label: 'Overview', tabs: ['overview', 'performance'] },
   { id: 'health', label: 'Health', tabs: ['monitoring', 'events'] },
+  // 0.122 (sec.scores): the Security & Compliance Center's device group, after Health (design §3.12).
+  { id: 'security', label: 'Security', tabs: ['security'] },
   { id: 'software', label: 'Software & updates', tabs: ['software', 'patches'] },
   { id: 'system', label: 'System', tabs: ['processes', 'services', 'network'] },
   { id: 'tools', label: 'Tools', tabs: ['diagnostics', 'actions'] },

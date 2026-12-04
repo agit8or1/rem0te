@@ -261,6 +261,9 @@ export const endpointsApi = {
   // Metric history (0.33): CPU, memory and disk over 24h | 7d | 30d | 90d.
   // Gaps come back as intervals; nothing is interpolated.
   metrics: (id: string, range: string) => api.get(`/endpoints/${id}/metrics`, { params: { range } }),
+  // Security (0.120 findings, 0.122 scores): read-only; the scores are computed live, with 90 daily rows.
+  securityFindings: (id: string) => api.get(`/endpoints/${id}/security-findings`),
+  securityScore: (id: string) => api.get(`/endpoints/${id}/security-score`),
   // Chat (0.34): the person at the computer, through the signed Windows agent.
   chat: (id: string) => api.get(`/endpoints/${id}/chat`),
   chatTranscript: (id: string, cid: string) => api.get(`/endpoints/${id}/chat/conversations/${cid}`),
