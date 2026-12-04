@@ -19,6 +19,7 @@ run on real Windows either ([Security findings](security-findings.md)).
   **unsupported** never counts as passing, and never as failing. It only lowers **coverage**. An excepted control
   is a failing one someone accepted the risk of until a date ([security exceptions](security-exceptions.md), 0.124);
   the score and its daily row count excepted controls apart.
+- [Vulnerabilities](vulnerabilities.md) (0.125) are not part of either score.
 - A health fact the server does not have, or has only an old copy of, is left out. It lowers coverage, never the
   score.
 - **Below 50% coverage there is no score.** The console says *Not enough evidence*, not a low number.

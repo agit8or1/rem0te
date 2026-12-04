@@ -445,6 +445,15 @@ jobs:
       - name: Security exception tests
         run: node apps/api/scripts/unit-security-exceptions.mjs
 
+      # Vulnerability exposure (0.125, §118): exposed only from a fresh scan
+      # of a current agent, Unknown never counted as none reported, a stale
+      # scan's CVEs only unconfirmed, the ranking (KEV, EPSS, CVSS, then
+      # computers), strict KEV and EPSS parsing (bad rows dropped and
+      # counted), EPSS batches, feed state, the module's purity, the CVE
+      # pattern agreeing with patching, and migration 0116's lists.
+      - name: Vulnerability tests
+        run: node apps/api/scripts/unit-vulnerabilities.mjs
+
       # System inventory snapshots (0.33): the process / service / adapter
       # sanitisers, row and byte bounds, and the build-time guard on the
       # heartbeat's snapshot block (each refusal proven by mutation) — and,

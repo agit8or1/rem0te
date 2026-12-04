@@ -19,7 +19,7 @@ export const KINDS = ['actions', 'remote', 'updates', 'integration', 'notificati
 export type Kind = (typeof KINDS)[number];
 
 export const KIND_LABEL: Record<Kind, string> = {
-  actions: 'approved actions, patch rings and mobile lost-device commands', remote: 'remote connections and chat', updates: 'agent and RustDesk updates', integration: 'integrations (ClientSt0r jobs, warranty lookups, mobile device sync and backup pulls)',
+  actions: 'approved actions, patch rings and mobile lost-device commands', remote: 'remote connections and chat', updates: 'agent and RustDesk updates', integration: 'integrations (ClientSt0r jobs, warranty lookups, mobile device sync, backup pulls and vulnerability feeds)',
   notifications: 'outbound emails',
 };
 

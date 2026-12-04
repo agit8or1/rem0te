@@ -28,6 +28,13 @@ visibility rule itself.
 The device's own **Security** tab keeps *View devices* in 0.123, as in 0.122. Moving it under `security:view` would
 take something away from people who have it today, so it is a separate decision (roadmap `sec.security-device-routes`).
 
+## Vulnerabilities
+
+From 0.125 **Security → Vulnerabilities** (and the *Vulnerabilities* button on this page) lists the CVEs that
+updates Windows Update still offers your computers name, ranked, with each computer's exposure: *Exposed*, *None
+reported*, *Unknown* (with its reason, never counted as not exposed) or *Not assessed*. The CISA KEV and FIRST EPSS
+feeds rank it when a Platform Admin has switched them on; they are off by default. See [vulnerabilities](vulnerabilities.md).
+
 ## Exceptions
 
 From 0.124 a failing finding can carry an [exception](security-exceptions.md). The findings list keeps its real status

@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.124.0",
+  "version": "0.125.0",
   "asOf": "2026-12-04",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 109,
-    "development": 82,
-    "testing": 62,
-    "readiness": 39
+    "items": 114,
+    "development": 79,
+    "testing": 60,
+    "readiness": 37
   },
-  "tracked": 123,
+  "tracked": 128,
   "futureItems": 14,
-  "grades": 123,
+  "grades": 128,
   "levels": {
     "implementation": {
       "complete": 97,
-      "substantial": 9,
+      "substantial": 10,
       "partial": 0,
       "early": 2,
-      "not_started": 15
+      "not_started": 19
     },
     "testing": {
       "validated": 51,
-      "automated": 54,
-      "none": 18
+      "automated": 55,
+      "none": 22
     },
     "readiness": {
       "production": 44,
       "lab": 7,
-      "none": 72
+      "none": 77
     }
   },
   "builtUntested": [
@@ -86,6 +86,7 @@
     "sec.scores",
     "sec.score-rollups",
     "sec.security-view-capability",
+    "sec.vulnerabilities",
     "in.enrollment-token-list",
     "ux.security-center"
   ],
@@ -111,6 +112,11 @@
     "sec.security-device-routes",
     "sec.rollup-tenant-level",
     "sec.vulnerabilities",
+    "sec.vuln-cvss",
+    "sec.vuln-msrc-builds",
+    "sec.vuln-exceptions",
+    "sec.vuln-third-party",
+    "sec.vuln-score",
     "sec.policy-engine",
     "in.security-api",
     "cs.security",
@@ -301,10 +307,10 @@
     {
       "id": "security",
       "title": "Security",
-      "items": 26,
-      "development": 47,
-      "testing": 34,
-      "readiness": 19
+      "items": 31,
+      "development": 41,
+      "testing": 30,
+      "readiness": 16
     },
     {
       "id": "integrations",
@@ -1200,6 +1206,46 @@
     },
     {
       "id": "sec.vulnerabilities",
+      "area": "security",
+      "scope": "current",
+      "development": 75,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.vuln-cvss",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sec.vuln-msrc-builds",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sec.vuln-exceptions",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sec.vuln-third-party",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sec.vuln-score",
       "area": "security",
       "scope": "current",
       "development": 0,

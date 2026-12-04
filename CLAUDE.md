@@ -3000,6 +3000,58 @@ reserved, `SCORE_SWEEP` on, in `run-e2e.sh`). Unit:
 `unit-security-exceptions.mjs` (in CI); browser: `e2e-ui.mjs`
 (`securityExceptionsUi`). **No exception has been used on a real fleet.**
 
+§118 (0.125) is vulnerability exposure (`docs/vulnerabilities.md`, roadmap
+`sec.vulnerabilities`): the CVE ids Windows Update attaches to the updates it
+still offers a computer, ranked by the CISA KEV catalogue and FIRST EPSS when
+a feed is on. **The feeds are off until a Platform Admin switches one on**
+(owner decision D2), and **Unknown is never "not exposed"**.
+
+- **Pure.** `security-center/vulnerabilities.ts` imports nothing and reads no
+  clock or environment (`vulnFeedSweepEnabled` is handed `env`). Its
+  `CVE_RE` is `patching/references.ts`'s and its 36-hour stale window is
+  `patching/summary.ts`'s. `deviceExposure` decides, in order: not Windows
+  (*Not assessed*), no agent version, an agent before 0.118 (CVE ids were
+  added then), no scan, a stale scan (all *Unknown*, with the reason), then
+  *Exposed* or *None reported*. Only an exposed or a stale scan's CVEs are
+  carried; a stale scan's are *unconfirmed*, never exposed. Ranking is KEV,
+  EPSS, CVSS (reserved, always null), computers exposed, unconfirmed.
+- **One client.** The two hosts (`www.cisa.gov`, `api.first.org`) appear only
+  in `feeds/client.ts`, as fixed constants. It makes one `safeGet`, bounded
+  (30 s, 8 MB for KEV, 256 KB for EPSS), and nothing else in
+  `security-center/` goes outbound. The stand-in is `VULN_FEED_TEST_BASE_URL`,
+  read once through `testLoopbackAllowed`. EPSS is sent only batches of at
+  most 35 ids that passed `CVE_RE`: CVE ids, never a computer, customer or
+  count. KEV is one fixed download. Every row is parsed strictly; a bad row
+  is dropped and counted, never repaired.
+- **Switching.** 0116 makes both `VulnFeedSetting` rows off and refuses
+  deleting one. Only `VulnFeedService.setEnabled` writes `enabled`, Platform
+  Admin only: on calls `assertFresh` naming `security.feeds` (§62, default
+  `off`) before the conditional write; off never asks. Both are audited
+  (`VULN_FEED_CHANGED`, the feed, before and after) in the same transaction.
+  An off feed's stored rows are never read.
+- **The sweep** (`VULN_FEED_SWEEP`; `=off` is exact, exported by
+  `run-e2e.sh`, set by `e2e-ui.mjs`, in §84's `OFF_SWITCHES`) is the only
+  fetcher. It fetches only a feed that is on and due (once a day, an hour
+  after a failure) and checks the global `integration` pause first (it
+  records `PAUSED` and asks nothing). Feed data older than three days is
+  shown as stale with its age.
+- **Reads.** Every route under `security/compliance/vulnerabilities` is a GET
+  under `security:view` whose service method starts in the Center's
+  `scope()` (§116). The device route keeps `computers:view` and the findings
+  route's scope. The settings routes are `PlatformAdminGuard`. Both exports
+  are audited with `logOrFail` (`REPORT_EXPORTED`: the report, the format,
+  the closed filters and the row count, never a name or a CVE) before they
+  leave.
+- **Not in 0.125:** scores are unchanged, there are no vulnerability
+  exceptions, no NVD or CVSS, no MSRC build matching and no third-party
+  application CVEs (each a roadmap item).
+
+Behavioural proof: `e2e-vulnerabilities.mjs` (port 4191, a loopback KEV and
+EPSS stand-in on 4192, 4193–4194 reserved, `VULN_FEED_SWEEP` on every 2 s,
+in `run-e2e.sh`). Unit: `unit-vulnerabilities.mjs` (in CI); browser:
+`e2e-ui.mjs` (`vulnerabilitiesUi`).
+**No real feed has been called from this server.** Never point a test at one.
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
 
 ## Docs

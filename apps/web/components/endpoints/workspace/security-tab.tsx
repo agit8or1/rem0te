@@ -10,6 +10,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { StatusBadge, type Tone } from '@/components/common/status-badge';
 import { HistoryChart, type HistoryGap, type HistorySeries } from '@/components/common/history-chart';
 import { ago } from './device-model';
+import { DeviceVulnerabilitiesCard } from './vulnerabilities-card';
 
 /**
  * Security (0.122, sec.scores; docs/security-scores.md): the device's Security
@@ -25,6 +26,9 @@ import { ago } from './device-model';
  * its real status and shows "Excepted until …" beside it, never Pass. Accept
  * risk… is drawn only when the server says this person may (canConfigure)
  * and the control is exceptable; the server checks both again.
+ *
+ * 0.125 (sec.vulnerabilities): a Vulnerabilities card, the CVEs this device's
+ * pending updates name (vulnerabilities-card.tsx).
  */
 
 type Band = 'excellent' | 'good' | 'needs_attention' | 'poor' | 'critical';
@@ -245,6 +249,7 @@ export function DeviceSecurityTab({ endpointId, deviceName, groups }: { endpoint
           )}
         </CardContent>
       </Card>
+      <DeviceVulnerabilitiesCard endpointId={endpointId} />
       <AcceptRiskDialog finding={accepting} groups={groups} canWiden={!!findings.data?.canWiden} onClose={() => setAccepting(null)}
         onDone={() => {
           setAccepting(null);

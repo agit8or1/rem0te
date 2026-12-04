@@ -115,6 +115,10 @@ export TERMINAL_SWEEP=off
 # 0.80: the MDM sync reads every enabled MDM connector in the database (only
 # the loopback stand-in exists). e2e-mdm turns it on, fast, for its own API.
 export MDM_SWEEP=off
+# 0.125: the vulnerability feed sweep fetches the CISA KEV and FIRST EPSS
+# feeds a Platform Admin switched on (none is on in a fresh database).
+# e2e-vulnerabilities turns it on, fast, against its loopback stand-in.
+export VULN_FEED_SWEEP=off
 export ENCRYPTION_KEY="${ENCRYPTION_KEY:-$(openssl rand -hex 32)}"
 export SEED_ADMIN_EMAIL="${SEED_ADMIN_EMAIL:-e2e-admin@example.com}"
 export SEED_ADMIN_PASSWORD="${SEED_ADMIN_PASSWORD:-$(openssl rand -base64 18)}"
@@ -145,7 +149,7 @@ run() { # name, command...
 }
 
 echo "── self-starting suites"
-for t in credentials security-features presets monitoring integration dashboard diagnostics-catalog diagnostics-palette system-inventory device-list endpoint-visibility device-views dynamic-groups add-device auto-updates group-policies reports script-library linux-agent macos-agent enrol-stepup search metric-history retention presence-cache ai-timeline ai-psa email chat tray chat-attachments polish auto-snapshots agent-health agent-auto-update dual-agent software-browse confirm-policy sso-identity alert-tickets alert-quality alert-quality-rules warranty warranty-vendors backups backup-setup adoption msa-grants msa-readiness msa-managed msa-sessions host-security mdm mdm-setup mdm-android nav-prefs onboarding patch-references security-findings security-scores security-center security-exceptions public-api-limits; do run "$t" node "scripts/e2e-$t.mjs"; done
+for t in credentials security-features presets monitoring integration dashboard diagnostics-catalog diagnostics-palette system-inventory device-list endpoint-visibility device-views dynamic-groups add-device auto-updates group-policies reports script-library linux-agent macos-agent enrol-stepup search metric-history retention presence-cache ai-timeline ai-psa email chat tray chat-attachments polish auto-snapshots agent-health agent-auto-update dual-agent software-browse confirm-policy sso-identity alert-tickets alert-quality alert-quality-rules warranty warranty-vendors backups backup-setup adoption msa-grants msa-readiness msa-managed msa-sessions host-security mdm mdm-setup mdm-android nav-prefs onboarding patch-references security-findings security-scores security-center security-exceptions vulnerabilities public-api-limits; do run "$t" node "scripts/e2e-$t.mjs"; done
 for t in blackouts containment approved-action staged-patching maintenance-actions patch-policies patch-assignment software-deploy software-catalog signed-updates ticket-workflow agent-upgrade auto-migration service-process task-progress restart-windows action-retry; do
   if [[ -n "${RELEASE_BIN:-}" && -n "${ACTION_SIM:-}" ]]; then run "$t" node "scripts/e2e-$t.mjs"
   else printf '%-22s SKIPPED (RELEASE_BIN / ACTION_SIM not set)\n' "$t"; skipped+=("$t"); fi
@@ -195,7 +199,7 @@ for t in smoke full business-access offboarding public-api public-address rollou
   # offboarding failed "fetch failed" this way on a re-run).
   : > "$OUT/api-$t.log"
   env PORT=$PORT HBBS_PRESENCE_HOST=127.0.0.2 OIDC_ALLOW_INSECURE_LOOPBACK=true PUBLIC_API_URL="http://scratch.example.com:$PORT" \
-    JWT_SECRET="$(openssl rand -hex 32)" LAUNCHER_TOKEN_SECRET="$(openssl rand -hex 32)" MONITOR_SWEEP=off CLIENT_UPDATE_SWEEP=off PATCH_POLICY_SWEEP=off METRIC_SWEEP=off RETENTION_SWEEP=off REPORT_SCHEDULE_SWEEP=off CHAT_RETENTION_SWEEP=off TRAY_SWEEP=off SCRIPT_OUTPUT_SWEEP=off AUTO_MIGRATION_SWEEP=off WINGET_INDEX_SWEEP=off WARRANTY_SWEEP=off AUTOMATION_SWEEP=off RESTART_WINDOW_SWEEP=off ACTION_RETRY_SWEEP=off SSO_SESSION_SWEEP=off BACKUP_SYNC_SWEEP=off SECURITY_SWEEP=off SCORE_SWEEP=off TERMINAL_SWEEP=off MDM_SWEEP=off \
+    JWT_SECRET="$(openssl rand -hex 32)" LAUNCHER_TOKEN_SECRET="$(openssl rand -hex 32)" MONITOR_SWEEP=off CLIENT_UPDATE_SWEEP=off PATCH_POLICY_SWEEP=off METRIC_SWEEP=off RETENTION_SWEEP=off REPORT_SCHEDULE_SWEEP=off CHAT_RETENTION_SWEEP=off TRAY_SWEEP=off SCRIPT_OUTPUT_SWEEP=off AUTO_MIGRATION_SWEEP=off WINGET_INDEX_SWEEP=off WARRANTY_SWEEP=off AUTOMATION_SWEEP=off RESTART_WINDOW_SWEEP=off ACTION_RETRY_SWEEP=off SSO_SESSION_SWEEP=off BACKUP_SYNC_SWEEP=off SECURITY_SWEEP=off SCORE_SWEEP=off VULN_FEED_SWEEP=off TERMINAL_SWEEP=off MDM_SWEEP=off \
     VERSION_FILE="$ROOT/version.json" node dist/main.js > "$OUT/api-$t.log" 2>&1 &
   pid=$!
   for _ in $(seq 1 180); do grep -q "listening on" "$OUT/api-$t.log" 2>/dev/null && break; sleep 1; done

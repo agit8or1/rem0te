@@ -489,6 +489,8 @@ enum ActivityAction {
   // 0.124 security finding exceptions (§117): granted, or ended (revoked, expired, evidence changed).
   SECURITY_EXCEPTION_GRANTED
   SECURITY_EXCEPTION_ENDED
+  // 0.125 vulnerability feeds (§118): a Platform Admin switched a feed on or off.
+  VULN_FEED_CHANGED
 }
 
 // ─── Tenant ───────────────────────────────────────────────────────────────────
@@ -5976,4 +5978,42 @@ model SecurityException {
 
   @@index([customerId, controlId])
   @@index([endedAt, expiresAt])
+}
+
+// ─── Vulnerability feeds (0.125, sec.vulnerabilities, §118) ───────────────────
+// Exposure is computed on read from EndpointInventory.pendingUpdates[].cves
+// (security-center/vulnerabilities.ts); only the feeds are stored. Owner
+// decision D2: each feed is off until a Platform Admin switches it on. The
+// two rows are made by migration 0116; only VulnFeedService writes them.
+model VulnFeedSetting {
+  feed          String    @id
+  enabled       Boolean   @default(false)
+  updatedById   String?
+  updatedAt     DateTime  @default(now())
+  lastAttemptAt DateTime?
+  lastSuccessAt DateTime?
+  lastResult    String?
+  rows          Int       @default(0)
+  dropped       Int       @default(0)
+  sourceVersion String?
+}
+
+/// The CISA KEV catalogue: four fields per entry. Replaced whole by VulnFeedService.
+model VulnKev {
+  cveId      String   @id
+  dateAdded  DateTime @db.Date
+  dueDate    DateTime @db.Date
+  ransomware Boolean
+  fetchedAt  DateTime
+}
+
+/// FIRST EPSS for the CVEs this server's computers reported. Written only by VulnFeedService.
+model VulnEpss {
+  cveId      String    @id
+  score      Float
+  percentile Float
+  scoreDate  DateTime? @db.Date
+  fetchedAt  DateTime
+
+  @@index([fetchedAt])
 }

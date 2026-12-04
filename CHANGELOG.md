@@ -5,6 +5,111 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.125.0] — 2026-12-04 · *Harbinger*
+
+Vulnerability exposure (`docs/security-center-design.md` §3.9, phase S3a):
+the CVEs that updates Windows Update still offers a computer name, by
+computer, ranked by the CISA Known Exploited Vulnerabilities catalogue and
+FIRST EPSS. Owner decision D2: **both feeds are off until a Platform Admin
+switches one on**, and the page works from Windows Update alone without
+them. **No real feed has been called from this server**, and no real Windows
+Update scan has reported a CVE in testing (the agent has reported them since
+0.118).
+
+### Added
+
+- **What exposed means.** `security-center/vulnerabilities.ts` (pure: no
+  import, no clock) decides each computer's state, in this order: not
+  Windows is *Not assessed*; no agent version, an agent older than 0.118
+  (which reports KB numbers but no CVE ids), no scan, or a scan older than
+  36 hours (the patching summary's window) is *Unknown*, with that reason;
+  otherwise a pending update naming a CVE is *Exposed* and none is *None
+  reported*. Unknown is counted apart everywhere and never as not exposed.
+  A stale scan's CVEs are kept as *unconfirmed*: listed, never counted as
+  exposed. An agent that reports no CVE ids says nothing about any CVE, so
+  its updates are not read for them. Ranking is KEV first, then EPSS, then
+  computers exposed, unconfirmed and the newer id; CVSS is reserved and
+  always empty.
+- **The feeds.** One client, `security-center/feeds/client.ts`, through
+  `common/safe-https.ts` only (one `safeGet`, 30 s, 8 MB for KEV, 256 KB for
+  an EPSS request), to two fixed hosts. KEV is one download of the whole
+  catalogue and sends nothing about this server. EPSS is asked by CVE id,
+  at most 35 to a request and 40 requests a pass, because FIRST's daily CSV
+  is served through a redirect that safe-https refuses (on purpose); that
+  sends FIRST the CVE ids the fleet is missing patches for, which is the
+  reason D2 keeps it off. Every row is parsed strictly (the CVE pattern,
+  real dates, `Known`/`Unknown` ransomware, scores in [0, 1], only ids that
+  were asked) and a bad one is dropped and counted, never repaired. An
+  over-size answer is `RESPONSE_TOO_LARGE` and the rows fetched before are
+  kept.
+- **Switching them.** *Settings → Vulnerability feeds* (Platform Admin):
+  each feed's state, what it sends, the data's age, the last fetch and its
+  result in words, the rows kept and dropped. Switching one on asks to
+  confirm it is you under a new §62 key, `security.feeds` (default `off`);
+  switching it off never asks. Both are one conditional write with its
+  audit row (`VULN_FEED_CHANGED`, the feed, before and after) in the same
+  transaction. An off feed's stored rows are never read.
+- **The sweep** (`VULN_FEED_SWEEP`; `=off` exact, exported by `run-e2e.sh`,
+  set by `e2e-ui.mjs`, in Admin → Security's off switches) fetches a feed
+  that is on once a day, an hour after a failure. Under a global
+  `integration` containment pause it records *skipped* and asks nothing; the
+  containment page and `docs/containment.md` now name the feeds. Data older
+  than three days is shown as stale with its age.
+- **Migration 0116**: `VulnFeedSetting` (two rows, both off, never deleted),
+  `VulnKev` and `VulnEpss` with CHECKs on the CVE pattern and the ranges, and
+  `VULN_FEED_CHANGED`.
+- **Routes.** `GET /security/compliance/vulnerabilities` (the ranked CVE
+  list with counts by state and the feeds' state), `/devices` (computers by
+  exposure), `/cve/:cve` (one CVE's computers, only the caller's) and two
+  exports, each under `security:view` and the Center's scope; another
+  business's id is a 404. Both exports are audited (`REPORT_EXPORTED`: the
+  report, format, filters and rows, never a name or a CVE).
+  `GET /endpoints/:id/security-vulnerabilities` under `computers:view` and
+  the findings route's scope. `GET` and `PUT
+  /security/vulnerability-feeds[/:feed]`, Platform Admin.
+- **Pages.** *Security → Vulnerabilities* (by CVE or by computer, customer,
+  KEV-only and exposure filters, CSV and JSON, a CVE's computers with links
+  to Microsoft and NVD from the 0.118 reference module), a *Vulnerabilities*
+  card on the device's Security tab, and the feed settings. With both feeds
+  off the page says so in one line, with a settings link for a Platform
+  Admin only.
+- **Tests.** `unit-vulnerabilities.mjs` (in CI, 65 checks: every state and
+  reason, unconfirmed never exposed, strict parsing of both feeds, ranking,
+  feed age, purity, the pattern and stale window shared with patching).
+  `e2e-vulnerabilities.mjs` (port 4191, a loopback KEV and EPSS stand-in on
+  4192, 4193–4194 reserved, `VULN_FEED_SWEEP` on every 2 s, in
+  `run-e2e.sh`, 56 checks): nothing fetched while both feeds are off, a 403
+  without `security:view`, 404s across businesses, the step-up asked with
+  `ask` rows and nothing written before it, a global integration pause
+  skipping the fetch, four malformed KEV rows dropped and counted, EPSS
+  asked only well-formed ids in batches of 35 with unasked and out-of-range
+  answers dropped, KEV ranked first, an off feed's rows unused, a 9 MB
+  answer refused with the old catalogue kept, switching off without a
+  step-up, and both exports audited without names. `e2e-ui.mjs`
+  (`vulnerabilitiesUi`) opens the page, the device card and the settings
+  card, with axe, and checks they write nothing.
+- §118 of `check-security-invariants.mjs`, and its paragraph in `CLAUDE.md`.
+  Six mutations each fail it: the step-up moved to switching off, the
+  pause check removed, the stale-scan return removed, a device name in the
+  export's audit meta, an `http://` feed URL, and a Center route on
+  `computers:view`. §116 now lets the vulnerabilities controller name
+  `security:view`; §62 lists the new site key; the safe-https allow-lists
+  (typed-destination client and `safeGet` callers) name the feed client.
+- `docs/vulnerabilities.md` (in the in-app docs), linked from
+  `docs/security-center.md`, `docs/security-scores.md` and
+  `docs/README.md`; `docs/NAVIGATION_MIGRATION.md` lists both pages;
+  `docs/API-REFERENCE.md` regenerated.
+
+### Not built yet
+
+- CVSS from NVD (`sec.vuln-cvss`), matching Windows builds against
+  Microsoft's Security Update Guide (`sec.vuln-msrc-builds`), exceptions on a
+  CVE (`sec.vuln-exceptions`), CVEs for third-party applications
+  (`sec.vuln-third-party`), and vulnerabilities in the posture score
+  (`sec.vuln-score`). Scores are unchanged by this release.
+
+Roadmap: `sec.vulnerabilities` (moved: not started → substantially built, automated tests), `sec.vuln-cvss` (new, planned), `sec.vuln-msrc-builds` (new, planned), `sec.vuln-exceptions` (new, planned), `sec.vuln-third-party` (new, planned), `sec.vuln-score` (new, planned)
+
 ## [0.124.0] — 2026-12-04 · *Proviso*
 
 Security finding exceptions (`docs/security-center-design.md` §3.3 and

@@ -1713,11 +1713,65 @@
       "id": "sec.vulnerabilities",
       "area": "security",
       "title": "Vulnerability management: CVE, CVSS, CISA KEV and EPSS",
-      "docs": "docs/security-center-design.md",
+      "docs": "docs/vulnerabilities.md",
+      "implementation": "substantial",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Built in 0.125: security-center/vulnerabilities.ts (pure: a Windows computer is exposed to a CVE when a fresh scan, under 36 hours, from an agent of 0.118 or later lists a pending update naming it; otherwise Unknown with its reason (no agent version, agent before 0.118, no scan, stale scan), never counted as not exposed; a stale scan's CVEs are unconfirmed; non-Windows is not assessed; ranking KEV, EPSS, computers exposed), the CISA KEV and FIRST EPSS feeds through one safe-https client (feeds/client.ts, fixed hosts, bounded, strict parsing that drops and counts bad rows), off by default (owner decision D2; migration 0116) and switched only by a Platform Admin, on with assertFresh security.feeds, off never asking, both audited (VULN_FEED_CHANGED); a daily sweep (VULN_FEED_SWEEP) that skips under a global integration pause; GET /security/compliance/vulnerabilities (list, devices, cve/:cve, two audited exports) under security:view and the Center's scope; GET /endpoints/:id/security-vulnerabilities under computers:view; the Vulnerabilities page, the device Security tab card and Settings -> Vulnerability feeds. Not built: CVSS / NVD (sec.vuln-cvss), MSRC build matching (sec.vuln-msrc-builds), vulnerability exceptions (sec.vuln-exceptions), third-party application CVEs (sec.vuln-third-party), a vulnerability score (sec.vuln-score). Tested by unit-vulnerabilities.mjs (CI), e2e-vulnerabilities.mjs (run-e2e.sh, a loopback stand-in for both feeds) and e2e-ui.mjs. No real feed has been called and no real Windows scan has reported a CVE, so readiness none.",
+      "tests": [
+        "apps/api/scripts/unit-vulnerabilities.mjs",
+        "apps/api/scripts/e2e-vulnerabilities.mjs"
+      ]
+    },
+    {
+      "id": "sec.vuln-cvss",
+      "area": "security",
+      "title": "CVSS scores for reported CVEs (NVD)",
+      "docs": "docs/vulnerabilities.md",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Phase S3, starting from the CVE ids Windows Update attaches (§112). Owner decision D2 (2026-12-03): feeds off until a Platform Admin enables them."
+      "note": "Found in 0.125: the Vulnerabilities page ranks by KEV and EPSS only; the cvss field is reserved and always null because NVD is not fetched. NVD needs an API key for a usable rate, pages of at most 2,000 CVEs and its own off-by-default setting under D2."
+    },
+    {
+      "id": "sec.vuln-msrc-builds",
+      "area": "security",
+      "title": "Matching Windows builds against the Microsoft Security Update Guide",
+      "docs": "docs/vulnerabilities.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.125: exposure is read only from the CVE ids on updates Windows Update still offers. A computer that Windows Update offers nothing (a paused or managed-elsewhere update service, a superseded cumulative update) is not matched against the build's known CVEs. Needs MSRC's CVRF data per product and build."
+    },
+    {
+      "id": "sec.vuln-exceptions",
+      "area": "security",
+      "title": "Vulnerability exceptions (accepted risk on a CVE)",
+      "docs": "docs/vulnerabilities.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.125: security exceptions (0.124) apply to security controls only; there is no way to record an accepted risk on one CVE for a device, group or customer. Should reuse the exception rules: never shown as not exposed, never on a KEV entry without a second look, expiry."
+    },
+    {
+      "id": "sec.vuln-third-party",
+      "area": "security",
+      "title": "CVEs for third-party applications",
+      "docs": "docs/vulnerabilities.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.125: only Windows Update CVEs are seen. Installed software (0.119 inventory, winget) is not matched against CPE or vendor advisories, so a vulnerable browser or runtime is invisible on the page."
+    },
+    {
+      "id": "sec.vuln-score",
+      "area": "security",
+      "title": "Vulnerability exposure in the security posture score",
+      "docs": "docs/security-scores.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.125: scores are unchanged by vulnerabilities. A KEV exposure on a device moves nothing in its posture score or the Center roll-ups; adding it needs a scoring revision with Unknown kept out of the number, as the controls are."
     },
     {
       "id": "sec.policy-engine",

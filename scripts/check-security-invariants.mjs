@@ -2306,10 +2306,11 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   // 0.81: and the backup drivers (backups/drivers/), held to the same rule by § 91.
   // 0.84: and common/safe-h2.ts (its URL check and error type), mdm/apple/apns.ts (the error type, §93) and
   //       mdm/apple/apple-enrollment.service.ts (testLoopbackAllowed for the test API's base), none of which calls safeGet/safePost.
+  // 0.125: and the vulnerability feed client (security-center/feeds/client.ts), held to the same rule by § 118.
   const H2_OK = ['apps/api/src/common/safe-h2.ts', 'apps/api/src/mdm/apple/apns.ts', 'apps/api/src/mdm/apple/apple-enrollment.service.ts'];
-  const outside = files.filter((f) => /from '[./]*common\/safe-https'|from '\.\/safe-https'/.test(read(f))).filter((f) => !f.startsWith('apps/api/src/ai/') && f !== 'apps/api/src/psa/connectors/webhook.ts' && f !== 'apps/api/src/warranty/client.ts' && !f.startsWith('apps/api/src/mdm/drivers/') && !f.startsWith('apps/api/src/backups/drivers/')
+  const outside = files.filter((f) => /from '[./]*common\/safe-https'|from '\.\/safe-https'/.test(read(f))).filter((f) => !f.startsWith('apps/api/src/ai/') && f !== 'apps/api/src/psa/connectors/webhook.ts' && f !== 'apps/api/src/warranty/client.ts' && !f.startsWith('apps/api/src/mdm/drivers/') && !f.startsWith('apps/api/src/backups/drivers/') && f !== 'apps/api/src/security-center/feeds/client.ts'
     && !(H2_OK.includes(f) && !/\bsafe(Get|Post|Request)\(/.test(read(f))));
-  check('AI/PSA/warranty/MDM/backups: only ai/, the PSA webhook connector, the warranty client, MDM drivers and the backup drivers use the typed-destination client', outside.length === 0, outside.join(', '));
+  check('AI/PSA/warranty/MDM/backups/feeds: only ai/, the PSA webhook connector, the warranty client, MDM drivers, the backup drivers and the vulnerability feed client use the typed-destination client', outside.length === 0, outside.join(', '));
   const sh = read('apps/api/src/common/safe-https.ts');
   const post = sh.slice(sh.indexOf('export async function safePost('));
   check('safe-https: the URL is checked, resolved, every address judged with no local allowance, and the checked address is what is connected to',
@@ -4685,6 +4686,8 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     'msa/msa-cutover-runs.controller.ts': ['msa.cutover'],
     // 0.124 (§117): granting a security finding exception. Ending one never asks.
     'security-center/security-exceptions.service.ts': ['security.exception'],
+    // 0.125 (§118): switching a vulnerability feed on. Switching one off never asks.
+    'security-center/feeds/vuln-feed.service.ts': ['security.feeds'],
   };
   const named = {};
   for (const f of files) {
@@ -5350,8 +5353,9 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   check('warranty: no fetch or raw request in warranty/ — only safeGet / safePost', raw.length === 0, raw.join(', '));
   const callers = files.filter((f) => /\bsafe(Get|Post)\(/.test(read(f)) && !f.endsWith('common/safe-https.ts'));
   // 0.80: an MDM driver (mdm/drivers/, §90) may also GET; in 0.80 only the loopback stand-in does.
-  check('warranty: safeGet is called only by warranty/client.ts (and MDM drivers, §90), with the 20 s bound and the 256 KB cap',
-    files.filter((f) => /\bsafeGet\(/.test(read(f)) && !f.endsWith('common/safe-https.ts')).every((f) => f === 'apps/api/src/warranty/client.ts' || f.startsWith('apps/api/src/mdm/drivers/'))
+  // 0.125: and the vulnerability feed client (security-center/feeds/client.ts, §118).
+  check('warranty: safeGet is called only by warranty/client.ts (and MDM drivers, §90, and the vulnerability feed client, §118), with the 20 s bound and the 256 KB cap',
+    files.filter((f) => /\bsafeGet\(/.test(read(f)) && !f.endsWith('common/safe-https.ts')).every((f) => f === 'apps/api/src/warranty/client.ts' || f.startsWith('apps/api/src/mdm/drivers/') || f === 'apps/api/src/security-center/feeds/client.ts')
       && /export const WARRANTY_TIMEOUT_MS = 20_000;/.test(cl) && /export const WARRANTY_MAX_RESPONSE = 256 \* 1024;/.test(cl)
       && /const OPTS = \{ timeoutMs: WARRANTY_TIMEOUT_MS, maxBytes: WARRANTY_MAX_RESPONSE \};/.test(cl)
       && (cl.match(/\bsafe(Get|Post)\(/g) ?? []).length === 9 && (cl.match(/safe(Get|Post)\([^;]*OPTS\)/g) ?? []).length === 9 && callers.includes('apps/api/src/warranty/client.ts'),
@@ -9912,7 +9916,7 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   check('security:view is a business capability in no default, legacy role or preset, named only where defined and checked',
     /SECURITY_VIEW: 'security:view'/.test(capBody) && !/SECURITY_VIEW|security:view/.test(platBody) && !/SECURITY_VIEW/.test(defBody) && !/SECURITY_VIEW/.test(legacy)
       && !/SECURITY_VIEW|security:view/.test(read(`${SRC}/security-controls/presets.ts`)) && !/security:view/.test(read('apps/api/prisma/seed.ts'))
-      && naming.every((f) => /rbac\/capabilities\.ts$|security-center\/security-(compliance|exceptions)\.(service|controller)\.ts$/.test(f))
+      && naming.every((f) => /rbac\/capabilities\.ts$|security-center\/security-(compliance|exceptions)\.(service|controller)\.ts$|security-center\/security-vulnerabilities\.controller\.ts$/.test(f))
       && /SECURITY_VIEW: 'security:view'/.test(read('apps/web/lib/auth.ts')),
     `named in: ${naming.join(', ')}`);
   check('the device routes keep computers:view in 0.123 (no new restriction on an existing route)',
@@ -10068,6 +10072,174 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   check('CLAUDE.md has the §117 paragraph, and it says no exception has been used on a real fleet',
     p117 > 0 && md.slice(p117, p117 + 4000).includes('**No exception has been used on a real fleet.**'), 'CLAUDE.md');
   console.log('\n§117 Security finding exceptions (0.124): pure rules, critical controls never excepted, never passing, ordered create, revoke never asks, one writer, no reason in audit');
+}
+
+// ── §118 (0.125): vulnerability exposure and the KEV / EPSS feeds ──────────
+//     sec.vulnerabilities, docs/vulnerabilities.md. Exposure from the CVE ids
+//     Windows Update attaches to pending updates; the feeds off until a
+//     Platform Admin switches one on (owner decision D2):
+//       - vulnerabilities.ts is pure: no import, no clock, no environment
+//         (vulnFeedSweepEnabled is handed env); its CVE_RE and stale window
+//         are the patching module's;
+//       - Unknown is never reported as not exposed: none_reported is decided
+//         only after every unknown return, and only a fresh or a stale scan's
+//         CVEs are carried and tallied;
+//       - the feed hosts appear only in feeds/client.ts, as fixed constants;
+//         the client uses only safe-https (one bounded safeGet), the test base
+//         is read once through testLoopbackAllowed, and EPSS is sent only ids
+//         that passed CVE_RE;
+//       - feeds default to off (schema, migration) and only setEnabled writes
+//         `enabled`; switching on calls assertFresh('security.feeds') before
+//         the conditional write, audited in the same transaction; off never
+//         asks;
+//       - the sweep checks the global integration pause before any fetch, and
+//         only the sweep fetches; VULN_FEED_SWEEP=off is exact and wired into
+//         run-e2e.sh, e2e-ui.mjs and §84's OFF_SWITCHES;
+//       - every Center route is a GET under security:view whose service read
+//         starts in the Center's scope(); the device route keeps
+//         computers:view and its scope; the settings are a Platform Admin's;
+//       - each export is audited with logOrFail before it leaves, ids, closed
+//         filters and counts only;
+//       - 0116 CHECKs the CVE pattern, the ranges and the feed list, makes
+//         both feeds off and keeps their rows;
+//       - CI runs the unit test, run-e2e.sh the e2e, e2e-ui the pages.
+{
+  const SRC = 'apps/api/src';
+  const DIR = `${SRC}/security-center`;
+  const code = (x) => x.replace(/\/\*[\s\S]*?\*\/|(?<!:)\/\/.*$/gm, '');
+  const vu = read(`${DIR}/vulnerabilities.ts`);
+  const cl = read(`${DIR}/feeds/client.ts`);
+  const fsvc = read(`${DIR}/feeds/vuln-feed.service.ts`);
+  const vsvc = read(`${DIR}/security-vulnerabilities.service.ts`);
+  const vctl = read(`${DIR}/security-vulnerabilities.controller.ts`);
+  const ref = read(`${SRC}/patching/references.ts`);
+  const sum = read(`${SRC}/patching/summary.ts`);
+  check('vulnerabilities: vulnerabilities.ts is pure (no import, no clock, no process, no require)',
+    !/^import\b/m.test(vu) && !/Date\.now\(|new Date\b|Date\.parse\(|performance\.now|process\.|require\(|import\(/.test(code(vu)),
+    'vulnerabilities.ts');
+  const cveOf = (t) => t.match(/export const CVE_RE = \/(.+)\/;/)?.[1];
+  check('vulnerabilities: CVE_RE is patching/references.ts\'s pattern, the stale window is patching/summary.ts\'s 36 hours, CVEs from agent 0.118',
+    !!cveOf(vu) && cveOf(vu) === cveOf(ref) && /export const SCAN_STALE_MS = 36 \* 3_600_000;/.test(vu) && /export const STALE_AFTER_MS = 36 \* 3600_000;/.test(sum)
+      && /export const MIN_CVE_AGENT = '0\.118\.0';/.test(vu),
+    'vulnerabilities.ts / references.ts / summary.ts');
+  const dev = (code(vu).match(/export function deviceExposure\([^)]*\): DeviceExposure \{([\s\S]*?)\n\}/) ?? [])[1] ?? '';
+  const order = ["out('not_applicable', null)", "out('unknown', 'agent_version_unknown')", "out('unknown', 'agent_too_old')", "out('unknown', 'no_scan')", "out('unknown', 'stale_scan')", "return out(cves.length ? 'exposed' : 'none_reported', null);"].map((t) => dev.indexOf(t));
+  check('vulnerabilities: Unknown is never reported as not exposed — none_reported is decided after every unknown return, and only an exposed or stale scan\'s CVEs are carried and tallied',
+    order.every((i) => i >= 0) && order.every((i, k) => k === 0 || i > order[k - 1])
+      && (dev.match(/'none_reported'/g) ?? []).length === 1
+      && /cves: state === 'exposed' \|\| reason === 'stale_scan' \? cves : \[\],/.test(dev)
+      && /if \(d\.state !== 'exposed' && d\.reason !== 'stale_scan'\) continue;/.test(vu),
+    `positions: ${order.join(', ')}`);
+  const files = walk(SRC);
+  const hostHits = files.filter((f) => f !== `${DIR}/feeds/client.ts` && /cisa\.gov|first\.org|VULN_FEED_TEST_BASE_URL/.test(code(read(f))));
+  const urls = [...code(cl).matchAll(/https?:\/\/[^\s'`"$]+/g)].map((m) => m[0]);
+  const hosts = [...((cl.match(/export const FEED_HOSTS = \[([^\]]*)\] as const;/) ?? [])[1] ?? '').matchAll(/'([^']+)'/g)].map((m) => m[1]);
+  check('vulnerabilities: the feed hosts appear only in feeds/client.ts, as fixed constants, and every URL there is https on them',
+    hostHits.length === 0 && JSON.stringify(hosts) === JSON.stringify(['www.cisa.gov', 'api.first.org'])
+      && urls.length === 2 && urls.every((u) => u.startsWith('https://') && hosts.includes(u.slice(8).split('/')[0]))
+      && /^export const KEV_URL = 'https:\/\/www\.cisa\.gov\/[^'?]+';$/m.test(cl) && /^export const EPSS_URL = 'https:\/\/api\.first\.org\/[^'?]+';$/m.test(cl),
+    `elsewhere: ${hostHits.join(', ')}; urls: ${urls.join(', ')}`);
+  const clImports = [...cl.matchAll(/^import [^;]*? from '([^']+)';/gm)].map((m) => m[1]);
+  const secFiles = walk(DIR);
+  const raw = secFiles.filter((f) => /\bfetch\(|from '(node:)?(https?|http2|net|tls)'|axios|undici/.test(code(read(f))));
+  check('vulnerabilities: the client uses only safe-https — one safeGet with the 30 s bound and the caps — and nothing else in security-center/ goes outbound',
+    JSON.stringify(clImports) === JSON.stringify(['../../common/safe-https', '../vulnerabilities']) && raw.length === 0
+      && (code(cl).match(/\bsafe(Get|Post|Patch|Delete)\(/g) ?? []).length === 1
+      && /safeGet\(url, \{[^}]*\}, \{ timeoutMs: FEED_TIMEOUT_MS, maxBytes \}\)/.test(cl) && /export const FEED_TIMEOUT_MS = 30_000;/.test(cl)
+      && /export const KEV_MAX_BYTES = 8 \* 1024 \* 1024;/.test(cl) && /export const EPSS_MAX_BYTES = 256 \* 1024;/.test(cl)
+      && secFiles.filter((f) => /safe-https/.test(read(f))).every((f) => f === `${DIR}/feeds/client.ts`)
+      && secFiles.filter((f) => /from '\.\/client'|feeds\/client'/.test(read(f))).every((f) => f === `${DIR}/feeds/vuln-feed.service.ts`),
+    `imports: ${clImports.join(', ')}; raw: ${raw.join(', ')}`);
+  check('vulnerabilities: the test base is read once, only through testLoopbackAllowed, and EPSS is sent only a batch of ids that passed CVE_RE',
+    (code(cl).match(/process\.env\.VULN_FEED_TEST_BASE_URL/g) ?? []).length === 1
+      && /const v = process\.env\.VULN_FEED_TEST_BASE_URL;\s*return v && testLoopbackAllowed\(v\) \?/.test(cl)
+      && /if \(!ids\.length \|\| ids\.length > EPSS_BATCH \|\| !ids\.every\(\(c\) => CVE_RE\.test\(c\)\)\) return Promise\.resolve\(\{ ok: false, code: 'BAD_BATCH' \}\);/.test(cl)
+      && /\?cve=\$\{encodeURIComponent\(ids\.join\(','\)\)\}/.test(cl),
+    'feeds/client.ts');
+  const schema = read('apps/api/prisma/schema.prisma');
+  const sql = read('apps/api/prisma/migrations/0116_vulnerability_feeds/migration.sql');
+  const writers = files.filter((f) => /\.(vulnFeedSetting|vulnKev|vulnEpss)\.(create|createMany|update|updateMany|upsert|delete|deleteMany)\(|"Vuln(FeedSetting|Kev|Epss)"/.test(read(f)));
+  const enabledWrites = [...code(fsvc).matchAll(/data: \{([^}]*)\}/g)].filter((m) => /\benabled\b/.test(m[1]));
+  check('vulnerabilities: both feeds default to off (schema, 0116) and only setEnabled writes `enabled`; no settings row is created or deleted',
+    /model VulnFeedSetting \{[^}]*enabled\s+Boolean\s+@default\(false\)/.test(schema)
+      && /"enabled" BOOLEAN NOT NULL DEFAULT false/.test(sql) && /VALUES \('kev', false\), \('epss', false\);/.test(sql)
+      && writers.length === 1 && writers[0] === `${DIR}/feeds/vuln-feed.service.ts`
+      && !/\.vulnFeedSetting\.(create|createMany|upsert|delete|deleteMany|update)\(/.test(code(fsvc))
+      && enabledWrites.length === 1 && /^ enabled, updatedById: actor\.userId/.test(enabledWrites[0][1]) && !/data: \{[^}]*enabled: true/.test(code(fsvc)),
+    `writers: ${writers.join(', ')}; enabled writes: ${enabledWrites.length}`);
+  const setEn = (code(fsvc).match(/\n  async setEnabled\([^\n]*\{\n([\s\S]*?)\n  \}\n/) ?? [])[1] ?? '';
+  const at = (re) => { const m = re.exec(setEn); return m ? m.index : -1; };
+  const pos = [
+    at(/if \(!actor\.isPlatformAdmin\) throw new ForbiddenException/),
+    at(/if \(cur\.enabled === enabled\) return/),
+    at(/if \(enabled\) \{\s*assertFresh\(freshMethod, \{ action: 'security\.feeds'/),
+    at(/await this\.prisma\.\$transaction\(async \(tx\) => \{\s*const u = await tx\.vulnFeedSetting\.updateMany\(\{\s*where: \{ feed, enabled: cur\.enabled \},/),
+    at(/await tx\.activityLog\.create\(\{\s*data: this\.audit\.entry\(\{\s*action: 'VULN_FEED_CHANGED'/),
+  ];
+  check('vulnerabilities: switching a feed on calls assertFresh(security.feeds) before the conditional write; off never asks; the change is audited in the same transaction',
+    pos.every((i) => i >= 0) && pos.every((i, k) => k === 0 || i > pos[k - 1]) && (code(fsvc).match(/assertFresh\(/g) ?? []).length === 1
+      && /async put\(@Actor\(\) actor: ActorContext, @Param\('feed'\) feed: string, @Body\(\) body: unknown, @Req\(\) req: Request\) \{\s*return \{ success: true, data: await this\.feeds\.setEnabled\(actor, feed, body, this\.freshMethod\(req\)\) \};/.test(vctl)
+      && /\{ key: 'security\.feeds', group: 'Security & access', label: 'Vulnerability feeds', default: 'off',/.test(read(`${SRC}/security-controls/confirm-catalog.ts`)),
+    `positions: ${pos.join(', ')}`);
+  const tick = (code(fsvc).match(/\n  private async tick\(now: number\) \{\n([\s\S]*?)\n  \}\n/) ?? [])[1] ?? '';
+  const pauseAt = tick.indexOf("activePause(this.prisma, 'integration', null)");
+  check('vulnerabilities: the sweep reads only what is on and due, checks the global integration pause before any fetch, and only the sweep fetches',
+    pauseAt > 0 && pauseAt < tick.indexOf('this.fetchKevNow(') && tick.indexOf('this.fetchKevNow(') < tick.indexOf('this.fetchEpssNow(')
+      && /const due = \(await this\.rows\(\)\)\.filter\(\(r\) => feedDue\(/.test(tick) && /if \(!due\.length\) return;/.test(tick)
+      && /export function feedDue\([^)]*\)[^{]*\{\s*if \(!f\.enabled\) return false;/.test(vu)
+      && (code(fsvc).match(/\bfetchKev\(\)/g) ?? []).length === 1 && (code(fsvc).match(/\bfetchEpss\(/g) ?? []).length === 1
+      && (code(fsvc).match(/this\.fetch(Kev|Epss)Now\(/g) ?? []).length === 2,
+    'VulnFeedService.tick');
+  const run = read('scripts/run-e2e.sh');
+  const readers = files.filter((f) => /VULN_FEED_SWEEP(?!_)/.test(code(read(f))));
+  check('vulnerabilities: VULN_FEED_SWEEP=off is exact and wired — run-e2e.sh exports it (and passes it to the scratch APIs), e2e-ui.mjs sets it, §84 names it',
+    /export const vulnFeedSweepEnabled = \(env: Record<string, string \| undefined>\) => env\.VULN_FEED_SWEEP !== 'off';/.test(vu)
+      && /onModuleInit\(\) \{\s*if \(!vulnFeedSweepEnabled\(process\.env\)\) return;/.test(fsvc)
+      && readers.every((f) => /security-center\/vulnerabilities\.ts$|host-security\/posture\.ts$/.test(f))
+      && /^export VULN_FEED_SWEEP=off$/m.test(run) && /SCORE_SWEEP=off VULN_FEED_SWEEP=off TERMINAL_SWEEP=off/.test(run)
+      && /VULN_FEED_SWEEP: 'off',/.test(read('apps/web/scripts/e2e-ui.mjs')) && /\{ name: 'VULN_FEED_SWEEP', severity: /.test(read(`${SRC}/admin/host-security/posture.ts`)),
+    `readers: ${readers.join(', ')}`);
+  const ctlA = vctl.slice(vctl.indexOf("@Controller('security/compliance/vulnerabilities')"), vctl.indexOf("@Controller('endpoints/:id/security-vulnerabilities')"));
+  const ctlB = vctl.slice(vctl.indexOf("@Controller('endpoints/:id/security-vulnerabilities')"), vctl.indexOf("@Controller('security/vulnerability-feeds')"));
+  const ctlC = vctl.slice(vctl.indexOf("@Controller('security/vulnerability-feeds')"));
+  const routesA = [...ctlA.matchAll(/@(Get|Post|Put|Patch|Delete)\(([^)]*)\)\s*@RequireCapability\(([^)]*)\)/g)];
+  const methods = ['list', 'cve', 'devices', 'export'].map((n) => [n, (code(vsvc).match(new RegExp(`\\n  async ${n}\\(actor: ActorContext[^\\n]*\\{\\n([\\s\\S]*?)\\n  \\}\\n`)) ?? [])[1] ?? '']);
+  check('vulnerabilities: every Center route is a GET under security:view whose service read starts in the Center\'s scope(); the device route keeps computers:view and its scope; the settings are a Platform Admin\'s',
+    /@UseGuards\(JwtAuthGuard, CapabilitiesGuard\)/.test(ctlA) && routesA.length === 5 && routesA.every((m) => m[1] === 'Get' && m[3] === 'CAP.SECURITY_VIEW')
+      && (ctlA.match(/@(Get|Post|Put|Patch|Delete)\(/g) ?? []).length === 5
+      && methods.every(([, b]) => /^\s*(const cve = parseCve\(cveRaw\);\s*)?const s = await this\.center\.scope\(actor, /.test(b))
+      && (ctlB.match(/@(Get|Post|Put|Patch|Delete)\(/g) ?? []).length === 1 && /@Get\(\)\s*@RequireCapability\(CAP\.COMPUTERS_VIEW\)/.test(ctlB)
+      && /async forDevice\(actor: ActorContext, endpointId: string\) \{\s*this\.acl\.assertCapability\(actor, 'computers:view'\);\s*await this\.acl\.assertEndpointInScope\(actor, endpointId, 'computers:view'\);\s*const ep = await this\.prisma\.endpoint\.findFirst\(\{ where: \{ AND: \[this\.acl\.endpointVisibilityWhere\(actor\), \{ id: endpointId \}\] \}/.test(vsvc)
+      && /@UseGuards\(PlatformAdminGuard\)/.test(ctlC) && (ctlC.match(/@(Get|Post|Put|Patch|Delete)\(/g) ?? []).length === 2
+      && (code(fsvc).match(/if \(!actor\.isPlatformAdmin\) throw new ForbiddenException\('Platform Admin only'\);/g) ?? []).length === 2
+      && !/\.(endpoint|endpointInventory|endpointSecurityFinding)\.(create|createMany|update|updateMany|upsert|delete|deleteMany)\(/.test(vsvc),
+    `routes: ${routesA.map((m) => `${m[1]}(${m[2]}) ${m[3]}`).join(', ')}; not scoped: ${methods.filter(([, b]) => !/this\.center\.scope\(actor, /.test(b)).map(([n]) => n).join(', ')}`);
+  const audit = (vsvc.match(/await this\.audit\.logOrFail\(\{([\s\S]*?)\n    \}\);/) ?? [])[1] ?? '';
+  const metaBlock = (audit.match(/meta: \{([\s\S]*)\},\s*$/) ?? [])[1] ?? '';
+  const filterKeys = [...((metaBlock.match(/filters: \{([\s\S]*?)\},/) ?? [])[1] ?? '').matchAll(/([a-zA-Z]+):/g)].map((m) => m[1]);
+  check('vulnerabilities: each export is audited with logOrFail (REPORT_EXPORTED) before it leaves; the meta is the report, closed filters and counts, never a name or a CVE',
+    (vsvc.match(/this\.audit\.(log|logOrFail)\(/g) ?? []).length === 1 && /action: 'REPORT_EXPORTED'/.test(audit)
+      && vsvc.indexOf("if (format === 'json')") > vsvc.indexOf('await this.audit.logOrFail(')
+      && JSON.stringify(filterKeys) === JSON.stringify(['customerId', 'siteId', 'kev', 'state'])
+      && !/\bname\b|cve|title|hostname|\bkbs?\b/i.test(metaBlock),
+    `filters: ${filterKeys.join(', ')}`);
+  const cves = [...sql.matchAll(/"cveId" ~ '([^']+)'/g)].map((m) => m[1]);
+  check('vulnerabilities: 0116 CHECKs CVE_RE\'s pattern on both feed tables, EPSS in [0, 1], the feeds as FEEDS, and never deletes a settings row',
+    cves.length === 2 && cves.every((c) => c === cveOf(vu)) && /"score" BETWEEN 0 AND 1 AND "percentile" BETWEEN 0 AND 1/.test(sql)
+      && /CHECK \("feed" IN \('kev', 'epss'\)\)/.test(sql) && /export const FEEDS = \['kev', 'epss'\] as const;/.test(vu)
+      && /CREATE TRIGGER vuln_feed_setting_keep BEFORE DELETE ON "VulnFeedSetting"/.test(sql)
+      && /ADD VALUE IF NOT EXISTS 'VULN_FEED_CHANGED'/.test(sql),
+    'migration 0116');
+  const ui = read('apps/web/scripts/e2e-ui.mjs');
+  check('vulnerabilities: CI runs unit-vulnerabilities.mjs, run-e2e.sh runs e2e-vulnerabilities, e2e-ui opens the page and the feed settings',
+    /run: node apps\/api\/scripts\/unit-vulnerabilities\.mjs/.test(read('.github/workflows/ci.yml')) && /security-exceptions vulnerabilities\b/.test(run)
+      && ui.includes("await go(page, '/security/compliance/vulnerabilities');") && ui.includes("await go(page, '/settings/security/vulnerability-feeds');"),
+    'ci.yml / run-e2e.sh / e2e-ui.mjs');
+  const md = read('CLAUDE.md');
+  const p118 = md.indexOf('§118 (0.125)');
+  check('vulnerabilities: CLAUDE.md has the §118 paragraph, and it says no real feed has been called',
+    p118 > 0 && md.slice(p118, p118 + 6000).includes('**No real feed has been called from this server.**'), 'CLAUDE.md');
+  console.log('\n§118 Vulnerabilities (0.125): pure exposure, Unknown never zero, feeds off until switched on with a step-up, one safe-https client, the pause before any fetch, audited exports');
 }
 
 if (failures.length > 0) {
