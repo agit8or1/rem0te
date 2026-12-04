@@ -486,6 +486,9 @@ enum ActivityAction {
   // 0.117 blackout windows (§111): set, or ended early.
   PATCH_BLACKOUT_SET
   PATCH_BLACKOUT_ENDED
+  // 0.124 security finding exceptions (§117): granted, or ended (revoked, expired, evidence changed).
+  SECURITY_EXCEPTION_GRANTED
+  SECURITY_EXCEPTION_ENDED
 }
 
 // ─── Tenant ───────────────────────────────────────────────────────────────────
@@ -814,6 +817,7 @@ model Customer {
   restartWindowSettings RestartWindowSetting[]
   // 0.117 (§111): blackout windows set for this customer.
   patchBlackouts        PatchBlackout[]
+  securityExceptions    SecurityException[]
   scripts              Script[]
   softwareEntries      SoftwareCatalogEntry[]
   softwareDeployments  SoftwareDeployment[]
@@ -5935,7 +5939,41 @@ model EndpointScoreDaily {
   healthCoverage    Float?   @db.Real
   healthConfidence  String
   computedAt        DateTime
+  // 0.124 (sec.exceptions): posture controls an exception held for that day
+  // (counted apart, never as passing).
+  postureExcepted   Int      @default(0)
 
   @@unique([endpointId, day])
   @@index([customerId, day])
+}
+
+// 0.124 (sec.exceptions, §117): an accepted risk on one security control,
+// for one computer, a device group or a whole customer, with a reason and a
+// required expiry (at most 365 days). It holds on a computer only while that
+// computer's finding for the control still has the fingerprint the exception
+// was granted against (security-center/exceptions.ts). An excepted finding
+// keeps its real status and is counted apart, never as passing. Written only
+// by SecurityExceptionsService; never deleted, never edited, only ended
+// (revoked, expired or evidence_changed). The target ids carry no foreign
+// key on purpose: a forgotten computer or deleted group leaves the record.
+model SecurityException {
+  id          String    @id
+  tenantId    String
+  customerId  String
+  customer    Customer  @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  controlId   String
+  scopeKind   String
+  endpointId  String?
+  groupId     String?
+  fingerprint String
+  reason      String
+  expiresAt   DateTime
+  createdById String
+  createdAt   DateTime  @default(now())
+  endedAt     DateTime?
+  endedById   String?
+  endReason   String?
+
+  @@index([customerId, controlId])
+  @@index([endedAt, expiresAt])
 }

@@ -16,7 +16,9 @@ run on real Windows either ([Security findings](security-findings.md)).
 ## The one rule: a missing fact is never a number
 
 - A control that is **unknown**, **stale** (older than its freshness limit, four days), **excepted** or
-  **unsupported** never counts as passing, and never as failing. It only lowers **coverage**.
+  **unsupported** never counts as passing, and never as failing. It only lowers **coverage**. An excepted control
+  is a failing one someone accepted the risk of until a date ([security exceptions](security-exceptions.md), 0.124);
+  the score and its daily row count excepted controls apart.
 - A health fact the server does not have, or has only an old copy of, is left out. It lowers coverage, never the
   score.
 - **Below 50% coverage there is no score.** The console says *Not enough evidence*, not a low number.
@@ -47,8 +49,8 @@ them yet.
 
 **A failed critical control caps the score at 49**, the top of the Critical band, whatever the rest says. The
 critical controls are Defender real-time protection, the Public firewall profile, BitLocker on the Windows volume and
-User Account Control. A critical control that is stale or excepted does not cap the score, because it is not known
-to be failing now.
+User Account Control. A critical control that is stale does not cap the score, because it is not known to be failing
+now. A critical control can never be excepted (0.124).
 
 Only Windows is assessed. On a Mac or a Linux computer every control is *unsupported*, so nothing applies and there
 is no posture score. That is not a failure.

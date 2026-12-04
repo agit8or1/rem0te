@@ -243,6 +243,9 @@ export const CONFIRM_CATALOG = [
   { key: 'login.lockout', group: 'Security & access', label: 'Sign-in lockout policy', default: 'off',
     prompt: 'weaken the sign-in lockout policy',
     description: 'Allowing more failed sign-ins before an account locks, a shorter lockout, or turning the lockout off. Tightening it never asks (0.74).' },
+  { key: 'security.exception', group: 'Security & access', label: 'Security finding exceptions', default: 'off',
+    prompt: 'accept the risk of a failing security control',
+    description: 'Granting an exception for a failing security control on a device, a device group or a whole customer (0.124), so it stops counting against the posture score until it expires. Ending one early never asks.' },
 ] as const satisfies readonly ConfirmFunction[];
 
 export type ConfirmKey = (typeof CONFIRM_CATALOG)[number]['key'];

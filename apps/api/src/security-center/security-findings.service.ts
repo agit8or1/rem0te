@@ -7,6 +7,8 @@ import {
   ASSESSED_KEYS, CONTROLS, CONTROLS_VERSION, controlsForKey, coverageOf, effectiveStatus, fingerprintOf, isStale,
   type ControlStatus,
 } from './controls';
+import { notExceptableWhy } from './exceptions';
+import { SecurityExceptionsService } from './security-exceptions.service';
 
 /** The facts of a completed security run that assessment needs. */
 export interface CompletedRun {
@@ -42,6 +44,7 @@ export class SecurityFindingsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly acl: AccessControlService,
+    private readonly exceptions: SecurityExceptionsService,
   ) {}
 
   /** Judge one completed security run and store what changed. Never throws into the caller. */
@@ -91,6 +94,8 @@ export class SecurityFindingsService {
         if (r.wrote) written++;
         if (r.event) events++;
       }
+      // 0.124: a one-computer exception whose evidence just moved ends now (evidence_changed), not at the next sweep.
+      if (written) await this.exceptions.reconcileEndpoint(run.endpointId);
       return { written, events };
     } catch (e) {
       // A finding that could not be stored is a missing finding (unknown), never a passing one.
@@ -107,7 +112,7 @@ export class SecurityFindingsService {
   async forDevice(actor: ActorContext, endpointId: string) {
     this.acl.assertCapability(actor, 'computers:view');
     await this.acl.assertEndpointInScope(actor, endpointId, 'computers:view');
-    const ep = await this.prisma.endpoint.findFirst({ where: { AND: [this.acl.endpointVisibilityWhere(actor), { id: endpointId }] }, select: { id: true, platform: true } });
+    const ep = await this.prisma.endpoint.findFirst({ where: { AND: [this.acl.endpointVisibilityWhere(actor), { id: endpointId }] }, select: { id: true, platform: true, customerId: true } });
     if (!ep) throw new NotFoundException('Computer not found');
     const supported = isWindows(ep.platform);
     const [rows, events] = await Promise.all([
@@ -117,6 +122,12 @@ export class SecurityFindingsService {
     const now = Date.now();
     const byId = new Map(rows.map((r) => [r.controlId, r]));
     const controls = supported ? CONTROLS : [];
+    // 0.124: the exception that holds on each current failure (exceptions.ts), and whether this person may grant one here.
+    const currentFails = rows.filter((r) => { const c = CONTROLS.find((x) => x.id === r.controlId); return !!c && effectiveStatus(c, r.status, r.checkedAt, now) === 'fail'; });
+    const [held, canConfigure] = await Promise.all([
+      supported ? this.exceptions.holdingFor(currentFails, now) : Promise.resolve(new Map<string, { id: string; scopeKind: string; expiresAt: string }>()),
+      this.exceptions.configurable(actor, [endpointId]).then((s) => s.has(endpointId)),
+    ]);
     const findings = controls.map((c) => {
       const row = byId.get(c.id);
       const stale = row ? isStale(c, row.checkedAt, now) : false;
@@ -125,7 +136,11 @@ export class SecurityFindingsService {
         controlId: c.id, category: c.category, severity: c.severity, critical: c.critical,
         title: c.title, why: c.why, fix: c.fix, key: c.key, path: c.path, method: c.method, freshnessHours: Math.round(c.freshnessMs / 3_600_000),
         status: effective,
-        stored: row ? { status: row.status, evidence: row.evidence, fingerprint: row.fingerprint, managedBy: row.managedBy, checkedAt: row.checkedAt, assessedAt: row.assessedAt, statusSince: row.statusSince, runId: row.runId } : null,
+        exceptable: notExceptableWhy(c.id) === null,
+        notExceptableWhy: notExceptableWhy(c.id),
+        // An excepted finding keeps its real status; this only names the exception (never its reason).
+        exception: row ? held.get(row.id) ?? null : null,
+        stored: row ? { id: row.id, status: row.status, evidence: row.evidence, fingerprint: row.fingerprint, managedBy: row.managedBy, checkedAt: row.checkedAt, assessedAt: row.assessedAt, statusSince: row.statusSince, runId: row.runId } : null,
         stale,
         reason: !row ? 'not_checked' : stale ? 'stale' : null,
       };
@@ -135,6 +150,10 @@ export class SecurityFindingsService {
     return {
       supported,
       controlsVersion: CONTROLS_VERSION,
+      canConfigure,
+      // A group or customer-wide exception needs whole-customer reach (the server checks it again).
+      canWiden: canConfigure && this.exceptions.mayWiden(actor, ep.customerId),
+      excepted: findings.filter((f) => f.exception).length,
       coverage: { ...cov, ratio: cov.applicable ? Math.round((cov.decided / cov.applicable) * 1000) / 1000 : null },
       // The oldest evidence that decided anything: how old the picture is.
       oldestDecidedAt: decidedAt.length ? new Date(Math.min(...decidedAt)).toISOString() : null,

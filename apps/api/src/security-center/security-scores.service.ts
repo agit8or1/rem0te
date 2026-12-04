@@ -5,7 +5,8 @@ import { isWindows } from '../diagnostics-catalog/snapshot-schedule';
 import { interpret } from '../diagnostics-catalog/interpret';
 import { HEARTBEAT_STALE_MS } from '../common/connectivity';
 import { servedAgentVersion } from '../common/served-version';
-import { CONTROLS } from './controls';
+import { CONTROLS, effectiveStatus } from './controls';
+import { SecurityExceptionsService } from './security-exceptions.service';
 import {
   SCORES_VERSION, healthScore, postureScore, scoreSweepConfig, scoreSweepEnabled, utcDay,
   type HealthFacts, type PostureInput,
@@ -45,6 +46,7 @@ export class SecurityScoresService implements OnModuleInit, OnModuleDestroy {
   constructor(
     private readonly prisma: PrismaService,
     private readonly acl: AccessControlService,
+    private readonly exceptions: SecurityExceptionsService,
   ) {}
 
   onModuleInit() {
@@ -71,12 +73,15 @@ export class SecurityScoresService implements OnModuleInit, OnModuleDestroy {
     const windows = isWindows(ep.platform);
     const since = new Date(now - DAY_MS);
     const [rows, metrics, shutdown] = await Promise.all([
-      windows ? this.prisma.endpointSecurityFinding.findMany({ where: { endpointId }, select: { controlId: true, status: true, checkedAt: true } }) : Promise.resolve([]),
+      windows ? this.prisma.endpointSecurityFinding.findMany({ where: { endpointId }, select: { id: true, endpointId: true, customerId: true, controlId: true, status: true, fingerprint: true, checkedAt: true } }) : Promise.resolve([] as { id: string; endpointId: string; customerId: string; controlId: string; status: string; fingerprint: string; checkedAt: Date }[]),
       this.prisma.endpointMetricSample.aggregate({ where: { endpointId, at: { gte: since } }, _avg: { cpu: true, memory: true }, _count: { _all: true }, _max: { at: true } }),
       windows ? this.prisma.diagnosticRun.findFirst({ where: { endpointId, key: 'unexpected_shutdowns', status: 'COMPLETED', completedAt: { not: null } }, orderBy: { completedAt: 'desc' }, select: { result: true, completedAt: true } }) : Promise.resolve(null),
     ]);
 
     const byId = new Map(rows.map((r) => [r.controlId, r]));
+    // 0.124 (sec.exceptions): the exceptions that hold on this computer's current failures (exceptions.ts decides).
+    const fails = rows.filter((r) => { const c = CONTROLS.find((x) => x.id === r.controlId); return !!c && effectiveStatus(c, r.status, r.checkedAt, now) === 'fail'; });
+    const held = await this.exceptions.holdingFor(fails, now);
     const posture: PostureInput[] = CONTROLS.map((c) => {
       const r = byId.get(c.id);
       return {
@@ -84,8 +89,8 @@ export class SecurityScoresService implements OnModuleInit, OnModuleDestroy {
         // Only Windows is assessed (0.120): elsewhere every control is unsupported, which is not a failure.
         status: windows ? (r?.status ?? null) : 'unsupported',
         checkedAt: r ? r.checkedAt.getTime() : null,
-        // Exceptions do not exist yet (sec.exceptions).
-        excepted: false,
+        // An exception that holds: counted apart, never as passing (scores.ts scoredStatus).
+        excepted: !!r && held.has(r.id),
       };
     });
 
@@ -149,7 +154,7 @@ export class SecurityScoresService implements OnModuleInit, OnModuleDestroy {
       this.prisma.endpointScoreDaily.findMany({
         where: { endpointId, day: { gte: new Date(utcDay(now) - (HISTORY_DAYS - 1) * DAY_MS) } },
         orderBy: { day: 'asc' },
-        select: { day: true, scoresVersion: true, postureScore: true, postureBand: true, postureCoverage: true, postureConfidence: true, healthScore: true, healthBand: true, healthCoverage: true, healthConfidence: true, computedAt: true },
+        select: { day: true, scoresVersion: true, postureScore: true, postureBand: true, postureCoverage: true, postureConfidence: true, healthScore: true, healthBand: true, healthCoverage: true, healthConfidence: true, postureExcepted: true, computedAt: true },
       }),
     ]);
     if (!scores) throw new NotFoundException('Computer not found');
@@ -187,6 +192,7 @@ export class SecurityScoresService implements OnModuleInit, OnModuleDestroy {
       tenantId: ep.tenantId, customerId: ep.customerId, scoresVersion: SCORES_VERSION,
       postureScore: s.posture.score, postureBand: s.posture.band, postureCoverage: s.posture.coverage, postureConfidence: s.posture.confidence,
       healthScore: s.health.score, healthBand: s.health.band, healthCoverage: s.health.coverage, healthConfidence: s.health.confidence,
+      postureExcepted: s.posture.counts.excepted,
       computedAt: new Date(now),
     };
     try {
@@ -208,6 +214,8 @@ export class SecurityScoresService implements OnModuleInit, OnModuleDestroy {
     if (this.busy) return null;
     this.busy = true;
     try {
+      // 0.124: end expired exceptions and one-computer exceptions whose evidence changed, before today's rows are written.
+      await this.exceptions.reconcile(now);
       const day = new Date(utcDay(now));
       const fresh = new Date(now - this.cfg.refreshHours * 3_600_000);
       const due = await this.prisma.endpoint.findMany({

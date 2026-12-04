@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.123.0",
+  "version": "0.124.0",
   "asOf": "2026-12-04",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 108,
+    "items": 109,
     "development": 82,
-    "testing": 63,
+    "testing": 62,
     "readiness": 39
   },
-  "tracked": 122,
+  "tracked": 123,
   "futureItems": 14,
-  "grades": 122,
+  "grades": 123,
   "levels": {
     "implementation": {
       "complete": 97,
-      "substantial": 8,
+      "substantial": 9,
       "partial": 0,
       "early": 2,
       "not_started": 15
     },
     "testing": {
       "validated": 51,
-      "automated": 53,
+      "automated": 54,
       "none": 18
     },
     "readiness": {
       "production": 44,
       "lab": 7,
-      "none": 71
+      "none": 72
     }
   },
   "builtUntested": [
@@ -82,6 +82,7 @@
     "ux.p1-18",
     "sec.center-design",
     "sec.assessment-windows",
+    "sec.exceptions",
     "sec.scores",
     "sec.score-rollups",
     "sec.security-view-capability",
@@ -101,6 +102,7 @@
     "sec.finding-history-retention",
     "sec.assessment-posix",
     "sec.exceptions",
+    "sec.exception-reminders",
     "sec.scores",
     "sec.score-weights",
     "sec.score-rollups",
@@ -299,10 +301,10 @@
     {
       "id": "security",
       "title": "Security",
-      "items": 25,
-      "development": 46,
+      "items": 26,
+      "development": 47,
       "testing": 34,
-      "readiness": 20
+      "readiness": 19
     },
     {
       "id": "integrations",
@@ -1113,6 +1115,14 @@
     },
     {
       "id": "sec.exceptions",
+      "area": "security",
+      "scope": "current",
+      "development": 75,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.exception-reminders",
       "area": "security",
       "scope": "current",
       "development": 0,

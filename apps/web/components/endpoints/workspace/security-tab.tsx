@@ -1,8 +1,11 @@
 'use client';
 
-import type { ReactNode } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useState, type ReactNode } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { endpointsApi } from '@/lib/api-client';
+import { Button } from '@/components/ui/button';
+import { AcceptRiskDialog, type ExceptableFinding } from '@/components/security/accept-risk-dialog';
+import { exceptedLabel, type HeldException } from '@/lib/security-exceptions';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { StatusBadge, type Tone } from '@/components/common/status-badge';
 import { HistoryChart, type HistoryGap, type HistorySeries } from '@/components/common/history-chart';
@@ -17,6 +20,11 @@ import { ago } from './device-model';
  * computed by security-center/scores.ts); this tab never recomputes one. A
  * score of null is "Not enough evidence", never a number, and a day with no
  * daily row is a gap in the trend, never a value carried across.
+ *
+ * 0.124 (sec.exceptions): a failing finding may carry an exception. It keeps
+ * its real status and shows "Excepted until …" beside it, never Pass. Accept
+ * risk… is drawn only when the server says this person may (canConfigure)
+ * and the control is exceptable; the server checks both again.
  */
 
 type Band = 'excellent' | 'good' | 'needs_attention' | 'poor' | 'critical';
@@ -40,9 +48,10 @@ interface ScoreView {
 interface Finding {
   controlId: string; category: string; severity: 'low' | 'medium' | 'high' | 'critical'; critical: boolean; title: string; fix: string;
   status: 'pass' | 'fail' | 'unknown' | 'not_applicable'; stale: boolean; reason: 'not_checked' | 'stale' | null;
-  stored: { status: string; evidence: string; checkedAt: string; managedBy: string | null } | null;
+  stored: { id: string; status: string; evidence: string; checkedAt: string; managedBy: string | null } | null;
+  exceptable: boolean; notExceptableWhy: string | null; exception: HeldException | null;
 }
-interface FindingsView { supported: boolean; findings: Finding[] }
+interface FindingsView { supported: boolean; canConfigure: boolean; canWiden: boolean; excepted: number; findings: Finding[] }
 
 const CATEGORY_LABEL: Record<string, string> = {
   identity: 'Identity and accounts', endpoint_protection: 'Antivirus and protection', patching: 'Patching', network: 'Network',
@@ -111,7 +120,7 @@ function findingTone(f: Finding): Tone {
 const STATUS_WORD: Record<Finding['status'], string> = { pass: 'Pass', fail: 'Fail', unknown: 'Unknown', not_applicable: 'Not applicable' };
 const SEVERITY_WORD: Record<Finding['severity'], string> = { low: 'Low', medium: 'Medium', high: 'High', critical: 'Critical' };
 
-function FindingsList({ view, posture }: { view: FindingsView; posture: Posture | undefined }) {
+function FindingsList({ view, posture, onAccept }: { view: FindingsView; posture: Posture | undefined; onAccept: (f: Finding) => void }) {
   const cats = Object.keys(CATEGORY_LABEL).filter((c) => view.findings.some((f) => f.category === c));
   return (
     <div className="space-y-4" data-testid="security-findings">
@@ -134,6 +143,10 @@ function FindingsList({ view, posture }: { view: FindingsView; posture: Posture 
                     <span className="text-sm font-medium">{f.title}</span>
                     <StatusBadge tone="neutral" label={`${SEVERITY_WORD[f.severity]}${f.critical ? ', critical control' : ''}`} />
                     {f.stale && <StatusBadge tone="unknown" label="Stale" data-testid="finding-stale" />}
+                    {f.exception && <StatusBadge tone="info" label={exceptedLabel(f.exception)} data-testid="finding-excepted" />}
+                    {view.canConfigure && f.status === 'fail' && f.exceptable && !f.exception && f.stored && (
+                      <Button size="sm" variant="outline" className="ml-auto h-7 px-2 text-xs" onClick={() => onAccept(f)} data-testid={`accept-risk-${f.controlId}`}>Accept risk…</Button>
+                    )}
                   </div>
                   {f.stored ? (
                     <p className="text-sm text-muted-foreground">
@@ -145,6 +158,10 @@ function FindingsList({ view, posture }: { view: FindingsView; posture: Posture 
                     <p className="text-sm text-muted-foreground">Not checked yet. Run all security checks from the Diagnostics tab.</p>
                   )}
                   {f.status === 'fail' && <p className="text-sm">{f.fix}</p>}
+                  {f.exception && <p className="text-xs text-muted-foreground">An exception holds ({f.exception.scopeKind === 'endpoint' ? 'this device' : f.exception.scopeKind === 'group' ? 'a device group' : 'the whole customer'}): this failure is not counted against the posture score, and not as passing either.</p>}
+                  {view.canConfigure && f.status === 'fail' && !f.exceptable && f.notExceptableWhy && (
+                    <p className="text-xs text-muted-foreground" data-testid={`not-exceptable-${f.controlId}`}><span className="font-medium">Cannot be excepted:</span> {f.notExceptableWhy}</p>
+                  )}
                 </li>
               ))}
             </ul>
@@ -155,7 +172,9 @@ function FindingsList({ view, posture }: { view: FindingsView; posture: Posture 
   );
 }
 
-export function DeviceSecurityTab({ endpointId }: { endpointId: string }) {
+export function DeviceSecurityTab({ endpointId, deviceName, groups }: { endpointId: string; deviceName?: string; groups?: { id: string; name: string }[] }) {
+  const qc = useQueryClient();
+  const [accepting, setAccepting] = useState<ExceptableFinding | null>(null);
   const score = useQuery<ScoreView>({
     queryKey: ['endpoint-security-score', endpointId],
     queryFn: () => endpointsApi.securityScore(endpointId).then((r) => r.data?.data),
@@ -176,7 +195,8 @@ export function DeviceSecurityTab({ endpointId }: { endpointId: string }) {
             <ScoreCard
               title="Security posture" testId="score-posture" s={d.posture}
               about="How this device’s security controls judge, by category, weighted by severity. Unknown and stale controls count neither way."
-              extra={!d.supported ? <p className="text-sm text-muted-foreground">Security controls are assessed on Windows only for now.</p> : undefined}
+              extra={!d.supported ? <p className="text-sm text-muted-foreground">Security controls are assessed on Windows only for now.</p>
+                : (d.posture.counts.excepted ?? 0) > 0 ? <p className="text-sm text-muted-foreground" data-testid="score-posture-excepted">{d.posture.counts.excepted} excepted control{d.posture.counts.excepted === 1 ? '' : 's'}: counted apart, neither passed nor failed.</p> : undefined}
             />
             <ScoreCard
               title="Device health" testId="score-health" s={d.health}
@@ -219,9 +239,18 @@ export function DeviceSecurityTab({ endpointId }: { endpointId: string }) {
           {findings.isError && <p className="text-sm text-destructive">Could not load the findings for this device.</p>}
           {!findings.data && !findings.isError && <p className="text-sm text-muted-foreground">Loading…</p>}
           {findings.data && !findings.data.supported && <p className="text-sm text-muted-foreground">No security controls are assessed on this platform yet.</p>}
-          {findings.data?.supported && <FindingsList view={findings.data} posture={d?.posture} />}
+          {findings.data?.supported && (
+            <FindingsList view={findings.data} posture={d?.posture}
+              onAccept={(f) => setAccepting({ id: f.stored!.id, title: f.title, evidence: f.stored!.evidence, device: deviceName ?? 'this device' })} />
+          )}
         </CardContent>
       </Card>
+      <AcceptRiskDialog finding={accepting} groups={groups} canWiden={!!findings.data?.canWiden} onClose={() => setAccepting(null)}
+        onDone={() => {
+          setAccepting(null);
+          qc.invalidateQueries({ queryKey: ['endpoint-security-findings', endpointId] });
+          qc.invalidateQueries({ queryKey: ['endpoint-security-score', endpointId] });
+        }} />
     </div>
   );
 }

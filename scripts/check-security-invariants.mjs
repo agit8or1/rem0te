@@ -4683,6 +4683,8 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     'msa/msa-grant.controller.ts': ['msa.grant'],
     'msa/msa-managed.controller.ts': ['msa.cutover', 'msa.reveal'],
     'msa/msa-cutover-runs.controller.ts': ['msa.cutover'],
+    // 0.124 (§117): granting a security finding exception. Ending one never asks.
+    'security-center/security-exceptions.service.ts': ['security.exception'],
   };
   const named = {};
   for (const f of files) {
@@ -9910,7 +9912,7 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   check('security:view is a business capability in no default, legacy role or preset, named only where defined and checked',
     /SECURITY_VIEW: 'security:view'/.test(capBody) && !/SECURITY_VIEW|security:view/.test(platBody) && !/SECURITY_VIEW/.test(defBody) && !/SECURITY_VIEW/.test(legacy)
       && !/SECURITY_VIEW|security:view/.test(read(`${SRC}/security-controls/presets.ts`)) && !/security:view/.test(read('apps/api/prisma/seed.ts'))
-      && naming.every((f) => /rbac\/capabilities\.ts$|security-center\/security-compliance\.(service|controller)\.ts$/.test(f))
+      && naming.every((f) => /rbac\/capabilities\.ts$|security-center\/security-(compliance|exceptions)\.(service|controller)\.ts$/.test(f))
       && /SECURITY_VIEW: 'security:view'/.test(read('apps/web/lib/auth.ts')),
     `named in: ${naming.join(', ')}`);
   check('the device routes keep computers:view in 0.123 (no new restriction on an existing route)',
@@ -9946,6 +9948,126 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   check('CLAUDE.md has the §116 paragraph, and it says no roll-up has been computed from a real fleet',
     at > 0 && md.slice(at, at + 4000).includes('**No roll-up has been computed from a real fleet.**'), 'CLAUDE.md');
   console.log('\n§116 Security & Compliance Center (0.123): pure roll-ups, no number never moves a mean, security:view on every route, audited exports, never "compliant with"');
+}
+
+// ── §117 (0.124): security finding exceptions ──────────────────────────────
+//     sec.exceptions, docs/security-exceptions.md. Accepting the risk of a
+//     failing control until a date, never as a pass:
+//       - exceptions.ts is pure: its one import is a type import of
+//         ./controls, and it reads no clock, environment or module;
+//       - NEVER_EXCEPTABLE holds every critical control of the catalog;
+//       - excepted is never counted as passing: scoredStatus reads stale,
+//         then excepted, before the stored status; only 'pass' adds passed
+//         weight; the roll-up counts excepted apart and never sums it;
+//       - create runs in order: security:configure, the scope, the
+//         NEVER_EXCEPTABLE refusal, validation, assertFresh naming
+//         security.exception, logOrFail (SECURITY_EXCEPTION_GRANTED), then
+//         the one insert; revoke never asks;
+//       - only SecurityExceptionsService writes SecurityException; every end
+//         is a conditional updateMany from endedAt null with its audit row
+//         in the same transaction; nothing deletes one;
+//       - no audit meta carries the reason (hasReason only);
+//       - security:configure is a business capability in no default, legacy
+//         role, preset or seed;
+//       - 0115 CHECKs the 365-day expiry, the reason and all-or-nothing
+//         ending, and its triggers keep one business and refuse any edit;
+//       - CI runs the unit test, run-e2e.sh the e2e, e2e-ui the dialog/page.
+{
+  const SRC = 'apps/api/src';
+  const DIR = `${SRC}/security-center`;
+  const code = (s) => s.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const ex = read(`${DIR}/exceptions.ts`);
+  const svc = read(`${DIR}/security-exceptions.service.ts`);
+  const ctl = read(`${DIR}/security-exceptions.controller.ts`);
+  const ctrls = read(`${DIR}/controls.ts`);
+  const imports = [...ex.matchAll(/^import\b[^;]*;/gm)].map((m) => m[0]);
+  check('exceptions.ts is pure: one type import of ./controls, and no clock, environment or run-time module',
+    imports.length === 1 && /^import type \{[^}]*\} from '\.\/controls';$/.test(imports[0])
+      && !/Date\.now\(|new Date\b|Date\.parse\(|performance\.now|process\.|require\(|import\(/.test(code(ex)),
+    `exceptions.ts imports: ${imports.join(' | ')}`);
+  const critical = [...ctrls.matchAll(/id: '([a-z0-9_.]+)'[^\n]*critical: true/g)].map((m) => m[1]);
+  const neverBody = (ex.match(/export const NEVER_EXCEPTABLE[^=]*= \[([\s\S]*?)\n\];/) ?? [])[1] ?? '';
+  const never = [...neverBody.matchAll(/id: '([a-z0-9_.]+)'/g)].map((m) => m[1]);
+  check('NEVER_EXCEPTABLE holds every critical control of the catalog',
+    critical.length >= 4 && critical.every((id) => never.includes(id)), `critical: ${critical.join(', ')}; never: ${never.join(', ')}`);
+  const sc = read(`${DIR}/scores.ts`);
+  const ru = read(`${DIR}/rollups.ts`);
+  check('excepted is never counted as passing: stale, then excepted, before the stored status; the roll-up counts it apart and never sums it',
+    /if \(stale\) return [^\n]*;\s*if \(c\.excepted\) return 'excepted';\s*return c\.status as/.test(sc)
+      && !/excepted[^\n]*passed \+=|passed \+=[^\n]*excepted/.test(code(sc))
+      && /if \(Number\.isFinite\(l\.excepted\)\) excepted \+= Math\.max\(0, l\.excepted!\);/.test(ru) && !/scoreSum \+=[^\n]*excepted/.test(ru),
+    'scores.ts scoredStatus / rollups.ts');
+  const create = (code(svc).match(/\n  async create\(actor: ActorContext[^\n]*\{\n([\s\S]*?)\n  \}\n/) ?? [])[1] ?? '';
+  const at = (re) => { const m = re.exec(create); return m ? m.index : -1; };
+  const order = [
+    at(/^\s*this\.acl\.assertCapability\(actor, CAP\.SECURITY_CONFIGURE\);/),
+    at(/this\.acl\.assertEndpointInScope\(actor, finding\.endpointId, CAP\.SECURITY_CONFIGURE\)/),
+    at(/const never = notExceptableWhy\(finding\.controlId\);\s*if \(never\) throw new ForbiddenException\(\{ code: 'CONTROL_NOT_EXCEPTABLE'/),
+    at(/const reason = cleanReason\(body\.reason\);/),
+    at(/assertFresh\(freshMethod, \{ action: 'security\.exception'/),
+    at(/await this\.audit\.logOrFail\(\{\s*action: 'SECURITY_EXCEPTION_GRANTED'/),
+    at(/this\.prisma\.securityException\.create\(/),
+  ];
+  check('create runs: security:configure, the scope, the NEVER_EXCEPTABLE refusal, validation, assertFresh(security.exception), logOrFail, then the one insert',
+    order.every((i) => i >= 0) && order.every((i, k) => k === 0 || i > order[k - 1]) && (create.match(/assertFresh\(/g) ?? []).length === 1,
+    `positions: ${order.join(', ')}`);
+  const revoke = (code(svc).match(/\n  async revoke\(actor: ActorContext[^\n]*\{\n([\s\S]*?)\n  \}\n/) ?? [])[1] ?? '';
+  check('revoke needs security:configure and never asks to confirm it is you; the controller passes it no fresh method',
+    /^\s*this\.acl\.assertCapability\(actor, CAP\.SECURITY_CONFIGURE\);/.test(revoke) && !/assertFresh|freshMethod|stepUp/.test(revoke)
+      && (code(svc).match(/assertFresh\(/g) ?? []).length === 1
+      && /async revoke\(@Actor\(\) actor: ActorContext, @Param\('id'\) id: string\) \{\s*return \{ success: true, data: await this\.svc\.revoke\(actor, id\) \};/.test(ctl),
+    'SecurityExceptionsService.revoke / controller');
+  const writers = walk(SRC).filter((f) => /\.securityException\.(create|createMany|update|updateMany|upsert|delete|deleteMany)\(|"SecurityException"/.test(read(f)));
+  check('only SecurityExceptionsService writes SecurityException: one insert; an end is a conditional updateMany with its audit row in one transaction; never a delete',
+    writers.length === 1 && writers[0].endsWith('security-center/security-exceptions.service.ts')
+      && (svc.match(/\.securityException\.create\(/g) ?? []).length === 1
+      && (svc.match(/\.securityException\.(update|upsert|delete|deleteMany|createMany)\(/g) ?? []).length === 0
+      && (svc.match(/\.securityException\.updateMany\(/g) ?? []).length === 1
+      && /return this\.prisma\.\$transaction\(async \(tx\) => \{\s*const u = await tx\.securityException\.updateMany\(\{ where: \{ id: e\.id, endedAt: null \}/.test(svc)
+      && /if \(!u\.count\) return false;\s*await tx\.activityLog\.create\(\{\s*data: this\.audit\.entry\(\{\s*action: 'SECURITY_EXCEPTION_ENDED'/.test(svc),
+    `writers: ${writers.join(', ')}`);
+  const metas = [...svc.matchAll(/meta: \{([\s\S]*?)\}/g)].map((m) => m[1]);
+  check('no audit row carries the reason: the grant says hasReason, the end its cause',
+    metas.length === 2 && metas.every((m) => !/reason/i.test(m.replace(/hasReason: true/g, '')))
+      && /hasReason: true/.test(metas[0]) && /\bcause\b/.test(metas[1]),
+    metas.join(' | '));
+  const caps = read(`${SRC}/rbac/capabilities.ts`);
+  const capBody = (caps.match(/export const CAP = \{([\s\S]*?)\} as const;/) ?? [])[1] ?? '';
+  const platBody = (caps.match(/export const PLATFORM_CAP = \{([\s\S]*?)\} as const;/) ?? [])[1] ?? '';
+  const defBody = (caps.match(/DEFAULT_BUSINESS_USER_CAPABILITIES: Capability\[\] = \[([\s\S]*?)\];/) ?? [])[1] ?? '';
+  const legacy = (caps.match(/LEGACY_ROLE_CAPABILITIES[^=]*= \{([\s\S]*?)\};/) ?? [])[1] ?? '';
+  const naming = walk(SRC).filter((f) => /SECURITY_CONFIGURE|'security:configure'/.test(code(read(f))));
+  check('security:configure is a business capability in no default, legacy role, preset or seed, named only where defined and checked',
+    /SECURITY_CONFIGURE: 'security:configure'/.test(capBody) && !/SECURITY_CONFIGURE|security:configure/.test(platBody + defBody + legacy)
+      && !/SECURITY_CONFIGURE|security:configure/.test(read(`${SRC}/security-controls/presets.ts`)) && !/security:configure/.test(read('apps/api/prisma/seed.ts'))
+      && naming.every((f) => /rbac\/capabilities\.ts$|security-center\/security-(exceptions|findings|compliance)\.(service|controller)\.ts$/.test(f))
+      && /SECURITY_CONFIGURE: 'security:configure'/.test(read('apps/web/lib/auth.ts')),
+    `named in: ${naming.join(', ')}`);
+  const sql = read('apps/api/prisma/migrations/0115_security_exceptions/migration.sql');
+  check('0115: the expiry is required and at most 365 days; the reason 3–500; ending all-or-nothing; one business; no edit but ending',
+    /"expiresAt" TIMESTAMP\(3\) NOT NULL/.test(sql) && /"expiresAt" > "createdAt" AND "expiresAt" <= "createdAt" \+ INTERVAL '365 days'/.test(sql)
+      && /char_length\(btrim\("reason"\)\) BETWEEN 3 AND 500/.test(sql)
+      && /\("endedAt" IS NULL AND "endedById" IS NULL AND "endReason" IS NULL\)/.test(sql)
+      && /CREATE TRIGGER security_exception_same_business BEFORE INSERT ON "SecurityException"/.test(sql)
+      && /CREATE TRIGGER security_exception_end_only BEFORE UPDATE ON "SecurityException"/.test(sql)
+      && /MAX_EXPIRY_DAYS = 365;/.test(ex) && /REASON_MIN = 3;/.test(ex) && /REASON_MAX = 500;/.test(ex),
+    '0115 / exceptions.ts');
+  check('the routes: list under security:view, grant and end under security:configure, nothing else',
+    /@Controller\('security\/exceptions'\)/.test(ctl) && /@UseGuards\(JwtAuthGuard, CapabilitiesGuard\)/.test(ctl)
+      && (ctl.match(/@(Get|Post|Put|Patch|Delete)\(/g) ?? []).length === 3
+      && /@Get\(\)\s*@RequireCapability\(CAP\.SECURITY_VIEW\)/.test(ctl)
+      && /@Post\(\)\s*@RequireCapability\(CAP\.SECURITY_CONFIGURE\)/.test(ctl)
+      && /@Post\(':id\/revoke'\)\s*@HttpCode\(HttpStatus\.OK\)\s*@RequireCapability\(CAP\.SECURITY_CONFIGURE\)/.test(ctl),
+    'security-exceptions.controller.ts');
+  check('CI runs unit-security-exceptions.mjs, run-e2e.sh runs e2e-security-exceptions, e2e-ui drives the dialog and the page',
+    /run: node apps\/api\/scripts\/unit-security-exceptions\.mjs/.test(read('.github/workflows/ci.yml')) && /\bsecurity-exceptions\b/.test(read('scripts/run-e2e.sh'))
+      && /await go\(page, '\/security\/compliance\/exceptions'\);/.test(read('apps/web/scripts/e2e-ui.mjs')) && /accept-risk-dialog/.test(read('apps/web/scripts/e2e-ui.mjs')),
+    'ci.yml / run-e2e.sh / e2e-ui.mjs');
+  const md = read('CLAUDE.md');
+  const p117 = md.indexOf('§117 (0.124)');
+  check('CLAUDE.md has the §117 paragraph, and it says no exception has been used on a real fleet',
+    p117 > 0 && md.slice(p117, p117 + 4000).includes('**No exception has been used on a real fleet.**'), 'CLAUDE.md');
+  console.log('\n§117 Security finding exceptions (0.124): pure rules, critical controls never excepted, never passing, ordered create, revoke never asks, one writer, no reason in audit');
 }
 
 if (failures.length > 0) {

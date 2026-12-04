@@ -10,10 +10,15 @@
  * is shown as Stale and counts as unknown: never as the pass or fail it once
  * said, which is kept beside it in words. The route checks security:view and
  * the visibility rule itself.
+ *
+ * 0.124 (sec.exceptions): an excepted finding keeps its real status and shows
+ * "Excepted until …" beside it. Accept risk… is drawn only on a row the
+ * server marked canExcept (security:configure, the device, an exceptable
+ * control); the server checks it all again when asked.
  */
 import * as React from 'react';
 import Link from 'next/link';
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api-client';
 import { usePermissions, CAP } from '@/lib/auth';
 import { PageHeader } from '@/components/common/page-header';
@@ -21,6 +26,8 @@ import { StatusBadge } from '@/components/common/status-badge';
 import { Button } from '@/components/ui/button';
 import { Definition, Empty, Refused, Table, ago } from '@/components/reports/report-kit';
 import { ExportButtons, Pager } from '@/components/security/compliance-kit';
+import { AcceptRiskDialog, type ExceptableFinding } from '@/components/security/accept-risk-dialog';
+import { exceptedLabel } from '@/lib/security-exceptions';
 import { cn } from '@/lib/utils';
 import {
   CATEGORY_LABEL, FILTER_LABEL, SEVERITY_LABEL, centerParams, findingBadge,
@@ -35,6 +42,8 @@ const retry = (n: number, e: unknown) => ![400, 403, 404].includes((e as { respo
 
 export default function SecurityFindingsPage() {
   const { can, isPlatformAdmin } = usePermissions();
+  const qc = useQueryClient();
+  const [accepting, setAccepting] = React.useState<(ExceptableFinding & { canWiden: boolean }) | null>(null);
   const allowed = can(CAP.SECURITY_VIEW);
   const [f, setF] = React.useState<Filters>(EMPTY);
   const [page, setPage] = React.useState(1);
@@ -76,7 +85,12 @@ export default function SecurityFindingsPage() {
       <PageHeader
         title="Security findings"
         description="Every security control's stored judgement across the devices you can see, with the evidence it was made on."
-        actions={<Button asChild variant="outline" size="sm" className="h-9"><Link href="/security/compliance">Security & Compliance</Link></Button>}
+        actions={(
+          <div className="flex flex-wrap gap-2">
+            <Button asChild variant="outline" size="sm" className="h-9"><Link href="/security/compliance/exceptions">Exceptions</Link></Button>
+            <Button asChild variant="outline" size="sm" className="h-9"><Link href="/security/compliance">Security & Compliance</Link></Button>
+          </div>
+        )}
       />
       {!allowed ? (
         <Refused error={{ response: { status: 403, data: { message: 'Security findings need the See the Security & Compliance Center permission.' } } }} />
@@ -142,7 +156,7 @@ export default function SecurityFindingsPage() {
               </ul>
               <Definition>
                 <p>{d.statement}</p>
-                <p>Counts follow the other filters. A finding older than its control&apos;s freshness limit (four days) is Stale and counts as unknown.</p>
+                <p>Counts follow the other filters. A finding older than its control&apos;s freshness limit (four days) is Stale and counts as unknown. An excepted finding is a failure someone accepted the risk of until a date: it is still counted under Fail and never as Pass.</p>
               </Definition>
               {d.total === 0 ? (
                 <Empty>No findings match. Findings come from the Windows security checks each device runs daily.</Empty>
@@ -150,7 +164,7 @@ export default function SecurityFindingsPage() {
                 <>
                   <Pager page={d.page} pageSize={d.pageSize} total={d.total} onPage={setPage} label="findings" />
                   <Table
-                    head={['Device', 'Customer · site', 'Control', 'Status', 'Severity', 'Evidence', 'Checked']}
+                    head={['Device', 'Customer · site', 'Control', 'Status', 'Severity', 'Evidence', 'Checked', ...(d.canConfigure ? ['Risk'] : [])]}
                     empty="No findings."
                     rows={d.findings.map((r) => {
                       const b = findingBadge(r);
@@ -161,10 +175,15 @@ export default function SecurityFindingsPage() {
                         <span key="s" data-testid="security-finding-status" data-status={r.status} data-stale={r.stale ? 'true' : 'false'}>
                           <StatusBadge tone={b.tone} label={b.label} />
                           {r.stale && <span className="block text-xs text-muted-foreground">said {FILTER_LABEL[r.stored as FindingFilter] ?? r.stored}; too old to count</span>}
+                          {r.exception && <span className="mt-1 block"><StatusBadge tone="info" label={exceptedLabel(r.exception)} data-testid="security-finding-excepted" /></span>}
                         </span>,
                         <StatusBadge key="v" tone="neutral" label={`${SEVERITY_LABEL[r.severity] ?? r.severity}${r.critical ? ', critical control' : ''}`} />,
                         <span key="e" className="block text-left text-xs text-muted-foreground min-w-[220px] whitespace-normal">{r.evidence}</span>,
                         ago(r.checkedAt),
+                        ...(!d.canConfigure ? [] : [r.canExcept && r.status === 'fail' && !r.exception ? (
+                          <Button key="x" size="sm" variant="outline" className="h-7 px-2 text-xs whitespace-nowrap" data-testid="security-finding-accept"
+                            onClick={() => setAccepting({ id: r.id, title: r.title, evidence: r.evidence, device: r.device.name, canWiden: !!r.canWiden })}>Accept risk…</Button>
+                        ) : r.status === 'fail' && !r.exceptable ? <span key="x" className="text-xs text-muted-foreground">Cannot be excepted</span> : <span key="x" className="text-xs text-muted-foreground">—</span>]),
                       ];
                     })}
                   />
@@ -174,6 +193,8 @@ export default function SecurityFindingsPage() {
           )}
         </>
       )}
+      <AcceptRiskDialog finding={accepting} canWiden={!!accepting?.canWiden} onClose={() => setAccepting(null)}
+        onDone={() => { setAccepting(null); qc.invalidateQueries({ queryKey: ['security-compliance'] }); }} />
     </div>
   );
 }

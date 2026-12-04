@@ -28,6 +28,13 @@ visibility rule itself.
 The device's own **Security** tab keeps *View devices* in 0.123, as in 0.122. Moving it under `security:view` would
 take something away from people who have it today, so it is a separate decision (roadmap `sec.security-device-routes`).
 
+## Exceptions
+
+From 0.124 a failing finding can carry an [exception](security-exceptions.md). The findings list keeps its real status
+(*Fail*) with an *Excepted until <date>* badge, the *Excepted* filter lists them, and the summary, the roll-ups and the
+exports count excepted controls apart; they are never counted as passing. **Security → Security exceptions** lists
+them.
+
 ## The pages
 
 ### Security & Compliance (`/security/compliance`)

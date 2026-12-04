@@ -128,6 +128,16 @@ export const CAP = {
   // carries it. The per-device Security tab (0.120/0.122) keeps
   // computers:view in this release: existing routes get no new restriction.
   SECURITY_VIEW: 'security:view',
+
+  // Security finding exceptions (0.124, sec.exceptions, design §3.3/§3.11):
+  // accepting the risk of one failing security control, with a reason and an
+  // expiry, for a computer, a device group or a whole customer, and ending
+  // one early. It implies nothing else: listing exceptions needs
+  // security:view, and a computer is reached only through the visibility
+  // rule. Off by default for a Business User, no legacy role or technician
+  // preset produces it; a Business Owner and a Platform Admin hold it, as
+  // they hold every business capability.
+  SECURITY_CONFIGURE: 'security:configure',
 } as const;
 
 /**
@@ -247,6 +257,7 @@ export const CAPABILITY_GROUPS: {
     group: 'Security',
     items: [
       { key: CAP.SECURITY_VIEW, label: 'See the Security & Compliance Center', description: "See security and device health scores rolled up by customer and site, every security finding across the devices they can see, and export them as JSON or CSV. Read-only; changes nothing on a device. Not a default." },
+      { key: CAP.SECURITY_CONFIGURE, label: 'Accept security risks', description: "Accept the risk of a failing security control, with a reason and an expiry of at most a year, for a device they can see (a device group or the whole customer needs whole-customer access), and end an exception early. An excepted finding keeps its real status and is never counted as passing. Critical controls can never be excepted. Changes nothing on a device. Not a default." },
     ],
   },
   {

@@ -5,6 +5,142 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.124.0] — 2026-12-04 · *Proviso*
+
+Security finding exceptions (`docs/security-center-design.md` §3.3 and
+§3.11): accepting the risk of one failing security control, until a date at
+most a year away, for one device, a device group or a whole customer, under
+a new `security:configure` permission. **An exception is never a pass**: the
+finding keeps its real status, shows *Excepted until <date>* beside it, and
+the posture score leaves it out instead of counting it as passing. Migration
+0115. No agent change. New page: `docs/security-exceptions.md`.
+
+### Added
+
+- **`SecurityException`** (migration 0115). A control, a scope (`endpoint`,
+  `group` or `customer`) with exactly one target (CHECK), the customer and
+  tenant, a reason (3–500 characters), a required expiry at most 365 days
+  after creation (CHECK), who granted it, and the evidence fingerprint of the
+  finding it was granted from. Ending is all-or-nothing (`endedAt`,
+  `endReason` one of `revoked` / `expired` / `evidence_changed`, `endedById`
+  exactly for a revocation). A trigger keeps the computer or group in the
+  exception's business; another refuses any change but ending an open
+  exception, so an exception is never edited, and nothing deletes one. No
+  foreign key on the computer or group, so the history outlives them.
+  `EndpointScoreDaily.postureExcepted` (0–1000) counts excepted controls per
+  daily row; two audit actions, `SECURITY_EXCEPTION_GRANTED` and
+  `SECURITY_EXCEPTION_ENDED`.
+- **`security-center/exceptions.ts`**, pure (one type import of
+  `./controls`, no clock):
+  - **`NEVER_EXCEPTABLE`** is every control the catalog marks critical —
+    Defender real-time protection, the Public firewall profile, BitLocker on
+    the Windows volume and User Account Control — each with its reason in
+    words. Those are fixed, not accepted.
+  - **It holds only on its evidence.** On a computer an exception holds only
+    while it is open and unexpired, for its control, in its scope (the
+    computer, a group the computer is a member of, or the customer; never
+    another business), on a current failing finding whose fingerprint is the
+    one it was granted from. The fingerprint names nothing about the
+    computer, so a customer-wide exception granted from one computer's
+    "SMB 1.0 client enabled" holds on every computer reporting exactly that,
+    and nowhere the evidence differs. Only `fail` can be excepted: unknown
+    needs evidence, not acceptance.
+  - **Precedence**: the computer's own exception, then a group's, then the
+    customer's; within one, the latest expiry.
+  - **What ends one**: expiry (any scope), and a changed fingerprint for a
+    one-computer exception. A group or customer exception is never ended by
+    one computer's change; it simply stops holding there.
+- **The effect on the score.** An excepted control is read after stale and
+  before the stored status (`scoredStatus`, unchanged from 0.122's design),
+  so it is neither decided nor passing: no penalty, the pass count
+  unchanged, coverage lower. The live score, the daily row, the Center's
+  roll-ups (`excepted`, summed apart, never in the mean), the findings list
+  (an *Excepted* filter and count; *Fail* still includes them) and both
+  exports (*Excepted until (UTC)* and *Excepted controls* columns) count
+  them apart.
+- **`security:configure`** (*Accept security risks*), a business capability.
+  A Business Owner and a Platform Admin hold it; it implies nothing else. It
+  is in no Business User default, legacy role, technician preset or the
+  seed. A Business User given it may except only a computer they can see; a
+  group or customer-wide exception needs reach over every computer of the
+  customer (`SCOPE_TOO_WIDE`), so a technician needs a whole-customer
+  assignment carrying it.
+- **Routes** (`SecurityExceptionsService`, `security/exceptions`):
+  - `POST` grants one, in this order: `security:configure`; the scope (a
+    finding the person cannot see is a 404); `CONTROL_NOT_EXCEPTABLE`;
+    validation (`FINDING_NOT_FAILING`, `BAD_REASON`, `BAD_EXPIRY`,
+    `BAD_SCOPE`, `NOT_IN_GROUP`, `EXCEPTION_EXISTS`); `assertFresh` naming
+    **`security.exception`**, a new *Confirm it is you* key (default `off`);
+    `logOrFail` (`SECURITY_EXCEPTION_GRANTED`: ids, control, scope, expiry
+    and `hasReason`, **never the reason's text**); then the one insert.
+  - `POST :id/revoke` ends one early: `security:configure`, the same reach,
+    **never a fresh confirmation**, one conditional write with its audit row
+    in the same transaction.
+  - `GET` lists active, ended or all exceptions under `security:view`: a
+    one-computer exception to anyone who can see that computer with
+    `security:view`, a group or customer one only to whole-customer readers.
+    Another business's id is a 404.
+- **Ending on its own.** The score sweep (`SecurityScoresService.sweep`)
+  first calls `reconcile`: up to 200 expired exceptions end as `expired`,
+  then a rotating batch of 200 one-computer exceptions is checked against
+  its computer's finding and ends as `evidence_changed`. Assessing a
+  computer's findings checks its exceptions too. Each end is a conditional
+  `updateMany` from `endedAt` null with `SECURITY_EXCEPTION_ENDED` (the
+  cause) in one transaction. Between the moment and the sweep, an expired or
+  out-of-date exception already does not hold: every read decides it again.
+- **Web.** *Accept risk…* beside a failing, exceptable finding on the
+  device's Security tab and on *Security findings*, drawn only where the
+  server says `canConfigure` / `canExcept`; a critical control says *Cannot
+  be excepted* with its reason. The dialog asks why (3–500), the expiry (90
+  days by default, a year at most) and, for someone with whole-customer
+  reach (`canWiden`), where it applies. An excepted finding shows its real
+  status and an *Excepted until <date>* badge. **Security → Security
+  exceptions** (`/security/compliance/exceptions`) lists them with the
+  reason, scope, expiry and who granted or ended each; *End early* asks with
+  `useConfirm`. The level summary gains an *Excepted controls* column.
+- Tests: `unit-security-exceptions.mjs` (in CI, 54 checks: purity,
+  `NEVER_EXCEPTABLE` against the catalog, every standing, the scope kinds,
+  precedence, what ends one, the reason and expiry bounds, the score's pass
+  count unchanged with excepted up and coverage down, the roll-up, and
+  0115's lists) and `e2e-security-exceptions.mjs` (port 4181, 4182–4183
+  reserved, `SCORE_SWEEP` on every 5 s, in `run-e2e.sh`, 64 checks): 403
+  without `security:configure`, BitLocker refused before the step-up, the
+  step-up asked with an `ask` row and nothing written before it, no reason
+  text in any audit row, the live score's pass count unchanged and excepted
+  up, the daily row and the Center's roll-up, customer and group scopes
+  holding only on the same evidence, 404 across businesses, a Business User
+  refused a customer-wide exception, a changed fingerprint and an expiry
+  each ended by the sweep and audited, revoke without a step-up, and the
+  database refusing an edit, another business's computer and a 366-day
+  expiry. `e2e-ui.mjs` drives the dialog (step-up included) and the page,
+  with axe.
+- §117 of `check-security-invariants.mjs`, and its paragraph in `CLAUDE.md`.
+  Eight mutations each fail it: UAC dropped from `NEVER_EXCEPTABLE`, the
+  refusal removed, the reason in the audit meta, revoke asking for a fresh
+  sign-in, excepted read before stale, a 730-day CHECK, `assertFresh`
+  removed from create, and a second writer of `SecurityException`. §116
+  now lets the exceptions service and controller name `security:view`; §62
+  lists the new site key.
+- `docs/security-exceptions.md` (in the in-app docs), linked from
+  `docs/security-findings.md`, `docs/security-scores.md`,
+  `docs/security-center.md` and `docs/README.md`;
+  `docs/NAVIGATION_MIGRATION.md` lists the new page;
+  `docs/API-REFERENCE.md` regenerated (744 routes, checked against the
+  runtime table).
+
+### Changed
+
+- `docs/security-scores.md` no longer says a critical control can be
+  excepted: none can.
+
+### Not built yet
+
+- No reminder before an exception expires (`sec.exception-reminders`); it
+  ends quietly, audited.
+- No second approver for an exception.
+
+Roadmap: `sec.exceptions` (moved: not started → substantially built, automated tests), `sec.exception-reminders` (new, planned)
+
 ## [0.123.0] — 2026-12-04 · *Vantage*
 
 Phase S2b of the Security & Compliance Center (`docs/security-center-design.md`

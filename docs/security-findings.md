@@ -6,7 +6,8 @@ Authentication. Each is **pass**, **fail**, **unknown** or **not applicable**, w
 and when the computer read it. This is phase S1 of the Security & Compliance Center
 ([design](https://github.com/agit8or1/rem0te/blob/main/docs/security-center-design.md)). From 0.122 the findings
 feed the device's **Security Posture Score** ([Security and health scores](security-scores.md)), shown with them on the
-device's Security tab; baselines, exceptions and reports come later.
+device's Security tab. From 0.124 a failing finding can carry an [exception](security-exceptions.md): it keeps its
+status and shows *Excepted until <date>*. Baselines come later.
 
 Nothing here changes a computer. The evidence comes from read-only checks the agent already runs
 ([Diagnostics](diagnostics.md)), and a finding is the server's reading of what came back.

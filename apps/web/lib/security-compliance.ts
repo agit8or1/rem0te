@@ -13,6 +13,8 @@ export interface Ref { id: string; name: string }
 
 export interface Rollup {
   devices: number; scored: number; notEnoughEvidence: number; noSnapshot: number; notApplicable: number;
+  /** Controls an exception held, summed over the devices (0.124). Counted apart, never as passing. */
+  excepted: number;
   score: number | null; band: Band | null; label: string;
   bands: Record<Band, number>;
   coverage: number | null; oldestAt: string | null;
@@ -28,20 +30,24 @@ export interface Summary {
   statement: string;
 }
 export type DeviceState = 'scored' | 'not_enough_evidence' | 'no_snapshot' | 'not_applicable';
-export interface DeviceScore { state: DeviceState; stateLabel: string; score: number | null; coverage: number | null; confidence: Confidence | null }
+export interface DeviceScore { state: DeviceState; stateLabel: string; score: number | null; coverage: number | null; confidence: Confidence | null; excepted?: number }
 export interface DeviceRow { device: Ref; customer: Ref | null; site: Ref | null; platform: string | null; posture: DeviceScore; health: DeviceScore; snapshotDay: string | null; computedAt: string | null }
 export interface DevicesPage { total: number; page: number; pageSize: number; devices: DeviceRow[] }
 
-export type FindingFilter = 'fail' | 'pass' | 'unknown' | 'not_applicable' | 'stale';
+export type FindingFilter = 'fail' | 'pass' | 'unknown' | 'not_applicable' | 'stale' | 'excepted';
 export interface FindingRow {
   id: string; controlId: string; title: string; category: string; severity: 'low' | 'medium' | 'high' | 'critical'; critical: boolean;
   status: 'pass' | 'fail' | 'unknown' | 'not_applicable'; stored: string; stale: boolean;
   evidence: string; managedBy: string | null; checkedAt: string; statusSince: string;
   device: Ref; customer: Ref | null; site: Ref | null;
+  /** 0.124: the exception that holds (the status above is still the real one), and what this person may do. */
+  exception: { id: string; scopeKind: 'endpoint' | 'group' | 'customer'; expiresAt: string } | null;
+  exceptable: boolean; canExcept?: boolean; canWiden?: boolean;
 }
 export interface FindingsPage {
   total: number; page: number; pageSize: number;
   counts: Record<FindingFilter, number>;
+  canConfigure?: boolean;
   findings: FindingRow[];
   facets: { controls: { id: string; title: string; category: string }[]; severities: string[]; categories: string[]; statuses: FindingFilter[] };
   statement: string;
@@ -52,7 +58,7 @@ export const CATEGORY_LABEL: Readonly<Record<string, string>> = {
   encryption: 'Encryption', hardening: 'Hardening', logging: 'Logging', application: 'Applications', configuration: 'Configuration',
 };
 export const SEVERITY_LABEL: Readonly<Record<string, string>> = { critical: 'Critical', high: 'High', medium: 'Medium', low: 'Low' };
-export const FILTER_LABEL: Readonly<Record<FindingFilter, string>> = { fail: 'Fail', pass: 'Pass', unknown: 'Unknown', not_applicable: 'Not applicable', stale: 'Stale' };
+export const FILTER_LABEL: Readonly<Record<FindingFilter, string>> = { fail: 'Fail', pass: 'Pass', unknown: 'Unknown', not_applicable: 'Not applicable', stale: 'Stale', excepted: 'Excepted' };
 export const BAND_TONE: Readonly<Record<Band, StatusTone>> = { excellent: 'success', good: 'success', needs_attention: 'warning', poor: 'warning', critical: 'critical' };
 export const CONFIDENCE_LABEL: Readonly<Record<Confidence, string>> = { high: 'High confidence', medium: 'Medium confidence', low: 'Low confidence' };
 export const CONFIDENCE_TONE: Readonly<Record<Confidence, StatusTone>> = { high: 'success', medium: 'info', low: 'unknown' };

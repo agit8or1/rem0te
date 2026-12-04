@@ -47,6 +47,8 @@ export interface DailyScore {
   coverage: number | null;
   confidence: Confidence;
   computedAt: number;
+  /** Controls an exception held that day (0.124; posture only). Counted apart, never as passing. */
+  excepted?: number;
 }
 
 export interface DeviceScoreFacts {
@@ -85,6 +87,12 @@ export interface Rollup {
   noSnapshot: number;
   /** Devices it does not apply to; never in a mean. */
   notApplicable: number;
+  /**
+   * Controls an exception held, summed over the devices with a recent
+   * snapshot (0.124, sec.exceptions). Already left out of each device's
+   * score as neither passed nor failed; shown so it is never hidden.
+   */
+  excepted: number;
   /** 0–100, the mean of the devices with a number, or null. */
   score: number | null;
   band: Band | null;
@@ -109,7 +117,7 @@ const plural = (n: number, w: string) => `${n} device${n === 1 ? '' : 's'}${w}`;
 export function rollup(devices: readonly DeviceScoreFacts[], today: number): Rollup {
   const bands = Object.fromEntries(BANDS.map((b) => [b, 0])) as Record<Band, number>;
   const confidenceCounts: Record<Confidence, number> = { high: 0, medium: 0, low: 0 };
-  let scored = 0, notEnoughEvidence = 0, noSnapshot = 0, notApplicable = 0;
+  let scored = 0, notEnoughEvidence = 0, noSnapshot = 0, notApplicable = 0, excepted = 0;
   let scoreSum = 0, coverageSum = 0, coverageN = 0;
   let oldestAt: number | null = null;
   for (const d of devices) {
@@ -119,6 +127,7 @@ export function rollup(devices: readonly DeviceScoreFacts[], today: number): Rol
     if (s === 'no_snapshot') { noSnapshot++; continue; } // coverage 0: nothing measured
     const l = d.latest!;
     coverageSum += Math.min(1, Math.max(0, l.coverage ?? 0));
+    if (Number.isFinite(l.excepted)) excepted += Math.max(0, l.excepted!);
     if (Number.isFinite(l.computedAt)) oldestAt = oldestAt === null ? l.computedAt : Math.min(oldestAt, l.computedAt);
     if (s === 'not_enough_evidence') { notEnoughEvidence++; continue; }
     scored++;
@@ -127,7 +136,7 @@ export function rollup(devices: readonly DeviceScoreFacts[], today: number): Rol
     confidenceCounts[l.confidence] = (confidenceCounts[l.confidence] ?? 0) + 1;
   }
   const coverage = coverageN ? round3(coverageSum / coverageN) : null;
-  const base = { devices: coverageN, scored, notEnoughEvidence, noSnapshot, notApplicable, bands, coverage, oldestAt, confidenceCounts };
+  const base = { devices: coverageN, scored, notEnoughEvidence, noSnapshot, notApplicable, excepted, bands, coverage, oldestAt, confidenceCounts };
   const unscored = [
     notEnoughEvidence ? plural(notEnoughEvidence, ' without enough evidence') : '',
     noSnapshot ? plural(noSnapshot, ' with no recent snapshot') : '',

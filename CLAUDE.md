@@ -2929,7 +2929,7 @@ across devices and JSON/CSV reports. Read-only, display only.
   **No roll-up figure below 50% coverage.** A trend point is one day's
   stored rows, or a gap; history is never recomputed.
 - **`security:view`** is a business capability in no default, legacy role
-  or preset, named only in `capabilities.ts` and the Center's service and
+  or preset, named only in `capabilities.ts`, the Center's service and controller and (0.124) the exceptions service and
   controller. A Business Owner and a Platform Admin hold it. A technician's
   computers come only from a grant carrying it
   (`endpointRestrictionWhere(actor, CAP.SECURITY_VIEW)`).
@@ -2953,6 +2953,52 @@ Behavioural proof: `e2e-security-center.mjs` (port 4171, 4172–4173
 reserved, in `run-e2e.sh`). Unit: `unit-security-rollups.mjs` (in CI);
 browser: `e2e-ui.mjs` opens both pages with axe.
 **No roll-up has been computed from a real fleet.**
+
+§117 (0.124) is security finding exceptions (`docs/security-exceptions.md`,
+roadmap `sec.exceptions`): accepting the risk of one failing security control
+until a date. **An exception is never a pass.**
+
+- **Pure.** `security-center/exceptions.ts` has one import, a type import of
+  `./controls`, and reads no clock. It holds `NEVER_EXCEPTABLE` (every
+  control the catalog marks `critical`), the reason (3–500) and expiry
+  (1–365 whole days, default 90) rules, `exceptionStanding` /
+  `exceptionHolds`, precedence (`pickException`: one computer, then a group,
+  then the customer; then the latest expiry) and `endingFor`.
+- **It holds only on its evidence.** An exception records the fingerprint of
+  the finding it was granted from, and holds on a computer only while that
+  computer's current, fresh, failing finding has exactly that fingerprint,
+  inside its scope (`endpoint`, `group` membership, or the customer; never
+  another business). Only `fail` can be excepted.
+- **The effect.** The finding keeps its real status and shows *Excepted
+  until …*. `scoredStatus` reads stale, then excepted, before the stored
+  status, so an excepted control is neither decided nor passing: no penalty,
+  lower coverage, the pass count unchanged. The score, the daily row
+  (`postureExcepted`), the roll-ups and the Center count it apart; the
+  Center's `fail` count still includes it.
+- **`security:configure`** is a business capability in no default, legacy
+  role, preset or seed. A Business Owner and a Platform Admin hold it; it
+  implies nothing else. A group or customer-wide exception needs reach over
+  every computer of the customer (`SCOPE_TOO_WIDE`).
+- **Create**, in order: the capability, the scope (a finding the person
+  cannot see is a 404), `CONTROL_NOT_EXCEPTABLE`, validation, `assertFresh`
+  naming `security.exception` (§62, default `off`), `logOrFail`
+  (`SECURITY_EXCEPTION_GRANTED`: ids, control, scope, expiry and
+  `hasReason`, never the reason), then the one insert.
+- **Ending.** Revoke is `security:configure` and never asks. Expiry
+  (`expired`) and a changed fingerprint on a one-computer exception
+  (`evidence_changed`) are ended by the score sweep's `reconcile`, and the
+  latter also after a computer's findings are assessed. Every end is a
+  conditional `updateMany` from `endedAt` null with `SECURITY_EXCEPTION_ENDED`
+  in the same transaction. Only `SecurityExceptionsService` writes the table,
+  and nothing deletes a row.
+- **0115** CHECKs the scope's one target, the reason, the 365-day expiry and
+  all-or-nothing ending; a trigger keeps the computer or group in the
+  business, and another refuses any change but ending an open exception.
+
+Behavioural proof: `e2e-security-exceptions.mjs` (port 4181, 4182–4183
+reserved, `SCORE_SWEEP` on, in `run-e2e.sh`). Unit:
+`unit-security-exceptions.mjs` (in CI); browser: `e2e-ui.mjs`
+(`securityExceptionsUi`). **No exception has been used on a real fleet.**
 
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
 

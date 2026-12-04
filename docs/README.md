@@ -160,6 +160,9 @@ page and search across all of it (press <kbd>/</kbd>).
 - **[security-center.md](security-center.md)** — the Security & Compliance Center (0.123): both scores rolled up by
   customer and site with a 90-day trend, every finding across devices (stale marked stale), and audited JSON and CSV
   exports, under `security:view`; a device without a number never moves a mean.
+- **[security-exceptions.md](security-exceptions.md)** — security exceptions (0.124): accepting the risk of a failing
+  control until a date, at most a year, for a device, a group or a customer; never on a critical control, never
+  counted as passing, ended by expiry or changed evidence, under `security:configure`.
 - **[incident-recovery.md](incident-recovery.md)** — the runbook: a compromised account, portal or database; key
   rotation; restoring from backup and checking the audit chain against the export.
 - **[technician-access.md](technician-access.md)** — technician presets (L1/L2/L3),
