@@ -106,6 +106,7 @@ export default function SecurityCompliancePage() {
           <div className="flex flex-wrap gap-2">
             <Button asChild variant="outline" size="sm" className="h-9"><Link href={findingsHref} data-testid="security-findings-link">Security findings</Link></Button>
             <Button asChild variant="outline" size="sm" className="h-9"><Link href="/security/compliance/vulnerabilities" data-testid="vulnerabilities-link">Vulnerabilities</Link></Button>
+            <Button asChild variant="outline" size="sm" className="h-9"><Link href="/security/compliance/policies" data-testid="security-policies-link">Security policies</Link></Button>
           </div>
         )}
       />

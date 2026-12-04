@@ -35,6 +35,12 @@ updates Windows Update still offers your computers name, ranked, with each compu
 reported*, *Unknown* (with its reason, never counted as not exposed) or *Not assessed*. The CISA KEV and FIRST EPSS
 feeds rank it when a Platform Admin has switched them on; they are off by default. See [vulnerabilities](vulnerabilities.md).
 
+## Policies
+
+From 0.127 **Security → Security policies** (and the *Security policies* button on this page) says what each device
+should have and reports whether it has it, in audit mode only: nothing is changed on any device. A device's Security
+tab shows its effective policy. See [security policies](security-policies.md).
+
 ## Exceptions
 
 From 0.124 a failing finding can carry an [exception](security-exceptions.md). The findings list keeps its real status

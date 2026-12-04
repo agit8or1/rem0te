@@ -10,6 +10,8 @@ import { SecurityExceptionsService } from './security-exceptions.service';
 import { DeviceVulnerabilitiesController, SecurityVulnerabilitiesController, VulnFeedSettingsController } from './security-vulnerabilities.controller';
 import { SecurityVulnerabilitiesService } from './security-vulnerabilities.service';
 import { VulnFeedService } from './feeds/vuln-feed.service';
+import { SecurityPoliciesController } from './security-policies.controller';
+import { SecurityPoliciesService } from './security-policies.service';
 
 /**
  * The Endpoint Security & Compliance Center (0.120 onwards; design:
@@ -23,14 +25,16 @@ import { VulnFeedService } from './feeds/vuln-feed.service';
  * (exceptions.ts, security-exceptions.*), granted under security:configure.
  * 0.125 (sec.vulnerabilities): exposure from Windows Update's CVE ids
  * (vulnerabilities.ts, security-vulnerabilities.*) and the KEV and EPSS
- * feeds, off until a Platform Admin switches one on (feeds/).
+ * feeds, off until a Platform Admin switches one on (feeds/). 0.127
+ * (sec.policy-engine): security policies in audit mode (policies.ts,
+ * security-policies.*): revisions, assignment, conflicts and compliance.
  */
 @Module({
   controllers: [
     SecurityFindingsController, SecurityScoresController, SecurityComplianceController, SecurityExceptionsController,
-    SecurityVulnerabilitiesController, DeviceVulnerabilitiesController, VulnFeedSettingsController,
+    SecurityVulnerabilitiesController, DeviceVulnerabilitiesController, VulnFeedSettingsController, SecurityPoliciesController,
   ],
-  providers: [SecurityFindingsService, SecurityScoresService, SecurityComplianceService, SecurityExceptionsService, SecurityVulnerabilitiesService, VulnFeedService],
+  providers: [SecurityFindingsService, SecurityScoresService, SecurityComplianceService, SecurityExceptionsService, SecurityVulnerabilitiesService, VulnFeedService, SecurityPoliciesService],
   exports: [SecurityFindingsService],
 })
 export class SecurityCenterModule {}

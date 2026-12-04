@@ -3093,6 +3093,55 @@ Behavioural proof: `e2e-linux-agent.mjs` and `e2e-macos-agent.mjs` (in
 run under sh against stubs).
 **It has never run on a real Mac or a real Linux host.**
 
+§120 (0.127) is security policies in audit mode (`docs/security-policies.md`,
+roadmap `sec.policy-engine`): what each device should have, judged against
+its security findings. **A policy reports and changes nothing on any
+device**; enforcement is `sec.enforcement`, future scope (owner decision D3).
+
+- **Audit only.** `POLICY_MODES` is `['audit']`, 0118 CHECKs the mode, the
+  one policy insert writes `mode: 'audit'` literally and any other mode is
+  `400 MODE_NOT_AVAILABLE`. No route, DTO or column can ask for enforce.
+- **Pure.** `security-center/policies.ts` imports only `node:crypto`,
+  `./controls` and `group-policy/precedence` (itself import-free) and reads
+  no clock or environment. `policy-templates.ts` has one type import.
+- **A revision** is `{ schema: 1, settings: [{ control, value }] }`, parsed
+  strictly (`parseRevision`): only catalog controls that declare `desired`
+  (an observation such as signature age never), `required` or
+  `not_required`, nothing repaired. Its digest is a SHA-256 over the
+  canonical JSON under `rem0te-security-policy-v1\n`. Revisions are never
+  edited; the same document again is `409 REVISION_UNCHANGED`. Export, then
+  import as a new revision, gives the same digest.
+- **Precedence** is one device > device group > device type > OS > site >
+  customer > every device (`WIDE_SCOPE_RANK`; the 0.35 `SCOPE_RANK` is
+  unchanged). An exclusion takes a policy off a scope. Two assignments at
+  the same level that disagree are a conflict: no value, judged `conflict`,
+  never resolved in any input order. Every setting carries its reason in
+  words and every candidate.
+- **Compliant only from a current pass.** Unknown, stale, unsupported and a
+  missing finding are `unknown`; an excepted failure (§117) is `excepted`;
+  neither is ever compliant. A device with nothing required is "Nothing
+  required", never compliant.
+- **Writes.** Create, revise and assign run: `security:configure`
+  (whole-customer reach, `SCOPE_TOO_WIDE`; a global policy is a Platform
+  Admin's), validation, `assertFresh` naming `security.policy` (§62, default
+  `off`), `logOrFail` (`SECURITY_POLICY_CREATED` / `_REVISED` /
+  `_ASSIGNED`: ids, digests, scope and `hasReason`, never the reason or a
+  name), then the one write. Removing an assignment never asks; it is a
+  conditional `updateMany` with `SECURITY_POLICY_UNASSIGNED` in the same
+  transaction. Only `SecurityPoliciesService` writes the three tables.
+- **Reads** are six GETs under `security:view`, each starting in the
+  Center's `scope()` (§116).
+- **0118** CHECKs the mode, the name, the reason, the document's shape and
+  each assignment's one target; its triggers keep a policy and its
+  assignments in one business, refuse any edit of a policy or revision,
+  allow an assignment only to be ended, and allow a delete only with the
+  customer.
+
+Behavioural proof: `e2e-security-policies.mjs` (port 4201, 4202–4203
+reserved, in `run-e2e.sh`). Unit: `unit-security-policies.mjs` (in CI);
+browser: `e2e-ui.mjs` (`securityPoliciesUi`).
+**No policy has judged a real fleet.**
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
 
 ## Docs

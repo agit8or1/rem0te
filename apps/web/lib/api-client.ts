@@ -1497,6 +1497,24 @@ export const securityExceptionsApi = {
   revoke: (id: string) => api.post(`/security/exceptions/${encodeURIComponent(id)}/revoke`),
 };
 
+// 0.127 (§120): security policies in audit mode. Reading needs security:view;
+// creating, revising and assigning need security:configure and may ask to
+// confirm it is you (security.policy); removing an assignment never does.
+export type SecurityPolicyDoc = { schema: number; settings: { control: string; value: 'required' | 'not_required' }[] };
+export type SecurityPolicyAssignInput = { scope: string; customerId?: string; siteId?: string; groupId?: string; endpointId?: string; value?: string; exclude?: boolean };
+export const securityPoliciesApi = {
+  catalog: () => api.get('/security/policies/catalog'),
+  list: (params: Record<string, string>) => api.get('/security/policies', { params }),
+  get: (id: string) => api.get(`/security/policies/${encodeURIComponent(id)}`),
+  compliance: (params: Record<string, string>) => api.get('/security/policies/compliance', { params }),
+  effective: (endpointId: string) => api.get(`/security/policies/devices/${encodeURIComponent(endpointId)}/effective`),
+  exportRevision: (id: string, n: number) => api.get(`/security/policies/${encodeURIComponent(id)}/revisions/${n}/export`),
+  create: (body: { name: string; customerId?: string; document: SecurityPolicyDoc; reason: string }) => api.post('/security/policies', body),
+  revise: (id: string, body: { document: SecurityPolicyDoc; reason: string }) => api.post(`/security/policies/${encodeURIComponent(id)}/revisions`, body),
+  assign: (id: string, body: SecurityPolicyAssignInput) => api.post(`/security/policies/${encodeURIComponent(id)}/assignments`, body),
+  unassign: (assignmentId: string) => api.post(`/security/policies/assignments/${encodeURIComponent(assignmentId)}/remove`),
+};
+
 export const restartWindowsApi = {
   business: (businessId: string) => api.get(`/restart-windows/businesses/${encodeURIComponent(businessId)}`),
   setBusiness: (businessId: string, body: RestartWindowBody) => api.put(`/restart-windows/businesses/${encodeURIComponent(businessId)}`, body),

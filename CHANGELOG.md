@@ -5,6 +5,116 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.127.0] — 2026-12-04 · *Charter*
+
+Security policies in audit mode (`docs/security-center-design.md` phase S4a,
+`docs/security-policies.md`): a policy says what each device should have —
+each of the catalog's settable security controls *Required* or *Not
+required* — and Rem0te reports whether every device it is assigned to has
+it, from the device's stored findings. **Audit mode only: a policy changes
+nothing on any device.** There is no enforce mode to choose; the API refuses
+one (`MODE_NOT_AVAILABLE`) and migration 0118's CHECK refuses one. No agent
+change. **No policy has judged a real fleet.**
+
+### Added
+
+- **Policies and revisions** (migration 0118). `SecurityPolicy` (a customer's,
+  or a Platform Admin's global one), `SecurityPolicyRevision` and
+  `SecurityPolicyAssignment`. A revision is exactly `{ schema: 1, settings:
+  [{ control, value }] }`, parsed strictly by `security-center/policies.ts`:
+  another field (a smuggled `mode`), an unknown control, a repeated control,
+  a value other than `required` / `not_required`, or a control that reports
+  an observation rather than a setting (signature age, last scan, TPM ready,
+  administrator count, exclusion count) is `400 BAD_REVISION`, never
+  repaired. `controls.ts` marks the 39 settable controls with `desired:
+  'state'`. Each revision's digest is a SHA-256 over the canonical JSON under
+  `rem0te-security-policy-v1\n`; revisions are never edited (a trigger), the
+  same settings again in any order are `409 REVISION_UNCHANGED`, and an
+  exported revision imports as a new revision with the same digest.
+- **Assignments**: every device (global policies only), a customer, a site,
+  a device group (static or rule-based, through `GroupMembershipService`),
+  an operating system, a device type (from `Endpoint.deviceClass`) or one
+  device, each optionally an **exclusion**. 0118's triggers keep a policy's
+  assignments and their targets in its business, allow an assignment only to
+  be ended, and allow a delete only with the customer.
+- **Which setting wins.** `group-policy/precedence.ts` gains
+  `WIDE_SCOPE_RANK` and `appliesWide`: one device > device group > device
+  type > OS > site > customer > every device. The 0.35 `SCOPE_RANK` and
+  every existing caller are unchanged (§46). Two assignments at the same
+  level that disagree are a **conflict**: no value, judged *Conflict*, never
+  resolved in any order of input. Every setting carries its reason in words
+  ("Baseline (assigned to the customer) requires it; nothing else applies
+  here.") and every assignment that reached it with its outcome.
+- **Compliance.** Compliant only from a current *Pass*. A failure is *Not
+  compliant*; no finding, a stale one, an unreadable one or another platform
+  is *Unknown*; a failure under a holding exception (§117) is *Excepted*;
+  none of those is ever compliant. A device's state is the worst of its
+  controls; a device with nothing required is *Nothing required*, never
+  compliant. `GET /security/policies/compliance` counts devices per policy and
+  overall, and lists one policy's devices worst first.
+- **Routes** (`security-policies.controller.ts`): six GETs under
+  `security:view`, each starting in the Center's `scope()` (§116), and four
+  POSTs under `security:configure` with whole-customer reach
+  (`SCOPE_TOO_WIDE` otherwise). Creating, revising and assigning run
+  validation, then `assertFresh` naming the new §62 key `security.policy`
+  (*Security policies*, default `off`), then `logOrFail`
+  (`SECURITY_POLICY_CREATED` / `_REVISED` / `_ASSIGNED`: ids, digests, scope
+  and `hasReason`, never the reason or a name), then the one write. Removing
+  an assignment never asks; it is a conditional `updateMany` with
+  `SECURITY_POLICY_UNASSIGNED` in the same transaction.
+- **Templates**: *Basic Endpoint Security* and *Standard Business
+  Workstation*, written in Rem0te's own words and aligned with Microsoft's
+  public Windows security baselines and Defender, firewall, BitLocker, SMB,
+  LSA and attack surface reduction guidance, and Apple's Platform Security
+  guide. No benchmark text or numbering; neither claims any certification.
+- **Console**: **Security → Security policies** (`/security/compliance/policies`,
+  also a button on Security & Compliance): the policies with their device
+  counts, an editor that is a checklist of settable controls by platform
+  (start from a template, import a revision file), each policy's settings,
+  assignments (add, exclude, remove with the app's own confirmation),
+  devices and revisions, and *Export revision*. The device **Security** tab
+  has a *Security policy* card with the effective policy, each control's
+  state and why, for someone with `security:view`.
+- `security:configure`'s label is now *Accept security risks and set
+  security policies*.
+- **§120** of `check-security-invariants.mjs`, and its paragraph in
+  `CLAUDE.md`: policies.ts's purity and the templates' one type import and
+  wording; audit the only mode (the list, 0118's CHECK, the literal insert,
+  `MODE_NOT_AVAILABLE`, no `enforce` anywhere); only settable controls; a
+  conflict with no value; compliant only from a current pass; the order of
+  create, revise and assign; unassign never asking and ending conditionally;
+  one writer, no update or delete of a policy or revision; no reason or name
+  in audit meta; every read through `scope()`; the routes and their
+  capabilities; 0118's triggers; CI, `run-e2e.sh` and `e2e-ui.mjs`; the
+  CLAUDE.md line. Twenty-five mutations each fail it. §116's `security:view`
+  and §117's `security:configure` naming rules, and §62's `SITE_KEYS`, name
+  the new files.
+- Tests: `unit-security-policies.mjs` (CI, 80 checks: revisions, digests,
+  templates, the widened precedence, device types, every conflict
+  permutation, exclusions, compliance, purity, 0118's lists against
+  `policies.ts` and the Prisma `DeviceClass`), `e2e-security-policies.mjs`
+  (port 4201, 4202–4203 reserved, in `run-e2e.sh`: who may do what, the
+  step-ups writing nothing until confirmed, strict revisions, precedence,
+  conflicts, exclusions, OS and device type, exceptions, stale findings,
+  export and import, global policies across businesses, visibility, the
+  database's refusals, no reason in any audit row) and `e2e-ui.mjs`
+  (`securityPoliciesUi`: the page and editor with axe, create and assign
+  through the step-up, the device card, remove asking first and never
+  stepping up).
+- Docs: `docs/security-policies.md` (new, in the in-app bundle), a
+  *Policies* section in `docs/security-center.md`, the design doc's status
+  line, `docs/NAVIGATION_MIGRATION.md`, `docs/API-REFERENCE.md`.
+
+### Not built yet
+
+- Management authority (`sec.policy-authority`): a control Group Policy or
+  Intune owns is judged like any other. Drift (`sec.policy-drift`): compliance
+  is computed on read and nobody is told when a device drifts. Scheduled
+  start and expiry of an assignment (`sec.policy-schedule`). Enforcement
+  stays future scope (`sec.enforcement`, owner decision D3).
+
+Roadmap: `sec.policy-engine` (moved: not started → substantially built, automated tests), `sec.policy-authority` (new, planned), `sec.policy-drift` (new, planned), `sec.policy-schedule` (new, planned)
+
 ## [0.126.0] — 2026-12-04 · *Bulwark*
 
 macOS and Linux security checks (`docs/security-center-design.md` phase

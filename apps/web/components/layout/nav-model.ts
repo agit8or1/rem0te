@@ -30,7 +30,7 @@ import {
   Activity, AppWindow, Archive, ArrowRightLeft, BadgeCheck, Bug, BarChart3, BellRing, BookMarked, Building2, CalendarClock, CalendarRange, ClipboardCheck, Cog,
   Cpu, Fingerprint, FileCode2, FileText, Gauge, HardDriveDownload, Headset, Inbox, KeyRound, LayoutDashboard, LayoutGrid, ListChecks, Lock, Mail,
   SwatchBook, Monitor, MonitorCheck, MonitorPlay, MonitorX, Package, PackageCheck, Palette, PlayCircle, Plus, RefreshCw, ScrollText, Server, Settings, Shield,
-  HeartPulse, ShieldAlert, ShieldCheck, ShieldHalf, ShieldOff, ShieldQuestion, ShieldX, Siren, SlidersHorizontal, Smartphone, Sparkles, Ticket, TimerReset, UserCheck, UserCog, UserMinus, Users,
+  HeartPulse, ShieldAlert, ShieldCheck, ShieldHalf, ShieldOff, ShieldPlus, ShieldQuestion, ShieldX, Siren, SlidersHorizontal, Smartphone, Sparkles, Ticket, TimerReset, UserCheck, UserCog, UserMinus, Users,
   WifiOff, Workflow, Wrench, Zap, PenLine, Download, LayoutTemplate, Plug,
 } from 'lucide-react';
 import { CAP, type Capability } from '@/lib/auth';
@@ -175,6 +175,8 @@ export const NAV: NavSection[] = [
       { href: '/security/compliance/findings', label: 'Security findings', icon: ShieldQuestion, show: (c) => c.can(CAP.SECURITY_VIEW), tier: A, hub: 'security', keywords: 'findings controls bitlocker firewall defender stale export csv json' },
       // 0.124: accepted risks on failing controls (security:view to read; ending one needs security:configure).
       { href: '/security/compliance/exceptions', label: 'Security exceptions', icon: ShieldOff, show: (c) => c.can(CAP.SECURITY_VIEW), tier: A, hub: 'security', keywords: 'exceptions accepted risk waiver expiry revoke' },
+      // 0.127: security policies in audit mode (security:view to read; creating and assigning need security:configure).
+      { href: '/security/compliance/policies', label: 'Security policies', icon: ShieldPlus, show: (c) => c.can(CAP.SECURITY_VIEW), tier: A, hub: 'security', keywords: 'policies baseline desired required assignment conflict precedence audit compliance template' },
       // 0.125: CVEs Windows Update names on pending updates (security:view), ranked with KEV and EPSS when a feed is on.
       { href: '/security/compliance/vulnerabilities', label: 'Vulnerabilities', icon: Bug, show: (c) => c.can(CAP.SECURITY_VIEW), tier: A, hub: 'security', keywords: 'vulnerabilities cve kev epss exposed exploited windows update' },
       { href: '/settings/security/containment', label: 'Containment', icon: ShieldAlert, show: (c) => c.isBusinessOwner || c.canManageTechnicians, tier: S, hub: 'security', keywords: 'pause incident stop' },

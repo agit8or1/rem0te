@@ -17,8 +17,12 @@ Its §23 says to audit first and design before building. This page does that:
 6. a phased plan;
 7. the decisions only the owner can make.
 
-**Nothing here is built yet.** Every part of it is a roadmap item, graded *not started*
-(`docs/roadmap.json`, `sec.*`, `in.security-api`, `ux.security-center`, `cs.security`).
+**Status (0.127):** built so far are the Windows, macOS and Linux assessments (S1, S1b), stored
+findings, both scores, the Center's roll-ups and reports, exceptions, vulnerability exposure and
+the policy engine in audit mode (S4a, `docs/security-policies.md`). Management authority and
+drift (S4b) and everything that changes a device are not started. Each part is a roadmap item
+(`docs/roadmap.json`, `sec.*`, `in.security-api`, `ux.security-center`, `cs.security`), graded
+there.
 
 The directive's own limits hold throughout:
 

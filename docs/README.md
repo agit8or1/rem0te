@@ -163,6 +163,9 @@ page and search across all of it (press <kbd>/</kbd>).
 - **[security-exceptions.md](security-exceptions.md)** — security exceptions (0.124): accepting the risk of a failing
   control until a date, at most a year, for a device, a group or a customer; never on a critical control, never
   counted as passing, ended by expiry or changed evidence, under `security:configure`.
+- **[security-policies.md](security-policies.md)** — security policies (0.127): what each device should have, in
+  audit mode only; immutable revisions, assignments to a customer, site, group, OS, device type or device, the most
+  specific winning, conflicts shown and never resolved, compliance only from a current pass; two templates.
 - **[vulnerabilities.md](vulnerabilities.md)** — vulnerabilities (0.125): the CVEs Windows Update names on pending
   updates, by computer, with Unknown counted apart and never as not exposed; ranked by the CISA KEV and FIRST EPSS
   feeds, which are off until a Platform Admin switches one on; audited exports under `security:view`.

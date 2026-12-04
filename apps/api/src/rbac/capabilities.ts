@@ -257,7 +257,7 @@ export const CAPABILITY_GROUPS: {
     group: 'Security',
     items: [
       { key: CAP.SECURITY_VIEW, label: 'See the Security & Compliance Center', description: "See security and device health scores rolled up by customer and site, every security finding across the devices they can see, and export them as JSON or CSV. Read-only; changes nothing on a device. Not a default." },
-      { key: CAP.SECURITY_CONFIGURE, label: 'Accept security risks', description: "Accept the risk of a failing security control, with a reason and an expiry of at most a year, for a device they can see (a device group or the whole customer needs whole-customer access), and end an exception early. An excepted finding keeps its real status and is never counted as passing. Critical controls can never be excepted. Changes nothing on a device. Not a default." },
+      { key: CAP.SECURITY_CONFIGURE, label: 'Accept security risks and set security policies', description: "Accept the risk of a failing security control, with a reason and an expiry of at most a year, for a device they can see (a device group or the whole customer needs whole-customer access), and end an exception early. An excepted finding keeps its real status and is never counted as passing. Critical controls can never be excepted. With whole-customer access, also create and revise security policies and assign them (0.127); policies are audit only. Changes nothing on a device. Not a default." },
     ],
   },
   {

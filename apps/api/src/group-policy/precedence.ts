@@ -31,12 +31,28 @@ export type PolicyScope = 'global' | 'business' | 'site' | 'group' | 'endpoint';
 /** Higher is more specific. */
 export const SCOPE_RANK: Record<PolicyScope, number> = { global: 0, business: 1, site: 2, group: 3, endpoint: 4 };
 
+/**
+ * 0.127 (security policies, sec.policy-engine, §120): two more scopes, an
+ * operating system and a device type (the computer's device class), ranked
+ * between site and group:
+ *
+ *   computer  >  device group  >  device type  >  OS  >  site  >  business  >  global
+ *
+ * The five 0.35 scopes keep their order exactly (WIDE_SCOPE_RANK agrees
+ * with SCOPE_RANK on every pair of them), so monitors, client updates and
+ * restart windows — which never use the two new scopes — decide as before.
+ * A device type is more specific than an OS: every device type runs one OS,
+ * not the other way round.
+ */
+export type WidePolicyScope = PolicyScope | 'os' | 'deviceType';
+export const WIDE_SCOPE_RANK: Record<WidePolicyScope, number> = { global: 0, business: 1, site: 2, os: 3, deviceType: 4, group: 5, endpoint: 6 };
+
 export const PRIORITY_MIN = 1;
 export const PRIORITY_MAX = 999;
 
 export interface Scoped {
   id: string;
-  scope: PolicyScope;
+  scope: WidePolicyScope;
   /** Group policies only: 1 first. */
   priority?: number | null;
   groupId?: string | null;
@@ -47,7 +63,7 @@ export interface Scoped {
  * Total and deterministic — it never returns 0 for two different ids.
  */
 export function comparePrecedence(a: Scoped, b: Scoped): number {
-  const r = SCOPE_RANK[b.scope] - SCOPE_RANK[a.scope];
+  const r = WIDE_SCOPE_RANK[b.scope] - WIDE_SCOPE_RANK[a.scope];
   if (r) return r;
   if (a.scope === 'group') {
     const pa = a.priority ?? Number.MAX_SAFE_INTEGER, pb = b.priority ?? Number.MAX_SAFE_INTEGER;
@@ -73,7 +89,7 @@ export function resolve<P extends Scoped>(applicable: P[]): Resolution<P> {
     ranked: ranked.map((p, i) => {
       if (i === 0) return { ...p, outcome: { reason: 'won' } as Outcome };
       const w = winner!;
-      const outcome: Outcome = SCOPE_RANK[w.scope] !== SCOPE_RANK[p.scope] ? { reason: 'more_specific', by: w.id }
+      const outcome: Outcome = WIDE_SCOPE_RANK[w.scope] !== WIDE_SCOPE_RANK[p.scope] ? { reason: 'more_specific', by: w.id }
         : w.scope === 'group' && (w.priority ?? null) !== (p.priority ?? null) ? { reason: 'priority', by: w.id }
           : { reason: 'tie_id', by: w.id };
       return { ...p, outcome };
@@ -94,6 +110,25 @@ export function applies(
     case 'group': return !!p.groupId && !!ep.customerId && p.customerId === ep.customerId && inGroup(p.groupId);
     case 'endpoint': return p.endpointId === ep.id;
   }
+}
+
+/**
+ * 0.127: does an assignment at one of the wide scopes apply to this
+ * computer? The five 0.35 scopes are `applies`, unchanged; an OS or device
+ * type applies when the computer reports exactly that value, and, when the
+ * assignment names a business, is in it. A computer whose OS or device type
+ * is not known matches neither.
+ */
+export function appliesWide(
+  p: { scope: WidePolicyScope; customerId?: string | null; siteId?: string | null; groupId?: string | null; endpointId?: string | null; value?: string | null },
+  ep: { id: string; customerId: string | null; siteId: string | null; groupIds: ReadonlySet<string> | readonly string[]; os: string | null; deviceType: string | null },
+): boolean {
+  if (p.scope === 'os' || p.scope === 'deviceType') {
+    const have = p.scope === 'os' ? ep.os : ep.deviceType;
+    if (!have || !p.value || p.value !== have) return false;
+    return !p.customerId || (!!ep.customerId && p.customerId === ep.customerId);
+  }
+  return applies({ ...p, scope: p.scope }, ep);
 }
 
 /** One sentence, for a page: why this policy governs the computer. */

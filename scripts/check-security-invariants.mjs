@@ -4688,6 +4688,8 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     'security-center/security-exceptions.service.ts': ['security.exception'],
     // 0.125 (§118): switching a vulnerability feed on. Switching one off never asks.
     'security-center/feeds/vuln-feed.service.ts': ['security.feeds'],
+    // 0.127 (§120): creating, revising or assigning a security policy. Removing an assignment never asks.
+    'security-center/security-policies.service.ts': ['security.policy'],
   };
   const named = {};
   for (const f of files) {
@@ -9927,7 +9929,8 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   check('security:view is a business capability in no default, legacy role or preset, named only where defined and checked',
     /SECURITY_VIEW: 'security:view'/.test(capBody) && !/SECURITY_VIEW|security:view/.test(platBody) && !/SECURITY_VIEW/.test(defBody) && !/SECURITY_VIEW/.test(legacy)
       && !/SECURITY_VIEW|security:view/.test(read(`${SRC}/security-controls/presets.ts`)) && !/security:view/.test(read('apps/api/prisma/seed.ts'))
-      && naming.every((f) => /rbac\/capabilities\.ts$|security-center\/security-(compliance|exceptions)\.(service|controller)\.ts$|security-center\/security-vulnerabilities\.controller\.ts$/.test(f))
+      // 0.127 (§120): the security policies controller reads under security:view too.
+      && naming.every((f) => /rbac\/capabilities\.ts$|security-center\/security-(compliance|exceptions)\.(service|controller)\.ts$|security-center\/security-vulnerabilities\.controller\.ts$|security-center\/security-policies\.controller\.ts$/.test(f))
       && /SECURITY_VIEW: 'security:view'/.test(read('apps/web/lib/auth.ts')),
     `named in: ${naming.join(', ')}`);
   check('the device routes keep computers:view in 0.123 (no new restriction on an existing route)',
@@ -10055,7 +10058,8 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   check('security:configure is a business capability in no default, legacy role, preset or seed, named only where defined and checked',
     /SECURITY_CONFIGURE: 'security:configure'/.test(capBody) && !/SECURITY_CONFIGURE|security:configure/.test(platBody + defBody + legacy)
       && !/SECURITY_CONFIGURE|security:configure/.test(read(`${SRC}/security-controls/presets.ts`)) && !/security:configure/.test(read('apps/api/prisma/seed.ts'))
-      && naming.every((f) => /rbac\/capabilities\.ts$|security-center\/security-(exceptions|findings|compliance)\.(service|controller)\.ts$/.test(f))
+      // 0.127 (§120): security policies are created, revised and assigned under security:configure too.
+      && naming.every((f) => /rbac\/capabilities\.ts$|security-center\/security-(exceptions|findings|compliance|policies)\.(service|controller)\.ts$/.test(f))
       && /SECURITY_CONFIGURE: 'security:configure'/.test(read('apps/web/lib/auth.ts')),
     `named in: ${naming.join(', ')}`);
   const sql = read('apps/api/prisma/migrations/0115_security_exceptions/migration.sql');
@@ -10431,6 +10435,124 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   check('CLAUDE.md has the §119 paragraph, and it says it has never run on a real Mac or Linux host',
     p119 > 0 && md.slice(p119, p119 + 6000).includes('**It has never run on a real Mac or a real Linux host.**'), 'CLAUDE.md');
   console.log('\n§119 macOS and Linux security checks (0.126): exact read-only commands, omitted never false, one capped emitter, a closed parser, critical never exceptable');
+}
+
+// ── §120 (0.127): security policies in audit mode ──────────────────────────
+//     sec.policy-engine, docs/security-policies.md. A policy says what a
+//     device should have; it reports and changes nothing:
+//       - policies.ts is pure: node:crypto, ./controls and the shared
+//         precedence module, and no clock, environment or run-time module;
+//         policy-templates.ts has one type import and never says
+//         "compliant with";
+//       - audit is the only mode: POLICY_MODES is ['audit'], 0118 CHECKs it,
+//         the service writes mode: 'audit' literally and refuses any other
+//         (MODE_NOT_AVAILABLE), and nothing in the module names enforce;
+//       - a revision names only controls that declare `desired`, and a
+//         conflict is never resolved (no value, compliance 'conflict');
+//       - compliant only from a current pass: unknown, stale, unsupported and
+//         excepted are never compliant;
+//       - create, revise and assign run: security:configure, validation,
+//         assertFresh naming security.policy, logOrFail, then the write;
+//         unassign never asks, and its end is conditional with its audit row
+//         in the same transaction;
+//       - only SecurityPoliciesService writes the three tables, and nothing
+//         deletes or updates a policy or revision; no audit meta carries the
+//         reason or a name;
+//       - every read starts in the Center's scope();
+//       - 0118's triggers refuse edits and other businesses;
+//       - CI runs the unit test, run-e2e.sh the e2e, e2e-ui the page.
+{
+  const SRC = 'apps/api/src';
+  const DIR = `${SRC}/security-center`;
+  const code = (s) => s.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const pol = read(`${DIR}/policies.ts`);
+  const tpl = read(`${DIR}/policy-templates.ts`);
+  const svc = read(`${DIR}/security-policies.service.ts`);
+  const ctl = read(`${DIR}/security-policies.controller.ts`);
+  const sql = read('apps/api/prisma/migrations/0118_security_policies/migration.sql');
+  const imports = [...pol.matchAll(/^import\b[^;]*;/gm)].map((m) => m[0]);
+  const tplImports = [...tpl.matchAll(/^import\b[^;]*;/gm)].map((m) => m[0]);
+  check('policies.ts is pure: node:crypto, ./controls and ../group-policy/precedence only, no clock or environment; the templates have one type import and never say "compliant with"',
+    imports.length === 3 && imports.every((i) => /from '(node:crypto|\.\/controls|\.\.\/group-policy\/precedence)';$/.test(i))
+      && !/Date\.now\(|new Date\b|Date\.parse\(|performance\.now|process\.|require\(|import\(/.test(code(pol))
+      && tplImports.length === 1 && /^import type \{[^}]*\} from '\.\/policies';$/.test(tplImports[0]) && !/compliant with/i.test(tpl),
+    `policies.ts imports: ${imports.join(' | ')}; templates: ${tplImports.join(' | ')}`);
+  const precedence = read(`${SRC}/group-policy/precedence.ts`);
+  check('precedence.ts stays pure (imports nothing); the wide rank puts os and device type between site and group',
+    ![...precedence.matchAll(/^import\b/gm)].length
+      && /WIDE_SCOPE_RANK: Record<WidePolicyScope, number> = \{ global: 0, business: 1, site: 2, os: 3, deviceType: 4, group: 5, endpoint: 6 \}/.test(precedence),
+    'group-policy/precedence.ts');
+  check('audit is the only mode: POLICY_MODES, 0118\'s CHECK, a literal mode on the one policy insert, MODE_NOT_AVAILABLE otherwise, and no enforce anywhere it could be set',
+    /export const POLICY_MODES = \['audit'\] as const;/.test(pol)
+      && /CONSTRAINT "SecurityPolicy_mode_check" CHECK \("mode" IN \('audit'\)\)/.test(sql)
+      && /this\.prisma\.securityPolicy\.create\(\{ data: \{[^}]*mode: 'audit',/.test(svc)
+      && /if \(body\.mode !== undefined && body\.mode !== 'audit'\) \{\s*throw new BadRequestException\(\{ code: 'MODE_NOT_AVAILABLE'/.test(svc)
+      && !/['"]enforce['"]/.test(code(svc) + code(ctl) + code(pol)),
+    'policies.ts / 0118 / security-policies.service.ts');
+  check('a revision names only a control that declares desired; a conflict has no value and is judged as a conflict',
+    /if \(!settable\(c\)\) return \{ ok: false, problem: 'not_a_setting'/.test(pol) && /export const settable = \(c: Control \| undefined\): boolean => !!c && c\.desired === 'state';/.test(pol)
+      && /state: 'conflict', value: null/.test(pol) && /if \(setting\.state === 'conflict'\) return 'conflict';/.test(pol),
+    'policies.ts parseRevision / effectivePolicy / controlCompliance');
+  const cc = (pol.match(/export function controlCompliance\([\s\S]*?\n\}\n/) ?? [''])[0];
+  check('compliant only from a current pass: stale, unknown, unsupported and excepted are never compliant',
+    (cc.match(/'compliant'/g) ?? []).length === 1 && /const eff = effectiveStatus\(c, finding\.status, finding\.checkedAt, now\);\s*if \(eff === 'pass'\) return 'compliant';/.test(cc)
+      && /if \(eff === 'fail'\) return finding\.excepted \? 'excepted' : 'not_compliant';/.test(cc)
+      && /if \(!c \|\| !os \|\| c\.platform !== os \|\| !finding\) return 'unknown';/.test(cc) && /\n  return 'unknown';\n\}/.test(cc),
+    'policies.ts controlCompliance');
+  const body = (name) => (code(svc).match(new RegExp(`\\n  async ${name}\\(actor: ActorContext[^\\n]*\\{\\n([\\s\\S]*?)\\n  \\}\\n`)) ?? [])[1] ?? '';
+  const ordered = (b, res) => { const at = res.map((re) => { const m = re.exec(b); return m ? m.index : -1; }); return { ok: at.every((i) => i >= 0) && at.every((i, k) => k === 0 || i > at[k - 1]), at }; };
+  const cr = ordered(body('create'), [/^\s*this\.acl\.assertCapability\(actor, CAP\.SECURITY_CONFIGURE\);/, /MODE_NOT_AVAILABLE/, /revisionOrThrow\(body\.document\)/, /assertFresh\(freshMethod, \{ action: 'security\.policy'/, /await this\.audit\.logOrFail\(\{\s*action: 'SECURITY_POLICY_CREATED'/, /this\.prisma\.securityPolicy\.create\(/]);
+  const rv = ordered(body('revise'), [/^\s*this\.acl\.assertCapability\(actor, CAP\.SECURITY_CONFIGURE\);/, /revisionOrThrow\(body\.document\)/, /REVISION_UNCHANGED/, /assertFresh\(freshMethod, \{ action: 'security\.policy'/, /await this\.audit\.logOrFail\(\{\s*action: 'SECURITY_POLICY_REVISED'/, /this\.prisma\.securityPolicyRevision\.create\(/]);
+  const as = ordered(body('assign'), [/^\s*this\.acl\.assertCapability\(actor, CAP\.SECURITY_CONFIGURE\);/, /SCOPE_TOO_WIDE/, /ASSIGNMENT_EXISTS/, /assertFresh\(freshMethod, \{ action: 'security\.policy'/, /await this\.audit\.logOrFail\(\{\s*action: 'SECURITY_POLICY_ASSIGNED'/, /this\.prisma\.securityPolicyAssignment\.create\(/]);
+  check('create, revise and assign run: security:configure, validation, assertFresh(security.policy), logOrFail, then the one write',
+    cr.ok && rv.ok && as.ok && (code(svc).match(/assertFresh\(/g) ?? []).length === 3,
+    `create ${cr.at.join(',')}; revise ${rv.at.join(',')}; assign ${as.at.join(',')}`);
+  const un = body('unassign');
+  check('unassign needs security:configure and never asks; its end is a conditional updateMany with SECURITY_POLICY_UNASSIGNED in one transaction',
+    /^\s*this\.acl\.assertCapability\(actor, CAP\.SECURITY_CONFIGURE\);/.test(un) && !/assertFresh|freshMethod/.test(un)
+      && /const u = await tx\.securityPolicyAssignment\.updateMany\(\{ where: \{ id: a\.id, endedAt: null \}/.test(svc)
+      && /if \(!u\.count\) return false;\s*await tx\.activityLog\.create\(\{\s*data: this\.audit\.entry\(\{\s*action: 'SECURITY_POLICY_UNASSIGNED'/.test(svc)
+      && /async unassign\(@Actor\(\) actor: ActorContext, @Param\('assignmentId'\) assignmentId: string\) \{\s*return \{ success: true, data: await this\.svc\.unassign\(actor, assignmentId\) \};/.test(ctl),
+    'SecurityPoliciesService.unassign / controller');
+  const writers = walk(SRC).filter((f) => /\.securityPolicy(Revision|Assignment)?\.(create|createMany|update|updateMany|upsert|delete|deleteMany)\(|"SecurityPolicy(Revision|Assignment)?"/.test(read(f)));
+  check('only SecurityPoliciesService writes the policy tables: inserts, and an assignment ended conditionally; no policy or revision is updated or deleted',
+    writers.length === 1 && writers[0].endsWith('security-center/security-policies.service.ts')
+      && !/\.securityPolicy(Revision)?\.(update|updateMany|upsert|delete|deleteMany|createMany)\(/.test(svc)
+      && !/\.securityPolicyAssignment\.(update|upsert|delete|deleteMany|createMany)\(/.test(svc)
+      && (svc.match(/\.securityPolicyAssignment\.updateMany\(/g) ?? []).length === 1,
+    `writers: ${writers.join(', ')}`);
+  const metas = [...svc.matchAll(/meta: \{([\s\S]*?)\}/g)].map((m) => m[1]);
+  check('no audit row carries the reason or a name: ids, digests, scope and hasReason only',
+    metas.length === 4 && metas.every((m) => !/\breason\b|\bname\b/.test(m)) && metas.filter((m) => /hasReason: true/.test(m)).length === 2,
+    metas.join(' | '));
+  const reads = ['list', 'get', 'effective', 'compliance'].map((n) => body(n));
+  check('every read starts in the Center\'s scope(); export reads through get()',
+    reads.every((b) => /^\s*const s = await this\.center\.scope\(actor, /.test(b))
+      && /async exportRevision\(actor: ActorContext[^\n]*\{\s*const p = await this\.get\(actor, id\);/.test(svc),
+    'security-policies.service.ts');
+  check('the routes: six reads under security:view, four writes under security:configure, nothing else',
+    /@Controller\('security\/policies'\)/.test(ctl) && /@UseGuards\(JwtAuthGuard, CapabilitiesGuard\)/.test(ctl)
+      && (ctl.match(/@Get\(/g) ?? []).length === 6 && (ctl.match(/@(Put|Patch|Delete)\(/g) ?? []).length === 0 && (ctl.match(/@Post\(/g) ?? []).length === 4
+      && (ctl.match(/@Get\([^)]*\)\s*@RequireCapability\(CAP\.SECURITY_VIEW\)/g) ?? []).length === 6
+      && (ctl.match(/@Post\([^)]*\)\s*(@HttpCode\(HttpStatus\.OK\)\s*)?@RequireCapability\(CAP\.SECURITY_CONFIGURE\)/g) ?? []).length === 4,
+    'security-policies.controller.ts');
+  check('0118: policies and revisions are never edited, assignments only ended, each kept in its business',
+    /CREATE TRIGGER security_policy_immutable BEFORE UPDATE OR DELETE ON "SecurityPolicy"/.test(sql)
+      && /CREATE TRIGGER security_policy_revision_immutable BEFORE UPDATE OR DELETE ON "SecurityPolicyRevision"/.test(sql)
+      && /CREATE TRIGGER security_policy_assignment_end_only BEFORE UPDATE OR DELETE ON "SecurityPolicyAssignment"/.test(sql)
+      && /CREATE TRIGGER security_policy_assignment_same_business BEFORE INSERT ON "SecurityPolicyAssignment"/.test(sql)
+      && /CREATE TRIGGER security_policy_same_business BEFORE INSERT ON "SecurityPolicy"/.test(sql)
+      && /char_length\(btrim\("reason"\)\) BETWEEN 3 AND 500/.test(sql),
+    '0118');
+  check('CI runs unit-security-policies.mjs, run-e2e.sh runs e2e-security-policies, e2e-ui opens the page',
+    /run: node apps\/api\/scripts\/unit-security-policies\.mjs/.test(read('.github/workflows/ci.yml')) && /\bsecurity-policies\b/.test(read('scripts/run-e2e.sh'))
+      && /await go\(page, '\/security\/compliance\/policies'\);/.test(read('apps/web/scripts/e2e-ui.mjs')),
+    'ci.yml / run-e2e.sh / e2e-ui.mjs');
+  const md = read('CLAUDE.md');
+  const p120 = md.indexOf('§120 (0.127)');
+  check('CLAUDE.md has the §120 paragraph, and it says no policy has judged a real fleet',
+    p120 > 0 && md.slice(p120, p120 + 5000).includes('**No policy has judged a real fleet.**'), 'CLAUDE.md');
+  console.log('\n§120 Security policies (0.127): audit mode only, pure rules, settable controls only, conflicts never resolved, compliant only from a current pass, ordered writes, one writer, no reason in audit');
 }
 
 if (failures.length > 0) {

@@ -4665,6 +4665,85 @@ async function securityExceptionsUi(page, f, vp, label) {
 }
 
 /**
+ * 0.127 (sec.policy-engine, §120): the Security policies page opens with axe
+ * clean, a new policy starts from a template as a checklist, saving it asks to
+ * confirm it is you, an assignment to the customer asks too, the device's
+ * Security tab draws its effective policy, and removing the assignment asks
+ * with the app's own dialog and never asks to confirm it is you.
+ */
+async function securityPoliciesUi(page, f, vp, label) {
+  await go(page, '/security/compliance/policies');
+  await page.locator('[data-testid="security-policies-page"]').waitFor({ timeout: 20_000 }).catch(() => {});
+  const pick = page.locator('[data-testid="security-policies-customer"]');
+  await pick.locator(`option[value="${f.A.id}"]`).waitFor({ state: 'attached', timeout: 20_000 }).catch(() => {});
+  await pick.selectOption(f.A.id).catch(() => {});
+  await page.locator('[data-testid="security-policies-overall"]').waitFor({ timeout: 20_000 }).catch(() => {});
+  check(/no policy/.test(await page.locator('[data-testid="security-policies-overall"]').innerText().catch(() => '')), `${label}: Security policies counts the customer's devices by state, in words`);
+  if (vp === 'phone') await noSideScroll(page, `${label} security policies`);
+  await cleanCheck(page, `${label} security policies`);
+  await page.locator('[data-testid="security-policy-new"]').click().catch(() => {});
+  const ed = page.locator('[data-testid="security-policy-editor"]');
+  await ed.waitFor({ timeout: 10_000 }).catch(() => {});
+  await ed.locator('[data-testid="security-policy-template"]').selectOption('basic-endpoint-security').catch(() => {});
+  const chosen = await ed.locator('select[data-control]').evaluateAll((els) => els.filter((e) => e.value).length).catch(() => 0);
+  check(chosen >= 10 && await ed.locator('select[data-control="win.defender.signatures"]').count() === 0, `${label}: a template fills the checklist, and an observation is never offered`, String(chosen));
+  check(await ed.locator('[data-testid="security-policy-save"]').isDisabled().catch(() => false), `${label}: Create policy is disabled until there is a reason`);
+  check(!/compliant with/i.test(await ed.innerText().catch(() => '')), `${label}: the editor never says "compliant with"`);
+  await cleanCheck(page, `${label} security policy editor`);
+  const name = `UI policy ${vp} ${Date.now().toString(36)}`;
+  await ed.locator('[data-testid="security-policy-name"]').fill(name);
+  await ed.locator('[data-testid="security-policy-reason"]').fill(`UI fixture ${vp}: baseline for the office`);
+  await forgetStepUp(page);
+  await ed.locator('[data-testid="security-policy-save"]').click().catch(() => {});
+  await confirmStepUp(page, label, 'creating a security policy');
+  const panel = page.locator('[data-testid="security-policy-panel"]');
+  await panel.waitFor({ timeout: 20_000 }).catch(() => {});
+  const pol = await prisma.securityPolicy.findFirst({ where: { customerId: f.A.id, name } });
+  check(!!pol && pol.mode === 'audit' && await panel.getAttribute('data-id').catch(() => '') === pol.id, `${label}: the policy was created in audit mode and opened`);
+  await forgetStepUp(page);
+  await panel.locator('[data-testid="security-policy-assign"] button[type="submit"]').click().catch(() => {});
+  await confirmStepUp(page, label, 'assigning a security policy');
+  const asg = panel.locator('[data-testid="security-policy-assignment"]');
+  await asg.first().waitFor({ timeout: 20_000 }).catch(() => {});
+  check(await asg.count() === 1, `${label}: the policy is assigned to the customer`);
+  await cleanCheck(page, `${label} security policy panel`, stepUp403);
+
+  await go(page, `/endpoints/${f.main.id}?tab=security`);
+  const eff = page.locator('[data-testid="security-policy-effective-state"]');
+  await eff.waitFor({ timeout: 20_000 }).catch(() => {});
+  const effText = await eff.innerText().catch(() => '');
+  check(['Conflict', 'Not compliant', 'Unknown', 'Excepted', 'Compliant'].includes(effText), `${label}: the device's Security tab draws its effective policy, in words`, effText);
+  await cleanCheck(page, `${label} device security policy`);
+
+  await go(page, '/security/compliance/policies');
+  await pick.locator(`option[value="${f.A.id}"]`).waitFor({ state: 'attached', timeout: 20_000 }).catch(() => {});
+  await pick.selectOption(f.A.id).catch(() => {});
+  await page.locator(`[data-testid="security-policy-row"][data-id="${pol?.id}"]`).locator('xpath=ancestor::tr').locator('[data-testid="security-policy-open"]').click().catch(() => {});
+  await panel.waitFor({ timeout: 20_000 }).catch(() => {});
+  const writes = [];
+  const onReq = (r) => { if (r.method() !== 'GET' && /\/api\/v1\/security\//.test(r.url())) writes.push(`${r.method()} ${new URL(r.url()).pathname}`); };
+  page.on('request', onReq);
+  await forgetStepUp(page);
+  const remove = panel.locator('[data-testid="security-policy-unassign"]').first();
+  await remove.waitFor({ timeout: 20_000 }).catch(() => {});
+  await remove.click().catch(() => {});
+  const ask = page.getByRole('alertdialog').or(page.getByRole('dialog')).first();
+  await ask.waitFor({ timeout: 10_000 }).catch(() => {});
+  check(/Remove this assignment/.test(await ask.innerText().catch(() => '')), `${label}: Remove asks first`);
+  await ask.getByRole('button', { name: 'Cancel' }).click().catch(() => {});
+  await sleep(300);
+  check(writes.length === 0, `${label}: cancelling removes nothing`, writes.join(', '));
+  await remove.click().catch(() => {});
+  await ask.waitFor({ timeout: 10_000 }).catch(() => {});
+  await ask.getByRole('button', { name: 'Remove' }).click().catch(() => {});
+  await sleep(1500);
+  page.off('request', onReq);
+  check(!(await stepUpDialog(page).isVisible().catch(() => false)), `${label}: removing an assignment never asks to confirm it is you`);
+  const open = pol ? await prisma.securityPolicyAssignment.count({ where: { policyId: pol.id, endedAt: null } }) : -1;
+  check(open === 0 && writes.length === 1 && /\/security\/policies\/assignments\/[^/]+\/remove$/.test(writes[0] ?? ''), `${label}: confirming removes it with one request`, writes.join(', '));
+}
+
+/**
  * 0.125 (sec.vulnerabilities): the Vulnerabilities page counts computers by
  * exposure, says in one line that the feeds are off, offers both exports and
  * writes nothing; the device's Security tab has its Vulnerabilities card;
@@ -4859,6 +4938,7 @@ async function coverage035(page, f, vp, label) {
   await securityCentreUi(page, vp, label);
   await securityComplianceUi(page, f, vp, label);
   await securityExceptionsUi(page, f, vp, label);
+  await securityPoliciesUi(page, f, vp, label);
   await vulnerabilitiesUi(page, f, vp, label);
   await templatesUi(page, f, vp, label);
   await designShowcaseUi(page, f, vp, label);

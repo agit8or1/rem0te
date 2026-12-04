@@ -54,6 +54,9 @@ export type Method = (typeof METHODS)[number];
 /** The platforms a control can be for (0.126). A control is judged, scored and shown only on its own platform. */
 export const CONTROL_PLATFORMS = ['windows', 'macos', 'linux'] as const;
 export type ControlPlatform = (typeof CONTROL_PLATFORMS)[number];
+/** 0.127: the kinds of desired value a control can declare. One today: the control's own secure state. */
+export const DESIRED_KINDS = ['state'] as const;
+export type DesiredKind = (typeof DESIRED_KINDS)[number];
 /** The collector key of the macOS and Linux controls: the security facts of the agent's inventory pass. */
 export const INVENTORY_KEY = 'agent_inventory';
 
@@ -78,6 +81,16 @@ export interface Control {
   severity: Severity;
   /** A failed critical control caps the posture score (design §3.4, S2). */
   critical: boolean;
+  /**
+   * 0.127 (security policies, sec.policy-engine, §120): what a security
+   * policy may say about this control. `state` means the control's title is
+   * a setting someone chooses (a firewall profile on, SMB 1.0 off), so a
+   * policy may require it or say it is not required here. A control without
+   * one is an observation, not a setting (signature age, a recent scan, the
+   * TPM, how many administrators, how many exclusions), and no policy may
+   * name it.
+   */
+  desired?: DesiredKind;
   title: string;
   why: string;
   fix: string;
@@ -276,54 +289,54 @@ function linuxMacJudge(result: unknown): Judgement {
 const I = 'inventory_v1' as const;
 const POSIX_CONTROLS: readonly Control[] = [
   // ── macOS ──
-  { id: 'mac.filevault.enabled', platform: 'macos', category: 'encryption', severity: 'critical', critical: true, title: 'FileVault disk encryption on',
+  { id: 'mac.filevault.enabled', platform: 'macos', category: 'encryption', severity: 'critical', critical: true, desired: 'state', title: 'FileVault disk encryption on',
     why: 'A lost or stolen Mac gives away everything on a disk FileVault does not encrypt.', fix: 'Turn on FileVault in System Settings → Privacy & Security, and keep the recovery key where the customer can find it.',
     key: INVENTORY_KEY, path: 'security.fileVault', method: I, freshnessMs: DEFAULT_FRESHNESS_MS,
     judge: factJudge('fileVault', {
       on: { status: 'pass', says: 'FileVault is on.' }, off: { status: 'fail', says: 'FileVault is off.' },
       encrypting: { status: 'fail', says: 'FileVault is still encrypting the disk.' }, decrypting: { status: 'fail', says: 'FileVault is decrypting the disk (being turned off).' },
     }, 'FileVault\'s status could not be read.') },
-  { id: 'mac.gatekeeper.enabled', platform: 'macos', category: 'endpoint_protection', severity: 'high', critical: false, title: 'Gatekeeper on',
+  { id: 'mac.gatekeeper.enabled', platform: 'macos', category: 'endpoint_protection', severity: 'high', critical: false, desired: 'state', title: 'Gatekeeper on',
     why: 'Gatekeeper refuses apps that are not signed and notarised, which stops most downloaded malware from opening.', fix: 'Turn Gatekeeper back on (spctl --master-enable as an administrator, or a configuration profile).',
     key: INVENTORY_KEY, path: 'security.gatekeeper', method: I, freshnessMs: DEFAULT_FRESHNESS_MS,
     judge: factJudge('gatekeeper', { enabled: { status: 'pass', says: 'Gatekeeper is on.' }, disabled: { status: 'fail', says: 'Gatekeeper is off: apps from anywhere can open.' } }, 'Gatekeeper\'s status could not be read.') },
-  { id: 'mac.sip.enabled', platform: 'macos', category: 'hardening', severity: 'high', critical: false, title: 'System Integrity Protection on',
+  { id: 'mac.sip.enabled', platform: 'macos', category: 'hardening', severity: 'high', critical: false, desired: 'state', title: 'System Integrity Protection on',
     why: 'System Integrity Protection stops even an administrator\'s programs from changing macOS itself.', fix: 'Turn it back on from Recovery (csrutil enable).',
     key: INVENTORY_KEY, path: 'security.sip', method: I, freshnessMs: DEFAULT_FRESHNESS_MS,
     judge: factJudge('sip', {
       enabled: { status: 'pass', says: 'System Integrity Protection is on.' }, disabled: { status: 'fail', says: 'System Integrity Protection is off.' },
       custom: { status: 'fail', says: 'System Integrity Protection has a custom configuration: some of its protections are off.' },
     }, 'System Integrity Protection\'s status could not be read.') },
-  { id: 'mac.firewall.enabled', platform: 'macos', category: 'network', severity: 'high', critical: false, title: 'macOS application firewall on',
+  { id: 'mac.firewall.enabled', platform: 'macos', category: 'network', severity: 'high', critical: false, desired: 'state', title: 'macOS application firewall on',
     why: 'The firewall refuses incoming connections to apps that were not allowed to receive them.', fix: 'Turn the firewall on in System Settings → Network → Firewall, or with a configuration profile.',
     key: INVENTORY_KEY, path: 'security.firewall', method: I, freshnessMs: DEFAULT_FRESHNESS_MS,
     judge: factJudge('firewall', {
       on: { status: 'pass', says: 'The application firewall is on.' }, block_all: { status: 'pass', says: 'The application firewall is on and blocks all incoming connections.' },
       off: { status: 'fail', says: 'The application firewall is off.' },
     }, 'The application firewall\'s state could not be read.') },
-  { id: 'mac.updates.automatic', platform: 'macos', category: 'patching', severity: 'medium', critical: false, title: 'macOS checks for and installs security updates',
+  { id: 'mac.updates.automatic', platform: 'macos', category: 'patching', severity: 'medium', critical: false, desired: 'state', title: 'macOS checks for and installs security updates',
     why: 'Security responses and system data files (XProtect among them) fix actively exploited problems between macOS releases.', fix: 'Turn on automatic checking and "Install Security Responses and system files" in System Settings → General → Software Update, or with a configuration profile.',
     key: INVENTORY_KEY, path: 'security.suAutoCheck', method: I, freshnessMs: DEFAULT_FRESHNESS_MS, judge: macUpdatesJudge },
 
   // ── Linux ──
-  { id: 'linux.disk.root_encrypted', platform: 'linux', category: 'encryption', severity: 'critical', critical: true, title: 'Root filesystem encrypted (LUKS)',
+  { id: 'linux.disk.root_encrypted', platform: 'linux', category: 'encryption', severity: 'critical', critical: true, desired: 'state', title: 'Root filesystem encrypted (LUKS)',
     why: 'A lost or stolen computer, or a disk sent for disposal, gives away everything on an unencrypted root filesystem.', fix: 'Reinstall onto an encrypted (LUKS) root, or move the system onto one; encryption cannot be turned on in place by most distributions.',
     key: INVENTORY_KEY, path: 'security.rootCrypt', method: I, freshnessMs: DEFAULT_FRESHNESS_MS,
     judge: factJudge('rootCrypt', { yes: { status: 'pass', says: 'The root filesystem is on a dm-crypt (LUKS) device.' }, no: { status: 'fail', says: 'Nothing under the root filesystem is encrypted.' } },
       'Whether the root filesystem is encrypted could not be read (not a block device, or findmnt and lsblk are missing).') },
-  { id: 'linux.firewall.active', platform: 'linux', category: 'network', severity: 'high', critical: false, title: 'Linux firewall active',
+  { id: 'linux.firewall.active', platform: 'linux', category: 'network', severity: 'high', critical: false, desired: 'state', title: 'Linux firewall active',
     why: 'Without a firewall every listening service is reachable from every network the computer joins.', fix: 'Enable ufw (ufw enable) or firewalld, or load an nftables ruleset whose input chain drops by default.',
     key: INVENTORY_KEY, path: 'security.ufw', method: I, freshnessMs: DEFAULT_FRESHNESS_MS, judge: linuxFirewallJudge },
-  { id: 'linux.updates.automatic', platform: 'linux', category: 'patching', severity: 'medium', critical: false, title: 'Linux installs security updates automatically',
+  { id: 'linux.updates.automatic', platform: 'linux', category: 'patching', severity: 'medium', critical: false, desired: 'state', title: 'Linux installs security updates automatically',
     why: 'Security fixes that wait for someone to log in and upgrade leave known holes open for days or weeks.', fix: 'Install and enable unattended-upgrades (Debian, Ubuntu) or enable dnf-automatic-install.timer (Fedora, RHEL).',
     key: INVENTORY_KEY, path: 'security.aptUnattended', method: I, freshnessMs: DEFAULT_FRESHNESS_MS, judge: linuxUpdatesJudge },
-  { id: 'linux.ssh.root_login', platform: 'linux', category: 'identity', severity: 'high', critical: false, title: 'SSH refuses root sign-in with a password',
+  { id: 'linux.ssh.root_login', platform: 'linux', category: 'identity', severity: 'high', critical: false, desired: 'state', title: 'SSH refuses root sign-in with a password',
     why: 'Root is the one account name every attacker knows; with a password it can be guessed from anywhere sshd is reachable.', fix: 'Set PermitRootLogin no (or prohibit-password) in /etc/ssh/sshd_config, then reload sshd.',
     key: INVENTORY_KEY, path: 'security.sshRootLogin', method: I, freshnessMs: DEFAULT_FRESHNESS_MS, judge: linuxSshRootJudge },
-  { id: 'linux.ssh.password_auth', platform: 'linux', category: 'identity', severity: 'medium', critical: false, title: 'SSH refuses password sign-in',
+  { id: 'linux.ssh.password_auth', platform: 'linux', category: 'identity', severity: 'medium', critical: false, desired: 'state', title: 'SSH refuses password sign-in',
     why: 'Passwords sent to sshd can be guessed or reused from another breach; keys cannot.', fix: 'Set PasswordAuthentication no in /etc/ssh/sshd_config once everyone has a key, then reload sshd.',
     key: INVENTORY_KEY, path: 'security.sshPasswordAuth', method: I, freshnessMs: DEFAULT_FRESHNESS_MS, judge: linuxSshPasswordJudge },
-  { id: 'linux.mac.enforcing', platform: 'linux', category: 'hardening', severity: 'medium', critical: false, title: 'SELinux or AppArmor enforcing',
+  { id: 'linux.mac.enforcing', platform: 'linux', category: 'hardening', severity: 'medium', critical: false, desired: 'state', title: 'SELinux or AppArmor enforcing',
     why: 'Mandatory access control confines a compromised service to what its policy allows.', fix: 'Set SELinux to enforcing (/etc/selinux/config) or load and enforce the distribution\'s AppArmor profiles.',
     key: INVENTORY_KEY, path: 'security.selinux', method: I, freshnessMs: DEFAULT_FRESHNESS_MS, judge: linuxMacJudge },
 ];
@@ -335,10 +348,10 @@ const P = 'palette_v1' as const, B = 'baseline_v1' as const;
 
 const WINDOWS_CONTROLS: readonly Omit<Control, 'platform'>[] = [
   // Endpoint protection: Defender status (interpret.ts)
-  { id: 'win.defender.realtime', category: 'endpoint_protection', severity: 'critical', critical: true, title: 'Antivirus real-time protection',
+  { id: 'win.defender.realtime', category: 'endpoint_protection', severity: 'critical', critical: true, desired: 'state', title: 'Antivirus real-time protection',
     why: 'Without real-time protection, malware runs before anything looks at it.', fix: 'Turn real-time protection on in Windows Security, or check that the device\'s other antivirus is running.',
     key: 'defender_status', path: 'realTimeProtectionEnabled', method: P, freshnessMs: F, judge: viaInterpret('defender_status', (f) => f.id === 'antivirus') },
-  { id: 'win.defender.tamper', category: 'endpoint_protection', severity: 'medium', critical: false, title: 'Defender tamper protection',
+  { id: 'win.defender.tamper', category: 'endpoint_protection', severity: 'medium', critical: false, desired: 'state', title: 'Defender tamper protection',
     why: 'Tamper protection stops malware with administrator rights from turning Defender off.', fix: 'Turn on tamper protection in Windows Security, or through Intune or Defender for Endpoint.',
     key: 'defender_status', path: 'isTamperProtected', method: P, freshnessMs: F, judge: viaInterpret('defender_status', (f) => f.id === 'tamper') },
   { id: 'win.defender.signatures', category: 'endpoint_protection', severity: 'high', critical: false, title: 'Antivirus signatures up to date',
@@ -348,17 +361,17 @@ const WINDOWS_CONTROLS: readonly Omit<Control, 'platform'>[] = [
     why: 'A scheduled scan finds what real-time protection missed.', fix: 'Check that Defender\'s scheduled scan runs, or start a quick scan on the device.',
     key: 'defender_status', path: 'quickScanEndAt', method: P, freshnessMs: F, judge: viaInterpret('defender_status', (f) => f.id === 'scan') },
   // Network: firewall (interpret.ts)
-  { id: 'win.firewall.profile.domain', category: 'network', severity: 'high', critical: false, title: 'Firewall on: Domain profile',
+  { id: 'win.firewall.profile.domain', category: 'network', severity: 'high', critical: false, desired: 'state', title: 'Firewall on: Domain profile',
     why: 'The firewall blocks unsolicited connections on a domain network.', fix: 'Turn the Domain profile on in Windows Defender Firewall, or in the Group Policy that sets it.',
     key: 'firewall_status', path: 'profiles.Domain', method: P, freshnessMs: F, judge: viaInterpret('firewall_status', (f) => f.id === 'domain') },
-  { id: 'win.firewall.profile.private', category: 'network', severity: 'high', critical: false, title: 'Firewall on: Private profile',
+  { id: 'win.firewall.profile.private', category: 'network', severity: 'high', critical: false, desired: 'state', title: 'Firewall on: Private profile',
     why: 'The firewall blocks unsolicited connections on a home or office network.', fix: 'Turn the Private profile on in Windows Defender Firewall.',
     key: 'firewall_status', path: 'profiles.Private', method: P, freshnessMs: F, judge: viaInterpret('firewall_status', (f) => f.id === 'private') },
-  { id: 'win.firewall.profile.public', category: 'network', severity: 'critical', critical: true, title: 'Firewall on: Public profile',
+  { id: 'win.firewall.profile.public', category: 'network', severity: 'critical', critical: true, desired: 'state', title: 'Firewall on: Public profile',
     why: 'On a public network anyone nearby can reach the device\'s open ports.', fix: 'Turn the Public profile on in Windows Defender Firewall.',
     key: 'firewall_status', path: 'profiles.Public', method: P, freshnessMs: F, judge: viaInterpret('firewall_status', (f) => f.id === 'public') },
   // Encryption (interpret.ts)
-  { id: 'win.bitlocker.os_volume', category: 'encryption', severity: 'critical', critical: true, title: 'Windows volume encrypted with BitLocker',
+  { id: 'win.bitlocker.os_volume', category: 'encryption', severity: 'critical', critical: true, desired: 'state', title: 'Windows volume encrypted with BitLocker',
     why: 'A lost or stolen device gives away everything on an unencrypted disk.', fix: 'Turn on BitLocker for the Windows volume, and keep its recovery key where the customer can find it.',
     key: 'bitlocker_status', path: 'volumes[OperatingSystem]', method: P, freshnessMs: F,
     judge: (result, at) => {
@@ -367,7 +380,7 @@ const WINDOWS_CONTROLS: readonly Omit<Control, 'platform'>[] = [
       return viaInterpret('bitlocker_status', (f) => f.label.endsWith('(Windows)') || f.id === 'bitlocker')(result, at);
     } },
   // Hardening: boot (interpret.ts)
-  { id: 'win.secureboot.enabled', category: 'hardening', severity: 'medium', critical: false, title: 'Secure Boot on',
+  { id: 'win.secureboot.enabled', category: 'hardening', severity: 'medium', critical: false, desired: 'state', title: 'Secure Boot on',
     why: 'Secure Boot stops a bootkit from loading before Windows.', fix: 'Turn Secure Boot on in the device\'s firmware settings.',
     key: 'secure_boot_tpm', path: 'secureBoot', method: P, freshnessMs: F, judge: viaInterpret('secure_boot_tpm', (f) => f.id === 'secure-boot') },
   { id: 'win.tpm.ready', category: 'hardening', severity: 'low', critical: false, title: 'TPM present and ready',
@@ -381,19 +394,19 @@ const WINDOWS_CONTROLS: readonly Omit<Control, 'platform'>[] = [
     judge: (result, at) => (['localaccounts', 'cim'].includes(String(obj(result).method)) ? viaInterpret('local_admins', (f) => f.id === 'members')(result, at) : judged('unknown', 'The Administrators group could not be read.', { key: 'local_admins', finding: null })) },
 
   // ── security_baseline ──
-  { id: 'win.uac.enabled', category: 'hardening', severity: 'critical', critical: true, title: 'User Account Control on',
+  { id: 'win.uac.enabled', category: 'hardening', severity: 'critical', critical: true, desired: 'state', title: 'User Account Control on',
     why: 'With UAC off, every program an administrator runs has full control of the device.', fix: 'Set "Run all administrators in Admin Approval Mode" to Enabled (EnableLUA = 1), then restart.',
     key: 'security_baseline', path: 'registry.uacEnableLua', method: B, freshnessMs: F,
     judge: regJudge({ id: 'uacEnableLua', defaultValue: 1, pass: (v) => v === 1, says: (v) => (v === 1 ? 'User Account Control is on.' : 'User Account Control is off.') }) },
-  { id: 'win.uac.admin_prompt', category: 'hardening', severity: 'medium', critical: false, title: 'Administrators are asked before elevating',
+  { id: 'win.uac.admin_prompt', category: 'hardening', severity: 'medium', critical: false, desired: 'state', title: 'Administrators are asked before elevating',
     why: 'When administrators are elevated without a prompt, malware they run is elevated too.', fix: 'Set "Behavior of the elevation prompt for administrators" to prompt for consent (ConsentPromptBehaviorAdmin 1–5, not 0).',
     key: 'security_baseline', path: 'registry.uacConsentPromptBehaviorAdmin', method: B, freshnessMs: F,
     judge: regJudge({ id: 'uacConsentPromptBehaviorAdmin', defaultValue: 5, pass: (v) => v >= 1 && v <= 5, says: (v) => (v === 0 ? 'Administrators are elevated without a prompt.' : `Administrators are prompted (level ${v}).`) }) },
-  { id: 'win.uac.secure_desktop', category: 'hardening', severity: 'low', critical: false, title: 'Elevation prompts on the secure desktop',
+  { id: 'win.uac.secure_desktop', category: 'hardening', severity: 'low', critical: false, desired: 'state', title: 'Elevation prompts on the secure desktop',
     why: 'On the secure desktop, other programs cannot click the elevation prompt for the user.', fix: 'Set "Switch to the secure desktop when prompting for elevation" to Enabled (PromptOnSecureDesktop = 1).',
     key: 'security_baseline', path: 'registry.uacPromptOnSecureDesktop', method: B, freshnessMs: F,
     judge: regJudge({ id: 'uacPromptOnSecureDesktop', defaultValue: 1, pass: (v) => v === 1, says: (v) => (v === 1 ? 'Prompts use the secure desktop.' : 'Prompts do not use the secure desktop.') }) },
-  { id: 'win.smb1.server_disabled', category: 'network', severity: 'high', critical: false, title: 'SMB 1.0 server off',
+  { id: 'win.smb1.server_disabled', category: 'network', severity: 'high', critical: false, desired: 'state', title: 'SMB 1.0 server off',
     why: 'SMB 1.0 is the protocol WannaCry and NotPetya spread through.', fix: 'Turn off SMB 1.0 (Windows Features → SMB 1.0/CIFS File Sharing Support).',
     key: 'security_baseline', path: 'smb1Server.enabled', method: B, freshnessMs: F,
     judge: (result) => {
@@ -402,15 +415,15 @@ const WINDOWS_CONTROLS: readonly Omit<Control, 'platform'>[] = [
       if (s.read !== true || typeof s.enabled !== 'boolean') return judged('unknown', 'The SMB server configuration could not be read.', { read: s.read === true, enabled: null });
       return judged(s.enabled ? 'fail' : 'pass', s.enabled ? 'The SMB 1.0 server is on.' : 'The SMB 1.0 server is off.', { read: true, enabled: s.enabled });
     } },
-  { id: 'win.smb1.client_disabled', category: 'network', severity: 'medium', critical: false, title: 'SMB 1.0 client off',
+  { id: 'win.smb1.client_disabled', category: 'network', severity: 'medium', critical: false, desired: 'state', title: 'SMB 1.0 client off',
     why: 'The SMB 1.0 client lets the device be tricked into talking SMB 1.0 to a malicious server.', fix: 'Remove the SMB 1.0/CIFS Client feature.',
     key: 'security_baseline', path: 'registry.smb1ClientStart', method: B, freshnessMs: F,
     judge: regJudge({ id: 'smb1ClientStart', defaultValue: null, nokey: 4, pass: (v) => v === 4, says: (v) => (v === 4 ? 'The SMB 1.0 client is off or not installed.' : `The SMB 1.0 client driver is installed and set to start (start type ${v}).`) }) },
-  { id: 'win.ntlm.lm_compat', category: 'identity', severity: 'high', critical: false, title: 'Only NTLMv2 is sent',
+  { id: 'win.ntlm.lm_compat', category: 'identity', severity: 'high', critical: false, desired: 'state', title: 'Only NTLMv2 is sent',
     why: 'LM and NTLMv1 responses can be cracked quickly from a captured sign-in.', fix: 'Set "Network security: LAN Manager authentication level" to "Send NTLMv2 response only" or stronger (LmCompatibilityLevel 3 or more).',
     key: 'security_baseline', path: 'registry.lmCompatibilityLevel', method: B, freshnessMs: F,
     judge: regJudge({ id: 'lmCompatibilityLevel', defaultValue: 3, pass: (v) => v >= 3 && v <= 5, says: (v) => (v >= 3 ? `NTLMv2 only (level ${v}).` : `LM or NTLMv1 can be sent (level ${v}).`) }) },
-  { id: 'win.rdp.nla', category: 'network', severity: 'high', critical: false, title: 'Remote Desktop requires Network Level Authentication',
+  { id: 'win.rdp.nla', category: 'network', severity: 'high', critical: false, desired: 'state', title: 'Remote Desktop requires Network Level Authentication',
     why: 'Without Network Level Authentication, anyone who can reach the port gets a Windows sign-in screen before proving who they are.', fix: 'Turn on "Allow connections only from computers running Remote Desktop with Network Level Authentication".',
     key: 'security_baseline', path: 'registry.rdpUserAuthentication', method: B, freshnessMs: F,
     judge: (result) => {
@@ -422,12 +435,12 @@ const WINDOWS_CONTROLS: readonly Omit<Control, 'platform'>[] = [
       if (denied) return judged('not_applicable', 'Remote Desktop is off.', { rdpDeny: deny.kind === 'value' ? deny.value : 'default' });
       return regJudge({ id: 'rdpUserAuthentication', defaultValue: 1, pass: (v) => v === 1, says: (v) => (v === 1 ? 'Remote Desktop is on and requires Network Level Authentication.' : 'Remote Desktop is on without Network Level Authentication.') })(result);
     } },
-  { id: 'win.lsa.protection', category: 'identity', severity: 'high', critical: false, title: 'LSA protection (RunAsPPL) on',
+  { id: 'win.lsa.protection', category: 'identity', severity: 'high', critical: false, desired: 'state', title: 'LSA protection (RunAsPPL) on',
     why: 'LSA protection stops tools such as Mimikatz from reading passwords and hashes out of memory.', fix: 'Turn on "Configure LSASS to run as a protected process" (RunAsPPL = 1 or 2), then restart.',
     key: 'security_baseline', path: 'registry.lsaRunAsPpl', method: B, freshnessMs: F,
     // Not set is unknown, not off: Windows 11 22H2 and later can turn it on without this value.
     judge: regJudge({ id: 'lsaRunAsPpl', defaultValue: null, nokey: null, pass: (v) => v === 1 || v === 2, says: (v) => (v === 1 || v === 2 ? `LSA protection is on (${v === 2 ? 'without a UEFI lock' : 'with a UEFI lock'}).` : 'LSA protection is off.') }) },
-  { id: 'win.credential_guard.running', category: 'identity', severity: 'medium', critical: false, title: 'Credential Guard running',
+  { id: 'win.credential_guard.running', category: 'identity', severity: 'medium', critical: false, desired: 'state', title: 'Credential Guard running',
     why: 'Credential Guard keeps sign-in secrets out of reach of malware with administrator rights.', fix: 'Turn on Credential Guard (Virtualization Based Security with Credential Guard) where the device and its edition support it.',
     key: 'security_baseline', path: 'deviceGuard.servicesRunning', method: B, freshnessMs: F,
     judge: (result) => {
@@ -437,7 +450,7 @@ const WINDOWS_CONTROLS: readonly Omit<Control, 'platform'>[] = [
       const running = Array.isArray(g.servicesRunning) ? (g.servicesRunning as number[]) : [];
       return judged(running.includes(1) ? 'pass' : 'fail', running.includes(1) ? 'Credential Guard is running.' : 'Credential Guard is not running.', { read: true, servicesRunning: running });
     } },
-  { id: 'win.vbs.running', category: 'hardening', severity: 'low', critical: false, title: 'Virtualization-based security running',
+  { id: 'win.vbs.running', category: 'hardening', severity: 'low', critical: false, desired: 'state', title: 'Virtualization-based security running',
     why: 'Virtualization-based security isolates Windows\' own secrets and code-integrity checks from the rest of the system.', fix: 'Turn on virtualization-based security where the hardware supports it.',
     key: 'security_baseline', path: 'deviceGuard.vbsStatus', method: B, freshnessMs: F,
     judge: (result) => {
@@ -447,20 +460,20 @@ const WINDOWS_CONTROLS: readonly Omit<Control, 'platform'>[] = [
       const s = g.vbsStatus as number;
       return judged(s === 2 ? 'pass' : 'fail', s === 2 ? 'Virtualization-based security is running.' : s === 1 ? 'Virtualization-based security is turned on but not running.' : 'Virtualization-based security is off.', { read: true, vbsStatus: s });
     } },
-  { id: 'win.powershell.script_block_logging', category: 'logging', severity: 'medium', critical: false, title: 'PowerShell script block logging',
+  { id: 'win.powershell.script_block_logging', category: 'logging', severity: 'medium', critical: false, desired: 'state', title: 'PowerShell script block logging',
     why: 'Script block logging records the PowerShell that ran, which is how most attacks are traced afterwards.', fix: 'Turn on "Turn on PowerShell Script Block Logging" in Group Policy or an MDM profile.',
     key: 'security_baseline', path: 'registry.psScriptBlockLogging', method: B, freshnessMs: F,
     // A policy-only value: not set means not turned on.
     judge: regJudge({ id: 'psScriptBlockLogging', defaultValue: 0, nokey: 0, pass: (v) => v === 1, says: (v) => (v === 1 ? 'Script block logging is on.' : 'Script block logging is off.') }) },
-  { id: 'win.powershell.module_logging', category: 'logging', severity: 'low', critical: false, title: 'PowerShell module logging',
+  { id: 'win.powershell.module_logging', category: 'logging', severity: 'low', critical: false, desired: 'state', title: 'PowerShell module logging',
     why: 'Module logging records the commands PowerShell modules ran.', fix: 'Turn on "Turn on Module Logging" in Group Policy or an MDM profile.',
     key: 'security_baseline', path: 'registry.psModuleLogging', method: B, freshnessMs: F,
     judge: regJudge({ id: 'psModuleLogging', defaultValue: 0, nokey: 0, pass: (v) => v === 1, says: (v) => (v === 1 ? 'Module logging is on.' : 'Module logging is off.') }) },
-  { id: 'win.autorun.disabled', category: 'hardening', severity: 'medium', critical: false, title: 'AutoRun off for every drive',
+  { id: 'win.autorun.disabled', category: 'hardening', severity: 'medium', critical: false, desired: 'state', title: 'AutoRun off for every drive',
     why: 'AutoRun starts programs from a USB stick or disc as soon as it is connected.', fix: 'Set "Turn off AutoPlay" to All drives (NoDriveTypeAutoRun = 255).',
     key: 'security_baseline', path: 'registry.noDriveTypeAutoRun', method: B, freshnessMs: F,
     judge: regJudge({ id: 'noDriveTypeAutoRun', defaultValue: 0x91, nokey: 'absent', pass: (v) => v === 0xff, says: (v) => (v === 0xff ? 'AutoRun is off for every drive.' : `AutoRun is still on for some drives (NoDriveTypeAutoRun ${v}).`) }) },
-  { id: 'win.guest.disabled', category: 'identity', severity: 'high', critical: false, title: 'Guest account off',
+  { id: 'win.guest.disabled', category: 'identity', severity: 'high', critical: false, desired: 'state', title: 'Guest account off',
     why: 'An enabled Guest account lets anyone sign in without a password of their own.', fix: 'Disable the Guest account.',
     key: 'security_baseline', path: 'guest.enabled', method: B, freshnessMs: F,
     judge: (result) => {
@@ -470,15 +483,15 @@ const WINDOWS_CONTROLS: readonly Omit<Control, 'platform'>[] = [
       if (g.found !== true || typeof g.enabled !== 'boolean') return judged('unknown', 'No Guest account was found.', { read: true, found: g.found === true });
       return judged(g.enabled ? 'fail' : 'pass', g.enabled ? 'The Guest account is enabled.' : 'The Guest account is disabled.', { read: true, found: true, enabled: g.enabled });
     } },
-  { id: 'win.anonymous.sam', category: 'identity', severity: 'medium', critical: false, title: 'No anonymous listing of accounts',
+  { id: 'win.anonymous.sam', category: 'identity', severity: 'medium', critical: false, desired: 'state', title: 'No anonymous listing of accounts',
     why: 'Anonymous enumeration hands an attacker the device\'s account names.', fix: 'Enable "Network access: Do not allow anonymous enumeration of SAM accounts" (RestrictAnonymousSAM = 1).',
     key: 'security_baseline', path: 'registry.restrictAnonymousSam', method: B, freshnessMs: F,
     judge: regJudge({ id: 'restrictAnonymousSam', defaultValue: 1, pass: (v) => v === 1, says: (v) => (v === 1 ? 'Anonymous listing of accounts is refused.' : 'Anonymous listing of accounts is allowed.') }) },
-  { id: 'win.anonymous.shares', category: 'identity', severity: 'low', critical: false, title: 'No anonymous listing of accounts and shares',
+  { id: 'win.anonymous.shares', category: 'identity', severity: 'low', critical: false, desired: 'state', title: 'No anonymous listing of accounts and shares',
     why: 'Anonymous enumeration of shares tells an attacker where the data is.', fix: 'Enable "Network access: Do not allow anonymous enumeration of SAM accounts and shares" (RestrictAnonymous = 1).',
     key: 'security_baseline', path: 'registry.restrictAnonymous', method: B, freshnessMs: F,
     judge: regJudge({ id: 'restrictAnonymous', defaultValue: 0, pass: (v) => v >= 1, says: (v) => (v >= 1 ? 'Anonymous listing of shares is refused.' : 'Anonymous listing of shares is allowed.') }) },
-  { id: 'win.defender.asr', category: 'endpoint_protection', severity: 'medium', critical: false, title: 'Attack surface reduction rules in block mode',
+  { id: 'win.defender.asr', category: 'endpoint_protection', severity: 'medium', critical: false, desired: 'state', title: 'Attack surface reduction rules in block mode',
     why: 'Attack surface reduction rules stop common malware behaviour, such as Office starting scripts.', fix: 'Turn on attack surface reduction rules in block mode, through Intune, Group Policy or Defender for Endpoint.',
     key: 'security_baseline', path: 'defender.asrRules', method: B, freshnessMs: F,
     judge: (result) => {
@@ -493,19 +506,19 @@ const WINDOWS_CONTROLS: readonly Omit<Control, 'platform'>[] = [
       const audit = rules.filter((r) => r.action === 2).length;
       return judged(blocking > 0 ? 'pass' : 'fail', blocking > 0 ? `${blocking} rule${blocking === 1 ? '' : 's'} in block or warn mode${audit ? `, ${audit} in audit` : ''}.` : rules.length ? `No rule in block mode (${audit} in audit).` : 'No attack surface reduction rule is set.', { read: true, blocking, audit, total: rules.length }, by);
     } },
-  { id: 'win.defender.pua', category: 'endpoint_protection', severity: 'low', critical: false, title: 'Potentially unwanted apps blocked',
+  { id: 'win.defender.pua', category: 'endpoint_protection', severity: 'low', critical: false, desired: 'state', title: 'Potentially unwanted apps blocked',
     why: 'Bundled adware and unwanted installers are a common first step.', fix: 'Turn on potentially unwanted app blocking (PUAProtection = 1).',
     key: 'security_baseline', path: 'defender.puaProtection', method: B, freshnessMs: F,
     judge: defenderPref('puaProtection', 'pua', (v) => v === 1, (v) => `PUA protection is ${MODE[v] ?? `set to ${v}`}.`) },
-  { id: 'win.defender.cloud', category: 'endpoint_protection', severity: 'medium', critical: false, title: 'Cloud-delivered protection',
+  { id: 'win.defender.cloud', category: 'endpoint_protection', severity: 'medium', critical: false, desired: 'state', title: 'Cloud-delivered protection',
     why: 'Cloud protection catches new malware within minutes instead of at the next signature update.', fix: 'Turn on cloud-delivered protection (MAPS reporting basic or advanced).',
     key: 'security_baseline', path: 'defender.mapsReporting', method: B, freshnessMs: F,
     judge: defenderPref('mapsReporting', 'cloud', (v) => v >= 1, (v) => (v >= 1 ? `Cloud-delivered protection is on (${v === 2 ? 'advanced' : 'basic'}).` : 'Cloud-delivered protection is off.')) },
-  { id: 'win.defender.network_protection', category: 'network', severity: 'low', critical: false, title: 'Defender network protection',
+  { id: 'win.defender.network_protection', category: 'network', severity: 'low', critical: false, desired: 'state', title: 'Defender network protection',
     why: 'Network protection blocks connections to known malicious sites from any program.', fix: 'Turn on network protection in block mode (EnableNetworkProtection = 1).',
     key: 'security_baseline', path: 'defender.networkProtection', method: B, freshnessMs: F,
     judge: defenderPref('networkProtection', 'networkProtection', (v) => v === 1, (v) => `Network protection is ${MODE[v] ?? `set to ${v}`}.`) },
-  { id: 'win.defender.controlled_folders', category: 'endpoint_protection', severity: 'low', critical: false, title: 'Controlled Folder Access',
+  { id: 'win.defender.controlled_folders', category: 'endpoint_protection', severity: 'low', critical: false, desired: 'state', title: 'Controlled Folder Access',
     why: 'Controlled Folder Access stops unknown programs from changing documents, which is what ransomware does.', fix: 'Turn on Controlled Folder Access in block mode, and allow the programs the customer needs.',
     key: 'security_baseline', path: 'defender.controlledFolderAccess', method: B, freshnessMs: F,
     judge: defenderPref('controlledFolderAccess', 'controlledFolderAccess', (v) => v === 1, (v) => `Controlled Folder Access is ${MODE[v] ?? `set to ${v}`}.`) },
@@ -539,13 +552,13 @@ export const ASSESSED_KEYS = [...new Set(CONTROLS.filter((c) => c.platform === '
 
 // ── Freshness, coverage, fingerprint ────────────────────────────────────────
 
-/** Stale counts as unknown. `now` and `checkedAt` are passed in; an unparsable time is stale. */
-export function isStale(control: Pick<Control, 'freshnessMs'>, checkedAt: Date | string | null, now: number): boolean {
+/** Stale counts as unknown. `now` and `checkedAt` are passed in (0.127: `checkedAt` may be epoch ms); an unparsable time is stale. */
+export function isStale(control: Pick<Control, 'freshnessMs'>, checkedAt: Date | string | number | null, now: number): boolean {
   if (!checkedAt) return true;
   const t = new Date(checkedAt).getTime();
   return !Number.isFinite(t) || now - t > control.freshnessMs;
 }
-export function effectiveStatus(control: Pick<Control, 'freshnessMs'>, status: string, checkedAt: Date | string | null, now: number): ControlStatus {
+export function effectiveStatus(control: Pick<Control, 'freshnessMs'>, status: string, checkedAt: Date | string | number | null, now: number): ControlStatus {
   if (!(CONTROL_STATUSES as readonly string[]).includes(status)) return 'unknown';
   if (status === 'not_applicable') return isStale(control, checkedAt, now) ? 'unknown' : 'not_applicable';
   return isStale(control, checkedAt, now) ? 'unknown' : (status as ControlStatus);
