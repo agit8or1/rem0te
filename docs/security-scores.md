@@ -4,8 +4,9 @@ From 0.122 every device has two scores out of 100, shown on its **Security** tab
 its security controls judge) and the **Endpoint Health Score**, called *Device health* in the console (whether it is
 reporting, has disk, is not overloaded, runs a current agent and has not been crashing). They are independent and
 are never added together. This is the first part of phase S2 of the Security & Compliance Center
-([design](https://github.com/agit8or1/rem0te/blob/main/docs/security-center-design.md)); the Center's own pages,
-roll-ups per site and customer, and configurable weights come later.
+([design](https://github.com/agit8or1/rem0te/blob/main/docs/security-center-design.md)). From 0.123 the
+[Security & Compliance Center](security-center.md) rolls them up per customer and site; configurable weights come
+later.
 
 A score is shown, never acted on. Nothing alerts, ticks, enforces or sends anything because of a score.
 

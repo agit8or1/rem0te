@@ -42,6 +42,8 @@ export const CAP = {
   MOBILE_ACT: 'mobile:act',
   // 0.81: see a business's backup status (assets, jobs, recovery points, drills).
   BACKUPS_VIEW: 'backups:view',
+  // 0.123: the Security & Compliance Center pages (off for a Business User by default).
+  SECURITY_VIEW: 'security:view',
   // 0.77: platform-only (a Platform Admin holds it; no business can grant it).
   COMPUTERS_TERMINAL: 'computers:terminal',
   // 0.78: send a file to / fetch one from a Windows computer (platform-only).

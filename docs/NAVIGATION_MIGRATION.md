@@ -86,6 +86,8 @@ menu or the palette, and the *Now* column must name the group it is in.
 | Guided setup (0.96) | New | `/setup` | Administration → Guided setup |
 | Design system (0.99) | New | `/admin/ux` | Ctrl+K → Design system (Platform Admin) |
 | Security centre (0.105) | New | `/security` | Security → Security centre (Platform Admin) |
+| Security & Compliance (0.123) | New | `/security/compliance` | Security → Security & Compliance (with `security:view`) |
+| Security findings (0.123) | New | `/security/compliance/findings` | Security → Security findings (Advanced; a tab of Security & Compliance; with `security:view`) |
 | Device health (0.106) | New | `/reports/endpoint-health` | Reports → Device health (Reports opens it) |
 | Templates and presets (0.109) | New | `/settings/templates` | Ctrl+K → Templates and presets; linked from Settings and Monitoring policies |
 | Integrations (0.113) | New | `/settings/integrations` | Administration → Integrations (a tab of Settings; Platform Admin) |

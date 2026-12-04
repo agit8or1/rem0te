@@ -3,6 +3,8 @@ import { SecurityFindingsController } from './security-findings.controller';
 import { SecurityFindingsService } from './security-findings.service';
 import { SecurityScoresController } from './security-scores.controller';
 import { SecurityScoresService } from './security-scores.service';
+import { SecurityComplianceController } from './security-compliance.controller';
+import { SecurityComplianceService } from './security-compliance.service';
 
 /**
  * The Endpoint Security & Compliance Center (0.120 onwards; design:
@@ -10,11 +12,13 @@ import { SecurityScoresService } from './security-scores.service';
  * and stored findings. Exported so the diagnostics service can hand it each
  * security check's result, the one place assessment starts. S2a (0.122): the
  * Security Posture and Endpoint Health scores (scores.ts) and their daily
- * snapshots.
+ * snapshots. S2b (0.123): the Center's roll-ups, findings across devices
+ * and JSON/CSV reports (security-compliance.*, rollups.ts), under
+ * security:view.
  */
 @Module({
-  controllers: [SecurityFindingsController, SecurityScoresController],
-  providers: [SecurityFindingsService, SecurityScoresService],
+  controllers: [SecurityFindingsController, SecurityScoresController, SecurityComplianceController],
+  providers: [SecurityFindingsService, SecurityScoresService, SecurityComplianceService],
   exports: [SecurityFindingsService],
 })
 export class SecurityCenterModule {}

@@ -5,6 +5,140 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.123.0] — 2026-12-04 · *Vantage*
+
+Phase S2b of the Security & Compliance Center (`docs/security-center-design.md`
+§3.4, §3.11, §3.12 and §3.14): the Center's own pages, roll-ups per customer
+and site, every finding across devices, and audited JSON and CSV reports,
+under a new `security:view` permission. Read-only and display only: nothing
+changes on any device, and nothing alerts or enforces on a roll-up. No agent
+change, no migration. New page: `docs/security-center.md`.
+
+### Added
+
+- **`security:view`** (*See the Security & Compliance Center*), a business
+  capability on the `mobile:view` pattern. A Business Owner and a Platform
+  Admin hold it, as they hold every business capability. It is in no
+  Business User default, no legacy role and no technician preset, so
+  everyone else starts without it. A technician's devices come only from an
+  assignment that carries it (`endpointRestrictionWhere(actor,
+  CAP.SECURITY_VIEW)`): a grant of *View devices* on every computer plus
+  `security:view` on one server shows that one server in the Center. It is
+  a checkbox under a new *Security* group on the Business Users screen.
+- **`security-center/rollups.ts`**, pure: one import (`./scores`, itself
+  pure), no clock, environment or database.
+  - **A device with no number never moves a mean.** A level's figure is the
+    mean of its devices that have one. *Not enough evidence*, no recent
+    snapshot (the newest row is older than yesterday, UTC) and not
+    applicable (posture on a Mac or Linux computer) are counted on their own
+    lines, before the one place a score is summed, and never averaged in as
+    0. Before this the only way to see "the customer" was to open each
+    device; a naive average of what the device tab shows would have read a
+    device with no evidence as a failing one.
+  - **Coverage** is the mean over the devices the score applies to, with a
+    device that has no recent snapshot counted as 0 (nothing about it was
+    measured). **Below 50% coverage the level shows *Not enough evidence*
+    too**, so one well-measured device cannot speak for a customer of
+    unmeasured ones.
+  - Band counts over the scored devices, the oldest snapshot that counted,
+    and a level confidence (high: ≥ 80% coverage and four in five scored
+    devices high; medium: ≥ 65% and four in five high or medium; low
+    otherwise) with its reason in words.
+  - **The trend** is one point per UTC day for 90 days, from the
+    database's per-day aggregate of stored rows: never recomputed history
+    (design §3.4). A day with no row, no number, or under 50% mean coverage
+    is a gap.
+- **`GET /security/compliance/…`** (`SecurityComplianceService`, six GETs,
+  each `@RequireCapability(CAP.SECURITY_VIEW)`, no write route):
+  `summary?customerId=&siteId=` (one level's two roll-ups, its trend and its
+  children: customers at the top, sites in a customer), `customers`,
+  `devices` (paged, each device's latest daily scores or the reason it has
+  none), `findings` (paged, filtered by status, severity, category, control,
+  customer and site, with counts per status), and the two exports. Every
+  read starts in `scope()`: `security:view` first, then the business (a
+  Platform Admin may name one or none; anyone else is pinned to their own,
+  and naming another business's customer or site is a **404**), then
+  `endpointVisibilityWhere` AND the grant. Unknown filter values, ids that
+  are not ids and page sizes over 100 are a 400, never widened.
+- **Stale findings are stale.** The findings list's `status` filter is the
+  four stored statuses, each read fresh (inside its control's freshness
+  limit), plus `stale`. A stale row is returned as `status: unknown,
+  stale: true` with what it said kept as `stored`, so a four-day-old pass is
+  never listed, counted or exported as a pass.
+- **Reports, JSON and CSV** (design §3.14's first part):
+  `findings/export` and `devices/export`, `format=csv|json`, with the
+  list's filters. Every row up to `EXPORT_MAX_ROWS` (refused above, never
+  cut), the report kit's formula-cell neutralisation, `X-Rows`, and
+  `REPORT_EXPORTED` written with `logOrFail` **before** the file leaves
+  (refused if it cannot be written). The audit meta is the report, format,
+  row count, the filters (ids and closed-list values) and whether it came
+  through an assignment, never a device name, evidence or a score. The JSON
+  and both pages carry a statement: findings are Rem0te's judgement of the
+  evidence each device reported, *aligned with* a framework's guidance where
+  mapped, not a certification. "Compliant with" appears nowhere.
+- **The pages**, a new group under the existing Security menu (`/security`
+  stays the Platform Admin's portal-posture page):
+  - **Security & Compliance** (`/security/compliance`): the drill-down
+    *All customers → customer → site → device* (the device opens on its
+    Security tab), kept in the address. Each level shows one summary row
+    per score (the figure and its band as a `StatusBadge` with a word,
+    coverage, confidence, devices with a score, Not enough evidence, no
+    recent snapshot, oldest snapshot, and the reasons in words), both
+    90-day trends on the existing hand-drawn history chart (gaps stay
+    gaps), its children with their figures, and its devices, 50 a page,
+    with JSON and CSV export.
+  - **Security findings** (`/security/compliance/findings`): filters, a
+    count per status that also filters, the list (a stale finding is a
+    *Stale* badge with "said pass; too old to count"), paging, and JSON and
+    CSV export.
+
+  Both menu entries show only with `security:view` (*Security &
+  Compliance* in Standard mode, *Security findings* in Advanced and as its
+  tab). That is presentation; every route checks for itself. Design tokens
+  only (`StatusBadge` with words, `ScrollRegion` tables, labelled selects,
+  nothing under 12 px, no confirm dialogs), and nothing about integrations.
+- `unit-security-rollups.mjs` (CI, 40 checks: the mean rules, coverage,
+  the 50% rule, bands, confidence, the trend's gaps, purity and the query
+  parsing) and `e2e-security-center.mjs` (port 4171, 4172–4173 reserved, in
+  `run-e2e.sh`, 70 checks): the capability gate on all six routes for a
+  Business User with every other capability and a technician without it,
+  404s across businesses, the roll-up figures over seeded daily rows and
+  findings (equal to the pure module's), a site under 50% coverage, the
+  trend's gaps, the per-grant technician view, the stale filters, the four
+  exports and their audit rows, and the device routes unchanged. Past days'
+  rows are seeded with 0114's today-only trigger disabled inside one
+  transaction, on a scratch database only. `e2e-ui.mjs` opens both pages
+  (axe against the zero baseline) and drills into a customer.
+- §116 of `check-security-invariants.mjs`, and its paragraph in
+  `CLAUDE.md`. Eight mutations each fail it: a *Not enough evidence*
+  device averaged in, a clock in `rollups.ts`, a route on `computers:view`,
+  the grant restriction dropped, `security:view` made a Business User
+  default, device names in the audit meta, the audit made fire-and-forget,
+  and "compliant with" in the web's Center code.
+- `docs/security-center.md` (in the in-app docs), linked from
+  `docs/security-scores.md` and `docs/README.md`;
+  `docs/NAVIGATION_MIGRATION.md` lists the two new pages;
+  `docs/API-REFERENCE.md` regenerated.
+
+### Decided, not changed
+
+- **The device's Security tab and its two routes keep `computers:view`.**
+  Moving them under `security:view` would take a device's findings away from
+  people who see them today; an existing route gets no new restriction in
+  this release (`sec.security-device-routes`).
+
+### Not built yet
+
+- PDF, customer branding and scheduled delivery of the reports
+  (`sec.reports`).
+- A per-tenant roll-up row for a Platform Admin with several tenants
+  (`sec.rollup-tenant-level`); the top level is every device they can see.
+- The Center's lists for vulnerabilities, exceptions, approvals and failed
+  deployments wait for the phases that produce them (`sec.center-lists`,
+  future).
+
+Roadmap: `ux.security-center` (moved: partly built → substantially built), `sec.score-rollups` (moved: not started → substantially built, automated tests), `sec.security-view-capability` (moved: not started → complete, automated tests), `sec.reports` (moved: not started → early, automated tests), `sec.security-device-routes` (new, planned), `sec.rollup-tenant-level` (new, planned), `sec.center-lists` (new, future)
+
 ## [0.122.0] — 2026-12-04 · *Gauge*
 
 Phase S2a of the Security & Compliance Center (`docs/security-center-design.md`

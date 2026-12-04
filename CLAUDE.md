@@ -2913,6 +2913,47 @@ Behavioural proof: `e2e-security-scores.mjs` (ports 4161–4162, in
 `e2e-ui.mjs` opens the device's Security tab.
 **No score has been computed from a real Windows fleet.**
 
+§116 (0.123) is the Security & Compliance Center (`docs/security-center.md`,
+roadmap `ux.security-center`, `sec.score-rollups`,
+`sec.security-view-capability`): roll-ups per customer and site, findings
+across devices and JSON/CSV reports. Read-only, display only.
+
+- **Pure.** `security-center/rollups.ts` has one import, `./scores` (itself
+  pure, §115), and reads no clock, environment or database. Every time is
+  passed in.
+- **A device with no number never moves a mean.** A level's figure is the
+  mean of the devices with a number. *Not enough evidence*, no recent
+  snapshot (newest row older than yesterday, UTC) and not applicable are
+  counted apart, before the one place a score is summed. Coverage is the
+  mean over devices the score applies to, a missing snapshot counting 0.
+  **No roll-up figure below 50% coverage.** A trend point is one day's
+  stored rows, or a gap; history is never recomputed.
+- **`security:view`** is a business capability in no default, legacy role
+  or preset, named only in `capabilities.ts` and the Center's service and
+  controller. A Business Owner and a Platform Admin hold it. A technician's
+  computers come only from a grant carrying it
+  (`endpointRestrictionWhere(actor, CAP.SECURITY_VIEW)`).
+- **The routes.** Six GETs under `security/compliance`, each
+  `@RequireCapability(CAP.SECURITY_VIEW)`; no write route. Every service read
+  starts in `scope()`: `security:view`, then the business (another
+  business's customer or site is a 404), then `endpointVisibilityWhere` AND
+  the grant. The device routes (`security-findings`, `security-score`) keep
+  `computers:view`: an existing route gets no new restriction in 0.123.
+- **Exports** (findings and device scores, CSV and JSON) are refused above
+  `EXPORT_MAX_ROWS`, never cut, and audited as `REPORT_EXPORTED` with
+  `logOrFail` before they leave. The meta is the report, format, row count
+  and filters (ids and closed-list values), never a name, evidence or score.
+- **"compliant with"** appears nowhere in the Center's UI, API or doc; the
+  statement says *aligned with*. PDF, branding and scheduling are
+  `sec.reports`.
+- **Navigation.** The two menu entries show only with `security:view`; that
+  is presentation (§96).
+
+Behavioural proof: `e2e-security-center.mjs` (port 4171, 4172–4173
+reserved, in `run-e2e.sh`). Unit: `unit-security-rollups.mjs` (in CI);
+browser: `e2e-ui.mjs` opens both pages with axe.
+**No roll-up has been computed from a real fleet.**
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
 
 ## Docs

@@ -1,0 +1,120 @@
+# Security & Compliance Center
+
+From 0.123 **Security → Security & Compliance** rolls the per-device [security and health scores](security-scores.md)
+up by customer and site, lists every [security finding](security-findings.md) across the devices you can see, and
+exports both as JSON or CSV. It is the second part of phase S2 of the Center
+([design](https://github.com/agit8or1/rem0te/blob/main/docs/security-center-design.md), §3.4, §3.11, §3.12 and §3.14).
+
+It is read-only. Nothing on these pages changes a device, raises an alert, opens a ticket or enforces anything.
+
+**No roll-up has been computed from a real fleet.** The findings and scores underneath have never run on real
+Windows either.
+
+## Who sees it
+
+The pages need the **See the Security & Compliance Center** permission (`security:view`):
+
+- A **Business Owner** and a **Platform Admin** hold it, as they hold every customer permission.
+- A **Business User** does not by default. Their Business Owner turns it on under *Users*, and they then see only
+  the devices they already can.
+- No legacy role and no technician preset produces it. A **technician** sees only the devices of an assignment that
+  carries it: an assignment giving *View devices* on every computer and *security:view* on one server shows that one
+  server here.
+- Naming another customer, or a site of another customer, is a 404.
+
+The menu entry appears only with the permission. That is presentation; every route checks the permission and the
+visibility rule itself.
+
+The device's own **Security** tab keeps *View devices* in 0.123, as in 0.122. Moving it under `security:view` would
+take something away from people who have it today, so it is a separate decision (roadmap `sec.security-device-routes`).
+
+## The pages
+
+### Security & Compliance (`/security/compliance`)
+
+A drill-down: **all customers → a customer → a site → a device** (the device's Security tab, with its findings and
+evidence). A Platform Admin starts at all customers; everyone else starts at their own customer. The level is kept in
+the address, so a view can be bookmarked.
+
+Each level shows:
+
+- **One summary row per score**, Security posture and Device health: the figure and its band in words, coverage,
+  confidence, how many devices have a score, how many have *Not enough evidence*, how many have no recent snapshot,
+  and the oldest snapshot. Each row says why, in words.
+- **A 90-day trend** for each score, on the same hand-drawn chart as the device's tab.
+- **Its children**: customers at the top, sites in a customer, each with its own figures and a link one level down.
+- **Its devices**, 50 a page, each with both scores (or the reason it has none) and a link to its Security tab.
+  The list exports as JSON or CSV.
+
+### Security findings (`/security/compliance/findings`)
+
+Every stored finding across the devices you can see, 50 a page, filtered by status, severity, category, control and
+(for a Platform Admin) customer, with a count per status. A **stale** finding (older than its control's freshness
+limit, four days) is shown as *Stale* and counts as unknown. What it said is kept beside it in words; it is never
+shown, filtered or exported as a pass or a fail. The list exports as JSON or CSV with the same filters.
+
+## How a roll-up is computed
+
+From the stored daily snapshots, never by recomputing a device's history (design §3.4). For each device the newest
+daily row from today or yesterday (UTC) stands for it now; anything older is *no recent snapshot*.
+
+- **A device with no number never moves a mean.** A level's figure is the mean of the devices that have a number.
+  A device with *Not enough evidence*, one with no recent snapshot and one the score does not apply to (a Mac or a
+  Linux computer, for posture) are each counted on their own line and never averaged in as 0, or as anything else.
+- **Coverage** is the mean coverage of the devices the score applies to, with a device that has no recent snapshot
+  counted as 0, because nothing about it was measured. A device it does not apply to is left out.
+- **No figure below 50% coverage.** The level then shows *Not enough evidence* too, as a device does.
+- **Bands** are counted over the devices with a number, with the device bands (Excellent 90–100, Good 80–89, Needs
+  Attention 70–79, Poor 50–69, Critical 0–49).
+- **Confidence** is high with at least 80% coverage and four in five scored devices at high confidence; medium with
+  at least 65% and four in five at high or medium; low otherwise, and always without a figure. The page says which,
+  and why.
+- **The oldest snapshot** is the earliest computed time of the rows that counted. Each device's own confidence
+  already reflects how old its evidence was.
+- **The trend** is one point a day: the mean of that day's stored numbers. A day with no row is a gap, a day where no
+  device had a number breaks the line, and so does a day whose rows' mean coverage is under 50%. It covers the devices
+  you can see now; a device moved to another customer took its history with it.
+
+## Reports: JSON and CSV
+
+Both lists export from the page, or from the API:
+
+| Export | Route |
+|---|---|
+| Findings | `GET /api/v1/security/compliance/findings/export?format=csv\|json` with the list's filters |
+| Device scores | `GET /api/v1/security/compliance/devices/export?format=csv\|json` with `customerId` and `siteId` |
+
+- Every row, up to 10,000; above that the export is refused and asks for a narrower filter, never cut short.
+- A CSV cell that starts with `=`, `+`, `-`, `@` or a tab is neutralised, as in every other report.
+- Each export is written to the audit log (*Report exported*) **before** it is sent, and refused if that cannot be
+  written. The entry holds the report, the format, the row count and the filters (ids and status, severity, category
+  or control values), never a device name, evidence or a score.
+- The JSON carries a statement: findings are Rem0te's judgement of the evidence each device reported; where a control
+  is mapped to a framework it is *aligned with* that framework's guidance; it is not a certification or an audit
+  opinion.
+
+PDF, customer branding and scheduled delivery are not built yet (roadmap `sec.reports`).
+
+## The API
+
+All `GET`, all under `security:view`, all scoped as above:
+
+| Route | Returns |
+|---|---|
+| `/security/compliance/summary?customerId=&siteId=` | One level: both roll-ups, the 90-day trend, its children |
+| `/security/compliance/customers` | One roll-up row per customer you can see |
+| `/security/compliance/devices?customerId=&siteId=&page=&pageSize=` | Devices with their latest daily scores |
+| `/security/compliance/findings?status=&severity=&category=&controlId=&customerId=&siteId=&page=&pageSize=` | Findings, with counts per status |
+
+`status` is `fail`, `pass`, `unknown` or `not_applicable` (each read fresh) or `stale`. An unknown value is a 400,
+never widened into "everything". Page size is at most 100.
+
+## How far this has been tested
+
+| | Real devices | Simulated | Integration |
+|---|---|---|---|
+| The roll-up rules on this page | — | Every rule, at its edges (`unit-security-rollups.mjs`, in CI) | — |
+| The routes, the permission, scoping, the roll-up figures over seeded rows, the exports and their audit | **No** | — | Real API and database, with daily rows and findings written as the API writes them (`e2e-security-center.mjs`) |
+| The two pages | **No** | — | The browser suite opens both, with an accessibility check (`e2e-ui.mjs`) |
+
+`check-security-invariants.mjs` §116 checks the rules on this page.

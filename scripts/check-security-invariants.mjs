@@ -9848,6 +9848,106 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   console.log('\n§115 Security Posture and Endpoint Health scores (0.122): pure, unknown never passes, no number under 50%, critical cap 49, one writer of today\'s row');
 }
 
+// ── §116 (0.123): the Security & Compliance Center ─────────────────────────
+//     ux.security-center, sec.score-rollups, sec.security-view-capability,
+//     docs/security-center.md. Read-only roll-ups, findings and reports:
+//       - rollups.ts is pure: its one import is ./scores (itself pure, §115),
+//         and it reads no clock, environment or module at run time;
+//       - a device with no number never moves a mean: Not enough evidence,
+//         no recent snapshot and not applicable are counted before the one
+//         place a score is summed, and no roll-up figure under 50% coverage;
+//       - every Center route is a GET under security:view, and every service
+//         read starts in scope(): security:view first, then the business,
+//         then endpointVisibilityWhere AND a grant carrying security:view;
+//         another business's id is a 404;
+//       - security:view is a business capability in no default, legacy role
+//         or preset, named only where it is defined and checked; the device
+//         routes keep computers:view (no new restriction in 0.123);
+//       - each export is audited with logOrFail (REPORT_EXPORTED) before it
+//         leaves, its meta ids, closed-list filters and counts only;
+//       - "compliant with" appears nowhere in the Center's UI, API or doc;
+//       - CI runs the unit test and run-e2e.sh the e2e; e2e-ui opens both pages.
+{
+  const SRC = 'apps/api/src';
+  const DIR = `${SRC}/security-center`;
+  const code = (s) => s.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const ru = read(`${DIR}/rollups.ts`);
+  const svc = read(`${DIR}/security-compliance.service.ts`);
+  const ctl = read(`${DIR}/security-compliance.controller.ts`);
+  const imports = [...ru.matchAll(/^import\b[^;]*;/gm)].map((m) => m[0]);
+  check('rollups.ts is pure: one import, from ./scores, and no clock, environment or run-time module',
+    imports.length === 1 && /from '\.\/scores';$/.test(imports[0])
+      && !/Date\.now\(|new Date\b|Date\.parse\(|performance\.now|process\.|require\(|import\(/.test(code(ru)),
+    `rollups.ts imports: ${imports.join(' | ')}`);
+  check('a device with no number never moves a mean, and no roll-up figure under 50% coverage',
+    (code(ru).match(/scoreSum \+=/g) ?? []).length === 1
+      && /if \(s === 'not_applicable'\) \{ notApplicable\+\+; continue; \}[\s\S]{0,200}if \(s === 'no_snapshot'\) \{ noSnapshot\+\+; continue; \}[\s\S]{0,400}if \(s === 'not_enough_evidence'\) \{ notEnoughEvidence\+\+; continue; \}\s*scored\+\+;\s*scoreSum \+= l\.score!;/.test(ru)
+      && /if \(scored === 0 \|\| coverage < MIN_COVERAGE\) \{\s*return \{\s*\.\.\.base, score: null, band: null, label: NOT_ENOUGH_EVIDENCE,/.test(ru)
+      && /const score = Math\.round\(scoreSum \/ scored\);/.test(ru)
+      && /if \(coverage === null \|\| coverage < MIN_COVERAGE\) \{ out\.push\(\{ day, score: null,/.test(ru),
+    'rollups.ts rollup / trend');
+  const routes = [...ctl.matchAll(/@(Get|Post|Put|Patch|Delete)\(([^)]*)\)\s*@RequireCapability\(([^)]*)\)/g)];
+  check('every Center route is a GET under security:view, and the controller has no other route',
+    /@Controller\('security\/compliance'\)/.test(ctl) && /@UseGuards\(JwtAuthGuard, CapabilitiesGuard\)/.test(ctl)
+      && routes.length === 6 && routes.every((m) => m[1] === 'Get' && m[3] === 'CAP.SECURITY_VIEW')
+      && (ctl.match(/@(Get|Post|Put|Patch|Delete)\(/g) ?? []).length === 6,
+    `security-compliance.controller.ts: ${routes.map((m) => `${m[1]}(${m[2]}) ${m[3]}`).join(', ')}`);
+  const methods = ['summary', 'customers', 'devices', 'findings', 'export'].map((n) => [n, (code(svc).match(new RegExp(`\\n  async ${n}\\(actor: ActorContext[^\\n]*\\{\\n([\\s\\S]*?)\\n  \\}\\n`)) ?? [])[1] ?? '']);
+  check('every service read starts in scope(): security:view first, then the business, then endpointVisibilityWhere AND a grant carrying security:view; another business is a 404',
+    methods.every(([, b]) => /^\s*(const cq = parseCenterQuery\(q\);\s*const page = [^\n]*\n\s*const pageSize = [^\n]*\n\s*)?const s = await this\.scope\(actor, /.test(b))
+      && /async scope\(actor: ActorContext, q: CenterQuery\): Promise<ScopeOut> \{\s*this\.acl\.assertCapability\(actor, CAP\.SECURITY_VIEW\);/.test(svc)
+      && /if \(!actor\.isPlatformAdmin && q\.customerId && q\.customerId !== \(actor\.technician\?\.businessId \?\? actor\.businessId\)\) \{\s*throw new NotFoundException/.test(svc)
+      && /AND: \[\s*this\.acl\.endpointVisibilityWhere\(actor, business\),\s*this\.acl\.endpointRestrictionWhere\(actor, CAP\.SECURITY_VIEW\),/.test(svc)
+      && !/\.(endpoint|endpointSecurityFinding|endpointScoreDaily)\.(create|createMany|update|updateMany|upsert|delete|deleteMany)\(/.test(svc)
+      && [...code(svc).matchAll(/this\.prisma\.endpoint\.(findMany|count)\(\{ where(: [a-z.]+)? /g)].every((m) => m[2] === undefined || m[2] === ': s.where'),
+    `security-compliance.service.ts: ${methods.filter(([, b]) => !/const s = await this\.scope\(actor, /.test(b)).map(([n]) => n).join(', ') || 'scope'}`);
+  const caps = read(`${SRC}/rbac/capabilities.ts`);
+  const capBody = (caps.match(/export const CAP = \{([\s\S]*?)\} as const;/) ?? [])[1] ?? '';
+  const platBody = (caps.match(/export const PLATFORM_CAP = \{([\s\S]*?)\} as const;/) ?? [])[1] ?? '';
+  const defBody = (caps.match(/DEFAULT_BUSINESS_USER_CAPABILITIES: Capability\[\] = \[([\s\S]*?)\];/) ?? [])[1] ?? '';
+  const legacy = (caps.match(/LEGACY_ROLE_CAPABILITIES[^=]*= \{([\s\S]*?)\};/) ?? [])[1] ?? '';
+  const naming = walk(SRC).filter((f) => /SECURITY_VIEW|'security:view'/.test(code(read(f))));
+  check('security:view is a business capability in no default, legacy role or preset, named only where defined and checked',
+    /SECURITY_VIEW: 'security:view'/.test(capBody) && !/SECURITY_VIEW|security:view/.test(platBody) && !/SECURITY_VIEW/.test(defBody) && !/SECURITY_VIEW/.test(legacy)
+      && !/SECURITY_VIEW|security:view/.test(read(`${SRC}/security-controls/presets.ts`)) && !/security:view/.test(read('apps/api/prisma/seed.ts'))
+      && naming.every((f) => /rbac\/capabilities\.ts$|security-center\/security-compliance\.(service|controller)\.ts$/.test(f))
+      && /SECURITY_VIEW: 'security:view'/.test(read('apps/web/lib/auth.ts')),
+    `named in: ${naming.join(', ')}`);
+  check('the device routes keep computers:view in 0.123 (no new restriction on an existing route)',
+    /@Get\(\)\s*@RequireCapability\(CAP\.COMPUTERS_VIEW\)/.test(read(`${DIR}/security-scores.controller.ts`))
+      && /@Get\(\)\s*@RequireCapability\(CAP\.COMPUTERS_VIEW\)/.test(read(`${DIR}/security-findings.controller.ts`)),
+    'security-scores.controller.ts / security-findings.controller.ts');
+  const audit = (svc.match(/await this\.audit\.logOrFail\(\{([\s\S]*?)\n    \}\);/) ?? [])[1] ?? '';
+  const metaBlock = (audit.match(/meta: \{([\s\S]*)\},\s*$/) ?? [])[1] ?? '';
+  const metaKeys = [...metaBlock.replace(/filters: \{[\s\S]*?\n        \},/, 'filters,').matchAll(/(?:^|[\s{,])([a-zA-Z]+)(?=[:,]|\s*$)/g)].map((m) => m[1]);
+  const filterKeys = [...((metaBlock.match(/filters: \{([\s\S]*?)\n        \},/) ?? [])[1] ?? '').matchAll(/([a-zA-Z]+):/g)].map((m) => m[1]);
+  check('each export is audited with logOrFail (REPORT_EXPORTED) before it leaves; the meta is ids, closed-list filters and counts only',
+    (svc.match(/this\.audit\.(log|logOrFail)\(/g) ?? []).length === 1 && /action: 'REPORT_EXPORTED'/.test(audit)
+      && svc.indexOf('await this.audit.logOrFail(') < svc.indexOf("if (format === 'json')") && svc.indexOf("if (format === 'json')") > 0
+      && JSON.stringify([...new Set(metaKeys)].sort()) === JSON.stringify(['filters', 'format', 'report', 'rows', 'viaTechnicianAssignment'])
+      && filterKeys.every((k) => ['customerId', 'siteId', 'status', 'severity', 'category', 'controlId'].includes(k)) && filterKeys.length === 6
+      && !/name|evidence|score|title|hostname/i.test(metaBlock.replace(/viaTechnicianAssignment/, '')),
+    `meta keys: ${[...new Set(metaKeys)].join(', ')}; filters: ${filterKeys.join(', ')}`);
+  const centerFiles = [
+    ...walk(DIR), ...walk('apps/web/app/(app)/security/compliance'), ...walk('apps/web/components/security'),
+    'apps/web/lib/security-compliance.ts', 'docs/security-center.md',
+  ];
+  const claims = centerFiles.filter((f) => /compliant\s+with/i.test(read(f)));
+  check('"compliant with" appears nowhere in the Center\'s UI, API or doc, and the statement says "aligned with"',
+    claims.length === 0 && /aligned with/.test(svc) && centerFiles.length > 8, claims.join(', '));
+  check('the menu shows the Center only with security:view; CI runs unit-security-rollups.mjs, run-e2e.sh runs e2e-security-center, e2e-ui opens both pages',
+    /href: '\/security\/compliance', [^\n]*show: \(c\) => c\.can\(CAP\.SECURITY_VIEW\)/.test(read('apps/web/components/layout/nav-model.ts'))
+      && /href: '\/security\/compliance\/findings', [^\n]*show: \(c\) => c\.can\(CAP\.SECURITY_VIEW\)/.test(read('apps/web/components/layout/nav-model.ts'))
+      && /run: node apps\/api\/scripts\/unit-security-rollups\.mjs/.test(read('.github/workflows/ci.yml')) && /\bsecurity-center\b/.test(read('scripts/run-e2e.sh'))
+      && /await go\(page, '\/security\/compliance'\);/.test(read('apps/web/scripts/e2e-ui.mjs')) && /await go\(page, '\/security\/compliance\/findings'\);/.test(read('apps/web/scripts/e2e-ui.mjs')),
+    'nav-model.ts / ci.yml / run-e2e.sh / e2e-ui.mjs');
+  const md = read('CLAUDE.md');
+  const at = md.indexOf('§116 (0.123)');
+  check('CLAUDE.md has the §116 paragraph, and it says no roll-up has been computed from a real fleet',
+    at > 0 && md.slice(at, at + 4000).includes('**No roll-up has been computed from a real fleet.**'), 'CLAUDE.md');
+  console.log('\n§116 Security & Compliance Center (0.123): pure roll-ups, no number never moves a mean, security:view on every route, audited exports, never "compliant with"');
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);
