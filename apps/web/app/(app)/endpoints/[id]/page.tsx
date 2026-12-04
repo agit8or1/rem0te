@@ -17,6 +17,7 @@ import { DeviceActions } from '@/components/endpoints/workspace/device-actions';
 import { DeviceOverviewTab } from '@/components/endpoints/workspace/overview-tab';
 import { DeviceMonitoringTab } from '@/components/endpoints/workspace/monitoring-tab';
 import { DevicePerformanceTab } from '@/components/endpoints/workspace/performance-tab';
+import { DeviceSecurityTab } from '@/components/endpoints/workspace/security-tab';
 import { DeviceSoftwareTab } from '@/components/endpoints/workspace/software-tab';
 import { DeviceNetworkTab, DeviceProcessesTab, DeviceServicesTab, OLD_MS as SNAPSHOT_OLD_MS, useSnapshotTakenAt } from '@/components/endpoints/workspace/snapshot-tabs';
 import { DeviceHistoryTab, type SessionRow } from '@/components/endpoints/workspace/history-tab';
@@ -245,6 +246,9 @@ export default function EndpointDetailPage() {
     // Metric history (0.33): from the heartbeat, so any agent that reports — not RustDesk only.
     ...(canView && reportsInventory(agent) ? (['performance'] as const) : []),
     ...(canView ? (['monitoring'] as const) : []),
+    // Security (0.122): scores and findings, on every computer the viewer can see; a Mac or
+    // Linux computer has no security controls yet, and the tab says so.
+    ...(canView ? (['security'] as const) : []),
     ...(canView && (windowsDetail || (reportsInventory(agent) && !!agent.readOnlyOs)) ? (['software'] as const) : []),
     ...(canView && windowsDetail ? (['processes', 'services', 'network'] as const) : []),
     ...(canView ? (['patches'] as const) : []),
@@ -406,6 +410,12 @@ export default function EndpointDetailPage() {
         {tabs.includes('monitoring') && (
           <TabsContent value="monitoring" className="mt-4">
             {active === 'monitoring' && <DeviceMonitoringTab endpointId={id} />}
+          </TabsContent>
+        )}
+
+        {tabs.includes('security') && (
+          <TabsContent value="security" className="mt-4">
+            {active === 'security' && <DeviceSecurityTab endpointId={id} />}
           </TabsContent>
         )}
 

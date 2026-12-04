@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.121.0",
-  "asOf": "2026-12-03",
+  "version": "0.122.0",
+  "asOf": "2026-12-04",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 101,
-    "development": 85,
-    "testing": 65,
-    "readiness": 42
+    "items": 106,
+    "development": 82,
+    "testing": 62,
+    "readiness": 40
   },
-  "tracked": 114,
+  "tracked": 119,
   "futureItems": 13,
-  "grades": 115,
+  "grades": 120,
   "levels": {
     "implementation": {
       "complete": 96,
-      "substantial": 5,
-      "partial": 0,
+      "substantial": 6,
+      "partial": 1,
       "early": 1,
-      "not_started": 13
+      "not_started": 16
     },
     "testing": {
       "validated": 51,
-      "automated": 48,
-      "none": 16
+      "automated": 50,
+      "none": 19
     },
     "readiness": {
       "production": 44,
       "lab": 7,
-      "none": 64
+      "none": 69
     }
   },
   "builtUntested": [
@@ -82,6 +82,7 @@
     "ux.p1-18",
     "sec.center-design",
     "sec.assessment-windows",
+    "sec.scores",
     "in.enrollment-token-list"
   ],
   "incomplete": [
@@ -98,6 +99,11 @@
     "sec.assessment-posix",
     "sec.exceptions",
     "sec.scores",
+    "sec.score-weights",
+    "sec.score-rollups",
+    "sec.score-health-permissions",
+    "sec.score-history-retention",
+    "sec.security-view-capability",
     "sec.vulnerabilities",
     "sec.policy-engine",
     "in.security-api",
@@ -285,10 +291,10 @@
     {
       "id": "security",
       "title": "Security",
-      "items": 18,
-      "development": 48,
-      "testing": 36,
-      "readiness": 27
+      "items": 23,
+      "development": 41,
+      "testing": 30,
+      "readiness": 21
     },
     {
       "id": "integrations",
@@ -310,8 +316,8 @@
       "id": "console",
       "title": "Console and UX",
       "items": 31,
-      "development": 88,
-      "testing": 80,
+      "development": 90,
+      "testing": 82,
       "readiness": 74
     }
   ],
@@ -1109,6 +1115,46 @@
       "id": "sec.scores",
       "area": "security",
       "scope": "current",
+      "development": 75,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.score-weights",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sec.score-rollups",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sec.score-health-permissions",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sec.score-history-retention",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sec.security-view-capability",
+      "area": "security",
+      "scope": "current",
       "development": 0,
       "testing": 0,
       "readiness": 0
@@ -1157,8 +1203,8 @@
       "id": "ux.security-center",
       "area": "console",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 50,
+      "testing": 50,
       "readiness": 0
     },
     {

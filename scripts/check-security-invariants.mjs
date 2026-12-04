@@ -9766,6 +9766,88 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   console.log('\n§114 Windows security checks and stored findings (0.120): read-only collector, one writer, judged on arrival, unknown and stale never pass');
 }
 
+// ── §115 (0.122): Security Posture and Endpoint Health scores ───────────────
+//     sec.scores, docs/security-scores.md. A missing fact is never a number:
+//       - scores.ts is pure: its one import is a type import of ./controls,
+//         and it reads no clock, no environment and nothing else;
+//       - unknown, stale, excepted and unsupported never count as passing
+//         (only 'pass' adds passed weight, and only pass and fail are
+//         decided), and an exception is read before the stored status;
+//       - no score below 50% coverage (MIN_COVERAGE), for both scores, and a
+//         failed critical control caps the posture score at 49;
+//       - the one route is a GET under computers:view, scoped exactly as the
+//         findings route (assertEndpointInScope, endpointVisibilityWhere);
+//       - SCORE_SWEEP=off is exact, exported by run-e2e.sh, set by e2e-ui.mjs
+//         and in §84's OFF_SWITCHES;
+//       - only SecurityScoresService writes EndpointScoreDaily, always today's
+//         row (UTC), unaudited and unlogged; 0114's trigger refuses any
+//         other day, keeps a row in its computer's business and drops a
+//         moved computer's rows, and its lists agree with scores.ts;
+//       - CI runs the unit test and run-e2e.sh the e2e.
+{
+  const SRC = 'apps/api/src';
+  const sc = read(`${SRC}/security-center/scores.ts`);
+  const ssvc = read(`${SRC}/security-center/security-scores.service.ts`);
+  const sctl = read(`${SRC}/security-center/security-scores.controller.ts`);
+  const sql = read('apps/api/prisma/migrations/0114_endpoint_score_daily/migration.sql');
+  const allImports = [...sc.matchAll(/^import\b[^;]*;/gm)].map((m) => m[0]);
+  check('scores.ts is pure: one type-only import of ./controls, no clock, no environment, no require',
+    allImports.length === 1 && /^import type \{[^}]*\} from '\.\/controls';$/.test(allImports[0])
+      && !/Date\.now\(|new Date\b|Date\.parse\(|performance\.now|process\.|require\(|import\(/.test(sc),
+    `scores.ts imports: ${allImports.join(' | ')}`);
+  check('unknown, stale, excepted and unsupported never pass: only pass and fail are decided, only pass adds passed weight, and an exception is read before the status',
+    /const DECIDED = \(s: ScoredStatus\) => s === 'pass' \|\| s === 'fail';/.test(sc)
+      && (sc.match(/passedWeight \+=/g) ?? []).length === 1 && /if \(s === 'pass'\) cat\.passedWeight \+= w;/.test(sc)
+      && /if \(stale\) return c\.status === 'unknown' \? 'unknown' : 'stale';\s*if \(c\.excepted\) return 'excepted';/.test(sc)
+      && /if \(c\.status === 'unsupported'\) return 'unsupported';/.test(sc) && /if \(!known\) return 'unknown';/.test(sc)
+      && /if \(s === 'fail' && c\.critical\) criticalFailures\.push/.test(sc),
+    'scores.ts scoredStatus / postureScore');
+  check('no score below 50% coverage, for both scores; a failed critical control caps the posture score at 49',
+    /export const MIN_COVERAGE = 0\.5;/.test(sc) && /export const CRITICAL_CAP = 49;/.test(sc)
+      && /if \(coverage === null \|\| coverage < MIN_COVERAGE\) \{\s*return \{\s*\.\.\.base, score: null, band: null, label: NOT_ENOUGH_EVIDENCE, capped: false,/.test(sc)
+      && /if \(coverage === null \|\| coverage < MIN_COVERAGE \|\| presentWeight <= 0\) \{/.test(sc)
+      && /if \(criticalFailures\.length && score > CRITICAL_CAP\) \{ score = CRITICAL_CAP; capped = true; \}/.test(sc),
+    'scores.ts postureScore / healthScore');
+  check('the score route is one GET under computers:view, scoped exactly as the findings route',
+    (sctl.match(/@(Get|Post|Put|Patch|Delete)\(/g) ?? []).length === 1 && /@Controller\('endpoints\/:id\/security-score'\)/.test(sctl)
+      && /@UseGuards\(JwtAuthGuard, CapabilitiesGuard\)/.test(sctl) && /@Get\(\)\s*@RequireCapability\(CAP\.COMPUTERS_VIEW\)/.test(sctl)
+      && /async forDevice\(actor: ActorContext, endpointId: string\) \{\s*this\.acl\.assertCapability\(actor, 'computers:view'\);\s*await this\.acl\.assertEndpointInScope\(actor, endpointId, 'computers:view'\);\s*const ep = await this\.prisma\.endpoint\.findFirst\(\{ where: \{ AND: \[this\.acl\.endpointVisibilityWhere\(actor\), \{ id: endpointId \}\] \}/.test(ssvc)
+      && /if \(!ep\) throw new NotFoundException/.test(ssvc),
+    'security-scores.controller.ts / SecurityScoresService.forDevice');
+  check('SCORE_SWEEP=off is exact, read once, exported by run-e2e.sh, set by e2e-ui.mjs and in OFF_SWITCHES',
+    /export const scoreSweepEnabled = \(env: Record<string, string \| undefined>\) => env\.SCORE_SWEEP !== 'off';/.test(sc)
+      && /onModuleInit\(\) \{[^}]*if \(!scoreSweepEnabled\(process\.env\)\) return;/.test(ssvc)
+      && walk(SRC).filter((f) => /SCORE_SWEEP\b(?!_)/.test(read(f).replace(/SCORE_SWEEP_SECONDS/g, ''))).every((f) => /scores\.ts$|security-scores\.service\.ts$|host-security\/posture\.ts$/.test(f))
+      && /\nexport SCORE_SWEEP=off\n/.test(read('scripts/run-e2e.sh')) && /SCORE_SWEEP: 'off',/.test(read('apps/web/scripts/e2e-ui.mjs'))
+      && /name: 'SCORE_SWEEP'/.test(read(`${SRC}/admin/host-security/posture.ts`)),
+    'scores.ts / security-scores.service.ts / run-e2e.sh / e2e-ui.mjs / posture.ts');
+  const scoreWriters = walk(SRC).filter((f) => /\.endpointScoreDaily\.(create|createMany|update|updateMany|upsert|delete|deleteMany)\(|"EndpointScoreDaily"/.test(read(f)));
+  check('only SecurityScoresService writes EndpointScoreDaily, once, today\'s row, unaudited and unlogged',
+    scoreWriters.length === 1 && scoreWriters[0].endsWith('security-center/security-scores.service.ts')
+      && (ssvc.match(/\.endpointScoreDaily\.(create|createMany|update|updateMany|upsert|delete|deleteMany)\(/g) ?? []).length === 1
+      && /const day = new Date\(utcDay\(now\)\);[\s\S]{0,900}\.endpointScoreDaily\.upsert\(\{\s*where: \{ endpointId_day: \{ endpointId, day \} \},/.test(ssvc)
+      && !/AuditService|activityLog|logOrFail|\.audit\./.test(ssvc) && !/logger\.\w+\([^)]*(s\.posture|s\.health|scores\.|\.score\b|Confidence)/.test(ssvc),
+    `${scoreWriters.join(', ')}`);
+  const lst = (re) => [...(re.exec(sql)?.[1] ?? '').matchAll(/'([a-z_]+)'/g)].map((m) => m[1]);
+  const tsList = (name) => [...(new RegExp(`export const ${name} = \\[([^\\]]*)\\] as const;`).exec(sc)?.[1] ?? '').matchAll(/'([a-z_]+)'/g)].map((m) => m[1]);
+  check('0114: bands and confidences agree with scores.ts in order; no number under 50%; only today; same business; a moved computer leaves its rows behind',
+    tsList('BANDS').length === 5 && JSON.stringify(lst(/"postureBand" IN \(([^)]*)\)/)) === JSON.stringify(tsList('BANDS')) && JSON.stringify(lst(/"healthBand" IN \(([^)]*)\)/)) === JSON.stringify(tsList('BANDS'))
+      && JSON.stringify(lst(/"postureConfidence" IN \(([^)]*)\)/)) === JSON.stringify(tsList('CONFIDENCES'))
+      && /"postureScore" IS NULL OR "postureCoverage" >= 0\.5/.test(sql) && /"healthScore" IS NULL OR "healthCoverage" >= 0\.5/.test(sql)
+      && /IF NEW\."day" <> \(now\(\) AT TIME ZONE 'UTC'\)::date/.test(sql) && /CREATE TRIGGER endpoint_score_daily_today_only BEFORE INSERT OR UPDATE ON "EndpointScoreDaily"/.test(sql)
+      && /CREATE TRIGGER endpoint_score_daily_same_business BEFORE INSERT OR UPDATE ON "EndpointScoreDaily"\s*FOR EACH ROW EXECUTE FUNCTION security_finding_same_business\(\);/.test(sql)
+      && /DELETE FROM "EndpointScoreDaily" WHERE "endpointId" = NEW\.id;/.test(sql),
+    'migration 0114');
+  check('CI runs unit-security-scores.mjs, and run-e2e.sh runs e2e-security-scores',
+    /run: node apps\/api\/scripts\/unit-security-scores\.mjs/.test(read('.github/workflows/ci.yml')) && /\bsecurity-scores\b/.test(read('scripts/run-e2e.sh')),
+    'ci.yml / run-e2e.sh');
+  const md = read('CLAUDE.md');
+  const at = md.indexOf('§115 (0.122)');
+  check('CLAUDE.md has the §115 paragraph, and it says no score has been computed from a real fleet',
+    at > 0 && md.slice(at, at + 4000).includes('**No score has been computed from a real Windows fleet.**'), 'CLAUDE.md');
+  console.log('\n§115 Security Posture and Endpoint Health scores (0.122): pure, unknown never passes, no number under 50%, critical cap 49, one writer of today\'s row');
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);

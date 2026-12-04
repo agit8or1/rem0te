@@ -1,0 +1,233 @@
+import { Injectable, Logger, NotFoundException, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { PrismaService } from '../prisma/prisma.service';
+import { AccessControlService, type ActorContext } from '../rbac/access-control.service';
+import { isWindows } from '../diagnostics-catalog/snapshot-schedule';
+import { interpret } from '../diagnostics-catalog/interpret';
+import { HEARTBEAT_STALE_MS } from '../common/connectivity';
+import { servedAgentVersion } from '../common/served-version';
+import { CONTROLS } from './controls';
+import {
+  SCORES_VERSION, healthScore, postureScore, scoreSweepConfig, scoreSweepEnabled, utcDay,
+  type HealthFacts, type PostureInput,
+} from './scores';
+
+const DAY_MS = 86_400_000;
+/** The daily rows returned with the live scores. */
+export const HISTORY_DAYS = 90;
+
+/**
+ * The Security Posture and Endpoint Health scores (0.122, sec.scores, §115).
+ *
+ * Both are computed by scores.ts, which is pure; this service only reads the
+ * facts it needs and stores one row a day.
+ *
+ *   GET /endpoints/:id/security-score  → forDevice: the live scores and the
+ *                                        last 90 daily rows, under the same
+ *                                        scope and visibility rule as the
+ *                                        findings (computers:view)
+ *   sweep (SCORE_SWEEP, every 10 min)  → snapshot today's row for up to 200
+ *                                        assigned computers whose row is
+ *                                        missing or more than six hours old
+ *
+ * The only writer of EndpointScoreDaily. It upserts today's row (UTC) and
+ * never another day's; migration 0114's trigger refuses any other day too.
+ * Nothing is audited per row (a daily row for every computer would bury the
+ * audit log, as the findings would), and nothing here logs a score.
+ */
+@Injectable()
+export class SecurityScoresService implements OnModuleInit, OnModuleDestroy {
+  private readonly logger = new Logger('SecurityScores');
+  private readonly cfg = scoreSweepConfig(process.env);
+  private timer: ReturnType<typeof setInterval> | null = null;
+  private first: ReturnType<typeof setTimeout> | null = null;
+  private busy = false;
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly acl: AccessControlService,
+  ) {}
+
+  onModuleInit() {
+    // SCORE_SWEEP=off (exactly): this process writes no daily row. The live scores still work.
+    if (!scoreSweepEnabled(process.env)) return;
+    const every = this.cfg.sweepSeconds * 1000;
+    this.first = setTimeout(() => { void this.sweep(); }, Math.min(60_000, every));
+    this.timer = setInterval(() => { void this.sweep(); }, every);
+  }
+  onModuleDestroy() { if (this.timer) clearInterval(this.timer); if (this.first) clearTimeout(this.first); }
+
+  // ── Facts ─────────────────────────────────────────────────────────────────
+
+  /** Everything both scores need for one computer, read from what the server already stores. */
+  private async facts(endpointId: string, now: number): Promise<{ windows: boolean; posture: PostureInput[]; health: HealthFacts } | null> {
+    const ep = await this.prisma.endpoint.findUnique({
+      where: { id: endpointId },
+      select: {
+        platform: true, lastSeenAt: true, agentVersion: true,
+        inventory: { select: { systemDiskFreeMb: true, systemDiskTotalMb: true, liveSampledAt: true, rebootRequired: true, updatesCheckedAt: true, patchScannedAt: true, monitorReport: true, monitorReportedAt: true } },
+      },
+    });
+    if (!ep) return null;
+    const windows = isWindows(ep.platform);
+    const since = new Date(now - DAY_MS);
+    const [rows, metrics, shutdown] = await Promise.all([
+      windows ? this.prisma.endpointSecurityFinding.findMany({ where: { endpointId }, select: { controlId: true, status: true, checkedAt: true } }) : Promise.resolve([]),
+      this.prisma.endpointMetricSample.aggregate({ where: { endpointId, at: { gte: since } }, _avg: { cpu: true, memory: true }, _count: { _all: true }, _max: { at: true } }),
+      windows ? this.prisma.diagnosticRun.findFirst({ where: { endpointId, key: 'unexpected_shutdowns', status: 'COMPLETED', completedAt: { not: null } }, orderBy: { completedAt: 'desc' }, select: { result: true, completedAt: true } }) : Promise.resolve(null),
+    ]);
+
+    const byId = new Map(rows.map((r) => [r.controlId, r]));
+    const posture: PostureInput[] = CONTROLS.map((c) => {
+      const r = byId.get(c.id);
+      return {
+        controlId: c.id, category: c.category, severity: c.severity, critical: c.critical, freshnessMs: c.freshnessMs,
+        // Only Windows is assessed (0.120): elsewhere every control is unsupported, which is not a failure.
+        status: windows ? (r?.status ?? null) : 'unsupported',
+        checkedAt: r ? r.checkedAt.getTime() : null,
+        // Exceptions do not exist yet (sec.exceptions).
+        excepted: false,
+      };
+    });
+
+    const inv = ep.inventory;
+    const disk = inv?.systemDiskTotalMb && inv.systemDiskFreeMb !== null && inv.systemDiskFreeMb !== undefined && inv.liveSampledAt
+      ? { freePercent: (100 * inv.systemDiskFreeMb) / inv.systemDiskTotalMb, at: inv.liveSampledAt.getTime() } : null;
+    const restartAt = [inv?.updatesCheckedAt, inv?.patchScannedAt].filter((d): d is Date => !!d).map((d) => d.getTime());
+    const restart = windows && inv && typeof inv.rebootRequired === 'boolean' && restartAt.length ? { required: inv.rebootRequired, at: Math.max(...restartAt) } : null;
+    let services: HealthFacts['services'] = null;
+    if (windows && inv?.monitorReportedAt && inv.monitorReport && typeof inv.monitorReport === 'object') {
+      const list = (inv.monitorReport as { services?: unknown }).services;
+      if (Array.isArray(list)) {
+        // A service a monitor watches, installed and not disabled: is it running?
+        const watched = list.filter((s): s is { status: string; startType?: string } => !!s && typeof s === 'object' && typeof (s as { status?: unknown }).status === 'string')
+          .filter((s) => s.status !== 'Missing' && s.startType !== 'Disabled');
+        if (watched.length) services = { watched: watched.length, running: watched.filter((s) => s.status === 'Running').length, at: inv.monitorReportedAt.getTime() };
+      }
+    }
+    let shutdowns: HealthFacts['shutdowns'] = null;
+    if (shutdown?.completedAt) {
+      const i = interpret('unexpected_shutdowns', shutdown.result, shutdown.completedAt.toISOString());
+      if (i && (i.overall === 'healthy' || i.overall === 'warning' || i.overall === 'critical')) shutdowns = { state: i.overall, at: shutdown.completedAt.getTime() };
+    }
+    const served = servedAgentVersion();
+    const health: HealthFacts = {
+      windows,
+      lastSeenAt: ep.lastSeenAt ? ep.lastSeenAt.getTime() : null,
+      reportingMs: HEARTBEAT_STALE_MS,
+      agentVersion: ep.agentVersion ?? null,
+      servedVersion: served === 'unknown' ? null : served,
+      disk,
+      metrics: metrics._count._all > 0 && metrics._max.at
+        ? { cpuAvg: metrics._avg.cpu ?? null, memoryAvg: metrics._avg.memory ?? null, samples: metrics._count._all, at: metrics._max.at.getTime() } : null,
+      services,
+      restart,
+      shutdowns,
+    };
+    return { windows, posture, health };
+  }
+
+  private async compute(endpointId: string, now: number) {
+    const f = await this.facts(endpointId, now);
+    if (!f) return null;
+    return { windows: f.windows, posture: postureScore(f.posture, now), health: healthScore(f.health, now) };
+  }
+
+  // ── Read ──────────────────────────────────────────────────────────────────
+
+  /**
+   * One computer's scores, live, and its last 90 daily rows. The same scope
+   * and visibility rule as its findings (SecurityFindingsService.forDevice).
+   */
+  async forDevice(actor: ActorContext, endpointId: string) {
+    this.acl.assertCapability(actor, 'computers:view');
+    await this.acl.assertEndpointInScope(actor, endpointId, 'computers:view');
+    const ep = await this.prisma.endpoint.findFirst({ where: { AND: [this.acl.endpointVisibilityWhere(actor), { id: endpointId }] }, select: { id: true } });
+    if (!ep) throw new NotFoundException('Computer not found');
+    const now = Date.now();
+    const [scores, history] = await Promise.all([
+      this.compute(endpointId, now),
+      this.prisma.endpointScoreDaily.findMany({
+        where: { endpointId, day: { gte: new Date(utcDay(now) - (HISTORY_DAYS - 1) * DAY_MS) } },
+        orderBy: { day: 'asc' },
+        select: { day: true, scoresVersion: true, postureScore: true, postureBand: true, postureCoverage: true, postureConfidence: true, healthScore: true, healthBand: true, healthCoverage: true, healthConfidence: true, computedAt: true },
+      }),
+    ]);
+    if (!scores) throw new NotFoundException('Computer not found');
+    const iso = (ms: number | null) => (ms === null ? null : new Date(ms).toISOString());
+    return {
+      version: SCORES_VERSION,
+      computedAt: new Date(now).toISOString(),
+      supported: scores.windows,
+      posture: { ...scores.posture, oldestAt: iso(scores.posture.oldestAt) },
+      health: { ...scores.health, oldestAt: iso(scores.health.oldestAt), inputs: scores.health.inputs.map((x) => ({ ...x, at: iso(x.at) })) },
+      history: {
+        days: HISTORY_DAYS,
+        from: new Date(utcDay(now) - (HISTORY_DAYS - 1) * DAY_MS).toISOString(),
+        to: new Date(utcDay(now) + DAY_MS).toISOString(),
+        rows: history.map((h) => ({ ...h, day: h.day.toISOString().slice(0, 10) })),
+      },
+    };
+  }
+
+  // ── Daily snapshots ───────────────────────────────────────────────────────
+
+  /**
+   * Today's row for one computer: an upsert keyed on (endpointId, today).
+   * Never another day's — the day is always today's, and 0114's trigger
+   * refuses anything else.
+   */
+  async snapshot(endpointId: string, now = Date.now()): Promise<boolean> {
+    const ep = await this.prisma.endpoint.findUnique({ where: { id: endpointId }, select: { tenantId: true, customerId: true } });
+    // A pooled computer has no business to keep history for (§70).
+    if (!ep?.tenantId || !ep.customerId) return false;
+    const s = await this.compute(endpointId, now);
+    if (!s) return false;
+    const day = new Date(utcDay(now));
+    const data = {
+      tenantId: ep.tenantId, customerId: ep.customerId, scoresVersion: SCORES_VERSION,
+      postureScore: s.posture.score, postureBand: s.posture.band, postureCoverage: s.posture.coverage, postureConfidence: s.posture.confidence,
+      healthScore: s.health.score, healthBand: s.health.band, healthCoverage: s.health.coverage, healthConfidence: s.health.confidence,
+      computedAt: new Date(now),
+    };
+    try {
+      await this.prisma.endpointScoreDaily.upsert({
+        where: { endpointId_day: { endpointId, day } },
+        create: { endpointId, day, ...data },
+        update: data,
+      });
+      return true;
+    } catch (e) {
+      // Two sweepers on the same computer: the first one wrote today's row.
+      if ((e as { code?: string })?.code === 'P2002') return false;
+      throw e;
+    }
+  }
+
+  /** One bounded pass: up to `batch` assigned, active computers whose row for today is missing or older than `refreshHours`. */
+  async sweep(now = Date.now()): Promise<{ written: number; failed: number } | null> {
+    if (this.busy) return null;
+    this.busy = true;
+    try {
+      const day = new Date(utcDay(now));
+      const fresh = new Date(now - this.cfg.refreshHours * 3_600_000);
+      const due = await this.prisma.endpoint.findMany({
+        where: {
+          tenantId: { not: null }, customerId: { not: null }, status: 'ACTIVE',
+          scoreDaily: { none: { day, computedAt: { gt: fresh } } },
+        },
+        select: { id: true }, orderBy: { id: 'asc' }, take: this.cfg.batch,
+      });
+      let written = 0, failed = 0;
+      for (const e of due) {
+        try { if (await this.snapshot(e.id, now)) written++; } catch { failed++; }
+      }
+      if (written || failed) this.logger.log(`daily scores: ${written} written, ${failed} failed`);
+      return { written, failed };
+    } catch (e) {
+      this.logger.warn(`score sweep failed: ${String(e)}`);
+      return null;
+    } finally {
+      this.busy = false;
+    }
+  }
+}

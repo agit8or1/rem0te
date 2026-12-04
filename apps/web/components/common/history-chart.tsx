@@ -82,7 +82,12 @@ export function fmtWhen(t: number, bucketMs: number) {
   return bucketMs ? `${date}, ${time(d)}–${time(new Date(t + bucketMs))}` : `${date}, ${time(d)}`;
 }
 
-export function HistoryChart({ s, label, testId }: { s: HistorySeries; label: string; testId?: string }) {
+/**
+ * `unit` follows each value (default `%`); 0.122's score trend passes `''`, a
+ * score being a number out of 100. `gapNote` is what a gap means (default: the
+ * computer was offline or not reporting).
+ */
+export function HistoryChart({ s, label, testId, unit = '%', gapNote = 'Offline or not reporting' }: { s: HistorySeries; label: string; testId?: string; unit?: string; gapNote?: string }) {
   const [box, width] = useWidth<HTMLDivElement>();
   const patternId = `gap-${useId().replace(/:/g, '')}`;
   const [hover, setHover] = useState<{ x: number; idx: number | null; gap: { from: number; to: number } | null } | null>(null);
@@ -146,7 +151,7 @@ export function HistoryChart({ s, label, testId }: { s: HistorySeries; label: st
   });
   const values = s.v.filter((v): v is number => v !== null);
   const summary = values.length
-    ? `${label}: ${values.length} points, lowest ${Math.min(...values)}%, highest ${Math.max(...values)}%, ${gaps.length} gap${gaps.length === 1 ? '' : 's'} with no samples.`
+    ? `${label}: ${values.length} points, lowest ${Math.min(...values)}${unit}, highest ${Math.max(...values)}${unit}, ${gaps.length} gap${gaps.length === 1 ? '' : 's'} with no samples.`
     : `${label}: no samples in this range.`;
   const hv = hover?.idx !== null && hover?.idx !== undefined ? hover.idx : null;
 
@@ -166,7 +171,7 @@ export function HistoryChart({ s, label, testId }: { s: HistorySeries; label: st
           {[0, 50, 100].map((g) => (
             <g key={g}>
               <line x1={M.left} x2={M.left + iw} y1={y(g)} y2={y(g)} className="stroke-border" strokeWidth="1" />
-              <text x={M.left - 6} y={y(g)} dy="0.32em" textAnchor="end" className="fill-muted-foreground text-xs tabular-nums">{g}%</text>
+              <text x={M.left - 6} y={y(g)} dy="0.32em" textAnchor="end" className="fill-muted-foreground text-xs tabular-nums">{g}{unit}</text>
             </g>
           ))}
           {tk.map((k) => (
@@ -204,12 +209,12 @@ export function HistoryChart({ s, label, testId }: { s: HistorySeries; label: st
             <>
               <div className="font-medium">No samples</div>
               <div className="text-muted-foreground">{fmtWhen(hover.gap.from, 0)} – {fmtWhen(hover.gap.to, 0)}</div>
-              <div className="text-muted-foreground">Offline or not reporting</div>
+              <div className="text-muted-foreground">{gapNote}</div>
             </>
           ) : hv !== null && (
             <>
-              <div className="font-semibold tabular-nums">{s.v[hv] === null ? 'Not reported' : `${s.v[hv]}%`}{s.lo && s.v[hv] !== null ? ' mean' : ''}</div>
-              {s.lo && s.hi && s.lo[hv] !== null && <div className="tabular-nums text-muted-foreground">{s.lo[hv]}% – {s.hi[hv]}%</div>}
+              <div className="font-semibold tabular-nums">{s.v[hv] === null ? 'Not reported' : `${s.v[hv]}${unit}`}{s.lo && s.v[hv] !== null ? ' mean' : ''}</div>
+              {s.lo && s.hi && s.lo[hv] !== null && <div className="tabular-nums text-muted-foreground">{s.lo[hv]}{unit} – {s.hi[hv]}{unit}</div>}
               <div className="text-muted-foreground">{fmtWhen(s.t[hv], s.bucketMs)}</div>
             </>
           )}

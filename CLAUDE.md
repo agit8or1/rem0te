@@ -2879,6 +2879,40 @@ Behavioural proof: `e2e-security-findings.mjs` (ports 4141–4142, in
 collector against stub cmdlets in three worlds).
 **It has never run on real Windows.**
 
+§115 (0.122) is the Security Posture and Endpoint Health scores
+(`docs/security-scores.md`, roadmap `sec.scores`). Two independent 0–100
+numbers, display only: nothing is enforced, alerted or sent on a score.
+
+- **Pure.** `security-center/scores.ts` has one import, a type-only import of
+  `./controls`, and reads no clock, environment or database. Every time is
+  epoch milliseconds passed in.
+- **A missing fact is never a number.** Only `pass` and `fail` are decided,
+  and only `pass` adds passed weight. Unknown, stale (past the control's
+  freshness limit), excepted and unsupported controls count neither way:
+  they only lower coverage. An exception is read before the stored status.
+  An absent or stale health input lowers coverage, never the score.
+- **No score below 50% coverage** (`MIN_COVERAGE`), for both scores: `score:
+  null`, shown as *Not enough evidence*. **A failed critical control caps the
+  posture score at 49** (`CRITICAL_CAP`); a stale or excepted one does not.
+- **The route.** `GET /endpoints/:id/security-score` is `computers:view`,
+  scoped exactly as the findings route (`assertEndpointInScope`, then
+  `endpointVisibilityWhere`), and has no write twin. Backups and alerts are
+  not health inputs, because they need `backups:view` and
+  `monitoring:alerts`, and a score built from them would leak them.
+- **One writer.** Only `SecurityScoresService` writes `EndpointScoreDaily`,
+  in one upsert of today's (UTC) row; nothing audits or logs a score.
+  0114's trigger refuses any other day, keeps a row in its computer's
+  business (the 0113 function) and drops a moved computer's rows. Its
+  CHECKs hold the ranges, the bands against the score, and no number under
+  50% coverage.
+- `SCORE_SWEEP=off` is exact. It is exported by `run-e2e.sh`, set by
+  `e2e-ui.mjs` and named in §84's `OFF_SWITCHES`.
+
+Behavioural proof: `e2e-security-scores.mjs` (ports 4161–4162, in
+`run-e2e.sh`). Unit: `unit-security-scores.mjs` (in CI); browser:
+`e2e-ui.mjs` opens the device's Security tab.
+**No score has been computed from a real Windows fleet.**
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
 
 ## Docs
