@@ -149,11 +149,14 @@ jobs:
       # The public API (0.121): its OpenAPI document is generated from the
       # compiled controller, DTOs and rate limits, and drift fails here, as
       # does a route missing from it or one it has extra. Then the per-key
-      # throttler against the real ThrottlerGuard with no database.
+      # throttler against the real ThrottlerGuard with no database. 0.130
+      # (§122): the security read API's cursor, capped limit and strict
+      # parsing, and its routes' GET-only, security:read-only shape.
       - name: Public API OpenAPI and per-key rate limits
         run: |
           node scripts/gen-public-openapi.mjs --check
           node apps/api/scripts/unit-public-api-limits.mjs
+          node apps/api/scripts/unit-security-public-api.mjs
 
       # Technician presets and the launch policy (0.23): every branch of
       # evaluateLaunch against the compiled code, with in-memory stand-ins.

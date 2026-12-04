@@ -1913,16 +1913,48 @@
     {
       "id": "in.security-api",
       "area": "integrations",
-      "title": "Security PSA API, OpenAPI, cursor sync and signed webhooks",
+      "title": "Security PSA read API: OpenAPI, cursor sync and per-key limits",
       "docs": "docs/security-center-design.md",
-      "implementation": "early",
+      "implementation": "complete",
       "testing": "automated",
       "readiness": "none",
-      "note": "Phase S5. 0.121 built the groundwork only: the public API is throttled per key (KeyAwareThrottlerGuard, by the key's record id; unknown keys by address) and docs/contracts/public-api/openapi.json is generated from the compiled controller and checked in CI (gen-public-openapi.mjs --check). Proven by unit-public-api-limits.mjs (19 checks, the real ThrottlerGuard, no database) and e2e-public-api-limits.mjs (32 checks, a scratch API on 4151: two keys from one address independent, one key from two addresses shared, every read operation in the document answered). Not built: pub/v1/security routes and their scopes, cursor pagination and updatedSince, generic signed webhooks. Never used by a real PSA.",
+      "note": "Phase S5a. 0.121 built the groundwork: the public API is throttled per key (KeyAwareThrottlerGuard) and docs/contracts/public-api/openapi.json is generated from the compiled controller and checked in CI. 0.130 built the read API: the key scope security:read (grantable only when a key is created; keys stay immutable) and ten GETs under pub/v1/security: findings across the scope and per device (status, severity, category, control filters), device scores and daily history, customer roll-ups, exceptions (read only, hasReason never the reason), vulnerabilities per CVE and per device, policies and compliance. Every route reads through the Security Center's scope() for the key's business (another business's device is a 404), pages by an opaque cursor bound to the route and filters with a capped limit (200; compliance 50), takes a strict ISO updatedSince, and carries unknown, stale and excepted as fields of their own (passing only for a fresh, unexcepted pass). No fingerprint, basis, reason or user is returned; reads are not audited, as for every public read. §122 guards it. Proven by unit-security-public-api.mjs (CI, 44 checks: cursors, paging, limits, strict parsing, the controller and OpenAPI shape) and e2e-security-public-api.mjs (run-e2e.sh, 87 checks on a scratch API on 4231: a key without the scope refused on all ten, cross-business 404s, every record exactly once at several page sizes, updatedSince, stale and unknown never passing, nothing secret in a response, per-key throttling, no write route); e2e-public-api-limits.mjs calls all ten from the OpenAPI document. A missing scope is the public API's documented 401, not 403. Signed webhooks split out to sec.webhooks; re-assessment and remediation requests to sec.api-reassess and sec.api-remediation-request. Never used by a real PSA.",
       "tests": [
         "apps/api/scripts/e2e-public-api-limits.mjs",
-        "apps/api/scripts/unit-public-api-limits.mjs"
+        "apps/api/scripts/e2e-security-public-api.mjs",
+        "apps/api/scripts/unit-public-api-limits.mjs",
+        "apps/api/scripts/unit-security-public-api.mjs"
       ]
+    },
+    {
+      "id": "sec.webhooks",
+      "area": "integrations",
+      "title": "Signed security webhooks for PSA tools",
+      "docs": "docs/security-center-design.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Phase S5b, split from in.security-api in 0.130. A PSA polls the read API with updatedSince today; nothing pushes a new finding, a score change or an exception ending. Needs a signed, replay-protected webhook (generic, not ClientSt0r's protocol), per-business destinations under the typed-destination rule, a bounded outbound call, a notifications pause and retry rules."
+    },
+    {
+      "id": "sec.api-reassess",
+      "area": "integrations",
+      "title": "Security API: ask a device to re-check now",
+      "docs": "docs/security-center-design.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Split from in.security-api in 0.130, deliberately not built: a security:reassess key scope that asks a device to run its security checks now. It would be the first public API route that makes a device do something, so it needs its own scope, rate limit, containment check and audit row before it is built."
+    },
+    {
+      "id": "sec.api-remediation-request",
+      "area": "integrations",
+      "title": "Security API: request a fix for a finding",
+      "docs": "docs/security-center-design.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Split from in.security-api in 0.130, deliberately not built: a security:remediation:request key scope through which a PSA asks for a finding to be fixed. A peer requests and records; Rem0te authorizes, approves and executes, so a request would go into the approved-actions path and never run anything itself."
     },
     {
       "id": "in.enrollment-token-list",
@@ -1967,7 +1999,7 @@
       "implementation": "early",
       "testing": "automated",
       "readiness": "none",
-      "note": "Phases S2 to S5 (design §3.14). 0.123 built the first part only: JSON and CSV exports of the findings list and the device score list (GET /security/compliance/findings/export and /devices/export), every row up to EXPORT_MAX_ROWS (refused above, never cut), formula cells neutralised, audited as REPORT_EXPORTED with logOrFail before they leave (ids, closed-list filters and counts only), wording \"aligned with\", never \"compliant with\". Not built: PDF, customer branding and scheduled delivery through report-schedules. Tested by e2e-security-center.mjs (run-e2e.sh).",
+      "note": "Phases S2 to S5 (design §3.14). 0.123 built the first part only: JSON and CSV exports of the findings list and the device score list (GET /security/compliance/findings/export and /devices/export), every row up to EXPORT_MAX_ROWS (refused above, never cut), formula cells neutralised, audited as REPORT_EXPORTED with logOrFail before they leave (ids, closed-list filters and counts only), wording \"aligned with\", never \"compliant with\". Not built: PDF, customer branding and scheduled delivery through report-schedules. Tested by e2e-security-center.mjs (run-e2e.sh). 0.130 (in.security-api) added read access for PSA tools through the public API's security routes, which page rather than export: they create no export and write no REPORT_EXPORTED row; the exports above are unchanged.",
       "tests": [
         "apps/api/scripts/e2e-security-center.mjs"
       ]

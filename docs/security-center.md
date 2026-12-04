@@ -115,6 +115,17 @@ Both lists export from the page, or from the API:
 
 PDF, customer branding and scheduled delivery are not built yet (roadmap `sec.reports`).
 
+## For a PSA: the public API (0.130)
+
+A PSA or reporting tool reads the same data with an API key instead of a session: ten `GET` routes under
+`/api/v1/pub/v1/security`, each needing the key scope `security:read` (findings, device scores and their history,
+customer roll-ups, exceptions, vulnerabilities per CVE and per device, policies and compliance). They read through this
+page's own scope, so a key sees its own business and nothing else. They page by an opaque cursor with a capped limit,
+take a strict `updatedSince`, and carry unknown, stale and excepted as fields of their own, never as passing. No
+fingerprint, basis or exception reason leaves. Reads are not audited, as for every public read, and nothing is
+exported. See [the public API](PUBLIC-API.md#security-read-only-for-psa-tools). Signed webhooks are not built
+(roadmap `sec.webhooks`).
+
 ## The API
 
 All `GET`, all under `security:view`, all scoped as above:
@@ -136,5 +147,6 @@ never widened into "everything". Page size is at most 100.
 | The roll-up rules on this page | — | Every rule, at its edges (`unit-security-rollups.mjs`, in CI) | — |
 | The routes, the permission, scoping, the roll-up figures over seeded rows, the exports and their audit | **No** | — | Real API and database, with daily rows and findings written as the API writes them (`e2e-security-center.mjs`) |
 | The two pages | **No** | — | The browser suite opens both, with an accessibility check (`e2e-ui.mjs`) |
+| The public API's security routes (0.130) | **No**; no real PSA has called them | — | Real API and database, API keys as the console makes them (`e2e-security-public-api.mjs`); the cursor and parsing in `unit-security-public-api.mjs` (in CI) |
 
 `check-security-invariants.mjs` §116 checks the rules on this page.

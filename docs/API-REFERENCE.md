@@ -3,7 +3,7 @@
 _Generated from the controllers by `scripts/gen-api-reference.mjs`. Do not edit by hand._
 
 Every route is prefixed with `/api/v1` unless its path is shown in full (the ticket-rmm-v1
-integration, under `/api/integration/v1`). There are **762** of them across
+integration, under `/api/integration/v1`). There are **772** of them across
 **123** controllers.
 
 For request and response shapes, worked examples and error codes, see
@@ -958,6 +958,16 @@ Admins and Business Owners are not confined by it; see
 | `GET` | `/api/v1/pub/v1/computers/:id` | public | — |
 | `POST` | `/api/v1/pub/v1/enrollment/tokens` | public | — |
 | `GET` | `/api/v1/pub/v1/enrollment/tokens` | public | — |
+| `GET` | `/api/v1/pub/v1/security/compliance` | public | — |
+| `GET` | `/api/v1/pub/v1/security/customers` | public | — |
+| `GET` | `/api/v1/pub/v1/security/devices/:id/findings` | public | — |
+| `GET` | `/api/v1/pub/v1/security/devices/:id/scores` | public | — |
+| `GET` | `/api/v1/pub/v1/security/exceptions` | public | — |
+| `GET` | `/api/v1/pub/v1/security/findings` | public | — |
+| `GET` | `/api/v1/pub/v1/security/policies` | public | — |
+| `GET` | `/api/v1/pub/v1/security/scores` | public | — |
+| `GET` | `/api/v1/pub/v1/security/vulnerabilities` | public | — |
+| `GET` | `/api/v1/pub/v1/security/vulnerabilities/devices` | public | — |
 | `GET` | `/api/v1/pub/v1/users` | public | — |
 | `POST` | `/api/v1/pub/v1/users/invite` | public | — |
 | `GET` | `/api/v1/pub/v1/whoami` | public | — |

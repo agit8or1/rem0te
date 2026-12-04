@@ -1400,6 +1400,7 @@ export const reportSchedulesApi = {
 export const API_KEY_SCOPES = [
   'companies:read', 'companies:write', 'users:read', 'users:write',
   'computers:read', 'computers:write', 'sessions:read', 'enrollment:write', 'audit:read',
+  'security:read',
 ] as const;
 export const apiKeysApi = {
   list: (businessId?: string | null) => api.get('/apikeys', bq(businessId)),

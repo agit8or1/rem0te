@@ -31,8 +31,9 @@ server-side we store only a SHA-256 hash. Keys support:
   Admin. Keys created before v0.8.0 had no business and were revoked by migration
   `0009` — re-issue them per business.
 - **scopes** — one or more of `companies:read`, `companies:write`, `users:read`,
-  `users:write`, `computers:read`, `enrollment:write`, and the three reserved
-  scopes below. **Creating a key asks you to confirm it is you only when
+  `users:write`, `computers:read`, `enrollment:write`, `security:read` (0.130,
+  the [security read routes](#security-read-only-for-psa-tools)), and the three
+  reserved scopes below. **Creating a key asks you to confirm it is you only when
   Settings → Confirm it is you says so** for *API keys* (`apikey.create`). From
   0.64 that is off by default, like every other function there, so a fresh
   install asks only at sign-in; a Platform Admin can turn it on. When it is on,
@@ -139,6 +140,85 @@ built against v0.6/v0.7.
   Scoped to the key's business; there is no cross-business listing.
 - `GET  /pub/v1/computers/:id` — scope `computers:read`
   Another business's id returns 404.
+
+### Security (read only, for PSA tools)
+
+0.130. Ten GET routes under `/pub/v1/security`, each needing the scope
+`security:read`, for a PSA or reporting tool to read what the
+[Security & Compliance Center](security-center.md) knows about the key's
+devices. **Read only**: there is no write route (a POST, PUT, PATCH or DELETE
+is a 404), nothing is sent to a device, and like every other public read
+nothing is audited. `security:read` is granted only when a key is created with
+it; keys are immutable, so no existing key gains it. *Re-check now* and
+*request a fix* are not built (roadmap `sec.api-reassess`,
+`sec.api-remediation-request`), and neither are signed webhooks
+(`sec.webhooks`): a PSA polls.
+
+| Route | What it reads | Filters |
+|---|---|---|
+| `GET /pub/v1/security/findings` | Findings across the key's devices | `status`, `severity`, `category`, `controlId`, `deviceId`, `updatedSince` |
+| `GET /pub/v1/security/devices/:id/findings` | One device's findings | as above, without `deviceId` |
+| `GET /pub/v1/security/scores` | Each device's latest posture and health score | `deviceId`, `updatedSince` |
+| `GET /pub/v1/security/devices/:id/scores` | One device's daily score history, newest first | `updatedSince` |
+| `GET /pub/v1/security/customers` | The roll-ups of both scores (a key: its own business, one row) | — |
+| `GET /pub/v1/security/exceptions` | Finding exceptions, read only | `state` (`active`, `ended`, `all`; default `all`), `controlId`, `deviceId`, `updatedSince` |
+| `GET /pub/v1/security/vulnerabilities` | CVEs per CVE: devices exposed and unconfirmed, KEV and EPSS when that feed is on | `kev=only` |
+| `GET /pub/v1/security/vulnerabilities/devices` | Each device's exposure | `state`, `deviceId`, `updatedSince` |
+| `GET /pub/v1/security/policies` | Security policies (audit mode) with their current settings and assignments | `updatedSince` |
+| `GET /pub/v1/security/compliance` | Each device's effective policy and compliance | `deviceId` |
+
+**Scope.** Every route reads through the Center's own scope: the key's business
+and the devices in it. A device id from another business is a 404, and nothing
+of another business appears in a list. `customerId` is not a parameter.
+
+**Paging.** Every route answers `{ items, nextCursor, limit, asOf }` inside
+`data`. Pass `nextCursor` back as `cursor` until it is null. The cursor is
+opaque and tied to the route and the filters of the first page: reusing it on
+another route, or with other filters, is `400 BAD_CURSOR`, never a page of a
+different question. Order is stable (by record id; CVEs by CVE id; score
+history by day, newest first). `limit` defaults to 50 and above 200 is 200
+(compliance: 25, capped at 50). There are no page numbers.
+
+**Syncing.** `updatedSince` is strict ISO 8601 with a zone (`2026-12-01T00:00:00Z`
+or `+02:00`); anything else, including a date alone or a day that does not
+exist, is `400 BAD_UPDATED_SINCE`. Keep the first page's `asOf` and use it as
+the next sync's `updatedSince`. A finding's `updatedAt` is when Rem0te last
+assessed it. **Going stale writes nothing**, so a sync by `updatedSince` does
+not see a finding become stale: read `staleAt` and compare it with the clock.
+
+**Unknown, stale and excepted are fields of their own, and never pass:**
+
+- a finding's `status` is as read now: past its freshness limit it is
+  `unknown` with `stale: true`, and what the device last said is kept apart in
+  `storedStatus`;
+- `excepted: true` is a current failure an exception holds on. Its `status`
+  stays `fail`, and `status=fail` includes it;
+- `passing` is true only for a fresh `pass` that is not excepted;
+- a device score is a number only when `state` is `scored`. `no_snapshot`
+  (nothing from today or yesterday, UTC) is `stale: true`, and
+  `not_enough_evidence` (under 50% coverage) has no number;
+- a vulnerable device that is `unknown` (no scan, a stale scan, an agent too
+  old) is never `none_reported`, and a stale scan's CVEs are `unconfirmedCves`,
+  never exposure;
+- compliance is `compliant` only from a current pass.
+
+**Never returned:** a finding's basis or fingerprint, an exception's reason
+(only `hasReason`) or fingerprint, a policy revision's reason, and who created,
+granted or ended anything.
+
+An unknown parameter is `400 UNKNOWN_PARAMETER`, and a repeated one is a 400.
+
+```bash
+# Every failing, current finding of the business, a page at a time.
+cursor=''
+while :; do
+  body=$(curl -s -H "Authorization: Bearer $KEY" \
+    "$HOST/api/v1/pub/v1/security/findings?status=fail&limit=200${cursor:+&cursor=$cursor}")
+  echo "$body" | jq -r '.data.items[] | [.device.name, .controlId, .severity, .excepted] | @tsv'
+  cursor=$(echo "$body" | jq -r '.data.nextCursor // empty')
+  [ -z "$cursor" ] && break
+done
+```
 
 ### Managed enrollment (one-command installers)
 
@@ -376,7 +456,8 @@ HOST='https://remote.example'
 # 1. Confirm the key works and see what it may do.
 curl -s -H "Authorization: Bearer $KEY" "$HOST/api/v1/pub/v1/whoami"
 
-# 2. Page through the computers. Only this route paginates.
+# 2. Page through the computers. This route pages by number; the security
+#    routes page by cursor (see Security above).
 page=1
 while :; do
   body=$(curl -s -H "Authorization: Bearer $KEY" \
@@ -431,3 +512,12 @@ from two addresses shares a budget, unknown and revoked keys count by address �
 and calls every read operation in the OpenAPI document against the running API.
 `apps/api/scripts/unit-public-api-limits.mjs` runs the throttler with no
 database. Both run in CI.
+
+`apps/api/scripts/e2e-security-public-api.mjs` (0.130, port 4231) proves the
+security routes: a key without `security:read` is refused on all ten, another
+business's device is a 404, paging reaches every record exactly once,
+`updatedSince` selects what changed, stale and unknown never read as pass, no
+response carries a fingerprint, basis or reason, and the routes are throttled
+per key. `apps/api/scripts/unit-security-public-api.mjs` tests the cursor and
+the strict parsing with no database. The first runs in `scripts/run-e2e.sh`,
+the second in CI.

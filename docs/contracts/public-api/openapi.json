@@ -31,6 +31,9 @@
       "name": "enrollment"
     },
     {
+      "name": "security"
+    },
+    {
       "name": "users"
     },
     {
@@ -1291,7 +1294,7 @@
       "get": {
         "operationId": "listComputers",
         "summary": "The business's devices, a page at a time",
-        "description": "The only paginated route: page through until `page >= pages`.",
+        "description": "Paged by number: page through until `page >= pages`. The security routes page by cursor instead.",
         "tags": [
           "computers"
         ],
@@ -2148,6 +2151,3736 @@
         }
       }
     },
+    "/api/v1/pub/v1/security/compliance": {
+      "get": {
+        "operationId": "securityCompliance",
+        "summary": "Each device's effective security policy and compliance",
+        "description": "Ordered by device id, decided on read. Audit mode: nothing is enforced. Compliant only from a current pass; unknown, stale and excepted are their own states, and a conflict is never resolved.",
+        "tags": [
+          "security"
+        ],
+        "security": [
+          {
+            "apiKey": [
+              "security:read"
+            ]
+          }
+        ],
+        "x-required-scopes": [
+          "security:read"
+        ],
+        "x-rate-limit": {
+          "tracker": "api-key",
+          "burst": {
+            "limit": 20,
+            "ttl": 1000
+          },
+          "main": {
+            "limit": 300,
+            "ttl": 60000
+          }
+        },
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "The `nextCursor` of the previous page. Opaque; refused (400 BAD_CURSOR) on another route or with other filters",
+            "schema": {
+              "type": "string",
+              "maxLength": 512
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Page size; above 50 is capped at 50",
+            "schema": {
+              "default": 25,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50
+            }
+          },
+          {
+            "name": "deviceId",
+            "in": "query",
+            "required": false,
+            "description": "One device. Outside the key's business: 404",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "X-RateLimit-Limit-burst": {
+                "$ref": "#/components/headers/X-RateLimit-Limit-burst"
+              },
+              "X-RateLimit-Remaining-burst": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining-burst"
+              },
+              "X-RateLimit-Reset-burst": {
+                "$ref": "#/components/headers/X-RateLimit-Reset-burst"
+              },
+              "X-RateLimit-Limit-main": {
+                "$ref": "#/components/headers/X-RateLimit-Limit-main"
+              },
+              "X-RateLimit-Remaining-main": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining-main"
+              },
+              "X-RateLimit-Reset-main": {
+                "$ref": "#/components/headers/X-RateLimit-Reset-main"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "device": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string",
+                                    "description": "Record id (cuid)"
+                                  },
+                                  "name": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "name"
+                                ],
+                                "additionalProperties": {}
+                              },
+                              "customerId": {
+                                "type": "string",
+                                "description": "Record id (cuid)"
+                              },
+                              "siteId": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "description": "Record id (cuid)"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "os": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "mode": {
+                                "type": "string",
+                                "const": "audit"
+                              },
+                              "state": {
+                                "type": "string",
+                                "enum": [
+                                  "conflict",
+                                  "not_compliant",
+                                  "unknown",
+                                  "excepted",
+                                  "compliant",
+                                  "no_requirement"
+                                ]
+                              },
+                              "policies": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "id": {
+                                      "type": "string"
+                                    },
+                                    "name": {
+                                      "type": "string"
+                                    },
+                                    "revision": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "state": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "id",
+                                    "name",
+                                    "revision",
+                                    "state"
+                                  ],
+                                  "additionalProperties": {}
+                                }
+                              },
+                              "settings": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "controlId": {
+                                      "type": "string"
+                                    },
+                                    "value": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    },
+                                    "setting": {
+                                      "type": "string"
+                                    },
+                                    "compliance": {
+                                      "type": "string",
+                                      "enum": [
+                                        "compliant",
+                                        "not_compliant",
+                                        "unknown",
+                                        "excepted",
+                                        "not_applicable",
+                                        "not_required",
+                                        "conflict"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "controlId",
+                                    "value",
+                                    "setting",
+                                    "compliance"
+                                  ],
+                                  "additionalProperties": {}
+                                }
+                              },
+                              "excluded": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "policyId": {
+                                      "type": "string"
+                                    },
+                                    "assignmentId": {
+                                      "type": "string"
+                                    },
+                                    "scopeKind": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "policyId",
+                                    "assignmentId",
+                                    "scopeKind"
+                                  ],
+                                  "additionalProperties": {}
+                                }
+                              },
+                              "otherPlatform": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              }
+                            },
+                            "required": [
+                              "device",
+                              "customerId",
+                              "siteId",
+                              "os",
+                              "mode",
+                              "state",
+                              "policies",
+                              "settings",
+                              "excluded",
+                              "otherPlatform"
+                            ],
+                            "additionalProperties": {}
+                          }
+                        },
+                        "nextCursor": {
+                          "description": "Pass as `cursor` for the next page; null on the last page",
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "limit": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "asOf": {
+                          "type": "string",
+                          "description": "When this page was read. Use the first page's `asOf` as the next sync's `updatedSince`"
+                        }
+                      },
+                      "required": [
+                        "items",
+                        "nextCursor",
+                        "limit",
+                        "asOf"
+                      ],
+                      "additionalProperties": {}
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "data"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A parameter the route does not take (UNKNOWN_PARAMETER), a malformed value (BAD_FILTER, BAD_ID, BAD_LIMIT, BAD_UPDATED_SINCE, BAD_PARAMETER), or a cursor from another route or other filters (BAD_CURSOR)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, a malformed, unknown, revoked or expired key, or the key lacks the route's scope (`Missing required scopes: …`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "A device id that is not in the key's business",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over 20 requests a second or 300 a minute on this route, counted per key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After-burst": {
+                "description": "Seconds until the burst window lets requests through",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After-main": {
+                "description": "Seconds until the per-minute window lets requests through",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/pub/v1/security/customers": {
+      "get": {
+        "operationId": "securityCustomers",
+        "summary": "Roll-ups of both scores per customer",
+        "description": "For an API key, its own business: one row. A device with no number never moves a mean; no figure under 50% coverage.",
+        "tags": [
+          "security"
+        ],
+        "security": [
+          {
+            "apiKey": [
+              "security:read"
+            ]
+          }
+        ],
+        "x-required-scopes": [
+          "security:read"
+        ],
+        "x-rate-limit": {
+          "tracker": "api-key",
+          "burst": {
+            "limit": 20,
+            "ttl": 1000
+          },
+          "main": {
+            "limit": 300,
+            "ttl": 60000
+          }
+        },
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "The `nextCursor` of the previous page. Opaque; refused (400 BAD_CURSOR) on another route or with other filters",
+            "schema": {
+              "type": "string",
+              "maxLength": 512
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Page size; above 200 is capped at 200",
+            "schema": {
+              "default": 50,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "X-RateLimit-Limit-burst": {
+                "$ref": "#/components/headers/X-RateLimit-Limit-burst"
+              },
+              "X-RateLimit-Remaining-burst": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining-burst"
+              },
+              "X-RateLimit-Reset-burst": {
+                "$ref": "#/components/headers/X-RateLimit-Reset-burst"
+              },
+              "X-RateLimit-Limit-main": {
+                "$ref": "#/components/headers/X-RateLimit-Limit-main"
+              },
+              "X-RateLimit-Remaining-main": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining-main"
+              },
+              "X-RateLimit-Reset-main": {
+                "$ref": "#/components/headers/X-RateLimit-Reset-main"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "customer": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string",
+                                    "description": "Record id (cuid)"
+                                  },
+                                  "name": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "name"
+                                ],
+                                "additionalProperties": {}
+                              },
+                              "devices": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              "posture": {
+                                "type": "object",
+                                "properties": {
+                                  "devices": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "scored": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "notEnoughEvidence": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "noSnapshot": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "notApplicable": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "excepted": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "score": {
+                                    "anyOf": [
+                                      {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ],
+                                    "description": "The mean of the devices with a number; null under 50% coverage"
+                                  },
+                                  "band": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "label": {
+                                    "type": "string"
+                                  },
+                                  "coverage": {
+                                    "type": [
+                                      "number",
+                                      "null"
+                                    ]
+                                  },
+                                  "oldestAt": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "description": "ISO 8601 date-time"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "confidence": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "devices",
+                                  "scored",
+                                  "notEnoughEvidence",
+                                  "noSnapshot",
+                                  "notApplicable",
+                                  "excepted",
+                                  "score",
+                                  "band",
+                                  "label",
+                                  "coverage",
+                                  "oldestAt",
+                                  "confidence"
+                                ],
+                                "additionalProperties": {}
+                              },
+                              "health": {
+                                "type": "object",
+                                "properties": {
+                                  "devices": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "scored": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "notEnoughEvidence": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "noSnapshot": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "notApplicable": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "excepted": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "score": {
+                                    "anyOf": [
+                                      {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ],
+                                    "description": "The mean of the devices with a number; null under 50% coverage"
+                                  },
+                                  "band": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "label": {
+                                    "type": "string"
+                                  },
+                                  "coverage": {
+                                    "type": [
+                                      "number",
+                                      "null"
+                                    ]
+                                  },
+                                  "oldestAt": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "description": "ISO 8601 date-time"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "confidence": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "devices",
+                                  "scored",
+                                  "notEnoughEvidence",
+                                  "noSnapshot",
+                                  "notApplicable",
+                                  "excepted",
+                                  "score",
+                                  "band",
+                                  "label",
+                                  "coverage",
+                                  "oldestAt",
+                                  "confidence"
+                                ],
+                                "additionalProperties": {}
+                              }
+                            },
+                            "required": [
+                              "customer",
+                              "devices",
+                              "posture",
+                              "health"
+                            ],
+                            "additionalProperties": {}
+                          }
+                        },
+                        "nextCursor": {
+                          "description": "Pass as `cursor` for the next page; null on the last page",
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "limit": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "asOf": {
+                          "type": "string",
+                          "description": "When this page was read. Use the first page's `asOf` as the next sync's `updatedSince`"
+                        },
+                        "statement": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "items",
+                        "nextCursor",
+                        "limit",
+                        "asOf",
+                        "statement"
+                      ],
+                      "additionalProperties": {}
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "data"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A parameter the route does not take (UNKNOWN_PARAMETER), a malformed value (BAD_FILTER, BAD_ID, BAD_LIMIT, BAD_UPDATED_SINCE, BAD_PARAMETER), or a cursor from another route or other filters (BAD_CURSOR)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, a malformed, unknown, revoked or expired key, or the key lacks the route's scope (`Missing required scopes: …`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over 20 requests a second or 300 a minute on this route, counted per key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After-burst": {
+                "description": "Seconds until the burst window lets requests through",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After-main": {
+                "description": "Seconds until the per-minute window lets requests through",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/pub/v1/security/devices/{id}/findings": {
+      "get": {
+        "operationId": "securityDeviceFindings",
+        "summary": "One device's security findings",
+        "description": "The same as `GET /security/findings` for one device. A device outside the key's business is a 404.",
+        "tags": [
+          "security"
+        ],
+        "security": [
+          {
+            "apiKey": [
+              "security:read"
+            ]
+          }
+        ],
+        "x-required-scopes": [
+          "security:read"
+        ],
+        "x-rate-limit": {
+          "tracker": "api-key",
+          "burst": {
+            "limit": 20,
+            "ttl": 1000
+          },
+          "main": {
+            "limit": 300,
+            "ttl": 60000
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Record id"
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "The `nextCursor` of the previous page. Opaque; refused (400 BAD_CURSOR) on another route or with other filters",
+            "schema": {
+              "type": "string",
+              "maxLength": 512
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Page size; above 200 is capped at 200",
+            "schema": {
+              "default": 50,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            }
+          },
+          {
+            "name": "updatedSince",
+            "in": "query",
+            "required": false,
+            "description": "Only findings assessed at or after this time. Strict ISO 8601 with Z or an offset",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "description": "One status as read now (pass, fail, unknown and not_applicable are fresh only), or stale, or excepted",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "fail",
+                "pass",
+                "unknown",
+                "not_applicable",
+                "stale",
+                "excepted"
+              ]
+            }
+          },
+          {
+            "name": "severity",
+            "in": "query",
+            "required": false,
+            "description": "One severity",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "low",
+                "medium",
+                "high",
+                "critical"
+              ]
+            }
+          },
+          {
+            "name": "category",
+            "in": "query",
+            "required": false,
+            "description": "One category of the control catalog",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "controlId",
+            "in": "query",
+            "required": false,
+            "description": "One control id of the catalog",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "X-RateLimit-Limit-burst": {
+                "$ref": "#/components/headers/X-RateLimit-Limit-burst"
+              },
+              "X-RateLimit-Remaining-burst": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining-burst"
+              },
+              "X-RateLimit-Reset-burst": {
+                "$ref": "#/components/headers/X-RateLimit-Reset-burst"
+              },
+              "X-RateLimit-Limit-main": {
+                "$ref": "#/components/headers/X-RateLimit-Limit-main"
+              },
+              "X-RateLimit-Remaining-main": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining-main"
+              },
+              "X-RateLimit-Reset-main": {
+                "$ref": "#/components/headers/X-RateLimit-Reset-main"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "description": "Record id (cuid)"
+                              },
+                              "device": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string",
+                                    "description": "Record id (cuid)"
+                                  },
+                                  "name": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "name"
+                                ],
+                                "additionalProperties": {}
+                              },
+                              "customerId": {
+                                "type": "string",
+                                "description": "Record id (cuid)"
+                              },
+                              "siteId": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "description": "Record id (cuid)"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "controlId": {
+                                "type": "string"
+                              },
+                              "title": {
+                                "type": "string"
+                              },
+                              "category": {
+                                "type": "string"
+                              },
+                              "severity": {
+                                "type": "string"
+                              },
+                              "critical": {
+                                "type": "boolean"
+                              },
+                              "status": {
+                                "type": "string",
+                                "enum": [
+                                  "pass",
+                                  "fail",
+                                  "unknown",
+                                  "not_applicable"
+                                ],
+                                "description": "As read now: a finding past its freshness limit is unknown, never what it said"
+                              },
+                              "storedStatus": {
+                                "type": "string",
+                                "enum": [
+                                  "pass",
+                                  "fail",
+                                  "unknown",
+                                  "not_applicable"
+                                ],
+                                "description": "What the device last reported"
+                              },
+                              "unknown": {
+                                "type": "boolean"
+                              },
+                              "stale": {
+                                "type": "boolean",
+                                "description": "Past its control's freshness limit"
+                              },
+                              "staleAt": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "description": "ISO 8601 date-time"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "excepted": {
+                                "type": "boolean",
+                                "description": "A current failure an exception holds on. Still a failure: never passing"
+                              },
+                              "exception": {
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "id": {
+                                        "type": "string"
+                                      },
+                                      "scopeKind": {
+                                        "type": "string",
+                                        "enum": [
+                                          "endpoint",
+                                          "group",
+                                          "customer"
+                                        ]
+                                      },
+                                      "expiresAt": {
+                                        "type": "string",
+                                        "description": "ISO 8601 date-time"
+                                      }
+                                    },
+                                    "required": [
+                                      "id",
+                                      "scopeKind",
+                                      "expiresAt"
+                                    ],
+                                    "additionalProperties": {}
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "passing": {
+                                "type": "boolean",
+                                "description": "True only for a fresh pass. Unknown, stale, not applicable and excepted are never passing"
+                              },
+                              "evidence": {
+                                "type": "string",
+                                "description": "One line, as the Center shows it. The basis and fingerprint are never returned"
+                              },
+                              "managedBy": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "checkedAt": {
+                                "type": "string",
+                                "description": "ISO 8601 date-time"
+                              },
+                              "statusSince": {
+                                "type": "string",
+                                "description": "ISO 8601 date-time"
+                              },
+                              "updatedAt": {
+                                "type": "string",
+                                "description": "When Rem0te last assessed it: what updatedSince compares"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "device",
+                              "customerId",
+                              "siteId",
+                              "controlId",
+                              "title",
+                              "category",
+                              "severity",
+                              "critical",
+                              "status",
+                              "storedStatus",
+                              "unknown",
+                              "stale",
+                              "staleAt",
+                              "excepted",
+                              "exception",
+                              "passing",
+                              "evidence",
+                              "managedBy",
+                              "checkedAt",
+                              "statusSince",
+                              "updatedAt"
+                            ],
+                            "additionalProperties": {}
+                          }
+                        },
+                        "nextCursor": {
+                          "description": "Pass as `cursor` for the next page; null on the last page",
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "limit": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "asOf": {
+                          "type": "string",
+                          "description": "When this page was read. Use the first page's `asOf` as the next sync's `updatedSince`"
+                        },
+                        "statement": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "items",
+                        "nextCursor",
+                        "limit",
+                        "asOf",
+                        "statement"
+                      ],
+                      "additionalProperties": {}
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "data"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A parameter the route does not take (UNKNOWN_PARAMETER), a malformed value (BAD_FILTER, BAD_ID, BAD_LIMIT, BAD_UPDATED_SINCE, BAD_PARAMETER), or a cursor from another route or other filters (BAD_CURSOR)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, a malformed, unknown, revoked or expired key, or the key lacks the route's scope (`Missing required scopes: …`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "A device id that is not in the key's business",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over 20 requests a second or 300 a minute on this route, counted per key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After-burst": {
+                "description": "Seconds until the burst window lets requests through",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After-main": {
+                "description": "Seconds until the per-minute window lets requests through",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/pub/v1/security/devices/{id}/scores": {
+      "get": {
+        "operationId": "securityScoreHistory",
+        "summary": "One device's daily score history",
+        "description": "The stored daily rows, newest day first. History is never recomputed. A device outside the key's business is a 404.",
+        "tags": [
+          "security"
+        ],
+        "security": [
+          {
+            "apiKey": [
+              "security:read"
+            ]
+          }
+        ],
+        "x-required-scopes": [
+          "security:read"
+        ],
+        "x-rate-limit": {
+          "tracker": "api-key",
+          "burst": {
+            "limit": 20,
+            "ttl": 1000
+          },
+          "main": {
+            "limit": 300,
+            "ttl": 60000
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Record id"
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "The `nextCursor` of the previous page. Opaque; refused (400 BAD_CURSOR) on another route or with other filters",
+            "schema": {
+              "type": "string",
+              "maxLength": 512
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Page size; above 200 is capped at 200",
+            "schema": {
+              "default": 50,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            }
+          },
+          {
+            "name": "updatedSince",
+            "in": "query",
+            "required": false,
+            "description": "Only records computed at or after this time. Strict ISO 8601 with Z or an offset, e.g. 2026-12-01T00:00:00Z",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "X-RateLimit-Limit-burst": {
+                "$ref": "#/components/headers/X-RateLimit-Limit-burst"
+              },
+              "X-RateLimit-Remaining-burst": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining-burst"
+              },
+              "X-RateLimit-Reset-burst": {
+                "$ref": "#/components/headers/X-RateLimit-Reset-burst"
+              },
+              "X-RateLimit-Limit-main": {
+                "$ref": "#/components/headers/X-RateLimit-Limit-main"
+              },
+              "X-RateLimit-Remaining-main": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining-main"
+              },
+              "X-RateLimit-Reset-main": {
+                "$ref": "#/components/headers/X-RateLimit-Reset-main"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "day": {
+                                "type": "string",
+                                "description": "UTC day, YYYY-MM-DD"
+                              },
+                              "scoresVersion": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              "posture": {
+                                "type": "object",
+                                "properties": {
+                                  "state": {
+                                    "type": "string",
+                                    "enum": [
+                                      "scored",
+                                      "not_enough_evidence",
+                                      "no_snapshot",
+                                      "not_applicable"
+                                    ]
+                                  },
+                                  "score": {
+                                    "anyOf": [
+                                      {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "band": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "coverage": {
+                                    "type": [
+                                      "number",
+                                      "null"
+                                    ]
+                                  },
+                                  "confidence": {
+                                    "type": "string"
+                                  },
+                                  "excepted": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "enoughEvidence": {
+                                    "type": "boolean"
+                                  }
+                                },
+                                "required": [
+                                  "state",
+                                  "score",
+                                  "band",
+                                  "coverage",
+                                  "confidence",
+                                  "excepted",
+                                  "enoughEvidence"
+                                ],
+                                "additionalProperties": {}
+                              },
+                              "health": {
+                                "type": "object",
+                                "properties": {
+                                  "state": {
+                                    "type": "string",
+                                    "enum": [
+                                      "scored",
+                                      "not_enough_evidence",
+                                      "no_snapshot",
+                                      "not_applicable"
+                                    ]
+                                  },
+                                  "score": {
+                                    "anyOf": [
+                                      {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "band": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "coverage": {
+                                    "type": [
+                                      "number",
+                                      "null"
+                                    ]
+                                  },
+                                  "confidence": {
+                                    "type": "string"
+                                  },
+                                  "enoughEvidence": {
+                                    "type": "boolean"
+                                  }
+                                },
+                                "required": [
+                                  "state",
+                                  "score",
+                                  "band",
+                                  "coverage",
+                                  "confidence",
+                                  "enoughEvidence"
+                                ],
+                                "additionalProperties": {}
+                              },
+                              "computedAt": {
+                                "type": "string",
+                                "description": "ISO 8601 date-time"
+                              }
+                            },
+                            "required": [
+                              "day",
+                              "scoresVersion",
+                              "posture",
+                              "health",
+                              "computedAt"
+                            ],
+                            "additionalProperties": {}
+                          }
+                        },
+                        "nextCursor": {
+                          "description": "Pass as `cursor` for the next page; null on the last page",
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "limit": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "asOf": {
+                          "type": "string",
+                          "description": "When this page was read. Use the first page's `asOf` as the next sync's `updatedSince`"
+                        }
+                      },
+                      "required": [
+                        "items",
+                        "nextCursor",
+                        "limit",
+                        "asOf"
+                      ],
+                      "additionalProperties": {}
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "data"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A parameter the route does not take (UNKNOWN_PARAMETER), a malformed value (BAD_FILTER, BAD_ID, BAD_LIMIT, BAD_UPDATED_SINCE, BAD_PARAMETER), or a cursor from another route or other filters (BAD_CURSOR)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, a malformed, unknown, revoked or expired key, or the key lacks the route's scope (`Missing required scopes: …`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "A device id that is not in the key's business",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over 20 requests a second or 300 a minute on this route, counted per key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After-burst": {
+                "description": "Seconds until the burst window lets requests through",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After-main": {
+                "description": "Seconds until the per-minute window lets requests through",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/pub/v1/security/exceptions": {
+      "get": {
+        "operationId": "securityExceptions",
+        "summary": "Security finding exceptions, read only",
+        "description": "Ordered by id. Never the reason (`hasReason` only), the fingerprint, or who granted or ended one. An exception is never a pass. `updatedSince` matches one granted, ended or expired since.",
+        "tags": [
+          "security"
+        ],
+        "security": [
+          {
+            "apiKey": [
+              "security:read"
+            ]
+          }
+        ],
+        "x-required-scopes": [
+          "security:read"
+        ],
+        "x-rate-limit": {
+          "tracker": "api-key",
+          "burst": {
+            "limit": 20,
+            "ttl": 1000
+          },
+          "main": {
+            "limit": 300,
+            "ttl": 60000
+          }
+        },
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "The `nextCursor` of the previous page. Opaque; refused (400 BAD_CURSOR) on another route or with other filters",
+            "schema": {
+              "type": "string",
+              "maxLength": 512
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Page size; above 200 is capped at 200",
+            "schema": {
+              "default": 50,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            }
+          },
+          {
+            "name": "updatedSince",
+            "in": "query",
+            "required": false,
+            "description": "Only records granted, ended or expired at or after this time. Strict ISO 8601 with Z or an offset, e.g. 2026-12-01T00:00:00Z",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "description": "Active, ended (including expired), or all",
+            "schema": {
+              "default": "all",
+              "type": "string",
+              "enum": [
+                "active",
+                "ended",
+                "all"
+              ]
+            }
+          },
+          {
+            "name": "controlId",
+            "in": "query",
+            "required": false,
+            "description": "One control id of the catalog",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "deviceId",
+            "in": "query",
+            "required": false,
+            "description": "One device. Outside the key's business: 404",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "X-RateLimit-Limit-burst": {
+                "$ref": "#/components/headers/X-RateLimit-Limit-burst"
+              },
+              "X-RateLimit-Remaining-burst": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining-burst"
+              },
+              "X-RateLimit-Reset-burst": {
+                "$ref": "#/components/headers/X-RateLimit-Reset-burst"
+              },
+              "X-RateLimit-Limit-main": {
+                "$ref": "#/components/headers/X-RateLimit-Limit-main"
+              },
+              "X-RateLimit-Remaining-main": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining-main"
+              },
+              "X-RateLimit-Reset-main": {
+                "$ref": "#/components/headers/X-RateLimit-Reset-main"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "controlId": {
+                                "type": "string"
+                              },
+                              "title": {
+                                "type": "string"
+                              },
+                              "scopeKind": {
+                                "type": "string",
+                                "enum": [
+                                  "endpoint",
+                                  "group",
+                                  "customer"
+                                ]
+                              },
+                              "deviceId": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "description": "Record id (cuid)"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "groupId": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "description": "Record id (cuid)"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "customerId": {
+                                "type": "string",
+                                "description": "Record id (cuid)"
+                              },
+                              "state": {
+                                "type": "string",
+                                "enum": [
+                                  "active",
+                                  "expired",
+                                  "ended"
+                                ]
+                              },
+                              "expiresAt": {
+                                "type": "string",
+                                "description": "ISO 8601 date-time"
+                              },
+                              "createdAt": {
+                                "type": "string",
+                                "description": "ISO 8601 date-time"
+                              },
+                              "endedAt": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "description": "ISO 8601 date-time"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "endReason": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "hasReason": {
+                                "type": "boolean",
+                                "const": true
+                              },
+                              "passing": {
+                                "type": "boolean",
+                                "const": false
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "controlId",
+                              "title",
+                              "scopeKind",
+                              "deviceId",
+                              "groupId",
+                              "customerId",
+                              "state",
+                              "expiresAt",
+                              "createdAt",
+                              "endedAt",
+                              "endReason",
+                              "hasReason",
+                              "passing"
+                            ],
+                            "additionalProperties": {}
+                          }
+                        },
+                        "nextCursor": {
+                          "description": "Pass as `cursor` for the next page; null on the last page",
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "limit": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "asOf": {
+                          "type": "string",
+                          "description": "When this page was read. Use the first page's `asOf` as the next sync's `updatedSince`"
+                        }
+                      },
+                      "required": [
+                        "items",
+                        "nextCursor",
+                        "limit",
+                        "asOf"
+                      ],
+                      "additionalProperties": {}
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "data"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A parameter the route does not take (UNKNOWN_PARAMETER), a malformed value (BAD_FILTER, BAD_ID, BAD_LIMIT, BAD_UPDATED_SINCE, BAD_PARAMETER), or a cursor from another route or other filters (BAD_CURSOR)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, a malformed, unknown, revoked or expired key, or the key lacks the route's scope (`Missing required scopes: …`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "A device id that is not in the key's business",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over 20 requests a second or 300 a minute on this route, counted per key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After-burst": {
+                "description": "Seconds until the burst window lets requests through",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After-main": {
+                "description": "Seconds until the per-minute window lets requests through",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/pub/v1/security/findings": {
+      "get": {
+        "operationId": "securityFindings",
+        "summary": "Security findings across the key's devices",
+        "description": "Ordered by finding id. Unknown, stale and excepted are fields of their own; `passing` is true only for a fresh pass. `status=stale` and `status=excepted` select those; `status=fail` includes excepted failures, which are still failures.",
+        "tags": [
+          "security"
+        ],
+        "security": [
+          {
+            "apiKey": [
+              "security:read"
+            ]
+          }
+        ],
+        "x-required-scopes": [
+          "security:read"
+        ],
+        "x-rate-limit": {
+          "tracker": "api-key",
+          "burst": {
+            "limit": 20,
+            "ttl": 1000
+          },
+          "main": {
+            "limit": 300,
+            "ttl": 60000
+          }
+        },
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "The `nextCursor` of the previous page. Opaque; refused (400 BAD_CURSOR) on another route or with other filters",
+            "schema": {
+              "type": "string",
+              "maxLength": 512
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Page size; above 200 is capped at 200",
+            "schema": {
+              "default": 50,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            }
+          },
+          {
+            "name": "updatedSince",
+            "in": "query",
+            "required": false,
+            "description": "Only findings assessed at or after this time. Strict ISO 8601 with Z or an offset",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "description": "One status as read now (pass, fail, unknown and not_applicable are fresh only), or stale, or excepted",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "fail",
+                "pass",
+                "unknown",
+                "not_applicable",
+                "stale",
+                "excepted"
+              ]
+            }
+          },
+          {
+            "name": "severity",
+            "in": "query",
+            "required": false,
+            "description": "One severity",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "low",
+                "medium",
+                "high",
+                "critical"
+              ]
+            }
+          },
+          {
+            "name": "category",
+            "in": "query",
+            "required": false,
+            "description": "One category of the control catalog",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "controlId",
+            "in": "query",
+            "required": false,
+            "description": "One control id of the catalog",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "deviceId",
+            "in": "query",
+            "required": false,
+            "description": "One device. Outside the key's business: 404",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "X-RateLimit-Limit-burst": {
+                "$ref": "#/components/headers/X-RateLimit-Limit-burst"
+              },
+              "X-RateLimit-Remaining-burst": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining-burst"
+              },
+              "X-RateLimit-Reset-burst": {
+                "$ref": "#/components/headers/X-RateLimit-Reset-burst"
+              },
+              "X-RateLimit-Limit-main": {
+                "$ref": "#/components/headers/X-RateLimit-Limit-main"
+              },
+              "X-RateLimit-Remaining-main": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining-main"
+              },
+              "X-RateLimit-Reset-main": {
+                "$ref": "#/components/headers/X-RateLimit-Reset-main"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "description": "Record id (cuid)"
+                              },
+                              "device": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string",
+                                    "description": "Record id (cuid)"
+                                  },
+                                  "name": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "name"
+                                ],
+                                "additionalProperties": {}
+                              },
+                              "customerId": {
+                                "type": "string",
+                                "description": "Record id (cuid)"
+                              },
+                              "siteId": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "description": "Record id (cuid)"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "controlId": {
+                                "type": "string"
+                              },
+                              "title": {
+                                "type": "string"
+                              },
+                              "category": {
+                                "type": "string"
+                              },
+                              "severity": {
+                                "type": "string"
+                              },
+                              "critical": {
+                                "type": "boolean"
+                              },
+                              "status": {
+                                "type": "string",
+                                "enum": [
+                                  "pass",
+                                  "fail",
+                                  "unknown",
+                                  "not_applicable"
+                                ],
+                                "description": "As read now: a finding past its freshness limit is unknown, never what it said"
+                              },
+                              "storedStatus": {
+                                "type": "string",
+                                "enum": [
+                                  "pass",
+                                  "fail",
+                                  "unknown",
+                                  "not_applicable"
+                                ],
+                                "description": "What the device last reported"
+                              },
+                              "unknown": {
+                                "type": "boolean"
+                              },
+                              "stale": {
+                                "type": "boolean",
+                                "description": "Past its control's freshness limit"
+                              },
+                              "staleAt": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "description": "ISO 8601 date-time"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "excepted": {
+                                "type": "boolean",
+                                "description": "A current failure an exception holds on. Still a failure: never passing"
+                              },
+                              "exception": {
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "id": {
+                                        "type": "string"
+                                      },
+                                      "scopeKind": {
+                                        "type": "string",
+                                        "enum": [
+                                          "endpoint",
+                                          "group",
+                                          "customer"
+                                        ]
+                                      },
+                                      "expiresAt": {
+                                        "type": "string",
+                                        "description": "ISO 8601 date-time"
+                                      }
+                                    },
+                                    "required": [
+                                      "id",
+                                      "scopeKind",
+                                      "expiresAt"
+                                    ],
+                                    "additionalProperties": {}
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "passing": {
+                                "type": "boolean",
+                                "description": "True only for a fresh pass. Unknown, stale, not applicable and excepted are never passing"
+                              },
+                              "evidence": {
+                                "type": "string",
+                                "description": "One line, as the Center shows it. The basis and fingerprint are never returned"
+                              },
+                              "managedBy": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "checkedAt": {
+                                "type": "string",
+                                "description": "ISO 8601 date-time"
+                              },
+                              "statusSince": {
+                                "type": "string",
+                                "description": "ISO 8601 date-time"
+                              },
+                              "updatedAt": {
+                                "type": "string",
+                                "description": "When Rem0te last assessed it: what updatedSince compares"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "device",
+                              "customerId",
+                              "siteId",
+                              "controlId",
+                              "title",
+                              "category",
+                              "severity",
+                              "critical",
+                              "status",
+                              "storedStatus",
+                              "unknown",
+                              "stale",
+                              "staleAt",
+                              "excepted",
+                              "exception",
+                              "passing",
+                              "evidence",
+                              "managedBy",
+                              "checkedAt",
+                              "statusSince",
+                              "updatedAt"
+                            ],
+                            "additionalProperties": {}
+                          }
+                        },
+                        "nextCursor": {
+                          "description": "Pass as `cursor` for the next page; null on the last page",
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "limit": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "asOf": {
+                          "type": "string",
+                          "description": "When this page was read. Use the first page's `asOf` as the next sync's `updatedSince`"
+                        },
+                        "statement": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "items",
+                        "nextCursor",
+                        "limit",
+                        "asOf",
+                        "statement"
+                      ],
+                      "additionalProperties": {}
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "data"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A parameter the route does not take (UNKNOWN_PARAMETER), a malformed value (BAD_FILTER, BAD_ID, BAD_LIMIT, BAD_UPDATED_SINCE, BAD_PARAMETER), or a cursor from another route or other filters (BAD_CURSOR)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, a malformed, unknown, revoked or expired key, or the key lacks the route's scope (`Missing required scopes: …`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "A device id that is not in the key's business",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over 20 requests a second or 300 a minute on this route, counted per key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After-burst": {
+                "description": "Seconds until the burst window lets requests through",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After-main": {
+                "description": "Seconds until the per-minute window lets requests through",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/pub/v1/security/policies": {
+      "get": {
+        "operationId": "securityPolicies",
+        "summary": "Security policies, read only",
+        "description": "The key's business's policies and the global ones, ordered by id, with the current revision's settings and the assignments in the key's business. Audit mode only. Never a revision's reason or who made it.",
+        "tags": [
+          "security"
+        ],
+        "security": [
+          {
+            "apiKey": [
+              "security:read"
+            ]
+          }
+        ],
+        "x-required-scopes": [
+          "security:read"
+        ],
+        "x-rate-limit": {
+          "tracker": "api-key",
+          "burst": {
+            "limit": 20,
+            "ttl": 1000
+          },
+          "main": {
+            "limit": 300,
+            "ttl": 60000
+          }
+        },
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "The `nextCursor` of the previous page. Opaque; refused (400 BAD_CURSOR) on another route or with other filters",
+            "schema": {
+              "type": "string",
+              "maxLength": 512
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Page size; above 200 is capped at 200",
+            "schema": {
+              "default": 50,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            }
+          },
+          {
+            "name": "updatedSince",
+            "in": "query",
+            "required": false,
+            "description": "Only records created, revised, assigned or unassigned at or after this time. Strict ISO 8601 with Z or an offset, e.g. 2026-12-01T00:00:00Z",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "X-RateLimit-Limit-burst": {
+                "$ref": "#/components/headers/X-RateLimit-Limit-burst"
+              },
+              "X-RateLimit-Remaining-burst": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining-burst"
+              },
+              "X-RateLimit-Reset-burst": {
+                "$ref": "#/components/headers/X-RateLimit-Reset-burst"
+              },
+              "X-RateLimit-Limit-main": {
+                "$ref": "#/components/headers/X-RateLimit-Limit-main"
+              },
+              "X-RateLimit-Remaining-main": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining-main"
+              },
+              "X-RateLimit-Reset-main": {
+                "$ref": "#/components/headers/X-RateLimit-Reset-main"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "name": {
+                                "type": "string"
+                              },
+                              "mode": {
+                                "type": "string",
+                                "const": "audit"
+                              },
+                              "global": {
+                                "type": "boolean"
+                              },
+                              "customerId": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "description": "Record id (cuid)"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "revision": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              "digest": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "settings": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "controlId": {
+                                      "type": "string"
+                                    },
+                                    "value": {
+                                      "type": "string",
+                                      "enum": [
+                                        "required",
+                                        "not_required"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "controlId",
+                                    "value"
+                                  ],
+                                  "additionalProperties": {}
+                                }
+                              },
+                              "assignments": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "id": {
+                                      "type": "string"
+                                    },
+                                    "scopeKind": {
+                                      "type": "string"
+                                    },
+                                    "exclude": {
+                                      "type": "boolean"
+                                    },
+                                    "deviceId": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "description": "Record id (cuid)"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "createdAt": {
+                                      "type": "string",
+                                      "description": "ISO 8601 date-time"
+                                    },
+                                    "endedAt": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "description": "ISO 8601 date-time"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "active": {
+                                      "type": "boolean"
+                                    }
+                                  },
+                                  "required": [
+                                    "id",
+                                    "scopeKind",
+                                    "exclude",
+                                    "deviceId",
+                                    "createdAt",
+                                    "endedAt",
+                                    "active"
+                                  ],
+                                  "additionalProperties": {}
+                                }
+                              },
+                              "createdAt": {
+                                "type": "string",
+                                "description": "ISO 8601 date-time"
+                              },
+                              "updatedAt": {
+                                "type": "string",
+                                "description": "ISO 8601 date-time"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "name",
+                              "mode",
+                              "global",
+                              "customerId",
+                              "revision",
+                              "digest",
+                              "settings",
+                              "assignments",
+                              "createdAt",
+                              "updatedAt"
+                            ],
+                            "additionalProperties": {}
+                          }
+                        },
+                        "nextCursor": {
+                          "description": "Pass as `cursor` for the next page; null on the last page",
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "limit": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "asOf": {
+                          "type": "string",
+                          "description": "When this page was read. Use the first page's `asOf` as the next sync's `updatedSince`"
+                        }
+                      },
+                      "required": [
+                        "items",
+                        "nextCursor",
+                        "limit",
+                        "asOf"
+                      ],
+                      "additionalProperties": {}
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "data"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A parameter the route does not take (UNKNOWN_PARAMETER), a malformed value (BAD_FILTER, BAD_ID, BAD_LIMIT, BAD_UPDATED_SINCE, BAD_PARAMETER), or a cursor from another route or other filters (BAD_CURSOR)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, a malformed, unknown, revoked or expired key, or the key lacks the route's scope (`Missing required scopes: …`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over 20 requests a second or 300 a minute on this route, counted per key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After-burst": {
+                "description": "Seconds until the burst window lets requests through",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After-main": {
+                "description": "Seconds until the per-minute window lets requests through",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/pub/v1/security/scores": {
+      "get": {
+        "operationId": "securityScores",
+        "summary": "Each device's latest Security Posture and Endpoint Health scores",
+        "description": "Ordered by device id. A device without a snapshot from today or yesterday (UTC) is `no_snapshot` and stale, never a number; under 50% coverage is `not_enough_evidence`, never a low number.",
+        "tags": [
+          "security"
+        ],
+        "security": [
+          {
+            "apiKey": [
+              "security:read"
+            ]
+          }
+        ],
+        "x-required-scopes": [
+          "security:read"
+        ],
+        "x-rate-limit": {
+          "tracker": "api-key",
+          "burst": {
+            "limit": 20,
+            "ttl": 1000
+          },
+          "main": {
+            "limit": 300,
+            "ttl": 60000
+          }
+        },
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "The `nextCursor` of the previous page. Opaque; refused (400 BAD_CURSOR) on another route or with other filters",
+            "schema": {
+              "type": "string",
+              "maxLength": 512
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Page size; above 200 is capped at 200",
+            "schema": {
+              "default": 50,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            }
+          },
+          {
+            "name": "updatedSince",
+            "in": "query",
+            "required": false,
+            "description": "Only records with a daily score computed at or after this time. Strict ISO 8601 with Z or an offset, e.g. 2026-12-01T00:00:00Z",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "deviceId",
+            "in": "query",
+            "required": false,
+            "description": "One device. Outside the key's business: 404",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "X-RateLimit-Limit-burst": {
+                "$ref": "#/components/headers/X-RateLimit-Limit-burst"
+              },
+              "X-RateLimit-Remaining-burst": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining-burst"
+              },
+              "X-RateLimit-Reset-burst": {
+                "$ref": "#/components/headers/X-RateLimit-Reset-burst"
+              },
+              "X-RateLimit-Limit-main": {
+                "$ref": "#/components/headers/X-RateLimit-Limit-main"
+              },
+              "X-RateLimit-Remaining-main": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining-main"
+              },
+              "X-RateLimit-Reset-main": {
+                "$ref": "#/components/headers/X-RateLimit-Reset-main"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "device": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string",
+                                    "description": "Record id (cuid)"
+                                  },
+                                  "name": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "name"
+                                ],
+                                "additionalProperties": {}
+                              },
+                              "customerId": {
+                                "type": "string",
+                                "description": "Record id (cuid)"
+                              },
+                              "siteId": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "description": "Record id (cuid)"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "platform": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "posture": {
+                                "type": "object",
+                                "properties": {
+                                  "state": {
+                                    "type": "string",
+                                    "enum": [
+                                      "scored",
+                                      "not_enough_evidence",
+                                      "no_snapshot",
+                                      "not_applicable"
+                                    ]
+                                  },
+                                  "score": {
+                                    "anyOf": [
+                                      {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ],
+                                    "description": "Only when scored; never a number below 50% coverage"
+                                  },
+                                  "band": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "coverage": {
+                                    "type": [
+                                      "number",
+                                      "null"
+                                    ]
+                                  },
+                                  "confidence": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "excepted": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "stale": {
+                                    "type": "boolean",
+                                    "description": "No snapshot from today or yesterday (UTC)"
+                                  },
+                                  "enoughEvidence": {
+                                    "type": "boolean"
+                                  }
+                                },
+                                "required": [
+                                  "state",
+                                  "score",
+                                  "band",
+                                  "coverage",
+                                  "confidence",
+                                  "excepted",
+                                  "stale",
+                                  "enoughEvidence"
+                                ],
+                                "additionalProperties": {}
+                              },
+                              "health": {
+                                "type": "object",
+                                "properties": {
+                                  "state": {
+                                    "type": "string",
+                                    "enum": [
+                                      "scored",
+                                      "not_enough_evidence",
+                                      "no_snapshot",
+                                      "not_applicable"
+                                    ]
+                                  },
+                                  "score": {
+                                    "anyOf": [
+                                      {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ],
+                                    "description": "Only when scored; never a number below 50% coverage"
+                                  },
+                                  "band": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "coverage": {
+                                    "type": [
+                                      "number",
+                                      "null"
+                                    ]
+                                  },
+                                  "confidence": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "excepted": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "stale": {
+                                    "type": "boolean",
+                                    "description": "No snapshot from today or yesterday (UTC)"
+                                  },
+                                  "enoughEvidence": {
+                                    "type": "boolean"
+                                  }
+                                },
+                                "required": [
+                                  "state",
+                                  "score",
+                                  "band",
+                                  "coverage",
+                                  "confidence",
+                                  "excepted",
+                                  "stale",
+                                  "enoughEvidence"
+                                ],
+                                "additionalProperties": {}
+                              },
+                              "snapshotDay": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "computedAt": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "description": "ISO 8601 date-time"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "device",
+                              "customerId",
+                              "siteId",
+                              "platform",
+                              "posture",
+                              "health",
+                              "snapshotDay",
+                              "computedAt"
+                            ],
+                            "additionalProperties": {}
+                          }
+                        },
+                        "nextCursor": {
+                          "description": "Pass as `cursor` for the next page; null on the last page",
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "limit": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "asOf": {
+                          "type": "string",
+                          "description": "When this page was read. Use the first page's `asOf` as the next sync's `updatedSince`"
+                        },
+                        "scoresVersion": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "items",
+                        "nextCursor",
+                        "limit",
+                        "asOf",
+                        "scoresVersion"
+                      ],
+                      "additionalProperties": {}
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "data"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A parameter the route does not take (UNKNOWN_PARAMETER), a malformed value (BAD_FILTER, BAD_ID, BAD_LIMIT, BAD_UPDATED_SINCE, BAD_PARAMETER), or a cursor from another route or other filters (BAD_CURSOR)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, a malformed, unknown, revoked or expired key, or the key lacks the route's scope (`Missing required scopes: …`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "A device id that is not in the key's business",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over 20 requests a second or 300 a minute on this route, counted per key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After-burst": {
+                "description": "Seconds until the burst window lets requests through",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After-main": {
+                "description": "Seconds until the per-minute window lets requests through",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/pub/v1/security/vulnerabilities": {
+      "get": {
+        "operationId": "securityVulnerabilities",
+        "summary": "CVEs the key's devices are exposed to, per CVE",
+        "description": "Ordered by CVE id. `exposed` counts devices whose fresh scan names it; `unconfirmed` devices whose stale scan did, never counted as exposed or as not. KEV and EPSS appear only when that feed is on.",
+        "tags": [
+          "security"
+        ],
+        "security": [
+          {
+            "apiKey": [
+              "security:read"
+            ]
+          }
+        ],
+        "x-required-scopes": [
+          "security:read"
+        ],
+        "x-rate-limit": {
+          "tracker": "api-key",
+          "burst": {
+            "limit": 20,
+            "ttl": 1000
+          },
+          "main": {
+            "limit": 300,
+            "ttl": 60000
+          }
+        },
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "The `nextCursor` of the previous page. Opaque; refused (400 BAD_CURSOR) on another route or with other filters",
+            "schema": {
+              "type": "string",
+              "maxLength": 512
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Page size; above 200 is capped at 200",
+            "schema": {
+              "default": 50,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            }
+          },
+          {
+            "name": "kev",
+            "in": "query",
+            "required": false,
+            "description": "Only CVEs in the CISA KEV catalogue (needs the KEV feed on)",
+            "schema": {
+              "type": "string",
+              "const": "only"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "X-RateLimit-Limit-burst": {
+                "$ref": "#/components/headers/X-RateLimit-Limit-burst"
+              },
+              "X-RateLimit-Remaining-burst": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining-burst"
+              },
+              "X-RateLimit-Reset-burst": {
+                "$ref": "#/components/headers/X-RateLimit-Reset-burst"
+              },
+              "X-RateLimit-Limit-main": {
+                "$ref": "#/components/headers/X-RateLimit-Limit-main"
+              },
+              "X-RateLimit-Remaining-main": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining-main"
+              },
+              "X-RateLimit-Reset-main": {
+                "$ref": "#/components/headers/X-RateLimit-Reset-main"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "cve": {
+                                "type": "string"
+                              },
+                              "exposed": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              "unconfirmed": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              "kbs": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              },
+                              "kev": {
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "dateAdded": {
+                                        "type": "string"
+                                      },
+                                      "dueDate": {
+                                        "type": [
+                                          "string",
+                                          "null"
+                                        ]
+                                      },
+                                      "ransomware": {
+                                        "type": "boolean"
+                                      }
+                                    },
+                                    "required": [
+                                      "dateAdded",
+                                      "dueDate",
+                                      "ransomware"
+                                    ],
+                                    "additionalProperties": {}
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ],
+                                "description": "Only when the KEV feed is on"
+                              },
+                              "epss": {
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "score": {
+                                        "type": "number"
+                                      },
+                                      "percentile": {
+                                        "type": "number"
+                                      },
+                                      "scoreDate": {
+                                        "type": [
+                                          "string",
+                                          "null"
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "score",
+                                      "percentile",
+                                      "scoreDate"
+                                    ],
+                                    "additionalProperties": {}
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ],
+                                "description": "Only when the EPSS feed is on"
+                              },
+                              "cvss": {
+                                "type": "null"
+                              }
+                            },
+                            "required": [
+                              "cve",
+                              "exposed",
+                              "unconfirmed",
+                              "kbs",
+                              "kev",
+                              "epss",
+                              "cvss"
+                            ],
+                            "additionalProperties": {}
+                          }
+                        },
+                        "nextCursor": {
+                          "description": "Pass as `cursor` for the next page; null on the last page",
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "limit": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "asOf": {
+                          "type": "string",
+                          "description": "When this page was read. Use the first page's `asOf` as the next sync's `updatedSince`"
+                        },
+                        "version": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "summary": {
+                          "type": "object",
+                          "properties": {},
+                          "additionalProperties": {}
+                        },
+                        "feeds": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "feed": {
+                                "type": "string",
+                                "enum": [
+                                  "kev",
+                                  "epss"
+                                ]
+                              },
+                              "enabled": {
+                                "type": "boolean"
+                              },
+                              "state": {
+                                "type": "string"
+                              },
+                              "lastSuccessAt": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "description": "ISO 8601 date-time"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "ageHours": {
+                                "type": [
+                                  "number",
+                                  "null"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "feed",
+                              "enabled",
+                              "state",
+                              "lastSuccessAt",
+                              "ageHours"
+                            ],
+                            "additionalProperties": {}
+                          }
+                        },
+                        "statement": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "items",
+                        "nextCursor",
+                        "limit",
+                        "asOf",
+                        "version",
+                        "summary",
+                        "feeds",
+                        "statement"
+                      ],
+                      "additionalProperties": {}
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "data"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A parameter the route does not take (UNKNOWN_PARAMETER), a malformed value (BAD_FILTER, BAD_ID, BAD_LIMIT, BAD_UPDATED_SINCE, BAD_PARAMETER), or a cursor from another route or other filters (BAD_CURSOR)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, a malformed, unknown, revoked or expired key, or the key lacks the route's scope (`Missing required scopes: …`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over 20 requests a second or 300 a minute on this route, counted per key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After-burst": {
+                "description": "Seconds until the burst window lets requests through",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After-main": {
+                "description": "Seconds until the per-minute window lets requests through",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/pub/v1/security/vulnerabilities/devices": {
+      "get": {
+        "operationId": "securityVulnerableDevices",
+        "summary": "Each device's vulnerability exposure",
+        "description": "Ordered by device id. `unknown` (no scan, a stale scan, an agent too old) is its own state, never \"none reported\"; a stale scan's CVEs are `unconfirmedCves`, never exposure.",
+        "tags": [
+          "security"
+        ],
+        "security": [
+          {
+            "apiKey": [
+              "security:read"
+            ]
+          }
+        ],
+        "x-required-scopes": [
+          "security:read"
+        ],
+        "x-rate-limit": {
+          "tracker": "api-key",
+          "burst": {
+            "limit": 20,
+            "ttl": 1000
+          },
+          "main": {
+            "limit": 300,
+            "ttl": 60000
+          }
+        },
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "The `nextCursor` of the previous page. Opaque; refused (400 BAD_CURSOR) on another route or with other filters",
+            "schema": {
+              "type": "string",
+              "maxLength": 512
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Page size; above 200 is capped at 200",
+            "schema": {
+              "default": 50,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            }
+          },
+          {
+            "name": "updatedSince",
+            "in": "query",
+            "required": false,
+            "description": "Only records scanned by Windows Update at or after this time. Strict ISO 8601 with Z or an offset, e.g. 2026-12-01T00:00:00Z",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "description": "One exposure state",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "exposed",
+                "none_reported",
+                "unknown",
+                "not_applicable"
+              ]
+            }
+          },
+          {
+            "name": "deviceId",
+            "in": "query",
+            "required": false,
+            "description": "One device. Outside the key's business: 404",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "X-RateLimit-Limit-burst": {
+                "$ref": "#/components/headers/X-RateLimit-Limit-burst"
+              },
+              "X-RateLimit-Remaining-burst": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining-burst"
+              },
+              "X-RateLimit-Reset-burst": {
+                "$ref": "#/components/headers/X-RateLimit-Reset-burst"
+              },
+              "X-RateLimit-Limit-main": {
+                "$ref": "#/components/headers/X-RateLimit-Limit-main"
+              },
+              "X-RateLimit-Remaining-main": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining-main"
+              },
+              "X-RateLimit-Reset-main": {
+                "$ref": "#/components/headers/X-RateLimit-Reset-main"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "device": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string",
+                                    "description": "Record id (cuid)"
+                                  },
+                                  "name": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "name"
+                                ],
+                                "additionalProperties": {}
+                              },
+                              "customerId": {
+                                "type": "string",
+                                "description": "Record id (cuid)"
+                              },
+                              "siteId": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "description": "Record id (cuid)"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "platform": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "state": {
+                                "type": "string",
+                                "enum": [
+                                  "exposed",
+                                  "none_reported",
+                                  "unknown",
+                                  "not_applicable"
+                                ]
+                              },
+                              "reason": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "unknown": {
+                                "type": "boolean"
+                              },
+                              "scannedAt": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "description": "ISO 8601 date-time"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "pendingUpdates": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              "cves": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "cve": {
+                                      "type": "string"
+                                    },
+                                    "kev": {
+                                      "type": "boolean"
+                                    },
+                                    "epss": {
+                                      "type": [
+                                        "number",
+                                        "null"
+                                      ]
+                                    },
+                                    "kbs": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string"
+                                      }
+                                    }
+                                  },
+                                  "required": [
+                                    "cve",
+                                    "kev",
+                                    "epss",
+                                    "kbs"
+                                  ],
+                                  "additionalProperties": {}
+                                }
+                              },
+                              "unconfirmedCves": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              }
+                            },
+                            "required": [
+                              "device",
+                              "customerId",
+                              "siteId",
+                              "platform",
+                              "state",
+                              "reason",
+                              "unknown",
+                              "scannedAt",
+                              "pendingUpdates",
+                              "cves",
+                              "unconfirmedCves"
+                            ],
+                            "additionalProperties": {}
+                          }
+                        },
+                        "nextCursor": {
+                          "description": "Pass as `cursor` for the next page; null on the last page",
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "limit": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "asOf": {
+                          "type": "string",
+                          "description": "When this page was read. Use the first page's `asOf` as the next sync's `updatedSince`"
+                        },
+                        "statement": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "items",
+                        "nextCursor",
+                        "limit",
+                        "asOf",
+                        "statement"
+                      ],
+                      "additionalProperties": {}
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "data"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A parameter the route does not take (UNKNOWN_PARAMETER), a malformed value (BAD_FILTER, BAD_ID, BAD_LIMIT, BAD_UPDATED_SINCE, BAD_PARAMETER), or a cursor from another route or other filters (BAD_CURSOR)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, a malformed, unknown, revoked or expired key, or the key lacks the route's scope (`Missing required scopes: …`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "A device id that is not in the key's business",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over 20 requests a second or 300 a minute on this route, counted per key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After-burst": {
+                "description": "Seconds until the burst window lets requests through",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After-main": {
+                "description": "Seconds until the per-minute window lets requests through",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/pub/v1/users": {
       "get": {
         "operationId": "listUsers",
@@ -2841,7 +6574,8 @@
       "computers:write",
       "sessions:read",
       "enrollment:write",
-      "audit:read"
+      "audit:read",
+      "security:read"
     ],
     "reserved": [
       "computers:write",

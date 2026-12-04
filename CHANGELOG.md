@@ -5,6 +5,113 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.130.0] — 2026-12-04 · *Conduit*
+
+The security read API for PSA tools (`docs/security-center-design.md` phase
+S5a, `docs/PUBLIC-API.md`): a PSA or reporting tool can now read what the
+Security & Compliance Center knows about a business's devices with an API
+key. **Read only**: nothing changes on any device, nothing is written, and
+there is no write route.
+
+### Added
+
+- **The `security:read` key scope**, offered on *Administration → API keys*
+  with a plain description. It is granted only when a key is created; keys
+  stay immutable, so no existing key gains it.
+- **Ten GET routes under `/api/v1/pub/v1/security`**, each needing
+  `security:read` and counted per key like the rest of the public API
+  (300 a minute, 20 a second):
+  - `findings` (across the key's devices) and `devices/:id/findings`, with
+    `status`, `severity`, `category`, `controlId` and `deviceId` filters;
+  - `scores` (each device's latest posture and health score) and
+    `devices/:id/scores` (its daily history, newest first);
+  - `customers` (the roll-ups; a key sees its own business, one row);
+  - `exceptions` (read only: `hasReason`, never the reason);
+  - `vulnerabilities` (per CVE, `kev=only`) and `vulnerabilities/devices`;
+  - `policies` (audit mode, with settings and assignments) and
+    `compliance` (each device's effective policy).
+- **Cursor paging.** Every route answers `{ items, nextCursor, limit, asOf }`.
+  The cursor is opaque and bound to the route and to a digest of the first
+  page's filters: reused elsewhere it is `400 BAD_CURSOR`, never a page of a
+  different question, so a sync can neither skip nor repeat a record. The
+  order is stable (record id; CVE id; day, newest first). `limit` defaults to
+  50 and is capped at 200 (compliance 25 and 50), never refused for being
+  large. There are no page numbers.
+- **`updatedSince`**, strict ISO 8601 with a zone. A date alone, a day that
+  does not exist (`2026-02-30`) or epoch milliseconds is
+  `400 BAD_UPDATED_SINCE`, never a guess. A finding's `updatedAt` is when it
+  was last assessed. Going stale writes nothing, so the docs say to read
+  `staleAt`, not to wait for a change.
+- **Unknown, stale and excepted are fields of their own and never pass.**
+  A stored pass past its freshness limit reads `status: unknown`,
+  `stale: true`, with the stored value apart in `storedStatus`. An excepted
+  failure stays `fail` with `excepted: true`. `passing` is true only for a
+  fresh, unexcepted pass. A device with no snapshot from today or yesterday
+  is `no_snapshot` with no number. A stale scan's CVEs are
+  `unconfirmedCves`, never exposure. Compliance is `compliant` only from a
+  current pass.
+- **Never returned:** a finding's basis or fingerprint, an exception's
+  reason or fingerprint, a policy revision's reason, and who created,
+  granted or ended anything. An unknown parameter (`customerId` included) is
+  `400 UNKNOWN_PARAMETER`, and a repeated one is a 400.
+- **Scope.** Every route reads through the Center's own `scope()` (§116) for
+  the key's business. Another business's device id is a 404, and nothing of
+  another business appears in a list. The Security Center module now exports
+  its compliance, exceptions, policies and feed services for this.
+- **OpenAPI**: `docs/contracts/public-api/openapi.json` now has 23
+  operations, regenerated from the compiled controller (`--check` in CI).
+  Each new operation documents its query, the cursor, the limit's maximum
+  and the 400 and 404.
+- **§122** of `check-security-invariants.mjs`, and its paragraph in
+  `CLAUDE.md`: ten GETs and no other verb under `security`; the controller
+  throttled per key with nothing skipping it; exactly `security:read` on
+  each route, the scope in `API_SCOPES` and the console, and no reassess,
+  remediation or write scope; every service method starting in `scope()`
+  with the key's business, and every device read AND-ed with it; no basis,
+  reason, fingerprint or user selected for output, and none in the OpenAPI
+  document; the capped limit, `limit + 1` reads and the query module's
+  purity; no write or audit in the service; CI and `run-e2e.sh`. Eleven
+  mutations, one or more per clause, each fail it.
+
+### Decisions
+
+- **A key without `security:read` gets 401**, the public API's documented
+  answer for a missing scope (`Missing required scopes: security:read`),
+  not 403. Every other public route answers it that way, and
+  `e2e-public-api-limits.mjs` checks the document says so.
+- **Reads are not audited**, as for every public read, and there is no
+  export, so no `REPORT_EXPORTED` row.
+
+### Tests
+
+- `unit-security-public-api.mjs` (CI, 44 checks): the query module's
+  purity, cursors round-tripping and refused on another route, other
+  filters or forgery, in-memory paging exactly once, the limit caps, strict
+  `updatedSince`, closed filters and unknown parameters, and the controller
+  and OpenAPI shape.
+- `e2e-security-public-api.mjs` (port 4231, 4232–4233 reserved, in
+  `run-e2e.sh`, 87 checks): a key with every other scope refused on all ten
+  routes and never widened; cross-business ids 404; every finding, score,
+  history day, CVE and device exactly once at several page sizes, with
+  stable order; `BAD_CURSOR` and `BAD_LIMIT`; `updatedSince` with an offset;
+  stale, unknown, excepted and missing scores never passing; no
+  fingerprint, basis, reason, user id or email in any response; per-key
+  budgets and a burst refused for one key only; POST, PUT, PATCH and DELETE
+  404; no audit row for a read. It refuses production ports and any database
+  without `scratch` or `test` in its name.
+- `e2e-public-api-limits.mjs` now gives its keys `security:read` and calls
+  all 23 operations in the document.
+
+### Not built
+
+- Asking a device to re-check now (`sec.api-reassess`) and requesting a
+  fix (`sec.api-remediation-request`): deliberately not built; each would be
+  the first public route that makes a device do something.
+- Signed webhooks (`sec.webhooks`): a PSA polls with `updatedSince`.
+- **No real PSA has called these routes.**
+
+Roadmap: `in.security-api` (moved: early → complete, automated tests; retitled), `sec.webhooks` (new, planned), `sec.api-reassess` (new, planned), `sec.api-remediation-request` (new, planned), `sec.reports` (note only)
+
 ## [0.129.0] — 2026-12-04 · *Lookout*
 
 The Dashboard, redesigned around one question: what to work on next
