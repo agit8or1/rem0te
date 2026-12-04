@@ -1824,10 +1824,45 @@
       "area": "security",
       "title": "Security policy engine in audit mode: revisions, assignment, precedence, conflicts",
       "docs": "docs/security-center-design.md",
+      "implementation": "substantial",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Phase S4a, 0.127, audit mode only. Built: SecurityPolicy, immutable SecurityPolicyRevision and SecurityPolicyAssignment (migration 0118: mode CHECK audit only, revision shape and reason 3-500, one target per scope kind, same-business, no-edit and end-only triggers); security-center/policies.ts (pure: strict revision parsing of catalog controls that declare desired, a SHA-256 digest over canonical JSON, the effective policy per device with group-policy/precedence.ts widened by OS and device type (WIDE_SCOPE_RANK), exclusions, same-level disagreements kept as conflicts and never resolved, the reason in words, compliance only from a current pass, unknown/stale/unsupported/excepted never compliant); two templates in Rem0te's own words aligned with Microsoft and Apple public guidance; six security:view reads through the Center's scope() and four security:configure writes (create, revise and assign with the security.policy step-up and logOrFail before the write; removing an assignment never asks); JSON export and import; the Security policies page and the effective policy on the device Security tab. Tested by unit-security-policies.mjs (CI), e2e-security-policies.mjs (run-e2e.sh, scratch API and database) and e2e-ui.mjs. Split out: management authority (sec.policy-authority), drift (sec.policy-drift), scheduled start and expiry (sec.policy-schedule); enforcement stays sec.enforcement. Never used on a real fleet.",
+      "release": "0.127",
+      "tests": [
+        "apps/api/scripts/unit-security-policies.mjs",
+        "apps/api/scripts/e2e-security-policies.mjs"
+      ]
+    },
+    {
+      "id": "sec.policy-authority",
+      "area": "security",
+      "title": "Security policy management authority: Group Policy or Intune owns a control, Rem0te audits",
+      "docs": "docs/security-center-design.md",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Phase S4: reuses group-policy/precedence.ts widened with OS and device type; effective-policy preview; drift; management authority detection; templates."
+      "note": "Phase S4b, split from sec.policy-engine in 0.127: per control, record and detect which authority manages it (Group Policy Policies keys, MDM PolicyManager, Rem0te) and show a device whose setting another authority owns as managed elsewhere rather than not compliant. 0.127 judges every required control against its finding whoever manages it."
+    },
+    {
+      "id": "sec.policy-drift",
+      "area": "security",
+      "title": "Security policy drift: alert when a compliant device stops being compliant",
+      "docs": "docs/security-center-design.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Phase S4b, split from sec.policy-engine in 0.127: 0.127 computes compliance on read and keeps no history of it, so nothing tells anyone when a device drifts out of a policy. Needs a stored per-device compliance state, an opt-in monitor kind (never RECOMMENDED) and the notification rules."
+    },
+    {
+      "id": "sec.policy-schedule",
+      "area": "security",
+      "title": "Scheduled start and expiry of security policy assignments",
+      "docs": "docs/security-policies.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.127: design section 3.15 says assignments may start and end on a schedule (PolicyWindow, common/schedule.ts). 0.127 assignments take effect when added and end only when removed."
     },
     {
       "id": "in.security-api",

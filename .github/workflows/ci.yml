@@ -445,6 +445,15 @@ jobs:
       - name: Security exception tests
         run: node apps/api/scripts/unit-security-exceptions.mjs
 
+      # Security policies in audit mode (0.127, §120): a revision checked
+      # strictly (only settable catalog controls, closed values, nothing
+      # repaired) with a stable digest, the widened precedence keeping the
+      # 0.35 order, assignments only inside their business, exclusions,
+      # conflicts never resolved in any input order, compliance only from a
+      # current pass, both templates, the module's purity and 0118's lists.
+      - name: Security policy tests
+        run: node apps/api/scripts/unit-security-policies.mjs
+
       # Vulnerability exposure (0.125, §118): exposed only from a fresh scan
       # of a current agent, Unknown never counted as none reported, a stale
       # scan's CVEs only unconfirmed, the ranking (KEV, EPSS, CVSS, then

@@ -1,0 +1,146 @@
+# Security policies
+
+From 0.127 a **security policy** says what a device should have — antivirus on, the firewall on for every
+network, the system disk encrypted, SMB 1.0 off and so on — and Rem0te reports whether each device it is
+assigned to has it, from the device's [security findings](security-center.md).
+
+**Policies run in audit mode only.** A policy reports; it changes nothing on any device. There is no
+enforce mode to choose: the API refuses one (`MODE_NOT_AVAILABLE`) and the database refuses one (0118's
+CHECK). Changing a device's settings from a policy is future work (roadmap `sec.enforcement`) and needs
+the owner's decision first.
+
+Open it at **Security → Security policies** (`/security/compliance/policies`), or from the *Security
+policies* button on Security & Compliance. A device's **Security** tab shows the policy that applies to
+it.
+
+## A policy and its revisions
+
+A policy is a name and a list of **settings**. Each setting names one security control from the catalog
+and says *Required* or *Not required*. A control that is left out is not part of the policy.
+
+Only controls that describe a setting can be named. A control that reports an observation, such as how
+old Defender's signatures are, when it last scanned, whether the TPM is ready, how many local
+administrators there are or how many Defender exclusions exist, cannot be required by a policy.
+
+Every save is a new **revision**, numbered from 1, kept as it was saved and never edited. Each revision
+has a digest: a SHA-256 over its settings in a fixed order. Saving the same settings again is refused
+(*This revision says exactly what the current one says*). Every revision records who saved it, when and
+why; the reason is kept with the revision and is not copied into the audit log.
+
+**Export and import.** *Export revision* downloads a revision as JSON. *Import a revision file…* in the
+editor loads one into the checklist; saving it makes a new revision through the same checks as any other,
+with the same digest when nothing was changed.
+
+### Templates
+
+Two templates are offered as starting points. Choosing one fills the checklist; change anything before
+saving. Neither is assigned to anything by itself.
+
+| Template | What it requires |
+|---|---|
+| **Basic Endpoint Security** | Antivirus on and protected from tampering, the firewall on for every network, the system disk encrypted, User Account Control on, SMB 1.0 off, no Guest account and Secure Boot. On macOS: FileVault, the firewall and Gatekeeper. On Linux: an encrypted root filesystem and an active firewall. |
+| **Standard Business Workstation** | All of the above, plus administrators prompted on the secure desktop, NTLMv2 only, Remote Desktop with Network Level Authentication, LSA protection, AutoRun off, no anonymous listing of accounts and shares, Defender's network protection, unwanted-app blocking and attack surface reduction rules, and PowerShell script block logging. On a Mac, System Integrity Protection and automatic security updates; on Linux, automatic security updates and SSH without root or password sign-in. |
+
+The templates are written in Rem0te's own words and are aligned with Microsoft's public Windows security
+baselines and Defender, firewall, BitLocker, SMB and LSA guidance, and Apple's Platform Security guide.
+They reproduce no benchmark's text or numbering, and a device that meets one holds no certification.
+
+## Assignments
+
+A policy judges nothing until it is assigned. An assignment names where it applies:
+
+| Assigned to | Which devices |
+|---|---|
+| Every device | Every device of every customer (a global policy only) |
+| The whole customer | Every device of the policy's customer |
+| A site | The customer's devices at that site |
+| A device group | The group's members, static or rule-based, computed when read |
+| An operating system | Windows, macOS or Linux devices (of the customer, or of every customer for a global policy) |
+| A device type | Workstations, servers, domain controllers, hypervisors, backup servers or RMM hosts, from the device's class |
+| One device | That device |
+
+An **exclusion** is an assignment marked *Exclude*: it takes the policy off those devices, whatever else
+assigns it. Removing an assignment or an exclusion ends it; it is kept in the policy's history and never
+deleted.
+
+A customer's policy is assigned only inside that customer. A global policy is a Platform Admin's and may be
+assigned anywhere.
+
+## Which setting wins
+
+On each device, each control is decided by the most specific assignment that reaches it:
+
+**one device › a device group › a device type › an operating system › a site › the customer › every device**
+
+Two assignments at the same level that agree are both shown. Two at the same level that **disagree** are a
+**conflict**: the control has no value on that device and is shown as *Conflict* with both assignments,
+until one of them changes. Rem0te never picks one. A more specific assignment ends a conflict below it.
+
+A setting for another platform (a macOS control in a policy assigned to a Windows device) is not counted
+on that device.
+
+The device's Security tab says, for every control, which policy and assignment decided it and why, for
+example: *Baseline (assigned to the customer) requires it; nothing else applies here.* Expand a control to
+see every assignment that reached it.
+
+## Compliance
+
+For each control a policy requires on a device:
+
+| State | When |
+|---|---|
+| **Compliant** | The device's current finding for the control is *Pass*. |
+| **Not compliant** | The finding is *Fail*. |
+| **Excepted** | The finding is *Fail* and an [exception](security-exceptions.md) holds on it. Never compliant. |
+| **Unknown** | No finding, a stale one (older than its control's limit), or one that could not be read. Never compliant. |
+| **Not applicable** | The control does not apply to this device. |
+| **Not required** | The policy says Not required: nothing is judged. |
+| **Conflict** | Two assignments at the same level disagree. |
+
+A device's overall state is the worst of its controls, in this order: conflict, not compliant, unknown,
+excepted, compliant. A device with nothing required of it is *Nothing required*, never *Compliant*.
+
+The Security policies page counts the devices you can see in each state, for every policy together and
+for each policy, and lists a policy's devices worst first when it is opened.
+
+## Who can do what
+
+| | Needs |
+|---|---|
+| See policies, the effective policy on a device, compliance counts; export a revision | `security:view` (*See the Security & Compliance Center*) |
+| Create a policy, save a revision, add an assignment or exclusion | `security:configure` with every device of the customer (a Business Owner, or a Platform Admin); a global policy is a Platform Admin's |
+| Remove an assignment | The same; it never asks to confirm it is you |
+
+Creating, revising and assigning name *Security policies* (`security.policy`) in **Settings → Confirm it
+is you**, off by default. Every write is recorded in the audit log as `SECURITY_POLICY_CREATED`,
+`SECURITY_POLICY_REVISED`, `SECURITY_POLICY_ASSIGNED` or `SECURITY_POLICY_UNASSIGNED`, with ids, the
+revision's digest and the scope; never the reason or the settings' text.
+
+## API
+
+| Route | Needs |
+|---|---|
+| `GET /security/policies` | `security:view` |
+| `GET /security/policies/catalog` | `security:view` — the settable controls and the templates |
+| `GET /security/policies/compliance` | `security:view` — `customerId`, `siteId`, `policyId` |
+| `GET /security/policies/devices/:endpointId/effective` | `security:view` |
+| `GET /security/policies/:id` | `security:view` |
+| `GET /security/policies/:id/revisions/:number/export` | `security:view` |
+| `POST /security/policies` | `security:configure` — `{ name, customerId?, document, reason }` |
+| `POST /security/policies/:id/revisions` | `security:configure` — `{ document, reason }` |
+| `POST /security/policies/:id/assignments` | `security:configure` — `{ scope, customerId?, siteId?, groupId?, endpointId?, value?, exclude? }` |
+| `POST /security/policies/assignments/:assignmentId/remove` | `security:configure` |
+
+A revision document is exactly `{ "schema": 1, "settings": [{ "control": "<id>", "value": "required" | "not_required" }] }`.
+Anything else — another field, an unknown control, an observation, a repeated control — is refused with
+`BAD_REVISION`, never repaired.
+
+## Not in 0.127
+
+- **Enforcement** (`sec.enforcement`): changing a device's settings from a policy.
+- **Management authority** (`sec.policy-authority`): saying, per control, that Group Policy or Intune owns
+  it and Rem0te only audits.
+- **Drift** (`sec.policy-drift`): alerting when a compliant device stops being compliant.
+- **Scheduled start and expiry** of an assignment (`sec.policy-schedule`).
+
+No policy has judged a real fleet yet.

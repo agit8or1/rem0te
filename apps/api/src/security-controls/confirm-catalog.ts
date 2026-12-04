@@ -249,6 +249,9 @@ export const CONFIRM_CATALOG = [
   { key: 'security.feeds', group: 'Security & access', label: 'Vulnerability feeds', default: 'off',
     prompt: 'switch on a vulnerability feed',
     description: 'Switching on the CISA KEV or FIRST EPSS feed (0.125), which makes this server fetch it every day (EPSS is sent the CVE ids your computers reported). Switching a feed off never asks.' },
+  { key: 'security.policy', group: 'Security & access', label: 'Security policies', default: 'off',
+    prompt: 'change a security policy',
+    description: 'Creating a security policy, saving a new revision of one, or assigning or excluding one (0.127), which changes what devices are judged against. Policies are audit only: nothing changes on a device. Removing an assignment never asks.' },
 ] as const satisfies readonly ConfirmFunction[];
 
 export type ConfirmKey = (typeof CONFIRM_CATALOG)[number]['key'];

@@ -58,7 +58,7 @@ group's, then the customer's; within one scope, the one that lasts longest.
 Reading exceptions needs **See the Security & Compliance Center** (`security:view`), and shows only the devices you can
 already see. A group or customer-wide exception is listed only to someone who can see the whole customer.
 
-Granting and ending need **Accept security risks** (`security:configure`):
+Granting and ending need **Accept security risks and set security policies** (`security:configure`):
 
 - A **Business Owner** and a **Platform Admin** hold it. It implies nothing else.
 - It is in no default, legacy role or technician preset. A Business Owner can turn it on for a Business User under

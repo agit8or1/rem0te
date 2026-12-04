@@ -491,6 +491,11 @@ enum ActivityAction {
   SECURITY_EXCEPTION_ENDED
   // 0.125 vulnerability feeds (§118): a Platform Admin switched a feed on or off.
   VULN_FEED_CHANGED
+  // 0.127 security policies in audit mode (§120): created, revised, assigned, unassigned.
+  SECURITY_POLICY_CREATED
+  SECURITY_POLICY_REVISED
+  SECURITY_POLICY_ASSIGNED
+  SECURITY_POLICY_UNASSIGNED
 }
 
 // ─── Tenant ───────────────────────────────────────────────────────────────────
@@ -820,6 +825,9 @@ model Customer {
   // 0.117 (§111): blackout windows set for this customer.
   patchBlackouts        PatchBlackout[]
   securityExceptions    SecurityException[]
+  // 0.127 (§120): this customer's security policies, and assignments in it (of its own or a global policy).
+  securityPolicies           SecurityPolicy[]
+  securityPolicyAssignments  SecurityPolicyAssignment[]
   scripts              Script[]
   softwareEntries      SoftwareCatalogEntry[]
   softwareDeployments  SoftwareDeployment[]
@@ -5978,6 +5986,65 @@ model SecurityException {
 
   @@index([customerId, controlId])
   @@index([endedAt, expiresAt])
+}
+
+// Security policies in audit mode (0.127, sec.policy-engine, §120; migration
+// 0118; docs/security-policies.md). A named set of control settings for one
+// business (or, customerId null, a Platform Admin's for every business);
+// every save is a new immutable revision; assignments say where it applies.
+// mode is CHECKed to 'audit' only: nothing is ever sent to a device. Written
+// only by SecurityPoliciesService; the triggers refuse an edit of a policy or
+// a revision, any change of an assignment but ending it, and every delete
+// except with the customer.
+model SecurityPolicy {
+  id          String                     @id
+  tenantId    String?
+  customerId  String?
+  customer    Customer?                  @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  name        String
+  mode        String                     @default("audit")
+  createdById String
+  createdAt   DateTime                   @default(now())
+  revisions   SecurityPolicyRevision[]
+  assignments SecurityPolicyAssignment[]
+
+  @@index([customerId])
+}
+
+model SecurityPolicyRevision {
+  id          String         @id
+  policyId    String
+  policy      SecurityPolicy @relation(fields: [policyId], references: [id], onDelete: Cascade)
+  number      Int
+  document    Json
+  digest      String
+  reason      String
+  createdById String
+  createdAt   DateTime       @default(now())
+
+  @@unique([policyId, number])
+}
+
+model SecurityPolicyAssignment {
+  id          String         @id
+  policyId    String
+  policy      SecurityPolicy @relation(fields: [policyId], references: [id], onDelete: Cascade)
+  tenantId    String?
+  customerId  String?
+  customer    Customer?      @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  scopeKind   String
+  siteId      String?
+  groupId     String?
+  endpointId  String?
+  value       String?
+  exclude     Boolean        @default(false)
+  createdById String
+  createdAt   DateTime       @default(now())
+  endedAt     DateTime?
+  endedById   String?
+
+  @@index([policyId])
+  @@index([customerId, endedAt])
 }
 
 // ─── Vulnerability feeds (0.125, sec.vulnerabilities, §118) ───────────────────
