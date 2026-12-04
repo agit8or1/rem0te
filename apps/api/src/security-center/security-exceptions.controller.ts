@@ -1,0 +1,55 @@
+import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
+import type { Request } from 'express';
+import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
+import { CapabilitiesGuard } from '../common/guards/capabilities.guard';
+import { RequireCapability } from '../common/decorators/require-capability.decorator';
+import { Actor } from '../common/decorators/actor.decorator';
+import { RateLimit } from '../common/throttling';
+import type { ActorContext } from '../rbac/access-control.service';
+import { CAP } from '../rbac/capabilities';
+import { StepUpService } from '../auth/step-up.service';
+import { SecurityExceptionsService } from './security-exceptions.service';
+
+/**
+ * Security finding exceptions (0.124, sec.exceptions, §117;
+ * docs/security-exceptions.md). Listing needs security:view; granting and
+ * ending need security:configure. The service checks the capability again,
+ * then the business and the visibility rule. There is no edit or delete
+ * route: an exception is granted, and may be ended early, never changed.
+ * Granting may ask to confirm it is you (security.exception); ending never
+ * does.
+ */
+@Controller('security/exceptions')
+@UseGuards(JwtAuthGuard, CapabilitiesGuard)
+export class SecurityExceptionsController {
+  constructor(private readonly svc: SecurityExceptionsService, private readonly stepUp: StepUpService) {}
+
+  private freshMethod(req: Request): string | null {
+    const u = req.user as { sub?: string; iat?: number } | undefined;
+    return u?.sub ? this.stepUp.read(req, u.sub, u.iat)?.method ?? null : null;
+  }
+
+  /** The exceptions this person may read: active (default), ended, or all. */
+  @Get()
+  @RequireCapability(CAP.SECURITY_VIEW)
+  async list(@Actor() actor: ActorContext, @Query() q: Record<string, unknown>) {
+    return { success: true, data: await this.svc.list(actor, q) };
+  }
+
+  /** Grant one: a failing finding, a scope (endpoint, group or customer), a reason and an expiry in days (default 90, at most 365). */
+  @Post()
+  @RequireCapability(CAP.SECURITY_CONFIGURE)
+  @RateLimit(20)
+  async create(@Actor() actor: ActorContext, @Body() body: unknown, @Req() req: Request) {
+    return { success: true, data: await this.svc.create(actor, body, this.freshMethod(req)) };
+  }
+
+  /** End one early. Never asks to confirm it is you. */
+  @Post(':id/revoke')
+  @HttpCode(HttpStatus.OK)
+  @RequireCapability(CAP.SECURITY_CONFIGURE)
+  @RateLimit(20)
+  async revoke(@Actor() actor: ActorContext, @Param('id') id: string) {
+    return { success: true, data: await this.svc.revoke(actor, id) };
+  }
+}

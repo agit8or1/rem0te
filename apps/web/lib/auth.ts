@@ -44,6 +44,8 @@ export const CAP = {
   BACKUPS_VIEW: 'backups:view',
   // 0.123: the Security & Compliance Center pages (off for a Business User by default).
   SECURITY_VIEW: 'security:view',
+  // 0.124: accept the risk of a failing security control (off for a Business User by default).
+  SECURITY_CONFIGURE: 'security:configure',
   // 0.77: platform-only (a Platform Admin holds it; no business can grant it).
   COMPUTERS_TERMINAL: 'computers:terminal',
   // 0.78: send a file to / fetch one from a Windows computer (platform-only).

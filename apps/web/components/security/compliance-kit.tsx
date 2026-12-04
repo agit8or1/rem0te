@@ -32,6 +32,7 @@ export function LevelSummary({ posture, health, testId }: { posture: Rollup; hea
               <th scope="col" className="px-3 py-2 font-medium whitespace-nowrap">With a score</th>
               <th scope="col" className="px-3 py-2 font-medium whitespace-nowrap">Not enough evidence</th>
               <th scope="col" className="px-3 py-2 font-medium whitespace-nowrap">No recent snapshot</th>
+              <th scope="col" className="px-3 py-2 font-medium whitespace-nowrap">Excepted controls</th>
               <th scope="col" className="px-3 py-2 font-medium whitespace-nowrap">Oldest snapshot</th>
             </tr>
           </thead>
@@ -50,6 +51,7 @@ export function LevelSummary({ posture, health, testId }: { posture: Rollup; hea
                 <td className="px-3 py-2 tabular-nums">{r.scored} of {r.devices}</td>
                 <td className="px-3 py-2 tabular-nums">{r.notEnoughEvidence}</td>
                 <td className="px-3 py-2 tabular-nums">{r.noSnapshot}</td>
+                <td className="px-3 py-2 tabular-nums" data-testid={`${testId}-${id}-excepted`}>{id === 'posture' ? r.excepted : '—'}</td>
                 <td className="px-3 py-2 whitespace-nowrap">{r.oldestAt ? ago(r.oldestAt) : 'none'}</td>
               </tr>
             ))}
@@ -59,6 +61,7 @@ export function LevelSummary({ posture, health, testId }: { posture: Rollup; hea
       <ul className="space-y-1 text-xs text-muted-foreground">
         <li><span className="font-medium text-foreground">Security posture:</span> {posture.reason} {posture.confidenceReason}{posture.notApplicable ? ` ${posture.notApplicable} device${posture.notApplicable === 1 ? '' : 's'} not assessed (security controls are checked on Windows only).` : ''}</li>
         <li><span className="font-medium text-foreground">Device health:</span> {health.reason} {health.confidenceReason}</li>
+        {posture.excepted > 0 && <li>{posture.excepted} security control{posture.excepted === 1 ? '' : 's'} on these devices {posture.excepted === 1 ? 'is' : 'are'} excepted: counted apart, neither passed nor failed, and each still shows its real status.</li>}
       </ul>
     </div>
   );

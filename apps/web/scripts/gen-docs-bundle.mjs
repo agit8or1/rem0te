@@ -91,6 +91,7 @@ const ORDER = [
   ['security-findings.md', 'Security findings', 'Security and incidents', 'Daily read-only security checks on every Windows computer, judged into pass, fail, unknown or not applicable per control, with freshness, coverage and history.'],
   ['security-scores.md', 'Security and health scores', 'Security and incidents', 'Two independent 0–100 scores per device, posture and health, with coverage, freshness and confidence; no number below 50% coverage, and a daily history.'],
   ['security-center.md', 'Security & Compliance Center', 'Security and incidents', 'Security and health scores rolled up by customer and site, every finding across devices, and audited JSON and CSV exports; a device without a number never moves a mean.'],
+  ['security-exceptions.md', 'Security exceptions', 'Security and incidents', 'Accepting the risk of a failing security control until a date; never on a critical control, never counted as passing, and ended by expiry or changed evidence.'],
   ['incident-recovery.md', 'Incident recovery', 'Security and incidents', 'What to do, in order, when you suspect a compromise.'],
   ['update-signing.md', 'Update signing', 'Security and incidents', 'The offline-signed update chain and what a compromised portal cannot do.'],
   ['SECURITY-AUDIT.md', 'Security', 'Security and incidents', 'Security review findings and how each was addressed.'],

@@ -8,6 +8,8 @@ import { isWindows } from '../diagnostics-catalog/snapshot-schedule';
 import { csvCell, EXPORT_MAX_ROWS } from '../endpoints/endpoint-list.service';
 import { CATEGORIES, CONTROLS, SEVERITIES, controlById, effectiveStatus, isStale } from './controls';
 import { SCORES_VERSION, utcDay, type Confidence } from './scores';
+import { notExceptableWhy } from './exceptions';
+import { SecurityExceptionsService, type HeldException } from './security-exceptions.service';
 import {
   DEVICE_STATE_LABEL, LATEST_WITHIN_DAYS, ROLLUPS_VERSION, TREND_DAYS, deviceState, rollup, trend,
   type DailyScore, type DayAggregate, type DeviceScoreFacts, type Rollup,
@@ -19,8 +21,15 @@ const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 export const ROLLUP_MAX_DEVICES = 20_000;
 export const PAGE_SIZE = 50;
 export const PAGE_SIZE_MAX = 100;
-/** The findings list's status filter: the four stored statuses read fresh, and stale (any status past its freshness limit). */
-export const FINDING_FILTERS = ['fail', 'pass', 'unknown', 'not_applicable', 'stale'] as const;
+/**
+ * The findings list's status filter: the four stored statuses read fresh,
+ * stale (any status past its freshness limit), and excepted (0.124: a
+ * current failure an exception holds on; it is still counted under fail,
+ * its real status, and never under pass).
+ */
+export const FINDING_FILTERS = ['fail', 'pass', 'unknown', 'not_applicable', 'stale', 'excepted'] as const;
+/** Current failures read to decide which are excepted, at most. */
+export const EXCEPTED_SCAN_MAX = 50_000;
 export type FindingFilter = (typeof FINDING_FILTERS)[number];
 export const EXPORT_FORMATS = ['csv', 'json'] as const;
 export type ExportFormat = (typeof EXPORT_FORMATS)[number];
@@ -29,7 +38,7 @@ export type SecurityReport = (typeof SECURITY_REPORTS)[number];
 
 /** Said on the page and in every export: what a finding is, and what it is not. */
 export const STATEMENT =
-  'Findings are Rem0te\'s judgement of the evidence each device reported, read only. Where a control is mapped to a framework it is aligned with that framework\'s guidance; this is not a certification or an audit opinion. Stale findings are marked stale and never counted as passing.';
+  'Findings are Rem0te\'s judgement of the evidence each device reported, read only. Where a control is mapped to a framework it is aligned with that framework\'s guidance; this is not a certification or an audit opinion. Stale findings are marked stale and never counted as passing. An excepted finding keeps its real status and is never counted as passing.';
 
 type Query = Record<string, unknown>;
 type Ref = { id: string; name: string };
@@ -101,7 +110,7 @@ interface ScopeOut {
 }
 
 type ScoreRow = {
-  endpointId: string; day: Date; postureScore: number | null; postureCoverage: number | null; postureConfidence: string;
+  endpointId: string; day: Date; postureScore: number | null; postureCoverage: number | null; postureConfidence: string; postureExcepted: number;
   healthScore: number | null; healthCoverage: number | null; healthConfidence: string; computedAt: Date;
 };
 
@@ -124,6 +133,7 @@ export class SecurityComplianceService {
     private readonly prisma: PrismaService,
     private readonly acl: AccessControlService,
     private readonly audit: AuditService,
+    private readonly exceptions: SecurityExceptionsService,
   ) {}
 
   // ── Who may read what ─────────────────────────────────────────────────────
@@ -171,7 +181,7 @@ export class SecurityComplianceService {
     const rows = await this.prisma.endpointScoreDaily.findMany({
       where: { endpoint: where, day: { gte: new Date(today - (LATEST_WITHIN_DAYS - 1) * DAY) } },
       orderBy: { day: 'desc' },
-      select: { endpointId: true, day: true, postureScore: true, postureCoverage: true, postureConfidence: true, healthScore: true, healthCoverage: true, healthConfidence: true, computedAt: true },
+      select: { endpointId: true, day: true, postureScore: true, postureCoverage: true, postureConfidence: true, postureExcepted: true, healthScore: true, healthCoverage: true, healthConfidence: true, computedAt: true },
     });
     const latest = new Map<string, ScoreRow>();
     for (const r of rows) if (!latest.has(r.endpointId)) latest.set(r.endpointId, r);
@@ -179,10 +189,10 @@ export class SecurityComplianceService {
   }
 
   private factsOf(platform: string | null, r: ScoreRow | null): { posture: DeviceScoreFacts; health: DeviceScoreFacts; row: ScoreRow | null } {
-    const at = (s: number | null, c: number | null, conf: string): DailyScore | null => (r
-      ? { day: r.day.getTime(), score: s, coverage: c, confidence: conf as Confidence, computedAt: r.computedAt.getTime() } : null);
+    const at = (s: number | null, c: number | null, conf: string, excepted?: number): DailyScore | null => (r
+      ? { day: r.day.getTime(), score: s, coverage: c, confidence: conf as Confidence, computedAt: r.computedAt.getTime(), ...(excepted === undefined ? {} : { excepted }) } : null);
     return {
-      posture: { applicable: isWindows(platform), latest: at(r?.postureScore ?? null, r?.postureCoverage ?? null, r?.postureConfidence ?? 'low') },
+      posture: { applicable: isWindows(platform), latest: at(r?.postureScore ?? null, r?.postureCoverage ?? null, r?.postureConfidence ?? 'low', r?.postureExcepted ?? 0) },
       health: { applicable: true, latest: at(r?.healthScore ?? null, r?.healthCoverage ?? null, r?.healthConfidence ?? 'low') },
       row: r,
     };
@@ -283,7 +293,7 @@ export class SecurityComplianceService {
     const one = (x: DeviceScoreFacts) => {
       const state = deviceState(x, today);
       const l = state === 'no_snapshot' || state === 'not_applicable' ? null : x.latest;
-      return { state, stateLabel: DEVICE_STATE_LABEL[state], score: state === 'scored' ? l!.score : null, coverage: l?.coverage ?? null, confidence: l?.confidence ?? null };
+      return { state, stateLabel: DEVICE_STATE_LABEL[state], score: state === 'scored' ? l!.score : null, coverage: l?.coverage ?? null, confidence: l?.confidence ?? null, excepted: l?.excepted ?? 0 };
     };
     return {
       device: { id: d.id, name: deviceName(d) }, customer: d.customer, site: d.site, platform: d.platform,
@@ -301,7 +311,7 @@ export class SecurityComplianceService {
     const rows = await this.prisma.endpointScoreDaily.findMany({
       where: { endpointId: { in: devices.map((d) => d.id) }, day: { gte: new Date(today - (LATEST_WITHIN_DAYS - 1) * DAY) } },
       orderBy: { day: 'desc' },
-      select: { endpointId: true, day: true, postureScore: true, postureCoverage: true, postureConfidence: true, healthScore: true, healthCoverage: true, healthConfidence: true, computedAt: true },
+      select: { endpointId: true, day: true, postureScore: true, postureCoverage: true, postureConfidence: true, postureExcepted: true, healthScore: true, healthCoverage: true, healthConfidence: true, computedAt: true },
     });
     const latest = new Map<string, ScoreRow>();
     for (const r of rows) if (!latest.has(r.endpointId)) latest.set(r.endpointId, r);
@@ -328,23 +338,43 @@ export class SecurityComplianceService {
     return { OR: [...byLimit.entries()].map(([ms, ids]) => ({ controlId: { in: ids }, checkedAt: { gte: new Date(now - ms) } })) };
   }
 
-  private statusWhere(status: FindingFilter | null, now: number): Prisma.EndpointSecurityFindingWhereInput {
+  private statusWhere(status: FindingFilter | null, now: number, excepted: ReadonlyMap<string, HeldException>): Prisma.EndpointSecurityFindingWhereInput {
     if (status === null) return {};
+    // Excepted: the current failures an exception holds on, as exceptions.ts decided them for this read.
+    if (status === 'excepted') return { id: { in: [...excepted.keys()] } };
     // Stale is any stored status past its limit: it never reads as passing (or as anything it said).
     if (status === 'stale') return { NOT: this.freshWhere(now) };
     return { AND: [{ status }, this.freshWhere(now)] };
   }
 
-  private findingsWhere(s: ScopeOut, q: FindingsQuery, now: number, withStatus = true): Prisma.EndpointSecurityFindingWhereInput {
+  private findingsWhere(s: ScopeOut, q: FindingsQuery, now: number, excepted: ReadonlyMap<string, HeldException>, withStatus = true): Prisma.EndpointSecurityFindingWhereInput {
     return {
       AND: [
         { endpoint: s.where },
         ...(q.severity ? [{ severity: q.severity }] : []),
         ...(q.category ? [{ category: q.category }] : []),
         ...(q.controlId ? [{ controlId: q.controlId }] : []),
-        ...(withStatus ? [this.statusWhere(q.status, now)] : []),
+        ...(withStatus ? [this.statusWhere(q.status, now, excepted)] : []),
       ],
     };
+  }
+
+  /**
+   * The current failures in this view that an exception holds on (0.124),
+   * decided by exceptions.ts through SecurityExceptionsService.holdingFor:
+   * first narrowed in the database to failures whose control and
+   * fingerprint an open exception names, then decided one by one (scope,
+   * group membership, expiry).
+   */
+  private async excepted(s: ScopeOut, q: FindingsQuery, now: number): Promise<Map<string, HeldException>> {
+    const pairs = await this.exceptions.openPairs(s.auditCustomerId ? [s.auditCustomerId] : null, now);
+    if (!pairs.length) return new Map();
+    const rows = await this.prisma.endpointSecurityFinding.findMany({
+      where: { AND: [this.findingsWhere(s, q, now, new Map(), false), { status: 'fail' }, this.freshWhere(now), { OR: pairs }] },
+      select: { id: true, endpointId: true, customerId: true, controlId: true, status: true, fingerprint: true },
+      take: EXCEPTED_SCAN_MAX,
+    });
+    return this.exceptions.holdingFor(rows, now);
   }
 
   private findingSelect = {
@@ -352,7 +382,7 @@ export class SecurityComplianceService {
     endpoint: { select: { id: true, name: true, hostname: true, platform: true, customer: { select: { id: true, name: true } }, site: { select: { id: true, name: true } } } },
   } satisfies Prisma.EndpointSecurityFindingSelect;
 
-  private findingView(r: Prisma.EndpointSecurityFindingGetPayload<{ select: SecurityComplianceService['findingSelect'] }>, now: number) {
+  private findingView(r: Prisma.EndpointSecurityFindingGetPayload<{ select: SecurityComplianceService['findingSelect'] }>, now: number, excepted: ReadonlyMap<string, HeldException>, configurable?: ReadonlySet<string>, widenable?: ReadonlySet<string>) {
     const c = controlById(r.controlId);
     const stale = c ? isStale(c, r.checkedAt, now) : true;
     return {
@@ -368,6 +398,11 @@ export class SecurityComplianceService {
       stale,
       evidence: r.evidence,
       managedBy: r.managedBy,
+      // 0.124: the exception that holds (its real status is kept above), whether one could be granted, and by this person.
+      exception: excepted.get(r.id) ?? null,
+      exceptable: notExceptableWhy(r.controlId) === null,
+      canExcept: !!configurable?.has(r.endpoint.id) && notExceptableWhy(r.controlId) === null,
+      canWiden: !!configurable?.has(r.endpoint.id) && !!r.endpoint.customer && !!widenable?.has(r.endpoint.customer.id),
       checkedAt: r.checkedAt.toISOString(),
       statusSince: r.statusSince.toISOString(),
       device: { id: r.endpoint.id, name: deviceName(r.endpoint) },
@@ -380,21 +415,25 @@ export class SecurityComplianceService {
   async findings(actor: ActorContext, q: FindingsQuery) {
     const s = await this.scope(actor, q);
     const now = Date.now();
-    const where = this.findingsWhere(s, q, now);
-    const base = this.findingsWhere(s, q, now, false);
+    const excepted = await this.excepted(s, q, now);
+    const where = this.findingsWhere(s, q, now, excepted);
+    const base = this.findingsWhere(s, q, now, excepted, false);
     const [total, rows, ...counts] = await Promise.all([
       this.prisma.endpointSecurityFinding.count({ where }),
       this.prisma.endpointSecurityFinding.findMany({
         where, select: this.findingSelect, skip: (q.page - 1) * q.pageSize, take: q.pageSize,
         orderBy: [{ status: 'asc' }, { severity: 'asc' }, { controlId: 'asc' }, { endpointId: 'asc' }],
       }),
-      ...FINDING_FILTERS.map((f) => this.prisma.endpointSecurityFinding.count({ where: { AND: [base, this.statusWhere(f, now)] } })),
+      ...FINDING_FILTERS.map((f) => this.prisma.endpointSecurityFinding.count({ where: { AND: [base, this.statusWhere(f, now, excepted)] } })),
     ]);
+    const configurable = await this.exceptions.configurable(actor, rows.map((r) => r.endpoint.id));
+    const widenable = new Set(rows.map((r) => r.endpoint.customer?.id).filter((c): c is string => !!c && this.exceptions.mayWiden(actor, c)));
     return {
       level: s.level, customer: s.customer, site: s.site,
       page: q.page, pageSize: q.pageSize, total,
       counts: Object.fromEntries(FINDING_FILTERS.map((f, i) => [f, counts[i]])) as Record<FindingFilter, number>,
-      findings: rows.map((r) => this.findingView(r, now)),
+      canConfigure: configurable.size > 0,
+      findings: rows.map((r) => this.findingView(r, now, excepted, configurable, widenable)),
       facets: {
         controls: CONTROLS.map((c) => ({ id: c.id, title: c.title, category: c.category })),
         severities: SEVERITIES, categories: CATEGORIES, statuses: FINDING_FILTERS,
@@ -419,27 +458,28 @@ export class SecurityComplianceService {
     let lines: unknown[][];
     let records: unknown[];
     if (report === 'security-findings') {
-      const where = this.findingsWhere(s, q, now);
+      const excepted = await this.excepted(s, q, now);
+      const where = this.findingsWhere(s, q, now, excepted);
       const n = await this.prisma.endpointSecurityFinding.count({ where });
       if (n > EXPORT_MAX_ROWS) throw this.tooLarge();
       const rows = (await this.prisma.endpointSecurityFinding.findMany({
         where, select: this.findingSelect, orderBy: [{ status: 'asc' }, { severity: 'asc' }, { controlId: 'asc' }, { endpointId: 'asc' }],
-      })).map((r) => this.findingView(r, now));
+      })).map((r) => this.findingView(r, now, excepted));
       records = rows;
-      header = ['Customer', 'Site', 'Device', 'Control', 'Control id', 'Category', 'Severity', 'Critical control', 'Status', 'Stored status', 'Stale', 'Evidence', 'Checked (UTC)', 'Status since (UTC)', 'Set by'];
+      header = ['Customer', 'Site', 'Device', 'Control', 'Control id', 'Category', 'Severity', 'Critical control', 'Status', 'Stored status', 'Stale', 'Excepted until (UTC)', 'Evidence', 'Checked (UTC)', 'Status since (UTC)', 'Set by'];
       lines = rows.map((r) => [
         r.customer?.name ?? '', r.site?.name ?? '', r.device.name, r.title, r.controlId, r.category, r.severity, r.critical ? 'yes' : 'no',
-        r.status, r.stored, r.stale ? 'yes' : 'no', r.evidence, r.checkedAt, r.statusSince, r.managedBy ?? '',
+        r.status, r.stored, r.stale ? 'yes' : 'no', r.exception?.expiresAt ?? '', r.evidence, r.checkedAt, r.statusSince, r.managedBy ?? '',
       ]);
     } else {
       const n = await this.prisma.endpoint.count({ where: s.where });
       if (n > EXPORT_MAX_ROWS) throw this.tooLarge();
       const rows = await this.devicePage(s, 0, n, utcDay(now));
       records = rows;
-      header = ['Customer', 'Site', 'Device', 'Platform', 'Security posture', 'Posture state', 'Posture coverage', 'Posture confidence', 'Device health', 'Health state', 'Health coverage', 'Health confidence', 'Snapshot day (UTC)', 'Computed (UTC)'];
+      header = ['Customer', 'Site', 'Device', 'Platform', 'Security posture', 'Posture state', 'Posture coverage', 'Posture confidence', 'Excepted controls', 'Device health', 'Health state', 'Health coverage', 'Health confidence', 'Snapshot day (UTC)', 'Computed (UTC)'];
       lines = rows.map((r) => [
         r.customer?.name ?? '', r.site?.name ?? '', r.device.name, r.platform ?? '',
-        r.posture.score ?? '', r.posture.stateLabel, r.posture.coverage ?? '', r.posture.confidence ?? '',
+        r.posture.score ?? '', r.posture.stateLabel, r.posture.coverage ?? '', r.posture.confidence ?? '', r.posture.excepted,
         r.health.score ?? '', r.health.stateLabel, r.health.coverage ?? '', r.health.confidence ?? '',
         r.snapshotDay ?? '', r.computedAt ?? '',
       ]);

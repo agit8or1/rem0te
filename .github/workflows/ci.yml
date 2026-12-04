@@ -437,6 +437,14 @@ jobs:
       - name: Security roll-up tests
         run: node apps/api/scripts/unit-security-rollups.mjs
 
+      # Security finding exceptions (0.124, §117): every critical control is
+      # never exceptable, an exception holds only open, unexpired, in scope
+      # and on the evidence it was granted against, precedence, what the
+      # sweep ends, reasons and expiries, excepted never counted as passing,
+      # the module's purity and migration 0115's lists.
+      - name: Security exception tests
+        run: node apps/api/scripts/unit-security-exceptions.mjs
+
       # System inventory snapshots (0.33): the process / service / adapter
       # sanitisers, row and byte bounds, and the build-time guard on the
       # heartbeat's snapshot block (each refusal proven by mutation) — and,

@@ -4594,6 +4594,75 @@ async function securityComplianceUi(page, f, vp, label) {
 }
 
 /**
+ * 0.124 (sec.exceptions): on the device's Security tab, Accept risk… is drawn
+ * for an exceptable failing control and never for a critical one; the dialog
+ * asks for a reason and an expiry, then to confirm it is you; the finding
+ * keeps its Fail status beside "Excepted until …"; the exceptions page lists
+ * it, and End early asks first (useConfirm), never for a fresh sign-in.
+ */
+async function securityExceptionsUi(page, f, vp, label) {
+  const SMB = 'win.smb1.client_disabled';
+  const at = new Date(Date.now() - 3_600_000);
+  await prisma.endpointSecurityFinding.upsert({
+    where: { endpointId_controlId: { endpointId: f.main.id, controlId: SMB } },
+    create: { endpointId: f.main.id, tenantId: f.main.tenantId, customerId: f.main.customerId, controlId: SMB, category: 'network', severity: 'high', status: 'fail', evidence: 'UI fixture: SMB 1.0 client enabled', basis: { fixture: true }, fingerprint: 'e'.repeat(64), method: 'palette_v1', checkedAt: at, statusSince: at },
+    update: { status: 'fail', checkedAt: at, fingerprint: 'e'.repeat(64) },
+  });
+  await prisma.securityException.updateMany({ where: { endpointId: f.main.id, endedAt: null }, data: { endedAt: new Date(), endReason: 'expired' } }).catch(() => {});
+  await go(page, `/endpoints/${f.main.id}?tab=security`);
+  const accept = page.locator(`[data-testid="accept-risk-${SMB}"]`);
+  await accept.waitFor({ timeout: 20_000 }).catch(() => {});
+  check(await accept.isVisible().catch(() => false), `${label}: an exceptable failing control offers Accept risk…`);
+  check(await page.locator('[data-testid="accept-risk-win.bitlocker.os_volume"]').count() === 0, `${label}: a critical control (BitLocker) never offers it`);
+  await accept.click().catch(() => {});
+  const dlg = page.locator('[data-testid="accept-risk-dialog"]');
+  await dlg.waitFor({ timeout: 10_000 }).catch(() => {});
+  check(await dlg.isVisible().catch(() => false) && /keeps its status \(Fail\)/.test(await dlg.innerText().catch(() => '')), `${label}: the dialog says the finding keeps its status`);
+  check(await dlg.locator('[data-testid="accept-risk-confirm"]').isDisabled().catch(() => false), `${label}: Accept risk is disabled until there is a reason`);
+  check(await dlg.locator('[data-testid="accept-risk-expiry"]').inputValue().catch(() => '') === '90', `${label}: the expiry defaults to 90 days`);
+  await cleanCheck(page, `${label} accept risk dialog`);
+  await dlg.locator('[data-testid="accept-risk-reason"]').fill(`UI fixture ${vp}: legacy printer`);
+  await forgetStepUp(page);
+  await dlg.locator('[data-testid="accept-risk-confirm"]').click().catch(() => {});
+  await confirmStepUp(page, label, 'accepting a risk');
+  await dlg.waitFor({ state: 'hidden', timeout: 15_000 }).catch(() => {});
+  const badge = page.locator('[data-testid="finding-excepted"]');
+  await badge.first().waitFor({ timeout: 15_000 }).catch(() => {});
+  check(/^Excepted until \d{1,2} [A-Z][a-z]{2} \d{4}$/.test(await badge.first().innerText().catch(() => '')), `${label}: the finding shows Excepted until <date>`, await badge.first().innerText().catch(() => ''));
+  const row = await prisma.securityException.findFirst({ where: { endpointId: f.main.id, controlId: SMB, endedAt: null } });
+  check(!!row && Math.abs(row.expiresAt.getTime() - Date.now() - 90 * 86_400_000) < 300_000, `${label}: one exception was written, for 90 days`);
+  // The first POST is answered 403 STEP_UP_REQUIRED on purpose (the step-up flow).
+  await cleanCheck(page, `${label} accept risk`, stepUp403);
+
+  await go(page, '/security/compliance/exceptions');
+  const rows = page.locator('[data-testid="security-exception-row"]');
+  await rows.first().waitFor({ timeout: 20_000 }).catch(() => {});
+  check(await page.locator(`[data-testid="security-exception-row"][data-id="${row?.id}"]`).count() === 1, `${label}: the exceptions page lists it`);
+  if (vp === 'phone') await noSideScroll(page, `${label} security exceptions`);
+  await cleanCheck(page, `${label} security exceptions`);
+  const writes = [];
+  const onReq = (r) => { if (r.method() !== 'GET' && /\/api\/v1\/security\//.test(r.url())) writes.push(`${r.method()} ${new URL(r.url()).pathname}`); };
+  page.on('request', onReq);
+  await forgetStepUp(page);
+  const mine = page.locator(`[data-testid="security-exception-row"][data-id="${row?.id}"]`).locator('xpath=ancestor::tr').locator('[data-testid="security-exception-revoke"]');
+  await mine.click().catch(() => {});
+  const ask = page.getByRole('alertdialog').or(page.getByRole('dialog')).first();
+  await ask.waitFor({ timeout: 10_000 }).catch(() => {});
+  check(/End the exception/.test(await ask.innerText().catch(() => '')), `${label}: End early asks first`);
+  await ask.getByRole('button', { name: 'Cancel' }).click().catch(() => {});
+  await sleep(300);
+  check(writes.length === 0, `${label}: cancelling ends nothing`, writes.join(', '));
+  await mine.click().catch(() => {});
+  await ask.waitFor({ timeout: 10_000 }).catch(() => {});
+  await ask.getByRole('button', { name: 'End it' }).click().catch(() => {});
+  await sleep(1500);
+  page.off('request', onReq);
+  check(!(await stepUpDialog(page).isVisible().catch(() => false)), `${label}: ending never asks to confirm it is you`);
+  const ended = row ? await prisma.securityException.findUnique({ where: { id: row.id } }) : null;
+  check(ended?.endReason === 'revoked' && writes.length === 1 && writes[0] === `POST /api/v1/security/exceptions/${row?.id}/revoke`, `${label}: confirming ends it with one request`, writes.join(', '));
+}
+
+/**
  * 0.109 (UX P1-14): the Templates page draws the directive's seventeen areas
  * and five starting presets and writes nothing; on Monitoring policies a
  * profile is previewed (a read), added only after the confirmation and only
@@ -4747,6 +4816,7 @@ async function coverage035(page, f, vp, label) {
   await onboardingUi(page, f, vp, label);
   await securityCentreUi(page, vp, label);
   await securityComplianceUi(page, f, vp, label);
+  await securityExceptionsUi(page, f, vp, label);
   await templatesUi(page, f, vp, label);
   await designShowcaseUi(page, f, vp, label);
   await emailSettings(page, f, vp, label);

@@ -1486,6 +1486,15 @@ export const blackoutsApi = {
   end: (id: string) => api.post(`/patching/blackouts/${encodeURIComponent(id)}/end`),
 };
 
+// 0.124 (§117): security finding exceptions. Listing needs security:view;
+// granting and ending need security:configure. Granting may ask to confirm it
+// is you (security.exception); ending never does.
+export const securityExceptionsApi = {
+  list: (params: Record<string, string | number>) => api.get('/security/exceptions', { params }),
+  create: (body: { findingId: string; scope: 'endpoint' | 'group' | 'customer'; groupId?: string; reason: string; expiresInDays: number }) => api.post('/security/exceptions', body),
+  revoke: (id: string) => api.post(`/security/exceptions/${encodeURIComponent(id)}/revoke`),
+};
+
 export const restartWindowsApi = {
   business: (businessId: string) => api.get(`/restart-windows/businesses/${encodeURIComponent(businessId)}`),
   setBusiness: (businessId: string, body: RestartWindowBody) => api.put(`/restart-windows/businesses/${encodeURIComponent(businessId)}`, body),

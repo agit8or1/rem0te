@@ -415,7 +415,7 @@ export default function EndpointDetailPage() {
 
         {tabs.includes('security') && (
           <TabsContent value="security" className="mt-4">
-            {active === 'security' && <DeviceSecurityTab endpointId={id} />}
+            {active === 'security' && <DeviceSecurityTab endpointId={id} deviceName={endpoint?.hostname || endpoint?.name} groups={endpoint?.groups} />}
           </TabsContent>
         )}
 

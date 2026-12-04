@@ -3,8 +3,8 @@
 _Generated from the controllers by `scripts/gen-api-reference.mjs`. Do not edit by hand._
 
 Every route is prefixed with `/api/v1` unless its path is shown in full (the ticket-rmm-v1
-integration, under `/api/integration/v1`). There are **741** of them across
-**118** controllers.
+integration, under `/api/integration/v1`). There are **744** of them across
+**119** controllers.
 
 For request and response shapes, worked examples and error codes, see
 [PUBLIC-API.md](PUBLIC-API.md) — this page is the complete surface, that one is the guide.
@@ -1194,6 +1194,16 @@ Admins and Business Owners are not confined by it; see
 | `GET` | `/api/v1/security-controls/trust-changes` | signed in | — |
 | `POST` | `/api/v1/security-controls/trust-changes/:id/decision` | signed in | — |
 | `GET` | `/api/v1/security-controls/upgrade-preview` | signed in | — |
+
+## Security exceptions
+
+`apps/api/src/security-center/security-exceptions.controller.ts`
+
+| Method | Path | Access | Capability |
+|---|---|---|---|
+| `GET` | `/api/v1/security/exceptions` | signed in | `SECURITY_VIEW` |
+| `POST` | `/api/v1/security/exceptions` | signed in, throttled | `SECURITY_CONFIGURE` |
+| `POST` | `/api/v1/security/exceptions/:id/revoke` | signed in, throttled | `SECURITY_CONFIGURE` |
 
 ## Security findings
 

@@ -1586,11 +1586,25 @@
       "id": "sec.exceptions",
       "area": "security",
       "title": "Finding exceptions and risk acceptance with expiry",
-      "docs": "docs/security-center-design.md",
+      "docs": "docs/security-exceptions.md",
+      "implementation": "substantial",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Built in 0.124: SecurityException (migration 0115: one target per scope kind, reason 3-500, expiry at most 365 days, all-or-nothing ending, same-business and end-only triggers), security-center/exceptions.ts (pure: NEVER_EXCEPTABLE is every critical control, holds only open, unexpired, in scope and on the fingerprint it was granted from, precedence, what the sweep ends), the new security:configure capability (Business Owner and Platform Admin; no default, legacy role or preset), POST/GET /security/exceptions and POST /security/exceptions/:id/revoke (create: capability, scope, CONTROL_NOT_EXCEPTABLE, validation, assertFresh security.exception, logOrFail without the reason, insert; revoke never asks), the score treating an excepted control as neither pass nor fail (postureExcepted on the daily row, excepted counts in the roll-ups, the Center filter and exports), expiry and evidence_changed ended by the score sweep, Accept risk on the device Security tab and Security findings, and the Security exceptions page. Not built: reminders before an exception expires (sec.exception-reminders). Tested by unit-security-exceptions.mjs (CI), e2e-security-exceptions.mjs (run-e2e.sh) and e2e-ui.mjs. Never used on a real fleet, so readiness none.",
+      "tests": [
+        "apps/api/scripts/unit-security-exceptions.mjs",
+        "apps/api/scripts/e2e-security-exceptions.mjs"
+      ]
+    },
+    {
+      "id": "sec.exception-reminders",
+      "area": "security",
+      "title": "Reminders before a security exception expires",
+      "docs": "docs/security-exceptions.md",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Generalises host-security acceptance (§84 acceptance.ts) to device findings."
+      "note": "Found in 0.124: an exception ends silently when it expires (audited as SECURITY_EXCEPTION_ENDED, cause expired); nobody is told beforehand, so a risk someone meant to renew starts counting against the posture score again unannounced. Needs a notification to confirmed recipients, held by a notifications pause."
     },
     {
       "id": "sec.scores",
@@ -1693,7 +1707,7 @@
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found in 0.123: the Center has the findings list; the other four lists in design §3.12 wait for the data they would list."
+      "note": "Found in 0.123: the Center has the findings list; the other four lists in design §3.12 wait for the data they would list. From 0.124 exceptions have their own page (Security -> Security exceptions, sec.exceptions); the other three lists still wait."
     },
     {
       "id": "sec.vulnerabilities",
