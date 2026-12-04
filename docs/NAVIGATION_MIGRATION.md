@@ -89,6 +89,8 @@ menu or the palette, and the *Now* column must name the group it is in.
 | Security & Compliance (0.123) | New | `/security/compliance` | Security → Security & Compliance (with `security:view`) |
 | Security findings (0.123) | New | `/security/compliance/findings` | Security → Security findings (Advanced; a tab of Security & Compliance; with `security:view`) |
 | Security exceptions (0.124) | New | `/security/compliance/exceptions` | Security → Security exceptions (Advanced; linked from Security findings; with `security:view`) |
+| Vulnerabilities (0.125) | New | `/security/compliance/vulnerabilities` | Security → Vulnerabilities (Advanced; linked from Security & Compliance; with `security:view`) |
+| Vulnerability feeds (0.125) | New | `/settings/security/vulnerability-feeds` | Administration → Vulnerability feeds (Advanced; linked from Vulnerabilities; Platform Admin) |
 | Device health (0.106) | New | `/reports/endpoint-health` | Reports → Device health (Reports opens it) |
 | Templates and presets (0.109) | New | `/settings/templates` | Ctrl+K → Templates and presets; linked from Settings and Monitoring policies |
 | Integrations (0.113) | New | `/settings/integrations` | Administration → Integrations (a tab of Settings; Platform Admin) |

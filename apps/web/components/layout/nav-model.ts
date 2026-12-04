@@ -27,10 +27,10 @@
  */
 import type { LucideIcon } from 'lucide-react';
 import {
-  Activity, AppWindow, Archive, ArrowRightLeft, BadgeCheck, BarChart3, BellRing, BookMarked, Building2, CalendarClock, CalendarRange, ClipboardCheck, Cog,
+  Activity, AppWindow, Archive, ArrowRightLeft, BadgeCheck, Bug, BarChart3, BellRing, BookMarked, Building2, CalendarClock, CalendarRange, ClipboardCheck, Cog,
   Cpu, Fingerprint, FileCode2, FileText, Gauge, HardDriveDownload, Headset, Inbox, KeyRound, LayoutDashboard, LayoutGrid, ListChecks, Lock, Mail,
   SwatchBook, Monitor, MonitorCheck, MonitorPlay, MonitorX, Package, PackageCheck, Palette, PlayCircle, Plus, RefreshCw, ScrollText, Server, Settings, Shield,
-  HeartPulse, ShieldAlert, ShieldCheck, ShieldHalf, ShieldOff, ShieldQuestion, Siren, SlidersHorizontal, Smartphone, Sparkles, Ticket, TimerReset, UserCheck, UserCog, UserMinus, Users,
+  HeartPulse, ShieldAlert, ShieldCheck, ShieldHalf, ShieldOff, ShieldQuestion, ShieldX, Siren, SlidersHorizontal, Smartphone, Sparkles, Ticket, TimerReset, UserCheck, UserCog, UserMinus, Users,
   WifiOff, Workflow, Wrench, Zap, PenLine, Download, LayoutTemplate, Plug,
 } from 'lucide-react';
 import { CAP, type Capability } from '@/lib/auth';
@@ -175,6 +175,8 @@ export const NAV: NavSection[] = [
       { href: '/security/compliance/findings', label: 'Security findings', icon: ShieldQuestion, show: (c) => c.can(CAP.SECURITY_VIEW), tier: A, hub: 'security', keywords: 'findings controls bitlocker firewall defender stale export csv json' },
       // 0.124: accepted risks on failing controls (security:view to read; ending one needs security:configure).
       { href: '/security/compliance/exceptions', label: 'Security exceptions', icon: ShieldOff, show: (c) => c.can(CAP.SECURITY_VIEW), tier: A, hub: 'security', keywords: 'exceptions accepted risk waiver expiry revoke' },
+      // 0.125: CVEs Windows Update names on pending updates (security:view), ranked with KEV and EPSS when a feed is on.
+      { href: '/security/compliance/vulnerabilities', label: 'Vulnerabilities', icon: Bug, show: (c) => c.can(CAP.SECURITY_VIEW), tier: A, hub: 'security', keywords: 'vulnerabilities cve kev epss exposed exploited windows update' },
       { href: '/settings/security/containment', label: 'Containment', icon: ShieldAlert, show: (c) => c.isBusinessOwner || c.canManageTechnicians, tier: S, hub: 'security', keywords: 'pause incident stop' },
       { href: '/audit', label: 'Audit log', icon: ScrollText, show: (c) => c.can(CAP.AUDIT_VIEW), tier: S, hub: 'security', keywords: 'activity history events log' },
       // F-13: "Security" was three places; this one is the host.
@@ -202,6 +204,8 @@ export const NAV: NavSection[] = [
       { href: '/settings/email', label: 'Email', icon: Mail, show: (c) => c.isPlatformAdmin, tier: A, menu: false, hub: 'admin', keywords: 'smtp relay notifications' },
       { href: '/settings/warranty', label: 'Warranty', icon: BadgeCheck, show: (c) => c.isPlatformAdmin, tier: A, menu: false, hub: 'admin', keywords: 'integrations dell lenovo hp apple' },
       { href: '/settings/backups', label: 'Backup connections', icon: Archive, show: (c) => c.isPlatformAdmin, tier: A, menu: false, hub: 'admin', keywords: 'integrations st0r comet push' },
+      // 0.125: the CISA KEV and FIRST EPSS feeds, off until switched on here (D2).
+      { href: '/settings/security/vulnerability-feeds', label: 'Vulnerability feeds', icon: ShieldX, show: (c) => c.isPlatformAdmin, tier: A, hub: 'admin', keywords: 'integrations cve kev epss cisa first feeds' },
       { href: '/settings/mobile-devices', label: 'Mobile device setup', icon: Smartphone, show: (c) => c.isPlatformAdmin, tier: A, menu: false, hub: 'admin', keywords: 'mdm apple push google android' },
       { href: '/settings/api-keys', label: 'API keys', icon: BookMarked, show: (c) => c.isBusinessOwner, tier: A, hub: 'admin', keywords: 'integrations tokens' },
       { href: '/settings/branding', label: 'Branding', icon: Palette, show: (c) => c.isPlatformAdmin, tier: A, hub: 'admin', keywords: 'logo colour accent' },

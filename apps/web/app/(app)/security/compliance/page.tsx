@@ -102,7 +102,12 @@ export default function SecurityCompliancePage() {
       <PageHeader
         title="Security & Compliance"
         description="Security posture and device health, rolled up from each device's daily snapshot: by customer, by site and by device."
-        actions={<Button asChild variant="outline" size="sm" className="h-9"><Link href={findingsHref} data-testid="security-findings-link">Security findings</Link></Button>}
+        actions={(
+          <div className="flex flex-wrap gap-2">
+            <Button asChild variant="outline" size="sm" className="h-9"><Link href={findingsHref} data-testid="security-findings-link">Security findings</Link></Button>
+            <Button asChild variant="outline" size="sm" className="h-9"><Link href="/security/compliance/vulnerabilities" data-testid="vulnerabilities-link">Vulnerabilities</Link></Button>
+          </div>
+        )}
       />
       {!allowed ? (
         <Refused error={{ response: { status: 403, data: { message: 'The Security & Compliance Center needs the See the Security & Compliance Center permission.' } } }} />

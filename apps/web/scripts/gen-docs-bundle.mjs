@@ -92,6 +92,7 @@ const ORDER = [
   ['security-scores.md', 'Security and health scores', 'Security and incidents', 'Two independent 0–100 scores per device, posture and health, with coverage, freshness and confidence; no number below 50% coverage, and a daily history.'],
   ['security-center.md', 'Security & Compliance Center', 'Security and incidents', 'Security and health scores rolled up by customer and site, every finding across devices, and audited JSON and CSV exports; a device without a number never moves a mean.'],
   ['security-exceptions.md', 'Security exceptions', 'Security and incidents', 'Accepting the risk of a failing security control until a date; never on a critical control, never counted as passing, and ended by expiry or changed evidence.'],
+  ['vulnerabilities.md', 'Vulnerabilities', 'Security and incidents', 'The CVEs Windows Update names on pending updates, by device; Unknown is never "not exposed", and the KEV and EPSS feeds are off until switched on.'],
   ['incident-recovery.md', 'Incident recovery', 'Security and incidents', 'What to do, in order, when you suspect a compromise.'],
   ['update-signing.md', 'Update signing', 'Security and incidents', 'The offline-signed update chain and what a compromised portal cannot do.'],
   ['SECURITY-AUDIT.md', 'Security', 'Security and incidents', 'Security review findings and how each was addressed.'],

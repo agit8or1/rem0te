@@ -1,0 +1,104 @@
+# Vulnerabilities
+
+From 0.125 the Security & Compliance Center has a **Vulnerabilities** page: the CVEs named by the updates Windows
+Update still offers your computers, and which computers they are on. It is part of phase S3 of the Security &
+Compliance Center ([design](https://github.com/agit8or1/rem0te/blob/main/docs/security-center-design.md), §3.9).
+
+Open it from **Security → Vulnerabilities**, or from the *Vulnerabilities* button on
+[Security & Compliance](security-center.md). Each device also has a *Vulnerabilities* card on its **Security** tab.
+
+**This is not a vulnerability scan.** Rem0te reads one fact: the CVE ids that Windows Update attaches to an update it
+offers and that is not installed yet ([KB and CVE references](staged-patching.md), 0.118). A CVE no pending Windows
+update names (an application from another vendor, a missing configuration, an update Windows Update does not offer)
+is not seen at all.
+
+**No real feed has been called from this server.** The feeds were tested against a stand-in on the loopback address,
+never against CISA or FIRST, and the CVE ids have never come from a real Windows Update scan in testing either.
+
+## What "exposed" means
+
+A computer is **exposed** to a CVE when the last scan of a current agent, less than 36 hours old, lists a pending
+update that names that CVE. Installing that update removes the exposure at the next scan.
+
+Every Windows computer is in exactly one of four states:
+
+| State | Meaning |
+|---|---|
+| **Exposed** | A fresh scan names at least one CVE. |
+| **None reported** | A fresh scan from an agent that reports CVE ids (0.118 or later) names none. This is not a statement that the computer has no vulnerabilities. |
+| **Unknown** | Rem0te cannot say, and says why: no agent version, an agent older than 0.118 (which reports KB numbers but no CVE ids), never scanned, or a scan older than 36 hours. |
+| **Not assessed** | Not Windows. Linux and macOS agents report installed software, not CVEs. |
+
+**Unknown is never counted as not exposed.** It is counted apart, with its reason, on the page, in the exports and on
+the device card. A computer whose last scan is stale keeps the CVEs it reported, shown as **unconfirmed**: they are
+listed beside the CVE and on the device, never counted as exposed.
+
+## Ranking
+
+The list is ranked by, in order:
+
+1. **Known exploited** — the CVE is in the CISA KEV catalogue (only when that feed is on). Its date added, the federal
+   due date and whether it is known to be used in ransomware campaigns are shown.
+2. **EPSS** — FIRST's estimate of the probability of exploitation in the next 30 days (only when that feed is on),
+   shown with its percentile ("top 3%").
+3. **How many computers are exposed**, then how many are unconfirmed, then the newer CVE.
+
+CVSS is not shown: Rem0te does not fetch NVD (a roadmap item). With both feeds off the page says so in one line and
+ranks by how many computers are exposed.
+
+## The feeds (off by default)
+
+Two public feeds can rank the list. **Each is off until a Platform Admin switches it on** in
+*Settings → Vulnerability feeds* (`/settings/security/vulnerability-feeds`). The page works without them.
+
+| Feed | Fetched from | What this server sends |
+|---|---|---|
+| CISA Known Exploited Vulnerabilities | `www.cisa.gov` | Nothing about this server or its computers: one fixed download of the whole catalogue. |
+| FIRST EPSS | `api.first.org` | The CVE ids Windows Update named on this server's computers, at most 35 to a request. No computer, customer or count. |
+
+Sending CVE ids to FIRST tells it which CVEs your fleet is missing patches for, in aggregate. That is the reason both
+feeds are off by default.
+
+- **Switching one on** may ask you to confirm it is you (*Settings → Confirm it is you*, **Vulnerability feeds**,
+  off by default). Switching one off never asks. Both are recorded in the audit log (`VULN_FEED_CHANGED`).
+- **When.** A feed that is on is fetched at the next sweep, then once a day, and an hour after a failure. Data older
+  than three days is shown as **stale**, with its age. A feed switched off keeps its stored rows but they are not used.
+- **Containment.** A global *integration* pause (Settings → Containment) stops both feeds: the card says the fetch was
+  skipped and nothing is requested.
+- **Strict.** Every row is checked: a CVE id must match the pattern, KEV dates must be real dates, EPSS scores must be
+  between 0 and 1, and EPSS must answer only the ids it was asked. A bad row is dropped and counted ("Rows dropped" on
+  the card), never repaired. An answer larger than the cap (8 MB for KEV, 256 KB for an EPSS request) is refused and the
+  data fetched before is kept.
+
+The settings card shows, for each feed: on or off, the data's age, the last fetch and its result in words, how many
+rows are kept and how many were dropped at the last fetch.
+
+## Who can see it
+
+- The page and its exports need **See the Security & Compliance Center** (`security:view`), as the rest of the Center
+  does, and show only computers you can see. Another business's id is *not found*. A CVE's detail lists only your
+  computers.
+- The device card needs **View computers**, as the device's other Security cards do.
+- The feed settings are a Platform Admin's.
+
+## Exports
+
+*Export CSV* and *Export JSON* give every row of the current view (the CVE list, or the computers with their state),
+filtered as shown. Each export is recorded in the audit log (`REPORT_EXPORTED`) with the report, the format, the
+filters and the number of rows, never a computer name or a CVE.
+
+## What it does not do (yet)
+
+- **Scores are unchanged.** The [security posture score](security-scores.md) does not count vulnerabilities.
+- **No vulnerability exceptions.** [Security exceptions](security-exceptions.md) apply to security controls only.
+- **No NVD / CVSS**, no matching of Windows build numbers against Microsoft's Security Update Guide, and no CVEs for
+  third-party applications.
+
+Each is an item on the [roadmap](https://github.com/agit8or1/rem0te/blob/main/ROADMAP.md).
+
+## For operators
+
+- `VULN_FEED_SWEEP=off` stops the feed sweep in an API process (tests set it). Never set it in production if a feed is
+  meant to be on: the card says so when it is.
+- `VULN_FEED_SWEEP_SECONDS` changes how often the sweep looks (default 3600). A feed is still fetched at most once a
+  day.

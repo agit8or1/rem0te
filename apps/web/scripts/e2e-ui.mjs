@@ -277,6 +277,8 @@ function startApi({ standalone = false } = {}) {
     SECURITY_SWEEP: 'off',
     // 0.122: the daily score rows; the Security tab computes its scores live.
     SCORE_SWEEP: 'off',
+    // 0.125: the vulnerability feeds; the suite's feed rows are written by hand and nothing is fetched.
+    VULN_FEED_SWEEP: 'off',
     AGENT_AUTO_UPDATE: 'off',
     FRONTEND_URL: WEB, PUBLIC_API_URL: WEB,
     VERSION_FILE: path.join(ROOT, 'version.json'),
@@ -4663,6 +4665,46 @@ async function securityExceptionsUi(page, f, vp, label) {
 }
 
 /**
+ * 0.125 (sec.vulnerabilities): the Vulnerabilities page counts computers by
+ * exposure, says in one line that the feeds are off, offers both exports and
+ * writes nothing; the device's Security tab has its Vulnerabilities card;
+ * the feed settings show both feeds Off with a Switch on button, and opening
+ * the page switches nothing on.
+ */
+async function vulnerabilitiesUi(page, f, vp, label) {
+  const writes = [];
+  const onReq = (r) => { if (r.method() !== 'GET' && /\/api\/v1\//.test(r.url()) && !/\/api\/v1\/me\/navigation\//.test(new URL(r.url()).pathname)) writes.push(`${r.method()} ${new URL(r.url()).pathname}`); };
+  page.on('request', onReq);
+  await go(page, '/security/compliance/vulnerabilities');
+  const sum = page.locator('[data-testid="vulnerabilities-summary"]');
+  await sum.waitFor({ timeout: 20_000 }).catch(() => {});
+  const states = await sum.locator('[data-state]').evaluateAll((els) => els.map((e) => [e.getAttribute('data-state'), e.querySelector('[data-tone]')?.textContent ?? '']));
+  check(states.length === 4 && states.every(([, w]) => w.length > 0) && states.some(([s, w]) => s === 'unknown' && w === 'Unknown'), `${label}: Vulnerabilities counts computers in four states, each in words, Unknown apart`, JSON.stringify(states));
+  const line = await page.locator('[data-testid="vulnerability-feeds-line"]').innerText().catch(() => '');
+  check(/feeds \(CISA KEV and FIRST EPSS\) are off/.test(line), `${label}: with both feeds off the page says so in one line`, line);
+  check(await page.locator('[data-testid="vulnerabilities-export"] button').count() === 2, `${label}: CSV and JSON exports are offered`);
+  if (vp === 'phone') await noSideScroll(page, `${label} vulnerabilities`);
+  await cleanCheck(page, `${label} vulnerabilities`);
+  await page.getByRole('button', { name: 'By device' }).click().catch(() => {});
+  await page.locator('[data-testid="vulnerable-device-state"]').first().waitFor({ timeout: 20_000 }).catch(() => {});
+  check(await page.locator('[data-testid="vulnerable-device-state"]').count() > 0, `${label}: the By device view lists devices with their exposure`);
+  await cleanCheck(page, `${label} vulnerabilities by computer`);
+  await go(page, `/endpoints/${f.main.id}?tab=security`);
+  const card = page.locator('[data-testid="device-vulnerabilities-state"]');
+  await card.waitFor({ timeout: 20_000 }).catch(() => {});
+  check(['exposed', 'none_reported', 'unknown', 'not_applicable'].includes(await card.getAttribute('data-state').catch(() => '')), `${label}: the device's Security tab has its Vulnerabilities card`);
+  await go(page, '/settings/security/vulnerability-feeds');
+  const kev = page.locator('[data-testid="vulnerability-feed-kev-state"]');
+  await kev.waitFor({ timeout: 20_000 }).catch(() => {});
+  check(await kev.innerText().catch(() => '') === 'Off' && await page.locator('[data-testid="vulnerability-feed-epss-state"]').innerText().catch(() => '') === 'Off', `${label}: both feeds are Off by default`);
+  check(await page.getByRole('button', { name: /^Switch on/ }).count() === 2, `${label}: each feed offers Switch on`);
+  if (vp === 'phone') await noSideScroll(page, `${label} vulnerability feeds`);
+  await cleanCheck(page, `${label} vulnerability feeds`);
+  page.off('request', onReq);
+  check(writes.length === 0, `${label}: the pages write nothing and switch nothing on`, writes.join(', '));
+}
+
+/**
  * 0.109 (UX P1-14): the Templates page draws the directive's seventeen areas
  * and five starting presets and writes nothing; on Monitoring policies a
  * profile is previewed (a read), added only after the confirmation and only
@@ -4817,6 +4859,7 @@ async function coverage035(page, f, vp, label) {
   await securityCentreUi(page, vp, label);
   await securityComplianceUi(page, f, vp, label);
   await securityExceptionsUi(page, f, vp, label);
+  await vulnerabilitiesUi(page, f, vp, label);
   await templatesUi(page, f, vp, label);
   await designShowcaseUi(page, f, vp, label);
   await emailSettings(page, f, vp, label);

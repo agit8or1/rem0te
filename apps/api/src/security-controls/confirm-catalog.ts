@@ -246,6 +246,9 @@ export const CONFIRM_CATALOG = [
   { key: 'security.exception', group: 'Security & access', label: 'Security finding exceptions', default: 'off',
     prompt: 'accept the risk of a failing security control',
     description: 'Granting an exception for a failing security control on a device, a device group or a whole customer (0.124), so it stops counting against the posture score until it expires. Ending one early never asks.' },
+  { key: 'security.feeds', group: 'Security & access', label: 'Vulnerability feeds', default: 'off',
+    prompt: 'switch on a vulnerability feed',
+    description: 'Switching on the CISA KEV or FIRST EPSS feed (0.125), which makes this server fetch it every day (EPSS is sent the CVE ids your computers reported). Switching a feed off never asks.' },
 ] as const satisfies readonly ConfirmFunction[];
 
 export type ConfirmKey = (typeof CONFIRM_CATALOG)[number]['key'];
