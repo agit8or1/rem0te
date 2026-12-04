@@ -430,6 +430,13 @@ jobs:
       - name: Security score tests
         run: node apps/api/scripts/unit-security-scores.mjs
 
+      # Security & Compliance Center roll-ups (0.123, §116): a device with no
+      # number never moves a mean, an unmeasured device is 0 coverage, no
+      # roll-up figure under 50% coverage, band counts, confidence in words,
+      # the trend's gaps, the module's purity and the query parsing.
+      - name: Security roll-up tests
+        run: node apps/api/scripts/unit-security-rollups.mjs
+
       # System inventory snapshots (0.33): the process / service / adapter
       # sanitisers, row and byte bounds, and the build-time guard on the
       # heartbeat's snapshot block (each refusal proven by mutation) — and,

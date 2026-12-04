@@ -1,0 +1,110 @@
+'use client';
+
+/**
+ * Shared pieces of the Security & Compliance Center pages (0.123, §116): the
+ * one-row-per-score summary, the audited JSON/CSV export buttons and the
+ * pager. Display only: every figure is the server's.
+ */
+import * as React from 'react';
+import { Download, Loader2 } from 'lucide-react';
+import { api } from '@/lib/api-client';
+import { useToast } from '@/hooks/use-toast';
+import { Button } from '@/components/ui/button';
+import { StatusBadge } from '@/components/common/status-badge';
+import { ScrollRegion } from '@/components/common/scroll-region';
+import { refusalMessage } from '@/components/endpoints/list/api';
+import { ago } from '@/components/reports/report-kit';
+import { BAND_TONE, CONFIDENCE_LABEL, CONFIDENCE_TONE, pct, type Rollup } from '@/lib/security-compliance';
+
+/** One row per score: the figure, its band, coverage and confidence, and the devices without a number, each counted apart. */
+export function LevelSummary({ posture, health, testId }: { posture: Rollup; health: Rollup; testId: string }) {
+  const rows: [string, string, Rollup][] = [['Security posture', 'posture', posture], ['Device health', 'health', health]];
+  return (
+    <div className="space-y-2" data-testid={testId}>
+      <ScrollRegion label="Summary by score" className="rounded-md border bg-background overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="border-b bg-muted/50 text-left">
+              <th scope="col" className="px-3 py-2 font-medium">Score</th>
+              <th scope="col" className="px-3 py-2 font-medium">Figure</th>
+              <th scope="col" className="px-3 py-2 font-medium">Coverage</th>
+              <th scope="col" className="px-3 py-2 font-medium">Confidence</th>
+              <th scope="col" className="px-3 py-2 font-medium whitespace-nowrap">With a score</th>
+              <th scope="col" className="px-3 py-2 font-medium whitespace-nowrap">Not enough evidence</th>
+              <th scope="col" className="px-3 py-2 font-medium whitespace-nowrap">No recent snapshot</th>
+              <th scope="col" className="px-3 py-2 font-medium whitespace-nowrap">Oldest snapshot</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y">
+            {rows.map(([label, id, r]) => (
+              <tr key={id} data-score={id} data-value={r.score ?? ''}>
+                <th scope="row" className="px-3 py-2 text-left font-medium whitespace-nowrap">{label}</th>
+                <td className="px-3 py-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-lg font-semibold tabular-nums" data-testid={`${testId}-${id}-value`}>{r.score === null ? '—' : r.score}</span>
+                    <StatusBadge tone={r.band ? BAND_TONE[r.band] : 'unknown'} label={r.label} />
+                  </div>
+                </td>
+                <td className="px-3 py-2 tabular-nums">{pct(r.coverage)}</td>
+                <td className="px-3 py-2"><StatusBadge tone={CONFIDENCE_TONE[r.confidence]} label={CONFIDENCE_LABEL[r.confidence]} /></td>
+                <td className="px-3 py-2 tabular-nums">{r.scored} of {r.devices}</td>
+                <td className="px-3 py-2 tabular-nums">{r.notEnoughEvidence}</td>
+                <td className="px-3 py-2 tabular-nums">{r.noSnapshot}</td>
+                <td className="px-3 py-2 whitespace-nowrap">{r.oldestAt ? ago(r.oldestAt) : 'none'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </ScrollRegion>
+      <ul className="space-y-1 text-xs text-muted-foreground">
+        <li><span className="font-medium text-foreground">Security posture:</span> {posture.reason} {posture.confidenceReason}{posture.notApplicable ? ` ${posture.notApplicable} device${posture.notApplicable === 1 ? '' : 's'} not assessed (security controls are checked on Windows only).` : ''}</li>
+        <li><span className="font-medium text-foreground">Device health:</span> {health.reason} {health.confidenceReason}</li>
+      </ul>
+    </div>
+  );
+}
+
+/** Download an export as CSV or JSON. The server records every export in the audit log before it sends it, and refuses one it cannot record. */
+export function ExportButtons({ path, params, disabled, testId }: { path: string; params: Record<string, string>; disabled?: boolean; testId: string }) {
+  const { toast } = useToast();
+  const [busy, setBusy] = React.useState<null | 'csv' | 'json'>(null);
+  async function run(format: 'csv' | 'json') {
+    setBusy(format);
+    try {
+      const r = await api.get(path, { params: { ...params, format }, responseType: 'blob' });
+      const name = /filename="([^"]+)"/.exec(String(r.headers['content-disposition'] ?? ''))?.[1] ?? `export.${format}`;
+      const rows = Number(r.headers['x-rows'] ?? 0);
+      const url = URL.createObjectURL(r.data as Blob);
+      const a = document.createElement('a');
+      a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10_000);
+      toast({ title: `Exported ${rows} row${rows === 1 ? '' : 's'}`, description: 'The export is recorded in the audit log.' });
+    } catch (e) {
+      toast({ title: 'Export refused', description: await refusalMessage(e, 'The export failed.'), variant: 'destructive' });
+    } finally {
+      setBusy(null);
+    }
+  }
+  return (
+    <div className="flex flex-wrap items-center gap-2" data-testid={testId}>
+      {(['csv', 'json'] as const).map((f) => (
+        <Button key={f} variant="outline" size="sm" className="h-9" onClick={() => run(f)} disabled={!!busy || disabled}
+          title={`Download as ${f.toUpperCase()}. Recorded in the audit log.`}>
+          {busy === f ? <Loader2 className="h-4 w-4 mr-1.5 animate-spin" /> : <Download className="h-4 w-4 mr-1.5" />}Export {f.toUpperCase()}
+        </Button>
+      ))}
+    </div>
+  );
+}
+
+export function Pager({ page, pageSize, total, onPage, label }: { page: number; pageSize: number; total: number; onPage: (p: number) => void; label: string }) {
+  const pages = Math.max(1, Math.ceil(total / pageSize));
+  if (total <= pageSize) return <p className="text-xs text-muted-foreground">{total} {label}</p>;
+  return (
+    <nav className="flex flex-wrap items-center gap-2 text-sm" aria-label={`${label} pages`}>
+      <Button variant="outline" size="sm" onClick={() => onPage(page - 1)} disabled={page <= 1}>Previous</Button>
+      <span className="tabular-nums text-muted-foreground">Page {page} of {pages} ({total} {label})</span>
+      <Button variant="outline" size="sm" onClick={() => onPage(page + 1)} disabled={page >= pages}>Next</Button>
+    </nav>
+  );
+}

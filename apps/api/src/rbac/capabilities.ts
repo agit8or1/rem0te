@@ -117,6 +117,17 @@ export const CAP = {
   // linked to computers they can see; a technician, those of their grant's
   // computers (or all, on a whole-business grant).
   BACKUPS_VIEW: 'backups:view',
+
+  // Security & Compliance Center (0.123): the Center's roll-ups, findings
+  // across devices and its JSON/CSV reports, for the devices the person can
+  // already see (design §3.11). Separate from `computers:view` because a
+  // business's weak points (which computers have no disk encryption, which
+  // firewalls are off) are a different disclosure from a computer list. Off
+  // by default for a Business User, no legacy role or technician preset
+  // produces it, and a technician's computers come only from a grant that
+  // carries it. The per-device Security tab (0.120/0.122) keeps
+  // computers:view in this release: existing routes get no new restriction.
+  SECURITY_VIEW: 'security:view',
 } as const;
 
 /**
@@ -230,6 +241,12 @@ export const CAPABILITY_GROUPS: {
     group: 'Backups',
     items: [
       { key: CAP.BACKUPS_VIEW, label: 'See backup status', description: "See what is backed up, each job's completion, integrity check and restore test (kept apart), recovery points, restore drills and RPO/RTO, for the devices they can see. Starts nothing." },
+    ],
+  },
+  {
+    group: 'Security',
+    items: [
+      { key: CAP.SECURITY_VIEW, label: 'See the Security & Compliance Center', description: "See security and device health scores rolled up by customer and site, every security finding across the devices they can see, and export them as JSON or CSV. Read-only; changes nothing on a device. Not a default." },
     ],
   },
   {

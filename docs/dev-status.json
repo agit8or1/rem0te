@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.122.0",
+  "version": "0.123.0",
   "asOf": "2026-12-04",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 106,
+    "items": 108,
     "development": 82,
-    "testing": 62,
-    "readiness": 40
+    "testing": 63,
+    "readiness": 39
   },
-  "tracked": 119,
-  "futureItems": 13,
-  "grades": 120,
+  "tracked": 122,
+  "futureItems": 14,
+  "grades": 122,
   "levels": {
     "implementation": {
-      "complete": 96,
-      "substantial": 6,
-      "partial": 1,
-      "early": 1,
-      "not_started": 16
+      "complete": 97,
+      "substantial": 8,
+      "partial": 0,
+      "early": 2,
+      "not_started": 15
     },
     "testing": {
       "validated": 51,
-      "automated": 50,
-      "none": 19
+      "automated": 53,
+      "none": 18
     },
     "readiness": {
       "production": 44,
       "lab": 7,
-      "none": 69
+      "none": 71
     }
   },
   "builtUntested": [
@@ -83,7 +83,10 @@
     "sec.center-design",
     "sec.assessment-windows",
     "sec.scores",
-    "in.enrollment-token-list"
+    "sec.score-rollups",
+    "sec.security-view-capability",
+    "in.enrollment-token-list",
+    "ux.security-center"
   ],
   "incomplete": [
     "cs.ticket-analysis",
@@ -103,7 +106,8 @@
     "sec.score-rollups",
     "sec.score-health-permissions",
     "sec.score-history-retention",
-    "sec.security-view-capability",
+    "sec.security-device-routes",
+    "sec.rollup-tenant-level",
     "sec.vulnerabilities",
     "sec.policy-engine",
     "in.security-api",
@@ -195,6 +199,10 @@
     {
       "id": "ux.p2",
       "reason": "The UX directive's P2 tier, after P1."
+    },
+    {
+      "id": "sec.center-lists",
+      "reason": "Design §3.12 item 3: each list needs a later phase (S3 vulnerabilities, S3/S4 exceptions and policies, S6 deployments) that does not exist yet."
     },
     {
       "id": "sec.enforcement",
@@ -291,10 +299,10 @@
     {
       "id": "security",
       "title": "Security",
-      "items": 23,
-      "development": 41,
-      "testing": 30,
-      "readiness": 21
+      "items": 25,
+      "development": 46,
+      "testing": 34,
+      "readiness": 20
     },
     {
       "id": "integrations",
@@ -316,7 +324,7 @@
       "id": "console",
       "title": "Console and UX",
       "items": 31,
-      "development": 90,
+      "development": 91,
       "testing": 82,
       "readiness": 74
     }
@@ -1131,8 +1139,8 @@
       "id": "sec.score-rollups",
       "area": "security",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 75,
+      "testing": 50,
       "readiness": 0
     },
     {
@@ -1155,9 +1163,30 @@
       "id": "sec.security-view-capability",
       "area": "security",
       "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.security-device-routes",
+      "area": "security",
+      "scope": "current",
       "development": 0,
       "testing": 0,
       "readiness": 0
+    },
+    {
+      "id": "sec.rollup-tenant-level",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sec.center-lists",
+      "area": "security",
+      "scope": "future"
     },
     {
       "id": "sec.vulnerabilities",
@@ -1203,7 +1232,7 @@
       "id": "ux.security-center",
       "area": "console",
       "scope": "current",
-      "development": 50,
+      "development": 75,
       "testing": 50,
       "readiness": 0
     },
@@ -1211,8 +1240,8 @@
       "id": "sec.reports",
       "area": "security",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 25,
+      "testing": 50,
       "readiness": 0
     },
     {

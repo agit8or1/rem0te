@@ -4536,6 +4536,64 @@ async function securityCentreUi(page, vp, label) {
 }
 
 /**
+ * 0.123 (ux.security-center, §116): the Security & Compliance Center. The
+ * main device gets today's daily snapshot and two findings (one fresh
+ * failure, one stale pass; the endpoint's deletion at cleanup takes both).
+ * The overview draws a summary row per score with its band in words, both
+ * trend charts and the device list linking to the device's Security tab,
+ * and drills into the customer; the findings page marks the stale finding
+ * Stale, never Pass. Neither page writes anything (an export is a GET).
+ * Both are scanned by axe through go().
+ */
+async function securityComplianceUi(page, f, vp, label) {
+  const day = new Date(Math.floor(Date.now() / 86_400_000) * 86_400_000);
+  const row = {
+    tenantId: f.main.tenantId, customerId: f.main.customerId, scoresVersion: 1,
+    postureScore: 85, postureBand: 'good', postureCoverage: 0.9, postureConfidence: 'high',
+    healthScore: null, healthBand: null, healthCoverage: 0.4, healthConfidence: 'low', computedAt: new Date(),
+  };
+  await prisma.endpointScoreDaily.upsert({ where: { endpointId_day: { endpointId: f.main.id, day } }, create: { endpointId: f.main.id, day, ...row }, update: row });
+  const finding = (controlId, category, severity, status, ageMs) => {
+    const at = new Date(Date.now() - ageMs);
+    return { endpointId: f.main.id, tenantId: f.main.tenantId, customerId: f.main.customerId, controlId, category, severity, status, evidence: `UI fixture: ${controlId}`, basis: { fixture: true }, fingerprint: 'f'.repeat(64), method: 'palette_v1', checkedAt: at, statusSince: at };
+  };
+  await prisma.endpointSecurityFinding.createMany({
+    data: [finding('win.bitlocker.os_volume', 'encryption', 'critical', 'fail', 3_600_000), finding('win.defender.tamper', 'endpoint_protection', 'medium', 'pass', 5 * 86_400_000)],
+    skipDuplicates: true,
+  });
+  const writes = [];
+  const onReq = (r) => { if (r.method() !== 'GET' && /\/api\/v1\//.test(r.url()) && !/\/api\/v1\/me\/navigation\//.test(new URL(r.url()).pathname)) writes.push(`${r.method()} ${new URL(r.url()).pathname}`); };
+  page.on('request', onReq);
+  await go(page, '/security/compliance');
+  const summary = page.locator('[data-testid="security-level-summary"]');
+  await summary.waitFor({ timeout: 20_000 }).catch(() => {});
+  const scoreRows = await summary.locator('tr[data-score]').evaluateAll((els) => els.map((e) => [e.getAttribute('data-score'), e.querySelector('[data-tone]')?.textContent ?? '']));
+  check(scoreRows.length === 2 && scoreRows.every(([, w]) => w.length > 0), `${label}: Security & Compliance draws one summary row per score, each with its band in words`, JSON.stringify(scoreRows));
+  check(await page.locator('[data-testid="compliance-trend-posture-chart"], [data-testid="compliance-trend-health-chart"]').count() === 2, `${label}: both 90-day trend charts`);
+  check(await page.locator(`[data-testid="security-device-link"][href="/endpoints/${f.main.id}?tab=security"]`).count() === 1, `${label}: the device list links to the device's Security tab`);
+  check(/aligned with/.test(await page.locator('main').innerText()) && !/compliant with/i.test(await page.locator('main').innerText()), `${label}: the page says "aligned with", never "compliant with"`);
+  const drill = page.locator('[data-testid="security-drill"]').first();
+  if (await drill.count()) {
+    await drill.click();
+    await settled(page);
+    check(await page.locator('[data-testid="security-compliance-crumbs"] [aria-current="page"]').count() === 1 && /customerId=/.test(page.url()), `${label}: a customer opens its own level, kept in the address`, page.url());
+  }
+  if (vp === 'phone') await noSideScroll(page, `${label} security & compliance`);
+  await cleanCheck(page, `${label} security & compliance`);
+  await go(page, '/security/compliance/findings');
+  const statuses = page.locator('[data-testid="security-finding-status"]');
+  await statuses.first().waitFor({ timeout: 20_000 }).catch(() => {});
+  const mine = await statuses.evaluateAll((els) => els.map((e) => [e.getAttribute('data-status'), e.getAttribute('data-stale'), e.querySelector('[data-tone]')?.textContent ?? '']));
+  check(mine.some(([s, st, w]) => s === 'fail' && st === 'false' && w === 'Fail'), `${label}: the findings page lists the fresh failure as Fail`, JSON.stringify(mine));
+  check(mine.some(([s, st, w]) => s === 'unknown' && st === 'true' && w === 'Stale') && !mine.some(([, st, w]) => st === 'true' && w === 'Pass'), `${label}: a stale finding is Stale, never Pass`, JSON.stringify(mine));
+  check(await page.locator('[data-testid="security-findings-export"] button').count() === 2, `${label}: CSV and JSON exports are offered`);
+  if (vp === 'phone') await noSideScroll(page, `${label} security findings`);
+  page.off('request', onReq);
+  check(writes.length === 0, `${label}: the Center writes nothing`, writes.join(', '));
+  await cleanCheck(page, `${label} security findings`);
+}
+
+/**
  * 0.109 (UX P1-14): the Templates page draws the directive's seventeen areas
  * and five starting presets and writes nothing; on Monitoring policies a
  * profile is previewed (a read), added only after the confirmation and only
@@ -4688,6 +4746,7 @@ async function coverage035(page, f, vp, label) {
   await guidedSetupUi(page, f, vp, label);
   await onboardingUi(page, f, vp, label);
   await securityCentreUi(page, vp, label);
+  await securityComplianceUi(page, f, vp, label);
   await templatesUi(page, f, vp, label);
   await designShowcaseUi(page, f, vp, label);
   await emailSettings(page, f, vp, label);

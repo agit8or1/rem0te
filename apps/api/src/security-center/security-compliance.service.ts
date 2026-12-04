@@ -1,0 +1,477 @@
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
+import { PrismaService } from '../prisma/prisma.service';
+import { AuditService } from '../audit/audit.service';
+import { AccessControlService, type ActorContext } from '../rbac/access-control.service';
+import { CAP } from '../rbac/capabilities';
+import { isWindows } from '../diagnostics-catalog/snapshot-schedule';
+import { csvCell, EXPORT_MAX_ROWS } from '../endpoints/endpoint-list.service';
+import { CATEGORIES, CONTROLS, SEVERITIES, controlById, effectiveStatus, isStale } from './controls';
+import { SCORES_VERSION, utcDay, type Confidence } from './scores';
+import {
+  DEVICE_STATE_LABEL, LATEST_WITHIN_DAYS, ROLLUPS_VERSION, TREND_DAYS, deviceState, rollup, trend,
+  type DailyScore, type DayAggregate, type DeviceScoreFacts, type Rollup,
+} from './rollups';
+
+const DAY = 86_400_000;
+const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+/** Devices one roll-up reads. Above it the caller is asked to pick a customer, never given a partial figure. */
+export const ROLLUP_MAX_DEVICES = 20_000;
+export const PAGE_SIZE = 50;
+export const PAGE_SIZE_MAX = 100;
+/** The findings list's status filter: the four stored statuses read fresh, and stale (any status past its freshness limit). */
+export const FINDING_FILTERS = ['fail', 'pass', 'unknown', 'not_applicable', 'stale'] as const;
+export type FindingFilter = (typeof FINDING_FILTERS)[number];
+export const EXPORT_FORMATS = ['csv', 'json'] as const;
+export type ExportFormat = (typeof EXPORT_FORMATS)[number];
+export const SECURITY_REPORTS = ['security-findings', 'security-devices'] as const;
+export type SecurityReport = (typeof SECURITY_REPORTS)[number];
+
+/** Said on the page and in every export: what a finding is, and what it is not. */
+export const STATEMENT =
+  'Findings are Rem0te\'s judgement of the evidence each device reported, read only. Where a control is mapped to a framework it is aligned with that framework\'s guidance; this is not a certification or an audit opinion. Stale findings are marked stale and never counted as passing.';
+
+type Query = Record<string, unknown>;
+type Ref = { id: string; name: string };
+
+export interface CenterQuery {
+  customerId: string | null;
+  siteId: string | null;
+}
+export interface FindingsQuery extends CenterQuery {
+  status: FindingFilter | null;
+  severity: string | null;
+  category: string | null;
+  controlId: string | null;
+  page: number;
+  pageSize: number;
+}
+
+const str = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v.trim() : null);
+function idOf(v: unknown, name: string): string | null {
+  const s = str(v);
+  if (s === null) return null;
+  if (!ID_RE.test(s)) throw new BadRequestException({ code: 'BAD_ID', message: `${name} is not an id.` });
+  return s;
+}
+function oneOf<T extends string>(v: unknown, list: readonly T[], name: string): T | null {
+  const s = str(v);
+  if (s === null) return null;
+  if (!(list as readonly string[]).includes(s)) throw new BadRequestException({ code: 'BAD_FILTER', message: `${name} must be one of: ${list.join(', ')}.` });
+  return s as T;
+}
+function intOf(v: unknown, min: number, max: number, fallback: number, name: string): number {
+  const s = str(v);
+  if (s === null) return fallback;
+  const n = Number(s);
+  if (!Number.isInteger(n) || n < min || n > max) throw new BadRequestException({ code: 'BAD_FILTER', message: `${name} must be a whole number from ${min} to ${max}.` });
+  return n;
+}
+
+/** Parse and bound the Center's query string. An unknown value is a 400, never widened into a default. */
+export function parseCenterQuery(q: Query): CenterQuery {
+  return { customerId: idOf(q.customerId, 'customerId'), siteId: idOf(q.siteId, 'siteId') };
+}
+export function parseFindingsQuery(q: Query): FindingsQuery {
+  return {
+    ...parseCenterQuery(q),
+    status: oneOf(q.status, FINDING_FILTERS, 'status'),
+    severity: oneOf(q.severity, SEVERITIES, 'severity'),
+    category: oneOf(q.category, CATEGORIES, 'category'),
+    controlId: oneOf(q.controlId, CONTROLS.map((c) => c.id), 'controlId'),
+    page: intOf(q.page, 1, 10_000, 1, 'page'),
+    pageSize: intOf(q.pageSize, 1, PAGE_SIZE_MAX, PAGE_SIZE, 'pageSize'),
+  };
+}
+export function parseFormat(v: unknown): ExportFormat {
+  return oneOf(v, EXPORT_FORMATS, 'format') ?? 'csv';
+}
+
+const iso = (ms: number | null | undefined) => (ms === null || ms === undefined ? null : new Date(ms).toISOString());
+const deviceName = (e: { name: string; hostname: string | null }) => e.hostname || e.name;
+
+interface ScopeOut {
+  /** The computers this caller may see here, with security:view: visibility AND the grant AND the filters. */
+  where: Prisma.EndpointWhereInput;
+  level: 'organisation' | 'customer' | 'site';
+  customer: Ref | null;
+  site: Ref | null;
+  /** The business recorded on an export's audit row. */
+  auditCustomerId: string | null;
+}
+
+type ScoreRow = {
+  endpointId: string; day: Date; postureScore: number | null; postureCoverage: number | null; postureConfidence: string;
+  healthScore: number | null; healthCoverage: number | null; healthConfidence: string; computedAt: Date;
+};
+
+/**
+ * The Security & Compliance Center's reads (0.123, ux.security-center,
+ * sec.score-rollups, §116). Read-only: it writes nothing but the audit row
+ * of an export.
+ *
+ * Every read starts in scope(): `security:view` first, then the business
+ * (a Platform Admin may name one or none; anyone else is pinned to their
+ * own, and naming another business — or a site outside it — is a 404),
+ * then the computers through `endpointVisibilityWhere` AND-ed with
+ * `endpointRestrictionWhere(actor, 'security:view')`, so a technician's
+ * computers come only from a grant that carries it. The roll-up maths is
+ * rollups.ts's (pure); this service only reads the stored daily rows.
+ */
+@Injectable()
+export class SecurityComplianceService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly acl: AccessControlService,
+    private readonly audit: AuditService,
+  ) {}
+
+  // ── Who may read what ─────────────────────────────────────────────────────
+
+  async scope(actor: ActorContext, q: CenterQuery): Promise<ScopeOut> {
+    this.acl.assertCapability(actor, CAP.SECURITY_VIEW);
+    // Another business, named by anyone but a Platform Admin, is a 404: the id tells the caller nothing.
+    if (!actor.isPlatformAdmin && q.customerId && q.customerId !== (actor.technician?.businessId ?? actor.businessId)) {
+      throw new NotFoundException('Customer not found');
+    }
+    const business = actor.isPlatformAdmin ? q.customerId : this.acl.requireScope(actor, null);
+    let customer: Ref | null = null;
+    if (business) {
+      customer = await this.prisma.customer.findUnique({ where: { id: business }, select: { id: true, name: true } });
+      if (!customer) throw new NotFoundException('Customer not found');
+    }
+    let site: Ref | null = null;
+    if (q.siteId) {
+      site = await this.prisma.site.findFirst({ where: { id: q.siteId, ...(business ? { customerId: business } : {}) }, select: { id: true, name: true } });
+      if (!site) throw new NotFoundException('Site not found');
+    }
+    const where: Prisma.EndpointWhereInput = {
+      AND: [
+        this.acl.endpointVisibilityWhere(actor, business),
+        this.acl.endpointRestrictionWhere(actor, CAP.SECURITY_VIEW),
+        { status: 'ACTIVE', tenantId: { not: null }, customerId: { not: null } },
+        ...(site ? [{ siteId: site.id }] : []),
+      ],
+    };
+    const level = site ? 'site' : customer ? 'customer' : 'organisation';
+    return { where, level, customer, site, auditCustomerId: business ?? null };
+  }
+
+  // ── Roll-ups ──────────────────────────────────────────────────────────────
+
+  /** Each visible computer's newest daily row from today or yesterday (UTC), as the pure module's facts. */
+  private async deviceFacts(where: Prisma.EndpointWhereInput, today: number) {
+    const devices = await this.prisma.endpoint.findMany({
+      where, select: { id: true, name: true, hostname: true, platform: true, customerId: true, siteId: true },
+      orderBy: { id: 'asc' }, take: ROLLUP_MAX_DEVICES + 1,
+    });
+    if (devices.length > ROLLUP_MAX_DEVICES) {
+      throw new BadRequestException({ code: 'TOO_MANY_DEVICES', message: `More than ${ROLLUP_MAX_DEVICES} devices in this view. Pick a customer.` });
+    }
+    const rows = await this.prisma.endpointScoreDaily.findMany({
+      where: { endpoint: where, day: { gte: new Date(today - (LATEST_WITHIN_DAYS - 1) * DAY) } },
+      orderBy: { day: 'desc' },
+      select: { endpointId: true, day: true, postureScore: true, postureCoverage: true, postureConfidence: true, healthScore: true, healthCoverage: true, healthConfidence: true, computedAt: true },
+    });
+    const latest = new Map<string, ScoreRow>();
+    for (const r of rows) if (!latest.has(r.endpointId)) latest.set(r.endpointId, r);
+    return devices.map((d) => ({ ...d, ...this.factsOf(d.platform, latest.get(d.id) ?? null) }));
+  }
+
+  private factsOf(platform: string | null, r: ScoreRow | null): { posture: DeviceScoreFacts; health: DeviceScoreFacts; row: ScoreRow | null } {
+    const at = (s: number | null, c: number | null, conf: string): DailyScore | null => (r
+      ? { day: r.day.getTime(), score: s, coverage: c, confidence: conf as Confidence, computedAt: r.computedAt.getTime() } : null);
+    return {
+      posture: { applicable: isWindows(platform), latest: at(r?.postureScore ?? null, r?.postureCoverage ?? null, r?.postureConfidence ?? 'low') },
+      health: { applicable: true, latest: at(r?.healthScore ?? null, r?.healthCoverage ?? null, r?.healthConfidence ?? 'low') },
+      row: r,
+    };
+  }
+
+  private rollupView(r: Rollup) {
+    return { ...r, oldestAt: iso(r.oldestAt) };
+  }
+
+  /** The 90-day trend for a level: the database's per-day aggregate of stored rows, turned into points by rollups.trend. */
+  private async trendOf(where: Prisma.EndpointWhereInput, today: number) {
+    const from = today - (TREND_DAYS - 1) * DAY;
+    const g = await this.prisma.endpointScoreDaily.groupBy({
+      by: ['day'],
+      where: { endpoint: where, day: { gte: new Date(from) } },
+      _count: { _all: true, postureScore: true, healthScore: true },
+      _avg: { postureScore: true, postureCoverage: true, healthScore: true, healthCoverage: true },
+    });
+    const pick = (k: 'posture' | 'health'): DayAggregate[] => g.map((x) => ({
+      day: x.day.getTime(), rows: x._count._all,
+      scored: k === 'posture' ? x._count.postureScore : x._count.healthScore,
+      meanScore: k === 'posture' ? x._avg.postureScore : x._avg.healthScore,
+      meanCoverage: k === 'posture' ? x._avg.postureCoverage : x._avg.healthCoverage,
+    }));
+    const view = (pts: ReturnType<typeof trend>) => pts.map((p) => ({ ...p, day: new Date(p.day).toISOString().slice(0, 10) }));
+    return {
+      days: TREND_DAYS,
+      from: new Date(from).toISOString(),
+      to: new Date(today + DAY).toISOString(),
+      posture: view(trend(pick('posture'), today)),
+      health: view(trend(pick('health'), today)),
+    };
+  }
+
+  /**
+   * One level's summary: the roll-up of both scores over the visible
+   * computers, the 90-day trend, and one row per child (customers at the
+   * organisation level, sites in a customer).
+   */
+  async summary(actor: ActorContext, q: CenterQuery) {
+    const s = await this.scope(actor, q);
+    const now = Date.now();
+    const today = utcDay(now);
+    const [devices, trendView] = await Promise.all([this.deviceFacts(s.where, today), this.trendOf(s.where, today)]);
+    const children = s.level === 'site' ? [] : await this.childrenOf(devices, today, s.level === 'organisation' ? 'customer' : 'site');
+    return {
+      version: { scores: SCORES_VERSION, rollups: ROLLUPS_VERSION },
+      computedAt: new Date(now).toISOString(),
+      level: s.level,
+      customer: s.customer,
+      site: s.site,
+      devices: devices.length,
+      posture: this.rollupView(rollup(devices.map((d) => d.posture), today)),
+      health: this.rollupView(rollup(devices.map((d) => d.health), today)),
+      trend: trendView,
+      children,
+      statement: STATEMENT,
+    };
+  }
+
+  private async childrenOf(devices: Awaited<ReturnType<SecurityComplianceService['deviceFacts']>>, today: number, by: 'customer' | 'site') {
+    const groups = new Map<string, typeof devices>();
+    for (const d of devices) {
+      const k = (by === 'customer' ? d.customerId : d.siteId) ?? '';
+      const list = groups.get(k);
+      if (list) list.push(d); else groups.set(k, [d]);
+    }
+    const ids = [...groups.keys()].filter(Boolean);
+    const names = new Map((by === 'customer'
+      ? await this.prisma.customer.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } })
+      : await this.prisma.site.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } })).map((x) => [x.id, x.name]));
+    return [...groups.entries()]
+      .map(([id, list]) => ({
+        kind: by,
+        ref: id ? { id, name: names.get(id) ?? '—' } : null,
+        devices: list.length,
+        posture: this.rollupView(rollup(list.map((d) => d.posture), today)),
+        health: this.rollupView(rollup(list.map((d) => d.health), today)),
+      }))
+      .sort((a, b) => (a.ref?.name ?? '￿').localeCompare(b.ref?.name ?? '￿'));
+  }
+
+  /** One row per customer the caller can see here (for anyone but a Platform Admin, their own). */
+  async customers(actor: ActorContext, q: CenterQuery) {
+    const s = await this.scope(actor, { customerId: q.customerId, siteId: null });
+    const now = Date.now();
+    const today = utcDay(now);
+    const devices = await this.deviceFacts(s.where, today);
+    return { computedAt: new Date(now).toISOString(), customers: await this.childrenOf(devices, today, 'customer') };
+  }
+
+  // ── Devices ───────────────────────────────────────────────────────────────
+
+  private deviceView(
+    d: { id: string; name: string; hostname: string | null; platform: string | null; customer: Ref | null; site: Ref | null },
+    f: ReturnType<SecurityComplianceService['factsOf']>, today: number,
+  ) {
+    const one = (x: DeviceScoreFacts) => {
+      const state = deviceState(x, today);
+      const l = state === 'no_snapshot' || state === 'not_applicable' ? null : x.latest;
+      return { state, stateLabel: DEVICE_STATE_LABEL[state], score: state === 'scored' ? l!.score : null, coverage: l?.coverage ?? null, confidence: l?.confidence ?? null };
+    };
+    return {
+      device: { id: d.id, name: deviceName(d) }, customer: d.customer, site: d.site, platform: d.platform,
+      posture: one(f.posture), health: one(f.health),
+      snapshotDay: f.row ? f.row.day.toISOString().slice(0, 10) : null,
+      computedAt: f.row ? f.row.computedAt.toISOString() : null,
+    };
+  }
+
+  private async devicePage(s: ScopeOut, skip: number, take: number, today: number) {
+    const devices = await this.prisma.endpoint.findMany({
+      where: s.where, orderBy: [{ hostname: 'asc' }, { name: 'asc' }, { id: 'asc' }], skip, take,
+      select: { id: true, name: true, hostname: true, platform: true, customer: { select: { id: true, name: true } }, site: { select: { id: true, name: true } } },
+    });
+    const rows = await this.prisma.endpointScoreDaily.findMany({
+      where: { endpointId: { in: devices.map((d) => d.id) }, day: { gte: new Date(today - (LATEST_WITHIN_DAYS - 1) * DAY) } },
+      orderBy: { day: 'desc' },
+      select: { endpointId: true, day: true, postureScore: true, postureCoverage: true, postureConfidence: true, healthScore: true, healthCoverage: true, healthConfidence: true, computedAt: true },
+    });
+    const latest = new Map<string, ScoreRow>();
+    for (const r of rows) if (!latest.has(r.endpointId)) latest.set(r.endpointId, r);
+    return devices.map((d) => this.deviceView(d, this.factsOf(d.platform, latest.get(d.id) ?? null), today));
+  }
+
+  /** One page of the visible computers with their latest daily scores, by name. */
+  async devices(actor: ActorContext, q: Query) {
+    const cq = parseCenterQuery(q);
+    const page = intOf(q.page, 1, 10_000, 1, 'page');
+    const pageSize = intOf(q.pageSize, 1, PAGE_SIZE_MAX, PAGE_SIZE, 'pageSize');
+    const s = await this.scope(actor, cq);
+    const today = utcDay(Date.now());
+    const [total, rows] = await Promise.all([this.prisma.endpoint.count({ where: s.where }), this.devicePage(s, (page - 1) * pageSize, pageSize, today)]);
+    return { level: s.level, customer: s.customer, site: s.site, page, pageSize, total, devices: rows };
+  }
+
+  // ── Findings ──────────────────────────────────────────────────────────────
+
+  /** Rows read fresh: each control's own freshness limit. A row for a control no longer in the catalog is never fresh. */
+  private freshWhere(now: number): Prisma.EndpointSecurityFindingWhereInput {
+    const byLimit = new Map<number, string[]>();
+    for (const c of CONTROLS) byLimit.set(c.freshnessMs, [...(byLimit.get(c.freshnessMs) ?? []), c.id]);
+    return { OR: [...byLimit.entries()].map(([ms, ids]) => ({ controlId: { in: ids }, checkedAt: { gte: new Date(now - ms) } })) };
+  }
+
+  private statusWhere(status: FindingFilter | null, now: number): Prisma.EndpointSecurityFindingWhereInput {
+    if (status === null) return {};
+    // Stale is any stored status past its limit: it never reads as passing (or as anything it said).
+    if (status === 'stale') return { NOT: this.freshWhere(now) };
+    return { AND: [{ status }, this.freshWhere(now)] };
+  }
+
+  private findingsWhere(s: ScopeOut, q: FindingsQuery, now: number, withStatus = true): Prisma.EndpointSecurityFindingWhereInput {
+    return {
+      AND: [
+        { endpoint: s.where },
+        ...(q.severity ? [{ severity: q.severity }] : []),
+        ...(q.category ? [{ category: q.category }] : []),
+        ...(q.controlId ? [{ controlId: q.controlId }] : []),
+        ...(withStatus ? [this.statusWhere(q.status, now)] : []),
+      ],
+    };
+  }
+
+  private findingSelect = {
+    id: true, controlId: true, category: true, severity: true, status: true, evidence: true, managedBy: true, checkedAt: true, statusSince: true,
+    endpoint: { select: { id: true, name: true, hostname: true, platform: true, customer: { select: { id: true, name: true } }, site: { select: { id: true, name: true } } } },
+  } satisfies Prisma.EndpointSecurityFindingSelect;
+
+  private findingView(r: Prisma.EndpointSecurityFindingGetPayload<{ select: SecurityComplianceService['findingSelect'] }>, now: number) {
+    const c = controlById(r.controlId);
+    const stale = c ? isStale(c, r.checkedAt, now) : true;
+    return {
+      id: r.id,
+      controlId: r.controlId,
+      title: c?.title ?? r.controlId,
+      category: r.category,
+      severity: r.severity,
+      critical: c?.critical ?? false,
+      // Stale reads as unknown, never as what it said (effectiveStatus, §114).
+      status: c ? effectiveStatus(c, r.status, r.checkedAt, now) : 'unknown',
+      stored: r.status,
+      stale,
+      evidence: r.evidence,
+      managedBy: r.managedBy,
+      checkedAt: r.checkedAt.toISOString(),
+      statusSince: r.statusSince.toISOString(),
+      device: { id: r.endpoint.id, name: deviceName(r.endpoint) },
+      customer: r.endpoint.customer,
+      site: r.endpoint.site,
+    };
+  }
+
+  /** One page of findings across the visible computers, with counts per status filter. */
+  async findings(actor: ActorContext, q: FindingsQuery) {
+    const s = await this.scope(actor, q);
+    const now = Date.now();
+    const where = this.findingsWhere(s, q, now);
+    const base = this.findingsWhere(s, q, now, false);
+    const [total, rows, ...counts] = await Promise.all([
+      this.prisma.endpointSecurityFinding.count({ where }),
+      this.prisma.endpointSecurityFinding.findMany({
+        where, select: this.findingSelect, skip: (q.page - 1) * q.pageSize, take: q.pageSize,
+        orderBy: [{ status: 'asc' }, { severity: 'asc' }, { controlId: 'asc' }, { endpointId: 'asc' }],
+      }),
+      ...FINDING_FILTERS.map((f) => this.prisma.endpointSecurityFinding.count({ where: { AND: [base, this.statusWhere(f, now)] } })),
+    ]);
+    return {
+      level: s.level, customer: s.customer, site: s.site,
+      page: q.page, pageSize: q.pageSize, total,
+      counts: Object.fromEntries(FINDING_FILTERS.map((f, i) => [f, counts[i]])) as Record<FindingFilter, number>,
+      findings: rows.map((r) => this.findingView(r, now)),
+      facets: {
+        controls: CONTROLS.map((c) => ({ id: c.id, title: c.title, category: c.category })),
+        severities: SEVERITIES, categories: CATEGORIES, statuses: FINDING_FILTERS,
+      },
+      statement: STATEMENT,
+    };
+  }
+
+  // ── Exports (JSON and CSV), audited ─────────────────────────────────────────
+
+  /**
+   * The findings list or the device score list, every row (refused above
+   * EXPORT_MAX_ROWS, never truncated), formula cells neutralised, audited as
+   * REPORT_EXPORTED with logOrFail before it leaves. The audit meta carries
+   * ids, closed-list filter values and counts only: never a device name,
+   * evidence or a score.
+   */
+  async export(actor: ActorContext, report: SecurityReport, q: FindingsQuery, format: ExportFormat): Promise<{ filename: string; body: string; contentType: string; rows: number }> {
+    const s = await this.scope(actor, q);
+    const now = Date.now();
+    let header: string[];
+    let lines: unknown[][];
+    let records: unknown[];
+    if (report === 'security-findings') {
+      const where = this.findingsWhere(s, q, now);
+      const n = await this.prisma.endpointSecurityFinding.count({ where });
+      if (n > EXPORT_MAX_ROWS) throw this.tooLarge();
+      const rows = (await this.prisma.endpointSecurityFinding.findMany({
+        where, select: this.findingSelect, orderBy: [{ status: 'asc' }, { severity: 'asc' }, { controlId: 'asc' }, { endpointId: 'asc' }],
+      })).map((r) => this.findingView(r, now));
+      records = rows;
+      header = ['Customer', 'Site', 'Device', 'Control', 'Control id', 'Category', 'Severity', 'Critical control', 'Status', 'Stored status', 'Stale', 'Evidence', 'Checked (UTC)', 'Status since (UTC)', 'Set by'];
+      lines = rows.map((r) => [
+        r.customer?.name ?? '', r.site?.name ?? '', r.device.name, r.title, r.controlId, r.category, r.severity, r.critical ? 'yes' : 'no',
+        r.status, r.stored, r.stale ? 'yes' : 'no', r.evidence, r.checkedAt, r.statusSince, r.managedBy ?? '',
+      ]);
+    } else {
+      const n = await this.prisma.endpoint.count({ where: s.where });
+      if (n > EXPORT_MAX_ROWS) throw this.tooLarge();
+      const rows = await this.devicePage(s, 0, n, utcDay(now));
+      records = rows;
+      header = ['Customer', 'Site', 'Device', 'Platform', 'Security posture', 'Posture state', 'Posture coverage', 'Posture confidence', 'Device health', 'Health state', 'Health coverage', 'Health confidence', 'Snapshot day (UTC)', 'Computed (UTC)'];
+      lines = rows.map((r) => [
+        r.customer?.name ?? '', r.site?.name ?? '', r.device.name, r.platform ?? '',
+        r.posture.score ?? '', r.posture.stateLabel, r.posture.coverage ?? '', r.posture.confidence ?? '',
+        r.health.score ?? '', r.health.stateLabel, r.health.coverage ?? '', r.health.confidence ?? '',
+        r.snapshotDay ?? '', r.computedAt ?? '',
+      ]);
+    }
+    await this.audit.logOrFail({
+      action: 'REPORT_EXPORTED', actorId: actor.userId, actorIp: actor.ip,
+      tenantId: actor.tenantId ?? undefined, customerId: s.auditCustomerId ?? undefined,
+      resource: 'report', resourceId: report,
+      meta: {
+        report, format, rows: lines.length,
+        filters: {
+          customerId: q.customerId, siteId: q.siteId,
+          ...(report === 'security-findings' ? { status: q.status, severity: q.severity, category: q.category, controlId: q.controlId } : {}),
+        },
+        viaTechnicianAssignment: !!actor.technician,
+      },
+    });
+    const stamp = new Date(now).toISOString().slice(0, 16).replace(/[:T]/g, '-');
+    if (format === 'json') {
+      const body = JSON.stringify({
+        report, generatedAt: new Date(now).toISOString(), statement: STATEMENT,
+        scope: { level: s.level, customer: s.customer, site: s.site },
+        filters: report === 'security-findings' ? { status: q.status, severity: q.severity, category: q.category, controlId: q.controlId } : {},
+        rows: records,
+      }, null, 2);
+      return { filename: `${report}-${stamp}.json`, body, contentType: 'application/json; charset=utf-8', rows: lines.length };
+    }
+    const body = [header, ...lines].map((cells) => cells.map(csvCell).join(','));
+    return { filename: `${report}-${stamp}.csv`, body: '﻿' + body.join('\r\n') + '\r\n', contentType: 'text/csv; charset=utf-8', rows: lines.length };
+  }
+
+  private tooLarge() {
+    return new BadRequestException({ code: 'EXPORT_TOO_LARGE', message: `This export has more than ${EXPORT_MAX_ROWS} rows. Narrow it with a customer, site or filter and export again.` });
+  }
+}

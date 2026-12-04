@@ -1,0 +1,101 @@
+/**
+ * The Security & Compliance Center's words and shapes (0.123, §116). Pure:
+ * no import, no fetch, no clock. Every figure is the server's
+ * (GET /security/compliance/…, computed by apps/api/src/security-center/
+ * rollups.ts); nothing here computes a score, fills one in or averages one.
+ * A null is "Not enough evidence", never 0.
+ */
+
+export type Band = 'excellent' | 'good' | 'needs_attention' | 'poor' | 'critical';
+export type Confidence = 'high' | 'medium' | 'low';
+export type StatusTone = 'info' | 'success' | 'warning' | 'critical' | 'pending' | 'unknown' | 'neutral';
+export interface Ref { id: string; name: string }
+
+export interface Rollup {
+  devices: number; scored: number; notEnoughEvidence: number; noSnapshot: number; notApplicable: number;
+  score: number | null; band: Band | null; label: string;
+  bands: Record<Band, number>;
+  coverage: number | null; oldestAt: string | null;
+  confidence: Confidence; confidenceCounts: Record<Confidence, number>; confidenceReason: string; reason: string;
+}
+export interface TrendPoint { day: string; score: number | null; rows: number; scored: number; coverage: number | null; gap: 'no_rows' | 'no_score' | 'low_coverage' | null }
+export interface Child { kind: 'customer' | 'site'; ref: Ref | null; devices: number; posture: Rollup; health: Rollup }
+export interface Summary {
+  computedAt: string; level: 'organisation' | 'customer' | 'site'; customer: Ref | null; site: Ref | null; devices: number;
+  posture: Rollup; health: Rollup;
+  trend: { days: number; from: string; to: string; posture: TrendPoint[]; health: TrendPoint[] };
+  children: Child[];
+  statement: string;
+}
+export type DeviceState = 'scored' | 'not_enough_evidence' | 'no_snapshot' | 'not_applicable';
+export interface DeviceScore { state: DeviceState; stateLabel: string; score: number | null; coverage: number | null; confidence: Confidence | null }
+export interface DeviceRow { device: Ref; customer: Ref | null; site: Ref | null; platform: string | null; posture: DeviceScore; health: DeviceScore; snapshotDay: string | null; computedAt: string | null }
+export interface DevicesPage { total: number; page: number; pageSize: number; devices: DeviceRow[] }
+
+export type FindingFilter = 'fail' | 'pass' | 'unknown' | 'not_applicable' | 'stale';
+export interface FindingRow {
+  id: string; controlId: string; title: string; category: string; severity: 'low' | 'medium' | 'high' | 'critical'; critical: boolean;
+  status: 'pass' | 'fail' | 'unknown' | 'not_applicable'; stored: string; stale: boolean;
+  evidence: string; managedBy: string | null; checkedAt: string; statusSince: string;
+  device: Ref; customer: Ref | null; site: Ref | null;
+}
+export interface FindingsPage {
+  total: number; page: number; pageSize: number;
+  counts: Record<FindingFilter, number>;
+  findings: FindingRow[];
+  facets: { controls: { id: string; title: string; category: string }[]; severities: string[]; categories: string[]; statuses: FindingFilter[] };
+  statement: string;
+}
+
+export const CATEGORY_LABEL: Readonly<Record<string, string>> = {
+  identity: 'Identity and accounts', endpoint_protection: 'Antivirus and protection', patching: 'Patching', network: 'Network',
+  encryption: 'Encryption', hardening: 'Hardening', logging: 'Logging', application: 'Applications', configuration: 'Configuration',
+};
+export const SEVERITY_LABEL: Readonly<Record<string, string>> = { critical: 'Critical', high: 'High', medium: 'Medium', low: 'Low' };
+export const FILTER_LABEL: Readonly<Record<FindingFilter, string>> = { fail: 'Fail', pass: 'Pass', unknown: 'Unknown', not_applicable: 'Not applicable', stale: 'Stale' };
+export const BAND_TONE: Readonly<Record<Band, StatusTone>> = { excellent: 'success', good: 'success', needs_attention: 'warning', poor: 'warning', critical: 'critical' };
+export const CONFIDENCE_LABEL: Readonly<Record<Confidence, string>> = { high: 'High confidence', medium: 'Medium confidence', low: 'Low confidence' };
+export const CONFIDENCE_TONE: Readonly<Record<Confidence, StatusTone>> = { high: 'success', medium: 'info', low: 'unknown' };
+export const LEVEL_LABEL: Readonly<Record<Summary['level'], string>> = { organisation: 'All customers', customer: 'Customer', site: 'Site' };
+
+export const pct = (x: number | null | undefined) => (x === null || x === undefined ? '—' : `${Math.round(x * 100)}%`);
+
+/** A finding's badge: a stale one is "Stale" in the unknown tone, never what it said. */
+export function findingBadge(f: Pick<FindingRow, 'status' | 'stale' | 'critical' | 'severity'>): { tone: StatusTone; label: string } {
+  if (f.stale) return { tone: 'unknown', label: 'Stale' };
+  if (f.status === 'pass') return { tone: 'success', label: 'Pass' };
+  if (f.status === 'fail') return { tone: f.critical || f.severity === 'critical' ? 'critical' : 'warning', label: 'Fail' };
+  if (f.status === 'not_applicable') return { tone: 'neutral', label: 'Not applicable' };
+  return { tone: 'unknown', label: 'Unknown' };
+}
+
+/** A device's score cell: a number, or the state in words (never 0). */
+export function deviceScoreText(s: DeviceScore): string {
+  return s.state === 'scored' && s.score !== null ? String(s.score) : s.stateLabel;
+}
+
+export interface Series { t: number[]; v: (number | null)[]; gaps: { from: string; to: string }[]; from: number; to: number; bucketMs: number; maxGapMs: number }
+
+/** Trend points as a chart series: a day with no stored row is a gap; a day without a figure breaks the line. */
+export function trendSeries(points: readonly TrendPoint[], from: string, to: string): Series {
+  const DAY = 86_400_000;
+  const t: number[] = [], v: (number | null)[] = [];
+  const gaps: { from: string; to: string }[] = [];
+  let gapFrom: number | null = null;
+  for (const p of points) {
+    const d = Date.parse(`${p.day}T00:00:00Z`);
+    if (p.gap === 'no_rows') { if (gapFrom === null) gapFrom = d; continue; }
+    if (gapFrom !== null) { gaps.push({ from: new Date(gapFrom).toISOString(), to: new Date(d).toISOString() }); gapFrom = null; }
+    t.push(d); v.push(p.score);
+  }
+  const end = Date.parse(to);
+  if (gapFrom !== null) gaps.push({ from: new Date(gapFrom).toISOString(), to: new Date(end).toISOString() });
+  return { t, v, gaps, from: Date.parse(from), to: end, bucketMs: DAY, maxGapMs: DAY };
+}
+
+/** The query string for a Center read, keeping only what is set. */
+export function centerParams(p: Record<string, string | number | null | undefined>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(p)) if (v !== null && v !== undefined && v !== '') out[k] = String(v);
+  return out;
+}

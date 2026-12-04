@@ -12,8 +12,10 @@ import { SecurityScoresService } from './security-scores.service';
  * Read-only: computed live from the stored findings and health facts, with
  * the last 90 daily rows. The same guard and scope as its findings
  * (security-findings.controller.ts): computers:view, then the service's
- * assertEndpointInScope and endpointVisibilityWhere. `security:view` arrives
- * with the Security & Compliance Center pages (sec.security-view-capability).
+ * assertEndpointInScope and endpointVisibilityWhere. 0.123 added `security:view`
+ * for the Center's cross-device pages (security-compliance.controller.ts) and
+ * left this route on computers:view on purpose: an existing route gets no new
+ * restriction (sec.security-device-routes).
  */
 @Controller('endpoints/:id/security-score')
 @UseGuards(JwtAuthGuard, CapabilitiesGuard)

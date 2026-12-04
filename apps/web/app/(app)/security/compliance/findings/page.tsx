@@ -1,0 +1,179 @@
+'use client';
+
+/**
+ * Security findings (0.123, ux.security-center; docs/security-center.md):
+ * every stored finding across the devices this person can see, filtered by
+ * status, severity, category, control and customer, with JSON and CSV
+ * exports that the server audits.
+ *
+ * Display only. A stale finding (older than its control's freshness limit)
+ * is shown as Stale and counts as unknown: never as the pass or fail it once
+ * said, which is kept beside it in words. The route checks security:view and
+ * the visibility rule itself.
+ */
+import * as React from 'react';
+import Link from 'next/link';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { api } from '@/lib/api-client';
+import { usePermissions, CAP } from '@/lib/auth';
+import { PageHeader } from '@/components/common/page-header';
+import { StatusBadge } from '@/components/common/status-badge';
+import { Button } from '@/components/ui/button';
+import { Definition, Empty, Refused, Table, ago } from '@/components/reports/report-kit';
+import { ExportButtons, Pager } from '@/components/security/compliance-kit';
+import { cn } from '@/lib/utils';
+import {
+  CATEGORY_LABEL, FILTER_LABEL, SEVERITY_LABEL, centerParams, findingBadge,
+  type FindingFilter, type FindingsPage, type Child,
+} from '@/lib/security-compliance';
+
+const KEYS = ['customerId', 'siteId', 'status', 'severity', 'category', 'controlId'] as const;
+type Filters = Record<(typeof KEYS)[number], string>;
+const EMPTY: Filters = { customerId: '', siteId: '', status: '', severity: '', category: '', controlId: '' };
+const selectClass = 'h-9 rounded-md border border-input bg-background px-2 text-sm';
+const retry = (n: number, e: unknown) => ![400, 403, 404].includes((e as { response?: { status?: number } })?.response?.status ?? 0) && n < 2;
+
+export default function SecurityFindingsPage() {
+  const { can, isPlatformAdmin } = usePermissions();
+  const allowed = can(CAP.SECURITY_VIEW);
+  const [f, setF] = React.useState<Filters>(EMPTY);
+  const [page, setPage] = React.useState(1);
+  const [ready, setReady] = React.useState(false);
+  React.useEffect(() => {
+    try {
+      const q = new URLSearchParams(window.location.search);
+      setF((x) => ({ ...x, ...Object.fromEntries(KEYS.filter((k) => q.get(k)).map((k) => [k, q.get(k)!])) }));
+    } catch { /* no URL state */ }
+    setReady(true);
+  }, []);
+  React.useEffect(() => {
+    if (!ready) return;
+    const s = new URLSearchParams(centerParams(f)).toString();
+    window.history.replaceState(null, '', `${window.location.pathname}${s ? `?${s}` : ''}`);
+  }, [f, ready]);
+  const set = (k: keyof Filters, v: string) => { setF((x) => ({ ...x, [k]: v, ...(k === 'customerId' ? { siteId: '' } : {}) })); setPage(1); };
+  const params = centerParams(f);
+
+  const list = useQuery({
+    queryKey: ['security-compliance', 'findings', params, page],
+    queryFn: () => api.get('/security/compliance/findings', { params: { ...params, page, pageSize: 50 } }).then((r) => r.data?.data as FindingsPage),
+    enabled: ready && allowed,
+    placeholderData: keepPreviousData,
+    retry,
+  });
+  // A Platform Admin picks a customer from the ones the Center can see.
+  const customers = useQuery({
+    queryKey: ['security-compliance', 'customers'],
+    queryFn: () => api.get('/security/compliance/customers').then((r) => r.data?.data?.customers as Child[]),
+    enabled: ready && allowed && isPlatformAdmin,
+    retry,
+  });
+  const d = list.data;
+  const controls = (d?.facets.controls ?? []).filter((c) => !f.category || c.category === f.category);
+
+  return (
+    <div className="p-6 space-y-6" data-testid="security-findings-page">
+      <PageHeader
+        title="Security findings"
+        description="Every security control's stored judgement across the devices you can see, with the evidence it was made on."
+        actions={<Button asChild variant="outline" size="sm" className="h-9"><Link href="/security/compliance">Security & Compliance</Link></Button>}
+      />
+      {!allowed ? (
+        <Refused error={{ response: { status: 403, data: { message: 'Security findings need the See the Security & Compliance Center permission.' } } }} />
+      ) : (
+        <>
+          <div className="flex flex-wrap items-end gap-3" data-testid="security-findings-filters">
+            {isPlatformAdmin && (
+              <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+                Customer
+                <select className={cn(selectClass, 'w-[200px]')} value={f.customerId} onChange={(e) => set('customerId', e.target.value)}>
+                  <option value="">All customers</option>
+                  {(customers.data ?? []).filter((c) => c.ref).map((c) => <option key={c.ref!.id} value={c.ref!.id}>{c.ref!.name}</option>)}
+                </select>
+              </label>
+            )}
+            <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+              Status
+              <select className={cn(selectClass, 'w-[150px]')} value={f.status} onChange={(e) => set('status', e.target.value)}>
+                <option value="">Any status</option>
+                {(Object.keys(FILTER_LABEL) as FindingFilter[]).map((s) => <option key={s} value={s}>{FILTER_LABEL[s]}</option>)}
+              </select>
+            </label>
+            <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+              Severity
+              <select className={cn(selectClass, 'w-[130px]')} value={f.severity} onChange={(e) => set('severity', e.target.value)}>
+                <option value="">Any severity</option>
+                {['critical', 'high', 'medium', 'low'].map((s) => <option key={s} value={s}>{SEVERITY_LABEL[s]}</option>)}
+              </select>
+            </label>
+            <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+              Category
+              <select className={cn(selectClass, 'w-[200px]')} value={f.category} onChange={(e) => { set('category', e.target.value); set('controlId', ''); }}>
+                <option value="">Any category</option>
+                {Object.entries(CATEGORY_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+              </select>
+            </label>
+            <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+              Control
+              <select className={cn(selectClass, 'w-[240px]')} value={f.controlId} onChange={(e) => set('controlId', e.target.value)}>
+                <option value="">Any control</option>
+                {controls.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}
+              </select>
+            </label>
+            {Object.values(f).some(Boolean) && <Button variant="ghost" size="sm" className="h-9" onClick={() => { setF(EMPTY); setPage(1); }}>Clear filters</Button>}
+            <div className="sm:ml-auto">
+              <ExportButtons path="/security/compliance/findings/export" params={params} disabled={!d?.total} testId="security-findings-export" />
+            </div>
+          </div>
+
+          {list.error ? <Refused error={list.error} /> : null}
+          {list.isLoading && <p className="text-sm text-muted-foreground">Loading…</p>}
+          {d && (
+            <>
+              <ul className="flex flex-wrap gap-2" aria-label="Findings by status" data-testid="security-findings-counts">
+                {(Object.keys(FILTER_LABEL) as FindingFilter[]).map((s) => (
+                  <li key={s}>
+                    <button type="button" onClick={() => set('status', f.status === s ? '' : s)} aria-pressed={f.status === s}
+                      className={cn('rounded-md border px-3 py-1.5 text-sm', f.status === s ? 'border-primary bg-primary/10' : 'bg-background hover:bg-muted')}>
+                      {FILTER_LABEL[s]} <span className="tabular-nums font-semibold">{d.counts[s]}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              <Definition>
+                <p>{d.statement}</p>
+                <p>Counts follow the other filters. A finding older than its control&apos;s freshness limit (four days) is Stale and counts as unknown.</p>
+              </Definition>
+              {d.total === 0 ? (
+                <Empty>No findings match. Findings come from the Windows security checks each device runs daily.</Empty>
+              ) : (
+                <>
+                  <Pager page={d.page} pageSize={d.pageSize} total={d.total} onPage={setPage} label="findings" />
+                  <Table
+                    head={['Device', 'Customer · site', 'Control', 'Status', 'Severity', 'Evidence', 'Checked']}
+                    empty="No findings."
+                    rows={d.findings.map((r) => {
+                      const b = findingBadge(r);
+                      return [
+                        <Link key="d" href={`/endpoints/${r.device.id}?tab=security`} className="font-medium hover:underline">{r.device.name}</Link>,
+                        <span key="w" className="whitespace-nowrap">{[r.customer?.name, r.site?.name ?? 'No site'].filter(Boolean).join(' · ')}</span>,
+                        <span key="c" className="block text-left min-w-[180px]">{r.title}<span className="block text-xs text-muted-foreground">{CATEGORY_LABEL[r.category] ?? r.category}</span></span>,
+                        <span key="s" data-testid="security-finding-status" data-status={r.status} data-stale={r.stale ? 'true' : 'false'}>
+                          <StatusBadge tone={b.tone} label={b.label} />
+                          {r.stale && <span className="block text-xs text-muted-foreground">said {FILTER_LABEL[r.stored as FindingFilter] ?? r.stored}; too old to count</span>}
+                        </span>,
+                        <StatusBadge key="v" tone="neutral" label={`${SEVERITY_LABEL[r.severity] ?? r.severity}${r.critical ? ', critical control' : ''}`} />,
+                        <span key="e" className="block text-left text-xs text-muted-foreground min-w-[220px] whitespace-normal">{r.evidence}</span>,
+                        ago(r.checkedAt),
+                      ];
+                    })}
+                  />
+                </>
+              )}
+            </>
+          )}
+        </>
+      )}
+    </div>
+  );
+}

@@ -170,6 +170,9 @@ export const NAV: NavSection[] = [
     items: [
       // 0.105 (P1-13): one page over the reads below; it changes nothing.
       { href: '/security', label: 'Security centre', icon: ShieldCheck, show: (c) => c.isPlatformAdmin, tier: S, hub: 'security', keywords: 'overview mfa audit signer certificates signed agent posture' },
+      // 0.123: the Security & Compliance Center (security:view). The routes check it themselves.
+      { href: '/security/compliance', label: 'Security & Compliance', icon: ShieldHalf, show: (c) => c.can(CAP.SECURITY_VIEW), tier: S, hub: 'security', keywords: 'compliance posture score health roll-up customers sites trend' },
+      { href: '/security/compliance/findings', label: 'Security findings', icon: ShieldQuestion, show: (c) => c.can(CAP.SECURITY_VIEW), tier: A, hub: 'security', keywords: 'findings controls bitlocker firewall defender stale export csv json' },
       { href: '/settings/security/containment', label: 'Containment', icon: ShieldAlert, show: (c) => c.isBusinessOwner || c.canManageTechnicians, tier: S, hub: 'security', keywords: 'pause incident stop' },
       { href: '/audit', label: 'Audit log', icon: ScrollText, show: (c) => c.can(CAP.AUDIT_VIEW), tier: S, hub: 'security', keywords: 'activity history events log' },
       // F-13: "Security" was three places; this one is the host.

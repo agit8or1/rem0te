@@ -1621,10 +1621,14 @@
       "area": "security",
       "title": "Security and health score roll-ups per site, customer and tenant",
       "docs": "docs/security-center-design.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "substantial",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.122: design §3.4 computes roll-ups from the daily rows so trends never recompute history. EndpointScoreDaily carries customerId and tenantId with a (customerId, day) index, but nothing aggregates it yet."
+      "note": "Built in 0.123: security-center/rollups.ts (pure, one import of ./scores) rolls both scores up from the stored daily rows: the mean of devices with a number, Not enough evidence / no recent snapshot / not applicable counted apart and never averaged in, coverage with an unmeasured device as 0, no figure under 50% coverage, band and confidence counts, the oldest snapshot, and a 90-day trend from the per-day aggregate of stored rows (gaps for no rows, no number or coverage under 50%). Levels: all visible devices (organisation), customer and site, through GET /security/compliance/summary and /customers. Not built: a per-tenant breakdown for a Platform Admin with several tenants (sec.rollup-tenant-level). Tested by unit-security-rollups.mjs (CI) and e2e-security-center.mjs (run-e2e.sh). Never computed from a real fleet, so readiness none.",
+      "tests": [
+        "apps/api/scripts/unit-security-rollups.mjs",
+        "apps/api/scripts/e2e-security-center.mjs"
+      ]
     },
     {
       "id": "sec.score-health-permissions",
@@ -1651,10 +1655,45 @@
       "area": "security",
       "title": "The security:view capability for the Security & Compliance Center",
       "docs": "docs/security-center-design.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Built in 0.123: security:view (See the Security & Compliance Center) is a business capability following mobile:view: a Business Owner and a Platform Admin hold it, it is in no Business User default, legacy role or technician preset, and a technician's devices come only from a grant carrying it (endpointRestrictionWhere). Every /security/compliance route requires it. Decision: the device routes (security-findings, security-score) and the device Security tab stay on computers:view, because an existing route must not gain a new restriction in this release (sec.security-device-routes). Tested by e2e-security-center.mjs (run-e2e.sh). Never used with real customers, so readiness none.",
+      "tests": [
+        "apps/api/scripts/e2e-security-center.mjs"
+      ]
+    },
+    {
+      "id": "sec.security-device-routes",
+      "area": "security",
+      "title": "Decide whether the device Security tab and its routes move under security:view",
+      "docs": "docs/security-center.md",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found in 0.122: design §3.11 names security:view; the findings and score routes use computers:view until the Center pages arrive, and the device Security tab shows to anyone who can see the device."
+      "note": "Found in 0.123: GET /endpoints/:id/security-findings and /security-score, and the device Security tab, stay on computers:view so that no existing route gains a restriction. Moving them under security:view would hide a device's findings from people who see them today; it needs the owner's decision and a release of its own."
+    },
+    {
+      "id": "sec.rollup-tenant-level",
+      "area": "security",
+      "title": "Security roll-ups per tenant for a Platform Admin with several tenants",
+      "docs": "docs/security-center.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.123: design §3.4 names roll-ups per site, customer and tenant. 0.123 rolls up all visible devices (the organisation level), each customer and each site; a Platform Admin with several tenants sees them together, with no per-tenant row."
+    },
+    {
+      "id": "sec.center-lists",
+      "area": "security",
+      "title": "Center lists for vulnerabilities, exceptions, approvals and failed deployments",
+      "docs": "docs/security-center-design.md",
+      "scope": "future",
+      "scopeReason": "Design §3.12 item 3: each list needs a later phase (S3 vulnerabilities, S3/S4 exceptions and policies, S6 deployments) that does not exist yet.",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.123: the Center has the findings list; the other four lists in design §3.12 wait for the data they would list."
     },
     {
       "id": "sec.vulnerabilities",
@@ -1716,11 +1755,12 @@
       "area": "console",
       "title": "Security & Compliance Center pages and the device Security tab",
       "docs": "docs/security-center-design.md",
-      "implementation": "partial",
+      "implementation": "substantial",
       "testing": "automated",
       "readiness": "none",
-      "note": "Phase S2. 0.122 built the device Security tab group after Health: both scores with band, coverage, freshness and confidence in words, the findings by category with stale marking, and a 90-day trend on the hand-drawn history chart (gaps as gaps). e2e-ui.mjs opens it with axe; that run was not made locally for 0.122. Not built: the Center pages under /security/compliance (organisation, customer, site and device drill-down, summary rows, lists) and the security:view capability (sec.security-view-capability).",
+      "note": "Phase S2. 0.122 built the device Security tab group after Health (both scores, findings by category with stale marking, a 90-day trend). 0.123 built the Center pages under /security/compliance: the organisation → customer → site → device drill-down (the device link opens its Security tab), one summary row per score (figure and band in words, coverage, confidence, devices with a score, Not enough evidence, no recent snapshot, oldest snapshot), the 90-day trend on the hand-drawn history chart with gaps as gaps, children and paged devices; and /security/compliance/findings with status, severity, category, control and customer filters, counts, stale shown as Stale, and audited JSON/CSV exports. Both menu entries show only with security:view. Not built: the lists for vulnerabilities, exceptions, approvals and failed deployments (sec.center-lists, which need S3 and S4). Tested by e2e-security-center.mjs (run-e2e.sh) and e2e-ui.mjs (both pages with axe); locally the e2e-ui Center checks passed in all four views. Never used with a real fleet, so readiness none.",
       "tests": [
+        "apps/api/scripts/e2e-security-center.mjs",
         "apps/web/scripts/e2e-ui.mjs"
       ]
     },
@@ -1729,10 +1769,13 @@
       "area": "security",
       "title": "Security reports: PDF, branding and scheduled delivery",
       "docs": "docs/security-center-design.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "early",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Phases S2 to S5; JSON and CSV first through the report kit."
+      "note": "Phases S2 to S5 (design §3.14). 0.123 built the first part only: JSON and CSV exports of the findings list and the device score list (GET /security/compliance/findings/export and /devices/export), every row up to EXPORT_MAX_ROWS (refused above, never cut), formula cells neutralised, audited as REPORT_EXPORTED with logOrFail before they leave (ids, closed-list filters and counts only), wording \"aligned with\", never \"compliant with\". Not built: PDF, customer branding and scheduled delivery through report-schedules. Tested by e2e-security-center.mjs (run-e2e.sh).",
+      "tests": [
+        "apps/api/scripts/e2e-security-center.mjs"
+      ]
     },
     {
       "id": "sec.enforcement",
