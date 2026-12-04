@@ -194,6 +194,13 @@ the automatic collection waits an hour before asking again (an operator's
 *Scan now* is not held back). Before this, a device that could not answer was
 given a fresh scan every three minutes.
 
+**Security facts** (0.126) are sent with the inventory pass: whether ufw,
+firewalld or nftables is filtering, whether the root filesystem is on LUKS
+(`findmnt`, `lsblk`), automatic updates (`apt-config dump`, the dnf-automatic
+timers), sshd's `PermitRootLogin` and `PasswordAuthentication`, and SELinux and
+AppArmor. Each is a status read; a fact it cannot read is not sent. They become
+the device's [security findings](security-findings.md#macos-and-linux-0126).
+
 **What it does not do.** It is read-only and acts on nothing the server
 sends. From the heartbeat response it extracts command ids and three fixed
 names — inventory refresh, update scan, and an event-log query, which it
@@ -298,7 +305,12 @@ the heartbeat response and nothing else, answers an event-log query with "Event 
 rotation, reinstall, client updates, monitor queries, diagnostics and actions. The console refuses rotation,
 reinstall and event-log queries for a Mac (`MACOS_AGENT_READ_ONLY`), and a one-click client update skips it.
 Beyond Linux's list it never runs `launchctl`, `shutdown`, `pmset`, `systemsetup`, `defaults write` or anything that
-installs; a binary `Info.plist` is converted with `plutil -convert xml1 -o -`, to standard output, never in place.
+installs, and `fdesetup`, `spctl` and `csrutil` only in their status forms; a binary `Info.plist` is converted with `plutil -convert xml1 -o -`, to standard output, never in place.
+
+**Security facts** (0.126), with the inventory pass: `fdesetup status`, `spctl --status`, `csrutil status`, the
+application firewall's `--getglobalstate` and `defaults read` of the Software Update settings (a configuration
+profile's first). Each only reports, and a fact it cannot read is not sent. They become the device's
+[security findings](security-findings.md#macos-and-linux-0126).
 
 **Installed software** (0.119): the application bundles in `/Applications` and the folders directly inside it
 (`/Applications/Utilities`, a vendor's folder), named as Finder names them, with `CFBundleShortVersionString` (or

@@ -7,7 +7,8 @@
  *     them from the same rows;
  *   - a failed critical control caps the posture score at 49; findings gone
  *     stale leave no number ("Not enough evidence"), never a low one;
- *   - a Mac has no posture score and is never failing; a Windows computer
+ *   - a Mac with no macOS finding yet (0.126) has no posture score and is
+ *     never failing; a Windows computer
  *     never checked has none either;
  *   - the route is scoped exactly as the findings route: another business's
  *     computer, a computer the user was not given and no session are refused;
@@ -109,14 +110,15 @@ async function expected(endpointId, windows) {
   const now = Date.now();
   return S.postureScore(K.CONTROLS.map((c) => {
     const r = by.get(c.id);
-    return { controlId: c.id, category: c.category, severity: c.severity, critical: c.critical, freshnessMs: c.freshnessMs, status: windows ? (r?.status ?? null) : 'unsupported', checkedAt: r ? r.checkedAt.getTime() : null };
+    // 0.126: a Windows computer is judged on the Windows controls; the macOS and Linux ones are unsupported there.
+    return { controlId: c.id, category: c.category, severity: c.severity, critical: c.critical, freshnessMs: c.freshnessMs, status: windows && c.platform === 'windows' ? (r?.status ?? null) : 'unsupported', checkedAt: r ? r.checkedAt.getTime() : null };
   }), now);
 }
 async function setFindings(ep, tenantId, customerId, statusOf, ageMs = HOUR) {
   await prisma.endpointSecurityFinding.deleteMany({ where: { endpointId: ep.id } });
   const at = new Date(Date.now() - ageMs);
   await prisma.endpointSecurityFinding.createMany({
-    data: K.CONTROLS.map((c) => ({
+    data: K.CONTROLS.filter((c) => c.platform === 'windows').map((c) => ({
       endpointId: ep.id, tenantId, customerId, controlId: c.id, category: c.category, severity: c.severity, status: statusOf(c),
       evidence: 'fixture', basis: { fixture: true }, fingerprint: randomBytes(32).toString('hex'), method: c.method, checkedAt: at, statusSince: at,
     })),
@@ -208,8 +210,9 @@ async function all() {
   check(r.status === 200 && r.data?.posture.score === null && r.data.posture.coverage === 0 && r.data.health.score === null,
     'a Windows computer never checked and never reporting: no score of either kind', msg(r));
   r = await req('GET', `/endpoints/${mac.id}/security-score`, { s: S_.owen });
-  check(r.status === 200 && r.data?.supported === false && r.data.posture.score === null && r.data.posture.coverage === null && r.data.posture.counts.fail === 0 && r.data.health.score === 100,
-    'a Mac: no security control applies (never failing), and its health is scored without the Windows inputs', msg(r));
+  // 0.126 (sec.assessment-posix): a Mac has its five macOS controls; with none reported yet it has no number and fails nothing.
+  check(r.status === 200 && r.data?.supported === true && r.data.posture.score === null && r.data.posture.coverage === 0 && r.data.posture.counts.fail === 0 && r.data.health.score === 100,
+    'a Mac: its macOS controls apply but none is reported yet (no score, never failing), and its health is scored without the Windows inputs', msg(r));
 
   section('Scoped exactly as the findings route');
   r = await req('GET', `/endpoints/${pc.id}/security-score`, { s: S_.uma });

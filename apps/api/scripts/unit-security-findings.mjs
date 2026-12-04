@@ -68,7 +68,8 @@ const SECURITY_SIX = ['defender_status', 'firewall_status', 'bitlocker_status', 
     JSON.stringify(listOf(/"EndpointSecurityFinding_status_check" CHECK \("status" IN \(([^)]*)\)\)/)) === JSON.stringify(k.CONTROL_STATUSES)
       && JSON.stringify(listOf(/"EndpointSecurityFinding_severity_check" CHECK \("severity" IN \(([^)]*)\)\)/)) === JSON.stringify(k.SEVERITIES)
       && JSON.stringify(listOf(/"EndpointSecurityFinding_category_check" CHECK \("category" IN \(([^)]*)\)\)/)) === JSON.stringify(k.CATEGORIES)
-      && JSON.stringify(listOf(/"EndpointSecurityFinding_method_check" CHECK \("method" IN \(([^)]*)\)\)/)) === JSON.stringify(k.METHODS)
+      // 0117 (0.126) widens the methods with inventory_v1 for macOS and Linux; unit-security-posix.mjs checks it against METHODS.
+      && JSON.stringify(listOf(/"EndpointSecurityFinding_method_check" CHECK \("method" IN \(([^)]*)\)\)/)) === JSON.stringify(k.METHODS.filter((m) => m !== 'inventory_v1'))
       && JSON.stringify(listOf(/"EndpointSecurityFinding_managed_check" CHECK \("managedBy" IS NULL OR "managedBy" IN \(([^)]*)\)\)/)) === JSON.stringify(k.MANAGED_BY));
   check('0113: a finding stays in its computer\'s business, and a moved computer leaves its findings behind',
     /CREATE TRIGGER security_finding_same_business BEFORE INSERT OR UPDATE ON "EndpointSecurityFinding"/.test(sql) && /CREATE TRIGGER security_finding_event_same_business BEFORE INSERT OR UPDATE ON "SecurityFindingEvent"/.test(sql)
@@ -84,7 +85,9 @@ const SECURITY_SIX = ['defender_status', 'firewall_status', 'bitlocker_status', 
   check('titles are unique (no control counted twice)', new Set(k.CONTROLS.map((x) => x.title)).size === ids.length);
   check('every control has a closed category, severity and method, words for why and fix, and a freshness limit',
     k.CONTROLS.every((x) => k.CATEGORIES.includes(x.category) && k.SEVERITIES.includes(x.severity) && k.METHODS.includes(x.method) && x.why.length > 20 && x.fix.length > 10 && x.title.length > 5 && x.freshnessMs > 0 && typeof x.judge === 'function' && x.path));
-  check('every control reads one of the six security keys, and every one of them feeds a control', k.CONTROLS.every((x) => SECURITY_SIX.includes(x.key)) && SECURITY_SIX.every((x) => k.ASSESSED_KEYS.includes(x)));
+  // 0.126: the macOS and Linux controls read the agent's inventory (unit-security-posix.mjs); the Windows ones read the six.
+  const WIN = k.CONTROLS.filter((x) => x.platform === 'windows');
+  check('every Windows control reads one of the six security keys, and every one of them feeds a control', WIN.every((x) => SECURITY_SIX.includes(x.key)) && SECURITY_SIX.every((x) => k.ASSESSED_KEYS.includes(x)));
   check('a critical control has critical severity', k.CONTROLS.filter((x) => x.critical).every((x) => x.severity === 'critical') && k.CONTROLS.filter((x) => x.critical).length >= 4);
   check('palette_v1 for the five 0.76 keys, baseline_v1 for security_baseline', k.CONTROLS.every((x) => (x.key === 'security_baseline') === (x.method === 'baseline_v1')));
   check('at least thirty controls', ids.length >= 30, String(ids.length));
@@ -99,6 +102,7 @@ const SECURITY_SIX = ['defender_status', 'firewall_status', 'bitlocker_status', 
       const j = x.judge(input, AT);
       check(`${x.id}: ${label} is not pass`, j.status !== 'pass', JSON.stringify(j));
     }
+    if (x.platform !== 'windows') continue; // macOS and Linux have no diagnostics result (unit-security-posix.mjs)
     const j = x.judge(x.key === 'security_baseline' ? S({}) : c.sanitizeResult(x.key, {}), AT);
     check(`${x.id}: a sanitised empty result is not pass`, j.status !== 'pass', JSON.stringify(j));
   }

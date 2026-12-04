@@ -110,7 +110,7 @@ export default function SecurityExceptionsPage() {
           </div>
           <Definition>
             <p>An exception accepts the risk of one failing security control until a date, at most a year away. The finding keeps its real status (Fail) and is shown as excepted; it is left out of the posture score, never counted as passing. It holds on a device only while that device&apos;s evidence is the evidence it was accepted on, and it ends on its own when it expires or, for a single device, when the evidence changes.</p>
-            <p>Critical controls (antivirus real-time protection, the Public firewall profile, BitLocker on the Windows volume, User Account Control) can never be excepted. Grant an exception with Accept risk… on a failing finding.</p>
+            <p>Critical controls (antivirus real-time protection, the Public firewall profile, BitLocker on the Windows volume, User Account Control, FileVault on a Mac, an encrypted Linux root filesystem) can never be excepted. Grant an exception with Accept risk… on a failing finding.</p>
           </Definition>
           {list.error ? <Refused error={list.error} /> : null}
           {list.isLoading && <p className="text-sm text-muted-foreground">Loading…</p>}

@@ -1576,11 +1576,57 @@
       "id": "sec.assessment-posix",
       "area": "security",
       "title": "macOS and Linux security reads within the read-only agents",
+      "docs": "docs/security-findings.md",
+      "implementation": "substantial",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Phase S1b, 0.126. Built: a security block in each read-only agent, sent with the six-hourly inventory (posix-agent.ts security_fields, at most 24 facts, each a word from a closed list). macOS: fdesetup status, spctl --status, csrutil status, socketfilterfw --getglobalstate, defaults read of com.apple.SoftwareUpdate (a configuration profile's first). Linux: ufw status, firewall-cmd --state, nft list chains, findmnt and lsblk for a LUKS root, apt-config dump and the dnf-automatic timers, sshd_config with one level of Include, the kernel LSM list for SELinux and AppArmor. No sudo, nothing changed, a fact that cannot be read is not sent. The server parser (security-center/posix-facts.ts, pure) keeps only the platform's listed keys and values; SecurityFindingsService.assessInventory, called once from completeCommand, judges 11 controls (5 macOS, 6 Linux; method inventory_v1, migration 0117); FileVault and the encrypted Linux root are critical and never exceptable; scores, the Center and the device Security tab count each computer's own platform. §119. Not built: the admin and sudo groups (sec.posix-admin-group), XProtect and antivirus (sec.posix-antivirus), the screen lock (sec.posix-screen-lock), iptables-legacy rules. Tested by unit-security-posix.mjs (CI: every judge, the parser, the generated blocks under sh against stubs in four worlds), e2e-linux-agent.mjs and e2e-macos-agent.mjs (run-e2e.sh: the real generated agents against a real API with stubs; the Linux run also reads this host as an unprivileged user). Never run on a real Mac or a Linux host as root under systemd (sec.posix-lab), so readiness none.",
+      "tests": [
+        "apps/api/scripts/unit-security-posix.mjs",
+        "apps/api/scripts/e2e-linux-agent.mjs",
+        "apps/api/scripts/e2e-macos-agent.mjs"
+      ]
+    },
+    {
+      "id": "sec.posix-lab",
+      "area": "security",
+      "title": "Run the macOS and Linux security reads on real hosts",
+      "docs": "docs/security-findings.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.126: the security blocks have run only against stub commands and a scratch filesystem (and, on Linux, this host read as an unprivileged user). Run the generated agents as root on a real Mac (FileVault on and off, SIP custom, a configuration profile) and on Debian/Ubuntu and Fedora/RHEL under systemd (ufw, firewalld, nftables, LUKS, ZFS, sshd Include and Match), before any finding is trusted."
+    },
+    {
+      "id": "sec.posix-admin-group",
+      "area": "security",
+      "title": "macOS admin group and Linux sudo group membership as a control",
       "docs": "docs/security-center-design.md",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Phase S1b: FileVault/LUKS, firewall, admin group, XProtect; must stay inside §24 and §32."
+      "note": "Left out of 0.126 (S1b): counting the admin (macOS, dscl) and sudo or wheel (Linux, getent) members without sending account names needs its own read-only rule and a count-only collector, as Windows' local administrators check does."
+    },
+    {
+      "id": "sec.posix-antivirus",
+      "area": "security",
+      "title": "XProtect and antivirus status on macOS and Linux",
+      "docs": "docs/security-center-design.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Left out of 0.126 (S1b): XProtect's definition version and age (system_profiler SPInstallHistoryDataType or the bundle's Info.plist) and a Linux antivirus (ClamAV freshclam age, vendor agents). The 0.126 updates control only reads whether security responses and system files install automatically."
+    },
+    {
+      "id": "sec.posix-screen-lock",
+      "area": "security",
+      "title": "Screen lock and idle timeout on macOS",
+      "docs": "docs/security-center-design.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "scope": "future",
+      "scopeReason": "A per-user preference: the root agent would have to read every user's home preferences, which §32 does not allow today. Revisit with configuration-profile reporting (MDM, sec.policy-engine)."
     },
     {
       "id": "sec.exceptions",

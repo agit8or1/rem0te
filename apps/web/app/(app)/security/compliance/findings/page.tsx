@@ -159,7 +159,7 @@ export default function SecurityFindingsPage() {
                 <p>Counts follow the other filters. A finding older than its control&apos;s freshness limit (four days) is Stale and counts as unknown. An excepted finding is a failure someone accepted the risk of until a date: it is still counted under Fail and never as Pass.</p>
               </Definition>
               {d.total === 0 ? (
-                <Empty>No findings match. Findings come from the Windows security checks each device runs daily.</Empty>
+                <Empty>No findings match. Findings come from the security checks Windows devices run daily, and from the inventory macOS and Linux agents send every six hours.</Empty>
               ) : (
                 <>
                   <Pager page={d.page} pageSize={d.pageSize} total={d.total} onPage={setPage} label="findings" />

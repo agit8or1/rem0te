@@ -25,6 +25,14 @@
  *   - **The existing five checks are judged as the Diagnostics tab judges
  *     them** (interpret.ts): healthy is pass, warning and critical are fail,
  *     unsupported is not applicable, unknown is unknown.
+ *
+ * 0.126 (sec.assessment-posix): every control names its `platform`. The
+ * macOS and Linux controls read the facts the read-only agents report with
+ * their inventory (key `agent_inventory`, parsed by posix-facts.ts), and a
+ * missing fact is unknown there too. A default is used only where the
+ * software documents it (OpenSSH, APT, dnf-automatic), and the evidence says
+ * so. Windows' controls and their judges are unchanged, so CONTROLS_VERSION
+ * is unchanged and no Windows fingerprint moves.
  */
 import { createHash } from 'node:crypto';
 import { interpret, type HealthState } from '../diagnostics-catalog/interpret';
@@ -41,8 +49,13 @@ export type Category = (typeof CATEGORIES)[number];
 export const MANAGED_BY = ['group_policy', 'mdm'] as const;
 export type ManagedBy = (typeof MANAGED_BY)[number];
 /** How the evidence was collected: the collector key's family. */
-export const METHODS = ['palette_v1', 'baseline_v1'] as const;
+export const METHODS = ['palette_v1', 'baseline_v1', 'inventory_v1'] as const;
 export type Method = (typeof METHODS)[number];
+/** The platforms a control can be for (0.126). A control is judged, scored and shown only on its own platform. */
+export const CONTROL_PLATFORMS = ['windows', 'macos', 'linux'] as const;
+export type ControlPlatform = (typeof CONTROL_PLATFORMS)[number];
+/** The collector key of the macOS and Linux controls: the security facts of the agent's inventory pass. */
+export const INVENTORY_KEY = 'agent_inventory';
 
 /** Bumped when a judge or a threshold changes. Part of every basis, so a changed rule is a changed fingerprint. */
 export const CONTROLS_VERSION = 1;
@@ -60,6 +73,7 @@ export interface Judgement {
 
 export interface Control {
   id: string;
+  platform: ControlPlatform;
   category: Category;
   severity: Severity;
   /** A failed critical control caps the posture score (design §3.4, S2). */
@@ -164,12 +178,162 @@ function defenderPref(field: string, hint: string, pass: (v: number) => boolean,
 }
 const MODE: Record<number, string> = { 0: 'off', 1: 'on (block)', 2: 'audit only' };
 
+// ── macOS and Linux (0.126): the facts of the agent's inventory pass ────────
+//
+// `result` is posix-facts.ts parsePosixFacts' object: a string per fact the
+// agent read, from a closed list. These judges read nothing else, and a
+// missing fact (not read, or not a listed value) is unknown.
+
+const fact = (result: unknown, k: string): string | null => { const v = obj(result)[k]; return typeof v === 'string' ? v : null; };
+const facts = (result: unknown, ks: readonly string[]): R => Object.fromEntries(ks.map((k) => [k, fact(result, k)]));
+
+/** One fact against a table of its values. A value not in the table is unknown. */
+function factJudge(k: string, table: Record<string, { status: ControlStatus; says: string }>, unreadable: string) {
+  return (result: unknown): Judgement => {
+    const v = fact(result, k);
+    const t = v === null ? undefined : table[v];
+    if (!t) return judged('unknown', unreadable, { [k]: v });
+    return judged(t.status, t.says, { [k]: v });
+  };
+}
+
+function macUpdatesJudge(result: unknown): Judgement {
+  const f = facts(result, ['suAutoCheck', 'suCritical', 'suAutoDownload', 'suAutoInstallOs', 'suManaged']);
+  const by: ManagedBy | null = f.suManaged === 'yes' ? 'mdm' : null;
+  if (f.suAutoCheck === '0') return judged('fail', 'Automatic checking for updates is off.', f, by);
+  if (f.suCritical === '0') return judged('fail', 'Security responses and system files are not installed automatically.', f, by);
+  if (f.suAutoCheck === '1' && f.suCritical === '1') {
+    return judged('pass', `macOS checks for updates and installs security responses automatically${f.suAutoInstallOs === '1' ? ', and installs macOS updates' : ''}.`, f, by);
+  }
+  return judged('unknown', 'The Software Update settings are not recorded on this Mac (macOS keeps no value until one is changed).', f, by);
+}
+
+function linuxFirewallJudge(result: unknown): Judgement {
+  const f = facts(result, ['ufw', 'firewalld', 'nftInputDrop']);
+  if (f.ufw === 'active') return judged('pass', 'ufw is active.', f);
+  if (f.firewalld === 'running') return judged('pass', 'firewalld is running.', f);
+  if (f.nftInputDrop === 'yes') return judged('pass', 'An nftables input chain drops what no rule accepts.', f);
+  if (f.ufw !== null || f.firewalld !== null || f.nftInputDrop !== null) {
+    return judged('fail', 'No firewall is on: ufw is not active, firewalld is not running and no nftables input chain drops by default (rules loaded only through iptables-legacy are not read).', f);
+  }
+  return judged('unknown', 'No firewall could be read (ufw, firewalld and nftables answer only to root, or are not installed).', f);
+}
+
+function linuxUpdatesJudge(result: unknown): Judgement {
+  const f = facts(result, ['aptUnattended', 'uuInstalled', 'dnfAutoTimer', 'dnfApplyUpdates']);
+  const apt: Judgement | null = f.aptUnattended === null ? null
+    : f.uuInstalled === 'no' ? judged('fail', 'unattended-upgrades is not installed.', f)
+    : f.aptUnattended === '0' ? judged('fail', 'Unattended upgrades are turned off (APT::Periodic::Unattended-Upgrade "0").', f)
+    : f.aptUnattended === 'unset' ? judged('fail', 'Not set; APT\'s default: unattended upgrades off.', f)
+    : f.uuInstalled === 'yes' ? judged('pass', 'unattended-upgrades is installed and turned on.', f)
+    : null;
+  const dnf: Judgement | null = f.dnfAutoTimer === null ? null
+    : f.dnfAutoTimer === 'install' ? judged('pass', 'dnf-automatic-install.timer is enabled.', f)
+    : f.dnfAutoTimer === 'none' ? judged('fail', 'No dnf-automatic timer is enabled.', f)
+    : f.dnfAutoTimer === 'download' ? judged('fail', 'dnf-automatic only downloads updates; it does not install them.', f)
+    : f.dnfApplyUpdates === 'yes' ? judged('pass', 'dnf-automatic.timer is enabled with apply_updates = yes.', f)
+    : f.dnfApplyUpdates === 'no' ? judged('fail', 'dnf-automatic.timer is enabled, but apply_updates = no: it does not install.', f)
+    : f.dnfApplyUpdates === 'unset' ? judged('fail', 'dnf-automatic.timer is enabled, but apply_updates is not set; dnf-automatic\'s default: no.', f)
+    : null;
+  const all = [apt, dnf].filter((x): x is Judgement => x !== null);
+  return all.find((x) => x.status === 'pass') ?? all.find((x) => x.status === 'fail')
+    ?? judged('unknown', 'No automatic update setting could be read (neither apt nor dnf answered).', f);
+}
+
+const SSH_ROOT_SAYS: Record<string, string> = {
+  yes: 'sshd lets root sign in with a password.', no: 'sshd refuses root sign-in.',
+  'prohibit-password': 'sshd lets root sign in with a key only.', 'without-password': 'sshd lets root sign in with a key only.',
+  'forced-commands-only': 'sshd lets root run forced commands with a key only.',
+};
+function linuxSshRootJudge(result: unknown): Judgement {
+  const f = facts(result, ['sshd', 'sshRootLogin']);
+  if (f.sshd === 'absent') return judged('not_applicable', 'No SSH server is installed.', f);
+  const v = f.sshRootLogin as string | null;
+  if (v === 'default') return judged('pass', 'Not set; OpenSSH\'s default (7.0 and later): root may sign in with a key only.', f);
+  if (v === null || !(v in SSH_ROOT_SAYS)) return judged('unknown', 'The SSH server\'s configuration could not be read.', f);
+  return judged(v === 'yes' ? 'fail' : 'pass', SSH_ROOT_SAYS[v], f);
+}
+function linuxSshPasswordJudge(result: unknown): Judgement {
+  const f = facts(result, ['sshd', 'sshPasswordAuth']);
+  if (f.sshd === 'absent') return judged('not_applicable', 'No SSH server is installed.', f);
+  if (f.sshPasswordAuth === 'no') return judged('pass', 'sshd refuses password sign-in.', f);
+  if (f.sshPasswordAuth === 'yes') return judged('fail', 'sshd accepts passwords.', f);
+  if (f.sshPasswordAuth === 'default') return judged('fail', 'Not set; OpenSSH\'s default: passwords are accepted.', f);
+  return judged('unknown', 'The SSH server\'s configuration could not be read.', f);
+}
+
+function linuxMacJudge(result: unknown): Judgement {
+  const f = facts(result, ['selinux', 'apparmor']);
+  if (f.selinux === 'enforcing') return judged('pass', 'SELinux is enforcing.', f);
+  if (f.apparmor === 'enforcing') return judged('pass', 'AppArmor is enforcing at least one profile.', f);
+  if (f.selinux !== null && f.apparmor !== null) {
+    const said = [f.selinux === 'permissive' ? 'SELinux is permissive' : 'SELinux is off', f.apparmor === 'complain' ? 'AppArmor enforces no profile' : 'AppArmor is off'];
+    return judged('fail', `${said.join('; ')}.`, f);
+  }
+  return judged('unknown', 'The kernel\'s security modules could not be read.', f);
+}
+
+const I = 'inventory_v1' as const;
+const POSIX_CONTROLS: readonly Control[] = [
+  // ── macOS ──
+  { id: 'mac.filevault.enabled', platform: 'macos', category: 'encryption', severity: 'critical', critical: true, title: 'FileVault disk encryption on',
+    why: 'A lost or stolen Mac gives away everything on a disk FileVault does not encrypt.', fix: 'Turn on FileVault in System Settings → Privacy & Security, and keep the recovery key where the customer can find it.',
+    key: INVENTORY_KEY, path: 'security.fileVault', method: I, freshnessMs: DEFAULT_FRESHNESS_MS,
+    judge: factJudge('fileVault', {
+      on: { status: 'pass', says: 'FileVault is on.' }, off: { status: 'fail', says: 'FileVault is off.' },
+      encrypting: { status: 'fail', says: 'FileVault is still encrypting the disk.' }, decrypting: { status: 'fail', says: 'FileVault is decrypting the disk (being turned off).' },
+    }, 'FileVault\'s status could not be read.') },
+  { id: 'mac.gatekeeper.enabled', platform: 'macos', category: 'endpoint_protection', severity: 'high', critical: false, title: 'Gatekeeper on',
+    why: 'Gatekeeper refuses apps that are not signed and notarised, which stops most downloaded malware from opening.', fix: 'Turn Gatekeeper back on (spctl --master-enable as an administrator, or a configuration profile).',
+    key: INVENTORY_KEY, path: 'security.gatekeeper', method: I, freshnessMs: DEFAULT_FRESHNESS_MS,
+    judge: factJudge('gatekeeper', { enabled: { status: 'pass', says: 'Gatekeeper is on.' }, disabled: { status: 'fail', says: 'Gatekeeper is off: apps from anywhere can open.' } }, 'Gatekeeper\'s status could not be read.') },
+  { id: 'mac.sip.enabled', platform: 'macos', category: 'hardening', severity: 'high', critical: false, title: 'System Integrity Protection on',
+    why: 'System Integrity Protection stops even an administrator\'s programs from changing macOS itself.', fix: 'Turn it back on from Recovery (csrutil enable).',
+    key: INVENTORY_KEY, path: 'security.sip', method: I, freshnessMs: DEFAULT_FRESHNESS_MS,
+    judge: factJudge('sip', {
+      enabled: { status: 'pass', says: 'System Integrity Protection is on.' }, disabled: { status: 'fail', says: 'System Integrity Protection is off.' },
+      custom: { status: 'fail', says: 'System Integrity Protection has a custom configuration: some of its protections are off.' },
+    }, 'System Integrity Protection\'s status could not be read.') },
+  { id: 'mac.firewall.enabled', platform: 'macos', category: 'network', severity: 'high', critical: false, title: 'macOS application firewall on',
+    why: 'The firewall refuses incoming connections to apps that were not allowed to receive them.', fix: 'Turn the firewall on in System Settings → Network → Firewall, or with a configuration profile.',
+    key: INVENTORY_KEY, path: 'security.firewall', method: I, freshnessMs: DEFAULT_FRESHNESS_MS,
+    judge: factJudge('firewall', {
+      on: { status: 'pass', says: 'The application firewall is on.' }, block_all: { status: 'pass', says: 'The application firewall is on and blocks all incoming connections.' },
+      off: { status: 'fail', says: 'The application firewall is off.' },
+    }, 'The application firewall\'s state could not be read.') },
+  { id: 'mac.updates.automatic', platform: 'macos', category: 'patching', severity: 'medium', critical: false, title: 'macOS checks for and installs security updates',
+    why: 'Security responses and system data files (XProtect among them) fix actively exploited problems between macOS releases.', fix: 'Turn on automatic checking and "Install Security Responses and system files" in System Settings → General → Software Update, or with a configuration profile.',
+    key: INVENTORY_KEY, path: 'security.suAutoCheck', method: I, freshnessMs: DEFAULT_FRESHNESS_MS, judge: macUpdatesJudge },
+
+  // ── Linux ──
+  { id: 'linux.disk.root_encrypted', platform: 'linux', category: 'encryption', severity: 'critical', critical: true, title: 'Root filesystem encrypted (LUKS)',
+    why: 'A lost or stolen computer, or a disk sent for disposal, gives away everything on an unencrypted root filesystem.', fix: 'Reinstall onto an encrypted (LUKS) root, or move the system onto one; encryption cannot be turned on in place by most distributions.',
+    key: INVENTORY_KEY, path: 'security.rootCrypt', method: I, freshnessMs: DEFAULT_FRESHNESS_MS,
+    judge: factJudge('rootCrypt', { yes: { status: 'pass', says: 'The root filesystem is on a dm-crypt (LUKS) device.' }, no: { status: 'fail', says: 'Nothing under the root filesystem is encrypted.' } },
+      'Whether the root filesystem is encrypted could not be read (not a block device, or findmnt and lsblk are missing).') },
+  { id: 'linux.firewall.active', platform: 'linux', category: 'network', severity: 'high', critical: false, title: 'Linux firewall active',
+    why: 'Without a firewall every listening service is reachable from every network the computer joins.', fix: 'Enable ufw (ufw enable) or firewalld, or load an nftables ruleset whose input chain drops by default.',
+    key: INVENTORY_KEY, path: 'security.ufw', method: I, freshnessMs: DEFAULT_FRESHNESS_MS, judge: linuxFirewallJudge },
+  { id: 'linux.updates.automatic', platform: 'linux', category: 'patching', severity: 'medium', critical: false, title: 'Linux installs security updates automatically',
+    why: 'Security fixes that wait for someone to log in and upgrade leave known holes open for days or weeks.', fix: 'Install and enable unattended-upgrades (Debian, Ubuntu) or enable dnf-automatic-install.timer (Fedora, RHEL).',
+    key: INVENTORY_KEY, path: 'security.aptUnattended', method: I, freshnessMs: DEFAULT_FRESHNESS_MS, judge: linuxUpdatesJudge },
+  { id: 'linux.ssh.root_login', platform: 'linux', category: 'identity', severity: 'high', critical: false, title: 'SSH refuses root sign-in with a password',
+    why: 'Root is the one account name every attacker knows; with a password it can be guessed from anywhere sshd is reachable.', fix: 'Set PermitRootLogin no (or prohibit-password) in /etc/ssh/sshd_config, then reload sshd.',
+    key: INVENTORY_KEY, path: 'security.sshRootLogin', method: I, freshnessMs: DEFAULT_FRESHNESS_MS, judge: linuxSshRootJudge },
+  { id: 'linux.ssh.password_auth', platform: 'linux', category: 'identity', severity: 'medium', critical: false, title: 'SSH refuses password sign-in',
+    why: 'Passwords sent to sshd can be guessed or reused from another breach; keys cannot.', fix: 'Set PasswordAuthentication no in /etc/ssh/sshd_config once everyone has a key, then reload sshd.',
+    key: INVENTORY_KEY, path: 'security.sshPasswordAuth', method: I, freshnessMs: DEFAULT_FRESHNESS_MS, judge: linuxSshPasswordJudge },
+  { id: 'linux.mac.enforcing', platform: 'linux', category: 'hardening', severity: 'medium', critical: false, title: 'SELinux or AppArmor enforcing',
+    why: 'Mandatory access control confines a compromised service to what its policy allows.', fix: 'Set SELinux to enforcing (/etc/selinux/config) or load and enforce the distribution\'s AppArmor profiles.',
+    key: INVENTORY_KEY, path: 'security.selinux', method: I, freshnessMs: DEFAULT_FRESHNESS_MS, judge: linuxMacJudge },
+];
+
 // ── The catalog ─────────────────────────────────────────────────────────────
 
 const F = DEFAULT_FRESHNESS_MS;
 const P = 'palette_v1' as const, B = 'baseline_v1' as const;
 
-export const CONTROLS: readonly Control[] = [
+const WINDOWS_CONTROLS: readonly Omit<Control, 'platform'>[] = [
   // Endpoint protection: Defender status (interpret.ts)
   { id: 'win.defender.realtime', category: 'endpoint_protection', severity: 'critical', critical: true, title: 'Antivirus real-time protection',
     why: 'Without real-time protection, malware runs before anything looks at it.', fix: 'Turn real-time protection on in Windows Security, or check that the device\'s other antivirus is running.',
@@ -361,11 +525,17 @@ export const CONTROLS: readonly Control[] = [
     } },
 ];
 
+/** Every control: Windows' (0.120) and, from 0.126, macOS's and Linux's. */
+export const CONTROLS: readonly Control[] = [...WINDOWS_CONTROLS.map((c): Control => ({ ...c, platform: 'windows' })), ...POSIX_CONTROLS];
+
 const BY_ID = new Map(CONTROLS.map((c) => [c.id, c]));
 export function controlById(id: string): Control | undefined { return BY_ID.get(id); }
-export function controlsForKey(key: string): Control[] { return CONTROLS.filter((c) => c.key === key); }
-/** The collector keys that feed findings. */
-export const ASSESSED_KEYS = [...new Set(CONTROLS.map((c) => c.key))];
+/** The Windows controls that read one diagnostics key (the diagnostics path, §114). */
+export function controlsForKey(key: string): Control[] { return CONTROLS.filter((c) => c.platform === 'windows' && c.key === key); }
+/** One platform's controls, in catalog order. */
+export function controlsForPlatform(platform: ControlPlatform): Control[] { return CONTROLS.filter((c) => c.platform === platform); }
+/** The diagnostics keys that feed Windows findings. */
+export const ASSESSED_KEYS = [...new Set(CONTROLS.filter((c) => c.platform === 'windows').map((c) => c.key))];
 
 // ── Freshness, coverage, fingerprint ────────────────────────────────────────
 

@@ -5,6 +5,157 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.126.0] — 2026-12-04 · *Bulwark*
+
+macOS and Linux security checks (`docs/security-center-design.md` phase
+S1b): the read-only agents now send a short, closed list of security facts
+with their six-hourly inventory, and the portal judges them into the same
+stored findings, scores and Security & Compliance Center as Windows'. The
+agents still change nothing (§24, §32): every new command only reports, none
+runs through `sudo`, and **a fact that cannot be read is not sent, so its
+control is unknown, never "off"**. Migration 0117. A new agent script (the
+standard Linux and macOS agents report 0.126.0); an older agent sends no
+facts and its computer reads *Not reported yet*. **It has never run on a
+real Mac or a real Linux host** — only against stub commands and a scratch
+filesystem, and, for Linux, this host's own files read as an unprivileged
+user.
+
+### Added
+
+- **What the agents read.** One `security_list` per platform, called once
+  from `inventory_json`, and one shared emitter, `security_fields`
+  (posix-agent.ts): every value reduced as `txt` is, letters-only keys taken
+  once, values of at most 32 characters, at most 24 facts, and nothing at all
+  when nothing was read.
+  - **macOS**: `fdesetup status`, `spctl --status`, `csrutil status`, the
+    application firewall's `socketfilterfw --getglobalstate` (by its fixed
+    path; it is not on PATH) and `defaults read` of `com.apple.SoftwareUpdate`
+    — a configuration profile's `/Library/Managed Preferences` copy first,
+    which marks the setting as an MDM's. Before 0.126 `spctl` and `csrutil`
+    were on the e2e marker list; they are now stubs that answer only the
+    status form and still log anything else.
+  - **Linux**: `ufw status`, `firewall-cmd --state`, `nft list chains` and
+    `apt-config dump`, each through `sec_bounded` (a 10 s `timeout` when one
+    exists); `findmnt -nvro SOURCE /` then `lsblk -nrso TYPE` for a `crypt`
+    layer under the root; whether `unattended-upgrade` is installed; the
+    dnf-automatic timer links and `apply_updates` in `automatic.conf`;
+    `sshd_config` with one level of `Include` (an unreadable file, or an
+    `Include` inside an included one, makes every later value uncertain;
+    anything under `Match` is not global); the kernel's `lsm` list, SELinux's
+    `enforce` and AppArmor's `profiles`. Files are read under `SEC_ROOT`,
+    empty outside the tests (`REM0TE_SEC_ROOT`).
+  - *Not set* is reported as `default` / `unset` only when every file was
+    read, and the judge then names the documented default (OpenSSH:
+    `PermitRootLogin prohibit-password`, `PasswordAuthentication yes`; APT's
+    unattended upgrades off; dnf-automatic's `apply_updates = no`). The macOS
+    Software Update keys have no value until changed, so neither recorded is
+    unknown, not macOS's default.
+- **A closed parser.** `security-center/posix-facts.ts` imports nothing and
+  reads no clock. It keeps only the reporting platform's listed keys, each
+  only with a listed value (APT's day count reduced to on or off), at most 24
+  entries; another platform's key, a wrong case, a boolean, an unknown key and
+  an over-long value are dropped, so they stay unknown. A report with nothing
+  left writes nothing, and the stored findings age into unknown after four
+  days as Windows' do.
+- **Judged on arrival.** `SecurityFindingsService.assessInventory`, called
+  once, from `EndpointInventoryService.completeCommand` after the
+  INVENTORY_REFRESH result's SUCCEEDED write, for an assigned macOS or Linux
+  computer only. It writes through the same conditional `store` as `assess`
+  (now one private method), so evidence older than what is stored never
+  overwrites it, and changes become history events.
+- **Eleven controls** in `controls.ts`, each with a `platform` (`windows`,
+  `macos`, `linux`; the 33 Windows ones unchanged, `CONTROLS_VERSION` still 1
+  so no Windows fingerprint moves), read from the inventory with method
+  `inventory_v1`:
+  - `mac.filevault.enabled` (**critical**; still encrypting or decrypting is a
+    failure), `mac.gatekeeper.enabled`, `mac.sip.enabled` (a custom
+    configuration is a failure), `mac.firewall.enabled` (blocking all
+    incoming is a pass), `mac.updates.automatic` (automatic checking and
+    security responses both on);
+  - `linux.disk.root_encrypted` (**critical**), `linux.firewall.active` (ufw,
+    firewalld or an nftables input chain dropping by default; a failure only
+    when all three were read), `linux.updates.automatic`
+    (unattended-upgrades or dnf-automatic actually installing),
+    `linux.ssh.root_login` and `linux.ssh.password_auth` (not applicable with
+    no sshd), `linux.mac.enforcing` (SELinux or AppArmor).
+  - The two critical ones are BitLocker's counterparts: they cap the posture
+    score at 49 and are in `NEVER_EXCEPTABLE` with their reasons, so *Accept
+    risk* refuses them (`CONTROL_NOT_EXCEPTABLE`).
+- **Each computer on its own platform.** The findings route answers
+  `supported`, `platform` and `source` (`diagnostics` or `inventory`) and
+  lists only the computer's own controls; the scores service marks the other
+  platforms' controls unsupported (neither way); the Center treats every
+  assessed platform as applicable. `controlsForKey` and `ASSESSED_KEYS` stay
+  Windows-only, so the diagnostics path is unchanged.
+- **Migration 0117** widens `EndpointSecurityFinding_method_check` with
+  `inventory_v1`, in `METHODS`' order. Nothing else about a finding changes.
+- **Console.** The device Security tab shows a Mac's or Linux computer's
+  findings instead of "No security controls are assessed on this platform
+  yet", and an unreported one says *Not reported yet. The agent sends these
+  with its inventory every six hours (agent 0.126.0 or later)*; the posture
+  card, the Center's statement, the findings page's empty state and the
+  exceptions page name macOS and Linux.
+- **Tests.**
+  - `unit-security-posix.mjs` (in CI, 261 checks): the catalog's shape and
+    critical list, purity, the parser against hostile input, every judge
+    with a pass, a fail and the unknown cases, every single fact passing
+    only its own control, unknown never pass for every control and every
+    garbage input, 0117's list; then the real generated `security_list` and
+    `security_fields`, cut out of both agents and run under sh against stub
+    commands and a stub filesystem in a hardened, a weak, an unreadable and
+    an empty world per platform, plus dnf, nested `Include`, the emitter's
+    dedupe, reduction and 24-fact cap.
+  - `e2e-linux-agent.mjs` (113 checks, 18 new) and `e2e-macos-agent.mjs`
+    (131, 17 new): the real generated agents against a real API and the
+    scratch database — every tool missing, hardened (all pass, the Security
+    tab and a score of 100), weak (all fail, pass → fail events, the critical
+    control refused an exception, a non-critical one accepted), unreadable
+    (not sent, so unknown over the earlier failure), a configuration
+    profile's value as an MDM's, FileVault still encrypting, nothing
+    readable writing nothing, no marker run, and a caller with the device
+    secret posting facts the server drops.
+  - `e2e-security-findings.mjs` and `e2e-security-scores.mjs`: their Mac
+    fixture now has five macOS controls, unknown until reported (no score,
+    never failing), instead of "not supported"; the scores suite's
+    fixtures and its expected posture use the Windows controls only.
+    `unit-security-findings.mjs` compares 0113's method list without
+    `inventory_v1` (0117 adds it) and checks the six security keys against
+    the Windows controls.
+- **§119** of `check-security-invariants.mjs`, and its paragraph in
+  `CLAUDE.md`: each platform's block runs exactly its listed commands (a
+  small parser of the generated shell), each tool looked up once and run
+  once in its read form, no sudo or write verb, writes only to `$TMPD`; every
+  fact printed is a listed key and value, a value read into a variable only
+  from a matching case arm; the emitter's reduction and cap; the parser's
+  purity and closed lists; one `assessInventory` call after the SUCCEEDED
+  write; the controls' platform, key and method; every critical control in
+  `NEVER_EXCEPTABLE` (anchored at the start of a line, so a commented-out
+  entry does not count); CI and `run-e2e.sh` running the suites. Twelve
+  mutations each fail it: a `ufw enable`, a `sudo nft`, an unlisted command,
+  a firewall reported as `off` when unread, `spctl --master-enable`, a
+  `defaults write`, FileVault commented out of `NEVER_EXCEPTABLE`, the parser
+  keeping unknown keys, the parser importing a module, 0117 without
+  `inventory_v1`, a second `assessInventory` call and the emitter without
+  its cap.
+- §114's comparison of the finding CHECKs with `controls.ts` now reads each
+  constraint from the newest migration that defines it (0117 for the
+  method), still exactly and in order: a widening is a migration of its own
+  and the comparison never loosens.
+- `docs/security-findings.md` has a *macOS and Linux* section (what is run,
+  what stays unknown without it, the defaults, the eleven controls, how far
+  it is tested); `docs/inventory.md` names the security facts in both agents'
+  sections.
+
+### Not built yet
+
+- The admin and sudo groups (`sec.posix-admin-group`), XProtect and
+  antivirus (`sec.posix-antivirus`), firewall rules loaded only through
+  `iptables-legacy`, and the macOS screen lock (`sec.posix-screen-lock`,
+  future: a per-user preference the root agent does not read). A run on a
+  real Mac and real Linux hosts as root (`sec.posix-lab`).
+
+Roadmap: `sec.assessment-posix` (moved: not started → substantially built, automated tests), `sec.posix-lab` (new, planned), `sec.posix-admin-group` (new, planned), `sec.posix-antivirus` (new, planned), `sec.posix-screen-lock` (new, future)
+
 ## [0.125.0] — 2026-12-04 · *Harbinger*
 
 Vulnerability exposure (`docs/security-center-design.md` §3.9, phase S3a):

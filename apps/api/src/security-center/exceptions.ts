@@ -64,6 +64,9 @@ export const NEVER_EXCEPTABLE: ReadonlyArray<{ id: string; why: string }> = [
   { id: 'win.firewall.profile.public', why: 'The Public profile is the one in force on untrusted networks. A computer that leaves the office with it off is open to everyone on the network it joins.' },
   { id: 'win.bitlocker.os_volume', why: 'An unencrypted Windows volume gives its data to whoever holds the disk. A lost or stolen laptop is a breach.' },
   { id: 'win.uac.enabled', why: 'With User Account Control off, every program a person starts runs with their full rights, and an administrator\'s with full control of the computer.' },
+  // 0.126 (sec.assessment-posix): the two critical macOS and Linux controls, for parity with BitLocker.
+  { id: 'mac.filevault.enabled', why: 'A Mac without FileVault gives its data to whoever holds it. A lost or stolen laptop is a breach.' },
+  { id: 'linux.disk.root_encrypted', why: 'An unencrypted root filesystem gives its data to whoever holds the disk. A lost or stolen laptop, or a disk sent for disposal, is a breach.' },
 ];
 
 /** Why `controlId` can never be excepted, or null. */

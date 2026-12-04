@@ -9756,8 +9756,19 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   const lst = (re) => [...(re.exec(sql)?.[1] ?? '').matchAll(/'([a-z0-9_]+)'/g)].map((m) => m[1]);
   const tsList = (name) => [...(new RegExp(`export const ${name} = \\[([^\\]]*)\\] as const;`).exec(ctl)?.[1] ?? '').matchAll(/'([a-z0-9_]+)'/g)].map((m) => m[1]);
   const cols = [['status', 'CONTROL_STATUSES'], ['severity', 'SEVERITIES'], ['category', 'CATEGORIES'], ['method', 'METHODS']];
-  check('0113: the closed lists agree with controls.ts, in order',
-    cols.every(([col, name]) => tsList(name).length > 1 && JSON.stringify(lst(new RegExp(`"EndpointSecurityFinding_${col}_check" CHECK \\("${col}" IN \\(([^)]*)\\)\\)`))) === JSON.stringify(tsList(name)))
+  // 0.126 (§119): 0117 widened the method CHECK with inventory_v1 for macOS and
+  // Linux. Each list is compared, still exactly and in order, with the newest
+  // migration that (re)defines its constraint, so a widening is a migration of
+  // its own and the comparison never loosens.
+  const migDir114 = join(ROOT, 'apps/api/prisma/migrations');
+  const newestDef = (col) => {
+    const name = `"EndpointSecurityFinding_${col}_check" CHECK`;
+    const dirs = readdirSync(migDir114).sort().filter((d) => { try { return readFileSync(join(migDir114, d, 'migration.sql'), 'utf8').includes(name); } catch { return false; } });
+    return dirs.length ? readFileSync(join(migDir114, dirs.at(-1), 'migration.sql'), 'utf8') : '';
+  };
+  const lstIn = (src, re) => [...(re.exec(src)?.[1] ?? '').matchAll(/'([a-z0-9_]+)'/g)].map((m) => m[1]);
+  check('0113 (and 0117 for the method): the closed lists agree with controls.ts, in order',
+    cols.every(([col, name]) => tsList(name).length > 1 && JSON.stringify(lstIn(newestDef(col), new RegExp(`"EndpointSecurityFinding_${col}_check" CHECK \\("${col}" IN \\(([^)]*)\\)\\)`))) === JSON.stringify(tsList(name)))
       && JSON.stringify(lst(/"EndpointSecurityFinding_managed_check" CHECK \("managedBy" IS NULL OR "managedBy" IN \(([^)]*)\)\)/)) === JSON.stringify(tsList('MANAGED_BY')),
     'migration 0113 CHECKs vs CONTROL_STATUSES / SEVERITIES / CATEGORIES / METHODS / MANAGED_BY');
   check('0113: a finding stays in its computer\'s business, and a moved computer leaves its findings behind',
@@ -10240,6 +10251,186 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   check('vulnerabilities: CLAUDE.md has the §118 paragraph, and it says no real feed has been called',
     p118 > 0 && md.slice(p118, p118 + 6000).includes('**No real feed has been called from this server.**'), 'CLAUDE.md');
   console.log('\n§118 Vulnerabilities (0.125): pure exposure, Unknown never zero, feeds off until switched on with a step-up, one safe-https client, the pause before any fetch, audited exports');
+}
+
+// ── §119 (0.126): macOS and Linux security checks in the read-only agents ──
+//     sec.assessment-posix, docs/security-findings.md. The read-only agents
+//     report a closed set of security facts with the inventory and still
+//     change nothing (§24, §32):
+//       - each platform's security block runs an exact list of commands,
+//         every one a read (status, list, dump, defaults read), none through
+//         sudo, writing only to $TMPD; anything else in the block is a
+//         builtin or a text tool;
+//       - a fact that cannot be read is omitted, never "off": every fact
+//         line the block prints is a fixed key=value from posix-facts.ts'
+//         closed list, decided only inside a case arm or test on what was
+//         read, and the emitter sends nothing when nothing was read;
+//       - one shared emitter (security_fields) reduces every value like txt,
+//         caps keys and values, takes each key once and at most SEC_MAX, and
+//         both agents call it inside inventory_json;
+//       - the server's parser (posix-facts.ts) imports nothing, keeps only the
+//         reporting platform's listed keys and listed values, and drops
+//         everything else; assessInventory is called once, from
+//         completeCommand after the SUCCEEDED write, and writes through the
+//         same conditional store as assess;
+//       - the new judges live in controls.ts (whose imports §114 holds) and
+//         read only their facts; every critical control of the catalog is
+//         in NEVER_EXCEPTABLE (also §117), and the two new ones are there;
+//       - CLAUDE.md says it has never run on a real Mac or Linux host.
+{
+  const SRC = 'apps/api/src';
+  const linuxCode = shellCode(`${SRC}/public/linux-agent.ts`);
+  const macCode = shellCode(`${SRC}/public/macos-agent.ts`);
+  const posixCode = shellCode(`${SRC}/public/posix-agent.ts`);
+  const between = (code, a, b) => { const i = code.indexOf(a); return i < 0 ? '' : code.slice(i, b ? code.indexOf(b, i) : undefined); };
+  const fnBody = (code, name) => { const i = code.indexOf(`\n${name}() {`); return i < 0 ? '' : code.slice(i + 1, code.indexOf('\n}\n', i) + 2); };
+  // Every name a line runs: the first word of each simple command, after a
+  // pipe, ;, &&, ||, $( or an if/then/else/do; with case patterns, quoted
+  // literals (not command substitutions), assignments and redirections set
+  // aside, and the shell's own builtins skipped. "$SFW" is named SFW.
+  const BUILTIN = new Set(['echo', 'printf', 'read', 'command', 'set', 'return', 'continue', 'break', 'exit', 'shift', '[', 'test', 'for', 'case', 'esac', 'fi', 'done', '}', ';;', 'true', 'false', 'in']);
+  const LEAD = new Set(['if', 'elif', 'then', 'else', 'do', 'while', 'until', '!', '{']);
+  const commandsIn = (body) => {
+    const out = new Set();
+    const flat = body.replace(/"\$SFW"/g, 'SFW').replace(/'[^']*'/g, "''").replace(/"(?:[^"$]|\$(?!\())*"/g, '""')
+      .replace(/(^|\s)[A-Za-z0-9_*.,!/[\]'-]+(\|[A-Za-z0-9_*.,!/[\]'-]+)*\)(?=\s|;|$)/gm, '$1');
+    for (const raw of flat.split(/\n|\|\||&&|\||;|\$\(|\bthen\b|\belse\b|\bdo\b/)) {
+      const words = raw.trim().replace(/^[A-Za-z_][A-Za-z0-9_]*\(\) \{\s*/, '').replace(/^\(\s*/, '').split(/\s+/).filter(Boolean);
+      while (words.length && LEAD.has(words[0])) words.shift();
+      while (words.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[0])) words.shift();
+      const w = words[0];
+      if (!w || BUILTIN.has(w) || /^[0-9]*[<>]/.test(w) || /^["')}]/.test(w)) continue;
+      out.add(w);
+    }
+    return [...out].sort();
+  };
+  const count = (body, re) => (body.match(re) ?? []).length;
+  const esc = (x) => x.replace(/[.*+?^$(){}|[\]\\]/g, '\\$&');
+
+  // ── Linux ──
+  const linSec = between(linuxCode, '\nsec_bounded() {', '\nsoftware_list() {');
+  const linFns = ['sec_bounded', 'sec_present', 'ssh_lines', 'ssh_walk', 'security_list'];
+  check('Linux security block: exactly sec_bounded, sec_present, ssh_lines, ssh_walk and security_list, in that order, before software_list',
+    linSec.length > 2000 && JSON.stringify([...linSec.matchAll(/^([a-z_]+)\(\) \{/gm)].map((m) => m[1])) === JSON.stringify(linFns), 'linux-agent.ts security block');
+  // Each tool: looked up once with command -v, and run only in its one read form.
+  const LIN_TOOLS = [
+    ['ufw', 'sec_bounded ufw status 2>/dev/null'], ['firewall-cmd', 'sec_bounded firewall-cmd --state 2>&1'], ['nft', 'sec_bounded nft list chains > "$TMPD/nft" 2>/dev/null'],
+    ['findmnt', 'findmnt -nvro SOURCE / 2>/dev/null'], ['lsblk', 'lsblk -nrso TYPE "$rootdev" > "$TMPD/blk" 2>/dev/null'], ['apt-config', 'sec_bounded apt-config dump > "$TMPD/apt" 2>/dev/null'],
+    ['unattended-upgrade', null], ['dnf', null], ['timeout', 'timeout 10 "$@"'],
+  ];
+  const tok = (t) => new RegExp(String.raw`(?<![\w/$.=-])${esc(t)}(?![\w=-])`, 'g');
+  const linToolsOk = LIN_TOOLS.map(([t, inv]) => [t, count(linSec, tok(t)) === 1 + (inv ? 1 : 0) && count(linSec, new RegExp(esc(`command -v ${t} >/dev/null 2>&1`), 'g')) === 1 && (!inv || count(linSec, new RegExp(esc(inv), 'g')) === 1)]);
+  check('Linux security block: each tool is looked up once (command -v) and run once, in its one read form',
+    linToolsOk.every(([, ok]) => ok), linToolsOk.filter(([, ok]) => !ok).map(([t]) => t).join(', '));
+  const LIN_RUNS = ['awk', 'findmnt', 'grep', 'head', 'isnum', 'lsblk', 'sec_bounded', 'sec_present', 'sed', 'ssh_lines', 'ssh_walk', 'timeout', 'tr'];
+  check('Linux security block: the commands it runs are exactly these (ufw, firewall-cmd, nft and apt-config only through sec_bounded), nothing else',
+    JSON.stringify(commandsIn(linSec)) === JSON.stringify(LIN_RUNS) && count(linSec, /\bsec_bounded [a-z]/g) === 4, commandsIn(linSec).join(', '));
+  check('Linux security block: no sudo, su, doas or pkexec; no systemctl, setenforce, cryptsetup or any write verb of ufw, firewall-cmd, nft or dnf',
+    !/\b(sudo|doas|pkexec|su|systemctl|service|setenforce|aa-enforce|aa-complain|apparmor_parser|cryptsetup)\b(?![=_])/.test(linSec)
+      && !/\bufw (?!status)[a-z]|firewall-cmd --(?!state)|\bnft (?!list chains|>)|--permanent|\bdnf [a-z-]/.test(linSec),
+    'linux-agent.ts security block');
+  const redirects = (body) => [...body.replace(/'[^']*'/g, "''").matchAll(/(?<![0-9&<>])>\s*("?[^\s;)"]+"?)/g)].map((m) => m[1]);
+  check('Linux security block: it writes only to $TMPD and /dev/null',
+    redirects(linSec).length >= 5 && redirects(linSec).every((r) => /^"\$TMPD\/[a-z.]+"$|^\/dev\/null$/.test(r)), redirects(linSec).join(', '));
+  check('Linux: SEC_ROOT is empty unless the test sets REM0TE_SEC_ROOT, and every file read in the block is under it',
+    /\nSEC_ROOT=''\nif \[ -n "\$REM0TE_SEC_ROOT" \]; then SEC_ROOT=\$REM0TE_SEC_ROOT; fi\n/.test(linuxCode)
+      && count(linSec, /"\/(etc|sys|usr|proc)\//g) === 0 && count(linSec, /\$SEC_ROOT\/(etc|sys|usr)\//g) >= 6,
+    'linux-agent.ts SEC_ROOT');
+
+  // ── macOS ──
+  const macSec = ['su_fact', 'security_list'].map((n) => fnBody(macCode, n)).join('');
+  const MAC_INVOCATIONS = ['fdesetup status 2>/dev/null', 'spctl --status 2>/dev/null', 'csrutil status 2>/dev/null', '"$SFW" --getglobalstate 2>/dev/null', 'defaults read "$SU_MANAGED" "$2" 2>/dev/null'];
+  check('macOS security block: fdesetup, spctl, csrutil and the firewall tool run once each in the whole agent, in their status form only',
+    ['fdesetup', 'spctl', 'csrutil'].every((t) => count(macCode, tok(t)) === 1) && MAC_INVOCATIONS.every((inv) => count(macSec, new RegExp(esc(inv), 'g')) === 1)
+      && count(macCode, /"\$SFW" --/g) === 1 && count(macCode, /"\$SFW"/g) === 2 && /if \[ -x "\$SFW" \]; then/.test(macSec),
+    'macos-agent.ts security_list');
+  check('macOS: the firewall tool is the fixed system path (a test override only), and the profile domain is the managed preferences',
+    /\nSFW=\/usr\/libexec\/ApplicationFirewall\/socketfilterfw\n/.test(macCode) && /\nSU_MANAGED='\/Library\/Managed Preferences\/com\.apple\.SoftwareUpdate'\n/.test(macCode)
+      && count(macCode, /\nSFW=/g) === 1 && /if \[ -n "\$REM0TE_SOCKETFILTERFW" \]; then SFW=\$REM0TE_SOCKETFILTERFW; fi/.test(macCode),
+    'macos-agent.ts head');
+  const MAC_RUNS = ['SFW', 'csrutil', 'defaults', 'fdesetup', 'head', 'sed', 'spctl', 'su_fact', 'su_read'];
+  check('macOS security block: the commands it runs are exactly these, nothing else',
+    JSON.stringify(commandsIn(macSec)) === JSON.stringify(MAC_RUNS), commandsIn(macSec).join(', '));
+  check('macOS security block: no sudo, no setting changed (fdesetup, spctl, csrutil, the firewall and defaults only report)',
+    !/\b(sudo|su|launchctl|profiles|systemsetup|pmset|nvram|tmutil|softwareupdate)\b(?![=_])/.test(macSec)
+      && !/fdesetup (?!status)|spctl (?!--status)|csrutil (?!status)|"\$SFW" (?!--getglobalstate|\])|--set|defaults (?!read)/.test(macSec)
+      && redirects(macSec).every((r) => r === '/dev/null'),
+    'macos-agent.ts security block');
+
+  // ── Omitted, never false ──
+  const PF = read(`${SRC}/security-center/posix-facts.ts`);
+  const factsOf = (platform) => {
+    const at = PF.indexOf(`${platform}: {`);
+    const body = PF.slice(at, PF.indexOf('\n  },', at));
+    return Object.fromEntries([...body.matchAll(/^\s+([A-Za-z]+): \[([^\]]*)\]/gm)].map((m) => [m[1], [...m[2].matchAll(/'([^']+)'/g)].map((x) => x[1])]));
+  };
+  // A fact line: echo key=value, echo "key=$var", or awk's print "key=" (a variable).
+  const printed = (body) => [...body.matchAll(/echo "?([A-Za-z]+)=([A-Za-z_$-]+)"?|print "([A-Za-z]+)="/g)].map((m) => (m[3] ? [m[3], '$'] : [m[1], m[2]]));
+  const linPrinted = printed(linSec), macPrinted = printed(macSec);
+  const suFacts = [...macSec.matchAll(/^\s*su_fact ([A-Za-z]+) [A-Za-z]+$/gm)].map((m) => [m[1], '$']);
+  const linF = factsOf('linux'), macF = factsOf('macos');
+  const ok = (F, [k, v]) => k in F && (v.startsWith('$') || F[k].includes(v));
+  const all = (F, list) => Object.keys(F).every((k) => list.some(([pk]) => pk === k));
+  check('omitted, never false: every fact the agents print is a listed key with a listed value, and every listed key is printed somewhere',
+    linPrinted.length >= 20 && macPrinted.length >= 10 && suFacts.length === 4 && linPrinted.every((x) => ok(linF, x)) && [...macPrinted, ...suFacts].every((x) => ok(macF, x))
+      && all(linF, linPrinted) && all(macF, [...macPrinted, ...suFacts]),
+    `${[...linPrinted, ...macPrinted].filter((x) => !ok({ ...linF, ...macF }, x)).join(' ')}`);
+  check('omitted, never false: a fact echoed from a variable is echoed only inside a case arm that matched its listed values',
+    /case "\$au" in ''\) echo aptUnattended=unset;; \*\[!0-9\]\*\) ;; \*\) echo "aptUnattended=\$au";; esac/.test(linSec)
+      && /0\|1\) echo "\$1=\$sv"; echo suManaged=yes; return;;/.test(macSec) && /case "\$sv" in 0\|1\) echo "\$1=\$sv";; esac/.test(macSec)
+      && /if \("permitrootlogin" in val\) print "sshRootLogin=" val\["permitrootlogin"\]; else if \(!u\) print "sshRootLogin=default"/.test(linSec)
+      && /if \("passwordauthentication" in val\) print "sshPasswordAuth=" val\["passwordauthentication"\]; else if \(!u\) print "sshPasswordAuth=default"/.test(linSec),
+    'the variable facts');
+  const emit = fnBody(posixCode, 'security_fields');
+  check('one shared emitter: txt-reduced, 32-character values, letters-only keys, each key once, at most SEC_MAX (24), nothing when nothing was read; both agents call it in inventory_json',
+    /SEC_MAX=24\n/.test(posixCode) && /gsub\(\/\[\^ -~\]\/, "", s\); gsub\(\/\["\\\\\]\/, "", s\)/.test(emit) && /clean\(substr\(\$0, i \+ 1\), 32\)/.test(emit)
+      && /k !~ \/\^\[A-Za-z\]\+\$\/ \|\| length\(k\) > 32 \|\| v == "" \|\| \(k in seen\) \|\| shown >= max/.test(emit) && /END \{ if \(shown\) printf "\}" \}/.test(emit)
+      && [linuxCode, macCode].every((c) => /\n\s*security_fields\n\s*printf ',"disks":\[%s\]' "\$\(disks_json\)"/.test(fnBody(c, 'inventory_json'))),
+    'posix-agent.ts security_fields');
+
+  // ── The server ──
+  const imports = (src) => [...src.matchAll(/^import [^;]*? from '([^']+)';/gm)].map((m) => m[1]);
+  const engineMax = /export const MAX_FACTS = 24;/.test(PF);
+  check('posix-facts.ts imports nothing, reads no clock or environment, and keeps only listed keys and values of the reporting platform',
+    imports(PF).length === 0 && !/Date\.now\(\)|new Date\(|process\.env/.test(PF) && engineMax
+      && /const spec = POSIX_FACTS\[platform\] as Record<string, readonly string\[\]>;/.test(PF)
+      && /if \(!Object\.prototype\.hasOwnProperty\.call\(spec, k\) \|\| typeof v !== 'string' \|\| v\.length > 32\) continue;/.test(PF)
+      && /if \(spec\[k\]\.includes\(value\)\) out\[k\] = value;/.test(PF) && /return Object\.keys\(out\)\.length \? out : null;/.test(PF),
+    'posix-facts.ts parsePosixFacts');
+  const fsvc = read(`${SRC}/security-center/security-findings.service.ts`);
+  const isvc = read(`${SRC}/endpoint-inventory/endpoint-inventory.service.ts`);
+  const callers = walk(SRC).flatMap((f) => (read(f).match(/\.findings\.assessInventory\(/g) ?? []).map(() => f));
+  const cc = isvc.slice(isvc.indexOf('async completeCommand('), isvc.indexOf('\n  }\n', isvc.indexOf('async completeCommand(')));
+  check('assessInventory is called once, from completeCommand after the SUCCEEDED write, only for an inventory result; it parses before it stores and only for its own platform',
+    callers.length === 1 && callers[0].endsWith('endpoint-inventory/endpoint-inventory.service.ts')
+      && cc.indexOf("status: 'SUCCEEDED'") > 0 && cc.indexOf("status: 'SUCCEEDED'") < cc.indexOf('this.findings.assessInventory(') && /if \(cmd\.type === 'INVENTORY_REFRESH'\) \{/.test(cc)
+      && /const facts = parsePosixFacts\(platform, raw\);\s*if \(!facts\) return \{ written: 0, events: 0 \};/.test(fsvc)
+      && /return await this\.store\(run, controlsForPlatform\(platform\), /.test(fsvc) && /\(platform !== 'macos' && platform !== 'linux'\)\) return \{ written: 0, events: 0 \};/.test(fsvc)
+      && (fsvc.match(/this\.store\(/g) ?? []).length === 2,
+    'EndpointInventoryService.completeCommand / SecurityFindingsService.assessInventory');
+  const ctl = read(`${SRC}/security-center/controls.ts`);
+  const posixBlock = between(ctl, 'const POSIX_CONTROLS: readonly Control[] = [', '\n];');
+  const posixIds = [...posixBlock.matchAll(/\{ id: '([a-z0-9_.]+)', platform: '(macos|linux)'/g)].map((m) => [m[1], m[2]]);
+  check('the macOS and Linux controls are in controls.ts, each with its platform, the inventory key and inventory_v1, and their judges read the parsed facts only',
+    posixIds.length === 11 && posixIds.every(([id, p]) => id.startsWith(p === 'macos' ? 'mac.' : 'linux.'))
+      && (posixBlock.match(/key: INVENTORY_KEY, path: 'security\.[A-Za-z]+', method: I,/g) ?? []).length === 11
+      && !/\bprocess\.|require\(|Date\.now|new Date/.test(between(ctl, '// ── macOS and Linux (0.126)', '// ── The catalog')),
+    posixIds.map(([id]) => id).join(', '));
+  const ex = read(`${SRC}/security-center/exceptions.ts`);
+  // Anchored at the line's start: a commented-out entry is not an entry.
+  const never = [...ex.matchAll(/^  \{ id: '([a-z0-9_.]+)', why: '/gm)].map((m) => m[1]);
+  const crit = [...ctl.matchAll(/id: '([a-z0-9_.]+)'[^\n]*critical: true/g)].map((m) => m[1]);
+  check('every critical control is never exceptable; FileVault and the encrypted Linux root are critical and listed',
+    crit.length >= 6 && crit.every((id) => never.includes(id)) && ['mac.filevault.enabled', 'linux.disk.root_encrypted'].every((id) => crit.includes(id) && never.includes(id)),
+    `critical: ${crit.join(', ')}; never: ${never.join(', ')}`);
+  check('CI runs unit-security-posix.mjs, and run-e2e.sh runs the Linux and macOS agent suites',
+    /run: node apps\/api\/scripts\/unit-security-posix\.mjs/.test(read('.github/workflows/ci.yml')) && /\blinux-agent\b/.test(read('scripts/run-e2e.sh')) && /\bmacos-agent\b/.test(read('scripts/run-e2e.sh')),
+    'ci.yml / run-e2e.sh');
+  const md = read('CLAUDE.md');
+  const p119 = md.indexOf('§119 (0.126)');
+  check('CLAUDE.md has the §119 paragraph, and it says it has never run on a real Mac or Linux host',
+    p119 > 0 && md.slice(p119, p119 + 6000).includes('**It has never run on a real Mac or a real Linux host.**'), 'CLAUDE.md');
+  console.log('\n§119 macOS and Linux security checks (0.126): exact read-only commands, omitted never false, one capped emitter, a closed parser, critical never exceptable');
 }
 
 if (failures.length > 0) {

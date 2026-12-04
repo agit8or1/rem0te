@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.125.0",
+  "version": "0.126.0",
   "asOf": "2026-12-04",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 114,
-    "development": 79,
-    "testing": 60,
-    "readiness": 37
+    "items": 117,
+    "development": 78,
+    "testing": 59,
+    "readiness": 36
   },
-  "tracked": 128,
-  "futureItems": 14,
-  "grades": 128,
+  "tracked": 132,
+  "futureItems": 15,
+  "grades": 131,
   "levels": {
     "implementation": {
       "complete": 97,
-      "substantial": 10,
+      "substantial": 11,
       "partial": 0,
       "early": 2,
-      "not_started": 19
+      "not_started": 21
     },
     "testing": {
       "validated": 51,
-      "automated": 55,
-      "none": 22
+      "automated": 56,
+      "none": 24
     },
     "readiness": {
       "production": 44,
       "lab": 7,
-      "none": 77
+      "none": 80
     }
   },
   "builtUntested": [
@@ -82,6 +82,7 @@
     "ux.p1-18",
     "sec.center-design",
     "sec.assessment-windows",
+    "sec.assessment-posix",
     "sec.exceptions",
     "sec.scores",
     "sec.score-rollups",
@@ -102,6 +103,9 @@
     "sec.certificates",
     "sec.finding-history-retention",
     "sec.assessment-posix",
+    "sec.posix-lab",
+    "sec.posix-admin-group",
+    "sec.posix-antivirus",
     "sec.exceptions",
     "sec.exception-reminders",
     "sec.scores",
@@ -209,6 +213,10 @@
       "reason": "The UX directive's P2 tier, after P1."
     },
     {
+      "id": "sec.posix-screen-lock",
+      "reason": "A per-user preference: the root agent would have to read every user's home preferences, which §32 does not allow today. Revisit with configuration-profile reporting (MDM, sec.policy-engine)."
+    },
+    {
       "id": "sec.center-lists",
       "reason": "Design §3.12 item 3: each list needs a later phase (S3 vulnerabilities, S3/S4 exceptions and policies, S6 deployments) that does not exist yet."
     },
@@ -307,10 +315,10 @@
     {
       "id": "security",
       "title": "Security",
-      "items": 31,
-      "development": 41,
-      "testing": 30,
-      "readiness": 16
+      "items": 34,
+      "development": 40,
+      "testing": 29,
+      "readiness": 14
     },
     {
       "id": "integrations",
@@ -1115,9 +1123,38 @@
       "id": "sec.assessment-posix",
       "area": "security",
       "scope": "current",
+      "development": 75,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.posix-lab",
+      "area": "security",
+      "scope": "current",
       "development": 0,
       "testing": 0,
       "readiness": 0
+    },
+    {
+      "id": "sec.posix-admin-group",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sec.posix-antivirus",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sec.posix-screen-lock",
+      "area": "security",
+      "scope": "future"
     },
     {
       "id": "sec.exceptions",

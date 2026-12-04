@@ -59,7 +59,7 @@ export function LevelSummary({ posture, health, testId }: { posture: Rollup; hea
         </table>
       </ScrollRegion>
       <ul className="space-y-1 text-xs text-muted-foreground">
-        <li><span className="font-medium text-foreground">Security posture:</span> {posture.reason} {posture.confidenceReason}{posture.notApplicable ? ` ${posture.notApplicable} device${posture.notApplicable === 1 ? '' : 's'} not assessed (security controls are checked on Windows only).` : ''}</li>
+        <li><span className="font-medium text-foreground">Security posture:</span> {posture.reason} {posture.confidenceReason}{posture.notApplicable ? ` ${posture.notApplicable} device${posture.notApplicable === 1 ? '' : 's'} not assessed (security controls are checked on Windows, macOS and Linux).` : ''}</li>
         <li><span className="font-medium text-foreground">Device health:</span> {health.reason} {health.confidenceReason}</li>
         {posture.excepted > 0 && <li>{posture.excepted} security control{posture.excepted === 1 ? '' : 's'} on these devices {posture.excepted === 1 ? 'is' : 'are'} excepted: counted apart, neither passed nor failed, and each still shows its real status.</li>}
       </ul>

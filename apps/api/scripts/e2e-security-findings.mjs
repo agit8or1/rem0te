@@ -236,7 +236,10 @@ async function all() {
   r = await req('GET', `/endpoints/${pc.id}/security-findings`);
   check(r.status === 401, 'no session is a 401', msg(r));
   r = await req('GET', `/endpoints/${mac.id}/security-findings`, { s: S.owen });
-  check(r.status === 200 && r.data?.supported === false && r.data.findings.length === 0, 'a Mac: not supported, no controls', msg(r));
+  // 0.126 (sec.assessment-posix): a Mac is judged on its five macOS controls, from its agent's inventory; none reported yet is unknown.
+  check(r.status === 200 && r.data?.supported === true && r.data.platform === 'macos' && r.data.source === 'inventory' && r.data.findings.length === 5
+    && r.data.findings.every((f) => f.controlId.startsWith('mac.') && f.status === 'unknown' && f.reason === 'not_checked'),
+    'a Mac: its five macOS controls, all unknown until its agent reports (no Windows control)', msg(r));
   r = await req('GET', `/endpoints/${otherPc.id}/security-findings`, { s: S.owen });
   check(r.status === 404, 'and the owner cannot read the other business\'s computer', msg(r));
 

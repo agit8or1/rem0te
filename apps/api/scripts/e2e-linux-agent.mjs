@@ -20,7 +20,14 @@
  *     `apt-mark showmanual`, then stubbed dpkg-query and rpm (automatic
  *     dependencies left out, hostile names reduced, the 500 cap and its
  *     count, no change history from a cut list, nothing sent without a
- *     package database).
+ *     package database);
+ *   - security checks (0.126, §119): this host's real reads become the six
+ *     Linux findings; then stubbed ufw, findmnt, lsblk, apt-config and a
+ *     scratch SEC_ROOT (sshd_config with an Include, the kernel's LSM list)
+ *     in four worlds: every tool missing, hardened (all pass), weak (all
+ *     fail, events recorded, the critical one refused an exception) and
+ *     unreadable (not sent, so unknown over the earlier fail); and a caller
+ *     with the secret sending facts the server must drop.
  *
  *   cd apps/api && npx nest build
  *   DATABASE_URL=postgresql://…/<name containing scratch or test> node scripts/e2e-linux-agent.mjs
@@ -496,6 +503,127 @@ async function all() {
   const after = await prisma.endpointChange.count({ where: { endpointId: C.id, category: 'software' } });
   check(i.softwareCount === 601 && i.software[0].name === 'aaa-new' && after === before, `a cut list is not compared: installing one package early in the alphabet records no change (${before} -> ${after}), and nothing reads as removed`);
   check(!markers(sbC) && !markers(sbB), 'no marker ran on the other two computers either');
+
+  // ── Security facts (0.126, §119) ───────────────────────────────────────────
+  section('Security checks (0.126): read-only facts with the inventory; pass, fail, unreadable and missing tools judged; omitted is unknown');
+  // The first run used this host's real tools: whatever it could read as this
+  // user (never through sudo) became findings for the six Linux controls only.
+  const LIN_IDS = ['linux.disk.root_encrypted', 'linux.firewall.active', 'linux.updates.automatic', 'linux.ssh.root_login', 'linux.ssh.password_auth', 'linux.mac.enforcing'];
+  const findingsOf = async (id) => (await prisma.endpointSecurityFinding.findMany({ where: { endpointId: id }, orderBy: { controlId: 'asc' } }));
+  const statusOf = async (id) => Object.fromEntries((await findingsOf(id)).map((f) => [f.controlId, f.status]));
+  // The facts a finding was judged on are its basis (the command's stored result keeps no inventory).
+  const factsSeen = (fs_) => Object.assign({}, ...fs_.map((f) => Object.fromEntries(Object.entries(f.basis ?? {}).filter(([k, v]) => k !== 'v' && v !== null))));
+  const fa = await findingsOf(A.id);
+  const invCmdA = (await cmds(A.id)).filter((x) => x.type === 'INVENTORY_REFRESH' && x.status === 'SUCCEEDED').at(-1);
+  check(fa.length === 6 && fa.every((f) => LIN_IDS.includes(f.controlId) && f.method === 'inventory_v1' && f.runId === invCmdA?.id && f.customerId === acme.id),
+    `this host's runs: six Linux findings, method inventory_v1, tied to the latest inventory command (${fa.map((f) => `${f.controlId}=${f.status}`).join(', ')})`, JSON.stringify(factsSeen(fa)));
+  check(!markers(sbA), 'the real security reads ran nothing on the marker list (no systemctl, no sudo-able writes)', markers(sbA));
+
+  const D = { rid: rid(), secret: randomBytes(32).toString('base64url') };
+  r = await req('POST', '/enrollment/claim', { body: { token: await mint(S.owen, acme.id), rustdeskId: D.rid, hostname: 'acme-sec', platform: 'linux', agentSecret: D.secret } });
+  D.id = r.data?.endpoint?.id;
+  const sbD = sandbox('acme-d', D);
+  stub(sbD, 'hostname', 'echo acme-sec');
+  const secRoot = (name) => { const d = sbD.file(`root-${name}`); fs.mkdirSync(d, { recursive: true }); return d; };
+  const put = (root, f, text, mode = 0o644) => { const p = path.join(root, f); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, text); fs.chmodSync(p, mode); };
+  const minStub = (name, script) => stub(sbD, name, script, 'min');
+  const unstub = (...names) => { for (const n of names) fs.rmSync(sbD.file(`min/${n}`), { force: true }); };
+  const runD = async (root) => {
+    await req('POST', `/endpoints/${D.id}/inventory/refresh`, { s: S.owen });
+    return runAgent(agentPath, sbD, { mode: 'minimal', env: { REM0TE_SEC_ROOT: root } });
+  };
+  const lastSent = async () => factsSeen(await findingsOf(D.id));
+
+  // Missing: no firewall tool, no findmnt or lsblk, no apt or dnf, no sshd, no lsm file.
+  const empty = secRoot('empty');
+  await runD(empty);
+  let sd = await statusOf(D.id);
+  check(Object.keys(sd).length === 6 && sd['linux.ssh.root_login'] === 'not_applicable' && sd['linux.ssh.password_auth'] === 'not_applicable'
+    && LIN_IDS.filter((x) => !x.startsWith('linux.ssh.')).every((x) => sd[x] === 'unknown'),
+    'every tool missing: SSH not applicable (no sshd), everything else unknown, nothing "off"', JSON.stringify(sd));
+  check(JSON.stringify(await lastSent()) === JSON.stringify({ sshd: 'absent' }), 'the findings were judged on only what it read: no sshd', JSON.stringify(await lastSent()));
+
+  // Pass: ufw active, a LUKS root, unattended-upgrades on, sshd hardened through an Include, AppArmor enforcing.
+  const hard = secRoot('hard');
+  put(hard, 'etc/ssh/sshd_config', 'Include /etc/ssh/sshd_config.d/*.conf\nPermitRootLogin yes\nPasswordAuthentication yes\n');
+  put(hard, 'etc/ssh/sshd_config.d/50-local.conf', 'PermitRootLogin prohibit-password\nPasswordAuthentication no\n');
+  put(hard, 'sys/kernel/security/lsm', 'lockdown,capability,landlock,yama,apparmor\n');
+  put(hard, 'sys/kernel/security/apparmor/profiles', '/usr/sbin/cupsd (enforce)\n');
+  minStub('ufw', `[ "$*" = status ] && { echo 'Status: active'; exit 0; }; echo "ufw $*" >> '${sbD.markers}'; exit 1`);
+  minStub('findmnt', `[ "$*" = '-nvro SOURCE /' ] && { echo /dev/mapper/vg-root; exit 0; }; exit 1`);
+  minStub('lsblk', `[ "$1 $2 $3" = '-nrso TYPE /dev/mapper/vg-root' ] && { printf 'lvm\\ncrypt\\npart\\ndisk\\n'; exit 0; }; exit 1`);
+  minStub('apt-config', `[ "$*" = dump ] && { printf 'APT::Periodic::Unattended-Upgrade "1";\\n'; exit 0; }; exit 1`);
+  minStub('unattended-upgrade', `echo "unattended-upgrade $*" >> '${sbD.markers}'`);
+  const t0 = new Date();
+  run = await runD(hard);
+  sd = await statusOf(D.id);
+  check(LIN_IDS.every((x) => sd[x] === 'pass'), 'hardened: all six Linux controls pass', `${JSON.stringify(sd)} ${run.out.slice(-300)}`);
+  r = await req('GET', `/endpoints/${D.id}/security-findings`, { s: S.owen });
+  const fv = r.data;
+  check(r.status === 200 && fv?.supported === true && fv.platform === 'linux' && fv.source === 'inventory' && fv.findings.length === 6 && fv.findings.every((f) => f.controlId.startsWith('linux.') && f.status === 'pass'),
+    'the device Security tab lists the six Linux findings (no Windows control, no "not assessed")', msg(r));
+  r = await req('GET', `/endpoints/${D.id}/security-score`, { s: S.owen });
+  check(r.status === 200 && r.data?.supported === true && r.data.posture.score === 100, `the posture score counts them: ${r.data?.posture?.score} (coverage ${r.data?.posture?.coverage})`, msg(r));
+  r = await req('GET', `/endpoints/${D.id}/security-findings`, { s: S.bea });
+  check(r.status === 404 || r.status === 403, 'another business cannot read them', msg(r));
+
+  // Fail: the same tools, saying the opposite.
+  const weak = secRoot('weak');
+  put(weak, 'etc/ssh/sshd_config', 'PermitRootLogin yes\nMatch User backup\n  PasswordAuthentication no\n');
+  put(weak, 'sys/kernel/security/lsm', 'capability,selinux\n');
+  put(weak, 'sys/fs/selinux/enforce', '0');
+  unstub('ufw', 'lsblk', 'apt-config', 'unattended-upgrade');
+  minStub('ufw', `[ "$*" = status ] && { echo 'Status: inactive'; exit 0; }; echo "ufw $*" >> '${sbD.markers}'; exit 1`);
+  minStub('lsblk', `printf 'part\\ndisk\\n'`);
+  minStub('apt-config', `printf 'APT::Periodic::Update-Package-Lists "1";\\n'`);
+  await runD(weak);
+  sd = await statusOf(D.id);
+  check(LIN_IDS.every((x) => sd[x] === 'fail'), 'weak: all six fail (APT\'s and OpenSSH\'s documented defaults, a value under Match not global)', JSON.stringify(sd));
+  const evs = await prisma.securityFindingEvent.findMany({ where: { endpointId: D.id, checkedAt: { gte: t0 } } });
+  check(LIN_IDS.every((x) => evs.some((e) => e.controlId === x && e.fromStatus === 'pass' && e.toStatus === 'fail')), 'each change is recorded as a pass → fail event');
+  const crypt = (await findingsOf(D.id)).find((f) => f.controlId === 'linux.disk.root_encrypted');
+  r = await req('POST', '/security/exceptions', { s: S.owen, body: { findingId: crypt?.id, scope: 'endpoint', reason: 'try to accept an unencrypted root', expiresInDays: 30 } });
+  check(r.status >= 400 && code(r) === 'CONTROL_NOT_EXCEPTABLE', 'an unencrypted root is critical and can never be excepted', msg(r));
+
+  // Unreadable: tools that answer only to root, a root that is not a block device, an unreadable sshd file.
+  const unread = secRoot('unread');
+  put(unread, 'etc/ssh/sshd_config', 'Include /etc/ssh/sshd_config.d/*.conf\n');
+  put(unread, 'etc/ssh/sshd_config.d/00-secret.conf', 'PasswordAuthentication no\n', process.getuid?.() === 0 ? 0o644 : 0o000);
+  put(unread, 'sys/kernel/security/lsm', 'capability\n');
+  unstub('ufw', 'findmnt', 'apt-config');
+  minStub('ufw', `echo 'ERROR: You need to be root to run this script' >&2; exit 1`);
+  minStub('nft', `echo 'netlink: Error: cache initialization failed: Operation not permitted' >&2; exit 1`);
+  minStub('findmnt', `echo rpool/ROOT/ubuntu`);
+  minStub('apt-config', `exit 100`);
+  await runD(unread);
+  sd = await statusOf(D.id);
+  const sent = await lastSent();
+  const isRoot = process.getuid?.() === 0;
+  check(!('ufw' in (sent ?? {})) && !('nftInputDrop' in (sent ?? {})) && !('rootCrypt' in (sent ?? {})) && !('aptUnattended' in (sent ?? {})) && (isRoot || !('sshPasswordAuth' in (sent ?? {}))),
+    'unreadable facts are not judged on at all (never "inactive", "no" or "unset")', JSON.stringify(sent));
+  check(sd['linux.firewall.active'] === 'unknown' && sd['linux.disk.root_encrypted'] === 'unknown' && sd['linux.updates.automatic'] === 'unknown' && (isRoot || sd['linux.ssh.password_auth'] === 'unknown') && sd['linux.mac.enforcing'] === 'fail',
+    'unreadable: firewall, encryption, updates and SSH become unknown over the earlier fail; the readable LSM list still decides', JSON.stringify(sd));
+
+  // A report with nothing readable writes nothing: the stored findings age into unknown instead.
+  const before119 = (await findingsOf(D.id)).map((f) => f.checkedAt.getTime()).join();
+  const nothing = secRoot('nothing');
+  put(nothing, 'etc/ssh/sshd_config', 'PermitRootLogin no\n', isRoot ? 0o644 : 0o000);
+  await runD(nothing);
+  if (!isRoot) check((await findingsOf(D.id)).map((f) => f.checkedAt.getTime()).join() === before119, 'nothing readable: no security object is sent and no finding is rewritten (they age into unknown instead)');
+  check(!markers(sbD), 'no ufw, firewall or unattended-upgrade call other than the reads ran', markers(sbD));
+
+  section('The server keeps only the reporting platform\'s listed facts, for a caller holding the secret but not using the agent');
+  await req('POST', `/endpoints/${D.id}/inventory/refresh`, { s: S.owen });
+  const open = (await cmds(D.id)).filter((x) => x.type === 'INVENTORY_REFRESH' && x.status !== 'SUCCEEDED' && x.status !== 'FAILED').at(-1);
+  r = await req('POST', '/enrollment/command-result', { body: { rustdeskId: D.rid, agentSecret: D.secret, commandId: open?.id, ok: true, inventory: {
+    hostname: 'acme-sec', security: { fileVault: 'on', ufw: 'ACTIVE', firewalld: 'running', rootCrypt: true, sshd: 'present', sshRootLogin: 'no; rm -rf /', evil: 'x', selinux: 'enforcing', apparmor: 'off' },
+  } } });
+  sd = await statusOf(D.id);
+  check(r.status === 200 || r.status === 201, 'the result is accepted', msg(r));
+  check(sd['linux.firewall.active'] === 'pass' && sd['linux.mac.enforcing'] === 'pass' && sd['linux.disk.root_encrypted'] === 'unknown' && sd['linux.ssh.root_login'] === 'unknown' && !Object.keys(sd).some((x) => x.startsWith('mac.')),
+    'a listed fact counts; a macOS key, the wrong case, a boolean, an unlisted value and an unknown key are dropped (unknown), and no macOS control is written', JSON.stringify(sd));
+  r = await req('POST', '/enrollment/command-result', { body: { rustdeskId: D.rid, agentSecret: 'wrong-' + D.secret, commandId: open?.id, ok: true, inventory: { security: { rootCrypt: 'yes' } } } });
+  check(r.status === 401 && (await statusOf(D.id))['linux.disk.root_encrypted'] === 'unknown', 'a wrong secret writes no finding', msg(r));
 }
 
 let crashed = null;
