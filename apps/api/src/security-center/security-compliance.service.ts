@@ -4,7 +4,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { AccessControlService, type ActorContext } from '../rbac/access-control.service';
 import { CAP } from '../rbac/capabilities';
-import { isWindows } from '../diagnostics-catalog/snapshot-schedule';
+import { assessedPlatform } from './posix-facts';
 import { csvCell, EXPORT_MAX_ROWS } from '../endpoints/endpoint-list.service';
 import { CATEGORIES, CONTROLS, SEVERITIES, controlById, effectiveStatus, isStale } from './controls';
 import { SCORES_VERSION, utcDay, type Confidence } from './scores';
@@ -192,7 +192,8 @@ export class SecurityComplianceService {
     const at = (s: number | null, c: number | null, conf: string, excepted?: number): DailyScore | null => (r
       ? { day: r.day.getTime(), score: s, coverage: c, confidence: conf as Confidence, computedAt: r.computedAt.getTime(), ...(excepted === undefined ? {} : { excepted }) } : null);
     return {
-      posture: { applicable: isWindows(platform), latest: at(r?.postureScore ?? null, r?.postureCoverage ?? null, r?.postureConfidence ?? 'low', r?.postureExcepted ?? 0) },
+      // 0.126: Windows, macOS and Linux have controls (sec.assessment-posix).
+      posture: { applicable: assessedPlatform(platform) !== null, latest: at(r?.postureScore ?? null, r?.postureCoverage ?? null, r?.postureConfidence ?? 'low', r?.postureExcepted ?? 0) },
       health: { applicable: true, latest: at(r?.healthScore ?? null, r?.healthCoverage ?? null, r?.healthConfidence ?? 'low') },
       row: r,
     };

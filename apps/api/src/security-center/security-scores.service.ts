@@ -6,6 +6,7 @@ import { interpret } from '../diagnostics-catalog/interpret';
 import { HEARTBEAT_STALE_MS } from '../common/connectivity';
 import { servedAgentVersion } from '../common/served-version';
 import { CONTROLS, effectiveStatus } from './controls';
+import { assessedPlatform } from './posix-facts';
 import { SecurityExceptionsService } from './security-exceptions.service';
 import {
   SCORES_VERSION, healthScore, postureScore, scoreSweepConfig, scoreSweepEnabled, utcDay,
@@ -61,7 +62,7 @@ export class SecurityScoresService implements OnModuleInit, OnModuleDestroy {
   // ── Facts ─────────────────────────────────────────────────────────────────
 
   /** Everything both scores need for one computer, read from what the server already stores. */
-  private async facts(endpointId: string, now: number): Promise<{ windows: boolean; posture: PostureInput[]; health: HealthFacts } | null> {
+  private async facts(endpointId: string, now: number): Promise<{ windows: boolean; assessed: boolean; posture: PostureInput[]; health: HealthFacts } | null> {
     const ep = await this.prisma.endpoint.findUnique({
       where: { id: endpointId },
       select: {
@@ -71,23 +72,25 @@ export class SecurityScoresService implements OnModuleInit, OnModuleDestroy {
     });
     if (!ep) return null;
     const windows = isWindows(ep.platform);
+    // 0.126: macOS and Linux have controls too (sec.assessment-posix); each platform is scored on its own.
+    const platform = assessedPlatform(ep.platform);
     const since = new Date(now - DAY_MS);
     const [rows, metrics, shutdown] = await Promise.all([
-      windows ? this.prisma.endpointSecurityFinding.findMany({ where: { endpointId }, select: { id: true, endpointId: true, customerId: true, controlId: true, status: true, fingerprint: true, checkedAt: true } }) : Promise.resolve([] as { id: string; endpointId: string; customerId: string; controlId: string; status: string; fingerprint: string; checkedAt: Date }[]),
+      platform ? this.prisma.endpointSecurityFinding.findMany({ where: { endpointId }, select: { id: true, endpointId: true, customerId: true, controlId: true, status: true, fingerprint: true, checkedAt: true } }) : Promise.resolve([] as { id: string; endpointId: string; customerId: string; controlId: string; status: string; fingerprint: string; checkedAt: Date }[]),
       this.prisma.endpointMetricSample.aggregate({ where: { endpointId, at: { gte: since } }, _avg: { cpu: true, memory: true }, _count: { _all: true }, _max: { at: true } }),
       windows ? this.prisma.diagnosticRun.findFirst({ where: { endpointId, key: 'unexpected_shutdowns', status: 'COMPLETED', completedAt: { not: null } }, orderBy: { completedAt: 'desc' }, select: { result: true, completedAt: true } }) : Promise.resolve(null),
     ]);
 
     const byId = new Map(rows.map((r) => [r.controlId, r]));
     // 0.124 (sec.exceptions): the exceptions that hold on this computer's current failures (exceptions.ts decides).
-    const fails = rows.filter((r) => { const c = CONTROLS.find((x) => x.id === r.controlId); return !!c && effectiveStatus(c, r.status, r.checkedAt, now) === 'fail'; });
+    const fails = rows.filter((r) => { const c = CONTROLS.find((x) => x.id === r.controlId); return !!c && c.platform === platform && effectiveStatus(c, r.status, r.checkedAt, now) === 'fail'; });
     const held = await this.exceptions.holdingFor(fails, now);
     const posture: PostureInput[] = CONTROLS.map((c) => {
       const r = byId.get(c.id);
       return {
         controlId: c.id, category: c.category, severity: c.severity, critical: c.critical, freshnessMs: c.freshnessMs,
-        // Only Windows is assessed (0.120): elsewhere every control is unsupported, which is not a failure.
-        status: windows ? (r?.status ?? null) : 'unsupported',
+        // A control of another platform (or a platform with none) is unsupported, which is not a failure.
+        status: c.platform === platform ? (r?.status ?? null) : 'unsupported',
         checkedAt: r ? r.checkedAt.getTime() : null,
         // An exception that holds: counted apart, never as passing (scores.ts scoredStatus).
         excepted: !!r && held.has(r.id),
@@ -128,13 +131,13 @@ export class SecurityScoresService implements OnModuleInit, OnModuleDestroy {
       restart,
       shutdowns,
     };
-    return { windows, posture, health };
+    return { windows, assessed: platform !== null, posture, health };
   }
 
   private async compute(endpointId: string, now: number) {
     const f = await this.facts(endpointId, now);
     if (!f) return null;
-    return { windows: f.windows, posture: postureScore(f.posture, now), health: healthScore(f.health, now) };
+    return { windows: f.windows, assessed: f.assessed, posture: postureScore(f.posture, now), health: healthScore(f.health, now) };
   }
 
   // ── Read ──────────────────────────────────────────────────────────────────
@@ -162,7 +165,7 @@ export class SecurityScoresService implements OnModuleInit, OnModuleDestroy {
     return {
       version: SCORES_VERSION,
       computedAt: new Date(now).toISOString(),
-      supported: scores.windows,
+      supported: scores.assessed,
       posture: { ...scores.posture, oldestAt: iso(scores.posture.oldestAt) },
       health: { ...scores.health, oldestAt: iso(scores.health.oldestAt), inputs: scores.health.inputs.map((x) => ({ ...x, at: iso(x.at) })) },
       history: {

@@ -9,6 +9,7 @@ import { Posture } from '../patching/posture';
 import { KB_RE, cleanCves } from '../patching/references';
 import { diffInventory, sanitizeSoftware, type InvSnapshot } from '../monitoring/engine';
 import { MetricsService } from '../metrics/metrics.service';
+import { SecurityFindingsService } from '../security-center/security-findings.service';
 
 /**
  * What a managed computer knows about itself, and the queue that asks it.
@@ -159,6 +160,7 @@ export class EndpointInventoryService {
     private readonly acl: AccessControlService,
     private readonly abuse: AbuseGuardService,
     private readonly metrics: MetricsService,
+    private readonly findings: SecurityFindingsService,
   ) {}
 
   /**
@@ -725,10 +727,20 @@ export class EndpointInventoryService {
         break;
     }
 
+    const completedAt = new Date();
     await this.prisma.endpointCommand.update({
       where: { id: cmd.id },
-      data: { status: 'SUCCEEDED', result, error: null, completedAt: new Date() },
+      data: { status: 'SUCCEEDED', result, error: null, completedAt },
     });
+    // 0.126 (sec.assessment-posix, §119): the Linux and macOS agents report
+    // their security facts with the inventory. Judged only after the result
+    // is stored; assessInventory keeps only the computer's own platform's
+    // listed facts, and does nothing for Windows (judged from its checks).
+    if (cmd.type === 'INVENTORY_REFRESH') {
+      const inv = payload.inventory;
+      const security = inv && typeof inv === 'object' && !Array.isArray(inv) ? (inv as Record<string, unknown>).security : undefined;
+      if (security !== undefined) await this.findings.assessInventory(endpointId, cmd.id, security, completedAt);
+    }
     return { accepted: true };
   }
 

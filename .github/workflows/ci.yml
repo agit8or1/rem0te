@@ -454,6 +454,15 @@ jobs:
       - name: Vulnerability tests
         run: node apps/api/scripts/unit-vulnerabilities.mjs
 
+      # macOS and Linux security checks (0.126, §119): the closed fact
+      # parser (unknown keys and values dropped, absent never filled in),
+      # every mac.* and linux.* judge with unknown never pass, the critical
+      # controls never exceptable, migration 0117's method list, and the
+      # agents' generated security block run under sh against stub commands
+      # in four worlds (hardened, weak, unreadable, nothing installed).
+      - name: macOS and Linux security check tests
+        run: node apps/api/scripts/unit-security-posix.mjs
+
       # System inventory snapshots (0.33): the process / service / adapter
       # sanitisers, row and byte bounds, and the build-time guard on the
       # heartbeat's snapshot block (each refusal proven by mutation) — and,

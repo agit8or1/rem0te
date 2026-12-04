@@ -7,13 +7,16 @@ and when the computer read it. This is phase S1 of the Security & Compliance Cen
 ([design](https://github.com/agit8or1/rem0te/blob/main/docs/security-center-design.md)). From 0.122 the findings
 feed the device's **Security Posture Score** ([Security and health scores](security-scores.md)), shown with them on the
 device's Security tab. From 0.124 a failing finding can carry an [exception](security-exceptions.md): it keeps its
-status and shows *Excepted until <date>*. Baselines come later.
+status and shows *Excepted until <date>*. From 0.126 macOS and Linux computers have findings too, from the
+read-only agents' inventory ([below](#macos-and-linux-0126)). Baselines come later.
 
 Nothing here changes a computer. The evidence comes from read-only checks the agent already runs
 ([Diagnostics](diagnostics.md)), and a finding is the server's reading of what came back.
 
 **It has never run on real Windows.** The collector has been run only against simulated Windows commands. Treat
 the first findings from a real fleet as new, and expect some values to read *unknown* until they have been seen.
+**The macOS and Linux checks have never run on a real Mac or a real Linux host** either: only against stub
+commands and a scratch filesystem.
 
 ## Where the evidence comes from
 
@@ -34,6 +37,73 @@ arrives. `security_baseline` needs agent 0.120.0; on an older agent the controls
 
 The Defender exclusions are **counted** on the computer; what they exclude never leaves it. No command line,
 executable path, account name or SID is read.
+
+## macOS and Linux (0.126)
+
+The read-only [Linux and macOS agents](inventory.md#linux-devices-032) send a short list of security facts with
+their inventory, every six hours (and when someone clicks *Refresh* on the device). Each fact is one word from a
+closed list, and the server judges them into the same kind of finding as Windows'. They need agent 0.126.0;
+older agents send none, and their computers show *Not reported yet*.
+
+**What the agents run.** Only commands that report. Nothing goes through `sudo`, nothing is enabled, reloaded or
+written (beyond the agent's own temporary directory). On Linux the firewall and APT reads are cut off after ten
+seconds where `timeout` exists; macOS has no `timeout`, and its five reads are local status queries.
+
+| | Command or file | Fact |
+|---|---|---|
+| macOS | `fdesetup status` | FileVault on, off, encrypting or decrypting |
+| | `spctl --status` | Gatekeeper enabled or disabled |
+| | `csrutil status` | System Integrity Protection enabled, disabled or a custom configuration |
+| | `/usr/libexec/ApplicationFirewall/socketfilterfw --getglobalstate` | The application firewall on, off or blocking everything |
+| | `defaults read` of `com.apple.SoftwareUpdate` (a configuration profile's `/Library/Managed Preferences` copy first) | Automatic checking, security responses and system files, automatic download, macOS updates installed automatically |
+| Linux | `ufw status`, `firewall-cmd --state`, `nft list chains` | ufw active, firewalld running, an nftables input chain that drops by default |
+| | `findmnt -nvro SOURCE /`, then `lsblk -nrso TYPE` on that device | A `crypt` (LUKS) layer under the root filesystem |
+| | `apt-config dump`; is `unattended-upgrade` installed | APT's `Unattended-Upgrade` setting |
+| | `/etc/systemd/system/timers.target.wants/`, `/etc/dnf/automatic.conf` | Which dnf-automatic timer is enabled, and `apply_updates` |
+| | `/etc/ssh/sshd_config` and the files it `Include`s | `PermitRootLogin` and `PasswordAuthentication`, the first value as sshd reads them |
+| | `/sys/kernel/security/lsm`, `/sys/fs/selinux/enforce`, AppArmor's `profiles` | SELinux enforcing, AppArmor enforcing a profile |
+
+**What cannot be read stays unknown.** A fact the agent cannot read is not sent at all — never "off". Where a tool
+is not installed, refuses (it needs more than the agent has), is cut off, or answers with words
+not in the list, the control it feeds is *unknown*. Both agents run as root, so most of this is about tools that
+are missing; the same script run by hand as another user reads most of it as *unknown*. Specifically:
+
+- `ufw status` and `nft list chains` answer only to root. Firewall rules loaded only through `iptables-legacy` are
+  not read, so the firewall control fails only when ufw, firewalld and nftables were all read and none was on.
+- A root filesystem that is not a block device (ZFS, Btrfs on several devices, a container's overlay) is *unknown*.
+- An `sshd_config` or included file that cannot be read makes every SSH value after it *unknown*. An `Include`
+  inside an included file is not followed and counts the same way. Settings under a `Match` block are not global
+  and are ignored.
+- An unreadable AppArmor profile list (it is root's) is *unknown*, not "no profiles".
+- On macOS, Software Update keeps no value until one is changed: with neither recorded, the updates control is
+  *unknown*, not the macOS default.
+
+**Defaults are said out loud.** Not set is read as the documented default only when every file was read: OpenSSH's
+`PermitRootLogin` default is `prohibit-password` (keys only, from 7.0), so not set passes; its
+`PasswordAuthentication` default is `yes`, so not set fails; APT's `Unattended-Upgrade` default is off, and
+dnf-automatic's `apply_updates` default is `no`. The evidence says *Not set; …'s default: …*.
+
+| Control | Severity | Pass | Fail |
+|---|---|---|---|
+| `mac.filevault.enabled` | **critical** | FileVault on | Off, still encrypting, or decrypting |
+| `mac.gatekeeper.enabled` | high | Enabled | Disabled |
+| `mac.sip.enabled` | high | Enabled | Disabled, or a custom configuration |
+| `mac.firewall.enabled` | high | On, or blocking all incoming | Off |
+| `mac.updates.automatic` | medium | Automatic checking and security responses both on | Either off |
+| `linux.disk.root_encrypted` | **critical** | A LUKS layer under `/` | None |
+| `linux.firewall.active` | high | ufw active, firewalld running, or an nftables input chain dropping by default | All three read, none on |
+| `linux.updates.automatic` | medium | unattended-upgrades installed and on, or dnf-automatic installing | Off, not installed, or download only |
+| `linux.ssh.root_login` | high | `no`, keys only, or not set | `yes` (*not applicable* with no sshd) |
+| `linux.ssh.password_auth` | medium | `no` | `yes` or not set (*not applicable* with no sshd) |
+| `linux.mac.enforcing` | medium | SELinux enforcing, or AppArmor enforcing a profile | Both read, neither enforcing |
+
+The two critical controls are BitLocker's counterparts: like it, they cap the posture score at 49 when they fail
+and **can never be excepted**. A Software Update value set by a configuration profile is shown as *managed by an
+MDM*. Not in 0.126: the administrators group, XProtect and other antivirus, the screen lock (a per-user setting the
+root agent does not read) and the Linux kernel's own hardening; each is a roadmap item.
+
+A computer is judged only against its own platform's controls: a Mac never shows a Windows or Linux finding, and in
+the posture score the other platforms' controls are *unsupported*, which counts neither way.
 
 ## How a control is judged
 
@@ -81,11 +151,13 @@ person asks for is audited as every diagnostic is.
 
 ## Reading them
 
-`GET /api/v1/endpoints/:id/security-findings` returns every control for a Windows computer with its effective
+`GET /api/v1/endpoints/:id/security-findings` returns every control of the computer's platform (Windows, macOS
+or Linux; `source` says *diagnostics* or *inventory*) with its effective
 status (stale already turned into unknown), the stored evidence, the fingerprint, who manages it, coverage,
 freshness and the last fifty status changes. It needs *View computers* and sees only computers you can see; any
-other computer is a 404, exactly as for its diagnostics. There is no write route. To assess now, run the security
-checks from the Diagnostics tab.
+other computer is a 404, exactly as for its diagnostics. There is no write route. To assess a Windows computer now,
+run the security checks from the Diagnostics tab; a Mac or Linux computer is assessed with its next inventory
+(*Refresh* on the device).
 
 ## Scores
 
@@ -106,6 +178,7 @@ still works, and every finding then goes stale after four days. It is meant for 
 | The `security_baseline` collector | **No** | Parsed by PowerShell's parser; run under pwsh against stub cmdlets in a hardened, a weak and a Server world (`unit-security-findings.mjs`) | — |
 | The controls, fingerprint, freshness and schedule | — | Every judge against empty, hostile and stale input; the schedule's spread over 2,000 computers (`unit-security-findings.mjs`) | — |
 | Daily scheduling, judging, history, scoping | — | — | Real API and database with a simulated heartbeat (`e2e-security-findings.mjs`) |
+| The macOS and Linux reads (0.126) | **No** (no real Mac or Linux host) | The generated blocks run under sh against stub commands in a hardened, a weak, an unreadable and an empty world; every judge, and the parser against hostile input (`unit-security-posix.mjs`) | The real generated agents against a real API and database, with stubs and a scratch filesystem (`e2e-linux-agent.mjs`, `e2e-macos-agent.mjs`); the Linux run also reads this host's own files as an unprivileged user |
 
-`check-security-invariants.mjs` §114 checks the rules on this page, and §50 the widening of what may run with no
-requester.
+`check-security-invariants.mjs` §114 checks the rules on this page, §50 the widening of what may run with no
+requester, and §119 the macOS and Linux reads (the exact commands, nothing omitted reported as false, the parser).

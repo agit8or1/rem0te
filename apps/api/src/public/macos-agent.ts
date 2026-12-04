@@ -25,7 +25,11 @@ import { assemblePosixAgent, POSIX_AGENT_HEREDOC, POSIX_COMMANDS, POSIX_HEARTBEA
  *     bounded to SP_TIMEOUT seconds and on the 6-hour inventory pass only;
  *   - pending updates from what macOS itself last found — see updates_list —
  *     never from running `softwareupdate`;
- *   - installed applications (0.119) from the bundles in /Applications.
+ *   - installed applications (0.119) from the bundles in /Applications;
+ *   - security facts (0.126, §119): `fdesetup status`, `spctl --status`,
+ *     `csrutil status`, the application firewall's `--getglobalstate` and
+ *     `defaults read` of the Software Update settings (a configuration
+ *     profile's first). Each only reports; a fact it cannot read is not sent.
  *
  * Paths: everything under /Library/Rem0te (root:wheel 0755), never
  * /usr/local, which Homebrew makes writable by an admin user on Intel Macs —
@@ -33,8 +37,8 @@ import { assemblePosixAgent, POSIX_AGENT_HEREDOC, POSIX_COMMANDS, POSIX_HEARTBEA
  * account. PATH is fixed to the system directories for the same reason.
  *
  * Test overrides (REM0TE_AGENT_CONF, REM0TE_AGENT_SECRET_FILE,
- * REM0TE_RUSTDESK_CONFIG, REM0TE_RUSTDESK_APP, REM0TE_APPS_DIR, REM0TE_TEST_PATH
- * and TMPDIR)
+ * REM0TE_RUSTDESK_CONFIG, REM0TE_RUSTDESK_APP, REM0TE_APPS_DIR, REM0TE_TEST_PATH,
+ * REM0TE_SOCKETFILTERFW and TMPDIR)
  * only change where it reads from and which commands it finds, so
  * apps/api/scripts/e2e-macos-agent.mjs can run the generated script
  * unprivileged, on Linux, against stubs of the macOS commands.
@@ -140,6 +144,11 @@ APPS_DIR=/Applications
 SU_MAX_AGE_HOURS=36
 # system_profiler's ceiling, in seconds; it is usually done in one or two.
 SP_TIMEOUT=15
+# The security reads (0.126): the application firewall's own tool, which is
+# not on PATH, and the Software Update settings a configuration profile sets.
+SFW=/usr/libexec/ApplicationFirewall/socketfilterfw
+SU_MANAGED='/Library/Managed Preferences/com.apple.SoftwareUpdate'
+if [ -n "$REM0TE_SOCKETFILTERFW" ]; then SFW=$REM0TE_SOCKETFILTERFW; fi
 if [ -n "$REM0TE_APPS_DIR" ]; then APPS_DIR=$REM0TE_APPS_DIR; fi
 if [ -n "$REM0TE_AGENT_CONF" ]; then CONF=$REM0TE_AGENT_CONF; fi
 if [ -n "$REM0TE_AGENT_SECRET_FILE" ]; then SECRET_FILE=$REM0TE_AGENT_SECRET_FILE; fi
@@ -361,6 +370,7 @@ inventory_json() {
   jstr biosVersion "$(txt "$firmware" 128)"
   jstr cpuModel "$(txt "$cpu_model" 128)"; jnum cpuCores "$cores"; jnum cpuThreads "$threads"; jnum cpuMhz "$mhz"
   jnum memoryTotalMb "$mem_total"; jnum memoryFreeMb "$mem_free"
+  security_fields
   printf ',"disks":[%s]' "$(disks_json)"
   software_fields
   printf '}'
@@ -470,5 +480,56 @@ updates_json() {
   done)
   items=$(printf '%s' "$items" | sed 's/^,//')
   printf '{"pending":[%s]}' "$items"
+}
+
+# ---- Security facts (0.126) -------------------------------------------------
+# Read-only security settings for POSIX_HEARTBEAT's security_fields, one
+# "key=value" line each, on the inventory pass only. Each command asks for a
+# status and nothing else: fdesetup status, spctl --status, csrutil status,
+# the firewall tool's --getglobalstate, and defaults read. None of them needs
+# a signed-in person, and nothing goes through sudo. A fact that cannot be
+# read, or that answers with words not listed here, prints nothing, so it is
+# not sent and the server keeps it unknown. The screen-lock settings are
+# per-user preferences that a root daemon cannot read without the person's
+# session, so they are not read at all.
+# One Software Update setting: the configuration profile's value when one
+# sets it (then suManaged=yes), else the computer's own. 0 or 1 only.
+su_fact() {
+  sv=$(defaults read "$SU_MANAGED" "$2" 2>/dev/null)
+  case "$sv" in
+    0|1) echo "$1=$sv"; echo suManaged=yes; return;;
+  esac
+  sv=$(su_read "$2")
+  case "$sv" in 0|1) echo "$1=$sv";; esac
+}
+security_list() {
+  case "$(fdesetup status 2>/dev/null)" in
+    *'Decryption in progress'*) echo fileVault=decrypting;;
+    *'Encryption in progress'*) echo fileVault=encrypting;;
+    *'FileVault is On.'*) echo fileVault=on;;
+    *'FileVault is Off.'*) echo fileVault=off;;
+  esac
+  case "$(spctl --status 2>/dev/null | head -n 1)" in
+    'assessments enabled') echo gatekeeper=enabled;;
+    'assessments disabled') echo gatekeeper=disabled;;
+  esac
+  # "System Integrity Protection status: enabled." — or "unknown (Custom
+  # Configuration)." when some of its protections were turned off.
+  case "$(csrutil status 2>/dev/null | sed -n 's/^System Integrity Protection status: \([a-z]*\).*/\1/p' | head -n 1)" in
+    enabled) echo sip=enabled;;
+    disabled) echo sip=disabled;;
+    unknown) echo sip=custom;;
+  esac
+  if [ -x "$SFW" ]; then
+    case "$("$SFW" --getglobalstate 2>/dev/null | head -n 1)" in
+      *'State = 0'*) echo firewall=off;;
+      *'State = 1'*) echo firewall=on;;
+      *'State = 2'*) echo firewall=block_all;;
+    esac
+  fi
+  su_fact suAutoCheck AutomaticCheckEnabled
+  su_fact suCritical CriticalUpdateInstall
+  su_fact suAutoDownload AutomaticDownload
+  su_fact suAutoInstallOs AutomaticallyInstallMacOSUpdates
 }
 `;

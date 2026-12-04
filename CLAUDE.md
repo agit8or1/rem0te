@@ -3052,6 +3052,47 @@ in `run-e2e.sh`). Unit: `unit-vulnerabilities.mjs` (in CI); browser:
 `e2e-ui.mjs` (`vulnerabilitiesUi`).
 **No real feed has been called from this server.** Never point a test at one.
 
+§119 (0.126) is macOS and Linux security checks in the read-only agents
+(`docs/security-findings.md`, roadmap `sec.assessment-posix`). The agents
+report a closed set of security facts with the six-hourly inventory, and still
+change nothing (§24, §32).
+
+- **Exact, read-only commands.** Linux runs `ufw status`, `firewall-cmd
+  --state`, `nft list chains` and `apt-config dump` (each through
+  `sec_bounded`, a 10 s `timeout` when there is one), `findmnt -nvro SOURCE /`
+  and `lsblk -nrso TYPE`, and reads `sshd_config` (and one level of
+  `Include`), the dnf-automatic timer links, `automatic.conf` and the kernel's
+  `lsm`, SELinux and AppArmor files, all under `SEC_ROOT` (empty outside the
+  tests). macOS runs `fdesetup status`, `spctl --status`, `csrutil status`,
+  the application firewall's `--getglobalstate` and `defaults read` of the
+  Software Update settings, a configuration profile's first. No sudo; nothing
+  is enabled, reloaded or written except `$TMPD`. §119 holds the exact list of
+  what each block runs.
+- **Omitted, never false.** A fact that cannot be read (no tool, not root, an
+  unlisted answer, an unreadable sshd file before the value) prints nothing.
+  Every line printed is a listed key and value; a value read into a variable
+  is printed only from a case arm that matched. *Not set* is `default` /
+  `unset` only when every file was read, and the judge names the documented
+  default.
+- **One emitter.** `security_fields` (posix-agent.ts) reduces each value like
+  `txt`, takes letters-only keys once, at most 32 characters and `SEC_MAX`
+  (24) facts, and sends nothing when nothing was read.
+- **A closed parser.** `security-center/posix-facts.ts` imports nothing. It
+  keeps only the reporting platform's listed keys and values and drops
+  everything else. `assessInventory` is called once, from
+  `EndpointInventoryService.completeCommand` after the SUCCEEDED write, and
+  stores through the same conditional `store` as `assess`.
+- **The controls** (`mac.*`, `linux.*`, method `inventory_v1`, 0117) live in
+  `controls.ts`, whose imports §114 holds. `mac.filevault.enabled` and
+  `linux.disk.root_encrypted` are critical (BitLocker's parity) and in
+  `NEVER_EXCEPTABLE`. Scores and the Center count a computer's own
+  platform's controls; the rest are unsupported.
+
+Behavioural proof: `e2e-linux-agent.mjs` and `e2e-macos-agent.mjs` (in
+`run-e2e.sh`). Unit: `unit-security-posix.mjs` (in CI; the generated blocks
+run under sh against stubs).
+**It has never run on a real Mac or a real Linux host.**
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
 
 ## Docs

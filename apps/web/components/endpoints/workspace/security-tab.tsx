@@ -55,7 +55,7 @@ interface Finding {
   stored: { id: string; status: string; evidence: string; checkedAt: string; managedBy: string | null } | null;
   exceptable: boolean; notExceptableWhy: string | null; exception: HeldException | null;
 }
-interface FindingsView { supported: boolean; canConfigure: boolean; canWiden: boolean; excepted: number; findings: Finding[] }
+interface FindingsView { supported: boolean; source?: 'diagnostics' | 'inventory' | null; canConfigure: boolean; canWiden: boolean; excepted: number; findings: Finding[] }
 
 const CATEGORY_LABEL: Record<string, string> = {
   identity: 'Identity and accounts', endpoint_protection: 'Antivirus and protection', patching: 'Patching', network: 'Network',
@@ -159,7 +159,9 @@ function FindingsList({ view, posture, onAccept }: { view: FindingsView; posture
                       {' '}<span>Checked {ago(f.stored.checkedAt)}{f.stale ? `; it said ${f.stored.status.replace('_', ' ')}, which is too old to count` : ''}.</span>
                     </p>
                   ) : (
-                    <p className="text-sm text-muted-foreground">Not checked yet. Run all security checks from the Diagnostics tab.</p>
+                    <p className="text-sm text-muted-foreground">{view.source === 'inventory'
+                      ? 'Not reported yet. The agent sends these with its inventory every six hours (agent 0.126.0 or later).'
+                      : 'Not checked yet. Run all security checks from the Diagnostics tab.'}</p>
                   )}
                   {f.status === 'fail' && <p className="text-sm">{f.fix}</p>}
                   {f.exception && <p className="text-xs text-muted-foreground">An exception holds ({f.exception.scopeKind === 'endpoint' ? 'this device' : f.exception.scopeKind === 'group' ? 'a device group' : 'the whole customer'}): this failure is not counted against the posture score, and not as passing either.</p>}
@@ -199,7 +201,7 @@ export function DeviceSecurityTab({ endpointId, deviceName, groups }: { endpoint
             <ScoreCard
               title="Security posture" testId="score-posture" s={d.posture}
               about="How this device’s security controls judge, by category, weighted by severity. Unknown and stale controls count neither way."
-              extra={!d.supported ? <p className="text-sm text-muted-foreground">Security controls are assessed on Windows only for now.</p>
+              extra={!d.supported ? <p className="text-sm text-muted-foreground">Security controls are assessed on Windows, macOS and Linux; this platform has none yet.</p>
                 : (d.posture.counts.excepted ?? 0) > 0 ? <p className="text-sm text-muted-foreground" data-testid="score-posture-excepted">{d.posture.counts.excepted} excepted control{d.posture.counts.excepted === 1 ? '' : 's'}: counted apart, neither passed nor failed.</p> : undefined}
             />
             <ScoreCard

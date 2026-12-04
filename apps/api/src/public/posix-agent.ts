@@ -14,8 +14,9 @@
  *   POSIX_TRANSPORT    a private temporary directory and post()
  *   platform live      the per-heartbeat values, in the variables named below
  *   POSIX_HEARTBEAT    the heartbeat body, the POST, and "authenticated or stop"
- *   platform collect   inventory_json and updates_json (setting UPD_ERR), and
- *                      software_list for POSIX_HEARTBEAT's software_fields
+ *   platform collect   inventory_json and updates_json (setting UPD_ERR),
+ *                      software_list for POSIX_HEARTBEAT's software_fields, and
+ *                      (0.126) security_list for its security_fields
  *   POSIX_COMMANDS     the response read for command ids and three fixed names
  *
  * The live variables POSIX_HEARTBEAT reads: host, os_name, rdv, have_users,
@@ -172,6 +173,28 @@ software_fields() {
       printf "}"
     }
     END { if (shown) printf "],\"softwareTotal\":%d", total }' "$TMPD/sw.sorted"
+}
+
+# Security facts (0.126): the platform's security_list prints one "key=value"
+# line per fact it could read. Here each key must be a short name and each
+# value is reduced the way txt reduces (printable ASCII without " or \) and
+# clamped to 32; the first line for a key wins, at most SEC_MAX are sent, and
+# an empty value is dropped. A fact the platform could not read was never
+# printed, so it is not sent; a platform that read nothing sends no
+# "security" at all. The server keeps only the keys and values it lists.
+SEC_MAX=24
+security_fields() {
+  security_list > "$TMPD/sec.list" 2>/dev/null
+  awk -v max="$SEC_MAX" '
+    function clean(s, n) { gsub(/[^ -~]/, "", s); gsub(/["\\]/, "", s); return substr(s, 1, n) }
+    {
+      i = index($0, "="); if (i < 2) next
+      k = substr($0, 1, i - 1); v = clean(substr($0, i + 1), 32)
+      if (k !~ /^[A-Za-z]+$/ || length(k) > 32 || v == "" || (k in seen) || shown >= max) next
+      seen[k] = 1
+      printf "%s\"%s\":\"%s\"", (shown++ ? "," : ",\"security\":{"), k, v
+    }
+    END { if (shown) printf "}" }' "$TMPD/sec.list"
 }
 `;
 

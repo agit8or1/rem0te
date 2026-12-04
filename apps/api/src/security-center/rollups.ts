@@ -52,7 +52,7 @@ export interface DailyScore {
 }
 
 export interface DeviceScoreFacts {
-  /** Whether the score applies to this device at all (posture: Windows only; health: every device). */
+  /** Whether the score applies to this device at all (posture: Windows, macOS and Linux from 0.126; health: every device). */
   applicable: boolean;
   /** The device's newest daily row, or null. */
   latest: DailyScore | null;

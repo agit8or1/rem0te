@@ -36,14 +36,15 @@ import { assemblePosixAgent, POSIX_AGENT_HEREDOC, POSIX_COMMANDS, POSIX_HEARTBEA
  * the command loop — live in posix-agent.ts and are shared with the macOS
  * agent; this file holds what is Linux about it (paths, /proc, os-release,
  * DMI, apt/dnf/zypper, and from 0.119 the installed-package list from dpkg
- * or rpm). The fragments are String.raw so shell backslashes
+ * or rpm, and from 0.126 the security facts: security_list below, §119). The
+ * fragments are String.raw so shell backslashes
  * survive untouched, which is why the script never uses the `${…}`
  * parameter-expansion form: in a template literal that would be an
  * interpolation. `__AGENT_VERSION__` is the only substitution.
  *
  * Test overrides (REM0TE_AGENT_CONF, REM0TE_AGENT_SECRET_FILE,
- * REM0TE_RUSTDESK_CONFIG, REM0TE_OS_RELEASE, REM0TE_DMI_DIR, REM0TE_APT_STATES
- * and TMPDIR) only
+ * REM0TE_RUSTDESK_CONFIG, REM0TE_OS_RELEASE, REM0TE_DMI_DIR, REM0TE_APT_STATES,
+ * REM0TE_SEC_ROOT and TMPDIR) only
  * change where it reads from, so apps/api/scripts/e2e-linux-agent.mjs can run
  * the generated script unprivileged inside a temp directory.
  */
@@ -125,6 +126,9 @@ if [ -n "$REM0TE_AGENT_SECRET_FILE" ]; then SECRET_FILE=$REM0TE_AGENT_SECRET_FIL
 if [ -n "$REM0TE_RUSTDESK_CONFIG" ]; then RD_CONFIGS=$REM0TE_RUSTDESK_CONFIG; fi
 if [ -n "$REM0TE_OS_RELEASE" ]; then OS_RELEASE=$REM0TE_OS_RELEASE; fi
 if [ -n "$REM0TE_DMI_DIR" ]; then DMI_DIR=$REM0TE_DMI_DIR; fi
+# The root the security reads (0.126) look under: empty except in the tests.
+SEC_ROOT=''
+if [ -n "$REM0TE_SEC_ROOT" ]; then SEC_ROOT=$REM0TE_SEC_ROOT; fi
 
 `;
 
@@ -245,9 +249,149 @@ inventory_json() {
   jstr biosVersion "$(dmi bios_version 128)"; jstr biosDate "$bios_date"
   jstr cpuModel "$(txt "$cpu_model" 128)"; jnum cpuCores "$cores"; jnum cpuThreads "$threads"; jnum cpuMhz "$mhz"
   jnum memoryTotalMb "$mem_total"; jnum memoryFreeMb "$mem_free"
+  security_fields
   printf ',"disks":[%s]' "$(disks_json)"
   software_fields
   printf '}'
+}
+
+# ---- Security facts (0.126) -------------------------------------------------
+# Read-only security settings for POSIX_HEARTBEAT's security_fields, one
+# "key=value" line each, on the inventory pass only. Every command here only
+# reads: nothing goes through sudo, nothing is started, enabled or reloaded,
+# and nothing waits on a terminal. A fact that cannot be read (the tool is not
+# there, it needs more than this account has, or it answers with words not
+# listed here) prints nothing, so it is not sent and the server keeps it
+# unknown: never "off" for "could not tell".
+sec_bounded() { if command -v timeout >/dev/null 2>&1; then timeout 10 "$@"; else "$@"; fi; }
+sec_present() { [ -e "$1" ] || [ -L "$1" ]; }
+# One sshd file's directives that matter, in order: its Include lines and the
+# two keywords with their values, lower-cased. Nothing after a Match: the rest
+# of a file under a Match applies only to some connections.
+ssh_lines() {
+  sed -e 's/#.*//' "$1" 2>/dev/null | awk '{
+    sub(/^[ \t]+/, ""); if ($0 == "") next
+    sub(/[ \t]*=[ \t]*|[ \t]+/, " "); gsub(/"/, "")
+    k = tolower($1)
+    if (k == "match") exit
+    if (k == "include") { $1 = ""; sub(/^ +/, ""); print "include " $0; next }
+    if (k == "permitrootlogin" || k == "passwordauthentication") print k " " tolower($2)
+  }'
+}
+# sshd's reading order: the main file, with its Include patterns expanded in
+# place and sorted as the shell sorts a glob (LC_ALL=C), as sshd sorts them.
+# An unreadable file, or an Include inside an included file (not followed),
+# is an "unreadable" line: every value decided after it is uncertain.
+ssh_walk() {
+  ssh_lines "$1" > "$TMPD/ssh.main"
+  while read -r k v; do
+    if [ "$k" != include ]; then echo "$k $v"; continue; fi
+    set -f
+    for p in $v; do
+      case "$p" in /*) p="$SEC_ROOT$p";; *) p="$SEC_ROOT/etc/ssh/$p";; esac
+      set +f
+      for inc in $p; do
+        if [ ! -r "$inc" ]; then sec_present "$inc" && echo unreadable; continue; fi
+        ssh_lines "$inc" | awk '$1 == "include" { print "unreadable"; exit } { print }'
+      done
+      set -f
+    done
+    set +f
+  done < "$TMPD/ssh.main"
+}
+security_list() {
+  # Firewall. ufw and firewalld say whether they are on (ufw only to root:
+  # its error is no answer); nftables, whether an input chain drops what no
+  # rule accepts. Rules loaded only through iptables-legacy are not read.
+  if command -v ufw >/dev/null 2>&1; then
+    case "$(sec_bounded ufw status 2>/dev/null | head -n 1)" in
+      'Status: active') echo ufw=active;;
+      'Status: inactive') echo ufw=inactive;;
+    esac
+  fi
+  if command -v firewall-cmd >/dev/null 2>&1; then
+    case "$(sec_bounded firewall-cmd --state 2>&1 | head -n 1)" in
+      running) echo firewalld=running;;
+      'not running') echo firewalld=not_running;;
+    esac
+  fi
+  if command -v nft >/dev/null 2>&1 && sec_bounded nft list chains > "$TMPD/nft" 2>/dev/null; then
+    if grep -Eq 'hook input .*policy drop;' "$TMPD/nft"; then echo nftInputDrop=yes; else echo nftInputDrop=no; fi
+  fi
+
+  # The root filesystem's block device and everything under it: encrypted
+  # when a dm-crypt (LUKS) layer is among them. A root that is not a block
+  # device (ZFS, a container's overlay) is not judged.
+  if command -v findmnt >/dev/null 2>&1 && command -v lsblk >/dev/null 2>&1; then
+    rootdev=$(findmnt -nvro SOURCE / 2>/dev/null | head -n 1)
+    case "$rootdev" in
+      /dev/*)
+        if lsblk -nrso TYPE "$rootdev" > "$TMPD/blk" 2>/dev/null && [ -s "$TMPD/blk" ]; then
+          if grep -qx crypt "$TMPD/blk"; then echo rootCrypt=yes; else echo rootCrypt=no; fi
+        fi;;
+    esac
+  fi
+
+  # Automatic updates. apt: the merged APT configuration as apt-config dumps
+  # it, and whether unattended-upgrades is installed. dnf: which
+  # dnf-automatic timer is enabled (the link enabling it makes), and the
+  # apply_updates setting that timer reads.
+  if command -v apt-config >/dev/null 2>&1 && sec_bounded apt-config dump > "$TMPD/apt" 2>/dev/null; then
+    au=$(awk -F '"' '$1 == "APT::Periodic::Unattended-Upgrade " { v = $2 } END { print v }' "$TMPD/apt")
+    case "$au" in '') echo aptUnattended=unset;; *[!0-9]*) ;; *) echo "aptUnattended=$au";; esac
+    if command -v unattended-upgrade >/dev/null 2>&1; then echo uuInstalled=yes; else echo uuInstalled=no; fi
+  fi
+  if command -v dnf >/dev/null 2>&1; then
+    w="$SEC_ROOT/etc/systemd/system/timers.target.wants"
+    if [ -d "$w" ]; then
+      if sec_present "$w/dnf-automatic-install.timer"; then echo dnfAutoTimer=install
+      elif sec_present "$w/dnf-automatic.timer" || sec_present "$w/dnf5-automatic.timer"; then echo dnfAutoTimer=default
+      elif sec_present "$w/dnf-automatic-download.timer"; then echo dnfAutoTimer=download
+      else echo dnfAutoTimer=none; fi
+    fi
+    f="$SEC_ROOT/etc/dnf/automatic.conf"
+    if [ -r "$f" ]; then
+      au=$(sed -n 's/^[[:space:]]*apply_updates[[:space:]]*=[[:space:]]*\([A-Za-z0-9]*\).*/\1/p' "$f" | head -n 1)
+      case "$au" in yes|Yes|True|true|1|on) echo dnfApplyUpdates=yes;; no|No|False|false|0|off) echo dnfApplyUpdates=no;; '') echo dnfApplyUpdates=unset;; esac
+    fi
+  fi
+
+  # sshd's PermitRootLogin and PasswordAuthentication, the first value wins
+  # (as sshd reads them). Not set is "default" only when every file was read.
+  sc="$SEC_ROOT/etc/ssh/sshd_config"
+  if ! sec_present "$sc" && ! sec_present "$SEC_ROOT/usr/sbin/sshd"; then echo sshd=absent
+  elif [ -r "$sc" ]; then
+    echo sshd=present
+    ssh_walk "$sc" > "$TMPD/ssh.all"
+    awk '
+      $1 == "unreadable" { u = 1; next }
+      ($1 == "permitrootlogin" || $1 == "passwordauthentication") && !($1 in got) { got[$1] = 1; if (!u) val[$1] = $2 }
+      END {
+        if ("permitrootlogin" in val) print "sshRootLogin=" val["permitrootlogin"]; else if (!u) print "sshRootLogin=default"
+        if ("passwordauthentication" in val) print "sshPasswordAuth=" val["passwordauthentication"]; else if (!u) print "sshPasswordAuth=default"
+      }' "$TMPD/ssh.all"
+  fi
+
+  # Mandatory access control: the kernel's list of active security modules,
+  # then SELinux's enforce flag, or how many AppArmor profiles enforce.
+  f="$SEC_ROOT/sys/kernel/security/lsm"
+  if [ -r "$f" ]; then
+    lsm=",$(tr -d '\n ' < "$f" 2>/dev/null),"
+    if [ "$lsm" != ',,' ]; then
+      case "$lsm" in *,selinux,*) se=1;; *) se=0;; esac
+      case "$lsm" in *,apparmor,*) aa=1;; *) aa=0;; esac
+      if [ "$se" = 1 ]; then
+        case "$(head -c 1 "$SEC_ROOT/sys/fs/selinux/enforce" 2>/dev/null)" in 1) echo selinux=enforcing;; 0) echo selinux=permissive;; esac
+      else echo selinux=off; fi
+      if [ "$aa" = 1 ]; then
+        p="$SEC_ROOT/sys/kernel/security/apparmor/profiles"
+        if [ -r "$p" ]; then
+          n=$(grep -c ' (enforce)$' "$p" 2>/dev/null)
+          if isnum "$n"; then if [ "$n" -gt 0 ]; then echo apparmor=enforcing; else echo apparmor=complain; fi; fi
+        fi
+      else echo apparmor=off; fi
+    fi
+  fi
 }
 
 # Installed software (0.119), asked of the package database, never changed.

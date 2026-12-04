@@ -4,9 +4,10 @@ import { PrismaService } from '../prisma/prisma.service';
 import { AccessControlService, type ActorContext } from '../rbac/access-control.service';
 import { isWindows } from '../diagnostics-catalog/snapshot-schedule';
 import {
-  ASSESSED_KEYS, CONTROLS, CONTROLS_VERSION, controlsForKey, coverageOf, effectiveStatus, fingerprintOf, isStale,
-  type ControlStatus,
+  ASSESSED_KEYS, CONTROLS, CONTROLS_VERSION, INVENTORY_KEY, controlsForKey, controlsForPlatform, coverageOf, effectiveStatus, fingerprintOf, isStale,
+  type Control, type ControlStatus,
 } from './controls';
+import { assessedPlatform, parsePosixFacts } from './posix-facts';
 import { notExceptableWhy } from './exceptions';
 import { SecurityExceptionsService } from './security-exceptions.service';
 
@@ -32,6 +33,12 @@ export interface CompletedRun {
  * daily check on every device would bury the audit log, as automatic
  * snapshots would (§50); the run itself is the record.
  *
+ * 0.126 (sec.assessment-posix, §119): `assessInventory` is the second way
+ * in, for the read-only Linux and macOS agents, whose security facts arrive
+ * with their inventory result. It is called from one place,
+ * EndpointInventoryService.completeCommand, and writes through the same
+ * `store` as `assess`.
+ *
  * Reads (`forDevice`) go through the same scope and visibility rule as the
  * diagnostics reads (computers:view, assertEndpointInScope and
  * endpointVisibilityWhere), and compute staleness on read: a finding past
@@ -52,56 +59,85 @@ export class SecurityFindingsService {
     if (!(ASSESSED_KEYS as readonly string[]).includes(run.key)) return { written: 0, events: 0 };
     try {
       const ep = await this.prisma.endpoint.findUnique({ where: { id: run.endpointId }, select: { tenantId: true, customerId: true, platform: true } });
-      // A pooled computer has no business to keep findings for (§70), and only Windows is assessed.
+      // A pooled computer has no business to keep findings for (§70), and only Windows is assessed here.
       if (!ep?.tenantId || !ep.customerId || !isWindows(ep.platform)) return { written: 0, events: 0 };
-      const evidenceAt = run.completedAt.toISOString();
-      let written = 0, events = 0;
-      for (const c of controlsForKey(run.key)) {
-        const j = c.judge(run.result, evidenceAt);
-        const fingerprint = fingerprintOf(c.id, j.status, j.basis);
-        const evidence = j.evidence.slice(0, 500) || '—';
-        const data = {
-          category: c.category, severity: c.severity, status: j.status, evidence, basis: j.basis as Prisma.InputJsonValue,
-          fingerprint, method: c.method, runId: run.id, managedBy: j.managedBy, checkedAt: run.completedAt, assessedAt: new Date(),
-        };
-        const r = await this.prisma.$transaction(async (tx) => {
-          const prev = await tx.endpointSecurityFinding.findUnique({ where: { endpointId_controlId: { endpointId: run.endpointId, controlId: c.id } }, select: { status: true, checkedAt: true } });
-          if (prev && prev.checkedAt >= run.completedAt) return { wrote: false, event: false };
-          if (!prev) {
-            try {
-              await tx.endpointSecurityFinding.create({ data: { ...data, endpointId: run.endpointId, tenantId: ep.tenantId!, customerId: ep.customerId!, controlId: c.id, statusSince: run.completedAt } });
-            } catch (e) {
-              // Another result for this computer created it first; the next one will update it.
-              if ((e as { code?: string })?.code === 'P2002') return { wrote: false, event: false };
-              throw e;
-            }
-          } else {
-            // Conditional: only over an older reading, as read above.
-            const n = await tx.endpointSecurityFinding.updateMany({
-              where: { endpointId: run.endpointId, controlId: c.id, checkedAt: prev.checkedAt },
-              data: { ...data, tenantId: ep.tenantId!, customerId: ep.customerId!, ...(prev.status !== j.status ? { statusSince: run.completedAt } : {}) },
-            });
-            if (!n.count) return { wrote: false, event: false };
-          }
-          const changed = !prev || prev.status !== j.status;
-          if (changed) {
-            await tx.securityFindingEvent.create({
-              data: { endpointId: run.endpointId, tenantId: ep.tenantId!, customerId: ep.customerId!, controlId: c.id, fromStatus: prev?.status ?? null, toStatus: j.status, fingerprint, checkedAt: run.completedAt },
-            });
-          }
-          return { wrote: true, event: changed };
-        });
-        if (r.wrote) written++;
-        if (r.event) events++;
-      }
-      // 0.124: a one-computer exception whose evidence just moved ends now (evidence_changed), not at the next sweep.
-      if (written) await this.exceptions.reconcileEndpoint(run.endpointId);
-      return { written, events };
+      return await this.store(run, controlsForKey(run.key), { tenantId: ep.tenantId, customerId: ep.customerId });
     } catch (e) {
       // A finding that could not be stored is a missing finding (unknown), never a passing one.
       this.logger.warn(`Security assessment of run ${run.id} failed: ${String(e)}`);
       return { written: 0, events: 0 };
     }
+  }
+
+  /**
+   * 0.126 (sec.assessment-posix, §119): judge the security facts a Linux or
+   * macOS agent reported with an INVENTORY_REFRESH result. Called once, from
+   * EndpointInventoryService.completeCommand, after the command's SUCCEEDED
+   * write. Only that computer's own platform's controls are judged, from the
+   * facts posix-facts.ts keeps; a report with none (an agent before 0.126)
+   * writes nothing, and what is stored ages into unknown. Never throws.
+   */
+  async assessInventory(endpointId: string, commandId: string, raw: unknown, completedAt: Date): Promise<{ written: number; events: number }> {
+    try {
+      const ep = await this.prisma.endpoint.findUnique({ where: { id: endpointId }, select: { tenantId: true, customerId: true, platform: true } });
+      const platform = assessedPlatform(ep?.platform);
+      // Pooled (§70), Windows (judged from its diagnostics, above) or unknown: nothing here.
+      if (!ep?.tenantId || !ep.customerId || (platform !== 'macos' && platform !== 'linux')) return { written: 0, events: 0 };
+      const facts = parsePosixFacts(platform, raw);
+      if (!facts) return { written: 0, events: 0 };
+      const run: CompletedRun = { id: commandId, endpointId, key: INVENTORY_KEY, result: facts, completedAt, requestedById: null };
+      return await this.store(run, controlsForPlatform(platform), { tenantId: ep.tenantId, customerId: ep.customerId });
+    } catch (e) {
+      this.logger.warn(`Security assessment of inventory ${commandId} failed: ${String(e)}`);
+      return { written: 0, events: 0 };
+    }
+  }
+
+  /** The one write path: each control's judgement of `run`, conditional on the evidence being newer than what is stored. */
+  private async store(run: CompletedRun, controls: Control[], ep: { tenantId: string; customerId: string }): Promise<{ written: number; events: number }> {
+    const evidenceAt = run.completedAt.toISOString();
+    let written = 0, events = 0;
+    for (const c of controls) {
+      const j = c.judge(run.result, evidenceAt);
+      const fingerprint = fingerprintOf(c.id, j.status, j.basis);
+      const evidence = j.evidence.slice(0, 500) || '—';
+      const data = {
+        category: c.category, severity: c.severity, status: j.status, evidence, basis: j.basis as Prisma.InputJsonValue,
+        fingerprint, method: c.method, runId: run.id, managedBy: j.managedBy, checkedAt: run.completedAt, assessedAt: new Date(),
+      };
+      const r = await this.prisma.$transaction(async (tx) => {
+        const prev = await tx.endpointSecurityFinding.findUnique({ where: { endpointId_controlId: { endpointId: run.endpointId, controlId: c.id } }, select: { status: true, checkedAt: true } });
+        if (prev && prev.checkedAt >= run.completedAt) return { wrote: false, event: false };
+        if (!prev) {
+          try {
+            await tx.endpointSecurityFinding.create({ data: { ...data, endpointId: run.endpointId, tenantId: ep.tenantId, customerId: ep.customerId, controlId: c.id, statusSince: run.completedAt } });
+          } catch (e) {
+            // Another result for this computer created it first; the next one will update it.
+            if ((e as { code?: string })?.code === 'P2002') return { wrote: false, event: false };
+            throw e;
+          }
+        } else {
+          // Conditional: only over an older reading, as read above.
+          const n = await tx.endpointSecurityFinding.updateMany({
+            where: { endpointId: run.endpointId, controlId: c.id, checkedAt: prev.checkedAt },
+            data: { ...data, tenantId: ep.tenantId, customerId: ep.customerId, ...(prev.status !== j.status ? { statusSince: run.completedAt } : {}) },
+          });
+          if (!n.count) return { wrote: false, event: false };
+        }
+        const changed = !prev || prev.status !== j.status;
+        if (changed) {
+          await tx.securityFindingEvent.create({
+            data: { endpointId: run.endpointId, tenantId: ep.tenantId, customerId: ep.customerId, controlId: c.id, fromStatus: prev?.status ?? null, toStatus: j.status, fingerprint, checkedAt: run.completedAt },
+          });
+        }
+        return { wrote: true, event: changed };
+      });
+      if (r.wrote) written++;
+      if (r.event) events++;
+    }
+    // 0.124: a one-computer exception whose evidence just moved ends now (evidence_changed), not at the next sweep.
+    if (written) await this.exceptions.reconcileEndpoint(run.endpointId);
+    return { written, events };
   }
 
   /**
@@ -114,16 +150,18 @@ export class SecurityFindingsService {
     await this.acl.assertEndpointInScope(actor, endpointId, 'computers:view');
     const ep = await this.prisma.endpoint.findFirst({ where: { AND: [this.acl.endpointVisibilityWhere(actor), { id: endpointId }] }, select: { id: true, platform: true, customerId: true } });
     if (!ep) throw new NotFoundException('Computer not found');
-    const supported = isWindows(ep.platform);
+    // 0.126: Windows, macOS and Linux are assessed, each against its own controls.
+    const platform = assessedPlatform(ep.platform);
+    const supported = platform !== null;
     const [rows, events] = await Promise.all([
       this.prisma.endpointSecurityFinding.findMany({ where: { endpointId } }),
       this.prisma.securityFindingEvent.findMany({ where: { endpointId }, orderBy: { at: 'desc' }, take: 50 }),
     ]);
     const now = Date.now();
     const byId = new Map(rows.map((r) => [r.controlId, r]));
-    const controls = supported ? CONTROLS : [];
+    const controls = platform ? controlsForPlatform(platform) : [];
     // 0.124: the exception that holds on each current failure (exceptions.ts), and whether this person may grant one here.
-    const currentFails = rows.filter((r) => { const c = CONTROLS.find((x) => x.id === r.controlId); return !!c && effectiveStatus(c, r.status, r.checkedAt, now) === 'fail'; });
+    const currentFails = rows.filter((r) => { const c = CONTROLS.find((x) => x.id === r.controlId); return !!c && c.platform === platform && effectiveStatus(c, r.status, r.checkedAt, now) === 'fail'; });
     const [held, canConfigure] = await Promise.all([
       supported ? this.exceptions.holdingFor(currentFails, now) : Promise.resolve(new Map<string, { id: string; scopeKind: string; expiresAt: string }>()),
       this.exceptions.configurable(actor, [endpointId]).then((s) => s.has(endpointId)),
@@ -149,6 +187,9 @@ export class SecurityFindingsService {
     const decidedAt = findings.filter((f) => f.status === 'pass' || f.status === 'fail').map((f) => f.stored!.checkedAt.getTime());
     return {
       supported,
+      platform,
+      // Where the evidence comes from: the daily security checks (Windows) or the agent's inventory pass (macOS, Linux).
+      source: platform === 'windows' ? 'diagnostics' : platform ? 'inventory' : null,
       controlsVersion: CONTROLS_VERSION,
       canConfigure,
       // A group or customer-wide exception needs whole-customer reach (the server checks it again).
