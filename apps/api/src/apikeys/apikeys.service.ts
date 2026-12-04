@@ -1,13 +1,18 @@
 import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
-import { createHash, randomBytes } from 'crypto';
+import { randomBytes } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { isOwnerRole } from '../rbac/capabilities';
 import { AuditService } from '../audit/audit.service';
 import { AccessControlService, type ActorContext } from '../rbac/access-control.service';
 import { assertFresh } from '../security-controls/review';
+import { apiKeyHash } from './bearer';
 
 // Known scopes exposed via the public API. Keys can be minted with any
 // subset; the guard enforces the required scope per route.
+// `computers:write`, `sessions:read` and `audit:read` are reserved (0.121): no
+// route requires them, so they grant nothing. They stay: keys already hold
+// them and a key's scopes can never be edited, so the list keeps naming what
+// existing keys carry; the OpenAPI document and PUBLIC-API.md say reserved.
 export const API_SCOPES = [
   'companies:read',   'companies:write',
   'users:read',       'users:write',
@@ -26,7 +31,7 @@ function generateKey(): { raw: string; prefix: string; hash: string } {
   const rand = randomBytes(24).toString('hex'); // 48 hex chars, ~192 bits
   const raw = `rk_${rand}`;
   const prefix = raw.slice(0, 12); // rk_xxxxxxxx
-  const hash = createHash('sha256').update(raw).digest('hex');
+  const hash = apiKeyHash(raw);
   return { raw, prefix, hash };
 }
 
@@ -142,7 +147,7 @@ export class ApiKeysService {
    */
   async resolveBearer(rawKey: string) {
     if (!rawKey?.startsWith('rk_')) return null;
-    const hash = createHash('sha256').update(rawKey).digest('hex');
+    const hash = apiKeyHash(rawKey);
     const row = await this.prisma.apiKey.findUnique({
       where: { keyHash: hash },
       include: { customer: { select: { id: true, isActive: true, isArchived: true } } },

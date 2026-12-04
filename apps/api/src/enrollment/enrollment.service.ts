@@ -235,7 +235,7 @@ export class EnrollmentService {
     this.acl.assertCapability(actor, CAP.COMPUTERS_VIEW);
     const scope = this.acl.resolveScope(actor, businessId);
 
-    return this.prisma.deviceClaimToken.findMany({
+    const rows = await this.prisma.deviceClaimToken.findMany({
       where: { ...(scope ? { customerId: scope } : {}) },
       include: {
         endpoint: { select: { id: true, name: true, hostname: true } },
@@ -244,6 +244,11 @@ export class EnrollmentService {
       },
       orderBy: { createdAt: 'desc' },
     });
+    // 0.121: `token` holds the SHA-256 of the one-time token (the raw value is
+    // returned once, at minting). A hash cannot enrol anything, but it is
+    // nobody's business either: the console and the public API list every
+    // field but it.
+    return rows.map(({ token: _hash, ...row }) => row);
   }
 
   /**

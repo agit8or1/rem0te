@@ -2,7 +2,6 @@ import {
   Body, Controller, Get, Param, Post, Query, Req, UseGuards,
   HttpCode, HttpStatus, UnauthorizedException,
 } from '@nestjs/common';
-import { IsArray, IsEmail, IsIn, IsInt, IsOptional, IsString, Length, Min, Max } from 'class-validator';
 import type { Request } from 'express';
 
 import { ApiKeyAuthGuard } from '../apikeys/apikey-auth.guard';
@@ -13,41 +12,10 @@ import { EndpointsService } from '../endpoints/endpoints.service';
 import { EnrollmentService } from '../enrollment/enrollment.service';
 import { buildActorContext, type ActorContext } from '../rbac/access-control.service';
 import type { JwtPayload } from '../auth/strategies/jwt.strategy';
-import { RateLimit } from '../common/throttling';
+import { RateLimit, ThrottleByApiKey } from '../common/throttling';
+import { ApiCreateCompanyDto, ApiInviteUserDto, ApiMintEnrollmentDto } from './dto';
+import { COMPUTERS_PAGE } from './openapi-meta';
 import { PublicUrlService } from '../platform/public-url.service';
-
-// ── DTOs ─────────────────────────────────────────────────────────────────────
-
-class ApiCreateCompanyDto {
-  @IsString() @Length(1, 128) name!: string;
-  @IsOptional() @IsString() @Length(0, 64)  code?: string;
-  @IsOptional() @IsEmail()                   email?: string;
-  @IsOptional() @IsString() @Length(0, 32)  phone?: string;
-  @IsOptional() @IsString() @Length(0, 256) address?: string;
-  @IsOptional() @IsString() @Length(0, 96)  city?: string;
-  @IsOptional() @IsString() @Length(0, 96)  state?: string;
-  @IsOptional() @IsString() @Length(0, 96)  country?: string;
-  @IsOptional() @IsString() @Length(0, 32)  postalCode?: string;
-  @IsOptional() @IsString() @Length(0, 2048) notes?: string;
-}
-
-class ApiInviteUserDto {
-  @IsEmail() email!: string;
-  /** Only the two business levels are assignable. */
-  @IsIn(['BUSINESS_OWNER', 'BUSINESS_USER']) level!: 'BUSINESS_OWNER' | 'BUSINESS_USER';
-  @IsOptional() @IsString() firstName?: string;
-  @IsOptional() @IsString() lastName?: string;
-  @IsOptional() @IsArray() @IsString({ each: true }) capabilities?: string[];
-}
-
-class ApiMintEnrollmentDto {
-  @IsOptional() @IsString() businessId?: string;
-  @IsOptional() @IsIn(['ASSIGNED_USERS', 'COMPANY_WIDE']) accessMode?: 'ASSIGNED_USERS' | 'COMPANY_WIDE';
-  @IsOptional() @IsArray() @IsString({ each: true }) assignedUserIds?: string[];
-  @IsOptional() @IsIn(['windows', 'linux', 'macos']) platform?: 'windows' | 'linux' | 'macos';
-  @IsOptional() @IsInt() @Min(1) @Max(30) expiresInDays?: number;
-  @IsOptional() @IsString() @Length(0, 256) description?: string;
-}
 
 // ── Public API v1 ────────────────────────────────────────────────────────────
 
@@ -58,6 +26,8 @@ class ApiMintEnrollmentDto {
 @Public()
 @UseGuards(ApiKeyAuthGuard)
 @RateLimit(300)
+// 0.121: counted per API key, not per client address (KeyAwareThrottlerGuard).
+@ThrottleByApiKey()
 export class PublicApiController {
   constructor(
     private readonly businesses: BusinessesService,
@@ -151,7 +121,9 @@ export class PublicApiController {
       data: await this.endpoints.findAll(this.actor(req), {
         search: q.search, status: q.status, platform: q.platform,
         page: q.page ? parseInt(q.page, 10) : 1,
-        limit: q.limit ? Math.min(parseInt(q.limit, 10) || 50, 200) : 50,
+        limit: q.limit
+          ? Math.min(parseInt(q.limit, 10) || COMPUTERS_PAGE.defaultLimit, COMPUTERS_PAGE.maxLimit)
+          : COMPUTERS_PAGE.defaultLimit,
       }),
     };
   }

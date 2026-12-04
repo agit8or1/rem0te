@@ -524,6 +524,16 @@ triggers enforce the business rule: a cross-business insert is refused, and a
 computer that changes business or tenant leaves the old business's groups.
 Behavioural proof: `e2e-enrol-stepup.mjs` and `e2e-device-views.mjs`.
 
+0.121 throttles the public API per key. The global guard is
+`KeyAwareThrottlerGuard`, a `ThrottlerGuard` with both named throttlers
+unchanged. It counts a `@ThrottleByApiKey()` controller (only
+`PublicApiController`) by the key's record id, looked up by its SHA-256.
+Anything without a known key is counted by address. The bearer is never the
+tracker and is never logged. `docs/contracts/public-api/openapi.json` is
+generated from the compiled controller by `gen-public-openapi.mjs`, whose
+`--check` runs in CI. Proof: `e2e-public-api-limits.mjs` (port 4151);
+unit: `unit-public-api-limits.mjs`.
+
 §35 is rule-based device groups. A rule group's members are computed on every
 read as the rule AND the group's business AND `scopedWhere`, through the
 device list's own `parseListFilters` / `filterConds`. A rule's values reach SQL

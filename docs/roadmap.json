@@ -1627,10 +1627,25 @@
       "area": "integrations",
       "title": "Security PSA API, OpenAPI, cursor sync and signed webhooks",
       "docs": "docs/security-center-design.md",
-      "implementation": "not_started",
+      "implementation": "early",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Phase S5. 0.121 built the groundwork only: the public API is throttled per key (KeyAwareThrottlerGuard, by the key's record id; unknown keys by address) and docs/contracts/public-api/openapi.json is generated from the compiled controller and checked in CI (gen-public-openapi.mjs --check). Proven by unit-public-api-limits.mjs (19 checks, the real ThrottlerGuard, no database) and e2e-public-api-limits.mjs (32 checks, a scratch API on 4151: two keys from one address independent, one key from two addresses shared, every read operation in the document answered). Not built: pub/v1/security routes and their scopes, cursor pagination and updatedSince, generic signed webhooks. Never used by a real PSA.",
+      "tests": [
+        "apps/api/scripts/e2e-public-api-limits.mjs",
+        "apps/api/scripts/unit-public-api-limits.mjs"
+      ]
+    },
+    {
+      "id": "in.enrollment-token-list",
+      "area": "integrations",
+      "title": "Enrollment token lists leave out the stored token hash",
+      "docs": "docs/PUBLIC-API.md",
+      "implementation": "complete",
       "testing": "none",
       "readiness": "none",
-      "note": "Phase S5: pub/v1/security with security:read, per-key throttling, generic webhooks on the AlertEventsService pipeline."
+      "note": "Found in 0.121's public API audit and fixed in the same release. DeviceClaimToken.token holds the SHA-256 of the one-time token (the raw value is returned once, at minting, and every claim hashes what it is given), so the lists never exposed a usable token; they did return the hash. EnrollmentService.listClaimTokens now leaves it out, for both GET /enrollment/tokens and GET /pub/v1/enrollment/tokens; §34 checks it. No behavioural test: testing none.",
+      "release": "0.121"
     },
     {
       "id": "cs.security",
