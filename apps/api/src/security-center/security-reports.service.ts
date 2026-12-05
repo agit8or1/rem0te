@@ -1,0 +1,80 @@
+import { Injectable } from '@nestjs/common';
+import { AuditService } from '../audit/audit.service';
+import type { ActorContext } from '../rbac/access-control.service';
+import { ReportBrandingService } from '../reports/branding/report-branding.service';
+import { SecurityComplianceService, type CenterQuery } from './security-compliance.service';
+import { renderSecurityReport, type ReportRollup } from './security-report';
+
+/** The PDF report's key, in the audit row and in a schedule (0120's CHECK). */
+export const SECURITY_SUMMARY_REPORT = 'security-summary';
+
+type Rollupish = { score: number | null; label: string; coverage: number | null; confidence: string; devices: number; scored: number; notEnoughEvidence: number; noSnapshot: number; notApplicable: number; excepted: number };
+const roll = (r: Rollupish): ReportRollup => ({
+  score: r.score, label: r.label, coverage: r.coverage, confidence: r.confidence, devices: r.devices, scored: r.scored,
+  notEnoughEvidence: r.notEnoughEvidence, noSnapshot: r.noSnapshot, notApplicable: r.notApplicable, excepted: r.excepted,
+});
+const pct = (x: number | null) => (x === null ? '—' : `${Math.round(x * 100)}%`);
+const scoreText = (x: { state: string; stateLabel: string; score: number | null }) => (x.state === 'scored' && x.score !== null ? String(x.score) : x.stateLabel);
+
+/**
+ * The Security & Compliance report as a PDF (0.131, sec.reports, §123;
+ * docs/security-reports.md). Read-only, display only.
+ *
+ * The figures are SecurityComplianceService.reportData's, read through the
+ * Center's own scope() (security:view, the business, endpointVisibilityWhere
+ * AND a grant carrying security:view), so a PDF never shows more than the
+ * Center would. The layout is security-report.ts (pure); the branding is
+ * the MSP's stored name and logo. The export is audited as REPORT_EXPORTED
+ * with logOrFail after it is rendered and before it is returned: the meta
+ * is the report, the format, the device count, the filters (ids), whether
+ * it was branded and, for a schedule, its id and recipient count. Never a
+ * name, a score or evidence.
+ *
+ * A person downloads it from the Center; a schedule (report-schedules)
+ * attaches the same export, evaluated as the schedule's owner rebuilt from
+ * the database.
+ */
+@Injectable()
+export class SecurityReportsService {
+  constructor(
+    private readonly center: SecurityComplianceService,
+    private readonly branding: ReportBrandingService,
+    private readonly audit: AuditService,
+  ) {}
+
+  async exportPdf(actor: ActorContext, q: CenterQuery, via?: { scheduleId: string; recipients: number }): Promise<{ filename: string; body: Buffer; contentType: string; rows: number }> {
+    const d = await this.center.reportData(actor, q);
+    const brand = await this.branding.forReport();
+    const body = renderSecurityReport({
+      generatedAt: d.generatedAt,
+      level: d.level, customer: d.customer?.name ?? null, site: d.site?.name ?? null,
+      branding: { name: brand.name, logo: brand.logo ? { image: brand.logo.image, width: brand.logo.width, height: brand.logo.height } : null },
+      posture: roll(d.posture), health: roll(d.health),
+      children: d.children.map((c) => ({ name: c.ref?.name ?? null, kind: c.kind, devices: c.devices, posture: roll(c.posture), health: roll(c.health) })),
+      counts: d.counts,
+      failingControls: d.failingControls,
+      devices: d.devices.map((r) => ({
+        name: r.device.name, customer: r.customer?.name ?? null, site: r.site?.name ?? null, platform: r.platform,
+        posture: scoreText(r.posture), health: scoreText(r.health), coverage: `${pct(r.posture.coverage)} / ${pct(r.health.coverage)}`,
+        failing: r.failing, snapshotDay: r.snapshotDay,
+      })),
+      statement: d.statement,
+      versions: d.version,
+    });
+    const rows = d.devices.length;
+    await this.audit.logOrFail({
+      action: 'REPORT_EXPORTED', actorId: actor.userId, actorIp: actor.ip,
+      tenantId: actor.tenantId ?? undefined, customerId: d.auditCustomerId ?? undefined,
+      resource: 'report', resourceId: SECURITY_SUMMARY_REPORT,
+      meta: {
+        report: SECURITY_SUMMARY_REPORT, format: 'pdf', rows,
+        filters: { customerId: q.customerId, siteId: q.siteId },
+        branded: !!(brand.name || brand.logo),
+        viaTechnicianAssignment: !!actor.technician,
+        ...(via ? { via: 'schedule', scheduleId: via.scheduleId, recipients: via.recipients } : {}),
+      },
+    });
+    const stamp = new Date(d.generatedAt).toISOString().slice(0, 16).replace(/[:T]/g, '-');
+    return { filename: `${SECURITY_SUMMARY_REPORT}-${stamp}.pdf`, body, contentType: 'application/pdf', rows };
+  }
+}

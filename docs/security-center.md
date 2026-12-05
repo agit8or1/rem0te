@@ -113,7 +113,9 @@ Both lists export from the page, or from the API:
   is mapped to a framework it is *aligned with* that framework's guidance; it is not a certification or an audit
   opinion.
 
-PDF, customer branding and scheduled delivery are not built yet (roadmap `sec.reports`).
+From 0.131 the same view is also a PDF report, with your MSP's name and logo, that can be emailed on a schedule:
+see [Security reports](security-reports.md). Branding per customer and scheduled JSON or CSV exports are not built
+(roadmap `sec.reports-customer-branding`, `sec.reports-scheduled-exports`).
 
 ## For a PSA: the public API (0.130)
 
@@ -147,6 +149,7 @@ never widened into "everything". Page size is at most 100.
 | The roll-up rules on this page | — | Every rule, at its edges (`unit-security-rollups.mjs`, in CI) | — |
 | The routes, the permission, scoping, the roll-up figures over seeded rows, the exports and their audit | **No** | — | Real API and database, with daily rows and findings written as the API writes them (`e2e-security-center.mjs`) |
 | The two pages | **No** | — | The browser suite opens both, with an accessibility check (`e2e-ui.mjs`) |
+| The PDF report, branding and its schedule (0.131) | **No**; no PDF has been sent to a real customer | The writer and logo rule (`unit-security-reports.mjs`, in CI) | Real API and database, a loopback mail server (`e2e-security-reports.mjs`) |
 | The public API's security routes (0.130) | **No**; no real PSA has called them | — | Real API and database, API keys as the console makes them (`e2e-security-public-api.mjs`); the cursor and parsing in `unit-security-public-api.mjs` (in CI) |
 
 `check-security-invariants.mjs` §116 checks the rules on this page.

@@ -1383,7 +1383,8 @@ export const psaApi = {
 };
 
 // Scheduled reports (0.34). Creating or changing one needs fresh authentication.
-export type ScheduledReportKey = 'patch-compliance' | 'agent-coverage' | 'alert-frequency' | 'offline-time';
+// 0.131 (sec.reports): the Security & Compliance report, sent as a PDF.
+export type ScheduledReportKey = 'patch-compliance' | 'agent-coverage' | 'alert-frequency' | 'offline-time' | 'security-summary';
 export interface ReportScheduleInput {
   report: ScheduledReportKey; businessId?: string | null; siteId?: string | null; silentDays?: number;
   frequency: 'weekly' | 'monthly'; dayOfWeek?: number | null; dayOfMonth?: number | null; time: string; timeZone: string;

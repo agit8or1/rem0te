@@ -4737,6 +4737,17 @@ async function securityComplianceUi(page, f, vp, label) {
     await settled(page);
     check(await page.locator('[data-testid="security-compliance-crumbs"] [aria-current="page"]').count() === 1 && /customerId=/.test(page.url()), `${label}: a customer opens its own level, kept in the address`, page.url());
   }
+  // 0.131 (sec.reports, §123): Download PDF is a GET of the report route, recorded in the audit log;
+  // Schedule this report opens the schedules page with the report and level chosen.
+  const pdfBtn = page.locator('[data-testid="security-report-pdf"]');
+  check(await pdfBtn.isVisible().catch(() => false), `${label}: the Center offers Download PDF`);
+  const pdfResp = page.waitForResponse((r) => /\/security\/compliance\/report\/pdf/.test(r.url()), { timeout: 30_000 }).catch(() => null);
+  await pdfBtn.click().catch(() => {});
+  const pr = await pdfResp;
+  const pdfHead = pr ? (await pr.body().catch(() => Buffer.alloc(0))).subarray(0, 5).toString('latin1') : '';
+  check(pr?.status() === 200 && /^application\/pdf/.test(pr.headers()['content-type'] ?? '') && pdfHead === '%PDF-', `${label}: Download PDF fetches a PDF`, `${pr?.status()} ${pdfHead}`);
+  const sched = page.locator('[data-testid="security-report-schedule"]');
+  check(await sched.count() === 1 && /\/reports\/schedules\?report=security-summary/.test(await sched.getAttribute('href').catch(() => '') ?? ''), `${label}: Schedule this report links to the schedules page with the report chosen`);
   if (vp === 'phone') await noSideScroll(page, `${label} security & compliance`);
   await cleanCheck(page, `${label} security & compliance`);
   await go(page, '/security/compliance/findings');
@@ -4750,6 +4761,17 @@ async function securityComplianceUi(page, f, vp, label) {
   page.off('request', onReq);
   check(writes.length === 0, `${label}: the Center writes nothing`, writes.join(', '));
   await cleanCheck(page, `${label} security findings`);
+
+  // 0.131: report branding on Settings → Branding, a Platform Admin's. The card draws the
+  // name field, the PNG/JPEG upload and the logo's state, and says the logo is never a web address.
+  await go(page, '/settings/branding');
+  const brand = page.locator('[data-testid="report-branding"]');
+  await brand.waitFor({ timeout: 20_000 }).catch(() => {});
+  check(await brand.isVisible().catch(() => false) && await brand.locator('#report-branding-name').count() === 1 && await brand.locator('#report-branding-logo[accept="image/png,image/jpeg"]').count() === 1,
+    `${label}: Settings → Branding has the report branding card (name, PNG or JPEG logo)`);
+  check(/never loaded from a web address/.test(await brand.innerText().catch(() => '')) && (await page.getByTestId('report-branding-logo-state').innerText().catch(() => '')).length > 0, `${label}: it says the logo is stored, and what is stored`);
+  if (vp === 'phone') await noSideScroll(page, `${label} report branding`);
+  await cleanCheck(page, `${label} report branding`);
 }
 
 /**

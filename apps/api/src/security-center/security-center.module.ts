@@ -13,6 +13,9 @@ import { VulnFeedService } from './feeds/vuln-feed.service';
 import { SecurityPoliciesController } from './security-policies.controller';
 import { SecurityPoliciesService } from './security-policies.service';
 import { SecurityPolicyDriftService } from './security-policy-drift.service';
+import { SecurityReportsController } from './security-reports.controller';
+import { SecurityReportsService } from './security-reports.service';
+import { ReportBrandingModule } from '../reports/branding/report-branding.module';
 
 /**
  * The Endpoint Security & Compliance Center (0.120 onwards; design:
@@ -32,14 +35,19 @@ import { SecurityPolicyDriftService } from './security-policy-drift.service';
  * 0.128 (sec.policy-authority, sec.policy-drift): who manages each setting
  * (controls.ts detectAuthority), per-control authority in a policy, and
  * drift history (security-policy-drift.service.ts, from the score sweep).
+ * 0.131 (sec.reports): the Center's report as a PDF (security-report.ts,
+ * security-reports.*), branded with the MSP's stored name and logo, and
+ * exported so a scheduled report can attach it.
  */
 @Module({
+  imports: [ReportBrandingModule],
   controllers: [
     SecurityFindingsController, SecurityScoresController, SecurityComplianceController, SecurityExceptionsController,
     SecurityVulnerabilitiesController, DeviceVulnerabilitiesController, VulnFeedSettingsController, SecurityPoliciesController,
+    SecurityReportsController,
   ],
-  providers: [SecurityFindingsService, SecurityScoresService, SecurityComplianceService, SecurityExceptionsService, SecurityVulnerabilitiesService, VulnFeedService, SecurityPoliciesService, SecurityPolicyDriftService],
+  providers: [SecurityFindingsService, SecurityScoresService, SecurityComplianceService, SecurityExceptionsService, SecurityVulnerabilitiesService, VulnFeedService, SecurityPoliciesService, SecurityPolicyDriftService, SecurityReportsService],
   // 0.130 (in.security-api): the public API's security reads go through the Center's own services and scope().
-  exports: [SecurityFindingsService, SecurityComplianceService, SecurityExceptionsService, SecurityPoliciesService, VulnFeedService],
+  exports: [SecurityFindingsService, SecurityComplianceService, SecurityExceptionsService, SecurityPoliciesService, VulnFeedService, SecurityReportsService],
 })
 export class SecurityCenterModule {}

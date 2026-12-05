@@ -3232,6 +3232,62 @@ Behavioural proof: `e2e-security-public-api.mjs` (port 4231, 4232–4233
 reserved, in `run-e2e.sh`). Unit: `unit-security-public-api.mjs` (in CI).
 **No real PSA has called these routes.**
 
+§123 (0.131) is Security & Compliance reports as PDF, with MSP branding and
+scheduled delivery (`docs/security-reports.md`, roadmap `sec.reports`).
+Read-only, display only: a report changes nothing on any device.
+
+- **No new dependency.** `reports/pdf/pdf.ts` is a small PDF 1.4 writer
+  (Helvetica in WinAnsi, Flate streams, images) that imports only
+  `node:zlib`. `reports/pdf/logo.ts` imports `node:zlib` and a type from
+  `./pdf`. `security-center/security-report.ts`, the layout, imports only
+  the writer. None reads a clock, the environment or the network, loads a
+  font file or starts a browser. The same input gives the same bytes.
+- **The route.** `GET /security/compliance/report/pdf` is the one route on
+  `SecurityReportsController`, under `security:view`, rate-limited, sent as
+  a `nosniff`, `no-store` attachment. It is a separate controller so §116's
+  six GETs are unchanged. `reportData` starts in the Center's `scope()`
+  (§116) and refuses, never cuts, a view over `PDF_MAX_DEVICES` (2,000)
+  with `EXPORT_TOO_LARGE`.
+- **The audit.** Every PDF, downloaded or scheduled, is `REPORT_EXPORTED`
+  (resource `security-summary`, format `pdf`) with `logOrFail` after it is
+  rendered and before it is returned. The meta is the report, the format,
+  the device count, the filters (ids), `branded`,
+  `viaTechnicianAssignment` and, for a schedule, its id and recipient count.
+  It is never a name, a score or evidence.
+- **Unknown and stale are never pass.** The report counts them on rows of
+  their own, a level without a number prints its words (*Not enough
+  evidence*), an excepted failure is counted under fail and never as
+  passing, and the statement says *aligned with*, never "compliant with".
+- **Branding** is one MSP name and logo for every report (`ReportBranding`,
+  0120), printed only in the header and footer. `report-branding` is
+  `PlatformAdminGuard` on the class, so a non-admin's upload is refused
+  before multer reads a byte. It is `memoryStorage`, one file, at most
+  256 KB. A logo is a PNG or JPEG by its magic bytes (never SVG, GIF or
+  WebP, whatever it is called or declared as). It is decoded in full on
+  upload: CRCs checked, the inflate bounded by `maxOutputLength`, at most
+  2,000 pixels a side. Nothing fetches a logo from a URL, and no route
+  serves it: it appears only inside a report. Every change is
+  `REPORT_BRANDING_CHANGED` with `logOrFail` before the write (a logo by
+  its type, size and SHA-256, never its bytes). `ReportBrandingService` is
+  the only writer. There is no §62 key: it is a Platform Admin's,
+  low-risk and audited.
+- **0120** CHECKs one row (`id = 'global'`), the name (1–80 characters, no
+  control characters, trimmed) and the logo (all or nothing, the two types,
+  the size and dimensions). A trigger refuses deleting the row. It re-makes
+  `ReportSchedule_report` with `security-summary`, the same list, in order,
+  as `SCHEDULABLE_REPORTS`.
+- **Schedules** reuse §42 unchanged: fresh authentication, confirmed
+  recipients of the schedule's own scope, the period claimed first, the
+  `notifications` pause, and the owner rebuilt and checked by
+  `ownerRefusal` before `exportPdf`. `REPORT_CAPABILITY['security-summary']`
+  is `security:view`.
+
+Behavioural proof: `e2e-security-reports.mjs` (port 4251, an SMTP sink on
+4252, 4253 reserved, in `run-e2e.sh`). Unit: `unit-security-reports.mjs`
+(in CI), with `scripts/lib/pdf-read.mjs` reading the file back. Browser:
+`e2e-ui.mjs` (the Center's Download PDF and the branding card).
+**No PDF report has been sent to a real customer.**
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
 
 ## Docs

@@ -2,11 +2,11 @@
 
 /**
  * Shared pieces of the Security & Compliance Center pages (0.123, §116): the
- * one-row-per-score summary, the audited JSON/CSV export buttons and the
- * pager. Display only: every figure is the server's.
+ * one-row-per-score summary, the audited JSON/CSV export buttons, the PDF
+ * report button (0.131) and the pager. Display only: every figure is the server's.
  */
 import * as React from 'react';
-import { Download, Loader2 } from 'lucide-react';
+import { Download, FileText, Loader2 } from 'lucide-react';
 import { api } from '@/lib/api-client';
 import { useToast } from '@/hooks/use-toast';
 import { Button } from '@/components/ui/button';
@@ -97,6 +97,39 @@ export function ExportButtons({ path, params, disabled, testId }: { path: string
         </Button>
       ))}
     </div>
+  );
+}
+
+/**
+ * Download the Security & Compliance report for this level as a PDF (0.131,
+ * sec.reports). The server reads it through the Center's own scope, prints
+ * the MSP branding a Platform Admin set, and records the export in the
+ * audit log before it sends it.
+ */
+export function PdfReportButton({ params, testId }: { params: Record<string, string>; testId: string }) {
+  const { toast } = useToast();
+  const [busy, setBusy] = React.useState(false);
+  async function run() {
+    setBusy(true);
+    try {
+      const r = await api.get('/security/compliance/report/pdf', { params, responseType: 'blob' });
+      const name = /filename="([^"]+)"/.exec(String(r.headers['content-disposition'] ?? ''))?.[1] ?? 'security-summary.pdf';
+      const rows = Number(r.headers['x-rows'] ?? 0);
+      const url = URL.createObjectURL(r.data as Blob);
+      const a = document.createElement('a');
+      a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10_000);
+      toast({ title: `Report downloaded (${rows} device${rows === 1 ? '' : 's'})`, description: 'The export is recorded in the audit log.' });
+    } catch (e) {
+      toast({ title: 'Report refused', description: await refusalMessage(e, 'The report could not be made.'), variant: 'destructive' });
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Button variant="outline" size="sm" className="h-9" onClick={run} disabled={busy} data-testid={testId} title="Download this view as a PDF report. Recorded in the audit log.">
+      {busy ? <Loader2 className="h-4 w-4 mr-1.5 animate-spin" /> : <FileText className="h-4 w-4 mr-1.5" />}Download PDF
+    </Button>
   );
 }
 

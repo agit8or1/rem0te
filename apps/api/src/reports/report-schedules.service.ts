@@ -12,6 +12,7 @@ import { reportFailedMail, reportMail } from '../email/mail-content';
 import { activePause } from '../containment/pause';
 import { mayManageNotifications } from '../monitoring/notify-who';
 import { PERIOD_DAYS, ReportsService, SILENT_DAYS, type ReportKey, type ReportQuery } from './reports.service';
+import { SecurityReportsService, SECURITY_SUMMARY_REPORT } from '../security-center/security-reports.service';
 import { CATCH_UP_MS, describeSpec, nextOccurrence, parseScheduleSpec, periodDaysFor, previousOccurrence, type ReportScheduleSpec } from './schedule';
 
 /**
@@ -39,6 +40,13 @@ import { CATCH_UP_MS, describeSpec, nextOccurrence, parseScheduleSpec, periodDay
  * truncated) and the same REPORT_EXPORTED audit row, which names the
  * schedule. Without a CSV the mail carries only a link.
  *
+ * The security report (0.131, sec.reports, §123) is schedulable too. It
+ * needs security:view, like the Center, and its file is a PDF, not a CSV:
+ * SecurityReportsService.exportPdf, the same audited export a person
+ * downloads from the Center (REPORT_EXPORTED naming the schedule), read
+ * through the Center's own scope() as the owner rebuilt from the database.
+ * `attachCsv` means "attach the file" for it.
+ *
  * Exactly once per period: a ReportDelivery row unique on (schedule, period)
  * is created BEFORE anything is sent. A second sweeper, a restart, or a
  * retry finds it and sends nothing. A crash between the claim and the send
@@ -60,12 +68,14 @@ export const MAX_SCHEDULES_PER_SCOPE = 50;
  * site or silent-days query, and migration 0054's CHECK names these four, so
  * adding it is a change of its own (zod refuses it here before the database).
  */
-export const SCHEDULABLE_REPORTS = ['patch-compliance', 'agent-coverage', 'alert-frequency', 'offline-time'] as const satisfies readonly ReportKey[];
+export const SCHEDULABLE_REPORTS = ['patch-compliance', 'agent-coverage', 'alert-frequency', 'offline-time', 'security-summary'] as const satisfies readonly (ReportKey | typeof SECURITY_SUMMARY_REPORT)[];
 export type SchedulableReport = (typeof SCHEDULABLE_REPORTS)[number];
 
 export const REPORT_CAPABILITY: Record<SchedulableReport, Capability> = {
   'patch-compliance': CAP.COMPUTERS_VIEW, 'agent-coverage': CAP.COMPUTERS_VIEW,
   'alert-frequency': CAP.ALERTS_VIEW, 'offline-time': CAP.ALERTS_VIEW,
+  // 0.131 (sec.reports): the Security & Compliance report, as the Center.
+  'security-summary': CAP.SECURITY_VIEW,
 };
 
 const ScheduleInput = z.object({
@@ -99,6 +109,7 @@ export class ReportSchedulesService implements OnModuleInit, OnModuleDestroy {
     private readonly urls: PublicUrlService,
     private readonly email: EmailService,
     private readonly reports: ReportsService,
+    private readonly securityReports: SecurityReportsService,
   ) {}
 
   onModuleInit() {
@@ -300,7 +311,7 @@ export class ReportSchedulesService implements OnModuleInit, OnModuleDestroy {
 
   private async deliver(s: ReportSchedule, spec: ReportScheduleSpec, periodKey: string, now: Date) {
     const scopeKey = s.customerId ? `b:${s.customerId}` : 'global';
-    const report = s.report as ReportKey;
+    const report = s.report as SchedulableReport;
     const [biz, site] = await Promise.all([
       s.customerId ? this.prisma.customer.findUnique({ where: { id: s.customerId }, select: { name: true } }) : null,
       s.siteId ? this.prisma.site.findUnique({ where: { id: s.siteId }, select: { name: true } }) : null,
@@ -335,13 +346,20 @@ export class ReportSchedulesService implements OnModuleInit, OnModuleDestroy {
     }
 
     const q = this.query(s);
-    let attachment: { filename: string; content: string; contentType: string } | undefined;
+    let attachment: { filename: string; content: string | Buffer; contentType: string } | undefined;
     let rows: number | null = null;
     if (s.attachCsv) {
       try {
-        const out = await this.reports.exportCsv(actor!, report, q, { scheduleId: s.id, recipients: confirmed });
-        attachment = { filename: out.filename, content: out.csv, contentType: 'text/csv; charset=utf-8' };
-        rows = out.rows;
+        if (report === SECURITY_SUMMARY_REPORT) {
+          // The Center's PDF, read through its scope() as the owner (security:view checked again there).
+          const out = await this.securityReports.exportPdf(actor!, { customerId: s.customerId, siteId: s.siteId }, { scheduleId: s.id, recipients: confirmed });
+          attachment = { filename: out.filename, content: out.body, contentType: out.contentType };
+          rows = out.rows;
+        } else {
+          const out = await this.reports.exportCsv(actor!, report, q, { scheduleId: s.id, recipients: confirmed });
+          attachment = { filename: out.filename, content: out.csv, contentType: 'text/csv; charset=utf-8' };
+          rows = out.rows;
+        }
       } catch (e) {
         const msg = e instanceof HttpException ? ((e.getResponse() as { message?: string }).message ?? e.message) : 'The report could not be produced.';
         const code = e instanceof HttpException ? ((e.getResponse() as { code?: string }).code ?? `HTTP_${e.getStatus()}`) : 'ERROR';
@@ -354,8 +372,10 @@ export class ReportSchedulesService implements OnModuleInit, OnModuleDestroy {
 
     const params = new URLSearchParams({ ...(s.customerId ? { businessId: s.customerId } : {}), ...(s.siteId ? { siteId: s.siteId } : {}), ...(report === 'alert-frequency' || report === 'offline-time' ? { days: String(q.days) } : {}), ...(report === 'agent-coverage' ? { silentDays: String(q.silentDays) } : {}) });
     const qs = params.toString();
-    const link = `${this.urls.web()}/reports/${report}${qs ? `?${qs}` : ''}`;
-    const mail = reportMail({ ...label, site: site?.name ?? null, days: report === 'alert-frequency' || report === 'offline-time' ? q.days : null, generatedAt: now, rows, attached: !!attachment }, link);
+    const link = report === SECURITY_SUMMARY_REPORT
+      ? `${this.urls.web()}/security/compliance${qs ? `?${new URLSearchParams({ ...(s.customerId ? { customerId: s.customerId } : {}), ...(s.siteId ? { siteId: s.siteId } : {}) })}` : ''}`
+      : `${this.urls.web()}/reports/${report}${qs ? `?${qs}` : ''}`;
+    const mail = reportMail({ ...label, site: site?.name ?? null, days: report === 'alert-frequency' || report === 'offline-time' ? q.days : null, generatedAt: now, rows, attached: !!attachment, format: report === SECURITY_SUMMARY_REPORT ? 'pdf' : 'csv' }, link);
     const results = await this.email.sendToRecipients(s.recipientIds, scopeKey, mail, { customerId: s.customerId, attachments: attachment ? [attachment] : [] });
     const ok = results.filter((r) => r.ok).length;
     const status = ok === 0 ? 'failed' : ok === results.length ? 'sent' : 'partial';

@@ -482,6 +482,15 @@ jobs:
       - name: Vulnerability tests
         run: node apps/api/scripts/unit-vulnerabilities.mjs
 
+      # Security reports as PDF (0.131, §123): the PDF writer (WinAnsi text,
+      # widths, wrapping, a valid cross-reference table, determinism), the
+      # logo rule (PNG or JPEG by its bytes; SVG, GIF, WebP, damaged,
+      # oversized and decompression-bomb files refused), the report (unknown
+      # and stale never pass, "aligned with", branding only in the header),
+      # the modules' purity and the schedule agreeing with migration 0120.
+      - name: Security report tests
+        run: node apps/api/scripts/unit-security-reports.mjs
+
       # macOS and Linux security checks (0.126, §119): the closed fact
       # parser (unknown keys and values dropped, absent never filled in),
       # every mac.* and linux.* judge with unknown never pass, the critical

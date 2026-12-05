@@ -9930,7 +9930,8 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     /SECURITY_VIEW: 'security:view'/.test(capBody) && !/SECURITY_VIEW|security:view/.test(platBody) && !/SECURITY_VIEW/.test(defBody) && !/SECURITY_VIEW/.test(legacy)
       && !/SECURITY_VIEW|security:view/.test(read(`${SRC}/security-controls/presets.ts`)) && !/security:view/.test(read('apps/api/prisma/seed.ts'))
       // 0.127 (§120): the security policies controller reads under security:view too.
-      && naming.every((f) => /rbac\/capabilities\.ts$|security-center\/security-(compliance|exceptions)\.(service|controller)\.ts$|security-center\/security-vulnerabilities\.controller\.ts$|security-center\/security-policies\.controller\.ts$/.test(f))
+      // 0.131 (§123): the PDF report's controller, and a scheduled security report's capability (REPORT_CAPABILITY).
+      && naming.every((f) => /rbac\/capabilities\.ts$|security-center\/security-(compliance|exceptions)\.(service|controller)\.ts$|security-center\/security-vulnerabilities\.controller\.ts$|security-center\/security-policies\.controller\.ts$|security-center\/security-reports\.controller\.ts$|reports\/report-schedules\.service\.ts$/.test(f))
       && /SECURITY_VIEW: 'security:view'/.test(read('apps/web/lib/auth.ts')),
     `named in: ${naming.join(', ')}`);
   check('the device routes keep computers:view in 0.123 (no new restriction on an existing route)',
@@ -10762,6 +10763,106 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   check('§122: CLAUDE.md has the paragraph, and it says no real PSA has called the routes',
     p123 > 0 && md.slice(p123, p123 + 4000).includes('**No real PSA has called these routes.**'), 'CLAUDE.md');
   console.log('\n§122 Security read API (0.130): ten GETs under security:read, throttled per key, scoped by the Center, no reason or fingerprint out, capped cursor pages, no writes');
+}
+
+// ── §123 (0.131): Security & Compliance reports as PDF, branding, schedules ─
+//     sec.reports, docs/security-reports.md. Read-only, display only:
+//       - the PDF writer, the logo rule and the report layout are pure (no
+//         clock, no environment, no network, no font file, no browser);
+//       - the logo is a PNG or JPEG by its magic bytes; SVG is named nowhere
+//         as accepted; nothing fetches a logo from a URL;
+//       - one PDF route, a GET under security:view, reading through the
+//         Center's scope(); the export is REPORT_EXPORTED with logOrFail
+//         before it is returned, with ids and counts only;
+//       - branding is a Platform Admin's (a class guard, before multer reads
+//         a byte, memoryStorage, the 256 KB limit), never served, audited
+//         with logOrFail before the write; one writer of ReportBranding;
+//       - 0120 holds the branding CHECKs, the one undeletable row and the
+//         schedulable reports; a scheduled security report needs
+//         security:view, and is exported as the owner after ownerRefusal;
+//       - CI runs the unit test, run-e2e.sh the e2e, e2e-ui opens both pages.
+{
+  const code = (s) => s.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const imports = (f) => [...f.matchAll(/^import\b[^;]*from '([^']+)';/gm)].map((m) => m[1]);
+  const impure = /Date\.now\(|new Date\(\)|performance\.now|process\.|require\(|import\(|fetch\(|https?:\/\/|\.ttf|\.otf|\.woff|puppeteer|playwright|chromium/i;
+  const pdf = read('apps/api/src/reports/pdf/pdf.ts');
+  const logo = read('apps/api/src/reports/pdf/logo.ts');
+  const rep = read('apps/api/src/security-center/security-report.ts');
+  check('§123: the PDF writer, the logo rule and the report layout are pure (their imports, no clock, environment, network, font or browser)',
+    JSON.stringify(imports(pdf)) === JSON.stringify(['node:zlib']) && JSON.stringify(imports(logo)) === JSON.stringify(['node:zlib', './pdf'])
+      && /^import type \{ PdfImageInput \} from '\.\/pdf';$/m.test(logo) && JSON.stringify(imports(rep)) === JSON.stringify(['../reports/pdf/pdf'])
+      && ![pdf, logo, rep].some((f) => impure.test(code(f))),
+    `pdf ${imports(pdf)}; logo ${imports(logo)}; report ${imports(rep)}`);
+  check('§123: a logo is a PNG or JPEG by its magic bytes: exactly two types, a bounded inflate, and SVG, GIF and WebP never accepted',
+    /export const LOGO_TYPES = \['image\/png', 'image\/jpeg'\] as const;/.test(logo) && /export const LOGO_MAX_BYTES = 262_144;/.test(logo)
+      && /export const LOGO_MAX_SIDE = 2000;/.test(logo) && !/'image\/(svg|gif|webp)/i.test(code(logo))
+      && /inflateSync\(Buffer\.concat\(idat\), \{ maxOutputLength: expected \}\)/.test(logo) && (code(logo).match(/inflateSync\(/g) ?? []).length === 1,
+    'reports/pdf/logo.ts');
+  const brandSrc = ['apps/api/src/reports/branding/report-branding.service.ts', 'apps/api/src/reports/branding/report-branding.controller.ts', 'apps/api/src/security-center/security-reports.service.ts'].map(read).map(code).join('\n');
+  check('§123: nothing in branding or the report reaches a URL (no fetch, http client or safe-https)',
+    !/fetch\(|safe-https|safeGet|safePost|https?:\/\/|axios|node:https|node:http\b/.test(brandSrc + code(rep)), 'branding / security-reports');
+  const rctl = code(read('apps/api/src/security-center/security-reports.controller.ts'));
+  const rverbs = [...rctl.matchAll(/@(Get|Post|Put|Patch|Delete)\(([^)]*)\)/g)];
+  check('§123: one PDF route, a GET under security:view, behind the session and capability guards, sent as a nosniff attachment',
+    rverbs.length === 1 && rverbs[0][1] === 'Get' && rverbs[0][2] === "'pdf'"
+      && /@Controller\('security\/compliance\/report'\)\s*@UseGuards\(JwtAuthGuard, CapabilitiesGuard\)/.test(rctl)
+      && /@Get\('pdf'\)\s*@RequireCapability\(CAP\.SECURITY_VIEW\)\s*@RateLimit\(\d+\)/.test(rctl)
+      && /res\.setHeader\('X-Content-Type-Options', 'nosniff'\)/.test(rctl) && /attachment; filename=/.test(rctl),
+    rverbs.map((m) => `${m[1]}(${m[2]})`).join(', '));
+  const csvc = code(read('apps/api/src/security-center/security-compliance.service.ts'));
+  check('§123: reportData starts in the Center\'s scope() and refuses, never cuts, above PDF_MAX_DEVICES',
+    /async reportData\(actor: ActorContext, q: CenterQuery\) \{\s*const s = await this\.scope\(actor, q\);/.test(csvc)
+      && /if \(n > PDF_MAX_DEVICES\) \{\s*throw new BadRequestException\(\{ code: 'EXPORT_TOO_LARGE'/.test(csvc)
+      && /export const PDF_MAX_DEVICES = 2_000;/.test(csvc),
+    'security-compliance.service.ts');
+  const rsvc = code(read('apps/api/src/security-center/security-reports.service.ts'));
+  const meta = (rsvc.match(/meta: \{([\s\S]*?)\n      \},/) ?? [])[1] ?? '';
+  const metaKeys = [...meta.matchAll(/(?:^|[\s,{])(\w+):/g)].map((m) => m[1]);
+  check('§123: the PDF is REPORT_EXPORTED with logOrFail after rendering and before it is returned; meta is ids, counts and closed values',
+    (rsvc.match(/this\.audit\.\w+\(/g) ?? []).length === 1 && /this\.audit\.logOrFail\(\{\s*action: 'REPORT_EXPORTED'/.test(rsvc)
+      && rsvc.indexOf('renderSecurityReport(') < rsvc.indexOf('this.audit.logOrFail(') && rsvc.indexOf('this.audit.logOrFail(') < rsvc.indexOf('return { filename')
+      && rsvc.indexOf('this.center.reportData(actor, q)') > 0
+      && /report: SECURITY_SUMMARY_REPORT, format: 'pdf', rows,/.test(meta) && JSON.stringify(metaKeys) === JSON.stringify(['report', 'format', 'filters', 'customerId', 'siteId', 'branded', 'viaTechnicianAssignment', 'via', 'scheduleId', 'recipients']),
+    `meta keys: ${metaKeys.join(', ')}`);
+  const bctl = code(read('apps/api/src/reports/branding/report-branding.controller.ts'));
+  const bsvc = code(read('apps/api/src/reports/branding/report-branding.service.ts'));
+  check('§123: branding is a Platform Admin\'s (class guard, before multer), held in memory within 256 KB, and never served',
+    /@Controller\('report-branding'\)\s*@UseGuards\(PlatformAdminGuard\)\s*export class ReportBrandingController/.test(bctl)
+      && /FileInterceptor\('logo', \{ storage: memoryStorage\(\), limits: \{ fileSize: LOGO_MAX_BYTES, files: 1,/.test(bctl)
+      && !/diskStorage|dest:/.test(bctl) && [...bctl.matchAll(/@Get\(([^)]*)\)/g)].map((m) => m[1]).join() === ''
+      && !/res\.send|@Res\(|StreamableFile/.test(bctl),
+    'report-branding.controller.ts');
+  const writers = walk('apps/api/src').filter((f) => f.endsWith('.ts') && /\.reportBranding\.(create|createMany|update|updateMany|upsert|delete|deleteMany)\(/.test(read(f)));
+  check('§123: every branding change is decoded first and audited with logOrFail before its write; ReportBrandingService is the only writer',
+    JSON.stringify(writers) === JSON.stringify(['apps/api/src/reports/branding/report-branding.service.ts'])
+      && (bsvc.match(/this\.audit\.logOrFail\(\{ action: 'REPORT_BRANDING_CHANGED'/g) ?? []).length === 3 && !/this\.audit\.log\(/.test(bsvc)
+      && [...bsvc.matchAll(/this\.audit\.logOrFail\([^\n]*\n\s*await this\.prisma\.reportBranding\.update\(/g)].length === 3
+      && bsvc.indexOf('decodeLogo(file)') < bsvc.indexOf("op: 'logo',"),
+    `writers: ${writers.join(', ')}`);
+  const sql = read('apps/api/prisma/migrations/0120_security_reports/migration.sql');
+  check('§123: 0120 holds the branding CHECKs (one row, the name, the logo all-or-nothing and its limits) and refuses deleting the row',
+    /CHECK \("id" = 'global'\)/.test(sql) && /octet_length\("logo"\) BETWEEN 1 AND 262144/.test(sql) && /"logoType" IN \('image\/png', 'image\/jpeg'\)/.test(sql)
+      && /"logoWidth" BETWEEN 1 AND 2000 AND "logoHeight" BETWEEN 1 AND 2000/.test(sql) && /BEFORE DELETE ON "ReportBranding"/.test(sql)
+      && /"ReportBranding_name"/.test(sql) && /\[\[:cntrl:\]\]/.test(sql),
+    '0120_security_reports/migration.sql');
+  const rss = code(read('apps/api/src/reports/report-schedules.service.ts'));
+  const sched = (rss.match(/export const SCHEDULABLE_REPORTS = \[([^\]]*)\]/) ?? [])[1]?.match(/'[^']+'/g)?.map((x) => x.slice(1, -1)) ?? [];
+  const chk = (sql.match(/"ReportSchedule_report" CHECK \("report" IN \(([^)]*)\)\)/) ?? [])[1]?.match(/'[^']+'/g)?.map((x) => x.slice(1, -1)) ?? [];
+  check('§123: a scheduled security report needs security:view, is exported as the owner after ownerRefusal, and 0120 names exactly the schedulable reports',
+    JSON.stringify(sched) === JSON.stringify(chk) && sched.includes('security-summary')
+      && /'security-summary': CAP\.SECURITY_VIEW/.test(rss)
+      && rss.indexOf('this.ownerRefusal(actor, s)') > 0 && rss.indexOf('this.ownerRefusal(actor, s)') < rss.indexOf('this.securityReports.exportPdf(actor!, { customerId: s.customerId, siteId: s.siteId }, { scheduleId: s.id, recipients: confirmed })'),
+    `schedulable: ${sched.join(', ')}; 0120: ${chk.join(', ')}`);
+  const ui = read('apps/web/scripts/e2e-ui.mjs');
+  check('§123: CI runs unit-security-reports.mjs, run-e2e.sh runs e2e-security-reports, e2e-ui opens the PDF button and the branding card',
+    /node apps\/api\/scripts\/unit-security-reports\.mjs/.test(read('.github/workflows/ci.yml')) && /\bsecurity-reports\b/.test(read('scripts/run-e2e.sh'))
+      && /security-report-pdf/.test(ui) && /data-testid="report-branding"/.test(ui),
+    'ci.yml / run-e2e.sh / e2e-ui.mjs');
+  const md = read('CLAUDE.md');
+  const p = md.indexOf('§123 (0.131)');
+  check('§123: CLAUDE.md has the paragraph, and it says no PDF report has been sent to a real customer',
+    p > 0 && md.slice(p, p + 4000).includes('**No PDF report has been sent to a real customer.**'), 'CLAUDE.md');
+  console.log('\n§123 Security reports (0.131): pure PDF writer, PNG/JPEG logo by its bytes, one GET under security:view through the Center\'s scope, audited before it leaves, branding a Platform Admin\'s, scheduled as the owner');
 }
 
 if (failures.length > 0) {

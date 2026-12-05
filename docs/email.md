@@ -99,20 +99,23 @@ header or a line of its own. When an alert resolves, every email destination tha
 
 ## Scheduled reports (Reports → Scheduled reports)
 
-Any of the four [reports](reports.md) can be emailed **weekly** (a day of the week) or **monthly** (a day from 1 to
+Any of the four [reports](reports.md), and from 0.131 the [Security & Compliance report](security-reports.md) as a
+PDF, can be emailed **weekly** (a day of the week) or **monthly** (a day from 1 to
 28 — every month has those days), at a time in an IANA time zone. A weekly schedule reports on the last 7 days, a
 monthly one on the last 30 (this is the period for alert frequency and offline time; patch compliance and agent
 coverage are the current state).
 
 - Set up by a **Business Owner** of the customer, or by a **Platform Admin** (a platform-wide schedule is a Platform
-  Admin's alone). You need the report's own permission (View devices, or monitoring:alerts). Creating or changing
+  Admin's alone). You need the report's own permission (View devices, monitoring:alerts, or for the security report
+  View security). Creating or changing
   a schedule asks you to confirm it is you; deleting or switching one off does not. Changes are audited as
   `REPORT_SCHEDULE_CHANGED`. **Whoever saves a schedule becomes its owner.**
 - The email names the report, the customer (and site), the period and links to the report. Recipients sign in to see
   it.
 - **Attach the report as CSV** sends the same file **Export CSV** gives — the same export, the same 10,000-row limit
   (a larger report is not sent, and the recipients are told why), the same formula-cell neutralising, and the same
-  `REPORT_EXPORTED` audit row, which names the schedule.
+  `REPORT_EXPORTED` audit row, which names the schedule. For the security report the box reads **Attach the report
+  as PDF** and attaches the same PDF **Download PDF** gives (at most 2,000 devices), audited the same way.
 
 ### Evaluated as the owner, when it is sent
 
