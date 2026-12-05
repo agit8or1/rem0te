@@ -65,6 +65,42 @@ export const CONTROLS_VERSION = 1;
 /** Every control's freshness limit: four days, so a device off over a weekend is not stale on Monday. */
 export const DEFAULT_FRESHNESS_MS = 4 * 86_400_000;
 
+/**
+ * 0.128 (sec.policy-authority, §121): who manages a control's setting on
+ * the device, as a finding records it (0119 CHECKs the same list, in order).
+ *
+ *   none             every place another authority would leave a value was
+ *                    read, and none is there: no other authority detected;
+ *   group_policy     a Group Policy value is present;
+ *   mdm              an MDM (Intune or another) value is present; named
+ *                    before Group Policy, because an MDM's ADMX-backed
+ *                    policy writes the Group Policy value too;
+ *   configmgr        Defender says Configuration Manager set it;
+ *   defender_portal  Defender says the Microsoft Defender portal set it;
+ *   unknown          something could not be read, the agent is too old to
+ *                    say, or the setting can be managed in a way that leaves
+ *                    nothing Windows reports (the control says how).
+ *
+ * There is no "rem0te": Rem0te sets nothing in audit mode, and whether
+ * Rem0te is to be the authority is a policy's setting, never a fact read
+ * from a device. Unknown is never none.
+ */
+export const AUTHORITIES = ['none', 'group_policy', 'mdm', 'configmgr', 'defender_portal', 'unknown'] as const;
+export type Authority = (typeof AUTHORITIES)[number];
+/** The external authorities: everything but none and unknown. */
+export const EXTERNAL_AUTHORITIES: readonly Authority[] = ['group_policy', 'mdm', 'configmgr', 'defender_portal'];
+/**
+ * Where a control's authority is read, in the security_baseline result:
+ * a REG_VALUES entry's Group Policy and MDM values, a DEFENDER_HINTS entry,
+ * an AUTHORITY_HINTS entry (0.128), or Defender's tamper protection source.
+ */
+export type AuthoritySource = { reg: string } | { defender: string } | { hint: string } | { tamper: true };
+export interface AuthorityDetection {
+  sources: readonly AuthoritySource[];
+  /** Set when another authority can manage this setting without leaving anything Windows reports: then nothing found is unknown, not none. */
+  undetectable?: string;
+}
+
 export interface Judgement {
   status: ControlStatus;
   /** One line, plain words. */
@@ -91,6 +127,13 @@ export interface Control {
    * name it.
    */
   desired?: DesiredKind;
+  /**
+   * 0.128 (sec.policy-authority, §121): how another authority managing this
+   * setting is detected. Every settable Windows control declares it (the
+   * unit test checks); a control without one records what its own judge
+   * says (managedBy), or unknown.
+   */
+  authority?: AuthorityDetection;
   title: string;
   why: string;
   fix: string;
@@ -345,13 +388,16 @@ const POSIX_CONTROLS: readonly Control[] = [
 
 const F = DEFAULT_FRESHNESS_MS;
 const P = 'palette_v1' as const, B = 'baseline_v1' as const;
+// 0.128: why nothing found is unknown, not none, for these controls.
+const SECOPT_UNSEEN = 'Group Policy security options write the same value local security policy does, so Group Policy cannot be told apart from a change made on the device.';
+const SECURE_BOOT_UNSEEN = 'Secure Boot is a firmware setting; firmware management tools leave nothing Windows reports.';
 
 const WINDOWS_CONTROLS: readonly Omit<Control, 'platform'>[] = [
   // Endpoint protection: Defender status (interpret.ts)
-  { id: 'win.defender.realtime', category: 'endpoint_protection', severity: 'critical', critical: true, desired: 'state', title: 'Antivirus real-time protection',
+  { id: 'win.defender.realtime', category: 'endpoint_protection', severity: 'critical', critical: true, desired: 'state', authority: { sources: [{ hint: 'defenderRealtime' }] }, title: 'Antivirus real-time protection',
     why: 'Without real-time protection, malware runs before anything looks at it.', fix: 'Turn real-time protection on in Windows Security, or check that the device\'s other antivirus is running.',
     key: 'defender_status', path: 'realTimeProtectionEnabled', method: P, freshnessMs: F, judge: viaInterpret('defender_status', (f) => f.id === 'antivirus') },
-  { id: 'win.defender.tamper', category: 'endpoint_protection', severity: 'medium', critical: false, desired: 'state', title: 'Defender tamper protection',
+  { id: 'win.defender.tamper', category: 'endpoint_protection', severity: 'medium', critical: false, desired: 'state', authority: { sources: [{ tamper: true }] }, title: 'Defender tamper protection',
     why: 'Tamper protection stops malware with administrator rights from turning Defender off.', fix: 'Turn on tamper protection in Windows Security, or through Intune or Defender for Endpoint.',
     key: 'defender_status', path: 'isTamperProtected', method: P, freshnessMs: F, judge: viaInterpret('defender_status', (f) => f.id === 'tamper') },
   { id: 'win.defender.signatures', category: 'endpoint_protection', severity: 'high', critical: false, title: 'Antivirus signatures up to date',
@@ -361,17 +407,17 @@ const WINDOWS_CONTROLS: readonly Omit<Control, 'platform'>[] = [
     why: 'A scheduled scan finds what real-time protection missed.', fix: 'Check that Defender\'s scheduled scan runs, or start a quick scan on the device.',
     key: 'defender_status', path: 'quickScanEndAt', method: P, freshnessMs: F, judge: viaInterpret('defender_status', (f) => f.id === 'scan') },
   // Network: firewall (interpret.ts)
-  { id: 'win.firewall.profile.domain', category: 'network', severity: 'high', critical: false, desired: 'state', title: 'Firewall on: Domain profile',
+  { id: 'win.firewall.profile.domain', category: 'network', severity: 'high', critical: false, desired: 'state', authority: { sources: [{ hint: 'firewallDomain' }] }, title: 'Firewall on: Domain profile',
     why: 'The firewall blocks unsolicited connections on a domain network.', fix: 'Turn the Domain profile on in Windows Defender Firewall, or in the Group Policy that sets it.',
     key: 'firewall_status', path: 'profiles.Domain', method: P, freshnessMs: F, judge: viaInterpret('firewall_status', (f) => f.id === 'domain') },
-  { id: 'win.firewall.profile.private', category: 'network', severity: 'high', critical: false, desired: 'state', title: 'Firewall on: Private profile',
+  { id: 'win.firewall.profile.private', category: 'network', severity: 'high', critical: false, desired: 'state', authority: { sources: [{ hint: 'firewallPrivate' }] }, title: 'Firewall on: Private profile',
     why: 'The firewall blocks unsolicited connections on a home or office network.', fix: 'Turn the Private profile on in Windows Defender Firewall.',
     key: 'firewall_status', path: 'profiles.Private', method: P, freshnessMs: F, judge: viaInterpret('firewall_status', (f) => f.id === 'private') },
-  { id: 'win.firewall.profile.public', category: 'network', severity: 'critical', critical: true, desired: 'state', title: 'Firewall on: Public profile',
+  { id: 'win.firewall.profile.public', category: 'network', severity: 'critical', critical: true, desired: 'state', authority: { sources: [{ hint: 'firewallPublic' }] }, title: 'Firewall on: Public profile',
     why: 'On a public network anyone nearby can reach the device\'s open ports.', fix: 'Turn the Public profile on in Windows Defender Firewall.',
     key: 'firewall_status', path: 'profiles.Public', method: P, freshnessMs: F, judge: viaInterpret('firewall_status', (f) => f.id === 'public') },
   // Encryption (interpret.ts)
-  { id: 'win.bitlocker.os_volume', category: 'encryption', severity: 'critical', critical: true, desired: 'state', title: 'Windows volume encrypted with BitLocker',
+  { id: 'win.bitlocker.os_volume', category: 'encryption', severity: 'critical', critical: true, desired: 'state', authority: { sources: [{ hint: 'bitlockerOs' }] }, title: 'Windows volume encrypted with BitLocker',
     why: 'A lost or stolen device gives away everything on an unencrypted disk.', fix: 'Turn on BitLocker for the Windows volume, and keep its recovery key where the customer can find it.',
     key: 'bitlocker_status', path: 'volumes[OperatingSystem]', method: P, freshnessMs: F,
     judge: (result, at) => {
@@ -380,7 +426,7 @@ const WINDOWS_CONTROLS: readonly Omit<Control, 'platform'>[] = [
       return viaInterpret('bitlocker_status', (f) => f.label.endsWith('(Windows)') || f.id === 'bitlocker')(result, at);
     } },
   // Hardening: boot (interpret.ts)
-  { id: 'win.secureboot.enabled', category: 'hardening', severity: 'medium', critical: false, desired: 'state', title: 'Secure Boot on',
+  { id: 'win.secureboot.enabled', category: 'hardening', severity: 'medium', critical: false, desired: 'state', authority: { sources: [], undetectable: SECURE_BOOT_UNSEEN }, title: 'Secure Boot on',
     why: 'Secure Boot stops a bootkit from loading before Windows.', fix: 'Turn Secure Boot on in the device\'s firmware settings.',
     key: 'secure_boot_tpm', path: 'secureBoot', method: P, freshnessMs: F, judge: viaInterpret('secure_boot_tpm', (f) => f.id === 'secure-boot') },
   { id: 'win.tpm.ready', category: 'hardening', severity: 'low', critical: false, title: 'TPM present and ready',
@@ -394,19 +440,19 @@ const WINDOWS_CONTROLS: readonly Omit<Control, 'platform'>[] = [
     judge: (result, at) => (['localaccounts', 'cim'].includes(String(obj(result).method)) ? viaInterpret('local_admins', (f) => f.id === 'members')(result, at) : judged('unknown', 'The Administrators group could not be read.', { key: 'local_admins', finding: null })) },
 
   // ── security_baseline ──
-  { id: 'win.uac.enabled', category: 'hardening', severity: 'critical', critical: true, desired: 'state', title: 'User Account Control on',
+  { id: 'win.uac.enabled', category: 'hardening', severity: 'critical', critical: true, desired: 'state', authority: { sources: [{ reg: 'uacEnableLua' }], undetectable: SECOPT_UNSEEN }, title: 'User Account Control on',
     why: 'With UAC off, every program an administrator runs has full control of the device.', fix: 'Set "Run all administrators in Admin Approval Mode" to Enabled (EnableLUA = 1), then restart.',
     key: 'security_baseline', path: 'registry.uacEnableLua', method: B, freshnessMs: F,
     judge: regJudge({ id: 'uacEnableLua', defaultValue: 1, pass: (v) => v === 1, says: (v) => (v === 1 ? 'User Account Control is on.' : 'User Account Control is off.') }) },
-  { id: 'win.uac.admin_prompt', category: 'hardening', severity: 'medium', critical: false, desired: 'state', title: 'Administrators are asked before elevating',
+  { id: 'win.uac.admin_prompt', category: 'hardening', severity: 'medium', critical: false, desired: 'state', authority: { sources: [{ reg: 'uacConsentPromptBehaviorAdmin' }], undetectable: SECOPT_UNSEEN }, title: 'Administrators are asked before elevating',
     why: 'When administrators are elevated without a prompt, malware they run is elevated too.', fix: 'Set "Behavior of the elevation prompt for administrators" to prompt for consent (ConsentPromptBehaviorAdmin 1–5, not 0).',
     key: 'security_baseline', path: 'registry.uacConsentPromptBehaviorAdmin', method: B, freshnessMs: F,
     judge: regJudge({ id: 'uacConsentPromptBehaviorAdmin', defaultValue: 5, pass: (v) => v >= 1 && v <= 5, says: (v) => (v === 0 ? 'Administrators are elevated without a prompt.' : `Administrators are prompted (level ${v}).`) }) },
-  { id: 'win.uac.secure_desktop', category: 'hardening', severity: 'low', critical: false, desired: 'state', title: 'Elevation prompts on the secure desktop',
+  { id: 'win.uac.secure_desktop', category: 'hardening', severity: 'low', critical: false, desired: 'state', authority: { sources: [{ reg: 'uacPromptOnSecureDesktop' }], undetectable: SECOPT_UNSEEN }, title: 'Elevation prompts on the secure desktop',
     why: 'On the secure desktop, other programs cannot click the elevation prompt for the user.', fix: 'Set "Switch to the secure desktop when prompting for elevation" to Enabled (PromptOnSecureDesktop = 1).',
     key: 'security_baseline', path: 'registry.uacPromptOnSecureDesktop', method: B, freshnessMs: F,
     judge: regJudge({ id: 'uacPromptOnSecureDesktop', defaultValue: 1, pass: (v) => v === 1, says: (v) => (v === 1 ? 'Prompts use the secure desktop.' : 'Prompts do not use the secure desktop.') }) },
-  { id: 'win.smb1.server_disabled', category: 'network', severity: 'high', critical: false, desired: 'state', title: 'SMB 1.0 server off',
+  { id: 'win.smb1.server_disabled', category: 'network', severity: 'high', critical: false, desired: 'state', authority: { sources: [], undetectable: 'Windows records no policy value for the SMB 1.0 server, so who turned it off or on cannot be read.' }, title: 'SMB 1.0 server off',
     why: 'SMB 1.0 is the protocol WannaCry and NotPetya spread through.', fix: 'Turn off SMB 1.0 (Windows Features → SMB 1.0/CIFS File Sharing Support).',
     key: 'security_baseline', path: 'smb1Server.enabled', method: B, freshnessMs: F,
     judge: (result) => {
@@ -415,15 +461,15 @@ const WINDOWS_CONTROLS: readonly Omit<Control, 'platform'>[] = [
       if (s.read !== true || typeof s.enabled !== 'boolean') return judged('unknown', 'The SMB server configuration could not be read.', { read: s.read === true, enabled: null });
       return judged(s.enabled ? 'fail' : 'pass', s.enabled ? 'The SMB 1.0 server is on.' : 'The SMB 1.0 server is off.', { read: true, enabled: s.enabled });
     } },
-  { id: 'win.smb1.client_disabled', category: 'network', severity: 'medium', critical: false, desired: 'state', title: 'SMB 1.0 client off',
+  { id: 'win.smb1.client_disabled', category: 'network', severity: 'medium', critical: false, desired: 'state', authority: { sources: [], undetectable: 'The SMB 1.0 client is a Windows feature; nothing records who added or removed it.' }, title: 'SMB 1.0 client off',
     why: 'The SMB 1.0 client lets the device be tricked into talking SMB 1.0 to a malicious server.', fix: 'Remove the SMB 1.0/CIFS Client feature.',
     key: 'security_baseline', path: 'registry.smb1ClientStart', method: B, freshnessMs: F,
     judge: regJudge({ id: 'smb1ClientStart', defaultValue: null, nokey: 4, pass: (v) => v === 4, says: (v) => (v === 4 ? 'The SMB 1.0 client is off or not installed.' : `The SMB 1.0 client driver is installed and set to start (start type ${v}).`) }) },
-  { id: 'win.ntlm.lm_compat', category: 'identity', severity: 'high', critical: false, desired: 'state', title: 'Only NTLMv2 is sent',
+  { id: 'win.ntlm.lm_compat', category: 'identity', severity: 'high', critical: false, desired: 'state', authority: { sources: [{ reg: 'lmCompatibilityLevel' }], undetectable: SECOPT_UNSEEN }, title: 'Only NTLMv2 is sent',
     why: 'LM and NTLMv1 responses can be cracked quickly from a captured sign-in.', fix: 'Set "Network security: LAN Manager authentication level" to "Send NTLMv2 response only" or stronger (LmCompatibilityLevel 3 or more).',
     key: 'security_baseline', path: 'registry.lmCompatibilityLevel', method: B, freshnessMs: F,
     judge: regJudge({ id: 'lmCompatibilityLevel', defaultValue: 3, pass: (v) => v >= 3 && v <= 5, says: (v) => (v >= 3 ? `NTLMv2 only (level ${v}).` : `LM or NTLMv1 can be sent (level ${v}).`) }) },
-  { id: 'win.rdp.nla', category: 'network', severity: 'high', critical: false, desired: 'state', title: 'Remote Desktop requires Network Level Authentication',
+  { id: 'win.rdp.nla', category: 'network', severity: 'high', critical: false, desired: 'state', authority: { sources: [{ reg: 'rdpUserAuthentication' }] }, title: 'Remote Desktop requires Network Level Authentication',
     why: 'Without Network Level Authentication, anyone who can reach the port gets a Windows sign-in screen before proving who they are.', fix: 'Turn on "Allow connections only from computers running Remote Desktop with Network Level Authentication".',
     key: 'security_baseline', path: 'registry.rdpUserAuthentication', method: B, freshnessMs: F,
     judge: (result) => {
@@ -435,12 +481,12 @@ const WINDOWS_CONTROLS: readonly Omit<Control, 'platform'>[] = [
       if (denied) return judged('not_applicable', 'Remote Desktop is off.', { rdpDeny: deny.kind === 'value' ? deny.value : 'default' });
       return regJudge({ id: 'rdpUserAuthentication', defaultValue: 1, pass: (v) => v === 1, says: (v) => (v === 1 ? 'Remote Desktop is on and requires Network Level Authentication.' : 'Remote Desktop is on without Network Level Authentication.') })(result);
     } },
-  { id: 'win.lsa.protection', category: 'identity', severity: 'high', critical: false, desired: 'state', title: 'LSA protection (RunAsPPL) on',
+  { id: 'win.lsa.protection', category: 'identity', severity: 'high', critical: false, desired: 'state', authority: { sources: [{ reg: 'lsaRunAsPpl' }], undetectable: 'The Group Policy for LSA protection writes the same value a local change does.' }, title: 'LSA protection (RunAsPPL) on',
     why: 'LSA protection stops tools such as Mimikatz from reading passwords and hashes out of memory.', fix: 'Turn on "Configure LSASS to run as a protected process" (RunAsPPL = 1 or 2), then restart.',
     key: 'security_baseline', path: 'registry.lsaRunAsPpl', method: B, freshnessMs: F,
     // Not set is unknown, not off: Windows 11 22H2 and later can turn it on without this value.
     judge: regJudge({ id: 'lsaRunAsPpl', defaultValue: null, nokey: null, pass: (v) => v === 1 || v === 2, says: (v) => (v === 1 || v === 2 ? `LSA protection is on (${v === 2 ? 'without a UEFI lock' : 'with a UEFI lock'}).` : 'LSA protection is off.') }) },
-  { id: 'win.credential_guard.running', category: 'identity', severity: 'medium', critical: false, desired: 'state', title: 'Credential Guard running',
+  { id: 'win.credential_guard.running', category: 'identity', severity: 'medium', critical: false, desired: 'state', authority: { sources: [{ hint: 'credentialGuard' }] }, title: 'Credential Guard running',
     why: 'Credential Guard keeps sign-in secrets out of reach of malware with administrator rights.', fix: 'Turn on Credential Guard (Virtualization Based Security with Credential Guard) where the device and its edition support it.',
     key: 'security_baseline', path: 'deviceGuard.servicesRunning', method: B, freshnessMs: F,
     judge: (result) => {
@@ -450,7 +496,7 @@ const WINDOWS_CONTROLS: readonly Omit<Control, 'platform'>[] = [
       const running = Array.isArray(g.servicesRunning) ? (g.servicesRunning as number[]) : [];
       return judged(running.includes(1) ? 'pass' : 'fail', running.includes(1) ? 'Credential Guard is running.' : 'Credential Guard is not running.', { read: true, servicesRunning: running });
     } },
-  { id: 'win.vbs.running', category: 'hardening', severity: 'low', critical: false, desired: 'state', title: 'Virtualization-based security running',
+  { id: 'win.vbs.running', category: 'hardening', severity: 'low', critical: false, desired: 'state', authority: { sources: [{ hint: 'vbs' }] }, title: 'Virtualization-based security running',
     why: 'Virtualization-based security isolates Windows\' own secrets and code-integrity checks from the rest of the system.', fix: 'Turn on virtualization-based security where the hardware supports it.',
     key: 'security_baseline', path: 'deviceGuard.vbsStatus', method: B, freshnessMs: F,
     judge: (result) => {
@@ -460,20 +506,20 @@ const WINDOWS_CONTROLS: readonly Omit<Control, 'platform'>[] = [
       const s = g.vbsStatus as number;
       return judged(s === 2 ? 'pass' : 'fail', s === 2 ? 'Virtualization-based security is running.' : s === 1 ? 'Virtualization-based security is turned on but not running.' : 'Virtualization-based security is off.', { read: true, vbsStatus: s });
     } },
-  { id: 'win.powershell.script_block_logging', category: 'logging', severity: 'medium', critical: false, desired: 'state', title: 'PowerShell script block logging',
+  { id: 'win.powershell.script_block_logging', category: 'logging', severity: 'medium', critical: false, desired: 'state', authority: { sources: [{ hint: 'psScriptBlockLogging' }] }, title: 'PowerShell script block logging',
     why: 'Script block logging records the PowerShell that ran, which is how most attacks are traced afterwards.', fix: 'Turn on "Turn on PowerShell Script Block Logging" in Group Policy or an MDM profile.',
     key: 'security_baseline', path: 'registry.psScriptBlockLogging', method: B, freshnessMs: F,
     // A policy-only value: not set means not turned on.
     judge: regJudge({ id: 'psScriptBlockLogging', defaultValue: 0, nokey: 0, pass: (v) => v === 1, says: (v) => (v === 1 ? 'Script block logging is on.' : 'Script block logging is off.') }) },
-  { id: 'win.powershell.module_logging', category: 'logging', severity: 'low', critical: false, desired: 'state', title: 'PowerShell module logging',
+  { id: 'win.powershell.module_logging', category: 'logging', severity: 'low', critical: false, desired: 'state', authority: { sources: [{ hint: 'psModuleLogging' }] }, title: 'PowerShell module logging',
     why: 'Module logging records the commands PowerShell modules ran.', fix: 'Turn on "Turn on Module Logging" in Group Policy or an MDM profile.',
     key: 'security_baseline', path: 'registry.psModuleLogging', method: B, freshnessMs: F,
     judge: regJudge({ id: 'psModuleLogging', defaultValue: 0, nokey: 0, pass: (v) => v === 1, says: (v) => (v === 1 ? 'Module logging is on.' : 'Module logging is off.') }) },
-  { id: 'win.autorun.disabled', category: 'hardening', severity: 'medium', critical: false, desired: 'state', title: 'AutoRun off for every drive',
+  { id: 'win.autorun.disabled', category: 'hardening', severity: 'medium', critical: false, desired: 'state', authority: { sources: [{ reg: 'noDriveTypeAutoRun' }], undetectable: 'Group Policy writes AutoRun\'s value in the same place a local change does.' }, title: 'AutoRun off for every drive',
     why: 'AutoRun starts programs from a USB stick or disc as soon as it is connected.', fix: 'Set "Turn off AutoPlay" to All drives (NoDriveTypeAutoRun = 255).',
     key: 'security_baseline', path: 'registry.noDriveTypeAutoRun', method: B, freshnessMs: F,
     judge: regJudge({ id: 'noDriveTypeAutoRun', defaultValue: 0x91, nokey: 'absent', pass: (v) => v === 0xff, says: (v) => (v === 0xff ? 'AutoRun is off for every drive.' : `AutoRun is still on for some drives (NoDriveTypeAutoRun ${v}).`) }) },
-  { id: 'win.guest.disabled', category: 'identity', severity: 'high', critical: false, desired: 'state', title: 'Guest account off',
+  { id: 'win.guest.disabled', category: 'identity', severity: 'high', critical: false, desired: 'state', authority: { sources: [], undetectable: 'Group Policy sets the Guest account through a security template, which leaves no value Windows reports.' }, title: 'Guest account off',
     why: 'An enabled Guest account lets anyone sign in without a password of their own.', fix: 'Disable the Guest account.',
     key: 'security_baseline', path: 'guest.enabled', method: B, freshnessMs: F,
     judge: (result) => {
@@ -483,15 +529,15 @@ const WINDOWS_CONTROLS: readonly Omit<Control, 'platform'>[] = [
       if (g.found !== true || typeof g.enabled !== 'boolean') return judged('unknown', 'No Guest account was found.', { read: true, found: g.found === true });
       return judged(g.enabled ? 'fail' : 'pass', g.enabled ? 'The Guest account is enabled.' : 'The Guest account is disabled.', { read: true, found: true, enabled: g.enabled });
     } },
-  { id: 'win.anonymous.sam', category: 'identity', severity: 'medium', critical: false, desired: 'state', title: 'No anonymous listing of accounts',
+  { id: 'win.anonymous.sam', category: 'identity', severity: 'medium', critical: false, desired: 'state', authority: { sources: [{ reg: 'restrictAnonymousSam' }], undetectable: SECOPT_UNSEEN }, title: 'No anonymous listing of accounts',
     why: 'Anonymous enumeration hands an attacker the device\'s account names.', fix: 'Enable "Network access: Do not allow anonymous enumeration of SAM accounts" (RestrictAnonymousSAM = 1).',
     key: 'security_baseline', path: 'registry.restrictAnonymousSam', method: B, freshnessMs: F,
     judge: regJudge({ id: 'restrictAnonymousSam', defaultValue: 1, pass: (v) => v === 1, says: (v) => (v === 1 ? 'Anonymous listing of accounts is refused.' : 'Anonymous listing of accounts is allowed.') }) },
-  { id: 'win.anonymous.shares', category: 'identity', severity: 'low', critical: false, desired: 'state', title: 'No anonymous listing of accounts and shares',
+  { id: 'win.anonymous.shares', category: 'identity', severity: 'low', critical: false, desired: 'state', authority: { sources: [{ reg: 'restrictAnonymous' }], undetectable: SECOPT_UNSEEN }, title: 'No anonymous listing of accounts and shares',
     why: 'Anonymous enumeration of shares tells an attacker where the data is.', fix: 'Enable "Network access: Do not allow anonymous enumeration of SAM accounts and shares" (RestrictAnonymous = 1).',
     key: 'security_baseline', path: 'registry.restrictAnonymous', method: B, freshnessMs: F,
     judge: regJudge({ id: 'restrictAnonymous', defaultValue: 0, pass: (v) => v >= 1, says: (v) => (v >= 1 ? 'Anonymous listing of shares is refused.' : 'Anonymous listing of shares is allowed.') }) },
-  { id: 'win.defender.asr', category: 'endpoint_protection', severity: 'medium', critical: false, desired: 'state', title: 'Attack surface reduction rules in block mode',
+  { id: 'win.defender.asr', category: 'endpoint_protection', severity: 'medium', critical: false, desired: 'state', authority: { sources: [{ defender: 'asr' }] }, title: 'Attack surface reduction rules in block mode',
     why: 'Attack surface reduction rules stop common malware behaviour, such as Office starting scripts.', fix: 'Turn on attack surface reduction rules in block mode, through Intune, Group Policy or Defender for Endpoint.',
     key: 'security_baseline', path: 'defender.asrRules', method: B, freshnessMs: F,
     judge: (result) => {
@@ -506,19 +552,19 @@ const WINDOWS_CONTROLS: readonly Omit<Control, 'platform'>[] = [
       const audit = rules.filter((r) => r.action === 2).length;
       return judged(blocking > 0 ? 'pass' : 'fail', blocking > 0 ? `${blocking} rule${blocking === 1 ? '' : 's'} in block or warn mode${audit ? `, ${audit} in audit` : ''}.` : rules.length ? `No rule in block mode (${audit} in audit).` : 'No attack surface reduction rule is set.', { read: true, blocking, audit, total: rules.length }, by);
     } },
-  { id: 'win.defender.pua', category: 'endpoint_protection', severity: 'low', critical: false, desired: 'state', title: 'Potentially unwanted apps blocked',
+  { id: 'win.defender.pua', category: 'endpoint_protection', severity: 'low', critical: false, desired: 'state', authority: { sources: [{ defender: 'pua' }] }, title: 'Potentially unwanted apps blocked',
     why: 'Bundled adware and unwanted installers are a common first step.', fix: 'Turn on potentially unwanted app blocking (PUAProtection = 1).',
     key: 'security_baseline', path: 'defender.puaProtection', method: B, freshnessMs: F,
     judge: defenderPref('puaProtection', 'pua', (v) => v === 1, (v) => `PUA protection is ${MODE[v] ?? `set to ${v}`}.`) },
-  { id: 'win.defender.cloud', category: 'endpoint_protection', severity: 'medium', critical: false, desired: 'state', title: 'Cloud-delivered protection',
+  { id: 'win.defender.cloud', category: 'endpoint_protection', severity: 'medium', critical: false, desired: 'state', authority: { sources: [{ defender: 'cloud' }] }, title: 'Cloud-delivered protection',
     why: 'Cloud protection catches new malware within minutes instead of at the next signature update.', fix: 'Turn on cloud-delivered protection (MAPS reporting basic or advanced).',
     key: 'security_baseline', path: 'defender.mapsReporting', method: B, freshnessMs: F,
     judge: defenderPref('mapsReporting', 'cloud', (v) => v >= 1, (v) => (v >= 1 ? `Cloud-delivered protection is on (${v === 2 ? 'advanced' : 'basic'}).` : 'Cloud-delivered protection is off.')) },
-  { id: 'win.defender.network_protection', category: 'network', severity: 'low', critical: false, desired: 'state', title: 'Defender network protection',
+  { id: 'win.defender.network_protection', category: 'network', severity: 'low', critical: false, desired: 'state', authority: { sources: [{ defender: 'networkProtection' }] }, title: 'Defender network protection',
     why: 'Network protection blocks connections to known malicious sites from any program.', fix: 'Turn on network protection in block mode (EnableNetworkProtection = 1).',
     key: 'security_baseline', path: 'defender.networkProtection', method: B, freshnessMs: F,
     judge: defenderPref('networkProtection', 'networkProtection', (v) => v === 1, (v) => `Network protection is ${MODE[v] ?? `set to ${v}`}.`) },
-  { id: 'win.defender.controlled_folders', category: 'endpoint_protection', severity: 'low', critical: false, desired: 'state', title: 'Controlled Folder Access',
+  { id: 'win.defender.controlled_folders', category: 'endpoint_protection', severity: 'low', critical: false, desired: 'state', authority: { sources: [{ defender: 'controlledFolderAccess' }] }, title: 'Controlled Folder Access',
     why: 'Controlled Folder Access stops unknown programs from changing documents, which is what ransomware does.', fix: 'Turn on Controlled Folder Access in block mode, and allow the programs the customer needs.',
     key: 'security_baseline', path: 'defender.controlledFolderAccess', method: B, freshnessMs: F,
     judge: defenderPref('controlledFolderAccess', 'controlledFolderAccess', (v) => v === 1, (v) => `Controlled Folder Access is ${MODE[v] ?? `set to ${v}`}.`) },
@@ -562,6 +608,58 @@ export function effectiveStatus(control: Pick<Control, 'freshnessMs'>, status: s
   if (!(CONTROL_STATUSES as readonly string[]).includes(status)) return 'unknown';
   if (status === 'not_applicable') return isStale(control, checkedAt, now) ? 'unknown' : 'not_applicable';
   return isStale(control, checkedAt, now) ? 'unknown' : (status as ControlStatus);
+}
+
+// ── Authority (0.128, sec.policy-authority, §121) ───────────────────────────
+
+/** Defender's tamper protection source (catalog.ts TAMPER_SOURCES) as an authority. Anything not here is unknown. */
+const TAMPER_AUTHORITY: ReadonlyMap<string, Authority> = new Map([['UI', 'none'], ['Signatures', 'none'], ['Intune', 'mdm'], ['ATP', 'defender_portal'], ['ConfigMgr', 'configmgr']]);
+/** When more than one authority is present, the one named. */
+const AUTHORITY_PRIORITY: readonly Authority[] = ['mdm', 'group_policy', 'configmgr', 'defender_portal'];
+
+/**
+ * Who manages a setting, from a security_baseline result (sanitised). Only
+ * presence decides: a value present names its authority; every source read
+ * and absent is none; anything unread, a result too large to keep, an agent
+ * before 0.128 (no authority section), or a setting another authority can
+ * manage invisibly (`undetectable`) is unknown. Never none by default.
+ */
+export function detectAuthority(d: AuthorityDetection, result: unknown): Authority {
+  const r = obj(result);
+  if (r.tooLarge === true) return 'unknown';
+  const found = new Set<Authority>();
+  let unread = false;
+  const look = (who: Authority, st: unknown) => { if (st === 'set') found.add(who); else if (st !== 'absent' && st !== 'nokey') unread = true; };
+  for (const s of d.sources) {
+    if ('reg' in s) {
+      const x = obj(obj(r.registry)[s.reg]);
+      if (!('policyState' in x) && !('mdmState' in x)) unread = true;
+      if ('policyState' in x) look('group_policy', x.policyState);
+      if ('mdmState' in x) look('mdm', x.mdmState);
+    } else if ('defender' in s) {
+      const dd = obj(r.defender), h = obj(obj(dd.hints)[s.defender]);
+      if (dd.read !== true || !('policyState' in h)) unread = true;
+      else { look('group_policy', h.policyState); look('mdm', h.mdmState); }
+    } else if ('hint' in s) {
+      const a = obj(r.authority), h = obj(obj(a.hints)[s.hint]);
+      if (a.read !== true || !('policyState' in h)) unread = true;
+      else { look('group_policy', h.policyState); look('mdm', h.mdmState); }
+    } else {
+      const a = obj(r.authority);
+      const t = a.read === true && typeof a.tamperSource === 'string' ? TAMPER_AUTHORITY.get(a.tamperSource) : undefined;
+      if (t === undefined) unread = true;
+      else if (t !== 'none') found.add(t);
+    }
+  }
+  for (const p of AUTHORITY_PRIORITY) if (found.has(p)) return p;
+  if (unread || d.undetectable || d.sources.length === 0) return 'unknown';
+  return 'none';
+}
+
+/** A stored authority as it reads now: anything not on the list, or older than the control's freshness limit, is unknown. */
+export function effectiveAuthority(control: Pick<Control, 'freshnessMs'>, stored: string | null | undefined, checkedAt: Date | string | number | null, now: number): Authority {
+  if (!stored || !(AUTHORITIES as readonly string[]).includes(stored)) return 'unknown';
+  return isStale(control, checkedAt, now) ? 'unknown' : (stored as Authority);
 }
 
 /** Decided ÷ applicable, over effective statuses. Unknown is applicable and undecided; not applicable is neither. */

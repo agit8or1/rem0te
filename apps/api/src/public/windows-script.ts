@@ -2235,6 +2235,16 @@ function Get-Rem0tePalCount(\$v) {
     if (\$a.Count -eq 1 -and ([string]\$a[0]) -like 'N/A*') { return \$null }
     return [int]\$a.Count
 }
+# 0.128 (§121): whether a value exists, for who-manages-it. Presence only:
+# the value's content is never read, so nothing it holds leaves the device.
+function Get-Rem0tePalPresent([string]\$path, [string]\$name) {
+    if (-not (Test-Path -LiteralPath \$path)) { return 'nokey' }
+    \$p = \$null
+    try { \$p = Get-ItemProperty -LiteralPath \$path -ErrorAction Stop }
+    catch { return 'unreadable' }
+    if (\$null -eq \$p.PSObject.Properties[\$name]) { return 'absent' }
+    return 'set'
+}
 function Get-Rem0tePalBaseline {
     \$mdmRoot = 'HKLM:\\SOFTWARE\\Microsoft\\PolicyManager\\current\\device'
     # id, path, value, Group Policy path, Group Policy value, MDM area, MDM value
@@ -2341,7 +2351,29 @@ function Get-Rem0tePalBaseline {
         \$ls = @{ read = \$true; count = [int]\$seen.Count; ports = \$rows; error = \$null }
     }
     catch { \$ls['error'] = Get-Rem0teDiagErrText \$_ }
-    return @{ registry = \$reg; smb1Server = \$smb; deviceGuard = \$dg; guest = \$guest; defender = \$def; listeners = \$ls }
+    # 0.128 (§121): who else manages a setting. Presence of the Group Policy
+    # and MDM values only (id, Group Policy path, value, MDM path, value), and
+    # where Defender says its tamper protection was set, as a short word.
+    \$au = @{}
+    foreach (\$a in @(
+    ,@('defenderRealtime', 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows Defender\\Real-Time Protection', 'DisableRealtimeMonitoring', 'HKLM:\\SOFTWARE\\Microsoft\\PolicyManager\\current\\device\\Defender', 'AllowRealtimeMonitoring')
+    ,@('firewallDomain', 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\WindowsFirewall\\DomainProfile', 'EnableFirewall', 'HKLM:\\SYSTEM\\CurrentControlSet\\Services\\SharedAccess\\Parameters\\FirewallPolicy\\Mdm\\DomainProfile', 'EnableFirewall')
+    ,@('firewallPrivate', 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\WindowsFirewall\\PrivateProfile', 'EnableFirewall', 'HKLM:\\SYSTEM\\CurrentControlSet\\Services\\SharedAccess\\Parameters\\FirewallPolicy\\Mdm\\PrivateProfile', 'EnableFirewall')
+    ,@('firewallPublic', 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\WindowsFirewall\\PublicProfile', 'EnableFirewall', 'HKLM:\\SYSTEM\\CurrentControlSet\\Services\\SharedAccess\\Parameters\\FirewallPolicy\\Mdm\\PublicProfile', 'EnableFirewall')
+    ,@('bitlockerOs', 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\FVE', 'EncryptionMethodWithXtsOs', 'HKLM:\\SOFTWARE\\Microsoft\\PolicyManager\\current\\device\\BitLocker', 'RequireDeviceEncryption')
+    ,@('credentialGuard', 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\DeviceGuard', 'LsaCfgFlags', 'HKLM:\\SOFTWARE\\Microsoft\\PolicyManager\\current\\device\\DeviceGuard', 'LsaCfgFlags')
+    ,@('vbs', 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\DeviceGuard', 'EnableVirtualizationBasedSecurity', 'HKLM:\\SOFTWARE\\Microsoft\\PolicyManager\\current\\device\\DeviceGuard', 'EnableVirtualizationBasedSecurity')
+    ,@('psScriptBlockLogging', 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\PowerShell\\ScriptBlockLogging', 'EnableScriptBlockLogging', 'HKLM:\\SOFTWARE\\Microsoft\\PolicyManager\\current\\device\\WindowsPowerShell', 'TurnOnPowerShellScriptBlockLogging')
+    ,@('psModuleLogging', 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\PowerShell\\ModuleLogging', 'EnableModuleLogging', 'HKLM:\\SOFTWARE\\Microsoft\\PolicyManager\\current\\device\\ADMX_PowerShellExecutionPolicy', 'EnableModuleLogging')
+    )) {
+        \$au[\$a[0]] = @{ policyState = (Get-Rem0tePalPresent \$a[1] \$a[2]); mdmState = (Get-Rem0tePalPresent \$a[3] \$a[4]) }
+    }
+    \$tps = \$null
+    if (Get-Command -Name Get-MpComputerStatus -ErrorAction SilentlyContinue) {
+        try { \$tps = Get-Rem0tePalMatch (Get-MpComputerStatus -ErrorAction Stop).TamperProtectionSource '^[A-Za-z0-9 ]{1,32}\$' 32 }
+        catch {}
+    }
+    return @{ authority = @{ read = \$true; hints = \$au; tamperSource = \$tps }; registry = \$reg; smb1Server = \$smb; deviceGuard = \$dg; guest = \$guest; defender = \$def; listeners = \$ls }
 }
 # ---- Snapshots (0.33): processes, services, network adapters --------------
 # Three more catalog keys, each a full list for the device workspace's

@@ -454,6 +454,15 @@ jobs:
       - name: Security policy tests
         run: node apps/api/scripts/unit-security-policies.mjs
 
+      # Management authority and policy drift (0.128, §121): the collector's
+      # closed, presence-only list and its lines in the script, the sanitiser,
+      # every settable Windows control declaring detection, unknown never
+      # none, a policy's per-control authority (default not stored, so 0.127
+      # digests hold), external_ignore never compliant, conflicts flagged,
+      # drift only on a change, and 0119's lists. pwsh runs it when present.
+      - name: Security authority tests
+        run: node apps/api/scripts/unit-security-authority.mjs
+
       # Vulnerability exposure (0.125, §118): exposed only from a fresh scan
       # of a current agent, Unknown never counted as none reported, a stale
       # scan's CVEs only unconfirmed, the ranking (KEV, EPSS, CVSS, then

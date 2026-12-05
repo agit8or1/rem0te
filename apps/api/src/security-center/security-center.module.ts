@@ -12,6 +12,7 @@ import { SecurityVulnerabilitiesService } from './security-vulnerabilities.servi
 import { VulnFeedService } from './feeds/vuln-feed.service';
 import { SecurityPoliciesController } from './security-policies.controller';
 import { SecurityPoliciesService } from './security-policies.service';
+import { SecurityPolicyDriftService } from './security-policy-drift.service';
 
 /**
  * The Endpoint Security & Compliance Center (0.120 onwards; design:
@@ -28,13 +29,16 @@ import { SecurityPoliciesService } from './security-policies.service';
  * feeds, off until a Platform Admin switches one on (feeds/). 0.127
  * (sec.policy-engine): security policies in audit mode (policies.ts,
  * security-policies.*): revisions, assignment, conflicts and compliance.
+ * 0.128 (sec.policy-authority, sec.policy-drift): who manages each setting
+ * (controls.ts detectAuthority), per-control authority in a policy, and
+ * drift history (security-policy-drift.service.ts, from the score sweep).
  */
 @Module({
   controllers: [
     SecurityFindingsController, SecurityScoresController, SecurityComplianceController, SecurityExceptionsController,
     SecurityVulnerabilitiesController, DeviceVulnerabilitiesController, VulnFeedSettingsController, SecurityPoliciesController,
   ],
-  providers: [SecurityFindingsService, SecurityScoresService, SecurityComplianceService, SecurityExceptionsService, SecurityVulnerabilitiesService, VulnFeedService, SecurityPoliciesService],
+  providers: [SecurityFindingsService, SecurityScoresService, SecurityComplianceService, SecurityExceptionsService, SecurityVulnerabilitiesService, VulnFeedService, SecurityPoliciesService, SecurityPolicyDriftService],
   exports: [SecurityFindingsService],
 })
 export class SecurityCenterModule {}

@@ -4,12 +4,17 @@ import { PrismaService } from '../prisma/prisma.service';
 import { AccessControlService, type ActorContext } from '../rbac/access-control.service';
 import { isWindows } from '../diagnostics-catalog/snapshot-schedule';
 import {
-  ASSESSED_KEYS, CONTROLS, CONTROLS_VERSION, INVENTORY_KEY, controlsForKey, controlsForPlatform, coverageOf, effectiveStatus, fingerprintOf, isStale,
-  type Control, type ControlStatus,
+  ASSESSED_KEYS, CONTROLS, CONTROLS_VERSION, INVENTORY_KEY, controlsForKey, controlsForPlatform, coverageOf, detectAuthority, effectiveAuthority, effectiveStatus,
+  fingerprintOf, isStale, type Authority, type Control, type ControlStatus,
 } from './controls';
 import { assessedPlatform, parsePosixFacts } from './posix-facts';
 import { notExceptableWhy } from './exceptions';
 import { SecurityExceptionsService } from './security-exceptions.service';
+
+/** 0.128: the security_baseline result that says who manages each setting, and when it was read. */
+interface AuthorityEvidence { result: unknown; at: Date }
+/** The collector key whose result carries the authority readings (catalog.ts AUTHORITY_HINTS and the rest). */
+const AUTHORITY_KEY = 'security_baseline';
 
 /** The facts of a completed security run that assessment needs. */
 export interface CompletedRun {
@@ -39,6 +44,14 @@ export interface CompletedRun {
  * EndpointInventoryService.completeCommand, and writes through the same
  * `store` as `assess`.
  *
+ * 0.128 (sec.policy-authority, §121): each finding also records who manages
+ * its setting on the device (`authority`, controls.ts detectAuthority), read
+ * from the newest security_baseline result: with the judgement when the run
+ * is that result or another key's finding is written, and, when a baseline
+ * arrives, on the other keys' findings whose reading is older (one
+ * conditional update each). Authority is not part of the judgement or its
+ * fingerprint, so nothing about a finding's status or exceptions moves.
+ *
  * Reads (`forDevice`) go through the same scope and visibility rule as the
  * diagnostics reads (computers:view, assertEndpointInScope and
  * endpointVisibilityWhere), and compute staleness on read: a finding past
@@ -61,7 +74,11 @@ export class SecurityFindingsService {
       const ep = await this.prisma.endpoint.findUnique({ where: { id: run.endpointId }, select: { tenantId: true, customerId: true, platform: true } });
       // A pooled computer has no business to keep findings for (§70), and only Windows is assessed here.
       if (!ep?.tenantId || !ep.customerId || !isWindows(ep.platform)) return { written: 0, events: 0 };
-      return await this.store(run, controlsForKey(run.key), { tenantId: ep.tenantId, customerId: ep.customerId });
+      const controls = controlsForKey(run.key);
+      const auth = run.key === AUTHORITY_KEY ? { result: run.result, at: run.completedAt } : controls.some((c) => c.authority) ? await this.latestBaseline(run.endpointId) : null;
+      const r = await this.store(run, controls, { tenantId: ep.tenantId, customerId: ep.customerId }, auth);
+      if (run.key === AUTHORITY_KEY) await this.refreshAuthority(run.endpointId, { result: run.result, at: run.completedAt });
+      return r;
     } catch (e) {
       // A finding that could not be stored is a missing finding (unknown), never a passing one.
       this.logger.warn(`Security assessment of run ${run.id} failed: ${String(e)}`);
@@ -86,15 +103,46 @@ export class SecurityFindingsService {
       const facts = parsePosixFacts(platform, raw);
       if (!facts) return { written: 0, events: 0 };
       const run: CompletedRun = { id: commandId, endpointId, key: INVENTORY_KEY, result: facts, completedAt, requestedById: null };
-      return await this.store(run, controlsForPlatform(platform), { tenantId: ep.tenantId, customerId: ep.customerId });
+      return await this.store(run, controlsForPlatform(platform), { tenantId: ep.tenantId, customerId: ep.customerId }, null);
     } catch (e) {
       this.logger.warn(`Security assessment of inventory ${commandId} failed: ${String(e)}`);
       return { written: 0, events: 0 };
     }
   }
 
+  /** 0.128: the newest completed security_baseline result of a computer, for the authority of the other keys' findings. */
+  private async latestBaseline(endpointId: string): Promise<AuthorityEvidence | null> {
+    const r = await this.prisma.diagnosticRun.findFirst({
+      where: { endpointId, key: AUTHORITY_KEY, status: 'COMPLETED', completedAt: { not: null } },
+      orderBy: { completedAt: 'desc' }, select: { result: true, completedAt: true },
+    });
+    return r?.completedAt ? { result: r.result, at: r.completedAt } : null;
+  }
+
+  /**
+   * 0.128: who manages one control's setting, and when that was read. A
+   * control that declares how (`authority`) is read from the baseline
+   * result, or left as it is when there is none; any other control records
+   * what its own judge said (managedBy), or unknown — never none.
+   */
+  private authorityFor(c: Control, managedBy: Authority | null, completedAt: Date, auth: AuthorityEvidence | null): { authority: Authority; authorityCheckedAt: Date } | null {
+    if (!c.authority) return { authority: managedBy ?? 'unknown', authorityCheckedAt: completedAt };
+    return auth ? { authority: detectAuthority(c.authority, auth.result), authorityCheckedAt: auth.at } : null;
+  }
+
+  /** 0.128: a new baseline's authority on the other keys' findings of the computer, each only over an older reading. */
+  private async refreshAuthority(endpointId: string, auth: AuthorityEvidence): Promise<void> {
+    for (const c of CONTROLS) {
+      if (!c.authority || c.platform !== 'windows' || c.key === AUTHORITY_KEY) continue;
+      await this.prisma.endpointSecurityFinding.updateMany({
+        where: { endpointId, controlId: c.id, OR: [{ authorityCheckedAt: null }, { authorityCheckedAt: { lt: auth.at } }] },
+        data: { authority: detectAuthority(c.authority, auth.result), authorityCheckedAt: auth.at },
+      });
+    }
+  }
+
   /** The one write path: each control's judgement of `run`, conditional on the evidence being newer than what is stored. */
-  private async store(run: CompletedRun, controls: Control[], ep: { tenantId: string; customerId: string }): Promise<{ written: number; events: number }> {
+  private async store(run: CompletedRun, controls: Control[], ep: { tenantId: string; customerId: string }, auth: AuthorityEvidence | null): Promise<{ written: number; events: number }> {
     const evidenceAt = run.completedAt.toISOString();
     let written = 0, events = 0;
     for (const c of controls) {
@@ -105,12 +153,15 @@ export class SecurityFindingsService {
         category: c.category, severity: c.severity, status: j.status, evidence, basis: j.basis as Prisma.InputJsonValue,
         fingerprint, method: c.method, runId: run.id, managedBy: j.managedBy, checkedAt: run.completedAt, assessedAt: new Date(),
       };
+      const who = this.authorityFor(c, j.managedBy, run.completedAt, auth);
       const r = await this.prisma.$transaction(async (tx) => {
-        const prev = await tx.endpointSecurityFinding.findUnique({ where: { endpointId_controlId: { endpointId: run.endpointId, controlId: c.id } }, select: { status: true, checkedAt: true } });
+        const prev = await tx.endpointSecurityFinding.findUnique({ where: { endpointId_controlId: { endpointId: run.endpointId, controlId: c.id } }, select: { status: true, checkedAt: true, authorityCheckedAt: true } });
         if (prev && prev.checkedAt >= run.completedAt) return { wrote: false, event: false };
+        // The authority goes with the judgement only over an older reading of it.
+        const authority = who && (!prev?.authorityCheckedAt || prev.authorityCheckedAt <= who.authorityCheckedAt) ? who : {};
         if (!prev) {
           try {
-            await tx.endpointSecurityFinding.create({ data: { ...data, endpointId: run.endpointId, tenantId: ep.tenantId, customerId: ep.customerId, controlId: c.id, statusSince: run.completedAt } });
+            await tx.endpointSecurityFinding.create({ data: { ...data, ...authority, endpointId: run.endpointId, tenantId: ep.tenantId, customerId: ep.customerId, controlId: c.id, statusSince: run.completedAt } });
           } catch (e) {
             // Another result for this computer created it first; the next one will update it.
             if ((e as { code?: string })?.code === 'P2002') return { wrote: false, event: false };
@@ -120,7 +171,7 @@ export class SecurityFindingsService {
           // Conditional: only over an older reading, as read above.
           const n = await tx.endpointSecurityFinding.updateMany({
             where: { endpointId: run.endpointId, controlId: c.id, checkedAt: prev.checkedAt },
-            data: { ...data, tenantId: ep.tenantId, customerId: ep.customerId, ...(prev.status !== j.status ? { statusSince: run.completedAt } : {}) },
+            data: { ...data, ...authority, tenantId: ep.tenantId, customerId: ep.customerId, ...(prev.status !== j.status ? { statusSince: run.completedAt } : {}) },
           });
           if (!n.count) return { wrote: false, event: false };
         }
@@ -179,6 +230,10 @@ export class SecurityFindingsService {
         // An excepted finding keeps its real status; this only names the exception (never its reason).
         exception: row ? held.get(row.id) ?? null : null,
         stored: row ? { id: row.id, status: row.status, evidence: row.evidence, fingerprint: row.fingerprint, managedBy: row.managedBy, checkedAt: row.checkedAt, assessedAt: row.assessedAt, statusSince: row.statusSince, runId: row.runId } : null,
+        // 0.128 (§121): who manages the setting on the device; a stale or missing reading is unknown, never none.
+        authority: row ? effectiveAuthority(c, row.authority, row.authorityCheckedAt, now) : 'unknown',
+        authorityCheckedAt: row?.authorityCheckedAt ?? null,
+        authorityUndetectable: c.authority?.undetectable ?? null,
         stale,
         reason: !row ? 'not_checked' : stale ? 'stale' : null,
       };

@@ -40,7 +40,7 @@
  *     failure is not compliant, and an excepted one is counted apart.
  */
 import { createHash } from 'node:crypto';
-import { CONTROLS, controlById, effectiveStatus, type Control, type ControlPlatform } from './controls';
+import { CONTROLS, EXTERNAL_AUTHORITIES, controlById, effectiveStatus, type Authority, type Control, type ControlPlatform } from './controls';
 import { WIDE_SCOPE_RANK, appliesWide, comparePrecedence, type WidePolicyScope } from '../group-policy/precedence';
 
 // ── Closed lists ────────────────────────────────────────────────────────────
@@ -60,8 +60,23 @@ export type DeviceType = (typeof DEVICE_TYPES)[number];
 /** What a revision may say about one control. */
 export const SETTING_VALUES = ['required', 'not_required'] as const;
 export type SettingValue = (typeof SETTING_VALUES)[number];
-/** Per control on one device. */
-export const CONTROL_COMPLIANCE = ['compliant', 'not_compliant', 'unknown', 'excepted', 'not_applicable', 'not_required', 'conflict'] as const;
+/**
+ * 0.128 (sec.policy-authority, §121): who a policy says manages a control.
+ *   rem0te           Rem0te is to be the authority. Another authority found
+ *                    managing it is flagged as a conflict, never fought.
+ *   external_audit   (the default) another authority may manage it: the
+ *                    control is judged as usual and shown as managed by it;
+ *                    a failure while it manages it is flagged as a conflict.
+ *   external_ignore  where another authority manages it, the control is left
+ *                    out of compliance and counted apart, never compliant.
+ * A revision stores only a value other than the default, so every 0.127
+ * revision keeps its document and digest byte for byte.
+ */
+export const AUTHORITY_SETTINGS = ['rem0te', 'external_audit', 'external_ignore'] as const;
+export type AuthoritySetting = (typeof AUTHORITY_SETTINGS)[number];
+export const DEFAULT_AUTHORITY: AuthoritySetting = 'external_audit';
+/** Per control on one device. `external_ignored` (0.128): another authority manages it and the policy says to ignore it there. */
+export const CONTROL_COMPLIANCE = ['compliant', 'not_compliant', 'unknown', 'excepted', 'not_applicable', 'not_required', 'conflict', 'external_ignored'] as const;
 export type ControlCompliance = (typeof CONTROL_COMPLIANCE)[number];
 /** Per device (for all its policies, or for one). Worst first. */
 export const DEVICE_COMPLIANCE = ['conflict', 'not_compliant', 'unknown', 'excepted', 'compliant', 'no_requirement'] as const;
@@ -102,11 +117,11 @@ export function cleanReason(v: unknown): string | null {
 
 // ── Revisions ───────────────────────────────────────────────────────────────
 
-export interface PolicySetting { control: string; value: SettingValue }
+export interface PolicySetting { control: string; value: SettingValue; authority?: Exclude<AuthoritySetting, 'external_audit'> }
 export interface RevisionDoc { schema: typeof REVISION_SCHEMA; settings: PolicySetting[] }
 export type RevisionProblem =
   | 'not_an_object' | 'unknown_field' | 'bad_schema' | 'no_settings' | 'too_many_settings' | 'bad_setting'
-  | 'unknown_control' | 'not_a_setting' | 'bad_value' | 'duplicate_control';
+  | 'unknown_control' | 'not_a_setting' | 'bad_value' | 'duplicate_control' | 'bad_authority';
 export type ParsedRevision = { ok: true; doc: RevisionDoc } | { ok: false; problem: RevisionProblem; control?: string };
 
 const ORDER = new Map(CONTROLS.map((c, i) => [c.id, i]));
@@ -134,14 +149,17 @@ export function parseRevision(raw: unknown): ParsedRevision {
   const seen = new Set<string>();
   const out: PolicySetting[] = [];
   for (const s of raw.settings) {
-    if (!plain(s) || Object.keys(s).some((k) => k !== 'control' && k !== 'value') || typeof s.control !== 'string') return { ok: false, problem: 'bad_setting' };
+    if (!plain(s) || Object.keys(s).some((k) => k !== 'control' && k !== 'value' && k !== 'authority') || typeof s.control !== 'string') return { ok: false, problem: 'bad_setting' };
     const c = controlById(s.control);
     if (!c) return { ok: false, problem: 'unknown_control', control: s.control.slice(0, 80) };
     if (!settable(c)) return { ok: false, problem: 'not_a_setting', control: c.id };
     if (!(SETTING_VALUES as readonly unknown[]).includes(s.value)) return { ok: false, problem: 'bad_value', control: c.id };
+    // 0.128: an authority, when given, is one of the three; the default is not stored, so a 0.127 document keeps its digest.
+    if (s.authority !== undefined && !(AUTHORITY_SETTINGS as readonly unknown[]).includes(s.authority)) return { ok: false, problem: 'bad_authority', control: c.id };
     if (seen.has(c.id)) return { ok: false, problem: 'duplicate_control', control: c.id };
     seen.add(c.id);
-    out.push({ control: c.id, value: s.value as SettingValue });
+    const authority = s.authority === undefined || s.authority === DEFAULT_AUTHORITY ? null : (s.authority as Exclude<AuthoritySetting, 'external_audit'>);
+    out.push(authority ? { control: c.id, value: s.value as SettingValue, authority } : { control: c.id, value: s.value as SettingValue });
   }
   out.sort((a, b) => ORDER.get(a.control)! - ORDER.get(b.control)!);
   return { ok: true, doc: { schema: REVISION_SCHEMA, settings: out } };
@@ -154,12 +172,16 @@ export const REVISION_PROBLEM_TEXT: Readonly<Record<RevisionProblem, string>> = 
   bad_schema: `"schema" must be ${REVISION_SCHEMA}.`,
   no_settings: 'A revision needs at least one setting.',
   too_many_settings: 'A revision names each control at most once.',
-  bad_setting: 'Each setting is exactly { "control": "<control id>", "value": "required" | "not_required" }.',
+  bad_setting: 'Each setting is { "control": "<control id>", "value": "required" | "not_required" }, with an optional "authority".',
   unknown_control: 'A setting names a control that is not in the catalog.',
   not_a_setting: 'A setting names a control that reports an observation, not a setting, so a policy cannot require it.',
   bad_value: 'A setting\'s value must be "required" or "not_required".',
   duplicate_control: 'A setting names the same control twice.',
+  bad_authority: 'A setting\'s authority must be "rem0te", "external_audit" or "external_ignore".',
 };
+
+/** A setting's authority, with the default filled in. */
+export const authorityOf = (s: Pick<PolicySetting, 'authority'>): AuthoritySetting => s.authority ?? DEFAULT_AUTHORITY;
 
 function canonical(v: unknown): string {
   if (v === null || typeof v !== 'object') return JSON.stringify(v ?? null);
@@ -232,6 +254,8 @@ export interface Candidate {
   revision: number;
   scopeKind: AssignmentScope;
   value: SettingValue;
+  /** 0.128: who this assignment's policy says manages the control (the default filled in). */
+  authority: AuthoritySetting;
   /** How it fared: it won, it agrees with the winner at the same level, a more specific one beat it, or it disagrees at the same level. */
   outcome: 'won' | 'agrees' | 'more_specific' | 'conflict';
 }
@@ -241,6 +265,8 @@ export interface EffectiveSetting {
   state: 'set' | 'conflict';
   /** The decided value; null in a conflict. */
   value: SettingValue | null;
+  /** 0.128: the decided authority setting; null in a conflict. */
+  authority: AuthoritySetting | null;
   candidates: Candidate[];
   /** Why, in one sentence. */
   reason: string;
@@ -262,6 +288,10 @@ export const SCOPE_WORDS: Readonly<Record<AssignmentScope, string>> = {
   os: 'its operating system', deviceType: 'its device type', endpoint: 'this device',
 };
 const VALUE_WORDS: Readonly<Record<SettingValue, string>> = { required: 'requires', not_required: 'does not require' };
+/** 0.128: an authority setting, in the conflict sentence. */
+export const AUTHORITY_SETTING_WORDS: Readonly<Record<AuthoritySetting, string>> = {
+  rem0te: 'Rem0te is the authority', external_audit: 'audit another authority', external_ignore: 'ignore it where another authority manages it',
+};
 
 /**
  * The effective policy for one computer: which assignments cover it, which
@@ -288,7 +318,7 @@ export function effectivePolicy(device: DeviceFacts, policies: readonly PolicyFa
       if (device.os && c.platform !== device.os) { otherPlatform++; continue; }
       used.set(p.id, p);
       const list = perControl.get(c.id) ?? [];
-      list.push({ assignmentId: a.id, policyId: p.id, policyName: p.name, revision: p.revision, scopeKind: a.scopeKind as AssignmentScope, value: s.value, outcome: 'won' });
+      list.push({ assignmentId: a.id, policyId: p.id, policyName: p.name, revision: p.revision, scopeKind: a.scopeKind as AssignmentScope, value: s.value, authority: authorityOf(s), outcome: 'won' });
       perControl.set(c.id, list);
     }
   }
@@ -300,14 +330,15 @@ export function effectivePolicy(device: DeviceFacts, policies: readonly PolicyFa
     list.sort((x, y) => comparePrecedence({ id: x.assignmentId, scope: SCOPE_AS[x.scopeKind] }, { id: y.assignmentId, scope: SCOPE_AS[y.scopeKind] }));
     const top = WIDE_SCOPE_RANK[SCOPE_AS[list[0].scopeKind]];
     const atTop = list.filter((x) => WIDE_SCOPE_RANK[SCOPE_AS[x.scopeKind]] === top);
-    const values = new Set(atTop.map((x) => x.value));
+    // 0.128: the same value under a different authority is a different thing to say, so it is a conflict too.
+    const values = new Set(atTop.map((x) => `${x.value}|${x.authority}`));
     if (values.size > 1) {
       const candidates = list.map((x): Candidate => ({ ...x, outcome: WIDE_SCOPE_RANK[SCOPE_AS[x.scopeKind]] === top ? 'conflict' : 'more_specific' }));
-      settings.push({ controlId: c.id, state: 'conflict', value: null, candidates, reason: conflictReason(candidates) });
+      settings.push({ controlId: c.id, state: 'conflict', value: null, authority: null, candidates, reason: conflictReason(candidates) });
       continue;
     }
     const candidates = list.map((x, i): Candidate => ({ ...x, outcome: i === 0 ? 'won' : WIDE_SCOPE_RANK[SCOPE_AS[x.scopeKind]] === top ? 'agrees' : 'more_specific' }));
-    settings.push({ controlId: c.id, state: 'set', value: list[0].value, candidates, reason: setReason(candidates) });
+    settings.push({ controlId: c.id, state: 'set', value: list[0].value, authority: list[0].authority, candidates, reason: setReason(candidates) });
   }
   return {
     settings,
@@ -342,7 +373,9 @@ function setReason(cands: Candidate[]): string {
 function conflictReason(cands: Candidate[]): string {
   const top = cands.filter((c) => c.outcome === 'conflict');
   const level = SCOPE_WORDS[top[0].scopeKind];
-  return `Conflict: at the same level (${level}), ${top.map((c) => `${c.policyName} ${VALUE_WORDS[c.value]} it`).join(' but ')}. It is not judged until one of these assignments changes.`;
+  const sameValue = new Set(top.map((c) => c.value)).size === 1;
+  const says = (c: Candidate) => (sameValue ? `${c.policyName} says ${AUTHORITY_SETTING_WORDS[c.authority]}` : `${c.policyName} ${VALUE_WORDS[c.value]} it`);
+  return `Conflict: at the same level (${level}), ${top.map(says).join(' but ')}. It is not judged until one of these assignments changes.`;
 }
 
 // ── Compliance ──────────────────────────────────────────────────────────────
@@ -353,6 +386,8 @@ export interface FindingFacts {
   checkedAt: number | null;
   /** An exception holds on it now (security-exceptions.service.ts holdingFor). */
   excepted: boolean;
+  /** 0.128: who manages its setting on the device, as it reads now (controls.ts effectiveAuthority); absent is unknown. */
+  authority?: Authority;
 }
 
 /**
@@ -402,4 +437,67 @@ export function tally(states: readonly DeviceCompliance[]): Record<DeviceComplia
   const out = Object.fromEntries(DEVICE_COMPLIANCE.map((s) => [s, 0])) as Record<DeviceCompliance, number>;
   for (const s of states) out[s]++;
   return out;
+}
+
+// ── Authority (0.128, sec.policy-authority, §121) ───────────────────────────
+
+/**
+ * A conflict with another authority, flagged and never fought (nothing is
+ * sent to a device, now or under a later enforce mode, to win it):
+ *   authority  the policy names Rem0te the authority, and another manages it;
+ *   value      another authority manages it, and the device does not have
+ *              what the policy requires.
+ */
+export type AuthorityConflict = 'authority' | 'value';
+export interface AuthorityJudgement {
+  compliance: ControlCompliance;
+  /** Who manages it on the device now (a stale or missing reading is unknown). */
+  authority: Authority;
+  /** Another authority manages it. */
+  external: boolean;
+  conflict: AuthorityConflict | null;
+}
+
+/**
+ * One control's compliance with the policy's authority setting applied on
+ * top of controlCompliance's answer (which it never changes for a control
+ * no other authority manages). Only a required, decided setting is
+ * affected:
+ *   - external_ignore: where another authority manages it, the control is
+ *     `external_ignored`: left out, counted apart, never compliant. Where it
+ *     cannot be told whether one does (unknown), a pass or a failure is
+ *     unknown, because it might have been left out;
+ *   - rem0te: judged as usual, and another authority is a conflict;
+ *   - external_audit (the default): judged as usual, and a failure while
+ *     another authority manages it is a conflict.
+ */
+export function authorityCompliance(base: ControlCompliance, setting: Pick<EffectiveSetting, 'state' | 'value' | 'authority'>, found: Authority | null): AuthorityJudgement {
+  const authority: Authority = found ?? 'unknown';
+  const external = EXTERNAL_AUTHORITIES.includes(authority);
+  if (setting.state === 'conflict' || setting.value !== 'required' || base === 'conflict' || base === 'not_required') return { compliance: base, authority, external, conflict: null };
+  const want = setting.authority ?? DEFAULT_AUTHORITY;
+  if (want === 'external_ignore') {
+    if (external) return { compliance: 'external_ignored', authority, external, conflict: null };
+    if (authority === 'unknown' && (base === 'compliant' || base === 'not_compliant')) return { compliance: 'unknown', authority, external, conflict: null };
+    return { compliance: base, authority, external, conflict: null };
+  }
+  if (want === 'rem0te') return { compliance: base, authority, external, conflict: external ? 'authority' : null };
+  return { compliance: base, authority, external, conflict: external && base === 'not_compliant' ? 'value' : null };
+}
+
+// ── Drift (0.128, sec.policy-drift, §121) ───────────────────────────────────
+
+/** What a drift row records per device and policy: the device states, and `not_covered` once a policy stops reaching it (0119 CHECKs the same list, in order). */
+export const DRIFT_STATES = ['conflict', 'not_compliant', 'unknown', 'excepted', 'compliant', 'no_requirement', 'not_covered'] as const satisfies readonly (DeviceCompliance | 'not_covered')[];
+export type DriftState = (typeof DRIFT_STATES)[number];
+
+/**
+ * Whether a new drift row is written: only when the state changed. A policy
+ * that never reached a device starts no history by not reaching it. History
+ * only: nothing raises an alert, sends a notification or calls a webhook on
+ * a change (sec.policy-drift-alerts is planned).
+ */
+export function driftChange(prev: DriftState | null, next: DriftState): boolean {
+  if (prev === next) return false;
+  return !(prev === null && next === 'not_covered');
 }

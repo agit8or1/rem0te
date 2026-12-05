@@ -14,6 +14,13 @@
  * Creating, revising and assigning may ask to confirm it is you
  * (security.policy); removing an assignment asks here with useConfirm and
  * never asks to confirm it is you.
+ *
+ * 0.128 (sec.policy-authority, sec.policy-drift, §121): each control in a
+ * policy says what to do when another authority (Group Policy, MDM,
+ * Configuration Manager, the Defender portal) manages it: audit it (the
+ * default), name Rem0te the authority (another one is a conflict, flagged and
+ * never fought), or leave it out where another authority manages it (counted
+ * apart, never compliant). The Devices view shows each device's last change.
  */
 import * as React from 'react';
 import Link from 'next/link';
@@ -35,9 +42,9 @@ import { cn } from '@/lib/utils';
 import type { Child } from '@/lib/security-compliance';
 import { shortDate } from '@/lib/security-exceptions';
 import {
-  DEVICE_STATE_TEXT, DEVICE_STATE_TONE, DEVICE_TYPE_TEXT, NAME_MAX, PLATFORM_TEXT, REASON_MAX, SCOPE_TEXT, VALUE_TEXT,
-  choicesFromDoc, docFromChoices, importedDoc, nameOk, reasonOk, tallyText,
-  type AssignmentScope, type CatalogControl, type Choice, type ComplianceView, type PolicyCatalog, type PolicyDetail, type PolicyList, type RevisionDoc,
+  AUTHORITY_SETTINGS, AUTHORITY_SETTING_TEXT, DEFAULT_AUTHORITY, DEVICE_STATE_TEXT, DEVICE_STATE_TONE, DEVICE_TYPE_TEXT, NAME_MAX, PLATFORM_TEXT, REASON_MAX, SCOPE_TEXT, VALUE_TEXT,
+  authoritiesFromDoc, changeText, choicesFromDoc, docFromChoices, importedDoc, nameOk, reasonOk, tallyText,
+  type AssignmentScope, type AuthoritySetting, type CatalogControl, type Choice, type ComplianceView, type PolicyCatalog, type PolicyDetail, type PolicyList, type RevisionDoc,
 } from '@/lib/security-policies';
 
 const selectClass = 'h-9 rounded-md border border-input bg-background px-2 text-sm';
@@ -57,8 +64,15 @@ function download(name: string, data: unknown) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-/** The checklist of settable controls, by platform. Every row is a labelled select. */
-function Checklist({ controls, choices, onChange }: { controls: CatalogControl[]; choices: Record<string, Choice>; onChange: (id: string, v: Choice) => void }) {
+/**
+ * The checklist of settable controls, by platform. Every row is a labelled
+ * select; a control in the policy also gets a labelled select for what to do
+ * when another authority manages it (0.128).
+ */
+function Checklist({ controls, choices, onChange, authorities, onAuthority }: {
+  controls: CatalogControl[]; choices: Record<string, Choice>; onChange: (id: string, v: Choice) => void;
+  authorities: Record<string, AuthoritySetting>; onAuthority: (id: string, v: AuthoritySetting) => void;
+}) {
   const platforms = ['windows', 'macos', 'linux'] as const;
   return (
     <div className="space-y-4" data-testid="security-policy-checklist">
@@ -75,12 +89,23 @@ function Checklist({ controls, choices, onChange }: { controls: CatalogControl[]
                   <span className="min-w-[200px] flex-1 text-sm">
                     <label htmlFor={`sp-${c.id}`}>{c.title}</label>
                     <span className="block text-xs text-muted-foreground">{c.category}, {c.severity}{c.critical ? ', critical' : ''}</span>
+                    {choices[c.id] && c.authorityDetected === false && (
+                      <span className="block text-xs text-muted-foreground">Another authority cannot be detected for this control{c.authorityUndetectable ? `: ${c.authorityUndetectable}` : '.'}</span>
+                    )}
                   </span>
-                  <select id={`sp-${c.id}`} className={cn(selectClass, 'w-[170px]')} value={choices[c.id] ?? ''} onChange={(e) => onChange(c.id, e.target.value as Choice)} data-control={c.id}>
-                    <option value="">Not in this policy</option>
-                    <option value="required">{VALUE_TEXT.required}</option>
-                    <option value="not_required">{VALUE_TEXT.not_required}</option>
-                  </select>
+                  <span className="flex flex-wrap items-center gap-2">
+                    <select id={`sp-${c.id}`} className={cn(selectClass, 'w-[170px]')} value={choices[c.id] ?? ''} onChange={(e) => onChange(c.id, e.target.value as Choice)} data-control={c.id}>
+                      <option value="">Not in this policy</option>
+                      <option value="required">{VALUE_TEXT.required}</option>
+                      <option value="not_required">{VALUE_TEXT.not_required}</option>
+                    </select>
+                    {choices[c.id] && (
+                      <select aria-label={`${c.title}: when another authority manages it`} className={cn(selectClass, 'w-[260px]')}
+                        value={authorities[c.id] ?? DEFAULT_AUTHORITY} onChange={(e) => onAuthority(c.id, e.target.value as AuthoritySetting)} data-authority-control={c.id}>
+                        {AUTHORITY_SETTINGS.map((a) => <option key={a} value={a}>{AUTHORITY_SETTING_TEXT[a]}</option>)}
+                      </select>
+                    )}
+                  </span>
                 </li>
               ))}
             </ul>
@@ -102,13 +127,15 @@ function Editor({ catalog, policy, customer, isPlatformAdmin, onDone, onCancel }
   const [reason, setReason] = React.useState('');
   const [note, setNote] = React.useState<string | null>(null);
   const [choices, setChoices] = React.useState<Record<string, Choice>>(() => (policy?.current ? choicesFromDoc(catalog.controls, policy.current.document.settings).choices : {}));
+  const [authorities, setAuthorities] = React.useState<Record<string, AuthoritySetting>>(() => (policy?.current ? authoritiesFromDoc(policy.current.document.settings) : {}));
   const fileRef = React.useRef<HTMLInputElement>(null);
-  const load = (settings: { control: string; value: string }[], what: string) => {
+  const load = (settings: { control: string; value: string; authority?: string }[], what: string) => {
     const r = choicesFromDoc(catalog.controls, settings);
     setChoices(r.choices);
+    setAuthorities(authoritiesFromDoc(settings));
     setNote(r.unknown ? `${what}: ${r.unknown} setting${r.unknown === 1 ? '' : 's'} not offered here ${r.unknown === 1 ? 'was' : 'were'} left out.` : `${what} loaded. Change anything before you save.`);
   };
-  const doc: RevisionDoc = docFromChoices(catalog.controls, choices);
+  const doc: RevisionDoc = docFromChoices(catalog.controls, choices, authorities);
   const m = useMutation({
     mutationFn: (): Promise<{ data?: { data?: unknown } }> => (policy
       ? securityPoliciesApi.revise(policy.id, { document: doc, reason: reason.trim() })
@@ -125,7 +152,7 @@ function Editor({ catalog, policy, customer, isPlatformAdmin, onDone, onCancel }
       <CardHeader className="pb-2">
         <CardTitle className="text-base">{policy ? `New revision of ${policy.name}` : `New security policy ${where ?? ''}`}</CardTitle>
         <p className="text-xs text-muted-foreground">
-          Mark each control Required or Not required, or leave it out. A revision is kept as it is saved and never edited; saving again makes the next one.
+          Mark each control Required or Not required, or leave it out, and say what to do where another authority (Group Policy, MDM) manages it. A revision is kept as it is saved and never edited; saving again makes the next one.
           {' '}Audit mode only: nothing is changed on any device. {confirmSentence(asks)}
         </p>
       </CardHeader>
@@ -175,7 +202,8 @@ function Editor({ catalog, policy, customer, isPlatformAdmin, onDone, onCancel }
             <span className="text-xs text-muted-foreground">{doc.settings.length} control{doc.settings.length === 1 ? '' : 's'} in this revision</span>
           </div>
           {note && <p className="text-xs text-muted-foreground" role="status">{note}</p>}
-          <Checklist controls={catalog.controls} choices={choices} onChange={(id, v) => setChoices((c) => ({ ...c, [id]: v }))} />
+          <Checklist controls={catalog.controls} choices={choices} onChange={(id, v) => setChoices((c) => ({ ...c, [id]: v }))}
+            authorities={authorities} onAuthority={(id, v) => setAuthorities((a) => ({ ...a, [id]: v }))} />
           <div className="space-y-1">
             <Label htmlFor="sp-reason" className="text-xs">Why (3–{REASON_MAX} characters; kept with the revision, not in the audit log)</Label>
             <Textarea id="sp-reason" maxLength={REASON_MAX} value={reason} onChange={(e) => setReason(e.target.value)} data-testid="security-policy-reason" />
@@ -304,11 +332,12 @@ function PolicyPanel({ id, catalog, customerId, isPlatformAdmin, onClose }: { id
       {revising && <Editor catalog={catalog} policy={p} customer={null} isPlatformAdmin={isPlatformAdmin} onCancel={() => setRevising(false)} onDone={() => { setRevising(false); refresh(); }} />}
 
       <Section title="Settings" note={`${p.current?.settings.length ?? 0} control${p.current?.settings.length === 1 ? '' : 's'}`}>
-        <Table head={['Control', 'Platform', 'Value']} empty="This policy has no revision yet."
+        <Table head={['Control', 'Platform', 'Value', 'Another authority']} empty="This policy has no revision yet."
           rows={(p.current?.settings ?? []).map((x) => [
             <span key="c" className="block min-w-[200px] text-left">{x.title}<span className="block text-xs text-muted-foreground">{x.category}</span></span>,
             PLATFORM_TEXT[x.platform] ?? x.platform,
             VALUE_TEXT[x.value],
+            <span key="a" className="text-xs" data-testid="security-policy-setting-authority" data-authority={x.authority ?? DEFAULT_AUTHORITY}>{AUTHORITY_SETTING_TEXT[x.authority ?? DEFAULT_AUTHORITY]}</span>,
           ])} />
       </Section>
 
@@ -337,10 +366,14 @@ function PolicyPanel({ id, catalog, customerId, isPlatformAdmin, onClose }: { id
 
       <Section title="Devices" note={devices.data ? `${devices.data.policyDevices?.length ?? 0} judged by this policy` : undefined}>
         {devices.error ? <Refused error={devices.error} /> : (
-          <Table head={['Device', 'State']} empty="No device you can see is judged by this policy."
+          <Table head={['Device', 'State', 'Another authority', 'Last change']} empty="No device you can see is judged by this policy."
             rows={(devices.data?.policyDevices ?? []).map((d) => [
               <Link key="d" href={`/endpoints/${d.id}?tab=security`} className="font-medium hover:underline" data-testid="security-policy-device">{d.name}</Link>,
               <StatusBadge key="s" tone={DEVICE_STATE_TONE[d.state]} label={DEVICE_STATE_TEXT[d.state]} />,
+              <span key="a" className="block min-w-[140px] whitespace-normal text-xs">
+                {[(d.ignored ?? 0) > 0 ? `${d.ignored} left to another authority` : '', (d.authorityConflicts ?? 0) > 0 ? `${d.authorityConflicts} conflict${d.authorityConflicts === 1 ? '' : 's'} with another authority` : ''].filter(Boolean).join('; ') || '—'}
+              </span>,
+              <span key="c" className="block min-w-[160px] whitespace-normal text-xs" data-testid="security-policy-device-drift">{d.lastChange ? changeText(d.lastChange) : 'No change recorded'}</span>,
             ])} />
         )}
       </Section>
@@ -377,6 +410,7 @@ export default function SecurityPoliciesPage() {
   });
   const d = list.data;
   const tallies = new Map((compliance.data?.policies ?? []).map((p) => [p.id, p.devices]));
+  const apart = new Map((compliance.data?.policies ?? []).map((p) => [p.id, p]));
   const createFor = d?.customer ?? null;
   const mayCreate = !!d && (createFor ? d.canCreate : isPlatformAdmin ? d.canCreateGlobal : d.canCreate);
 
@@ -406,6 +440,7 @@ export default function SecurityPoliciesPage() {
           <Definition>
             <p>A policy lists security controls as Required or Not required. Assign it to every device, a customer, a site, a device group, an operating system, a device type or one device; an exclusion takes it off a scope. On each device the most specific assignment decides each control, and two at the same level that disagree are a conflict until one of them changes.</p>
             <p>A device is compliant only when every control required of it has a current Pass. A failure is not compliant; a stale, missing or unsupported finding is unknown; an accepted risk is excepted, never compliant. Nothing is changed on any device: enforcement is not available.</p>
+            <p>Where Group Policy, MDM, Configuration Manager or the Defender portal manages a setting, the device shows it. A policy may audit it anyway (the default), name Rem0te the authority (another authority is then a conflict, flagged and never fought), or leave the control out on that device (counted apart, never compliant).</p>
           </Definition>
 
           {compliance.data && (
@@ -437,7 +472,11 @@ export default function SecurityPoliciesPage() {
                 p.revision,
                 p.settings,
                 `${p.assignments}${p.exclusions ? ` (+${p.exclusions} excluded)` : ''}`,
-                <span key="t" className="block min-w-[160px] whitespace-normal text-xs">{tallies.get(p.id) ? tallyText(tallies.get(p.id)!) : '—'}</span>,
+                <span key="t" className="block min-w-[160px] whitespace-normal text-xs">
+                  {tallies.get(p.id) ? tallyText(tallies.get(p.id)!) : '—'}
+                  {(apart.get(p.id)?.externalIgnored ?? 0) > 0 && <span className="block text-muted-foreground">{apart.get(p.id)!.externalIgnored} with a control left to another authority</span>}
+                  {(apart.get(p.id)?.authorityConflicts ?? 0) > 0 && <span className="block text-muted-foreground">{apart.get(p.id)!.authorityConflicts} with a conflict with another authority</span>}
+                </span>,
                 <Button key="o" size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={() => { setOpenId(p.id); setCreating(false); }} data-testid="security-policy-open">Open</Button>,
               ])}
             />
