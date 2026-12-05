@@ -16,6 +16,7 @@ import { RateLimit, ThrottleByApiKey } from '../common/throttling';
 import { ApiCreateCompanyDto, ApiInviteUserDto, ApiMintEnrollmentDto } from './dto';
 import { COMPUTERS_PAGE } from './openapi-meta';
 import { PublicUrlService } from '../platform/public-url.service';
+import { SecurityReadService } from './security-read.service';
 
 // ── Public API v1 ────────────────────────────────────────────────────────────
 
@@ -34,6 +35,7 @@ export class PublicApiController {
     private readonly endpoints: EndpointsService,
     private readonly enrollment: EnrollmentService,
     private readonly urls: PublicUrlService,
+    private readonly security: SecurityReadService,
     // No direct Prisma access on purpose — every read and write goes through
     // the same services the web app uses, so the same business-isolation and
     // audit behaviour applies to API-key callers.
@@ -176,5 +178,82 @@ export class PublicApiController {
   @RequireScopes('enrollment:write')
   async listEnrollment(@Req() req: Request) {
     return { success: true, data: await this.enrollment.listClaimTokens(this.actor(req)) };
+  }
+
+  // ── Security (0.130, in.security-api, §122) ──────────────────────────────
+  // Read only: every route is a GET under security:read, bounded by the
+  // Security & Compliance Center's own scope() (the key's business, then the
+  // devices it may see), paged by an opaque cursor with a capped limit. The
+  // object each handler builds is the whole list of parameters it takes;
+  // anything else is a 400 (UNKNOWN_PARAMETER).
+
+  @Get('security/findings')
+  @RequireScopes('security:read')
+  async securityFindings(@Req() req: Request, @Query() q: Record<string, string>) {
+    const p = { cursor: q.cursor, limit: q.limit, updatedSince: q.updatedSince, status: q.status, severity: q.severity, category: q.category, controlId: q.controlId, deviceId: q.deviceId };
+    return { success: true, data: await this.security.findings(this.actor(req), q, p) };
+  }
+
+  @Get('security/devices/:id/findings')
+  @RequireScopes('security:read')
+  async securityDeviceFindings(@Req() req: Request, @Param('id') id: string, @Query() q: Record<string, string>) {
+    const p = { cursor: q.cursor, limit: q.limit, updatedSince: q.updatedSince, status: q.status, severity: q.severity, category: q.category, controlId: q.controlId };
+    return { success: true, data: await this.security.findings(this.actor(req), q, p, id) };
+  }
+
+  @Get('security/scores')
+  @RequireScopes('security:read')
+  async securityScores(@Req() req: Request, @Query() q: Record<string, string>) {
+    const p = { cursor: q.cursor, limit: q.limit, updatedSince: q.updatedSince, deviceId: q.deviceId };
+    return { success: true, data: await this.security.scores(this.actor(req), q, p) };
+  }
+
+  @Get('security/devices/:id/scores')
+  @RequireScopes('security:read')
+  async securityScoreHistory(@Req() req: Request, @Param('id') id: string, @Query() q: Record<string, string>) {
+    const p = { cursor: q.cursor, limit: q.limit, updatedSince: q.updatedSince };
+    return { success: true, data: await this.security.scoreHistory(this.actor(req), id, q, p) };
+  }
+
+  @Get('security/customers')
+  @RequireScopes('security:read')
+  async securityCustomers(@Req() req: Request, @Query() q: Record<string, string>) {
+    const p = { cursor: q.cursor, limit: q.limit };
+    return { success: true, data: await this.security.customers(this.actor(req), q, p) };
+  }
+
+  @Get('security/exceptions')
+  @RequireScopes('security:read')
+  async securityExceptions(@Req() req: Request, @Query() q: Record<string, string>) {
+    const p = { cursor: q.cursor, limit: q.limit, updatedSince: q.updatedSince, state: q.state, controlId: q.controlId, deviceId: q.deviceId };
+    return { success: true, data: await this.security.exceptionList(this.actor(req), q, p) };
+  }
+
+  @Get('security/vulnerabilities')
+  @RequireScopes('security:read')
+  async securityVulnerabilities(@Req() req: Request, @Query() q: Record<string, string>) {
+    const p = { cursor: q.cursor, limit: q.limit, kev: q.kev };
+    return { success: true, data: await this.security.vulnerabilities(this.actor(req), q, p) };
+  }
+
+  @Get('security/vulnerabilities/devices')
+  @RequireScopes('security:read')
+  async securityVulnerableDevices(@Req() req: Request, @Query() q: Record<string, string>) {
+    const p = { cursor: q.cursor, limit: q.limit, updatedSince: q.updatedSince, state: q.state, deviceId: q.deviceId };
+    return { success: true, data: await this.security.vulnerableDevices(this.actor(req), q, p) };
+  }
+
+  @Get('security/policies')
+  @RequireScopes('security:read')
+  async securityPolicies(@Req() req: Request, @Query() q: Record<string, string>) {
+    const p = { cursor: q.cursor, limit: q.limit, updatedSince: q.updatedSince };
+    return { success: true, data: await this.security.policies(this.actor(req), q, p) };
+  }
+
+  @Get('security/compliance')
+  @RequireScopes('security:read')
+  async securityCompliance(@Req() req: Request, @Query() q: Record<string, string>) {
+    const p = { cursor: q.cursor, limit: q.limit, deviceId: q.deviceId };
+    return { success: true, data: await this.security.compliance(this.actor(req), q, p) };
   }
 }

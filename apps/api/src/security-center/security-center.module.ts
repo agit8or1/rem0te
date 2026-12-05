@@ -39,6 +39,7 @@ import { SecurityPolicyDriftService } from './security-policy-drift.service';
     SecurityVulnerabilitiesController, DeviceVulnerabilitiesController, VulnFeedSettingsController, SecurityPoliciesController,
   ],
   providers: [SecurityFindingsService, SecurityScoresService, SecurityComplianceService, SecurityExceptionsService, SecurityVulnerabilitiesService, VulnFeedService, SecurityPoliciesService, SecurityPolicyDriftService],
-  exports: [SecurityFindingsService],
+  // 0.130 (in.security-api): the public API's security reads go through the Center's own services and scope().
+  exports: [SecurityFindingsService, SecurityComplianceService, SecurityExceptionsService, SecurityPoliciesService, VulnFeedService],
 })
 export class SecurityCenterModule {}

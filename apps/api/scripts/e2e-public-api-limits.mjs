@@ -103,7 +103,8 @@ async function all() {
     } });
     return { raw, id: row.id };
   };
-  const READ = ['companies:read', 'users:read', 'computers:read', 'enrollment:write'];
+  // 0.130: security:read too, so the security routes are answered in the walk below.
+  const READ = ['companies:read', 'users:read', 'computers:read', 'enrollment:write', 'security:read'];
   const A = await mk('a', READ), B = await mk('b', READ), C = await mk('burst', READ), D = await mk('burst-other', READ);
   const R = await mk('revoked', READ, { revokedAt: new Date() });
   const N = await mk('narrow', ['users:read']);
@@ -166,7 +167,8 @@ async function all() {
   {
     await sleep(1100);
     const ops = Object.entries(spec.paths).flatMap(([p, o]) => Object.entries(o).map(([v, op]) => ({ p, v, op })));
-    check(ops.length === 13 && ops.every(({ op }) => op['x-rate-limit']?.tracker === 'api-key'), `${ops.length} operations, each counted per key`);
+    // 0.130 (in.security-api): thirteen operations, then ten security reads.
+    check(ops.length === 23 && ops.every(({ op }) => op['x-rate-limit']?.tracker === 'api-key'), `${ops.length} operations, each counted per key`);
     // GETs only: they change nothing. A POST's document entry is covered by the generator's --check.
     let i = 10;
     for (const { p, v, op } of ops.filter((x) => x.v === 'get')) {

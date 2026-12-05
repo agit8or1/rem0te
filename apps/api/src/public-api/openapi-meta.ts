@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { COMPLIANCE_PAGE, SECURITY_PAGE } from './security-query';
 
 /**
  * What the public API's OpenAPI document says about each handler that the
@@ -54,6 +55,69 @@ const Computer = z.looseObject({
 
 const EnrollmentToken = z.looseObject({ id, expiresAt: iso });
 
+// ── Security (0.130, in.security-api, §122) ────────────────────────────────
+// Every security route pages the same way and answers in the same envelope.
+const Page = <T extends z.ZodType>(item: T, extra: Record<string, z.ZodType> = {}) => ok(z.looseObject({
+  items: z.array(item),
+  nextCursor: z.string().nullable().describe('Pass as `cursor` for the next page; null on the last page'),
+  limit: z.number().int(),
+  asOf: iso.describe('When this page was read. Use the first page\'s `asOf` as the next sync\'s `updatedSince`'),
+  ...extra,
+}));
+const pageQuery = (bounds: { defaultLimit: number; maxLimit: number }) => ({
+  cursor: { schema: z.string().max(512), description: 'The `nextCursor` of the previous page. Opaque; refused (400 BAD_CURSOR) on another route or with other filters' },
+  limit: {
+    schema: z.number().int().min(1).max(bounds.maxLimit).default(bounds.defaultLimit),
+    description: `Page size; above ${bounds.maxLimit} is capped at ${bounds.maxLimit}`,
+  },
+});
+const sinceQuery = (what: string) => ({
+  updatedSince: { schema: z.string(), description: `Only records ${what} at or after this time. Strict ISO 8601 with Z or an offset, e.g. 2026-12-01T00:00:00Z` },
+});
+const deviceQuery = { deviceId: { schema: z.string(), description: 'One device. Outside the key\'s business: 404' } };
+const DeviceRef = z.looseObject({ id, name: z.string() });
+const securityErrors = {
+  400: 'A parameter the route does not take (UNKNOWN_PARAMETER), a malformed value (BAD_FILTER, BAD_ID, BAD_LIMIT, BAD_UPDATED_SINCE, BAD_PARAMETER), or a cursor from another route or other filters (BAD_CURSOR)',
+  404: 'A device id that is not in the key\'s business',
+} as const;
+const FINDING_STATUS = z.enum(['pass', 'fail', 'unknown', 'not_applicable']);
+const FINDING_FILTER = z.enum(['fail', 'pass', 'unknown', 'not_applicable', 'stale', 'excepted']);
+const Finding = z.looseObject({
+  id, device: DeviceRef, customerId: id, siteId: id.nullable(),
+  controlId: z.string(), title: z.string(), category: z.string(), severity: z.string(), critical: z.boolean(),
+  status: FINDING_STATUS.describe('As read now: a finding past its freshness limit is unknown, never what it said'),
+  storedStatus: FINDING_STATUS.describe('What the device last reported'),
+  unknown: z.boolean(), stale: z.boolean().describe('Past its control\'s freshness limit'), staleAt: iso.nullable(),
+  excepted: z.boolean().describe('A current failure an exception holds on. Still a failure: never passing'),
+  exception: z.looseObject({ id: z.string(), scopeKind: z.enum(['endpoint', 'group', 'customer']), expiresAt: iso }).nullable(),
+  passing: z.boolean().describe('True only for a fresh pass. Unknown, stale, not applicable and excepted are never passing'),
+  evidence: z.string().describe('One line, as the Center shows it. The basis and fingerprint are never returned'),
+  managedBy: z.string().nullable(), checkedAt: iso, statusSince: iso,
+  updatedAt: iso.describe('When Rem0te last assessed it: what updatedSince compares'),
+});
+const findingQuery = {
+  ...pageQuery(SECURITY_PAGE),
+  updatedSince: { schema: z.string(), description: 'Only findings assessed at or after this time. Strict ISO 8601 with Z or an offset' },
+  status: { schema: FINDING_FILTER, description: 'One status as read now (pass, fail, unknown and not_applicable are fresh only), or stale, or excepted' },
+  severity: { schema: z.enum(['low', 'medium', 'high', 'critical']), description: 'One severity' },
+  category: { schema: z.string(), description: 'One category of the control catalog' },
+  controlId: { schema: z.string(), description: 'One control id of the catalog' },
+};
+const ScoreState = z.enum(['scored', 'not_enough_evidence', 'no_snapshot', 'not_applicable']);
+const DeviceScore = z.looseObject({
+  state: ScoreState, score: z.number().int().nullable().describe('Only when scored; never a number below 50% coverage'),
+  band: z.string().nullable(), coverage: z.number().nullable(), confidence: z.string().nullable(), excepted: z.number().int(),
+  stale: z.boolean().describe('No snapshot from today or yesterday (UTC)'), enoughEvidence: z.boolean(),
+});
+const RollupView = z.looseObject({
+  devices: z.number().int(), scored: z.number().int(), notEnoughEvidence: z.number().int(), noSnapshot: z.number().int(), notApplicable: z.number().int(),
+  excepted: z.number().int(), score: z.number().int().nullable().describe('The mean of the devices with a number; null under 50% coverage'),
+  band: z.string().nullable(), label: z.string(), coverage: z.number().nullable(), oldestAt: iso.nullable(), confidence: z.string(),
+});
+const Kev = z.looseObject({ dateAdded: z.string(), dueDate: z.string().nullable(), ransomware: z.boolean() }).nullable().describe('Only when the KEV feed is on');
+const Epss = z.looseObject({ score: z.number(), percentile: z.number(), scoreDate: z.string().nullable() }).nullable().describe('Only when the EPSS feed is on');
+const Feeds = z.array(z.looseObject({ feed: z.enum(['kev', 'epss']), enabled: z.boolean(), state: z.string(), lastSuccessAt: iso.nullable(), ageHours: z.number().nullable() }));
+
 export interface OperationMeta {
   summary: string;
   description?: string;
@@ -104,7 +168,7 @@ export const OPERATIONS: Record<string, OperationMeta> = {
   },
   listComputers: {
     summary: 'The business\'s devices, a page at a time',
-    description: 'The only paginated route: page through until `page >= pages`.',
+    description: 'Paged by number: page through until `page >= pages`. The security routes page by cursor instead.',
     query: {
       search: { schema: z.string(), description: 'Free-text search' },
       status: { schema: z.string(), description: 'Administrative state, e.g. ACTIVE' },
@@ -141,5 +205,117 @@ export const OPERATIONS: Record<string, OperationMeta> = {
   listEnrollment: {
     summary: 'Enrollment tokens of the key\'s business',
     response: ok(z.array(EnrollmentToken)),
+  },
+  securityFindings: {
+    summary: 'Security findings across the key\'s devices',
+    description: 'Ordered by finding id. Unknown, stale and excepted are fields of their own; `passing` is true only for a fresh pass. `status=stale` and `status=excepted` select those; `status=fail` includes excepted failures, which are still failures.',
+    query: { ...findingQuery, ...deviceQuery },
+    response: Page(Finding, { statement: z.string() }),
+    errors: securityErrors,
+  },
+  securityDeviceFindings: {
+    summary: 'One device\'s security findings',
+    description: 'The same as `GET /security/findings` for one device. A device outside the key\'s business is a 404.',
+    query: findingQuery,
+    response: Page(Finding, { statement: z.string() }),
+    errors: securityErrors,
+  },
+  securityScores: {
+    summary: 'Each device\'s latest Security Posture and Endpoint Health scores',
+    description: 'Ordered by device id. A device without a snapshot from today or yesterday (UTC) is `no_snapshot` and stale, never a number; under 50% coverage is `not_enough_evidence`, never a low number.',
+    query: { ...pageQuery(SECURITY_PAGE), ...sinceQuery('with a daily score computed'), ...deviceQuery },
+    response: Page(z.looseObject({
+      device: DeviceRef, customerId: id, siteId: id.nullable(), platform: z.string().nullable(),
+      posture: DeviceScore, health: DeviceScore, snapshotDay: z.string().nullable(), computedAt: iso.nullable(),
+    }), { scoresVersion: z.number().int() }),
+    errors: securityErrors,
+  },
+  securityScoreHistory: {
+    summary: 'One device\'s daily score history',
+    description: 'The stored daily rows, newest day first. History is never recomputed. A device outside the key\'s business is a 404.',
+    query: { ...pageQuery(SECURITY_PAGE), ...sinceQuery('computed') },
+    response: Page(z.looseObject({
+      day: z.string().describe('UTC day, YYYY-MM-DD'), scoresVersion: z.number().int(),
+      posture: z.looseObject({ state: ScoreState, score: z.number().int().nullable(), band: z.string().nullable(), coverage: z.number().nullable(), confidence: z.string(), excepted: z.number().int(), enoughEvidence: z.boolean() }),
+      health: z.looseObject({ state: ScoreState, score: z.number().int().nullable(), band: z.string().nullable(), coverage: z.number().nullable(), confidence: z.string(), enoughEvidence: z.boolean() }),
+      computedAt: iso,
+    })),
+    errors: securityErrors,
+  },
+  securityCustomers: {
+    summary: 'Roll-ups of both scores per customer',
+    description: 'For an API key, its own business: one row. A device with no number never moves a mean; no figure under 50% coverage.',
+    query: pageQuery(SECURITY_PAGE),
+    response: Page(z.looseObject({ customer: z.looseObject({ id, name: z.string() }), devices: z.number().int(), posture: RollupView, health: RollupView }), { statement: z.string() }),
+    errors: { 400: securityErrors[400] },
+  },
+  securityExceptions: {
+    summary: 'Security finding exceptions, read only',
+    description: 'Ordered by id. Never the reason (`hasReason` only), the fingerprint, or who granted or ended one. An exception is never a pass. `updatedSince` matches one granted, ended or expired since.',
+    query: {
+      ...pageQuery(SECURITY_PAGE), ...sinceQuery('granted, ended or expired'),
+      state: { schema: z.enum(['active', 'ended', 'all']).default('all'), description: 'Active, ended (including expired), or all' },
+      controlId: { schema: z.string(), description: 'One control id of the catalog' },
+      ...deviceQuery,
+    },
+    response: Page(z.looseObject({
+      id: z.string(), controlId: z.string(), title: z.string(), scopeKind: z.enum(['endpoint', 'group', 'customer']),
+      deviceId: id.nullable(), groupId: id.nullable(), customerId: id, state: z.enum(['active', 'expired', 'ended']),
+      expiresAt: iso, createdAt: iso, endedAt: iso.nullable(), endReason: z.string().nullable(), hasReason: z.literal(true), passing: z.literal(false),
+    })),
+    errors: securityErrors,
+  },
+  securityVulnerabilities: {
+    summary: 'CVEs the key\'s devices are exposed to, per CVE',
+    description: 'Ordered by CVE id. `exposed` counts devices whose fresh scan names it; `unconfirmed` devices whose stale scan did, never counted as exposed or as not. KEV and EPSS appear only when that feed is on.',
+    query: { ...pageQuery(SECURITY_PAGE), kev: { schema: z.literal('only'), description: 'Only CVEs in the CISA KEV catalogue (needs the KEV feed on)' } },
+    response: Page(z.looseObject({
+      cve: z.string(), exposed: z.number().int(), unconfirmed: z.number().int(), kbs: z.array(z.string()), kev: Kev, epss: Epss, cvss: z.null(),
+    }), { version: z.number().int(), summary: z.looseObject({}), feeds: Feeds, statement: z.string() }),
+    errors: { 400: securityErrors[400] },
+  },
+  securityVulnerableDevices: {
+    summary: 'Each device\'s vulnerability exposure',
+    description: 'Ordered by device id. `unknown` (no scan, a stale scan, an agent too old) is its own state, never "none reported"; a stale scan\'s CVEs are `unconfirmedCves`, never exposure.',
+    query: {
+      ...pageQuery(SECURITY_PAGE), ...sinceQuery('scanned by Windows Update'),
+      state: { schema: z.enum(['exposed', 'none_reported', 'unknown', 'not_applicable']), description: 'One exposure state' },
+      ...deviceQuery,
+    },
+    response: Page(z.looseObject({
+      device: DeviceRef, customerId: id, siteId: id.nullable(), platform: z.string().nullable(),
+      state: z.enum(['exposed', 'none_reported', 'unknown', 'not_applicable']), reason: z.string().nullable(), unknown: z.boolean(),
+      scannedAt: iso.nullable(), pendingUpdates: z.number().int(),
+      cves: z.array(z.looseObject({ cve: z.string(), kev: z.boolean(), epss: z.number().nullable(), kbs: z.array(z.string()) })),
+      unconfirmedCves: z.array(z.string()),
+    }), { statement: z.string() }),
+    errors: securityErrors,
+  },
+  securityPolicies: {
+    summary: 'Security policies, read only',
+    description: 'The key\'s business\'s policies and the global ones, ordered by id, with the current revision\'s settings and the assignments in the key\'s business. Audit mode only. Never a revision\'s reason or who made it.',
+    query: { ...pageQuery(SECURITY_PAGE), ...sinceQuery('created, revised, assigned or unassigned') },
+    response: Page(z.looseObject({
+      id: z.string(), name: z.string(), mode: z.literal('audit'), global: z.boolean(), customerId: id.nullable(),
+      revision: z.number().int(), digest: z.string().nullable(),
+      settings: z.array(z.looseObject({ controlId: z.string(), value: z.enum(['required', 'not_required']) })),
+      assignments: z.array(z.looseObject({ id: z.string(), scopeKind: z.string(), exclude: z.boolean(), deviceId: id.nullable(), createdAt: iso, endedAt: iso.nullable(), active: z.boolean() })),
+      createdAt: iso, updatedAt: iso,
+    })),
+    errors: { 400: securityErrors[400] },
+  },
+  securityCompliance: {
+    summary: 'Each device\'s effective security policy and compliance',
+    description: 'Ordered by device id, decided on read. Audit mode: nothing is enforced. Compliant only from a current pass; unknown, stale and excepted are their own states, and a conflict is never resolved.',
+    query: { ...pageQuery(COMPLIANCE_PAGE), ...deviceQuery },
+    response: Page(z.looseObject({
+      device: DeviceRef, customerId: id, siteId: id.nullable(), os: z.string().nullable(), mode: z.literal('audit'),
+      state: z.enum(['conflict', 'not_compliant', 'unknown', 'excepted', 'compliant', 'no_requirement']),
+      policies: z.array(z.looseObject({ id: z.string(), name: z.string(), revision: z.number().int(), state: z.string() })),
+      settings: z.array(z.looseObject({ controlId: z.string(), value: z.string().nullable(), setting: z.string(), compliance: z.enum(['compliant', 'not_compliant', 'unknown', 'excepted', 'not_applicable', 'not_required', 'conflict']) })),
+      excluded: z.array(z.looseObject({ policyId: z.string(), assignmentId: z.string(), scopeKind: z.string() })),
+      otherPlatform: z.number().int(),
+    })),
+    errors: securityErrors,
   },
 };

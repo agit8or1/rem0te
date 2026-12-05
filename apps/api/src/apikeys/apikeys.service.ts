@@ -20,6 +20,10 @@ export const API_SCOPES = [
   'sessions:read',
   'enrollment:write',
   'audit:read',
+  // 0.130 (in.security-api, §122): the security read routes under pub/v1/security.
+  // Read only. No existing key holds it: keys are immutable, so a key gets it
+  // only when it is created with it.
+  'security:read',
 ] as const;
 export type ApiScope = typeof API_SCOPES[number];
 

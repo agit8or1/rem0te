@@ -3193,6 +3193,45 @@ reserved, `SCORE_SWEEP` on, in `run-e2e.sh`). Unit:
 stub cmdlets); browser: `e2e-ui.mjs` (`securityPoliciesUi`).
 **No authority has been read on a real Windows device.**
 
+§122 (0.130) is the security read API for PSA tools (`docs/PUBLIC-API.md`,
+roadmap `in.security-api`): ten reads under `pub/v1/security`. Read only:
+nothing changes on a device, and nothing is written.
+
+- **The routes** are ten GETs on `PublicApiController`, so they are counted
+  per key (`@ThrottleByApiKey`, 0.121) and nothing skips the throttler. No
+  other verb names `security` there: there is no security write route.
+- **The scope.** Each requires exactly `security:read`
+  (`@RequireScopes`). It is in `API_SCOPES` and grantable only when a key is
+  created; keys are immutable (§34), so no existing key gains it. There is
+  no reassess, remediation or security write scope (roadmap
+  `sec.api-reassess`, `sec.api-remediation-request`). A missing scope is
+  the public API's documented 401, as on every other public route.
+- **Scope bounding.** Every method of `SecurityReadService` starts in the
+  Center's own `scope()` (§116) with `KEY_SCOPE` (no customer, no site: the
+  key's business, pinned by `scope()` itself), and every device read is
+  AND-ed with its `where`. A device named by id goes through `deviceIn`, so
+  another business's is a 404. `customerId` is not a parameter.
+- **What never leaves.** No select for output reads a basis, an
+  exception's or a revision's reason, or who created or ended anything.
+  The fingerprint is read only to hand `holdingFor` its finding rows. An
+  exception says `hasReason: true`. The OpenAPI document lists none of
+  these.
+- **Unknown, stale and excepted** are fields of their own (`unknown`,
+  `stale`, `staleAt`, `excepted`, `storedStatus`); `passing` is true only
+  for a fresh, unexcepted pass.
+- **Paging.** `public-api/security-query.ts` is pure (`node:crypto` only).
+  The cursor is opaque and bound to the route and a digest of the filters
+  (`BAD_CURSOR` otherwise). The limit is capped, never refused for being
+  large: 200, or 50 for compliance. Every page reads `limit + 1`.
+  `updatedSince` is strict ISO 8601 with a zone, an unknown or repeated
+  parameter is a 400, and there are no page numbers.
+- **No writes, no audit.** The service writes nothing and records no audit
+  row, as for every public read, and there is no export.
+
+Behavioural proof: `e2e-security-public-api.mjs` (port 4231, 4232–4233
+reserved, in `run-e2e.sh`). Unit: `unit-security-public-api.mjs` (in CI).
+**No real PSA has called these routes.**
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
 
 ## Docs

@@ -47,6 +47,8 @@ const SCOPE_HINT: Record<string, string> = {
   'sessions:read': 'Reserved: no route uses it yet',
   'enrollment:write': 'Create enrollment tokens (installs a device into the customer)',
   'audit:read': 'Reserved: no route uses it yet',
+  // 0.130: the security read API for PSA tools. Read only; nothing on a device changes.
+  'security:read': 'Read security findings, scores, exceptions, vulnerabilities and policies for this customer\'s devices (read only)',
 };
 const fmt = (d: string | null) => (d ? new Date(d).toLocaleString() : '—');
 

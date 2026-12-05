@@ -10674,6 +10674,96 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   console.log('\n§121 Management authority and policy drift (0.128): presence only, unknown never none, ignored never compliant, one drift writer from the sweep, history only');
 }
 
+// ── §122 (0.130): the security read API for PSA tools ──────────────────────
+//     in.security-api, docs/PUBLIC-API.md. Ten reads under pub/v1/security:
+//       - every one is a GET on PublicApiController, so it is counted per API
+//         key (@ThrottleByApiKey, §34's 0.121 checks), with nothing skipping
+//         the throttler; there is no write route under security;
+//       - each requires exactly the security:read scope, which is grantable
+//         on creation; no reassess, remediation or write scope exists;
+//       - every read starts in the Center's own scope() (§116) for the key's
+//         business, and every device read is AND-ed with it;
+//       - no response carries a fingerprint, a basis, an exception's or a
+//         policy revision's reason, or who did anything: the selects never
+//         read them (the fingerprint only for holdingFor), and the OpenAPI
+//         document lists none;
+//       - the limit is capped (200; compliance 50) and every page reads
+//         limit + 1; the query module is pure;
+//       - the service writes nothing and audits nothing;
+//       - CI runs the unit test, run-e2e.sh the e2e.
+{
+  const code = (s) => s.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const ctl = read('apps/api/src/public-api/public-api.controller.ts');
+  const svc = read('apps/api/src/public-api/security-read.service.ts');
+  const qm = read('apps/api/src/public-api/security-query.ts');
+  const sc = code(svc);
+  const verbs = [...code(ctl).matchAll(/@(Get|Post|Put|Patch|Delete)\(([^)]*)\)/g)].map((m) => ({ verb: m[1], path: m[2] }));
+  const sec = verbs.filter((v) => /security/.test(v.path));
+  check('§122: the security routes are ten GETs on PublicApiController, and no other verb names security',
+    sec.length === 10 && sec.every((v) => v.verb === 'Get' && /^\['security\/[a-z/:-]+'\]$|^'security\/[a-z/:-]+'$/.test(v.path)),
+    `security routes: ${sec.map((v) => `${v.verb}(${v.path})`).join(', ')}`);
+  check('§122: they are throttled per key: the controller is @ThrottleByApiKey() with a @RateLimit, and nothing skips the throttler',
+    /@RateLimit\(\d+\)\n(?:\/\/[^\n]*\n)*@ThrottleByApiKey\(\)\nexport class PublicApiController/.test(ctl) && !/SkipThrottle|@Throttle\(/.test(ctl),
+    'public-api.controller.ts');
+  const scoped = [...code(ctl).matchAll(/@Get\('security\/[^']*'\)\s*@RequireScopes\(([^)]*)\)\s*async (\w+)\(/g)];
+  const keys = read('apps/api/src/apikeys/apikeys.service.ts');
+  const scopeList = (keys.match(/export const API_SCOPES = \[([\s\S]*?)\] as const;/) ?? [])[1] ?? '';
+  check('§122: each security route requires exactly security:read; it is grantable, and no reassess, remediation or security write scope exists',
+    scoped.length === 10 && scoped.every((m) => m[1] === "'security:read'")
+      && /'security:read'/.test(code(scopeList)) && !/security:(reassess|remediation|write|configure)/.test(code(scopeList))
+      && /'security:read',/.test(read('apps/web/lib/api-client.ts')) && /'security:read': '/.test(read('apps/web/app/(app)/settings/api-keys/page.tsx')),
+    `scoped routes: ${scoped.map((m) => `${m[2]} ${m[1]}`).join(', ')}`);
+  const methods = [...sc.matchAll(/\n  async (\w+)\(actor: ActorContext[^\n]*\{\n([\s\S]*?)\n  \}\n/g)].map((m) => [m[1], m[2]]);
+  check('§122: every read starts in the Center\'s scope() for the key\'s business, and every device read is AND-ed with it',
+    methods.length === 9
+      && methods.every(([, b]) => /await this\.center\.(scope|customers)\(actor, KEY_SCOPE\)/.test(b))
+      && /const KEY_SCOPE = \{ customerId: null, siteId: null \} as const;/.test(sc)
+      && [...sc.matchAll(/this\.prisma\.endpoint\.(findMany|findFirst|count)\(\{\s*where(:\s*\{\s*AND:\s*\[\s*s\.where,|: s\.where,|,)/g)].length === [...sc.matchAll(/this\.prisma\.endpoint\./g)].length
+      && [...sc.matchAll(/this\.loadExposure\(([^,]+),/g)].every((m) => m[1] === 's.where' || m[1] === 'where')
+      && /const where: Prisma\.EndpointWhereInput = \{\s*AND: \[\s*s\.where,/.test(sc)
+      && /this\.prisma\.endpointScoreDaily\.findMany\(\{\s*where: \{\s*AND: \[\s*\{ endpointId: q\.deviceId!, endpoint: s\.where \}/.test(sc)
+      && /\{ endpoint: s\.where \},/.test(sc)
+      && /private async deviceIn\(s: Scope, id: string\) \{\s*const d = await this\.prisma\.endpoint\.findFirst\(\{ where: \{ AND: \[s\.where, \{ id \}\] \}/.test(sc)
+      && !/customerId: q\.|q\.customerId|customerId: p\./.test(sc) && !/customerId: q\./.test(code(ctl)),
+    `methods: ${methods.map(([n, b]) => `${n}${/this\.center\.(scope|customers)\(actor, KEY_SCOPE\)/.test(b) ? '' : ' (no scope)'}`).join(', ')}`);
+  const excSel = (sc.match(/this\.prisma\.securityException\.findMany\(\{[\s\S]*?select: \{([^}]*)\}/) ?? [])[1] ?? 'missing';
+  const revSel = (sc.match(/this\.prisma\.securityPolicyRevision\.findMany\(\{[\s\S]*?select: \{([^}]*)\}/) ?? [])[1] ?? 'missing';
+  const spec = JSON.parse(read('docs/contracts/public-api/openapi.json'));
+  const out = (p) => JSON.stringify(spec.paths[`/api/v1/pub/v1/security/${p}`]?.get?.responses?.['200'] ?? 'missing');
+  const allOut = Object.entries(spec.paths).filter(([p]) => p.includes('/pub/v1/security/')).map(([, o]) => JSON.stringify(o.get?.responses?.['200']));
+  check('§122: no fingerprint, basis, reason or who-did-it leaves: never selected for output, and the OpenAPI document lists none',
+    !/\bbasis\b|createdById|endedById|updatedById/.test(sc)
+      && (sc.match(/fingerprint/g) ?? []).length === 4
+      && /holdingFor\(fails\.map\(\(r\) => \(\{ id: r\.id, endpointId: r\.endpointId, customerId: r\.customerId, controlId: r\.controlId, status: r\.status, fingerprint: r\.fingerprint \}\)\), now\)/.test(sc)
+      && !/reason|fingerprint/.test(excSel) && !/reason/.test(revSel)
+      && [...sc.matchAll(/\breason: ([^,\n]+)/g)].every((m) => m[1] === 'x.reason')
+      && /hasReason: true,/.test(sc)
+      && allOut.length === 10 && allOut.every((t) => !/"(fingerprint|basis|createdById|endedById|createdBy|endedBy)"/.test(t))
+      && !/"reason"/.test(out('exceptions')) && !/"reason"/.test(out('policies')),
+    `exception select: ${excSel}; revision select: ${revSel}; reason keys: ${[...sc.matchAll(/\breason: ([^,\n]+)/g)].map((m) => m[1]).join(' | ')}`);
+  const takes = [...sc.matchAll(/take: ([^,}\n]+)/g)].map((m) => m[1].trim());
+  check('§122: the limit is capped (200; compliance 50), every page reads limit + 1, and the query module is pure',
+    /export const SECURITY_PAGE = \{ defaultLimit: 50, maxLimit: 200 \} as const;/.test(qm) && /export const COMPLIANCE_PAGE = \{ defaultLimit: 25, maxLimit: 50 \} as const;/.test(qm)
+      && /return Math\.min\(Number\(s\), bounds\.maxLimit\);/.test(qm)
+      && [...sc.matchAll(/parseLimit\(p\.limit, (\w+)\)/g)].length === 9 && [...sc.matchAll(/parseLimit\(([^)]*)\)/g)].every((m) => /^p\.limit, (SECURITY_PAGE|COMPLIANCE_PAGE)$/.test(m[1]))
+      && takes.every((t) => ['q.limit + 1', 'EXCEPTED_SCAN_MAX', 'EXCEPTION_READ_MAX', 'ROLLUP_MAX_DEVICES + 1', '5_000'].includes(t))
+      && takes.filter((t) => t === 'q.limit + 1').length === 6
+      && [...qm.matchAll(/^import\b[^;]*;/gm)].length === 1 && /^import \{ createHash \} from 'node:crypto';$/m.test(qm)
+      && !/Date\.now\(|new Date\(\)|process\.|require\(|import\(/.test(code(qm)),
+    `takes: ${takes.join(', ')}`);
+  check('§122: the security read service writes nothing and audits nothing',
+    !/\.(create|createMany|update|updateMany|upsert|delete|deleteMany)\(|\$executeRaw|\$queryRaw|this\.audit|AuditService|logOrFail/.test(sc),
+    'public-api/security-read.service.ts');
+  check('§122: CI runs unit-security-public-api.mjs, run-e2e.sh runs e2e-security-public-api',
+    /node apps\/api\/scripts\/unit-security-public-api\.mjs/.test(read('.github/workflows/ci.yml')) && /\bsecurity-public-api\b/.test(read('scripts/run-e2e.sh')),
+    'ci.yml / run-e2e.sh');
+  const md = read('CLAUDE.md');
+  const p123 = md.indexOf('§122 (0.130)');
+  check('§122: CLAUDE.md has the paragraph, and it says no real PSA has called the routes',
+    p123 > 0 && md.slice(p123, p123 + 4000).includes('**No real PSA has called these routes.**'), 'CLAUDE.md');
+  console.log('\n§122 Security read API (0.130): ten GETs under security:read, throttled per key, scoped by the Center, no reason or fingerprint out, capped cursor pages, no writes');
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);
