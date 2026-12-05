@@ -4670,8 +4670,17 @@ async function securityExceptionsUi(page, f, vp, label) {
  * confirm it is you, an assignment to the customer asks too, the device's
  * Security tab draws its effective policy, and removing the assignment asks
  * with the app's own dialog and never asks to confirm it is you.
+ *
+ * 0.128 (sec.policy-authority, sec.policy-drift, §121): each control in the
+ * policy has a labelled authority select, and choosing "Ignore where another
+ * authority manages it" is saved in the revision and shown in its settings;
+ * a finding Group Policy manages says so on the Security tab; the effective
+ * policy shows the control left to another authority and a recorded change
+ * ("Changed from compliant …"), as does the policy's Devices view.
  */
 async function securityPoliciesUi(page, f, vp, label) {
+  const BL = 'win.bitlocker.os_volume';
+  await prisma.endpointSecurityFinding.updateMany({ where: { endpointId: f.main.id, controlId: BL }, data: { authority: 'group_policy', authorityCheckedAt: new Date() } });
   await go(page, '/security/compliance/policies');
   await page.locator('[data-testid="security-policies-page"]').waitFor({ timeout: 20_000 }).catch(() => {});
   const pick = page.locator('[data-testid="security-policies-customer"]');
@@ -4689,6 +4698,9 @@ async function securityPoliciesUi(page, f, vp, label) {
   check(chosen >= 10 && await ed.locator('select[data-control="win.defender.signatures"]').count() === 0, `${label}: a template fills the checklist, and an observation is never offered`, String(chosen));
   check(await ed.locator('[data-testid="security-policy-save"]').isDisabled().catch(() => false), `${label}: Create policy is disabled until there is a reason`);
   check(!/compliant with/i.test(await ed.innerText().catch(() => '')), `${label}: the editor never says "compliant with"`);
+  const auths = await ed.locator('select[data-authority-control]').evaluateAll((els) => els.map((e) => [e.getAttribute('aria-label'), e.value])).catch(() => []);
+  check(auths.length === chosen && auths.every(([l, v]) => /when another authority manages it/.test(l ?? '') && v === 'external_audit'), `${label}: every control in the policy has a labelled authority select, audit by default`, JSON.stringify(auths.slice(0, 3)));
+  await ed.locator(`select[data-authority-control="${BL}"]`).selectOption('external_ignore').catch(() => {});
   await cleanCheck(page, `${label} security policy editor`);
   const name = `UI policy ${vp} ${Date.now().toString(36)}`;
   await ed.locator('[data-testid="security-policy-name"]').fill(name);
@@ -4700,6 +4712,10 @@ async function securityPoliciesUi(page, f, vp, label) {
   await panel.waitFor({ timeout: 20_000 }).catch(() => {});
   const pol = await prisma.securityPolicy.findFirst({ where: { customerId: f.A.id, name } });
   check(!!pol && pol.mode === 'audit' && await panel.getAttribute('data-id').catch(() => '') === pol.id, `${label}: the policy was created in audit mode and opened`);
+  const rev = pol ? await prisma.securityPolicyRevision.findFirst({ where: { policyId: pol.id }, orderBy: { number: 'desc' } }) : null;
+  const stored = (rev?.document?.settings ?? []);
+  check(stored.find((x) => x.control === BL)?.authority === 'external_ignore' && stored.filter((x) => 'authority' in x).length === 1, `${label}: the revision stores the one authority that is not the default`, JSON.stringify(stored.filter((x) => 'authority' in x)));
+  check(await panel.locator(`[data-testid="security-policy-setting-authority"][data-authority="external_ignore"]`).count() === 1, `${label}: the policy's settings show it`);
   await forgetStepUp(page);
   await panel.locator('[data-testid="security-policy-assign"] button[type="submit"]').click().catch(() => {});
   await confirmStepUp(page, label, 'assigning a security policy');
@@ -4708,11 +4724,21 @@ async function securityPoliciesUi(page, f, vp, label) {
   check(await asg.count() === 1, `${label}: the policy is assigned to the customer`);
   await cleanCheck(page, `${label} security policy panel`, stepUp403);
 
+  // A recorded change, as the score sweep would write it (history only).
+  if (pol) {
+    const ago = Date.now() - 86_400_000;
+    const first = await prisma.securityPolicyDrift.create({ data: { id: `ui${Date.now().toString(36)}a${vp}`, endpointId: f.main.id, tenantId: f.main.tenantId, customerId: f.main.customerId, policyId: pol.id, revision: 1, fromState: null, toState: 'compliant', at: new Date(ago - 3_600_000) } }).catch(() => null);
+    if (first) await prisma.securityPolicyDrift.create({ data: { id: `ui${Date.now().toString(36)}b${vp}`, endpointId: f.main.id, tenantId: f.main.tenantId, customerId: f.main.customerId, policyId: pol.id, revision: 1, fromState: 'compliant', toState: 'not_compliant', previousId: first.id, at: new Date(ago) } }).catch(() => null);
+  }
   await go(page, `/endpoints/${f.main.id}?tab=security`);
   const eff = page.locator('[data-testid="security-policy-effective-state"]');
   await eff.waitFor({ timeout: 20_000 }).catch(() => {});
   const effText = await eff.innerText().catch(() => '');
   check(['Conflict', 'Not compliant', 'Unknown', 'Excepted', 'Compliant'].includes(effText), `${label}: the device's Security tab draws its effective policy, in words`, effText);
+  check(/Managed by Group Policy/.test(await page.locator(`[data-control="${BL}"] [data-testid="finding-authority"]`).first().innerText().catch(() => '')), `${label}: a finding Group Policy manages says so`);
+  check(await page.locator(`[data-testid="security-policy-effective"] [data-control="${BL}"][data-compliance="external_ignored"]`).count() === 1
+    && /Left to another authority/.test(await page.locator(`[data-testid="security-policy-effective"] [data-control="${BL}"]`).innerText().catch(() => '')), `${label}: the effective policy leaves it to Group Policy, in words`);
+  check(/Changed from compliant to not compliant on/.test(await page.locator('[data-testid="security-policy-drift"]').innerText().catch(() => '')), `${label}: the effective policy shows the recorded change`);
   await cleanCheck(page, `${label} device security policy`);
 
   await go(page, '/security/compliance/policies');
@@ -4720,6 +4746,9 @@ async function securityPoliciesUi(page, f, vp, label) {
   await pick.selectOption(f.A.id).catch(() => {});
   await page.locator(`[data-testid="security-policy-row"][data-id="${pol?.id}"]`).locator('xpath=ancestor::tr').locator('[data-testid="security-policy-open"]').click().catch(() => {});
   await panel.waitFor({ timeout: 20_000 }).catch(() => {});
+  const devDrift = panel.locator('[data-testid="security-policy-device-drift"]');
+  await devDrift.first().waitFor({ timeout: 20_000 }).catch(() => {});
+  check((await devDrift.allInnerTexts().catch(() => [])).some((t) => /Changed from compliant/.test(t)), `${label}: the policy's Devices view shows the change`);
   const writes = [];
   const onReq = (r) => { if (r.method() !== 'GET' && /\/api\/v1\/security\//.test(r.url())) writes.push(`${r.method()} ${new URL(r.url()).pathname}`); };
   page.on('request', onReq);

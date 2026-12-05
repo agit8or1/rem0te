@@ -7,12 +7,13 @@ import { AccessControlService, type ActorContext } from '../rbac/access-control.
 import { CAP } from '../rbac/capabilities';
 import { assertFresh } from '../security-controls/review';
 import { GroupMembershipService } from '../group-policy/membership.service';
-import { controlById, effectiveStatus } from './controls';
+import { controlById, effectiveAuthority, effectiveStatus } from './controls';
 import { assessedPlatform } from './posix-facts';
 import {
-  ASSIGNMENT_SCOPES, DEVICE_COMPLIANCE, DEVICE_TYPES, OS_VALUES, POLICY_MODES, REVISION_PROBLEM_TEXT, REVISION_SCHEMA, SCOPE_WORDS, SETTING_VALUES,
-  cleanName, cleanReason, controlCompliance, deviceCompliance, deviceTypeOf, digestOf, effectivePolicy, parseRevision, settableControls, settingsOfPolicy, tally,
-  type AssignmentFacts, type AssignmentScope, type DeviceCompliance, type DeviceFacts, type FindingFacts, type OsValue, type PolicyFacts, type RevisionDoc,
+  ASSIGNMENT_SCOPES, AUTHORITY_SETTINGS, DEFAULT_AUTHORITY, DEVICE_COMPLIANCE, DEVICE_TYPES, OS_VALUES, POLICY_MODES, REVISION_PROBLEM_TEXT, REVISION_SCHEMA, SCOPE_WORDS, SETTING_VALUES,
+  authorityCompliance, cleanName, cleanReason, controlCompliance, deviceCompliance, deviceTypeOf, digestOf, effectivePolicy, parseRevision, settableControls, settingsOfPolicy, tally,
+  type AssignmentFacts, type AssignmentScope, type AuthorityJudgement, type DeviceCompliance, type DeviceFacts, type EffectivePolicy, type FindingFacts, type OsValue, type PolicyFacts,
+  type RevisionDoc,
 } from './policies';
 import { POLICY_TEMPLATES } from './policy-templates';
 import { SecurityComplianceService, ROLLUP_MAX_DEVICES, parseCenterQuery } from './security-compliance.service';
@@ -321,7 +322,12 @@ export class SecurityPoliciesService {
   catalog() {
     return {
       modes: POLICY_MODES, scopes: ASSIGNMENT_SCOPES, osValues: OS_VALUES, deviceTypes: DEVICE_TYPES, settingValues: SETTING_VALUES, schema: REVISION_SCHEMA,
-      controls: settableControls().map((c) => ({ id: c.id, platform: c.platform, category: c.category, severity: c.severity, critical: c.critical, title: c.title, why: c.why })),
+      // 0.128 (§121): who manages each control, as a policy may say, and how the device is read for it.
+      authoritySettings: AUTHORITY_SETTINGS, defaultAuthority: DEFAULT_AUTHORITY,
+      controls: settableControls().map((c) => ({
+        id: c.id, platform: c.platform, category: c.category, severity: c.severity, critical: c.critical, title: c.title, why: c.why,
+        authorityDetected: !!c.authority && c.authority.sources.length > 0, authorityUndetectable: c.authority?.undetectable ?? null,
+      })),
       templates: POLICY_TEMPLATES.map((t) => ({ ...t, settings: [...t.settings] })),
     };
   }
@@ -419,7 +425,7 @@ export class SecurityPoliciesService {
       createdAt: p.createdAt.toISOString(), canConfigure,
       current: current && doc?.ok ? {
         number: current.number, digest: current.digest, document: doc.doc,
-        settings: doc.doc.settings.map((x) => { const c = controlById(x.control)!; return { ...x, title: c.title, platform: c.platform, category: c.category, severity: c.severity }; }),
+        settings: doc.doc.settings.map((x) => { const c = controlById(x.control)!; return { ...x, authority: x.authority ?? DEFAULT_AUTHORITY, title: c.title, platform: c.platform, category: c.category, severity: c.severity }; }),
       } : null,
       revisions: revisions.map((r) => ({ number: r.number, digest: r.digest, reason: r.reason, createdAt: r.createdAt.toISOString(), createdBy: n.user.get(r.createdById) ?? null })),
       assignments: assignments.map((a) => ({
@@ -473,12 +479,64 @@ export class SecurityPoliciesService {
     if (!endpointIds.length || !controlIds.length) return out;
     const rows = await this.prisma.endpointSecurityFinding.findMany({
       where: { endpointId: { in: endpointIds }, controlId: { in: controlIds } },
-      select: { id: true, endpointId: true, customerId: true, controlId: true, status: true, fingerprint: true, checkedAt: true },
+      select: { id: true, endpointId: true, customerId: true, controlId: true, status: true, fingerprint: true, checkedAt: true, authority: true, authorityCheckedAt: true },
     });
     const fails = rows.filter((r) => { const c = controlById(r.controlId); return !!c && effectiveStatus(c, r.status, r.checkedAt, now) === 'fail'; });
     const held = await this.exceptions.holdingFor(fails, now);
-    for (const r of rows) out.set(`${r.endpointId}|${r.controlId}`, { status: r.status, checkedAt: r.checkedAt.getTime(), excepted: held.has(r.id) });
+    for (const r of rows) {
+      const c = controlById(r.controlId);
+      out.set(`${r.endpointId}|${r.controlId}`, {
+        status: r.status, checkedAt: r.checkedAt.getTime(), excepted: held.has(r.id),
+        // 0.128: who manages it, as it reads now (stale is unknown).
+        authority: c ? effectiveAuthority(c, r.authority, r.authorityCheckedAt, now) : 'unknown',
+      });
+    }
     return out;
+  }
+
+  /**
+   * 0.128 (§121): each control of an effective policy judged on one device,
+   * with the policy's authority setting applied (policies.ts
+   * authorityCompliance): the compliance, who manages it and any conflict
+   * with another authority, flagged and never fought.
+   */
+  private judgeControls(deviceId: string, os: OsValue | null, eff: EffectivePolicy, findings: Map<string, FindingFacts>, now: number): Map<string, AuthorityJudgement> {
+    return new Map(eff.settings.map((x) => {
+      const f = findings.get(`${deviceId}|${x.controlId}`) ?? null;
+      return [x.controlId, authorityCompliance(controlCompliance(x, f, os, now), x, f?.authority ?? null)];
+    }));
+  }
+
+  /** 0.128: each device's newest drift row with a change (one per device and policy), for "changed from … on …". */
+  private async lastChanges(endpointIds: string[], policyIds: string[]) {
+    const out = new Map<string, { from: string; to: string; at: string }>();
+    if (!endpointIds.length || !policyIds.length) return out;
+    const rows = await this.prisma.securityPolicyDrift.findMany({
+      where: { endpointId: { in: endpointIds }, policyId: { in: policyIds }, fromState: { not: null } },
+      orderBy: [{ endpointId: 'asc' }, { policyId: 'asc' }, { at: 'desc' }], distinct: ['endpointId', 'policyId'],
+      select: { endpointId: true, policyId: true, fromState: true, toState: true, at: true },
+    });
+    for (const r of rows) out.set(`${r.endpointId}|${r.policyId}`, { from: r.fromState!, to: r.toState, at: r.at.toISOString() });
+    return out;
+  }
+
+  /**
+   * 0.128 (sec.policy-drift, §121): each policy's state on one computer now,
+   * for SecurityPolicyDriftService, the one writer of drift rows. No reader:
+   * it is called only by the score sweep, and returns nothing to anyone. A
+   * pooled computer (no business) has none.
+   */
+  async policyStates(endpointId: string, now = Date.now()): Promise<{ tenantId: string; customerId: string; states: Map<string, { state: DeviceCompliance; revision: number }> } | null> {
+    const ep = await this.prisma.endpoint.findUnique({ where: { id: endpointId }, select: { id: true, tenantId: true, customerId: true, siteId: true, platform: true, deviceClass: true } });
+    if (!ep?.tenantId || !ep.customerId) return null;
+    const { policies, assignments, groupIds } = await this.policyFacts([ep.customerId]);
+    const membership = groupIds.length ? await this.groups.snapshot(groupIds, [ep.id]) : null;
+    const device = this.deviceFactsOf(ep, membership ? membership.groupsOf(ep.id) : new Set());
+    const eff = effectivePolicy(device, policies, assignments);
+    const findings = await this.findingFacts([ep.id], eff.settings.map((x) => x.controlId), now);
+    const per = this.judgeControls(ep.id, device.os, eff, findings, now);
+    const states = new Map(eff.policies.map((p) => [p.id, { state: deviceCompliance(settingsOfPolicy(eff, p.id).map((x) => per.get(x.controlId)!.compliance)), revision: p.revision }]));
+    return { tenantId: ep.tenantId, customerId: ep.customerId, states };
   }
 
   private deviceFactsOf(e: { id: string; customerId: string | null; siteId: string | null; platform: string | null; deviceClass: string }, groupIds: ReadonlySet<string>): DeviceFacts {
@@ -499,19 +557,30 @@ export class SecurityPoliciesService {
     const device = this.deviceFactsOf(ep, membership ? membership.groupsOf(ep.id) : new Set());
     const eff = effectivePolicy(device, policies, assignments);
     const findings = await this.findingFacts([ep.id], eff.settings.map((x) => x.controlId), now);
+    const per = this.judgeControls(ep.id, device.os, eff, findings, now);
     const settings = eff.settings.map((x) => {
       const c = controlById(x.controlId)!;
+      const j = per.get(x.controlId)!;
       return {
         controlId: x.controlId, title: c.title, platform: c.platform, category: c.category, severity: c.severity,
         state: x.state, value: x.value, reason: x.reason,
-        compliance: controlCompliance(x, findings.get(`${ep.id}|${x.controlId}`) ?? null, device.os, now),
-        candidates: x.candidates.map((k) => ({ policyId: k.policyId, policyName: k.policyName, revision: k.revision, assignmentId: k.assignmentId, scopeKind: k.scopeKind, scope: SCOPE_WORDS[k.scopeKind], value: k.value, outcome: k.outcome })),
+        compliance: j.compliance,
+        // 0.128 (§121): the policy's authority setting, who manages it on the device, and a conflict flagged (never fought).
+        authoritySetting: x.authority, authority: j.authority, external: j.external, authorityConflict: j.conflict,
+        candidates: x.candidates.map((k) => ({ policyId: k.policyId, policyName: k.policyName, revision: k.revision, assignmentId: k.assignmentId, scopeKind: k.scopeKind, scope: SCOPE_WORDS[k.scopeKind], value: k.value, authority: k.authority, outcome: k.outcome })),
       };
     });
+    const changes = await this.lastChanges([ep.id], eff.policies.map((p) => p.id));
     return {
       device: { id: ep.id, name: ep.hostname || ep.name, os: device.os, deviceType: device.deviceType },
       state: deviceCompliance(settings.map((x) => x.compliance)),
-      policies: eff.policies.map((p) => ({ ...p, state: deviceCompliance(settingsOfPolicy(eff, p.id).map((x) => settings.find((y) => y.controlId === x.controlId)!.compliance)) })),
+      policies: eff.policies.map((p) => ({
+        ...p, state: deviceCompliance(settingsOfPolicy(eff, p.id).map((x) => settings.find((y) => y.controlId === x.controlId)!.compliance)),
+        // 0.128 (§121): the last change of this policy's state here (history only).
+        lastChange: changes.get(`${ep.id}|${p.id}`) ?? null,
+      })),
+      ignored: settings.filter((x) => x.compliance === 'external_ignored').length,
+      authorityConflicts: settings.filter((x) => x.authorityConflict).length,
       excluded: eff.excluded.map((x) => ({ ...x, scope: SCOPE_WORDS[x.scopeKind] })),
       otherPlatform: eff.otherPlatform,
       settings,
@@ -549,23 +618,38 @@ export class SecurityPoliciesService {
     const controlIds = [...new Set(effs.flatMap((x) => x.eff.settings.map((y) => y.controlId)))];
     const findings = await this.findingFacts(devices.map((d) => d.id), controlIds, now);
     const judged = effs.map(({ d, device, eff }) => {
-      const per = new Map(eff.settings.map((x) => [x.controlId, controlCompliance(x, findings.get(`${d.id}|${x.controlId}`) ?? null, device.os, now)]));
-      const byPolicy = new Map<string, DeviceCompliance>(eff.policies.map((p) => [p.id, deviceCompliance(settingsOfPolicy(eff, p.id).map((x) => per.get(x.controlId)!))]));
+      const per = this.judgeControls(d.id, device.os, eff, findings, now);
+      const byPolicy = new Map<string, DeviceCompliance>(eff.policies.map((p) => [p.id, deviceCompliance(settingsOfPolicy(eff, p.id).map((x) => per.get(x.controlId)!.compliance))]));
+      // 0.128: per policy, controls left out because another authority manages them, and conflicts with another authority (counted apart).
+      const apart = new Map(eff.policies.map((p) => {
+        const js = settingsOfPolicy(eff, p.id).map((x) => per.get(x.controlId)!);
+        return [p.id, { ignored: js.filter((j) => j.compliance === 'external_ignored').length, conflicts: js.filter((j) => j.conflict).length }];
+      }));
       // A policy every setting of which a more specific one overrode here still covers the device: nothing of it is required here.
-      return { d, overall: deviceCompliance([...per.values()]), byPolicy, covered: eff.policies.length > 0 };
+      return { d, overall: deviceCompliance([...per.values()].map((j) => j.compliance)), byPolicy, apart, covered: eff.policies.length > 0 };
     });
     const rank = (x: DeviceCompliance) => DEVICE_COMPLIANCE.indexOf(x);
     const out = {
       customer: s.customer, site: s.site, devices: devices.length, mode: 'audit' as const,
       overall: tally(judged.filter((j) => j.covered).map((j) => j.overall)),
       uncovered: judged.filter((j) => !j.covered).length,
-      policies: visiblePolicies.map((p) => ({ id: p.id, name: p.name, global: p.customerId === null, devices: tally(judged.filter((j) => j.byPolicy.has(p.id)).map((j) => j.byPolicy.get(p.id)!)) })),
-      policyDevices: null as null | { id: string; name: string; state: DeviceCompliance }[],
+      policies: visiblePolicies.map((p) => {
+        const on = judged.filter((j) => j.byPolicy.has(p.id));
+        return {
+          id: p.id, name: p.name, global: p.customerId === null, devices: tally(on.map((j) => j.byPolicy.get(p.id)!)),
+          // 0.128: devices with a control left out for another authority, and with a conflict with one. Never counted as compliant.
+          externalIgnored: on.filter((j) => (j.apart.get(p.id)?.ignored ?? 0) > 0).length,
+          authorityConflicts: on.filter((j) => (j.apart.get(p.id)?.conflicts ?? 0) > 0).length,
+        };
+      }),
+      policyDevices: null as null | { id: string; name: string; state: DeviceCompliance; ignored: number; authorityConflicts: number; lastChange: { from: string; to: string; at: string } | null }[],
     };
     if (policyId) {
-      out.policyDevices = judged.filter((j) => j.byPolicy.has(policyId))
-        .map((j) => ({ id: j.d.id, name: j.d.hostname || j.d.name, state: j.byPolicy.get(policyId)! }))
+      const rows = judged.filter((j) => j.byPolicy.has(policyId))
+        .map((j) => ({ id: j.d.id, name: j.d.hostname || j.d.name, state: j.byPolicy.get(policyId)!, ignored: j.apart.get(policyId)?.ignored ?? 0, authorityConflicts: j.apart.get(policyId)?.conflicts ?? 0 }))
         .sort((a, b) => rank(a.state) - rank(b.state) || a.name.localeCompare(b.name)).slice(0, POLICY_DEVICES_MAX);
+      const changes = await this.lastChanges(rows.map((r) => r.id), [policyId]);
+      out.policyDevices = rows.map((r) => ({ ...r, lastChange: changes.get(`${r.id}|${policyId}`) ?? null }));
     }
     return out;
   }

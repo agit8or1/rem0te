@@ -97,8 +97,47 @@ For each control a policy requires on a device:
 | **Not required** | The policy says Not required: nothing is judged. |
 | **Conflict** | Two assignments at the same level disagree. |
 
+| **Left to another authority** | (0.128) The policy says to ignore the control where another authority manages it, and one does. Counted apart; never compliant. |
+
 A device's overall state is the worst of its controls, in this order: conflict, not compliant, unknown,
-excepted, compliant. A device with nothing required of it is *Nothing required*, never *Compliant*.
+excepted, compliant. A device with nothing required of it is *Nothing required*, never *Compliant*, and a
+control left to another authority counts neither way: a device whose only required control is left out is
+*Nothing required*, not *Compliant*.
+
+## Another authority (0.128)
+
+Group Policy, an MDM such as Intune, Configuration Manager or the Defender portal may already manage a
+setting a policy names. Rem0te reads which one does (see [Security findings](security-findings.md#who-manages-a-setting-0128))
+and shows it: *Managed by Group Policy*, *Managed by MDM (Intune or another)*, *Managed by Configuration
+Manager*, *Managed in the Defender portal*. When it cannot tell, it says *Authority not known*, never that
+nothing manages it.
+
+Each control in a policy says what to do about another authority:
+
+| Setting | What happens where another authority manages the control |
+|---|---|
+| **Audit, another authority may manage it** (the default) | Judged as usual and shown as managed by it. A failure while it manages the setting is flagged as a **conflict with another authority**: the fix belongs there. |
+| **Rem0te is the authority** | Judged as usual, and another authority managing it is flagged as a **conflict with another authority**. |
+| **Ignore where another authority manages it** | Left out on that device: *Left to another authority*, counted apart, never compliant. Where it cannot be told whether another authority manages it, a pass or a failure reads as *Unknown*, because it might have been left out. |
+
+A conflict with another authority is **flagged and never fought**: nothing is changed on the device, now
+or by any later enforcement, to win it. The default is not stored in a revision, so every revision saved
+before 0.128 keeps its document and its digest. Two assignments at the same level that give a control the
+same value but a different authority setting are a conflict, like two different values.
+
+## Drift (0.128)
+
+Each device keeps a history of each policy's state on it. The score sweep (every ten minutes, each device
+at most every six hours) works out every policy's state on the device, the same way the console does, and
+writes a row only when it changed: the policy, its revision, the state before and after, and when. A
+policy that stops reaching the device is recorded as *Not covered*. The device's Security policy card and
+the policy's Devices view show the last change: *Changed from compliant to not compliant on 3 Dec 2026*.
+
+The sweep is the one writer because compliance changes for more reasons than a new finding: evidence goes
+stale, an exception expires, an assignment or a revision changes. A change is **history only**: it raises
+no alert, sends no notification, e-mail or webhook, and writes no audit row. Alerting on drift is planned
+(`sec.policy-drift-alerts`). A device moved to another business leaves its drift history behind; nothing
+edits a row.
 
 The Security policies page counts the devices you can see in each state, for every policy together and
 for each policy, and lists a policy's devices worst first when it is opened.
@@ -131,16 +170,20 @@ revision's digest and the scope; never the reason or the settings' text.
 | `POST /security/policies/:id/assignments` | `security:configure` — `{ scope, customerId?, siteId?, groupId?, endpointId?, value?, exclude? }` |
 | `POST /security/policies/assignments/:assignmentId/remove` | `security:configure` |
 
-A revision document is exactly `{ "schema": 1, "settings": [{ "control": "<id>", "value": "required" | "not_required" }] }`.
-Anything else — another field, an unknown control, an observation, a repeated control — is refused with
+A revision document is exactly `{ "schema": 1, "settings": [{ "control": "<id>", "value": "required" | "not_required" }] }`,
+and from 0.128 a setting may also carry `"authority": "rem0te" | "external_audit" | "external_ignore"`
+(`external_audit`, the default, is not stored). Anything else — another field, an unknown control, an observation, a repeated control — is refused with
 `BAD_REVISION`, never repaired.
 
-## Not in 0.127
+The effective policy and compliance routes carry, from 0.128, each control's `authoritySetting`,
+`authority` and `authorityConflict`, the counts of controls left out and of conflicts with another
+authority, and each policy's `lastChange` on a device. No route was added.
+
+## Not built yet
 
 - **Enforcement** (`sec.enforcement`): changing a device's settings from a policy.
-- **Management authority** (`sec.policy-authority`): saying, per control, that Group Policy or Intune owns
-  it and Rem0te only audits.
-- **Drift** (`sec.policy-drift`): alerting when a compliant device stops being compliant.
+- **Drift alerts** (`sec.policy-drift-alerts`): an opt-in monitor and notification on a change.
+- **Authority on macOS and Linux** (`sec.posix-authority`): their controls always read *Authority not known*.
 - **Scheduled start and expiry** of an assignment (`sec.policy-schedule`).
 
-No policy has judged a real fleet yet.
+No policy has judged a real fleet yet, and no authority has been read on a real Windows device.

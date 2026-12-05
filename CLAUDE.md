@@ -3142,6 +3142,57 @@ reserved, in `run-e2e.sh`). Unit: `unit-security-policies.mjs` (in CI);
 browser: `e2e-ui.mjs` (`securityPoliciesUi`).
 **No policy has judged a real fleet.**
 
+§121 (0.128) is management authority and policy drift, audit only
+(`docs/security-policies.md`, `docs/security-findings.md`, roadmap
+`sec.policy-authority`, `sec.policy-drift`). Who manages a setting (Group
+Policy, MDM, Configuration Manager, the Defender portal) is read, shown and
+flagged; **nothing changes a device and nothing fights another authority**.
+
+- **Presence only.** The collector's `AUTHORITY_HINTS` (`catalog.ts`) is a
+  closed list of Group Policy (`HKLM\SOFTWARE\Policies`) and MDM
+  (`PolicyManager\current\device`, the firewall's MDM store) locations.
+  `Get-Rem0tePalPresent` answers `nokey`, `unreadable`, `absent` or `set`
+  and never reads a value; only the authority loop calls it. Defender's
+  `TamperProtectionSource` arrives as a short word through
+  `Get-Rem0tePalMatch`. The sanitiser keeps closed states and
+  `TAMPER_SOURCES`. No SID, user, path or command line.
+- **Unknown is never none, and never Rem0te.** `AUTHORITIES` (0119 CHECKs
+  it) has no `rem0te`: Rem0te sets nothing. `detectAuthority` is pure: a
+  present value names its authority (MDM, then Group Policy, ConfigMgr, the
+  Defender portal); anything unread, an agent before 0.128, a control whose
+  Group Policy is indistinguishable from a local change (`undetectable`) or
+  with no source is `unknown`. A stale reading is `unknown`. Every settable
+  Windows control declares its detection; macOS and Linux have none
+  (`sec.posix-authority`).
+- **The finding** carries `authority` and `authorityCheckedAt`, written only
+  by `SecurityFindingsService` (§114) with the judgement, and refreshed on
+  other keys' findings when a baseline arrives, each by a conditional
+  update over an older reading. It is not part of the basis or fingerprint,
+  so no exception re-opens.
+- **A policy's authority** per control is `rem0te`, `external_audit` (the
+  default, never stored, so every 0.127 digest holds) or
+  `external_ignore`. A different authority at one level is a conflict.
+  `authorityCompliance` wraps the untouched `controlCompliance`:
+  `external_ignore` under another authority is `external_ignored`, counted
+  apart and never compliant, and with authority unknown a pass or a failure
+  is `unknown`; `rem0te` under another authority, or a failure under one
+  with `external_audit`, is a conflict, flagged.
+- **Drift is history only.** Only `SecurityPolicyDriftService` writes
+  `SecurityPolicyDrift`, one insert per change (`driftChange`), called once,
+  from the score sweep for each computer it snapshots, because staleness,
+  exception expiry, assignments and revisions change compliance without a
+  new finding. It audits, alerts, mails and sends nothing
+  (`sec.policy-drift-alerts` is planned). No route reaches `policyStates`.
+- **0119** CHECKs the authority and drift states, a change and the chain
+  (`previousId`, unique); its triggers keep a row in its business and
+  policy, refuse any UPDATE, and drop a moved computer's rows.
+
+Behavioural proof: `e2e-security-authority.mjs` (port 4211, 4212–4213
+reserved, `SCORE_SWEEP` on, in `run-e2e.sh`). Unit:
+`unit-security-authority.mjs` (in CI; with `PWSH`, the collector against
+stub cmdlets); browser: `e2e-ui.mjs` (`securityPoliciesUi`).
+**No authority has been read on a real Windows device.**
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
 
 ## Docs

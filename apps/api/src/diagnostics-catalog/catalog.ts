@@ -125,11 +125,48 @@ export const DEFENDER_HINTS: readonly DefenderHintSpec[] = [
 export const DEFENDER_HINT_IDS = DEFENDER_HINTS.map((h) => h.id);
 
 /**
- * The spec lines of the agent's block, rendered from REG_VALUES and
- * DEFENDER_HINTS: id, path, name, policy path, policy name, MDM area, MDM
- * name — single-quoted PowerShell strings, so no field may hold a quote.
+ * 0.128 (sec.policy-authority, §121): who else manages a setting the other
+ * security checks read (the firewall profiles, Defender's real-time
+ * protection, BitLocker, Device Guard, PowerShell logging). Each entry names
+ * the Group Policy value (under HKLM\SOFTWARE\Policies) and the MDM value
+ * (PolicyManager, or the Firewall CSP's own MDM store) whose **presence**
+ * says an authority sets it. The agent reads only whether each value
+ * exists (Get-Rem0tePalPresent): never its content, and never a SID, a
+ * user, a path a value holds, or a command line.
  */
-export function psSpecLines(): { reg: string; hints: string } {
+export interface AuthorityHintSpec { id: string; policy: { path: string; name: string }; mdm: { path: string; name: string } }
+const MDM_DEV = 'HKLM:\\SOFTWARE\\Microsoft\\PolicyManager\\current\\device';
+const FW_POL = 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\WindowsFirewall';
+const FW_MDM = 'HKLM:\\SYSTEM\\CurrentControlSet\\Services\\SharedAccess\\Parameters\\FirewallPolicy\\Mdm';
+const DG_POL = 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\DeviceGuard';
+const PS_POL = 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\PowerShell';
+/** Every presence read for authority, in order. Adding one is a new agent block (a heartbeat-script release). */
+export const AUTHORITY_HINTS: readonly AuthorityHintSpec[] = [
+  { id: 'defenderRealtime', policy: { path: `${DEF_POL}\\Real-Time Protection`, name: 'DisableRealtimeMonitoring' }, mdm: { path: `${MDM_DEV}\\Defender`, name: 'AllowRealtimeMonitoring' } },
+  { id: 'firewallDomain', policy: { path: `${FW_POL}\\DomainProfile`, name: 'EnableFirewall' }, mdm: { path: `${FW_MDM}\\DomainProfile`, name: 'EnableFirewall' } },
+  { id: 'firewallPrivate', policy: { path: `${FW_POL}\\PrivateProfile`, name: 'EnableFirewall' }, mdm: { path: `${FW_MDM}\\PrivateProfile`, name: 'EnableFirewall' } },
+  { id: 'firewallPublic', policy: { path: `${FW_POL}\\PublicProfile`, name: 'EnableFirewall' }, mdm: { path: `${FW_MDM}\\PublicProfile`, name: 'EnableFirewall' } },
+  { id: 'bitlockerOs', policy: { path: 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\FVE', name: 'EncryptionMethodWithXtsOs' }, mdm: { path: `${MDM_DEV}\\BitLocker`, name: 'RequireDeviceEncryption' } },
+  { id: 'credentialGuard', policy: { path: DG_POL, name: 'LsaCfgFlags' }, mdm: { path: `${MDM_DEV}\\DeviceGuard`, name: 'LsaCfgFlags' } },
+  { id: 'vbs', policy: { path: DG_POL, name: 'EnableVirtualizationBasedSecurity' }, mdm: { path: `${MDM_DEV}\\DeviceGuard`, name: 'EnableVirtualizationBasedSecurity' } },
+  { id: 'psScriptBlockLogging', policy: { path: `${PS_POL}\\ScriptBlockLogging`, name: 'EnableScriptBlockLogging' }, mdm: { path: `${MDM_DEV}\\WindowsPowerShell`, name: 'TurnOnPowerShellScriptBlockLogging' } },
+  { id: 'psModuleLogging', policy: { path: `${PS_POL}\\ModuleLogging`, name: 'EnableModuleLogging' }, mdm: { path: `${MDM_DEV}\\ADMX_PowerShellExecutionPolicy`, name: 'EnableModuleLogging' } },
+];
+export const AUTHORITY_HINT_IDS = AUTHORITY_HINTS.map((h) => h.id);
+/**
+ * Where Defender says its tamper protection was set (Get-MpComputerStatus
+ * TamperProtectionSource), as a closed list. Anything else is `other`;
+ * not read is null. security-center/controls.ts maps it to an authority.
+ */
+export const TAMPER_SOURCES = ['UI', 'Intune', 'ATP', 'ConfigMgr', 'Signatures', 'Unknown', 'other'] as const;
+
+/**
+ * The spec lines of the agent's block, rendered from REG_VALUES,
+ * DEFENDER_HINTS and (0.128) AUTHORITY_HINTS: id, path, name, policy path,
+ * policy name, MDM area or path, MDM name — single-quoted PowerShell
+ * strings, so no field may hold a quote.
+ */
+export function psSpecLines(): { reg: string; hints: string; authority: string } {
   const q = (s: string | undefined) => {
     const v = s ?? '';
     if (/['\r\n`$]/.test(v)) throw new Error(`security_baseline: a spec field holds a character it must not: ${v}`);
@@ -137,7 +174,8 @@ export function psSpecLines(): { reg: string; hints: string } {
   };
   const reg = REG_VALUES.map((v) => `    ,@(${[v.id, v.path, v.name, v.policy?.path, v.policy?.name, v.mdm?.area, v.mdm?.name].map(q).join(', ')})`).join('\n');
   const hints = DEFENDER_HINTS.map((h) => `    ,@(${[h.id, h.policy.path, h.policy.name, h.mdm.area, h.mdm.name].map(q).join(', ')})`).join('\n');
-  return { reg, hints };
+  const authority = AUTHORITY_HINTS.map((h) => `    ,@(${[h.id, h.policy.path, h.policy.name, h.mdm.path, h.mdm.name].map(q).join(', ')})`).join('\n');
+  return { reg, hints, authority };
 }
 
 
@@ -976,7 +1014,17 @@ export function sanitizeResult(key: string, raw: unknown): Record<string, unknow
       for (const h of DEFENDER_HINTS) { const x = sub(hintsIn[h.id]); hints[h.id] = { policyState: regState(x.policyState), mdmState: regState(x.mdmState) }; }
       const ex = sub(d.exclusionCounts);
       const lRead = bool(l.read) === true;
+      // 0.128 (§121): presence only, from AUTHORITY_HINTS. An agent before 0.128 sends none: every state is unreadable, never absent.
+      const au = sub(r.authority), auIn = sub(au.hints);
+      const authorityHints: Record<string, unknown> = {};
+      for (const h of AUTHORITY_HINTS) { const x = sub(auIn[h.id]); authorityHints[h.id] = { policyState: regState(x.policyState), mdmState: regState(x.mdmState) }; }
+      const ts = typeof au.tamperSource === 'string' ? au.tamperSource : null;
       return {
+        authority: {
+          read: bool(au.read) === true,
+          hints: authorityHints,
+          tamperSource: ts === null ? null : oneOf(ts, TAMPER_SOURCES, 'other'),
+        },
         registry,
         smb1Server: { read: bool(smb.read) === true, enabled: bool(smb.read) === true ? bool(smb.enabled) : null, error: str(smb.error, 200) },
         deviceGuard: {

@@ -8,6 +8,7 @@ import { servedAgentVersion } from '../common/served-version';
 import { CONTROLS, effectiveStatus } from './controls';
 import { assessedPlatform } from './posix-facts';
 import { SecurityExceptionsService } from './security-exceptions.service';
+import { SecurityPolicyDriftService } from './security-policy-drift.service';
 import {
   SCORES_VERSION, healthScore, postureScore, scoreSweepConfig, scoreSweepEnabled, utcDay,
   type HealthFacts, type PostureInput,
@@ -29,7 +30,9 @@ export const HISTORY_DAYS = 90;
  *                                        findings (computers:view)
  *   sweep (SCORE_SWEEP, every 10 min)  → snapshot today's row for up to 200
  *                                        assigned computers whose row is
- *                                        missing or more than six hours old
+ *                                        missing or more than six hours old,
+ *                                        and (0.128) record each one's policy
+ *                                        drift (SecurityPolicyDriftService)
  *
  * The only writer of EndpointScoreDaily. It upserts today's row (UTC) and
  * never another day's; migration 0114's trigger refuses any other day too.
@@ -48,6 +51,7 @@ export class SecurityScoresService implements OnModuleInit, OnModuleDestroy {
     private readonly prisma: PrismaService,
     private readonly acl: AccessControlService,
     private readonly exceptions: SecurityExceptionsService,
+    private readonly drift: SecurityPolicyDriftService,
   ) {}
 
   onModuleInit() {
@@ -228,10 +232,13 @@ export class SecurityScoresService implements OnModuleInit, OnModuleDestroy {
         },
         select: { id: true }, orderBy: { id: 'asc' }, take: this.cfg.batch,
       });
-      let written = 0, failed = 0;
+      let written = 0, failed = 0, drifted = 0;
       for (const e of due) {
         try { if (await this.snapshot(e.id, now)) written++; } catch { failed++; }
+        // 0.128 (sec.policy-drift, §121): each policy's change on this computer, history only. A failure here costs only this pass's row.
+        try { drifted += await this.drift.record(e.id, now); } catch { failed++; }
       }
+      if (drifted) this.logger.log(`policy drift: ${drifted} change${drifted === 1 ? '' : 's'} recorded`);
       if (written || failed) this.logger.log(`daily scores: ${written} written, ${failed} failed`);
       return { written, failed };
     } catch (e) {

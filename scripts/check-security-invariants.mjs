@@ -10555,6 +10555,125 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   console.log('\n§120 Security policies (0.127): audit mode only, pure rules, settable controls only, conflicts never resolved, compliant only from a current pass, ordered writes, one writer, no reason in audit');
 }
 
+// ── §121 (0.128): management authority and policy drift, audit only ────────
+//     sec.policy-authority, sec.policy-drift, docs/security-policies.md and
+//     docs/security-findings.md. Who manages a setting is read, shown and
+//     flagged; nothing changes a device, and drift is history only:
+//       - the collector reads only presence, from one closed list of Group
+//         Policy (HKLM\SOFTWARE\Policies) and MDM (PolicyManager\current\
+//         device, the firewall's MDM store) locations: Get-Rem0tePalPresent
+//         never reads a value, is called only by the authority loop, and
+//         Defender's tamper source arrives through Get-Rem0tePalMatch as a
+//         short word; the sanitiser keeps closed states and a closed source;
+//       - unknown is never none and never Rem0te: AUTHORITIES has no rem0te
+//         (nor 0119's CHECK), detectAuthority returns unknown for anything
+//         unread, undetectable or sourceless, and a stale reading is unknown;
+//       - external_ignore is never counted compliant: authorityCompliance
+//         returns no literal 'compliant', ignored is its own value, and
+//         deviceCompliance never reads it as compliant;
+//       - a revision stores only an authority other than the default, so a
+//         0.127 document keeps its digest;
+//       - only SecurityPolicyDriftService writes SecurityPolicyDrift, and
+//         record() is called once, from the score sweep; the drift service
+//         audits, notifies, alerts, mails and calls out nothing, and no route
+//         reaches policyStates;
+//       - 0119 refuses an edited drift row, keeps rows in the business and
+//         drops a moved computer's;
+//       - CI runs the unit test, run-e2e.sh the e2e, e2e-ui the UI; CLAUDE.md
+//         says no authority has been read on a real Windows device.
+{
+  const SRC = 'apps/api/src';
+  const DIR = `${SRC}/security-center`;
+  const code = (s) => s.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const cat = read(`${SRC}/diagnostics-catalog/catalog.ts`);
+  const ws = read(`${SRC}/public/windows-script.ts`);
+  const ctl = read(`${DIR}/controls.ts`);
+  const pol = read(`${DIR}/policies.ts`);
+  const drift = read(`${DIR}/security-policy-drift.service.ts`);
+  const fsvc = read(`${DIR}/security-findings.service.ts`);
+  const sql = read('apps/api/prisma/migrations/0119_security_authority_drift/migration.sql');
+
+  const hintsSrc = /export const AUTHORITY_HINTS[^=]*= \[([\s\S]*?)\n\];/.exec(cat)?.[1] ?? '';
+  const consts = Object.fromEntries([...cat.matchAll(/^const (MDM_DEV|FW_POL|FW_MDM|DG_POL|PS_POL|DEF_POL) = '([^']+)';/gm)].map((m) => [m[1], m[2]]));
+  const paths = [...hintsSrc.matchAll(/path: (?:`\$\{(\w+)\}([^`]*)`|'([^']+)'|(\w+))/g)].map((m) => (m[1] ? `${consts[m[1]] ?? '?'}${m[2]}` : m[3] ?? consts[m[4]] ?? '?'));
+  const okPath = (p) => /^HKLM:\\\\SOFTWARE\\\\Policies\\\\Microsoft\\\\/.test(p) || /^HKLM:\\\\SOFTWARE\\\\Microsoft\\\\PolicyManager\\\\current\\\\device(\\\\|$)/.test(p)
+    || /^HKLM:\\\\SYSTEM\\\\CurrentControlSet\\\\Services\\\\SharedAccess\\\\Parameters\\\\FirewallPolicy\\\\Mdm\\\\/.test(p);
+  check('authority: the collector\'s list is closed and names only Group Policy and MDM locations',
+    paths.length === 18 && paths.every(okPath) && /export const AUTHORITY_HINT_IDS = AUTHORITY_HINTS\.map\(\(h\) => h\.id\);/.test(cat),
+    `catalog.ts AUTHORITY_HINTS: ${JSON.stringify(paths.filter((p) => !okPath(p)))} (${paths.length})`);
+  const present = /function Get-Rem0tePalPresent\(\[string\]\\\$path, \[string\]\\\$name\) \{([\s\S]*?)\n\}/.exec(ws)?.[1] ?? '';
+  check('authority: Get-Rem0tePalPresent reads presence only and is called only by the authority loop',
+    present.length > 0 && !/\.Value\b|GetValue|\$p\.\\\$name|\$p\.\$name|\[\\\$name\]\.|Write-|Out-File|Set-|Invoke-/.test(present)
+      && [...present.matchAll(/return '([a-z]+)'/g)].map((m) => m[1]).join(',') === 'nokey,unreadable,absent,set'
+      && /if \(\\\$null -eq \\\$p\.PSObject\.Properties\[\\\$name\]\) \{ return 'absent' \}/.test(present)
+      && (ws.match(/Get-Rem0tePalPresent\b/g) ?? []).length === 3
+      && /policyState = \(Get-Rem0tePalPresent \\\$a\[1\] \\\$a\[2\]\); mdmState = \(Get-Rem0tePalPresent \\\$a\[3\] \\\$a\[4\]\)/.test(ws),
+    'windows-script.ts Get-Rem0tePalPresent');
+  check('authority: the tamper source is a short word through Get-Rem0tePalMatch, and the sanitiser keeps closed states and a closed source',
+    /\\\$tps = Get-Rem0tePalMatch \(Get-MpComputerStatus -ErrorAction Stop\)\.TamperProtectionSource '\^\[A-Za-z0-9 \]\{1,32\}\\\$' 32/.test(ws)
+      && /authorityHints\[h\.id\] = \{ policyState: regState\(x\.policyState\), mdmState: regState\(x\.mdmState\) \};/.test(cat)
+      && /tamperSource: ts === null \? null : oneOf\(ts, TAMPER_SOURCES, 'other'\)/.test(cat),
+    'windows-script.ts / catalog.ts sanitizeResult');
+  const auths = /export const AUTHORITIES = \[([^\]]*)\] as const;/.exec(ctl)?.[1] ?? '';
+  const detect = /export function detectAuthority\([\s\S]*?\n\}/.exec(ctl)?.[0] ?? '';
+  const eff = /export function effectiveAuthority\([\s\S]*?\n\}/.exec(ctl)?.[0] ?? '';
+  check('authority: unknown is never none and never Rem0te',
+    auths.length > 0 && !/rem0te/i.test(auths) && /'unknown'/.test(auths) && !/rem0te/i.test(/"EndpointSecurityFinding_authority_check"[\s\S]*?\)\);/.exec(sql)?.[0] ?? 'rem0te')
+      && /if \(r\.tooLarge === true\) return 'unknown';/.test(detect) && /if \(unread \|\| d\.undetectable \|\| d\.sources\.length === 0\) return 'unknown';/.test(detect)
+      && (detect.match(/return 'none'/g) ?? []).length === 1 && /return 'none';\n\}$/.test(detect)
+      && /return isStale\(control, checkedAt, now\) \? 'unknown' : \(stored as Authority\);/.test(eff)
+      && /ADD COLUMN "authority" TEXT NOT NULL DEFAULT 'unknown'/.test(sql),
+    'controls.ts AUTHORITIES / detectAuthority / effectiveAuthority, 0119');
+  const ac = /export function authorityCompliance\([\s\S]*?\n\}/.exec(pol)?.[0] ?? '';
+  const dc = /export function deviceCompliance\([\s\S]*?\n\}/.exec(pol)?.[0] ?? '';
+  check('authority: external_ignore is never counted compliant',
+    ac.length > 0 && !/'compliant'/.test(code(ac).replace(/base === 'compliant'/g, '')) && /if \(external\) return \{ compliance: 'external_ignored'/.test(ac)
+      && /if \(authority === 'unknown' && \(base === 'compliant' \|\| base === 'not_compliant'\)\) return \{ compliance: 'unknown'/.test(ac)
+      && !/external_ignored/.test(dc) && (code(pol).match(/'external_ignored'/g) ?? []).length === 2,
+    'policies.ts authorityCompliance / deviceCompliance');
+  check('authority: a revision stores only an authority other than the default (0.127 digests hold)',
+    /const authority = s\.authority === undefined \|\| s\.authority === DEFAULT_AUTHORITY \? null :/.test(pol) && /export const DEFAULT_AUTHORITY: AuthoritySetting = 'external_audit';/.test(pol)
+      && /out\.push\(authority \? \{ control: c\.id, value: s\.value as SettingValue, authority \} : \{ control: c\.id, value: s\.value as SettingValue \}\);/.test(pol),
+    'policies.ts parseRevision');
+  const files = walk(SRC);
+  const driftWriters = files.filter((f) => /\.securityPolicyDrift\.(create|createMany|update|updateMany|upsert|delete|deleteMany)\(|"SecurityPolicyDrift"/.test(read(f)));
+  const callers = files.filter((f) => /\bdrift\W{0,3}record\b/.test(read(f)));
+  const injectors = files.filter((f) => /SecurityPolicyDriftService\b/.test(code(read(f))));
+  check('drift: one writer, called once, from the score sweep',
+    driftWriters.length === 1 && driftWriters[0] === `${DIR}/security-policy-drift.service.ts` && (drift.match(/\.securityPolicyDrift\.create\(/g) ?? []).length === 1
+      && !/\.securityPolicyDrift\.(createMany|update|updateMany|upsert|delete|deleteMany)\(/.test(drift)
+      && callers.length === 1 && callers[0] === `${DIR}/security-scores.service.ts` && (read(callers[0]).match(/\bdrift\W{0,3}record\b/g) ?? []).length === 1
+      && JSON.stringify(injectors.sort()) === JSON.stringify([`${DIR}/security-center.module.ts`, `${DIR}/security-policy-drift.service.ts`, `${DIR}/security-scores.service.ts`])
+      && /if \(!driftChange\(/.test(drift),
+    `writers: ${driftWriters.join(', ')}; callers: ${callers.join(', ')}; injected in: ${injectors.join(', ')}`);
+  const imports = [...drift.matchAll(/^import [^;]*from '([^']+)';/gm)].map((m) => m[1]);
+  check('drift: a change raises no alert, sends nothing and writes no audit row',
+    JSON.stringify(imports) === JSON.stringify(['@nestjs/common', 'node:crypto', '../prisma/prisma.service', './security-policies.service', './policies'])
+      && !/AuditService|activityLog|logOrFail|\.audit\.|[Nn]otif|[Ee]mail|[Ww]ebhook|[Pp]sa|monitorAlert|\.alert|fetch\(|safe(Get|Post)|http/.test(code(drift))
+      && !files.some((f) => f.endsWith('.controller.ts') && /policyStates|\.drift\./.test(read(f))),
+    'security-policy-drift.service.ts');
+  check('authority: a baseline refreshes other findings only over an older reading, in the one findings writer',
+    /where: \{ endpointId, controlId: c\.id, OR: \[\{ authorityCheckedAt: null \}, \{ authorityCheckedAt: \{ lt: auth\.at \} \}\] \}/.test(fsvc)
+      && (fsvc.match(/this\.refreshAuthority\(/g) ?? []).length === 1,
+    'security-findings.service.ts refreshAuthority');
+  check('0119: drift is never edited, stays in its business and policy, and a moved computer leaves it behind',
+    /CREATE TRIGGER security_policy_drift_no_update BEFORE UPDATE ON "SecurityPolicyDrift"/.test(sql)
+      && /CREATE TRIGGER security_policy_drift_same_business BEFORE INSERT ON "SecurityPolicyDrift"\s+FOR EACH ROW EXECUTE FUNCTION security_finding_same_business\(\);/.test(sql)
+      && /CREATE TRIGGER security_policy_drift_same_policy BEFORE INSERT ON "SecurityPolicyDrift"/.test(sql)
+      && /CREATE TRIGGER security_policy_drift_forget AFTER UPDATE OF "customerId", "tenantId" ON "Endpoint"/.test(sql)
+      && /"fromState" IS DISTINCT FROM "toState"/.test(sql),
+    '0119');
+  check('CI runs unit-security-authority.mjs, run-e2e.sh runs e2e-security-authority, e2e-ui drives the authority select and the drift text',
+    /run: node apps\/api\/scripts\/unit-security-authority\.mjs/.test(read('.github/workflows/ci.yml')) && /\bsecurity-authority\b/.test(read('scripts/run-e2e.sh'))
+      && /select\[data-authority-control/.test(read('apps/web/scripts/e2e-ui.mjs')) && /security-policy-device-drift/.test(read('apps/web/scripts/e2e-ui.mjs')),
+    'ci.yml / run-e2e.sh / e2e-ui.mjs');
+  const md = read('CLAUDE.md');
+  const p121 = md.indexOf('§121 (0.128)');
+  check('CLAUDE.md has the §121 paragraph, and it says no authority has been read on a real Windows device',
+    p121 > 0 && md.slice(p121, p121 + 5000).includes('**No authority has been read on a real Windows device.**'), 'CLAUDE.md');
+  console.log('\n§121 Management authority and policy drift (0.128): presence only, unknown never none, ignored never compliant, one drift writer from the sweep, history only');
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);

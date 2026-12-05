@@ -17,10 +17,11 @@ Its §23 says to audit first and design before building. This page does that:
 6. a phased plan;
 7. the decisions only the owner can make.
 
-**Status (0.127):** built so far are the Windows, macOS and Linux assessments (S1, S1b), stored
-findings, both scores, the Center's roll-ups and reports, exceptions, vulnerability exposure and
-the policy engine in audit mode (S4a, `docs/security-policies.md`). Management authority and
-drift (S4b) and everything that changes a device are not started. Each part is a roadmap item
+**Status (0.128):** built so far are the Windows, macOS and Linux assessments (S1, S1b), stored
+findings, both scores, the Center's roll-ups and reports, exceptions, vulnerability exposure,
+the policy engine in audit mode (S4a, `docs/security-policies.md`), and management authority
+on Windows and drift history (S4b, §3.6). Drift alerts, authority on macOS and Linux, and
+everything that changes a device are not started. Each part is a roadmap item
 (`docs/roadmap.json`, `sec.*`, `in.security-api`, `ux.security-center`, `cs.security`), graded
 there.
 
@@ -266,6 +267,18 @@ The finding records `authority`:
   remediation loop can start.
 - The management authority per control is a policy setting: *Rem0te*, *external, audit only*,
   or *external, ignore*.
+
+**Built in 0.128 (S4b, audit only; §121).** Group Policy and MDM are read by the presence of
+their values from one closed list (`AUTHORITY_HINTS` and the registry specs already read), and
+Defender's tamper protection source names Intune, ConfigMgr or the Defender portal. Every
+settable Windows control declares its detection or why none is possible; anything unread or
+undetectable is *unknown*, never none, and there is no *Rem0te* value. Not built: enrolment as a
+signal (nothing reads it yet), third-party EDR and other RMMs by service name, LAPS policy keys,
+and macOS and Linux (`sec.posix-authority`). WSUS and ConfigMgr updates stay with
+`patch.Managers`. The policy setting is `rem0te`, `external_audit` (default, not stored) or
+`external_ignore`; ignored controls are counted apart and never compliant. Drift is a history
+of each device's state per policy, written by the score sweep on a change and shown in the
+console; it raises nothing (`sec.policy-drift-alerts`).
 
 ### 3.7 Enforcement (S6, each family needs D3)
 

@@ -1839,20 +1839,50 @@
       "area": "security",
       "title": "Security policy management authority: Group Policy or Intune owns a control, Rem0te audits",
       "docs": "docs/security-center-design.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "substantial",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Phase S4b, split from sec.policy-engine in 0.127: per control, record and detect which authority manages it (Group Policy Policies keys, MDM PolicyManager, Rem0te) and show a device whose setting another authority owns as managed elsewhere rather than not compliant. 0.127 judges every required control against its finding whoever manages it."
+      "note": "Phase S4b, 0.128, audit only. Built: the security_baseline collector reads, presence only, a closed list of Group Policy (HKLM\\SOFTWARE\\Policies) and MDM (PolicyManager\\current\\device, the firewall's MDM store) locations (catalog.ts AUTHORITY_HINTS, Get-Rem0tePalPresent: nokey, unreadable, absent or set, never a value) and Defender's TamperProtectionSource as a closed word; every one of the 28 settable Windows controls in controls.ts declares how another authority is detected (registry policy and MDM locations already read, Defender's hints, the new hints, the tamper source) or why it cannot be (security options, Secure Boot, SMB 1.0, Guest); detectAuthority (pure) names Group Policy, MDM, Configuration Manager or the Defender portal from a present value, and unknown for anything unread, undetectable, sourceless or from an agent before 0.128, never none and never Rem0te (there is no rem0te value; Rem0te sets nothing); a stale reading is unknown. Each finding stores authority and authorityCheckedAt (migration 0119), written with the judgement and refreshed on other keys' findings by a conditional update when a baseline arrives, outside the fingerprint. A policy's per-control authority (rem0te, external_audit by default and never stored so every 0.127 digest holds, external_ignore); a different authority at one level is a conflict; authorityCompliance: external_ignore under another authority is left out, counted apart and never compliant, rem0te under another authority or a failure under one is a conflict, flagged and never fought. Console: authority badges on findings, the per-control authority select in the policy editor, the effective policy and the policy's Devices view. §121. Not built: MDM enrolment as a signal (no enrolment read exists, so an MDM that manages a setting through a location not on the list reads as none or unknown), Configuration Manager beyond Defender's tamper source, macOS and Linux (sec.posix-authority). Tested by unit-security-authority.mjs (CI; with pwsh the collector against stub cmdlets) and e2e-security-authority.mjs (run-e2e.sh, through the device route on a scratch API and database) and e2e-ui.mjs. Never run on a real Windows device, so readiness none.",
+      "release": "0.128",
+      "tests": [
+        "apps/api/scripts/unit-security-authority.mjs",
+        "apps/api/scripts/e2e-security-authority.mjs"
+      ]
     },
     {
       "id": "sec.policy-drift",
       "area": "security",
-      "title": "Security policy drift: alert when a compliant device stops being compliant",
+      "title": "Security policy drift: a history of each device's compliance changes",
       "docs": "docs/security-center-design.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Phase S4b, 0.128, history only. Built: SecurityPolicyDrift (migration 0119: state CHECKs, a row is a change, a chain through a unique previousId, one first row per device and policy, same-business and same-policy triggers, no UPDATE, a moved computer's rows dropped); SecurityPolicyDriftService, the one writer, called once from the score sweep for each computer it snapshots (staleness, exception expiry, assignments and revisions change compliance without a new finding, and only a scheduled pass sees them), inserting a row only when a policy's state on the device changed (policies.ts driftChange), not_covered when a policy stops reaching it; no audit row, alert, mail or webhook. Shown as \"Changed from compliant to not compliant on …\" on the device's Security policy card and the policy's Devices view. §121. Alerting on a change is sec.policy-drift-alerts. Tested by unit-security-authority.mjs (CI) and e2e-security-authority.mjs (run-e2e.sh: first rows, a change, not_covered, no audit or alert, the triggers). Never used on a real fleet, so readiness none.",
+      "release": "0.128",
+      "tests": [
+        "apps/api/scripts/unit-security-authority.mjs",
+        "apps/api/scripts/e2e-security-authority.mjs"
+      ]
+    },
+    {
+      "id": "sec.policy-drift-alerts",
+      "area": "security",
+      "title": "Security policy drift alerts: an opt-in monitor and notification when a device drifts",
+      "docs": "docs/security-policies.md",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Phase S4b, split from sec.policy-engine in 0.127: 0.127 computes compliance on read and keeps no history of it, so nothing tells anyone when a device drifts out of a policy. Needs a stored per-device compliance state, an opt-in monitor kind (never RECOMMENDED) and the notification rules."
+      "note": "Split from sec.policy-drift in 0.128, which records each change as history only and raises nothing. Needs an opt-in monitor kind (never RECOMMENDED), the notification rules and a maintenance window, so a drift seen on many devices at once does not page anyone by default."
+    },
+    {
+      "id": "sec.posix-authority",
+      "area": "security",
+      "title": "Management authority on macOS and Linux: configuration profiles and configuration management",
+      "docs": "docs/security-findings.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.128: authority is detected only on Windows. The macOS and Linux controls (sec.assessment-posix) declare no detection, so their findings read Authority not known. A Mac needs the installed configuration profiles (profiles, read-only, without sudo where possible); Linux has no common signal (Puppet, Ansible, Salt and Chef leave different traces)."
     },
     {
       "id": "sec.policy-schedule",

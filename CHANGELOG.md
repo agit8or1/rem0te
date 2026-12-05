@@ -5,6 +5,114 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.128.0] — 2026-12-04 · *Steward*
+
+Management authority and policy drift (`docs/security-center-design.md`
+phase S4b, §3.6; `docs/security-policies.md`, `docs/security-findings.md`).
+Rem0te now reads who manages a security setting on a Windows device — Group
+Policy, an MDM such as Intune, Configuration Manager or the Defender portal —
+shows it, and lets a policy say what to do about it; and it keeps a history
+of each policy's state on each device. **Audit only: nothing changes on any
+device, another authority is flagged and never fought, and a drift is
+history that raises nothing.** A new heartbeat script (the `security_baseline`
+check gains read-only presence reads; signed agents get it at the next
+`rem0te-signed-publish`, as 0.120's did); an older agent's findings read
+*Authority not known*. Migration 0119. **No authority has been read on a
+real Windows device.**
+
+### Added
+
+- **Who manages a setting.** The `security_baseline` collector reads, from
+  one closed list (`AUTHORITY_HINTS` in `catalog.ts`, nine entries), whether
+  a value exists under the setting's Group Policy location
+  (`HKLM\SOFTWARE\Policies\…`) or its MDM location
+  (`PolicyManager\current\device\…`, or the firewall's MDM store), through a
+  new `Get-Rem0tePalPresent` that answers `nokey`, `unreadable`, `absent` or
+  `set` and never reads what a value holds. Defender's
+  `TamperProtectionSource` arrives as one short word (`TAMPER_SOURCES`). The
+  registry specs and Defender hints read since 0.120 are reused. Every one
+  of the 28 settable Windows controls declares its detection in
+  `controls.ts` (`authority`), or why none is possible (the security
+  options, LSA protection and AutoRun, which Group Policy writes where a
+  local change does; Secure Boot; SMB 1.0; Guest).
+- **Unknown is never none.** `detectAuthority` (pure) names MDM, then Group
+  Policy, ConfigMgr or the Defender portal from a present value; anything
+  unread, a result too large to keep, an agent before 0.128, an undetectable
+  or sourceless control is *unknown*. A reading older than the control's
+  freshness limit is *unknown* (`effectiveAuthority`). There is no
+  `rem0te` authority: Rem0te sets nothing.
+- **The finding records it** (`EndpointSecurityFinding.authority`,
+  `authorityCheckedAt`, 0119; existing rows start `unknown`), written by
+  `SecurityFindingsService` with the judgement and, when a baseline
+  arrives, on the other checks' findings by one conditional update each,
+  only over an older reading. It is outside the basis and the fingerprint,
+  so no finding changes status and no exception re-opens.
+- **A policy's authority per control**: `rem0te`, `external_audit` (the
+  default) or `external_ignore`. The default is not stored, so every 0.127
+  revision keeps its document and digest byte for byte; another value is
+  `400 BAD_REVISION` (`bad_authority`). The same value under a different
+  authority at one level is a conflict. `authorityCompliance` wraps the
+  unchanged `controlCompliance`: `external_ignore` under another authority
+  is *Left to another authority* (`external_ignored`), counted apart and
+  never compliant, and with the authority unknown a pass or a failure is
+  *Unknown*; `rem0te` under another authority, and a failure under one with
+  `external_audit`, are a **conflict with another authority**, flagged.
+- **Drift** (`SecurityPolicyDrift`, 0119). `SecurityPolicyDriftService`, the
+  one writer, is called from the score sweep for each device it snapshots:
+  each policy's state on the device, the same rule the console reads, is
+  compared with the last row and a row is inserted only on a change
+  (`driftChange`); a policy that stops reaching the device is *Not covered*.
+  The score sweep, not the findings path, because staleness, exception
+  expiry, assignments and revisions change compliance without a new
+  finding. No audit row, alert, notification, mail or webhook. Rows chain
+  through a unique `previousId`, so two sweepers cannot both continue one
+  history; 0119's triggers keep a row in its business and policy, refuse any
+  UPDATE, and drop a moved computer's rows.
+- **Console.** Findings on the device's Security tab carry *Managed by Group
+  Policy* (and the rest). The policy editor has a labelled *When another
+  authority manages it* select per control, with a line where detection is
+  impossible; the policy's settings show it. The device's Security policy
+  card shows each control's authority, conflicts with another authority,
+  controls left out, and *Changed from compliant to not compliant on …*; the
+  policy's Devices view shows the same counts and last change; the policy
+  list counts devices with a control left out or a conflict. No route was
+  added: authority and drift are in the existing findings, effective and
+  compliance responses.
+- **§121** of `check-security-invariants.mjs`, and its paragraph in
+  `CLAUDE.md`: the closed Group Policy and MDM list, presence only and one
+  caller, the tamper word and the sanitiser; unknown never none or Rem0te;
+  `external_ignore` never compliant; the default not stored; one drift
+  writer, called once from the score sweep, injected nowhere else, that
+  audits, alerts and sends nothing; the conditional refresh; 0119's
+  triggers; CI, `run-e2e.sh`, `e2e-ui.mjs`; the CLAUDE.md line. Twenty
+  mutations each fail it.
+- Tests: `unit-security-authority.mjs` (CI, 82 checks; with pwsh the
+  collector runs against stub cmdlets in three worlds),
+  `e2e-security-authority.mjs` (port 4211, 4212–4213 reserved, in
+  `run-e2e.sh`: through the device's own result route, the effective and
+  compliance views, first rows, a change and *Not covered* from the score
+  sweep, no audit or alert, the database's refusals) and `e2e-ui.mjs`
+  (`securityPoliciesUi`: the authority select, the stored revision, the
+  finding badge, the left-out control and the change text).
+  `unit-security-findings.mjs` and `unit-security-policies.mjs` expect the
+  baseline's new `authority` section and the new `bad_authority` problem.
+
+### Not built yet
+
+- Alerting on drift (`sec.policy-drift-alerts`), MDM enrolment as a signal
+  and Configuration Manager beyond Defender's word, and authority on macOS
+  and Linux (`sec.posix-authority`). Enforcement stays future scope
+  (`sec.enforcement`, owner decision D3).
+
+Development dependency: `minimatch` raised to 11.0.10 through the
+`pnpm-workspace.yaml` override, for GHSA-3924-r96c-gp9w (low; a `__proto__`
+key bypassed the shared matcher cache's weighting, 11.0.6–11.0.9). Its
+consumers are build and lint tooling only (`@nestjs/cli`, typescript-eslint);
+nothing in a production install changes. It failed the `audit` job when the
+advisory was published on 2026-12-05.
+
+Roadmap: `sec.policy-authority` (moved: not started → substantially built, automated tests), `sec.policy-drift` (moved: not started → complete, automated tests), `sec.policy-drift-alerts` (new, planned), `sec.posix-authority` (new, planned)
+
 ## [0.127.0] — 2026-12-04 · *Charter*
 
 Security policies in audit mode (`docs/security-center-design.md` phase S4a,

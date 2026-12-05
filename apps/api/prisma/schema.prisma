@@ -1046,6 +1046,8 @@ model Endpoint {
   securityFindingEvents SecurityFindingEvent[]
   // 0.122: one row of both scores per UTC day (sec.scores, §115).
   scoreDaily        EndpointScoreDaily[]
+  // 0.128: each policy's compliance changes on this device (sec.policy-drift, §121).
+  securityPolicyDrift SecurityPolicyDrift[]
   aliases          EndpointAlias[]
   tags              EndpointTag[]
   noteRels          Note[]
@@ -5904,6 +5906,11 @@ model EndpointSecurityFinding {
   checkedAt   DateTime
   assessedAt  DateTime @default(now())
   statusSince DateTime
+  /// 0.128 (sec.policy-authority, §121): who manages the setting on the device
+  /// (controls.ts AUTHORITIES; 0119 CHECKs them), and when that was read. Not
+  /// part of the judgement or its fingerprint.
+  authority          String    @default("unknown")
+  authorityCheckedAt DateTime?
 
   @@unique([endpointId, controlId])
   @@index([customerId, controlId, status])
@@ -6007,6 +6014,7 @@ model SecurityPolicy {
   createdAt   DateTime                   @default(now())
   revisions   SecurityPolicyRevision[]
   assignments SecurityPolicyAssignment[]
+  drift       SecurityPolicyDrift[]
 
   @@index([customerId])
 }
@@ -6045,6 +6053,31 @@ model SecurityPolicyAssignment {
 
   @@index([policyId])
   @@index([customerId, endedAt])
+}
+
+/// 0.128 (sec.policy-drift, §121): one policy's compliance on one device
+/// changed. History only: a row raises no alert and sends nothing. Written
+/// only by SecurityPolicyDriftService, from the score sweep, only when the
+/// state changed; never updated (0119's trigger). Each row names the one it
+/// follows (`previousId`, unique), so two sweepers cannot both continue a
+/// history. A computer that changes business leaves its rows behind.
+model SecurityPolicyDrift {
+  id         String         @id
+  endpointId String
+  endpoint   Endpoint       @relation(fields: [endpointId], references: [id], onDelete: Cascade)
+  tenantId   String
+  customerId String
+  policyId   String
+  policy     SecurityPolicy @relation(fields: [policyId], references: [id], onDelete: Cascade)
+  /// The policy's revision number when the change was seen.
+  revision   Int
+  fromState  String?
+  toState    String
+  previousId String?        @unique
+  at         DateTime       @default(now())
+
+  @@index([endpointId, policyId, at])
+  @@index([policyId, at])
 }
 
 // ─── Vulnerability feeds (0.125, sec.vulnerabilities, §118) ───────────────────

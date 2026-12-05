@@ -12,6 +12,7 @@ import { HistoryChart, type HistoryGap, type HistorySeries } from '@/components/
 import { ago } from './device-model';
 import { DeviceVulnerabilitiesCard } from './vulnerabilities-card';
 import { DeviceSecurityPolicyCard } from './security-policy-card';
+import { AUTHORITY_TEXT, AUTHORITY_TONE, isExternal, type Authority } from '@/lib/security-policies';
 
 /**
  * Security (0.122, sec.scores; docs/security-scores.md): the device's Security
@@ -33,6 +34,9 @@ import { DeviceSecurityPolicyCard } from './security-policy-card';
  *
  * 0.125 (sec.vulnerabilities): a Vulnerabilities card, the CVEs this device's
  * pending updates name (vulnerabilities-card.tsx).
+ *
+ * 0.128 (sec.policy-authority): a finding whose setting another authority
+ * manages says so ("Managed by Group Policy"). Display only.
  */
 
 type Band = 'excellent' | 'good' | 'needs_attention' | 'poor' | 'critical';
@@ -58,6 +62,8 @@ interface Finding {
   status: 'pass' | 'fail' | 'unknown' | 'not_applicable'; stale: boolean; reason: 'not_checked' | 'stale' | null;
   stored: { id: string; status: string; evidence: string; checkedAt: string; managedBy: string | null } | null;
   exceptable: boolean; notExceptableWhy: string | null; exception: HeldException | null;
+  /** 0.128 (§121): who manages the setting on the device; stale or missing is unknown, never none. */
+  authority?: Authority; authorityUndetectable?: string | null;
 }
 interface FindingsView { supported: boolean; source?: 'diagnostics' | 'inventory' | null; canConfigure: boolean; canWiden: boolean; excepted: number; findings: Finding[] }
 
@@ -151,6 +157,7 @@ function FindingsList({ view, posture, onAccept }: { view: FindingsView; posture
                     <span className="text-sm font-medium">{f.title}</span>
                     <StatusBadge tone="neutral" label={`${SEVERITY_WORD[f.severity]}${f.critical ? ', critical control' : ''}`} />
                     {f.stale && <StatusBadge tone="unknown" label="Stale" data-testid="finding-stale" />}
+                    {isExternal(f.authority) && <StatusBadge tone={AUTHORITY_TONE[f.authority!]} label={AUTHORITY_TEXT[f.authority!]} data-testid="finding-authority" data-authority={f.authority} />}
                     {f.exception && <StatusBadge tone="info" label={exceptedLabel(f.exception)} data-testid="finding-excepted" />}
                     {view.canConfigure && f.status === 'fail' && f.exceptable && !f.exception && f.stored && (
                       <Button size="sm" variant="outline" className="ml-auto h-7 px-2 text-xs" onClick={() => onAccept(f)} data-testid={`accept-risk-${f.controlId}`}>Accept risk…</Button>
@@ -159,7 +166,7 @@ function FindingsList({ view, posture, onAccept }: { view: FindingsView; posture
                   {f.stored ? (
                     <p className="text-sm text-muted-foreground">
                       {f.stored.evidence}
-                      {f.stored.managedBy ? ` Set by ${f.stored.managedBy === 'mdm' ? 'an MDM' : 'Group Policy'}.` : ''}
+                      {!isExternal(f.authority) && f.stored.managedBy ? ` Set by ${f.stored.managedBy === 'mdm' ? 'an MDM' : 'Group Policy'}.` : ''}
                       {' '}<span>Checked {ago(f.stored.checkedAt)}{f.stale ? `; it said ${f.stored.status.replace('_', ' ')}, which is too old to count` : ''}.</span>
                     </p>
                   ) : (

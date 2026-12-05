@@ -125,6 +125,35 @@ which value it reads, and a judge.
 - **The five older checks are judged as the Diagnostics tab judges them**: Healthy is pass, Warning and Critical are
   fail, Unknown is unknown, Unsupported is not applicable.
 
+## Who manages a setting (0.128)
+
+Each finding also says who manages its setting on the computer: **Group Policy**, an **MDM** such as
+Intune, **Configuration Manager**, the **Defender portal**, **none found**, or **not known**. It is read from
+the same `security_baseline` check, and only from whether a value exists:
+
+- **Group Policy**: a value under `HKLM\SOFTWARE\Policies\…` for that setting is present.
+- **MDM**: a value under `HKLM\SOFTWARE\Microsoft\PolicyManager\current\device\…` (or the firewall's
+  MDM store) is present.
+- **Defender's tamper protection**: Defender's own word for who set it (`TamperProtectionSource`): Intune,
+  Configuration Manager or the Defender portal; the Windows Security app or a signature update is none.
+
+The check never reads what such a value holds, only whether it is there, and reads no account, SID, path
+or command line. Where both are present, MDM is named.
+
+**Not known is never none.** A location that could not be read, an agent older than 0.128, a result too
+large to keep, and a reading older than the finding's freshness limit are *not known*. So are the controls
+where another authority leaves nothing Windows reports: the security options (UAC, NTLM, anonymous
+access), LSA protection and AutoRun, which Group Policy writes in the same place a local change does;
+Secure Boot, a firmware setting; SMB 1.0 and the Guest account. There is no *Rem0te* value: Rem0te sets
+nothing on a computer.
+
+Authority is not part of the judgement or its fingerprint: a finding Group Policy manages still passes or
+fails on what the computer has, and no exception re-opens because the authority was read. A finding
+written before any baseline result is *not known* until one arrives; when it does, the other checks'
+findings take its reading, each only over an older one. What a policy does with it is in
+[Security policies](security-policies.md#another-authority-0128). macOS and Linux are not read for this
+yet (`sec.posix-authority`).
+
 ## Freshness
 
 A finding is good for **four days** from when the computer read it. After that it reads as **unknown**, whatever it
@@ -178,7 +207,9 @@ still works, and every finding then goes stale after four days. It is meant for 
 | The `security_baseline` collector | **No** | Parsed by PowerShell's parser; run under pwsh against stub cmdlets in a hardened, a weak and a Server world (`unit-security-findings.mjs`) | — |
 | The controls, fingerprint, freshness and schedule | — | Every judge against empty, hostile and stale input; the schedule's spread over 2,000 computers (`unit-security-findings.mjs`) | — |
 | Daily scheduling, judging, history, scoping | — | — | Real API and database with a simulated heartbeat (`e2e-security-findings.mjs`) |
+| Who manages a setting (0.128) | **No** | The collector under pwsh against stub cmdlets: a Group Policy value, an MDM value, an unreadable key, Intune's tamper source, and no Defender; every declaration and `detectAuthority` case (`unit-security-authority.mjs`) | Through the device's own result route on a real API and database (`e2e-security-authority.mjs`) |
 | The macOS and Linux reads (0.126) | **No** (no real Mac or Linux host) | The generated blocks run under sh against stub commands in a hardened, a weak, an unreadable and an empty world; every judge, and the parser against hostile input (`unit-security-posix.mjs`) | The real generated agents against a real API and database, with stubs and a scratch filesystem (`e2e-linux-agent.mjs`, `e2e-macos-agent.mjs`); the Linux run also reads this host's own files as an unprivileged user |
 
 `check-security-invariants.mjs` §114 checks the rules on this page, §50 the widening of what may run with no
-requester, and §119 the macOS and Linux reads (the exact commands, nothing omitted reported as false, the parser).
+requester, §119 the macOS and Linux reads (the exact commands, nothing omitted reported as false, the parser),
+and §121 who manages a setting (presence only, not known never none).

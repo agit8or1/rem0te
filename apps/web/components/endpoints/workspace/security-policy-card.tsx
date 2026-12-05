@@ -7,7 +7,8 @@ import { usePermissions, CAP } from '@/lib/auth';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { StatusBadge } from '@/components/common/status-badge';
 import {
-  CONTROL_STATE_TEXT, CONTROL_STATE_TONE, DEVICE_STATE_TEXT, DEVICE_STATE_TONE, OUTCOME_TEXT, VALUE_TEXT, type EffectiveView,
+  AUTHORITY_CONFLICT_TEXT, AUTHORITY_SETTING_TEXT, AUTHORITY_TEXT, AUTHORITY_TONE, CONTROL_STATE_TEXT, CONTROL_STATE_TONE, DEVICE_STATE_TEXT, DEVICE_STATE_TONE,
+  OUTCOME_TEXT, VALUE_TEXT, changeText, type EffectiveView,
 } from '@/lib/security-policies';
 
 /**
@@ -18,6 +19,10 @@ import {
  *
  * Display only and audit mode: nothing here changes the device. A conflict is
  * shown as a conflict with the assignments that disagree, never as one value.
+ *
+ * 0.128 (§121): who manages each setting on the device ("Managed by Group
+ * Policy"), a conflict with another authority (flagged, never fought), and
+ * the last change of each policy's state here (history only).
  */
 export function DeviceSecurityPolicyCard({ endpointId }: { endpointId: string }) {
   const { can } = usePermissions();
@@ -54,6 +59,17 @@ export function DeviceSecurityPolicyCard({ endpointId }: { endpointId: string })
                 {v.otherPlatform > 0 && ` ${v.otherPlatform} setting${v.otherPlatform === 1 ? '' : 's'} for other platforms not counted.`}
               </span>
             </div>
+            {v.policies.some((p) => p.lastChange) && (
+              <ul className="space-y-0.5 text-xs text-muted-foreground" data-testid="security-policy-drift">
+                {v.policies.filter((p) => p.lastChange).map((p) => <li key={p.id}>{p.name}: {changeText(p.lastChange!)}.</li>)}
+              </ul>
+            )}
+            {((v.ignored ?? 0) > 0 || (v.authorityConflicts ?? 0) > 0) && (
+              <p className="text-xs text-muted-foreground" data-testid="security-policy-authority-counts">
+                {(v.ignored ?? 0) > 0 && `${v.ignored} setting${v.ignored === 1 ? '' : 's'} left to another authority (not counted as compliant). `}
+                {(v.authorityConflicts ?? 0) > 0 && `${v.authorityConflicts} conflict${v.authorityConflicts === 1 ? '' : 's'} with another authority.`}
+              </p>
+            )}
             {v.excluded.length > 0 && (
               <p className="text-xs text-muted-foreground">Excluded here: {v.excluded.map((x) => `${x.policyName} (${x.scope})`).join(', ')}.</p>
             )}
@@ -64,10 +80,13 @@ export function DeviceSecurityPolicyCard({ endpointId }: { endpointId: string })
                     <span className="text-sm font-medium">{x.title}</span>
                     <span className="flex flex-wrap items-center gap-2 text-xs">
                       <span className="text-muted-foreground">{x.value ? VALUE_TEXT[x.value] : 'No value: conflict'}</span>
+                      {x.authority && <StatusBadge tone={AUTHORITY_TONE[x.authority]} label={AUTHORITY_TEXT[x.authority]} data-authority={x.authority} />}
                       <StatusBadge tone={CONTROL_STATE_TONE[x.compliance]} label={CONTROL_STATE_TEXT[x.compliance]} />
                     </span>
                   </div>
                   <p className="text-xs text-muted-foreground">{x.reason}</p>
+                  {x.authoritySetting && x.authoritySetting !== 'external_audit' && <p className="text-xs text-muted-foreground">Policy: {AUTHORITY_SETTING_TEXT[x.authoritySetting]}.</p>}
+                  {x.authorityConflict && <p className="text-xs text-status-warning" data-testid="security-policy-authority-conflict">{AUTHORITY_CONFLICT_TEXT[x.authorityConflict]}</p>}
                   {x.candidates.length > 1 && (
                     <details className="text-xs text-muted-foreground">
                       <summary className="cursor-pointer">Every assignment that reaches this control ({x.candidates.length})</summary>
