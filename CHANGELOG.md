@@ -104,6 +104,13 @@ real Windows device.**
   and Linux (`sec.posix-authority`). Enforcement stays future scope
   (`sec.enforcement`, owner decision D3).
 
+Development dependency: `minimatch` raised to 11.0.10 through the
+`pnpm-workspace.yaml` override, for GHSA-3924-r96c-gp9w (low; a `__proto__`
+key bypassed the shared matcher cache's weighting, 11.0.6–11.0.9). Its
+consumers are build and lint tooling only (`@nestjs/cli`, typescript-eslint);
+nothing in a production install changes. It failed the `audit` job when the
+advisory was published on 2026-12-05.
+
 Roadmap: `sec.policy-authority` (moved: not started → substantially built, automated tests), `sec.policy-drift` (moved: not started → complete, automated tests), `sec.policy-drift-alerts` (new, planned), `sec.posix-authority` (new, planned)
 
 ## [0.127.0] — 2026-12-04 · *Charter*
