@@ -1,21 +1,21 @@
 {
   "schema": 2,
-  "version": "0.128.0",
+  "version": "0.129.0",
   "asOf": "2026-12-04",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 122,
+    "items": 123,
     "development": 77,
     "testing": 58,
-    "readiness": 35
+    "readiness": 34
   },
-  "tracked": 137,
+  "tracked": 138,
   "futureItems": 15,
-  "grades": 136,
+  "grades": 137,
   "levels": {
     "implementation": {
-      "complete": 98,
+      "complete": 99,
       "substantial": 13,
       "partial": 0,
       "early": 2,
@@ -23,13 +23,13 @@
     },
     "testing": {
       "validated": 51,
-      "automated": 59,
+      "automated": 60,
       "none": 26
     },
     "readiness": {
       "production": 44,
       "lab": 7,
-      "none": 85
+      "none": 86
     }
   },
   "builtUntested": [
@@ -80,6 +80,7 @@
     "monitoring.quality-rule-expiry-test-race",
     "ux.p1-17",
     "ux.p1-18",
+    "ux.dashboard-work-queue",
     "sec.center-design",
     "sec.assessment-windows",
     "sec.assessment-posix",
@@ -346,10 +347,10 @@
     {
       "id": "console",
       "title": "Console and UX",
-      "items": 31,
+      "items": 32,
       "development": 91,
-      "testing": 82,
-      "readiness": 74
+      "testing": 81,
+      "readiness": 71
     }
   ],
   "items": [
@@ -1071,6 +1072,14 @@
       "scope": "current",
       "development": 75,
       "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "ux.dashboard-work-queue",
+      "area": "console",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {

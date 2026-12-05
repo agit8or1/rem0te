@@ -19,6 +19,12 @@ export const AGENT_SILENT_MS = HEARTBEAT_STALE_MS;
 export const SESSION_LIVE_MS = 12 * 3_600_000;
 /** Failed action targets and rollout failures look back this far. */
 export const RECENT_MS = 7 * 24 * 3_600_000;
+/**
+ * 0.129: the queue and the attention list carry up to this many entries, not
+ * 12 and 10. The dashboard pages through them a window's worth at a time and
+ * groups them by device, so every record it counts is one it can reach.
+ */
+export const QUEUE_LIMIT = 100;
 
 const LIVE_SESSION: SessionStatus[] = ['PENDING', 'LAUNCH_REQUESTED', 'LAUNCHER_ACKNOWLEDGED', 'CLIENT_OPENED', 'SESSION_STARTED'];
 const FAILED_TARGET: ActionTargetStatus[] = ['FAILED', 'REFUSED_BY_ENDPOINT', 'NOT_EXECUTED'];
@@ -437,7 +443,7 @@ export class DashboardOverviewService {
         business: r.business, device: r.device, since: r.evidenceAt ?? now.toISOString(), href: `/endpoints/${r.device.id}?tab=patches`,
       });
     }
-    const queue = rankQueue(items);
+    const queue = rankQueue(items, QUEUE_LIMIT);
 
     const sessionView = (s: (typeof liveSessions)[number]) => ({
       id: s.id, status: s.status, connected: s.status === 'SESSION_STARTED', isAdHoc: s.isAdHoc,
@@ -516,7 +522,7 @@ export class DashboardOverviewService {
           }))
         : null,
       customers,
-      attention: [...attention.values()].sort((a, b) => b.score - a.score || a.device.name.localeCompare(b.device.name)).slice(0, 10),
+      attention: [...attention.values()].sort((a, b) => b.score - a.score || a.device.name.localeCompare(b.device.name)).slice(0, QUEUE_LIMIT),
       recentDevices: visible ? recentDevices : null,
       activity: activity
         ? activity.map((r) => ({

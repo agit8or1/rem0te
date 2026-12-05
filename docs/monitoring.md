@@ -262,7 +262,7 @@ requested by *Rem0te monitoring (automatic)*.
 
 **Where the ticket shows:** the reference, with the PSA's link when the PSA
 returned one, appears on the alert in **Alerts**, on the device's
-**Monitoring** tab and in the dashboard's **Recent alerts**. Resolving the
+**Monitoring** tab and in the dashboard's **Alerts** tab. Resolving the
 alert does not close the ticket, because no connector supports that yet.
 
 **Who may change the rule, and what is recorded:**
