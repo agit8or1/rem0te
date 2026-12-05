@@ -99,28 +99,55 @@ zero.
 3. **Work on next** — the ranked list, every item with the reason it is there.
 4. **Customers affected** — the customers with an outage, an alert, an offline device or a failed action.
 
+*This picture is from before 0.129, which redesigned the page (below); it
+will be recaptured.* From 0.129 (*Lookout*) the page reads top to bottom as:
+
+- **One header**: *Dashboard*, the customer it covers (a Platform Admin can
+  pick one customer or *Every customer*), how old the data is, *Panels*,
+  *Hide device locations* and, for Platform Admins, *Server health*.
+- **The summary strip**: four figures — *Devices online* (online / total,
+  with agent silent and offline under it), *Critical alerts* (open critical
+  alerts, with how many are open at any severity under it), *Restart
+  pending* and *Patch compliance* — and four small counters: *Failed
+  actions*, *Pending approval*, *Active sessions* and *Warranty*. Each
+  opens its filtered list.
+- **Work on next**, the largest card: one row per device — device, customer,
+  its issues, the worst severity and how long — most urgent first. It merges
+  the old *Work on next*, *Devices needing attention* and *Customers
+  affected*: a device with a failed update and a pending restart is one row
+  with both issues, and each issue keeps its own reason (hover it) and opens
+  its own detail. The customers it touches are named in the card's header.
+- **Patch status** and **Being worked on** on the right: compliance and scan
+  coverage side by side ("0% compliant · 4 of 4 scanned"), then pending, too
+  old and never scanned; and one short row per job in hand (what, which
+  device, its state), or *Nothing in progress.*
+- **Activity | Alerts | Recent devices | Locations** along the bottom, as
+  tabs. Activity opens first; after that the dashboard remembers the tab
+  you last chose (in this browser). *Locations* is the device map, fitted to
+  the devices in scope.
+
 | Part | What it is built from |
 |---|---|
 | **Site outage** strip | An open site-outage alert: several devices at one site stopped reporting together |
 | **Devices** | Active devices (archived and not-yet-enrolled ones excluded): online, offline, and *agent silent* — reachable through RustDesk but the agent has not checked in for 30 minutes, so nothing it reports is current |
-| **Critical alerts** | Open critical alerts. Alerts in a maintenance window are counted apart, not as critical |
+| **Critical alerts** | Open critical alerts; the line under it counts alerts open at any severity. Alerts in a maintenance window are counted apart, not as critical |
 | **Failed actions** | Approved-action and patch targets that failed, were refused or did not run in the last 7 days, plus any whose outcome is unknown (those block new requests until someone records what they found) |
 | **Awaiting approval** | Plans waiting for the approval roster. Approval happens on the signer, never here; expired requests are not counted |
 | **Restart pending** | Devices whose latest update scan says the system (Windows, or a Linux package manager) is waiting for a restart, or that have a *restart pending* alert. A scan older than 36 hours is flagged stale |
 | **Patch compliance** | Of the devices with an update scan under 36 hours old, the share that list no pending updates; with no fresh scan at all it says *No data*. The **Patch status** card breaks it down (up to date, updates pending, stale scan, never scanned) with coverage and scan ages |
 | **Active sessions** | Sessions connected now, and ones still launching. A session row that has not moved for 12 hours is not shown as live |
-| **Work on next** | A ranked list, each item with the reason it is there (below) |
-| **Customers affected** | Customers with an outage, an open alert, an offline device or a failed action |
-| **Devices needing attention** | Devices with critical or warning alerts, failed actions, offline, agent silent or restart pending, most serious first |
+| **Work on next** | One row per device, most urgent first (below), each issue with the reason it is there. From 0.129 it also holds what *Devices needing attention* (offline and agent-silent devices) and *Customers affected* (named in its header) showed |
 | **Being worked on** | Live sessions, acknowledged alerts (and who acknowledged them), actions in flight, patch deployments in progress |
-| **Recent alerts** (0.55) | The newest open and acknowledged alerts: severity, device, customer, how long, and the automatic PSA ticket's reference. Each links to the alert. Needs *View alerts*, and lists only devices you can see. With no monitor configured it says so and links to **Monitoring → Monitoring policies** (*Add recommended*) |
-| **Your recent devices** | The devices of your own most recent sessions |
-| **Recent activity** | Alert, action, patch, session, device and support-request events from the audit log, last 7 days. Needs *View customer audit log* |
+| **Alerts** tab (0.55, *Recent alerts* until 0.129) | The newest open and acknowledged alerts: severity, device, customer, how long, and the automatic PSA ticket's reference. Each links to the alert. Needs *View alerts*, and lists only devices you can see. With no monitor configured it says so and links to **Monitoring → Monitoring policies** (*Add recommended*) |
+| **Recent devices** tab | The devices of your own most recent sessions |
+| **Activity** tab | Alert, action, patch, session, device and support-request events from the audit log, last 7 days. Needs *View customer audit log* |
 
 **How "Work on next" is ordered.** A fixed ladder, then oldest first: site
 outages, critical alerts, actions with an unknown outcome, failed actions,
-warning alerts, failed client rollouts (Platform Admins), approval requests,
-restarts pending from a fresh scan, then info alerts. Acknowledged alerts are
+warning alerts, offline devices, failed client rollouts (Platform Admins),
+approval requests, agent-silent devices, restarts pending from a fresh scan,
+then info alerts. A device's row takes the place of its most urgent issue,
+its worst severity and its oldest age. Acknowledged alerts are
 not in it (someone has them), nor are alerts in a maintenance window or offline
 alerts grouped under a site outage. Nothing is ranked by anything the dashboard
 cannot see, such as a customer's contract.
@@ -134,32 +161,34 @@ System status** (*Server health* at the top right).
 **What a number means (0.101).** Every figure and every card has a small ⓘ
 button beside its title. It says exactly what is counted and what is left
 out, and links to the records behind it: *Devices* opens the device list,
-*Patch compliance* the patch report, *Recent activity* the audit log. A
+*Patch compliance* the patch report, the *Activity* tab the audit log. A
 figure nobody could measure says so rather than showing a reassuring zero:
 with no monitor configured, *Critical alerts* reads **No monitors**, and
 with no recent update scan *Patch compliance* reads **No data**.
 
 **Which cards you see (0.101).** **Panels** (top right) chooses them. *Your
 role* is the default: technicians and Platform Admins see every card; a
-Business Owner sees how things stand (devices needing attention, customers
-affected, patch status, recent alerts, recent activity and the map) without
-a technician's work queue. Pick *Technician* or *Owner*, or tick cards one by
+Business Owner sees how things stand (the same queue, titled *Devices
+needing attention*, patch status, the alerts and activity tabs and the map)
+without *Being worked on*. Pick *Technician* or *Owner*, or tick cards one by
 one (*My choice*). The choice is saved to your account, so it follows you to
 another browser. It changes only this page: a hidden card's records are
 still on their own pages, and a card you have no permission for is never
 shown whatever you pick. *Hide device locations* is the same choice for the
 map.
 
-**Layout.** In a window of at least 1280 × 1000 (a 1080p screen) with every
-card shown, the dashboard fits the window: the figures across the top, then
-*Work on next*, *Devices needing attention* and *Customers affected*, then
-the map with *Being worked on*, *Patch status*, *Recent alerts*, *Recent
-activity* and *Your recent devices* beside it, each long list scrolling
-inside its own card, also while a red containment strip is showing at the
-top. In a smaller window (1440 × 900, 1366 × 768, 1280 × 800), or with some
-cards hidden, every card is as tall as its list and the page scrolls: until
-0.101 those windows squeezed each card to a line or two. On a phone the
-cards stack.
+**Layout (0.129).** In a window at least 1024 wide and about 520 tall
+inside the console, the dashboard fits the window without scrolling,
+also while a red containment strip is showing. It measures the room it
+has and every list shows only the whole rows that fit, with *Showing 1–5 of
+18*, previous and next, and *View all* to the full list; nothing scrolls
+inside a card and nothing is shrunk or zoomed. On a shorter window the
+padding tightens first; shorter still, the bottom tabs become buttons
+(*Locations* opens the map in a dialog) so *Work on next* keeps the room.
+A refresh keeps the tab, the page you were on and the keyboard focus. On a
+phone or at a high browser zoom the cards stack and the page scrolls as
+any other page does. (0.101 to 0.128 fitted only windows of 1280 × 1000 or
+more and let smaller ones scroll.)
 
 ![The device map on the dashboard, with clustered markers per city](screenshots/guide/dashboard-map.png)
 
@@ -168,7 +197,8 @@ cards stack.
    with their agent silent (the marker south of Portland), grey when they are all offline. The map is drawn from a
    bundled outline; no tile server is asked where your customers are.
 2. **Hide device locations** — folds the map away. From 0.101 this is saved to your account with the rest of
-   your dashboard cards (**Panels**), not just this browser.
+   your dashboard cards (**Panels**), not just this browser. From 0.129 the map is the *Locations* tab at the
+   bottom, zoomed to the devices of the customer in scope.
 
 ---
 

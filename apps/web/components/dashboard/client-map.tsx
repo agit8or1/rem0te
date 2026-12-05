@@ -102,7 +102,12 @@ function parseBasemap(geo: { countries?: RawCountry[]; states?: RawState[] }): B
  * 300px. The dashboard places it in a flexible row that has to end at the fold,
  * and a fixed height there either leaves a gap or overflows the viewport.
  */
-export function ClientMap({ businessId, embedded, info }: { businessId?: string; embedded?: boolean; /** 0.101: beside the title (the dashboard's definition button). */ info?: React.ReactNode }) {
+export function ClientMap({ businessId, embedded, bare, info }: {
+  businessId?: string; embedded?: boolean;
+  /** 0.129: no card or title, filling its box: the dashboard's Locations tab, which has its own. */
+  bare?: boolean;
+  /** 0.101: beside the title (the dashboard's definition button). */ info?: React.ReactNode;
+}) {
   const [coarse, setCoarse] = useState<Basemap | null>(null);
   const [detail, setDetail] = useState<Basemap | null>(null);
   const detailAsked = useRef(false);
@@ -144,7 +149,7 @@ export function ClientMap({ businessId, embedded, info }: { businessId?: string;
 
   // min-h keeps an embedded map usable inside a short container; without it a
   // squeezed flex row can collapse the projection to a few pixels.
-  const mapH = embedded ? 'flex-1 min-h-[160px]' : 'h-[300px]';
+  const mapH = bare ? 'flex-1 min-h-[110px]' : embedded ? 'flex-1 min-h-[160px]' : 'h-[300px]';
 
   // Where the fleet is, in world units. A handful of machines in one city on a
   // whole-world projection is three invisible pixels, so this is the default
@@ -322,29 +327,20 @@ export function ClientMap({ businessId, embedded, info }: { businessId?: string;
   const maxTotal = Math.max(1, ...points.map((p) => p.total));
   const rOf = (n: number) => (4.5 + (Math.sqrt(n) / Math.sqrt(maxTotal)) * 4) * scale;
 
-  return (
-    <Card className={embedded ? 'h-full flex flex-col overflow-hidden' : undefined}>
-      <CardHeader className={embedded ? 'shrink-0 space-y-0 px-4 py-2.5' : 'pb-2'}>
-        <CardTitle className={`text-sm flex items-center gap-2 flex-wrap${embedded ? ' font-semibold' : ''}`}>
-          <Globe className="h-4 w-4" aria-hidden="true" />
-          Device locations
-          {info}
-          <span className="ml-auto flex items-center gap-1.5 text-xs font-normal text-muted-foreground">
-            {data && (
-              <>
-                <Badge variant="secondary" className="text-xs px-1.5 py-0">{data.located} located</Badge>
-                {data.unlocatable > 0 && (
-                  <Badge variant="outline" className="text-xs px-1.5 py-0"
-                         title="Private address, or not yet checked in">
-                    {data.unlocatable} unlocatable
-                  </Badge>
-                )}
-              </>
-            )}
-          </span>
-        </CardTitle>
-      </CardHeader>
-      <CardContent className={embedded ? 'flex min-h-0 flex-1 flex-col px-4 pb-3 pt-0' : 'pt-0'}>
+  const counts = data && (
+    <>
+      <Badge variant="secondary" className="text-xs px-1.5 py-0">{data.located} located</Badge>
+      {data.unlocatable > 0 && (
+        <Badge variant="outline" className="text-xs px-1.5 py-0"
+               title="Private address, or not yet checked in">
+          {data.unlocatable} unlocatable
+        </Badge>
+      )}
+    </>
+  );
+
+  const body = (
+    <>
         {isLoading ? (
           <div className={`${mapH} flex items-center justify-center text-sm text-muted-foreground`}>
             Loading map…
@@ -523,6 +519,10 @@ export function ClientMap({ businessId, embedded, info }: { businessId?: string;
                   <span className="h-2 w-2 rounded-full bg-slate-500" /> offline
                 </span>
                 <span>scroll to zoom · drag to pan</span>
+                {bare && counts}
+                {bare && (data?.approximate ?? 0) > 0 && (
+                  <span title="Country-level only: the marker sits on the country's centre point rather than the device.">{data!.approximate} dashed: country only</span>
+                )}
               </span>
               {/* CC BY 4.0 requires attribution. */}
               <span>
@@ -531,7 +531,7 @@ export function ClientMap({ businessId, embedded, info }: { businessId?: string;
               </span>
             </div>
 
-            {(data?.approximate ?? 0) > 0 && (
+            {(data?.approximate ?? 0) > 0 && !bare && (
               <p className="mt-1 flex shrink-0 items-start gap-1 text-xs text-muted-foreground">
                 <Info className="h-3 w-3 mt-px shrink-0" />
                 <span>
@@ -542,7 +542,7 @@ export function ClientMap({ businessId, embedded, info }: { businessId?: string;
             )}
 
             {selected && (
-              <div className={`mt-2 rounded-md border p-2.5${embedded ? ' max-h-[45%] shrink-0 overflow-y-auto' : ''}`}>
+              <div className={`mt-2 rounded-md border p-2.5${embedded || bare ? ' max-h-[45%] shrink-0 overflow-y-auto' : ''}`}>
                 <div className="flex items-center justify-between gap-2">
                   <div>
                     <div className="text-sm font-medium">{placeLabel(selected)}</div>
@@ -567,6 +567,25 @@ export function ClientMap({ businessId, embedded, info }: { businessId?: string;
             )}
           </>
         )}
+    </>
+  );
+
+  if (bare) return <div className="flex min-h-0 flex-1 flex-col" data-map-bare>{body}</div>;
+
+  return (
+    <Card className={embedded ? 'h-full flex flex-col overflow-hidden' : undefined}>
+      <CardHeader className={embedded ? 'shrink-0 space-y-0 px-4 py-2.5' : 'pb-2'}>
+        <CardTitle className={`text-sm flex items-center gap-2 flex-wrap${embedded ? ' font-semibold' : ''}`}>
+          <Globe className="h-4 w-4" aria-hidden="true" />
+          Device locations
+          {info}
+          <span className="ml-auto flex items-center gap-1.5 text-xs font-normal text-muted-foreground">
+            {counts}
+          </span>
+        </CardTitle>
+      </CardHeader>
+      <CardContent className={embedded ? 'flex min-h-0 flex-1 flex-col px-4 pb-3 pt-0' : 'pt-0'}>
+        {body}
       </CardContent>
     </Card>
   );

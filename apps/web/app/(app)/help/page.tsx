@@ -1278,7 +1278,7 @@ const SECTIONS: Section[] = [
           once per alert, and only alerts that open after you switch it on. It waits for the alert&apos;s hold. It never
           sends in a maintenance window or while notifications are paused, and sends at most 10 per customer an hour.
           A failed send is tried three more times. The reference shows on the alert, the device&apos;s Monitoring tab
-          and the dashboard&apos;s <em>Recent alerts</em>. Changing the rule asks you to confirm it is you.
+          and the dashboard&apos;s <em>Alerts</em> tab. Changing the rule asks you to confirm it is you.
         </p>
         <p className="font-medium text-foreground">Monitors for a device group</p>
         <p>
@@ -1874,11 +1874,16 @@ const SECTIONS: Section[] = [
         <p>
           The <Link href="/dashboard" className="underline text-foreground">Dashboard</Link> (0.31) says what is broken,
           which customers it affects, which devices need attention, what is already being worked on, and what to
-          do next — only for what you can see. From 0.35 it fits the window on a desktop screen: figures first, then
-          the lists and the map, each long list scrolling inside its own card — and from 0.36 it still fits with a
-          containment strip at the top. <strong className="text-foreground">Work on next</strong> is a ranked
-          list and each item says why it is there: site outages, then critical alerts, actions whose outcome is
-          unknown, failed actions, warnings, approval requests, restarts pending and info alerts, oldest first.
+          do next — only for what you can see. From 0.129 it is one summary strip (devices online, critical alerts
+          with the count open at any severity, restart pending, patch compliance, and four small counters), then{' '}
+          <strong className="text-foreground">Work on next</strong>, the largest card: one row per device with
+          its customer, its issues, the worst severity and how long, most urgent first — a failed update and a
+          pending restart on one device are one row, and each issue opens its own detail. Patch status and Being
+          worked on sit beside it, and Activity, Alerts, Recent devices and Locations (the map) are tabs along the
+          bottom; the dashboard remembers the tab you chose. It fits the window by showing only the rows that fit,
+          with <em>Showing 1–5 of 18</em> paging and <em>View all</em>; on a phone or at high zoom it scrolls. The
+          ranking: site outages, then critical alerts, actions whose outcome is unknown, failed actions, warnings,
+          offline devices, approval requests, silent agents, restarts pending and info alerts, oldest first.
           Acknowledged alerts and alerts in a maintenance window are left out. <em>Patch compliance</em> counts only
           devices with an update scan under 36 hours old and shows the coverage beside it; with no such scan it says{' '}
           <em>No data</em>. Server health moved to Administration → System status. More in{' '}

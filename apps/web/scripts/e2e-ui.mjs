@@ -1415,55 +1415,187 @@ async function devicePageGroups(page, f, vp, label) {
 }
 
 /**
- * 0.35: the dashboard fits the screen — neither the document nor <main>
- * (the shell's scroller) scrolls — with the map shown, every panel inside
- * the viewport and long lists scrolling in their own card. 0.101 (UX P0-6,
- * F-6): only a window of 1280 × 1000 or more gets that (1920 × 1080 here);
- * at 1440 × 900, 1366 × 768 and 1280 × 800 it squeezed every panel to a line
- * or two, so there the page scrolls instead and no panel or tile clips its
- * own content. At 375 px it stacks and scrolls down, never sideways.
+ * 0.35: the dashboard fits the screen. 0.101 (F-6) limited that to tall
+ * windows and let shorter ones scroll. 0.129 (Lookout, ux.dashboard-work-queue)
+ * fits it again from 1280 × 720 up, by measuring the shell rather than
+ * squeezing: every list shows only the whole rows that fit, with "Showing a–b
+ * of N" paging, and the padding tightens first. At 1920 × 1080, 1440 × 900,
+ * 1366 × 768 and 1280 × 720: neither the document nor <main> scrolls, nothing
+ * overflows sideways, no panel scrolls inside itself, every row drawn is
+ * whole inside its card, and no two summary labels overlap. A phone (390 ×
+ * 844) and 200% zoom (720 × 450) flow and reach everything by scrolling.
  */
+const DASH_MEASURE = () => {
+  const main = document.querySelector('main');
+  const vis = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+  const scrolling = [...document.querySelectorAll('[data-panel-body], [data-testid="dashboard-bottom"] [role="tabpanel"], [data-list]')].filter(vis)
+    .filter((el) => el.scrollHeight > el.clientHeight + 1).map((el) => `${el.getAttribute('data-list') ?? el.getAttribute('aria-label') ?? el.getAttribute('data-testid')} ${el.scrollHeight}/${el.clientHeight}`);
+  const rowsOut = [];
+  for (const list of document.querySelectorAll('[data-list]')) {
+    const box = (list.closest('[data-panel]') ?? list.closest('[role="tabpanel"]') ?? list).getBoundingClientRect();
+    for (const r of list.querySelectorAll('[data-row]')) { const b = r.getBoundingClientRect(); if (b.top < box.top - 0.5 || b.bottom > box.bottom + 0.5 || b.right > box.right + 0.5) rowsOut.push(list.getAttribute('data-list')); }
+  }
+  const labels = [...document.querySelectorAll('[data-testid="dashboard-tiles"] [data-summary-label]')].map((el) => el.getBoundingClientRect()).filter((r) => r.width > 0);
+  let overlaps = 0;
+  for (let a = 0; a < labels.length; a++) for (let b = a + 1; b < labels.length; b++) { const x = labels[a], y = labels[b]; if (x.left < y.right - 0.5 && y.left < x.right - 0.5 && x.top < y.bottom - 0.5 && y.top < x.bottom - 0.5) overlaps++; }
+  return { doc: document.scrollingElement.scrollHeight, vh: innerHeight, docW: document.scrollingElement.scrollWidth, vw: innerWidth, mainScroll: main.scrollHeight, mainClient: main.clientHeight,
+    fitted: document.querySelector('[data-testid="dashboard"]')?.getAttribute('data-fitted'), scrolling, rowsOut, overlaps, labels: labels.length,
+    lists: [...document.querySelectorAll('[data-list]')].map((l) => ({ id: l.getAttribute('data-list'), per: Number(l.getAttribute('data-per-page')), total: Number(l.getAttribute('data-total')) })) };
+};
+async function dashOpen(page) {
+  await go(page, '/dashboard');
+  await page.locator('[data-testid="dashboard-grid"]').waitFor({ timeout: 20_000 });
+  await settled(page);
+  await page.waitForTimeout(300); // one more ResizeObserver pass after the last data
+}
+/** Opens the Locations tab (0.129: the map is a bottom tab) and waits for the map. */
+async function openLocations(page) {
+  const tab = page.locator('[data-testid="dashboard-tab-locations"]');
+  if (await tab.count()) await tab.click();
+  await page.locator('[data-testid="dashboard-map"]').waitFor({ timeout: 20_000 });
+}
 async function dashboardFit(browser, f, vp, theme, label) {
-  const sizes = vp === 'phone' ? [null] : [[1920, 1080], [1440, 900], [1366, 768], [1280, 800]];
-  for (const size of sizes) {
-    const ctx = size
-      ? await browser.newContext({ viewport: { width: size[0], height: size[1] }, extraHTTPHeaders: { 'x-forwarded-for': ip() } })
-      : await newContext(browser, vp, theme);
-    if (size) await ctx.addInitScript((t) => { try { localStorage.setItem('theme', t); } catch { /* */ } }, theme);
+  if (vp === 'phone') {
+    // A phone flows: stacked and scrolled down, never sideways.
+    const ctx = await newContext(browser, vp, theme);
     try {
-      const tag = size ? `${label} ${size[0]}×${size[1]}` : label;
+      const page = await signIn(ctx, f.admin.email, label, theme);
+      await dashOpen(page);
+      await noSideScroll(page, `${label} dashboard`);
+      const m = await page.evaluate(() => document.querySelector('main').scrollHeight > innerHeight);
+      check(m, `${label}: the dashboard stacks and scrolls down at phone width`);
+    } finally { await ctx.close(); }
+    return;
+  }
+  // The interactions (paging, refresh, tab, scope, Locations) and the flowing
+  // sizes once, in the light theme: each costs a sign-in or a 30-second
+  // refresh, and the suite's fixtures are only fresh for 30 minutes.
+  const once = theme === 'light';
+  const sizes = [[1920, 1080], [1440, 900], [1366, 768], [1280, 720], ...(once ? [[390, 844], [720, 450]] : [])];
+  for (const size of sizes) {
+    const ctx = await browser.newContext({ viewport: { width: size[0], height: size[1] }, extraHTTPHeaders: { 'x-forwarded-for': ip() } });
+    await ctx.addInitScript((t) => { try { localStorage.setItem('theme', t); } catch { /* */ } }, theme);
+    const tag = `${label} ${size[0]}×${size[1]}`;
+    try {
       const page = await signIn(ctx, f.admin.email, tag, theme);
-      await go(page, '/dashboard');
-      await page.locator('[data-testid="dashboard-grid"]').waitFor({ timeout: 20_000 });
-      await settled(page);
-      if (!size) {
-        await noSideScroll(page, `${tag} dashboard`);
-        const m = await page.evaluate(() => document.querySelector('main').scrollHeight > innerHeight);
-        check(m, `${tag}: the dashboard stacks and scrolls down at phone width`);
-        continue;
-      }
-      await page.locator('[data-testid="dashboard-map"]').waitFor({ timeout: 10_000 });
-      if (size[1] < 1000) {
-        const c = await page.evaluate(() => ({
-          clipped: [...document.querySelectorAll('[data-panel-body]')].filter((el) => el.scrollHeight > el.clientHeight + 1).map((el) => el.getAttribute('aria-label')),
-          tiles: [...document.querySelectorAll('[data-testid^="tile-"] a')].filter((el) => el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1).map((el) => el.closest('[data-testid]').getAttribute('data-testid')),
-          docW: document.documentElement.scrollWidth, vw: innerWidth,
-          scrolls: document.querySelector('main').scrollHeight > document.querySelector('main').clientHeight,
-        }));
-        check(c.clipped.length === 0, `${tag}: no dashboard panel clips its own list; the page scrolls instead (F-6)`, c.clipped.join(', '));
-        check(c.tiles.length === 0 && c.docW <= c.vw, `${tag}: no figure's line is cut off, and nothing overflows sideways`, `${c.tiles.join(', ')} ${c.docW}/${c.vw}`);
-        check(c.scrolls, `${tag}: below 1000 px tall the dashboard scrolls rather than squeezing its panels`);
+      await dashOpen(page);
+      const m = await page.evaluate(DASH_MEASURE);
+      if (size[0] < 1024 || size[1] < 520) {
+        // Too narrow or too short to fit (a phone, 200% zoom): the page scrolls, and everything is reachable.
+        check(m.fitted === 'false' && m.docW <= m.vw, `${tag}: the dashboard flows (no fitted layout) and nothing overflows sideways`, JSON.stringify({ fitted: m.fitted, docW: m.docW, vw: m.vw }));
+        const reach = await page.evaluate(async () => {
+          const out = {};
+          for (const id of ['dashboard-tiles', 'dashboard-queue', 'dashboard-patch', 'dashboard-in-progress', 'dashboard-bottom']) {
+            const el = document.querySelector(`[data-testid="${id}"]`);
+            if (!el) { out[id] = 'absent'; continue; }
+            el.scrollIntoView({ block: 'start' });
+            await new Promise((r) => requestAnimationFrame(() => r()));
+            const r = el.getBoundingClientRect();
+            out[id] = r.top >= -1 && r.top < innerHeight ? 'reached' : `top ${Math.round(r.top)}`;
+          }
+          return out;
+        });
+        check(Object.values(reach).every((v) => v === 'reached'), `${tag}: the figures, Work on next, Patch status, Being worked on and the tabs are all reached by scrolling`, JSON.stringify(reach));
+        check(m.mainScroll > m.mainClient, `${tag}: the page scrolls rather than squeezing its panels`, `${m.mainScroll}/${m.mainClient}`);
         await cleanCheck(page, `${tag} dashboard`);
         continue;
       }
-      const m = await page.evaluate(() => {
-        const main = document.querySelector('main');
-        const panels = [...document.querySelectorAll('[data-testid="dashboard-grid"] > *')].map((el) => { const r = el.getBoundingClientRect(); return { id: el.getAttribute('data-testid'), bottom: Math.round(r.bottom), right: Math.round(r.right) }; });
-        return { doc: document.documentElement.scrollHeight, vh: innerHeight, mainScroll: main.scrollHeight, mainClient: main.clientHeight, docW: document.documentElement.scrollWidth, vw: innerWidth, panels };
-      });
-      check(m.doc <= m.vh && m.mainScroll <= m.mainClient + 1, `${tag}: the dashboard fits the window, map shown — the document (${m.doc} ≤ ${m.vh}) and the page (${m.mainScroll} ≤ ${m.mainClient}) do not scroll`, JSON.stringify(m));
-      check(m.panels.length >= 7 && m.panels.every((p) => p.bottom <= m.vh + 1 && p.right <= m.vw + 1) && m.docW <= m.vw, `${tag}: all ${m.panels.length} panels, the map among them, are inside the viewport and nothing overflows sideways`, JSON.stringify(m.panels));
+      check(m.fitted === 'true', `${tag}: the dashboard takes the fitted layout`, String(m.fitted));
+      check(m.doc <= m.vh && m.mainScroll <= m.mainClient + 1, `${tag}: the dashboard fits — the document (${m.doc} ≤ ${m.vh}) and the page (${m.mainScroll} ≤ ${m.mainClient}) do not scroll`, JSON.stringify(m));
+      check(m.docW <= m.vw, `${tag}: nothing overflows sideways`, `${m.docW}/${m.vw}`);
+      check(m.scrolling.length === 0, `${tag}: no panel scrolls inside itself (scrollHeight ≤ clientHeight)`, m.scrolling.join(', '));
+      check(m.rowsOut.length === 0, `${tag}: every row drawn is whole inside its card`, m.rowsOut.join(', '));
+      check(m.labels >= 8 && m.overlaps === 0, `${tag}: no two summary labels overlap`, `${m.overlaps} overlaps among ${m.labels}`);
+      check(m.lists.some((l) => l.id === 'queue') && m.lists.every((l) => l.per >= 1 || l.total === 0), `${tag}: Work on next and every list show at least one whole row`, JSON.stringify(m.lists));
       await page.screenshot({ path: path.join(OUT_DIR, `dashboard-${size[0]}x${size[1]}-${theme}.png`) });
+
+      if (once && size[0] === 1280) {
+        // Paging reaches the last record: the first list with more than fits.
+        const l = m.lists.find((x) => x.total > x.per && x.per > 0);
+        check(!!l, `${tag}: at least one list has more than fits, so it pages`, JSON.stringify(m.lists));
+        if (l) {
+          const lbl = page.locator(`[data-testid="paging-${l.id}-label"]`);
+          check(/^Showing 1–\d+ of \d+$/.test((await lbl.innerText()).trim()), `${tag}: ${l.id} says "Showing 1–n of N"`, await lbl.innerText());
+          const next = page.locator(`[data-testid="paging-${l.id}-next"]`);
+          for (let i = 0; i < 200 && await next.isEnabled(); i++) await next.click();
+          const last = (await lbl.innerText()).trim();
+          const mm = last.match(/^Showing (\d+)–(\d+) of (\d+)$/);
+          check(!!mm && mm[2] === mm[3] && await page.locator(`[data-list="${l.id}"] [data-row]`).count() === Number(mm[2]) - Number(mm[1]) + 1,
+            `${tag}: paging ${l.id} forward reaches its last record, whole rows only`, last);
+          const after = await page.evaluate(DASH_MEASURE);
+          check(after.scrolling.length === 0 && after.rowsOut.length === 0, `${tag}: the last page still fits`, JSON.stringify(after.scrolling.concat(after.rowsOut)));
+          // A live refresh keeps the page and the keyboard focus.
+          const prev = page.locator(`[data-testid="paging-${l.id}-prev"]`);
+          await prev.focus();
+          await prev.press('Enter');
+          const before = (await lbl.innerText()).trim();
+          const refreshed = await page.waitForResponse((r) => /\/dashboard\/overview/.test(r.url()) && r.status() === 200, { timeout: 40_000 }).catch(() => null);
+          check(!!refreshed, `${tag}: the dashboard refreshes itself within 30 s`);
+          await page.waitForTimeout(500);
+          const focus = await page.evaluate(() => document.activeElement?.getAttribute('data-testid'));
+          check((await lbl.innerText()).trim() === before && focus === `paging-${l.id}-prev`, `${tag}: a live refresh keeps the page (${before}) and the focus`, `${(await lbl.innerText()).trim()} / ${focus}`);
+        }
+      }
+
+      if (once && size[0] === 1440) {
+        // The tab: Activity first; a choice survives a refresh and a reload.
+        const bottom = page.locator('[data-testid="dashboard-bottom"]');
+        check(await bottom.getAttribute('data-mode') === 'tabs' && await bottom.getAttribute('data-tab') === 'activity'
+          && await page.locator('[data-testid="dashboard-bottom"] [role="tablist"]').count() === 1 && await page.locator('[data-testid="dashboard-bottom"] [role="tab"]').count() >= 3,
+          `${tag}: the bottom is a tablist, Activity first`, String(await bottom.getAttribute('data-tab')));
+        await page.locator('[data-testid="dashboard-tab-activity"]').focus();
+        await page.keyboard.press('ArrowRight');
+        await page.waitForFunction(() => document.querySelector('[data-testid="dashboard-bottom"]')?.getAttribute('data-tab') === 'alerts', null, { timeout: 5_000 }).catch(() => {});
+        check(await bottom.getAttribute('data-tab') === 'alerts', `${tag}: the arrow key moves to the next tab`, String(await bottom.getAttribute('data-tab')));
+        await page.waitForResponse((r) => /\/dashboard\/overview/.test(r.url()) && r.status() === 200, { timeout: 40_000 }).catch(() => null);
+        await page.waitForTimeout(300);
+        check(await bottom.getAttribute('data-tab') === 'alerts', `${tag}: the chosen tab survives a live refresh`);
+        await page.reload();
+        await hydrated(page); await settled(page);
+        await page.locator('[data-testid="dashboard-bottom"]').waitFor({ timeout: 20_000 });
+        check(await page.locator('[data-testid="dashboard-bottom"]').getAttribute('data-tab') === 'alerts', `${tag}: the chosen tab survives a reload`);
+
+        // Locations fits the scoped devices inside the map.
+        await openLocations(page);
+        await page.locator('[data-testid="dashboard-map"] circle[data-place]').first().waitFor({ timeout: 20_000 }).catch(() => {});
+        const fitM = await page.evaluate(() => {
+          const svg = document.querySelector('[data-testid="dashboard-map"] svg');
+          const b = svg?.getBoundingClientRect();
+          const cs = [...document.querySelectorAll('[data-testid="dashboard-map"] circle[data-place]')].map((c) => c.getBoundingClientRect());
+          return { n: cs.length, inside: cs.filter((c) => b && c.left >= b.left - 1 && c.right <= b.right + 1 && c.top >= b.top - 1 && c.bottom <= b.bottom + 1).length,
+            attribution: /DB-IP/.test(document.querySelector('[data-testid="dashboard-map"]')?.textContent ?? '') };
+        });
+        check(fitM.n > 0 && fitM.inside === fitM.n && fitM.attribution, `${tag}: Locations fits every marker inside the map, with its attribution`, JSON.stringify(fitM));
+        const afterMap = await page.evaluate(DASH_MEASURE);
+        check(afterMap.doc <= afterMap.vh && afterMap.mainScroll <= afterMap.mainClient + 1, `${tag}: with Locations open the dashboard still fits`, JSON.stringify(afterMap));
+
+        // A scope change moves the counts, the queue, the jobs and the map together.
+        const scopeSel = page.locator('[data-testid="dashboard-scope"]');
+        check(await scopeSel.count() === 1, `${tag}: a Platform Admin can scope the dashboard to one customer`);
+        const ov = page.waitForResponse((r) => /\/dashboard\/overview\?.*businessId=/.test(r.url()) && r.status() === 200, { timeout: 20_000 }).catch(() => null);
+        const mp = page.waitForResponse((r) => /\/dashboard\/map\?.*businessId=/.test(r.url()) && r.status() === 200, { timeout: 20_000 }).catch(() => null);
+        await scopeSel.click();
+        await page.getByRole('option', { name: f.A.name, exact: true }).click();
+        const ovR = await ov;
+        const mpR = await mp;
+        await settled(page);
+        await page.waitForTimeout(300);
+        const body = ovR ? (await ovR.json()).data : null;
+        const tileTxt = (await page.locator('[data-testid="tile-devices"]').innerText().catch(() => '')).replace(/\s+/g, ' ');
+        const cust = await page.locator('[data-list="queue"] [data-row] [data-customer]').allInnerTexts().catch(() => []);
+        const jobs = await page.locator('[data-list="in-progress"]').count() ? Number(await page.locator('[data-list="in-progress"]').getAttribute('data-total')) : (await page.locator('[data-testid="in-progress-empty"]').count() ? 0 : NaN);
+        const expectJobs = body ? (body.actions?.inFlight?.length ?? 0) + (body.patchDeployments?.length ?? 0) + (body.sessions?.live?.length ?? 0) + (body.acknowledged?.length ?? 0) : -1;
+        check(!!body && body.scope === 'business' && new URL(page.url()).searchParams.get('customer') === f.A.id
+          && tileTxt.includes(`${body.devices.online} / ${body.devices.total}`) && cust.every((c) => c.trim() === f.A.name) && !!mpR,
+          `${tag}: choosing ${f.A.name} re-reads the figures, the queue and the map for it together`, JSON.stringify({ scope: body?.scope, tileTxt, cust: [...new Set(cust)], map: !!mpR }));
+        check(await page.locator('[data-testid="dashboard-map"]').count() === 1 && await page.locator('[data-testid="dashboard"]').getAttribute('data-scope') === f.A.id && jobs === expectJobs,
+          `${tag}: the open Locations tab, the queue and Being worked on follow the scope`, JSON.stringify({ jobs, expectJobs }));
+        await scopeSel.click();
+        await page.getByRole('option', { name: 'Every customer' }).click();
+        await settled(page);
+        // Put the default tab back for the other checks.
+        await page.locator('[data-testid="dashboard-tab-activity"]').click();
+      }
       await cleanCheck(page, `${tag} dashboard`);
     } finally { await ctx.close(); }
   }
@@ -1479,11 +1611,14 @@ async function dashboardPanelsUi(page, vp, label) {
   await go(page, '/dashboard');
   await page.locator('[data-testid="dashboard-grid"]').waitFor({ timeout: 20_000 });
   await settled(page);
+  // 0.129: four figures and four counters; Work on next, Patch status and
+  // Being worked on in the grid; the open bottom tab carries its own.
   const tiles = await page.locator('[data-testid^="tile-"]').count();
   const tileDefs = await page.locator('[data-testid^="tile-"] [data-testid^="definition-"]').count();
-  const panels = await page.locator('[data-testid="dashboard-grid"] > [data-testid^="dashboard-"]').count();
-  const panelDefs = await page.locator('[data-testid="dashboard-grid"] [data-testid^="definition-"]').count();
-  check(tiles >= 6 && tileDefs === tiles && panels >= 7 && panelDefs === panels, `${label}: every dashboard figure and panel has a "what this counts" button`, `${tileDefs}/${tiles} tiles, ${panelDefs}/${panels} panels`);
+  const panels = await page.locator('[data-testid="dashboard-grid"] [data-panel]').count();
+  const panelDefs = await page.locator('[data-testid="dashboard-grid"] [data-panel] [data-testid^="definition-"]').count();
+  const tabDef = await page.locator('[data-testid="dashboard-bottom"] [data-testid^="definition-"]').count();
+  check(tiles === 8 && tileDefs === tiles && panels >= 3 && panelDefs === panels && tabDef === 1, `${label}: every dashboard figure, counter, panel and the open tab has a "what this counts" button`, `${tileDefs}/${tiles} tiles, ${panelDefs}/${panels} panels, ${tabDef} tab`);
   await page.locator('[data-testid="definition-devices"]').click();
   const def = page.locator('[data-testid="definition-devices-content"]');
   await def.waitFor({ timeout: 5_000 }).catch(() => {});
@@ -1492,8 +1627,8 @@ async function dashboardPanelsUi(page, vp, label) {
   check(/Online means the agent checked in within 30 minutes/.test(defText) && defHref === '/endpoints', `${label}: the Devices figure says what it counts and links to the devices`, `${defText.slice(0, 120)} | ${defHref}`);
   await page.keyboard.press('Escape');
   check(!(await def.isVisible().catch(() => false)), `${label}: Escape closes the definition`);
-  const name = await page.locator('[data-testid="definition-attention"]').getAttribute('aria-label');
-  check(name === 'What Devices needing attention counts', `${label}: a panel's definition button is named for the panel`, String(name));
+  const name = await page.locator('[data-testid="definition-queue"]').getAttribute('aria-label');
+  check(name === 'What Work on next counts', `${label}: a panel's definition button is named for the panel`, String(name));
 
   const saved = () => page.waitForResponse((r) => /\/me\/navigation\/preferences$/.test(r.url()) && r.request().method() === 'PUT', { timeout: 10_000 }).catch(() => null);
   try {
@@ -1506,19 +1641,20 @@ async function dashboardPanelsUi(page, vp, label) {
     await page.reload();
     await page.locator('[data-testid="dashboard-grid"]').waitFor({ timeout: 20_000 });
     await settled(page);
-    const q = await page.locator('[data-testid="dashboard-queue"]').count();
-    const att = await page.locator('[data-testid="dashboard-attention"]').count();
-    const fitted = await page.locator('[data-testid="dashboard"]').getAttribute('data-fitted');
-    check(q === 0 && att === 1 && fitted === 'false', `${label}: after a reload the owner set still shows: no work queue, devices needing attention, and the page flows rather than fitting`, `queue ${q}, attention ${att}, fitted ${fitted}`);
+    // 0.129: the owner set's "Devices needing attention" is the same merged
+    // panel, named for what it shows them; Being worked on is left out.
+    const qTitle = (await page.locator('[data-testid="dashboard-queue"] h2').first().innerText().catch(() => '')).trim();
+    const ip = await page.locator('[data-testid="dashboard-in-progress"]').count();
+    check(qTitle === 'Devices needing attention' && ip === 0, `${label}: after a reload the owner set still shows: devices needing attention, nothing being worked on`, `queue "${qTitle}", in-progress ${ip}`);
     await page.locator('[data-testid="dashboard-panels-trigger"]').click();
     put = saved();
-    await page.locator('[data-testid="dashboard-panel-queue"]').click();
+    await page.locator('[data-testid="dashboard-panel-in-progress"]').click();
     const r2 = await put;
     const body = r2 ? JSON.parse(r2.request().postData() ?? '{}') : {};
-    check(body.dashboardLayout === 'custom' && Array.isArray(body.dashboardPanels) && body.dashboardPanels[0] === 'queue' && !body.dashboardPanels.includes('in-progress'),
+    check(body.dashboardLayout === 'custom' && JSON.stringify(body.dashboardPanels) === JSON.stringify(['attention', 'customers', 'in-progress', 'patch', 'recent-alerts', 'activity', 'map']),
       `${label}: ticking a panel makes the set "My choice", in reading order`, JSON.stringify(body));
     await page.keyboard.press('Escape');
-    check(await page.locator('[data-testid="dashboard-queue"]').count() === 1, `${label}: the ticked panel appears without a reload`);
+    check(await page.locator('[data-testid="dashboard-in-progress"]').count() === 1, `${label}: the ticked panel appears without a reload`);
   } finally {
     await page.locator('[data-testid="dashboard-panels-trigger"]').click().catch(() => {});
     const put = saved();
@@ -1526,7 +1662,8 @@ async function dashboardPanelsUi(page, vp, label) {
     await put;
     await page.keyboard.press('Escape').catch(() => {});
   }
-  check(await page.locator('[data-testid="dashboard-in-progress"]').count() === 1, `${label}: back on the role's set, every panel shows again`);
+  check(await page.locator('[data-testid="dashboard-in-progress"]').count() === 1 && (await page.locator('[data-testid="dashboard-queue"] h2').first().innerText().catch(() => '')).trim() === 'Work on next',
+    `${label}: back on the role's set, every panel shows again`);
   if (vp === 'desktop') await cleanCheck(page, `${label} dashboard panels`);
 }
 
@@ -1561,7 +1698,8 @@ async function agentSilentUi(page, f, label) {
   await go(page, '/dashboard');
   await settled(page);
   const dash = await page.locator('main').innerText();
-  check(/\d+ online · \d+ agent silent · \d+ offline/.test(dash), `${label}: the dashboard's Devices tile counts agent-silent computers apart from online ones`, dash.match(/.{0,40}online.{0,60}/)?.[0] ?? '');
+  // 0.129: "online / total", then "N agent silent · N offline" under it.
+  check(/\d+ \/ \d+\s+\d+ agent silent · \d+ offline/.test(dash), `${label}: the dashboard's Devices figure counts agent-silent computers apart from online ones`, dash.match(/.{0,40}agent silent.{0,60}/)?.[0] ?? '');
   await cleanCheck(page, `${label} agent silent`);
 }
 
@@ -1729,7 +1867,7 @@ async function marker(page, city) {
  */
 async function mapMarkers(page, label) {
   await go(page, '/dashboard');
-  await page.locator('[data-testid="dashboard-map"]').waitFor({ timeout: 20_000 });
+  await openLocations(page);
   await page.locator(`[data-testid="dashboard-map"] circle[data-place="${GEO.silent.city}"]`).waitFor({ timeout: 20_000 }).catch(() => {});
   const [s, o, x] = [await marker(page, GEO.silent.city), await marker(page, GEO.online.city), await marker(page, GEO.offline.city)];
   const FILL = await expectedFills(page);
@@ -1749,11 +1887,13 @@ async function mapMarkers(page, label) {
 }
 async function mapMarkersOwner(page, label) {
   await go(page, '/dashboard');
-  await page.locator('[data-testid="dashboard-map"]').waitFor({ timeout: 20_000 });
+  await openLocations(page);
   await page.locator(`[data-testid="dashboard-map"] circle[data-place="${GEO.offline.city}"]`).waitFor({ timeout: 20_000 }).catch(() => {});
   const [s, o, x] = [await marker(page, GEO.silent.city), await marker(page, GEO.online.city), await marker(page, GEO.offline.city)];
   check(x?.state === 'offline' && s === null && o === null,
     `${label}: a Business Owner of A sees A's marker (${GEO.offline.city}) and neither of B's`, JSON.stringify({ s, o, x }));
+  // Put the default tab back: the choice is remembered per person.
+  await page.locator('[data-testid="dashboard-tab-activity"]').click().catch(() => {});
 }
 
 /**
@@ -1777,18 +1917,18 @@ async function dashboardBanner(browser, f, theme, label) {
     const banner = page.locator('[data-testid="containment-banner"]');
     await banner.waitFor({ timeout: 20_000 });
     await page.locator('[data-testid="dashboard-grid"]').waitFor({ timeout: 20_000 });
-    await page.locator('[data-testid="dashboard-map"]').waitFor({ timeout: 10_000 });
     await settled(page);
+    await page.waitForTimeout(300);
     const m = await page.evaluate(() => {
       const main = document.querySelector('main');
       const b = document.querySelector('[data-testid="containment-banner"]').getBoundingClientRect();
-      const panels = [...document.querySelectorAll('[data-testid="dashboard-grid"] > *')].map((el) => { const r = el.getBoundingClientRect(); return { id: el.getAttribute('data-testid'), bottom: Math.round(r.bottom) }; });
+      const panels = [...document.querySelectorAll('[data-testid="dashboard-grid"] [data-panel], [data-testid="dashboard-bottom"]')].map((el) => { const r = el.getBoundingClientRect(); return { id: el.getAttribute('data-testid'), bottom: Math.round(r.bottom) }; });
       return { doc: document.documentElement.scrollHeight, vh: innerHeight, mainScroll: main.scrollHeight, mainClient: main.clientHeight, banner: Math.round(b.height),
         varH: getComputedStyle(document.documentElement).getPropertyValue('--containment-banner-h').trim(), panels };
     });
     check(m.banner > 0 && Math.abs(parseFloat(m.varH) - m.banner) <= 1, `${tag}: the banner (${m.banner} px) publishes its height as --containment-banner-h (${m.varH})`, JSON.stringify(m));
     check(m.doc <= m.vh && m.mainScroll <= m.mainClient + 1, `${tag}: the dashboard still fits — the document (${m.doc} ≤ ${m.vh}) and the page (${m.mainScroll} ≤ ${m.mainClient}) do not scroll`, JSON.stringify(m));
-    check(m.panels.length >= 7 && m.panels.every((p) => p.bottom <= m.vh + 1), `${tag}: all ${m.panels.length} panels are inside the viewport`, JSON.stringify(m.panels));
+    check(m.panels.length >= 4 && m.panels.every((p) => p.bottom <= m.vh + 1), `${tag}: all ${m.panels.length} panels and the tabs are inside the viewport`, JSON.stringify(m.panels));
     await page.screenshot({ path: path.join(OUT_DIR, `dashboard-banner-1920x1080-${theme}.png`) });
     await cleanCheck(page, `${tag} dashboard`);
   } finally {
@@ -2124,11 +2264,12 @@ async function apiKeys(browser, f, vp, theme, label) {
     await cleanCheck(page, `${label} API keys`, stepUp403);
 
     // 0.35: the Business Owner's dashboard words the Linux computer's restart as Linux's.
-    // 0.101 (P0-6): an owner's default panels leave out the work queue, where
-    // that line is; the owner picks the technician set to see it, then goes back.
+    // 0.101 (P0-6): an owner's default panels leave out the technician's work
+    // in hand. 0.129: their "Devices needing attention" is the merged queue
+    // panel under that name; the owner picks the technician set, then goes back.
     await go(page, '/dashboard');
-    check(await page.locator('[data-testid="dashboard-queue"]').count() === 0 && await page.locator('[data-testid="dashboard-attention"]').count() === 1,
-      `${label}: a Business Owner's dashboard shows the owner panels by default, without the work queue`);
+    check((await page.locator('[data-testid="dashboard-queue"] h2').first().innerText().catch(() => '')).trim() === 'Devices needing attention' && await page.locator('[data-testid="dashboard-in-progress"]').count() === 0,
+      `${label}: a Business Owner's dashboard shows the owner panels by default, without the technician's work in hand`);
     const pick = async (id) => {
       await page.locator('[data-testid="dashboard-panels-trigger"]').click();
       const put = page.waitForResponse((r) => /\/me\/navigation\/preferences$/.test(r.url()) && r.request().method() === 'PUT', { timeout: 10_000 }).catch(() => null);
@@ -2385,8 +2526,24 @@ async function workspaceModes(page, f, vp, label) {
   check(atB('software') < atB('diagnostics'), `${label}: and the device page's own order returns`, back.join(' | '));
 }
 
+/**
+ * The Tools computers stand for agents that are checking in. They are seeded
+ * once, and a full run outlasts the 30-minute heartbeat window
+ * (HEARTBEAT_STALE_MS) before the last combination reaches the Tools panel
+ * and the terminal, which then read them as offline. Each combination starts
+ * with their check-in moved to now, as a heartbeat would; the offline one is
+ * left three days old.
+ */
+async function toolsCheckIn(f) {
+  const T = f.tools;
+  const now = new Date();
+  await prisma.endpoint.updateMany({ where: { id: { in: [T.signed.id, T.standard.id, T.linux.id, T.mac.id] } }, data: { lastSeenAt: now } });
+  await prisma.endpoint.update({ where: { id: T.signed.id }, data: { signedSeenAt: now } });
+}
+
 async function combo(browser, f, vp, theme) {
   const label = `${vp}/${theme}`;
+  await toolsCheckIn(f);
   section(`${vp === 'desktop' ? 'Desktop 1440 × 900' : 'Phone 375 × 812'}, ${theme} theme`);
   const ctx = await newContext(browser, vp, theme);
   try {

@@ -5,6 +5,100 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.129.0] — 2026-12-04 · *Lookout*
+
+The Dashboard, redesigned around one question: what to work on next
+(roadmap `ux.dashboard-work-queue`). Same data, same permissions, no new
+route.
+
+**What was wrong.** Eight KPI cards took the first screen, then *Work on
+next*, *Devices needing attention* and *Customers affected* showed the same
+problems three ways, and the patch, in-progress, alerts, activity, recent
+devices and map cards were stacked below. From 0.101 a window shorter than
+1000 px (1440 × 900, 1366 × 768, 1280 × 720) no longer fitted: the page
+scrolled to about 1,500 px, so on most laptops the lists below the fold
+were never seen. A device with a failed update and a pending restart was
+two separate entries in the queue and a third in *Devices needing
+attention*. "0% compliant" sat in one card and "4 of 4 scanned" in another.
+
+**What it is now** (`apps/web/app/(app)/dashboard/page.tsx`):
+
+- **One header**: Dashboard, the customer in scope, how old the data is,
+  *Panels*, *Hide device locations* and *Server health*. A Platform Admin
+  can scope the page to one customer (`?customer=`); the figures, the
+  queue, the jobs and the map all follow, through the existing
+  `businessId` the overview and map reads already scope with `acl`.
+- **A summary strip** instead of eight cards: four figures — *Devices
+  online* (online / total, agent silent and offline under it), *Critical
+  alerts* (critical open, with "N open at any severity" under it, so the
+  two are never confused), *Restart pending*, *Patch compliance* — and four
+  small counters: *Failed actions*, *Pending approval*, *Active sessions*,
+  *Warranty*. Each links to its filtered view and keeps its ⓘ definition.
+- **Work on next**, two-thirds of the width: one row per device — device,
+  customer, issues, worst severity, oldest age — grouped by the pure
+  `groupWork` in `apps/web/lib/dashboard-layout.ts`. Each issue keeps its
+  own title, reason (on hover and for screen readers) and link. Offline and
+  agent-silent devices from the old *Devices needing attention* join it,
+  ranked between warning alerts and failed rollouts, and between approvals
+  and restarts. The customers it touches are named in its header (the old
+  *Customers affected*).
+- **Patch status** (compliance and scan coverage on one line, then a bar
+  and up to date / pending / too old / never scanned; the definition and
+  scan ages behind ⓘ) and **Being worked on** (one 32 px row per job:
+  action, device, state; "Nothing in progress." when empty) on the right.
+- **Activity | Alerts | Recent devices | Locations** along the bottom as
+  Radix tabs (tablist, arrow keys). Activity is the first tab; the last one
+  chosen is kept per person in `localStorage`, in try/catch, so a blocked
+  store only forgets it. *Locations* is the existing map (`ClientMap bare`),
+  fitted and centred on the devices in scope, with its controls,
+  attribution and the hide option.
+
+**How it fits.** The page measures the room under the shell's top bar (and
+any containment strip) with `ResizeObserver`; `planLayout` decides fit or
+flow, compact padding below 800 px, and buttons instead of tabs below 620.
+Every list is a `PagedList` that draws only the whole rows that fit
+(`rowsThatFit`) with "Showing a–b of N", previous, next and *View all*.
+Nothing scrolls inside a card, nothing is zoomed, scaled or clipped, and
+the document never gets `overflow: hidden`. Below 1024 × 520 (phones, 200%
+zoom) the page flows and scrolls as before. Page and tab are component
+state, so the 30-second refresh keeps them and the keyboard focus.
+
+**Panels.** The stored panel ids (`DASHBOARD_PANELS`, held to the API model
+and 0108's CHECK by §96) are unchanged. *Work on next* draws when any of
+`queue`, `attention` or `customers` is on, and the picker ticks all three
+together. A Business Owner's default set shows the same card titled
+*Devices needing attention*, without *Being worked on*.
+
+**API.** `GET /dashboard/overview` returns up to 100 queue and attention
+items (`QUEUE_LIMIT`), not 12 and 10, so paging reaches every record the
+page counts. Its scoping and fields are unchanged; there is no new route.
+
+**Tests.** `apps/web/scripts/unit-dashboard-layout.mjs` (new, in CI): whole
+rows, paging to the last record, grouping and priority, the layout plan,
+the tab choice, and the picker over the stored ids. `unit-dashboard.mjs`
+follows the new structure. `e2e-ui.mjs`'s `dashboardFit` now checks 1920 ×
+1080, 1440 × 900, 1366 × 768 and 1280 × 720: no document or page scroll,
+no sideways overflow, no card scrolling inside itself, every row whole in
+its card, no overlapping summary labels; paging to the last record; a live
+refresh keeping the page and focus; the tab across a refresh and a reload;
+a scope change moving the figures, queue, jobs and map together; the
+Locations markers inside the map; and 390 × 844 and 720 × 450 reaching
+every card by scrolling (the interactions and the flowing sizes once, in
+the light theme). The owner, map, banner and agent-silent checks follow the
+new layout. The suite's Tools computers now check in at the start of each
+combination (`toolsCheckIn`): seeded once, they outlived the 30-minute
+heartbeat window before the last combination reached the Tools panel and
+the terminal, which then read them as offline and stopped the run. The
+first browser run also caught the issue links at 20 px tall (axe
+`target-size`; now 24 px) and the customer list read twice per load (the
+page now shares the header's query).
+
+**Docs.** `docs/technician-guide.md`'s dashboard section and the `/help`
+paragraph. The guide's dashboard screenshots predate this release and are
+marked as such until they are recaptured.
+
+Roadmap: `ux.dashboard-work-queue` (new, complete, automated tests)
+
 ## [0.128.0] — 2026-12-04 · *Steward*
 
 Management authority and policy drift (`docs/security-center-design.md`

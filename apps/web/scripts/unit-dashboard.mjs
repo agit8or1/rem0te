@@ -94,16 +94,23 @@ check('attention: no devices is not "every device is fine"', /no devices/.test(D
 const page = read(WEB, 'app', '(app)', 'dashboard', 'page.tsx');
 const lib = read(WEB, 'lib', 'dashboard-panels.ts');
 check('dashboard-panels.ts reads no clock and makes no request', !/Date\.now|new Date|fetch\(|api\./.test(lib));
-check('every panel is drawn only when the person\'s set includes it', D.DASHBOARD_PANELS.filter((p) => p !== 'map').every((p) => page.includes(`on('${p}')`)) && /const mapOn = showMap && !!d\.devices;/.test(page) && /const showMap = on\('map'\);/.test(page));
+// 0.129 (Lookout): the stored ids are unchanged; queue, attention and customers
+// draw one "Work on next" panel, and the last four are bottom tabs.
+check('every panel is drawn only when the person\'s set includes it',
+  ['patch', 'in-progress', 'activity', 'recent-alerts', 'recent-devices'].every((p) => page.includes(`on('${p}')`))
+    && /const queueOn = workQueueShown\(shown\);/.test(page) && /\{queueOn && \(/.test(page)
+    && /const showMap = on\('map'\);/.test(page) && /if \(showMap && d\.devices\) \{/.test(page));
 check('a panel the server sent as null is still never drawn (devices, patch, alerts, activity, recent devices)',
-  /\{d\.devices && on\('attention'\)/.test(page) && /\{d\.patch && on\('patch'\)/.test(page) && /\{d\.recentAlerts && on\('recent-alerts'\)/.test(page)
-    && /\{d\.activity && on\('activity'\)/.test(page) && /\{d\.recentDevices && on\('recent-devices'\)/.test(page));
-check('every panel and tile draws its definition', /<Definition d=\{def\} testId=\{`definition-\$\{p\}`\}/.test(page) && /<Definition d=\{def\} testId=\{`definition-\$\{id\}`\}/.test(page) && /PANEL_DEFINITIONS\.map/.test(page));
-check('the one-screen layout only under fit: and with the full set (F-6)',
-  /const fitted = DASHBOARD_PANELS\.every\(\(p\) => p === 'map' \|\| on\(p\)\);/.test(page) && !/\blg:h-\[calc/.test(page) && !/\blg:grid-rows-/.test(page) && !/\blg:overflow-y-auto/.test(page)
-    && /screens: \{ fit: \{ raw: '\(min-width: 1280px\) and \(min-height: 1000px\)' \} \}/.test(read(WEB, 'tailwind.config.ts')));
+  /groupWork\(data\.queue\.items, data\.devices \? data\.attention : \[\]\)/.test(page) && /const patchOn = !!d\.patch && on\('patch'\);/.test(page)
+    && /if \(d\.recentAlerts && on\('recent-alerts'\)\)/.test(page) && /if \(d\.activity && on\('activity'\)\)/.test(page)
+    && /if \(d\.recentDevices && on\('recent-devices'\)\)/.test(page));
+check('every panel, tab and tile draws its definition', /<Definition d=\{\{ \.\.\.def, title \}\} testId=\{defId\} \/>/.test(page) && /<Definition d=\{def\} testId=\{`definition-\$\{id\}`\}/.test(page)
+  && /<Definition d=\{t\.def\} testId=\{t\.defId\} \/>/.test(read(WEB, 'components', 'dashboard', 'bottom-tabs.tsx')));
+check('the one-screen layout is decided from the measured shell (planLayout), never a fixed breakpoint or calc height (F-6)',
+  /const plan = planLayout\(space\?\.w \?\? 0, space\?\.h \?\? 0\);/.test(page) && /const fit = plan\.mode === 'fit';/.test(page)
+    && !/\blg:h-\[calc/.test(page) && !/\bfit:[a-z]/.test(page) && !/\blg:overflow-y-auto/.test(page));
 check('a tile\'s line wraps instead of being cut off', !/line-clamp/.test(page));
-check('the panel choice is saved with the navigation preferences, never localStorage', /setPrefs\(\{ dashboardLayout: 'custom', dashboardPanels: canonicalPanels\(/.test(page) && !/localStorage/.test(page));
+check('the panel choice is saved with the navigation preferences, never localStorage', /setPrefs\(\{ dashboardLayout: 'custom', dashboardPanels: togglePicker\(/.test(page) && /canonicalPanels\(/.test(lib) && !/localStorage/.test(page));
 for (const [name, src] of [['page.tsx', page], ['dashboard-panels.ts', lib], ['definition.tsx', read(WEB, 'components', 'dashboard', 'definition.tsx')]]) {
   check(`${name}: no hex colour`, !/#[0-9a-fA-F]{3,8}\b/.test(src.replace(/href=|&#\d+;/g, '')));
   check(`${name}: no amber/yellow/orange/emerald`, !/\b(?:amber|yellow|orange|emerald)-\d/.test(src));

@@ -46,22 +46,22 @@ export interface DefinitionEntry {
 export const PANEL_DEFINITIONS: Record<PanelId, DefinitionEntry> = {
   queue: {
     title: 'Work on next',
-    counts: 'Site outages, open alerts, failed or uncertain actions, failed client update rollouts, actions waiting for approval and pending restarts you can see, in that order and oldest first within each. Each line says why it is here. Acknowledged alerts (under Being worked on) and alerts in a maintenance window are left out.',
+    counts: 'One row per device (or site outage), most urgent first: site outages, open alerts, failed or uncertain actions, failed client update rollouts, approval requests, offline devices, silent agents and pending restarts you can see, each issue with its own reason, link and age. Acknowledged alerts (under Being worked on) and alerts in a maintenance window are left out.',
     href: '/alerts?state=open', hrefLabel: 'Open alerts',
   },
   attention: {
     title: 'Devices needing attention',
-    counts: 'Devices you can see that are offline, have a silent agent, a pending restart, an open alert or a failed action, the worst ten first. A device that has never checked in is listed as offline, never as fine.',
+    counts: 'From 0.129 part of Work on next: devices you can see that are offline, have a silent agent, a pending restart, an open alert or a failed action, each one row with all of its issues. A device that has never checked in is listed as offline, never as fine.',
     href: '/endpoints?sort=health&dir=desc', hrefLabel: 'Devices by health',
   },
   customers: {
     title: 'Customers affected',
-    counts: 'Customers with a site outage, an open critical or warning alert, an offline device or a failed action, the worst first. At most ten are listed.',
+    counts: 'From 0.129 part of Work on next: every row names its customer, and the line above the rows lists the customers in the queue, the worst first.',
     href: '/businesses', hrefLabel: 'Customers',
   },
   'in-progress': {
     title: 'Being worked on',
-    counts: 'Live remote sessions, acknowledged alerts, approved actions not yet finished and patch deployments in progress. At most ten are listed.',
+    counts: 'Approved actions not yet finished, patch deployments in progress, live remote sessions and acknowledged alerts, one compact row each: what, which device, and its state.',
     href: '/automation/tasks?state=in_flight', hrefLabel: 'Tasks in progress',
   },
   patch: {
@@ -70,23 +70,23 @@ export const PANEL_DEFINITIONS: Record<PanelId, DefinitionEntry> = {
     href: '/reports/patch-compliance', hrefLabel: 'Patch compliance report',
   },
   'recent-alerts': {
-    title: 'Recent alerts',
+    title: 'Alerts',
     counts: 'The newest open and acknowledged alerts you can see. With no monitor configured nothing can alert, and the panel says so instead of showing an empty list as healthy.',
     href: '/alerts', hrefLabel: 'All alerts',
   },
   activity: {
-    title: 'Recent activity',
+    title: 'Activity',
     counts: 'Alert, action, patch, session and device events from the last 7 days, from the audit log, newest first.',
     href: '/audit', hrefLabel: 'Audit log',
   },
   'recent-devices': {
-    title: 'Your recent devices',
+    title: 'Recent devices',
     counts: 'Devices you opened a remote session to, newest first, that you can still see.',
     href: '/endpoints?mine=recent', hrefLabel: 'Recently opened devices',
   },
   map: {
-    title: 'Device locations',
-    counts: 'Roughly where devices are: the city (or only the country) of the public address each one last reported from, looked up in this server\'s own GeoIP database. A device whose address cannot be placed is not drawn.',
+    title: 'Locations',
+    counts: 'Roughly where devices are: the city (or only the country) of the public address each one last reported from, looked up in this server\'s own GeoIP database. A device whose address cannot be placed is not drawn, and the map fits itself to the devices in the customer scope.',
   },
 };
 
@@ -101,7 +101,7 @@ export const TILE_DEFINITIONS: Record<TileId, DefinitionEntry> = {
   },
   'critical-alerts': {
     title: 'Critical alerts',
-    counts: 'Open critical alerts you can see, not counting those in a maintenance window. With no monitor configured this is "No monitors", not zero.',
+    counts: 'Open critical alerts you can see, not counting those in a maintenance window; the line under it counts open alerts at any severity. With no monitor configured this is "No monitors", not zero.',
     href: '/alerts?state=open&severity=critical', hrefLabel: 'Open critical alerts',
   },
   restart: {
@@ -152,6 +152,44 @@ export function panelsFor(layout: string, panels: readonly string[], role: 'tech
 export function canonicalPanels(ids: readonly string[]): PanelId[] {
   const set = new Set(ids);
   return DASHBOARD_PANELS.filter((p) => set.has(p));
+}
+
+// ── Where each panel sits (0.129) ───────────────────────────────────────────
+
+/**
+ * The panels as the page draws them from 0.129. The stored ids are unchanged
+ * (§96, 0108): "Work on next" is drawn when the queue, the attention list or
+ * the customers list is chosen, since it now holds all three; the four bottom
+ * panels are tabs. The picker offers one entry per place.
+ */
+export const WORK_PANELS: readonly PanelId[] = ['queue', 'attention', 'customers'];
+export const SIDE_PANELS: readonly PanelId[] = ['patch', 'in-progress'];
+export const TAB_PANELS: readonly PanelId[] = ['activity', 'recent-alerts', 'recent-devices', 'map'];
+export const PICKER_ENTRIES: readonly { id: PanelId; title: string; panels: readonly PanelId[] }[] = [
+  { id: 'queue', title: 'Work on next', panels: WORK_PANELS },
+  { id: 'patch', title: 'Patch status', panels: ['patch'] },
+  { id: 'in-progress', title: 'Being worked on', panels: ['in-progress'] },
+  { id: 'activity', title: 'Activity tab', panels: ['activity'] },
+  { id: 'recent-alerts', title: 'Alerts tab', panels: ['recent-alerts'] },
+  { id: 'recent-devices', title: 'Recent devices tab', panels: ['recent-devices'] },
+  { id: 'map', title: 'Locations tab', panels: ['map'] },
+];
+
+/** Work on next is drawn when any of the panels it absorbed is chosen. */
+export function workQueueShown(shown: readonly PanelId[]): boolean {
+  return WORK_PANELS.some((p) => shown.includes(p));
+}
+
+/** A picker entry is ticked when any of its panels is; ticking adds them all, unticking removes them all. */
+export function togglePicker(shown: readonly PanelId[], entry: PanelId, on: boolean): PanelId[] {
+  const e = PICKER_ENTRIES.find((x) => x.id === entry);
+  const ids = e ? e.panels : [entry];
+  return canonicalPanels(on ? [...shown, ...ids] : shown.filter((p) => !ids.includes(p)));
+}
+
+/** The work queue's title: "Work on next" for someone who works it; an owner's set calls it what it shows them. */
+export function workQueueTitle(shown: readonly PanelId[]): string {
+  return shown.includes('queue') ? 'Work on next' : 'Devices needing attention';
 }
 
 // ── Unknown is not healthy (U-3) ────────────────────────────────────────────
