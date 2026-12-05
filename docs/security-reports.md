@@ -1,0 +1,98 @@
+# Security reports (PDF)
+
+From 0.131 the [Security & Compliance Center](security-center.md) can make its view into a PDF report: download it,
+print your MSP's name and logo on it, or email it weekly or monthly to a customer's confirmed addresses. A report only
+reads. It changes nothing on any device.
+
+## What a report holds
+
+One level of the Center: every customer, one customer, or one site. That is the level you are looking at when you
+press **Download PDF**, or the customer and site a schedule names.
+
+- **The header.** Your MSP's name ("Prepared by") and logo, if a Platform Admin set them. Then the title, the level,
+  and when the report was made and from what.
+- **Summary.** For each score (Security posture, Device health): the figure and its band, coverage, confidence, how
+  many devices have a number, and the devices counted apart (*Not enough evidence*, *No recent snapshot*, excepted
+  controls). A level without a number prints its words, never a number.
+- **Findings by status.** Fail, Excepted (of the failures), Pass, Unknown, Stale and Not applicable, each on its own
+  row with what it means. Only a fresh pass is counted as a pass. Unknown and stale are never passes. An excepted
+  failure is counted under fail and never as passing.
+- **Failing controls.** Each control with a current failure, most severe first: how many devices fail it and how many
+  of those are excepted.
+- **By customer** (or by site): the same figures one level down.
+- **Devices.** Every device in the view with both scores, coverage, its count of failing controls and the day of its
+  latest snapshot. Long lists continue over pages with the header repeated.
+- **The statement.** Findings are Rem0te's judgement of the evidence each device reported. Where a control is mapped
+  to a framework it is *aligned with* that framework's guidance. The report is not a certification or an audit opinion.
+- Every page has its number and the level in the footer.
+
+A report covers at most 2,000 devices. A larger view is refused (*This report would list more than 2,000 devices*)
+and asks you to pick a customer or a site. It is never cut short.
+
+The report uses the PDF built-in Helvetica font. A character that font cannot show (for example Chinese, Japanese,
+Cyrillic or emoji in a device or customer name) prints as `?`. A Unicode font is roadmap `sec.reports-unicode`.
+
+## Downloading one
+
+On **Security → Compliance**, at any level, press **Download PDF**. You need **View security** (`security:view`), the
+same permission the Center needs. A Business Owner and a Platform Admin have it. A technician sees only the devices
+a grant carrying it gives them. The report shows exactly what the Center shows you, and nothing more.
+
+From the API: `GET /api/v1/security/compliance/report/pdf?customerId=&siteId=` (both optional). The PDF is sent as an
+attachment.
+
+Every report is written to the audit log (*Report exported*, report `security-summary`, format `pdf`) **before** it
+is sent, and refused if that cannot be written. The entry holds the format, the device count, the filters (ids),
+whether it was branded and, for a schedule, the schedule and its recipient count. It never holds a device or customer
+name, a score or evidence.
+
+## Branding (Settings → Branding)
+
+A Platform Admin sets one name and one logo for every report, under **Report branding**:
+
+- **Name on reports**: 1 to 80 characters, no line breaks. Save it empty to print no name.
+- **Logo on reports**: a **PNG or JPEG**, at most **256 KB** and **2,000 pixels** a side. The file is judged by its
+  content, not its name or type: an SVG, a GIF, a WebP, or anything else is refused, whatever it is called. It is
+  read in full when you upload it, so a damaged or oversized file is refused there rather than breaking a report
+  later. Interlaced or 16-bit PNGs and CMYK JPEGs are not accepted; save the logo again as an ordinary PNG or JPEG.
+- The logo is **stored by Rem0te**. It is never loaded from a web address, now or when a report is made, and nothing
+  serves it except the reports themselves. The PDF from the Center is the preview.
+- Each change is audited (*Report branding changed*): the name before and after, or the logo's type, size, dimensions
+  and SHA-256, never the image.
+
+Branding appears on reports only. The console's own name and colours stay under the rest of Settings → Branding.
+Branding per customer (a customer's own logo on their report) is roadmap `sec.reports-customer-branding`.
+
+Changing report branding does not ask you to confirm it is you: it is a Platform Admin's, prints only on reports and
+is audited.
+
+## Scheduling one (Reports → Scheduled reports)
+
+**Security & Compliance (PDF)** is one of the [scheduled reports](email.md#scheduled-reports-reports--scheduled-reports),
+offered to anyone who has View security. **Schedule this report** on the Center opens the form with the report and
+the level chosen. Everything about schedules holds as for the other reports:
+
+- set up by a Business Owner of the customer, or a Platform Admin; creating or changing one asks you to confirm it
+  is you;
+- sent only to **confirmed** addresses of the schedule's own customer;
+- each period claimed before anything is sent, so a restart never sends it twice;
+- a `notifications` containment pause stops the send, and the period is recorded as blocked;
+- at every send the owner's access is rebuilt from the database. If they lost it, or no longer have View security,
+  nothing of the report is sent, the recipients are told, and the schedule switches off.
+
+With **Attach the report as PDF** ticked, the email carries the same PDF **Download PDF** gives, made as the owner and
+audited as above, naming the schedule. Unticked, the email only links to the Center. The report is the current
+scores and findings when it is sent, not a period: the email's period is when it was sent.
+
+Scheduled JSON or CSV security exports are roadmap `sec.reports-scheduled-exports`.
+
+## How far this has been tested
+
+| | Real devices | Simulated | Integration |
+|---|---|---|---|
+| The PDF writer, the logo rule and the report layout | — | Every rule (`unit-security-reports.mjs`, in CI), the file read back by a small reader with no PDF library | — |
+| The route, the permission, scoping, branding, the audit, a scheduled delivery with the PDF attached, the pause and an owner who lost access | **No** | — | Real API and database, a loopback mail server (`e2e-security-reports.mjs`) |
+| The button and the branding card | **No** | — | The browser suite (`e2e-ui.mjs`), with an accessibility check |
+
+The PDFs were also opened in Chromium's PDF viewer during development. **No PDF report has been sent to a real
+customer.** `check-security-invariants.mjs` §123 checks the rules on this page.

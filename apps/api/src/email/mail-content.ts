@@ -74,6 +74,7 @@ export function alertMail(a: AlertForMail, type: 'alert.notify' | 'alert.resolve
 export const REPORT_TITLE: Record<string, string> = {
   'patch-compliance': 'Patch compliance', 'agent-coverage': 'Agent coverage', 'alert-frequency': 'Alert frequency', 'offline-time': 'Offline time',
   'endpoint-health': 'Device health',
+  'security-summary': 'Security & Compliance',
 };
 
 export interface ReportForMail {
@@ -85,6 +86,8 @@ export interface ReportForMail {
   generatedAt: Date;
   rows: number | null;
   attached: boolean;
+  /** What is attached (0.131): a CSV of rows, or the security report's PDF (rows = devices). */
+  format?: 'csv' | 'pdf';
 }
 
 export function reportMail(r: ReportForMail, link: string): Mail {
@@ -100,7 +103,9 @@ export function reportMail(r: ReportForMail, link: string): Mail {
     `Generated: ${r.generatedAt.toISOString()}`,
     `Schedule:  ${r.schedule}`,
     '',
-    r.attached ? `The report is attached as CSV (${r.rows ?? 0} rows).` : 'Open it in rem0te to see it (no file is attached to this schedule).',
+    r.attached
+      ? (r.format === 'pdf' ? `The report is attached as PDF (${r.rows ?? 0} devices).` : `The report is attached as CSV (${r.rows ?? 0} rows).`)
+      : 'Open it in rem0te to see it (no file is attached to this schedule).',
     `Open it in rem0te: ${link}`,
     '',
     FOOTER,

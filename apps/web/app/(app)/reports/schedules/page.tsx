@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Trash2 } from 'lucide-react';
 import { businessesApi, reportSchedulesApi, sitesApi, type ReportScheduleInput, type ScheduledReportKey } from '@/lib/api-client';
-import { usePermissions } from '@/lib/auth';
+import { usePermissions, CAP } from '@/lib/auth';
 import { PageHeader } from '@/components/common/page-header';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -22,11 +22,17 @@ import { useMayOwnSchedules } from '@/components/reports/report-kit';
  * addresses. Evaluated as the schedule's owner at send time — their access is
  * re-checked then, and the schedule switches itself off if they lost it.
  * Creating or changing one needs fresh authentication.
+ *
+ * 0.131 (sec.reports): the Security & Compliance report is offered only to
+ * someone holding security:view, as the server requires; its file is a PDF
+ * and it is a snapshot of the current scores and findings, not a period.
  */
 const REPORTS: { id: ScheduledReportKey; label: string }[] = [
   { id: 'patch-compliance', label: 'Patch compliance' }, { id: 'agent-coverage', label: 'Agent coverage' },
   { id: 'alert-frequency', label: 'Alert frequency' }, { id: 'offline-time', label: 'Offline time' },
+  { id: 'security-summary', label: 'Security & Compliance (PDF)' },
 ];
+const SECURITY = 'security-summary';
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const STATUS: Record<string, string> = { sending: 'sending (interrupted if old)', sent: 'sent', partial: 'partly sent', failed: 'failed', blocked: 'blocked by containment', missed: 'missed' };
 
@@ -77,7 +83,8 @@ const browserZone = () => { try { return Intl.DateTimeFormat().resolvedOptions()
 const blank = (): ReportScheduleInput => ({ report: 'patch-compliance', frequency: 'weekly', dayOfWeek: 1, dayOfMonth: null, time: '08:00', timeZone: browserZone(), attachCsv: false, recipientIds: [], enabled: true });
 
 export default function ReportSchedulesPage() {
-  const { user, isPlatformAdmin, businessId: ownBusiness } = usePermissions();
+  const { user, isPlatformAdmin, businessId: ownBusiness, can } = usePermissions();
+  const offered = REPORTS.filter((r) => r.id !== SECURITY || can(CAP.SECURITY_VIEW));
   const qc = useQueryClient();
   const [picked, setPicked] = useState('');
   const businessId = isPlatformAdmin ? (picked || null) : ownBusiness;
@@ -165,7 +172,7 @@ export default function ReportSchedulesPage() {
                     <strong>{REPORTS.find((r) => r.id === s.report)?.label ?? s.report}</strong>
                     <span className="text-muted-foreground">{bizName(s.businessId)}{s.siteId ? ` · ${sites?.find((x) => x.id === s.siteId)?.name ?? 'one site'}` : ''}</span>
                     {s.enabled ? <Badge>on</Badge> : <Badge variant="outline">off</Badge>}
-                    {s.attachCsv && <Badge variant="secondary">CSV attached</Badge>}
+                    {s.attachCsv && <Badge variant="secondary">{s.report === SECURITY ? 'PDF attached' : 'CSV attached'}</Badge>}
                     <div className="ml-auto flex gap-1">
                       {s.businessId === businessId
                         ? <Button size="sm" variant="outline" onClick={() => edit(s)}>Edit</Button>
@@ -174,13 +181,13 @@ export default function ReportSchedulesPage() {
                       <Button size="sm" variant="ghost" aria-label="Delete schedule" disabled={remove.isPending} onClick={() => remove.mutate(s.id)}><Trash2 className="h-4 w-4" /></Button>
                     </div>
                   </div>
-                  <p className="text-muted-foreground">{s.describe ?? `${s.frequency} at ${s.time} (${s.timeZone})`} · covers the last {s.periodDays} days · next: {s.nextRunAt ? new Date(s.nextRunAt).toLocaleString() : '—'}</p>
+                  <p className="text-muted-foreground">{s.describe ?? `${s.frequency} at ${s.time} (${s.timeZone})`} · {s.report === SECURITY ? 'the current scores and findings' : `covers the last ${s.periodDays} days`} · next: {s.nextRunAt ? new Date(s.nextRunAt).toLocaleString() : '—'}</p>
                   {s.disabledReason && <p className="text-xs text-destructive">{s.disabledReason}</p>}
                   <p className="text-xs">To: {s.recipients.map((r) => (r.address ? `${r.address}${r.confirmed ? '' : ' (not confirmed)'}` : 'a removed address')).join(', ')}</p>
                   {s.deliveries.length > 0 && (
                     <ul className="text-xs text-muted-foreground">
                       {s.deliveries.map((d) => (
-                        <li key={d.period}>{new Date(d.dueAt).toLocaleString()} — {STATUS[d.status] ?? d.status}{d.rows !== null ? ` · ${d.rows} rows` : ''}{d.detail?.why ? ` · ${d.detail.why}` : d.detail?.reason ? ` · ${d.detail.reason}` : ''}</li>
+                        <li key={d.period}>{new Date(d.dueAt).toLocaleString()} — {STATUS[d.status] ?? d.status}{d.rows !== null ? ` · ${d.rows} ${s.report === SECURITY ? 'devices' : 'rows'}` : ''}{d.detail?.why ? ` · ${d.detail.why}` : d.detail?.reason ? ` · ${d.detail.reason}` : ''}</li>
                       ))}
                     </ul>
                   )}
@@ -200,7 +207,7 @@ export default function ReportSchedulesPage() {
                 )}
                 <div className="grid gap-3 md:grid-cols-3">
                   <div className="space-y-1"><Label htmlFor="sf-report">Report</Label>
-                    <select id="sf-report" className="w-full rounded-md border bg-background p-2" value={form.report} onChange={(e) => set({ report: e.target.value as ScheduledReportKey })}>{REPORTS.map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}</select>
+                    <select id="sf-report" className="w-full rounded-md border bg-background p-2" value={form.report} onChange={(e) => set({ report: e.target.value as ScheduledReportKey })}>{offered.map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}</select>
                   </div>
                   {businessId && (
                     <div className="space-y-1"><Label htmlFor="sf-site">Site</Label>
@@ -239,12 +246,14 @@ export default function ReportSchedulesPage() {
                     <label key={r.id} className="flex items-center gap-2"><input type="checkbox" checked={form.recipientIds.includes(r.id)} onChange={(e) => set({ recipientIds: e.target.checked ? [...form.recipientIds, r.id] : form.recipientIds.filter((x) => x !== r.id) })} />{r.address}{r.label ? <span className="text-muted-foreground"> — {r.label}</span> : null}</label>
                   ))}
                 </div>
-                <label className="flex items-center gap-2"><input type="checkbox" checked={form.attachCsv} onChange={(e) => set({ attachCsv: e.target.checked })} />Attach the report as CSV (the same audited export as Download CSV, with the same row limit)</label>
+                <label className="flex items-center gap-2"><input type="checkbox" checked={form.attachCsv} onChange={(e) => set({ attachCsv: e.target.checked })} data-testid="schedule-attach" />{form.report === SECURITY
+                  ? 'Attach the report as PDF (the same audited export as Download PDF in the Security & Compliance Center, read as you when it is sent)'
+                  : 'Attach the report as CSV (the same audited export as Download CSV, with the same row limit)'}</label>
                 <div className="flex gap-2">
                   <Button disabled={save.isPending || form.recipientIds.length === 0} onClick={() => save.mutate()}>{`${editing ? 'Save' : 'Create'}${reauthSuffix(askSchedule)}`}</Button>
                   {editing && <Button variant="ghost" onClick={() => { setEditing(null); setForm(blank()); }}>Cancel</Button>}
                 </div>
-                <p className="text-xs text-muted-foreground">Without a CSV the email carries only a link: recipients sign in to see the report. <Link className="underline" href="/docs">How scheduled reports work</Link>.</p>
+                <p className="text-xs text-muted-foreground">Without an attached file the email carries only a link: recipients sign in to see the report. <Link className="underline" href="/docs">How scheduled reports work</Link>.</p>
               </CardContent>
             </Card>
           )}

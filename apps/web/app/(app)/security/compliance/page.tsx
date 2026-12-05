@@ -25,7 +25,8 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { HistoryChart } from '@/components/common/history-chart';
 import { Definition, Empty, Refused, Section, Table, ago } from '@/components/reports/report-kit';
-import { ExportButtons, LevelSummary, Pager } from '@/components/security/compliance-kit';
+import { ExportButtons, LevelSummary, Pager, PdfReportButton } from '@/components/security/compliance-kit';
+import { useMayOwnSchedules } from '@/components/reports/report-kit';
 import {
   BAND_TONE, LEVEL_LABEL, centerParams, deviceScoreText, pct, trendSeries,
   type Child, type DevicesPage, type Summary,
@@ -64,6 +65,7 @@ function ChildCell({ r }: { r: Child['posture'] }) {
 export default function SecurityCompliancePage() {
   const { can } = usePermissions();
   const allowed = can(CAP.SECURITY_VIEW);
+  const mayOwnSchedules = useMayOwnSchedules();
   const { level, setLevel: setLevelOnly, ready } = useLevel();
   const [page, setPage] = React.useState(1);
   const setLevel = (l: Level) => { setLevelOnly(l); setPage(1); };
@@ -85,6 +87,8 @@ export default function SecurityCompliancePage() {
   });
   const d = summary.data;
   const findingsHref = `/security/compliance/findings${Object.keys(params).length ? `?${new URLSearchParams(params)}` : ''}`;
+  // 0.131: Reports → Scheduled reports, prefilled with this level (the schedule page reads businessId and siteId).
+  const scheduleHref = `/reports/schedules?${new URLSearchParams({ report: 'security-summary', ...(d?.customer ? { businessId: d.customer.id } : {}), ...(d?.site ? { siteId: d.site.id } : {}) })}`;
 
   const crumbs: { label: string; go: Level | null }[] = [];
   if (d) {
@@ -107,6 +111,8 @@ export default function SecurityCompliancePage() {
             <Button asChild variant="outline" size="sm" className="h-9"><Link href={findingsHref} data-testid="security-findings-link">Security findings</Link></Button>
             <Button asChild variant="outline" size="sm" className="h-9"><Link href="/security/compliance/vulnerabilities" data-testid="vulnerabilities-link">Vulnerabilities</Link></Button>
             <Button asChild variant="outline" size="sm" className="h-9"><Link href="/security/compliance/policies" data-testid="security-policies-link">Security policies</Link></Button>
+            {allowed && ready && <PdfReportButton params={params} testId="security-report-pdf" />}
+            {allowed && mayOwnSchedules && <Button asChild variant="outline" size="sm" className="h-9"><Link href={scheduleHref} data-testid="security-report-schedule">Schedule this report</Link></Button>}
           </div>
         )}
       />

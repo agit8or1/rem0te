@@ -1,0 +1,257 @@
+import { A4, PdfDocument, fitText, textWidth, wrapText, type PdfImageInput, type PdfPage, type Rgb } from '../reports/pdf/pdf';
+
+/**
+ * The Security & Compliance report as a PDF (0.131, sec.reports;
+ * docs/security-reports.md): the Center's own figures for one level
+ * (organisation, customer or site), laid out on A4 pages.
+ *
+ * Pure: it imports only the PDF writer (itself pure) and reads no clock,
+ * environment, database or file. Everything it prints is handed to it by
+ * SecurityReportsService, which reads it through the Center's scope().
+ *
+ * What it will not do:
+ *   - print a number for a level or device without one: "Not enough
+ *     evidence" and "No recent snapshot" are printed in words;
+ *   - count unknown or stale as passing: the status table prints stale and
+ *     unknown on their own rows, and "Pass" is a current pass only;
+ *   - claim compliance: the statement says "aligned with" (§116).
+ *
+ * Branding is the MSP's name and logo, printed in the header and nowhere
+ * else. The logo arrives decoded (reports/pdf/logo.ts), never as a URL.
+ */
+
+export const REPORT_TITLE = 'Security & Compliance report';
+export const SECURITY_REPORT_VERSION = 1;
+
+export interface ReportRollup {
+  score: number | null;
+  label: string;
+  coverage: number | null;
+  confidence: string;
+  devices: number;
+  scored: number;
+  notEnoughEvidence: number;
+  noSnapshot: number;
+  notApplicable: number;
+  excepted: number;
+}
+export interface ReportChild { name: string | null; kind: 'customer' | 'site'; devices: number; posture: ReportRollup; health: ReportRollup }
+export interface ReportFailingControl { title: string; controlId: string; severity: string; critical: boolean; devices: number; excepted: number }
+export interface ReportDevice {
+  name: string; customer: string | null; site: string | null; platform: string | null;
+  posture: string; health: string; coverage: string; failing: number; snapshotDay: string | null;
+}
+export interface SecurityReportInput {
+  generatedAt: number;
+  level: 'organisation' | 'customer' | 'site';
+  customer: string | null;
+  site: string | null;
+  branding: { name: string | null; logo: { image: PdfImageInput; width: number; height: number } | null };
+  posture: ReportRollup;
+  health: ReportRollup;
+  children: ReportChild[];
+  counts: { fail: number; pass: number; unknown: number; not_applicable: number; stale: number; excepted: number };
+  failingControls: ReportFailingControl[];
+  devices: ReportDevice[];
+  statement: string;
+  versions: { scores: number; rollups: number };
+}
+
+const M = 40; // page margin
+const W = A4.width - 2 * M;
+const FOOT = A4.height - 28;
+const BOTTOM = A4.height - 52;
+const INK: Rgb = [0.1, 0.12, 0.16];
+const MUTED: Rgb = [0.36, 0.39, 0.45];
+const RULE: Rgb = [0.8, 0.82, 0.86];
+const SHADE: Rgb = [0.94, 0.95, 0.97];
+const ACCENT: Rgb = [0.16, 0.33, 0.62];
+
+const pct = (x: number | null) => (x === null ? '—' : `${Math.round(x * 100)}%`);
+const iso = (ms: number) => new Date(ms).toISOString().replace('T', ' ').slice(0, 16) + ' UTC';
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+export function scopeLine(r: Pick<SecurityReportInput, 'level' | 'customer' | 'site'>): string {
+  if (r.level === 'site') return `Site: ${r.site ?? '—'}${r.customer ? ` (customer: ${r.customer})` : ''}`;
+  if (r.level === 'customer') return `Customer: ${r.customer ?? '—'}`;
+  return 'All customers';
+}
+
+/** A figure in words: a number with its label, or the label alone when there is no number. */
+export function figureText(r: Pick<ReportRollup, 'score' | 'label'>): string {
+  return r.score === null ? r.label : `${r.score} (${r.label})`;
+}
+
+interface Col { head: string; width: number; align?: 'left' | 'right' }
+
+class Layout {
+  page!: PdfPage;
+  y = 0;
+  constructor(private readonly doc: PdfDocument, private readonly running: string) { this.newPage(); }
+
+  newPage() {
+    this.page = this.doc.addPage();
+    this.y = M;
+    if (this.doc.pages.length > 1) {
+      this.page.text(M, this.y + 8, fitText(this.running, W, 8), { size: 8, color: MUTED });
+      this.page.line(M, this.y + 14, M + W, this.y + 14, RULE);
+      this.y += 28;
+    }
+  }
+
+  need(h: number) { if (this.y + h > BOTTOM) this.newPage(); }
+
+  heading(t: string) {
+    this.need(40);
+    this.y += 10;
+    this.page.text(M, this.y + 12, t, { size: 13, bold: true, color: ACCENT });
+    this.y += 20;
+  }
+
+  para(t: string, o: { size?: number; color?: Rgb; bold?: boolean } = {}) {
+    const size = o.size ?? 9;
+    for (const l of wrapText(t, W, size, o.bold)) {
+      this.need(size + 4);
+      this.page.text(M, this.y + size, l, { size, color: o.color ?? INK, bold: o.bold });
+      this.y += size + 3.5;
+    }
+    this.y += 3;
+  }
+
+  /** A table that continues on the next page with its header repeated. Cells are cut to their column, never wrapped. */
+  table(cols: Col[], rows: string[][], size = 8.5) {
+    const scale = W / cols.reduce((s, c) => s + c.width, 0);
+    const widths = cols.map((c) => c.width * scale);
+    const rowH = size + 7;
+    // A header may take two lines; anything longer is cut.
+    const heads = cols.map((c, i) => {
+      const l = wrapText(c.head, widths[i] - 6, size, true);
+      return l.length > 2 ? [l[0], fitText(l.slice(1).join(' '), widths[i] - 6, size, true)] : l;
+    });
+    const headLines = Math.max(...heads.map((l) => l.length));
+    const headH = headLines * (size + 2) + 5;
+    const head = () => {
+      this.page.rect(M, this.y, W, headH, SHADE);
+      let x = M;
+      cols.forEach((c, i) => {
+        heads[i].forEach((t, k) => this.page.text(x + 3, this.y + size + 2.5 + k * (size + 2), t, { size, bold: true, color: INK, align: c.align ?? 'left', width: widths[i] - 6 }));
+        x += widths[i];
+      });
+      this.y += headH;
+    };
+    this.need(headH + rowH);
+    head();
+    for (const r of rows) {
+      if (this.y + rowH > BOTTOM) { this.newPage(); head(); }
+      let x = M;
+      cols.forEach((c, i) => {
+        this.page.text(x + 3, this.y + size + 2.5, fitText(r[i] ?? '', widths[i] - 6, size), { size, color: INK, align: c.align ?? 'left', width: widths[i] - 6 });
+        x += widths[i];
+      });
+      this.y += rowH;
+      this.page.line(M, this.y, M + W, this.y, RULE, 0.4);
+    }
+    this.y += 8;
+  }
+}
+
+/** The PDF bytes for one report. */
+export function renderSecurityReport(r: SecurityReportInput): Buffer {
+  const scope = scopeLine(r);
+  const doc = new PdfDocument({ title: `${REPORT_TITLE} — ${scope}`, createdAt: r.generatedAt, producer: 'Rem0te' });
+  const L = new Layout(doc, `${REPORT_TITLE} · ${scope} · ${iso(r.generatedAt)}`);
+
+  // ── Header: the MSP's logo and name, then the title ───────────────────────
+  let headerH = 0;
+  if (r.branding.logo) {
+    const { width, height, image } = r.branding.logo;
+    const k = Math.min(150 / width, 50 / height, 1);
+    const w = width * k, h = height * k;
+    L.page.image(doc.addImage(image), M, L.y, w, h);
+    headerH = h;
+  }
+  if (r.branding.name) {
+    const name = fitText(r.branding.name, r.branding.logo ? W - 170 : W, 11, true);
+    const x = r.branding.logo ? M + W - textWidth(name, 11, true) : M;
+    L.page.text(x, L.y + 14, name, { size: 11, bold: true, color: INK });
+    L.page.text(r.branding.logo ? M + W - textWidth('Prepared by', 8) : M, L.y + 26, 'Prepared by', { size: 8, color: MUTED });
+    headerH = Math.max(headerH, 30);
+  }
+  if (headerH) { L.y += headerH + 12; L.page.line(M, L.y, M + W, L.y, RULE); L.y += 14; }
+  L.page.text(M, L.y + 20, REPORT_TITLE, { size: 20, bold: true, color: INK });
+  L.y += 32;
+  L.page.text(M, L.y + 12, fitText(scope, W, 12, true), { size: 12, bold: true, color: INK });
+  L.y += 18;
+  L.page.text(M, L.y + 9, `Generated ${iso(r.generatedAt)} from the stored daily snapshots and current findings. ${plural(r.posture.devices + r.posture.notApplicable, 'active device')}.`, { size: 9, color: MUTED });
+  L.y += 18;
+  L.para(r.statement, { size: 8.5, color: MUTED });
+
+  // ── Summary ────────────────────────────────────────────────────────────────
+  L.heading('Summary');
+  const sumRow = (label: string, x: ReportRollup, posture: boolean) => [
+    label, figureText(x), pct(x.coverage), x.confidence, `${x.scored} of ${x.devices}`, String(x.notEnoughEvidence), String(x.noSnapshot), posture ? String(x.excepted) : '—',
+  ];
+  L.table([
+    { head: 'Score', width: 90 }, { head: 'Figure', width: 120 }, { head: 'Coverage', width: 52, align: 'right' }, { head: 'Confidence', width: 60 },
+    { head: 'With a score', width: 60, align: 'right' }, { head: 'Not enough evidence', width: 62, align: 'right' }, { head: 'No recent snapshot', width: 62, align: 'right' }, { head: 'Excepted controls', width: 60, align: 'right' },
+  ], [sumRow('Security posture', r.posture, true), sumRow('Device health', r.health, false)]);
+  L.para('A level\'s figure is the mean of its devices that have a number. Devices with Not enough evidence or no recent snapshot are counted apart and never averaged in as 0, and below 50% coverage the level has no number at all.', { size: 8, color: MUTED });
+  if (r.posture.notApplicable) L.para(`${plural(r.posture.notApplicable, 'device')} not assessed for security posture (security controls are checked on Windows, macOS and Linux).`, { size: 8, color: MUTED });
+
+  // ── Findings by status ─────────────────────────────────────────────────────
+  L.heading('Findings by status');
+  const c = r.counts;
+  L.table([{ head: 'Status', width: 140 }, { head: 'Findings', width: 60, align: 'right' }, { head: 'What it means', width: 315 }], [
+    ['Fail', String(c.fail), 'A current finding that failed its check. Includes excepted failures.'],
+    ['Excepted (of the failures)', String(c.excepted), 'A failure whose risk was accepted until a date. Never counted as passing.'],
+    ['Pass', String(c.pass), 'A current finding that passed. Only a fresh pass is counted here.'],
+    ['Unknown', String(c.unknown), 'The device could not report the value. Unknown is never a pass.'],
+    ['Stale', String(c.stale), 'Older than its freshness limit. Read as unknown, never as what it said.'],
+    ['Not applicable', String(c.not_applicable), 'The control does not apply to that device.'],
+  ]);
+
+  // ── Failing controls ───────────────────────────────────────────────────────
+  L.heading('Failing controls');
+  if (!r.failingControls.length) L.para('No current failing findings in this view.', { color: MUTED });
+  else {
+    L.table([{ head: 'Control', width: 230 }, { head: 'Severity', width: 60 }, { head: 'Critical', width: 45 }, { head: 'Devices failing', width: 70, align: 'right' }, { head: 'Of them excepted', width: 70, align: 'right' }],
+      r.failingControls.map((f) => [f.title, f.severity, f.critical ? 'yes' : 'no', String(f.devices), String(f.excepted)]));
+  }
+
+  // ── Children ───────────────────────────────────────────────────────────────
+  if (r.children.length) {
+    const kind = r.children[0].kind;
+    L.heading(kind === 'customer' ? 'By customer' : 'By site');
+    L.table([
+      { head: kind === 'customer' ? 'Customer' : 'Site', width: 150 }, { head: 'Devices', width: 45, align: 'right' }, { head: 'Security posture', width: 110 },
+      { head: 'Coverage', width: 50, align: 'right' }, { head: 'Device health', width: 110 }, { head: 'Coverage', width: 50, align: 'right' },
+    ], r.children.map((ch) => [ch.name ?? (kind === 'site' ? 'No site' : 'No customer'), String(ch.devices), figureText(ch.posture), pct(ch.posture.coverage), figureText(ch.health), pct(ch.health.coverage)]));
+  }
+
+  // ── Devices ────────────────────────────────────────────────────────────────
+  L.heading('Devices');
+  if (!r.devices.length) L.para('No active devices in this view.', { color: MUTED });
+  else {
+    const showWhere = r.level !== 'site';
+    L.table([
+      // Wide enough that "Not enough evidence" and "No recent snapshot" are never cut.
+      { head: 'Device', width: 105 }, ...(showWhere ? [{ head: r.level === 'organisation' ? 'Customer · site' : 'Site', width: 90 }] : []),
+      { head: 'Platform', width: 75 }, { head: 'Security posture', width: 100 }, { head: 'Device health', width: 100 }, { head: 'Coverage', width: 55, align: 'right' as const },
+      { head: 'Failing', width: 38, align: 'right' as const }, { head: 'Snapshot', width: 55 },
+    ], r.devices.map((d) => [
+      d.name, ...(showWhere ? [r.level === 'organisation' ? [d.customer, d.site ?? 'No site'].filter(Boolean).join(' · ') : (d.site ?? 'No site')] : []),
+      d.platform ?? '—', d.posture, d.health, d.coverage, String(d.failing), d.snapshotDay ?? 'none',
+    ]), 7.5);
+  }
+
+  L.para(`Scores version ${r.versions.scores}, roll-ups version ${r.versions.rollups}, report version ${SECURITY_REPORT_VERSION}. Read only: producing this report changed nothing on any device.`, { size: 7.5, color: MUTED });
+
+  // ── Footers, now that the page count is known ──────────────────────────────
+  const total = doc.pages.length;
+  doc.pages.forEach((p, i) => {
+    p.line(M, FOOT - 10, M + W, FOOT - 10, RULE, 0.4);
+    p.text(M, FOOT, fitText(`${r.branding.name ? `${r.branding.name} · ` : ''}Rem0te · ${scope}`, W - 80, 7.5), { size: 7.5, color: MUTED });
+    p.text(M, FOOT, `Page ${i + 1} of ${total}`, { size: 7.5, color: MUTED, align: 'right', width: W });
+  });
+  return doc.toBuffer();
+}

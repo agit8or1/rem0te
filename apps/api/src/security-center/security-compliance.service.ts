@@ -19,6 +19,8 @@ const DAY = 86_400_000;
 const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 /** Devices one roll-up reads. Above it the caller is asked to pick a customer, never given a partial figure. */
 export const ROLLUP_MAX_DEVICES = 20_000;
+/** Devices one PDF report lists, at most (0.131). Above it the report is refused, never cut. */
+export const PDF_MAX_DEVICES = 2_000;
 export const PAGE_SIZE = 50;
 export const PAGE_SIZE_MAX = 100;
 /**
@@ -510,6 +512,62 @@ export class SecurityComplianceService {
     }
     const body = [header, ...lines].map((cells) => cells.map(csvCell).join(','));
     return { filename: `${report}-${stamp}.csv`, body: '﻿' + body.join('\r\n') + '\r\n', contentType: 'text/csv; charset=utf-8', rows: lines.length };
+  }
+
+  // ── The PDF report's figures (0.131, sec.reports) ─────────────────────────
+
+  /**
+   * Everything the PDF report prints for one level, read in scope() like
+   * every other read here: the two roll-ups and their children, the
+   * findings counted by status (stale and unknown on their own, never as
+   * pass), the current failures per control (with how many an exception
+   * holds on) and every device with its latest scores and its number of
+   * current failures. Refused above PDF_MAX_DEVICES devices, never cut.
+   * It writes nothing; SecurityReportsService renders and audits.
+   */
+  async reportData(actor: ActorContext, q: CenterQuery) {
+    const s = await this.scope(actor, q);
+    const now = Date.now();
+    const today = utcDay(now);
+    const n = await this.prisma.endpoint.count({ where: s.where });
+    if (n > PDF_MAX_DEVICES) {
+      throw new BadRequestException({ code: 'EXPORT_TOO_LARGE', message: `This report would list more than ${PDF_MAX_DEVICES} devices. Pick a customer or site and try again.` });
+    }
+    const fq: FindingsQuery = { ...q, status: null, severity: null, category: null, controlId: null, page: 1, pageSize: PAGE_SIZE };
+    const [devices, rows, excepted] = await Promise.all([this.deviceFacts(s.where, today), this.devicePage(s, 0, n, today), this.excepted(s, fq, now)]);
+    const children = s.level === 'site' ? [] : await this.childrenOf(devices, today, s.level === 'organisation' ? 'customer' : 'site');
+    const base = this.findingsWhere(s, fq, now, excepted, false);
+    const counts = await Promise.all(FINDING_FILTERS.map((f) => this.prisma.endpointSecurityFinding.count({ where: { AND: [base, this.statusWhere(f, now, excepted)] } })));
+    const fails = await this.prisma.endpointSecurityFinding.findMany({
+      where: { AND: [base, this.statusWhere('fail', now, excepted)] },
+      select: { id: true, controlId: true, endpointId: true },
+    });
+    const byControl = new Map<string, { devices: Set<string>; excepted: number }>();
+    const byDevice = new Map<string, number>();
+    for (const f of fails) {
+      const x = byControl.get(f.controlId) ?? { devices: new Set<string>(), excepted: 0 };
+      x.devices.add(f.endpointId);
+      if (excepted.has(f.id)) x.excepted++;
+      byControl.set(f.controlId, x);
+      byDevice.set(f.endpointId, (byDevice.get(f.endpointId) ?? 0) + 1);
+    }
+    const sevRank = (sv: string) => SEVERITIES.indexOf(sv as (typeof SEVERITIES)[number]);
+    const failingControls = [...byControl.entries()].map(([id, x]) => {
+      const c = controlById(id);
+      return { controlId: id, title: c?.title ?? id, severity: c?.severity ?? 'low', critical: c?.critical ?? false, devices: x.devices.size, excepted: x.excepted };
+    }).sort((a, b) => sevRank(b.severity) - sevRank(a.severity) || b.devices - a.devices || a.title.localeCompare(b.title));
+    return {
+      version: { scores: SCORES_VERSION, rollups: ROLLUPS_VERSION },
+      generatedAt: now,
+      level: s.level, customer: s.customer, site: s.site, auditCustomerId: s.auditCustomerId,
+      posture: this.rollupView(rollup(devices.map((d) => d.posture), today)),
+      health: this.rollupView(rollup(devices.map((d) => d.health), today)),
+      children,
+      counts: Object.fromEntries(FINDING_FILTERS.map((f, i) => [f, counts[i]])) as Record<FindingFilter, number>,
+      failingControls,
+      devices: rows.map((r) => ({ ...r, failing: byDevice.get(r.device.id) ?? 0 })),
+      statement: STATEMENT,
+    };
   }
 
   private tooLarge() {

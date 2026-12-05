@@ -1,7 +1,7 @@
 {
   "$comment": "The one authoritative roadmap (0.103; schema 2 from 0.107). Each item, or each platform of one, grades implementation, testing and readiness separately; docs/development-status.md is the methodology. Edit this file, then run node scripts/dev-status.mjs.",
   "schema": 2,
-  "asOf": "2026-12-04",
+  "asOf": "2026-12-05",
   "areas": [
     {
       "id": "device-management",
@@ -1995,14 +1995,46 @@
       "id": "sec.reports",
       "area": "security",
       "title": "Security reports: PDF, branding and scheduled delivery",
-      "docs": "docs/security-center-design.md",
-      "implementation": "early",
+      "docs": "docs/security-reports.md",
+      "implementation": "complete",
       "testing": "automated",
       "readiness": "none",
-      "note": "Phases S2 to S5 (design §3.14). 0.123 built the first part only: JSON and CSV exports of the findings list and the device score list (GET /security/compliance/findings/export and /devices/export), every row up to EXPORT_MAX_ROWS (refused above, never cut), formula cells neutralised, audited as REPORT_EXPORTED with logOrFail before they leave (ids, closed-list filters and counts only), wording \"aligned with\", never \"compliant with\". Not built: PDF, customer branding and scheduled delivery through report-schedules. Tested by e2e-security-center.mjs (run-e2e.sh). 0.130 (in.security-api) added read access for PSA tools through the public API's security routes, which page rather than export: they create no export and write no REPORT_EXPORTED row; the exports above are unchanged.",
+      "note": "Phases S2 to S5 (design §3.14). 0.123 built the JSON and CSV exports of the findings list and the device score list (GET /security/compliance/findings/export and /devices/export): every row up to EXPORT_MAX_ROWS (refused above, never cut), formula cells neutralised, audited as REPORT_EXPORTED with logOrFail before they leave (ids, closed-list filters and counts only), wording \"aligned with\", never \"compliant with\". 0.131 built the rest: the PDF report (GET /security/compliance/report/pdf, security:view, through the Center's scope(), at most PDF_MAX_DEVICES 2,000 devices, refused above), drawn by a pure PDF writer with no new dependency (reports/pdf/pdf.ts, Helvetica in WinAnsi) from a pure layout (security-center/security-report.ts): unknown and stale counted apart and never as pass, a level without a number in words, excepted failures under fail, \"aligned with\". Every PDF is REPORT_EXPORTED with logOrFail before it leaves. MSP branding (one name and one PNG or JPEG logo, judged by its magic bytes and decoded in full on upload, at most 256 KB and 2,000 pixels a side, stored by Rem0te, never fetched or served; Platform Admin; REPORT_BRANDING_CHANGED with logOrFail before the write; migration 0120). Scheduled delivery as report 'security-summary' through report-schedules (§42 unchanged: fresh authentication, confirmed recipients, the period claimed first, the notifications pause, the owner rebuilt and checked before the export; security:view). Not built: branding per customer (sec.reports-customer-branding), a Unicode font (sec.reports-unicode; characters Helvetica cannot show print as ?), scheduled JSON/CSV security exports (sec.reports-scheduled-exports). Tested by unit-security-reports.mjs (CI) and e2e-security-center.mjs and e2e-security-reports.mjs (run-e2e.sh, a loopback SMTP sink), and e2e-ui.mjs opens the button and the branding card. No PDF report has been sent to a real customer, so readiness none. 0.130 (in.security-api) added read access for PSA tools through the public API's security routes, which page rather than export: they create no export and write no REPORT_EXPORTED row.",
       "tests": [
-        "apps/api/scripts/e2e-security-center.mjs"
+        "apps/api/scripts/e2e-security-center.mjs",
+        "apps/api/scripts/unit-security-reports.mjs",
+        "apps/api/scripts/e2e-security-reports.mjs"
       ]
+    },
+    {
+      "id": "sec.reports-customer-branding",
+      "area": "security",
+      "title": "Security reports: branding per customer",
+      "docs": "docs/security-reports.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.131: report branding is one MSP name and logo for every report (ReportBranding, a Platform Admin's). A customer's own name and logo on its own report needs a per-customer row, who may set it (the Business Owner or only the MSP), and the same magic-byte logo rule; the existing TenantBranding.logoUrl is a URL and is deliberately not used, because a report never fetches a logo."
+    },
+    {
+      "id": "sec.reports-unicode",
+      "area": "security",
+      "title": "Security reports: a Unicode font in the PDF",
+      "docs": "docs/security-reports.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.131: the PDF writer uses the built-in Helvetica in WinAnsi encoding, so a device, site or customer name in Chinese, Japanese, Cyrillic, Greek or emoji prints as ?. Needs an embedded, subset TrueType font (a font file in the repository, its licence, CID encoding and a ToUnicode map) with no runtime fetch."
+    },
+    {
+      "id": "sec.reports-scheduled-exports",
+      "area": "security",
+      "title": "Security reports: scheduled JSON and CSV exports",
+      "docs": "docs/security-reports.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.131: a schedule can attach the security report as a PDF only. The findings and device-score JSON/CSV exports (0.123) are download-only; scheduling them would reuse report-schedules with a format choice and the same EXPORT_MAX_ROWS refusal."
     },
     {
       "id": "sec.enforcement",
