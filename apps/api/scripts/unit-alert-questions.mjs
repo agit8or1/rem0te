@@ -37,7 +37,12 @@ const base = {
 const by = (o) => Object.fromEntries(Q.answerAlert({ ...base, ...o }).map((a) => [a.key, a]));
 
 check('the eight keys, in the directive\'s order', JSON.stringify(Q.QUESTION_KEYS) === JSON.stringify(['what', 'who', 'when', 'fresh', 'why', 'act', 'ticket', 'resolved']));
-for (const k of [...MONITOR_KINDS, 'SITE_OUTAGE']) check(`${k} has an evidence source`, ['agent', 'absence', 'vendor', 'provider'].includes(Q.SOURCE_OF[k]), String(Q.SOURCE_OF[k]));
+for (const k of [...MONITOR_KINDS, 'SITE_OUTAGE']) check(`${k} has an evidence source`, ['agent', 'absence', 'vendor', 'provider', 'history'].includes(Q.SOURCE_OF[k]), String(Q.SOURCE_OF[k]));
+// 0.133: security policy drift is read from the stored drift history: stored, never fresh, whatever the agent did.
+{
+  const f = Q.freshnessOf({ kind: 'SECURITY_POLICY_DRIFT', lastSeenAt: min(1), agentLastSeenAt: min(1), now, childCount: 0 });
+  check('SECURITY_POLICY_DRIFT evidence is stored history, never "fresh"', Q.SOURCE_OF.SECURITY_POLICY_DRIFT === 'history' && f.status === 'stored' && /never clears it/.test(f.text), JSON.stringify(f));
+}
 check('no source is listed for a kind that does not exist', Object.keys(Q.SOURCE_OF).every((k) => MONITOR_KINDS.includes(k) || k === 'SITE_OUTAGE'));
 
 {

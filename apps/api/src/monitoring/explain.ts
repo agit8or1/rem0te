@@ -68,6 +68,7 @@ const KIND_TEXT: Record<string, { what: (d: Record<string, unknown>, title: stri
   UPDATES_MISSING: { what: () => 'Security or critical updates have been offered to this computer for longer than the monitor allows.', action: 'Install them (Patches tab, or a patch policy).' },
   UPDATE_FAILED: { what: () => 'An update failed to install on this computer.', action: 'Look at the failure code on the Patches tab, then retry. Repeated failures usually need disk space, a restart or a repair of Windows Update.' },
   WARRANTY_EXPIRING: { what: () => 'The hardware warranty ends soon, or has ended.', action: 'Decide whether to extend the warranty or plan a replacement.' },
+  SECURITY_POLICY_DRIFT: { what: (d) => (d.state === 'conflict' ? 'Two assignments of a security policy disagree about a setting on this computer, so it cannot be judged.' : d.state === 'unknown' || d.state === 'stale' ? 'This computer was out of a security policy\'s compliance; its compliance is not known now.' : 'This computer no longer has a security setting its policy requires.'), action: 'Open the computer\'s Security tab or the Security & Compliance Center\'s policy view to see which control fails, then fix it or grant an exception. Nothing on the device is changed from the alert.' },
   SITE_OUTAGE: { what: () => 'Most of the computers at one site went offline at about the same time.', action: 'Check the site\'s internet connection and power before looking at single computers.' },
 };
 

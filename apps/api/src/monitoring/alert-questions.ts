@@ -43,15 +43,17 @@ export const QUESTION: Record<QuestionKey, string> = {
  * Where an alert's evidence comes from. `agent`: the device's own reports
  * (heartbeat, monitor report, inventory, update scan). `absence`: the alert is
  * itself the lack of reports. `vendor`: a stored warranty date. `provider`: a
- * backup provider's report.
+ * backup provider's report. `history` (0.133): the security policy drift
+ * history the score sweep records.
  */
-export type EvidenceSource = 'agent' | 'absence' | 'vendor' | 'provider' | 'unknown';
+export type EvidenceSource = 'agent' | 'absence' | 'vendor' | 'provider' | 'history' | 'unknown';
 export const SOURCE_OF: Record<string, EvidenceSource> = {
   CPU_HIGH: 'agent', MEMORY_HIGH: 'agent', DISK_FREE: 'agent', SERVICE_STOPPED: 'agent', EVENT_MATCH: 'agent', REBOOT_PENDING: 'agent',
   DRIVE_FREE: 'agent', UPTIME_LONG: 'agent', UPDATES_MISSING: 'agent', UPDATE_FAILED: 'agent',
   OFFLINE: 'absence', AGENT_SILENT: 'absence', SITE_OUTAGE: 'absence',
   WARRANTY_EXPIRING: 'vendor',
   BACKUP_STALE: 'provider', BACKUP_FAILED: 'provider', DRILL_FAILED: 'provider', RPO_EXCEEDED: 'provider',
+  SECURITY_POLICY_DRIFT: 'history',
 };
 
 /** Freshness: `fresh`, `stale` (agent quiet past the heartbeat window), `absence`, `stored` (vendor or provider data), `unknown`. */
@@ -106,6 +108,7 @@ const WHY: Record<string, string> = {
   BACKUP_FAILED: 'A failed backup means the newest data may not be recoverable.',
   DRILL_FAILED: 'A restore test that failed means the backups may not restore when they are needed.',
   RPO_EXCEEDED: 'More data than agreed would be lost if the device failed now.',
+  SECURITY_POLICY_DRIFT: 'The device no longer has a security setting its policy requires, so it is exposed to what that setting protects against until it is fixed or an exception is granted.',
 };
 
 function ago(at: Date | string | null | undefined, now: number): string | null {
@@ -132,6 +135,7 @@ export function freshnessOf(i: Pick<QuestionInput, 'kind' | 'lastSeenAt' | 'agen
     return { status: 'absence', text: `This alert is the lack of reports: the device was last heard from ${agent ?? 'never'}. The monitor last checked ${checked ?? 'at an unknown time'}.` };
   }
   if (src === 'vendor') return { status: 'stored', text: `From the stored warranty end date, not live telemetry. The monitor last checked it ${checked ?? 'at an unknown time'}.` };
+  if (src === 'history') return { status: 'stored', text: `From the security policy drift history the score sweep records (every six hours per device), not live telemetry. Unknown or not re-checked compliance never clears it. The monitor last checked ${checked ?? 'at an unknown time'}.` };
   if (src === 'provider') return { status: 'stored', text: `From the backup provider's latest report, not the device. The monitor last saw the problem ${checked ?? 'at an unknown time'}.` };
   if (src === 'unknown') return { status: 'unknown', text: `Rem0te does not know where this monitor's evidence comes from. It was last seen ${checked ?? 'at an unknown time'}.` };
   if (!Number.isFinite(agentAge)) return { status: 'unknown', text: 'The device\'s agent has not reported, so nothing here is current, and the device is not known to be healthy.' };

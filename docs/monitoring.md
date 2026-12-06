@@ -217,6 +217,21 @@ alert. **Backup agent templates** add *Windows service stopped* monitors for
 the UrBackup client (`UrBackupClientBackend`) and Comet's delegate service
 (`backup.delegate`), with *alert if missing* off.
 
+### Security policy drift (0.133)
+
+**Security policy drift** alerts when a device stays out of a security policy's compliance for `hours`
+(default 24, at most 168), from the drift history the score sweep records
+([security-policies.md](security-policies.md#drift-alerts-0133)). `conflicts` (default on) also alerts on
+assignments in conflict. It is not in *Add recommended*, and it has its own kind set, so the 0.55 and
+0.36 sweeps above are unchanged. It runs on the same cadence as the kinds above.
+
+Each alert is one per device and policy, keyed `<monitor>:<computer>:<policy>`, and names the policy by
+id only. It clears when the device is compliant again, when an exception covers the failure (the note says
+it is accepted risk, not a pass), or when the policy no longer requires anything there or no longer
+reaches the device. **Unknown or stale compliance never clears it and never raises it**: an open alert
+stays open and its title says compliance is unknown or not re-checked. Its evidence is stored history,
+never fresh telemetry, and the alert says so.
+
 ### Automatic tickets (0.55)
 
 **Monitoring → Monitoring policies → Automatic tickets** opens a ticket in the PSA when

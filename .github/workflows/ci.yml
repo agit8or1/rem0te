@@ -498,6 +498,13 @@ jobs:
       - name: Security webhook tests
         run: node apps/api/scripts/unit-security-webhooks.mjs
 
+      # Security alerts (0.133, §125): policy drift alerts (opt-in kind, its
+      # own set, every drift state's verdict, stale and unknown never clear
+      # nor raise, one key per computer and policy) and exception expiry
+      # reminders (thresholds, once each, the mail without the reason, 0122).
+      - name: Security alert tests
+        run: node apps/api/scripts/unit-security-alerts.mjs
+
       # macOS and Linux security checks (0.126, §119): the closed fact
       # parser (unknown keys and values dropped, absent never filled in),
       # every mac.* and linux.* judge with unknown never pass, the critical

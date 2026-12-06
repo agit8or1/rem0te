@@ -135,6 +135,12 @@ const KIND: Record<MonitorKindId, { label: string; hint: string; fields: { k: st
     hint: 'The newest recovery point is older than the asset’s RPO target, else the customer’s (set on the Backups page). Assets with no target are skipped unless you give a fallback here.',
     fields: [{ k: 'fallbackHours', label: 'Fallback hours where no target is set (optional)', type: 'int', def: '' }],
   },
+  // 0.133. Security policy drift (Security & Compliance → Policies), never in “Add recommended”. One alert per device and policy.
+  SECURITY_POLICY_DRIFT: {
+    label: 'Security policy drift',
+    hint: 'A device has been out of a security policy’s compliance for this many hours: a setting the policy requires fails, from current evidence, with no exception. It clears when the device is compliant again (or an exception covers it, or the policy stops applying). Unknown or not recently checked compliance never raises it and never clears it. The alert names the policy by id only. Off until someone adds it; a policy change can put many devices out of compliance at once, so set the hours and a notification policy with that in mind.',
+    fields: [{ k: 'hours', label: 'Hours out of compliance before alerting', type: 'int', def: 24 }, { k: 'conflicts', label: 'Also alert when assignments are in conflict', type: 'bool', def: true }],
+  },
 };
 
 const fmt = (d: string | null | undefined) => (d ? new Date(d).toLocaleString() : '—');
@@ -229,17 +235,17 @@ function ParamFields({ kind, value, onChange }: { kind: MonitorKindId; value: Re
         );
         if (f.type === 'drives') return (
           <div key={f.k} className="space-y-1"><Label>{f.label}</Label>
-            <Input value={Array.isArray(v) ? v.join(', ') : ''} placeholder="e.g. D, E" onChange={(e) => set(e.target.value.split(/[,\s]+/).filter(Boolean).map((x) => x.toUpperCase()))} />
+            <Input aria-label={f.label} value={Array.isArray(v) ? v.join(', ') : ''} placeholder="e.g. D, E" onChange={(e) => set(e.target.value.split(/[,\s]+/).filter(Boolean).map((x) => x.toUpperCase()))} />
           </div>
         );
         if (f.type === 'log') return (
           <div key={f.k} className="space-y-1"><Label>{f.label}</Label>
-            <select className="w-full rounded-md border bg-background p-2 text-sm" value={String(v)} onChange={(e) => set(e.target.value)}>{EVENT_LOGS.map((l) => <option key={l}>{l}</option>)}</select>
+            <select aria-label={f.label} className="w-full rounded-md border bg-background p-2 text-sm" value={String(v)} onChange={(e) => set(e.target.value)}>{EVENT_LOGS.map((l) => <option key={l}>{l}</option>)}</select>
           </div>
         );
         return (
           <div key={f.k} className="space-y-1"><Label>{f.label}</Label>
-            <Input value={Array.isArray(v) ? v.join(',') : String(v ?? '')} inputMode={f.type === 'int' || f.type === 'list' ? 'numeric' : undefined}
+            <Input aria-label={f.label} value={Array.isArray(v) ? v.join(',') : String(v ?? '')} inputMode={f.type === 'int' || f.type === 'list' ? 'numeric' : undefined}
               onChange={(e) => set(f.type === 'int' ? (e.target.value === '' ? '' : Number(e.target.value)) : f.type === 'list' ? e.target.value.split(/[,\s]+/).filter(Boolean).map(Number) : e.target.value)} />
           </div>
         );
@@ -317,7 +323,7 @@ function Monitors({ businessId, ok, fail }: Props) {
           <div className="space-y-3 rounded-md border p-3" data-testid="mon-new">
             <div className="grid gap-2 md:grid-cols-4">
               <div className="space-y-1"><Label>Kind</Label>
-                <select className="w-full rounded-md border bg-background p-2" value={kind} data-testid="mon-new-kind" onChange={(e) => {
+                <select className="w-full rounded-md border bg-background p-2" value={kind} aria-label="Kind" data-testid="mon-new-kind" onChange={(e) => {
                   const k = e.target.value as MonitorKindId; setKind(k); setParams(defaults(k));
                   // The agent-silent starter fills in its key, name and severity when they are still empty.
                   const st = PREFILL.includes(k) ? data.recommended.find((o) => o.kind === k) : undefined;
@@ -326,21 +332,21 @@ function Monitors({ businessId, ok, fail }: Props) {
                   {(Object.keys(KIND) as MonitorKindId[]).map((k) => <option key={k} value={k}>{KIND[k].label}</option>)}
                 </select>
               </div>
-              <div className="space-y-1"><Label>Key</Label><Input value={key} placeholder="e.g. spooler" onChange={(e) => setKey(e.target.value.toLowerCase())} /></div>
-              <div className="space-y-1"><Label>Name</Label><Input value={name} placeholder="Print Spooler stopped" onChange={(e) => setName(e.target.value)} /></div>
+              <div className="space-y-1"><Label>Key</Label><Input aria-label="Key" value={key} placeholder="e.g. spooler" onChange={(e) => setKey(e.target.value.toLowerCase())} /></div>
+              <div className="space-y-1"><Label>Name</Label><Input aria-label="Name" value={name} placeholder="Print Spooler stopped" onChange={(e) => setName(e.target.value)} /></div>
               <div className="space-y-1"><Label>Severity</Label>
-                <select className="w-full rounded-md border bg-background p-2" value={severity} onChange={(e) => setSeverity(e.target.value as Severity)}>{SEVERITIES.map((s) => <option key={s}>{s}</option>)}</select>
+                <select className="w-full rounded-md border bg-background p-2" value={severity} aria-label="Severity" onChange={(e) => setSeverity(e.target.value as Severity)}>{SEVERITIES.map((s) => <option key={s}>{s}</option>)}</select>
               </div>
             </div>
             {businessId && (
               <div className="grid gap-2 md:grid-cols-4">
                 <div className="space-y-1"><Label>For</Label>
-                  <select className="w-full rounded-md border bg-background p-2" value={groupId} onChange={(e) => setGroupId(e.target.value)} data-testid="mon-new-group">
+                  <select className="w-full rounded-md border bg-background p-2" value={groupId} aria-label="For" onChange={(e) => setGroupId(e.target.value)} data-testid="mon-new-group">
                     <option value="">The whole customer</option>
                     {(groups.data?.groups ?? []).filter((g) => !g.legacy).map((g) => <option key={g.id} value={g.id}>Group: {g.name}</option>)}
                   </select>
                 </div>
-                {groupId && <div className="space-y-1"><Label>Priority (1 first)</Label><Input type="number" min={1} max={999} value={priority} placeholder="e.g. 10" onChange={(e) => setPriority(e.target.value)} /></div>}
+                {groupId && <div className="space-y-1"><Label>Priority (1 first)</Label><Input aria-label="Priority" type="number" min={1} max={999} value={priority} placeholder="e.g. 10" onChange={(e) => setPriority(e.target.value)} /></div>}
               </div>
             )}
             <p className="text-xs text-muted-foreground">{KIND[kind].hint} The key is how inheritance works: a monitor here with the key of an inherited one replaces it.{groupId ? ' A group monitor beats the customer and site ones for the group’s devices; a device in two groups with this key follows the lower priority number.' : ''}</p>

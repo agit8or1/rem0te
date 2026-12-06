@@ -134,10 +134,43 @@ policy that stops reaching the device is recorded as *Not covered*. The device's
 the policy's Devices view show the last change: *Changed from compliant to not compliant on 3 Dec 2026*.
 
 The sweep is the one writer because compliance changes for more reasons than a new finding: evidence goes
-stale, an exception expires, an assignment or a revision changes. A change is **history only**: it raises
-no alert, sends no notification, e-mail or webhook, and writes no audit row. Alerting on drift is planned
-(`sec.policy-drift-alerts`). A device moved to another business leaves its drift history behind; nothing
+stale, an exception expires, an assignment or a revision changes. A change is **history only**: it
+writes no audit row, and by itself raises no alert and sends nothing. From 0.132 a security webhook may
+send it (`policy.drift`, [security-webhooks.md](security-webhooks.md)), and from 0.133 an opt-in monitor
+may alert on it (below). A device moved to another business leaves its drift history behind; nothing
 edits a row.
+
+## Drift alerts (0.133)
+
+**Settings → Monitoring → Monitors → New monitor → Security policy drift** adds a monitor that alerts when
+a device stays out of a policy's compliance. **It is off until someone adds it.** It is never among the
+recommended monitors, so a policy change that puts many devices out of compliance at once pages nobody
+unless a monitor and a notification policy say so. Adding it needs `monitoring:configure`, like any other
+monitor, and is audited (`MONITOR_RULE_CHANGED`).
+
+| Setting | Default | |
+|---|---|---|
+| Hours out of compliance before alerting | 24 | 0 to 168. The device must stay *Not compliant* this long, counted from the drift change. |
+| Also alert when assignments are in conflict | On | A *Conflict* cannot be judged until someone fixes the assignments. |
+
+The monitoring sweep reads the newest drift change of each policy on each device, and when the score
+sweep last visited the device. What it does:
+
+| Drift state | The alert |
+|---|---|
+| *Not compliant* (or *Conflict*, with that setting on) | Raised once the hours have passed. One alert per device and policy. |
+| *Compliant* | Cleared. |
+| *Excepted* | Cleared, with a note saying the failure is accepted risk, not a pass. |
+| *No requirement*, *Not covered* | Cleared: the policy no longer asks for anything here, or no longer reaches the device. |
+| *Unknown* | **Held.** Unknown is never compliant, so an open alert is not cleared; and it is never a certain drift, so nothing is raised. An open alert's title changes to *compliance unknown*. |
+| No score-sweep visit for 36 hours | **Held** the same way, with the title *not re-checked (last checked …)*. Old history is never read as current. |
+
+The alert names the device and the policy **by id only**. The policy's name, settings and failing
+controls are on the Security & Compliance Center, which needs `security:view`; an alert reader may not
+have it. Everything else is the ordinary monitoring path ([monitoring.md](monitoring.md)): notifications
+and escalation, maintenance windows, automatic tickets and alert quality rules apply, and who sees the
+alert is the ordinary alert rule (`monitoring:alerts`, and a Business User only for devices they can see).
+`MONITOR_SWEEP=off` stops it, and the drift history itself still comes from the score sweep.
 
 The Security policies page counts the devices you can see in each state, for every policy together and
 for each policy, and lists a policy's devices worst first when it is opened.
@@ -182,7 +215,8 @@ authority, and each policy's `lastChange` on a device. No route was added.
 ## Not built yet
 
 - **Enforcement** (`sec.enforcement`): changing a device's settings from a policy.
-- **Drift alerts** (`sec.policy-drift-alerts`): an opt-in monitor and notification on a change.
+- **Grouping a mass drift** (`sec.policy-drift-grouping`): one alert for many devices that drift together,
+  as a site outage groups offline devices. Today each device and policy has its own alert.
 - **Authority on macOS and Linux** (`sec.posix-authority`): their controls always read *Authority not known*.
 - **Scheduled start and expiry** of an assignment (`sec.policy-schedule`).
 

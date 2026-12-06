@@ -9,6 +9,7 @@ import { CONTROLS, effectiveStatus } from './controls';
 import { assessedPlatform } from './posix-facts';
 import { SecurityExceptionsService } from './security-exceptions.service';
 import { SecurityPolicyDriftService } from './security-policy-drift.service';
+import { SecurityExceptionRemindersService } from './security-exception-reminders.service';
 import {
   SCORES_VERSION, healthScore, postureScore, scoreSweepConfig, scoreSweepEnabled, utcDay,
   type HealthFacts, type PostureInput,
@@ -32,7 +33,10 @@ export const HISTORY_DAYS = 90;
  *                                        assigned computers whose row is
  *                                        missing or more than six hours old,
  *                                        and (0.128) record each one's policy
- *                                        drift (SecurityPolicyDriftService)
+ *                                        drift (SecurityPolicyDriftService);
+ *                                        and first (0.133) send the exception
+ *                                        expiry reminders that are due
+ *                                        (SecurityExceptionRemindersService)
  *
  * The only writer of EndpointScoreDaily. It upserts today's row (UTC) and
  * never another day's; migration 0114's trigger refuses any other day too.
@@ -52,6 +56,7 @@ export class SecurityScoresService implements OnModuleInit, OnModuleDestroy {
     private readonly acl: AccessControlService,
     private readonly exceptions: SecurityExceptionsService,
     private readonly drift: SecurityPolicyDriftService,
+    private readonly reminders: SecurityExceptionRemindersService,
   ) {}
 
   onModuleInit() {
@@ -223,6 +228,8 @@ export class SecurityScoresService implements OnModuleInit, OnModuleDestroy {
     try {
       // 0.124: end expired exceptions and one-computer exceptions whose evidence changed, before today's rows are written.
       await this.exceptions.reconcile(now);
+      // 0.133 (sec.exception-reminders, §125): expiry reminders for the exceptions still open, after the expired ones ended. Never throws.
+      await this.reminders.pass(now);
       const day = new Date(utcDay(now));
       const fresh = new Date(now - this.cfg.refreshHours * 3_600_000);
       const due = await this.prisma.endpoint.findMany({
