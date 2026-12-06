@@ -498,6 +498,11 @@ enum ActivityAction {
   SECURITY_POLICY_UNASSIGNED
   // 0.131 report branding (§123): a Platform Admin changed the name or logo printed on PDF reports.
   REPORT_BRANDING_CHANGED
+  // 0.132 (sec.webhooks, §124): a security webhook created, changed (or disabled), deleted, or sent a test.
+  SECURITY_WEBHOOK_CREATED
+  SECURITY_WEBHOOK_CHANGED
+  SECURITY_WEBHOOK_DELETED
+  SECURITY_WEBHOOK_TESTED
 }
 
 // ─── Tenant ───────────────────────────────────────────────────────────────────
@@ -829,6 +834,7 @@ model Customer {
   securityExceptions    SecurityException[]
   // 0.127 (§120): this customer's security policies, and assignments in it (of its own or a global policy).
   securityPolicies           SecurityPolicy[]
+  securityWebhooks           SecurityWebhook[]
   securityPolicyAssignments  SecurityPolicyAssignment[]
   scripts              Script[]
   softwareEntries      SoftwareCatalogEntry[]
@@ -6135,4 +6141,81 @@ model VulnEpss {
   fetchedAt  DateTime
 
   @@index([fetchedAt])
+}
+
+// ─── Security event webhooks (0.132, sec.webhooks, §124; migration 0121) ─────
+// Outbound, signed, for PSA tools. A webhook is one business's and receives
+// only that business's events. None exists until a person with
+// security:configure creates one. The URL is a public HTTPS name and is never
+// shown (only `host`); the secret is sealed (rem0te-security-webhook-secret-v1)
+// and never shown. Deleting one marks it deleted, drops the URL and the
+// secret, and keeps the row and its deliveries as history (0121's triggers).
+// Written only by SecurityWebhooksService and SecurityWebhookSweepService.
+model SecurityWebhook {
+  id            String    @id
+  tenantId      String
+  customerId    String
+  customer      Customer  @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  label         String?
+  url           String?
+  host          String
+  secretEnc     String?
+  events        String[]
+  enabled       Boolean   @default(true)
+  /// When it was last switched on: events before this are never sent to it.
+  activeSince   DateTime?
+  lastSequence  Int       @default(0)
+  /// Events not queued because MAX_PENDING deliveries were already waiting.
+  droppedCount  Int       @default(0)
+  lastAttemptAt DateTime?
+  lastSuccessAt DateTime?
+  lastResult    String?
+  failuresInRow Int       @default(0)
+  createdById   String
+  createdAt     DateTime  @default(now())
+  updatedById   String?
+  updatedAt     DateTime  @default(now())
+  deletedAt     DateTime?
+  deliveries    SecurityWebhookDelivery[]
+
+  @@index([customerId])
+}
+
+/// One event for one webhook. `id` is the event id the receiver sees; `body`
+/// is the exact bytes signed and sent on every try (ids, listed values and
+/// times only: webhooks.ts eventData).
+model SecurityWebhookDelivery {
+  id            String          @id
+  webhookId     String
+  webhook       SecurityWebhook @relation(fields: [webhookId], references: [id], onDelete: Cascade)
+  tenantId      String
+  customerId    String
+  type          String
+  sequence      Int
+  sourceKey     String
+  endpointId    String?
+  body          String
+  state         String          @default("pending")
+  attempts      Int             @default(0)
+  nextAttemptAt DateTime        @default(now())
+  claimedUntil  DateTime?
+  lastResult    String?
+  lastAttemptAt DateTime?
+  deliveredAt   DateTime?
+  finishedAt    DateTime?
+  createdAt     DateTime        @default(now())
+
+  @@unique([webhookId, sourceKey])
+  @@unique([webhookId, sequence])
+  @@index([state, nextAttemptAt])
+  @@index([webhookId, createdAt])
+}
+
+/// A history row the webhook sweep has already read, so it is fanned out once.
+model SecurityWebhookScan {
+  sourceKey String   @id
+  at        DateTime
+  scannedAt DateTime @default(now())
+
+  @@index([scannedAt])
 }

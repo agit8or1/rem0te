@@ -151,8 +151,9 @@ is a 404), nothing is sent to a device, and like every other public read
 nothing is audited. `security:read` is granted only when a key is created with
 it; keys are immutable, so no existing key gains it. *Re-check now* and
 *request a fix* are not built (roadmap `sec.api-reassess`,
-`sec.api-remediation-request`), and neither are signed webhooks
-(`sec.webhooks`): a PSA polls.
+`sec.api-remediation-request`). From 0.132 a PSA need not poll for changes:
+[security webhooks](security-webhooks.md) send it signed events carrying the ids
+these routes look up.
 
 | Route | What it reads | Filters |
 |---|---|---|

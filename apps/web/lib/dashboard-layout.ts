@@ -151,6 +151,26 @@ export function pageOf(total: number, perPage: number, page: number): Page {
   return { page: p, pages, start, end, total, label: total === 0 ? 'None' : `Showing ${start + 1}–${end} of ${total}` };
 }
 
+export type PagingControl = 'prev' | 'next';
+
+/**
+ * Where keyboard focus goes after a page change (0.132). `focused` is the
+ * paging control that had focus, or null. If that control is still enabled
+ * on page `page` of `pages`, focus stays (null). If it became disabled
+ * (Previous on the first page, Next on the last), it moves to the other
+ * control when that one is enabled, else to the list's region, so focus never
+ * drops to the page body. 0.129 left it on the disabled button, and the
+ * browser dropped it to <body>.
+ */
+export function focusAfterPage(focused: PagingControl | null, page: number, pages: number): PagingControl | 'region' | null {
+  if (focused === null) return null;
+  const many = pages > 1;
+  const prevOn = many && page > 0;
+  const nextOn = many && page < pages - 1;
+  if (focused === 'prev') return prevOn ? null : nextOn ? 'next' : 'region';
+  return nextOn ? null : prevOn ? 'prev' : 'region';
+}
+
 export interface LayoutPlan {
   /** fit: the dashboard is exactly the space under the shell and nothing scrolls; flow: the page scrolls as normal. */
   mode: 'fit' | 'flow';

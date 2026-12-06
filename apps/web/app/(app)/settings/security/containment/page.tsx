@@ -50,8 +50,8 @@ const KINDS: { id: ContainmentKind; label: string; hint: string }[] = [
   { id: 'updates', label: 'Agent updates', hint: 'RustDesk and agent update or reinstall instructions, and rollout dispatch.' },
   // 0.102 (UX P0-5): every outbound integration consults this pause, not only
   // ClientSt0r's, so on a server with no peer it was named for the wrong thing.
-  { id: 'integration', label: 'Integrations', hint: 'Warranty lookups, mobile device sync and Android commands, backup pulls, vulnerability feeds, and jobs from a peer integration.' },
-  { id: 'notifications', label: 'Outbound email', hint: 'Alert emails, scheduled reports, address confirmations and test emails. Alert webhooks are not covered.' },
+  { id: 'integration', label: 'Integrations', hint: 'Warranty lookups, mobile device sync and Android commands, backup pulls, vulnerability feeds, security webhooks, and jobs from a peer integration.' },
+  { id: 'notifications', label: 'Outbound email', hint: 'Alert emails, scheduled reports, address confirmations, test emails and security webhooks. Alert webhooks are not covered.' },
 ];
 const label = (k: string) => KINDS.find((x) => x.id === k)?.label ?? k;
 const fmt = (d: string | null | undefined) => (d ? new Date(d).toLocaleString() : '—');

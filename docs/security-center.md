@@ -125,8 +125,8 @@ customer roll-ups, exceptions, vulnerabilities per CVE and per device, policies 
 page's own scope, so a key sees its own business and nothing else. They page by an opaque cursor with a capped limit,
 take a strict `updatedSince`, and carry unknown, stale and excepted as fields of their own, never as passing. No
 fingerprint, basis or exception reason leaves. Reads are not audited, as for every public read, and nothing is
-exported. See [the public API](PUBLIC-API.md#security-read-only-for-psa-tools). Signed webhooks are not built
-(roadmap `sec.webhooks`).
+exported. See [the public API](PUBLIC-API.md#security-read-only-for-psa-tools). From 0.132 a PSA can also be told
+when something changes, by signed [security webhooks](security-webhooks.md) carrying the ids to look up here.
 
 ## The API
 

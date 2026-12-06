@@ -5,6 +5,243 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.132.0] — 2026-12-06 · *Herald*
+
+Security event webhooks for PSA tools, the rest of phase S5b of
+`docs/security-center-design.md` (`docs/security-webhooks.md`, §124). Until
+now a PSA had to poll the security read API (0.130) to learn that a control
+had started failing or an exception had ended. A business can now point up
+to five signed webhooks at its PSA or another receiver. **Off by default**:
+nothing is sent until someone adds one, and nothing that happened before is
+sent to it. Display and delivery only: nothing changes on any device.
+
+### Added
+
+- **Security → Security webhooks** (`/security/compliance/webhooks`,
+  `security:configure`; also linked from *Administration → Integrations*).
+  For each webhook, a card shows:
+  - its host and health in words;
+  - the last result;
+  - its queue (waiting, delivered, failed, expired) and how many events
+    were not queued;
+  - **Deliveries**: the newest 50, never their bodies.
+
+  Each card has **Send test**, **Switch off/on**, **Change…** and
+  **Delete…**. The form offers the four events (all ticked) and
+  **Generate**, which makes a random 64-character secret in the browser.
+  After saving, the page shows the host only.
+- **Four events, a closed list** (`apps/api/src/security-webhooks/webhooks.ts`,
+  pure). Each is a copy of history the Center already records, so a webhook
+  is never a second judgement:
+
+  | Event | Sent when |
+  |---|---|
+  | `finding.status_changed` | A control starts or stops failing. Pass ↔ unknown churn is not sent. |
+  | `exception.granted` | Someone accepts the risk of a failing control. |
+  | `exception.ended` | An exception ends: `revoked`, `expired` or `evidence_changed`. |
+  | `policy.drift` | A device moves into or out of `not_compliant` or `conflict`. A policy first covering a compliant device is not sent. |
+
+  `webhook.test` exists only for Send test. Migration 0121 refuses it as a
+  subscription or a delivery. Score bands and vulnerability exposure have
+  no history row to copy yet, so they are not events
+  (`sec.webhooks-score-events`).
+- **What an event carries**: ids, catalog values, listed states and times.
+  `eventData` builds it key by key and refuses the whole row on any
+  unlisted value. It never carries a device or customer name, a person,
+  evidence, a fingerprint, an exception's reason or a policy's name; a PSA
+  looks those up through the read API with the ids. Each webhook gets only
+  its own business's events.
+- **Signed** with `X-Rem0te-Signature: sha256=HMAC-SHA256(secret,
+  "<timestamp>.<raw body>")`, the PSA webhook connector's construction.
+  Each request also carries `X-Rem0te-Event`, `X-Rem0te-Event-Id` (the
+  same on every try) and `X-Rem0te-Timestamp`. The body has a per-webhook
+  `sequence`, so a gap is visible. The doc shows how to check it in Node.js
+  and Python: raw body, constant-time comparison, a five-minute window, and
+  remembering seen event ids.
+- **An outbox, not a direct call.** A sweep reads `SecurityFindingEvent`,
+  `SecurityException` and `SecurityPolicyDrift` for rows not yet seen (the
+  last two hours, through Prisma reads only). It marks each row in
+  `SecurityWebhookScan` and queues it, in one transaction, for the enabled
+  webhooks of that row's business that were on before it happened. **No
+  Center writer changed**, so a slow or broken receiver can never hold up
+  an assessment, an exception or a policy. Limits:
+  - six tries per event, backed off 1 m, 5 m, 15 m, 1 h and 4 h, then
+    *Failed*;
+  - *Expired*, never sent late, after 72 hours;
+  - 1,000 waiting per webhook (beyond that an event is counted as dropped);
+  - at most 10 tries per webhook and 100 per pass; a webhook stops for the
+    pass at its first failure.
+
+  Each delivery is claimed by a conditional write. A result is kept as a
+  status or a short code (`HTTP 502`, `TIMEOUT`, `REDIRECT_REFUSED`), never
+  the receiver's text.
+- **Containment.** An `integration` or a `notifications` pause on the
+  business, or a global one, holds every delivery: nothing is tried, no try
+  is spent, and Send test is `409 PAUSED`. Both pause labels and the
+  Containment page now name security webhooks.
+- **The confirm key `security.webhook`** (*Security webhooks*, §62, default
+  `off`) covers creating and changing a webhook.
+
+### Fixed
+
+- **Dashboard paging dropped keyboard focus (0.129).** On a dashboard list
+  with more rows than fit, pressing Previous to reach the first page left
+  focus nowhere: the next Tab started again from the top of the page. The
+  Previous button becomes disabled on the first page, a disabled button
+  cannot hold focus, and the browser dropped it to the page body. The browser
+  suite's "a live refresh keeps the page and the focus" check failed whenever
+  a list had exactly two pages. Now, when a page change disables the focused
+  paging control, focus moves to the other one (Next on the first page,
+  Previous on the last). If neither is left (a refresh shortened the list to
+  one page), it moves to the list itself, which has `tabIndex=-1`. Focus is
+  never taken from anything else. The rule is `focusAfterPage` in
+  `lib/dashboard-layout.ts`, with five new cases in
+  `unit-dashboard-layout.mjs`. `e2e-ui.mjs` now also checks that focus lands
+  on Next after Previous reaches the first page.
+
+### Security
+
+- **Who.** Every route needs `security:configure`. The service then checks
+  the business (another business's webhook or customer is a 404) and
+  whole-business reach (`SCOPE_TOO_WIDE` for a grant naming some devices).
+  - **Create**, in order: validation, the cap of five, `assertFresh`
+    naming `security.webhook`, the seal, `logOrFail`
+    (`SECURITY_WEBHOOK_CREATED`), then the insert.
+  - **A change** asks for the same confirmation before its audit row and a
+    conditional write. A new URL needs a new secret (`SECRET_REQUIRED`).
+  - **Switching off, deleting and Send test** never ask. Each is audited:
+    `SECURITY_WEBHOOK_CHANGED` (`op: disabled`, with the count cancelled),
+    `_DELETED`, `_TESTED`.
+  - **The audit meta** is ids, the host, the events and flags. It never
+    holds the URL, the secret or the label.
+- **The destination** goes through `checkPublicHttpsUrl` and every send
+  through `safePost`:
+  - a public HTTPS name, resolved and judged on every send;
+  - the connection made to the checked address;
+  - TLS verified, no redirect followed;
+  - 10 s and 4 KB.
+
+  The loopback test address works only under `NODE_ENV=test`. The secret
+  (16–256 printable characters) is sealed under
+  `rem0te-security-webhook-secret-v1` and is in no view, log or audit row.
+- **Nothing deletes history.** Deleting a webhook nulls its URL and secret,
+  cancels what was waiting, and keeps the row and its delivery log. 0121's
+  triggers:
+  - refuse deleting either table while the business exists;
+  - refuse moving a webhook to another business;
+  - refuse changing a queued body or reopening a finished delivery;
+  - cancel a computer's waiting events when it moves business.
+- **Its own module** (`apps/api/src/security-webhooks/`), so §118's "nothing
+  else in `security-center/` goes outbound" holds unchanged, and no file in
+  `security-center/` mentions a webhook.
+- **`check-security-invariants.mjs` §124** (16 checks):
+  - purity and the closed list against 0121;
+  - an event's keys (only the listed ones, no spread);
+  - the six routes and their capability;
+  - the order of create and change;
+  - delete keeping history;
+  - the test send's pauses;
+  - audit meta;
+  - the destination and the sealed secret;
+  - the two posting sites and the signature;
+  - the sweep reading history through Prisma and the pauses holding;
+  - the bounds;
+  - the off switch;
+  - CI, `run-e2e.sh` and `e2e-ui.mjs`;
+  - CLAUDE.md.
+
+  It was mutation-tested: 18 deliberate breaks, each caught by a §124
+  check. They included the test event made subscribable, the step-up
+  removed, the URL in the audit meta, the notifications pause dropped from
+  the sweep or the test, raw SQL or a history write in the sweep, a route
+  under `security:view`, more tries, a spread or an extra key in an event,
+  a clock in the pure module, a real delete, a third poster, a non-exact
+  off switch, and the switch or the unit test unwired. Four existing checks
+  name the new files: the typed-destination client list, `SITE_KEYS`, the
+  `security:configure` naming list, and §44 / §84 through the new
+  `SECURITY_WEBHOOK_SWEEP`.
+
+### Tests
+
+- `unit-security-webhooks.mjs` (in CI, 55 checks):
+  - the event list and delivery states against 0121 and the confirm
+    catalog;
+  - each event's exact keys, with a wider source object adding nothing and
+    any unlisted value refusing the row;
+  - which changes are sent;
+  - the body's keys and determinism;
+  - the signature against a hand-built HMAC, another secret, one changed
+    byte, a replayed signature with a new timestamp, the five-minute window;
+  - the backoff schedule, the cap, expiry and limits;
+  - subscriptions, secret and label rules;
+  - result codes;
+  - the off switch and the test-only scale;
+  - purity.
+- `e2e-security-webhooks.mjs` (port 4261, a loopback receiver on 4262,
+  4263 reserved, in `run-e2e.sh`, 93 checks):
+  - off by default, and history from before a webhook is never sent;
+  - a Business User, a one-device technician, another business and no
+    session refused;
+  - six bad destinations, a short secret, the test event and no event
+    refused;
+  - the step-up, with nothing written or audited when refused;
+  - the answer and the audit with the host only, and the secret stored
+    sealed;
+  - a failing finding delivered to its own business, signed, ids only;
+  - churn and other businesses' events not sent;
+  - exception granted and ended and drift delivered, with the sequence
+    1–4;
+  - Send test;
+  - a 500 tried six times with the same id and body, signed afresh each
+    time, then *Failed*, the server's text never kept;
+  - a redirect refused and never followed;
+  - switching off cancelling what waited;
+  - both pauses holding with no try spent and Send test refused, then
+    lifting them sending;
+  - a global pause;
+  - a new URL needing a new secret;
+  - events while off never sent;
+  - the queue cap counting a drop;
+  - 72-hour expiry;
+  - a computer that moves business;
+  - five database refusals;
+  - delete keeping the row and its log;
+  - the cap of five;
+  - no secret or URL path in any response, audit row or API log line.
+
+  It refuses production ports and any database without `scratch` or `test`
+  in its name.
+- `e2e-ui.mjs` (`securityWebhooksUi`), with axe and the phone width:
+  - the empty state;
+  - the form's four ticked events and Generate;
+  - adding with the step-up;
+  - the page showing the host and never the URL path or secret;
+  - Switch off without asking;
+  - Delete asking first and keeping the row.
+
+### Deploy
+
+- **A schema change**: run `prisma migrate deploy` (0121), rsync
+  `apps/api/prisma/` and run `prisma generate` at the target, as CLAUDE.md
+  describes. Without it the API throws on `securityWebhook`.
+- No production dependency changed, so no manifest regeneration and no
+  `npm install` at the target. No agent or signer change.
+- Leave `SECURITY_WEBHOOK_SWEEP` unset in production. With it `off`, nothing
+  is ever sent; *Admin → Security* reports it.
+
+### Not built
+
+- Score band and vulnerability events (`sec.webhooks-score-events`), pruning
+  the delivery log (`sec.webhooks-delivery-retention`), and resending a
+  failed or expired event (`sec.webhooks-replay`).
+- A ClientSt0r contract for these events. ClientSt0r keeps its own signed
+  alert events. A security webhook can point at any HTTPS receiver,
+  ClientSt0r included, without a protocol change.
+- **No security webhook has been sent to a real PSA.** Only the loopback
+  receiver in the tests has received one.
+
+Roadmap: `sec.webhooks` (moved: not started → complete, automated tests), `sec.webhooks-score-events` (new, planned), `sec.webhooks-delivery-retention` (new, planned), `sec.webhooks-replay` (new, planned), `ux.dashboard-work-queue` (note only: paging focus fix)
+
 ## [0.131.0] — 2026-12-05 · *Letterhead*
 
 Security & Compliance reports as PDF, with MSP branding and scheduled

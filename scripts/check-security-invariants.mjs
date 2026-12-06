@@ -2307,10 +2307,12 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   // 0.84: and common/safe-h2.ts (its URL check and error type), mdm/apple/apns.ts (the error type, §93) and
   //       mdm/apple/apple-enrollment.service.ts (testLoopbackAllowed for the test API's base), none of which calls safeGet/safePost.
   // 0.125: and the vulnerability feed client (security-center/feeds/client.ts), held to the same rule by § 118.
+  // 0.132: and security webhooks (security-webhooks/: the test send and the sweep), held to the same rule by § 124.
   const H2_OK = ['apps/api/src/common/safe-h2.ts', 'apps/api/src/mdm/apple/apns.ts', 'apps/api/src/mdm/apple/apple-enrollment.service.ts'];
   const outside = files.filter((f) => /from '[./]*common\/safe-https'|from '\.\/safe-https'/.test(read(f))).filter((f) => !f.startsWith('apps/api/src/ai/') && f !== 'apps/api/src/psa/connectors/webhook.ts' && f !== 'apps/api/src/warranty/client.ts' && !f.startsWith('apps/api/src/mdm/drivers/') && !f.startsWith('apps/api/src/backups/drivers/') && f !== 'apps/api/src/security-center/feeds/client.ts'
+    && f !== 'apps/api/src/security-webhooks/security-webhooks.service.ts' && f !== 'apps/api/src/security-webhooks/security-webhook-sweep.service.ts'
     && !(H2_OK.includes(f) && !/\bsafe(Get|Post|Request)\(/.test(read(f))));
-  check('AI/PSA/warranty/MDM/backups/feeds: only ai/, the PSA webhook connector, the warranty client, MDM drivers, the backup drivers and the vulnerability feed client use the typed-destination client', outside.length === 0, outside.join(', '));
+  check('AI/PSA/warranty/MDM/backups/feeds/security webhooks: only ai/, the PSA webhook connector, the warranty client, MDM drivers, the backup drivers, the vulnerability feed client and the security webhook senders use the typed-destination client', outside.length === 0, outside.join(', '));
   const sh = read('apps/api/src/common/safe-https.ts');
   const post = sh.slice(sh.indexOf('export async function safePost('));
   check('safe-https: the URL is checked, resolved, every address judged with no local allowance, and the checked address is what is connected to',
@@ -4690,6 +4692,8 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     'security-center/feeds/vuln-feed.service.ts': ['security.feeds'],
     // 0.127 (§120): creating, revising or assigning a security policy. Removing an assignment never asks.
     'security-center/security-policies.service.ts': ['security.policy'],
+    // 0.132 (§124): creating or changing a security webhook. Switching one off, deleting and testing never ask.
+    'security-webhooks/security-webhooks.service.ts': ['security.webhook'],
   };
   const named = {};
   for (const f of files) {
@@ -10060,7 +10064,8 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     /SECURITY_CONFIGURE: 'security:configure'/.test(capBody) && !/SECURITY_CONFIGURE|security:configure/.test(platBody + defBody + legacy)
       && !/SECURITY_CONFIGURE|security:configure/.test(read(`${SRC}/security-controls/presets.ts`)) && !/security:configure/.test(read('apps/api/prisma/seed.ts'))
       // 0.127 (§120): security policies are created, revised and assigned under security:configure too.
-      && naming.every((f) => /rbac\/capabilities\.ts$|security-center\/security-(exceptions|findings|compliance|policies)\.(service|controller)\.ts$/.test(f))
+      // 0.132 (§124): security webhooks are managed under security:configure.
+      && naming.every((f) => /rbac\/capabilities\.ts$|security-center\/security-(exceptions|findings|compliance|policies)\.(service|controller)\.ts$|security-webhooks\/security-webhooks\.(service|controller)\.ts$/.test(f))
       && /SECURITY_CONFIGURE: 'security:configure'/.test(read('apps/web/lib/auth.ts')),
     `named in: ${naming.join(', ')}`);
   const sql = read('apps/api/prisma/migrations/0115_security_exceptions/migration.sql');
@@ -10863,6 +10868,134 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   check('§123: CLAUDE.md has the paragraph, and it says no PDF report has been sent to a real customer',
     p > 0 && md.slice(p, p + 4000).includes('**No PDF report has been sent to a real customer.**'), 'CLAUDE.md');
   console.log('\n§123 Security reports (0.131): pure PDF writer, PNG/JPEG logo by its bytes, one GET under security:view through the Center\'s scope, audited before it leaves, branding a Platform Admin\'s, scheduled as the owner');
+}
+
+// ── §124 (0.132): security event webhooks for PSA tools ────────────────────
+//     sec.webhooks, docs/security-webhooks.md. Off by default; the Center's
+//     history is only read, never changed:
+//       - webhooks.ts is pure, the event list is closed (four, never the test
+//         event) and agrees with 0121, and an event is built key by key from
+//         listed values;
+//       - every route is security:configure; creating and changing name
+//         security.webhook before the audit row, which comes before the
+//         write; switching off, deleting and testing never ask;
+//       - the destination is checkPublicHttpsUrl's (loopback only through
+//         testLoopbackAllowed under NODE_ENV=test), sealed under its own
+//         purpose, dropped with the URL, and the audit meta is the host;
+//       - sends go only through safePost, from two places, signed with
+//         HMAC-SHA256 over "<timestamp>.<body>", with no redirect followed;
+//       - the sweep reads the history through Prisma and writes only its own
+//         three tables; an `integration` or `notifications` pause holds
+//         delivery; tries and the queue are bounded;
+//       - SECURITY_WEBHOOK_SWEEP=off is exact and wired; CI runs the unit test,
+//         run-e2e.sh the e2e, e2e-ui drives the page.
+{
+  const code = (s) => s.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const D = 'apps/api/src/security-webhooks';
+  const imports = (f) => [...f.matchAll(/^import\b[^;]*from '([^']+)';/gm)].map((m) => m[1]);
+  const pure = read(`${D}/webhooks.ts`);
+  const svc = read(`${D}/security-webhooks.service.ts`);
+  const sw = read(`${D}/security-webhook-sweep.service.ts`);
+  const ctl = read(`${D}/security-webhooks.controller.ts`);
+  const sql = read('apps/api/prisma/migrations/0121_security_webhooks/migration.sql');
+  const list = (re, src) => [...((src.match(re) ?? [])[1] ?? '').matchAll(/'([^']+)'/g)].map((m) => m[1]);
+  const EVENTS = ['finding.status_changed', 'exception.granted', 'exception.ended', 'policy.drift'];
+  check('§124: webhooks.ts is pure (node:crypto and the Center\'s pure lists), reads no clock, environment or network',
+    JSON.stringify(imports(pure)) === JSON.stringify(['node:crypto', '../security-center/controls', '../security-center/exceptions', '../security-center/policies'])
+      && !/Date\.now\(|new Date\(\)|process\.|fetch\(|require\(|https?:\/\//.test(code(pure)),
+    imports(pure).join(', '));
+  check('§124: the event list is closed (four, in order), the test event is not subscribable, and 0121 agrees for subscriptions and deliveries',
+    JSON.stringify(list(/export const WEBHOOK_EVENTS = \[([^\]]*)\] as const;/, pure)) === JSON.stringify(EVENTS)
+      && /export const TEST_EVENT = 'webhook\.test'( as const)?;/.test(pure)
+      && JSON.stringify(list(/"events" <@ ARRAY\[([^\]]*)\]/, sql)) === JSON.stringify(EVENTS)
+      && JSON.stringify(list(/"SecurityWebhookDelivery_type" CHECK \("type" IN \(([^)]*)\)\)/, sql)) === JSON.stringify(EVENTS)
+      && !/INSERT INTO "SecurityWebhook"/i.test(sql),
+    'webhooks.ts / 0121');
+  const dataFn = code((pure.match(/export function eventData\(type: WebhookEvent,[\s\S]*?\n\}\n/) ?? [])[0] ?? '');
+  const EVENT_KEYS = ['device_id', 'control_id', 'category', 'severity', 'critical', 'from_status', 'to_status', 'checked_at', 'exception_id', 'scope', 'group_id', 'expires_at', 'cause', 'ended_at', 'policy_id', 'revision', 'from_state', 'to_state'];
+  const builtKeys = [...dataFn.matchAll(/(?:return|const base =) \{([^}]*)\}/g)].flatMap((m) => [...m[1].matchAll(/(\w+):/g)].map((x) => x[1]));
+  check('§124: an event is built key by key from listed values (only the listed keys, no spread but the exception base), and no fingerprint, evidence, basis, reason, name or person ever enters one',
+    dataFn.length > 200 && builtKeys.length >= 20 && builtKeys.every((k) => EVENT_KEYS.includes(k)) && !/Object\.assign|\.\.\.(?!base\b)/.test(dataFn)
+      && !/fingerprint|evidence|basis|reason|name|createdBy|endedBy|hostname|email/i.test(dataFn.replace(/END_REASONS/g, '')),
+    `keys: ${[...new Set(builtKeys)].join(', ')}`);
+  const verbs = [...code(ctl).matchAll(/@(Get|Post|Put|Patch|Delete)\(([^)]*)\)\s*(?:@HttpCode\([^)]*\)\s*)?@RequireCapability\(CAP\.(\w+)\)/g)];
+  const allVerbs = [...code(ctl).matchAll(/@(Get|Post|Put|Patch|Delete)\(/g)];
+  check('§124: six routes on security/webhooks behind the session and capability guards, every one security:configure',
+    /@Controller\('security\/webhooks'\)\s*@UseGuards\(JwtAuthGuard, CapabilitiesGuard\)/.test(ctl)
+      && allVerbs.length === 6 && verbs.length === 6 && verbs.every((m) => m[3] === 'SECURITY_CONFIGURE'),
+    verbs.map((m) => `${m[1]}(${m[2]}) ${m[3]}`).join(', '));
+  const csvc = code(svc);
+  const create = (csvc.match(/\n  async create\([\s\S]*?\n  \}\n/) ?? [])[0] ?? '';
+  const update = (csvc.match(/\n  async update\([\s\S]*?\n  \}\n/) ?? [])[0] ?? '';
+  const remove = (csvc.match(/\n  async remove\([\s\S]*?\n  \}\n/) ?? [])[0] ?? '';
+  const test = (csvc.match(/\n  async test\([\s\S]*?\n  \}\n/) ?? [])[0] ?? '';
+  const order = (b, ...xs) => xs.every((x) => b.indexOf(x) > 0) && xs.every((x, i) => i === 0 || b.indexOf(xs[i - 1]) < b.indexOf(x));
+  check('§124: create runs the business check, validation, the cap, assertFresh naming security.webhook, the seal, logOrFail, then the one insert',
+    order(create, 'this.business(actor', 'parseEvents(', 'TOO_MANY_WEBHOOKS', "assertFresh(freshMethod, { action: 'security.webhook'", 'this.seal(', "this.audit.logOrFail({", 'this.prisma.securityWebhook.create('),
+    'SecurityWebhooksService.create');
+  check('§124: a change asks security.webhook before its audit row and its conditional write; a new URL needs a new secret; switching off alone never asks',
+    order(update, 'SECRET_REQUIRED', 'this.switchOff(', "assertFresh(freshMethod, { action: 'security.webhook'", 'this.audit.logOrFail({', 'securityWebhook.updateMany(')
+      && /if \(onlyOff\) return this\.switchOff\(/.test(update)
+      && (csvc.match(/assertFresh\(/g) ?? []).length === 2 && !/assertFresh\(/.test(remove + test),
+    'SecurityWebhooksService.update / remove / test');
+  check('§124: deleting keeps the row (URL and secret nulled, pending cancelled, audited in the same transaction), and nothing deletes a webhook or a delivery',
+    /url: null, secretEnc: null/.test(remove) && /state: 'pending' \}, data: \{ state: 'cancelled'/.test(remove) && /SECURITY_WEBHOOK_DELETED/.test(remove) && /\$transaction\(/.test(remove)
+      && !walk('apps/api/src').some((f) => /\.securityWebhook(Delivery)?\.(delete|deleteMany)\(/.test(read(f)))
+      && /BEFORE DELETE ON "SecurityWebhook"/.test(sql) && /BEFORE DELETE ON "SecurityWebhookDelivery"/.test(sql),
+    'remove / 0121');
+  check('§124: the test send checks both pauses, then logOrFail, then one safePost; it never asks for a fresh sign-in',
+    order(test, "for (const kind of ['integration', 'notifications'] as const)", "this.audit.logOrFail({", 'safePost(') && (test.match(/safePost\(/g) ?? []).length === 1,
+    'SecurityWebhooksService.test');
+  const metas = [...csvc.matchAll(/meta: \{([^}]*)\}/g)].map((m) => m[1]).join(' ');
+  check('§124: audit meta carries ids, the host, events and flags; never the URL, the secret or the label',
+    /webhookId/.test(metas) && /host/.test(metas) && !/\burl\b|secretEnc|d\.data\.secret|p\.secret|\blabel\b/.test(metas.replace(/hasLabel: (label|next\.label|l) !== null/g, '').replace(/hasLabel/g, '')),
+    metas.slice(0, 300));
+  check('§124: the destination is checkPublicHttpsUrl\'s (its loopback test address only under NODE_ENV=test), nothing reads the environment, and the secret sealed under its own purpose (never in a view)',
+    /const c = checkPublicHttpsUrl\(raw, 'The webhook URL'\);\s*if \(!c\.ok\) throw bad\('INVALID_URL'/.test(csvc) && !/testLoopbackAllowed|process\.env/.test(csvc) && !/testLoopbackAllowed|_TEST_BASE/.test(sw)
+      && /const PURPOSE = 'rem0te-security-webhook-secret-v1';/.test(svc) && /const PURPOSE = 'rem0te-security-webhook-secret-v1';/.test(sw)
+      && /'rem0te-security-webhook-secret-v1'/.test(read('apps/api/src/common/secret-box.ts'))
+      && walk('apps/api/src').filter((f) => /rem0te-security-webhook-secret-v1/.test(read(f))).every((f) => /security-webhooks\/security-webhook(s|-sweep)\.service\.ts$|common\/secret-box\.ts$/.test(f))
+      && !/secretEnc[^\n]*(view|toView)/.test(csvc) && !/secretEnc|url:/.test((csvc.match(/private view\([\s\S]*?\n  \}\n/) ?? [''])[0]),
+    'security-webhooks.service.ts');
+  const csw = code(sw);
+  const posters = walk('apps/api/src').filter((f) => /security-webhook/.test(f) && /\bsafePost\(/.test(read(f)));
+  check('§124: only the test send and the sweep post, through safePost with the bound and the cap, signed over "<timestamp>.<body>", never following a redirect',
+    JSON.stringify(posters.sort()) === JSON.stringify([`${D}/security-webhook-sweep.service.ts`, `${D}/security-webhooks.service.ts`])
+      && (csw.match(/safePost\(/g) ?? []).length === 1 && (csvc.match(/safePost\(/g) ?? []).length === 1 && /timeoutMs: SEND_TIMEOUT_MS, maxBytes: RESPONSE_MAX_BYTES/.test(csw)
+      && /createHmac\('sha256', secret\)\.update\(`\$\{timestamp\}\.\$\{body\}`\)/.test(pure) && /timingSafeEqual\(/.test(pure)
+      && !/\bfetch\(|from '(node:)?(https?|http2|net|tls)'|axios|undici|redirect: 'follow'/.test(csw + csvc),
+    posters.join(', '));
+  const histWrite = /\.(securityFindingEvent|endpointSecurityFinding|securityException|securityPolicyDrift)\.(create|createMany|update|updateMany|upsert|delete|deleteMany)\(|\$queryRaw|\$executeRaw/;
+  const sendFn = (csw.match(/\n  private async send\([\s\S]*?\n  \}\n/) ?? [])[0] ?? '';
+  check('§124: the sweep reads the Center\'s history through Prisma, writes only its own tables, and an integration or notifications pause holds every delivery',
+    !histWrite.test(csw + csvc) && /this\.prisma\.securityFindingEvent\.findMany\(/.test(csw) && /this\.prisma\.securityPolicyDrift\.findMany\(/.test(csw)
+      && /activePause\(this\.prisma, 'integration', /.test(sendFn) && /activePause\(this\.prisma, 'notifications', /.test(sendFn)
+      && !walk('apps/api/src/security-center').some((f) => /webhook/i.test(code(read(f)))),
+    'security-webhook-sweep.service.ts');
+  check('§124: retries and the queue are bounded: six tries with backoff, 72-hour expiry, 1,000 waiting per webhook, five per business',
+    /export const MAX_ATTEMPTS = 6;/.test(pure) && /export const BACKOFF_MS = \[60_000, 300_000, 900_000, 3_600_000, 14_400_000\] as const;/.test(pure)
+      && /export const EXPIRY_MS = 72 \* 3_600_000;/.test(pure) && /export const MAX_PENDING = 1000;/.test(pure) && /export const MAX_WEBHOOKS_PER_BUSINESS = 5;/.test(pure)
+      && /"attempts" BETWEEN 0 AND 6/.test(sql),
+    'webhooks.ts / 0121');
+  const run = read('scripts/run-e2e.sh');
+  const readers = walk('apps/api/src').filter((f) => /SECURITY_WEBHOOK_SWEEP(?!_)/.test(code(read(f))));
+  const ui = read('apps/web/scripts/e2e-ui.mjs');
+  check('§124: SECURITY_WEBHOOK_SWEEP=off is exact and wired: run-e2e.sh exports it (and passes it to the scratch APIs), e2e-ui.mjs sets it, §84 names it',
+    /const enabled = env\.SECURITY_WEBHOOK_SWEEP !== 'off';/.test(sw) && /process\.env\.SECURITY_WEBHOOK_SWEEP === 'off'/.test(sw)
+      && readers.every((f) => /security-webhook-sweep\.service\.ts$|host-security\/posture\.ts$/.test(f))
+      && /^export SECURITY_WEBHOOK_SWEEP=off$/m.test(run) && /ACTION_RETRY_SWEEP=off SECURITY_WEBHOOK_SWEEP=off SSO_SESSION_SWEEP=off/.test(run)
+      && /SECURITY_WEBHOOK_SWEEP: 'off'/.test(ui) && /name: 'SECURITY_WEBHOOK_SWEEP'/.test(read('apps/api/src/admin/host-security/posture.ts')),
+    `readers: ${readers.join(', ')}`);
+  check('§124: CI runs unit-security-webhooks.mjs, run-e2e.sh runs e2e-security-webhooks, e2e-ui drives the page, and the menu shows it only with security:configure',
+    /node apps\/api\/scripts\/unit-security-webhooks\.mjs/.test(read('.github/workflows/ci.yml')) && /\bsecurity-webhooks\b/.test(run)
+      && /async function securityWebhooksUi\(/.test(ui) && /await securityWebhooksUi\(page, f, vp, label\);/.test(ui)
+      && /href: '\/security\/compliance\/webhooks', [^\n]*show: \(c\) => c\.can\(CAP\.SECURITY_CONFIGURE\)/.test(read('apps/web/components/layout/nav-model.ts')),
+    'ci.yml / run-e2e.sh / e2e-ui.mjs / nav-model.ts');
+  const md = read('CLAUDE.md');
+  const p = md.indexOf('§124 (0.132)');
+  check('§124: CLAUDE.md has the paragraph, and it says no security webhook has been sent to a real PSA',
+    p > 0 && md.slice(p, p + 5000).includes('**No security webhook has been sent to a real PSA.**'), 'CLAUDE.md');
+  console.log('\n§124 Security webhooks (0.132): off by default, a closed event list of ids and listed values, security:configure with security.webhook before the audit and the write, HMAC-signed through safePost, held by pauses, bounded retries, history only read');
 }
 
 if (failures.length > 0) {

@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.131.0",
+  "version": "0.132.0",
   "asOf": "2026-12-05",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 129,
-    "development": 75,
-    "testing": 55,
-    "readiness": 33
+    "items": 132,
+    "development": 74,
+    "testing": 54,
+    "readiness": 32
   },
-  "tracked": 144,
+  "tracked": 147,
   "futureItems": 15,
-  "grades": 143,
+  "grades": 146,
   "levels": {
     "implementation": {
-      "complete": 101,
+      "complete": 102,
       "substantial": 13,
       "partial": 0,
       "early": 0,
-      "not_started": 29
+      "not_started": 31
     },
     "testing": {
       "validated": 51,
-      "automated": 60,
-      "none": 32
+      "automated": 61,
+      "none": 34
     },
     "readiness": {
       "production": 44,
       "lab": 7,
-      "none": 92
+      "none": 95
     }
   },
   "builtUntested": [
@@ -93,6 +93,7 @@
     "sec.policy-authority",
     "sec.policy-drift",
     "in.security-api",
+    "sec.webhooks",
     "in.enrollment-token-list",
     "ux.security-center",
     "sec.reports"
@@ -132,7 +133,9 @@
     "sec.policy-drift-alerts",
     "sec.posix-authority",
     "sec.policy-schedule",
-    "sec.webhooks",
+    "sec.webhooks-score-events",
+    "sec.webhooks-delivery-retention",
+    "sec.webhooks-replay",
     "sec.api-reassess",
     "sec.api-remediation-request",
     "cs.security",
@@ -337,9 +340,9 @@
     {
       "id": "integrations",
       "title": "Integrations",
-      "items": 9,
-      "development": 66,
-      "testing": 27,
+      "items": 12,
+      "development": 58,
+      "testing": 25,
       "readiness": 0
     },
     {
@@ -1369,6 +1372,30 @@
     },
     {
       "id": "sec.webhooks",
+      "area": "integrations",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.webhooks-score-events",
+      "area": "integrations",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sec.webhooks-delivery-retention",
+      "area": "integrations",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sec.webhooks-replay",
       "area": "integrations",
       "scope": "current",
       "development": 0,

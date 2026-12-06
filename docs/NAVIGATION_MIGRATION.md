@@ -91,6 +91,7 @@ menu or the palette, and the *Now* column must name the group it is in.
 | Security exceptions (0.124) | New | `/security/compliance/exceptions` | Security → Security exceptions (Advanced; linked from Security findings; with `security:view`) |
 | Security policies (0.127) | New | `/security/compliance/policies` | Security → Security policies (Advanced; linked from Security & Compliance and a device's Security tab; with `security:view`) |
 | Vulnerabilities (0.125) | New | `/security/compliance/vulnerabilities` | Security → Vulnerabilities (Advanced; linked from Security & Compliance; with `security:view`) |
+| Security webhooks (0.132) | New | `/security/compliance/webhooks` | Security → Security webhooks (Advanced; linked from Administration → Integrations; with `security:configure`) |
 | Vulnerability feeds (0.125) | New | `/settings/security/vulnerability-feeds` | Administration → Vulnerability feeds (Advanced; linked from Vulnerabilities; Platform Admin) |
 | Device health (0.106) | New | `/reports/endpoint-health` | Reports → Device health (Reports opens it) |
 | Templates and presets (0.109) | New | `/settings/templates` | Ctrl+K → Templates and presets; linked from Settings and Monitoring policies |

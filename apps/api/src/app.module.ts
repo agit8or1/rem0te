@@ -84,6 +84,7 @@ import { UpdateRolloutModule } from './admin/update-rollout.service';
 import { PublicModule } from './public/public.module';
 import { ApiKeysModule } from './apikeys/apikeys.module';
 import { PublicApiModule } from './public-api/public-api.module';
+import { SecurityWebhooksModule } from './security-webhooks/security-webhooks.module';
 import { PlatformModule } from './platform/platform.module';
 import { QuickConnectModule } from './quick-connect/quick-connect.module';
 import { DownloadsModule } from './downloads/downloads.module';
@@ -179,6 +180,7 @@ import { TrayModule } from './tray/tray.module';
     PublicModule,
     ApiKeysModule,
     PublicApiModule,
+    SecurityWebhooksModule,
     PlatformModule,
     QuickConnectModule,
     DownloadsModule,

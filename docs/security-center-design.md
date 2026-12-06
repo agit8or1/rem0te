@@ -376,6 +376,14 @@ follow §3.3. Reassessment follows the next scan.
   - sequence, `event_id`, stored body and backoff;
   - HMAC signing with `X-Rem0te-Timestamp` and `X-Rem0te-Signature`, as `psa/connectors/webhook.ts`;
   - per-customer subscriptions, a delivery log, and integration health.
+
+  *As built (0.132, `sec.webhooks`, [security-webhooks.md](security-webhooks.md)):* the
+  signing, the event id, the sequence, the stored body and the backoff are as above, but
+  the pipeline is its own outbox (`security-webhooks/`), not `AlertEventsService`'s. That
+  pipeline is ClientSt0r's signed contract, with its own peer keys and gap-filling. The
+  security outbox reads the Center's existing history (finding events, exceptions, drift)
+  from a sweep, so no Center writer changed. Four events at first; score bands and
+  vulnerability exposure are `sec.webhooks-score-events`.
 - **ClientSt0r** gets the same, plus a contract proposal in `INTEGRATION_COORDINATION.md`
   first. Nothing depends on ClientSt0r agreeing.
 - **What never leaves:** passwords, recovery keys or file contents. Findings leave in their

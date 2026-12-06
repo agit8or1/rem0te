@@ -491,6 +491,13 @@ jobs:
       - name: Security report tests
         run: node apps/api/scripts/unit-security-reports.mjs
 
+      # Security event webhooks (0.132, §124): the closed event list against
+      # migration 0121, what an event may carry (ids and listed values only),
+      # the signature and its replay window, retry timing, the off switch and
+      # the pure module.
+      - name: Security webhook tests
+        run: node apps/api/scripts/unit-security-webhooks.mjs
+
       # macOS and Linux security checks (0.126, §119): the closed fact
       # parser (unknown keys and values dropped, absent never filled in),
       # every mac.* and linux.* judge with unknown never pass, the critical

@@ -67,6 +67,7 @@ export function offeredLine(name: string): string {
 export const OTHER_INTEGRATIONS: { href: string; label: string; what: string }[] = [
   { href: '/settings/api-keys', label: 'API keys', what: 'Another system reads devices from this server with a key made per customer (scope computers:read).' },
   { href: '/settings/psa', label: 'PSA / ticketing', what: 'Tickets from alerts and event-log entries: email, a webhook, or a paired peer.' },
+  { href: '/security/compliance/webhooks', label: 'Security webhooks', what: 'Signed security events (a control failing, an exception, policy drift) sent to your PSA or another receiver.' },
   { href: '/settings/ai', label: 'AI', what: 'Your own AI provider for Ask AI on alerts and events.' },
   { href: '/settings/email', label: 'Email', what: 'The SMTP relay for notifications and scheduled reports.' },
   { href: '/admin/sso', label: 'Single sign-on', what: 'An OIDC identity provider (Keycloak) for sign-in.' },

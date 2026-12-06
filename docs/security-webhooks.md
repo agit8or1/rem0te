@@ -1,0 +1,159 @@
+# Security webhooks
+
+From 0.132 Rem0te can send security events to a PSA or another tool you run: a control that starts failing on a
+device, an exception granted or ended, a device that drifts out of a security policy. Each event is a small JSON
+document signed with a secret only you and the receiver know. It is the push side of the
+[security read API](PUBLIC-API.md): the API answers questions, webhooks tell you when something changed.
+
+Webhooks are **off until you add one**. Nothing is sent before that. Nothing that happened before a webhook was
+added or switched on is sent to it.
+
+## Who can set one up
+
+**Security → Security webhooks**. It needs the *Configure security* permission (`security:configure`) over the whole
+customer: a Business Owner, a Platform Admin, or a technician whose grant covers every device of the customer and
+carries the permission. A grant that names some devices only is refused (*SCOPE_TOO_WIDE*), because a webhook sends
+events about every device of the customer.
+
+A customer has at most five webhooks. Adding one, or changing its address, secret, events or label, can ask you to
+confirm it is you (*Settings → Confirm it is you → Security webhooks*, off by default). Switching one off, deleting
+one and **Send test** never ask. Every change is in the audit log, recorded by the receiver's host name. The URL, the
+secret and the label are never recorded there.
+
+## The address and the secret
+
+- **The URL** must be `https://` with a public host name: no IP address, no `localhost` or internal name, no user
+  name or password in it. It is checked again on every send: the name is resolved and the address judged each time,
+  the connection is made to the address that was checked, the certificate must be valid, and a redirect is never
+  followed.
+- **The signing secret** is 16 to 256 printable characters with no spaces. **Generate** makes a random 64-character
+  one in your browser. Give the same secret to the receiver before you save, because Rem0te never shows it again. It
+  is stored encrypted.
+- **A new URL needs a new secret.** You can replace the secret on its own at any time.
+- After saving, the page shows only the host. Deleting a webhook erases its URL and secret. Its delivery log and
+  the audit log are kept.
+
+## The events
+
+| Event | Sent when | `data` carries |
+|---|---|---|
+| `finding.status_changed` | A security control on a device starts failing, or stops failing (to pass, unknown or not applicable). Changes between pass and unknown are not sent. | `device_id`, `control_id`, `category`, `severity`, `critical`, `from_status`, `to_status`, `checked_at` |
+| `exception.granted` | Someone accepts the risk of a failing control ([exceptions](security-exceptions.md)). | `exception_id`, `control_id`, `scope`, `device_id`, `group_id`, `expires_at` |
+| `exception.ended` | An exception ends: `revoked`, `expired` or `evidence_changed`. | the same, plus `cause` and `ended_at` |
+| `policy.drift` | A device becomes, or stops being, *not compliant* or *in conflict* under a [security policy](security-policies.md). A policy first covering a compliant device is not sent. | `policy_id`, `revision`, `device_id`, `from_state`, `to_state` |
+| `webhook.test` | You press **Send test**. It cannot be subscribed to. | nothing (`{}`) |
+
+Why only these four: each is a change someone is likely to want a ticket for, and each is already recorded by the
+Security & Compliance Center as history, so a webhook is a copy of that history and never a second judgement. Score
+band changes and new vulnerability exposure are not sent yet (roadmap `sec.webhooks-score-events`).
+
+**An event carries ids, listed values and times only.** It never carries a device name, a customer name, a person,
+the evidence a finding was judged from, an exception's reason or a policy's name. Use the
+[security read API](PUBLIC-API.md) with the ids to look those up, under its own key and scope. Each webhook gets
+only its own customer's events.
+
+## What a request looks like
+
+```http
+POST /hooks/rem0te HTTP/1.1
+Content-Type: application/json
+User-Agent: rem0te-security-webhooks/1
+X-Rem0te-Event: finding.status_changed
+X-Rem0te-Event-Id: 7d3c3b8e-7b7a-4c62-9d2e-2f4b9f1b3a10
+X-Rem0te-Timestamp: 1765015200
+X-Rem0te-Signature: sha256=5f0c…
+X-Rem0te-Attempt: 1
+
+{"id":"7d3c3b8e-7b7a-4c62-9d2e-2f4b9f1b3a10","type":"finding.status_changed","version":1,"sequence":42,
+ "occurred_at":"2026-12-06T10:00:00.000Z","business_id":"cm…","data":{"device_id":"cm…",
+ "control_id":"win.firewall.domain","category":"firewall","severity":"high","critical":false,
+ "from_status":"pass","to_status":"fail","checked_at":"2026-12-06T09:59:41.000Z"}}
+```
+
+- `id` is the event id. Every try of the same event sends the same id and the same body.
+- `sequence` counts up by one per event for each webhook. A gap means an event was dropped because the queue was
+  full or it expired; the webhook's card counts both.
+- Answer with any `2xx` within 10 seconds. Anything else, a timeout or a redirect is a failed try. Rem0te keeps the
+  status code (or a short reason such as `TIMEOUT`), never the text of your answer.
+
+## Checking the signature
+
+The signature is HMAC-SHA256, keyed with your secret, over the timestamp, a full stop and the raw body:
+
+```
+X-Rem0te-Signature: sha256=<hex of HMAC-SHA256(secret, "<X-Rem0te-Timestamp>.<raw body>")>
+```
+
+A receiver should:
+
+1. compute it over the **raw bytes** of the body, before parsing the JSON, and compare it in constant time;
+2. refuse a timestamp more than five minutes from its own clock;
+3. remember the event ids it has seen for at least as long and ignore a repeat. A retry after a lost answer sends the
+   same id again, with a new timestamp and signature.
+
+Node.js:
+
+```js
+import { createHmac, timingSafeEqual } from 'node:crypto';
+
+export function verify(secret, headers, rawBody) {
+  const ts = headers['x-rem0te-timestamp'];
+  if (!/^\d{1,12}$/.test(ts ?? '') || Math.abs(Date.now() / 1000 - Number(ts)) > 300) return false;
+  const want = Buffer.from(`sha256=${createHmac('sha256', secret).update(`${ts}.${rawBody}`).digest('hex')}`);
+  const got = Buffer.from(headers['x-rem0te-signature'] ?? '');
+  return got.length === want.length && timingSafeEqual(got, want);
+}
+```
+
+Python:
+
+```python
+import hashlib, hmac, time
+
+def verify(secret: bytes, headers, raw_body: bytes) -> bool:
+    ts = headers.get('X-Rem0te-Timestamp', '')
+    if not ts.isdigit() or abs(time.time() - int(ts)) > 300:
+        return False
+    want = 'sha256=' + hmac.new(secret, ts.encode() + b'.' + raw_body, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(want, headers.get('X-Rem0te-Signature', ''))
+```
+
+This is the same construction as the [PSA webhook connector](ai-and-tickets.md), so a receiver that already checks one can
+check the other.
+
+## Delivery, retries and pauses
+
+Events go into a queue and are sent within a few seconds. Nothing waits on a receiver: a slow or broken receiver never
+slows down assessments, exceptions or policies.
+
+- **Retries.** A failed try is repeated after 1 minute, 5 minutes, 15 minutes, 1 hour and 4 hours. After the sixth
+  try the event is marked *Failed*. A webhook that fails stops for the rest of that pass, so one broken receiver
+  costs one try a pass.
+- **Expiry.** An event still waiting after 72 hours is marked *Expired* and never sent late.
+- **A full queue.** A webhook with 1,000 events waiting takes no more. Further events are counted as *not queued*
+  on its card until it catches up.
+- **Containment.** An `integration` or `notifications` [containment pause](containment.md) on the customer, or a
+  global one, holds every delivery. Nothing is tried, no try is spent, and **Send test** is refused. Lifting the pause
+  sends what was held (unless it expired).
+- **Switching off** cancels what was waiting. Events that happen while a webhook is off are never sent to it.
+- **A device that moves** to another customer takes no waiting event with it: those events are cancelled.
+
+The card shows the last result in words, the queue (waiting, delivered, failed, expired) and **Deliveries**: the newest
+50 with their state, tries and result. It never shows a body.
+
+## For the server's operator
+
+The sending sweep runs every 15 seconds. `SECURITY_WEBHOOK_SWEEP=off` stops it. That is a test switch: with it set,
+nothing is ever sent. *Admin → Security* reports it when it is set. Migration 0121 adds the tables. There is no new
+dependency.
+
+## How far this has been tested
+
+| | Real receivers | Simulated | Integration |
+|---|---|---|---|
+| The event list, what an event may carry, the signature, retry timing, the off switch | — | Every rule (`unit-security-webhooks.mjs`, in CI) | — |
+| Permissions, scoping, the fresh sign-in, the audit, signed delivery, retries, pauses, the queue cap, expiry, a device that moves, deleting | **No** | — | Real API and database, a loopback receiver (`e2e-security-webhooks.mjs`) |
+| The page | **No** | — | The browser suite (`e2e-ui.mjs`), with an accessibility check |
+
+**No security webhook has been sent to a real PSA.** `check-security-invariants.mjs` §124 checks the rules on this
+page.

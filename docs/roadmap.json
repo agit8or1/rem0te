@@ -1501,7 +1501,7 @@
       "testing": "automated",
       "readiness": "none",
       "release": "0.129",
-      "note": "0.129 (Lookout): a compact header (customer scope for a Platform Admin, last refresh, panels, device locations, server health); a summary strip of four figures (devices online / total, critical alerts with the open-at-any-severity count beside it, restart pending, patch compliance) and four counters (failed actions, pending approvals, active sessions, warranty), each linked to its filtered view; Work on next merges the old queue, Devices needing attention and Customers affected into one row per device (device, customer, issues, worst severity, oldest age), each issue keeping its own title, reason and link, urgent first; Patch status (compliance and scan coverage side by side, pending, too old and never scanned) and Being worked on (compact job rows, a one-line empty state) on the right; Activity | Alerts | Recent devices | Locations along the bottom as tabs, the choice kept per person, Locations fitting the scoped devices. The layout measures the shell with ResizeObserver and shows whole rows only, with Showing a-b of N paging and View all; short windows tighten padding, then turn the tabs into buttons; phones and high zoom flow and scroll. The stored panel ids are unchanged; the API returns up to 100 queue and attention items instead of 12 and 10 (QUEUE_LIMIT), with no new route or field. Tested by unit-dashboard-layout.mjs and unit-dashboard.mjs (CI) and e2e-ui.mjs dashboardFit (1920x1080, 1440x900, 1366x768 and 1280x720 fit with no scrolling panel and whole rows, paging to the last record, the tab across a refresh and a reload, a scope change, Locations within its bounds, 390x844 and 720x450 reachable by scrolling). Not deployed, so readiness none.",
+      "note": "0.129 (Lookout): a compact header (customer scope for a Platform Admin, last refresh, panels, device locations, server health); a summary strip of four figures (devices online / total, critical alerts with the open-at-any-severity count beside it, restart pending, patch compliance) and four counters (failed actions, pending approvals, active sessions, warranty), each linked to its filtered view; Work on next merges the old queue, Devices needing attention and Customers affected into one row per device (device, customer, issues, worst severity, oldest age), each issue keeping its own title, reason and link, urgent first; Patch status (compliance and scan coverage side by side, pending, too old and never scanned) and Being worked on (compact job rows, a one-line empty state) on the right; Activity | Alerts | Recent devices | Locations along the bottom as tabs, the choice kept per person, Locations fitting the scoped devices. The layout measures the shell with ResizeObserver and shows whole rows only, with Showing a-b of N paging and View all; short windows tighten padding, then turn the tabs into buttons; phones and high zoom flow and scroll. The stored panel ids are unchanged; the API returns up to 100 queue and attention items instead of 12 and 10 (QUEUE_LIMIT), with no new route or field. Tested by unit-dashboard-layout.mjs and unit-dashboard.mjs (CI) and e2e-ui.mjs dashboardFit (1920x1080, 1440x900, 1366x768 and 1280x720 fit with no scrolling panel and whole rows, paging to the last record, the tab across a refresh and a reload, a scope change, Locations within its bounds, 390x844 and 720x450 reachable by scrolling). Not deployed, so readiness none. 0.132 fixed a keyboard defect the browser suite found: Previous onto the first page disabled the focused button and focus dropped to the page body; now focus moves to the other paging control, or to the list region (tabIndex -1) when neither is left (focusAfterPage in lib/dashboard-layout.ts, unit-dashboard-layout.mjs; e2e-ui.mjs checks focus lands on Next).",
       "tests": [
         "apps/web/scripts/unit-dashboard-layout.mjs",
         "apps/web/scripts/unit-dashboard.mjs",
@@ -1930,11 +1930,45 @@
       "id": "sec.webhooks",
       "area": "integrations",
       "title": "Signed security webhooks for PSA tools",
-      "docs": "docs/security-center-design.md",
+      "docs": "docs/security-webhooks.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Phase S5b, split from in.security-api in 0.130, built in 0.132. Security → Security webhooks (/security/compliance/webhooks; apps/api/src/security-webhooks/, its own module so §118's no-outbound rule for security-center/ still holds). Off by default (0121 creates none). A closed list of four events, each a copy of history the Center already keeps: finding.status_changed (into or out of fail), exception.granted, exception.ended (revoked, expired, evidence_changed) and policy.drift (into or out of not_compliant or conflict); webhook.test for Send test only. An event carries ids, listed values and times only (eventData builds it key by key; never a fingerprint, evidence, reason, name or person), and each webhook gets only its own business's events. security:configure with whole-business reach; creating and changing name security.webhook (§62, default off) before logOrFail and the write; switching off, deleting and Send test never ask; audit meta is ids and the host, never the URL, secret or label. Destination by checkPublicHttpsUrl (public HTTPS name, checked again on every send), secret sealed under rem0te-security-webhook-secret-v1, never shown, replaced with a new URL. Signed HMAC-SHA256 over \"<timestamp>.<body>\" (the PSA webhook's construction) with an event id and a per-webhook sequence. Outbox: a sweep (SECURITY_WEBHOOK_SWEEP=off is exact) reads the history through Prisma and fans each row out once; six tries backed off 1m/5m/15m/1h/4h, 72-hour expiry, 1,000 waiting per webhook (beyond that counted as dropped), five webhooks per business; an integration or notifications pause holds delivery without spending a try. Deleting keeps the row and its delivery log (0121 triggers). Tested by unit-security-webhooks.mjs (CI) and e2e-security-webhooks.mjs (run-e2e.sh, a loopback receiver), and e2e-ui.mjs drives the page. No security webhook has been sent to a real PSA, so readiness none. Not built: score band and vulnerability events (sec.webhooks-score-events), pruning the delivery log (sec.webhooks-delivery-retention), a replay or resend button (sec.webhooks-replay).",
+      "tests": [
+        "apps/api/scripts/unit-security-webhooks.mjs",
+        "apps/api/scripts/e2e-security-webhooks.mjs"
+      ]
+    },
+    {
+      "id": "sec.webhooks-score-events",
+      "area": "integrations",
+      "title": "Security webhooks: score band and vulnerability events",
+      "docs": "docs/security-webhooks.md",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Phase S5b, split from in.security-api in 0.130. A PSA polls the read API with updatedSince today; nothing pushes a new finding, a score change or an exception ending. Needs a signed, replay-protected webhook (generic, not ClientSt0r's protocol), per-business destinations under the typed-destination rule, a bounded outbound call, a notifications pause and retry rules."
+      "note": "Found in 0.132: the webhook event list is four events copied from history the Center already writes (finding events, exceptions, drift). A score crossing a band and a device newly exposed to a KEV CVE have no history row to copy: the daily score row is overwritten in place and exposure is computed on read. Needs a recorded band change (or a sweep that compares days) and an exposure history before either can be an event, each with its own closed payload and a CHECK in 0121's lists."
+    },
+    {
+      "id": "sec.webhooks-delivery-retention",
+      "area": "integrations",
+      "title": "Security webhooks: prune the delivery log",
+      "docs": "docs/security-webhooks.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.132: finished SecurityWebhookDelivery rows (with their 4 KB bodies) are kept for good, and 0121 refuses deleting them while the business exists, as audit evidence. A busy webhook writes a row per event. Needs a retention rule (for example 90 days of finished rows, under the retention sweep of §33 with its own allow-list entry and a trigger change) agreed with the owner, since it removes delivery history."
+    },
+    {
+      "id": "sec.webhooks-replay",
+      "area": "integrations",
+      "title": "Security webhooks: resend a failed or expired event",
+      "docs": "docs/security-webhooks.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.132: a delivery that failed after six tries or expired after 72 hours is final; the receiver can only re-read state through the security read API. A Resend action (security:configure, audited, the same event id and body, a new attempt series, never for another business) would let a PSA recover after an outage without polling."
     },
     {
       "id": "sec.api-reassess",
