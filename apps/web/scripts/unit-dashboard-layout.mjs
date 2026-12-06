@@ -52,6 +52,12 @@ check('pageOf: the last page ends at the last record', same([L.pageOf(18, 5, 3).
 }
 check('pageOf: a page past the end is clamped to the last (a list that shrank on refresh)', L.pageOf(6, 5, 7).page === 1 && L.pageOf(6, 5, 7).label === 'Showing 6–6 of 6');
 check('pageOf: an empty list says None, not "Showing 1–0"', L.pageOf(0, 5, 0).label === 'None' && L.pageOf(0, 5, 2).page === 0);
+// 0.132: Previous to page 1 of two disabled the focused button and focus dropped to <body>.
+check('focusAfterPage: Previous onto the first page moves focus to Next', L.focusAfterPage('prev', 0, 2) === 'next' && L.focusAfterPage('prev', 0, 4) === 'next');
+check('focusAfterPage: Next onto the last page moves focus to Previous', L.focusAfterPage('next', 1, 2) === 'prev' && L.focusAfterPage('next', 3, 4) === 'prev');
+check('focusAfterPage: a control still enabled keeps focus', L.focusAfterPage('prev', 1, 3) === null && L.focusAfterPage('next', 1, 3) === null && L.focusAfterPage('next', 0, 2) === null && L.focusAfterPage('prev', 1, 2) === null);
+check('focusAfterPage: with one page (a list that shrank) focus goes to the list region', L.focusAfterPage('prev', 0, 1) === 'region' && L.focusAfterPage('next', 0, 1) === 'region' && L.focusAfterPage('next', 0, 0) === 'region');
+check('focusAfterPage: nothing focused, nothing moved', L.focusAfterPage(null, 0, 2) === null && L.focusAfterPage(null, 0, 1) === null);
 check('pageOf: a zero or fractional page size is at least one', L.pageOf(4, 0, 0).end === 1 && L.pageOf(4, 2.7, 0).end === 2);
 
 // ── One row per device ─────────────────────────────────────────────────────

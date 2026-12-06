@@ -279,6 +279,8 @@ function startApi({ standalone = false } = {}) {
     SCORE_SWEEP: 'off',
     // 0.125: the vulnerability feeds; the suite's feed rows are written by hand and nothing is fetched.
     VULN_FEED_SWEEP: 'off',
+    // 0.132: security webhooks; the suite adds one against no receiver and nothing is sent.
+    SECURITY_WEBHOOK_SWEEP: 'off',
     AGENT_AUTO_UPDATE: 'off',
     FRONTEND_URL: WEB, PUBLIC_API_URL: WEB,
     VERSION_FILE: path.join(ROOT, 'version.json'),
@@ -1529,11 +1531,15 @@ async function dashboardFit(browser, f, vp, theme, label) {
           await prev.focus();
           await prev.press('Enter');
           const before = (await lbl.innerText()).trim();
+          // 0.132: Previous onto the first page disables it; focus must move to Next, never drop to the body.
+          const want = await prev.isDisabled() ? `paging-${l.id}-next` : `paging-${l.id}-prev`;
+          const focusBefore = await page.evaluate(() => document.activeElement?.getAttribute('data-testid'));
+          check(focusBefore === want, `${tag}: after Previous, focus is on ${want === `paging-${l.id}-next` ? 'Next (Previous is disabled on the first page)' : 'Previous'}, not the page body`, String(focusBefore));
           const refreshed = await page.waitForResponse((r) => /\/dashboard\/overview/.test(r.url()) && r.status() === 200, { timeout: 40_000 }).catch(() => null);
           check(!!refreshed, `${tag}: the dashboard refreshes itself within 30 s`);
           await page.waitForTimeout(500);
           const focus = await page.evaluate(() => document.activeElement?.getAttribute('data-testid'));
-          check((await lbl.innerText()).trim() === before && focus === `paging-${l.id}-prev`, `${tag}: a live refresh keeps the page (${before}) and the focus`, `${(await lbl.innerText()).trim()} / ${focus}`);
+          check((await lbl.innerText()).trim() === before && focus === want, `${tag}: a live refresh keeps the page (${before}) and the focus`, `${(await lbl.innerText()).trim()} / ${focus}`);
         }
       }
 
@@ -4992,6 +4998,62 @@ async function vulnerabilitiesUi(page, f, vp, label) {
 }
 
 /**
+ * 0.132 (§124): Security webhooks. A customer starts with none; adding one
+ * needs a fresh sign-in, offers the four events (all ticked), generates a
+ * secret in the browser and never shows the URL or the secret again;
+ * switching it off asks nothing, and deleting asks first and keeps the row.
+ * The sweep is off, and the address is a closed loopback port: nothing is
+ * sent.
+ */
+async function securityWebhooksUi(page, f, vp, label) {
+  await go(page, '/security/compliance/webhooks');
+  await page.locator('[data-testid="security-webhooks-page"]').waitFor({ timeout: 20_000 }).catch(() => {});
+  const pick = page.locator('[data-testid="security-webhooks-customer"]');
+  await pick.locator(`option[value="${f.A.id}"]`).waitFor({ state: 'attached', timeout: 20_000 }).catch(() => {});
+  await pick.selectOption(f.A.id).catch(() => {});
+  await page.getByText('Nothing is sent until you add one').waitFor({ timeout: 20_000 }).catch(() => {});
+  check(await page.locator('[data-testid="security-webhook-row"]').count() === 0 && await page.getByText('Nothing is sent until you add one').count() === 1, `${label}: Security webhooks: a customer starts with none, and the page says nothing is sent`);
+  if (vp === 'phone') await noSideScroll(page, `${label} security webhooks`);
+  await cleanCheck(page, `${label} security webhooks`);
+  await page.locator('[data-testid="security-webhook-add"]').click().catch(() => {});
+  const form = page.locator('[data-testid="security-webhook-form"]');
+  await form.waitFor({ timeout: 10_000 }).catch(() => {});
+  const ticked = await form.locator('input[type="checkbox"]').evaluateAll((els) => els.map((e) => e.checked)).catch(() => []);
+  check(ticked.length === 4 && ticked.every(Boolean), `${label}: the form offers the four events, all ticked`, JSON.stringify(ticked));
+  check(await form.locator('[data-testid="security-webhook-save"]').isDisabled().catch(() => false), `${label}: Add webhook is disabled until there is a URL and a secret`);
+  await form.locator('[data-testid="security-webhook-generate"]').click().catch(() => {});
+  const secret = await form.locator('[data-testid="security-webhook-secret"]').inputValue().catch(() => '');
+  check(/^[0-9a-f]{64}$/.test(secret), `${label}: Generate makes a 32-byte secret in the browser`);
+  const token = `ui${vp}${Date.now().toString(36)}`;
+  await form.locator('[data-testid="security-webhook-url"]').fill(`http://127.0.0.1:47/${token}`);
+  await form.locator('[data-testid="security-webhook-label"]').fill(`UI receiver ${vp}`);
+  await cleanCheck(page, `${label} security webhook form`);
+  await forgetStepUp(page);
+  await form.locator('[data-testid="security-webhook-save"]').click().catch(() => {});
+  await confirmStepUp(page, label, 'adding a security webhook');
+  const row = page.locator('[data-testid="security-webhook-row"]');
+  await row.first().waitFor({ timeout: 20_000 }).catch(() => {});
+  const hook = await prisma.securityWebhook.findFirst({ where: { customerId: f.A.id, label: `UI receiver ${vp}`, deletedAt: null } });
+  check(!!hook && hook.enabled && hook.host === '127.0.0.1:47' && await row.first().getAttribute('data-id').catch(() => '') === hook.id, `${label}: the webhook was added, on`);
+  const shown = await page.locator('[data-testid="security-webhooks-page"]').innerText().catch(() => '');
+  check(!shown.includes(token) && !shown.includes(secret) && shown.includes('127.0.0.1:47'), `${label}: the page shows the host, never the URL path or the secret`);
+  await cleanCheck(page, `${label} security webhook row`, stepUp403);
+  await forgetStepUp(page);
+  await row.first().locator('[data-testid="security-webhook-toggle"]').click().catch(() => {});
+  await page.waitForFunction(() => document.querySelector('[data-testid="security-webhook-row"]')?.getAttribute('data-enabled') === 'false', null, { timeout: 15_000 }).catch(() => {});
+  check(hook && (await prisma.securityWebhook.findUnique({ where: { id: hook.id } }))?.enabled === false, `${label}: Switch off asks nothing and switches it off`);
+  await row.first().locator('[data-testid="security-webhook-delete"]').click().catch(() => {});
+  const ask = page.getByRole('alertdialog').or(page.getByRole('dialog')).first();
+  await ask.waitFor({ timeout: 10_000 }).catch(() => {});
+  check(/delivery log and the audit log are kept/.test(await ask.innerText().catch(() => '')), `${label}: Delete asks first and says the history is kept`);
+  await ask.getByRole('button', { name: 'Delete' }).click().catch(() => {});
+  await page.getByText('Nothing is sent until you add one').waitFor({ timeout: 15_000 }).catch(() => {});
+  const gone = hook ? await prisma.securityWebhook.findUnique({ where: { id: hook.id } }) : null;
+  check(!!gone?.deletedAt && gone.url === null && gone.secretEnc === null, `${label}: deleted: the row is kept, its URL and secret erased`);
+  check(hook && await prisma.securityWebhookDelivery.count({ where: { webhookId: hook.id } }) === 0, `${label}: nothing was queued (the sweep is off)`);
+}
+
+/**
  * 0.109 (UX P1-14): the Templates page draws the directive's seventeen areas
  * and five starting presets and writes nothing; on Monitoring policies a
  * profile is previewed (a read), added only after the confirmation and only
@@ -5148,6 +5210,7 @@ async function coverage035(page, f, vp, label) {
   await securityExceptionsUi(page, f, vp, label);
   await securityPoliciesUi(page, f, vp, label);
   await vulnerabilitiesUi(page, f, vp, label);
+  await securityWebhooksUi(page, f, vp, label);
   await templatesUi(page, f, vp, label);
   await designShowcaseUi(page, f, vp, label);
   await emailSettings(page, f, vp, label);

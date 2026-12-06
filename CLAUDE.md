@@ -3288,6 +3288,72 @@ Behavioural proof: `e2e-security-reports.mjs` (port 4251, an SMTP sink on
 `e2e-ui.mjs` (the Center's Download PDF and the branding card).
 **No PDF report has been sent to a real customer.**
 
+§124 (0.132) is security event webhooks for PSA tools
+(`docs/security-webhooks.md`, roadmap `sec.webhooks`). Signed events go to
+receivers a business sets up. **Off by default**: 0121 creates no webhook,
+and nothing is sent until one is added.
+
+- **Its own directory.** `apps/api/src/security-webhooks/` is a separate
+  module, so §118's "nothing else in `security-center/` goes outbound"
+  still holds. No file in `security-center/` mentions a webhook. The sweep
+  reads the Center's history (`SecurityFindingEvent`, `SecurityException`,
+  `SecurityPolicyDrift`) through Prisma `findMany` only, never raw SQL,
+  and writes only its own three tables. So no history writer changed, and
+  a receiver can never slow or fail local work.
+- **A closed event list.** `webhooks.ts` is pure: it imports `node:crypto`
+  and the Center's pure lists, and reads no clock or environment. It lists
+  four events: `finding.status_changed` (only into or out of `fail`),
+  `exception.granted`, `exception.ended` and `policy.drift` (only into or
+  out of `not_compliant` or `conflict`). `webhook.test` exists only for
+  Send test, and 0121 refuses it as a subscription and as a delivery.
+- **What an event carries.** `eventData` builds each event key by key
+  from ids, catalog values, listed states and times. It refuses the whole
+  row on any unlisted value. No fingerprint, evidence, basis, reason,
+  name, hostname or person ever enters one.
+- **Who.** Every route is `security:configure`. The service then checks
+  the business (another business's webhook or customer is a 404) and
+  whole-business reach (`mayWiden`, `SCOPE_TOO_WIDE`).
+  - Create order: validation, the cap of five, `assertFresh` naming
+    `security.webhook` (§62, default `off`), the seal, `logOrFail`
+    (`SECURITY_WEBHOOK_CREATED`), then the insert.
+  - A change asks for the same confirmation before its audit row and its
+    conditional write, and a new URL needs a new secret
+    (`SECRET_REQUIRED`).
+  - Switching off, deleting and Send test never ask. Each is audited.
+  - Audit meta carries ids, the host, the events and flags. It never
+    carries the URL, the secret or the label.
+- **The destination** is `checkPublicHttpsUrl`'s: a public HTTPS name
+  (its loopback test address only under `NODE_ENV=test`). The secret
+  (16–256 printable characters) is sealed under
+  `rem0te-security-webhook-secret-v1` and is never in a view. Only the
+  host is shown. Deleting nulls the URL and the secret and keeps the row
+  and its delivery log. 0121's triggers refuse deleting either table while
+  the business exists.
+- **Sending.** Only Send test and the sweep post, each with one
+  `safePost` (10 s, 4 KB, no redirect followed). The body is signed with
+  `x-rem0te-signature: sha256=HMAC-SHA256(secret, "<timestamp>.<body>")`,
+  the same construction as the PSA webhook, and carries an event id and a
+  per-webhook sequence. A result is stored as a status or a code, never
+  the receiver's text.
+- **The outbox.** Each history row is marked seen
+  (`SecurityWebhookScan`) and fanned out in one transaction to the
+  webhooks of its own business that were on before it happened. Bounds:
+  1,000 waiting per webhook (beyond that the event is counted as
+  dropped), six tries backed off 1 m / 5 m / 15 m / 1 h / 4 h, expiry
+  after 72 hours. Each delivery is claimed by a conditional write.
+  Switching off, deleting, and a computer moving business (0121 trigger)
+  cancel what was waiting.
+- **Containment.** An `integration` or `notifications` pause on the
+  business, or a global one, holds every delivery (no try spent) and
+  refuses Send test (`409 PAUSED`).
+- `SECURITY_WEBHOOK_SWEEP=off` is exact. It is exported by `run-e2e.sh`,
+  set by `e2e-ui.mjs` and named in §84's `OFF_SWITCHES`.
+
+Behavioural proof: `e2e-security-webhooks.mjs` (port 4261, a loopback
+receiver on 4262, 4263 reserved, in `run-e2e.sh`). Unit:
+`unit-security-webhooks.mjs` (in CI). Browser: `e2e-ui.mjs`
+(`securityWebhooksUi`). **No security webhook has been sent to a real PSA.**
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
 
 ## Docs

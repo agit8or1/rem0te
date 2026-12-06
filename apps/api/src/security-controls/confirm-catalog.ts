@@ -252,6 +252,9 @@ export const CONFIRM_CATALOG = [
   { key: 'security.policy', group: 'Security & access', label: 'Security policies', default: 'off',
     prompt: 'change a security policy',
     description: 'Creating a security policy, saving a new revision of one, or assigning or excluding one (0.127), which changes what devices are judged against. Policies are audit only: nothing changes on a device. Removing an assignment never asks.' },
+  { key: 'security.webhook', group: 'Security & access', label: 'Security webhooks', default: 'off',
+    prompt: 'change a security webhook',
+    description: 'Creating a security webhook, or changing its address, signing secret, events or label, or switching it back on (0.132), which decides where this server sends a business\'s security events. Switching one off, deleting one and sending a test never ask.' },
 ] as const satisfies readonly ConfirmFunction[];
 
 export type ConfirmKey = (typeof CONFIRM_CATALOG)[number]['key'];

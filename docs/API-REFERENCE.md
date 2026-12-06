@@ -3,8 +3,8 @@
 _Generated from the controllers by `scripts/gen-api-reference.mjs`. Do not edit by hand._
 
 Every route is prefixed with `/api/v1` unless its path is shown in full (the ticket-rmm-v1
-integration, under `/api/integration/v1`). There are **777** of them across
-**125** controllers.
+integration, under `/api/integration/v1`). There are **783** of them across
+**126** controllers.
 
 For request and response shapes, worked examples and error codes, see
 [PUBLIC-API.md](PUBLIC-API.md) — this page is the complete surface, that one is the guide.
@@ -1295,6 +1295,19 @@ Admins and Business Owners are not confined by it; see
 |---|---|---|---|
 | `GET` | `/api/v1/security/vulnerability-feeds` | Platform Admin | — |
 | `PUT` | `/api/v1/security/vulnerability-feeds/:feed` | Platform Admin, throttled | — |
+
+## Security webhooks
+
+`apps/api/src/security-webhooks/security-webhooks.controller.ts`
+
+| Method | Path | Access | Capability |
+|---|---|---|---|
+| `GET` | `/api/v1/security/webhooks` | signed in | `SECURITY_CONFIGURE` |
+| `POST` | `/api/v1/security/webhooks` | signed in, throttled | `SECURITY_CONFIGURE` |
+| `PATCH` | `/api/v1/security/webhooks/:id` | signed in, throttled | `SECURITY_CONFIGURE` |
+| `DELETE` | `/api/v1/security/webhooks/:id` | signed in, throttled | `SECURITY_CONFIGURE` |
+| `GET` | `/api/v1/security/webhooks/:id/deliveries` | signed in | `SECURITY_CONFIGURE` |
+| `POST` | `/api/v1/security/webhooks/:id/test` | signed in, throttled | `SECURITY_CONFIGURE` |
 
 ## Support sessions
 

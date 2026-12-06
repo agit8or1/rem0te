@@ -163,6 +163,10 @@ page and search across all of it (press <kbd>/</kbd>).
 - **[security-reports.md](security-reports.md)** — security reports (0.131): the Center's view as a PDF, with the
   MSP's name and logo (a PNG or JPEG stored by Rem0te, never fetched), downloaded or emailed on a schedule to
   confirmed addresses; unknown and stale never pass, every report audited before it leaves.
+- **[security-webhooks.md](security-webhooks.md)** — security webhooks (0.132): signed security events sent to a
+  PSA or another receiver (a control failing or recovering, an exception granted or ended, policy drift), ids and
+  listed values only, HMAC-SHA256 with an event id, retried with backoff and held by a containment pause; off until
+  added, under `security:configure`.
 - **[security-exceptions.md](security-exceptions.md)** — security exceptions (0.124): accepting the risk of a failing
   control until a date, at most a year, for a device, a group or a customer; never on a critical control, never
   counted as passing, ended by expiry or changed evidence, under `security:configure`.

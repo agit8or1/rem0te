@@ -1499,6 +1499,18 @@ export const securityExceptionsApi = {
   revoke: (id: string) => api.post(`/security/exceptions/${encodeURIComponent(id)}/revoke`),
 };
 
+// 0.132 (§124): security event webhooks. Every route needs security:configure.
+// Creating and changing may answer 403 STEP_UP_REQUIRED (security.webhook);
+// switching off, deleting and Send test never do. Nothing returns a URL or a secret.
+export const securityWebhooksApi = {
+  list: (params: Record<string, string> = {}) => api.get('/security/webhooks', { params }),
+  deliveries: (id: string) => api.get(`/security/webhooks/${encodeURIComponent(id)}/deliveries`),
+  create: (body: { customerId?: string; url: string; secret: string; events: string[]; label?: string; enabled?: boolean }) => api.post('/security/webhooks', body),
+  update: (id: string, body: { url?: string; secret?: string; events?: string[]; label?: string | null; enabled?: boolean }) => api.patch(`/security/webhooks/${encodeURIComponent(id)}`, body),
+  remove: (id: string) => api.delete(`/security/webhooks/${encodeURIComponent(id)}`),
+  test: (id: string) => api.post(`/security/webhooks/${encodeURIComponent(id)}/test`),
+};
+
 // 0.127 (§120): security policies in audit mode. Reading needs security:view;
 // creating, revising and assigning need security:configure and may ask to
 // confirm it is you (security.policy); removing an assignment never does.

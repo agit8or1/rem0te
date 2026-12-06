@@ -118,6 +118,7 @@ export const OFF_SWITCHES: ReadonlyArray<{ name: string; severity: Severity; cos
   { name: 'SECURITY_SWEEP', severity: 'medium', cost: 'The daily security checks stop, so every security finding goes stale and reads as unknown (Run on the Diagnostics tab still works).' },
   { name: 'SCORE_SWEEP', severity: 'low', cost: 'Daily security and health score rows are not written, so the device\'s score trend has gaps (the live scores still work).' },
   { name: 'VULN_FEED_SWEEP', severity: 'low', cost: 'The CISA KEV and FIRST EPSS feeds a Platform Admin switched on are not fetched, so their data ages and is shown as stale (exposure from Windows Update still works).' },
+  { name: 'SECURITY_WEBHOOK_SWEEP', severity: 'low', cost: 'Security webhooks are not sent: queued events wait, and expire after 72 hours (the read API still answers).' },
   { name: 'RETENTION_SWEEP', severity: 'medium', cost: 'Old command, diagnostic and history rows are never pruned.' },
   { name: 'CHAT_RETENTION_SWEEP', severity: 'medium', cost: 'Finished chats and their files are never pruned.' },
   { name: 'SCRIPT_OUTPUT_SWEEP', severity: 'medium', cost: 'Script output is kept past its 90 days.' },

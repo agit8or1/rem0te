@@ -31,7 +31,7 @@ import {
   Cpu, Fingerprint, FileCode2, FileText, Gauge, HardDriveDownload, Headset, Inbox, KeyRound, LayoutDashboard, LayoutGrid, ListChecks, Lock, Mail,
   SwatchBook, Monitor, MonitorCheck, MonitorPlay, MonitorX, Package, PackageCheck, Palette, PlayCircle, Plus, RefreshCw, ScrollText, Server, Settings, Shield,
   HeartPulse, ShieldAlert, ShieldCheck, ShieldHalf, ShieldOff, ShieldPlus, ShieldQuestion, ShieldX, Siren, SlidersHorizontal, Smartphone, Sparkles, Ticket, TimerReset, UserCheck, UserCog, UserMinus, Users,
-  WifiOff, Workflow, Wrench, Zap, PenLine, Download, LayoutTemplate, Plug,
+  WifiOff, Workflow, Wrench, Zap, PenLine, Download, LayoutTemplate, Plug, Webhook,
 } from 'lucide-react';
 import { CAP, type Capability } from '@/lib/auth';
 import { inWorkspace, workspaceOf } from '@/lib/workspace-modes';
@@ -179,6 +179,8 @@ export const NAV: NavSection[] = [
       { href: '/security/compliance/policies', label: 'Security policies', icon: ShieldPlus, show: (c) => c.can(CAP.SECURITY_VIEW), tier: A, hub: 'security', keywords: 'policies baseline desired required assignment conflict precedence audit compliance template' },
       // 0.125: CVEs Windows Update names on pending updates (security:view), ranked with KEV and EPSS when a feed is on.
       { href: '/security/compliance/vulnerabilities', label: 'Vulnerabilities', icon: Bug, show: (c) => c.can(CAP.SECURITY_VIEW), tier: A, hub: 'security', keywords: 'vulnerabilities cve kev epss exposed exploited windows update' },
+      // 0.132: signed security events to a PSA (security:configure). The routes check it themselves.
+      { href: '/security/compliance/webhooks', label: 'Security webhooks', icon: Webhook, show: (c) => c.can(CAP.SECURITY_CONFIGURE), tier: A, hub: 'security', keywords: 'webhooks psa events signed hmac integration halo connectwise autotask outbox' },
       { href: '/settings/security/containment', label: 'Containment', icon: ShieldAlert, show: (c) => c.isBusinessOwner || c.canManageTechnicians, tier: S, hub: 'security', keywords: 'pause incident stop' },
       { href: '/audit', label: 'Audit log', icon: ScrollText, show: (c) => c.can(CAP.AUDIT_VIEW), tier: S, hub: 'security', keywords: 'activity history events log' },
       // F-13: "Security" was three places; this one is the host.

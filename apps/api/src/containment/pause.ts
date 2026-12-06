@@ -14,13 +14,18 @@ import type { ContainmentPause, PrismaClient } from '@prisma/client';
  * should not stop ticket analysis. Alert webhooks are not covered: they go
  * to destinations the MSP or business configured as its own systems, and
  * monitoring keeps telling people during a pause by design (0.29).
+ *
+ * 0.132 (§124): security webhooks are held by either `integration` (every
+ * outbound integration consults it, 0.102) or `notifications` (PSA tickets,
+ * the same destinations, stop under it, 0.48). Held, not dropped: queued
+ * events wait, consume no try, and expire after 72 hours.
  */
 export const KINDS = ['actions', 'remote', 'updates', 'integration', 'notifications'] as const;
 export type Kind = (typeof KINDS)[number];
 
 export const KIND_LABEL: Record<Kind, string> = {
-  actions: 'approved actions, patch rings and mobile lost-device commands', remote: 'remote connections and chat', updates: 'agent and RustDesk updates', integration: 'integrations (ClientSt0r jobs, warranty lookups, mobile device sync, backup pulls and vulnerability feeds)',
-  notifications: 'outbound emails',
+  actions: 'approved actions, patch rings and mobile lost-device commands', remote: 'remote connections and chat', updates: 'agent and RustDesk updates', integration: 'integrations (ClientSt0r jobs, warranty lookups, mobile device sync, backup pulls, vulnerability feeds and security webhooks)',
+  notifications: 'outbound emails and security webhooks',
 };
 
 type Db = Pick<PrismaClient, 'containmentPause'>;
