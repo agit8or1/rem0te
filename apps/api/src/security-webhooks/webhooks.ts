@@ -210,7 +210,7 @@ export function cleanLabel(raw: unknown): string | null | undefined {
   const t = raw.trim();
   if (!t) return null;
   // eslint-disable-next-line no-control-regex
-  if (t.length > 60 || /[\u0000-\u001f\u007f-\u009f​-‏‪-‮⁦-⁩]/.test(t)) return undefined;
+  if (t.length > 60 || /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/.test(t)) return undefined;
   return t;
 }
 

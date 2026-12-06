@@ -249,7 +249,7 @@ export class SecurityWebhookSweepService implements OnModuleInit, OnModuleDestro
         if (h.lastResult !== 'PAUSED') await this.prisma.securityWebhook.updateMany({ where: { id: h.id }, data: { lastResult: 'PAUSED' } });
         continue;
       }
-      let secret: string | null = null;
+      let secret: string | null;
       try { secret = openSecret(this.encKey, PURPOSE, h.secretEnc); } catch { secret = null; }
       if (!secret) {
         await this.prisma.securityWebhook.updateMany({ where: { id: h.id }, data: { lastResult: 'SECRET_UNREADABLE', lastAttemptAt: at } });

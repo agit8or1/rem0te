@@ -125,7 +125,7 @@ const T = Date.UTC(2026, 11, 6, 10, 0, 0);
   check('events: a subset, put in the list\'s order', j(W.parseEvents(['policy.drift', 'finding.status_changed'])) === j(['finding.status_changed', 'policy.drift']));
   check('events: none, a repeat, the test or an unknown one is refused',
     W.parseEvents([]) === null && W.parseEvents(['policy.drift', 'policy.drift']) === null && W.parseEvents(['webhook.test']) === null && W.parseEvents(['finding.created']) === null && W.parseEvents('policy.drift') === null);
-  check('secret: 16–256 printable characters, no spaces', W.secretOk('x'.repeat(16)) && W.secretOk('x'.repeat(256)) && !W.secretOk('x'.repeat(15)) && !W.secretOk('x'.repeat(257)) && !W.secretOk('sixteen chars ok!') && !W.secretOk(12345678901234567));
+  check('secret: 16–256 printable characters, no spaces', W.secretOk('x'.repeat(16)) && W.secretOk('x'.repeat(256)) && !W.secretOk('x'.repeat(15)) && !W.secretOk('x'.repeat(257)) && !W.secretOk('sixteen chars ok!') && !W.secretOk(1234567890123456));
   check('label: trimmed, up to 60, no control or direction characters', W.cleanLabel('  HaloPSA  ') === 'HaloPSA' && W.cleanLabel('') === null && W.cleanLabel(null) === null
     && W.cleanLabel('x'.repeat(61)) === undefined && W.cleanLabel('a\nb') === undefined && W.cleanLabel('a\u202eb') === undefined && W.cleanLabel(5) === undefined);
   check('a result is an HTTP status or a short code, never the server\'s text', W.resultCode({ status: 502 }) === 'HTTP 502' && W.resultCode({ code: 'TLS_FAILED' }) === 'TLS_FAILED' && W.resultCode({ code: '<html>oops</html>' }) === 'NETWORK');

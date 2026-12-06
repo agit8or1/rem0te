@@ -372,6 +372,7 @@ async function all() {
   check(r.status === 200 && J(chAud?.metadata.changed) === J(['url', 'secret']) && chAud.metadata.secret === 'replaced' && !J(chAud.metadata).includes(SECRET2) && !J(chAud.metadata).includes(PATH_TOKEN),
     'with one: changed, audited by host with the secret replaced (never its value)', J(chAud?.metadata));
   r = await req('PATCH', `${W}/${hookA.id}`, { s: s.ownerA, body: { enabled: false } });
+  check(r.status === 200, 'switching off needs no fresh sign-in', msg(r));
   await findingEvent(pcA1, 'pass', 'fail');
   await sleep(2500);
   check(await prisma.securityWebhookDelivery.count({ where: { webhookId: hookA.id, state: 'pending' } }) === 0, 'an event while switched off is not queued');
