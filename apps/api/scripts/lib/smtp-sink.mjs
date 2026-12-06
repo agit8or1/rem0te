@@ -29,15 +29,17 @@ function parsePart(raw) {
     return { headers, parts };
   }
   let text = body;
-  if (cte === 'base64') text = Buffer.from(body.replace(/\s+/g, ''), 'base64').toString('utf8');
+  // 0.131: a binary attachment (a PDF report) is kept as bytes too; `text` would mangle it.
+  let bytes = null;
+  if (cte === 'base64') { bytes = Buffer.from(body.replace(/\s+/g, ''), 'base64'); text = bytes.toString('utf8'); }
   else if (cte === 'quoted-printable') text = Buffer.from(body.replace(/=\r\n/g, '').replace(/=([0-9A-F]{2})/g, (m, h) => String.fromCharCode(parseInt(h, 16))), 'latin1').toString('utf8');
-  return { headers, text: text.replace(/\r\n/g, '\n') };
+  return { headers, text: text.replace(/\r\n/g, '\n'), bytes };
 }
 function parseMessage(data) {
   const m = parsePart(data);
   const leaves = m.parts ? m.parts : [m];
   const textPart = leaves.find((p) => /text\/plain/i.test(p.headers['content-type'] ?? 'text/plain') && !/attachment/i.test(p.headers['content-disposition'] ?? ''));
-  const attachments = leaves.filter((p) => /attachment/i.test(p.headers['content-disposition'] ?? '')).map((p) => ({ filename: /filename="?([^";]+)"?/i.exec(p.headers['content-disposition'])?.[1], type: p.headers['content-type'], content: p.text }));
+  const attachments = leaves.filter((p) => /attachment/i.test(p.headers['content-disposition'] ?? '')).map((p) => ({ filename: /filename="?([^";]+)"?/i.exec(p.headers['content-disposition'])?.[1], type: p.headers['content-type'], content: p.text, bytes: p.bytes }));
   return { subject: decodeWords(m.headers.subject ?? ''), headers: m.headers, text: textPart?.text ?? '', attachments, raw: data };
 }
 export function createSmtpSink() {

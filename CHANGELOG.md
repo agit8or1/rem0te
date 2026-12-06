@@ -5,6 +5,199 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.131.0] — 2026-12-05 · *Letterhead*
+
+Security & Compliance reports as PDF, with MSP branding and scheduled
+delivery (`docs/security-center-design.md` phase S5b, §3.14;
+`docs/security-reports.md`). The Center's view (every customer, one customer
+or one site) can now be downloaded as a PDF, carry the MSP's name and logo,
+and be emailed weekly or monthly to a customer's confirmed addresses.
+**Read-only, display only**: a report changes nothing on any device.
+
+### Added
+
+- **The PDF report**, `GET /api/v1/security/compliance/report/pdf`
+  (`customerId`, `siteId`), under `security:view`, rate-limited, sent as a
+  `nosniff`, `no-store` attachment. It reads through the Center's own
+  `scope()` (§116), so it never shows more than the Center shows the caller:
+  a technician gets only the computers a grant carrying `security:view`
+  gives them. It holds:
+  - a header (the MSP's name and logo if set, the title, the level, when);
+  - the summary per score, with coverage, confidence and the devices counted
+    apart;
+  - findings by status: fail, excepted (of the failures), pass (fresh only),
+    unknown, stale and not applicable, each on its own row;
+  - failing controls, most severe first;
+  - the level below;
+  - every device;
+  - the statement (*aligned with*, never "compliant with");
+  - page numbers.
+
+  A level without a number prints *Not enough evidence* in words, never a
+  number. A view over 2,000 devices (`PDF_MAX_DEVICES`) is refused with
+  `EXPORT_TOO_LARGE`, never cut. It is a separate controller, so §116's six
+  Center GETs and the existing JSON/CSV exports are unchanged (an
+  `?format=pdf` on them is still a 400).
+- **Every PDF is audited** as `REPORT_EXPORTED` (resource
+  `security-summary`, format `pdf`), with `logOrFail` after it is rendered
+  and before it is returned. The meta holds:
+  - the device count and the filters (ids);
+  - `branded` and `viaTechnicianAssignment`;
+  - for a schedule, its id and recipient count.
+
+  It never holds a name, a score or evidence.
+- **Report branding** on *Settings → Branding* (`/report-branding`, a
+  Platform Admin's): one MSP name (1–80 characters, no control characters)
+  and one logo, printed in the report's header and footer and nowhere else.
+  - The logo is a **PNG or JPEG judged by its magic bytes**. SVG, GIF, WebP
+    and anything else are refused, whatever the file is called or declared
+    as.
+  - It is decoded in full on upload: every PNG chunk's CRC is checked, the
+    inflate is bounded by `maxOutputLength` (a decompression bomb is
+    refused), and the limits are 256 KB and 2,000 pixels a side. Interlaced
+    and 16-bit PNGs and CMYK, 12-bit and lossless JPEGs are refused, so what
+    is stored is something the writer can draw.
+  - It is stored by Rem0te. Nothing fetches a logo from a URL, and no route
+    serves it: it appears only inside a report.
+  - The guard is on the class, so a non-admin's upload is refused before
+    multer reads a byte. Storage is `memoryStorage`, one file.
+  - Every change is `REPORT_BRANDING_CHANGED`, with `logOrFail` before the
+    write. A logo is recorded by its type, size, dimensions and SHA-256,
+    never its bytes.
+- **Scheduled delivery.** *Security & Compliance (PDF)* is a schedulable
+  report (`security-summary`), offered to anyone with View security.
+  *Schedule this report* on the Center opens the form with the report and
+  the level chosen.
+  - §42 is unchanged: fresh authentication to create or change, confirmed
+    recipients of the schedule's own customer, the period claimed before
+    sending, and the `notifications` pause.
+  - The owner is rebuilt from the database and checked by `ownerRefusal`
+    before `exportPdf`.
+  - `REPORT_CAPABILITY['security-summary']` is `security:view`, so an owner
+    who loses it fails closed: nothing is sent, the recipients are told, and
+    the schedule switches off.
+  - *Attach the report as PDF* attaches the same audited export
+    *Download PDF* gives. The mail says "attached as PDF (N devices)" and
+    links to the Center.
+- **Migration 0120**: `ReportBranding` (one row, `id = 'global'`, never
+  deleted, by trigger) with CHECKs on the name and the logo (all or nothing,
+  the two types, size and dimensions); `REPORT_BRANDING_CHANGED`;
+  `ReportSchedule_report` re-made with `security-summary`, the same list, in
+  the same order, as `SCHEDULABLE_REPORTS`.
+- **§123** of `check-security-invariants.mjs`, and its paragraph in
+  `CLAUDE.md`. It checks:
+  - the writer, the logo rule and the layout are pure;
+  - the two logo types and the bounded inflate;
+  - no URL reached from branding or the report;
+  - one GET under `security:view`, as a nosniff attachment;
+  - `reportData` starting in `scope()` and refusing above the cap;
+  - the audit order and meta keys;
+  - the branding guard, `memoryStorage`, and that nothing serves the logo;
+  - logOrFail before every branding write, and one writer;
+  - 0120's CHECKs and trigger;
+  - the schedule's capability and `ownerRefusal` before the export;
+  - the CI, `run-e2e.sh` and `e2e-ui.mjs` wiring.
+
+  §116's list of files that may name `security:view` adds the PDF
+  controller and `report-schedules.service.ts` (`REPORT_CAPABILITY`). Fourteen
+  mutations, one or more per clause, each fail it.
+
+### Decisions
+
+- **No new production dependency.** The PDF is drawn by
+  `apps/api/src/reports/pdf/pdf.ts`, a few hundred lines that import only
+  `node:zlib`:
+  - PDF 1.4, the built-in Helvetica and Helvetica-Bold in WinAnsi encoding,
+    hex strings, Flate streams;
+  - a JPEG passed through as DCTDecode;
+  - a PNG decoded to pixels with an SMask for transparency.
+
+  A PDF library (pdfkit, pdf-lib) would bring fonts, a parser and a larger
+  attack surface to the API for what is a table report. A headless browser
+  is out of the question on the API host. The deploy needs **no manifest
+  change** (`pnpm deploy:manifest` output is unchanged).
+- **Branding is the MSP's, one for every report**, in its own table. The
+  existing `TenantBranding.logoUrl` is any URL. Using it would mean
+  fetching at render time, which the directive forbids. Branding per
+  customer is `sec.reports-customer-branding`.
+- **No §62 confirm key for branding.** It is a Platform Admin's, prints
+  only on reports, changes nothing on a device and is audited with
+  `logOrFail`. That is lower risk than the settings that carry a key
+  (`backup.connection`, `security.feeds`). Downloading a report asks
+  nothing, as the JSON/CSV exports do. Scheduling one asks through the
+  existing `reports.schedule` key.
+- **A scheduled security report is the current state**, not a period: the
+  form says so instead of "covers the last N days".
+- **Characters Helvetica cannot show print as `?`**, never dropped, so a
+  name is never silently shortened. A Unicode font is `sec.reports-unicode`.
+
+### Tests
+
+- `unit-security-reports.mjs` (CI, 72 checks), with
+  `scripts/lib/pdf-read.mjs`, a small reader written for the tests (no PDF
+  library). It covers:
+  - WinAnsi mapping and `?`, Helvetica widths, wrapping and cutting;
+  - a valid cross-reference table and streams;
+  - the same bytes for the same input;
+  - every PNG row filter undone, palette and alpha;
+  - JPEG frames;
+  - SVG, HTML, GIF, WebP, empty, oversized, interlaced, 16-bit, damaged,
+    bomb, short, CMYK, 12-bit and lossless files refused;
+  - the report's counts, words and statement;
+  - branding only when set, with the logo and its mask;
+  - long lists over pages with the header and page numbers repeated;
+  - purity;
+  - the schedule list agreeing with 0120.
+- `e2e-security-reports.mjs` (port 4251, an SMTP sink on 4252, 4253
+  reserved, in `run-e2e.sh`, 55 checks):
+  - a Business User without `security:view` and a technician whose grant
+    lacks it are refused, with no audit row;
+  - another business's customer or site is a 404;
+  - the PDF has business A's devices and nothing of B, the site's two, the
+    technician's one, posture 80 over two scored devices, and *Not enough
+    evidence* in words;
+  - stale and unknown are counted apart, and the statement says *aligned
+    with*;
+  - four audit rows with only the allowed keys;
+  - branding: refused for an owner; SVG, HTML-as-PNG, oversized and a
+    multi-line name refused; a PNG declared as SVG accepted; no serving
+    route; both changes audited without bytes; the PDF branded, with the
+    logo and its mask;
+  - a schedule: needs fresh authentication; refused for another business's
+    address and for a Business User; delivered once with a valid PDF
+    attached, audited with the schedule's id and `REPORT_SCHEDULE_SENT`;
+    blocked by a `notifications` pause; switched off with the recipients
+    told and no export when the owner is demoted.
+
+  It refuses production ports and any database without `scratch` or `test`
+  in its name.
+- `lib/smtp-sink.mjs` now keeps a base64 attachment's bytes as well as its
+  text.
+- `e2e-ui.mjs`:
+  - on the Center: *Download PDF* fetches a PDF, and *Schedule this report*
+    links with the report chosen;
+  - on *Settings → Branding*: the report branding card, with axe and the
+    phone width.
+
+### Deploy
+
+- **A schema change**: run `prisma migrate deploy` (0120), rsync
+  `apps/api/prisma/` and run `prisma generate` at the target, as CLAUDE.md
+  describes. Without it the API throws on `reportBranding`.
+- No production dependency changed, so no manifest regeneration and no
+  `npm install` at the target. No agent or signer change.
+
+### Not built
+
+- Branding per customer (`sec.reports-customer-branding`), a Unicode font
+  (`sec.reports-unicode`) and scheduled JSON/CSV security exports
+  (`sec.reports-scheduled-exports`).
+- **No PDF report has been sent to a real customer.** The PDFs were opened
+  in Chromium's viewer during development. They have not been opened in
+  Acrobat, macOS Preview or a mail client's preview.
+
+Roadmap: `sec.reports` (moved: early → complete, automated tests), `sec.reports-customer-branding` (new, planned), `sec.reports-unicode` (new, planned), `sec.reports-scheduled-exports` (new, planned)
+
 ## [0.130.0] — 2026-12-04 · *Conduit*
 
 The security read API for PSA tools (`docs/security-center-design.md` phase

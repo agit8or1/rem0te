@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.130.0",
-  "asOf": "2026-12-04",
+  "version": "0.131.0",
+  "asOf": "2026-12-05",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 126,
-    "development": 76,
-    "testing": 56,
+    "items": 129,
+    "development": 75,
+    "testing": 55,
     "readiness": 33
   },
-  "tracked": 141,
+  "tracked": 144,
   "futureItems": 15,
-  "grades": 140,
+  "grades": 143,
   "levels": {
     "implementation": {
-      "complete": 100,
+      "complete": 101,
       "substantial": 13,
       "partial": 0,
-      "early": 1,
-      "not_started": 26
+      "early": 0,
+      "not_started": 29
     },
     "testing": {
       "validated": 51,
       "automated": 60,
-      "none": 29
+      "none": 32
     },
     "readiness": {
       "production": 44,
       "lab": 7,
-      "none": 89
+      "none": 92
     }
   },
   "builtUntested": [
@@ -94,7 +94,8 @@
     "sec.policy-drift",
     "in.security-api",
     "in.enrollment-token-list",
-    "ux.security-center"
+    "ux.security-center",
+    "sec.reports"
   ],
   "incomplete": [
     "cs.ticket-analysis",
@@ -136,7 +137,9 @@
     "sec.api-remediation-request",
     "cs.security",
     "ux.security-center",
-    "sec.reports"
+    "sec.reports-customer-branding",
+    "sec.reports-unicode",
+    "sec.reports-scheduled-exports"
   ],
   "future": [
     {
@@ -326,10 +329,10 @@
     {
       "id": "security",
       "title": "Security",
-      "items": 39,
-      "development": 41,
-      "testing": 29,
-      "readiness": 12
+      "items": 42,
+      "development": 40,
+      "testing": 27,
+      "readiness": 11
     },
     {
       "id": "integrations",
@@ -1416,8 +1419,32 @@
       "id": "sec.reports",
       "area": "security",
       "scope": "current",
-      "development": 25,
+      "development": 100,
       "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.reports-customer-branding",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sec.reports-unicode",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sec.reports-scheduled-exports",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
       "readiness": 0
     },
     {

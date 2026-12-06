@@ -3,8 +3,8 @@
 _Generated from the controllers by `scripts/gen-api-reference.mjs`. Do not edit by hand._
 
 Every route is prefixed with `/api/v1` unless its path is shown in full (the ticket-rmm-v1
-integration, under `/api/integration/v1`). There are **772** of them across
-**123** controllers.
+integration, under `/api/integration/v1`). There are **777** of them across
+**125** controllers.
 
 For request and response shapes, worked examples and error codes, see
 [PUBLIC-API.md](PUBLIC-API.md) — this page is the complete surface, that one is the guide.
@@ -1010,6 +1010,17 @@ Admins and Business Owners are not confined by it; see
 | `GET` | `/api/v1/public/quick-connect` | public | — |
 | `GET` | `/api/v1/public/quick-connect/download/:os` | public | — |
 
+## Report branding
+
+`apps/api/src/reports/branding/report-branding.controller.ts`
+
+| Method | Path | Access | Capability |
+|---|---|---|---|
+| `GET` | `/api/v1/report-branding` | Platform Admin | — |
+| `PUT` | `/api/v1/report-branding/logo` | Platform Admin, throttled | — |
+| `DELETE` | `/api/v1/report-branding/logo` | Platform Admin | — |
+| `PUT` | `/api/v1/report-branding/name` | Platform Admin, throttled | — |
+
 ## Report schedules
 
 `apps/api/src/reports/report-schedules.controller.ts`
@@ -1239,6 +1250,14 @@ Admins and Business Owners are not confined by it; see
 | `GET` | `/api/v1/security/policies/catalog` | signed in | `SECURITY_VIEW` |
 | `GET` | `/api/v1/security/policies/compliance` | signed in | `SECURITY_VIEW` |
 | `GET` | `/api/v1/security/policies/devices/:endpointId/effective` | signed in | `SECURITY_VIEW` |
+
+## Security reports
+
+`apps/api/src/security-center/security-reports.controller.ts`
+
+| Method | Path | Access | Capability |
+|---|---|---|---|
+| `GET` | `/api/v1/security/compliance/report/pdf` | signed in, throttled | `SECURITY_VIEW` |
 
 ## Security scores
 

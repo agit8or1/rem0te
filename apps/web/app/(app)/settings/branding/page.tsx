@@ -11,6 +11,7 @@ import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { useToast } from '@/hooks/use-toast';
 import { inkOn } from '@/lib/contrast';
+import { ReportBrandingCard } from '@/components/reports/report-branding-card';
 
 export default function BrandingPage() {
   const { toast } = useToast();
@@ -202,6 +203,8 @@ export default function BrandingPage() {
           </CardContent>
         </Card>
       </div>
+      {/* 0.131 (sec.reports): the name and logo printed on PDF reports, stored by Rem0te (never a URL). */}
+      <ReportBrandingCard />
     </div>
   );
 }

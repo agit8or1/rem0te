@@ -75,7 +75,8 @@ const bad = (e: z.ZodError) => new BadRequestException({ code: 'INVALID_REQUEST'
 const sha = (s: string) => createHash('sha256').update(s).digest('hex');
 
 export type SendResult = { ok: boolean; status: string };
-export interface Attachment { filename: string; content: string; contentType: string }
+/** An attached file: text (a CSV) or bytes (0.131: a PDF report). */
+export interface Attachment { filename: string; content: string | Buffer; contentType: string }
 
 @Injectable()
 export class EmailService {

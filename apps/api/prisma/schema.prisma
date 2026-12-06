@@ -496,6 +496,8 @@ enum ActivityAction {
   SECURITY_POLICY_REVISED
   SECURITY_POLICY_ASSIGNED
   SECURITY_POLICY_UNASSIGNED
+  // 0.131 report branding (§123): a Platform Admin changed the name or logo printed on PDF reports.
+  REPORT_BRANDING_CHANGED
 }
 
 // ─── Tenant ───────────────────────────────────────────────────────────────────
@@ -4178,6 +4180,23 @@ model ReportDelivery {
 
   @@unique([scheduleId, periodKey])
   @@index([scheduleId, createdAt])
+}
+
+/// 0.131 (sec.reports, §123): the MSP's name and logo, printed in a PDF
+/// report's header and nowhere else. One row ('global'), never deleted
+/// (0120). The logo is a PNG or JPEG by its magic bytes, decoded in full on
+/// upload, stored here and never fetched from a URL. Written only by
+/// ReportBrandingService.
+model ReportBranding {
+  id          String   @id @default("global")
+  name        String?
+  logo        Bytes?
+  logoType    String?
+  logoSha256  String?
+  logoWidth   Int?
+  logoHeight  Int?
+  updatedAt   DateTime @default(now())
+  updatedById String?
 }
 
 // v0.34: one computer asked to move from the standard agent to the signed
