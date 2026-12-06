@@ -1,7 +1,7 @@
 {
   "$comment": "The one authoritative roadmap (0.103; schema 2 from 0.107). Each item, or each platform of one, grades implementation, testing and readiness separately; docs/development-status.md is the methodology. Edit this file, then run node scripts/dev-status.mjs.",
   "schema": 2,
-  "asOf": "2026-12-05",
+  "asOf": "2026-12-06",
   "areas": [
     {
       "id": "device-management",
@@ -1663,10 +1663,35 @@
       "area": "security",
       "title": "Reminders before a security exception expires",
       "docs": "docs/security-exceptions.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Found in 0.124, built in 0.133 (Watchman, §125). E-mail reminders 14, 3 and 1 days before a security exception expires (security-center/exception-reminders.ts, pure; after the §92 MDM certificate reminders): the smallest threshold crossed, none the exception never lived past, none once it ended or expired. SecurityExceptionRemindersService.pass runs once per score sweep, right after the exceptions' reconcile (no timer or switch of its own; SCORE_SWEEP=off stops it). In order: a notifications pause (business or global) or outbound mail off holds it with nothing claimed; the claim (SecurityExceptionReminder, migration 0122: unique per exception and threshold, days CHECK 14/3/1, insert-only, only for an open unexpired exception of the same business, triggers) and SECURITY_EXCEPTION_REMINDED in one transaction; then EmailService.sendToRecipients to confirmed recipients only: Platform Admins on the global list and the business's Business Owners on its own list. Mail and audit carry ids, the control, the scope and the expiry, never the reason. The SecurityException table and its 0115 trigger are unchanged. The webhook event is not built (sec.webhook-exception-expiring). Tested by unit-security-alerts.mjs (CI: thresholds, once each, the mail without the reason, 0122) and e2e-security-alerts.mjs (run-e2e.sh: held under a pause while another business's go, sent once per threshold after it lifts, the right recipients only, no reason in mail or audit, the database refusing an edit, a duplicate, another business and an ended exception). Never used on a real fleet, so readiness none.",
+      "release": "0.133",
+      "tests": [
+        "apps/api/scripts/unit-security-alerts.mjs",
+        "apps/api/scripts/e2e-security-alerts.mjs"
+      ]
+    },
+    {
+      "id": "sec.webhook-exception-expiring",
+      "area": "integrations",
+      "title": "Security webhooks: an exception.expiring event before an exception expires",
+      "docs": "docs/security-webhooks.md",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found in 0.124: an exception ends silently when it expires (audited as SECURITY_EXCEPTION_ENDED, cause expired); nobody is told beforehand, so a risk someone meant to renew starts counting against the posture score again unannounced. Needs a notification to confirmed recipients, held by a notifications pause."
+      "note": "Found in 0.133: expiry reminders (sec.exception-reminders) go by e-mail only. A PSA receiving security webhooks sees exception.ended when an exception expires, but nothing beforehand. An exception.expiring event at the same 14/3/1-day thresholds, built from the reminder claims (ids, control, scope, expiry; never the reason), would let a PSA open a renewal ticket. It needs the closed event list, 0121's CHECK and §124 widened together."
+    },
+    {
+      "id": "ux.button-hover-contrast",
+      "area": "console",
+      "title": "Primary button hover shade meets 4.5:1 in the light theme",
+      "docs": "docs/ux/SHARED_DESIGN_SYSTEM.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.133: the shared Button's default variant hovers to bg-primary/90, which over the light page is about #3B73ED under white text, roughly 4.3:1 (at rest #2563EB is 5.2:1). axe flagged it on the New monitor button when the browser suite's pointer was left on it after a click; the suite now moves the pointer away before scanning, so no suite covers hover shades. Needs a hover token that keeps 4.5:1 in both themes (check-design-tokens and unit-a11y pairs), not a baseline change."
     },
     {
       "id": "sec.scores",
@@ -1885,10 +1910,25 @@
       "area": "security",
       "title": "Security policy drift alerts: an opt-in monitor and notification when a device drifts",
       "docs": "docs/security-policies.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Built in 0.133 (Watchman, §125). An opt-in monitor kind, SECURITY_POLICY_DRIFT (Settings → Monitoring → New monitor → Security policy drift): never in RECOMMENDED, created by no code or migration, in its own SECURITY_KINDS (INVENTORY_KINDS, SWEEP_KINDS and BACKUP_KINDS unchanged). Params hours (0–168, default 24, the grace period) and conflicts (default on); configuring it is the ordinary monitoring:configure rule, audited. The monitoring sweep, on the inventory cadence (MONITOR_SWEEP=off stops it), reads the newest SecurityPolicyDrift row per device and policy (findMany only; the score sweep stays the one writer) and the score sweep's last visit (newest EndpointScoreDaily.computedAt), and monitoring/drift-alerts.ts (pure) decides: freshness first (no visit in 36 h holds), then unknown (holds), then not_compliant or conflict (breach after the grace period), then compliant, excepted, no_requirement, not_covered (clear; excepted's note says accepted risk, not a pass). Decision: unknown and stale are never compliant and never a certain drift, so a hold neither raises nor clears; it only rewrites an alert already open to say compliance is unknown or not re-checked. One alert per device and policy (<rule>:<computer>:<policy>), naming the policy by id only (names are behind security:view); notifications, maintenance windows, auto-tickets (0122 adds the kind to the ticket CHECK) and quality rules apply through raise(); visibility is alertWhere; its evidence is stored history, never fresh. Mass drift pages nobody by default (opt-in, plus the 24 h grace period); grouping a mass drift into one alert is sec.policy-drift-grouping. Tested by unit-security-alerts.mjs (CI: every verdict, freshness, keys, purity, 0122) and e2e-security-alerts.mjs (run-e2e.sh: opt-in, the configure permission, one alert per device and policy, the grace period, a notification mailed to a loopback sink, a maintenance window holding mail, alertWhere for another business and a Business User, stale evidence rewriting the alert, clearing on compliance, removal closing it); e2e-ui.mjs opens the form with axe. Never used on a real fleet, so readiness none.",
+      "release": "0.133",
+      "tests": [
+        "apps/api/scripts/unit-security-alerts.mjs",
+        "apps/api/scripts/e2e-security-alerts.mjs"
+      ]
+    },
+    {
+      "id": "sec.policy-drift-grouping",
+      "area": "security",
+      "title": "Security policy drift alerts: group a mass drift into one alert",
+      "docs": "docs/security-policies.md",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Split from sec.policy-drift in 0.128, which records each change as history only and raises nothing. Needs an opt-in monitor kind (never RECOMMENDED), the notification rules and a maintenance window, so a drift seen on many devices at once does not page anyone by default."
+      "note": "Found in 0.133: a drift alert is one per device and policy, so a policy revision or a bad baseline that puts a whole customer out of compliance raises one alert per device. Opt-in and the 24-hour default grace period keep that from paging anyone by default, but a monitor with hours 0 and a notification policy would send one notification per device. A parent alert per policy and customer, as SITE_OUTAGE groups offline devices, would send one."
     },
     {
       "id": "sec.posix-authority",

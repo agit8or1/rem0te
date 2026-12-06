@@ -125,7 +125,7 @@ const facts = (o = {}) => ({ firstSeenAt: h(24 * 30), jobs: [J1()], points: [{ i
 // ── Monitor kinds ───────────────────────────────────────────────────────────
 {
   const kinds = ['BACKUP_STALE', 'BACKUP_FAILED', 'DRILL_FAILED', 'RPO_EXCEEDED'];
-  check('kinds: the four backup kinds are monitor kinds, after the earlier thirteen, in order', J(E.MONITOR_KINDS.slice(13)) === J(kinds) && E.MONITOR_KINDS.length === 17);
+  check('kinds: the four backup kinds are monitor kinds, after the earlier thirteen, in order', J(E.MONITOR_KINDS.slice(13, 17)) === J(kinds) && E.MONITOR_KINDS.length === 18 /* 0.133: SECURITY_POLICY_DRIFT after them */);
   check('kinds: BACKUP_KINDS is exactly them', J([...E.BACKUP_KINDS].sort()) === J([...kinds].sort()));
   check('kinds: opt-in — none is in RECOMMENDED', !E.RECOMMENDED.some((r) => kinds.includes(r.kind)));
   check('params: defaults (26 h, 1, 30 days, no fallback) and bounds', J(E.parseParams('BACKUP_STALE', {}).params) === J({ hours: 26 }) && J(E.parseParams('BACKUP_FAILED', {}).params) === J({ consecutive: 1 })

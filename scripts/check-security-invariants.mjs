@@ -10998,6 +10998,132 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   console.log('\n§124 Security webhooks (0.132): off by default, a closed event list of ids and listed values, security:configure with security.webhook before the audit and the write, HMAC-signed through safePost, held by pauses, bounded retries, history only read');
 }
 
+// ── §125 (0.133): security policy drift alerts and exception reminders ──────
+//     sec.policy-drift-alerts, sec.exception-reminders; docs/security-policies.md,
+//     docs/security-exceptions.md, docs/monitoring.md. Two notifications, both
+//     opt-in or bounded, neither changing what they report on:
+//       - drift-alerts.ts and exception-reminders.ts are pure;
+//       - SECURITY_POLICY_DRIFT is opt-in: never in RECOMMENDED, created by
+//         no code or migration, in its own SECURITY_KINDS, with 0.55's
+//         INVENTORY_KINDS, the 0.36 SWEEP_KINDS and 0.81's BACKUP_KINDS
+//         unchanged;
+//       - freshness is decided first, then unknown, and both only hold: a hold
+//         touches an alert already open and never raises or clears;
+//       - the drift history is only read (findMany) by monitoring, one alert
+//         per computer and policy (driftKeyOf), on the inventory cadence;
+//       - only SecurityExceptionRemindersService writes the claims, its pass
+//         is called once, from the score sweep, after reconcile, with no timer
+//         or switch of its own;
+//       - the notifications pause, then the claim and its audit row in one
+//         transaction, then the send, to confirmed recipients only; neither
+//         the mail nor the audit carries the reason;
+//       - 0122's CHECKs and triggers, 0115's untouched;
+//       - CI runs the unit test, run-e2e.sh the e2e, e2e-ui opens the form.
+{
+  const code = (s) => s.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const imports = (f) => [...f.matchAll(/^import\b[^;]*from '([^']+)';/gm)].map((m) => m[1]);
+  const drift = read('apps/api/src/monitoring/drift-alerts.ts');
+  const remPure = read('apps/api/src/security-center/exception-reminders.ts');
+  const remSvc = read('apps/api/src/security-center/security-exception-reminders.service.ts');
+  const engine = read('apps/api/src/monitoring/engine.ts');
+  const mon = read('apps/api/src/monitoring/monitoring.service.ts');
+  const scores = read('apps/api/src/security-center/security-scores.service.ts');
+  const sql = read('apps/api/prisma/migrations/0122_security_alerts/migration.sql');
+  const clockless = (s) => !/Date\.now\(|new Date\(\)|process\.env|performance\.now/.test(code(s));
+  check('§125: drift-alerts.ts and exception-reminders.ts are pure (no import, no clock, no environment)',
+    imports(drift).length === 0 && imports(remPure).length === 0 && !/\brequire\(|\bimport\(/.test(code(drift) + code(remPure)) && clockless(drift) && clockless(remPure),
+    'drift-alerts.ts / exception-reminders.ts');
+
+  const recBlock = (engine.match(/export const RECOMMENDED[^=]*= \[([\s\S]*?)\n\];/) ?? [])[1] ?? '';
+  const creators = walk('apps/api/src').filter((f) => !/monitoring\/engine\.ts$/.test(f) && /kind: 'SECURITY_POLICY_DRIFT'/.test(code(read(f))));
+  const migInserts = walk('apps/api/prisma/migrations').filter((f) => /SECURITY_POLICY_DRIFT/.test(read(f)) && /INSERT INTO "MonitorRule"[\s\S]*SECURITY_POLICY_DRIFT/.test(read(f)));
+  check('§125: SECURITY_POLICY_DRIFT is opt-in: never in RECOMMENDED, created by no code or migration, in SECURITY_KINDS alone; INVENTORY_KINDS, SWEEP_KINDS and BACKUP_KINDS unchanged',
+    recBlock.length > 0 && !recBlock.includes('SECURITY_POLICY_DRIFT') && creators.length === 0 && migInserts.length === 0
+      && /export const SECURITY_KINDS: ReadonlySet<MonitorKind> = new Set\(\['SECURITY_POLICY_DRIFT'\]\);/.test(engine)
+      && /const SWEEP_KINDS = new Set\(\['OFFLINE', 'REBOOT_PENDING', 'AGENT_SILENT'\]\);/.test(mon)
+      && /const INVENTORY_KINDS: ReadonlySet<string> = new Set\(\['DRIVE_FREE', 'UPTIME_LONG', 'UPDATES_MISSING', 'UPDATE_FAILED'\]\);/.test(mon)
+      && /export const BACKUP_KINDS: ReadonlySet<MonitorKind> = new Set\(\['BACKUP_STALE', 'BACKUP_FAILED', 'DRILL_FAILED', 'RPO_EXCEEDED'\]\);/.test(engine)
+      && /SECURITY_POLICY_DRIFT: z\.object\(\{ hours: ints\(DRIFT_HOURS\.min, DRIFT_HOURS\.max\)\.default\(DRIFT_HOURS\.def\), conflicts: z\.boolean\(\)\.default\(true\) \}\)\.strict\(\),/.test(engine)
+      && /export const DRIFT_HOURS = \{ min: 0, max: 168, def: 24 \} as const;/.test(drift),
+    `creators: ${creators.join(', ')}; migrations: ${migInserts.join(', ')}`);
+
+  const verdict = code((drift.match(/export function driftAlertVerdict\([\s\S]*?\n\}\n/) ?? [])[0] ?? '');
+  const iFresh = verdict.indexOf('DRIFT_VISIT_FRESH_MS'), iUnknown = verdict.indexOf("i.state === 'unknown'"), iBreach = verdict.indexOf("verdict: 'breach'"), iOk = verdict.indexOf("verdict: 'ok'");
+  const holds = [...verdict.matchAll(/return \{\s*verdict: '(\w+)', reason: '(\w+)'/g)].map((m) => `${m[1]}:${m[2]}`);
+  check('§125: freshness is decided first, then unknown, then a breach, then a clear; stale, unknown and an ignored conflict only hold',
+    iFresh > 0 && iFresh < iUnknown && iUnknown < iBreach && iBreach < iOk && /i\.visitedAt === null/.test(verdict.slice(0, iUnknown))
+      && JSON.stringify(holds) === '["hold:stale","hold:unknown","hold:conflict_off"]'
+      && (verdict.match(/verdict: 'breach'/g) ?? []).length === 1 && verdict.includes("\n  if (i.state === 'not_compliant' || i.state === 'conflict') {\n    const dueAt")
+      && /export const DRIFT_VISIT_FRESH_MS = 36 \* 3_600_000;/.test(drift)
+      && JSON.stringify([...((drift.match(/export const DRIFT_CLEAR_NOTE[^=]*= \{([\s\S]*?)\n\};/) ?? [])[1] ?? '').matchAll(/^\s+(\w+):/gm)].map((m) => m[1])) === '["compliant","excepted","no_requirement","not_covered"]',
+    'drift-alerts.ts driftAlertVerdict');
+
+  const fn = code((mon.match(/\n  private async evaluatePolicyDriftRules\([\s\S]*?\n  \}\n/) ?? [])[0] ?? '');
+  const driftUses = walk('apps/api/src').flatMap((f) => [...code(read(f)).matchAll(/\.securityPolicyDrift\.(\w+)\(/g)].map((m) => `${f.replace(/^.*apps\/api\/src\//, '')}:${m[1]}`));
+  const monitoringUses = driftUses.filter((u) => u.startsWith('monitoring/'));
+  check('§125: monitoring only reads the drift history (findMany, in evaluatePolicyDriftRules), one alert per computer and policy, a hold touching only an alert already open',
+    monitoringUses.length === 1 && monitoringUses[0] === 'monitoring/monitoring.service.ts:findMany' && /this\.prisma\.securityPolicyDrift\.findMany\(/.test(fn)
+      && /const dk = driftKeyOf\(r\.key, ep\.id, x\.policyId\);/.test(fn) && /export const driftKeyOf = \(ruleKey: string, endpointId: string, policyId: string\) => `\$\{ruleKey\}:\$\{endpointId\}:\$\{policyId\}`;/.test(drift)
+      && /v\.verdict === 'hold' && cur && /.test(fn) && /v\.verdict === 'ok'\) \{\s*if \(cur\) await this\.resolveOpen\(/.test(fn)
+      && (code(mon).match(/await this\.evaluatePolicyDriftRules\(/g) ?? []).length === 1 && /SECURITY_KINDS\.has\(r\.kind\)\) validPrefixes\.add/.test(mon)
+      && !/\.(create|update|upsert|delete)\w*\(/.test(fn.replace(/this\.raise\(|this\.resolveOpen\(/g, '')),
+    driftUses.join(', '));
+
+  const remWriters = walk('apps/api/src').filter((f) => /\.securityExceptionReminder\.(create|createMany|update|updateMany|upsert|delete|deleteMany)\(|"SecurityExceptionReminder"/.test(code(read(f))));
+  const passCalls = walk('apps/api/src').flatMap((f) => (code(read(f)).match(/\.reminders\.pass\(|RemindersService\)?\.pass\(/g) ?? []).map(() => f));
+  const sweepBody = code(scores);
+  check('§125: only SecurityExceptionRemindersService writes the claims; its pass is called once, from the score sweep after reconcile; no timer or switch of its own',
+    remWriters.length === 1 && /security-exception-reminders\.service\.ts$/.test(remWriters[0])
+      && passCalls.length === 1 && /security-scores\.service\.ts$/.test(passCalls[0])
+      && sweepBody.indexOf('await this.exceptions.reconcile(now);') > 0 && sweepBody.indexOf('await this.exceptions.reconcile(now);') < sweepBody.indexOf('await this.reminders.pass(now);')
+      && !/setInterval|setTimeout|@Cron|@Interval|OnModuleInit|process\.env/.test(code(remSvc))
+      && /export const REMINDER_DAYS = \[14, 3, 1\] as const;/.test(remPure),
+    `writers: ${remWriters.join(', ')}; pass called from: ${passCalls.join(', ')}`);
+
+  const pass = code((remSvc.match(/\n  async pass\([\s\S]*?\n  \}\n/) ?? [])[0] ?? '');
+  const iPause = pass.indexOf("activePause(this.prisma, 'notifications', e.customerId)"), iTx = pass.indexOf('this.prisma.$transaction('), iClaim = pass.indexOf('tx.securityExceptionReminder.create('), iAudit = pass.indexOf('tx.activityLog.create('), iSend = pass.indexOf('this.email.sendToRecipients(');
+  check('§125: the notifications pause holds a reminder first; the claim and its audit row are one transaction, before the send, through EmailService',
+    iPause > 0 && iPause < iTx && iTx < iClaim && iClaim < iAudit && iAudit < iSend && /action: 'SECURITY_EXCEPTION_REMINDED'/.test(pass)
+      && pass.indexOf('}\n          });\n        } catch', iAudit) < iSend
+      && !/nodemailer|createTransport|sendMail|safePost|fetch\(/.test(code(remSvc)),
+    'security-exception-reminders.service.ts pass');
+
+  const mailIn = (remPure.match(/export interface ReminderMailInput \{([\s\S]*?)\n\}/) ?? [])[1] ?? 'reason';
+  const recQ = code((remSvc.match(/\n  private async recipientsFor\([\s\S]*?\n  \}\n/) ?? [])[0] ?? '');
+  check('§125: neither the mail nor the audit carries the reason, and reminders go only to confirmed recipients of the global list and the business\'s own list',
+    !/\breason\b/.test(code(remSvc)) && !/\breason\b/.test(code(mailIn))
+      && /verifiedAt: \{ not: null \}/.test(recQ) && /scopeKey: 'global'/.test(recQ) && /scopeKey: `b:\$\{customerId\}`/.test(recQ)
+      && /role: \{ type: 'BUSINESS_OWNER' \}/.test(recQ) && /isPlatformAdmin: true/.test(recQ),
+    'security-exception-reminders.service.ts / exception-reminders.ts');
+
+  check('§125: 0122 adds the kind to the auto-ticket CHECK, CHECKs the thresholds, makes a claim unique, insert-only and only for an open exception of its business, and leaves 0115 alone',
+    /ALTER TYPE "MonitorKind" ADD VALUE IF NOT EXISTS 'SECURITY_POLICY_DRIFT';/.test(sql) && /'RPO_EXCEEDED', 'SECURITY_POLICY_DRIFT'\]::TEXT\[\]/.test(sql)
+      && /CONSTRAINT "SecurityExceptionReminder_days" CHECK \("days" IN \(14, 3, 1\)\)/.test(sql)
+      && /CREATE UNIQUE INDEX "SecurityExceptionReminder_exceptionId_days_key" ON "SecurityExceptionReminder"\("exceptionId", "days"\);/.test(sql)
+      && /BEFORE UPDATE ON "SecurityExceptionReminder"/.test(sql) && /BEFORE INSERT ON "SecurityExceptionReminder"/.test(sql)
+      && /x\."endedAt" IS NULL/.test(sql) && /x\."customerId" = NEW\."customerId"/.test(sql)
+      && !/ALTER TABLE "SecurityException"|ON "SecurityException"\s|FUNCTION security_exception_(?!reminder)/.test(sql),
+    '0122_security_alerts/migration.sql');
+
+  const aq = read('apps/api/src/monitoring/alert-questions.ts');
+  check('§125: an alert\'s evidence is stored history, never fresh: SECURITY_POLICY_DRIFT is a history source',
+    /SECURITY_POLICY_DRIFT: 'history'/.test(aq) && /src === 'history'\) return \{ status: 'stored'/.test(aq),
+    'alert-questions.ts');
+
+  const run = read('scripts/run-e2e.sh');
+  const ui = read('apps/web/scripts/e2e-ui.mjs');
+  check('§125: CI runs unit-security-alerts.mjs, run-e2e.sh runs e2e-security-alerts, e2e-ui opens the drift monitor form, the settings page offers the kind',
+    /node apps\/api\/scripts\/unit-security-alerts\.mjs/.test(read('.github/workflows/ci.yml')) && /\bsecurity-alerts\b/.test(run)
+      && /async function monitoringDriftKindUi\(/.test(ui) && /await monitoringDriftKindUi\(page, f, vp, label\);/.test(ui)
+      && /SECURITY_POLICY_DRIFT: \{\s*label: 'Security policy drift'/.test(read('apps/web/app/(app)/settings/monitoring/page.tsx')),
+    'ci.yml / run-e2e.sh / e2e-ui.mjs / settings/monitoring');
+  const md = read('CLAUDE.md');
+  const p = md.indexOf('§125 (0.133)');
+  check('§125: CLAUDE.md has the paragraph, and it says no drift alert or reminder has been sent on a real fleet',
+    p > 0 && md.slice(p, p + 5000).includes('**No drift alert or exception reminder has been sent on a real fleet.**'), 'CLAUDE.md');
+  console.log('\n§125 Security alerts (0.133): drift alerts opt-in and in their own kind set, stale and unknown only hold, the history only read; exception reminders claimed once per threshold after the pause, to confirmed recipients, never the reason');
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);

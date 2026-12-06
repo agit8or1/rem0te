@@ -7,6 +7,7 @@ import {
   NotifyLevel, OUTAGE, outageDecision, outageKeyOf, sanitizeReport, scopesFor, SEVERITY_RANK, suppressionFor,
   drivePrefixOf, evaluateDrives, evaluateFailedUpdates, evaluateMissingUpdates, evaluateUptime, type SeenUpdates,
   ASSET_ID, assetKeyOf, BACKUP_KINDS, evaluateBackup,
+  SECURITY_KINDS, evaluatePolicyDrift,
   type Live, type MonitorStateLike, type RuleLike, type Severity, type Verdict,
 } from './engine';
 import { AlertTicketsService } from './alert-tickets.service';
@@ -17,6 +18,7 @@ import { PublicUrlService } from '../platform/public-url.service';
 import { GroupMembershipService } from '../group-policy/membership.service';
 import { classifyEvents, classifyThreshold, worse, type Classification } from './classify';
 import { QualityEngineService } from './quality-engine.service';
+import { POLICY_ID, driftKeyOf } from './drift-alerts';
 
 /**
  * Monitoring (v0.29): the evaluator, the sweep and the notifier.
@@ -380,6 +382,8 @@ export class MonitoringService implements OnModuleInit, OnModuleDestroy {
     const inventoryWork: { ep: Ep; rules: (RuleLike & MonitorRule)[] }[] = [];
     // 0.81: the backup kinds, per computer, over the backup assets linked to it.
     const backupWork: { ep: Ep; rules: (RuleLike & MonitorRule)[] }[] = [];
+    // 0.133: the security kind, per computer, over its security policies' drift history.
+    const securityWork: { ep: Ep; rules: (RuleLike & MonitorRule)[] }[] = [];
     // Group membership, once for this tick and never kept past it: the
     // groups that carry a monitor, each evaluated over its whole business.
     const membership = await this.groups.snapshot(rules.filter((r) => r.groupId).map((r) => r.groupId!));
@@ -389,11 +393,14 @@ export class MonitoringService implements OnModuleInit, OnModuleDestroy {
       if (inv.length) inventoryWork.push({ ep, rules: inv });
       const bk = eff.filter((r) => BACKUP_KINDS.has(r.kind));
       if (bk.length) backupWork.push({ ep, rules: bk });
+      const sk = eff.filter((r) => SECURITY_KINDS.has(r.kind));
+      if (sk.length) securityWork.push({ ep, rules: sk });
       for (const r of eff) {
         const dk = dedupKeyOf(r.key, ep.id);
         valid.add(dk);
         // 0.81: likewise a backup monitor's alerts, one per asset.
-        if (r.kind === 'DRIVE_FREE' || BACKUP_KINDS.has(r.kind)) validPrefixes.add(drivePrefixOf(r.key, ep.id));
+        // 0.133: and a security monitor's, one per policy.
+        if (r.kind === 'DRIVE_FREE' || BACKUP_KINDS.has(r.kind) || SECURITY_KINDS.has(r.kind)) validPrefixes.add(drivePrefixOf(r.key, ep.id));
         const st = states.get(`${ep.id}|${r.key}`) ?? EMPTY_STATE;
         if (SWEEP_KINDS.has(r.kind)) {
           const live: Live = {
@@ -431,10 +438,11 @@ export class MonitoringService implements OnModuleInit, OnModuleDestroy {
         }
       }
     }
-    if ((inventoryWork.length || backupWork.length) && now.getTime() - this.inventoryAt >= inventoryEveryMs()) {
+    if ((inventoryWork.length || backupWork.length || securityWork.length) && now.getTime() - this.inventoryAt >= inventoryEveryMs()) {
       this.inventoryAt = now.getTime();
       if (inventoryWork.length) await this.evaluateInventoryRules(inventoryWork, open, now);
       if (backupWork.length) await this.evaluateBackupRules(backupWork, open, now);
+      if (securityWork.length) await this.evaluatePolicyDriftRules(securityWork, open, now);
     }
     // An open alert whose monitor no longer applies (removed, disabled, moved scope) or whose computer was retired.
     for (const [dk, a] of open) {
@@ -499,6 +507,64 @@ export class MonitoringService implements OnModuleInit, OnModuleDestroy {
           for (const dk of open.keys()) if (dk.startsWith(prefix) && !seen.has(dk)) await this.resolveOpen(dk, null, 'Closed: that backup asset is no longer linked to this computer.', now);
         } catch (e) {
           this.logger.warn(`backup monitor ${r.key} on ${ep.id}: ${(e as Error).message}`);
+        }
+      }
+    }
+  }
+
+  /**
+   * 0.133 (sec.policy-drift-alerts, §125): SECURITY_POLICY_DRIFT, from the
+   * drift history the score sweep stores (SecurityPolicyDrift) — read here
+   * with findMany and written nowhere. For each computer, the newest row of
+   * each policy's history and the score sweep's last visit (the newest daily
+   * score row) go to drift-alerts.ts, which decides. One alert per computer
+   * and policy (driftKeyOf); a policy whose history is gone (deleted with its
+   * policy, or the computer moved business) closes its alert. A breach
+   * raises, or rewrites a changed title; a clear resolves; a hold rewrites an
+   * open alert so it says what is known now, and never raises or clears;
+   * pending waits out the grace period.
+   */
+  private async evaluatePolicyDriftRules(work: { ep: Ep; rules: (RuleLike & MonitorRule)[] }[], open: Map<string, { id: string; dedupKey: string; title: string }>, now: Date) {
+    const ids = work.map((w) => w.ep.id);
+    type Row = { endpointId: string; customerId: string; policyId: string; toState: string; revision: number; at: Date };
+    const byEp = new Map<string, Row[]>();
+    const visited = new Map<string, Date>();
+    for (let i = 0; i < ids.length; i += 200) {
+      const chunk = ids.slice(i, i + 200);
+      const rows = await this.prisma.securityPolicyDrift.findMany({
+        where: { endpointId: { in: chunk } },
+        orderBy: [{ endpointId: 'asc' }, { policyId: 'asc' }, { at: 'desc' }], distinct: ['endpointId', 'policyId'],
+        select: { endpointId: true, customerId: true, policyId: true, toState: true, revision: true, at: true },
+        take: 10_000,
+      });
+      for (const r of rows) { const l = byEp.get(r.endpointId) ?? []; l.push(r); byEp.set(r.endpointId, l); }
+      const last = await this.prisma.endpointScoreDaily.groupBy({ by: ['endpointId'], where: { endpointId: { in: chunk } }, _max: { computedAt: true } });
+      for (const v of last) if (v._max.computedAt) visited.set(v.endpointId, v._max.computedAt);
+    }
+    for (const { ep, rules } of work) {
+      // A drift row of another business can never be on this computer (0119's triggers); checked again anyway.
+      const rows = (byEp.get(ep.id) ?? []).filter((x) => x.customerId === ep.customerId && POLICY_ID.test(x.policyId));
+      for (const r of rules) {
+        try {
+          const prefix = drivePrefixOf(r.key, ep.id);
+          const seen = new Set<string>();
+          for (const x of rows) {
+            const dk = driftKeyOf(r.key, ep.id, x.policyId);
+            seen.add(dk);
+            const v = evaluatePolicyDrift(r, { name: ep.name, policyId: x.policyId, state: x.toState, since: x.at, revision: x.revision, visitedAt: visited.get(ep.id) ?? null }, now);
+            const cur = open.get(dk);
+            if (v.verdict === 'breach') {
+              if (!cur || cur.title !== v.title.slice(0, 300)) await this.raise(ep, r, v.title, v.detail, now, false, dk);
+            } else if (v.verdict === 'ok') {
+              if (cur) await this.resolveOpen(dk, null, v.note, now);
+            } else if (v.verdict === 'hold' && cur && cur.title !== v.openTitle.slice(0, 300)) {
+              // Only an alert already open is touched: it now says the state is unknown or not re-checked. Nothing is raised.
+              await this.raise(ep, r, v.openTitle, v.openDetail, now, false, dk);
+            }
+          }
+          for (const dk of open.keys()) if (dk.startsWith(prefix) && !seen.has(dk)) await this.resolveOpen(dk, null, 'Closed: that security policy no longer has a history on this computer (deleted, or the computer moved business).', now);
+        } catch (e) {
+          this.logger.warn(`security monitor ${r.key} on ${ep.id}: ${(e as Error).message}`);
         }
       }
     }

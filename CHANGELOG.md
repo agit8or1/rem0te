@@ -5,6 +5,198 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.133.0] — 2026-12-06 · *Watchman*
+
+Two security notifications, both waiting on earlier work (§125):
+
+- **Drift alerts.** 0.128 started recording when a device moves in or out of
+  a security policy's compliance, but nothing alerted on it
+  (`sec.policy-drift-alerts`).
+- **Exception reminders.** 0.124's security exceptions expired silently: a
+  risk someone meant to renew counted against the posture score again with
+  no warning (`sec.exception-reminders`).
+
+Neither changes anything on a device, a policy or an exception.
+
+### Added
+
+- **Security policy drift**, an opt-in monitor kind
+  (`SECURITY_POLICY_DRIFT`; *Settings → Monitoring → New monitor*).
+  - **Off until someone adds it.** It is never in *Add recommended*, no code
+    or migration creates one, and adding it is the ordinary
+    `monitoring:configure` rule, audited (`MONITOR_RULE_CHANGED`).
+  - **Two settings:**
+    - `hours`: how long a device stays out of compliance before the alert,
+      0–168, default 24;
+    - `conflicts`: also alert on assignments in conflict, default on.
+
+    With no monitor by default and a day's grace period, a policy change
+    that puts a whole customer out of compliance pages nobody.
+  - **One alert per device and policy**, keyed
+    `<monitor>:<computer>:<policy>`. The alert names the policy by id
+    only: its name and settings are behind `security:view`, and an alert
+    reader may not hold that.
+  - **Clears** when the device is compliant again. It also clears when an
+    exception covers the failure (the note says this is accepted risk, not a
+    pass), or when the policy no longer requires anything there or no
+    longer reaches the device.
+  - **Unknown and stale never clear it and never raise it** (the decision
+    asked for). Unknown is never compliant, so an open alert stays open. An
+    unknown state is never a certain drift either, so nothing new is raised.
+    An open alert is retitled *compliance unknown*, or *not re-checked (last
+    checked …)* when the score sweep has not visited the device for 36
+    hours. It never claims more than is known.
+  - **The ordinary alert path.** Notifications and escalation, maintenance
+    windows, automatic tickets and alert quality rules all apply through
+    `raise()`. 0122 adds the kind to the automatic-ticket rule's CHECK.
+  - **Who sees it** is `alertWhere`, and the alert's evidence is stored
+    history, never fresh telemetry.
+  - **Where it runs.** The monitoring sweep, on the inventory cadence, so
+    `MONITOR_SWEEP=off` stops it.
+  - **How it decides.** Pure, in `monitoring/drift-alerts.ts`, from the
+    newest `SecurityPolicyDrift` row per device and policy and the score
+    sweep's last visit. The score sweep stays the drift history's one
+    writer; monitoring only reads it.
+- **Reminders before a security exception expires**: e-mail at 14, 3 and 1
+  days, after the §92 MDM certificate reminders. The rules
+  (`security-center/exception-reminders.ts`, pure):
+  - only the smallest threshold crossed;
+  - none for a threshold the exception never lived past, so one granted for
+    two days gets only the 1-day reminder;
+  - none once it has ended or expired;
+  - never twice.
+
+  The order:
+  - **Held first.** A `notifications` pause (on the business, or global),
+    or outbound mail switched off, holds a reminder with nothing claimed.
+    It goes when the hold ends, if still due.
+  - **Then claimed.** The claim (a `SecurityExceptionReminder` row, unique
+    per exception and threshold) and its `SECURITY_EXCEPTION_REMINDED` audit
+    row are written in one transaction, before the send. However many API
+    processes run, a reminder goes once.
+  - **Then sent**, through `EmailService`, to confirmed addresses only: the
+    Platform Admins' on the global list and the business's Business Owners'
+    on its own list.
+
+  Mail and audit carry the exception id, the control, the scope and the
+  expiry, **never the reason**. The reminders run from the score sweep,
+  right after it ends expired exceptions. There is no new timer and no new
+  off switch (`SCORE_SWEEP=off` stops them).
+
+### Changed
+
+- **Settings → Monitoring.** The *New monitor* form's selects and parameter
+  inputs now carry their labels (`aria-label`). Axe found unlabelled Kind,
+  Severity and parameter controls once the form was opened, which the
+  browser suite had never scanned.
+- **Alert evidence** (`alert-questions.ts`) has a fifth source, `history`,
+  answered as *stored* with what that means. Before, an unknown kind fell to
+  `unknown`.
+
+### Security
+
+- **`check-security-invariants.mjs` §125** (11 checks):
+  - both pure modules;
+  - the kind opt-in and in its own `SECURITY_KINDS`, with
+    `INVENTORY_KINDS`, `SWEEP_KINDS` and `BACKUP_KINDS` unchanged and
+    nothing creating such a monitor;
+  - the verdict's order (freshness, unknown, breach, clear) and that stale,
+    unknown and an ignored conflict only hold;
+  - monitoring reading the drift history with one `findMany`, keyed per
+    policy, a hold touching only an open alert;
+  - the claims' one writer, its one call after `reconcile`, no timer or
+    switch;
+  - the pause before the claim and its audit in one transaction before the
+    send;
+  - no reason, and confirmed recipients of the two scopes;
+  - 0122;
+  - the evidence source;
+  - CI, `run-e2e.sh` and `e2e-ui.mjs`;
+  - CLAUDE.md.
+
+  It was mutation-tested: 36 deliberate breaks, all 36 caught
+  by a §125 check. They included the kind put in `RECOMMENDED`, added to
+  `INVENTORY_KINDS` or created in code, unknown made a breach or a clear,
+  freshness checked after unknown, the stale window widened, a hold raising a
+  new alert, monitoring deleting drift rows, a key without the policy, a
+  second writer or caller of the reminders, reminders before `reconcile` or
+  on a timer, the pause check removed, a send before the claim, the audit
+  outside the transaction, the reason in the meta or the mail, unconfirmed
+  recipients, every member instead of owners, five changes to 0122, the
+  evidence called live, and each test unwired. The first pass caught 35:
+  adding `unknown` to the breach condition was dead code (unknown already
+  returns a hold earlier), but the check now pins the breach condition
+  exactly and catches it.
+- **0122**:
+  - CHECKs the thresholds (14, 3, 1) and the recipient count;
+  - its triggers allow a claim only for an open, unexpired exception of the
+    same business and tenant, and refuse every UPDATE of a claim.
+
+  `SecurityException` and its 0115 trigger are unchanged: the claim lives in
+  its own table so an exception stays end-only.
+
+### Tests
+
+- `unit-security-alerts.mjs` (in CI, 58 checks): the kind, its params
+  and bounds, every drift state's verdict, the grace period, freshness at
+  and past 36 hours, titles that never name the policy, keys, the
+  thresholds, once each, the smallest crossed, lifetime, ended and expired,
+  the mail without the reason, purity, and 0122's CHECKs, triggers and kinds
+  list.
+- `e2e-security-alerts.mjs` (port 4271, an SMTP sink on 4272, 4273
+  reserved, in `run-e2e.sh`, 54 checks):
+  - drift: opt-in, the configure permission, a grace period over a week
+    refused, one alert per device and policy (none for a compliant, an
+    unknown or another business's device), the 24-hour monitor raising
+    nothing yet, a notification mailed to the sink, a maintenance window
+    holding mail, `alertWhere` for another business and a Business User,
+    stale evidence retitling the open alert, a pass clearing it (and the
+    resolved mail), removing the monitor closing the rest;
+  - reminders: held under a pause while another business's go, sent once
+    per threshold after it lifts, the right recipients only (not an
+    unconfirmed owner, a non-owner address or another business), no
+    reason in mail or audit, no second claim or mail, and the database
+    refusing an edit, a duplicate, an unknown threshold, another business
+    and an ended exception.
+
+  It refuses production ports, a database without `scratch` or `test` in
+  its name, and a database with global monitors or a global notification
+  policy.
+- `e2e-ui.mjs` (`monitoringDriftKindUi`): the kind offered, its defaults, the
+  hint about unknown compliance, axe on the open form, nothing saved.
+- Existing tests that count monitor kinds name the new one:
+  `unit-backups.mjs`, `unit-alert-conditions.mjs` (0122 re-makes the kinds
+  CHECK), `unit-alert-questions.mjs` (the `history` source).
+
+### Deploy
+
+- **A schema change**: run `prisma migrate deploy` (0122), rsync
+  `apps/api/prisma/` and run `prisma generate` at the target, as CLAUDE.md
+  describes. Without it the API throws on `securityExceptionReminder`, and
+  every score sweep's reminder pass fails (logged, never thrown).
+- No production dependency changed, so no manifest regeneration and no
+  `npm install` at the target. No agent or signer change, and no new
+  environment switch.
+- Reminders need outbound e-mail and confirmed recipients
+  (*Settings → Email*). Without them nothing is claimed or sent.
+
+### Not built
+
+- Grouping a mass drift into one alert (`sec.policy-drift-grouping`).
+- An `exception.expiring` security webhook event
+  (`sec.webhook-exception-expiring`). The reminder is e-mail only.
+- **No drift alert or exception reminder has been sent on a real fleet.**
+  Only the tests' loopback sink has received one.
+
+**Found along the way, not fixed here.** The shared primary button's hover
+shade (`bg-primary/90`) is about 4.3:1 under white text in the light theme,
+below 4.5:1. axe caught it only because the browser suite left its pointer on
+*New monitor* after clicking it; the suite now moves the pointer away before
+it scans, which is the page at rest, so hover shades are covered by no suite.
+It affects every default button and is tracked as `ux.button-hover-contrast`.
+
+Roadmap: `sec.policy-drift-alerts` (moved: not started → complete, automated tests), `sec.exception-reminders` (moved: not started → complete, automated tests), `sec.policy-drift-grouping` (new, planned), `sec.webhook-exception-expiring` (new, planned), `ux.button-hover-contrast` (new, planned)
+
 ## [0.132.0] — 2026-12-06 · *Herald*
 
 Security event webhooks for PSA tools, the rest of phase S5b of

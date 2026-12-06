@@ -3354,6 +3354,66 @@ receiver on 4262, 4263 reserved, in `run-e2e.sh`). Unit:
 `unit-security-webhooks.mjs` (in CI). Browser: `e2e-ui.mjs`
 (`securityWebhooksUi`). **No security webhook has been sent to a real PSA.**
 
+§125 (0.133) is security policy drift alerts and security exception expiry
+reminders (`docs/security-policies.md`, `docs/security-exceptions.md`,
+`docs/monitoring.md`; roadmap `sec.policy-drift-alerts`,
+`sec.exception-reminders`). Neither changes what it reports on.
+
+- **Pure.** `monitoring/drift-alerts.ts` and
+  `security-center/exception-reminders.ts` import nothing and read no clock
+  or environment.
+- **Drift alerts are opt-in.** `SECURITY_POLICY_DRIFT` is never in
+  `RECOMMENDED`, and no code or migration creates such a monitor. It lives in
+  its own `SECURITY_KINDS`, as §91's `BACKUP_KINDS` does; 0.55's
+  `INVENTORY_KINDS`, the 0.36 `SWEEP_KINDS` and `BACKUP_KINDS` are
+  unchanged. Its params are `hours` (0–168, default 24, the grace period) and
+  `conflicts` (default on). Configuring it is the ordinary monitor rule
+  (`monitoring:configure`, audited). With the default grace period and no
+  monitor by default, a policy change that puts a fleet out of compliance
+  pages nobody.
+- **Unknown and stale only hold.** `driftAlertVerdict` decides freshness
+  first (no score-sweep visit within `DRIFT_VISIT_FRESH_MS`, 36 hours, from
+  the newest `EndpointScoreDaily.computedAt`), then unknown, then a breach,
+  then a clear. A hold never raises and never clears. It only rewrites an
+  alert already open so its title says compliance is unknown or not
+  re-checked. Compliant, excepted (accepted risk, and the note says it is
+  not a pass), no requirement and not covered clear.
+- **The history is only read.** Monitoring reads `SecurityPolicyDrift` with
+  one `findMany`, in `evaluatePolicyDriftRules`, on the inventory cadence, so
+  `MONITOR_SWEEP=off` stops it. There is one alert per computer and policy
+  (`driftKeyOf`: `<rule>:<computer>:<policy>`). A policy whose history is
+  gone closes its alert. The alert names the policy by id only, because names
+  are behind `security:view`. Notifications, maintenance windows,
+  auto-tickets (0122 adds the kind to the ticket rule's CHECK) and quality
+  rules apply through `raise()`. Who sees it is `alertWhere`, and its
+  evidence is `history` (`stored`), never fresh.
+- **Reminders** are 14, 3 and 1 days before an exception expires
+  (`REMINDER_DAYS`), the smallest threshold crossed and none the exception
+  never lived past. `SecurityExceptionRemindersService.pass` is called once,
+  from the score sweep after `reconcile`, with no timer or switch of its own,
+  so `SCORE_SWEEP=off` stops it. In order:
+  1. a `notifications` pause, or outbound mail off, holds it (nothing is
+     claimed);
+  2. the claim (`SecurityExceptionReminder`, unique per exception and
+     threshold) and `SECURITY_EXCEPTION_REMINDED` in one transaction;
+  3. the send through `EmailService.sendToRecipients`, only to confirmed
+     addresses: Platform Admins on the global list, the business's Business
+     Owners on its own list.
+
+  Only that service writes the table. The mail and the audit meta carry ids,
+  the control, the scope and the expiry, never the reason.
+- **0122** CHECKs the thresholds and the recipient count. Its triggers allow
+  a claim only for an open, unexpired exception of the same business and
+  tenant, and refuse every UPDATE. 0115's exception trigger is unchanged.
+- The `exception.expiring` webhook event is not in 0.133
+  (`sec.webhook-exception-expiring`, planned).
+
+Behavioural proof: `e2e-security-alerts.mjs` (port 4271, an SMTP sink on
+4272, 4273 reserved, `MONITOR_SWEEP` and `SCORE_SWEEP` on, in `run-e2e.sh`).
+Unit: `unit-security-alerts.mjs` (in CI). Browser: `e2e-ui.mjs`
+(`monitoringDriftKindUi`).
+**No drift alert or exception reminder has been sent on a real fleet.**
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
 
 ## Docs

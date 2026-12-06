@@ -14,6 +14,7 @@ import { PROGRAM_KEY_RE, REMOVAL_KINDS } from '../actions/catalog';
 import { Posture } from '../patching/posture';
 import { STALE_AFTER_MS } from '../patching/summary';
 import { drillVerdict, failedVerdict, rpoVerdict, staleVerdict, type AssetFacts, type BackupVerdict } from '../backups/state';
+import { DRIFT_HOURS, driftAlertVerdict, type DriftAlertVerdict } from './drift-alerts';
 
 export const MONITOR_KINDS = [
   'OFFLINE', 'DISK_FREE', 'CPU_HIGH', 'MEMORY_HIGH', 'SERVICE_STOPPED', 'EVENT_MATCH', 'REBOOT_PENDING', 'AGENT_SILENT',
@@ -23,6 +24,8 @@ export const MONITOR_KINDS = [
   'WARRANTY_EXPIRING',
   // 0.81: backup provider facts (backups/), opt-in, never recommended. See BACKUP_KINDS.
   'BACKUP_STALE', 'BACKUP_FAILED', 'DRILL_FAILED', 'RPO_EXCEEDED',
+  // 0.133: security policy drift (security-center/, drift-alerts.ts), opt-in, never recommended. See SECURITY_KINDS.
+  'SECURITY_POLICY_DRIFT',
 ] as const;
 export type MonitorKind = (typeof MONITOR_KINDS)[number];
 export const SEVERITIES = ['INFO', 'WARNING', 'CRITICAL'] as const;
@@ -118,6 +121,10 @@ export const PARAMS: Record<MonitorKind, z.ZodTypeAny> = {
   DRILL_FAILED: z.object({ days: ints(1, 365).default(30) }).strict(),
   // The asset's RPO target, else the business's; fallbackHours only where neither is set.
   RPO_EXCEEDED: z.object({ fallbackHours: ints(1, 8760).optional() }).strict(),
+  // 0.133: opt-in, never in RECOMMENDED. See evaluatePolicyDrift. `hours` is
+  // how long a computer stays out of compliance before it alerts (0 = at
+  // once); `conflicts` whether a conflict between assignments alerts too.
+  SECURITY_POLICY_DRIFT: z.object({ hours: ints(DRIFT_HOURS.min, DRIFT_HOURS.max).default(DRIFT_HOURS.def), conflicts: z.boolean().default(true) }).strict(),
 };
 
 export const RULE_KEY = /^[a-z0-9][a-z0-9._-]{0,63}$/;
@@ -506,6 +513,33 @@ export function evaluateBackup(rule: RuleLike, name: string, facts: AssetFacts, 
     case 'RPO_EXCEEDED': return rpoVerdict(name, facts, P.fallbackHours, now);
     default: return { verdict: 'skip', reason: 'not a backup rule' };
   }
+}
+
+/**
+ * 0.133 (sec.policy-drift-alerts, §125): the security kind. Read from the
+ * drift history the score sweep stores (SecurityPolicyDrift, 0.128 §121) by
+ * the monitoring sweep, on the inventory cadence. Nothing is asked of the
+ * agent and nothing is evaluated from anything but stored rows. Opt-in: not
+ * in RECOMMENDED. A separate set, as BACKUP_KINDS is: 0.55's INVENTORY_KINDS
+ * and the 0.36 SWEEP_KINDS are unchanged.
+ *
+ * One alert per computer and policy (drift-alerts.ts driftKeyOf), raised on
+ * the computer, so the alert list's visibility rule (alertWhere),
+ * notification, maintenance windows, alert quality rules and PSA tickets all
+ * apply unchanged. drift-alerts.ts (pure) decides; this only parses the
+ * monitor's parameters.
+ */
+export const SECURITY_KINDS: ReadonlySet<MonitorKind> = new Set(['SECURITY_POLICY_DRIFT']);
+
+export function evaluatePolicyDrift(rule: RuleLike, i: { name: string; policyId: string; state: string; since: Date; revision: number; visitedAt: Date | null }, now: Date): DriftAlertVerdict | { verdict: 'skip'; reason: string } {
+  if (rule.kind !== 'SECURITY_POLICY_DRIFT') return { verdict: 'skip', reason: 'not a security rule' };
+  const p = parseParams(rule.kind, rule.params);
+  if (!p.ok) return { verdict: 'skip', reason: `invalid params: ${p.error}` };
+  const P = p.params as { hours: number; conflicts: boolean };
+  return driftAlertVerdict({
+    name: i.name, policyId: i.policyId, state: i.state, since: i.since.getTime(), revision: i.revision,
+    visitedAt: i.visitedAt ? i.visitedAt.getTime() : null, now: now.getTime(), hours: P.hours, conflicts: P.conflicts,
+  });
 }
 
 /**

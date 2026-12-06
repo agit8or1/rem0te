@@ -13,6 +13,7 @@ import { VulnFeedService } from './feeds/vuln-feed.service';
 import { SecurityPoliciesController } from './security-policies.controller';
 import { SecurityPoliciesService } from './security-policies.service';
 import { SecurityPolicyDriftService } from './security-policy-drift.service';
+import { SecurityExceptionRemindersService } from './security-exception-reminders.service';
 import { SecurityReportsController } from './security-reports.controller';
 import { SecurityReportsService } from './security-reports.service';
 import { ReportBrandingModule } from '../reports/branding/report-branding.module';
@@ -37,7 +38,10 @@ import { ReportBrandingModule } from '../reports/branding/report-branding.module
  * drift history (security-policy-drift.service.ts, from the score sweep).
  * 0.131 (sec.reports): the Center's report as a PDF (security-report.ts,
  * security-reports.*), branded with the MSP's stored name and logo, and
- * exported so a scheduled report can attach it.
+ * exported so a scheduled report can attach it. 0.133
+ * (sec.exception-reminders): exception expiry reminders by mail
+ * (exception-reminders.ts, security-exception-reminders.service.ts, from the
+ * score sweep).
  */
 @Module({
   imports: [ReportBrandingModule],
@@ -46,7 +50,7 @@ import { ReportBrandingModule } from '../reports/branding/report-branding.module
     SecurityVulnerabilitiesController, DeviceVulnerabilitiesController, VulnFeedSettingsController, SecurityPoliciesController,
     SecurityReportsController,
   ],
-  providers: [SecurityFindingsService, SecurityScoresService, SecurityComplianceService, SecurityExceptionsService, SecurityVulnerabilitiesService, VulnFeedService, SecurityPoliciesService, SecurityPolicyDriftService, SecurityReportsService],
+  providers: [SecurityFindingsService, SecurityScoresService, SecurityComplianceService, SecurityExceptionsService, SecurityVulnerabilitiesService, VulnFeedService, SecurityPoliciesService, SecurityPolicyDriftService, SecurityReportsService, SecurityExceptionRemindersService],
   // 0.130 (in.security-api): the public API's security reads go through the Center's own services and scope().
   exports: [SecurityFindingsService, SecurityComplianceService, SecurityExceptionsService, SecurityPoliciesService, VulnFeedService, SecurityReportsService],
 })

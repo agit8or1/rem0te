@@ -98,6 +98,31 @@ you. The server ends the others:
 Each end is recorded as `SECURITY_EXCEPTION_ENDED` with its cause. An exception is never edited and never deleted; the
 database refuses both.
 
+## Reminders before it expires (0.133)
+
+Rem0te e-mails a reminder **14, 3 and 1 days** before an exception expires, so someone can fix the control or grant a
+new exception before the failure counts again. The rules:
+
+- one reminder per threshold, and only the smallest one crossed: an exception first seen two days before it expires
+  gets the 3-day reminder, not three at once;
+- none for a threshold the exception never lived past: one granted for two days gets only the 1-day reminder;
+- never twice. Each threshold is claimed in the database before the mail is sent, so it goes once per exception
+  whatever the number of API processes;
+- an exception that has ended or expired gets none.
+
+**Who gets it.** Confirmed addresses only (**Settings → Email**, *Recipients*): the Platform Admins' addresses on the
+global list, and the business's Business Owners' addresses on that business's list. An address that is not confirmed,
+an address on the list that is not a Platform Admin's or an owner's, and another business's list get nothing.
+
+**What it says.** The exception's id, the control, the scope (with the device or group id) and when it expires. It
+**never includes the reason** recorded for the exception. Each claim is recorded in the audit log as
+`SECURITY_EXCEPTION_REMINDED`, with the same ids, the threshold and how many people were sent it, never the reason.
+
+**When it is held.** A `notifications` containment pause on the business (or a global one) holds reminders, and so does
+outbound e-mail being switched off: nothing is claimed, and the reminder goes once that ends, if it is still due. The
+reminders run from the score sweep, right after it ends expired exceptions; `SCORE_SWEEP=off` stops both. There is no
+separate switch.
+
 ## API
 
 | Route | Needs |
@@ -111,5 +136,6 @@ Refusals: `CONTROL_NOT_EXCEPTABLE`, `FINDING_NOT_FAILING`, `BAD_REASON`, `BAD_EX
 
 ## Not yet
 
-- No approval by a second person, and no notification before an exception expires (roadmap `sec.exception-reminders`).
+- No approval by a second person.
+- No webhook event before an exception expires (roadmap `sec.webhook-exception-expiring`); the reminder is e-mail only.
 - Exceptions on Linux and macOS findings wait for those checks (S3).

@@ -5005,6 +5005,46 @@ async function vulnerabilitiesUi(page, f, vp, label) {
  * The sweep is off, and the address is a closed loopback port: nothing is
  * sent.
  */
+/**
+ * 0.133 (§125): the Security policy drift monitor kind on Settings → Monitoring.
+ * Opening the New monitor form and choosing the kind shows its two fields
+ * (the grace period, default 24 hours, and conflicts, ticked) and the hint
+ * that unknown compliance never raises or clears it. Nothing is saved: the
+ * form is opened and closed, and the suite counts no write.
+ */
+async function monitoringDriftKindUi(page, f, vp, label) {
+  const writes = [];
+  const onReq = (r) => { if (r.method() !== 'GET' && /\/api\/v1\/monitoring/.test(r.url())) writes.push(`${r.method()} ${r.url()}`); };
+  page.on('request', onReq);
+  try {
+    await go(page, `/settings/monitoring?businessId=${f.A.id}`);
+    await page.getByRole('button', { name: 'New monitor' }).click().catch(() => {});
+    const box = page.locator('[data-testid="mon-new"]');
+    await box.waitFor({ timeout: 15_000 }).catch(() => {});
+    const kinds = await box.locator('[data-testid="mon-new-kind"] option').evaluateAll((els) => els.map((e) => e.value)).catch(() => []);
+    check(kinds.includes('SECURITY_POLICY_DRIFT'), `${label}: the New monitor form offers Security policy drift`, kinds.join(','));
+    await box.locator('[data-testid="mon-new-kind"]').selectOption('SECURITY_POLICY_DRIFT').catch(() => {});
+    const hours = box.getByLabel('Hours out of compliance before alerting');
+    const conflicts = box.getByLabel('Also alert when assignments are in conflict');
+    check(await hours.inputValue().catch(() => '') === '24' && await conflicts.isChecked().catch(() => false),
+      `${label}: drift's fields default to 24 hours, conflicts ticked`);
+    const text = await box.innerText().catch(() => '');
+    check(/Unknown or not recently checked compliance never raises it and never clears it/.test(text) && /names the policy by id only/.test(text),
+      `${label}: the hint says unknown compliance never raises or clears it, and the policy is named by id`, text.slice(0, 300));
+    // The pointer is left on New monitor after the click; its hover shade is not the page at rest, which is what
+    // every go() scan measures. Move it off before axe looks.
+    await page.mouse.move(0, 0).catch(() => {});
+    await sleep(200);
+    const found = A11Y_OFF ? [] : await scanPage(page).catch((e) => [{ id: `scan failed: ${e.message}` }]);
+    check(found.length === 0, `${label}: axe finds nothing on the open drift monitor form`, found.map((v) => `${v.id} (${v.nodes}: ${v.sample})`).join(', '));
+    if (vp === 'phone') await noSideScroll(page, `${label} monitor form`);
+    await page.getByRole('button', { name: 'New monitor' }).click().catch(() => {});
+    await sleep(300);
+    check(writes.length === 0, `${label}: choosing the kind saves nothing`, writes.join(', '));
+    await cleanCheck(page, `${label} drift monitor form`);
+  } finally { page.off('request', onReq); }
+}
+
 async function securityWebhooksUi(page, f, vp, label) {
   await go(page, '/security/compliance/webhooks');
   await page.locator('[data-testid="security-webhooks-page"]').waitFor({ timeout: 20_000 }).catch(() => {});
@@ -5211,6 +5251,7 @@ async function coverage035(page, f, vp, label) {
   await securityPoliciesUi(page, f, vp, label);
   await vulnerabilitiesUi(page, f, vp, label);
   await securityWebhooksUi(page, f, vp, label);
+  await monitoringDriftKindUi(page, f, vp, label);
   await templatesUi(page, f, vp, label);
   await designShowcaseUi(page, f, vp, label);
   await emailSettings(page, f, vp, label);

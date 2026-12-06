@@ -252,6 +252,7 @@ export const MONITOR_KIND_LABEL: Record<string, string> = {
   BACKUP_FAILED: 'Backup failed',
   DRILL_FAILED: 'Restore drill failed',
   RPO_EXCEEDED: 'RPO exceeded',
+  SECURITY_POLICY_DRIFT: 'Security policy drift',
 };
 
 const EVENT_LEVEL: Record<number, string> = { 0: 'any', 1: 'Critical', 2: 'Error', 3: 'Warning', 4: 'Information', 5: 'Verbose' };
@@ -280,6 +281,7 @@ export function describeMonitor(kind: string, p: Record<string, unknown>): strin
     case 'BACKUP_FAILED': return `${n('consecutive') ?? 1} failed backup job${(n('consecutive') ?? 1) === 1 ? '' : 's'} in a row`;
     case 'DRILL_FAILED': return `a restore drill failed in the last ${n('days') ?? 30} days`;
     case 'RPO_EXCEEDED': return `the newest recovery point older than the RPO target${n('fallbackHours') ? ` (or ${n('fallbackHours')} hours)` : ''}`;
+    case 'SECURITY_POLICY_DRIFT': return `out of a security policy's compliance for ${n('hours') ?? 24} hours${p.conflicts === false ? '' : ', or its assignments in conflict'}`;
     case 'EVENT_MATCH': {
       const ids = Array.isArray(p.ids) && p.ids.length ? `event ID ${(p.ids as number[]).join(', ')}` : null;
       const levels = Array.isArray(p.levels) && p.levels.length ? (p.levels as number[]).map((l) => EVENT_LEVEL[l] ?? l).join(' / ') : null;
