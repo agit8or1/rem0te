@@ -3476,6 +3476,63 @@ receiver on 4282, 4283 reserved, the score sweep on, in `run-e2e.sh`). Unit:
 (`securityWebhooksUi`).
 **No resent delivery, exception.expiring or score.band_changed event has been sent to a real PSA.**
 
+§127 (0.135) is scheduled security exports and per-customer report
+branding (`docs/security-reports.md`, roadmap
+`sec.reports-scheduled-exports`, `sec.reports-customer-branding`; §126 is
+0.134's). Read-only, display only: nothing changes on any device.
+
+- **Pure.** `reports/schedule-formats.ts` and
+  `reports/branding/precedence.ts` import nothing and read no clock.
+- **One list, in order.** `SCHEDULABLE_REPORTS` is seven reports, the
+  Center's `security-findings` and `security-devices` last, and 0124
+  re-makes `ReportSchedule_report` as that list. `SCHEDULE_FORMATS` pairs
+  each with exactly its formats (CSV for the 0.32 reports, PDF for
+  `security-summary`, CSV or JSON for the two exports), word for word in
+  0124's `ReportSchedule_format`. A format the report does not offer is
+  `400 FORMAT_NOT_AVAILABLE`, never swapped. Findings filters are the four
+  closed keys, through the Center's own `parseFindingsQuery`, stored in
+  `params` and CHECKed there; any other report takes none.
+- **The Center's own export.** `deliver` calls
+  `SecurityComplianceService.export` once, as the owner, after the
+  `notifications` pause, `ownerRefusal` and the confirmed recipients (§42
+  unchanged, fresh authentication naming `reports.schedule`). The export
+  refuses above `EXPORT_MAX_ROWS` before it audits, never cuts, neutralises
+  every CSV cell with `csvCell`, and writes `REPORT_EXPORTED` with
+  `logOrFail` before it returns. A schedule adds only `via`, `scheduleId`
+  and `recipients` to that meta, through one spread; never a name or
+  evidence. A refused export is the period recorded as `failed`
+  (`EXPORT_TOO_LARGE`), the recipients told with no file,
+  `REPORT_SCHEDULE_FAILED`, and nothing exported.
+- **Customer branding** is `CustomerReportBranding` (0124), never
+  `TenantBranding.logoUrl`. It is a Platform Admin's or that customer's own
+  Business Owner's (`mayBrandCustomer`): a technician is refused before the
+  role is read, whatever capabilities it holds, and a Business User never.
+  `CustomerReportBrandingGuard` is on the class, so multer reads no byte for
+  a refused caller (memoryStorage, one file, 256 KB); the service checks
+  again. The logo is 0.131's rule (`decodeLogo`: PNG or JPEG by its bytes,
+  fully decoded, 2,000 pixels a side). No route serves it. Every change is
+  `CUSTOMER_REPORT_BRANDING_CHANGED` with `logOrFail` before its write, a
+  logo by type, size and SHA-256. Only `CustomerReportBrandingService`
+  writes the table. There is no §62 key, as for the MSP's (§123).
+- **Precedence** (`chooseBranding`) is the customer's own, else the MSP's,
+  else none, taken whole and never mixed. A report about one customer or its
+  site uses that customer's; the all-customers report is the MSP's. A
+  customer-branded report labels the name "Prepared for", draws no MSP logo,
+  and **keeps the MSP's name in every footer as "Prepared by"**. An
+  MSP-branded report is byte-identical to 0.131's, and the same input gives
+  the same bytes.
+- **0124** mirrors 0120's logo and name CHECKs word for word, keys the row
+  by customer with `ON DELETE CASCADE`, and its trigger refuses moving a row
+  to another customer or deleting one while its customer exists.
+- **The card** on the customer's page previews only the chosen file's own
+  bytes (an object URL, released) and loads no logo from the server.
+
+Behavioural proof: `e2e-report-exports.mjs` (port 4291, an SMTP sink on
+4292, 4293 reserved, in `run-e2e.sh`). Unit: `unit-report-exports.mjs` (in
+CI), reading the PDF back with `scripts/lib/pdf-read.mjs`. Browser:
+`e2e-ui.mjs` (`customerBrandingUi`).
+**No scheduled export or customer-branded report has been sent to a real customer.**
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
 
 ## Docs

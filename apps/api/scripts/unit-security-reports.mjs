@@ -13,12 +13,13 @@
 // decompression bomb refused), the report itself (unknown and stale never
 // pass, no number printed for a level without one, "aligned with" and never
 // "compliant with", branding only in the header and footer, page numbers),
-// the modules' purity, and that the schedule and 0120 agree.
+// the modules' purity, and that the schedule and the newest CHECK of the
+// schedulable reports (0120, then 0124) agree.
 
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
 import { readPdf } from './lib/pdf-read.mjs';
 
@@ -197,9 +198,12 @@ const input = (o = {}) => ({
 {
   const RS = dist('reports', 'report-schedules.service.js');
   const sql = readFileSync(join(here, '..', 'prisma', 'migrations', '0120_security_reports', 'migration.sql'), 'utf8');
-  const listed = /"ReportSchedule_report" CHECK \("report" IN \(([^)]*)\)\)/.exec(sql)?.[1]?.match(/'[^']+'/g)?.map((x) => x.slice(1, -1)) ?? [];
+  // The CHECK as the newest migration that re-makes it states it (0120 added security-summary; 0124, 0.135, the Center's two exports).
+  const migDir = join(here, '..', 'prisma', 'migrations');
+  const latest = readdirSync(migDir).sort().map((d) => { try { return readFileSync(join(migDir, d, 'migration.sql'), 'utf8'); } catch { return ''; } }).filter((x) => /"ReportSchedule_report" CHECK/.test(x)).pop() ?? '';
+  const listed = /"ReportSchedule_report" CHECK \("report" IN \(([^)]*)\)\)/.exec(latest)?.[1]?.match(/'[^']+'/g)?.map((x) => x.slice(1, -1)) ?? [];
   check('the security report is schedulable, under security:view', RS.SCHEDULABLE_REPORTS.includes('security-summary') && RS.REPORT_CAPABILITY['security-summary'] === 'security:view');
-  check('0120\'s CHECK names exactly the schedulable reports, in order', j(listed) === j([...RS.SCHEDULABLE_REPORTS]), j(listed));
+  check('the newest ReportSchedule_report CHECK names exactly the schedulable reports, in order', j(listed) === j([...RS.SCHEDULABLE_REPORTS]), j(listed));
   check('0120 holds the logo limits and types', /octet_length\("logo"\) BETWEEN 1 AND 262144/.test(sql) && /"logoType" IN \('image\/png', 'image\/jpeg'\)/.test(sql) && /"logoWidth" BETWEEN 1 AND 2000 AND "logoHeight" BETWEEN 1 AND 2000/.test(sql));
   check('0120: one branding row, never deleted', /CHECK \("id" = 'global'\)/.test(sql) && /BEFORE DELETE ON "ReportBranding"/.test(sql));
   const C = dist('security-center', 'security-compliance.service.js');

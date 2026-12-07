@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { AuditService } from '../audit/audit.service';
 import type { ActorContext } from '../rbac/access-control.service';
-import { ReportBrandingService } from '../reports/branding/report-branding.service';
+import { CustomerReportBrandingService } from '../reports/branding/customer-report-branding.service';
 import { SecurityComplianceService, type CenterQuery } from './security-compliance.service';
 import { renderSecurityReport, type ReportRollup } from './security-report';
 
@@ -24,7 +24,9 @@ const scoreText = (x: { state: string; stateLabel: string; score: number | null 
  * Center's own scope() (security:view, the business, endpointVisibilityWhere
  * AND a grant carrying security:view), so a PDF never shows more than the
  * Center would. The layout is security-report.ts (pure); the branding is
- * the MSP's stored name and logo. The export is audited as REPORT_EXPORTED
+ * the MSP's stored name and logo, or (0.135, sec.reports-customer-branding)
+ * on a report about one customer that customer's own, with the MSP's name
+ * in the footer as "Prepared by" (reports/branding/precedence.ts). The export is audited as REPORT_EXPORTED
  * with logOrFail after it is rendered and before it is returned: the meta
  * is the report, the format, the device count, the filters (ids), whether
  * it was branded and, for a schedule, its id and recipient count. Never a
@@ -38,17 +40,18 @@ const scoreText = (x: { state: string; stateLabel: string; score: number | null 
 export class SecurityReportsService {
   constructor(
     private readonly center: SecurityComplianceService,
-    private readonly branding: ReportBrandingService,
+    private readonly branding: CustomerReportBrandingService,
     private readonly audit: AuditService,
   ) {}
 
   async exportPdf(actor: ActorContext, q: CenterQuery, via?: { scheduleId: string; recipients: number }): Promise<{ filename: string; body: Buffer; contentType: string; rows: number }> {
     const d = await this.center.reportData(actor, q);
-    const brand = await this.branding.forReport();
+    // The customer's own branding on a report about one customer (or one of its sites), else the MSP's, else none.
+    const brand = await this.branding.forReport(d.level === 'organisation' ? null : d.customer?.id ?? null);
     const body = renderSecurityReport({
       generatedAt: d.generatedAt,
       level: d.level, customer: d.customer?.name ?? null, site: d.site?.name ?? null,
-      branding: { name: brand.name, logo: brand.logo ? { image: brand.logo.image, width: brand.logo.width, height: brand.logo.height } : null },
+      branding: { source: brand.source === 'customer' ? 'customer' : 'msp', name: brand.name, logo: brand.logo ? { image: brand.logo.image, width: brand.logo.width, height: brand.logo.height } : null, preparedBy: brand.preparedBy },
       posture: roll(d.posture), health: roll(d.health),
       children: d.children.map((c) => ({ name: c.ref?.name ?? null, kind: c.kind, devices: c.devices, posture: roll(c.posture), health: roll(c.health) })),
       counts: d.counts,

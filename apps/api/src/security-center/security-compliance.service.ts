@@ -453,8 +453,14 @@ export class SecurityComplianceService {
    * REPORT_EXPORTED with logOrFail before it leaves. The audit meta carries
    * ids, closed-list filter values and counts only: never a device name,
    * evidence or a score.
+   *
+   * 0.135 (sec.reports-scheduled-exports, §127): a report schedule attaches
+   * this same export, evaluated as its owner rebuilt from the database; `via`
+   * names the schedule and its recipient count in the audit meta. Above the
+   * cap a scheduled export is refused exactly as a download is, before
+   * anything is audited or sent.
    */
-  async export(actor: ActorContext, report: SecurityReport, q: FindingsQuery, format: ExportFormat): Promise<{ filename: string; body: string; contentType: string; rows: number }> {
+  async export(actor: ActorContext, report: SecurityReport, q: FindingsQuery, format: ExportFormat, via?: { scheduleId: string; recipients: number }): Promise<{ filename: string; body: string; contentType: string; rows: number }> {
     const s = await this.scope(actor, q);
     const now = Date.now();
     let header: string[];
@@ -498,6 +504,7 @@ export class SecurityComplianceService {
           ...(report === 'security-findings' ? { status: q.status, severity: q.severity, category: q.category, controlId: q.controlId } : {}),
         },
         viaTechnicianAssignment: !!actor.technician,
+        ...(via ? { via: 'schedule', scheduleId: via.scheduleId, recipients: via.recipients } : {}),
       },
     });
     const stamp = new Date(now).toISOString().slice(0, 16).replace(/[:T]/g, '-');

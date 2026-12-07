@@ -491,6 +491,15 @@ jobs:
       - name: Security report tests
         run: node apps/api/scripts/unit-security-reports.mjs
 
+      # Scheduled security exports and per-customer report branding (0.135,
+      # §127): each schedulable report's formats against migration 0124, the
+      # scheduled export being the Center's own (the same cap, CSV
+      # neutralisation and audit), branding precedence (the customer's own,
+      # else the MSP's, else none) read back from the PDF, who may set a
+      # customer's branding, and 0124 mirroring 0120's logo rules.
+      - name: Report export and customer branding tests
+        run: node apps/api/scripts/unit-report-exports.mjs
+
       # Security event webhooks (0.132, §124): the closed event list against
       # migration 0121, what an event may carry (ids and listed values only),
       # the signature and its replay window, retry timing, the off switch and
@@ -878,7 +887,10 @@ jobs:
   e2e:
     runs-on: ubuntu-latest
     # 60 until 0.34; the browser suite adds a web build and about five minutes.
-    timeout-minutes: 80
+    # 80 until 0.135: main's runs had reached 71-76 minutes, and 0.135's first
+    # run was cancelled at 80 with no test failed. Raised with the owner's
+    # agreement (2026-12-07).
+    timeout-minutes: 100
     services:
       postgres:
         image: postgres:16

@@ -1918,6 +1918,16 @@ const SECTIONS: Section[] = [
           <Link href="/docs/email" className="underline text-foreground">Email and scheduled reports</Link>.
         </p>
         <p>
+          From 0.135 a schedule can also send the Security &amp; Compliance Center&apos;s findings or device scores as
+          CSV or JSON (findings with their status, severity and category filters), with View security. It is the
+          Center&apos;s own export, made as the owner: an export over 10,000 rows is never cut short, it is not sent,
+          and the recipients are told why. A customer&apos;s page also has <strong className="text-foreground">Report
+          branding for this customer</strong>, for a Platform Admin or that customer&apos;s Business Owner: its name and a
+          PNG or JPEG logo replace the MSP&apos;s at the top of that customer&apos;s security reports, and the footer still
+          says &ldquo;Prepared by&rdquo; the MSP. See{' '}
+          <Link href="/docs/security-reports" className="underline text-foreground">Security reports</Link>.
+        </p>
+        <p>
           From 0.48 every event-log entry and alert on a device has <strong className="text-foreground">Ask AI</strong>{' '}
           and <strong className="text-foreground">Create ticket</strong>. Ask AI explains the entry using the provider a
           Platform Admin set under <Link href="/settings/ai" className="underline text-foreground">Administration → AI</Link>{' '}

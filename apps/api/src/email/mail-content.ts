@@ -75,6 +75,8 @@ export const REPORT_TITLE: Record<string, string> = {
   'patch-compliance': 'Patch compliance', 'agent-coverage': 'Agent coverage', 'alert-frequency': 'Alert frequency', 'offline-time': 'Offline time',
   'endpoint-health': 'Device health',
   'security-summary': 'Security & Compliance',
+  // 0.135 (sec.reports-scheduled-exports): the Center's two exports.
+  'security-findings': 'Security findings', 'security-devices': 'Security device scores',
 };
 
 export interface ReportForMail {
@@ -86,8 +88,8 @@ export interface ReportForMail {
   generatedAt: Date;
   rows: number | null;
   attached: boolean;
-  /** What is attached (0.131): a CSV of rows, or the security report's PDF (rows = devices). */
-  format?: 'csv' | 'pdf';
+  /** What is attached (0.131): a CSV of rows, or the security report's PDF (rows = devices); 0.135: or JSON rows. */
+  format?: 'csv' | 'pdf' | 'json';
 }
 
 export function reportMail(r: ReportForMail, link: string): Mail {
@@ -104,7 +106,7 @@ export function reportMail(r: ReportForMail, link: string): Mail {
     `Schedule:  ${r.schedule}`,
     '',
     r.attached
-      ? (r.format === 'pdf' ? `The report is attached as PDF (${r.rows ?? 0} devices).` : `The report is attached as CSV (${r.rows ?? 0} rows).`)
+      ? (r.format === 'pdf' ? `The report is attached as PDF (${r.rows ?? 0} devices).` : `The report is attached as ${r.format === 'json' ? 'JSON' : 'CSV'} (${r.rows ?? 0} rows).`)
       : 'Open it in rem0te to see it (no file is attached to this schedule).',
     `Open it in rem0te: ${link}`,
     '',

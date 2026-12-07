@@ -498,6 +498,7 @@ enum ActivityAction {
   SECURITY_POLICY_UNASSIGNED
   // 0.131 report branding (§123): a Platform Admin changed the name or logo printed on PDF reports.
   REPORT_BRANDING_CHANGED
+  CUSTOMER_REPORT_BRANDING_CHANGED
   // 0.132 (sec.webhooks, §124): a security webhook created, changed (or disabled), deleted, or sent a test.
   SECURITY_WEBHOOK_CREATED
   SECURITY_WEBHOOK_CHANGED
@@ -852,6 +853,8 @@ model Customer {
   savedViews           SavedView[]
   emailRecipients      EmailRecipient[]
   reportSchedules      ReportSchedule[]
+  /// 0.135: the customer's own name and logo on its own security report (sec.reports-customer-branding).
+  reportBranding       CustomerReportBranding?
   psaConnectors        PsaConnector[]
   msaCutoverRuns       MsaCutoverRun[]
 
@@ -4164,6 +4167,10 @@ model ReportSchedule {
   time           String
   timeZone       String
   attachCsv      Boolean          @default(false)
+  /// 0.135 (sec.reports-scheduled-exports): the attached file's format.
+  /// csv for the four 0.32 reports, pdf for security-summary, csv or json for
+  /// security-findings and security-devices (0124's ReportSchedule_format CHECK).
+  format         String
   recipientIds   String[]
   ownerId        String
   enabled        Boolean          @default(true)
@@ -4202,6 +4209,23 @@ model ReportDelivery {
 /// (0120). The logo is a PNG or JPEG by its magic bytes, decoded in full on
 /// upload, stored here and never fetched from a URL. Written only by
 /// ReportBrandingService.
+/// 0.135 (sec.reports-customer-branding, §127): one customer's own name and
+/// logo, printed on that customer's security report instead of the MSP's.
+/// The same rules as ReportBranding (0124 mirrors 0120's CHECKs); a logo is
+/// stored here, never a URL. Deleted only with its customer.
+model CustomerReportBranding {
+  customerId  String   @id
+  customer    Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  name        String?
+  logo        Bytes?
+  logoType    String?
+  logoSha256  String?
+  logoWidth   Int?
+  logoHeight  Int?
+  updatedAt   DateTime @default(now())
+  updatedById String?
+}
+
 model ReportBranding {
   id          String   @id @default("global")
   name        String?

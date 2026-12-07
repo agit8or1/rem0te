@@ -18,6 +18,14 @@ import { A4, PdfDocument, fitText, textWidth, wrapText, type PdfImageInput, type
  *
  * Branding is the MSP's name and logo, printed in the header and nowhere
  * else. The logo arrives decoded (reports/pdf/logo.ts), never as a URL.
+ *
+ * 0.135 (sec.reports-customer-branding): on a report about one customer the
+ * branding may be that customer's own (`source: 'customer'`, chosen by
+ * reports/branding/precedence.ts). Its name and logo take the header, the
+ * name labelled "Prepared for", and the MSP's name, when it has one
+ * (`preparedBy`), goes in the footer as "Prepared by <MSP>"; the MSP's logo
+ * does not appear. An MSP-branded input is drawn exactly as in 0.131, byte
+ * for byte.
  */
 
 export const REPORT_TITLE = 'Security & Compliance report';
@@ -46,7 +54,14 @@ export interface SecurityReportInput {
   level: 'organisation' | 'customer' | 'site';
   customer: string | null;
   site: string | null;
-  branding: { name: string | null; logo: { image: PdfImageInput; width: number; height: number } | null };
+  branding: {
+    /** Whose branding this is (0.135): the MSP's (the default, as 0.131) or the report's customer's own. */
+    source?: 'msp' | 'customer';
+    name: string | null;
+    logo: { image: PdfImageInput; width: number; height: number } | null;
+    /** On a customer-branded report, the MSP's name for the footer ("Prepared by …"). */
+    preparedBy?: string | null;
+  };
   posture: ReportRollup;
   health: ReportRollup;
   children: ReportChild[];
@@ -161,7 +176,8 @@ export function renderSecurityReport(r: SecurityReportInput): Buffer {
   const doc = new PdfDocument({ title: `${REPORT_TITLE} — ${scope}`, createdAt: r.generatedAt, producer: 'Rem0te' });
   const L = new Layout(doc, `${REPORT_TITLE} · ${scope} · ${iso(r.generatedAt)}`);
 
-  // ── Header: the MSP's logo and name, then the title ───────────────────────
+  // ── Header: the MSP's (or the customer's own) logo and name, then the title
+  const customer = r.branding.source === 'customer';
   let headerH = 0;
   if (r.branding.logo) {
     const { width, height, image } = r.branding.logo;
@@ -174,7 +190,8 @@ export function renderSecurityReport(r: SecurityReportInput): Buffer {
     const name = fitText(r.branding.name, r.branding.logo ? W - 170 : W, 11, true);
     const x = r.branding.logo ? M + W - textWidth(name, 11, true) : M;
     L.page.text(x, L.y + 14, name, { size: 11, bold: true, color: INK });
-    L.page.text(r.branding.logo ? M + W - textWidth('Prepared by', 8) : M, L.y + 26, 'Prepared by', { size: 8, color: MUTED });
+    const label = customer ? 'Prepared for' : 'Prepared by';
+    L.page.text(r.branding.logo ? M + W - textWidth(label, 8) : M, L.y + 26, label, { size: 8, color: MUTED });
     headerH = Math.max(headerH, 30);
   }
   if (headerH) { L.y += headerH + 12; L.page.line(M, L.y, M + W, L.y, RULE); L.y += 14; }
@@ -250,7 +267,8 @@ export function renderSecurityReport(r: SecurityReportInput): Buffer {
   const total = doc.pages.length;
   doc.pages.forEach((p, i) => {
     p.line(M, FOOT - 10, M + W, FOOT - 10, RULE, 0.4);
-    p.text(M, FOOT, fitText(`${r.branding.name ? `${r.branding.name} · ` : ''}Rem0te · ${scope}`, W - 80, 7.5), { size: 7.5, color: MUTED });
+    const who = customer ? (r.branding.preparedBy ? `Prepared by ${r.branding.preparedBy} · ` : '') : (r.branding.name ? `${r.branding.name} · ` : '');
+    p.text(M, FOOT, fitText(`${who}Rem0te · ${scope}`, W - 80, 7.5), { size: 7.5, color: MUTED });
     p.text(M, FOOT, `Page ${i + 1} of ${total}`, { size: 7.5, color: MUTED, align: 'right', width: W });
   });
   return doc.toBuffer();

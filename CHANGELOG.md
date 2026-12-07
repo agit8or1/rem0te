@@ -5,6 +5,180 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.135.0] — 2026-12-07 · *Imprint*
+
+Two follow-ups to 0.131's PDF reports, both found while building it (§127):
+
+- **Scheduled exports.** A report schedule could attach the Security &
+  Compliance report as a PDF and nothing else. The findings and device-score
+  exports (0.123) were download-only, so anyone who wanted a weekly CSV of
+  failing findings in their inbox had to download it by hand. *Reports →
+  Schedules* now offers **Security findings** and **Security device scores**,
+  each as CSV or JSON. A findings schedule can carry the status, severity
+  and category filters (and, through the API, a control).
+- **Branding per customer.** Report branding was one MSP name and logo for
+  every report. A customer's page now has a **Report branding for this
+  customer** card. Its name and logo replace the MSP's at the top of that
+  customer's reports.
+
+### Scheduled exports
+
+- **The Center's own export, not a copy.** The sweep calls
+  `SecurityComplianceService.export` itself, as the schedule's owner. So a
+  scheduled file is exactly a downloaded one: the Center's `scope()`, every
+  row, every CSV cell through `csvCell` (a device named
+  `=HYPERLINK(...)` arrives as `'=HYPERLINK(...)`), the byte-order mark, and
+  the JSON document with its *aligned with* statement.
+- **Refused, never cut.** Above `EXPORT_MAX_ROWS` (10,000) the export is
+  refused before it audits, as a download is. The period is then recorded as
+  `failed` with `EXPORT_TOO_LARGE`, and the recipients get a short note with
+  no file saying it had more than 10,000 rows. `REPORT_SCHEDULE_FAILED` is
+  audited and no export is recorded. The schedule stays on, so narrow it with
+  a filter or a site.
+- **Audited before it is sent.** Every scheduled export is `REPORT_EXPORTED`,
+  written with `logOrFail`, before the mail leaves. Its meta is the report,
+  format, row count, filters (ids and closed-list values), the schedule id
+  and the recipient count. It never holds a name or any evidence. A schedule
+  adds only `via`, `scheduleId` and `recipients`, through one spread in
+  `export`.
+- **One list, in order.** `SCHEDULABLE_REPORTS` is now seven reports, with the
+  two exports last. Migration 0124 re-makes `ReportSchedule_report` as that
+  same list. A new `ReportSchedule.format` column holds each schedule's format:
+  existing schedules become `csv`, and `security-summary` becomes `pdf`. Each
+  format is CHECKed against its report, using the pairs in
+  `reports/schedule-formats.ts`. A format the report does not offer (findings
+  as PDF, a 0.32 report as JSON) is `400 FORMAT_NOT_AVAILABLE`. It is never
+  silently swapped for another.
+- **Filters** go through the Center's own `parseFindingsQuery`. An unknown
+  value is `BAD_FILTER`, and an unknown key or filters on any other report are
+  refused. They are stored in `params`, and 0124 CHECKs that a findings
+  schedule's params name only the four keys.
+- **§42 unchanged.** Schedules still need:
+  - fresh authentication (`reports.schedule`);
+  - confirmed recipients of the business;
+  - the period claimed first;
+  - the `notifications` pause respected;
+  - the owner rebuilt and checked by `ownerRefusal`.
+
+  The two exports need `security:view`, so a Business User without it is
+  refused.
+
+### Customer branding
+
+- **Who.** A Platform Admin, or a Business Owner of that customer. Never a
+  technician, whatever capabilities its assignment carries, and never a
+  Business User. `CustomerReportBrandingGuard` sits on the controller class,
+  so multer reads no byte for a refused caller: a technician's 300 KB upload
+  is a 403, not a 413. The service checks again. The card is not drawn for
+  anyone the read refuses.
+- **The logo** follows 0.131's rule: a PNG or JPEG judged by its bytes,
+  decoded in full, at most 256 KB and 2,000 pixels a side. SVG, GIF and WebP
+  are refused whatever they are called. No route serves the logo; it appears
+  only inside a report. The card's preview is built in the browser from the
+  chosen file (an object URL), before anything is uploaded.
+- **Audited before the write.** Every change is
+  `CUSTOMER_REPORT_BRANDING_CHANGED` with `logOrFail`, resource
+  `customer_report_branding` on that customer. A logo is recorded by type,
+  size, dimensions and SHA-256, never its bytes. As for the MSP's branding,
+  there is no "Confirm it is you" key.
+- **Precedence: the customer's own, else the MSP's, else none.** The
+  customer's branding is taken whole and never mixed with the MSP's: a
+  customer name with no logo prints no logo, not the MSP's. A report about
+  one customer or one of its sites uses that customer's branding, downloaded
+  or scheduled. The all-customers report is the MSP's.
+- **The MSP's name still appears.** On a customer-branded report the header
+  label reads *Prepared for*, and every footer reads *Prepared by \<MSP\> ·
+  Rem0te · …*. The MSP's logo is not drawn. Without an MSP name the footer is
+  0.131's. An MSP-branded report is byte-identical to 0.131's, and the same
+  input still gives the same bytes.
+- **The row** is `CustomerReportBranding` (0124), keyed by customer and
+  deleted with it (`ON DELETE CASCADE`). It is never `TenantBranding.logoUrl`,
+  which is a URL. 0124 repeats 0120's name and logo CHECKs word for word. Its
+  trigger refuses moving a row to another customer and refuses deleting one
+  while its customer exists.
+
+### Invariants
+
+- **§127** is new. It checks:
+  - the pure modules;
+  - the formats against 0124, report by report;
+  - the export call's place and order in `deliver`;
+  - the refusal before the audit;
+  - who may set branding (guard order);
+  - the class guard, memory storage and no serving route;
+  - the audit before every write, and the one writer;
+  - no outbound call or `logoUrl`;
+  - precedence and the footer;
+  - 0124 against 0120;
+  - the card's object-URL preview;
+  - CI, `run-e2e.sh` and `e2e-ui.mjs`;
+  - the CLAUDE.md paragraph.
+
+  Deliberate breaks: 31 mutations of the shipped code, each restored
+  afterwards. 29 were caught at first. One missed only because it was aimed
+  at the view, not the audit; re-aimed, it was caught. One was a real gap:
+  the logo's bytes added to the audit meta. §127 now requires that meta to
+  be exactly the listed keys, and it is caught.
+- **Two existing checks follow the change; neither is loosened:**
+  - §116's exact list of export meta keys adds `via`, `scheduleId` and
+    `recipients`, and now also requires that they arrive only through the one
+    `via` spread.
+  - §123's comparison of `SCHEDULABLE_REPORTS` with the report CHECK now reads
+    the newest migration that re-makes it (0120, then 0124) rather than 0120
+    alone. `unit-security-reports.mjs` does the same.
+
+### Tests
+
+- `unit-report-exports.mjs` (CI, 59 checks):
+  - formats against 0124 and the schedulable list;
+  - neutralisation;
+  - the export refusing before it audits;
+  - the mail text;
+  - precedence;
+  - the PDF read back with `pdf-read.mjs` (customer header and footer, the
+    MSP's bytes unchanged, deterministic);
+  - `mayBrandCustomer`;
+  - 0124 against 0120;
+  - purity.
+- `e2e-report-exports.mjs` (port 4291, SMTP sink 4292, 4293 reserved, in
+  `run-e2e.sh`, 92 checks). It covers everything above against a scratch
+  API, including 10,001 devices refused and recorded, five PDFs read back,
+  and 0124's CHECKs, trigger and cascade.
+- `e2e-ui.mjs` (`customerBrandingUi`): the card, the preview from a blob: URL,
+  Clear, the schedule form's format choice and filters, axe on both with the
+  baseline at zero, nothing saved.
+- `e2e-security-reports.mjs` (55), `e2e-security-center.mjs` (70),
+  `e2e-email.mjs` (92) and `e2e-reports.mjs` (125) pass unchanged.
+
+### Deploy
+
+- **A schema change**: run `prisma migrate deploy` (0124), rsync
+  `apps/api/prisma/` and run `prisma generate` at the target, as CLAUDE.md
+  describes. Without it the API throws on `ReportSchedule.format` and
+  `customerReportBranding`, and every schedule delivery fails.
+- No production dependency changed, so there is no manifest regeneration and
+  no `npm install` at the target. There is no agent or signer change, and no
+  new environment switch.
+
+### Not built
+
+- A *Schedule this export* link from the Center's findings and device lists
+  (`sec.reports-export-schedule-link`).
+- The control filter in the schedule form; the API takes it
+  (`sec.reports-schedule-control-filter`).
+- A Unicode font in the PDF (`sec.reports-unicode`, still planned).
+- **No scheduled export or customer-branded report has been sent to a real
+  customer.** Only the tests' loopback sink has received one.
+
+### CI
+
+- The e2e job's time limit is 100 minutes, up from 80. On main it had
+  reached 71–76 minutes, and this release's first run was cancelled at 80
+  minutes inside the browser suite with no test failed. The limit was raised
+  with the owner's agreement; no test, threshold or baseline changed.
+
+Roadmap: `sec.reports-scheduled-exports` (moved: not started → complete, automated tests), `sec.reports-customer-branding` (moved: not started → complete, automated tests), `sec.reports` (note), `sec.reports-export-schedule-link` (new, planned), `sec.reports-schedule-control-filter` (new, planned)
+
 ## [0.134.0] — 2026-12-06 · *Relay*
 
 Three follow-ups to 0.132's security webhooks (§126). All three were

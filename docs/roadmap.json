@@ -1,7 +1,7 @@
 {
   "$comment": "The one authoritative roadmap (0.103; schema 2 from 0.107). Each item, or each platform of one, grades implementation, testing and readiness separately; docs/development-status.md is the methodology. Edit this file, then run node scripts/dev-status.mjs.",
   "schema": 2,
-  "asOf": "2026-12-06",
+  "asOf": "2026-12-07",
   "areas": [
     {
       "id": "device-management",
@@ -2122,7 +2122,7 @@
       "implementation": "complete",
       "testing": "automated",
       "readiness": "none",
-      "note": "Phases S2 to S5 (design §3.14). 0.123 built the JSON and CSV exports of the findings list and the device score list (GET /security/compliance/findings/export and /devices/export): every row up to EXPORT_MAX_ROWS (refused above, never cut), formula cells neutralised, audited as REPORT_EXPORTED with logOrFail before they leave (ids, closed-list filters and counts only), wording \"aligned with\", never \"compliant with\". 0.131 built the rest: the PDF report (GET /security/compliance/report/pdf, security:view, through the Center's scope(), at most PDF_MAX_DEVICES 2,000 devices, refused above), drawn by a pure PDF writer with no new dependency (reports/pdf/pdf.ts, Helvetica in WinAnsi) from a pure layout (security-center/security-report.ts): unknown and stale counted apart and never as pass, a level without a number in words, excepted failures under fail, \"aligned with\". Every PDF is REPORT_EXPORTED with logOrFail before it leaves. MSP branding (one name and one PNG or JPEG logo, judged by its magic bytes and decoded in full on upload, at most 256 KB and 2,000 pixels a side, stored by Rem0te, never fetched or served; Platform Admin; REPORT_BRANDING_CHANGED with logOrFail before the write; migration 0120). Scheduled delivery as report 'security-summary' through report-schedules (§42 unchanged: fresh authentication, confirmed recipients, the period claimed first, the notifications pause, the owner rebuilt and checked before the export; security:view). Not built: branding per customer (sec.reports-customer-branding), a Unicode font (sec.reports-unicode; characters Helvetica cannot show print as ?), scheduled JSON/CSV security exports (sec.reports-scheduled-exports). Tested by unit-security-reports.mjs (CI) and e2e-security-center.mjs and e2e-security-reports.mjs (run-e2e.sh, a loopback SMTP sink), and e2e-ui.mjs opens the button and the branding card. No PDF report has been sent to a real customer, so readiness none. 0.130 (in.security-api) added read access for PSA tools through the public API's security routes, which page rather than export: they create no export and write no REPORT_EXPORTED row.",
+      "note": "Phases S2 to S5 (design §3.14). 0.123 built the JSON and CSV exports of the findings list and the device score list (GET /security/compliance/findings/export and /devices/export): every row up to EXPORT_MAX_ROWS (refused above, never cut), formula cells neutralised, audited as REPORT_EXPORTED with logOrFail before they leave (ids, closed-list filters and counts only), wording \"aligned with\", never \"compliant with\". 0.131 built the rest: the PDF report (GET /security/compliance/report/pdf, security:view, through the Center's scope(), at most PDF_MAX_DEVICES 2,000 devices, refused above), drawn by a pure PDF writer with no new dependency (reports/pdf/pdf.ts, Helvetica in WinAnsi) from a pure layout (security-center/security-report.ts): unknown and stale counted apart and never as pass, a level without a number in words, excepted failures under fail, \"aligned with\". Every PDF is REPORT_EXPORTED with logOrFail before it leaves. MSP branding (one name and one PNG or JPEG logo, judged by its magic bytes and decoded in full on upload, at most 256 KB and 2,000 pixels a side, stored by Rem0te, never fetched or served; Platform Admin; REPORT_BRANDING_CHANGED with logOrFail before the write; migration 0120). Scheduled delivery as report 'security-summary' through report-schedules (§42 unchanged: fresh authentication, confirmed recipients, the period claimed first, the notifications pause, the owner rebuilt and checked before the export; security:view). Not built: branding per customer (sec.reports-customer-branding), a Unicode font (sec.reports-unicode; characters Helvetica cannot show print as ?), scheduled JSON/CSV security exports (sec.reports-scheduled-exports). Tested by unit-security-reports.mjs (CI) and e2e-security-center.mjs and e2e-security-reports.mjs (run-e2e.sh, a loopback SMTP sink), and e2e-ui.mjs opens the button and the branding card. No PDF report has been sent to a real customer, so readiness none. 0.130 (in.security-api) added read access for PSA tools through the public API's security routes, which page rather than export: they create no export and write no REPORT_EXPORTED row. 0.135 (Imprint) built two of the follow-ups: scheduled JSON/CSV exports (sec.reports-scheduled-exports) and branding per customer (sec.reports-customer-branding); a Unicode font (sec.reports-unicode) is still planned.",
       "tests": [
         "apps/api/scripts/e2e-security-center.mjs",
         "apps/api/scripts/unit-security-reports.mjs",
@@ -2134,10 +2134,15 @@
       "area": "security",
       "title": "Security reports: branding per customer",
       "docs": "docs/security-reports.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.131: report branding is one MSP name and logo for every report (ReportBranding, a Platform Admin's). A customer's own name and logo on its own report needs a per-customer row, who may set it (the Business Owner or only the MSP), and the same magic-byte logo rule; the existing TenantBranding.logoUrl is a URL and is deliberately not used, because a report never fetches a logo."
+      "note": "Found in 0.131: report branding is one MSP name and logo for every report (ReportBranding, a Platform Admin's). A customer's own name and logo on its own report needs a per-customer row, who may set it (the Business Owner or only the MSP), and the same magic-byte logo rule; the existing TenantBranding.logoUrl is a URL and is deliberately not used, because a report never fetches a logo. Built in 0.135 (Imprint, §127): CustomerReportBranding (0124), one row per customer (ON DELETE CASCADE; a trigger refuses moving a row or deleting it while the customer exists), with 0120's logo and name CHECKs word for word. Decision: a Platform Admin or that customer's own Business Owner may set it, never a technician (whatever its capabilities) or a Business User; CustomerReportBrandingGuard is on the class so multer reads no byte for a refused caller, and the service checks again. The logo is 0.131's rule (decodeLogo: PNG or JPEG by its bytes, decoded in full, 256 KB, 2,000 pixels a side); no route serves it; every change is CUSTOMER_REPORT_BRANDING_CHANGED with logOrFail before the write (a logo by type, size and SHA-256); no §62 key, as for the MSP's. Precedence (reports/branding/precedence.ts, pure): the customer's own name and logo, taken whole, else the MSP's, else none; a report about a customer or its site uses the customer's, the all-customers report the MSP's. Decision: the MSP's name stays in every footer as 'Prepared by <MSP>' and its logo is not drawn; the header says 'Prepared for'. An MSP-branded PDF is byte-identical to 0.131's. A card on the customer's page (Overview) sets the name, uploads, previews the chosen file from its own bytes in the browser only (an object URL) and removes. Tested by unit-report-exports.mjs (CI: precedence, the PDF read back with pdf-read.mjs, determinism, who may set it, 0124 against 0120) and e2e-report-exports.mjs (run-e2e.sh: technician, Business User and another owner refused, a technician's oversized upload 403 not 413, SVG/GIF/HTML and >256 KB refused, no serving route, the audit, downloaded, site-level and scheduled PDFs A-branded, B and all-customers the MSP's, removal falling back, 0124's CHECKs, trigger and cascade); e2e-ui.mjs opens the card and the preview with axe. Never used for a real customer, so readiness none.",
+      "release": "0.135",
+      "tests": [
+        "apps/api/scripts/unit-report-exports.mjs",
+        "apps/api/scripts/e2e-report-exports.mjs"
+      ]
     },
     {
       "id": "sec.reports-unicode",
@@ -2154,10 +2159,35 @@
       "area": "security",
       "title": "Security reports: scheduled JSON and CSV exports",
       "docs": "docs/security-reports.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Found in 0.131: a schedule can attach the security report as a PDF only. The findings and device-score JSON/CSV exports (0.123) are download-only; scheduling them would reuse report-schedules with a format choice and the same EXPORT_MAX_ROWS refusal. Built in 0.135 (Imprint, §127): report schedules offer the Center's findings ('security-findings') and device-score ('security-devices') exports as CSV or JSON. ReportSchedule.format (0124) is CHECKed against the report (CSV for the 0.32 reports, PDF for security-summary, CSV or JSON for the exports), the same pairs as reports/schedule-formats.ts; a format the report does not offer is 400 FORMAT_NOT_AVAILABLE, never swapped. A findings schedule may carry the status, severity, category and controlId filters, cleaned by the Center's own parseFindingsQuery and CHECKed in params. The sweep calls SecurityComplianceService.export itself, as the owner, after the notifications pause, ownerRefusal and the confirmed recipients (§42 unchanged): the same EXPORT_MAX_ROWS refusal (never cut), the same csvCell neutralisation, and REPORT_EXPORTED with logOrFail before it is sent, its meta adding only via, scheduleId and recipients. An export over the cap is recorded as failed (EXPORT_TOO_LARGE), the recipients told with no file, REPORT_SCHEDULE_FAILED audited, nothing exported. Tested by unit-report-exports.mjs (CI: formats against 0124, neutralisation, the refusal before the audit, the mail text) and e2e-report-exports.mjs (run-e2e.sh: format and filter refusals, fresh authentication, a Business User refused, CSV and JSON delivered to a loopback sink with only the business's rows and a formula name neutralised, the audit meta, 10,001 devices refused and recorded, the pause, a demoted owner); e2e-ui.mjs opens the form's format choice with axe. Not built: a 'Schedule this export' link from the Center's findings page (sec.reports-export-schedule-link) and the controlId filter in the form (sec.reports-schedule-control-filter; the API takes it). Never sent to a real customer, so readiness none.",
+      "release": "0.135",
+      "tests": [
+        "apps/api/scripts/unit-report-exports.mjs",
+        "apps/api/scripts/e2e-report-exports.mjs"
+      ]
+    },
+    {
+      "id": "sec.reports-export-schedule-link",
+      "area": "security",
+      "title": "Security reports: schedule an export from the Center's findings page",
+      "docs": "docs/security-reports.md",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found in 0.131: a schedule can attach the security report as a PDF only. The findings and device-score JSON/CSV exports (0.123) are download-only; scheduling them would reuse report-schedules with a format choice and the same EXPORT_MAX_ROWS refusal."
+      "note": "Found in 0.135: the Center's PDF has a 'Schedule this report' link (0.131), but the findings and device lists' CSV/JSON export buttons do not; a schedule for them is made from Reports → Schedules, choosing the report, format and filters again. A link carrying the current filters would save that."
+    },
+    {
+      "id": "sec.reports-schedule-control-filter",
+      "area": "security",
+      "title": "Security reports: the control filter on a scheduled findings export",
+      "docs": "docs/security-reports.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.135: the API accepts and the database CHECKs a findings schedule's controlId filter, but the schedule form offers only status, severity and category. Needs a control picker fed by the catalog."
     },
     {
       "id": "sec.enforcement",
