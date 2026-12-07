@@ -4,7 +4,7 @@
  * signed and when it is tried again. No clock, no environment, no database,
  * no network: every time is passed in.
  *
- * **A closed list of six events**, each the end of something a PSA would
+ * **A closed list of seven events**, each the end of something a PSA would
  * open or close a ticket on, and each a stored history row or a time the
  * stored rows fix (so the sweep reads them and no writer changes):
  *
@@ -27,6 +27,13 @@
  *                           (SecurityScoreBandChange, written at the score
  *                           sweep's daily upsert); "not enough evidence" is a
  *                           band of its own and its direction is `unknown`.
+ *   kev.exposure_changed    (0.136) a computer's exposure to a CISA
+ *                           known-exploited (KEV) CVE began or ended
+ *                           (SecurityKevExposureChange, written by the score
+ *                           sweep only while the KEV feed is on and fresh and
+ *                           the computer's scan is decided; an unknown or
+ *                           stale scan, or an off or stale feed, is never an
+ *                           event either way: security-center/kev-exposure.ts).
  *
  * `webhook.test` is sent only by Send test, and cannot be subscribed to.
  *
@@ -51,13 +58,14 @@ import { DRIFT_STATES } from '../security-center/policies';
 import { DAY_MS, REMINDER_DAYS } from '../security-center/exception-reminders';
 import { BANDS } from '../security-center/scores';
 import { BAND_DIRECTIONS, UNSCORED_BAND, SCORE_KINDS, bandDirection } from '../security-center/band-changes';
+import { CVE_RE, KEV_CAUSES } from '../security-center/kev-exposure';
 
 /** The events a webhook may subscribe to, in this order (0121's CHECK names the same list). */
-export const WEBHOOK_EVENTS = ['finding.status_changed', 'exception.granted', 'exception.ended', 'policy.drift', 'exception.expiring', 'score.band_changed'] as const;
+export const WEBHOOK_EVENTS = ['finding.status_changed', 'exception.granted', 'exception.ended', 'policy.drift', 'exception.expiring', 'score.band_changed', 'kev.exposure_changed'] as const;
 export type WebhookEvent = (typeof WEBHOOK_EVENTS)[number];
 /** Sent only by Send test; never subscribable, never queued. */
 export const TEST_EVENT = 'webhook.test';
-/** Every type a body may name: the six, then the test. */
+/** Every type a body may name: the seven, then the test. */
 export const BODY_TYPES = [...WEBHOOK_EVENTS, TEST_EVENT] as const;
 
 export const EVENT_LABEL: Readonly<Record<WebhookEvent, string>> = {
@@ -67,6 +75,7 @@ export const EVENT_LABEL: Readonly<Record<WebhookEvent, string>> = {
   'policy.drift': 'A device becomes, or stops being, non-compliant under a security policy',
   'exception.expiring': 'A security exception expires in 14, 3 or 1 days',
   'score.band_changed': 'A device\'s security posture or health score moves to another band (or to or from not enough evidence)',
+  'kev.exposure_changed': 'A device becomes, or stops being, exposed to a CISA known-exploited vulnerability (needs the KEV feed on)',
 };
 
 /** A delivery's states, in this order (0121's CHECK). Only `pending` is ever sent. */
@@ -74,11 +83,11 @@ export const DELIVERY_STATES = ['pending', 'delivered', 'failed', 'expired', 'ca
 export type DeliveryState = (typeof DELIVERY_STATES)[number];
 
 /** The history rows the sweep reads, and the prefix of each one's source key. */
-export const SOURCES = ['finding', 'exception_granted', 'exception_ended', 'drift', 'exception_expiring', 'score_band'] as const;
+export const SOURCES = ['finding', 'exception_granted', 'exception_ended', 'drift', 'exception_expiring', 'score_band', 'kev_exposure'] as const;
 export type Source = (typeof SOURCES)[number];
 export const SOURCE_EVENT: Readonly<Record<Source, WebhookEvent>> = {
   finding: 'finding.status_changed', exception_granted: 'exception.granted', exception_ended: 'exception.ended', drift: 'policy.drift',
-  exception_expiring: 'exception.expiring', score_band: 'score.band_changed',
+  exception_expiring: 'exception.expiring', score_band: 'score.band_changed', kev_exposure: 'kev.exposure_changed',
 };
 
 /** At most this many webhooks per business (not counting deleted ones). */
@@ -119,6 +128,7 @@ export const RESENDABLE_STATES = ['failed', 'expired'] as const;
 
 const ID = /^[A-Za-z0-9_-]{8,64}$/;
 const CONTROL_ID = /^[a-z][a-z0-9_.]{1,63}$/;
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 
 const isId = (x: unknown): x is string => typeof x === 'string' && ID.test(x);
@@ -132,6 +142,7 @@ export interface ExceptionGranted { exceptionId: string; controlId: string; scop
 export interface ExceptionEnded extends ExceptionGranted { cause: string; endedAt: number | Date }
 export interface PolicyDrift { policyId: string; revision: number; endpointId: string; fromState: string | null; toState: string }
 export interface ExceptionExpiring extends ExceptionGranted { days: number }
+export interface KevExposureChange { endpointId: string; cveId: string; exposed: boolean; cause: string; scannedAt: number | Date; kevDateAdded: string | null; kevDueDate: string | null; ransomware: boolean | null; at: number | Date }
 export interface ScoreBandChange { endpointId: string; score: string; fromBand: string | null; toBand: string | null; scoresVersion: number; at: number | Date }
 
 /**
@@ -167,7 +178,8 @@ export function eventData(type: 'exception.ended', s: ExceptionEnded): Record<st
 export function eventData(type: 'policy.drift', s: PolicyDrift): Record<string, unknown> | null;
 export function eventData(type: 'exception.expiring', s: ExceptionExpiring): Record<string, unknown> | null;
 export function eventData(type: 'score.band_changed', s: ScoreBandChange): Record<string, unknown> | null;
-export function eventData(type: WebhookEvent, s: FindingChange | ExceptionGranted | ExceptionEnded | PolicyDrift | ExceptionExpiring | ScoreBandChange): Record<string, unknown> | null {
+export function eventData(type: 'kev.exposure_changed', s: KevExposureChange): Record<string, unknown> | null;
+export function eventData(type: WebhookEvent, s: FindingChange | ExceptionGranted | ExceptionEnded | PolicyDrift | ExceptionExpiring | ScoreBandChange | KevExposureChange): Record<string, unknown> | null {
   if (type === 'finding.status_changed') {
     const f = s as FindingChange;
     const c = controlById(f.controlId);
@@ -193,6 +205,20 @@ export function eventData(type: WebhookEvent, s: FindingChange | ExceptionGrante
     return {
       device_id: b.endpointId, score: b.score, from_band: b.fromBand ?? UNSCORED_BAND, to_band: b.toBand ?? UNSCORED_BAND,
       direction, scores_version: b.scoresVersion, changed_at: changed,
+    };
+  }
+  if (type === 'kev.exposure_changed') {
+    const k = s as KevExposureChange;
+    if (!isId(k.endpointId) || typeof k.cveId !== 'string' || !CVE_RE.test(k.cveId) || typeof k.exposed !== 'boolean' || !oneOf(k.cause, KEV_CAUSES)) return null;
+    // An open is `offered` and carries the catalogue's facts; an end is one of the two other causes and carries none.
+    if (k.exposed !== (k.cause === 'offered')) return null;
+    if (k.exposed ? !(typeof k.kevDateAdded === 'string' && DAY.test(k.kevDateAdded) && typeof k.kevDueDate === 'string' && DAY.test(k.kevDueDate) && typeof k.ransomware === 'boolean')
+      : !(k.kevDateAdded === null && k.kevDueDate === null && k.ransomware === null)) return null;
+    const scanned = iso(k.scannedAt), changed = iso(k.at);
+    if (!isIso(scanned) || !isIso(changed)) return null;
+    return {
+      device_id: k.endpointId, cve_id: k.cveId, exposed: k.exposed, cause: k.cause,
+      kev_date_added: k.kevDateAdded, kev_due_date: k.kevDueDate, known_ransomware: k.ransomware, scanned_at: scanned, changed_at: changed,
     };
   }
   if (type === 'exception.granted' || type === 'exception.ended' || type === 'exception.expiring') {
@@ -258,7 +284,7 @@ export function nextAttemptAt(attempts: number, failedAt: number, scale = 1): nu
 /** A delivery that must not be sent any more: older than EXPIRY_MS. */
 export const expired = (createdAt: number, now: number) => now - createdAt > EXPIRY_MS;
 
-/** The subscription a person asked for: a non-empty set of the six, in the list's order. Null when anything else is named. */
+/** The subscription a person asked for: a non-empty set of the seven, in the list's order. Null when anything else is named. */
 export function parseEvents(raw: unknown): WebhookEvent[] | null {
   if (!Array.isArray(raw) || raw.length < 1 || raw.length > WEBHOOK_EVENTS.length) return null;
   if (!raw.every((x) => oneOf(x, WEBHOOK_EVENTS))) return null;

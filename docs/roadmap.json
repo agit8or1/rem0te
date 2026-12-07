@@ -2004,10 +2004,10 @@
       "area": "integrations",
       "title": "Security webhooks: score band and vulnerability events",
       "docs": "docs/security-webhooks.md",
-      "implementation": "partial",
+      "implementation": "complete",
       "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.132; the score half built in 0.134 (Relay, §126), the KEV half split into sec.webhooks-kev-events. Band changes: SecurityScoresService.snapshot reads the device's newest earlier daily row, upserts today's and inserts one SecurityScoreBandChange per moved score (posture or health), in one transaction under a per-computer advisory lock; a device's first row records nothing. security-center/band-changes.ts (pure) decides. Not enough evidence (a null band) is a band of its own, sent as not_enough_evidence, and any change touching it has direction unknown: never a pass, never a certain drop. 0123 CHECKs the bands against scores.ts BANDS, refuses the same band twice and every UPDATE, keeps a row in its computer's business and drops a moved computer's rows. The webhook sweep reads the history (findMany) and sends score.band_changed: device id, score, from and to band, direction, scores version, time; never the number, coverage or name. Why partial: KEV exposure events are not built. Exposure is computed on read from the last Windows Update scan and the KEV feed (off by default); an honest 'newly exposed' event needs its own recorded exposure history per computer and CVE, in which a stale scan is unconfirmed rather than ended and a feed switched off ends nothing, and its own sweep and bounds. That is a feature of its own, kept out of 0.134 so neither half is overstated. Tested by unit-security-webhook-events.mjs (CI: every band and direction, the payload, 0123) and e2e-security-webhook-events.mjs (run-e2e.sh: the real score sweep, a first row recording nothing, a critical failure recorded and sent as worse, stale evidence recorded as not enough evidence with direction unknown, the database refusals). Band changes are not shown in the console (sec.score-band-history-view). Never used on a real fleet, so readiness none.",
+      "note": "Found in 0.132; the score half built in 0.134 (Relay, §126), the KEV half split into sec.webhooks-kev-events. Band changes: SecurityScoresService.snapshot reads the device's newest earlier daily row, upserts today's and inserts one SecurityScoreBandChange per moved score (posture or health), in one transaction under a per-computer advisory lock; a device's first row records nothing. security-center/band-changes.ts (pure) decides. Not enough evidence (a null band) is a band of its own, sent as not_enough_evidence, and any change touching it has direction unknown: never a pass, never a certain drop. 0123 CHECKs the bands against scores.ts BANDS, refuses the same band twice and every UPDATE, keeps a row in its computer's business and drops a moved computer's rows. The webhook sweep reads the history (findMany) and sends score.band_changed: device id, score, from and to band, direction, scores version, time; never the number, coverage or name. Why partial: KEV exposure events are not built. Exposure is computed on read from the last Windows Update scan and the KEV feed (off by default); an honest 'newly exposed' event needs its own recorded exposure history per computer and CVE, in which a stale scan is unconfirmed rather than ended and a feed switched off ends nothing, and its own sweep and bounds. That is a feature of its own, kept out of 0.134 so neither half is overstated. Tested by unit-security-webhook-events.mjs (CI: every band and direction, the payload, 0123) and e2e-security-webhook-events.mjs (run-e2e.sh: the real score sweep, a first row recording nothing, a critical failure recorded and sent as worse, stale evidence recorded as not enough evidence with direction unknown, the database refusals). Band changes are not shown in the console (sec.score-band-history-view). Never used on a real fleet, so readiness none. 0.136: the KEV half is built in its own item, sec.webhooks-kev-events (Beacon, §128), and band changes are shown on the Security tab (sec.score-band-history-view), so this item's partial reason is gone: complete.",
       "release": "0.134",
       "tests": [
         "apps/api/scripts/unit-security-webhook-events.mjs",
@@ -2019,20 +2019,51 @@
       "area": "integrations",
       "title": "Security webhooks: an event when a device becomes exposed to a known-exploited CVE",
       "docs": "docs/security-webhooks.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Split from sec.webhooks-score-events in 0.134. A device newly exposed to a CVE on CISA's KEV list has no history row to copy: exposure is computed on read (security-center/vulnerabilities.ts) from the last Windows Update scan and the KEV feed, which is off by default. An honest event needs a recorded exposure history per computer and CVE with its own sweep and bounds, in which a stale scan is unconfirmed (never 'no longer exposed'), a feed switched off or stale ends nothing, and the first observation is not 'new'; then a closed payload (device id, CVE id, KEV date) and 0123's lists widened. Not built in 0.134 so the score half is not overstated."
+      "note": "Split from sec.webhooks-score-events in 0.134. A device newly exposed to a CVE on CISA's KEV list has no history row to copy: exposure is computed on read (security-center/vulnerabilities.ts) from the last Windows Update scan and the KEV feed, which is off by default. An honest event needs a recorded exposure history per computer and CVE with its own sweep and bounds, in which a stale scan is unconfirmed (never 'no longer exposed'), a feed switched off or stale ends nothing, and the first observation is not 'new'; then a closed payload (device id, CVE id, KEV date) and 0123's lists widened. Not built in 0.134 so the score half is not overstated. Built in 0.136 (Beacon, §128): security-center/kev-exposure.ts (pure, one import) decides; SecurityKevExposureService is the one writer of SecurityKevExposureChange (insert only), called once per computer from the score sweep after the drift record. Nothing is recorded while the KEV feed is off, never fetched or stale (over three days), or while the computer is unknown (no agent version, an agent before 0.118, no scan, a scan over 36 hours old) or not assessed: a hold opens and ends nothing, so unknown is never 'no longer exposed'. A decided scan naming a KEV CVE opens it (offered); a later decided scan no longer naming it ends it (not_offered), and a CVE leaving the catalogue ends it (kev_removed). At most 200 changes a visit, under a per-computer advisory lock, each row naming the newest row of its chain as previousId. 0125 CHECKs the CVE id, the causes, an open with the catalogue's dates and flag and an end with none, a first row that opens, one chain per computer and CVE, and its triggers refuse every UPDATE, a row that does not follow its chain, another business, and drop a moved computer's rows; it re-makes 0121's event and source CHECKs with seven events. The webhook sweep reads the history (findMany) and sends kev.exposure_changed: device id, CVE id, exposed, cause, the KEV dates and ransomware flag on an open, the scan time and the change time; never a title, KB, hostname or a CVE the catalogue does not list. Decided: an end is sent too (exposed false), and the first fresh feed opens every current exposure (documented as a possible burst). No new outbound host; the feeds stay off by default (D2). Tested by unit-security-kev-events.mjs (CI) and e2e-security-kev-events.mjs (run-e2e.sh: the real score sweep with the feed off, unfetched, stale and fresh, a stale scan and an old agent holding, not_offered and kev_removed, business isolation, the signature and the database refusals). Gaps: recorded only on the score sweep's visit, so up to about six hours late (sec.kev-exposure-on-scan); the history is not shown in the console (sec.kev-exposure-history-view). Never used on a real fleet or sent to a real PSA, so readiness none.",
+      "release": "0.136",
+      "tests": [
+        "apps/api/scripts/unit-security-kev-events.mjs",
+        "apps/api/scripts/e2e-security-kev-events.mjs"
+      ]
     },
     {
       "id": "sec.score-band-history-view",
       "area": "security",
       "title": "Show a device's security score band changes on its Security tab",
       "docs": "docs/security-scores.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Found in 0.134: band changes are recorded (SecurityScoreBandChange, sec.webhooks-score-events) and sent to webhooks, but the console does not show them. A read-only list on the device's Security tab (computers:view, the score route's scope), with not enough evidence in words, would let a technician see when a device moved without a PSA. Built in 0.136 (Beacon, §128): GET /endpoints/:id/security-score/band-changes, its own controller (so §115's one score GET is unchanged), computers:view then SecurityScoreBandsService's assertEndpointInScope and endpointVisibilityWhere AND the id, as the score route. The last 90 days, newest first, at most 100 with `more` when cut; writes nothing, no write twin. The Security tab's Score band changes card names each band and direction in words (Not enough evidence, Direction unknown) from the pure lib/score-bands.ts, with a StatusBadge per direction. Tested by unit-security-kev-events.mjs (CI: the route's order and bounds), e2e-security-kev-events.mjs (run-e2e.sh: newest first, 90-day window, 100 and more, another business, an unassigned technician, no computers:view, no write twin) and e2e-ui.mjs (the card with axe). Never used on a real fleet, so readiness none.",
+      "release": "0.136",
+      "tests": [
+        "apps/api/scripts/unit-security-kev-events.mjs",
+        "apps/api/scripts/e2e-security-kev-events.mjs",
+        "apps/web/scripts/e2e-ui.mjs"
+      ]
+    },
+    {
+      "id": "sec.kev-exposure-on-scan",
+      "area": "security",
+      "title": "Record KEV exposure changes when a scan arrives, not only on the score sweep's visit",
+      "docs": "docs/vulnerabilities.md",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found in 0.134: band changes are recorded (SecurityScoreBandChange, sec.webhooks-score-events) and sent to webhooks, but the console does not show them. A read-only list on the device's Security tab (computers:view, the score route's scope), with not enough evidence in words, would let a technician see when a device moved without a PSA."
+      "note": "Found in 0.136: SecurityKevExposureService.record runs only from the score sweep, which visits a computer when its daily row is over six hours old, so a kev.exposure_changed event can arrive about six hours after the scan or the KEV refresh that caused it. Calling it also after an inventory scan is stored, and after a KEV fetch for the computers it touches, would cut that, with the same holds, lock and bound."
+    },
+    {
+      "id": "sec.kev-exposure-history-view",
+      "area": "security",
+      "title": "Show a device's KEV exposure history in the console",
+      "docs": "docs/vulnerabilities.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.136: SecurityKevExposureChange records when each KEV exposure began and ended, and webhooks send it, but the console shows only today's exposure (computed on read). A read-only list on the device's Vulnerabilities view (security:view, the Center's scope) and the history's retention (with sec.score-history-retention) are not built."
     },
     {
       "id": "sec.webhooks-delivery-retention",

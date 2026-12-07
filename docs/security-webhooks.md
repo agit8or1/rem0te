@@ -44,13 +44,11 @@ secret and the label are never recorded there.
 | `policy.drift` | A device becomes, or stops being, *not compliant* or *in conflict* under a [security policy](security-policies.md). A policy first covering a compliant device is not sent. | `policy_id`, `revision`, `device_id`, `from_state`, `to_state` |
 | `exception.expiring` (0.134) | An open exception reaches 14, 3 or 1 days before it expires: the same three moments as the [mail reminder](security-exceptions.md). One that was granted for less than a threshold is not sent for it; an ended one is not sent. | the same as `exception.granted`, plus `threshold_days` (14, 3 or 1) |
 | `score.band_changed` (0.134) | A device's posture or health [score](security-scores.md) moves to another band at the daily score snapshot. | `device_id`, `score` (`posture` or `health`), `from_band`, `to_band`, `direction`, `scores_version`, `changed_at` |
+| `kev.exposure_changed` (0.136) | A device becomes exposed to a CVE on CISA's [Known Exploited Vulnerabilities](vulnerabilities.md) list, or stops being exposed to one. Only while the KEV feed is on and fresh, and only from a decided Windows Update scan. | `device_id`, `cve_id`, `exposed`, `cause`, `kev_date_added`, `kev_due_date`, `known_ransomware`, `scanned_at`, `changed_at` |
 | `webhook.test` | You press **Send test**. It cannot be subscribed to. | nothing (`{}`) |
 
-Why only these six: each is a change someone is likely to want a ticket for, and each is already recorded by the
-Security & Compliance Center as history, so a webhook is a copy of that history and never a second judgement. New
-vulnerability exposure (a device newly exposed to a CVE on CISA's KEV list) is not sent yet (roadmap
-`sec.webhooks-kev-events`): an honest record of exposure needs its own history, in which a stale scan is
-*unconfirmed* rather than "no longer exposed", and the KEV feed is off by default.
+Why only these seven: each is a change someone is likely to want a ticket for, and each is already recorded by the
+Security & Compliance Center as history, so a webhook is a copy of that history and never a second judgement.
 
 ### `exception.expiring`
 
@@ -62,11 +60,29 @@ It never carries the reason, who granted it or the evidence fingerprint.
 
 ### `score.band_changed`
 
-The bands are `excellent`, `good`, `fair`, `poor` and `critical`, plus **`not_enough_evidence`** when a score has
+The bands are `excellent`, `good`, `needs_attention`, `poor` and `critical`, plus **`not_enough_evidence`** when a score has
 less than half its evidence (see [scores](security-scores.md)). `direction` is `better` or `worse` between two real
 bands, and **`unknown` whenever either side is `not_enough_evidence`**: losing evidence is never a pass and never a
 certain drop. A device's first snapshot is not a change and sends nothing. The event never carries the score number,
 the coverage or the device name.
+
+### `kev.exposure_changed`
+
+Sent when the server records that a device's KEV exposure began or ended (see
+[vulnerabilities](vulnerabilities.md#kev-exposure-history-0136)). `exposed` is `true` with `cause` `offered`: Windows
+Update offers the device an update that fixes the CVE, and the CVE is on the KEV list. It is `false` with `cause`
+`not_offered` (a fresh scan no longer offers a fix for it, usually because the update was installed) or
+`kev_removed` (CISA took the CVE off the list). `kev_date_added`, `kev_due_date` (`YYYY-MM-DD`) and
+`known_ransomware` are the KEV list's own facts, sent only when exposure begins, and `null` when it ends.
+`scanned_at` is when the device's scan was taken; `changed_at` is when the server noticed.
+
+**Nothing is sent while the KEV feed is off, has never been fetched, or is more than three days old, and nothing is
+sent for a device whose scan is missing, more than 36 hours old or from an agent before 0.118.** Unknown is never "no
+longer exposed": a device that stops reporting keeps its exposure open until a fresh scan says otherwise. The first
+time a fresh feed meets a device's scan, every KEV CVE it is exposed to is sent as beginning, so switching the KEV feed
+on can send a burst. The server notices on the daily score sweep's visit (a device is visited when its daily row is
+more than six hours old), so expect an event up to about six hours after the scan or the feed changes. The event never
+carries the update's title, its KB number, the device's name or any CVE not on the KEV list.
 
 **An event carries ids, listed values and times only.** It never carries a device name, a customer name, a person,
 the evidence a finding was judged from, an exception's reason or a policy's name. Use the
@@ -192,7 +208,8 @@ approved, to the same receiver.
 The sending sweep runs every 15 seconds. `SECURITY_WEBHOOK_SWEEP=off` stops it. That is a test switch: with it set,
 nothing is ever sent. *Admin → Security* reports it when it is set. Migration 0121 adds the tables; 0123 (0.134)
 widens the event list, adds the resend record and the score band history, and allows a final delivery back to
-*waiting* only through a resend. There is no new dependency.
+*waiting* only through a resend; 0125 (0.136) adds `kev.exposure_changed` and the KEV exposure history. There is no
+new dependency and no new outbound host.
 
 ## How far this has been tested
 
@@ -202,7 +219,9 @@ widens the event list, adds the resend record and the score band history, and al
 | Permissions, scoping, the fresh sign-in, the audit, signed delivery, retries, pauses, the queue cap, expiry, a device that moves, deleting | **No** | — | Real API and database, a loopback receiver (`e2e-security-webhooks.mjs`) |
 | Resend, `exception.expiring`, `score.band_changed` (0.134): the pure rules | — | Every rule (`unit-security-webhook-events.mjs`, in CI) | — |
 | Resend (permissions, limits, refusals, pauses, the database rules), the expiring moment with mail off, band changes from the real score sweep | **No** | — | Real API and database, a loopback receiver (`e2e-security-webhook-events.mjs`) |
+| `kev.exposure_changed` (0.136): when exposure begins and ends, the holds, what the event carries, the database rules | — | Every rule (`unit-security-kev-events.mjs`, in CI) | — |
+| `kev.exposure_changed` from the real score sweep, with the feed off, unfetched, stale and fresh, a stale scan, business isolation | **No** | — | Real API and database, a loopback receiver (`e2e-security-kev-events.mjs`) |
 | The page, including Resend and the new events | **No** | — | The browser suite (`e2e-ui.mjs`), with an accessibility check |
 
-**No security webhook has been sent to a real PSA.** `check-security-invariants.mjs` §124 and §126 check the rules on
-this page.
+**No security webhook has been sent to a real PSA.** `check-security-invariants.mjs` §124, §126 and §128 check the
+rules on this page.

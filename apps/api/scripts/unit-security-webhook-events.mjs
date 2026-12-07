@@ -127,8 +127,9 @@ const list = (re, s = sql) => [...(re.exec(s)?.[1] ?? '').matchAll(/'([^']+)'/g)
 
 // ── 0123 ───────────────────────────────────────────────────────────────────
 {
+  // 0.136 (§128) appended kev.exposure_changed in 0125; 0123 named the first six.
   check('0123: the six events for subscriptions and deliveries, in WEBHOOK_EVENTS\' order',
-    j(list(/"events" <@ ARRAY\[([^\]]*)\]/)) === j(W.WEBHOOK_EVENTS) && j(list(/"SecurityWebhookDelivery_type" CHECK \(\s*"type" IN \(([^)]*)\)\s*\)/)) === j(W.WEBHOOK_EVENTS));
+    j(list(/"events" <@ ARRAY\[([^\]]*)\]/)) === j(W.WEBHOOK_EVENTS.slice(0, 6)) && j(list(/"SecurityWebhookDelivery_type" CHECK \(\s*"type" IN \(([^)]*)\)\s*\)/)) === j(W.WEBHOOK_EVENTS.slice(0, 6)));
   check('0123: never the test event', !/'webhook\.test'/.test(sql));
   check('0123: the series is 0–3, with its start only after the first', /"series" BETWEEN 0 AND 3 AND \(\("series" = 0\) = \("seriesStartedAt" IS NULL\)\)/.test(sql) && W.MAX_RESENDS === 3);
   check('0123: a resend record names a final state, the next series, and is insert-only and kept',

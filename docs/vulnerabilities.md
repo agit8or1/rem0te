@@ -87,6 +87,25 @@ rows are kept and how many were dropped at the last fetch.
 filtered as shown. Each export is recorded in the audit log (`REPORT_EXPORTED`) with the report, the format, the
 filters and the number of rows, never a computer name or a CVE.
 
+## KEV exposure history (0.136)
+
+While the KEV feed is on, the server keeps a history of when each device became exposed to a KEV CVE and when that
+ended, and sends each change to any [security webhook](security-webhooks.md) subscribed to `kev.exposure_changed`.
+It is recorded only from what this page already decides:
+
+- **Begins** when a device's decided scan (*Exposed*, above) offers a fix for a CVE that is on the KEV list.
+- **Ends** when a later decided scan no longer offers one (`not_offered`), or the CVE leaves the KEV list
+  (`kev_removed`).
+- **Nothing happens** while the KEV feed is off, has never been fetched or is stale (more than three days old), or
+  while the device is *Unknown* (no scan, a scan more than 36 hours old, an agent before 0.118) or *Not assessed*. An
+  exposure is never ended because the evidence went missing: it stays open until a fresh scan says otherwise.
+
+The first time a fresh KEV feed meets a device's scan, each KEV CVE it is exposed to begins, so switching the feed on
+can record (and send) many at once. The history is checked on the daily score sweep's visit to each device, at most
+every six hours, so a change is recorded up to about six hours after the scan or the feed changes. The history is
+kept, never edited, and leaves with a device that moves to another customer. It holds the device, the CVE, the cause,
+the KEV list's dates and ransomware flag, and when; never an update title, a KB number or a device name.
+
 ## What it does not do (yet)
 
 - **Scores are unchanged.** The [security posture score](security-scores.md) does not count vulnerabilities.

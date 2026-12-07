@@ -1065,6 +1065,7 @@ model Endpoint {
   scoreDaily        EndpointScoreDaily[]
   // 0.134: each move of its posture or health band (sec.webhooks-score-events, §126).
   scoreBandChanges  SecurityScoreBandChange[]
+  kevExposureChanges SecurityKevExposureChange[]
   // 0.128: each policy's compliance changes on this device (sec.policy-drift, §121).
   securityPolicyDrift SecurityPolicyDrift[]
   aliases          EndpointAlias[]
@@ -6317,6 +6318,32 @@ model SecurityScoreBandChange {
 
   @@index([customerId, at])
   @@index([endpointId, at])
+}
+
+/// 0.136 (sec.webhooks-kev-events, §128): one computer's exposure to one CISA
+/// KEV CVE began (`exposed`) or ended. Insert-only, written only by
+/// SecurityKevExposureService from the score sweep while the KEV feed is on
+/// and fresh and the computer's scan decided; each row follows the previous
+/// row for the same computer and CVE (`previousId`, unique). Read by the
+/// security webhook sweep (`kev.exposure_changed`).
+model SecurityKevExposureChange {
+  id           String    @id
+  endpointId   String
+  endpoint     Endpoint  @relation(fields: [endpointId], references: [id], onDelete: Cascade)
+  tenantId     String
+  customerId   String
+  cveId        String
+  exposed      Boolean
+  cause        String
+  previousId   String?   @unique
+  scannedAt    DateTime
+  kevDateAdded DateTime? @db.Date
+  kevDueDate   DateTime? @db.Date
+  ransomware   Boolean?
+  at           DateTime  @default(now())
+
+  @@index([customerId, at])
+  @@index([endpointId, cveId, at])
 }
 
 /// A history row the webhook sweep has already read, so it is fanned out once.

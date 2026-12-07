@@ -4787,6 +4787,37 @@ async function securityComplianceUi(page, f, vp, label) {
  * keeps its Fail status beside "Excepted until …"; the exceptions page lists
  * it, and End early asks first (useConfirm), never for a fresh sign-in.
  */
+/**
+ * 0.136 (sec.score-band-history-view, §128): the device's Security tab lists
+ * its score band changes, newest first, in words: "Not enough evidence" as a
+ * band and "Direction unknown" for a change to or from it. A change older
+ * than 90 days is not shown.
+ */
+async function scoreBandHistoryUi(page, f, vp, label) {
+  const base = { endpointId: f.main.id, tenantId: f.main.tenantId, customerId: f.main.customerId, scoresVersion: 1 };
+  const old = await prisma.securityScoreBandChange.findMany({ where: { endpointId: f.main.id }, select: { id: true } });
+  if (old.length === 0) {
+    await prisma.securityScoreBandChange.createMany({ data: [
+      { ...base, id: randomBytes(16).toString('hex'), score: 'posture', fromBand: 'good', toBand: null, at: new Date(Date.now() - 2 * 3_600_000) },
+      { ...base, id: randomBytes(16).toString('hex'), score: 'health', fromBand: 'poor', toBand: 'good', at: new Date(Date.now() - 2 * 86_400_000) },
+      { ...base, id: randomBytes(16).toString('hex'), score: 'posture', fromBand: 'excellent', toBand: 'critical', at: new Date(Date.now() - 120 * 86_400_000) },
+    ] });
+  }
+  await go(page, `/endpoints/${f.main.id}?tab=security`);
+  const card = page.locator('[data-testid="score-band-history"]');
+  const rows = card.locator('[data-testid="score-band-change"]');
+  await rows.first().waitFor({ timeout: 20_000 }).catch(() => {});
+  check(await rows.count() === 2, `${label}: the band history lists the two changes inside 90 days`, String(await rows.count()));
+  const first = rows.first();
+  check(await first.getAttribute('data-to').catch(() => '') === 'not_enough_evidence' && await first.getAttribute('data-direction').catch(() => '') === 'unknown'
+    && /Good to Not enough evidence/.test(await first.innerText().catch(() => '')) && /Direction unknown/.test(await first.innerText().catch(() => '')),
+  `${label}: newest first, "Not enough evidence" and "Direction unknown" in words`, await first.innerText().catch(() => '(missing)'));
+  check(/Poor to Good/.test(await rows.nth(1).innerText().catch(() => '')) && /Better/.test(await rows.nth(1).innerText().catch(() => '')), `${label}: a move between two bands says better`);
+  check(!/Excellent to Critical/.test(await card.innerText().catch(() => '')), `${label}: a change older than 90 days is not shown`);
+  if (vp === 'phone') await noSideScroll(page, `${label} band history`);
+  await cleanCheck(page, `${label} band history`);
+}
+
 async function securityExceptionsUi(page, f, vp, label) {
   const SMB = 'win.smb1.client_disabled';
   const at = new Date(Date.now() - 3_600_000);
@@ -5118,11 +5149,14 @@ async function securityWebhooksUi(page, f, vp, label) {
   const form = page.locator('[data-testid="security-webhook-form"]');
   await form.waitFor({ timeout: 10_000 }).catch(() => {});
   const ticked = await form.locator('input[type="checkbox"]').evaluateAll((els) => els.map((e) => e.checked)).catch(() => []);
-  check(ticked.length === 6 && ticked.every(Boolean), `${label}: the form offers the six events, all ticked`, JSON.stringify(ticked));
+  check(ticked.length === 7 && ticked.every(Boolean), `${label}: the form offers the seven events, all ticked`, JSON.stringify(ticked));
   // 0.134 (§126): the two events added in Relay are in the picker, by their ids.
   check(await form.locator('[data-testid="security-webhook-event-exception.expiring"]').count() === 1 && await form.locator('[data-testid="security-webhook-event-score.band_changed"]').count() === 1
     && /Exception expiring soon/.test(await form.innerText().catch(() => '')) && /Score band changes/.test(await form.innerText().catch(() => '')),
   `${label}: the picker offers exception.expiring and score.band_changed`);
+  // 0.136 (§128): the KEV exposure event is in the picker, by its id.
+  check(await form.locator('[data-testid="security-webhook-event-kev.exposure_changed"]').count() === 1 && /Known-exploited CVE exposure changes/.test(await form.innerText().catch(() => '')),
+    `${label}: the picker offers kev.exposure_changed`);
   check(await form.locator('[data-testid="security-webhook-save"]').isDisabled().catch(() => false), `${label}: Add webhook is disabled until there is a URL and a secret`);
   await form.locator('[data-testid="security-webhook-generate"]').click().catch(() => {});
   const secret = await form.locator('[data-testid="security-webhook-secret"]').inputValue().catch(() => '');
@@ -5346,6 +5380,7 @@ async function coverage035(page, f, vp, label) {
   await onboardingUi(page, f, vp, label);
   await securityCentreUi(page, vp, label);
   await securityComplianceUi(page, f, vp, label);
+  await scoreBandHistoryUi(page, f, vp, label);
   await securityExceptionsUi(page, f, vp, label);
   await securityPoliciesUi(page, f, vp, label);
   await vulnerabilitiesUi(page, f, vp, label);

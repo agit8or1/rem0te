@@ -16,6 +16,7 @@ import {
   type Band, type HealthFacts, type PostureInput,
 } from './scores';
 import { bandChanges } from './band-changes';
+import { SecurityKevExposureService } from './security-kev-exposure.service';
 
 const DAY_MS = 86_400_000;
 /** The daily rows returned with the live scores. */
@@ -39,6 +40,8 @@ export const HISTORY_DAYS = 90;
  *                                        and first (0.133) send the exception
  *                                        expiry reminders that are due
  *                                        (SecurityExceptionRemindersService)
+ *                                        and (0.136) each one's KEV exposure
+ *                                        changes (SecurityKevExposureService)
  *
  * The only writer of EndpointScoreDaily. It upserts today's row (UTC) and
  * never another day's; migration 0114's trigger refuses any other day too.
@@ -67,6 +70,7 @@ export class SecurityScoresService implements OnModuleInit, OnModuleDestroy {
     private readonly exceptions: SecurityExceptionsService,
     private readonly drift: SecurityPolicyDriftService,
     private readonly reminders: SecurityExceptionRemindersService,
+    private readonly kev: SecurityKevExposureService,
   ) {}
 
   onModuleInit() {
@@ -266,12 +270,15 @@ export class SecurityScoresService implements OnModuleInit, OnModuleDestroy {
         },
         select: { id: true }, orderBy: { id: 'asc' }, take: this.cfg.batch,
       });
-      let written = 0, failed = 0, drifted = 0;
+      let written = 0, failed = 0, drifted = 0, kevChanged = 0;
       for (const e of due) {
         try { if (await this.snapshot(e.id, now)) written++; } catch { failed++; }
         // 0.128 (sec.policy-drift, §121): each policy's change on this computer, history only. A failure here costs only this pass's row.
         try { drifted += await this.drift.record(e.id, now); } catch { failed++; }
+        // 0.136 (sec.webhooks-kev-events, §128): KEV exposure that began or ended, history only, only while the KEV feed is on and fresh.
+        try { kevChanged += await this.kev.record(e.id, now); } catch { failed++; }
       }
+      if (kevChanged) this.logger.log(`KEV exposure: ${kevChanged} change${kevChanged === 1 ? '' : 's'} recorded`);
       if (drifted) this.logger.log(`policy drift: ${drifted} change${drifted === 1 ? '' : 's'} recorded`);
       if (written || failed) this.logger.log(`daily scores: ${written} written, ${failed} failed`);
       return { written, failed };
