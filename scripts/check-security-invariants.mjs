@@ -9946,10 +9946,12 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   const metaBlock = (audit.match(/meta: \{([\s\S]*)\},\s*$/) ?? [])[1] ?? '';
   const metaKeys = [...metaBlock.replace(/filters: \{[\s\S]*?\n        \},/, 'filters,').matchAll(/(?:^|[\s{,])([a-zA-Z]+)(?=[:,]|\s*$)/g)].map((m) => m[1]);
   const filterKeys = [...((metaBlock.match(/filters: \{([\s\S]*?)\n        \},/) ?? [])[1] ?? '').matchAll(/([a-zA-Z]+):/g)].map((m) => m[1]);
+  // 0.135 (§127): a scheduled export names its schedule and recipient count, only through the one `via` spread.
   check('each export is audited with logOrFail (REPORT_EXPORTED) before it leaves; the meta is ids, closed-list filters and counts only',
     (svc.match(/this\.audit\.(log|logOrFail)\(/g) ?? []).length === 1 && /action: 'REPORT_EXPORTED'/.test(audit)
       && svc.indexOf('await this.audit.logOrFail(') < svc.indexOf("if (format === 'json')") && svc.indexOf("if (format === 'json')") > 0
-      && JSON.stringify([...new Set(metaKeys)].sort()) === JSON.stringify(['filters', 'format', 'report', 'rows', 'viaTechnicianAssignment'])
+      && JSON.stringify([...new Set(metaKeys)].sort()) === JSON.stringify(['filters', 'format', 'recipients', 'report', 'rows', 'scheduleId', 'via', 'viaTechnicianAssignment'])
+      && /\.\.\.\(via \? \{ via: 'schedule', scheduleId: via\.scheduleId, recipients: via\.recipients \} : \{\}\),\s*$/.test(metaBlock)
       && filterKeys.every((k) => ['customerId', 'siteId', 'status', 'severity', 'category', 'controlId'].includes(k)) && filterKeys.length === 6
       && !/name|evidence|score|title|hostname/i.test(metaBlock.replace(/viaTechnicianAssignment/, '')),
     `meta keys: ${[...new Set(metaKeys)].join(', ')}; filters: ${filterKeys.join(', ')}`);
@@ -10852,12 +10854,15 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     '0120_security_reports/migration.sql');
   const rss = code(read('apps/api/src/reports/report-schedules.service.ts'));
   const sched = (rss.match(/export const SCHEDULABLE_REPORTS = \[([^\]]*)\]/) ?? [])[1]?.match(/'[^']+'/g)?.map((x) => x.slice(1, -1)) ?? [];
-  const chk = (sql.match(/"ReportSchedule_report" CHECK \("report" IN \(([^)]*)\)\)/) ?? [])[1]?.match(/'[^']+'/g)?.map((x) => x.slice(1, -1)) ?? [];
-  check('§123: a scheduled security report needs security:view, is exported as the owner after ownerRefusal, and 0120 names exactly the schedulable reports',
+  // The CHECK as the newest migration that re-makes it states it: 0120 added security-summary, 0124 (0.135, §127) the Center's two exports.
+  const latestCheck = readdirSync(join(ROOT, 'apps/api/prisma/migrations')).filter((d) => existsSync(join(ROOT, 'apps/api/prisma/migrations', d, 'migration.sql'))).sort()
+    .map((d) => read(`apps/api/prisma/migrations/${d}/migration.sql`)).filter((x) => /"ReportSchedule_report" CHECK/.test(x)).pop() ?? '';
+  const chk = (latestCheck.match(/"ReportSchedule_report" CHECK \("report" IN \(([^)]*)\)\)/) ?? [])[1]?.match(/'[^']+'/g)?.map((x) => x.slice(1, -1)) ?? [];
+  check('§123: a scheduled security report needs security:view, is exported as the owner after ownerRefusal, and the newest CHECK (0120, then 0124) names exactly the schedulable reports',
     JSON.stringify(sched) === JSON.stringify(chk) && sched.includes('security-summary')
       && /'security-summary': CAP\.SECURITY_VIEW/.test(rss)
       && rss.indexOf('this.ownerRefusal(actor, s)') > 0 && rss.indexOf('this.ownerRefusal(actor, s)') < rss.indexOf('this.securityReports.exportPdf(actor!, { customerId: s.customerId, siteId: s.siteId }, { scheduleId: s.id, recipients: confirmed })'),
-    `schedulable: ${sched.join(', ')}; 0120: ${chk.join(', ')}`);
+    `schedulable: ${sched.join(', ')}; CHECK: ${chk.join(', ')}`);
   const ui = read('apps/web/scripts/e2e-ui.mjs');
   check('§123: CI runs unit-security-reports.mjs, run-e2e.sh runs e2e-security-reports, e2e-ui opens the PDF button and the branding card',
     /node apps\/api\/scripts\/unit-security-reports\.mjs/.test(read('.github/workflows/ci.yml')) && /\bsecurity-reports\b/.test(read('scripts/run-e2e.sh'))
@@ -11276,6 +11281,151 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   check('§126: CLAUDE.md has the paragraph, and it says no resent delivery or new event has been sent to a real PSA',
     p > 0 && md.slice(p, p + 6000).includes('**No resent delivery, exception.expiring or score.band_changed event has been sent to a real PSA.**'), 'CLAUDE.md');
   console.log('\n§126 Security webhook events (0.134): resend as a new series on the same row (security:configure, never a fresh sign-in, three at most, audited, one amended transition), exception.expiring from the exception\'s own moment, band changes recorded by the score sweep with "not enough evidence" its own band');
+}
+
+// ── §127 (0.135): scheduled security exports and per-customer report branding
+//     sec.reports-scheduled-exports, sec.reports-customer-branding;
+//     docs/security-reports.md. Read-only, display only:
+//       - schedule-formats.ts and precedence.ts are pure; each schedulable
+//         report's formats agree with 0124's CHECK, report by report, and the
+//         schedulable list with its report CHECK, in order;
+//       - a scheduled export is the Center's own export (the cap refused before
+//         the audit, never cut; csvCell; REPORT_EXPORTED with logOrFail naming
+//         the schedule), run as the owner after the pause, ownerRefusal and the
+//         confirmed recipients, and an export over the cap is recorded as
+//         failed with the recipients told; §42's fresh authentication holds;
+//       - a customer's branding is its Business Owner's or a Platform Admin's,
+//         never a technician's: a class guard before multer (memoryStorage,
+//         256 KB), checked again in the service; no route serves the logo;
+//       - every change is decoded first and audited with logOrFail before its
+//         write, a logo by type, size and SHA-256; one writer of the table;
+//         nothing reaches a URL or TenantBranding.logoUrl;
+//       - precedence is the customer's own, else the MSP's, else none; the
+//         layout says "Prepared for" and keeps the MSP's name in the footer;
+//       - 0124 mirrors 0120's logo and name CHECKs, keeps a row with its
+//         customer (deleted only with it), and holds the format CHECKs;
+//       - the card previews the chosen file from its own bytes only; CI runs
+//         the unit test, run-e2e.sh the e2e, e2e-ui opens the card and the form.
+{
+  const code = (s) => s.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const imports = (f) => [...f.matchAll(/^import\b[^;]*from '([^']+)';/gm)].map((m) => m[1]);
+  const quoted = (x) => (x ?? '').match(/'[^']+'/g)?.map((q) => q.slice(1, -1)) ?? [];
+  const order = (b, ...xs) => xs.every((x) => b.indexOf(x) >= 0) && xs.every((x, i) => i === 0 || b.indexOf(xs[i - 1]) < b.indexOf(x));
+  const BR = 'apps/api/src/reports/branding';
+  const fmt = read('apps/api/src/reports/schedule-formats.ts');
+  const prec = read(`${BR}/precedence.ts`);
+  const sql = read('apps/api/prisma/migrations/0124_report_exports_customer_branding/migration.sql');
+  const sql0120 = read('apps/api/prisma/migrations/0120_security_reports/migration.sql');
+  const impure = /Date\.now\(|new Date\(\)|performance\.now|process\.|require\(|import\(|fetch\(|https?:\/\//;
+  check('§127: schedule-formats.ts and precedence.ts are pure (no import, no clock, environment or URL)',
+    imports(fmt).length === 0 && imports(prec).length === 0 && !impure.test(code(fmt)) && !impure.test(code(prec)),
+    `${imports(fmt)} / ${imports(prec)}`);
+
+  const rss = code(read('apps/api/src/reports/report-schedules.service.ts'));
+  const sched = quoted((rss.match(/export const SCHEDULABLE_REPORTS = \[([^\]]*)\]/) ?? [])[1]);
+  const fmtBlock = (fmt.match(/export const SCHEDULE_FORMATS = \{([\s\S]*?)\n\} as const;/) ?? [])[1] ?? '';
+  const formats = Object.fromEntries([...fmtBlock.matchAll(/'([\w-]+)': \[([^\]]*)\]/g)].map((m) => [m[1], quoted(m[2])]));
+  const fCheck = (sql.match(/"ReportSchedule_format" CHECK \(([\s\S]*?)\n\);/) ?? [])[1] ?? '';
+  const fromSql = {};
+  for (const m of fCheck.matchAll(/\("report" (?:IN \(([^)]*)\)|= ('[^']+')) AND "format" (?:= ('[^']+')|IN \(([^)]*)\))\)/g)) for (const r of quoted(m[1] ?? m[2])) fromSql[r] = quoted(m[3] ?? m[4]);
+  const rCheck = quoted((sql.match(/"ReportSchedule_report" CHECK \("report" IN \(([^)]*)\)\)/) ?? [])[1]);
+  check('§127: SCHEDULE_FORMATS has exactly the schedulable reports, in order; 0124 re-makes the report CHECK as that list and pairs each report with exactly its formats',
+    JSON.stringify(Object.keys(formats)) === JSON.stringify(sched) && JSON.stringify(rCheck) === JSON.stringify(sched)
+      && sched.includes('security-findings') && sched.includes('security-devices')
+      && JSON.stringify(formats['security-findings']) === '["csv","json"]' && JSON.stringify(formats['security-devices']) === '["csv","json"]' && JSON.stringify(formats['security-summary']) === '["pdf"]'
+      && Object.keys(formats).every((r) => JSON.stringify(fromSql[r]) === JSON.stringify(formats[r])) && Object.keys(fromSql).length === sched.length,
+    `formats ${JSON.stringify(formats)}; 0124 ${JSON.stringify(fromSql)}; report CHECK ${rCheck.join(', ')}`);
+  check('§127: a format the report does not offer is refused (FORMAT_NOT_AVAILABLE), never swapped; findings filters are the four closed keys, through the Center\'s own parser, and 0124 CHECKs them',
+    /const fmt = formatFor\(d\.data\.report, d\.data\.format\);\s*if \(!fmt\.ok\) throw new BadRequestException\(\{ code: 'FORMAT_NOT_AVAILABLE'/.test(rss)
+      && /export const FINDINGS_FILTER_KEYS = \['status', 'severity', 'category', 'controlId'\] as const;/.test(fmt)
+      && JSON.stringify(quoted((sql.match(/"params" - ARRAY\[([^\]]*)\]/) ?? [])[1])) === '["status","severity","category","controlId"]'
+      && (rss.match(/parseFindingsQuery\(/g) ?? []).length === 2 && /'security-findings': CAP\.SECURITY_VIEW, 'security-devices': CAP\.SECURITY_VIEW/.test(rss),
+    'report-schedules.service.ts / schedule-formats.ts / 0124');
+
+  const deliver = (rss.match(/\n  private async deliver\([\s\S]*?\n  \}\n/) ?? [''])[0];
+  const CALL = "this.center.export(actor!, report, this.centerQuery(s), s.format as 'csv' | 'json', { scheduleId: s.id, recipients: confirmed })";
+  check('§127: a scheduled export is the Center\'s own export, run as the owner after the notifications pause, ownerRefusal and the confirmed recipients, and a refusal is recorded as failed with the recipients told',
+    order(deliver, "activePause(this.prisma, 'notifications', s.customerId)", 'this.ownerRefusal(actor, s)', 'emailRecipient.count(', 'if (s.attachCsv)', CALL, 'reportFailedMail(label, String(msg))', "await this.finish(s.id, periodKey, 'failed', { reason: code")
+      && (deliver.match(/this\.center\.export\(/g) ?? []).length === 1 && !/this\.center\.export\(/.test(rss.replace(deliver, '')),
+    'ReportSchedulesService.deliver');
+  const csvc = code(read('apps/api/src/security-center/security-compliance.service.ts'));
+  const exp = (csvc.match(/\n  async export\([\s\S]*?\n  \}\n/) ?? [''])[0];
+  check('§127: the export refuses above EXPORT_MAX_ROWS before it audits (both lists, never cut), neutralises every CSV cell, and names a schedule only through `via`',
+    /async export\(actor: ActorContext, report: SecurityReport, q: FindingsQuery, format: ExportFormat, via\?: \{ scheduleId: string; recipients: number \}\)/.test(exp)
+      && (exp.match(/if \(n > EXPORT_MAX_ROWS\) throw this\.tooLarge\(\);/g) ?? []).length === 2 && exp.indexOf('this.tooLarge()') < exp.indexOf('this.audit.logOrFail(')
+      && /cells\.map\(csvCell\)/.test(exp) && !/\.slice\(0, EXPORT_MAX_ROWS|take: EXPORT_MAX_ROWS/.test(exp) && /const s = await this\.scope\(actor, q\);/.test(exp),
+    'SecurityComplianceService.export');
+  const sctl = code(read('apps/api/src/reports/report-schedules.controller.ts'));
+  check('§127: §42 holds: creating and changing a schedule ask reports.schedule; the period is claimed before delivery; recipients are confirmed in the schedule\'s own scope',
+    (sctl.match(/this\.fresh\(req\);/g) ?? []).length === 2 && /assertFresh\(u\?\.sub \? this\.stepUp\.read\(req, u\.sub, u\.iat\)\?\.method \?\? null : null, \{ action: 'reports\.schedule' \}\);/.test(sctl)
+      && order(rss, 'this.prisma.reportDelivery.create(', 'await this.deliver(s, spec, occ.periodKey, now);') && /await this\.email\.assertConfirmed\(d\.data\.recipientIds, s\.scopeKey\)/.test(rss),
+    'report-schedules.controller.ts / service');
+
+  const guard = read(`${BR}/customer-report-branding.guard.ts`);
+  const may = code((guard.match(/export function mayBrandCustomer\([\s\S]*?\n\}\n/) ?? [''])[0]);
+  check('§127: a customer\'s branding is a Platform Admin\'s or that customer\'s own Business Owner\'s; a technician is refused before the role is read',
+    order(may, 'if (a.isPlatformAdmin) return true;', 'if (a.technician) return false;', 'if (!isOwnerRole(a.roleType)) return false;', 'return a.businessId === customerId && (a.ownBusinessId ?? a.businessId) === customerId;')
+      && /mayBrandCustomer\(buildActorContext\(user\), customerId\)/.test(guard) && /implements CanActivate/.test(guard),
+    'customer-report-branding.guard.ts');
+  const cctl = code(read(`${BR}/customer-report-branding.controller.ts`));
+  const cverbs = [...cctl.matchAll(/@(Get|Post|Put|Patch|Delete)\(([^)]*)\)/g)].map((m) => `${m[1]}(${m[2]})`);
+  check('§127: the controller is behind the class guard (before multer), holds the logo in memory within 256 KB, and serves no logo',
+    /@Controller\('report-branding\/customers\/:customerId'\)\s*@UseGuards\(CustomerReportBrandingGuard\)\s*export class CustomerReportBrandingController/.test(cctl)
+      && /FileInterceptor\('logo', \{ storage: memoryStorage\(\), limits: \{ fileSize: LOGO_MAX_BYTES, files: 1,/.test(cctl) && !/diskStorage|dest:/.test(cctl)
+      && JSON.stringify(cverbs) === JSON.stringify(['Get()', "Put('name')", "Put('logo')", "Delete('logo')"]) && !/res\.send|@Res\(|StreamableFile/.test(cctl),
+    cverbs.join(', '));
+  const csv2 = code(read(`${BR}/customer-report-branding.service.ts`));
+  const viewFn = (csv2.match(/\n  async view\([\s\S]*?\n  \}\n/) ?? [''])[0];
+  const writers = walk('apps/api/src').filter((f) => /\.customerReportBranding\.(create|createMany|update|updateMany|upsert|delete|deleteMany)\(/.test(read(f)));
+  check('§127: every change checks who first, is decoded first, and is audited with logOrFail before its write; the logo by type, size and SHA-256; one writer; the view carries no bytes',
+    JSON.stringify(writers) === JSON.stringify([`${BR}/customer-report-branding.service.ts`])
+      && (csv2.match(/this\.audit\.logOrFail\(\{ action: 'CUSTOMER_REPORT_BRANDING_CHANGED'/g) ?? []).length === 3 && !/this\.audit\.log\(/.test(csv2)
+      && [...csv2.matchAll(/this\.audit\.logOrFail\([^\n]*\n\s*await this\.prisma\.customerReportBranding\.(upsert|updateMany)\(/g)].length === 3
+      && (csv2.match(/const c = await this\.customerFor\(actor, customerId\);/g) ?? []).length === 3 && /mayBrandCustomer\(actor, customerId\)/.test(csv2)
+      && csv2.indexOf('decodeLogo(file)') < csv2.indexOf("op: 'logo',") && /meta: \{ op: 'logo', type: d\.type, bytes: file\.length, width: d\.width, height: d\.height, sha256 \} \}\);/.test(csv2) && !/toString\(|base64/.test(csv2)
+      && /bytes: r\.logo\?\.length \?\? 0/.test(viewFn) && !/logo: r\.logo\b|toString\('base64'\)/.test(viewFn),
+    `writers: ${writers.join(', ')}`);
+  const brandSrc = [`${BR}/customer-report-branding.service.ts`, `${BR}/customer-report-branding.controller.ts`, `${BR}/customer-report-branding.guard.ts`, `${BR}/precedence.ts`, 'apps/api/src/security-center/security-reports.service.ts'].map(read).map(code).join('\n');
+  check('§127: nothing in customer branding reaches a URL or TenantBranding.logoUrl',
+    !/fetch\(|safe-https|safeGet|safePost|https?:\/\/|axios|node:https|node:http\b|logoUrl|tenantBranding/i.test(brandSrc), 'customer branding sources');
+
+  const rsvc = code(read('apps/api/src/security-center/security-reports.service.ts'));
+  check('§127: precedence is the customer\'s own, else the MSP\'s, else none, whole and never mixed; a report about every customer is the MSP\'s',
+    order(code(prec), "if (has(customer)) return { source: 'customer', name: customer.name, logo: customer.logo, preparedBy: msp?.name ?? null };", "if (has(msp)) return { source: 'msp', name: msp.name, logo: msp.logo, preparedBy: null };", "return { source: 'none', name: null, logo: null, preparedBy: null };")
+      && /this\.branding\.forReport\(d\.level === 'organisation' \? null : d\.customer\?\.id \?\? null\)/.test(rsvc),
+    'precedence.ts / security-reports.service.ts');
+  const rep = code(read('apps/api/src/security-center/security-report.ts'));
+  check('§127: a customer-branded report labels its name "Prepared for" and keeps the MSP\'s name in the footer as "Prepared by"; the layout still imports only the PDF writer',
+    /const label = customer \? 'Prepared for' : 'Prepared by';/.test(rep) && /const who = customer \? \(r\.branding\.preparedBy \? `Prepared by \$\{r\.branding\.preparedBy\} · ` : ''\)/.test(rep)
+      && JSON.stringify(imports(read('apps/api/src/security-center/security-report.ts'))) === '["../reports/pdf/pdf"]',
+    'security-report.ts');
+
+  const norm = (x) => x.replace(/\s+/g, ' ');
+  const chk = (s, t, n) => norm((s.match(new RegExp(`"${t}_${n}" CHECK \\(([\\s\\S]*?)\\n\\);`)) ?? [])[1] ?? '');
+  check('§127: 0124 mirrors 0120\'s logo and name CHECKs word for word, one row per customer, deleted with it and only with it, never moved, its own audit action',
+    chk(sql, 'CustomerReportBranding', 'logo').length > 100 && chk(sql, 'CustomerReportBranding', 'logo') === chk(sql0120, 'ReportBranding', 'logo')
+      && chk(sql, 'CustomerReportBranding', 'name').length > 40 && chk(sql, 'CustomerReportBranding', 'name') === chk(sql0120, 'ReportBranding', 'name')
+      && /PRIMARY KEY \("customerId"\)/.test(sql) && /REFERENCES "Customer"\("id"\) ON DELETE CASCADE/.test(sql)
+      && /BEFORE UPDATE OR DELETE ON "CustomerReportBranding"/.test(sql) && /NEW\."customerId" IS DISTINCT FROM OLD\."customerId"/.test(sql)
+      && /IF EXISTS \(SELECT 1 FROM "Customer" c WHERE c\.id = OLD\."customerId"\) THEN\s*RAISE EXCEPTION/.test(sql)
+      && /ADD VALUE IF NOT EXISTS 'CUSTOMER_REPORT_BRANDING_CHANGED'/.test(sql) && /ALTER COLUMN "format" SET NOT NULL;/.test(sql),
+    '0124_report_exports_customer_branding/migration.sql');
+
+  const card = read('apps/web/components/reports/customer-report-branding-card.tsx');
+  const ui = read('apps/web/scripts/e2e-ui.mjs');
+  check('§127: the card previews only the chosen file\'s own bytes (an object URL, released), loads no logo from the server, and sits on the customer\'s page',
+    /URL\.createObjectURL\(file\)/.test(card) && /URL\.revokeObjectURL\(url\)/.test(card) && [...card.matchAll(/<img\b[^>]*\bsrc=\{([^}]*)\}/g)].map((m) => m[1]).join() === 'preview'
+      && !/\/logo['`]\s*\)?\s*\.then|api\.get\([^)]*logo/.test(card) && /<CustomerReportBrandingCard businessId=\{id\} \/>/.test(read('apps/web/app/(app)/businesses/[id]/page.tsx')),
+    'customer-report-branding-card.tsx');
+  check('§127: CI runs unit-report-exports.mjs, run-e2e.sh runs e2e-report-exports, e2e-ui opens the customer card and the schedule\'s format choice',
+    /node apps\/api\/scripts\/unit-report-exports\.mjs/.test(read('.github/workflows/ci.yml')) && /\breport-exports\b/.test(read('scripts/run-e2e.sh'))
+      && /async function customerBrandingUi\(/.test(ui) && /await customerBrandingUi\(page, f, vp, label\);/.test(ui) && /schedule-format/.test(ui),
+    'ci.yml / run-e2e.sh / e2e-ui.mjs');
+  const md = read('CLAUDE.md');
+  const p = md.indexOf('§127 (0.135)');
+  check('§127: CLAUDE.md has the paragraph, and it says no scheduled export or customer-branded report has reached a real customer',
+    p > 0 && md.slice(p, p + 5000).includes('**No scheduled export or customer-branded report has been sent to a real customer.**'), 'CLAUDE.md');
+  console.log('\n§127 Report exports and customer branding (0.135): the Center\'s own export on a schedule (refused over the cap, audited, as the owner), formats agreeing with 0124, a customer\'s branding its owner\'s or a Platform Admin\'s, decoded and audited before the write, never served, the customer\'s own then the MSP\'s');
 }
 
 if (failures.length > 0) {

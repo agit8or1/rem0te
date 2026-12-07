@@ -5045,6 +5045,65 @@ async function monitoringDriftKindUi(page, f, vp, label) {
   } finally { page.off('request', onReq); }
 }
 
+/**
+ * 0.135 (sec.reports-customer-branding, sec.reports-scheduled-exports, §127):
+ * the customer's report branding card on its page (a Platform Admin sees it),
+ * whose preview is the chosen file's own bytes (a blob: URL) with nothing
+ * uploaded until asked; and the schedule form's format choice and findings
+ * filters for the Center's two exports. Nothing here saves anything.
+ */
+async function customerBrandingUi(page, f, vp, label) {
+  const writes = [];
+  const onReq = (r) => { if (r.method() !== 'GET' && /\/api\/v1\/(report-branding|reports\/schedules)/.test(r.url())) writes.push(`${r.method()} ${r.url()}`); };
+  page.on('request', onReq);
+  try {
+    await go(page, `/businesses/${f.A.id}`);
+    const card = page.locator('[data-testid="customer-report-branding"]');
+    await card.waitFor({ timeout: 20_000 }).catch(() => {});
+    check(await card.isVisible().catch(() => false) && await card.locator('#customer-branding-name').count() === 1 && await card.locator('#customer-branding-logo[accept="image/png,image/jpeg"]').count() === 1,
+      `${label}: the customer's page has its report branding card (name, PNG or JPEG logo)`);
+    check(/No logo on file/.test(await card.getByTestId('customer-branding-logo-state').innerText().catch(() => '')) && /never loaded from a web address/.test(await card.innerText().catch(() => '')),
+      `${label}: it says no logo is on file, and that a logo is never a web address`);
+    const tiny = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+    await card.locator('#customer-branding-logo').setInputFiles({ name: 'logo.png', mimeType: 'image/png', buffer: tiny }).catch(() => {});
+    const prev = card.locator('[data-testid="customer-branding-preview"] img');
+    await prev.waitFor({ timeout: 10_000 }).catch(() => {});
+    check(/^blob:/.test(await prev.getAttribute('src').catch(() => '') ?? '') && (await prev.getAttribute('alt').catch(() => '') ?? '').length > 0,
+      `${label}: choosing a file previews it from its own bytes (a blob: URL, with alt text)`);
+    await page.mouse.move(0, 0).catch(() => {});
+    await sleep(200);
+    const found = A11Y_OFF ? [] : await scanPage(page).catch((e) => [{ id: `scan failed: ${e.message}` }]);
+    check(found.length === 0, `${label}: axe finds nothing on the card with a preview`, found.map((v) => `${v.id} (${v.nodes}: ${v.sample})`).join(', '));
+    await card.getByRole('button', { name: 'Clear' }).click().catch(() => {});
+    await sleep(200);
+    check(await card.locator('[data-testid="customer-branding-preview"]').count() === 0, `${label}: Clear drops the preview`);
+    if (vp === 'phone') await noSideScroll(page, `${label} customer report branding`);
+
+    await go(page, '/reports/schedules');
+    await page.locator('#sched-business').selectOption(f.A.id).catch(() => {});
+    const form = page.locator('[data-testid="report-schedule-form"]');
+    await form.waitFor({ timeout: 15_000 }).catch(() => {});
+    const reports = await form.locator('#sf-report option').evaluateAll((els) => els.map((e) => e.value)).catch(() => []);
+    check(reports.includes('security-findings') && reports.includes('security-devices'), `${label}: the schedule form offers the Center's findings and device-score exports`, reports.join(','));
+    await form.locator('#sf-report').selectOption('security-findings').catch(() => {});
+    const fmt = form.locator('[data-testid="schedule-format"]');
+    const formats = await fmt.locator('option').evaluateAll((els) => els.map((e) => e.value)).catch(() => []);
+    check(JSON.stringify(formats) === '["csv","json"]' && await fmt.inputValue().catch(() => '') === 'csv', `${label}: findings are CSV (the default) or JSON`, formats.join(','));
+    check(await form.locator('[data-testid="schedule-findings-filters"] select').count() === 3, `${label}: with the status, severity and category filters`);
+    await fmt.selectOption('json').catch(() => {});
+    await form.locator('#sf-report').selectOption('security-devices').catch(() => {});
+    check(await form.locator('[data-testid="schedule-findings-filters"]').count() === 0 && await fmt.inputValue().catch(() => '') === 'csv', `${label}: device scores take no filters, and a new report starts at its own default format`);
+    await page.mouse.move(0, 0).catch(() => {});
+    await sleep(200);
+    const found2 = A11Y_OFF ? [] : await scanPage(page).catch((e) => [{ id: `scan failed: ${e.message}` }]);
+    check(found2.length === 0, `${label}: axe finds nothing on the schedule form with an export chosen`, found2.map((v) => `${v.id} (${v.nodes}: ${v.sample})`).join(', '));
+    await form.locator('#sf-report').selectOption('patch-compliance').catch(() => {});
+    if (vp === 'phone') await noSideScroll(page, `${label} schedule export form`);
+    check(writes.length === 0, `${label}: previewing and choosing save nothing`, writes.join(', '));
+    await cleanCheck(page, `${label} customer branding and export schedule form`);
+  } finally { page.off('request', onReq); }
+}
+
 async function securityWebhooksUi(page, f, vp, label) {
   await go(page, '/security/compliance/webhooks');
   await page.locator('[data-testid="security-webhooks-page"]').waitFor({ timeout: 20_000 }).catch(() => {});
@@ -5292,6 +5351,7 @@ async function coverage035(page, f, vp, label) {
   await vulnerabilitiesUi(page, f, vp, label);
   await securityWebhooksUi(page, f, vp, label);
   await monitoringDriftKindUi(page, f, vp, label);
+  await customerBrandingUi(page, f, vp, label);
   await templatesUi(page, f, vp, label);
   await designShowcaseUi(page, f, vp, label);
   await emailSettings(page, f, vp, label);

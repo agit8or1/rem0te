@@ -1,8 +1,9 @@
 # Security reports (PDF)
 
 From 0.131 the [Security & Compliance Center](security-center.md) can make its view into a PDF report: download it,
-print your MSP's name and logo on it, or email it weekly or monthly to a customer's confirmed addresses. A report only
-reads. It changes nothing on any device.
+print your MSP's name and logo on it, or email it weekly or monthly to a customer's confirmed addresses. From 0.135 a
+customer can have its own name and logo on its own reports, and a schedule can also send the findings or device-score
+export as CSV or JSON. A report only reads. It changes nothing on any device.
 
 ## What a report holds
 
@@ -61,10 +62,40 @@ A Platform Admin sets one name and one logo for every report, under **Report bra
   and SHA-256, never the image.
 
 Branding appears on reports only. The console's own name and colours stay under the rest of Settings → Branding.
-Branding per customer (a customer's own logo on their report) is roadmap `sec.reports-customer-branding`.
 
 Changing report branding does not ask you to confirm it is you: it is a Platform Admin's, prints only on reports and
 is audited.
+
+## Branding per customer (the customer's page)
+
+From 0.135 a customer's page has a **Report branding for this customer** card, at the end of its Overview. Its name
+and logo replace the MSP's at the top of that customer's reports.
+
+- **Who may set it**: a Platform Admin, or a Business Owner of that customer. Never a technician, whatever their
+  assignment allows, and never a Business User. For anyone else the card is not drawn, and the server refuses the
+  request before it reads an uploaded file.
+- **The logo** follows the same rule as the MSP's: a PNG or JPEG judged by its content, at most 256 KB and 2,000
+  pixels a side, stored by Rem0te and never loaded from a web address. Nothing serves it except the reports.
+- **The preview** in the card is drawn in your browser from the file you chose, before it is uploaded. Once
+  uploaded, **Download PDF** in the Center on that customer is the preview.
+- Each change is audited (*Customer report branding changed*), on that customer: the name before and after, or the
+  logo's type, size, dimensions and SHA-256, never the image. It does not ask you to confirm it is you.
+- **Remove logo** removes the logo; saving the name empty removes the name. The branding is deleted with the
+  customer.
+
+**Which branding a report uses:**
+
+| The report is about | It prints |
+|---|---|
+| One customer, or one of its sites, with a name or logo of its own | The customer's name and logo, taken together. A customer name with no logo prints no logo (never the MSP's). |
+| One customer, or one of its sites, with nothing of its own | The MSP's name and logo |
+| Every customer | The MSP's name and logo |
+| Anything, with no branding set anywhere | No name and no logo |
+
+**Does the MSP's name still appear?** Yes. On a customer-branded report the name at the top is labelled *Prepared
+for*, and every page's footer says *Prepared by* the MSP's name, then *Rem0te* and the level. The MSP's logo is not
+drawn. If the MSP has no name set, the footer is the ordinary one. This holds for downloaded and scheduled reports
+alike, and the same report data still gives the same file.
 
 ## Scheduling one (Reports → Scheduled reports)
 
@@ -84,7 +115,26 @@ With **Attach the report as PDF** ticked, the email carries the same PDF **Downl
 audited as above, naming the schedule. Unticked, the email only links to the Center. The report is the current
 scores and findings when it is sent, not a period: the email's period is when it was sent.
 
-Scheduled JSON or CSV security exports are roadmap `sec.reports-scheduled-exports`.
+### The findings and device-score exports (0.135)
+
+The same form also offers **Security findings (CSV or JSON)** and **Security device scores (CSV or JSON)**: the files
+the Center's **Export CSV** and **Export JSON** buttons give, sent on a schedule. Everything above holds, plus:
+
+- **Format**: CSV (the default) or JSON. Each report offers only its own formats: the PDF report is PDF, the other
+  scheduled reports are CSV, and asking for anything else is refused, never swapped.
+- **Filters** (findings only): status, severity and category, the same as on the Center's findings page. Device
+  scores take none; choose a site to narrow them.
+- The file is made **as the owner**, through the Center's own export: every row, formula-looking cells made safe for
+  a spreadsheet, the JSON's *aligned with* statement.
+- **Never cut short.** An export over 10,000 rows is refused, as a download is. That period is recorded as failed,
+  the recipients get a note that it had more than 10,000 rows, with no file, and the schedule stays on. Narrow it with
+  a filter or a site.
+- Each one sent is audited (*Report exported*) before the email leaves: the report, format, row count, filters, the
+  schedule and how many addresses it went to, never a name or evidence.
+
+**Schedule this report** on the Center opens the PDF report only; for an export choose it in the form
+(roadmap `sec.reports-export-schedule-link`). The control filter is taken by the API but not yet offered in the form
+(`sec.reports-schedule-control-filter`).
 
 ## How far this has been tested
 
@@ -93,6 +143,9 @@ Scheduled JSON or CSV security exports are roadmap `sec.reports-scheduled-export
 | The PDF writer, the logo rule and the report layout | — | Every rule (`unit-security-reports.mjs`, in CI), the file read back by a small reader with no PDF library | — |
 | The route, the permission, scoping, branding, the audit, a scheduled delivery with the PDF attached, the pause and an owner who lost access | **No** | — | Real API and database, a loopback mail server (`e2e-security-reports.mjs`) |
 | The button and the branding card | **No** | — | The browser suite (`e2e-ui.mjs`), with an accessibility check |
+| Scheduled CSV and JSON exports (formats, filters, the 10,000-row refusal, the audit) and branding per customer (who may set it, the logo rule, which branding a report uses) | **No** | Formats, precedence and the PDF read back (`unit-report-exports.mjs`, in CI) | Real API and database, a loopback mail server (`e2e-report-exports.mjs`) |
+| The customer branding card and the export choices in the schedule form | **No** | — | The browser suite (`e2e-ui.mjs`), with an accessibility check |
 
 The PDFs were also opened in Chromium's PDF viewer during development. **No PDF report has been sent to a real
-customer.** `check-security-invariants.mjs` §123 checks the rules on this page.
+customer, and no scheduled export or customer-branded report either.** `check-security-invariants.mjs` §123 and §127
+check the rules on this page.

@@ -25,6 +25,7 @@ import { AgentAutoUpdateCard } from '@/components/businesses/agent-auto-update-c
 import { BusinessRestartWindowCard } from '@/components/restart-windows/restart-window-card';
 import { CustomerBar } from '@/components/layout/record-bar';
 import { OnboardingCard } from '@/components/businesses/onboarding-card';
+import { CustomerReportBrandingCard } from '@/components/reports/customer-report-branding-card';
 
 // 0.104: ?tab= opens a tab, so the onboarding checklist can link to Sites and Downloads.
 const TABS = ['overview', 'computers', 'people', 'downloads', 'sites'] as const;
@@ -187,6 +188,9 @@ export default function BusinessDetailPage() {
 
           {/* 0.60: when its computers may be restarted automatically (business, device groups, computer overrides). */}
           <BusinessRestartWindowCard businessId={id} />
+
+          {/* 0.135: this customer's own name and logo on its security reports (its Business Owner or a Platform Admin; drawn only when the server allows the read). */}
+          <CustomerReportBrandingCard businessId={id} />
         </TabsContent>
 
         <TabsContent value="computers" className="mt-4 space-y-4">

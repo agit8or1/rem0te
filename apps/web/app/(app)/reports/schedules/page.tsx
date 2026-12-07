@@ -4,7 +4,8 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Trash2 } from 'lucide-react';
-import { businessesApi, reportSchedulesApi, sitesApi, type ReportScheduleInput, type ScheduledReportKey } from '@/lib/api-client';
+import { businessesApi, reportSchedulesApi, sitesApi, type ReportScheduleInput, type ScheduledReportKey, type ScheduleFormat } from '@/lib/api-client';
+import { CATEGORY_LABEL, FILTER_LABEL, SEVERITY_LABEL } from '@/lib/security-compliance';
 import { usePermissions, CAP } from '@/lib/auth';
 import { PageHeader } from '@/components/common/page-header';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -26,13 +27,29 @@ import { useMayOwnSchedules } from '@/components/reports/report-kit';
  * 0.131 (sec.reports): the Security & Compliance report is offered only to
  * someone holding security:view, as the server requires; its file is a PDF
  * and it is a snapshot of the current scores and findings, not a period.
+ *
+ * 0.135 (sec.reports-scheduled-exports): the Center's findings and device
+ * score exports too, attached as CSV or JSON (the format the server
+ * offers each report, SCHEDULE_FORMATS), a findings schedule with the
+ * Center's status, severity and category filters. Like the PDF, they need
+ * security:view and are a snapshot, not a period.
  */
 const REPORTS: { id: ScheduledReportKey; label: string }[] = [
   { id: 'patch-compliance', label: 'Patch compliance' }, { id: 'agent-coverage', label: 'Agent coverage' },
   { id: 'alert-frequency', label: 'Alert frequency' }, { id: 'offline-time', label: 'Offline time' },
   { id: 'security-summary', label: 'Security & Compliance (PDF)' },
+  { id: 'security-findings', label: 'Security findings (CSV or JSON)' },
+  { id: 'security-devices', label: 'Security device scores (CSV or JSON)' },
 ];
 const SECURITY = 'security-summary';
+/** The security reports: security:view, a snapshot of the current scores and findings. */
+const SECURITY_REPORTS: readonly string[] = ['security-summary', 'security-findings', 'security-devices'];
+/** The formats each report is attached as, the first being the default (the server's SCHEDULE_FORMATS). */
+const FORMATS: Record<ScheduledReportKey, readonly ScheduleFormat[]> = {
+  'patch-compliance': ['csv'], 'agent-coverage': ['csv'], 'alert-frequency': ['csv'], 'offline-time': ['csv'],
+  'security-summary': ['pdf'], 'security-findings': ['csv', 'json'], 'security-devices': ['csv', 'json'],
+};
+const FORMAT_LABEL: Record<ScheduleFormat, string> = { csv: 'CSV', pdf: 'PDF', json: 'JSON' };
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const STATUS: Record<string, string> = { sending: 'sending (interrupted if old)', sent: 'sent', partial: 'partly sent', failed: 'failed', blocked: 'blocked by containment', missed: 'missed' };
 
@@ -40,7 +57,8 @@ type Delivery = { period: string; status: string; dueAt: string; finishedAt: str
 type Schedule = {
   id: string; report: ScheduledReportKey; businessId: string | null; siteId: string | null; params: { silentDays?: number };
   frequency: 'weekly' | 'monthly'; dayOfWeek: number | null; dayOfMonth: number | null; time: string; timeZone: string; describe: string | null; periodDays: number;
-  attachCsv: boolean; enabled: boolean; disabledReason: string | null; nextRunAt: string | null; ownerId: string;
+  attachCsv: boolean; format: ScheduleFormat; filters: { status?: string; severity?: string; category?: string; controlId?: string } | null;
+  enabled: boolean; disabledReason: string | null; nextRunAt: string | null; ownerId: string;
   recipients: { id: string; address: string | null; label: string | null; confirmed: boolean }[]; deliveries: Delivery[];
 };
 type ListData = { schedules: Schedule[]; recipients: { id: string; address: string; label: string | null }[]; email: { enabled: boolean }; may: { create: boolean } };
@@ -84,7 +102,7 @@ const blank = (): ReportScheduleInput => ({ report: 'patch-compliance', frequenc
 
 export default function ReportSchedulesPage() {
   const { user, isPlatformAdmin, businessId: ownBusiness, can } = usePermissions();
-  const offered = REPORTS.filter((r) => r.id !== SECURITY || can(CAP.SECURITY_VIEW));
+  const offered = REPORTS.filter((r) => !SECURITY_REPORTS.includes(r.id) || can(CAP.SECURITY_VIEW));
   const qc = useQueryClient();
   const [picked, setPicked] = useState('');
   const businessId = isPlatformAdmin ? (picked || null) : ownBusiness;
@@ -124,6 +142,8 @@ export default function ReportSchedulesPage() {
         ...form, businessId: businessId ?? null, siteId: form.siteId || null,
         dayOfWeek: form.frequency === 'weekly' ? form.dayOfWeek ?? 1 : null, dayOfMonth: form.frequency === 'monthly' ? form.dayOfMonth ?? 1 : null,
         ...(form.report === 'agent-coverage' ? {} : { silentDays: undefined }),
+        format: FORMATS[form.report].includes(form.format ?? FORMATS[form.report][0]) ? form.format ?? FORMATS[form.report][0] : FORMATS[form.report][0],
+        filters: form.report === 'security-findings' ? form.filters ?? null : null,
       };
       return (editing ? reportSchedulesApi.update(editing, { ...body, businessId: editingBiz }) : reportSchedulesApi.create(body)).then(() => undefined);
     },
@@ -140,7 +160,7 @@ export default function ReportSchedulesPage() {
   const edit = (s: Schedule) => {
     setEditing(s.id);
     setEditingBiz(s.businessId);
-    setForm({ report: s.report, siteId: s.siteId, frequency: s.frequency, dayOfWeek: s.dayOfWeek, dayOfMonth: s.dayOfMonth, time: s.time, timeZone: s.timeZone, attachCsv: s.attachCsv, recipientIds: s.recipients.map((r) => r.id), enabled: s.enabled, ...(s.params?.silentDays ? { silentDays: s.params.silentDays } : {}) });
+    setForm({ report: s.report, siteId: s.siteId, frequency: s.frequency, dayOfWeek: s.dayOfWeek, dayOfMonth: s.dayOfMonth, time: s.time, timeZone: s.timeZone, attachCsv: s.attachCsv, format: s.format, filters: s.filters, recipientIds: s.recipients.map((r) => r.id), enabled: s.enabled, ...(s.params?.silentDays ? { silentDays: s.params.silentDays } : {}) });
   };
   const set = (p: Partial<ReportScheduleInput>) => setForm((f) => ({ ...f, ...p }));
 
@@ -172,7 +192,7 @@ export default function ReportSchedulesPage() {
                     <strong>{REPORTS.find((r) => r.id === s.report)?.label ?? s.report}</strong>
                     <span className="text-muted-foreground">{bizName(s.businessId)}{s.siteId ? ` · ${sites?.find((x) => x.id === s.siteId)?.name ?? 'one site'}` : ''}</span>
                     {s.enabled ? <Badge>on</Badge> : <Badge variant="outline">off</Badge>}
-                    {s.attachCsv && <Badge variant="secondary">{s.report === SECURITY ? 'PDF attached' : 'CSV attached'}</Badge>}
+                    {s.attachCsv && <Badge variant="secondary">{`${FORMAT_LABEL[s.format] ?? (s.report === SECURITY ? 'PDF' : 'CSV')} attached`}</Badge>}
                     <div className="ml-auto flex gap-1">
                       {s.businessId === businessId
                         ? <Button size="sm" variant="outline" onClick={() => edit(s)}>Edit</Button>
@@ -181,13 +201,13 @@ export default function ReportSchedulesPage() {
                       <Button size="sm" variant="ghost" aria-label="Delete schedule" disabled={remove.isPending} onClick={() => remove.mutate(s.id)}><Trash2 className="h-4 w-4" /></Button>
                     </div>
                   </div>
-                  <p className="text-muted-foreground">{s.describe ?? `${s.frequency} at ${s.time} (${s.timeZone})`} · {s.report === SECURITY ? 'the current scores and findings' : `covers the last ${s.periodDays} days`} · next: {s.nextRunAt ? new Date(s.nextRunAt).toLocaleString() : '—'}</p>
+                  <p className="text-muted-foreground">{s.describe ?? `${s.frequency} at ${s.time} (${s.timeZone})`} · {SECURITY_REPORTS.includes(s.report) ? 'the current scores and findings' : `covers the last ${s.periodDays} days`}{s.filters && Object.keys(s.filters).length ? ` · ${[s.filters.status ? FILTER_LABEL[s.filters.status as keyof typeof FILTER_LABEL] ?? s.filters.status : null, s.filters.severity ? SEVERITY_LABEL[s.filters.severity] ?? s.filters.severity : null, s.filters.category ? CATEGORY_LABEL[s.filters.category] ?? s.filters.category : null, s.filters.controlId ?? null].filter(Boolean).join(', ')} only` : ''} · next: {s.nextRunAt ? new Date(s.nextRunAt).toLocaleString() : '—'}</p>
                   {s.disabledReason && <p className="text-xs text-destructive">{s.disabledReason}</p>}
                   <p className="text-xs">To: {s.recipients.map((r) => (r.address ? `${r.address}${r.confirmed ? '' : ' (not confirmed)'}` : 'a removed address')).join(', ')}</p>
                   {s.deliveries.length > 0 && (
                     <ul className="text-xs text-muted-foreground">
                       {s.deliveries.map((d) => (
-                        <li key={d.period}>{new Date(d.dueAt).toLocaleString()} — {STATUS[d.status] ?? d.status}{d.rows !== null ? ` · ${d.rows} ${s.report === SECURITY ? 'devices' : 'rows'}` : ''}{d.detail?.why ? ` · ${d.detail.why}` : d.detail?.reason ? ` · ${d.detail.reason}` : ''}</li>
+                        <li key={d.period}>{new Date(d.dueAt).toLocaleString()} — {STATUS[d.status] ?? d.status}{d.rows !== null ? ` · ${d.rows} ${s.report === SECURITY || s.report === 'security-devices' ? 'devices' : 'rows'}` : ''}{d.detail?.why ? ` · ${d.detail.why}` : d.detail?.reason ? ` · ${d.detail.reason}` : ''}</li>
                       ))}
                     </ul>
                   )}
@@ -207,12 +227,19 @@ export default function ReportSchedulesPage() {
                 )}
                 <div className="grid gap-3 md:grid-cols-3">
                   <div className="space-y-1"><Label htmlFor="sf-report">Report</Label>
-                    <select id="sf-report" className="w-full rounded-md border bg-background p-2" value={form.report} onChange={(e) => set({ report: e.target.value as ScheduledReportKey })}>{offered.map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}</select>
+                    <select id="sf-report" className="w-full rounded-md border bg-background p-2" value={form.report} onChange={(e) => { const report = e.target.value as ScheduledReportKey; set({ report, format: FORMATS[report][0], filters: null }); }}>{offered.map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}</select>
                   </div>
                   {businessId && (
                     <div className="space-y-1"><Label htmlFor="sf-site">Site</Label>
                       <select id="sf-site" className="w-full rounded-md border bg-background p-2" value={form.siteId ?? ''} onChange={(e) => set({ siteId: e.target.value || null })}>
                         <option value="">Every site</option>{(sites ?? []).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+                      </select>
+                    </div>
+                  )}
+                  {FORMATS[form.report].length > 1 && (
+                    <div className="space-y-1"><Label htmlFor="sf-format">Attach as</Label>
+                      <select id="sf-format" data-testid="schedule-format" className="w-full rounded-md border bg-background p-2" value={form.format ?? FORMATS[form.report][0]} onChange={(e) => set({ format: e.target.value as ScheduleFormat })}>
+                        {FORMATS[form.report].map((f) => <option key={f} value={f}>{FORMAT_LABEL[f]}</option>)}
                       </select>
                     </div>
                   )}
@@ -222,6 +249,25 @@ export default function ReportSchedulesPage() {
                     </div>
                   )}
                 </div>
+                {form.report === 'security-findings' && (
+                  <div className="grid gap-3 md:grid-cols-3" data-testid="schedule-findings-filters">
+                    <div className="space-y-1"><Label htmlFor="sf-status">Status</Label>
+                      <select id="sf-status" className="w-full rounded-md border bg-background p-2" value={form.filters?.status ?? ''} onChange={(e) => set({ filters: { ...form.filters, status: e.target.value || null } })}>
+                        <option value="">Every status</option>{Object.entries(FILTER_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                      </select>
+                    </div>
+                    <div className="space-y-1"><Label htmlFor="sf-severity">Severity</Label>
+                      <select id="sf-severity" className="w-full rounded-md border bg-background p-2" value={form.filters?.severity ?? ''} onChange={(e) => set({ filters: { ...form.filters, severity: e.target.value || null } })}>
+                        <option value="">Every severity</option>{Object.entries(SEVERITY_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                      </select>
+                    </div>
+                    <div className="space-y-1"><Label htmlFor="sf-category">Category</Label>
+                      <select id="sf-category" className="w-full rounded-md border bg-background p-2" value={form.filters?.category ?? ''} onChange={(e) => set({ filters: { ...form.filters, category: e.target.value || null } })}>
+                        <option value="">Every category</option>{Object.entries(CATEGORY_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                      </select>
+                    </div>
+                  </div>
+                )}
                 <div className="grid gap-3 md:grid-cols-4">
                   <div className="space-y-1"><Label htmlFor="sf-freq">Every</Label>
                     <select id="sf-freq" className="w-full rounded-md border bg-background p-2" value={form.frequency} onChange={(e) => set({ frequency: e.target.value as 'weekly' | 'monthly' })}><option value="weekly">Week (covers 7 days)</option><option value="monthly">Month (covers 30 days)</option></select>
@@ -248,7 +294,9 @@ export default function ReportSchedulesPage() {
                 </div>
                 <label className="flex items-center gap-2"><input type="checkbox" checked={form.attachCsv} onChange={(e) => set({ attachCsv: e.target.checked })} data-testid="schedule-attach" />{form.report === SECURITY
                   ? 'Attach the report as PDF (the same audited export as Download PDF in the Security & Compliance Center, read as you when it is sent)'
-                  : 'Attach the report as CSV (the same audited export as Download CSV, with the same row limit)'}</label>
+                  : SECURITY_REPORTS.includes(form.report)
+                    ? `Attach the export as ${FORMAT_LABEL[form.format ?? FORMATS[form.report][0]]} (the same audited export as the Security & Compliance Center's, read as you when it is sent; refused, never cut, above the row limit)`
+                    : 'Attach the report as CSV (the same audited export as Download CSV, with the same row limit)'}</label>
                 <div className="flex gap-2">
                   <Button disabled={save.isPending || form.recipientIds.length === 0} onClick={() => save.mutate()}>{`${editing ? 'Save' : 'Create'}${reauthSuffix(askSchedule)}`}</Button>
                   {editing && <Button variant="ghost" onClick={() => { setEditing(null); setForm(blank()); }}>Cancel</Button>}

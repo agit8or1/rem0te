@@ -13,6 +13,8 @@ import { activePause } from '../containment/pause';
 import { mayManageNotifications } from '../monitoring/notify-who';
 import { PERIOD_DAYS, ReportsService, SILENT_DAYS, type ReportKey, type ReportQuery } from './reports.service';
 import { SecurityReportsService, SECURITY_SUMMARY_REPORT } from '../security-center/security-reports.service';
+import { SecurityComplianceService, parseFindingsQuery, type FindingsQuery } from '../security-center/security-compliance.service';
+import { FINDINGS_FILTER_KEYS, formatFor, isSecurityExport, type ScheduleFormat } from './schedule-formats';
 import { CATCH_UP_MS, describeSpec, nextOccurrence, parseScheduleSpec, periodDaysFor, previousOccurrence, type ReportScheduleSpec } from './schedule';
 
 /**
@@ -47,6 +49,21 @@ import { CATCH_UP_MS, describeSpec, nextOccurrence, parseScheduleSpec, periodDay
  * through the Center's own scope() as the owner rebuilt from the database.
  * `attachCsv` means "attach the file" for it.
  *
+ * The Center's two exports (0.135, sec.reports-scheduled-exports, §127) are
+ * schedulable too: `security-findings` and `security-devices`, under
+ * security:view, attached as CSV or JSON (`format`, one of
+ * SCHEDULE_FORMATS). The file is SecurityComplianceService.export, the
+ * same audited export a person downloads from the Center (every row up to
+ * EXPORT_MAX_ROWS, refused above it and never cut, formula cells
+ * neutralised, REPORT_EXPORTED with logOrFail naming the schedule and its
+ * recipient count), read through the Center's scope() as the owner rebuilt
+ * from the database. A findings schedule may keep the Center's closed
+ * filters (status, severity, category, control) in `params`. An export over
+ * the cap is not sent: the period is recorded as failed (EXPORT_TOO_LARGE),
+ * the recipients are told it did not come, and REPORT_SCHEDULE_FAILED is
+ * audited. Every schedule stores its format (0124's CHECK pairs it with the
+ * report).
+ *
  * Exactly once per period: a ReportDelivery row unique on (schedule, period)
  * is created BEFORE anything is sent. A second sweeper, a restart, or a
  * retry finds it and sends nothing. A crash between the claim and the send
@@ -68,7 +85,7 @@ export const MAX_SCHEDULES_PER_SCOPE = 50;
  * site or silent-days query, and migration 0054's CHECK names these four, so
  * adding it is a change of its own (zod refuses it here before the database).
  */
-export const SCHEDULABLE_REPORTS = ['patch-compliance', 'agent-coverage', 'alert-frequency', 'offline-time', 'security-summary'] as const satisfies readonly (ReportKey | typeof SECURITY_SUMMARY_REPORT)[];
+export const SCHEDULABLE_REPORTS = ['patch-compliance', 'agent-coverage', 'alert-frequency', 'offline-time', 'security-summary', 'security-findings', 'security-devices'] as const satisfies readonly (ReportKey | typeof SECURITY_SUMMARY_REPORT | 'security-findings' | 'security-devices')[];
 export type SchedulableReport = (typeof SCHEDULABLE_REPORTS)[number];
 
 export const REPORT_CAPABILITY: Record<SchedulableReport, Capability> = {
@@ -76,7 +93,11 @@ export const REPORT_CAPABILITY: Record<SchedulableReport, Capability> = {
   'alert-frequency': CAP.ALERTS_VIEW, 'offline-time': CAP.ALERTS_VIEW,
   // 0.131 (sec.reports): the Security & Compliance report, as the Center.
   'security-summary': CAP.SECURITY_VIEW,
+  // 0.135 (sec.reports-scheduled-exports): the Center's two exports, as the Center.
+  'security-findings': CAP.SECURITY_VIEW, 'security-devices': CAP.SECURITY_VIEW,
 };
+
+const filterValue = z.string().max(64).nullable().optional();
 
 const ScheduleInput = z.object({
   report: z.enum(SCHEDULABLE_REPORTS),
@@ -89,6 +110,8 @@ const ScheduleInput = z.object({
   time: z.string(),
   timeZone: z.string(),
   attachCsv: z.boolean().default(false),
+  format: z.enum(['csv', 'pdf', 'json']).nullable().optional(),
+  filters: z.object({ status: filterValue, severity: filterValue, category: filterValue, controlId: filterValue }).strict().nullable().optional(),
   recipientIds: z.array(z.string().regex(ID)).min(1).max(10),
   enabled: z.boolean().default(true),
 }).strict();
@@ -110,6 +133,7 @@ export class ReportSchedulesService implements OnModuleInit, OnModuleDestroy {
     private readonly email: EmailService,
     private readonly reports: ReportsService,
     private readonly securityReports: SecurityReportsService,
+    private readonly center: SecurityComplianceService,
   ) {}
 
   onModuleInit() {
@@ -160,7 +184,7 @@ export class ReportSchedulesService implements OnModuleInit, OnModuleDestroy {
       id: s.id, report: s.report, businessId: s.customerId, siteId: s.siteId, params: s.params,
       frequency: s.frequency, dayOfWeek: s.dayOfWeek, dayOfMonth: s.dayOfMonth, time: s.time, timeZone: s.timeZone, describe,
       periodDays: periodDaysFor(s.frequency as 'weekly'),
-      attachCsv: s.attachCsv, enabled: s.enabled, disabledReason: s.disabledReason, nextRunAt: s.enabled ? s.nextRunAt : null,
+      attachCsv: s.attachCsv, format: s.format, filters: s.report === 'security-findings' ? this.filtersOf(s) : null, enabled: s.enabled, disabledReason: s.disabledReason, nextRunAt: s.enabled ? s.nextRunAt : null,
       ownerId: s.ownerId, createdAt: s.createdAt, updatedAt: s.updatedAt,
       recipients: s.recipientIds.map((id) => { const r = book.get(id); return { id, address: r?.address ?? null, label: r?.label ?? null, confirmed: !!r?.verifiedAt }; }),
       deliveries: (s.deliveries ?? []).map((d) => ({ period: d.periodKey, status: d.status, dueAt: d.occurrenceAt, finishedAt: d.finishedAt, rows: d.rows, detail: d.detail })),
@@ -201,11 +225,25 @@ export class ReportSchedulesService implements OnModuleInit, OnModuleDestroy {
   // ── Changes (the controller checks fresh authentication) ──────────────────
 
   private async validate(a: ActorContext, raw: unknown, base?: ReportSchedule) {
+    // A change of report on an edit does not carry the old report's format or filters over.
+    const sameReport = !base || !raw || typeof raw !== 'object' || !('report' in raw) || (raw as { report?: unknown }).report === base.report;
     const merged = base
-      ? { report: base.report, businessId: base.customerId, siteId: base.siteId, frequency: base.frequency, dayOfWeek: base.dayOfWeek, dayOfMonth: base.dayOfMonth, time: base.time, timeZone: base.timeZone, attachCsv: base.attachCsv, recipientIds: base.recipientIds, enabled: base.enabled, ...((base.params as { silentDays?: number }).silentDays ? { silentDays: (base.params as { silentDays: number }).silentDays } : {}), ...(raw as object ?? {}) }
+      ? {
+        report: base.report, businessId: base.customerId, siteId: base.siteId, frequency: base.frequency, dayOfWeek: base.dayOfWeek, dayOfMonth: base.dayOfMonth, time: base.time, timeZone: base.timeZone, attachCsv: base.attachCsv, recipientIds: base.recipientIds, enabled: base.enabled,
+        ...((base.params as { silentDays?: number }).silentDays ? { silentDays: (base.params as { silentDays: number }).silentDays } : {}),
+        ...(sameReport ? { format: base.format, ...(base.report === 'security-findings' ? { filters: this.filtersOf(base) } : {}) } : {}),
+        ...(raw as object ?? {}),
+      }
       : raw;
     const d = ScheduleInput.safeParse(merged ?? {});
     if (!d.success) throw bad(d.error);
+    const fmt = formatFor(d.data.report, d.data.format);
+    if (!fmt.ok) throw new BadRequestException({ code: 'FORMAT_NOT_AVAILABLE', message: fmt.message });
+    if (d.data.filters && Object.values(d.data.filters).some((v) => v) && d.data.report !== 'security-findings') {
+      throw new BadRequestException({ code: 'INVALID_REQUEST', message: 'Only a findings schedule takes filters.' });
+    }
+    // The Center's own parser: an unknown status, severity, category or control is a 400, never widened.
+    const filters = d.data.report === 'security-findings' ? this.cleanFilters(d.data.filters ?? null) : null;
     if (base && (d.data.businessId ?? null) !== base.customerId) {
       throw new BadRequestException({ code: 'INVALID_REQUEST', message: 'A schedule cannot move to another customer. Create a new one there.' });
     }
@@ -222,18 +260,45 @@ export class ReportSchedulesService implements OnModuleInit, OnModuleDestroy {
     if (base === undefined && (await this.prisma.reportSchedule.count({ where: { customerId: s.customerId } })) >= MAX_SCHEDULES_PER_SCOPE) {
       throw new BadRequestException({ code: 'TOO_MANY', message: `At most ${MAX_SCHEDULES_PER_SCOPE} scheduled reports per customer.` });
     }
-    return { d: d.data, spec, s, recipientIds };
+    return { d: d.data, spec, s, recipientIds, format: fmt.format, filters };
+  }
+
+  /** A findings schedule's filters: the Center's closed values, nulls dropped. */
+  private cleanFilters(f: { status?: string | null; severity?: string | null; category?: string | null; controlId?: string | null } | null): Record<string, string> {
+    const q = parseFindingsQuery({ status: f?.status ?? undefined, severity: f?.severity ?? undefined, category: f?.category ?? undefined, controlId: f?.controlId ?? undefined });
+    const out: Record<string, string> = {};
+    for (const k of FINDINGS_FILTER_KEYS) if (q[k]) out[k] = q[k] as string;
+    return out;
+  }
+
+  private filtersOf(s: Pick<ReportSchedule, 'params'>): Record<string, string> {
+    const p = (s.params ?? {}) as Record<string, unknown>;
+    const out: Record<string, string> = {};
+    for (const k of FINDINGS_FILTER_KEYS) if (typeof p[k] === 'string') out[k] = p[k] as string;
+    return out;
+  }
+
+  private paramsFor(d: { report: string; silentDays?: number }, filters: Record<string, string> | null): Prisma.InputJsonValue {
+    if (d.report === 'agent-coverage' && d.silentDays) return { silentDays: d.silentDays };
+    if (d.report === 'security-findings' && filters) return filters;
+    return {};
+  }
+
+  /** The Center's query for a security export schedule: its business, site and (findings) filters, through the Center's own parser. */
+  private centerQuery(s: ReportSchedule): FindingsQuery {
+    const f = s.report === 'security-findings' ? this.filtersOf(s) : {};
+    return parseFindingsQuery({ customerId: s.customerId ?? undefined, siteId: s.siteId ?? undefined, ...f });
   }
 
   async create(a: ActorContext, raw: unknown) {
-    const { d, spec, s, recipientIds } = await this.validate(a, raw);
+    const { d, spec, s, recipientIds, format, filters } = await this.validate(a, raw);
     const now = new Date();
     const row = await this.prisma.reportSchedule.create({
       data: {
         tenantId: s.tenantId, customerId: s.customerId, siteId: d.siteId ?? null, report: d.report,
-        params: d.report === 'agent-coverage' && d.silentDays ? { silentDays: d.silentDays } : {},
+        params: this.paramsFor(d, filters),
         frequency: spec.frequency, dayOfWeek: spec.dayOfWeek, dayOfMonth: spec.dayOfMonth, time: spec.time, timeZone: spec.timeZone,
-        attachCsv: d.attachCsv, recipientIds, ownerId: a.userId, enabled: d.enabled, nextRunAt: nextOccurrence(spec, now).at,
+        attachCsv: d.attachCsv, format, recipientIds, ownerId: a.userId, enabled: d.enabled, nextRunAt: nextOccurrence(spec, now).at,
       },
     });
     await this.audit.log({ action: 'REPORT_SCHEDULE_CHANGED', actorId: a.userId, actorIp: a.ip, tenantId: s.tenantId ?? undefined, customerId: s.customerId ?? undefined, resource: 'report_schedule', resourceId: row.id, meta: { op: 'create', ...this.auditShape(row) } });
@@ -242,13 +307,13 @@ export class ReportSchedulesService implements OnModuleInit, OnModuleDestroy {
 
   async update(a: ActorContext, id: string, raw: unknown) {
     const base = await this.scheduleFor(a, id);
-    const { d, spec, s, recipientIds } = await this.validate(a, raw, base);
+    const { d, spec, s, recipientIds, format, filters } = await this.validate(a, raw, base);
     const row = await this.prisma.reportSchedule.update({
       where: { id },
       data: {
-        siteId: d.siteId ?? null, report: d.report, params: d.report === 'agent-coverage' && d.silentDays ? { silentDays: d.silentDays } : {},
+        siteId: d.siteId ?? null, report: d.report, params: this.paramsFor(d, filters),
         frequency: spec.frequency, dayOfWeek: spec.dayOfWeek, dayOfMonth: spec.dayOfMonth, time: spec.time, timeZone: spec.timeZone,
-        attachCsv: d.attachCsv, recipientIds, enabled: d.enabled, disabledReason: d.enabled ? null : base.disabledReason,
+        attachCsv: d.attachCsv, format, recipientIds, enabled: d.enabled, disabledReason: d.enabled ? null : base.disabledReason,
         // Whoever saves it now answers for what it sends.
         ownerId: a.userId, nextRunAt: nextOccurrence(spec, new Date()).at,
       },
@@ -265,7 +330,7 @@ export class ReportSchedulesService implements OnModuleInit, OnModuleDestroy {
   }
 
   private auditShape(s: ReportSchedule) {
-    return { report: s.report, businessId: s.customerId, siteId: s.siteId, frequency: s.frequency, dayOfWeek: s.dayOfWeek, dayOfMonth: s.dayOfMonth, time: s.time, timeZone: s.timeZone, attachCsv: s.attachCsv, recipientIds: s.recipientIds, enabled: s.enabled, ownerId: s.ownerId };
+    return { report: s.report, businessId: s.customerId, siteId: s.siteId, frequency: s.frequency, dayOfWeek: s.dayOfWeek, dayOfMonth: s.dayOfMonth, time: s.time, timeZone: s.timeZone, attachCsv: s.attachCsv, format: s.format, ...(s.report === 'security-findings' ? { filters: this.filtersOf(s) } : {}), recipientIds: s.recipientIds, enabled: s.enabled, ownerId: s.ownerId };
   }
 
   // ── The sweep ─────────────────────────────────────────────────────────────
@@ -355,6 +420,11 @@ export class ReportSchedulesService implements OnModuleInit, OnModuleDestroy {
           const out = await this.securityReports.exportPdf(actor!, { customerId: s.customerId, siteId: s.siteId }, { scheduleId: s.id, recipients: confirmed });
           attachment = { filename: out.filename, content: out.body, contentType: out.contentType };
           rows = out.rows;
+        } else if (isSecurityExport(report)) {
+          // 0.135: the Center's own export, read through its scope() as the owner; refused above EXPORT_MAX_ROWS, never cut.
+          const out = await this.center.export(actor!, report, this.centerQuery(s), s.format as 'csv' | 'json', { scheduleId: s.id, recipients: confirmed });
+          attachment = { filename: out.filename, content: out.body, contentType: out.contentType };
+          rows = out.rows;
         } else {
           const out = await this.reports.exportCsv(actor!, report, q, { scheduleId: s.id, recipients: confirmed });
           attachment = { filename: out.filename, content: out.csv, contentType: 'text/csv; charset=utf-8' };
@@ -372,15 +442,18 @@ export class ReportSchedulesService implements OnModuleInit, OnModuleDestroy {
 
     const params = new URLSearchParams({ ...(s.customerId ? { businessId: s.customerId } : {}), ...(s.siteId ? { siteId: s.siteId } : {}), ...(report === 'alert-frequency' || report === 'offline-time' ? { days: String(q.days) } : {}), ...(report === 'agent-coverage' ? { silentDays: String(q.silentDays) } : {}) });
     const qs = params.toString();
-    const link = report === SECURITY_SUMMARY_REPORT
-      ? `${this.urls.web()}/security/compliance${qs ? `?${new URLSearchParams({ ...(s.customerId ? { customerId: s.customerId } : {}), ...(s.siteId ? { siteId: s.siteId } : {}) })}` : ''}`
-      : `${this.urls.web()}/reports/${report}${qs ? `?${qs}` : ''}`;
-    const mail = reportMail({ ...label, site: site?.name ?? null, days: report === 'alert-frequency' || report === 'offline-time' ? q.days : null, generatedAt: now, rows, attached: !!attachment, format: report === SECURITY_SUMMARY_REPORT ? 'pdf' : 'csv' }, link);
+    const centerQs = new URLSearchParams({ ...(s.customerId ? { customerId: s.customerId } : {}), ...(s.siteId ? { siteId: s.siteId } : {}), ...(report === 'security-findings' ? this.filtersOf(s) : {}) }).toString();
+    const link = report === SECURITY_SUMMARY_REPORT || report === 'security-devices'
+      ? `${this.urls.web()}/security/compliance${centerQs ? `?${centerQs}` : ''}`
+      : report === 'security-findings'
+        ? `${this.urls.web()}/security/compliance/findings${centerQs ? `?${centerQs}` : ''}`
+        : `${this.urls.web()}/reports/${report}${qs ? `?${qs}` : ''}`;
+    const mail = reportMail({ ...label, site: site?.name ?? null, days: report === 'alert-frequency' || report === 'offline-time' ? q.days : null, generatedAt: now, rows, attached: !!attachment, format: s.format as ScheduleFormat }, link);
     const results = await this.email.sendToRecipients(s.recipientIds, scopeKey, mail, { customerId: s.customerId, attachments: attachment ? [attachment] : [] });
     const ok = results.filter((r) => r.ok).length;
     const status = ok === 0 ? 'failed' : ok === results.length ? 'sent' : 'partial';
     await this.finish(s.id, periodKey, status, { results: results.map((r) => ({ to: r.to, status: r.status })) }, rows);
-    await this.audit.log({ ...auditBase, action: ok ? 'REPORT_SCHEDULE_SENT' : 'REPORT_SCHEDULE_FAILED', actorId: s.ownerId, meta: { period: periodKey, report, rows, attached: !!attachment, sent: ok, of: results.length, recipients: results.map((r) => r.recipientId) } });
+    await this.audit.log({ ...auditBase, action: ok ? 'REPORT_SCHEDULE_SENT' : 'REPORT_SCHEDULE_FAILED', actorId: s.ownerId, meta: { period: periodKey, report, format: s.format, rows, attached: !!attachment, sent: ok, of: results.length, recipients: results.map((r) => r.recipientId) } });
   }
 
   /** Why the owner may no longer send this, or null. */
