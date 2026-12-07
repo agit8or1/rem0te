@@ -505,6 +505,14 @@ jobs:
       - name: Security alert tests
         run: node apps/api/scripts/unit-security-alerts.mjs
 
+      # Security webhook events (0.134, §126): resending a final delivery
+      # (final states only, at most three, same id and body), the
+      # exception.expiring moment (agrees with the mail reminders' rule),
+      # score band changes ("not enough evidence" its own band, direction
+      # unknown) and migration 0123's one amended transition.
+      - name: Security webhook event tests
+        run: node apps/api/scripts/unit-security-webhook-events.mjs
+
       # macOS and Linux security checks (0.126, §119): the closed fact
       # parser (unknown keys and values dropped, absent never filled in),
       # every mac.* and linux.* judge with unknown never pass, the critical

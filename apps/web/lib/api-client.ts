@@ -1510,6 +1510,8 @@ export const securityWebhooksApi = {
   update: (id: string, body: { url?: string; secret?: string; events?: string[]; label?: string | null; enabled?: boolean }) => api.patch(`/security/webhooks/${encodeURIComponent(id)}`, body),
   remove: (id: string) => api.delete(`/security/webhooks/${encodeURIComponent(id)}`),
   test: (id: string) => api.post(`/security/webhooks/${encodeURIComponent(id)}/test`),
+  // 0.134 (sec.webhooks-replay): a final delivery back in the queue, as a new attempt series.
+  resend: (id: string, deliveryId: string) => api.post(`/security/webhooks/${encodeURIComponent(id)}/deliveries/${encodeURIComponent(deliveryId)}/resend`),
 };
 
 // 0.127 (§120): security policies in audit mode. Reading needs security:view;

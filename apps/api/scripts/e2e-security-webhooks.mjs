@@ -206,7 +206,7 @@ async function all() {
   r = await req('GET', W);
   check(r.status === 401, 'no session: 401', msg(r));
   r = await req('GET', W, { s: s.ownerA });
-  check(r.status === 200 && r.data.webhooks.length === 0 && r.data.events.length === 4, 'owner A: none yet, and the four events offered', msg(r));
+  check(r.status === 200 && r.data.webhooks.length === 0 && r.data.events.length === 6, 'owner A: none yet, and the six events offered (0.134 added exception.expiring and score.band_changed)', msg(r));
 
   section('The destination and the fresh sign-in');
   const upA = await stepUp(s.ownerA);

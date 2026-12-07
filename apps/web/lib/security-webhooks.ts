@@ -6,7 +6,7 @@
  * the server returns the host only.
  */
 
-export type WebhookEvent = 'finding.status_changed' | 'exception.granted' | 'exception.ended' | 'policy.drift';
+export type WebhookEvent = 'finding.status_changed' | 'exception.granted' | 'exception.ended' | 'policy.drift' | 'exception.expiring' | 'score.band_changed';
 export type DeliveryState = 'pending' | 'delivered' | 'failed' | 'expired' | 'cancelled';
 
 export interface WebhookView {
@@ -18,12 +18,16 @@ export interface WebhookView {
 export interface WebhookList {
   customerId: string | null;
   events: { id: WebhookEvent; label: string }[];
-  limits: { perBusiness: number; maxPending: number; maxAttempts: number };
+  limits: { perBusiness: number; maxPending: number; maxAttempts: number; maxResends: number; resendWithinDays: number };
   webhooks: WebhookView[];
 }
+/** 0.134: one resend of a delivery: who asked, when, and what the series before it ended as. */
+export interface ResendRow { series: number; requestedAt: string; requestedBy: string; previousState: 'failed' | 'expired'; previousAttempts: number; previousResult: string | null }
 export interface DeliveryRow {
   id: string; type: WebhookEvent; sequence: number; state: DeliveryState; attempts: number; lastResult: string | null;
   createdAt: string; lastAttemptAt: string | null; deliveredAt: string | null; nextAttemptAt: string | null;
+  /** 0.134: the attempt series (0 first), whether the server would accept a resend now, and every resend so far. */
+  series: number; seriesStartedAt: string | null; resendable: boolean; resends: ResendRow[];
 }
 
 export const STATE_LABEL: Readonly<Record<DeliveryState, string>> = {
@@ -37,7 +41,15 @@ export const EVENT_SHORT: Readonly<Record<WebhookEvent, string>> = {
   'exception.granted': 'Exception granted',
   'exception.ended': 'Exception ended',
   'policy.drift': 'Policy compliance changes',
+  'exception.expiring': 'Exception expiring soon',
+  'score.band_changed': 'Score band changes',
 };
+
+/** 0.134: a resend in words: who, when, and how the series before it ended. */
+export function resendText(r: ResendRow): string {
+  const ended = r.previousState === 'expired' ? 'expired' : `failed after ${r.previousAttempts} ${r.previousAttempts === 1 ? 'try' : 'tries'}`;
+  return `Resent by ${r.requestedBy} on ${new Date(r.requestedAt).toLocaleString()} (it had ${ended})`;
+}
 
 /** A secret the server will accept: 16–256 printable characters, no spaces. */
 export const secretOk = (s: string) => s.length >= 16 && s.length <= 256 && /^[\x21-\x7e]+$/.test(s);
@@ -48,6 +60,8 @@ export function resultText(r: string | null): string {
   if (!r) return 'Nothing sent yet';
   if (r === 'PAUSED') return 'Held by a containment pause';
   if (r === 'SECRET_UNREADABLE') return 'The signing secret cannot be read on this server; save a new one';
+  if (r === 'RESENT') return 'Resent: waiting to be sent again';
+  if (r === 'EXPIRED') return 'Expired: not sent within 72 hours';
   if (/^HTTP 2\d\d$/.test(r)) return `Accepted (${r})`;
   if (/^HTTP \d{3}$/.test(r)) return `Refused by the receiver (${r})`;
   const words: Record<string, string> = {

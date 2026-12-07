@@ -1666,7 +1666,7 @@
       "implementation": "complete",
       "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.124, built in 0.133 (Watchman, §125). E-mail reminders 14, 3 and 1 days before a security exception expires (security-center/exception-reminders.ts, pure; after the §92 MDM certificate reminders): the smallest threshold crossed, none the exception never lived past, none once it ended or expired. SecurityExceptionRemindersService.pass runs once per score sweep, right after the exceptions' reconcile (no timer or switch of its own; SCORE_SWEEP=off stops it). In order: a notifications pause (business or global) or outbound mail off holds it with nothing claimed; the claim (SecurityExceptionReminder, migration 0122: unique per exception and threshold, days CHECK 14/3/1, insert-only, only for an open unexpired exception of the same business, triggers) and SECURITY_EXCEPTION_REMINDED in one transaction; then EmailService.sendToRecipients to confirmed recipients only: Platform Admins on the global list and the business's Business Owners on its own list. Mail and audit carry ids, the control, the scope and the expiry, never the reason. The SecurityException table and its 0115 trigger are unchanged. The webhook event is not built (sec.webhook-exception-expiring). Tested by unit-security-alerts.mjs (CI: thresholds, once each, the mail without the reason, 0122) and e2e-security-alerts.mjs (run-e2e.sh: held under a pause while another business's go, sent once per threshold after it lifts, the right recipients only, no reason in mail or audit, the database refusing an edit, a duplicate, another business and an ended exception). Never used on a real fleet, so readiness none.",
+      "note": "Found in 0.124, built in 0.133 (Watchman, §125). E-mail reminders 14, 3 and 1 days before a security exception expires (security-center/exception-reminders.ts, pure; after the §92 MDM certificate reminders): the smallest threshold crossed, none the exception never lived past, none once it ended or expired. SecurityExceptionRemindersService.pass runs once per score sweep, right after the exceptions' reconcile (no timer or switch of its own; SCORE_SWEEP=off stops it). In order: a notifications pause (business or global) or outbound mail off holds it with nothing claimed; the claim (SecurityExceptionReminder, migration 0122: unique per exception and threshold, days CHECK 14/3/1, insert-only, only for an open unexpired exception of the same business, triggers) and SECURITY_EXCEPTION_REMINDED in one transaction; then EmailService.sendToRecipients to confirmed recipients only: Platform Admins on the global list and the business's Business Owners on its own list. Mail and audit carry ids, the control, the scope and the expiry, never the reason. The SecurityException table and its 0115 trigger are unchanged. The webhook event came in 0.134 (sec.webhook-exception-expiring), from the exception itself rather than these claims, so it is sent with mail off. Tested by unit-security-alerts.mjs (CI: thresholds, once each, the mail without the reason, 0122) and e2e-security-alerts.mjs (run-e2e.sh: held under a pause while another business's go, sent once per threshold after it lifts, the right recipients only, no reason in mail or audit, the database refusing an edit, a duplicate, another business and an ended exception). Never used on a real fleet, so readiness none.",
       "release": "0.133",
       "tests": [
         "apps/api/scripts/unit-security-alerts.mjs",
@@ -1678,10 +1678,15 @@
       "area": "integrations",
       "title": "Security webhooks: an exception.expiring event before an exception expires",
       "docs": "docs/security-webhooks.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.133: expiry reminders (sec.exception-reminders) go by e-mail only. A PSA receiving security webhooks sees exception.ended when an exception expires, but nothing beforehand. An exception.expiring event at the same 14/3/1-day thresholds, built from the reminder claims (ids, control, scope, expiry; never the reason), would let a PSA open a renewal ticket. It needs the closed event list, 0121's CHECK and §124 widened together."
+      "note": "Found in 0.133, built in 0.134 (Relay, §126). exception.expiring is sent at 14, 3 and 1 days before an open exception expires (REMINDER_DAYS, the mail reminders' thresholds), by the pure expiringAt in webhooks.ts: the moment is expiresAt minus the threshold, none the exception never lived past, none once it ended. The sweep scans open exceptions whose moment fell in its window; the source key is the exception and threshold, so each is sent once. Decision: it is not built from the reminder claims (as the 0.133 note suggested) but from the exception itself, because the mail reminder claims nothing while outbound mail is off, and a webhook is its own destination; holding it for a mail server nobody configured would hide it. A notifications pause still holds it at send time, as it holds every delivery. The unit test proves expiringAt and dueReminder agree on which thresholds count. Payload: the exception base (ids, control, scope, device, group, expiry) plus threshold_days, never the reason. The closed event list, 0123's re-made CHECKs (subscriptions, deliveries, the source key), §124's checks, the docs and the page's picker are widened together. Tested by unit-security-webhook-events.mjs (CI) and e2e-security-webhook-events.mjs (run-e2e.sh: sent signed with outbound mail off while no reminder is claimed, its own business only, none for a short-lived or ended exception, once only, held by a notifications pause and sent when it lifts). Never sent to a real PSA, so readiness none.",
+      "release": "0.134",
+      "tests": [
+        "apps/api/scripts/unit-security-webhook-events.mjs",
+        "apps/api/scripts/e2e-security-webhook-events.mjs"
+      ]
     },
     {
       "id": "ux.button-hover-contrast",
@@ -1692,6 +1697,20 @@
       "testing": "none",
       "readiness": "none",
       "note": "Found in 0.133: the shared Button's default variant hovers to bg-primary/90, which over the light page is about #3B73ED under white text, roughly 4.3:1 (at rest #2563EB is 5.2:1). axe flagged it on the New monitor button when the browser suite's pointer was left on it after a click; the suite now moves the pointer away before scanning, so no suite covers hover shades. Needs a hover token that keeps 4.5:1 in both themes (check-design-tokens and unit-a11y pairs), not a baseline change."
+    },
+    {
+      "id": "ux.toast-close-name",
+      "area": "console",
+      "title": "The toast's close button has an accessible name",
+      "docs": "docs/ux/SHARED_DESIGN_SYSTEM.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "release": "0.134",
+      "note": "Found and fixed in 0.134. The shared ToastClose (components/ui/toast.tsx) was an icon-only button with no name, so every toast on screen failed axe's button-name rule. No suite had caught it because the browser suite's page scans happened never to coincide with a visible toast; the new scan of the open delivery list right after a webhook change did. Fixed in the component (aria-label \"Close\", the icon aria-hidden), not the axe baseline, which stays zero. Covered by e2e-ui.mjs (CI), which now scans with a toast showing. Not checked with a screen reader, so readiness none.",
+      "tests": [
+        "apps/web/scripts/e2e-ui.mjs"
+      ]
     },
     {
       "id": "sec.scores",
@@ -1974,7 +1993,7 @@
       "implementation": "complete",
       "testing": "automated",
       "readiness": "none",
-      "note": "Phase S5b, split from in.security-api in 0.130, built in 0.132. Security → Security webhooks (/security/compliance/webhooks; apps/api/src/security-webhooks/, its own module so §118's no-outbound rule for security-center/ still holds). Off by default (0121 creates none). A closed list of four events, each a copy of history the Center already keeps: finding.status_changed (into or out of fail), exception.granted, exception.ended (revoked, expired, evidence_changed) and policy.drift (into or out of not_compliant or conflict); webhook.test for Send test only. An event carries ids, listed values and times only (eventData builds it key by key; never a fingerprint, evidence, reason, name or person), and each webhook gets only its own business's events. security:configure with whole-business reach; creating and changing name security.webhook (§62, default off) before logOrFail and the write; switching off, deleting and Send test never ask; audit meta is ids and the host, never the URL, secret or label. Destination by checkPublicHttpsUrl (public HTTPS name, checked again on every send), secret sealed under rem0te-security-webhook-secret-v1, never shown, replaced with a new URL. Signed HMAC-SHA256 over \"<timestamp>.<body>\" (the PSA webhook's construction) with an event id and a per-webhook sequence. Outbox: a sweep (SECURITY_WEBHOOK_SWEEP=off is exact) reads the history through Prisma and fans each row out once; six tries backed off 1m/5m/15m/1h/4h, 72-hour expiry, 1,000 waiting per webhook (beyond that counted as dropped), five webhooks per business; an integration or notifications pause holds delivery without spending a try. Deleting keeps the row and its delivery log (0121 triggers). Tested by unit-security-webhooks.mjs (CI) and e2e-security-webhooks.mjs (run-e2e.sh, a loopback receiver), and e2e-ui.mjs drives the page. No security webhook has been sent to a real PSA, so readiness none. Not built: score band and vulnerability events (sec.webhooks-score-events), pruning the delivery log (sec.webhooks-delivery-retention), a replay or resend button (sec.webhooks-replay).",
+      "note": "Phase S5b, split from in.security-api in 0.130, built in 0.132. Security → Security webhooks (/security/compliance/webhooks; apps/api/src/security-webhooks/, its own module so §118's no-outbound rule for security-center/ still holds). Off by default (0121 creates none). A closed list of four events, each a copy of history the Center already keeps: finding.status_changed (into or out of fail), exception.granted, exception.ended (revoked, expired, evidence_changed) and policy.drift (into or out of not_compliant or conflict); webhook.test for Send test only. An event carries ids, listed values and times only (eventData builds it key by key; never a fingerprint, evidence, reason, name or person), and each webhook gets only its own business's events. security:configure with whole-business reach; creating and changing name security.webhook (§62, default off) before logOrFail and the write; switching off, deleting and Send test never ask; audit meta is ids and the host, never the URL, secret or label. Destination by checkPublicHttpsUrl (public HTTPS name, checked again on every send), secret sealed under rem0te-security-webhook-secret-v1, never shown, replaced with a new URL. Signed HMAC-SHA256 over \"<timestamp>.<body>\" (the PSA webhook's construction) with an event id and a per-webhook sequence. Outbox: a sweep (SECURITY_WEBHOOK_SWEEP=off is exact) reads the history through Prisma and fans each row out once; six tries backed off 1m/5m/15m/1h/4h, 72-hour expiry, 1,000 waiting per webhook (beyond that counted as dropped), five webhooks per business; an integration or notifications pause holds delivery without spending a try. Deleting keeps the row and its delivery log (0121 triggers). Tested by unit-security-webhooks.mjs (CI) and e2e-security-webhooks.mjs (run-e2e.sh, a loopback receiver), and e2e-ui.mjs drives the page. No security webhook has been sent to a real PSA, so readiness none. 0.134 (§126) added Resend (sec.webhooks-replay), exception.expiring (sec.webhook-exception-expiring) and score.band_changed (sec.webhooks-score-events). Not built: KEV exposure events (sec.webhooks-kev-events), pruning the delivery log (sec.webhooks-delivery-retention).",
       "tests": [
         "apps/api/scripts/unit-security-webhooks.mjs",
         "apps/api/scripts/e2e-security-webhooks.mjs"
@@ -1985,10 +2004,35 @@
       "area": "integrations",
       "title": "Security webhooks: score band and vulnerability events",
       "docs": "docs/security-webhooks.md",
+      "implementation": "partial",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Found in 0.132; the score half built in 0.134 (Relay, §126), the KEV half split into sec.webhooks-kev-events. Band changes: SecurityScoresService.snapshot reads the device's newest earlier daily row, upserts today's and inserts one SecurityScoreBandChange per moved score (posture or health), in one transaction under a per-computer advisory lock; a device's first row records nothing. security-center/band-changes.ts (pure) decides. Not enough evidence (a null band) is a band of its own, sent as not_enough_evidence, and any change touching it has direction unknown: never a pass, never a certain drop. 0123 CHECKs the bands against scores.ts BANDS, refuses the same band twice and every UPDATE, keeps a row in its computer's business and drops a moved computer's rows. The webhook sweep reads the history (findMany) and sends score.band_changed: device id, score, from and to band, direction, scores version, time; never the number, coverage or name. Why partial: KEV exposure events are not built. Exposure is computed on read from the last Windows Update scan and the KEV feed (off by default); an honest 'newly exposed' event needs its own recorded exposure history per computer and CVE, in which a stale scan is unconfirmed rather than ended and a feed switched off ends nothing, and its own sweep and bounds. That is a feature of its own, kept out of 0.134 so neither half is overstated. Tested by unit-security-webhook-events.mjs (CI: every band and direction, the payload, 0123) and e2e-security-webhook-events.mjs (run-e2e.sh: the real score sweep, a first row recording nothing, a critical failure recorded and sent as worse, stale evidence recorded as not enough evidence with direction unknown, the database refusals). Band changes are not shown in the console (sec.score-band-history-view). Never used on a real fleet, so readiness none.",
+      "release": "0.134",
+      "tests": [
+        "apps/api/scripts/unit-security-webhook-events.mjs",
+        "apps/api/scripts/e2e-security-webhook-events.mjs"
+      ]
+    },
+    {
+      "id": "sec.webhooks-kev-events",
+      "area": "integrations",
+      "title": "Security webhooks: an event when a device becomes exposed to a known-exploited CVE",
+      "docs": "docs/security-webhooks.md",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found in 0.132: the webhook event list is four events copied from history the Center already writes (finding events, exceptions, drift). A score crossing a band and a device newly exposed to a KEV CVE have no history row to copy: the daily score row is overwritten in place and exposure is computed on read. Needs a recorded band change (or a sweep that compares days) and an exposure history before either can be an event, each with its own closed payload and a CHECK in 0121's lists."
+      "note": "Split from sec.webhooks-score-events in 0.134. A device newly exposed to a CVE on CISA's KEV list has no history row to copy: exposure is computed on read (security-center/vulnerabilities.ts) from the last Windows Update scan and the KEV feed, which is off by default. An honest event needs a recorded exposure history per computer and CVE with its own sweep and bounds, in which a stale scan is unconfirmed (never 'no longer exposed'), a feed switched off or stale ends nothing, and the first observation is not 'new'; then a closed payload (device id, CVE id, KEV date) and 0123's lists widened. Not built in 0.134 so the score half is not overstated."
+    },
+    {
+      "id": "sec.score-band-history-view",
+      "area": "security",
+      "title": "Show a device's security score band changes on its Security tab",
+      "docs": "docs/security-scores.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.134: band changes are recorded (SecurityScoreBandChange, sec.webhooks-score-events) and sent to webhooks, but the console does not show them. A read-only list on the device's Security tab (computers:view, the score route's scope), with not enough evidence in words, would let a technician see when a device moved without a PSA."
     },
     {
       "id": "sec.webhooks-delivery-retention",
@@ -2005,10 +2049,15 @@
       "area": "integrations",
       "title": "Security webhooks: resend a failed or expired event",
       "docs": "docs/security-webhooks.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.132: a delivery that failed after six tries or expired after 72 hours is final; the receiver can only re-read state through the security read API. A Resend action (security:configure, audited, the same event id and body, a new attempt series, never for another business) would let a PSA recover after an outage without polling."
+      "note": "Found in 0.132, built in 0.134 (Relay, §126). Security → Security webhooks → Deliveries → Resend… on a delivery that ended failed or expired. Design: a new attempt series on the same delivery row, not a new delivery, because the delivery id is the receiver's dedupe key and the body (with its sequence) is the signed bytes, and 0121's unique (webhookId, sourceKey) and (webhookId, sequence) allow one row per event. The series before it (state, tries, last result, times) and who asked are first copied into SecurityWebhookResend (0123: insert-only, kept as history, unique per delivery and series), then the row goes back to pending with series + 1, seriesStartedAt now and tries reset, by one conditional updateMany in the same transaction; the 72-hour expiry counts from seriesStartedAt. The sweep sends the same event id and body bytes, signed afresh, with x-rem0te-resend: <series>. POST security/webhooks/:id/deliveries/:deliveryId/resend: security:configure, the business and whole-business reach (another business's webhook or delivery is a 404), @RateLimit(10); refused when the webhook is deleted or off, its secret is unreadable, the delivery is cancelled, waiting or delivered, after three resends (MAX_RESENDS), more than 30 days after it was queued, no longer subscribed, the computer moved, or the queue is full; logOrFail SECURITY_WEBHOOK_RESENT with ids and closed values only. No fresh confirmation and no §62 key: it widens nothing (the same approved receiver and the same bytes), as Send test asks nothing. It posts nothing itself, so both pauses hold it as any delivery (the answer says held). 0123 amends 0121's delivery trigger by exactly that one transition (failed/expired → pending only as the next series, after its resend row, with the webhook on and the computer still the business's); every other refusal stays. Tested by unit-security-webhook-events.mjs (CI: every refusal, the bounds, 0123's lists) and e2e-security-webhook-events.mjs (run-e2e.sh: a loopback receiver failing then recovering, the same id and body with a fresh signature, the record and audit, the cap, an expired delivery, every refusal, a pause, a moved computer, the database refusing every other way back, the rate limit); e2e-ui.mjs clicks Resend with axe. No resent delivery has reached a real PSA, so readiness none.",
+      "release": "0.134",
+      "tests": [
+        "apps/api/scripts/unit-security-webhook-events.mjs",
+        "apps/api/scripts/e2e-security-webhook-events.mjs"
+      ]
     },
     {
       "id": "sec.api-reassess",

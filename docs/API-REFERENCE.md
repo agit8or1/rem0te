@@ -3,7 +3,7 @@
 _Generated from the controllers by `scripts/gen-api-reference.mjs`. Do not edit by hand._
 
 Every route is prefixed with `/api/v1` unless its path is shown in full (the ticket-rmm-v1
-integration, under `/api/integration/v1`). There are **783** of them across
+integration, under `/api/integration/v1`). There are **784** of them across
 **126** controllers.
 
 For request and response shapes, worked examples and error codes, see
@@ -1307,6 +1307,7 @@ Admins and Business Owners are not confined by it; see
 | `PATCH` | `/api/v1/security/webhooks/:id` | signed in, throttled | `SECURITY_CONFIGURE` |
 | `DELETE` | `/api/v1/security/webhooks/:id` | signed in, throttled | `SECURITY_CONFIGURE` |
 | `GET` | `/api/v1/security/webhooks/:id/deliveries` | signed in | `SECURITY_CONFIGURE` |
+| `POST` | `/api/v1/security/webhooks/:id/deliveries/:deliveryId/resend` | signed in, throttled | `SECURITY_CONFIGURE` |
 | `POST` | `/api/v1/security/webhooks/:id/test` | signed in, throttled | `SECURITY_CONFIGURE` |
 
 ## Support sessions

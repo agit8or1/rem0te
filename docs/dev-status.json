@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.133.0",
+  "version": "0.134.0",
   "asOf": "2026-12-06",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 135,
-    "development": 73,
+    "items": 138,
+    "development": 74,
     "testing": 54,
     "readiness": 31
   },
-  "tracked": 150,
+  "tracked": 153,
   "futureItems": 15,
-  "grades": 149,
+  "grades": 152,
   "levels": {
     "implementation": {
-      "complete": 104,
+      "complete": 107,
       "substantial": 13,
-      "partial": 0,
+      "partial": 1,
       "early": 0,
-      "not_started": 32
+      "not_started": 31
     },
     "testing": {
       "validated": 51,
-      "automated": 63,
-      "none": 35
+      "automated": 67,
+      "none": 34
     },
     "readiness": {
       "production": 44,
       "lab": 7,
-      "none": 98
+      "none": 101
     }
   },
   "builtUntested": [
@@ -86,6 +86,8 @@
     "sec.assessment-posix",
     "sec.exceptions",
     "sec.exception-reminders",
+    "sec.webhook-exception-expiring",
+    "ux.toast-close-name",
     "sec.scores",
     "sec.score-rollups",
     "sec.security-view-capability",
@@ -96,6 +98,7 @@
     "sec.policy-drift-alerts",
     "in.security-api",
     "sec.webhooks",
+    "sec.webhooks-replay",
     "in.enrollment-token-list",
     "ux.security-center",
     "sec.reports"
@@ -116,7 +119,6 @@
     "sec.posix-admin-group",
     "sec.posix-antivirus",
     "sec.exceptions",
-    "sec.webhook-exception-expiring",
     "ux.button-hover-contrast",
     "sec.scores",
     "sec.score-weights",
@@ -137,8 +139,9 @@
     "sec.posix-authority",
     "sec.policy-schedule",
     "sec.webhooks-score-events",
+    "sec.webhooks-kev-events",
+    "sec.score-band-history-view",
     "sec.webhooks-delivery-retention",
-    "sec.webhooks-replay",
     "sec.api-reassess",
     "sec.api-remediation-request",
     "cs.security",
@@ -335,17 +338,17 @@
     {
       "id": "security",
       "title": "Security",
-      "items": 43,
-      "development": 44,
-      "testing": 29,
+      "items": 44,
+      "development": 43,
+      "testing": 28,
       "readiness": 11
     },
     {
       "id": "integrations",
       "title": "Integrations",
-      "items": 13,
-      "development": 53,
-      "testing": 23,
+      "items": 14,
+      "development": 67,
+      "testing": 32,
       "readiness": 0
     },
     {
@@ -359,10 +362,10 @@
     {
       "id": "console",
       "title": "Console and UX",
-      "items": 33,
+      "items": 34,
       "development": 88,
-      "testing": 78,
-      "readiness": 69
+      "testing": 77,
+      "readiness": 67
     }
   ],
   "items": [
@@ -1204,8 +1207,8 @@
       "id": "sec.webhook-exception-expiring",
       "area": "integrations",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {
@@ -1214,6 +1217,14 @@
       "scope": "current",
       "development": 0,
       "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "ux.toast-close-name",
+      "area": "console",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {
@@ -1409,6 +1420,22 @@
       "id": "sec.webhooks-score-events",
       "area": "integrations",
       "scope": "current",
+      "development": 50,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.webhooks-kev-events",
+      "area": "integrations",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sec.score-band-history-view",
+      "area": "security",
+      "scope": "current",
       "development": 0,
       "testing": 0,
       "readiness": 0
@@ -1425,8 +1452,8 @@
       "id": "sec.webhooks-replay",
       "area": "integrations",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {

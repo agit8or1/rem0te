@@ -10873,9 +10873,9 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
 // ── §124 (0.132): security event webhooks for PSA tools ────────────────────
 //     sec.webhooks, docs/security-webhooks.md. Off by default; the Center's
 //     history is only read, never changed:
-//       - webhooks.ts is pure, the event list is closed (four, never the test
-//         event) and agrees with 0121, and an event is built key by key from
-//         listed values;
+//       - webhooks.ts is pure, the event list is closed (six from 0.134, never
+//         the test event) and agrees with 0121 as 0123 re-made it, and an
+//         event is built key by key from listed values;
 //       - every route is security:configure; creating and changing name
 //         security.webhook before the audit row, which comes before the
 //         write; switching off, deleting and testing never ask;
@@ -10899,36 +10899,42 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   const ctl = read(`${D}/security-webhooks.controller.ts`);
   const sql = read('apps/api/prisma/migrations/0121_security_webhooks/migration.sql');
   const list = (re, src) => [...((src.match(re) ?? [])[1] ?? '').matchAll(/'([^']+)'/g)].map((m) => m[1]);
-  const EVENTS = ['finding.status_changed', 'exception.granted', 'exception.ended', 'policy.drift'];
+  // 0.134 (§126) widened the closed list to six and 0123 re-made 0121's CHECKs; the first four keep their order.
+  const sql123 = read('apps/api/prisma/migrations/0123_security_webhook_events/migration.sql');
+  const EVENTS = ['finding.status_changed', 'exception.granted', 'exception.ended', 'policy.drift', 'exception.expiring', 'score.band_changed'];
   check('§124: webhooks.ts is pure (node:crypto and the Center\'s pure lists), reads no clock, environment or network',
-    JSON.stringify(imports(pure)) === JSON.stringify(['node:crypto', '../security-center/controls', '../security-center/exceptions', '../security-center/policies'])
+    JSON.stringify(imports(pure)) === JSON.stringify(['node:crypto', '../security-center/controls', '../security-center/exceptions', '../security-center/policies', '../security-center/exception-reminders', '../security-center/scores', '../security-center/band-changes'])
       && !/Date\.now\(|new Date\(\)|process\.|fetch\(|require\(|https?:\/\//.test(code(pure)),
     imports(pure).join(', '));
-  check('§124: the event list is closed (four, in order), the test event is not subscribable, and 0121 agrees for subscriptions and deliveries',
+  check('§124: the event list is closed (six, in order), the test event is not subscribable, and 0121 as 0123 re-made it agrees for subscriptions and deliveries',
     JSON.stringify(list(/export const WEBHOOK_EVENTS = \[([^\]]*)\] as const;/, pure)) === JSON.stringify(EVENTS)
       && /export const TEST_EVENT = 'webhook\.test'( as const)?;/.test(pure)
-      && JSON.stringify(list(/"events" <@ ARRAY\[([^\]]*)\]/, sql)) === JSON.stringify(EVENTS)
-      && JSON.stringify(list(/"SecurityWebhookDelivery_type" CHECK \("type" IN \(([^)]*)\)\)/, sql)) === JSON.stringify(EVENTS)
-      && !/INSERT INTO "SecurityWebhook"/i.test(sql),
-    'webhooks.ts / 0121');
+      && JSON.stringify(list(/"events" <@ ARRAY\[([^\]]*)\]/, sql)) === JSON.stringify(EVENTS.slice(0, 4))
+      && JSON.stringify(list(/"events" <@ ARRAY\[([^\]]*)\]/, sql123)) === JSON.stringify(EVENTS) && /cardinality\("events"\) BETWEEN 1 AND 6/.test(sql123)
+      && JSON.stringify(list(/"SecurityWebhookDelivery_type" CHECK \(\s*"type" IN \(([^)]*)\)\s*\)/, sql123)) === JSON.stringify(EVENTS)
+      && !/INSERT INTO "SecurityWebhook"/i.test(sql + sql123) && !/'webhook\.test'/.test(sql123),
+    'webhooks.ts / 0121 / 0123');
   const dataFn = code((pure.match(/export function eventData\(type: WebhookEvent,[\s\S]*?\n\}\n/) ?? [])[0] ?? '');
-  const EVENT_KEYS = ['device_id', 'control_id', 'category', 'severity', 'critical', 'from_status', 'to_status', 'checked_at', 'exception_id', 'scope', 'group_id', 'expires_at', 'cause', 'ended_at', 'policy_id', 'revision', 'from_state', 'to_state'];
+  const EVENT_KEYS = ['device_id', 'control_id', 'category', 'severity', 'critical', 'from_status', 'to_status', 'checked_at', 'exception_id', 'scope', 'group_id', 'expires_at', 'cause', 'ended_at', 'policy_id', 'revision', 'from_state', 'to_state',
+    // 0.134 (§126): exception.expiring's threshold, and score.band_changed's closed values.
+    'threshold_days', 'score', 'from_band', 'to_band', 'direction', 'scores_version', 'changed_at'];
   const builtKeys = [...dataFn.matchAll(/(?:return|const base =) \{([^}]*)\}/g)].flatMap((m) => [...m[1].matchAll(/(\w+):/g)].map((x) => x[1]));
   check('§124: an event is built key by key from listed values (only the listed keys, no spread but the exception base), and no fingerprint, evidence, basis, reason, name or person ever enters one',
-    dataFn.length > 200 && builtKeys.length >= 20 && builtKeys.every((k) => EVENT_KEYS.includes(k)) && !/Object\.assign|\.\.\.(?!base\b)/.test(dataFn)
+    dataFn.length > 200 && builtKeys.length >= 28 && builtKeys.every((k) => EVENT_KEYS.includes(k)) && !/Object\.assign|\.\.\.(?!base\b)/.test(dataFn)
       && !/fingerprint|evidence|basis|reason|name|createdBy|endedBy|hostname|email/i.test(dataFn.replace(/END_REASONS/g, '')),
     `keys: ${[...new Set(builtKeys)].join(', ')}`);
   const verbs = [...code(ctl).matchAll(/@(Get|Post|Put|Patch|Delete)\(([^)]*)\)\s*(?:@HttpCode\([^)]*\)\s*)?@RequireCapability\(CAP\.(\w+)\)/g)];
   const allVerbs = [...code(ctl).matchAll(/@(Get|Post|Put|Patch|Delete)\(/g)];
-  check('§124: six routes on security/webhooks behind the session and capability guards, every one security:configure',
+  check('§124: seven routes on security/webhooks (0.134 added resend) behind the session and capability guards, every one security:configure',
     /@Controller\('security\/webhooks'\)\s*@UseGuards\(JwtAuthGuard, CapabilitiesGuard\)/.test(ctl)
-      && allVerbs.length === 6 && verbs.length === 6 && verbs.every((m) => m[3] === 'SECURITY_CONFIGURE'),
+      && allVerbs.length === 7 && verbs.length === 7 && verbs.every((m) => m[3] === 'SECURITY_CONFIGURE'),
     verbs.map((m) => `${m[1]}(${m[2]}) ${m[3]}`).join(', '));
   const csvc = code(svc);
   const create = (csvc.match(/\n  async create\([\s\S]*?\n  \}\n/) ?? [])[0] ?? '';
   const update = (csvc.match(/\n  async update\([\s\S]*?\n  \}\n/) ?? [])[0] ?? '';
   const remove = (csvc.match(/\n  async remove\([\s\S]*?\n  \}\n/) ?? [])[0] ?? '';
   const test = (csvc.match(/\n  async test\([\s\S]*?\n  \}\n/) ?? [])[0] ?? '';
+  const resend = (csvc.match(/\n  async resend\([\s\S]*?\n  \}\n/) ?? [])[0] ?? '';
   const order = (b, ...xs) => xs.every((x) => b.indexOf(x) > 0) && xs.every((x, i) => i === 0 || b.indexOf(xs[i - 1]) < b.indexOf(x));
   check('§124: create runs the business check, validation, the cap, assertFresh naming security.webhook, the seal, logOrFail, then the one insert',
     order(create, 'this.business(actor', 'parseEvents(', 'TOO_MANY_WEBHOOKS', "assertFresh(freshMethod, { action: 'security.webhook'", 'this.seal(', "this.audit.logOrFail({", 'this.prisma.securityWebhook.create('),
@@ -10936,8 +10942,8 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   check('§124: a change asks security.webhook before its audit row and its conditional write; a new URL needs a new secret; switching off alone never asks',
     order(update, 'SECRET_REQUIRED', 'this.switchOff(', "assertFresh(freshMethod, { action: 'security.webhook'", 'this.audit.logOrFail({', 'securityWebhook.updateMany(')
       && /if \(onlyOff\) return this\.switchOff\(/.test(update)
-      && (csvc.match(/assertFresh\(/g) ?? []).length === 2 && !/assertFresh\(/.test(remove + test),
-    'SecurityWebhooksService.update / remove / test');
+      && (csvc.match(/assertFresh\(/g) ?? []).length === 2 && !/assertFresh\(/.test(remove + test + resend) && resend.length > 200,
+    'SecurityWebhooksService.update / remove / test / resend');
   check('§124: deleting keeps the row (URL and secret nulled, pending cancelled, audited in the same transaction), and nothing deletes a webhook or a delivery',
     /url: null, secretEnc: null/.test(remove) && /state: 'pending' \}, data: \{ state: 'cancelled'/.test(remove) && /SECURITY_WEBHOOK_DELETED/.test(remove) && /\$transaction\(/.test(remove)
       && !walk('apps/api/src').some((f) => /\.securityWebhook(Delivery)?\.(delete|deleteMany)\(/.test(read(f)))
@@ -10965,7 +10971,7 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
       && /createHmac\('sha256', secret\)\.update\(`\$\{timestamp\}\.\$\{body\}`\)/.test(pure) && /timingSafeEqual\(/.test(pure)
       && !/\bfetch\(|from '(node:)?(https?|http2|net|tls)'|axios|undici|redirect: 'follow'/.test(csw + csvc),
     posters.join(', '));
-  const histWrite = /\.(securityFindingEvent|endpointSecurityFinding|securityException|securityPolicyDrift)\.(create|createMany|update|updateMany|upsert|delete|deleteMany)\(|\$queryRaw|\$executeRaw/;
+  const histWrite = /\.(securityFindingEvent|endpointSecurityFinding|securityException|securityExceptionReminder|securityPolicyDrift|securityScoreBandChange|endpointScoreDaily)\.(create|createMany|update|updateMany|upsert|delete|deleteMany)\(|\$queryRaw|\$executeRaw/;
   const sendFn = (csw.match(/\n  private async send\([\s\S]*?\n  \}\n/) ?? [])[0] ?? '';
   check('§124: the sweep reads the Center\'s history through Prisma, writes only its own tables, and an integration or notifications pause holds every delivery',
     !histWrite.test(csw + csvc) && /this\.prisma\.securityFindingEvent\.findMany\(/.test(csw) && /this\.prisma\.securityPolicyDrift\.findMany\(/.test(csw)
@@ -11122,6 +11128,154 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   check('§125: CLAUDE.md has the paragraph, and it says no drift alert or reminder has been sent on a real fleet',
     p > 0 && md.slice(p, p + 5000).includes('**No drift alert or exception reminder has been sent on a real fleet.**'), 'CLAUDE.md');
   console.log('\n§125 Security alerts (0.133): drift alerts opt-in and in their own kind set, stale and unknown only hold, the history only read; exception reminders claimed once per threshold after the pause, to confirmed recipients, never the reason');
+}
+
+// ── §126 (0.134): security webhook resend, exception.expiring, score band events ──
+//     sec.webhooks-replay, sec.webhook-exception-expiring, sec.webhooks-score-events;
+//     docs/security-webhooks.md, docs/security-scores.md, docs/security-exceptions.md.
+//       - resend is security:configure with the business and whole-business
+//         reach, never a fresh sign-in, refused for a webhook that is off,
+//         deleted or has no readable secret, bounded (three per delivery, a
+//         rate limit), audited with logOrFail before the write, and posts
+//         nothing itself (the sweep sends it, under the pauses);
+//       - it starts a new attempt series on the same row (the same event id
+//         and body), after recording the series before it in an insert-only
+//         table; 0123 amends 0121's "a finished delivery stays finished" by
+//         exactly that one transition;
+//       - exception.expiring's moment is the exception's own (the reminders'
+//         thresholds and rule from exception-reminders.ts), never the mail
+//         claim, so it does not wait for outbound mail;
+//       - band changes are decided by a pure module, written only by the score
+//         sweep in the upsert's own transaction, and "not enough evidence" is a
+//         band of its own whose direction is unknown;
+//       - CI runs the unit test, run-e2e.sh the e2e, e2e-ui clicks Resend.
+{
+  const code = (s) => s.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const imports = (f) => [...f.matchAll(/^import\b[^;]*from '([^']+)';/gm)].map((m) => m[1]);
+  const D = 'apps/api/src/security-webhooks';
+  const pure = read(`${D}/webhooks.ts`);
+  const svc = code(read(`${D}/security-webhooks.service.ts`));
+  const ctl = code(read(`${D}/security-webhooks.controller.ts`));
+  const sw = code(read(`${D}/security-webhook-sweep.service.ts`));
+  const bc = read('apps/api/src/security-center/band-changes.ts');
+  const scores = code(read('apps/api/src/security-center/security-scores.service.ts'));
+  const sql = read('apps/api/prisma/migrations/0123_security_webhook_events/migration.sql');
+  const list = (re, src) => [...((src.match(re) ?? [])[1] ?? '').matchAll(/'([^']+)'/g)].map((m) => m[1]);
+  const order = (b, ...xs) => xs.every((x) => b.indexOf(x) > 0) && xs.every((x, i) => i === 0 || b.indexOf(xs[i - 1]) < b.indexOf(x));
+
+  check('§126: band-changes.ts is pure (one type-only import of ./scores, no clock or environment); "not enough evidence" is its own band and its direction is unknown',
+    JSON.stringify(imports(bc)) === '["./scores"]' && /^import type \{ Band \} from '\.\/scores';$/m.test(bc) && !/Date\.now\(|new Date\(|process\.|require\(/.test(code(bc))
+      && /export const UNSCORED_BAND = 'not_enough_evidence';/.test(bc) && /export const SCORE_KINDS = \['posture', 'health'\] as const;/.test(bc)
+      && /export const BAND_DIRECTIONS = \['better', 'worse', 'unknown'\] as const;/.test(bc)
+      && /export function bandDirection\(from: Band \| null, to: Band \| null\): BandDirection \{\s*if \(from === null \|\| to === null\) return 'unknown';/.test(bc)
+      && /if \(!previous\) return \[\];/.test(bc),
+    'security-center/band-changes.ts');
+
+  const resend = (svc.match(/\n  async resend\([\s\S]*?\n  \}\n/) ?? [])[0] ?? '';
+  check('§126: one resend route, POST :id/deliveries/:deliveryId/resend, security:configure and rate-limited',
+    /@Post\(':id\/deliveries\/:deliveryId\/resend'\)\s*@HttpCode\(HttpStatus\.OK\)\s*@RequireCapability\(CAP\.SECURITY_CONFIGURE\)\s*@RateLimit\(10\)\s*async resend\(/.test(ctl)
+      && (ctl.match(/this\.svc\.resend\(/g) ?? []).length === 1 && !/freshMethod\(req\)\)[^\n]*resend|resend\([^)]*freshMethod/.test(ctl),
+    'security-webhooks.controller.ts');
+  check('§126: resend checks, in order, who, the webhook (deleted, off, the secret), the delivery of that webhook and business, its refusal, the computer, the queue cap, logOrFail, then the record and the conditional move in one transaction',
+    order(resend, 'this.mine(actor, id)', "'WEBHOOK_DELETED'", "'WEBHOOK_DISABLED'", 'openSecret(this.encKey, PURPOSE, w.secretEnc)',
+      'securityWebhookDelivery.findFirst({ where: { id: deliveryId, webhookId: w.id, customerId: w.customerId } })', 'resendRefusal(', "'COMPUTER_MOVED'", "'QUEUE_FULL'",
+      "this.audit.logOrFail({\n      action: 'SECURITY_WEBHOOK_RESENT'", 'this.prisma.$transaction(', 'tx.securityWebhookResend.create(', 'tx.securityWebhookDelivery.updateMany(')
+      && /where: \{ id: d\.id, webhookId: w\.id, state: d\.state, series: d\.series \}/.test(resend)
+      && /data: \{ state: 'pending', series, seriesStartedAt: now, attempts: 0, nextAttemptAt: now, claimedUntil: null, finishedAt: null, lastResult: 'RESENT' \}/.test(resend),
+    'SecurityWebhooksService.resend');
+  check('§126: resend never asks for a fresh sign-in and posts nothing itself (the sweep sends it, under the pauses)',
+    resend.length > 400 && !/assertFresh|safePost|fetch\(|signDelivery|deliveryBody/.test(resend) && /activePause\(this\.prisma, 'notifications', w\.customerId\)/.test(resend),
+    'SecurityWebhooksService.resend');
+  const meta = (resend.match(/meta: \{([^}]*)\}/) ?? [])[1] ?? '';
+  const metaKeys = [...meta.matchAll(/(\w+)(?::|,|\s*$)/g)].map((m) => m[1]).filter((k) => !/^(w|d|actor|id)$/.test(k));
+  check('§126: the resend audit carries ids and closed values only, never the body, the URL, the secret or the label',
+    meta.length > 20 && !/body|url|secret|label|data\b/.test(meta)
+      && JSON.stringify([...meta.matchAll(/\b(\w+):/g)].map((m) => m[1])) === JSON.stringify(['webhookId', 'deliveryId', 'eventId', 'type', 'previousState', 'previousAttempts', 'viaTechnicianAssignment']),
+    `meta keys: ${metaKeys.join(', ')}`);
+  check('§126: three resends per delivery, from failed or expired only (never cancelled, waiting or delivered), within 30 days, still subscribed; 0123 agrees',
+    /export const MAX_RESENDS = 3;/.test(pure) && /export const RESEND_WITHIN_MS = 30 \* 86_400_000;/.test(pure)
+      && /export const RESENDABLE_STATES = \['failed', 'expired'\] as const;/.test(pure)
+      && order(code((pure.match(/export function resendRefusal\([\s\S]*?\n\}\n/) ?? [''])[0]), "'DELIVERY_CANCELLED'", "'DELIVERY_NOT_FINAL'", "'RESEND_LIMIT'", "'DELIVERY_TOO_OLD'", "'EVENT_NOT_SUBSCRIBED'")
+      && /"series" BETWEEN 0 AND 3 AND/.test(sql) && /"series" BETWEEN 1 AND 3/.test(sql) && /"previousState" IN \('failed', 'expired'\)/.test(sql),
+    'webhooks.ts / 0123');
+  const writers = walk('apps/api/src').filter((f) => /\.securityWebhookResend\.(create|createMany|update|updateMany|upsert|delete|deleteMany)\(/.test(read(f)));
+  check('§126: only SecurityWebhooksService writes a resend record, by one insert; nothing edits or deletes one, and 0123 keeps them',
+    writers.length === 1 && writers[0].endsWith('security-webhooks/security-webhooks.service.ts')
+      && (svc.match(/\.securityWebhookResend\.\w+\(/g) ?? []).join() === '.securityWebhookResend.create('
+      && /BEFORE UPDATE ON "SecurityWebhookResend"/.test(sql) && /BEFORE DELETE ON "SecurityWebhookResend"\s+FOR EACH ROW EXECUTE FUNCTION security_webhook_keep\(\)/.test(sql)
+      && /BEFORE INSERT ON "SecurityWebhookResend"/.test(sql) && /d\."state" = NEW\."previousState" AND d\."series" \+ 1 = NEW\."series"/.test(sql)
+      && /CREATE UNIQUE INDEX "SecurityWebhookResend_deliveryId_series_key"/.test(sql),
+    `writers: ${writers.join(', ')}`);
+  const fn = (sql.match(/CREATE OR REPLACE FUNCTION security_webhook_delivery_same_business\(\)[\s\S]*?END \$\$;/) ?? [''])[0];
+  check('§126: 0123 amends 0121\'s delivery rule by exactly one transition (failed/expired → pending, the next series, a resend record first, tries reset, the webhook on, the computer still the business\'s) and keeps every other refusal',
+    fn.includes("'SecurityWebhookDelivery: what was queued is never changed'") && fn.includes("'SecurityWebhookDelivery: a finished delivery stays finished'")
+      && /NEW\."body" IS DISTINCT FROM OLD\."body" OR NEW\."webhookId" IS DISTINCT FROM OLD\."webhookId" OR NEW\."customerId" IS DISTINCT FROM OLD\."customerId"\s+OR NEW\."sequence" IS DISTINCT FROM OLD\."sequence" OR NEW\."type" IS DISTINCT FROM OLD\."type" OR NEW\."sourceKey" IS DISTINCT FROM OLD\."sourceKey"/.test(fn)
+      && /OLD\."state" IN \('failed', 'expired'\) AND NEW\."state" = 'pending'\s+AND NEW\."series" = OLD\."series" \+ 1 AND NEW\."attempts" = 0 AND NEW\."seriesStartedAt" IS NOT NULL/.test(fn)
+      && /EXISTS \(SELECT 1 FROM "SecurityWebhookResend" r WHERE r\."deliveryId" = NEW\.id AND r\."series" = NEW\."series"\)/.test(fn)
+      && /w\."enabled" AND w\."deletedAt" IS NULL/.test(fn) && /a series starts only with a resend/.test(fn) && /a delivery is queued as its first series/.test(fn)
+      && (fn.match(/NEW\."state" = 'pending'/g) ?? []).length === 1 && !/BEFORE DELETE ON "SecurityWebhookDelivery"|DROP TRIGGER/.test(sql),
+    '0123 security_webhook_delivery_same_business');
+  check('§126: a resent delivery\'s 72 hours count from the start of its series, and the sweep marks a resend in a header without changing the body',
+    /OR: \[\{ seriesStartedAt: null, createdAt: \{ lt: stale \} \}, \{ seriesStartedAt: \{ lt: stale \} \}\]/.test(sw)
+      && /\.\.\.\(d\.series > 0 \? \{ 'x-rem0te-resend': String\(d\.series\) \} : \{\}\)/.test(sw) && /signDelivery\(secret, ts, d\.body\)/.test(sw),
+    'security-webhook-sweep.service.ts');
+
+  const exp = code((pure.match(/export function expiringAt\([\s\S]*?\n\}\n/) ?? [''])[0]);
+  check('§126: exception.expiring\'s moment is the exception\'s own: the reminders\' thresholds, never one it did not live past, never an ended one; never the mail claim',
+    /import \{ DAY_MS, REMINDER_DAYS \} from '\.\.\/security-center\/exception-reminders';/.test(pure)
+      && /if \(!\(REMINDER_DAYS as readonly number\[\]\)\.includes\(days\) \|\| e\.endedAt !== null\) return null;/.test(exp)
+      && /const at = e\.expiresAt - days \* DAY_MS;/.test(exp) && /if \(at > now \|\| !\(e\.createdAt < at\)\) return null;/.test(exp)
+      && /for \(const days of REMINDER_DAYS\)/.test(sw) && /endedAt: null, expiresAt:/.test(sw) && /expiringAt\(/.test(sw)
+      && !walk('apps/api/src/security-webhooks').some((f) => /securityExceptionReminder|SecurityExceptionReminder|EmailService|email\.status/.test(code(read(f)))),
+    'webhooks.ts expiringAt / the sweep');
+  const snap = (scores.match(/\n  async snapshot\([\s\S]*?\n  \}\n/) ?? [''])[0];
+  const bandWriters = walk('apps/api/src').filter((f) => /\.securityScoreBandChange\.(create|createMany|update|updateMany|upsert|delete|deleteMany)\(/.test(read(f)));
+  check('§126: only the score sweep writes a band change, one insert per move, in the upsert\'s own transaction after reading the newest row, decided by bandChanges; nothing audits or logs a band',
+    bandWriters.length === 1 && bandWriters[0].endsWith('security-center/security-scores.service.ts')
+      && order(snap, 'this.prisma.$transaction(async (tx) =>', 'pg_advisory_xact_lock', 'tx.endpointScoreDaily.findFirst({ where: { endpointId }, orderBy: { day: \'desc\' }', 'tx.endpointScoreDaily.upsert(', 'bandChanges(', 'tx.securityScoreBandChange.create(')
+      && (scores.match(/\.securityScoreBandChange\.\w+\(/g) ?? []).join() === '.securityScoreBandChange.create('
+      && !/AuditService|activityLog|logOrFail/.test(scores) && !/logger\.\w+\([^)]*(band|Band)/.test(scores)
+      && (code(read(`${D}/security-webhook-sweep.service.ts`)).match(/\.securityScoreBandChange\.(\w+)\(/g) ?? []).join() === '.securityScoreBandChange.findMany(',
+    `writers: ${bandWriters.join(', ')}`);
+  const BANDS = list(/export const BANDS = \[([^\]]*)\] as const;/, read('apps/api/src/security-center/scores.ts'));
+  check('§126: 0123\'s band history agrees with scores.ts BANDS and band-changes.ts SCORE_KINDS, holds changes only, is never edited, stays in its business and leaves with a moved computer',
+    BANDS.length === 5 && JSON.stringify(list(/"SecurityScoreBandChange_from" CHECK \("fromBand" IS NULL OR "fromBand" IN \(([^)]*)\)\)/, sql)) === JSON.stringify(BANDS)
+      && JSON.stringify(list(/"SecurityScoreBandChange_to" CHECK \("toBand" IS NULL OR "toBand" IN \(([^)]*)\)\)/, sql)) === JSON.stringify(BANDS)
+      && JSON.stringify(list(/"SecurityScoreBandChange_score" CHECK \("score" IN \(([^)]*)\)\)/, sql)) === '["posture","health"]'
+      && /"fromBand" IS DISTINCT FROM "toBand"/.test(sql) && /BEFORE UPDATE ON "SecurityScoreBandChange"/.test(sql)
+      && /BEFORE INSERT ON "SecurityScoreBandChange"\s+FOR EACH ROW EXECUTE FUNCTION security_finding_same_business\(\)/.test(sql)
+      && /DELETE FROM "SecurityScoreBandChange" WHERE "endpointId" = NEW\.id;/.test(sql)
+      && !/ALTER TABLE "SecurityException"|ON "SecurityException"\s|ALTER TABLE "SecurityExceptionReminder"|ALTER TABLE "EndpointScoreDaily"/.test(sql),
+    '0123_security_webhook_events/migration.sql');
+  const dataFn = code((pure.match(/export function eventData\(type: WebhookEvent,[\s\S]*?\n\}\n/) ?? [''])[0]);
+  check('§126: score.band_changed names no number as a band: null is not_enough_evidence, the direction comes from bandDirection, and the same band twice refuses the row',
+    /from_band: b\.fromBand \?\? UNSCORED_BAND, to_band: b\.toBand \?\? UNSCORED_BAND/.test(dataFn) && /const direction = bandDirection\(b\.fromBand, b\.toBand\);/.test(dataFn)
+      && /b\.fromBand === b\.toBand\) return null;/.test(dataFn) && /return \{ \.\.\.base, threshold_days: e\.days \};/.test(dataFn),
+    'webhooks.ts eventData');
+
+  const page = read('apps/web/app/(app)/security/compliance/webhooks/page.tsx');
+  const lib = read('apps/web/lib/security-webhooks.ts');
+  check('§126: the console\'s event list and labels are the six, Resend is drawn only when the server says resendable, and it asks with useConfirm',
+    /export type WebhookEvent = 'finding\.status_changed' \| 'exception\.granted' \| 'exception\.ended' \| 'policy\.drift' \| 'exception\.expiring' \| 'score\.band_changed';/.test(lib)
+      && /'exception\.expiring': 'Exception expiring soon',/.test(lib) && /'score\.band_changed': 'Score band changes',/.test(lib)
+      && /x\.resendable\s*\?\s*<Button[^\n]*data-testid="security-webhook-resend"/.test(page) && (page.match(/data-testid="security-webhook-resend"/g) ?? []).length === 1 && /confirmLabel: 'Resend'/.test(page) && !/window\.confirm/.test(page),
+    'security-webhooks.ts / webhooks page');
+  const run = read('scripts/run-e2e.sh');
+  const ui = read('apps/web/scripts/e2e-ui.mjs');
+  check('§126: CI runs unit-security-webhook-events.mjs, run-e2e.sh runs e2e-security-webhook-events, e2e-ui clicks Resend and sees the new picker entries',
+    /node apps\/api\/scripts\/unit-security-webhook-events\.mjs/.test(read('.github/workflows/ci.yml')) && /\ssecurity-webhook-events\b[^\n]*; do run\b/.test(run)
+      && /data-testid="security-webhook-resend"/.test(ui) && /security-webhook-event-score\.band_changed/.test(ui) && /security-webhook-event-exception\.expiring/.test(ui),
+    'ci.yml / run-e2e.sh / e2e-ui.mjs');
+  const docs = read('docs/security-webhooks.md');
+  check('§126: docs/security-webhooks.md documents exception.expiring, score.band_changed and Resend',
+    /exception\.expiring/.test(docs) && /score\.band_changed/.test(docs) && /\bResend\b/.test(docs) && /x-rem0te-resend/i.test(docs)
+      && /band change/i.test(read('docs/security-scores.md')) && /exception\.expiring/.test(read('docs/security-exceptions.md')),
+    'docs');
+  const md = read('CLAUDE.md');
+  const p = md.indexOf('§126 (0.134)');
+  check('§126: CLAUDE.md has the paragraph, and it says no resent delivery or new event has been sent to a real PSA',
+    p > 0 && md.slice(p, p + 6000).includes('**No resent delivery, exception.expiring or score.band_changed event has been sent to a real PSA.**'), 'CLAUDE.md');
+  console.log('\n§126 Security webhook events (0.134): resend as a new series on the same row (security:configure, never a fresh sign-in, three at most, audited, one amended transition), exception.expiring from the exception\'s own moment, band changes recorded by the score sweep with "not enough evidence" its own band');
 }
 
 if (failures.length > 0) {

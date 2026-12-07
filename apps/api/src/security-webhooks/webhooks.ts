@@ -4,9 +4,9 @@
  * signed and when it is tried again. No clock, no environment, no database,
  * no network: every time is passed in.
  *
- * **A closed list of four events**, each the end of something a PSA would
- * open or close a ticket on, and each already a stored history row (so the
- * sweep reads them and no writer changes):
+ * **A closed list of six events**, each the end of something a PSA would
+ * open or close a ticket on, and each a stored history row or a time the
+ * stored rows fix (so the sweep reads them and no writer changes):
  *
  *   finding.status_changed  a security finding started or stopped failing
  *                           (SecurityFindingEvent, only when from or to is
@@ -17,6 +17,16 @@
  *                           a conflict under a security policy
  *                           (SecurityPolicyDrift, only when from or to is
  *                           `not_compliant` or `conflict`).
+ *   exception.expiring      (0.134) an open exception reached 14, 3 or 1 days
+ *                           before it expires: the same thresholds and the
+ *                           same "never one it did not live past" rule as
+ *                           the mail reminders (exception-reminders.ts),
+ *                           fixed by the exception's own expiry, so it does
+ *                           not depend on outbound mail being on;
+ *   score.band_changed      (0.134) a computer's posture or health band moved
+ *                           (SecurityScoreBandChange, written at the score
+ *                           sweep's daily upsert); "not enough evidence" is a
+ *                           band of its own and its direction is `unknown`.
  *
  * `webhook.test` is sent only by Send test, and cannot be subscribed to.
  *
@@ -38,13 +48,16 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import { CATEGORIES, CONTROL_STATUSES, SEVERITIES, controlById } from '../security-center/controls';
 import { END_REASONS, SCOPE_KINDS } from '../security-center/exceptions';
 import { DRIFT_STATES } from '../security-center/policies';
+import { DAY_MS, REMINDER_DAYS } from '../security-center/exception-reminders';
+import { BANDS } from '../security-center/scores';
+import { BAND_DIRECTIONS, UNSCORED_BAND, SCORE_KINDS, bandDirection } from '../security-center/band-changes';
 
 /** The events a webhook may subscribe to, in this order (0121's CHECK names the same list). */
-export const WEBHOOK_EVENTS = ['finding.status_changed', 'exception.granted', 'exception.ended', 'policy.drift'] as const;
+export const WEBHOOK_EVENTS = ['finding.status_changed', 'exception.granted', 'exception.ended', 'policy.drift', 'exception.expiring', 'score.band_changed'] as const;
 export type WebhookEvent = (typeof WEBHOOK_EVENTS)[number];
 /** Sent only by Send test; never subscribable, never queued. */
 export const TEST_EVENT = 'webhook.test';
-/** Every type a body may name: the four, then the test. */
+/** Every type a body may name: the six, then the test. */
 export const BODY_TYPES = [...WEBHOOK_EVENTS, TEST_EVENT] as const;
 
 export const EVENT_LABEL: Readonly<Record<WebhookEvent, string>> = {
@@ -52,6 +65,8 @@ export const EVENT_LABEL: Readonly<Record<WebhookEvent, string>> = {
   'exception.granted': 'A security exception is granted',
   'exception.ended': 'A security exception ends',
   'policy.drift': 'A device becomes, or stops being, non-compliant under a security policy',
+  'exception.expiring': 'A security exception expires in 14, 3 or 1 days',
+  'score.band_changed': 'A device\'s security posture or health score moves to another band (or to or from not enough evidence)',
 };
 
 /** A delivery's states, in this order (0121's CHECK). Only `pending` is ever sent. */
@@ -59,10 +74,11 @@ export const DELIVERY_STATES = ['pending', 'delivered', 'failed', 'expired', 'ca
 export type DeliveryState = (typeof DELIVERY_STATES)[number];
 
 /** The history rows the sweep reads, and the prefix of each one's source key. */
-export const SOURCES = ['finding', 'exception_granted', 'exception_ended', 'drift'] as const;
+export const SOURCES = ['finding', 'exception_granted', 'exception_ended', 'drift', 'exception_expiring', 'score_band'] as const;
 export type Source = (typeof SOURCES)[number];
 export const SOURCE_EVENT: Readonly<Record<Source, WebhookEvent>> = {
   finding: 'finding.status_changed', exception_granted: 'exception.granted', exception_ended: 'exception.ended', drift: 'policy.drift',
+  exception_expiring: 'exception.expiring', score_band: 'score.band_changed',
 };
 
 /** At most this many webhooks per business (not counting deleted ones). */
@@ -87,6 +103,20 @@ export const RESPONSE_MAX_BYTES = 4096;
 /** A receiver should refuse a timestamp further than this from its clock. */
 export const REPLAY_WINDOW_SECONDS = 300;
 
+/**
+ * Resend (0.134, sec.webhooks-replay). A final delivery — failed after its
+ * tries, or expired — may be sent again by a person, at most MAX_RESENDS
+ * times, and only within RESEND_WITHIN_MS of when it was queued. Each resend
+ * starts a new attempt series on the same delivery row: the same event id,
+ * the same body (so the same sequence), a fresh signature at send time.
+ * What the series before it ended as is copied into SecurityWebhookResend
+ * first, so the history is kept.
+ */
+export const MAX_RESENDS = 3;
+export const RESEND_WITHIN_MS = 30 * 86_400_000;
+/** The delivery states a resend starts from. `cancelled` is never resent: the webhook was switched off or deleted, or the computer moved. */
+export const RESENDABLE_STATES = ['failed', 'expired'] as const;
+
 const ID = /^[A-Za-z0-9_-]{8,64}$/;
 const CONTROL_ID = /^[a-z][a-z0-9_.]{1,63}$/;
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
@@ -101,6 +131,23 @@ export interface FindingChange { endpointId: string; controlId: string; fromStat
 export interface ExceptionGranted { exceptionId: string; controlId: string; scopeKind: string; endpointId: string | null; groupId: string | null; expiresAt: number | Date }
 export interface ExceptionEnded extends ExceptionGranted { cause: string; endedAt: number | Date }
 export interface PolicyDrift { policyId: string; revision: number; endpointId: string; fromState: string | null; toState: string }
+export interface ExceptionExpiring extends ExceptionGranted { days: number }
+export interface ScoreBandChange { endpointId: string; score: string; fromBand: string | null; toBand: string | null; scoresVersion: number; at: number | Date }
+
+/**
+ * When an open exception crosses `days` before its expiry, or null when it
+ * does not: the moment `expiresAt - days`, only if the exception was granted
+ * before it (a threshold it never lived past is skipped, as
+ * exception-reminders.ts dueReminder skips it) and has not ended. The
+ * moment is fixed by the exception itself, so every sweep agrees on it and
+ * it needs no mail claim.
+ */
+export function expiringAt(e: { expiresAt: number; createdAt: number; endedAt: number | null }, days: number, now: number): number | null {
+  if (!(REMINDER_DAYS as readonly number[]).includes(days) || e.endedAt !== null) return null;
+  const at = e.expiresAt - days * DAY_MS;
+  if (at > now || !(e.createdAt < at)) return null;
+  return at;
+}
 
 /** Whether a finding change is one a webhook is told about: from or to a failure. */
 export const findingNotable = (fromStatus: string | null, toStatus: string) => fromStatus !== toStatus && (fromStatus === 'fail' || toStatus === 'fail');
@@ -118,7 +165,9 @@ export function eventData(type: 'finding.status_changed', s: FindingChange): Rec
 export function eventData(type: 'exception.granted', s: ExceptionGranted): Record<string, unknown> | null;
 export function eventData(type: 'exception.ended', s: ExceptionEnded): Record<string, unknown> | null;
 export function eventData(type: 'policy.drift', s: PolicyDrift): Record<string, unknown> | null;
-export function eventData(type: WebhookEvent, s: FindingChange | ExceptionGranted | ExceptionEnded | PolicyDrift): Record<string, unknown> | null {
+export function eventData(type: 'exception.expiring', s: ExceptionExpiring): Record<string, unknown> | null;
+export function eventData(type: 'score.band_changed', s: ScoreBandChange): Record<string, unknown> | null;
+export function eventData(type: WebhookEvent, s: FindingChange | ExceptionGranted | ExceptionEnded | PolicyDrift | ExceptionExpiring | ScoreBandChange): Record<string, unknown> | null {
   if (type === 'finding.status_changed') {
     const f = s as FindingChange;
     const c = controlById(f.controlId);
@@ -132,8 +181,22 @@ export function eventData(type: WebhookEvent, s: FindingChange | ExceptionGrante
       from_status: f.fromStatus, to_status: f.toStatus, checked_at: checked,
     };
   }
-  if (type === 'exception.granted' || type === 'exception.ended') {
-    const e = s as ExceptionEnded;
+  if (type === 'score.band_changed') {
+    const b = s as ScoreBandChange;
+    if (!isId(b.endpointId) || !oneOf(b.score, SCORE_KINDS)) return null;
+    if (!(b.fromBand === null || oneOf(b.fromBand, BANDS)) || !(b.toBand === null || oneOf(b.toBand, BANDS)) || b.fromBand === b.toBand) return null;
+    if (!Number.isInteger(b.scoresVersion) || b.scoresVersion < 1 || b.scoresVersion > 1000) return null;
+    const direction = bandDirection(b.fromBand, b.toBand);
+    if (!oneOf(direction, BAND_DIRECTIONS)) return null;
+    const changed = iso(b.at);
+    if (!isIso(changed)) return null;
+    return {
+      device_id: b.endpointId, score: b.score, from_band: b.fromBand ?? UNSCORED_BAND, to_band: b.toBand ?? UNSCORED_BAND,
+      direction, scores_version: b.scoresVersion, changed_at: changed,
+    };
+  }
+  if (type === 'exception.granted' || type === 'exception.ended' || type === 'exception.expiring') {
+    const e = s as ExceptionEnded & ExceptionExpiring;
     if (!isId(e.exceptionId) || !CONTROL_ID.test(e.controlId) || !controlById(e.controlId) || !oneOf(e.scopeKind, SCOPE_KINDS)) return null;
     if (e.endpointId !== null && !isId(e.endpointId)) return null;
     if (e.groupId !== null && !isId(e.groupId)) return null;
@@ -141,6 +204,10 @@ export function eventData(type: WebhookEvent, s: FindingChange | ExceptionGrante
     if (!isIso(expires)) return null;
     const base = { exception_id: e.exceptionId, control_id: e.controlId, scope: e.scopeKind, device_id: e.endpointId, group_id: e.groupId, expires_at: expires };
     if (type === 'exception.granted') return base;
+    if (type === 'exception.expiring') {
+      if (!Number.isInteger(e.days) || !(REMINDER_DAYS as readonly number[]).includes(e.days)) return null;
+      return { ...base, threshold_days: e.days };
+    }
     if (!oneOf(e.cause, END_REASONS)) return null;
     const ended = iso(e.endedAt);
     if (!isIso(ended)) return null;
@@ -191,7 +258,7 @@ export function nextAttemptAt(attempts: number, failedAt: number, scale = 1): nu
 /** A delivery that must not be sent any more: older than EXPIRY_MS. */
 export const expired = (createdAt: number, now: number) => now - createdAt > EXPIRY_MS;
 
-/** The subscription a person asked for: a non-empty set of the four, in the list's order. Null when anything else is named. */
+/** The subscription a person asked for: a non-empty set of the six, in the list's order. Null when anything else is named. */
 export function parseEvents(raw: unknown): WebhookEvent[] | null {
   if (!Array.isArray(raw) || raw.length < 1 || raw.length > WEBHOOK_EVENTS.length) return null;
   if (!raw.every((x) => oneOf(x, WEBHOOK_EVENTS))) return null;
@@ -212,6 +279,21 @@ export function cleanLabel(raw: unknown): string | null | undefined {
   // eslint-disable-next-line no-control-regex
   if (t.length > 60 || /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/.test(t)) return undefined;
   return t;
+}
+
+/**
+ * Why a delivery may not be resent, or null when it may (0.134,
+ * sec.webhooks-replay). The service checks the webhook (on, not deleted, a
+ * readable secret), the computer still being the business's and the queue
+ * cap itself; this is the delivery's own part.
+ */
+export function resendRefusal(d: { state: string; series: number; type: string; createdAt: number }, subscribed: readonly string[], now: number): string | null {
+  if (d.state === 'cancelled') return 'DELIVERY_CANCELLED';
+  if (!(RESENDABLE_STATES as readonly string[]).includes(d.state)) return 'DELIVERY_NOT_FINAL';
+  if (!Number.isInteger(d.series) || d.series < 0 || d.series >= MAX_RESENDS) return 'RESEND_LIMIT';
+  if (!(now - d.createdAt <= RESEND_WITHIN_MS)) return 'DELIVERY_TOO_OLD';
+  if (!subscribed.includes(d.type)) return 'EVENT_NOT_SUBSCRIBED';
+  return null;
 }
 
 /** What a failed try is recorded as: an HTTP status, or the outbound client's short code. Never the server's text. */

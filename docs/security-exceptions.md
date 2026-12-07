@@ -123,6 +123,13 @@ outbound e-mail being switched off: nothing is claimed, and the reminder goes on
 reminders run from the score sweep, right after it ends expired exceptions; `SCORE_SWEEP=off` stops both. There is no
 separate switch.
 
+**The webhook event (0.134).** The same three moments are also sent as `exception.expiring` to any
+[security webhook](security-webhooks.md) that asks for it, with the exception's ids, control, scope, expiry and
+`threshold_days`, never the reason. It follows the same rules for which thresholds count (none the exception never
+lived past, none once it has ended), but it does not depend on the e-mail: **it is sent even when outbound e-mail is
+off**, because the webhook is a destination of its own and holding it for a mail server nobody configured would
+hide it. A `notifications` pause holds it, as it holds every webhook delivery.
+
 ## API
 
 | Route | Needs |
@@ -137,5 +144,4 @@ Refusals: `CONTROL_NOT_EXCEPTABLE`, `FINDING_NOT_FAILING`, `BAD_REASON`, `BAD_EX
 ## Not yet
 
 - No approval by a second person.
-- No webhook event before an exception expires (roadmap `sec.webhook-exception-expiring`); the reminder is e-mail only.
 - Exceptions on Linux and macOS findings wait for those checks (S3).

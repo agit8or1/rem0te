@@ -9,6 +9,11 @@
  * you (security.webhook); switching one off, deleting one and Send test
  * never do. The page never shows a URL or a secret after saving: the server
  * returns the host only. Deleting asks here with useConfirm.
+ *
+ * 0.134 (sec.webhooks-replay): a delivery that failed or expired has a
+ * Resend button when the server says it may be resent (`resendable`). It asks
+ * here with useConfirm, never for a fresh sign-in, and the row then lists who
+ * resent it and when.
  */
 import * as React from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -27,7 +32,7 @@ import { Definition, Empty, Refused, Table, apiMessage } from '@/components/repo
 import { cn } from '@/lib/utils';
 import type { Child } from '@/lib/security-compliance';
 import {
-  EVENT_SHORT, LABEL_MAX, STATE_LABEL, STATE_TONE, healthOf, resultText, secretOk,
+  EVENT_SHORT, LABEL_MAX, STATE_LABEL, STATE_TONE, healthOf, resendText, resultText, secretOk,
   type DeliveryRow, type WebhookEvent, type WebhookList, type WebhookView,
 } from '@/lib/security-webhooks';
 
@@ -68,7 +73,7 @@ export default function SecurityWebhooksPage() {
     <div className="p-6 space-y-6" data-testid="security-webhooks-page">
       <PageHeader
         title="Security webhooks"
-        description="Send signed security events (a control that starts failing, an exception granted or ended, a policy that drifts) to your PSA or another tool."
+        description="Send signed security events (a control that starts failing, an exception granted, expiring or ended, a policy that drifts, a score that changes band) to your PSA or another tool."
         actions={allowed && !adding ? <Button size="sm" className="h-9" disabled={!mayAdd} onClick={() => setAdding(true)} data-testid="security-webhook-add">Add webhook</Button> : undefined}
       />
       {!allowed ? (
@@ -87,7 +92,7 @@ export default function SecurityWebhooksPage() {
           )}
           <Definition>
             <p>Each event is a small JSON document carrying ids, listed values and times only: never a device name, a person, evidence, a reason or a policy&apos;s name. Every request is signed with HMAC-SHA256 over the timestamp and the body using the secret you set here, and carries an event id the receiver uses to ignore a repeat. The documentation shows how to check it.</p>
-            <p>Events are sent from a queue, a few seconds after they happen. A receiver that fails is tried again after 1, 5 and 15 minutes, 1 hour and 4 hours, then the event is marked failed; an event waiting more than 72 hours expires. An integration or notifications containment pause holds everything until it is lifted. Switching a webhook off or deleting it never deletes its history or the audit log.</p>
+            <p>Events are sent from a queue, a few seconds after they happen. A receiver that fails is tried again after 1, 5 and 15 minutes, 1 hour and 4 hours, then the event is marked failed; an event waiting more than 72 hours expires. A failed or expired event can be resent up to {d?.limits.maxResends ?? 3} times from its webhook&apos;s deliveries, with the same event id and body. An integration or notifications containment pause holds everything until it is lifted. Switching a webhook off or deleting it never deletes its history or the audit log.</p>
           </Definition>
           {adding && d && (
             <WebhookForm events={d.events} customerId={customerId || null} onDone={() => setAdding(false)} />
@@ -206,6 +211,15 @@ function WebhookCard({ w, events, showCustomer }: { w: WebhookView; events: Webh
     onSuccess: (_r, enabled) => { done(); toast({ title: enabled ? 'Webhook switched on' : 'Webhook switched off', description: enabled ? 'Events from now on are sent.' : 'Events waiting were cancelled; nothing is sent until it is switched on again.' }); },
     onError: fail('Not changed'),
   });
+  const resend = useMutation({
+    mutationFn: (deliveryId: string) => securityWebhooksApi.resend(w.id, deliveryId).then((r) => r.data?.data as { series: number; held: boolean }),
+    onSuccess: (r) => {
+      done();
+      qc.invalidateQueries({ queryKey: ['security-webhooks', 'deliveries', w.id] });
+      toast({ title: 'Event queued again', description: `${r.held ? 'A containment pause holds it until it is lifted. ' : 'It is sent within a few seconds, with the same event id and body. '}Recorded in the audit log.` });
+    },
+    onError: fail('Not resent'),
+  });
   const remove = useMutation({
     mutationFn: () => securityWebhooksApi.remove(w.id),
     onSuccess: () => { done(); toast({ title: 'Webhook deleted', description: 'Its delivery log and the audit log are kept.' }); },
@@ -227,6 +241,15 @@ function WebhookCard({ w, events, showCustomer }: { w: WebhookView; events: Webh
       confirmLabel: 'Delete', destructive: true,
     });
     if (ok) remove.mutate();
+  }
+
+  async function again(x: DeliveryRow) {
+    const ok = await confirmAsk({
+      title: `Resend ${EVENT_SHORT[x.type].toLowerCase()} (sequence ${x.sequence}) to ${w.host}?`,
+      description: 'The same event, with the same event id and body, is queued again and tried as a new series. A receiver that already handled it can ignore it by its id.',
+      confirmLabel: 'Resend',
+    });
+    if (ok) resend.mutate(x.id);
   }
 
   if (editing) return <WebhookForm events={events} customerId={null} existing={w} onDone={() => setEditing(false)} />;
@@ -260,16 +283,22 @@ function WebhookCard({ w, events, showCustomer }: { w: WebhookView; events: Webh
         {!w.enabled && <p className="text-xs text-muted-foreground">Switched off: Send test is available once it is on again.</p>}
         {open && (deliveries.error ? <Refused error={deliveries.error} /> : deliveries.isLoading ? <p className="text-sm text-muted-foreground">Loading…</p> : (
           <Table
-            head={['Event', 'Sequence', 'State', 'Tries', 'Result', 'Queued', 'Delivered']}
+            head={['Event', 'Sequence', 'State', 'Tries', 'Result', 'Queued', 'Delivered', 'Resend']}
             empty="Nothing has been queued for this webhook yet."
             rows={(deliveries.data ?? []).map((x) => [
               <span key="e" className="block text-left">{EVENT_SHORT[x.type]}</span>,
               <span key="n">{x.sequence}</span>,
               <StatusBadge key="s" tone={STATE_TONE[x.state]} label={STATE_LABEL[x.state]} />,
               <span key="a">{x.attempts}</span>,
-              <span key="r" className="block text-left text-xs">{resultText(x.lastResult)}</span>,
+              <span key="r" className="block text-left text-xs" data-testid="security-webhook-delivery-result">
+                {resultText(x.lastResult)}
+                {x.resends.map((r) => <span key={r.series} className="block text-muted-foreground" data-testid="security-webhook-resend-record">{resendText(r)}</span>)}
+              </span>,
               <span key="q" className="whitespace-nowrap text-xs">{when(x.createdAt)}</span>,
               <span key="d" className="whitespace-nowrap text-xs">{when(x.deliveredAt)}</span>,
+              x.resendable
+                ? <Button key="x" size="sm" variant="outline" className="h-7" disabled={resend.isPending} onClick={() => again(x)} data-testid="security-webhook-resend" aria-label={`Resend sequence ${x.sequence}`}>Resend…</Button>
+                : <span key="x" className="text-xs text-muted-foreground">{x.series > 0 ? `Resent ${x.series}×` : '—'}</span>,
             ])}
           />
         ))}
