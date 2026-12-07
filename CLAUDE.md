@@ -3297,15 +3297,19 @@ and nothing is sent until one is added.
   module, so §118's "nothing else in `security-center/` goes outbound"
   still holds. No file in `security-center/` mentions a webhook. The sweep
   reads the Center's history (`SecurityFindingEvent`, `SecurityException`,
-  `SecurityPolicyDrift`) through Prisma `findMany` only, never raw SQL,
-  and writes only its own three tables. So no history writer changed, and
+  `SecurityPolicyDrift`; from 0.134 also `SecurityScoreBandChange`) through
+  Prisma `findMany` only, never raw SQL, and writes only its own tables
+  (three, and from 0.134 the resend record, §126). So no history writer
+  changed, and
   a receiver can never slow or fail local work.
 - **A closed event list.** `webhooks.ts` is pure: it imports `node:crypto`
   and the Center's pure lists, and reads no clock or environment. It lists
   four events: `finding.status_changed` (only into or out of `fail`),
   `exception.granted`, `exception.ended` and `policy.drift` (only into or
-  out of `not_compliant` or `conflict`). `webhook.test` exists only for
-  Send test, and 0121 refuses it as a subscription and as a delivery.
+  out of `not_compliant` or `conflict`); 0.134 adds `exception.expiring`
+  and `score.band_changed` (§126), and 0123 re-makes 0121's CHECKs with the
+  six. `webhook.test` exists only for Send test, and 0121 refuses it as a
+  subscription and as a delivery.
 - **What an event carries.** `eventData` builds each event key by key
   from ids, catalog values, listed states and times. It refuses the whole
   row on any unlisted value. No fingerprint, evidence, basis, reason,
@@ -3319,7 +3323,8 @@ and nothing is sent until one is added.
   - A change asks for the same confirmation before its audit row and its
     conditional write, and a new URL needs a new secret
     (`SECRET_REQUIRED`).
-  - Switching off, deleting and Send test never ask. Each is audited.
+  - Switching off, deleting, Send test and (0.134) Resend never ask. Each
+    is audited.
   - Audit meta carries ids, the host, the events and flags. It never
     carries the URL, the secret or the label.
 - **The destination** is `checkPublicHttpsUrl`'s: a public HTTPS name
@@ -3405,14 +3410,71 @@ reminders (`docs/security-policies.md`, `docs/security-exceptions.md`,
 - **0122** CHECKs the thresholds and the recipient count. Its triggers allow
   a claim only for an open, unexpired exception of the same business and
   tenant, and refuse every UPDATE. 0115's exception trigger is unchanged.
-- The `exception.expiring` webhook event is not in 0.133
-  (`sec.webhook-exception-expiring`, planned).
+- The `exception.expiring` webhook event came in 0.134 (§126). It takes
+  the reminders' thresholds and rule but never their claim, so it is sent
+  with mail off.
 
 Behavioural proof: `e2e-security-alerts.mjs` (port 4271, an SMTP sink on
 4272, 4273 reserved, `MONITOR_SWEEP` and `SCORE_SWEEP` on, in `run-e2e.sh`).
 Unit: `unit-security-alerts.mjs` (in CI). Browser: `e2e-ui.mjs`
 (`monitoringDriftKindUi`).
 **No drift alert or exception reminder has been sent on a real fleet.**
+
+§126 (0.134) is security webhook resend, `exception.expiring` and
+`score.band_changed` (`docs/security-webhooks.md`, `docs/security-scores.md`,
+`docs/security-exceptions.md`; roadmap `sec.webhooks-replay`,
+`sec.webhook-exception-expiring`, `sec.webhooks-score-events`). §124's
+checks widen with it.
+
+- **Resend is a new attempt series on the same row.** The delivery id is the
+  receiver's dedupe key and its body (with the sequence) is the signed bytes,
+  and 0121's unique `(webhookId, sourceKey)` and `(webhookId, sequence)`
+  allow one row per event, so a resend never makes a second delivery.
+  `SecurityWebhooksService.resend` first copies the series before it (state,
+  tries, last result, times) and who asked into `SecurityWebhookResend`
+  (insert-only, kept as history), then moves the row back to `pending` with
+  `series + 1`, `seriesStartedAt` now and tries reset, by one conditional
+  `updateMany`, in one transaction. The 72-hour expiry counts from
+  `seriesStartedAt`. The sweep sends the same body signed afresh, with
+  `x-rem0te-resend: <series>`.
+- **Who and when.** `POST security/webhooks/:id/deliveries/:deliveryId/resend`
+  is `security:configure`, the business and whole-business reach (another
+  business's webhook or delivery is a 404), `@RateLimit(10)`. In order:
+  deleted, off, `openSecret`, the delivery of that webhook and business,
+  `resendRefusal` (cancelled never; only `failed` or `expired`; at most
+  `MAX_RESENDS`, 3; within `RESEND_WITHIN_MS`, 30 days; still subscribed),
+  the computer still the business's, the queue cap, then `logOrFail`
+  (`SECURITY_WEBHOOK_RESENT`, ids and closed values only), then the write.
+  **It never asks for a fresh confirmation and adds no §62 key**: it widens
+  nothing (the same approved receiver, the same bytes), as Send test asks
+  nothing. It posts nothing itself, so both pauses hold it as any delivery.
+- **0123 amends 0121's delivery trigger by one transition.** Every refusal
+  stays. `failed`/`expired` → `pending` is allowed only as the next series,
+  with tries reset, after its resend row exists, with the webhook on and not
+  deleted and the computer still the business's. A new delivery must be
+  series 0. Nothing else touches a delivery's series.
+- **`exception.expiring`** is the exception's own moment, `expiresAt - days`
+  for `REMINDER_DAYS` (14, 3, 1), by the pure `expiringAt`: none the
+  exception never lived past, none once ended. It is never tied to the
+  `SecurityExceptionReminder` claim, so it is sent with outbound mail off; a
+  `notifications` pause holds it at send time. Its data is the exception
+  base plus `threshold_days`, never the reason.
+- **Band changes.** `security-center/band-changes.ts` is pure (one type
+  import). `SecurityScoresService.snapshot` reads the newest earlier row,
+  upserts today's and inserts one `SecurityScoreBandChange` per moved score,
+  in one transaction under a per-computer advisory lock. A first row records
+  nothing. A null band is `not_enough_evidence`, its own band, and any change
+  touching it has direction `unknown`. Nothing audits or logs a band. 0123
+  CHECKs the bands against `BANDS`, refuses the same band twice and every
+  UPDATE, keeps a row in its computer's business and drops a moved
+  computer's rows. KEV exposure events are not built
+  (`sec.webhooks-kev-events`, planned).
+
+Behavioural proof: `e2e-security-webhook-events.mjs` (port 4281, a loopback
+receiver on 4282, 4283 reserved, the score sweep on, in `run-e2e.sh`). Unit:
+`unit-security-webhook-events.mjs` (in CI). Browser: `e2e-ui.mjs`
+(`securityWebhooksUi`).
+**No resent delivery, exception.expiring or score.band_changed event has been sent to a real PSA.**
 
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
 

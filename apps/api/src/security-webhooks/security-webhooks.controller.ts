@@ -73,4 +73,18 @@ export class SecurityWebhooksController {
   async test(@Actor() actor: ActorContext, @Param('id') id: string) {
     return { success: true, data: await this.svc.test(actor, id) };
   }
+
+  /**
+   * 0.134 (sec.webhooks-replay, §126): resend one final delivery (failed or
+   * expired) as a new attempt series — the same event id and body, signed
+   * afresh when the sweep sends it. Audited; never asks; at most three per
+   * delivery; held by the pauses like every delivery.
+   */
+  @Post(':id/deliveries/:deliveryId/resend')
+  @HttpCode(HttpStatus.OK)
+  @RequireCapability(CAP.SECURITY_CONFIGURE)
+  @RateLimit(10)
+  async resend(@Actor() actor: ActorContext, @Param('id') id: string, @Param('deliveryId') deliveryId: string) {
+    return { success: true, data: await this.svc.resend(actor, id, deliveryId) };
+  }
 }

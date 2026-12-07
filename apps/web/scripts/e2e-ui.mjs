@@ -5059,7 +5059,11 @@ async function securityWebhooksUi(page, f, vp, label) {
   const form = page.locator('[data-testid="security-webhook-form"]');
   await form.waitFor({ timeout: 10_000 }).catch(() => {});
   const ticked = await form.locator('input[type="checkbox"]').evaluateAll((els) => els.map((e) => e.checked)).catch(() => []);
-  check(ticked.length === 4 && ticked.every(Boolean), `${label}: the form offers the four events, all ticked`, JSON.stringify(ticked));
+  check(ticked.length === 6 && ticked.every(Boolean), `${label}: the form offers the six events, all ticked`, JSON.stringify(ticked));
+  // 0.134 (§126): the two events added in Relay are in the picker, by their ids.
+  check(await form.locator('[data-testid="security-webhook-event-exception.expiring"]').count() === 1 && await form.locator('[data-testid="security-webhook-event-score.band_changed"]').count() === 1
+    && /Exception expiring soon/.test(await form.innerText().catch(() => '')) && /Score band changes/.test(await form.innerText().catch(() => '')),
+  `${label}: the picker offers exception.expiring and score.band_changed`);
   check(await form.locator('[data-testid="security-webhook-save"]').isDisabled().catch(() => false), `${label}: Add webhook is disabled until there is a URL and a secret`);
   await form.locator('[data-testid="security-webhook-generate"]').click().catch(() => {});
   const secret = await form.locator('[data-testid="security-webhook-secret"]').inputValue().catch(() => '');
@@ -5078,6 +5082,41 @@ async function securityWebhooksUi(page, f, vp, label) {
   const shown = await page.locator('[data-testid="security-webhooks-page"]').innerText().catch(() => '');
   check(!shown.includes(token) && !shown.includes(secret) && shown.includes('127.0.0.1:47'), `${label}: the page shows the host, never the URL path or the secret`);
   await cleanCheck(page, `${label} security webhook row`, stepUp403);
+
+  // 0.134 (sec.webhooks-replay): a delivery that failed after its tries has Resend, which asks here (useConfirm) and never for a fresh sign-in.
+  const seededId = `uirs${vp}${Date.now().toString(36)}`;
+  const seededKey = `finding:${seededId}`;
+  if (hook) {
+    await prisma.securityWebhookDelivery.create({ data: {
+      id: seededId, webhookId: hook.id, tenantId: hook.tenantId, customerId: hook.customerId, type: 'finding.status_changed', sequence: 1, sourceKey: seededKey,
+      body: JSON.stringify({ id: seededId, type: 'finding.status_changed', version: 1, sequence: 1, data: {} }), state: 'failed', attempts: 6, lastResult: 'HTTP 503', finishedAt: new Date(),
+    } });
+  }
+  await row.first().locator('[data-testid="security-webhook-deliveries"]').click().catch(() => {});
+  const resendBtn = row.first().locator('[data-testid="security-webhook-resend"]');
+  await resendBtn.first().waitFor({ timeout: 15_000 }).catch(() => {});
+  check(await resendBtn.count() === 1, `${label}: a failed delivery offers Resend…`);
+  await page.mouse.move(0, 0).catch(() => {});
+  await sleep(200);
+  const atRest = A11Y_OFF ? [] : await scanPage(page).catch((e) => [{ id: `scan failed: ${e.message}` }]);
+  check(atRest.length === 0, `${label}: axe finds nothing on the open delivery list with Resend`, atRest.map((v) => `${v.id} (${v.nodes}: ${v.sample})`).join(', '));
+  if (vp === 'phone') await noSideScroll(page, `${label} security webhook deliveries`);
+  await forgetStepUp(page);
+  await resendBtn.first().click().catch(() => {});
+  const askResend = page.getByRole('alertdialog').or(page.getByRole('dialog')).first();
+  await askResend.waitFor({ timeout: 10_000 }).catch(() => {});
+  check(/same event id and body/.test(await askResend.innerText().catch(() => '')), `${label}: Resend asks first and says the same event id and body are sent`);
+  await askResend.getByRole('button', { name: 'Resend' }).click().catch(() => {});
+  await row.first().locator('[data-testid="security-webhook-resend-record"]').first().waitFor({ timeout: 15_000 }).catch(() => {});
+  check(!(await stepUpDialog(page).isVisible().catch(() => false)), `${label}: Resend never asks to confirm it is you`);
+  const resent = hook ? await prisma.securityWebhookDelivery.findUnique({ where: { id: seededId } }) : null;
+  const rec = hook ? await prisma.securityWebhookResend.findFirst({ where: { deliveryId: seededId } }) : null;
+  check(resent?.state === 'pending' && resent.series === 1 && resent.attempts === 0 && rec?.previousState === 'failed' && rec.previousAttempts === 6,
+    `${label}: Resend put it back in the queue as series 1 and recorded the series before it`, JSON.stringify({ state: resent?.state, series: resent?.series }));
+  check(/Resent by .* \(it had failed after 6 tries\)/.test(await row.first().innerText().catch(() => '')) && await resendBtn.count() === 0,
+    `${label}: the row says who resent it and when, and offers no second Resend while it waits`);
+  await cleanCheck(page, `${label} security webhook resend`, stepUp403);
+
   await forgetStepUp(page);
   await row.first().locator('[data-testid="security-webhook-toggle"]').click().catch(() => {});
   await page.waitForFunction(() => document.querySelector('[data-testid="security-webhook-row"]')?.getAttribute('data-enabled') === 'false', null, { timeout: 15_000 }).catch(() => {});
@@ -5090,7 +5129,8 @@ async function securityWebhooksUi(page, f, vp, label) {
   await page.getByText('Nothing is sent until you add one').waitFor({ timeout: 15_000 }).catch(() => {});
   const gone = hook ? await prisma.securityWebhook.findUnique({ where: { id: hook.id } }) : null;
   check(!!gone?.deletedAt && gone.url === null && gone.secretEnc === null, `${label}: deleted: the row is kept, its URL and secret erased`);
-  check(hook && await prisma.securityWebhookDelivery.count({ where: { webhookId: hook.id } }) === 0, `${label}: nothing was queued (the sweep is off)`);
+  check(hook && await prisma.securityWebhookDelivery.count({ where: { webhookId: hook.id, sourceKey: { not: seededKey } } }) === 0, `${label}: nothing was queued (the sweep is off)`);
+  check(hook && (await prisma.securityWebhookDelivery.findUnique({ where: { id: seededId } }))?.state === 'cancelled', `${label}: switching it off cancelled the resent delivery that was waiting`);
 }
 
 /**

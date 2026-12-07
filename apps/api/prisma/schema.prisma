@@ -505,6 +505,8 @@ enum ActivityAction {
   SECURITY_WEBHOOK_TESTED
   // 0.133 (sec.exception-reminders, §125): a reminder that a security exception expires soon was claimed and sent.
   SECURITY_EXCEPTION_REMINDED
+  // 0.134 (sec.webhooks-replay, §126): a final security webhook delivery was put back in the queue as a new attempt series.
+  SECURITY_WEBHOOK_RESENT
 }
 
 // ─── Tenant ───────────────────────────────────────────────────────────────────
@@ -1058,6 +1060,8 @@ model Endpoint {
   securityFindingEvents SecurityFindingEvent[]
   // 0.122: one row of both scores per UTC day (sec.scores, §115).
   scoreDaily        EndpointScoreDaily[]
+  // 0.134: each move of its posture or health band (sec.webhooks-score-events, §126).
+  scoreBandChanges  SecurityScoreBandChange[]
   // 0.128: each policy's compliance changes on this device (sec.policy-drift, §121).
   securityPolicyDrift SecurityPolicyDrift[]
   aliases          EndpointAlias[]
@@ -6236,11 +6240,59 @@ model SecurityWebhookDelivery {
   deliveredAt   DateTime?
   finishedAt    DateTime?
   createdAt     DateTime        @default(now())
+  /// 0.134 (sec.webhooks-replay): the attempt series, 0 first, one more per resend (at most 3).
+  series          Int                     @default(0)
+  /// When the current series began (null: when it was queued). The 72-hour expiry counts from it.
+  seriesStartedAt DateTime?
+  resends         SecurityWebhookResend[]
 
   @@unique([webhookId, sourceKey])
   @@unique([webhookId, sequence])
   @@index([state, nextAttemptAt])
   @@index([webhookId, createdAt])
+}
+
+/// 0.134 (sec.webhooks-replay, §126): one resend of a final delivery — who
+/// asked, when, and what the series before it ended as. Insert-only, kept as
+/// history (0123 triggers). Written only by SecurityWebhooksService.resend.
+model SecurityWebhookResend {
+  id                    String                  @id
+  deliveryId            String
+  delivery              SecurityWebhookDelivery @relation(fields: [deliveryId], references: [id], onDelete: Cascade)
+  webhookId             String
+  tenantId              String
+  customerId            String
+  series                Int
+  requestedById         String
+  requestedAt           DateTime                @default(now())
+  previousState         String
+  previousAttempts      Int
+  previousResult        String?
+  previousLastAttemptAt DateTime?
+  previousFinishedAt    DateTime
+
+  @@unique([deliveryId, series])
+  @@index([webhookId, requestedAt])
+}
+
+/// 0.134 (sec.webhooks-score-events, §126): one move of a computer's posture
+/// or health band, recorded at the score sweep's daily upsert
+/// (security-center/band-changes.ts). A null band is "not enough evidence".
+/// Written only by SecurityScoresService; never edited (0123).
+model SecurityScoreBandChange {
+  id            String   @id
+  endpointId    String
+  endpoint      Endpoint @relation(fields: [endpointId], references: [id], onDelete: Cascade)
+  tenantId      String
+  customerId    String
+  score         String
+  fromBand      String?
+  toBand        String?
+  scoresVersion Int
+  at            DateTime @default(now())
+
+  @@index([customerId, at])
+  @@index([endpointId, at])
 }
 
 /// A history row the webhook sweep has already read, so it is fanned out once.

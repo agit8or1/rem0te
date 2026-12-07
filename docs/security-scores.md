@@ -118,6 +118,18 @@ is a gap, and a day with no number breaks the line.
 A device moved to another customer, or back into the unassigned pool, leaves its score history behind, as it leaves
 its findings. A device in the pool has no history. Nothing prunes the history yet.
 
+### Band changes (0.134)
+
+When the sweep writes a device's row and its posture or health band differs from the device's newest earlier row,
+the server also records the band change: which score, the band before, the band after, and when. *Not enough
+evidence* is a band of its own here: a device losing its evidence is recorded as moving to *not enough evidence*,
+never as passing and never as a certain drop. A device's first row is not a change. The record is kept, never
+edited, and leaves with a device that moves to another customer, like the rest of its history.
+
+Band changes are not shown on the Security tab yet (roadmap `sec.score-band-history-view`). They are sent as
+`score.band_changed` to any [security webhook](security-webhooks.md) that asks for it, with direction `better`,
+`worse`, or `unknown` whenever *not enough evidence* is on either side.
+
 `SCORE_SWEEP=off` in the API's environment stops the daily rows in that API; the live scores still work, and the
 trend has gaps. It is meant for test stacks. *Admin → Security* flags it when it is set.
 
@@ -135,5 +147,6 @@ no write route.
 | The rules on this page | — | Every rule, at its edges (`unit-security-scores.mjs`, in CI) | — |
 | The live scores, the daily rows, the database's refusals and scoping | **No** | — | Real API and database, with findings and health facts written as the API writes them (`e2e-security-scores.mjs`) |
 | The Security tab | **No** | — | The browser suite opens it, with an accessibility check (`e2e-ui.mjs`) |
+| Band changes (0.134) | **No** | Every rule (`unit-security-webhook-events.mjs`, in CI) | The real score sweep, with findings written as the API writes them (`e2e-security-webhook-events.mjs`) |
 
-`check-security-invariants.mjs` §115 checks the rules on this page.
+`check-security-invariants.mjs` §115 and §126 check the rules on this page.

@@ -8,8 +8,9 @@ import { openSecret } from '../common/secret-box';
 import { activePause } from '../containment/pause';
 import {
   EXPIRY_MS, MAX_ATTEMPTS, MAX_PENDING, PER_WEBHOOK_PER_PASS, RESPONSE_MAX_BYTES, SCAN_BATCH, SCAN_WINDOW_MS, SEND_BATCH, SEND_TIMEOUT_MS, SOURCE_EVENT,
-  deliveryBody, driftNotable, eventData, findingNotable, nextAttemptAt, resultCode, signDelivery, type Source, type WebhookEvent,
+  deliveryBody, driftNotable, eventData, expiringAt, findingNotable, nextAttemptAt, resultCode, signDelivery, type Source, type WebhookEvent,
 } from './webhooks';
+import { DAY_MS, REMINDER_DAYS } from '../security-center/exception-reminders';
 
 const PURPOSE = 'rem0te-security-webhook-secret-v1';
 /** How long a claimed delivery is held by this sender before another may try it. */
@@ -34,8 +35,10 @@ export function webhookSweepConfig(env: Record<string, string | undefined>) {
  * delivery. SECURITY_WEBHOOK_SWEEP=off stops it.
  *
  * **Queue.** It reads the security history the Center already keeps —
- * SecurityFindingEvent, SecurityException (granted, ended) and
- * SecurityPolicyDrift — for rows not yet seen in the last SCAN_WINDOW_MS,
+ * SecurityFindingEvent, SecurityException (granted, ended and, from 0.134,
+ * the moments an open one reaches 14, 3 and 1 days before it expires),
+ * SecurityPolicyDrift and (0.134) SecurityScoreBandChange — for rows not yet
+ * seen in the last SCAN_WINDOW_MS,
  * of businesses with a webhook switched on. No writer of those tables
  * changes, so a webhook can never slow or fail local work. Each row is
  * marked seen and fanned out in one transaction, to the enabled webhooks of
@@ -47,7 +50,8 @@ export function webhookSweepConfig(env: Record<string, string | undefined>) {
  * webhook and SEND_BATCH a pass, each claimed by a conditional write. A
  * webhook's business under an `integration` or a `notifications` pause is
  * skipped: nothing is tried and no try is spent. A delivery older than
- * EXPIRY_MS is expired, never sent late. Each try is one safePost (public
+ * EXPIRY_MS (from the start of its current attempt series: a resend starts
+ * a new one, 0.134) is expired, never sent late. Each try is one safePost (public
  * name resolved and judged, the checked address, TLS verified, no redirect,
  * SEND_TIMEOUT_MS, RESPONSE_MAX_BYTES), signed with the webhook's secret.
  * A 2xx is delivered; anything else waits by BACKOFF_MS and, after
@@ -98,7 +102,7 @@ export class SecurityWebhookSweepService implements OnModuleInit, OnModuleDestro
     const earliest = Math.min(...hooks.map((h) => h.activeSince!.getTime()));
     const since = new Date(Math.max(now - SCAN_WINDOW_MS, earliest));
     let queued = 0;
-    for (const row of await this.unseen(customers, since)) queued += await this.fanOut(row, hooks);
+    for (const row of await this.unseen(customers, since, now)) queued += await this.fanOut(row, hooks);
     return queued;
   }
 
@@ -108,16 +112,17 @@ export class SecurityWebhookSweepService implements OnModuleInit, OnModuleDestro
    * (never raw SQL naming the Center's tables) in pages of SCAN_BATCH, at
    * most SCAN_PAGES pages a source a pass, skipping rows already marked.
    */
-  private async unseen(customers: string[], since: Date): Promise<SourceRow[]> {
-    const collect = async <T extends { id: string }>(prefix: string, read: (page: { cursor?: { id: string }; skip?: number }) => Promise<T[]>): Promise<T[]> => {
+  private async unseen(customers: string[], since: Date, nowMs: number): Promise<SourceRow[]> {
+    // `keep` drops a row that is not an event at all (an expiring threshold the exception never lived past) before it is counted.
+    const collect = async <T extends { id: string }>(prefix: string, read: (page: { cursor?: { id: string }; skip?: number }) => Promise<T[]>, keyOf: (r: T) => string = (r) => r.id, keep: (r: T) => boolean = () => true): Promise<T[]> => {
       const out: T[] = [];
       let after: string | undefined;
       for (let i = 0; i < SCAN_PAGES && out.length < SCAN_BATCH; i++) {
         const rows = await read(after ? { cursor: { id: after }, skip: 1 } : {});
         if (!rows.length) break;
-        const marked = await this.prisma.securityWebhookScan.findMany({ where: { sourceKey: { in: rows.map((r) => prefix + r.id) } }, select: { sourceKey: true } });
+        const marked = await this.prisma.securityWebhookScan.findMany({ where: { sourceKey: { in: rows.map((r) => prefix + keyOf(r)) } }, select: { sourceKey: true } });
         const seen = new Set(marked.map((m) => m.sourceKey));
-        for (const r of rows) if (!seen.has(prefix + r.id) && out.length < SCAN_BATCH) out.push(r);
+        for (const r of rows) if (keep(r) && !seen.has(prefix + keyOf(r)) && out.length < SCAN_BATCH) out.push(r);
         if (rows.length < SCAN_BATCH) break;
         after = rows[rows.length - 1].id;
       }
@@ -142,6 +147,25 @@ export class SecurityWebhookSweepService implements OnModuleInit, OnModuleDestro
     const drift = await collect('drift:', (pg) => this.prisma.securityPolicyDrift.findMany({
       where: { customerId: biz, at: { gte: since }, OR: [{ toState: { in: ['not_compliant', 'conflict'] } }, { fromState: { in: ['not_compliant', 'conflict'] } }] },
       select: { id: true, at: true, customerId: true, endpointId: true, policyId: true, revision: true, fromState: true, toState: true },
+      orderBy: [{ at: 'asc' }, { id: 'asc' }], take: SCAN_BATCH, ...pg,
+    }));
+    // 0.134 (exception.expiring): an open exception's moment `expiresAt - days`, for each threshold, when it fell in the window.
+    // The moment is the exception's own (webhooks.ts expiringAt), so it needs no mail claim and does not wait for outbound mail.
+    const expiring: { id: string; at: Date; customerId: string; controlId: string; scopeKind: string; endpointId: string | null; groupId: string | null; expiresAt: Date; days: number }[] = [];
+    for (const days of REMINDER_DAYS) {
+      const rows = await collect(`exception_expiring:`, (pg) => this.prisma.securityException.findMany({
+        where: { customerId: biz, endedAt: null, expiresAt: { gte: new Date(since.getTime() + days * DAY_MS), lte: new Date(nowMs + days * DAY_MS) } },
+        select: { id: true, customerId: true, controlId: true, scopeKind: true, endpointId: true, groupId: true, expiresAt: true, createdAt: true, endedAt: true },
+        orderBy: [{ expiresAt: 'asc' }, { id: 'asc' }], take: SCAN_BATCH, ...pg,
+      }), (e) => `${e.id}-${days}`, (e) => expiringAt({ expiresAt: e.expiresAt.getTime(), createdAt: e.createdAt.getTime(), endedAt: null }, days, nowMs) !== null);
+      for (const e of rows) {
+        const t = expiringAt({ expiresAt: e.expiresAt.getTime(), createdAt: e.createdAt.getTime(), endedAt: e.endedAt ? e.endedAt.getTime() : null }, days, nowMs);
+        if (t !== null) expiring.push({ ...e, id: `${e.id}-${days}`, at: new Date(t), days });
+      }
+    }
+    const bands = await collect('score_band:', (pg) => this.prisma.securityScoreBandChange.findMany({
+      where: { customerId: biz, at: { gte: since } },
+      select: { id: true, at: true, customerId: true, endpointId: true, score: true, fromBand: true, toBand: true, scoresVersion: true },
       orderBy: [{ at: 'asc' }, { id: 'asc' }], take: SCAN_BATCH, ...pg,
     }));
     const granted = grantedRows.map((e) => ({ ...e, at: e.createdAt }));
@@ -169,6 +193,18 @@ export class SecurityWebhookSweepService implements OnModuleInit, OnModuleDestro
       out.push({
         source: 'drift', id: d.id, at: d.at, customerId: d.customerId, endpointId: d.endpointId,
         data: driftNotable(d.fromState, d.toState) ? eventData('policy.drift', { policyId: d.policyId, revision: d.revision, endpointId: d.endpointId, fromState: d.fromState, toState: d.toState }) : null,
+      });
+    }
+    for (const e of expiring) {
+      out.push({
+        source: 'exception_expiring', id: e.id, at: e.at, customerId: e.customerId, endpointId: e.endpointId,
+        data: eventData('exception.expiring', { exceptionId: e.id.slice(0, e.id.lastIndexOf('-')), controlId: e.controlId, scopeKind: e.scopeKind, endpointId: e.endpointId, groupId: e.groupId, expiresAt: e.expiresAt, days: e.days }),
+      });
+    }
+    for (const b of bands) {
+      out.push({
+        source: 'score_band', id: b.id, at: b.at, customerId: b.customerId, endpointId: b.endpointId,
+        data: eventData('score.band_changed', { endpointId: b.endpointId, score: b.score, fromBand: b.fromBand, toBand: b.toBand, scoresVersion: b.scoresVersion, at: b.at }),
       });
     }
     return out.sort((a, b) => a.at.getTime() - b.at.getTime() || (a.id < b.id ? -1 : 1));
@@ -220,9 +256,10 @@ export class SecurityWebhookSweepService implements OnModuleInit, OnModuleDestro
 
   private async send(now: number): Promise<{ sent: number; failed: number }> {
     const at = new Date(now);
-    // Older than EXPIRY_MS: never sent late.
+    // Older than EXPIRY_MS, counted from the start of the current series (a resend starts one): never sent late.
+    const stale = new Date(now - EXPIRY_MS);
     await this.prisma.securityWebhookDelivery.updateMany({
-      where: { state: 'pending', createdAt: { lt: new Date(now - EXPIRY_MS) } },
+      where: { state: 'pending', OR: [{ seriesStartedAt: null, createdAt: { lt: stale } }, { seriesStartedAt: { lt: stale } }] },
       data: { state: 'expired', finishedAt: at, lastResult: 'EXPIRED' },
     });
     const due = await this.prisma.securityWebhookDelivery.findMany({
@@ -280,6 +317,8 @@ export class SecurityWebhookSweepService implements OnModuleInit, OnModuleDestro
     const headers = {
       'content-type': 'application/json', 'user-agent': 'rem0te-security-webhooks/1', 'x-rem0te-event': d.type, 'x-rem0te-event-id': d.id,
       'x-rem0te-timestamp': ts, 'x-rem0te-signature': signDelivery(secret, ts, d.body), 'x-rem0te-attempt': String(attempt),
+      // 0.134: a resent delivery says which series this is; the body, and so the event id, are unchanged.
+      ...(d.series > 0 ? { 'x-rem0te-resend': String(d.series) } : {}),
     };
     let ok = false, result: string;
     try {

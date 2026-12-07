@@ -5,6 +5,186 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.134.0] — 2026-12-06 · *Relay*
+
+Three follow-ups to 0.132's security webhooks (§126). All three were
+recorded as gaps when webhooks shipped:
+
+- **A failed delivery was final.** When a PSA was down for longer than the
+  six tries (about five and a half hours) or 72 hours, the event was lost to
+  it. The only way back was polling the read API (`sec.webhooks-replay`).
+- **No warning before an exception expired.** A PSA saw `exception.ended`
+  only once the risk was already counting again
+  (`sec.webhook-exception-expiring`).
+- **A score crossing a band was not an event**, because nothing recorded it.
+  The daily score row is overwritten in place (`sec.webhooks-score-events`).
+
+Nothing here changes a device, an exception or a score.
+
+### Added
+
+- **Resend** (*Security → Security webhooks → Deliveries → Resend…*) for a
+  delivery that ended *Failed* or *Expired*.
+  - **What is sent.** The same event id and the same body bytes, with its
+    `sequence`, signed afresh with a new timestamp and an
+    `X-Rem0te-Resend: <n>` header. A receiver that already processed the
+    event recognises its id.
+  - **Design: a new attempt series on the same delivery, not a new
+    delivery.**
+    - Why the same row: the event id is the receiver's key for spotting a
+      repeat, and the body is the bytes that were signed. 0121's unique
+      `(webhookId, sourceKey)` and `(webhookId, sequence)` already allow
+      exactly one row per event.
+    - What is kept: the series before it (failed or expired, its tries, its
+      last result, its times) and who asked are copied first into a new
+      insert-only table, `SecurityWebhookResend`. The page shows them under
+      the delivery.
+    - What changes on the row: it goes back to waiting with `series + 1`,
+      six new tries and a new 72 hours counted from the resend
+      (`seriesStartedAt`), in the same transaction.
+  - **Bounds.** At most three resends per delivery. Only within 30 days of
+    the event. Ten requests a minute (`@RateLimit(10)`). Never a cancelled
+    delivery (switched off, or the computer moved), one still waiting or one
+    already delivered.
+  - **Refused** when the webhook is off or deleted, its secret cannot be
+    opened, it no longer subscribes to the event, the computer moved to
+    another business, or the queue is full.
+  - **Who.** `security:configure` with whole-business reach, like the rest
+    of the page; another business's webhook or delivery is a 404. Audited
+    with `logOrFail` before the write (`SECURITY_WEBHOOK_RESENT`), ids and
+    closed values only.
+  - **No fresh sign-in, and no new §62 key.** It widens nothing: the same
+    receiver, already approved, and the same bytes. Send test asks nothing
+    for the same reason.
+  - **Pauses.** Resend only re-queues; the sending sweep sends it. An
+    `integration` or `notifications` pause therefore holds it exactly as
+    any delivery, and the answer says so (`held`).
+- **`exception.expiring`**, a fifth webhook event at 14, 3 and 1 days
+  before an open exception expires: the mail reminders' thresholds.
+  - **When.** The moment is `expires_at` minus the threshold, decided by the
+    pure `expiringAt`. Nothing is sent for a threshold the exception never
+    lived past, or once it has ended. Each moment is sent once.
+  - **Decision: it does not wait for e-mail.** The 0.133 note suggested
+    building it from the reminder claims. But a reminder claims nothing
+    while outbound mail is off, and a webhook is a destination of its own,
+    so it is built from the exception. It is sent with mail off. A
+    `notifications` pause still holds it at send time, like every delivery.
+    The unit test proves it agrees with `dueReminder` on which thresholds
+    count.
+  - **Payload.** The exception base (ids, control, scope, device, group,
+    expiry) plus `threshold_days`. Never the reason, who granted it or the
+    fingerprint.
+- **`score.band_changed`**, the sixth event, from a new history of band
+  changes, `SecurityScoreBandChange`.
+  - **How it is recorded.** The score sweep's daily upsert now reads the
+    device's newest earlier row and writes today's. It inserts one band
+    change per score (posture or health) that moved, in one transaction
+    under a per-computer advisory lock. A device's first row is not a
+    change.
+  - **"Not enough evidence" is a band of its own.** A null band is sent as
+    `not_enough_evidence`. Any change touching it has direction `unknown`:
+    losing evidence is never a pass and never a certain drop. Between two
+    real bands the direction is `better` or `worse`.
+  - **Payload.** Device id, `score`, `from_band`, `to_band`, `direction`,
+    `scores_version`, `changed_at`. Never the number, the coverage or the
+    device name.
+- **The picker** on the webhook form offers the two new events. Every
+  layer agrees on the closed list of six: the TypeScript list, 0123's
+  CHECKs, §124 and the docs.
+
+### Changed
+
+- **Migration 0123:**
+  - re-makes 0121's event, delivery-type and source-key CHECKs with the two
+    new events;
+  - adds `series` and `seriesStartedAt` to deliveries;
+  - adds the two new tables, with their CHECKs and triggers.
+- **0123's one trigger amendment.** It replaces
+  `security_webhook_delivery_same_business()` and keeps every refusal it
+  had. It allows one new transition: a final (`failed` or `expired`)
+  delivery back to `pending`. That transition is allowed only:
+  - as the next series, with tries reset;
+  - after its resend record exists;
+  - with the webhook on and not deleted;
+  - while the computer is still the business's.
+
+  A new delivery must be series 0. The narrowness is the point: 0121's
+  "a finished delivery stays finished" now has exactly one recorded way
+  back, and nothing else can reopen a delivery or move its series.
+- **The 72-hour expiry** counts from the start of a delivery's current
+  series. That is when it was queued, unless it was resent.
+- **§124's checks widen.** Six events, the new payload keys, seven routes,
+  the new pure imports, 0123's lists, and the sweep reading the band history
+  only.
+
+### Fixed
+
+- **The toast's close button had no accessible name.** The shared
+  `ToastClose` was an icon-only button, so any toast on screen failed axe's
+  `button-name` rule. No suite had caught it, because the browser suite's
+  scans never happened to coincide with a visible toast. The new scan of the
+  open delivery list, taken right after a webhook change, did. It is fixed in
+  the component (`aria-label="Close"`, the icon `aria-hidden`), not the
+  baseline, which stays at zero (`ux.toast-close-name`).
+
+### Tests
+
+- `unit-security-webhook-events.mjs` (in CI): Resend's refusals and bounds,
+  `expiringAt` against `dueReminder` at every threshold, every band and
+  direction, both payloads key by key, and 0123's lists.
+- `e2e-security-webhook-events.mjs` (port 4281, a loopback receiver on 4282,
+  4283 reserved, the score sweep on, in `run-e2e.sh`). It runs against a
+  real API and database:
+  - **Resend:** a receiver failing then recovering; the same id and body
+    with a verified fresh signature; the record and the audit; the cap of
+    three; an expired delivery delivered after a resend; every refusal; a
+    pause holding it; a moved computer; the database refusing every other
+    way back; the rate limit.
+  - **`exception.expiring`:** sent with outbound mail off while no reminder
+    is claimed; each business's own only; none for a short-lived or ended
+    exception; sent once; held by a pause.
+  - **Score bands:** the real score sweep; a first row recording nothing; a
+    critical failure recorded and sent as `worse`; stale evidence recorded
+    as not enough evidence and sent with direction `unknown`; the history's
+    refusals.
+- `e2e-ui.mjs` (`securityWebhooksUi`): the two new events in the picker.
+  Resend on a seeded failed delivery, asking with `useConfirm` and never a
+  fresh sign-in, the record shown, axe on the open delivery list at rest.
+  The baseline is unchanged at zero.
+- Existing tests updated for six events: `unit-security-webhooks.mjs` and
+  `e2e-security-webhooks.mjs`.
+
+### Deploy
+
+- **A schema change.** Run `prisma migrate deploy` (0123), rsync
+  `apps/api/prisma/`, and run `prisma generate` at the target, as CLAUDE.md
+  describes. Without it:
+  - the score sweep fails its snapshot transaction (`securityScoreBandChange`);
+  - the webhook sweep throws on `series`.
+- No production dependency changed, so no manifest regeneration and no
+  `npm install` at the target. No agent or signer change, no new
+  environment switch and no new §62 key.
+
+### Not built
+
+- **KEV exposure events** (`sec.webhooks-kev-events`, new). Exposure is
+  computed on read from the last scan and the KEV feed, which is off by
+  default. An honest "newly exposed" event needs its own recorded history:
+  a stale scan is *unconfirmed*, not "no longer exposed", and a feed
+  switched off ends nothing. It is kept out of 0.134 so the score half is
+  not overstated, which is why `sec.webhooks-score-events` is graded partly
+  built.
+- **Band changes on the device's Security tab**
+  (`sec.score-band-history-view`, new). They are recorded and sent, not
+  shown.
+- `/help` has no security webhook section, so it needed no change.
+- **No resent delivery, `exception.expiring` or `score.band_changed` event
+  has been sent to a real PSA.**
+
+Roadmap: `sec.webhooks-replay` (moved: not started → complete, automated tests), `sec.webhook-exception-expiring` (moved: not started → complete, automated tests), `sec.webhooks-score-events` (moved: not started → partial, automated tests), `sec.webhooks-kev-events` (new, planned), `sec.score-band-history-view` (new, planned), `ux.toast-close-name` (new, complete, automated tests), `sec.webhooks` (note), `sec.exception-reminders` (note)
+
+---
+
 ## [0.133.0] — 2026-12-06 · *Watchman*
 
 Two security notifications, both waiting on earlier work (§125):

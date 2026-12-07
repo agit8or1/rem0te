@@ -13,8 +13,8 @@ import { openSecret, sealSecret } from '../common/secret-box';
 import { activePause, pauseMessage } from '../containment/pause';
 import { SecurityExceptionsService } from '../security-center/security-exceptions.service';
 import {
-  DELIVERY_STATES, EVENT_LABEL, MAX_ATTEMPTS, MAX_PENDING, MAX_WEBHOOKS_PER_BUSINESS, RESPONSE_MAX_BYTES, SEND_TIMEOUT_MS, TEST_EVENT, WEBHOOK_EVENTS,
-  cleanLabel, deliveryBody, parseEvents, resultCode, secretOk, signDelivery, type DeliveryState,
+  DELIVERY_STATES, EVENT_LABEL, MAX_ATTEMPTS, MAX_PENDING, MAX_RESENDS, MAX_WEBHOOKS_PER_BUSINESS, RESEND_WITHIN_MS, RESPONSE_MAX_BYTES, SEND_TIMEOUT_MS, TEST_EVENT, WEBHOOK_EVENTS,
+  cleanLabel, deliveryBody, parseEvents, resendRefusal, resultCode, secretOk, signDelivery, type DeliveryState,
 } from './webhooks';
 
 const ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
@@ -40,6 +40,14 @@ const PatchBody = z.object({
 }).strict();
 
 const bad = (code: string, message: string) => new BadRequestException({ code, message });
+/** Why a resend was refused, in words (webhooks.ts resendRefusal names the code). */
+const RESEND_WORDS: Readonly<Record<string, string>> = {
+  DELIVERY_CANCELLED: 'A cancelled delivery is never resent: the webhook was switched off or deleted, or the computer moved.',
+  DELIVERY_NOT_FINAL: 'Only a delivery that failed or expired can be resent.',
+  RESEND_LIMIT: `A delivery can be resent at most ${MAX_RESENDS} times.`,
+  DELIVERY_TOO_OLD: `Only a delivery queued in the last ${RESEND_WITHIN_MS / 86_400_000} days can be resent.`,
+  EVENT_NOT_SUBSCRIBED: 'This webhook no longer subscribes to this event.',
+};
 const hostOf = (u: URL) => u.host.toLowerCase();
 
 export interface WebhookView {
@@ -74,6 +82,15 @@ export interface WebhookView {
  *           cancels what is waiting, keeps the row and its deliveries.
  *   test    sends one signed `webhook.test` now, through safe-https, after
  *           the pauses; audited (logOrFail) before it leaves.
+ *   resend  (0.134) puts a final delivery (failed or expired) back in the
+ *           queue as a new attempt series: the same event id and body, a
+ *           fresh signature when the sweep sends it. Never asks to confirm
+ *           it is you (it widens nothing: the same receiver, already
+ *           approved, and the same bytes). Refused for a webhook that is
+ *           off, deleted or has no readable secret; at most MAX_RESENDS per
+ *           delivery; audited (logOrFail) before the conditional write. It
+ *           posts nothing itself: the sweep sends it, so a pause holds it
+ *           exactly as it holds every delivery.
  */
 @Injectable()
 export class SecurityWebhooksService {
@@ -154,19 +171,42 @@ export class SecurityWebhooksService {
     return {
       customerId: b?.id ?? null,
       events: WEBHOOK_EVENTS.map((e) => ({ id: e, label: EVENT_LABEL[e] })),
-      limits: { perBusiness: MAX_WEBHOOKS_PER_BUSINESS, maxPending: MAX_PENDING, maxAttempts: MAX_ATTEMPTS },
+      limits: { perBusiness: MAX_WEBHOOKS_PER_BUSINESS, maxPending: MAX_PENDING, maxAttempts: MAX_ATTEMPTS, maxResends: MAX_RESENDS, resendWithinDays: RESEND_WITHIN_MS / 86_400_000 },
       webhooks: await this.views(rows),
     };
   }
 
-  /** The newest deliveries of one webhook: what was sent and how it went. Never the body. */
+  /**
+   * The newest deliveries of one webhook: what was sent and how it went, and
+   * (0.134) every resend — who asked, when, and what the series before it
+   * ended as. Never the body. `resendable` is the server's own answer.
+   */
   async deliveries(actor: ActorContext, id: string) {
     const w = await this.mine(actor, id);
     const rows = await this.prisma.securityWebhookDelivery.findMany({
       where: { webhookId: w.id }, orderBy: [{ createdAt: 'desc' }, { sequence: 'desc' }], take: DELIVERY_LIST_MAX,
-      select: { id: true, type: true, sequence: true, state: true, attempts: true, lastResult: true, createdAt: true, lastAttemptAt: true, deliveredAt: true, nextAttemptAt: true },
+      select: {
+        id: true, type: true, sequence: true, state: true, attempts: true, lastResult: true, createdAt: true, lastAttemptAt: true, deliveredAt: true, nextAttemptAt: true,
+        series: true, seriesStartedAt: true,
+        resends: { orderBy: { series: 'asc' }, select: { series: true, requestedById: true, requestedAt: true, previousState: true, previousAttempts: true, previousResult: true } },
+      },
     });
-    return { webhookId: w.id, deliveries: rows.map((r) => ({ ...r, nextAttemptAt: r.state === 'pending' ? r.nextAttemptAt : null })) };
+    const people = await this.prisma.user.findMany({
+      where: { id: { in: [...new Set(rows.flatMap((r) => r.resends.map((x) => x.requestedById)))] } },
+      select: { id: true, firstName: true, lastName: true, email: true },
+    });
+    const who = new Map(people.map((u) => [u.id, [u.firstName, u.lastName].filter(Boolean).join(' ') || u.email]));
+    const now = Date.now();
+    const live = w.enabled && !w.deletedAt && !!w.secretEnc;
+    return {
+      webhookId: w.id,
+      deliveries: rows.map(({ resends, ...r }) => ({
+        ...r,
+        nextAttemptAt: r.state === 'pending' ? r.nextAttemptAt : null,
+        resendable: live && resendRefusal({ state: r.state, series: r.series, type: r.type, createdAt: r.createdAt.getTime() }, w.events, now) === null,
+        resends: resends.map(({ requestedById, ...x }) => ({ ...x, requestedBy: who.get(requestedById) ?? 'A deleted user' })),
+      })),
+    };
   }
 
   // ── Create ────────────────────────────────────────────────────────────────
@@ -359,5 +399,68 @@ export class SecurityWebhooksService {
     } catch (e) {
       return { ok: false, result: resultCode({ code: e instanceof OutboundError ? e.code : 'NETWORK' }), eventId, host: w.host };
     }
+  }
+
+  // ── Resend ────────────────────────────────────────────────────────────────
+
+  /**
+   * Put one final delivery back in the queue as a new attempt series (0.134,
+   * sec.webhooks-replay, §126). In order: who (security:configure, the
+   * business, whole-business reach: another business's webhook or delivery is
+   * the same 404 as one that does not exist); the webhook (on, not deleted, a
+   * readable secret); the delivery's own refusal (final, under MAX_RESENDS,
+   * young enough, still subscribed); the computer still the business's; the
+   * queue cap; SECURITY_WEBHOOK_RESENT with logOrFail (ids only); then, in one
+   * transaction, the SecurityWebhookResend row (what the series before ended
+   * as) and the conditional move back to `pending`. Never asks to confirm it
+   * is you, and sends nothing: the sweep does, under the pauses.
+   */
+  async resend(actor: ActorContext, id: string, deliveryId: string) {
+    const w = await this.mine(actor, id);
+    if (!ID_RE.test(deliveryId)) throw new NotFoundException('Delivery not found');
+    if (w.deletedAt || !w.url || !w.secretEnc) throw new ConflictException({ code: 'WEBHOOK_DELETED', message: 'This webhook was deleted.' });
+    if (!w.enabled) throw new ConflictException({ code: 'WEBHOOK_DISABLED', message: 'This webhook is switched off. Switch it on to resend an event.' });
+    try { openSecret(this.encKey, PURPOSE, w.secretEnc); } catch { throw new ConflictException({ code: 'SECRET_UNREADABLE', message: 'The signing secret cannot be read on this server (was ENCRYPTION_KEY changed?). Save a new secret.' }); }
+    const d = await this.prisma.securityWebhookDelivery.findFirst({ where: { id: deliveryId, webhookId: w.id, customerId: w.customerId } });
+    if (!d) throw new NotFoundException('Delivery not found');
+    const refusal = resendRefusal({ state: d.state, series: d.series, type: d.type, createdAt: d.createdAt.getTime() }, w.events, Date.now());
+    if (refusal) throw new ConflictException({ code: refusal, message: RESEND_WORDS[refusal] ?? 'This delivery cannot be resent.' });
+    if (d.endpointId && !(await this.prisma.endpoint.findFirst({ where: { id: d.endpointId, customerId: w.customerId }, select: { id: true } }))) {
+      throw new ConflictException({ code: 'COMPUTER_MOVED', message: 'The computer this event is about is no longer this customer\'s.' });
+    }
+    if ((await this.prisma.securityWebhookDelivery.count({ where: { webhookId: w.id, state: 'pending' } })) >= MAX_PENDING) {
+      throw new ConflictException({ code: 'QUEUE_FULL', message: `${MAX_PENDING} deliveries are already waiting for this webhook.` });
+    }
+    const series = d.series + 1;
+    await this.audit.logOrFail({
+      action: 'SECURITY_WEBHOOK_RESENT', actorId: actor.userId, actorIp: actor.ip, tenantId: w.tenantId, customerId: w.customerId,
+      resource: 'security_webhook', resourceId: w.id,
+      meta: { webhookId: w.id, deliveryId: d.id, eventId: d.id, type: d.type, series, previousState: d.state, previousAttempts: d.attempts, viaTechnicianAssignment: !!actor.technician },
+    });
+    const now = new Date();
+    await this.prisma.$transaction(async (tx) => {
+      await tx.securityWebhookResend.create({
+        data: {
+          id: randomBytes(16).toString('hex'), deliveryId: d.id, webhookId: w.id, tenantId: w.tenantId, customerId: w.customerId, series,
+          requestedById: actor.userId, requestedAt: now, previousState: d.state, previousAttempts: d.attempts, previousResult: d.lastResult?.slice(0, 40) ?? null,
+          previousLastAttemptAt: d.lastAttemptAt, previousFinishedAt: d.finishedAt ?? now,
+        },
+      });
+      const u = await tx.securityWebhookDelivery.updateMany({
+        where: { id: d.id, webhookId: w.id, state: d.state, series: d.series },
+        data: { state: 'pending', series, seriesStartedAt: now, attempts: 0, nextAttemptAt: now, claimedUntil: null, finishedAt: null, lastResult: 'RESENT' },
+      });
+      if (!u.count) throw new ConflictException({ code: 'DELIVERY_CHANGED', message: 'This delivery changed meanwhile. Reload and try again.' });
+    }).catch((e) => {
+      // Another resend took this series first (0123's unique index or its trigger): the same answer as a lost conditional write.
+      if (e instanceof ConflictException) throw e;
+      if ((e as { code?: string })?.code === 'P2002' || /check_violation|stays finished|not a final delivery/.test(String((e as Error)?.message))) {
+        throw new ConflictException({ code: 'DELIVERY_CHANGED', message: 'This delivery changed meanwhile. Reload and try again.' });
+      }
+      throw e;
+    });
+    // Queued: the sweep sends it. A pause holds it exactly as it holds every delivery; the answer says so.
+    const held = !!(await activePause(this.prisma, 'integration', w.customerId)) || !!(await activePause(this.prisma, 'notifications', w.customerId));
+    return { resent: true, deliveryId: d.id, eventId: d.id, series, held };
   }
 }

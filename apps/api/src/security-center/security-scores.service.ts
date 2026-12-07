@@ -1,4 +1,5 @@
 import { Injectable, Logger, NotFoundException, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { randomBytes } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { AccessControlService, type ActorContext } from '../rbac/access-control.service';
 import { isWindows } from '../diagnostics-catalog/snapshot-schedule';
@@ -12,8 +13,9 @@ import { SecurityPolicyDriftService } from './security-policy-drift.service';
 import { SecurityExceptionRemindersService } from './security-exception-reminders.service';
 import {
   SCORES_VERSION, healthScore, postureScore, scoreSweepConfig, scoreSweepEnabled, utcDay,
-  type HealthFacts, type PostureInput,
+  type Band, type HealthFacts, type PostureInput,
 } from './scores';
+import { bandChanges } from './band-changes';
 
 const DAY_MS = 86_400_000;
 /** The daily rows returned with the live scores. */
@@ -40,6 +42,14 @@ export const HISTORY_DAYS = 90;
  *
  * The only writer of EndpointScoreDaily. It upserts today's row (UTC) and
  * never another day's; migration 0114's trigger refuses any other day too.
+ *
+ * 0.134 (sec.webhooks-score-events, §126): the only writer of
+ * SecurityScoreBandChange too. In the same transaction as the upsert it
+ * compares the bands with the newest row it already stored for that computer
+ * (band-changes.ts decides) and records one row per band that moved —
+ * "not enough evidence" counting as a band of its own, a first row recording
+ * nothing. The daily row is still overwritten in place; the band history is
+ * what keeps the moves.
  * Nothing is audited per row (a daily row for every computer would bury the
  * audit log, as the findings would), and nothing here logs a score.
  */
@@ -199,7 +209,6 @@ export class SecurityScoresService implements OnModuleInit, OnModuleDestroy {
     if (!ep?.tenantId || !ep.customerId) return false;
     const s = await this.compute(endpointId, now);
     if (!s) return false;
-    const day = new Date(utcDay(now));
     const data = {
       tenantId: ep.tenantId, customerId: ep.customerId, scoresVersion: SCORES_VERSION,
       postureScore: s.posture.score, postureBand: s.posture.band, postureCoverage: s.posture.coverage, postureConfidence: s.posture.confidence,
@@ -207,11 +216,29 @@ export class SecurityScoresService implements OnModuleInit, OnModuleDestroy {
       postureExcepted: s.posture.counts.excepted,
       computedAt: new Date(now),
     };
+    const day = new Date(utcDay(now));
     try {
-      await this.prisma.endpointScoreDaily.upsert({
-        where: { endpointId_day: { endpointId, day } },
-        create: { endpointId, day, ...data },
-        update: data,
+      await this.prisma.$transaction(async (tx) => {
+        // One snapshot of one computer at a time, so two sweepers never both record the same move.
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`score-band:${endpointId}`}))`;
+        const previous = await tx.endpointScoreDaily.findFirst({ where: { endpointId }, orderBy: { day: 'desc' }, select: { postureBand: true, healthBand: true } });
+        await tx.endpointScoreDaily.upsert({
+          where: { endpointId_day: { endpointId, day } },
+          create: { endpointId, day, ...data },
+          update: data,
+        });
+        const moves = bandChanges(
+          previous ? { postureBand: previous.postureBand as Band | null, healthBand: previous.healthBand as Band | null } : null,
+          { postureBand: s.posture.band, healthBand: s.health.band },
+        );
+        for (const m of moves) {
+          await tx.securityScoreBandChange.create({
+            data: {
+              id: randomBytes(16).toString('hex'), endpointId, tenantId: ep.tenantId!, customerId: ep.customerId!,
+              score: m.score, fromBand: m.fromBand, toBand: m.toBand, scoresVersion: SCORES_VERSION, at: new Date(now),
+            },
+          });
+        }
       });
       return true;
     } catch (e) {

@@ -1,7 +1,8 @@
 # Security webhooks
 
 From 0.132 Rem0te can send security events to a PSA or another tool you run: a control that starts failing on a
-device, an exception granted or ended, a device that drifts out of a security policy. Each event is a small JSON
+device, an exception granted, about to expire or ended, a device that drifts out of a security policy, a device's
+security score moving to another band. Each event is a small JSON
 document signed with a secret only you and the receiver know. It is the push side of the
 [security read API](PUBLIC-API.md): the API answers questions, webhooks tell you when something changed.
 
@@ -17,7 +18,7 @@ events about every device of the customer.
 
 A customer has at most five webhooks. Adding one, or changing its address, secret, events or label, can ask you to
 confirm it is you (*Settings → Confirm it is you → Security webhooks*, off by default). Switching one off, deleting
-one and **Send test** never ask. Every change is in the audit log, recorded by the receiver's host name. The URL, the
+one, **Send test** and **Resend** never ask. Every change is in the audit log, recorded by the receiver's host name. The URL, the
 secret and the label are never recorded there.
 
 ## The address and the secret
@@ -41,11 +42,31 @@ secret and the label are never recorded there.
 | `exception.granted` | Someone accepts the risk of a failing control ([exceptions](security-exceptions.md)). | `exception_id`, `control_id`, `scope`, `device_id`, `group_id`, `expires_at` |
 | `exception.ended` | An exception ends: `revoked`, `expired` or `evidence_changed`. | the same, plus `cause` and `ended_at` |
 | `policy.drift` | A device becomes, or stops being, *not compliant* or *in conflict* under a [security policy](security-policies.md). A policy first covering a compliant device is not sent. | `policy_id`, `revision`, `device_id`, `from_state`, `to_state` |
+| `exception.expiring` (0.134) | An open exception reaches 14, 3 or 1 days before it expires: the same three moments as the [mail reminder](security-exceptions.md). One that was granted for less than a threshold is not sent for it; an ended one is not sent. | the same as `exception.granted`, plus `threshold_days` (14, 3 or 1) |
+| `score.band_changed` (0.134) | A device's posture or health [score](security-scores.md) moves to another band at the daily score snapshot. | `device_id`, `score` (`posture` or `health`), `from_band`, `to_band`, `direction`, `scores_version`, `changed_at` |
 | `webhook.test` | You press **Send test**. It cannot be subscribed to. | nothing (`{}`) |
 
-Why only these four: each is a change someone is likely to want a ticket for, and each is already recorded by the
-Security & Compliance Center as history, so a webhook is a copy of that history and never a second judgement. Score
-band changes and new vulnerability exposure are not sent yet (roadmap `sec.webhooks-score-events`).
+Why only these six: each is a change someone is likely to want a ticket for, and each is already recorded by the
+Security & Compliance Center as history, so a webhook is a copy of that history and never a second judgement. New
+vulnerability exposure (a device newly exposed to a CVE on CISA's KEV list) is not sent yet (roadmap
+`sec.webhooks-kev-events`): an honest record of exposure needs its own history, in which a stale scan is
+*unconfirmed* rather than "no longer exposed", and the KEV feed is off by default.
+
+### `exception.expiring`
+
+`occurred_at` is the threshold moment itself (`expires_at` minus 14, 3 or 1 days), and the event id is fixed by the
+exception and the threshold, so it is sent once per threshold. It is **not** tied to the mail reminder: it is sent
+even when outbound mail is off or nobody is subscribed to mail, because a webhook is its own destination. A
+`notifications` pause holds it as it holds every delivery (it waits, and expires after 72 hours like any other).
+It never carries the reason, who granted it or the evidence fingerprint.
+
+### `score.band_changed`
+
+The bands are `excellent`, `good`, `fair`, `poor` and `critical`, plus **`not_enough_evidence`** when a score has
+less than half its evidence (see [scores](security-scores.md)). `direction` is `better` or `worse` between two real
+bands, and **`unknown` whenever either side is `not_enough_evidence`**: losing evidence is never a pass and never a
+certain drop. A device's first snapshot is not a change and sends nothing. The event never carries the score number,
+the coverage or the device name.
 
 **An event carries ids, listed values and times only.** It never carries a device name, a customer name, a person,
 the evidence a finding was judged from, an exception's reason or a policy's name. Use the
@@ -70,7 +91,8 @@ X-Rem0te-Attempt: 1
  "from_status":"pass","to_status":"fail","checked_at":"2026-12-06T09:59:41.000Z"}}
 ```
 
-- `id` is the event id. Every try of the same event sends the same id and the same body.
+- `id` is the event id. Every try of the same event sends the same id and the same body, and so does a
+  **Resend** (below), which adds `X-Rem0te-Resend: 1` (2, 3) and counts `X-Rem0te-Attempt` from 1 again.
 - `sequence` counts up by one per event for each webhook. A gap means an event was dropped because the queue was
   full or it expired; the webhook's card counts both.
 - Answer with any `2xx` within 10 seconds. Anything else, a timeout or a redirect is a failed try. Rem0te keeps the
@@ -141,11 +163,36 @@ slows down assessments, exceptions or policies.
 The card shows the last result in words, the queue (waiting, delivered, failed, expired) and **Deliveries**: the newest
 50 with their state, tries and result. It never shows a body.
 
+## Resend (0.134)
+
+A delivery that ended *Failed* or *Expired* has a **Resend…** button in **Deliveries**, for when the receiver was down
+and is back. It asks once on the page, and never asks you to confirm it is you: it sends the same event, already
+approved, to the same receiver.
+
+- **What is sent.** The same event id and the same body bytes (including its `sequence`), signed afresh with the
+  current timestamp, with `X-Rem0te-Resend: <n>`. A receiver that already processed the event recognises the id.
+- **A new attempt series on the same delivery.** The delivery goes back in the queue with six new tries and a new
+  72 hours, counted from the resend. What the series before it ended as (failed or expired, its tries, its last
+  result) and who resent it are kept in a record of their own and shown under the delivery. Nothing is lost and no
+  second delivery is made: the event id is the receiver's key for spotting a repeat, so there is exactly one row per
+  event.
+- **Limits.** At most three resends per delivery, only within 30 days of the event, and ten requests a minute per
+  person. A cancelled delivery is never resent (it was cancelled because the webhook was switched off or the device
+  moved). Nor is one still waiting or already delivered.
+- **Refused** when the webhook is off or deleted, its secret cannot be read on this server, the webhook no longer
+  subscribes to that event, the device has moved to another customer, or the queue is full.
+- **Pauses.** Resend only puts the delivery back in the queue; the sending sweep sends it. Under an `integration` or
+  `notifications` pause it waits like any other delivery, and the page says so.
+- **Who.** The same *Configure security* permission over the whole customer as the rest of the page. Another
+  customer's webhook or delivery is not found. Every resend is in the audit log (*Security webhook delivery resent*),
+  with ids only.
+
 ## For the server's operator
 
 The sending sweep runs every 15 seconds. `SECURITY_WEBHOOK_SWEEP=off` stops it. That is a test switch: with it set,
-nothing is ever sent. *Admin → Security* reports it when it is set. Migration 0121 adds the tables. There is no new
-dependency.
+nothing is ever sent. *Admin → Security* reports it when it is set. Migration 0121 adds the tables; 0123 (0.134)
+widens the event list, adds the resend record and the score band history, and allows a final delivery back to
+*waiting* only through a resend. There is no new dependency.
 
 ## How far this has been tested
 
@@ -153,7 +200,9 @@ dependency.
 |---|---|---|---|
 | The event list, what an event may carry, the signature, retry timing, the off switch | — | Every rule (`unit-security-webhooks.mjs`, in CI) | — |
 | Permissions, scoping, the fresh sign-in, the audit, signed delivery, retries, pauses, the queue cap, expiry, a device that moves, deleting | **No** | — | Real API and database, a loopback receiver (`e2e-security-webhooks.mjs`) |
-| The page | **No** | — | The browser suite (`e2e-ui.mjs`), with an accessibility check |
+| Resend, `exception.expiring`, `score.band_changed` (0.134): the pure rules | — | Every rule (`unit-security-webhook-events.mjs`, in CI) | — |
+| Resend (permissions, limits, refusals, pauses, the database rules), the expiring moment with mail off, band changes from the real score sweep | **No** | — | Real API and database, a loopback receiver (`e2e-security-webhook-events.mjs`) |
+| The page, including Resend and the new events | **No** | — | The browser suite (`e2e-ui.mjs`), with an accessibility check |
 
-**No security webhook has been sent to a real PSA.** `check-security-invariants.mjs` §124 checks the rules on this
-page.
+**No security webhook has been sent to a real PSA.** `check-security-invariants.mjs` §124 and §126 check the rules on
+this page.
