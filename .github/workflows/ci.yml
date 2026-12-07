@@ -887,7 +887,10 @@ jobs:
   e2e:
     runs-on: ubuntu-latest
     # 60 until 0.34; the browser suite adds a web build and about five minutes.
-    timeout-minutes: 80
+    # 80 until 0.135: main's runs had reached 71-76 minutes, and 0.135's first
+    # run was cancelled at 80 with no test failed. Raised with the owner's
+    # agreement (2026-12-07).
+    timeout-minutes: 100
     services:
       postgres:
         image: postgres:16

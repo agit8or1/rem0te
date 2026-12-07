@@ -170,6 +170,13 @@ Two follow-ups to 0.131's PDF reports, both found while building it (§127):
 - **No scheduled export or customer-branded report has been sent to a real
   customer.** Only the tests' loopback sink has received one.
 
+### CI
+
+- The e2e job's time limit is 100 minutes, up from 80. On main it had
+  reached 71–76 minutes, and this release's first run was cancelled at 80
+  minutes inside the browser suite with no test failed. The limit was raised
+  with the owner's agreement; no test, threshold or baseline changed.
+
 Roadmap: `sec.reports-scheduled-exports` (moved: not started → complete, automated tests), `sec.reports-customer-branding` (moved: not started → complete, automated tests), `sec.reports` (note), `sec.reports-export-schedule-link` (new, planned), `sec.reports-schedule-control-filter` (new, planned)
 
 ## [0.134.0] — 2026-12-06 · *Relay*
