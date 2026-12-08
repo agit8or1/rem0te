@@ -3,6 +3,9 @@ import { SecurityFindingsController } from './security-findings.controller';
 import { SecurityFindingsService } from './security-findings.service';
 import { SecurityScoresController } from './security-scores.controller';
 import { SecurityScoresService } from './security-scores.service';
+import { SecurityScoreBandsController } from './security-score-bands.controller';
+import { SecurityScoreBandsService } from './security-score-bands.service';
+import { SecurityKevExposureService } from './security-kev-exposure.service';
 import { SecurityComplianceController } from './security-compliance.controller';
 import { SecurityComplianceService } from './security-compliance.service';
 import { SecurityExceptionsController } from './security-exceptions.controller';
@@ -41,16 +44,18 @@ import { ReportBrandingModule } from '../reports/branding/report-branding.module
  * exported so a scheduled report can attach it. 0.133
  * (sec.exception-reminders): exception expiry reminders by mail
  * (exception-reminders.ts, security-exception-reminders.service.ts, from the
- * score sweep).
+ * score sweep). 0.136: KEV exposure history (kev-exposure.ts,
+ * security-kev-exposure.service.ts, from the score sweep) and a device's
+ * band changes (security-score-bands.*).
  */
 @Module({
   imports: [ReportBrandingModule],
   controllers: [
     SecurityFindingsController, SecurityScoresController, SecurityComplianceController, SecurityExceptionsController,
     SecurityVulnerabilitiesController, DeviceVulnerabilitiesController, VulnFeedSettingsController, SecurityPoliciesController,
-    SecurityReportsController,
+    SecurityReportsController, SecurityScoreBandsController,
   ],
-  providers: [SecurityFindingsService, SecurityScoresService, SecurityComplianceService, SecurityExceptionsService, SecurityVulnerabilitiesService, VulnFeedService, SecurityPoliciesService, SecurityPolicyDriftService, SecurityReportsService, SecurityExceptionRemindersService],
+  providers: [SecurityFindingsService, SecurityScoresService, SecurityComplianceService, SecurityExceptionsService, SecurityVulnerabilitiesService, VulnFeedService, SecurityPoliciesService, SecurityPolicyDriftService, SecurityReportsService, SecurityExceptionRemindersService, SecurityKevExposureService, SecurityScoreBandsService],
   // 0.130 (in.security-api): the public API's security reads go through the Center's own services and scope().
   exports: [SecurityFindingsService, SecurityComplianceService, SecurityExceptionsService, SecurityPoliciesService, VulnFeedService, SecurityReportsService],
 })

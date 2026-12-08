@@ -10878,9 +10878,10 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
 // ── §124 (0.132): security event webhooks for PSA tools ────────────────────
 //     sec.webhooks, docs/security-webhooks.md. Off by default; the Center's
 //     history is only read, never changed:
-//       - webhooks.ts is pure, the event list is closed (six from 0.134, never
-//         the test event) and agrees with 0121 as 0123 re-made it, and an
-//         event is built key by key from listed values;
+//       - webhooks.ts is pure, the event list is closed (six from 0.134, seven
+//         from 0.136, never the test event) and agrees with 0121 as 0123 and
+//         then 0125 re-made it, and an event is built key by key from listed
+//         values;
 //       - every route is security:configure; creating and changing name
 //         security.webhook before the audit row, which comes before the
 //         write; switching off, deleting and testing never ask;
@@ -10905,24 +10906,30 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   const sql = read('apps/api/prisma/migrations/0121_security_webhooks/migration.sql');
   const list = (re, src) => [...((src.match(re) ?? [])[1] ?? '').matchAll(/'([^']+)'/g)].map((m) => m[1]);
   // 0.134 (§126) widened the closed list to six and 0123 re-made 0121's CHECKs; the first four keep their order.
+  // 0.136 (§128) widened it to seven (kev.exposure_changed) and 0125 re-made them again; the first six keep their order.
   const sql123 = read('apps/api/prisma/migrations/0123_security_webhook_events/migration.sql');
-  const EVENTS = ['finding.status_changed', 'exception.granted', 'exception.ended', 'policy.drift', 'exception.expiring', 'score.band_changed'];
+  const sql125 = read('apps/api/prisma/migrations/0125_kev_exposure_events/migration.sql');
+  const EVENTS = ['finding.status_changed', 'exception.granted', 'exception.ended', 'policy.drift', 'exception.expiring', 'score.band_changed', 'kev.exposure_changed'];
   check('§124: webhooks.ts is pure (node:crypto and the Center\'s pure lists), reads no clock, environment or network',
-    JSON.stringify(imports(pure)) === JSON.stringify(['node:crypto', '../security-center/controls', '../security-center/exceptions', '../security-center/policies', '../security-center/exception-reminders', '../security-center/scores', '../security-center/band-changes'])
+    JSON.stringify(imports(pure)) === JSON.stringify(['node:crypto', '../security-center/controls', '../security-center/exceptions', '../security-center/policies', '../security-center/exception-reminders', '../security-center/scores', '../security-center/band-changes', '../security-center/kev-exposure'])
       && !/Date\.now\(|new Date\(\)|process\.|fetch\(|require\(|https?:\/\//.test(code(pure)),
     imports(pure).join(', '));
-  check('§124: the event list is closed (six, in order), the test event is not subscribable, and 0121 as 0123 re-made it agrees for subscriptions and deliveries',
+  check('§124: the event list is closed (seven, in order), the test event is not subscribable, and 0121 as 0123 and 0125 re-made it agrees for subscriptions and deliveries',
     JSON.stringify(list(/export const WEBHOOK_EVENTS = \[([^\]]*)\] as const;/, pure)) === JSON.stringify(EVENTS)
       && /export const TEST_EVENT = 'webhook\.test'( as const)?;/.test(pure)
       && JSON.stringify(list(/"events" <@ ARRAY\[([^\]]*)\]/, sql)) === JSON.stringify(EVENTS.slice(0, 4))
-      && JSON.stringify(list(/"events" <@ ARRAY\[([^\]]*)\]/, sql123)) === JSON.stringify(EVENTS) && /cardinality\("events"\) BETWEEN 1 AND 6/.test(sql123)
-      && JSON.stringify(list(/"SecurityWebhookDelivery_type" CHECK \(\s*"type" IN \(([^)]*)\)\s*\)/, sql123)) === JSON.stringify(EVENTS)
-      && !/INSERT INTO "SecurityWebhook"/i.test(sql + sql123) && !/'webhook\.test'/.test(sql123),
-    'webhooks.ts / 0121 / 0123');
+      && JSON.stringify(list(/"events" <@ ARRAY\[([^\]]*)\]/, sql123)) === JSON.stringify(EVENTS.slice(0, 6)) && /cardinality\("events"\) BETWEEN 1 AND 6/.test(sql123)
+      && JSON.stringify(list(/"SecurityWebhookDelivery_type" CHECK \(\s*"type" IN \(([^)]*)\)\s*\)/, sql123)) === JSON.stringify(EVENTS.slice(0, 6))
+      && JSON.stringify(list(/"events" <@ ARRAY\[([^\]]*)\]/, sql125)) === JSON.stringify(EVENTS) && /cardinality\("events"\) BETWEEN 1 AND 7/.test(sql125)
+      && JSON.stringify(list(/"SecurityWebhookDelivery_type" CHECK \(\s*"type" IN \(([^)]*)\)\s*\)/, sql125)) === JSON.stringify(EVENTS)
+      && !/INSERT INTO "SecurityWebhook"/i.test(sql + sql123 + sql125) && !/'webhook\.test'/.test(sql123 + sql125),
+    'webhooks.ts / 0121 / 0123 / 0125');
   const dataFn = code((pure.match(/export function eventData\(type: WebhookEvent,[\s\S]*?\n\}\n/) ?? [])[0] ?? '');
   const EVENT_KEYS = ['device_id', 'control_id', 'category', 'severity', 'critical', 'from_status', 'to_status', 'checked_at', 'exception_id', 'scope', 'group_id', 'expires_at', 'cause', 'ended_at', 'policy_id', 'revision', 'from_state', 'to_state',
     // 0.134 (§126): exception.expiring's threshold, and score.band_changed's closed values.
-    'threshold_days', 'score', 'from_band', 'to_band', 'direction', 'scores_version', 'changed_at'];
+    'threshold_days', 'score', 'from_band', 'to_band', 'direction', 'scores_version', 'changed_at',
+    // 0.136 (§128): kev.exposure_changed's CVE id, closed values and dates.
+    'cve_id', 'exposed', 'kev_date_added', 'kev_due_date', 'known_ransomware', 'scanned_at'];
   const builtKeys = [...dataFn.matchAll(/(?:return|const base =) \{([^}]*)\}/g)].flatMap((m) => [...m[1].matchAll(/(\w+):/g)].map((x) => x[1]));
   check('§124: an event is built key by key from listed values (only the listed keys, no spread but the exception base), and no fingerprint, evidence, basis, reason, name or person ever enters one',
     dataFn.length > 200 && builtKeys.length >= 28 && builtKeys.every((k) => EVENT_KEYS.includes(k)) && !/Object\.assign|\.\.\.(?!base\b)/.test(dataFn)
@@ -10976,7 +10983,7 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
       && /createHmac\('sha256', secret\)\.update\(`\$\{timestamp\}\.\$\{body\}`\)/.test(pure) && /timingSafeEqual\(/.test(pure)
       && !/\bfetch\(|from '(node:)?(https?|http2|net|tls)'|axios|undici|redirect: 'follow'/.test(csw + csvc),
     posters.join(', '));
-  const histWrite = /\.(securityFindingEvent|endpointSecurityFinding|securityException|securityExceptionReminder|securityPolicyDrift|securityScoreBandChange|endpointScoreDaily)\.(create|createMany|update|updateMany|upsert|delete|deleteMany)\(|\$queryRaw|\$executeRaw/;
+  const histWrite = /\.(securityFindingEvent|endpointSecurityFinding|securityException|securityExceptionReminder|securityPolicyDrift|securityScoreBandChange|securityKevExposureChange|endpointScoreDaily)\.(create|createMany|update|updateMany|upsert|delete|deleteMany)\(|\$queryRaw|\$executeRaw/;
   const sendFn = (csw.match(/\n  private async send\([\s\S]*?\n  \}\n/) ?? [])[0] ?? '';
   check('§124: the sweep reads the Center\'s history through Prisma, writes only its own tables, and an integration or notifications pause holds every delivery',
     !histWrite.test(csw + csvc) && /this\.prisma\.securityFindingEvent\.findMany\(/.test(csw) && /this\.prisma\.securityPolicyDrift\.findMany\(/.test(csw)
@@ -11260,8 +11267,9 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
 
   const page = read('apps/web/app/(app)/security/compliance/webhooks/page.tsx');
   const lib = read('apps/web/lib/security-webhooks.ts');
-  check('§126: the console\'s event list and labels are the six, Resend is drawn only when the server says resendable, and it asks with useConfirm',
-    /export type WebhookEvent = 'finding\.status_changed' \| 'exception\.granted' \| 'exception\.ended' \| 'policy\.drift' \| 'exception\.expiring' \| 'score\.band_changed';/.test(lib)
+  // 0.136 (§128) appended kev.exposure_changed to the console's list.
+  check('§126: the console\'s event list and labels are the seven, Resend is drawn only when the server says resendable, and it asks with useConfirm',
+    /export type WebhookEvent = 'finding\.status_changed' \| 'exception\.granted' \| 'exception\.ended' \| 'policy\.drift' \| 'exception\.expiring' \| 'score\.band_changed' \| 'kev\.exposure_changed';/.test(lib)
       && /'exception\.expiring': 'Exception expiring soon',/.test(lib) && /'score\.band_changed': 'Score band changes',/.test(lib)
       && /x\.resendable\s*\?\s*<Button[^\n]*data-testid="security-webhook-resend"/.test(page) && (page.match(/data-testid="security-webhook-resend"/g) ?? []).length === 1 && /confirmLabel: 'Resend'/.test(page) && !/window\.confirm/.test(page),
     'security-webhooks.ts / webhooks page');
@@ -11426,6 +11434,139 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   check('§127: CLAUDE.md has the paragraph, and it says no scheduled export or customer-branded report has reached a real customer',
     p > 0 && md.slice(p, p + 5000).includes('**No scheduled export or customer-branded report has been sent to a real customer.**'), 'CLAUDE.md');
   console.log('\n§127 Report exports and customer branding (0.135): the Center\'s own export on a schedule (refused over the cap, audited, as the owner), formats agreeing with 0124, a customer\'s branding its owner\'s or a Platform Admin\'s, decoded and audited before the write, never served, the customer\'s own then the MSP\'s');
+}
+
+// ── §128 (0.136): KEV exposure events and a device's score band history ────
+//     sec.webhooks-kev-events, sec.score-band-history-view;
+//     docs/vulnerabilities.md, docs/security-webhooks.md, docs/security-scores.md.
+//       - kev-exposure.ts is pure (one import, ./vulnerabilities) and decides
+//         only with the KEV feed fresh and the scan decided: an off, unfetched
+//         or stale feed, and an unknown or not-assessed computer, hold — they
+//         never open and never end an exposure;
+//       - one writer of SecurityKevExposureChange (insert only), called once,
+//         from the score sweep; it holds before reading the catalogue, writes
+//         no feed or catalogue row, audits and logs nothing, and makes no
+//         outbound call (no new host);
+//       - 0125's history: CVE_RE's pattern, the causes in order, an open with
+//         the catalogue's facts and an end with none, one chain per computer
+//         and CVE, never edited, in its business, gone with a moved computer;
+//       - the event is built key by key: a CVE id that passed CVE_RE, a listed
+//         cause, exposed only with `offered`; the webhook sweep only reads the
+//         history (§124);
+//       - the band history is its own controller (§115's one score GET
+//         unchanged): one GET under computers:view, scoped as the score,
+//         bounded, newest first, writing nothing; the console says "Not
+//         enough evidence" and "Direction unknown" in words;
+//       - CI runs the unit test, run-e2e.sh the e2e, e2e-ui opens the card.
+{
+  const code = (s) => s.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const imports = (f) => [...f.matchAll(/^import\b[^;]*from '([^']+)';/gm)].map((m) => m[1]);
+  const order = (b, ...xs) => xs.every((x) => b.indexOf(x) >= 0) && xs.every((x, i) => i === 0 || b.indexOf(xs[i - 1]) < b.indexOf(x));
+  const list = (re, src) => [...((src.match(re) ?? [])[1] ?? '').matchAll(/'([^']+)'/g)].map((m) => m[1]);
+  const SRC = 'apps/api/src';
+  const DIR = `${SRC}/security-center`;
+  const ke = read(`${DIR}/kev-exposure.ts`);
+  const ksvc = read(`${DIR}/security-kev-exposure.service.ts`);
+  const vu = read(`${DIR}/vulnerabilities.ts`);
+  const scores = code(read(`${DIR}/security-scores.service.ts`));
+  const pure = read(`${SRC}/security-webhooks/webhooks.ts`);
+  const sw = code(read(`${SRC}/security-webhooks/security-webhook-sweep.service.ts`));
+  const sql = read('apps/api/prisma/migrations/0125_kev_exposure_events/migration.sql');
+
+  check('§128: kev-exposure.ts is pure (one import, ./vulnerabilities, itself pure), no clock, environment or network',
+    JSON.stringify(imports(ke)) === '["./vulnerabilities"]' && !/Date\.now\(|new Date\(|performance\.now|process\.|require\(|import\(|fetch\(|https?:\/\//.test(code(ke)) && !/^import\b/m.test(vu),
+    imports(ke).join(', '));
+  const hold = code((ke.match(/export function kevHold\([\s\S]*?\n\}\n/) ?? [''])[0]);
+  const changesFn = code((ke.match(/export function kevExposureChanges\([\s\S]*?\n\}\n/) ?? [''])[0]);
+  check('§128: only a fresh KEV feed and a decided scan decide: off, then not fresh, then not assessed, then unknown hold, and a hold opens and ends nothing',
+    order(hold, "if (feed === 'off') return 'feed_off';", "if (feed !== 'fresh') return 'feed_not_fresh';", "if (exposure.state === 'not_applicable') return 'not_assessed';",
+      "if (exposure.state !== 'exposed' && exposure.state !== 'none_reported') return 'unknown';", 'return null;')
+      && /const hold = kevHold\(i\.feed, i\.exposure\);\s*if \(hold\) return \{ hold, changes: \[\] \};/.test(changesFn)
+      && /i\.exposure\.state === 'exposed' \? i\.exposure\.cves\.map\(\(c\) => c\.cve\)\.filter\(\(c\) => CVE_RE\.test\(c\)\) : \[\]/.test(changesFn)
+      && /export const KEV_CAUSES = \['offered', 'not_offered', 'kev_removed'\] as const;/.test(ke) && /export const MAX_KEV_CHANGES = 200;/.test(ke)
+      && /\.slice\(0, MAX_KEV_CHANGES\)/.test(changesFn),
+    'kev-exposure.ts kevHold / kevExposureChanges');
+  const writers = walk(SRC).filter((f) => /\.securityKevExposureChange\.(create|createMany|update|updateMany|upsert|delete|deleteMany)\(|"SecurityKevExposureChange"/.test(read(f)));
+  const callers = walk(SRC).filter((f) => /\bkev\.record\(|SecurityKevExposureService\b/.test(code(read(f))));
+  const ck = code(ksvc);
+  check('§128: one writer of the KEV exposure history, insert only, called once from the score sweep',
+    JSON.stringify(writers) === JSON.stringify([`${DIR}/security-kev-exposure.service.ts`])
+      && (ck.match(/\.securityKevExposureChange\.(\w+)\(/g) ?? []).join() === '.securityKevExposureChange.findMany(,.securityKevExposureChange.create('
+      && JSON.stringify(callers.sort()) === JSON.stringify([`${DIR}/security-center.module.ts`, `${DIR}/security-kev-exposure.service.ts`, `${DIR}/security-scores.service.ts`])
+      && (scores.match(/this\.kev\.record\(e\.id, now\)/g) ?? []).length === 1 && (scores.match(/\bkev\.\w+\(/g) ?? []).length === 1,
+    `writers: ${writers.join(', ')}; callers: ${callers.join(', ')}`);
+  check('§128: the writer holds before reading the catalogue, reads the feed setting without writing it, records under a lock along the chain, and audits, logs and sends nothing',
+    order(ck, "this.prisma.vulnFeedSetting.findUnique({ where: { feed: 'kev' }", 'feedState(', 'deviceExposure(', 'if (kevHold(feed, exposure) || !scannedAt) return 0;', 'this.prisma.vulnKev.findMany(',
+      'pg_advisory_xact_lock', 'tx.securityKevExposureChange.findMany(', 'kevExposureChanges(', 'tx.securityKevExposureChange.create(')
+      && /previousId: prev\.get\(c\.cveId\)\?\.id \?\? null/.test(ck)
+      && !/\.(vulnFeedSetting|vulnKev|vulnEpss|endpoint|endpointInventory)\.(create|createMany|update|updateMany|upsert|delete|deleteMany)\(/.test(ck)
+      && !/AuditService|activityLog|logOrFail|Logger|console\.|safe-https|safeGet|safePost|fetch\(|https?:\/\//.test(ck) && !/https?:\/\/|safe-https|fetch\(/.test(code(ke)),
+    'security-kev-exposure.service.ts');
+  const cve = (t) => t.match(/export const CVE_RE = \/(.+)\/;/)?.[1];
+  check('§128: 0125\'s history: CVE_RE\'s pattern, the causes in order, an open with the catalogue\'s facts and an end with none, one chain per computer and CVE, never edited, in its business, gone with a moved computer',
+    (sql.match(/"cveId" ~ '([^']+)'/) ?? [])[1] === cve(vu)
+      && JSON.stringify(list(/"SecurityKevExposureChange_cause" CHECK \("cause" IN \(([^)]*)\)\)/, sql)) === JSON.stringify(list(/export const KEV_CAUSES = \[([^\]]*)\] as const;/, ke))
+      && /\("exposed" AND "cause" = 'offered' AND "kevDateAdded" IS NOT NULL AND "kevDueDate" IS NOT NULL AND "ransomware" IS NOT NULL\)\s*OR \(NOT "exposed" AND "cause" IN \('not_offered', 'kev_removed'\) AND "kevDateAdded" IS NULL AND "kevDueDate" IS NULL AND "ransomware" IS NULL\)/.test(sql)
+      && /CREATE UNIQUE INDEX "SecurityKevExposureChange_previousId_key"/.test(sql) && /CREATE UNIQUE INDEX "SecurityKevExposureChange_first_key" ON "SecurityKevExposureChange"\("endpointId", "cveId"\) WHERE "previousId" IS NULL;/.test(sql)
+      && /NEW\."previousId" IS DISTINCT FROM last\.id OR NEW\."exposed" = last\."exposed" OR NEW\."at" <= last\."at"/.test(sql) && /IF NEW\."previousId" IS NOT NULL OR NOT NEW\."exposed" THEN/.test(sql)
+      && /BEFORE UPDATE ON "SecurityKevExposureChange"/.test(sql) && /BEFORE INSERT ON "SecurityKevExposureChange"\s+FOR EACH ROW EXECUTE FUNCTION security_finding_same_business\(\);/.test(sql)
+      && /DELETE FROM "SecurityKevExposureChange" WHERE "endpointId" = NEW\.id;/.test(sql)
+      && !/ALTER TABLE "(VulnKev|VulnFeedSetting|SecurityScoreBandChange|EndpointScoreDaily|SecurityException)"|security_webhook_delivery_same_business|INSERT INTO "VulnFeedSetting"|UPDATE "VulnFeedSetting"/.test(sql.replace(/^--.*$/gm, '')),
+    '0125_kev_exposure_events/migration.sql');
+  check('§128: 0125 names seven sources in both source CHECKs, kev_exposure last, as webhooks.ts SOURCES',
+    (sql.match(/\^\(finding\|exception_granted\|exception_ended\|drift\|exception_expiring\|score_band\|kev_exposure\):\[A-Za-z0-9_-\]\{8,64\}\$/g) ?? []).length === 2
+      && /export const SOURCES = \['finding', 'exception_granted', 'exception_ended', 'drift', 'exception_expiring', 'score_band', 'kev_exposure'\] as const;/.test(pure)
+      && /kev_exposure: 'kev\.exposure_changed',/.test(pure),
+    'webhooks.ts SOURCES / 0125');
+  const dataFn = code((pure.match(/export function eventData\(type: WebhookEvent,[\s\S]*?\n\}\n/) ?? [''])[0]);
+  const kevBranch = (dataFn.match(/if \(type === 'kev\.exposure_changed'\) \{[\s\S]*?\n  \}\n/) ?? [''])[0];
+  check('§128: kev.exposure_changed carries a CVE id that passed CVE_RE, a listed cause, exposed only with `offered`, the catalogue\'s dates only on an open, and never a name, title or KB',
+    /import \{ CVE_RE, KEV_CAUSES \} from '\.\.\/security-center\/kev-exposure';/.test(pure)
+      && /!CVE_RE\.test\(k\.cveId\)/.test(kevBranch) && /!oneOf\(k\.cause, KEV_CAUSES\)/.test(kevBranch) && /if \(k\.exposed !== \(k\.cause === 'offered'\)\) return null;/.test(kevBranch)
+      && /: !\(k\.kevDateAdded === null && k\.kevDueDate === null && k\.ransomware === null\)\) return null;/.test(kevBranch)
+      && JSON.stringify([...((kevBranch.match(/return \{([^}]*)\}/) ?? [])[1] ?? '').matchAll(/(\w+):/g)].map((m) => m[1])) === JSON.stringify(['device_id', 'cve_id', 'exposed', 'cause', 'kev_date_added', 'kev_due_date', 'known_ransomware', 'scanned_at', 'changed_at'])
+      && !/title|\bkb\b|hostname|name|epss/i.test(kevBranch),
+    'webhooks.ts eventData (kev.exposure_changed)');
+  check('§128: the webhook sweep only reads the KEV history, and builds each event through eventData',
+    (sw.match(/\.securityKevExposureChange\.(\w+)\(/g) ?? []).join() === '.securityKevExposureChange.findMany(' && /eventData\('kev\.exposure_changed', \{/.test(sw)
+      && /collect\('kev_exposure:'/.test(sw),
+    'security-webhook-sweep.service.ts');
+
+  const bctl = read(`${DIR}/security-score-bands.controller.ts`);
+  const bsvc = code(read(`${DIR}/security-score-bands.service.ts`));
+  const fwd = (bsvc.match(/\n  async forDevice\([\s\S]*?\n  \}\n/) ?? [''])[0];
+  check('§128: the band history is one GET of its own under computers:view, scoped as the score route (assertEndpointInScope, then endpointVisibilityWhere), bounded and newest first, writing nothing',
+    /@Controller\('endpoints\/:id\/security-score\/band-changes'\)\s*@UseGuards\(JwtAuthGuard, CapabilitiesGuard\)/.test(bctl)
+      && (code(bctl).match(/@(Get|Post|Put|Patch|Delete)\(/g) ?? []).length === 1 && /@Get\(\)\s*@RequireCapability\(CAP\.COMPUTERS_VIEW\)/.test(bctl)
+      && /async forDevice\(actor: ActorContext, endpointId: string\) \{\s*this\.acl\.assertCapability\(actor, 'computers:view'\);\s*await this\.acl\.assertEndpointInScope\(actor, endpointId, 'computers:view'\);\s*const ep = await this\.prisma\.endpoint\.findFirst\(\{ where: \{ AND: \[this\.acl\.endpointVisibilityWhere\(actor\), \{ id: endpointId \}\] \}/.test(fwd)
+      && /if \(!ep\) throw new NotFoundException/.test(fwd) && /orderBy: \[\{ at: 'desc' \}, \{ id: 'desc' \}\], take: BAND_HISTORY_MAX \+ 1,/.test(fwd)
+      && /export const BAND_HISTORY_MAX = 100;/.test(bsvc) && /export const BAND_HISTORY_DAYS = 90;/.test(bsvc)
+      && /from: bandWord\(fromBand\), to: bandWord\(toBand\), direction: bandDirection\(fromBand, toBand\)/.test(fwd)
+      && !/\.(create|createMany|update|updateMany|upsert|delete|deleteMany|\$executeRaw|\$queryRaw)\(|AuditService/.test(bsvc),
+    'security-score-bands.controller.ts / security-score-bands.service.ts');
+  const lib = read('apps/web/lib/score-bands.ts');
+  const card = read('apps/web/components/endpoints/workspace/band-history-card.tsx');
+  check('§128: the console names every band and direction in words ("Not enough evidence", "Direction unknown"), from a pure module, on the Security tab, with no write',
+    !/^import\b/m.test(lib) && /not_enough_evidence: 'Not enough evidence'/.test(lib) && /unknown: 'Direction unknown'/.test(lib)
+      && /endpointsApi\.securityScoreBands\(endpointId\)/.test(card) && !/useMutation|\.post\(|\.put\(|\.delete\(|window\.confirm/.test(card)
+      && /<ScoreBandHistoryCard endpointId=\{endpointId\} \/>/.test(read('apps/web/components/endpoints/workspace/security-tab.tsx'))
+      && /securityScoreBands: \(id: string\) => api\.get\(`\/endpoints\/\$\{id\}\/security-score\/band-changes`\)/.test(read('apps/web/lib/api-client.ts')),
+    'score-bands.ts / band-history-card.tsx');
+  const run = read('scripts/run-e2e.sh');
+  const ui = read('apps/web/scripts/e2e-ui.mjs');
+  check('§128: CI runs unit-security-kev-events.mjs, run-e2e.sh runs e2e-security-kev-events, e2e-ui opens the band history and sees the new picker entry',
+    /node apps\/api\/scripts\/unit-security-kev-events\.mjs/.test(read('.github/workflows/ci.yml')) && /\ssecurity-kev-events\b[^\n]*; do run\b/.test(run)
+      && /\[data-testid="score-band-history"\]/.test(ui) && /async function scoreBandHistoryUi\(/.test(ui) && /await scoreBandHistoryUi\(page, f, vp, label\);/.test(ui)
+      && /security-webhook-event-kev\.exposure_changed/.test(ui),
+    'ci.yml / run-e2e.sh / e2e-ui.mjs');
+  check('§128: the docs say what triggers kev.exposure_changed and that the band history is on the Security tab',
+    /kev\.exposure_changed/.test(read('docs/security-webhooks.md')) && /kev\.exposure_changed/.test(read('docs/vulnerabilities.md')) && /Score band changes/.test(read('docs/security-scores.md')),
+    'docs');
+  const md = read('CLAUDE.md');
+  const p = md.indexOf('§128 (0.136)');
+  check('§128: CLAUDE.md has the paragraph, and it says no KEV event has been sent to a real PSA',
+    p > 0 && md.slice(p, p + 5000).includes('**No kev.exposure_changed event has been sent to a real PSA, and no KEV exposure has been recorded from a real fleet.**'), 'CLAUDE.md');
+  console.log('\n§128 KEV exposure events and band history (0.136): exposure opens and ends only with a fresh KEV feed and a decided scan (unknown never ends one), one insert-only writer from the score sweep, a closed event of ids and a CVE id, and a scoped, bounded, read-only band history in words');
 }
 
 if (failures.length > 0) {

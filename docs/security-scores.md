@@ -126,7 +126,10 @@ evidence* is a band of its own here: a device losing its evidence is recorded as
 never as passing and never as a certain drop. A device's first row is not a change. The record is kept, never
 edited, and leaves with a device that moves to another customer, like the rest of its history.
 
-Band changes are not shown on the Security tab yet (roadmap `sec.score-band-history-view`). They are sent as
+The device's Security tab lists them under **Score band changes** (0.136): the last 90 days, newest first, at most
+100 (it says so when older ones were left out). Each row names the score, the band before and after in words (*Not
+enough evidence* included) and the direction: *Better*, *Worse*, or *Direction unknown* whenever *not enough
+evidence* is on either side. A move inside a band is not listed. They are also sent as
 `score.band_changed` to any [security webhook](security-webhooks.md) that asks for it, with direction `better`,
 `worse`, or `unknown` whenever *not enough evidence* is on either side.
 
@@ -140,6 +143,9 @@ and reasons, the posture score's categories and the health score's inputs, and t
 *View devices* and sees only devices you can see; any other device is a 404, exactly as for its findings. There is
 no write route.
 
+`GET /api/v1/endpoints/:id/security-score/band-changes` (0.136) returns the band changes the Security tab lists, with
+the same rule: *View devices*, only devices you can see, any other a 404, no write route.
+
 ## How far this has been tested
 
 | | Real devices | Simulated | Integration |
@@ -147,6 +153,7 @@ no write route.
 | The rules on this page | — | Every rule, at its edges (`unit-security-scores.mjs`, in CI) | — |
 | The live scores, the daily rows, the database's refusals and scoping | **No** | — | Real API and database, with findings and health facts written as the API writes them (`e2e-security-scores.mjs`) |
 | The Security tab | **No** | — | The browser suite opens it, with an accessibility check (`e2e-ui.mjs`) |
+| The band change list (0.136): its scope, bound and words | **No** | — | Real API and database (`e2e-security-kev-events.mjs`); the browser suite opens it (`e2e-ui.mjs`) |
 | Band changes (0.134) | **No** | Every rule (`unit-security-webhook-events.mjs`, in CI) | The real score sweep, with findings written as the API writes them (`e2e-security-webhook-events.mjs`) |
 
-`check-security-invariants.mjs` §115 and §126 check the rules on this page.
+`check-security-invariants.mjs` §115, §126 and §128 check the rules on this page.

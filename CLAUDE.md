@@ -3297,7 +3297,8 @@ and nothing is sent until one is added.
   module, so §118's "nothing else in `security-center/` goes outbound"
   still holds. No file in `security-center/` mentions a webhook. The sweep
   reads the Center's history (`SecurityFindingEvent`, `SecurityException`,
-  `SecurityPolicyDrift`; from 0.134 also `SecurityScoreBandChange`) through
+  `SecurityPolicyDrift`; from 0.134 also `SecurityScoreBandChange`, from
+  0.136 `SecurityKevExposureChange`) through
   Prisma `findMany` only, never raw SQL, and writes only its own tables
   (three, and from 0.134 the resend record, §126). So no history writer
   changed, and
@@ -3308,7 +3309,8 @@ and nothing is sent until one is added.
   `exception.granted`, `exception.ended` and `policy.drift` (only into or
   out of `not_compliant` or `conflict`); 0.134 adds `exception.expiring`
   and `score.band_changed` (§126), and 0123 re-makes 0121's CHECKs with the
-  six. `webhook.test` exists only for Send test, and 0121 refuses it as a
+  six; 0.136 adds `kev.exposure_changed` (§128), and 0125 re-makes them with
+  the seven. `webhook.test` exists only for Send test, and 0121 refuses it as a
   subscription and as a delivery.
 - **What an event carries.** `eventData` builds each event key by key
   from ids, catalog values, listed states and times. It refuses the whole
@@ -3467,8 +3469,7 @@ checks widen with it.
   touching it has direction `unknown`. Nothing audits or logs a band. 0123
   CHECKs the bands against `BANDS`, refuses the same band twice and every
   UPDATE, keeps a row in its computer's business and drops a moved
-  computer's rows. KEV exposure events are not built
-  (`sec.webhooks-kev-events`, planned).
+  computer's rows. KEV exposure events came in 0.136 (§128).
 
 Behavioural proof: `e2e-security-webhook-events.mjs` (port 4281, a loopback
 receiver on 4282, 4283 reserved, the score sweep on, in `run-e2e.sh`). Unit:
@@ -3532,6 +3533,65 @@ Behavioural proof: `e2e-report-exports.mjs` (port 4291, an SMTP sink on
 CI), reading the PDF back with `scripts/lib/pdf-read.mjs`. Browser:
 `e2e-ui.mjs` (`customerBrandingUi`).
 **No scheduled export or customer-branded report has been sent to a real customer.**
+
+§128 (0.136) is KEV exposure events and a device's score band history
+(`docs/vulnerabilities.md`, `docs/security-webhooks.md`,
+`docs/security-scores.md`; roadmap `sec.webhooks-kev-events`,
+`sec.score-band-history-view`). Neither changes anything on a device. §124's
+and §126's checks widen with it.
+
+- **Pure.** `security-center/kev-exposure.ts` has one import,
+  `./vulnerabilities` (itself import-free), and reads no clock or
+  environment. `kevHold` decides first, in order: the KEV feed off
+  (`feed_off`), not fresh (`feed_not_fresh`: never fetched, or older than
+  §118's three days), a computer not assessed, then any exposure state but
+  *Exposed* or *None reported* (`unknown`: no agent version, before 0.118,
+  no scan, a stale scan). **A hold opens and ends nothing**, so unknown is
+  never "no longer exposed". Otherwise `kevExposureChanges` opens each KEV
+  CVE the decided scan names (`offered`) and ends each open one it no longer
+  names (`not_offered`) or the catalogue dropped (`kev_removed`), ends
+  first, at most `MAX_KEV_CHANGES` (200) a visit.
+- **One writer, one call site.** Only `SecurityKevExposureService` writes
+  `SecurityKevExposureChange`, by insert only. `record` is called once, from
+  the score sweep after the drift record, so `SCORE_SWEEP=off` stops it and
+  a computer is seen at most every six hours. It reads the `kev` feed
+  setting and decides the hold before it reads the catalogue. It writes no
+  feed or catalogue row, audits and logs nothing, and makes no outbound call
+  (no new host; the feeds stay off by default, D2). It records under a
+  per-computer advisory lock, each row naming the newest row of its CVE as
+  `previousId`.
+- **0125** CHECKs the CVE id (§118's `CVE_RE`), the causes in
+  `KEV_CAUSES`' order, an open (`offered`) with the catalogue's date added,
+  due date and ransomware flag and an end with none of them, and that a
+  first row opens. `previousId` is unique, and one first row per computer
+  and CVE (a partial unique index). Its triggers make each row follow the
+  newest of its chain with the opposite `exposed` and a later time, refuse
+  every UPDATE, keep a row in its computer's business (the 0113 function)
+  and drop a moved computer's rows. It re-makes 0121's event and source
+  CHECKs with the seven events and sources (`kev_exposure` last); the test
+  event stays refused.
+- **The event.** `kev.exposure_changed` is built key by key: `device_id`, a
+  `cve_id` that passed `CVE_RE`, `exposed` (true only with `offered`), a
+  listed `cause`, the catalogue's dates and flag on an open and `null` on an
+  end, `scanned_at`, `changed_at`. Never an update title, a KB, a hostname,
+  an EPSS score or a CVE the catalogue does not list. The webhook sweep only
+  reads the history (`findMany`).
+- **The band history** is `GET endpoints/:id/security-score/band-changes`,
+  on its own controller so §115's one score GET is unchanged:
+  `computers:view`, then `SecurityScoreBandsService.forDevice`'s
+  `assertEndpointInScope` and `endpointVisibilityWhere` AND the id, as the
+  score route. It reads the last `BAND_HISTORY_DAYS` (90), newest first, at
+  most `BAND_HISTORY_MAX` (100) with `more` when cut, writes nothing and has
+  no write twin. The console's `lib/score-bands.ts` is pure and names every
+  band and direction in words: *Not enough evidence*, *Direction unknown*.
+
+Behavioural proof: `e2e-security-kev-events.mjs` (port 4301, a loopback
+receiver on 4302, 4303 reserved, the score sweep on every 5 s, in
+`run-e2e.sh`). It saves the global KEV setting and catalogue, puts in its
+own made-up CVE ids and restores both. Unit: `unit-security-kev-events.mjs`
+(in CI). Browser: `e2e-ui.mjs` (`scoreBandHistoryUi`, the picker in
+`securityWebhooksUi`).
+**No kev.exposure_changed event has been sent to a real PSA, and no KEV exposure has been recorded from a real fleet.**
 
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
 

@@ -5,6 +5,116 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.136.0] — 2026-12-07 · *Beacon*
+
+Two follow-ups to 0.134's security webhooks, both found while building them
+(§128):
+
+- **KEV exposure events.** A webhook could tell a PSA that a control started
+  failing, but not that a device had become exposed to a CVE on CISA's Known
+  Exploited Vulnerabilities list, which is usually the one somebody wants a
+  ticket for. Exposure was only computed when a page was read, so there was
+  nothing to copy into an event. There is now a recorded history of when each
+  device's exposure to each KEV CVE began and ended, and a seventh event,
+  `kev.exposure_changed`, sends each change.
+- **Score band history on the Security tab.** 0.134 recorded every time a
+  device's posture or health score moved to another band and sent it to
+  webhooks, but the console never showed it. A technician without a PSA had
+  no way to see when a device slipped. The device's Security tab now has a
+  **Score band changes** card.
+
+### KEV exposure events
+
+- **What opens and ends an exposure.** A device's decided Windows Update scan
+  (the *Exposed* state on the Vulnerabilities page) offering a fix for a CVE
+  that is on the KEV list opens one (`cause: offered`). A later decided scan
+  that no longer offers a fix ends it (`not_offered`, usually the update was
+  installed), and so does the CVE leaving the KEV list (`kev_removed`).
+- **Unknown is never "no longer exposed".** Nothing is recorded or sent while
+  the KEV feed is off, has never been fetched, or is more than three days old,
+  or while the device is *Unknown*: no agent version, an agent before 0.118,
+  no scan, or a scan more than 36 hours old. Such a hold opens nothing and
+  ends nothing. A device that stops reporting keeps its exposure open until a
+  fresh scan says otherwise. `kevHold` in the pure
+  `security-center/kev-exposure.ts` decides this before anything is read from
+  the catalogue.
+- **Where it runs.** `SecurityKevExposureService.record` is the history's only
+  writer, insert only. The score sweep calls it once per computer it visits,
+  after the policy drift record, the same place and cadence as 0.128's drift
+  history. So `SCORE_SWEEP=off` stops it, and a change is recorded up to about
+  six hours after the scan or the KEV refresh that caused it. Making that
+  immediate is `sec.kev-exposure-on-scan`.
+- **The first fresh feed opens everything.** The first time a fresh KEV feed
+  meets a device's scan, every KEV CVE it is exposed to opens. Switching the
+  KEV feed on can therefore send a burst of events. This is documented in
+  `docs/vulnerabilities.md` and `docs/security-webhooks.md`.
+- **What the event carries.** `device_id`, a `cve_id` that passed `CVE_RE`,
+  `exposed` (true only with `offered`), the `cause`, the KEV list's
+  `kev_date_added`, `kev_due_date` and `known_ransomware` on an open (`null`
+  on an end), `scanned_at` and `changed_at`. Never the update's title, its KB,
+  the device's name, an EPSS score or a CVE the KEV list does not name.
+  `eventData` refuses the whole row on any unlisted value.
+- **Migration 0125.** It creates `SecurityKevExposureChange`:
+  - CHECKs on the CVE id (§118's pattern), the three causes, an open with the
+    KEV facts and an end without them, and a first row that opens;
+  - one chain per device and CVE (a unique `previousId`, and one first row);
+  - a trigger making each row follow the newest of its chain with the
+    opposite state and a later time;
+  - triggers that refuse every UPDATE, keep a row in its computer's business
+    and drop a moved computer's rows.
+
+  It also re-makes 0121's event and source CHECKs with seven events.
+  `webhook.test` is still refused as a subscription and as a delivery.
+- **No new outbound host and no new switch.** The feeds stay off by default
+  (owner decision D2), and nothing in `security-center/` goes outbound.
+
+### Score band changes
+
+- **The route.** `GET /endpoints/:id/security-score/band-changes` is on its
+  own controller, so §115's one score GET is unchanged. It has the score
+  route's rule: *View devices*, then `assertEndpointInScope`, then
+  `endpointVisibilityWhere`. Another business's device is refused, and so is
+  a technician's device that is not assigned to them. It returns the last 90
+  days, newest first, at most 100 rows, with `more` when older ones were left
+  out. It writes nothing and has no write twin.
+- **In words.** Each row names the score, the band before and after, and the
+  direction. *Not enough evidence* is a band of its own, and a change to or
+  from it says *Direction unknown*, never better or worse. The card uses
+  `StatusBadge` tones only, with no hex or forbidden status colour, and is
+  axe-clean on the zero baseline.
+
+### Also
+
+- `docs/security-webhooks.md` named the third score band `fair`; it is
+  `needs_attention`, as the scores page and the API say.
+- `sec.webhooks-score-events` was *partial* only because its KEV half was
+  not built. That half is now `sec.webhooks-kev-events`, so it is graded
+  complete.
+
+### Deploy
+
+Apply migration 0125 (`prisma migrate deploy`), copy `prisma/` to the target
+and run `prisma generate` there (a new model). Nothing else changes: no
+production dependency, no agent or signer change, no new environment switch.
+
+### Not built
+
+- Recording a change as soon as a scan or a KEV refresh arrives, rather than
+  on the score sweep's visit (`sec.kev-exposure-on-scan`).
+- Showing a device's KEV exposure history in the console, and pruning it
+  (`sec.kev-exposure-history-view`).
+- **No `kev.exposure_changed` event has been sent to a real PSA, and no KEV
+  exposure has been recorded from a real fleet.**
+
+Tests: `unit-security-kev-events.mjs` (in CI), `e2e-security-kev-events.mjs`
+(ports 4301–4303, in `run-e2e.sh`), and `e2e-ui.mjs` (`scoreBandHistoryUi`,
+and the new entry in the webhooks picker). Each key property was broken one at a time
+(29 breaks: the holds, the causes, the bound, the event's keys, the single
+writer, 0125's CHECKs and triggers, the band route's scope, bound and words,
+and the CI, e2e and browser wiring); a test or invariant caught all 29.
+
+Roadmap: `sec.webhooks-kev-events` (moved: not started → complete, automated tests), `sec.score-band-history-view` (moved: not started → complete, automated tests), `sec.webhooks-score-events` (moved: partial → complete), `sec.kev-exposure-on-scan` (new, planned), `sec.kev-exposure-history-view` (new, planned)
+
 ## [0.135.0] — 2026-12-07 · *Imprint*
 
 Two follow-ups to 0.131's PDF reports, both found while building it (§127):

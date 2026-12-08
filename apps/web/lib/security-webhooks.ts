@@ -6,7 +6,7 @@
  * the server returns the host only.
  */
 
-export type WebhookEvent = 'finding.status_changed' | 'exception.granted' | 'exception.ended' | 'policy.drift' | 'exception.expiring' | 'score.band_changed';
+export type WebhookEvent = 'finding.status_changed' | 'exception.granted' | 'exception.ended' | 'policy.drift' | 'exception.expiring' | 'score.band_changed' | 'kev.exposure_changed';
 export type DeliveryState = 'pending' | 'delivered' | 'failed' | 'expired' | 'cancelled';
 
 export interface WebhookView {
@@ -43,6 +43,7 @@ export const EVENT_SHORT: Readonly<Record<WebhookEvent, string>> = {
   'policy.drift': 'Policy compliance changes',
   'exception.expiring': 'Exception expiring soon',
   'score.band_changed': 'Score band changes',
+  'kev.exposure_changed': 'Known-exploited CVE exposure changes',
 };
 
 /** 0.134: a resend in words: who, when, and how the series before it ended. */

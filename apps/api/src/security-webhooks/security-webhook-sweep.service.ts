@@ -37,8 +37,8 @@ export function webhookSweepConfig(env: Record<string, string | undefined>) {
  * **Queue.** It reads the security history the Center already keeps —
  * SecurityFindingEvent, SecurityException (granted, ended and, from 0.134,
  * the moments an open one reaches 14, 3 and 1 days before it expires),
- * SecurityPolicyDrift and (0.134) SecurityScoreBandChange — for rows not yet
- * seen in the last SCAN_WINDOW_MS,
+ * SecurityPolicyDrift, (0.134) SecurityScoreBandChange and (0.136)
+ * SecurityKevExposureChange — for rows not yet seen in the last SCAN_WINDOW_MS,
  * of businesses with a webhook switched on. No writer of those tables
  * changes, so a webhook can never slow or fail local work. Each row is
  * marked seen and fanned out in one transaction, to the enabled webhooks of
@@ -168,6 +168,12 @@ export class SecurityWebhookSweepService implements OnModuleInit, OnModuleDestro
       select: { id: true, at: true, customerId: true, endpointId: true, score: true, fromBand: true, toBand: true, scoresVersion: true },
       orderBy: [{ at: 'asc' }, { id: 'asc' }], take: SCAN_BATCH, ...pg,
     }));
+    // 0.136 (kev.exposure_changed): written by the score sweep only while the KEV feed was on and fresh and the scan decided.
+    const kevRows = await collect('kev_exposure:', (pg) => this.prisma.securityKevExposureChange.findMany({
+      where: { customerId: biz, at: { gte: since } },
+      select: { id: true, at: true, customerId: true, endpointId: true, cveId: true, exposed: true, cause: true, scannedAt: true, kevDateAdded: true, kevDueDate: true, ransomware: true },
+      orderBy: [{ at: 'asc' }, { id: 'asc' }], take: SCAN_BATCH, ...pg,
+    }));
     const granted = grantedRows.map((e) => ({ ...e, at: e.createdAt }));
     const ended = endedRows.filter((e) => e.endedAt).map((e) => ({ ...e, at: e.endedAt! }));
     const out: SourceRow[] = [];
@@ -205,6 +211,16 @@ export class SecurityWebhookSweepService implements OnModuleInit, OnModuleDestro
       out.push({
         source: 'score_band', id: b.id, at: b.at, customerId: b.customerId, endpointId: b.endpointId,
         data: eventData('score.band_changed', { endpointId: b.endpointId, score: b.score, fromBand: b.fromBand, toBand: b.toBand, scoresVersion: b.scoresVersion, at: b.at }),
+      });
+    }
+    const ymd = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : null);
+    for (const k of kevRows) {
+      out.push({
+        source: 'kev_exposure', id: k.id, at: k.at, customerId: k.customerId, endpointId: k.endpointId,
+        data: eventData('kev.exposure_changed', {
+          endpointId: k.endpointId, cveId: k.cveId, exposed: k.exposed, cause: k.cause, scannedAt: k.scannedAt,
+          kevDateAdded: ymd(k.kevDateAdded), kevDueDate: ymd(k.kevDueDate), ransomware: k.ransomware, at: k.at,
+        }),
       });
     }
     return out.sort((a, b) => a.at.getTime() - b.at.getTime() || (a.id < b.id ? -1 : 1));

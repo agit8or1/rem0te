@@ -264,6 +264,8 @@ export const endpointsApi = {
   // Security (0.120 findings, 0.122 scores): read-only; the scores are computed live, with 90 daily rows.
   securityFindings: (id: string) => api.get(`/endpoints/${id}/security-findings`),
   securityScore: (id: string) => api.get(`/endpoints/${id}/security-score`),
+  // 0.136 (§128): the score band changes, newest first (computers:view, scoped as the score).
+  securityScoreBands: (id: string) => api.get(`/endpoints/${id}/security-score/band-changes`),
   // 0.125 (§118): CVEs named by the device's pending updates (computers:view, as the two above).
   securityVulnerabilities: (id: string) => api.get(`/endpoints/${id}/security-vulnerabilities`),
   // Chat (0.34): the person at the computer, through the signed Windows agent.

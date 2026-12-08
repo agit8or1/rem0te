@@ -11,6 +11,7 @@ import { StatusBadge, type Tone } from '@/components/common/status-badge';
 import { HistoryChart, type HistoryGap, type HistorySeries } from '@/components/common/history-chart';
 import { ago } from './device-model';
 import { DeviceVulnerabilitiesCard } from './vulnerabilities-card';
+import { ScoreBandHistoryCard } from './band-history-card';
 import { DeviceSecurityPolicyCard } from './security-policy-card';
 import { AUTHORITY_TEXT, AUTHORITY_TONE, isExternal, type Authority } from '@/lib/security-policies';
 
@@ -37,6 +38,9 @@ import { AUTHORITY_TEXT, AUTHORITY_TONE, isExternal, type Authority } from '@/li
  *
  * 0.128 (sec.policy-authority): a finding whose setting another authority
  * manages says so ("Managed by Group Policy"). Display only.
+ *
+ * 0.136 (sec.score-band-history-view): a Score band changes card under the
+ * trends (band-history-card.tsx), each move in words.
  */
 
 type Band = 'excellent' | 'good' | 'needs_attention' | 'poor' | 'critical';
@@ -244,6 +248,7 @@ export function DeviceSecurityTab({ endpointId, deviceName, groups }: { endpoint
               </Card>
             ))}
           </div>
+          <ScoreBandHistoryCard endpointId={endpointId} />
         </>
       )}
 

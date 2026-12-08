@@ -522,6 +522,14 @@ jobs:
       - name: Security webhook event tests
         run: node apps/api/scripts/unit-security-webhook-events.mjs
 
+      # KEV exposure events and band history (0.136, §128): when a KEV
+      # exposure opens or ends (only a fresh feed and a decided scan; unknown,
+      # stale and an off feed hold, never end), the kev.exposure_changed
+      # event's closed keys, migration 0125's seven events and history, and
+      # the device band history's scope and words.
+      - name: KEV exposure event tests
+        run: node apps/api/scripts/unit-security-kev-events.mjs
+
       # macOS and Linux security checks (0.126, §119): the closed fact
       # parser (unknown keys and values dropped, absent never filled in),
       # every mac.* and linux.* judge with unknown never pass, the critical
