@@ -4166,6 +4166,11 @@ async function retentionCard(page, label, vp) {
   const first = n ? await rows.first().innerText() : '';
   check(n >= 5 && /Data retention/.test(text) && /The retention sweep is off in this API process \(RETENTION_SWEEP=off\)/.test(text) && /(Evidence|History|Transient)/.test(first) && !/Could not load retention status/.test(text),
     `${label}: the Data retention card lists ${n} tables with their class, and says the sweep is off here`, first);
+  // 0.139 (§131): the security history is listed at its fixed 400 days.
+  const secRows = await Promise.all(['securityFindingEvents', 'securityScores', 'securityWebhookDeliveries', 'securityWebhookResends']
+    .map(async (k) => { const row = page.locator(`[data-testid="retention-${k}"]`); return (await row.count()) ? row.innerText() : ''; }));
+  check(secRows.every((t) => /400 d \(fixed\)/.test(t) && /Retention sweep/.test(t)) && /a fixed 400 days/.test(text),
+    `${label}: the security history (findings, scores, delivery log, resends) is kept a fixed 400 days`, secRows.join(' | '));
   if (vp === 'phone') await noSideScroll(page, `${label} Data retention`);
   await cleanCheck(page, `${label} Data retention card`);
 }

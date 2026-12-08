@@ -31,6 +31,9 @@ minute. The refresh button recounts.
 | Metric samples and roll-ups | History | 48 hours raw, 90 days hourly | `METRIC_*` (the [metric sweep](metric-history.md#downsampling-and-retention)) | — |
 | Support requests | History | Rows kept; contact details erased 30 days after closing | (the support-request sweep) | — |
 | Client update jobs, ClientSt0r jobs and alert events | History | Not pruned in 0.34 | — | — |
+| Security finding history (`SecurityFindingEvent`) (0.139) | History | 400 days | Fixed: not configurable | The current finding of every control on every device (`EndpointSecurityFinding`) |
+| Daily security scores (`EndpointScoreDaily`) (0.139) | History | 400 days, by day | Fixed: not configurable | Each device's newest row, at any age |
+| Security webhook delivery log (`SecurityWebhookDelivery`, with its resend records `SecurityWebhookResend`) (0.139) | History | 400 days after its last activity, final deliveries only | Fixed: not configurable | A delivery still waiting; one finished, created or last tried within 400 days, and its resend records |
 
 A value outside its range is clamped to the nearest limit. A value that is missing or not a number takes the
 default. So `RETENTION_ALERT_DAYS=0` means 30 days, not "delete everything", and a typo cannot turn retention off.
@@ -57,6 +60,14 @@ The System status card shows the windows in force after clamping.
   state change stay.
 - **Tokens and grants, 30 days after expiry, unused only.** An unused, expired token is useless. A used one is
   kept, because offboarding lists the devices a person reached through it.
+- **Security history, 400 days, fixed (0.139).** The owner's decision of 2026-12-08. Pruning the Security &
+  Compliance Center's history deletes evidence, so the window is a constant in the code
+  (`SECURITY_HISTORY_RETENTION_DAYS` in `retention-policy.ts`), not a `RETENTION_*` variable, and not a console
+  setting. Changing it is a release. What reads the history needs far less: the device's Security tab and the
+  Center's trends read 90 days of scores and the device's finding history its newest 50 changes, while the score
+  sweep's band change reads the device's newest earlier row and drift-alert freshness its newest score row, which
+  is why the newest row of each device is kept at any age. The public API's score history (`pub/v1/security`) pages back
+  through whatever is stored, so it now ends at 400 days.
 - **Abuse guard, 30 days.** The guard and the bulk-action budget read at most the last 24 hours (`windowMinutes`
   is capped at 1,440). The 2-day floor keeps every row either of them could read.
 
@@ -70,6 +81,22 @@ The System status card shows the windows in force after clamping.
   `ENDPOINT_DIAGNOSTIC_COMPLETED` names the alert or device it was about, and its metadata carries the facts (who,
   which monitor, the note). Once the alert itself has aged out, the entry still says what happened, but the link to
   the alert is to a row that no longer exists. The entry is the record. The deleted row was operational detail.
+
+### The security webhook delivery log (0.139)
+
+From 0.121 the delivery log was history the database would not let anyone delete while the customer existed.
+Migration 0128 allows exactly one more deletion and keeps every other refusal: the delete must happen in a
+transaction that set `rem0te.security_prune` to `on` locally (only the retention sweep sets it), the delivery must be
+final (*delivered*, *failed*, *expired* or *cancelled*, never *waiting*), its finish, creation and last try must all
+be older than 400 days, and its resend records must already be gone. A resend record goes only with such a delivery.
+The webhook itself (`SecurityWebhook`) is never deleted this way.
+
+Pruning a delivery never makes the event go out again. The sending sweep reads the Center's history only within its
+two-hour scan window, and a delivery is made from an event inside that window, so the event behind a 400-day-old
+delivery is 400 days outside it. Its *seen* mark has long been pruned by the sending sweep itself, and nothing needs
+it.
+
+KEV exposure history (`SecurityKevExposureChange`) is not pruned in 0.139: that follows in a later release.
 
 ## The audit log
 
@@ -144,6 +171,13 @@ so the tables stop growing rather than shrink. To get the space back after the f
 - `scripts/check-security-invariants.mjs` §33: the sweep never names the audit chain and writes only to the
   allow-listed tables, every statement names the finished states, every statement is bounded, `RETENTION_SWEEP=off`
   is honoured, and the status route is a Platform Admin read with no route that runs or changes the sweep.
+- `apps/api/scripts/e2e-security-retention.mjs` (0.139, port 4341): finding history, daily scores and the delivery
+  log at 401 days go and at 399 days stay; the current finding and a device's newest score row stay at any age; a
+  waiting delivery 500 days old stays; the database refuses a direct delete without the prune's flag, and with it
+  everything but the exact shape; the sending sweep, with every seen mark gone, never queues a pruned delivery's
+  event again.
+- `scripts/check-security-invariants.mjs` §131: the 400 days agree in the code and migration 0128, the trigger's
+  exact shape, and what is never pruned.
 
 ## Not done
 
@@ -153,5 +187,6 @@ so the tables stop growing rather than shrink. To get the space back after the f
   setting raised for everyone.
 - **ClientSt0r job and alert-event outboxes.** These are signed, sequenced streams the peer may read from any
   point. Pruning them needs the peer's agreement on a horizon. They grow with alerts sent to mapped customers.
+- **Pruning KEV exposure history.** `SecurityKevExposureChange` (0.136) is kept; it follows in a later release.
 - **Changing windows from the console.** Retention is set in the server's environment on purpose: a stolen admin
   session cannot shorten it to erase history.

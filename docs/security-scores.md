@@ -116,7 +116,12 @@ a row with no number. The Security tab draws the last 90 days with the same char
 is a gap, and a day with no number breaks the line.
 
 A device moved to another customer, or back into the unassigned pool, leaves its score history behind, as it leaves
-its findings. A device in the pool has no history. Nothing prunes the history yet.
+its findings. A device in the pool has no history.
+
+The history is kept for 400 days (0.139, the owner's decision): the [retention sweep](data-retention.md) deletes
+days older than that, except each device's newest row, which is kept at any age because the next day's band change
+and the drift alerts' freshness read it. The window is fixed in the code and cannot be changed from the console.
+Band changes are not pruned.
 
 ### Band changes (0.134)
 

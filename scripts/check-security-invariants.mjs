@@ -1595,16 +1595,20 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
 //     Every statement is bounded and run through the batch loop.
 //     RETENTION_SWEEP=off stops it, and the status route is a Platform Admin
 //     read with no way to run or change the sweep.
+//     0.139 (§131) widened the allow-list by the four security history tables
+//     (SecurityFindingEvent, EndpointScoreDaily, SecurityWebhookDelivery,
+//     SecurityWebhookResend): thirteen tables, eleven bounded statements.
 {
   const svcRaw = read('apps/api/src/retention/retention.service.ts');
   const svc = svcRaw.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '').replace(/\s\/\/ [^\n`]*$/gm, '');
   const policy = read('apps/api/src/retention/retention-policy.ts');
   const ctl = read('apps/api/src/retention/retention.controller.ts');
-  const ALLOWED = ['EndpointCommand', 'DiagnosticRun', 'EndpointChange', 'MonitorAlert', 'MonitorAlertEvent', 'SupportSessionEvent', 'LauncherToken', 'ConnectionGrant', 'PrivilegedActivity'];
+  const ALLOWED = ['EndpointCommand', 'DiagnosticRun', 'EndpointChange', 'MonitorAlert', 'MonitorAlertEvent', 'SupportSessionEvent', 'LauncherToken', 'ConnectionGrant', 'PrivilegedActivity',
+    'SecurityFindingEvent', 'EndpointScoreDaily', 'SecurityWebhookDelivery', 'SecurityWebhookResend'];
   const writes = [...svc.matchAll(/\b(DELETE FROM|(?<!FOR )UPDATE|INSERT INTO|TRUNCATE)\s+"?([A-Za-z]+)"?/g)].map((m) => [m[1], m[2]]);
   check('retention: the sweep never names the audit chain, and writes only to allow-listed tables',
     !/ActivityLog|AuditCheckpoint|AuditChainState|activityLog|auditCheckpoint|auditChainState|TRUNCATE|INSERT INTO/i.test(svc)
-      && writes.length >= 9 && writes.every(([op, t]) => (op === 'DELETE FROM' || op === 'UPDATE') && ALLOWED.includes(t))
+      && writes.length >= 13 && writes.every(([op, t]) => (op === 'DELETE FROM' || op === 'UPDATE') && ALLOWED.includes(t))
       && !/\$(execute|query)RawUnsafe|\.(delete|deleteMany|update|updateMany|upsert|create|createMany)\(/.test(svc)
       && (svc.match(/this\.audit\.(log|logOrFail)\(/g) ?? []).length === 1 && /action: 'RETENTION_PRUNED'/.test(svc),
     `writes: ${writes.map((w) => w.join(' ')).join(' | ')}; the only audit call is one RETENTION_PRUNED insert`);
@@ -1632,12 +1636,13 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     'the "newer exists" and "newer success exists" conditions');
   const limits = (svc.match(/LIMIT \$\{n\}/g) ?? []).length, runs = (svc.match(/await run\(\(\) => /g) ?? []).length;
   check('retention: every statement is bounded and runs through the batch loop',
-    // Eight tables, eight bounded statements; the alert batch's two DELETEs
-    // act on the ids its bounded, locked SELECT returned.
-    limits === 8 && runs === 8 && /= ANY\(\$\{ids\}::text\[\]\)/.test(svc) && /const run = \(one: \(\) => Promise<number>\) => drain\(one, n, k\);/.test(svc)
+    // Eleven bounded statements (0.139 added the finding history, the daily
+    // scores and the delivery log); the alert batch's and the delivery batch's
+    // two DELETEs each act on the ids their bounded, locked SELECT returned.
+    limits === 11 && runs === 11 && (svc.match(/= ANY\(\$\{ids\}::text\[\]\)/g) ?? []).length === 4 && /= ANY\(\$\{ids\}::text\[\]\)/.test(svc) && /const run = \(one: \(\) => Promise<number>\) => drain\(one, n, k\);/.test(svc)
       && /for \(let i = 0; i < batches; i\+\+\) \{[\s\S]{0,120}if \(k < batch\) break;/.test(policy)
       && /batch: \{ def: 2000, min: 1, max: 50_000/.test(policy) && /batches: \{ def: 10, min: 1, max: 100/.test(policy),
-    `${limits} LIMIT \${n}, ${runs} run(); want 8 of each`);
+    `${limits} LIMIT \${n}, ${runs} run(); want 11 of each`);
   const e2e = read('scripts/run-e2e.sh');
   check('retention: RETENTION_SWEEP=off stops the sweep, and the suites run with it off',
     /export const sweepEnabled = \(env: Record<string, string \| undefined>\) => env\.RETENTION_SWEEP !== 'off';/.test(policy)
@@ -9736,9 +9741,17 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
       && JSON.stringify(imports(ssch)) === JSON.stringify(['./catalog'])
       && ![ctl, ssch].some((x) => /Date\.now\(\)|new Date\(\)|process\.env\.[A-Z]/.test(x)),
     `controls.ts: ${imports(ctl).join(', ')}; security-schedule.ts: ${imports(ssch).join(', ')}`);
-  const writers = walk(SRC).filter((f) => /\.(endpointSecurityFinding|securityFindingEvent)\.(create|createMany|update|updateMany|upsert|delete|deleteMany)\(|"(EndpointSecurityFinding|SecurityFindingEvent)"/.test(read(f)));
-  check('only SecurityFindingsService writes the two finding tables',
-    writers.length === 1 && writers[0].endsWith('security-center/security-findings.service.ts'), writers.join(', '));
+  // 0.139 (§131): the retention sweep also deletes finding history older than
+  // 400 days, by one raw DELETE naming only SecurityFindingEvent; it never
+  // names the current findings (EndpointSecurityFinding).
+  const RET = 'retention/retention.service.ts';
+  const retSrc = read(`${SRC}/${RET}`).replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+  const writers = walk(SRC).filter((f) => !f.endsWith(RET) && /\.(endpointSecurityFinding|securityFindingEvent)\.(create|createMany|update|updateMany|upsert|delete|deleteMany)\(|"(EndpointSecurityFinding|SecurityFindingEvent)"/.test(read(f)));
+  check('only SecurityFindingsService writes the two finding tables (and the retention sweep only deletes history past 400 days, §131)',
+    writers.length === 1 && writers[0].endsWith('security-center/security-findings.service.ts')
+      && (retSrc.match(/"SecurityFindingEvent"/g) ?? []).length === 2 && /DELETE FROM "SecurityFindingEvent" WHERE "id" = ANY\(ARRAY\(/.test(retSrc)
+      && !/EndpointSecurityFinding|endpointSecurityFinding|\.securityFindingEvent\./.test(retSrc),
+    writers.join(', '));
   const assessCalls = walk(SRC).flatMap((f) => (read(f).match(/\.findings\.assess\(/g) ?? []).map(() => f));
   const repAt = dsvc.indexOf('async report(');
   const rep = dsvc.slice(repAt, dsvc.indexOf('\n  }\n', repAt));
@@ -9844,9 +9857,14 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
       && /\nexport SCORE_SWEEP=off\n/.test(read('scripts/run-e2e.sh')) && /SCORE_SWEEP: 'off',/.test(read('apps/web/scripts/e2e-ui.mjs'))
       && /name: 'SCORE_SWEEP'/.test(read(`${SRC}/admin/host-security/posture.ts`)),
     'scores.ts / security-scores.service.ts / run-e2e.sh / e2e-ui.mjs / posture.ts');
-  const scoreWriters = walk(SRC).filter((f) => /\.endpointScoreDaily\.(create|createMany|update|updateMany|upsert|delete|deleteMany)\(|"EndpointScoreDaily"/.test(read(f)));
-  check('only SecurityScoresService writes EndpointScoreDaily, once, today\'s row, unaudited and unlogged',
+  // 0.139 (§131): the retention sweep also deletes days older than 400, by one
+  // raw DELETE that keeps each computer's newest row; it writes nothing else.
+  const retScores = read(`${SRC}/retention/retention.service.ts`).replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+  const scoreWriters = walk(SRC).filter((f) => !f.endsWith('retention/retention.service.ts') && /\.endpointScoreDaily\.(create|createMany|update|updateMany|upsert|delete|deleteMany)\(|"EndpointScoreDaily"/.test(read(f)));
+  check('only SecurityScoresService writes EndpointScoreDaily, once, today\'s row, unaudited and unlogged (the retention sweep only deletes past 400 days, §131)',
     scoreWriters.length === 1 && scoreWriters[0].endsWith('security-center/security-scores.service.ts')
+      && (retScores.match(/"EndpointScoreDaily"/g) ?? []).length === 3 && /DELETE FROM "EndpointScoreDaily" WHERE "id" = ANY\(ARRAY\(/.test(retScores)
+      && !/\.endpointScoreDaily\.|UPDATE "EndpointScoreDaily"|INSERT INTO "EndpointScoreDaily"/.test(retScores)
       && (ssvc.match(/\.endpointScoreDaily\.(create|createMany|update|updateMany|upsert|delete|deleteMany)\(/g) ?? []).length === 1
       && /const day = new Date\(utcDay\(now\)\);[\s\S]{0,900}\.endpointScoreDaily\.upsert\(\{\s*where: \{ endpointId_day: \{ endpointId, day \} \},/.test(ssvc)
       && !/AuditService|activityLog|logOrFail|\.audit\./.test(ssvc) && !/logger\.\w+\([^)]*(s\.posture|s\.health|scores\.|\.score\b|Confidence)/.test(ssvc),
@@ -10956,7 +10974,7 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
       && /if \(onlyOff\) return this\.switchOff\(/.test(update)
       && (csvc.match(/assertFresh\(/g) ?? []).length === 2 && !/assertFresh\(/.test(remove + test + resend) && resend.length > 200,
     'SecurityWebhooksService.update / remove / test / resend');
-  check('§124: deleting keeps the row (URL and secret nulled, pending cancelled, audited in the same transaction), and nothing deletes a webhook or a delivery',
+  check('§124: deleting keeps the row (URL and secret nulled, pending cancelled, audited in the same transaction), and nothing deletes a webhook or a delivery (only the retention sweep\'s raw prune of final deliveries past 400 days, §131)',
     /url: null, secretEnc: null/.test(remove) && /state: 'pending' \}, data: \{ state: 'cancelled'/.test(remove) && /SECURITY_WEBHOOK_DELETED/.test(remove) && /\$transaction\(/.test(remove)
       && !walk('apps/api/src').some((f) => /\.securityWebhook(Delivery)?\.(delete|deleteMany)\(/.test(read(f)))
       && /BEFORE DELETE ON "SecurityWebhook"/.test(sql) && /BEFORE DELETE ON "SecurityWebhookDelivery"/.test(sql),
@@ -11820,6 +11838,140 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
       && at > 0 && md.slice(at, at + 4000).includes('**No scheduled export made from the link has been sent to a real customer.**'),
     'docs / CLAUDE.md');
   console.log('\n§130 Schedule this export and the control filter (0.138): a pure link of closed values drawn only on the server\'s may.create, a form that only fills, a control picker of the server\'s catalog, no API change, and a solid hover token');
+}
+
+// ── §131 (0.139): 400-day retention for the security history ───────────────
+//     roadmap sec.finding-history-retention, sec.score-history-retention,
+//     sec.webhooks-delivery-retention; docs/data-retention.md. The owner chose
+//     400 days on 2026-12-08: pruning deletes audit evidence, so exactly this
+//     and nothing wider.
+//       - one constant, SECURITY_HISTORY_RETENTION_DAYS = 400, in
+//         retention-policy.ts, read from no environment variable; the four
+//         tables carry it as fixedDays and nothing else does;
+//       - the 0.34 retention sweep (§33) is the only pruner: finding history
+//         by "at", never the current finding; daily scores by day, keeping
+//         each computer's newest row; final deliveries (never pending) whose
+//         finish, creation and last try are past the window, their resend
+//         records first, in a transaction that sets rem0te.security_prune
+//         locally; nothing else sets that flag;
+//       - 0128 relaxes exactly that: two new trigger functions for the
+//         delivery and resend tables, each needing the flag, a final state and
+//         400 days, keeping 0121's message for every other delete; 0121's
+//         security_webhook_keep() and the SecurityWebhook trigger unchanged;
+//       - a pruned delivery's event is never fanned out again: the webhook
+//         sweep reads history only from max(now - SCAN_WINDOW_MS, ...), and the
+//         scan window is hours, the retention window 400 days.
+{
+  const SRC = 'apps/api/src';
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '').replace(/\s\/\/ [^\n`]*$/gm, '');
+  const policy = read(`${SRC}/retention/retention-policy.ts`);
+  const svc = strip(read(`${SRC}/retention/retention.service.ts`));
+  const mig = read('apps/api/prisma/migrations/0128_security_history_retention/migration.sql');
+  const migCode = mig.replace(/^--.*$/gm, '');
+  const DAYS = Number(/export const SECURITY_HISTORY_RETENTION_DAYS = (\d+);/.exec(policy)?.[1]);
+  check('§131: one constant, 400 days, read from no environment variable; exactly the four security tables carry it',
+    DAYS === 400
+      && /export const securityHistoryCutoff = \(now: number\) => now - SECURITY_HISTORY_RETENTION_DAYS \* DAY_MS;/.test(policy)
+      && !/RETENTION_SECURITY|env\.\w*SECURITY/.test(policy)
+      && JSON.stringify([...policy.matchAll(/table: '(\w+)'[^\n]*fixedDays: SECURITY_HISTORY_RETENTION_DAYS/g)].map((m) => m[1]))
+        === JSON.stringify(['SecurityFindingEvent', 'EndpointScoreDaily', 'SecurityWebhookDelivery', 'SecurityWebhookResend'])
+      && (policy.match(/fixedDays: /g) ?? []).length === 4
+      && walk(SRC).filter((f) => /SECURITY_HISTORY_RETENTION_DAYS/.test(read(f))).every((f) => /retention\/retention(-policy|\.service)\.ts$/.test(f)),
+    'retention-policy.ts');
+  const migDays = [...migCode.matchAll(/interval '(\d+) days'/g)].map((m) => Number(m[1]));
+  check('§131: migration 0128 writes the same 400 days, and only them',
+    migDays.length === 7 && migDays.every((d) => d === DAYS), `0128: ${migDays.join(', ')}`);
+  const fn = (name) => { const a = migCode.indexOf(`CREATE FUNCTION ${name}() RETURNS trigger`); return a < 0 ? '' : migCode.slice(a, migCode.indexOf('END $$;', a)); };
+  const dk = fn('security_webhook_delivery_keep'), rk = fn('security_webhook_resend_keep');
+  const KEEP_MSG = `RAISE EXCEPTION '%: kept as history; a webhook is deleted by marking it deleted', TG_TABLE_NAME USING ERRCODE = 'check_violation';`;
+  const FINAL = `IN ('delivered', 'failed', 'expired', 'cancelled')`;
+  const sql121 = read('apps/api/prisma/migrations/0121_security_webhooks/migration.sql');
+  check('§131: the delivery trigger allows a delete only with the prune\'s flag, a final state, 400 days on finish, creation and last try, and no resend record left; everything else gets 0121\'s refusal',
+    dk.length > 200 && dk.includes(KEEP_MSG) && sql121.includes(KEEP_MSG)
+      && /IF NOT EXISTS \(SELECT 1 FROM "Customer" c WHERE c\.id = OLD\."customerId"\) THEN\s+RETURN OLD;\s+END IF;/.test(dk)
+      && dk.includes("IF current_setting('rem0te.security_prune', true) = 'on'") && dk.includes(`AND OLD."state" ${FINAL}`)
+      && /AND OLD\."finishedAt" < \(now\(\) AT TIME ZONE 'UTC'\) - interval '400 days'/.test(dk)
+      && /AND OLD\."createdAt" < \(now\(\) AT TIME ZONE 'UTC'\) - interval '400 days'/.test(dk)
+      && /AND \(OLD\."lastAttemptAt" IS NULL OR OLD\."lastAttemptAt" < \(now\(\) AT TIME ZONE 'UTC'\) - interval '400 days'\)/.test(dk)
+      && /AND NOT EXISTS \(SELECT 1 FROM "SecurityWebhookResend" r WHERE r\."deliveryId" = OLD\.id\) THEN\s+RETURN OLD;\s+END IF;/.test(dk)
+      && (dk.match(/RETURN OLD;/g) ?? []).length === 2 && !/pending|OR current_setting|ELSIF/.test(dk),
+    '0128 security_webhook_delivery_keep');
+  check('§131: the resend trigger allows a delete only with the flag, its own 400 days and a delivery the delivery rule would delete',
+    rk.length > 200 && rk.includes(KEEP_MSG) && rk.includes("IF current_setting('rem0te.security_prune', true) = 'on'")
+      && /IF NOT EXISTS \(SELECT 1 FROM "Customer" c WHERE c\.id = OLD\."customerId"\) THEN\s+RETURN OLD;\s+END IF;/.test(rk)
+      && /AND OLD\."requestedAt" < \(now\(\) AT TIME ZONE 'UTC'\) - interval '400 days'/.test(rk)
+      && rk.includes(`AND d."state" ${FINAL}`) && /WHERE d\.id = OLD\."deliveryId"/.test(rk)
+      && /AND d\."finishedAt" < [^\n]*'400 days'/.test(rk) && /AND d\."createdAt" < [^\n]*'400 days'/.test(rk) && /AND \(d\."lastAttemptAt" IS NULL OR d\."lastAttemptAt" < [^\n]*'400 days'\)/.test(rk)
+      && (rk.match(/RETURN OLD;/g) ?? []).length === 2 && !/pending|OR current_setting|ELSIF/.test(rk),
+    '0128 security_webhook_resend_keep');
+  const migs = readdirSync(join(ROOT, 'apps/api/prisma/migrations')).filter((d) => /^\d{4}_/.test(d)).sort();
+  const later = migs.filter((d) => d.slice(0, 4) > '0128').map((d) => read(`apps/api/prisma/migrations/${d}/migration.sql`)).join('\n');
+  check('§131: 0128 re-points only the delivery and resend delete triggers; 0121\'s security_webhook_keep() and the webhook\'s own trigger are untouched, and no later migration changes either function',
+    /DROP TRIGGER security_webhook_delivery_keep ON "SecurityWebhookDelivery";\s+CREATE TRIGGER security_webhook_delivery_keep BEFORE DELETE ON "SecurityWebhookDelivery"\s+FOR EACH ROW EXECUTE FUNCTION security_webhook_delivery_keep\(\);/.test(migCode)
+      && /DROP TRIGGER security_webhook_resend_keep ON "SecurityWebhookResend";\s+CREATE TRIGGER security_webhook_resend_keep BEFORE DELETE ON "SecurityWebhookResend"\s+FOR EACH ROW EXECUTE FUNCTION security_webhook_resend_keep\(\);/.test(migCode)
+      && (migCode.match(/DROP TRIGGER/g) ?? []).length === 2 && (migCode.match(/CREATE TRIGGER/g) ?? []).length === 2 && (migCode.match(/CREATE (OR REPLACE )?FUNCTION/g) ?? []).length === 2
+      && !/security_webhook_keep|"SecurityWebhook"[^A-Za-z]|ALTER TABLE|DELETE FROM|UPDATE "|INSERT INTO|SET LOCAL|set_config/.test(migCode)
+      && !/security_webhook_(delivery|resend)_keep|security_webhook_keep\(\) RETURNS/.test(later)
+      && /CREATE TRIGGER security_webhook_keep BEFORE DELETE ON "SecurityWebhook"\s+FOR EACH ROW EXECUTE FUNCTION security_webhook_keep\(\);/.test(sql121),
+    '0128 / later migrations / 0121');
+  const flagFiles = walk(SRC).filter((f) => /rem0te\.security_prune/.test(read(f)));
+  const delAt = svc.indexOf('DELETE FROM "SecurityWebhookDelivery"'), resAt = svc.indexOf('DELETE FROM "SecurityWebhookResend"');
+  const flagAt = svc.indexOf("SELECT set_config('rem0te.security_prune', 'on', true)");
+  const delTx = flagAt < 0 ? '' : svc.slice(flagAt, delAt + 200);
+  check('§131: only the retention sweep sets the flag, transaction-local, and it deletes resend records before their final, aged deliveries, never a pending one',
+    flagFiles.length === 1 && flagFiles[0].endsWith('retention/retention.service.ts')
+      && (svc.match(/rem0te\.security_prune/g) ?? []).length === 1 && /await tx\.\$queryRaw`SELECT set_config\('rem0te\.security_prune', 'on', true\)`;/.test(svc)
+      && /const DONE_DELIVERY = Prisma\.raw\(`\('delivered','failed','expired','cancelled'\)`\);/.test(svc)
+      && resAt > flagAt && delAt > resAt && delTx.indexOf('FOR UPDATE OF d SKIP LOCKED') > 0
+      && /d\."state" IN \$\{DONE_DELIVERY\} AND d\."finishedAt" < \(\$\{sec\}::timestamptz AT TIME ZONE 'UTC'\)/.test(delTx)
+      && /d\."createdAt" < \(\$\{sec\}::timestamptz AT TIME ZONE 'UTC'\)/.test(delTx)
+      && /\(d\."lastAttemptAt" IS NULL OR d\."lastAttemptAt" < \(\$\{sec\}::timestamptz AT TIME ZONE 'UTC'\)\)/.test(delTx)
+      && /DELETE FROM "SecurityWebhookResend" WHERE "deliveryId" = ANY\(\$\{ids\}::text\[\]\)/.test(svc)
+      && /DELETE FROM "SecurityWebhookDelivery" WHERE "state" IN \$\{DONE_DELIVERY\} AND "id" = ANY\(\$\{ids\}::text\[\]\)/.test(svc)
+      && !/'pending'/.test(svc),
+    flagFiles.join(', '));
+  const migFlag = migs.filter((d) => /rem0te\.security_prune/.test(read(`apps/api/prisma/migrations/${d}/migration.sql`)));
+  check('§131: the flag is named by migration 0128 alone',
+    JSON.stringify(migFlag) === JSON.stringify(['0128_security_history_retention']), migFlag.join(', '));
+  check('§131: finding history goes by its time and the current findings are never named; daily scores go by day and each computer\'s newest row stays',
+    /DELETE FROM "SecurityFindingEvent" WHERE "id" = ANY\(ARRAY\(\s*SELECT "id" FROM "SecurityFindingEvent" WHERE "at" < \(\$\{sec\}::timestamptz AT TIME ZONE 'UTC'\)\s*ORDER BY "at" LIMIT \$\{n\}\)\)/.test(svc)
+      && !/EndpointSecurityFinding|endpointSecurityFinding/.test(svc)
+      && /DELETE FROM "EndpointScoreDaily" WHERE "id" = ANY\(ARRAY\(\s*SELECT s\."id" FROM "EndpointScoreDaily" s\s*WHERE s\."day" < \(\$\{sec\}::timestamptz AT TIME ZONE 'UTC'\)::date\s*AND EXISTS \(SELECT 1 FROM "EndpointScoreDaily" x WHERE x\."endpointId" = s\."endpointId" AND x\."day" > s\."day"\)/.test(svc)
+      && /const sec = iso\(securityHistoryCutoff\(now\.getTime\(\)\)\);/.test(svc)
+      && !/SecurityWebhookScan|"SecurityWebhook"|SecurityScoreBandChange|SecurityKevExposureChange|SecurityPolicyDrift|"SecurityException"/.test(svc),
+    'retention.service.ts');
+  const wh = read(`${SRC}/security-webhooks/webhooks.ts`);
+  const sweep = read(`${SRC}/security-webhooks/security-webhook-sweep.service.ts`);
+  const scanMs = /export const SCAN_WINDOW_MS = (\d+) \* 3_600_000;/.exec(wh);
+  const resendDays = /export const RESEND_WITHIN_MS = (\d+) \* 86_400_000;/.exec(wh);
+  check('§131: a pruned delivery\'s event is never fanned out again: the webhook sweep reads history only inside its scan window, hours against 400 days',
+    !!scanMs && Number(scanMs[1]) <= 24 && Number(scanMs[1]) * 3_600_000 * 2 < DAYS * 86_400_000
+      && /const since = new Date\(Math\.max\(now - SCAN_WINDOW_MS, earliest\)\);/.test(sweep)
+      && /for \(const row of await this\.unseen\(customers, since, now\)\)/.test(sweep)
+      && (sweep.match(/at: \{ gte: since \}/g) ?? []).length >= 4
+      && !!resendDays && Number(resendDays[1]) < DAYS,
+    'webhooks.ts / security-webhook-sweep.service.ts');
+  const page = read('apps/web/app/(app)/admin/status/page.tsx');
+  check('§131: the status card says the security history is a fixed 400 days',
+    /fixedDays\?: number;/.test(page) && /\(fixed\)/.test(page) && /if \(t\.fixedDays\) return t\.fixedDays;/.test(svc),
+    'status page / windowDays');
+  const run = read('scripts/run-e2e.sh');
+  const ui = read('apps/web/scripts/e2e-ui.mjs');
+  check('§131: CI runs unit-retention.mjs, run-e2e.sh runs e2e-security-retention, e2e-ui checks the card',
+    /node apps\/api\/scripts\/unit-retention\.mjs/.test(read('.github/workflows/ci.yml')) && /\ssecurity-retention\b[^\n]*; do run\b/.test(run)
+      && /const PORT = Number\(process\.env\.SECURITY_RETENTION_API_PORT \?\? 4341\);/.test(read('apps/api/scripts/e2e-security-retention.mjs'))
+      && ui.includes('retention-${k}') && ui.includes('400 d \\(fixed\\)'),
+    'ci.yml / run-e2e.sh / e2e-security-retention.mjs / e2e-ui.mjs');
+  check('§131: the docs say 400 days, fixed, and what is never pruned',
+    /400 days/.test(read('docs/security-findings.md')) && /400 days/.test(read('docs/security-scores.md')) && /400 days/.test(read('docs/security-webhooks.md'))
+      && /### The security webhook delivery log \(0\.139\)/.test(read('docs/data-retention.md')) && /Fixed: not configurable/.test(read('docs/data-retention.md')),
+    'docs');
+  const md = read('CLAUDE.md');
+  const p = md.indexOf('§131 (0.139)');
+  check('§131: CLAUDE.md has the paragraph, and §33 says thirteen tables',
+    p > 0 && md.slice(p, p + 5000).includes('**No security history has been pruned on a real server yet.**')
+      && /It deletes or trims only in thirteen allow-listed tables/.test(md), 'CLAUDE.md');
+  console.log('\n§131 Security history retention (0.139): a fixed 400 days, pruned only by the retention sweep (finding history, daily scores but each computer\'s newest, final deliveries and their resends under a transaction-local flag 0128 alone accepts), never re-sent');
 }
 
 if (failures.length > 0) {

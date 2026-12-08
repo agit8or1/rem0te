@@ -1583,10 +1583,15 @@
       "area": "security",
       "title": "Retention for security finding history",
       "docs": "docs/security-findings.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.120: SecurityFindingEvent grows by one row per status change and nothing prunes it (the retention sweep does not name it). Bounded by changes, not by checks, but a flapping control on a large fleet adds up. Decide a window with S2's score history."
+      "note": "Found in 0.120: SecurityFindingEvent grows by one row per status change and nothing prunes it (the retention sweep does not name it). Bounded by changes, not by checks, but a flapping control on a large fleet adds up. Decide a window with S2's score history. Built in 0.139 (Archive, §131) at the owner's decision of 2026-12-08: 400 days, fixed in retention-policy.ts (SECURITY_HISTORY_RETENTION_DAYS), read from no environment variable and not set from the console. Pruned by the 0.34 retention sweep (§33's allow-list widened, bounded statements, one RETENTION_PRUNED entry per pass with counts only). SecurityFindingEvent rows older than 400 days (by at) are deleted; the current finding (EndpointSecurityFinding) is never named by the sweep. Readers need far less: the device's history shows the newest 50, and the webhook sweep reads two hours. Tested by unit-retention.mjs (CI) and e2e-security-retention.mjs (run-e2e.sh: 401 and 500 days go, 399 and a day stay, a 600-day-old current finding stays). Never run against a real server's history, so readiness none.",
+      "release": "0.139",
+      "tests": [
+        "apps/api/scripts/unit-retention.mjs",
+        "apps/api/scripts/e2e-security-retention.mjs"
+      ]
     },
     {
       "id": "sec.assessment-posix",
@@ -1770,10 +1775,15 @@
       "area": "security",
       "title": "Retention for daily score history",
       "docs": "docs/security-scores.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.122: EndpointScoreDaily grows by one row per device per day and nothing prunes it (the retention sweep does not name it; 0114 lets nothing but today be written, which a prune by DELETE does not touch). Decide a window with sec.finding-history-retention."
+      "note": "Found in 0.122: EndpointScoreDaily grows by one row per device per day and nothing prunes it (the retention sweep does not name it; 0114 lets nothing but today be written, which a prune by DELETE does not touch). Decide a window with sec.finding-history-retention. Built in 0.139 (Archive, §131) at the owner's decision of 2026-12-08: 400 days, fixed in retention-policy.ts (SECURITY_HISTORY_RETENTION_DAYS), read from no environment variable and not set from the console. Pruned by the 0.34 retention sweep (§33's allow-list widened, bounded statements, one RETENTION_PRUNED entry per pass with counts only). EndpointScoreDaily days older than 400 are deleted, except each computer's newest row at any age (the score sweep's band-change detection reads the newest earlier row, drift-alert freshness the newest computedAt). Trends and the Security tab read 90 days; the public API's score history now ends at 400 days (documented). 0114 has no delete trigger, so no migration was needed. Tested by unit-retention.mjs (CI) and e2e-security-retention.mjs (401 and 500 go, 399 and a day stay, a computer whose rows are 450 and 600 days old keeps the 450). Never run on a real server, so readiness none.",
+      "release": "0.139",
+      "tests": [
+        "apps/api/scripts/unit-retention.mjs",
+        "apps/api/scripts/e2e-security-retention.mjs"
+      ]
     },
     {
       "id": "sec.security-view-capability",
@@ -2106,10 +2116,25 @@
       "area": "integrations",
       "title": "Security webhooks: prune the delivery log",
       "docs": "docs/security-webhooks.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Found in 0.132: finished SecurityWebhookDelivery rows (with their 4 KB bodies) are kept for good, and 0121 refuses deleting them while the business exists, as audit evidence. A busy webhook writes a row per event. Needs a retention rule (for example 90 days of finished rows, under the retention sweep of §33 with its own allow-list entry and a trigger change) agreed with the owner, since it removes delivery history. Built in 0.139 (Archive, §131) at the owner's decision of 2026-12-08: 400 days, fixed in retention-policy.ts (SECURITY_HISTORY_RETENTION_DAYS), read from no environment variable and not set from the console. Pruned by the 0.34 retention sweep (§33's allow-list widened, bounded statements, one RETENTION_PRUNED entry per pass with counts only). Final deliveries (delivered, failed, expired, cancelled; never pending) whose finish, creation and last try are all older than 400 days are deleted with their SecurityWebhookResend records (those first), one locked batch at a time, in a transaction that sets rem0te.security_prune locally. Migration 0128 re-points the two BEFORE DELETE triggers to new functions that allow exactly that shape (the flag exactly on, a final state, 400 days, no resend record left; a resend record 400 days old whose delivery qualifies) and give 0121's refusal to everything else; 0121's security_webhook_keep() and the webhook's own trigger are unchanged. A pruned delivery's event is never re-sent: the webhook sweep reads history only inside its two-hour scan window. Tested by unit-retention.mjs (CI) and e2e-security-retention.mjs (pruned and kept shapes, a 500-day-old pending delivery kept, direct deletes refused without the flag and in every other shape with it, the webhook sweep with every seen-mark gone queuing only a fresh event). Never run on a real server, so readiness none.",
+      "release": "0.139",
+      "tests": [
+        "apps/api/scripts/unit-retention.mjs",
+        "apps/api/scripts/e2e-security-retention.mjs"
+      ]
+    },
+    {
+      "id": "sec.band-drift-history-retention",
+      "area": "security",
+      "title": "Retention for score band changes and policy drift history",
+      "docs": "docs/data-retention.md",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found in 0.132: finished SecurityWebhookDelivery rows (with their 4 KB bodies) are kept for good, and 0121 refuses deleting them while the business exists, as audit evidence. A busy webhook writes a row per event. Needs a retention rule (for example 90 days of finished rows, under the retention sweep of §33 with its own allow-list entry and a trigger change) agreed with the owner, since it removes delivery history."
+      "note": "Found in 0.139: the 400-day rule covers finding history, daily scores and the webhook delivery log only. SecurityScoreBandChange (0.134) and SecurityPolicyDrift (0.128) still grow without a prune. Both refuse UPDATE, and drift is a chain (a unique previousId, a trigger requiring each row to follow the newest), so a prune must keep each chain's newest row and is a migration and an owner decision like 0.139's. KEV exposure history is its own item."
     },
     {
       "id": "sec.webhooks-replay",

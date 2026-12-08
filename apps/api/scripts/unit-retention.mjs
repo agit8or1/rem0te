@@ -91,13 +91,35 @@ check(by.ActivityLog?.class === 'evidence' && by.ActivityLog.sweep === 'none' &&
   'the audit log and its checkpoints are evidence, swept by nothing');
 check(!R.SWEPT_TABLES.some((t) => R.NEVER_SWEPT.includes(t)), 'no swept table is on the never-swept list', R.SWEPT_TABLES.join(','));
 check(T.filter((t) => t.class === 'evidence').every((t) => t.sweep === 'none' && !t.windowKey), 'no evidence table has a window or a sweep');
-check(T.filter((t) => t.sweep === 'retention').every((t) => t.windowKey && t.windowKey in d), 'every swept table names its window');
+check(T.filter((t) => t.sweep === 'retention').every((t) => (t.windowKey && t.windowKey in d && !t.fixedDays) || (!t.windowKey && t.fixedDays === R.SECURITY_HISTORY_RETENTION_DAYS)),
+  'every swept table names its window: a configurable one, or (only the security history) the fixed 400 days');
 check(['EndpointCommand', 'DiagnosticRun', 'EndpointChange', 'MonitorAlert', 'SupportSessionEvent', 'LauncherToken', 'ConnectionGrant', 'PrivilegedActivity'].every((t) => by[t]?.sweep === 'retention'),
   'the retention sweep covers commands, diagnostics, changes, alerts, session detail, tokens, grants and the abuse-guard window');
 check(['EndpointMetricSample', 'EndpointMetricHourly', 'EndpointDiskSample'].every((t) => by[t]?.sweep === 'metrics'), 'metric tables are left to the metric sweep');
 check(new Set(T.map((t) => t.key)).size === T.length && new Set(T.map((t) => t.table)).size === T.length, 'keys and tables are unique');
 check(T.every((t) => /^[A-Za-z]+$/.test(t.table) && /^[A-Za-z]+$/.test(t.timeColumn)), 'table and column names are plain identifiers (they are interpolated into the count query)');
 check(by.SupportSession?.class === 'evidence', 'session rows are kept; only their events\' detail is trimmed');
+
+section('Security history (0.139): a fixed 400 days, the owner\'s decision');
+check(R.SECURITY_HISTORY_RETENTION_DAYS === 400, 'SECURITY_HISTORY_RETENTION_DAYS is 400');
+check(R.securityHistoryCutoff(now) === now - 400 * DAY, 'the cutoff is now − 400 d');
+check(!Object.values(R.RETENTION_LIMITS).some((l) => /SECURITY/.test(l.env)) && !('securityDays' in R.retentionConfig({ RETENTION_SECURITY_DAYS: '30' })),
+  'no environment variable sets it: RETENTION_SECURITY_DAYS=30 changes nothing');
+const SEC = ['SecurityFindingEvent', 'EndpointScoreDaily', 'SecurityWebhookDelivery', 'SecurityWebhookResend'];
+check(SEC.every((t) => by[t]?.sweep === 'retention' && by[t]?.class === 'history' && by[t]?.fixedDays === 400),
+  'the finding history, daily scores, delivery log and resend records are history swept at 400 days', SEC.map((t) => `${t}:${by[t]?.fixedDays}`).join(' '));
+check(T.filter((t) => t.fixedDays).map((t) => t.table).sort().join() === [...SEC].sort().join(), 'nothing else has a fixed window');
+check(SEC.every((t) => R.SWEPT_TABLES.includes(t)), 'all four are on the swept list');
+for (const t of ['EndpointSecurityFinding', 'SecurityWebhook', 'SecurityWebhookScan', 'SecurityPolicyDrift', 'SecurityException', 'SecurityScoreBandChange', 'SecurityKevExposureChange'])
+  check(!R.SWEPT_TABLES.includes(t), `${t} is not swept by retention`);
+check(/never touched/.test(by.SecurityFindingEvent.rule) && /newest row at any age/.test(by.EndpointScoreDaily.rule) && /waiting delivery is never touched/.test(by.SecurityWebhookDelivery.rule),
+  'each rule says what is never pruned');
+check(T.filter((t) => t.fixedDays).every((t) => /not configurable/.test(t.rule)), 'and that the window is not configurable');
+const W = require(path.join(dist, 'security-webhooks/webhooks.js'));
+check(W.SCAN_WINDOW_MS * 2 < R.SECURITY_HISTORY_RETENTION_DAYS * DAY,
+  'the webhook sweep reads history only inside its scan window (and keeps seen-marks for twice it), far inside 400 days: a pruned delivery\'s event is never read again', `${W.SCAN_WINDOW_MS} ms`);
+check(W.RESEND_WITHIN_MS < R.SECURITY_HISTORY_RETENTION_DAYS * DAY, 'no delivery old enough to prune can still be resent', `${W.RESEND_WITHIN_MS / DAY} d`);
+check(W.EXPIRY_MS < R.SECURITY_HISTORY_RETENTION_DAYS * DAY, 'a pending delivery expires long before 400 days, so pending is never old enough to matter');
 
 console.log(`\n${fail ? `\x1b[31m${fail} FAILED\x1b[0m, ` : ''}${pass} passed`);
 if (fail) { for (const f of failures) console.log(`  ✗ ${f}`); process.exit(1); }

@@ -4,7 +4,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { metricConfig } from '../metrics/metrics-math';
 import {
-  RETENTION_TABLES, cutoffs, drain, perPassCap, retentionConfig, sweepEnabled,
+  RETENTION_TABLES, SECURITY_HISTORY_RETENTION_DAYS, cutoffs, drain, perPassCap, retentionConfig, securityHistoryCutoff, sweepEnabled,
   type RetentionConfig, type TableEntry,
 } from './retention-policy';
 
@@ -27,7 +27,12 @@ import {
  *     with a child that is), a session that has not ended, a token or grant
  *     that has not expired — every statement names the finished states;
  *   - the last result: the newest command of each type per computer, and the
- *     newest that succeeded, at any age; likewise per diagnostic key.
+ *     newest that succeeded, at any age; likewise per diagnostic key;
+ *   - (0.139, §131) the current security finding (EndpointSecurityFinding),
+ *     each computer's newest daily score row at any age, and any security
+ *     webhook delivery still pending. The delivery log is deleted only inside
+ *     a transaction that sets `rem0te.security_prune` locally, which 0128's
+ *     triggers require along with the final state and the 400 days.
  *
  * Idempotent: each statement deletes by cutoff and state, so a second pass,
  * or a second API process, finds nothing more to do. Alert deletion locks its
@@ -37,10 +42,12 @@ import {
 const DONE_COMMAND = Prisma.raw(`('SUCCEEDED','FAILED','EXPIRED')`);
 const DONE_DIAGNOSTIC = Prisma.raw(`('COMPLETED','FAILED','EXPIRED')`);
 const DONE_SESSION = Prisma.raw(`('SESSION_COMPLETED','FAILED','CANCELED','STATUS_UNKNOWN')`);
+const DONE_DELIVERY = Prisma.raw(`('delivered','failed','expired','cancelled')`);
 
 export type PassCounts = {
   commands: number; diagnostics: number; changes: number; alerts: number; alertEvents: number;
   sessionEventsTrimmed: number; launcherTokens: number; connectionGrants: number; privileged: number;
+  securityFindingEvents: number; securityScores: number; securityWebhookDeliveries: number; securityWebhookResends: number;
 };
 
 export interface PassResult {
@@ -88,7 +95,7 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
       const counts = await this.prune(now);
       const total = Object.values(counts).reduce((a, b) => a + b, 0);
       const cap = perPassCap(this.cfg);
-      const capped = (Object.keys(counts) as (keyof PassCounts)[]).filter((k) => k !== 'alertEvents' && counts[k] >= cap);
+      const capped = (Object.keys(counts) as (keyof PassCounts)[]).filter((k) => k !== 'alertEvents' && k !== 'securityWebhookResends' && counts[k] >= cap);
       const result: PassResult = { at: now.toISOString(), counts, total, capped, ms: Date.now() - t0 };
       this.last = result;
       if (total > 0) {
@@ -116,6 +123,7 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
     return {
       commands: c.commandDays, diagnostics: c.diagnosticDays, changes: c.changeDays, alerts: c.alertDays,
       sessionDetail: c.sessionDetailDays, tokens: c.tokenDays, privileged: c.privilegedDays,
+      securityHistory: SECURITY_HISTORY_RETENTION_DAYS,
     };
   }
 
@@ -196,7 +204,51 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
         SELECT "id" FROM "PrivilegedActivity" WHERE "at" < (${prv}::timestamptz AT TIME ZONE 'UTC')
         ORDER BY "at" LIMIT ${n}))`);
 
-    return { commands, diagnostics, changes, alerts, alertEvents, sessionEventsTrimmed, launcherTokens, connectionGrants, privileged };
+    // ── Security history (0.139, §131): a fixed 400 days ───────────────────────
+    const sec = iso(securityHistoryCutoff(now.getTime()));
+
+    // Finding status changes. The current finding (EndpointSecurityFinding) is
+    // not named here: only its history ages out.
+    const securityFindingEvents = await run(() => this.prisma.$executeRaw`
+      DELETE FROM "SecurityFindingEvent" WHERE "id" = ANY(ARRAY(
+        SELECT "id" FROM "SecurityFindingEvent" WHERE "at" < (${sec}::timestamptz AT TIME ZONE 'UTC')
+        ORDER BY "at" LIMIT ${n}))`);
+
+    // Daily score rows by day, keeping each computer's newest row at any age:
+    // the score sweep's band-change detection reads the newest earlier row,
+    // and drift-alert freshness the newest computedAt.
+    const securityScores = await run(() => this.prisma.$executeRaw`
+      DELETE FROM "EndpointScoreDaily" WHERE "id" = ANY(ARRAY(
+        SELECT s."id" FROM "EndpointScoreDaily" s
+        WHERE s."day" < (${sec}::timestamptz AT TIME ZONE 'UTC')::date
+          AND EXISTS (SELECT 1 FROM "EndpointScoreDaily" x WHERE x."endpointId" = s."endpointId" AND x."day" > s."day")
+        ORDER BY s."day" LIMIT ${n}))`);
+
+    // Final webhook deliveries whose last activity is past the window, with
+    // their resend records first (0128 refuses a delivery that still has one),
+    // one locked batch at a time, inside a transaction that sets the prune's
+    // own flag. Never a pending delivery. The webhook sweep reads history only
+    // inside its two-hour scan window, so a pruned delivery's event, 400 days
+    // old, is never fanned out again.
+    let securityWebhookResends = 0;
+    const securityWebhookDeliveries = await run(() => this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT set_config('rem0te.security_prune', 'on', true)`;
+      const ids = (await tx.$queryRaw<{ id: string }[]>`
+        SELECT d."id" FROM "SecurityWebhookDelivery" d
+        WHERE d."state" IN ${DONE_DELIVERY} AND d."finishedAt" < (${sec}::timestamptz AT TIME ZONE 'UTC')
+          AND d."createdAt" < (${sec}::timestamptz AT TIME ZONE 'UTC')
+          AND (d."lastAttemptAt" IS NULL OR d."lastAttemptAt" < (${sec}::timestamptz AT TIME ZONE 'UTC'))
+        ORDER BY d."finishedAt" LIMIT ${n}
+        FOR UPDATE OF d SKIP LOCKED`).map((r) => r.id);
+      if (!ids.length) return 0;
+      securityWebhookResends += await tx.$executeRaw`DELETE FROM "SecurityWebhookResend" WHERE "deliveryId" = ANY(${ids}::text[])`;
+      return tx.$executeRaw`DELETE FROM "SecurityWebhookDelivery" WHERE "state" IN ${DONE_DELIVERY} AND "id" = ANY(${ids}::text[])`;
+    }));
+
+    return {
+      commands, diagnostics, changes, alerts, alertEvents, sessionEventsTrimmed, launcherTokens, connectionGrants, privileged,
+      securityFindingEvents, securityScores, securityWebhookDeliveries, securityWebhookResends,
+    };
   }
 
   // ── Status (Administration → System status) ─────────────────────────────────────
@@ -222,6 +274,7 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
 
   private windowDays(t: TableEntry, m: ReturnType<typeof metricConfig>): number | null {
     if (t.windowKey) return this.cfg[t.windowKey];
+    if (t.fixedDays) return t.fixedDays;
     if (t.key === 'metricRaw') return Math.round((m.rawHours / 24) * 10) / 10;
     if (t.key === 'metricHourly' || t.key === 'metricDisk') return m.hourlyDays;
     return null;
