@@ -1,4 +1,4 @@
-import { Injectable, Logger, NotFoundException, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { ForbiddenException, Injectable, Logger, NotFoundException, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { randomBytes } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { AccessControlService, type ActorContext } from '../rbac/access-control.service';
@@ -13,10 +13,16 @@ import { SecurityPolicyDriftService } from './security-policy-drift.service';
 import { SecurityExceptionRemindersService } from './security-exception-reminders.service';
 import {
   SCORES_VERSION, healthScore, postureScore, scoreSweepConfig, scoreSweepEnabled, utcDay,
-  type Band, type HealthFacts, type PostureInput,
+  type BackupFact, type Band, type HealthFacts, type PostureInput,
 } from './scores';
 import { bandChanges } from './band-changes';
 import { SecurityKevExposureService } from './security-kev-exposure.service';
+import { SecurityScoreWeightsService, type WeightsInForce } from './security-score-weights.service';
+import { deviceExposure, feedState, type FeedState } from './vulnerabilities';
+import { vulnFactor, type VulnFactor } from './score-factors';
+import { BackupsService } from '../backups/backups.service';
+import { assetState } from '../backups/state';
+import { MonitoringAdminService } from '../monitoring/monitoring-admin.service';
 
 const DAY_MS = 86_400_000;
 /** The daily rows returned with the live scores. */
@@ -71,6 +77,9 @@ export class SecurityScoresService implements OnModuleInit, OnModuleDestroy {
     private readonly drift: SecurityPolicyDriftService,
     private readonly reminders: SecurityExceptionRemindersService,
     private readonly kev: SecurityKevExposureService,
+    private readonly weights: SecurityScoreWeightsService,
+    private readonly backups: BackupsService,
+    private readonly alerts: MonitoringAdminService,
   ) {}
 
   onModuleInit() {
@@ -85,12 +94,12 @@ export class SecurityScoresService implements OnModuleInit, OnModuleDestroy {
   // ── Facts ─────────────────────────────────────────────────────────────────
 
   /** Everything both scores need for one computer, read from what the server already stores. */
-  private async facts(endpointId: string, now: number): Promise<{ windows: boolean; assessed: boolean; posture: PostureInput[]; health: HealthFacts } | null> {
+  private async facts(endpointId: string, now: number): Promise<{ windows: boolean; assessed: boolean; customerId: string | null; lastSeenAt: Date | null; posture: PostureInput[]; vuln: VulnFactor; health: HealthFacts } | null> {
     const ep = await this.prisma.endpoint.findUnique({
       where: { id: endpointId },
       select: {
-        platform: true, lastSeenAt: true, agentVersion: true,
-        inventory: { select: { systemDiskFreeMb: true, systemDiskTotalMb: true, liveSampledAt: true, rebootRequired: true, updatesCheckedAt: true, patchScannedAt: true, monitorReport: true, monitorReportedAt: true } },
+        platform: true, lastSeenAt: true, agentVersion: true, customerId: true,
+        inventory: { select: { systemDiskFreeMb: true, systemDiskTotalMb: true, liveSampledAt: true, rebootRequired: true, updatesCheckedAt: true, patchScannedAt: true, monitorReport: true, monitorReportedAt: true, pendingUpdates: true } },
       },
     });
     if (!ep) return null;
@@ -140,6 +149,9 @@ export class SecurityScoresService implements OnModuleInit, OnModuleDestroy {
       const i = interpret('unexpected_shutdowns', shutdown.result, shutdown.completedAt.toISOString());
       if (i && (i.overall === 'healthy' || i.overall === 'warning' || i.overall === 'critical')) shutdowns = { state: i.overall, at: shutdown.completedAt.getTime() };
     }
+    // 0.141 (sec.vuln-score): the KEV exposure factor, one more posture input when the KEV feed is on.
+    const vuln = await this.vulnFactorOf(ep, now);
+    if (vuln.input) posture.push(vuln.input);
     const served = servedAgentVersion();
     const health: HealthFacts = {
       windows,
@@ -154,13 +166,90 @@ export class SecurityScoresService implements OnModuleInit, OnModuleDestroy {
       restart,
       shutdowns,
     };
-    return { windows, assessed: platform !== null, posture, health };
+    return { windows, assessed: platform !== null, customerId: ep.customerId, lastSeenAt: ep.lastSeenAt, posture, vuln, health };
   }
 
-  private async compute(endpointId: string, now: number) {
+  /**
+   * 0.141 (sec.vuln-score, §133): the KEV exposure factor (score-factors.ts
+   * decides). The KEV feed's setting first: off is no factor at all, and an
+   * off feed's rows are never read. Then the computer's exposure
+   * (vulnerabilities.ts); only a fresh feed and a decided exposure read the
+   * catalogue, and only for the CVEs that scan names.
+   */
+  private async vulnFactorOf(ep: { platform: string | null; agentVersion: string | null; inventory: { updatesCheckedAt: Date | null; pendingUpdates: unknown } | null }, now: number): Promise<VulnFactor> {
+    const setting = await this.prisma.vulnFeedSetting.findUnique({ where: { feed: 'kev' }, select: { enabled: true, lastSuccessAt: true } });
+    const feed: FeedState = setting ? feedState({ enabled: setting.enabled, lastSuccessAt: setting.lastSuccessAt?.getTime() ?? null }, now) : 'off';
+    if (feed === 'off') return vulnFactor({ feed, exposure: { state: 'unknown', scannedAt: null }, kevCves: 0 });
+    const exposure = deviceExposure({ platform: ep.platform, agentVersion: ep.agentVersion, scannedAt: ep.inventory?.updatesCheckedAt?.getTime() ?? null, pendingUpdates: ep.inventory?.pendingUpdates ?? null }, now);
+    let kevCves = 0;
+    if (feed === 'fresh' && exposure.state === 'exposed') {
+      const named = exposure.cves.map((c) => c.cve);
+      kevCves = named.length ? await this.prisma.vulnKev.count({ where: { cveId: { in: named } } }) : 0;
+    }
+    return vulnFactor({ feed, exposure, kevCves });
+  }
+
+  /**
+   * 0.141 (sec.score-health-permissions, §133): the backups and open alerts
+   * this reader may see on this computer, through the backups and monitoring
+   * modules' own read rules (BackupsService.assetWhere,
+   * MonitoringAdminService.alertWhere), asked as the reader. Either rule
+   * refusing (no backups:view, no monitoring:alerts) leaves its input
+   * undefined: not included for this reader, never a number. Never called
+   * for a stored row.
+   */
+  private async readerFacts(actor: ActorContext, endpointId: string, customerId: string | null, lastSeenAt: Date | null, now: number): Promise<Pick<HealthFacts, 'backups' | 'alerts'>> {
+    const out: Pick<HealthFacts, 'backups' | 'alerts'> = {};
+    let assetWhere: ReturnType<BackupsService['assetWhere']> | null = null;
+    try { assetWhere = this.backups.assetWhere(actor, customerId); } catch (e) { if (!(e instanceof ForbiddenException)) throw e; }
+    if (assetWhere) {
+      const assets = await this.prisma.backupProtectedAsset.findMany({
+        where: { AND: [assetWhere, { endpointId }] }, take: 50,
+        include: {
+          objective: true, connection: { select: { lastSyncAt: true } },
+          jobs: { orderBy: [{ startedAt: 'desc' }, { id: 'asc' }], take: 20 },
+          recoveryPoints: { orderBy: [{ pointAt: 'desc' }, { id: 'asc' }], take: 5 },
+          drills: { orderBy: [{ startedAt: 'desc' }, { id: 'asc' }], take: 10 },
+        },
+      });
+      const biz = assets.length && customerId ? await this.prisma.backupObjective.findFirst({ where: { customerId, assetId: null } }) : null;
+      out.backups = assets.map((a): BackupFact => {
+        const st = assetState({ firstSeenAt: a.firstSeenAt, jobs: a.jobs, points: a.recoveryPoints, drills: a.drills, objective: a.objective, businessObjective: biz }, new Date(now));
+        return { backup: st.backup, drill: st.drill, syncedAt: a.connection.lastSyncAt ? a.connection.lastSyncAt.getTime() : null };
+      });
+    }
+    let alertWhere: ReturnType<MonitoringAdminService['alertWhere']> | null = null;
+    try { alertWhere = this.alerts.alertWhere(actor, customerId); } catch (e) { if (!(e instanceof ForbiddenException)) throw e; }
+    if (alertWhere) {
+      if (!lastSeenAt) out.alerts = null;
+      else {
+        const g = await this.prisma.monitorAlert.groupBy({
+          by: ['severity'], where: { AND: [alertWhere, { endpointId, state: { in: ['OPEN', 'ACKNOWLEDGED'] }, suppressed: false }] }, _count: { _all: true },
+        });
+        const n = (sev: string) => g.find((x) => x.severity === sev)?._count._all ?? 0;
+        out.alerts = { critical: n('CRITICAL'), warning: n('WARNING'), info: n('INFO'), at: lastSeenAt.getTime() };
+      }
+    }
+    return out;
+  }
+
+  /**
+   * Both scores for one computer. `weights` are its customer's in force
+   * (0.141), read here when not handed in. `reader` adds the reader-gated
+   * health inputs to `health`; `storedHealth` is always without them, and is
+   * what a daily row keeps, so a row can never carry a backup or an alert.
+   */
+  private async compute(endpointId: string, now: number, weights: WeightsInForce | null, reader: ActorContext | null) {
     const f = await this.facts(endpointId, now);
     if (!f) return null;
-    return { windows: f.windows, assessed: f.assessed, posture: postureScore(f.posture, now), health: healthScore(f.health, now) };
+    const w = weights ?? await this.weights.inForce(f.customerId);
+    const storedHealth = healthScore(f.health, now);
+    const health = reader ? healthScore({ ...f.health, ...(await this.readerFacts(reader, endpointId, f.customerId, f.lastSeenAt, now)) }, now) : storedHealth;
+    return {
+      windows: f.windows, assessed: f.assessed, weights: w, vuln: f.vuln,
+      posture: postureScore(f.posture, now, w.weights.categories, w.weights.criticalCap),
+      health, storedHealth,
+    };
   }
 
   // ── Read ──────────────────────────────────────────────────────────────────
@@ -176,14 +265,16 @@ export class SecurityScoresService implements OnModuleInit, OnModuleDestroy {
     if (!ep) throw new NotFoundException('Computer not found');
     const now = Date.now();
     const [scores, history] = await Promise.all([
-      this.compute(endpointId, now),
+      this.compute(endpointId, now, null, actor),
       this.prisma.endpointScoreDaily.findMany({
         where: { endpointId, day: { gte: new Date(utcDay(now) - (HISTORY_DAYS - 1) * DAY_MS) } },
         orderBy: { day: 'asc' },
-        select: { day: true, scoresVersion: true, postureScore: true, postureBand: true, postureCoverage: true, postureConfidence: true, healthScore: true, healthBand: true, healthCoverage: true, healthConfidence: true, postureExcepted: true, computedAt: true },
+        select: { day: true, scoresVersion: true, postureScore: true, postureBand: true, postureCoverage: true, postureConfidence: true, healthScore: true, healthBand: true, healthCoverage: true, healthConfidence: true, postureExcepted: true, weightsDigest: true, computedAt: true, customerId: true },
       }),
     ]);
     if (!scores) throw new NotFoundException('Computer not found');
+    // 0.141: what each history row's weights were. A row from before 0.141 has none: it was scored with the defaults.
+    const known = history.length ? await this.weights.describeDigests(history[history.length - 1].customerId, history.map((h) => h.weightsDigest)) : new Map<string, { revision: number | null; isDefault: boolean }>();
     const iso = (ms: number | null) => (ms === null ? null : new Date(ms).toISOString());
     return {
       version: SCORES_VERSION,
@@ -191,11 +282,20 @@ export class SecurityScoresService implements OnModuleInit, OnModuleDestroy {
       supported: scores.assessed,
       posture: { ...scores.posture, oldestAt: iso(scores.posture.oldestAt) },
       health: { ...scores.health, oldestAt: iso(scores.health.oldestAt), inputs: scores.health.inputs.map((x) => ({ ...x, at: iso(x.at) })) },
+      // 0.141 (sec.score-health-permissions): the health score a daily row keeps, without the reader-gated inputs.
+      storedHealth: { score: scores.storedHealth.score, band: scores.storedHealth.band, label: scores.storedHealth.label, coverage: scores.storedHealth.coverage },
+      // 0.141 (sec.score-weights): the weights the posture score was computed with.
+      weights: SecurityScoreWeightsService.viewOf(scores.weights),
+      // 0.141 (sec.vuln-score): the KEV exposure factor, or why it is not one.
+      vulnerability: { state: scores.vuln.state, kevCves: scores.vuln.kevCves, detail: scores.vuln.detail },
       history: {
         days: HISTORY_DAYS,
         from: new Date(utcDay(now) - (HISTORY_DAYS - 1) * DAY_MS).toISOString(),
         to: new Date(utcDay(now) + DAY_MS).toISOString(),
-        rows: history.map((h) => ({ ...h, day: h.day.toISOString().slice(0, 10) })),
+        rows: history.map(({ customerId: _c, ...h }) => {
+          const d = h.weightsDigest ? known.get(h.weightsDigest) : { revision: null, isDefault: true };
+          return { ...h, day: h.day.toISOString().slice(0, 10), weights: d ? { revision: d.revision, isDefault: d.isDefault } : null };
+        }),
       },
     };
   }
@@ -211,13 +311,15 @@ export class SecurityScoresService implements OnModuleInit, OnModuleDestroy {
     const ep = await this.prisma.endpoint.findUnique({ where: { id: endpointId }, select: { tenantId: true, customerId: true } });
     // A pooled computer has no business to keep history for (§70).
     if (!ep?.tenantId || !ep.customerId) return false;
-    const s = await this.compute(endpointId, now);
+    // 0.141: the customer's weights in force, and never a reader: the row is the permission-free score.
+    const s = await this.compute(endpointId, now, await this.weights.inForce(ep.customerId), null);
     if (!s) return false;
     const data = {
       tenantId: ep.tenantId, customerId: ep.customerId, scoresVersion: SCORES_VERSION,
       postureScore: s.posture.score, postureBand: s.posture.band, postureCoverage: s.posture.coverage, postureConfidence: s.posture.confidence,
-      healthScore: s.health.score, healthBand: s.health.band, healthCoverage: s.health.coverage, healthConfidence: s.health.confidence,
+      healthScore: s.storedHealth.score, healthBand: s.storedHealth.band, healthCoverage: s.storedHealth.coverage, healthConfidence: s.storedHealth.confidence,
       postureExcepted: s.posture.counts.excepted,
+      weightsDigest: s.weights.digest,
       computedAt: new Date(now),
     };
     const day = new Date(utcDay(now));
@@ -233,7 +335,7 @@ export class SecurityScoresService implements OnModuleInit, OnModuleDestroy {
         });
         const moves = bandChanges(
           previous ? { postureBand: previous.postureBand as Band | null, healthBand: previous.healthBand as Band | null } : null,
-          { postureBand: s.posture.band, healthBand: s.health.band },
+          { postureBand: s.posture.band, healthBand: s.storedHealth.band },
         );
         for (const m of moves) {
           await tx.securityScoreBandChange.create({

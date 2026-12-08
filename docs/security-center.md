@@ -25,8 +25,12 @@ The pages need the **See the Security & Compliance Center** permission (`securit
 The menu entry appears only with the permission. That is presentation; every route checks the permission and the
 visibility rule itself.
 
-The device's own **Security** tab keeps *View devices* in 0.123, as in 0.122. Moving it under `security:view` would
-take something away from people who have it today, so it is a separate decision (roadmap `sec.security-device-routes`).
+The device's own **Security** tab, and its two routes (`/endpoints/:id/security-findings` and
+`/endpoints/:id/security-score`), stay under *View devices* (`computers:view`). The owner decided this on 2026-12-08
+(roadmap `sec.security-device-routes`): moving them under `security:view` would take the tab away from everyone who
+can see a device today, and what it shows is that one device, which they can already see. The Center's pages, its
+roll-ups across devices and its exports need `security:view`. The tab's backups and open alerts follow their own
+permissions ([Security and health scores](security-scores.md)).
 
 ## Vulnerabilities
 
@@ -55,6 +59,15 @@ them.
 A drill-down: **all customers → a customer → a site → a device** (the device's Security tab, with its findings and
 evidence). A Platform Admin starts at all customers; everyone else starts at their own customer. The level is kept in
 the address, so a view can be bookmarked.
+
+**Tenants (0.141).** A Platform Admin whose devices span more than one tenant also sees a **By tenant** table at the
+top level, one roll-up per tenant, and can open a tenant: **all customers → a tenant → a customer**. A tenant's level
+shows its roll-ups, trend and customers; its devices, findings and reports are opened per customer. Only a Platform
+Admin has a tenant level: anyone else naming one is a 404, and a customer outside the tenant named is a 404 too.
+
+**Score weights (0.141).** A customer's level shows its score weights and lets someone with *Configure security*
+over the whole customer change them ([Score weights](security-scores.md#score-weights)). Above a customer, the page
+says how many customers set their own.
 
 Each level shows:
 
@@ -135,7 +148,7 @@ All `GET`, all under `security:view`, all scoped as above:
 
 | Route | Returns |
 |---|---|
-| `/security/compliance/summary?customerId=&siteId=` | One level: both roll-ups, the 90-day trend, its children |
+| `/security/compliance/summary?customerId=&siteId=&tenantId=` | One level: both roll-ups, the 90-day trend, its children; for a Platform Admin, one row per tenant (`tenants`) and, with `tenantId`, a tenant level; the weights the level was computed with (`weights`) |
 | `/security/compliance/customers` | One roll-up row per customer you can see |
 | `/security/compliance/devices?customerId=&siteId=&page=&pageSize=` | Devices with their latest daily scores |
 | `/security/compliance/findings?status=&severity=&category=&controlId=&customerId=&siteId=&page=&pageSize=` | Findings, with counts per status |
@@ -154,4 +167,6 @@ never widened into "everything". Page size is at most 100.
 | Scheduled exports and branding per customer (0.135) | **No**; none has been sent to a real customer | Formats, precedence and the PDF read back (`unit-report-exports.mjs`, in CI) | Real API and database, a loopback mail server (`e2e-report-exports.mjs`) |
 | The public API's security routes (0.130) | **No**; no real PSA has called them | — | Real API and database, API keys as the console makes them (`e2e-security-public-api.mjs`); the cursor and parsing in `unit-security-public-api.mjs` (in CI) |
 
-`check-security-invariants.mjs` §116 checks the rules on this page.
+| Tenant roll-ups and the weights card (0.141) | **No** | — | Real API and database, two tenants (`e2e-security-score-weights.mjs`); the browser suite drives the card (`e2e-ui.mjs`) |
+
+`check-security-invariants.mjs` §116 and §133 check the rules on this page.

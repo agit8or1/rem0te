@@ -20,6 +20,7 @@ import { AlertQualityController } from './alert-quality.controller';
   // 0.66: AlertQualityService corrects the pre-0.66 disk-errors monitor and reclassifies open event alerts, once, on start.
   // 0.67: the alert quality rules (engine: evaluation on the ingest path; rules: management) and false-positive reports.
   providers: [MonitoringService, MonitoringAdminService, AlertEventsService, AlertTicketsService, AlertQualityService, QualityEngineService, QualityRulesService, FalsePositiveService],
-  exports: [MonitoringService, AlertEventsService],
+  // 0.141 (§133): MonitoringAdminService so the security scores ask alertWhere, as the reader, for a device's open alerts.
+  exports: [MonitoringService, AlertEventsService, MonitoringAdminService],
 })
 export class MonitoringModule {}

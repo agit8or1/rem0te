@@ -8,6 +8,7 @@ import { assessedPlatform } from './posix-facts';
 import { csvCell, EXPORT_MAX_ROWS } from '../endpoints/endpoint-list.service';
 import { CATEGORIES, CONTROLS, SEVERITIES, controlById, effectiveStatus, isStale } from './controls';
 import { SCORES_VERSION, utcDay, type Confidence } from './scores';
+import { DEFAULT_WEIGHTS_DIGEST, storedWeights } from './score-weights';
 import { notExceptableWhy } from './exceptions';
 import { SecurityExceptionsService, type HeldException } from './security-exceptions.service';
 import {
@@ -48,6 +49,12 @@ type Ref = { id: string; name: string };
 export interface CenterQuery {
   customerId: string | null;
   siteId: string | null;
+  /**
+   * 0.141 (sec.rollup-tenant-level): a Platform Admin's tenant. Read only by
+   * the summary (parseSummaryQuery); every other read, and so every export,
+   * leaves it unset. Anyone else naming one is a 404.
+   */
+  tenantId?: string | null;
 }
 export interface FindingsQuery extends CenterQuery {
   status: FindingFilter | null;
@@ -83,6 +90,10 @@ function intOf(v: unknown, min: number, max: number, fallback: number, name: str
 export function parseCenterQuery(q: Query): CenterQuery {
   return { customerId: idOf(q.customerId, 'customerId'), siteId: idOf(q.siteId, 'siteId') };
 }
+/** The summary's query: the Center's, plus a Platform Admin's tenant (0.141). */
+export function parseSummaryQuery(q: Query): CenterQuery {
+  return { ...parseCenterQuery(q), tenantId: idOf(q.tenantId, 'tenantId') };
+}
 export function parseFindingsQuery(q: Query): FindingsQuery {
   return {
     ...parseCenterQuery(q),
@@ -104,7 +115,9 @@ const deviceName = (e: { name: string; hostname: string | null }) => e.hostname 
 interface ScopeOut {
   /** The computers this caller may see here, with security:view: visibility AND the grant AND the filters. */
   where: Prisma.EndpointWhereInput;
-  level: 'organisation' | 'customer' | 'site';
+  level: 'organisation' | 'tenant' | 'customer' | 'site';
+  /** 0.141: a Platform Admin's tenant, when one was named. */
+  tenant: Ref | null;
   customer: Ref | null;
   site: Ref | null;
   /** The business recorded on an export's audit row. */
@@ -114,6 +127,8 @@ interface ScopeOut {
 type ScoreRow = {
   endpointId: string; day: Date; postureScore: number | null; postureCoverage: number | null; postureConfidence: string; postureExcepted: number;
   healthScore: number | null; healthCoverage: number | null; healthConfidence: string; computedAt: Date;
+  /** 0.141: the weights the posture score was computed with; null before 0.141 (the defaults). */
+  weightsDigest: string | null;
 };
 
 /**
@@ -146,10 +161,17 @@ export class SecurityComplianceService {
     if (!actor.isPlatformAdmin && q.customerId && q.customerId !== (actor.technician?.businessId ?? actor.businessId)) {
       throw new NotFoundException('Customer not found');
     }
+    // 0.141 (sec.rollup-tenant-level): a tenant is a Platform Admin's level only; for anyone else it is a 404.
+    if (!actor.isPlatformAdmin && q.tenantId) throw new NotFoundException('Tenant not found');
     const business = actor.isPlatformAdmin ? q.customerId : this.acl.requireScope(actor, null);
+    let tenant: Ref | null = null;
+    if (actor.isPlatformAdmin && q.tenantId) {
+      tenant = await this.prisma.tenant.findUnique({ where: { id: q.tenantId }, select: { id: true, name: true } });
+      if (!tenant) throw new NotFoundException('Tenant not found');
+    }
     let customer: Ref | null = null;
     if (business) {
-      customer = await this.prisma.customer.findUnique({ where: { id: business }, select: { id: true, name: true } });
+      customer = await this.prisma.customer.findFirst({ where: { id: business, ...(tenant ? { tenantId: tenant.id } : {}) }, select: { id: true, name: true } });
       if (!customer) throw new NotFoundException('Customer not found');
     }
     let site: Ref | null = null;
@@ -163,10 +185,11 @@ export class SecurityComplianceService {
         this.acl.endpointRestrictionWhere(actor, CAP.SECURITY_VIEW),
         { status: 'ACTIVE', tenantId: { not: null }, customerId: { not: null } },
         ...(site ? [{ siteId: site.id }] : []),
+        ...(tenant ? [{ tenantId: tenant.id }] : []),
       ],
     };
-    const level = site ? 'site' : customer ? 'customer' : 'organisation';
-    return { where, level, customer, site, auditCustomerId: business ?? null };
+    const level = site ? 'site' : customer ? 'customer' : tenant ? 'tenant' : 'organisation';
+    return { where, level, tenant, customer, site, auditCustomerId: business ?? null };
   }
 
   // ── Roll-ups ──────────────────────────────────────────────────────────────
@@ -174,7 +197,7 @@ export class SecurityComplianceService {
   /** Each visible computer's newest daily row from today or yesterday (UTC), as the pure module's facts. */
   private async deviceFacts(where: Prisma.EndpointWhereInput, today: number) {
     const devices = await this.prisma.endpoint.findMany({
-      where, select: { id: true, name: true, hostname: true, platform: true, customerId: true, siteId: true },
+      where, select: { id: true, name: true, hostname: true, platform: true, tenantId: true, customerId: true, siteId: true },
       orderBy: { id: 'asc' }, take: ROLLUP_MAX_DEVICES + 1,
     });
     if (devices.length > ROLLUP_MAX_DEVICES) {
@@ -183,7 +206,7 @@ export class SecurityComplianceService {
     const rows = await this.prisma.endpointScoreDaily.findMany({
       where: { endpoint: where, day: { gte: new Date(today - (LATEST_WITHIN_DAYS - 1) * DAY) } },
       orderBy: { day: 'desc' },
-      select: { endpointId: true, day: true, postureScore: true, postureCoverage: true, postureConfidence: true, postureExcepted: true, healthScore: true, healthCoverage: true, healthConfidence: true, computedAt: true },
+      select: { endpointId: true, day: true, postureScore: true, postureCoverage: true, postureConfidence: true, postureExcepted: true, healthScore: true, healthCoverage: true, healthConfidence: true, computedAt: true, weightsDigest: true },
     });
     const latest = new Map<string, ScoreRow>();
     for (const r of rows) if (!latest.has(r.endpointId)) latest.set(r.endpointId, r);
@@ -240,11 +263,15 @@ export class SecurityComplianceService {
     const now = Date.now();
     const today = utcDay(now);
     const [devices, trendView] = await Promise.all([this.deviceFacts(s.where, today), this.trendOf(s.where, today)]);
-    const children = s.level === 'site' ? [] : await this.childrenOf(devices, today, s.level === 'organisation' ? 'customer' : 'site');
+    const children = s.level === 'site' ? [] : await this.childrenOf(devices, today, s.level === 'customer' ? 'site' : 'customer');
+    // 0.141 (sec.rollup-tenant-level): one roll-up per tenant, for a Platform Admin whose view spans more than one.
+    const tenants = s.level === 'organisation' && actor.isPlatformAdmin && new Set(devices.map((d) => d.tenantId)).size > 1
+      ? await this.childrenOf(devices, today, 'tenant') : [];
     return {
       version: { scores: SCORES_VERSION, rollups: ROLLUPS_VERSION },
       computedAt: new Date(now).toISOString(),
       level: s.level,
+      tenant: s.tenant,
       customer: s.customer,
       site: s.site,
       devices: devices.length,
@@ -252,21 +279,56 @@ export class SecurityComplianceService {
       health: this.rollupView(rollup(devices.map((d) => d.health), today)),
       trend: trendView,
       children,
+      tenants,
+      weights: await this.weightsAt(s, devices),
       statement: STATEMENT,
     };
   }
 
-  private async childrenOf(devices: Awaited<ReturnType<SecurityComplianceService['deviceFacts']>>, today: number, by: 'customer' | 'site') {
+  /**
+   * 0.141 (sec.score-weights): which weights a level's figures were computed
+   * with. A customer or site: the customer's weights in force, and how many
+   * devices' latest snapshot was scored with other weights (before a change,
+   * or before 0.141, which is the defaults). A wider level: how many of its
+   * customers set their own. Read only; the roll-up itself is unchanged,
+   * because each stored row keeps the score its own weights gave.
+   */
+  private async weightsAt(s: ScopeOut, devices: Awaited<ReturnType<SecurityComplianceService['deviceFacts']>>) {
+    const customerIds = [...new Set(devices.map((d) => d.customerId).filter((x): x is string => !!x))];
+    const own = customerIds.length ? await this.prisma.securityScoreWeights.findMany({
+      where: { customerId: { in: s.customer ? [s.customer.id] : customerIds } },
+      orderBy: [{ customerId: 'asc' }, { revision: 'desc' }], distinct: ['customerId'],
+      select: { customerId: true, revision: true, digest: true, categories: true, criticalCap: true, createdAt: true },
+    }) : [];
+    const customised = own.filter((r) => r.digest !== DEFAULT_WEIGHTS_DIGEST).length;
+    if (!s.customer) return { level: 'many' as const, customers: customerIds.length, customised, current: null, otherWeights: 0 };
+    const r = own[0] ?? null;
+    const w = r ? storedWeights(r) : null;
+    const digest = r?.digest ?? DEFAULT_WEIGHTS_DIGEST;
+    const otherWeights = devices.filter((d) => d.row && (d.row.weightsDigest ?? DEFAULT_WEIGHTS_DIGEST) !== digest).length;
+    return {
+      level: 'customer' as const, customers: 1, customised,
+      current: {
+        source: r ? 'customer' as const : 'default' as const, revision: r?.revision ?? null, digest, isDefault: digest === DEFAULT_WEIGHTS_DIGEST,
+        categories: w?.categories ?? null, criticalCap: w?.criticalCap ?? null, setAt: r ? r.createdAt.toISOString() : null,
+      },
+      otherWeights,
+    };
+  }
+
+  private async childrenOf<K extends 'tenant' | 'customer' | 'site'>(devices: Awaited<ReturnType<SecurityComplianceService['deviceFacts']>>, today: number, by: K) {
     const groups = new Map<string, typeof devices>();
     for (const d of devices) {
-      const k = (by === 'customer' ? d.customerId : d.siteId) ?? '';
+      const k = (by === 'tenant' ? d.tenantId : by === 'customer' ? d.customerId : d.siteId) ?? '';
       const list = groups.get(k);
       if (list) list.push(d); else groups.set(k, [d]);
     }
     const ids = [...groups.keys()].filter(Boolean);
-    const names = new Map((by === 'customer'
-      ? await this.prisma.customer.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } })
-      : await this.prisma.site.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } })).map((x) => [x.id, x.name]));
+    const names = new Map((by === 'tenant'
+      ? await this.prisma.tenant.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } })
+      : by === 'customer'
+        ? await this.prisma.customer.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } })
+        : await this.prisma.site.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } })).map((x) => [x.id, x.name]));
     return [...groups.entries()]
       .map(([id, list]) => ({
         kind: by,
@@ -314,7 +376,7 @@ export class SecurityComplianceService {
     const rows = await this.prisma.endpointScoreDaily.findMany({
       where: { endpointId: { in: devices.map((d) => d.id) }, day: { gte: new Date(today - (LATEST_WITHIN_DAYS - 1) * DAY) } },
       orderBy: { day: 'desc' },
-      select: { endpointId: true, day: true, postureScore: true, postureCoverage: true, postureConfidence: true, postureExcepted: true, healthScore: true, healthCoverage: true, healthConfidence: true, computedAt: true },
+      select: { endpointId: true, day: true, postureScore: true, postureCoverage: true, postureConfidence: true, postureExcepted: true, healthScore: true, healthCoverage: true, healthConfidence: true, computedAt: true, weightsDigest: true },
     });
     const latest = new Map<string, ScoreRow>();
     for (const r of rows) if (!latest.has(r.endpointId)) latest.set(r.endpointId, r);
@@ -533,6 +595,7 @@ export class SecurityComplianceService {
    * It writes nothing; SecurityReportsService renders and audits.
    */
   async reportData(actor: ActorContext, q: CenterQuery) {
+    // A report is per organisation, customer or site: its callers parse with parseCenterQuery, which never sets a tenant (0.141).
     const s = await this.scope(actor, q);
     const now = Date.now();
     const today = utcDay(now);
@@ -566,7 +629,7 @@ export class SecurityComplianceService {
     return {
       version: { scores: SCORES_VERSION, rollups: ROLLUPS_VERSION },
       generatedAt: now,
-      level: s.level, customer: s.customer, site: s.site, auditCustomerId: s.auditCustomerId,
+      level: (s.level === 'tenant' ? 'organisation' : s.level) as Exclude<ScopeOut['level'], 'tenant'>, customer: s.customer, site: s.site, auditCustomerId: s.auditCustomerId,
       posture: this.rollupView(rollup(devices.map((d) => d.posture), today)),
       health: this.rollupView(rollup(devices.map((d) => d.health), today)),
       children,

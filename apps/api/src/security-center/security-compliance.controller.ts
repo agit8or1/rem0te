@@ -8,7 +8,7 @@ import { RateLimit } from '../common/throttling';
 import type { ActorContext } from '../rbac/access-control.service';
 import { CAP } from '../rbac/capabilities';
 import {
-  SecurityComplianceService, parseCenterQuery, parseFindingsQuery, parseFormat, type SecurityReport,
+  SecurityComplianceService, parseCenterQuery, parseFindingsQuery, parseFormat, parseSummaryQuery, type SecurityReport,
 } from './security-compliance.service';
 
 /**
@@ -23,11 +23,11 @@ import {
 export class SecurityComplianceController {
   constructor(private readonly svc: SecurityComplianceService) {}
 
-  /** One level's roll-up (organisation, customer or site), its 90-day trend and its children. */
+  /** One level's roll-up (organisation, a Platform Admin's tenant (0.141), customer or site), its 90-day trend and its children. */
   @Get('summary')
   @RequireCapability(CAP.SECURITY_VIEW)
   async summary(@Actor() actor: ActorContext, @Query() q: Record<string, unknown>) {
-    return { success: true, data: await this.svc.summary(actor, parseCenterQuery(q)) };
+    return { success: true, data: await this.svc.summary(actor, parseSummaryQuery(q)) };
   }
 
   /** One roll-up row per customer the caller can see. */

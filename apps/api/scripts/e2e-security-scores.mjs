@@ -187,8 +187,11 @@ async function all() {
   const hin = Object.fromEntries(d.health.inputs.map((x) => [x.input, x]));
   check(d.health.score === 100 && d.health.band === 'excellent' && hin.connectivity.present && hin.disk.present && hin.metrics.present && hin.agent.present && hin.restart.present,
     'health: reporting, 40% disk free, 20% CPU, a current agent and no restart → 100', JSON.stringify(d.health));
-  check(!hin.services.present && !hin.shutdowns.present && d.health.coverage === 0.85 && d.health.confidence === 'high',
-    'no watched service and no shutdown check: absent, so coverage 85%, not a lower score', JSON.stringify({ c: d.health.coverage, conf: d.health.confidence }));
+  // 0.141: the live score adds what this reader (a Platform Admin) may see — no open alert (100) — and the stored score never does.
+  check(!hin.services.present && !hin.shutdowns.present && d.storedHealth.coverage === 0.85 && d.storedHealth.score === 100 && d.health.confidence === 'high',
+    'no watched service and no shutdown check: absent, so coverage 85%, not a lower score', JSON.stringify({ c: d.storedHealth.coverage, conf: d.health.confidence }));
+  check(hin.alerts?.present && hin.alerts.score === 100 && d.health.coverage === 0.864 && hin.backups && !hin.backups.applicable && d.health.notIncluded.length === 0,
+    '0.141: the reader\'s open alerts (none) count in the live score; no backup is linked, so backups do not apply', JSON.stringify({ c: d.health.coverage, r: d.health.readerInputs }));
   check(Array.isArray(d.history.rows) && d.history.days === 90, 'history: up to ninety daily rows');
 
   section('A failed critical control caps the posture score at 49');

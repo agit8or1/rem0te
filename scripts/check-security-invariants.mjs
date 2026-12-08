@@ -4693,6 +4693,8 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     'msa/msa-cutover-runs.controller.ts': ['msa.cutover'],
     // 0.124 (§117): granting a security finding exception. Ending one never asks.
     'security-center/security-exceptions.service.ts': ['security.exception'],
+    // 0.141 (§133): a customer's score weights.
+    'security-center/security-score-weights.service.ts': ['security.weights'],
     // 0.125 (§118): switching a vulnerability feed on. Switching one off never asks.
     'security-center/feeds/vuln-feed.service.ts': ['security.feeds'],
     // 0.127 (§120): creating, revising or assigning a security policy. Removing an assignment never asks.
@@ -9953,7 +9955,8 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
       && !/SECURITY_VIEW|security:view/.test(read(`${SRC}/security-controls/presets.ts`)) && !/security:view/.test(read('apps/api/prisma/seed.ts'))
       // 0.127 (§120): the security policies controller reads under security:view too.
       // 0.131 (§123): the PDF report's controller, and a scheduled security report's capability (REPORT_CAPABILITY).
-      && naming.every((f) => /rbac\/capabilities\.ts$|security-center\/security-(compliance|exceptions)\.(service|controller)\.ts$|security-center\/security-vulnerabilities\.controller\.ts$|security-center\/security-policies\.controller\.ts$|security-center\/security-reports\.controller\.ts$|reports\/report-schedules\.service\.ts$/.test(f))
+      // 0.141 (§133): the score weights' controller reads under security:view.
+      && naming.every((f) => /rbac\/capabilities\.ts$|security-center\/security-(compliance|exceptions)\.(service|controller)\.ts$|security-center\/security-score-weights\.controller\.ts$|security-center\/security-vulnerabilities\.controller\.ts$|security-center\/security-policies\.controller\.ts$|security-center\/security-reports\.controller\.ts$|reports\/report-schedules\.service\.ts$/.test(f))
       && /SECURITY_VIEW: 'security:view'/.test(read('apps/web/lib/auth.ts')),
     `named in: ${naming.join(', ')}`);
   check('the device routes keep computers:view in 0.123 (no new restriction on an existing route)',
@@ -10085,7 +10088,8 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
       && !/SECURITY_CONFIGURE|security:configure/.test(read(`${SRC}/security-controls/presets.ts`)) && !/security:configure/.test(read('apps/api/prisma/seed.ts'))
       // 0.127 (§120): security policies are created, revised and assigned under security:configure too.
       // 0.132 (§124): security webhooks are managed under security:configure.
-      && naming.every((f) => /rbac\/capabilities\.ts$|security-center\/security-(exceptions|findings|compliance|policies)\.(service|controller)\.ts$|security-webhooks\/security-webhooks\.(service|controller)\.ts$/.test(f))
+      // 0.141 (§133): a customer's score weights are changed under security:configure.
+      && naming.every((f) => /rbac\/capabilities\.ts$|security-center\/security-(exceptions|findings|compliance|policies|score-weights)\.(service|controller)\.ts$|security-webhooks\/security-webhooks\.(service|controller)\.ts$/.test(f))
       && /SECURITY_CONFIGURE: 'security:configure'/.test(read('apps/web/lib/auth.ts')),
     `named in: ${naming.join(', ')}`);
   const sql = read('apps/api/prisma/migrations/0115_security_exceptions/migration.sql');
@@ -12079,6 +12083,153 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   check('§132: CLAUDE.md has the paragraph, and it says the certificate read has never run on real Windows',
     p > 0 && md.slice(p, p + 6000).includes('**The certificate read has never run on real Windows.**'), 'CLAUDE.md');
   console.log('\n§132 Windows machine certificates (0.140): four LocalMachine stores by fixed path inside the guarded palette, six fields and no subject or key leaving the device, three observation controls where unknown is never pass, and the baseline judged in the Windows lab');
+}
+
+// ── §133 (0.141): score weights, reader-gated health, the KEV factor, tenant roll-ups ─
+//     sec.score-weights, sec.score-health-permissions, sec.vuln-score,
+//     sec.rollup-tenant-level, sec.security-device-routes;
+//     docs/security-scores.md, docs/security-center.md.
+//       - score-weights.ts is pure (node:crypto and ./scores only, no clock):
+//         exactly the nine categories, whole numbers 0–50 summing to 100, the
+//         cap 0–49 (only lowered), refused never repaired; the defaults are
+//         0.122's; postureScore applies a handed-in cap only below 49;
+//       - only SecurityScoreWeightsService writes SecurityScoreWeights; its
+//         set() runs security:configure, whole-customer reach, the parse, the
+//         revision read, assertFresh naming security.weights, logOrFail with
+//         closed values, then the one insert; the controller is one GET under
+//         security:view and one rate-limited PUT under security:configure;
+//       - 0130 holds the list, the bounds, insert-only revisions in their
+//         customer's tenant, and the daily row's digest shape;
+//       - the daily row is computed with no reader and stores the weights'
+//         digest; backups and alerts reach a score only as the reader, through
+//         BackupsService.assetWhere and MonitoringAdminService.alertWhere;
+//       - the KEV factor reads the feed setting first, is no input when the
+//         feed is off, and reads the catalogue only for a fresh feed and an
+//         exposed scan; it is never a named critical control;
+//       - a tenant is a Platform Admin's summary level only (parseSummaryQuery);
+//         anyone else naming one is a 404; exports never read one;
+//       - the device routes keep computers:view, and the docs say why.
+{
+  const code = (s) => s.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const order = (b, ...xs) => xs.every((x) => b.indexOf(x) >= 0) && xs.every((x, i) => i === 0 || b.indexOf(xs[i - 1]) < b.indexOf(x));
+  const imports = (f) => [...f.matchAll(/^import\b[^;]*from '([^']+)';/gm)].map((m) => m[1]);
+  const SRC = 'apps/api/src';
+  const DIR = `${SRC}/security-center`;
+  const sw = read(`${DIR}/score-weights.ts`);
+  check('§133: score-weights.ts is pure (node:crypto and ./scores only, no clock or environment)',
+    JSON.stringify(imports(sw)) === JSON.stringify(['node:crypto', './scores']) && !/Date\.now|new Date\(|process\.|fetch\(/.test(code(sw)),
+    JSON.stringify(imports(sw)));
+  check('§133: the closed list — nine categories from scores.ts, 0–50 each, summing to 100, the cap 0 to CRITICAL_CAP, the defaults 0.122\'s',
+    /export const WEIGHT_MIN = 0;/.test(sw) && /export const WEIGHT_MAX = 50;/.test(sw) && /export const WEIGHT_SUM = 100;/.test(sw) && /export const CAP_MIN = 0;/.test(sw)
+      && /export const WEIGHT_CATEGORIES = Object\.keys\(CATEGORY_WEIGHTS\)/.test(sw)
+      && /categories: \{ \.\.\.CATEGORY_WEIGHTS \},\s*criticalCap: CRITICAL_CAP,/.test(sw)
+      && /cap < CAP_MIN \|\| cap > CRITICAL_CAP/.test(sw) && /if \(sum !== WEIGHT_SUM\)/.test(sw) && /v < WEIGHT_MIN \|\| v > WEIGHT_MAX/.test(sw),
+    'score-weights.ts');
+  const sc = code(read(`${DIR}/scores.ts`));
+  check('§133: postureScore applies a customer\'s cap only below 49, after the unchanged 49 cap',
+    /const lowerCap = Number\.isInteger\(criticalCap\) && criticalCap >= 0 && criticalCap < CRITICAL_CAP \? criticalCap : CRITICAL_CAP;/.test(sc)
+      && order(sc, 'if (criticalFailures.length && score > CRITICAL_CAP) { score = CRITICAL_CAP; capped = true; }', 'if (criticalFailures.length && lowerCap < CRITICAL_CAP && score > lowerCap) { score = lowerCap; capped = true; }'),
+    'scores.ts');
+  check('§133: the reader-gated health inputs are backups and alerts, and one not handed in is no input at all',
+    /export const HEALTH_READER_INPUTS = \['backups', 'alerts'\] as const;/.test(sc) && /HEALTH_READER_INPUTS\.filter\(handedIn\)/.test(sc)
+      && /export const HEALTH_INPUTS = \['connectivity', 'disk', 'metrics', 'agent', 'services', 'restart', 'shutdowns'\] as const;/.test(sc),
+    'scores.ts');
+  const sf = read(`${DIR}/score-factors.ts`);
+  check('§133: score-factors.ts has two type-only imports and no clock; the factor is never a named critical control and is no input with the feed off',
+    JSON.stringify([...sf.matchAll(/^import\b[^;]*;/gm)].map((m) => m[0])) === JSON.stringify(["import type { PostureInput } from './scores';", "import type { DeviceExposure, FeedState } from './vulnerabilities';"])
+      && !/Date\.now|new Date\(|process\./.test(code(sf)) && /severity: 'critical', critical: false,/.test(sf)
+      && /if \(i\.feed === 'off'\) return \{ state: 'not_a_factor', input: null,/.test(sf),
+    'score-factors.ts');
+
+  const writers = walk(SRC).filter((f) => /\.securityScoreWeights\.(create|createMany|update|updateMany|upsert|delete|deleteMany)\(/.test(code(read(f))));
+  check('§133: only SecurityScoreWeightsService writes SecurityScoreWeights', JSON.stringify(writers) === JSON.stringify([`${DIR}/security-score-weights.service.ts`]), writers.join(', '));
+  const wsvc = code(read(`${DIR}/security-score-weights.service.ts`));
+  const set = wsvc.slice(wsvc.indexOf('async set('));
+  check('§133: set() runs security:configure, whole-customer reach, the parse, the revision, assertFresh (security.weights), logOrFail, then the one insert',
+    order(set, 'this.acl.assertCapability(actor, CAP.SECURITY_CONFIGURE);', "code: 'SCOPE_TOO_WIDE'", 'parseWeights(', "code: 'WEIGHTS_CHANGED'", "code: 'WEIGHTS_UNCHANGED'",
+      "assertFresh(freshMethod, { action: 'security.weights'", "action: 'SECURITY_SCORE_WEIGHTS_CHANGED'", 'this.prisma.securityScoreWeights.create(')
+      && (set.match(/this\.prisma\.securityScoreWeights\.create\(/g) ?? []).length === 1 && (wsvc.match(/assertFresh\(/g) ?? []).length === 1,
+    'security-score-weights.service.ts');
+  const meta = (set.match(/meta: \{([\s\S]*?)\n      \},/) ?? [])[1] ?? '';
+  check('§133: the audit meta is ids, the revision, the digests and the numbers — never a name, reason or free text',
+    /weightsId: id, revision, beforeDigest: current\.digest, afterDigest: digest, isDefault: digest === DEFAULT_WEIGHTS_DIGEST,/.test(meta)
+      && /categories: \{ \.\.\.weights\.categories \}, criticalCap: weights\.criticalCap,/.test(meta) && /viaTechnicianAssignment: !!actor\.technician,/.test(meta)
+      && !/name|reason|label|email|hostname/i.test(meta),
+    meta.trim().slice(0, 300));
+  const wctl = read(`${DIR}/security-score-weights.controller.ts`);
+  const verbs = [...code(wctl).matchAll(/@(Get|Post|Put|Patch|Delete)\(/g)].map((m) => m[1]);
+  check('§133: the weights controller is one GET under security:view and one rate-limited PUT under security:configure',
+    JSON.stringify(verbs) === JSON.stringify(['Get', 'Put']) && /@Controller\('security\/score-weights'\)\s*@UseGuards\(JwtAuthGuard, CapabilitiesGuard\)/.test(wctl)
+      && /@Get\(\)\s*@RequireCapability\(CAP\.SECURITY_VIEW\)/.test(wctl) && /@Put\(\)\s*@RequireCapability\(CAP\.SECURITY_CONFIGURE\)\s*@RateLimit\(\d+\)/.test(wctl),
+    verbs.join(', '));
+  check('§133: reading goes through the Center\'s scope()', /const s = await this\.center\.scope\(actor, \{ customerId, siteId: null \}\);/.test(wsvc), 'view()');
+  const cat = read(`${SRC}/security-controls/confirm-catalog.ts`);
+  check('§133: security.weights is a catalog key, default off', /\{ key: 'security\.weights', group: 'Security & access', label: '[^']+', default: 'off',/.test(cat), 'confirm-catalog.ts');
+
+  const sql = read('apps/api/prisma/migrations/0130_security_score_weights/migration.sql');
+  check('§133: 0130 holds the nine categories, 0–50, a total of 100, the cap 0–49, insert-only revisions in their tenant, and the daily digest\'s shape',
+    /ARRAY\['application', 'configuration', 'encryption', 'endpoint_protection', 'hardening', 'identity', 'logging', 'network', 'patching'\]::text\[\]/.test(sql)
+      && /::int > 50 THEN RETURN false/.test(sql) && /RETURN total = 100;/.test(sql) && /CHECK \("criticalCap" BETWEEN 0 AND 49\)/.test(sql)
+      && /CHECK \(security_score_weights_valid\("categories"\)\)/.test(sql) && /a revision is never edited/.test(sql) && /a revision is never deleted/.test(sql)
+      && /c\."tenantId" = NEW\."tenantId"/.test(sql) && /BEFORE INSERT OR UPDATE OR DELETE ON "SecurityScoreWeights"/.test(sql)
+      && /CHECK \("weightsDigest" IS NULL OR "weightsDigest" ~ '\^\[0-9a-f\]\{64\}\$'\)/.test(sql) && /ADD VALUE IF NOT EXISTS 'SECURITY_SCORE_WEIGHTS_CHANGED'/.test(sql)
+      && !/UPDATE "EndpointScoreDaily"/.test(sql),
+    '0130');
+
+  const ssvc = code(read(`${DIR}/security-scores.service.ts`));
+  const snap = ssvc.slice(ssvc.indexOf('async snapshot('), ssvc.indexOf('async snapshot(') + 3000);
+  check('§133: the daily row is computed with no reader, keeps the health score without reader inputs, and stores the weights\' digest',
+    /const s = await this\.compute\(endpointId, now, await this\.weights\.inForce\(ep\.customerId\), null\);/.test(snap)
+      && /healthScore: s\.storedHealth\.score, healthBand: s\.storedHealth\.band,/.test(snap) && /weightsDigest: s\.weights\.digest,/.test(snap)
+      && (ssvc.match(/this\.compute\(/g) ?? []).length === 2 && /this\.compute\(endpointId, now, null, actor\)/.test(ssvc),
+    'security-scores.service.ts');
+  check('§133: backups and alerts reach a score only as the reader, through the backups and monitoring read rules',
+    /this\.backups\.assetWhere\(actor, customerId\)/.test(ssvc) && /this\.alerts\.alertWhere\(actor, customerId\)/.test(ssvc)
+      && (ssvc.match(/this\.readerFacts\(/g) ?? []).length === 1 && /reader \? healthScore\(\{ \.\.\.f\.health, \.\.\.\(await this\.readerFacts\(reader,/.test(ssvc)
+      && /AND: \[assetWhere, \{ endpointId \}\]/.test(ssvc) && /AND: \[alertWhere, \{ endpointId,/.test(ssvc),
+    'security-scores.service.ts');
+  const vf = ssvc.slice(ssvc.indexOf('private async vulnFactorOf('), ssvc.indexOf('private async readerFacts('));
+  check('§133: the KEV factor reads the feed setting first, stops when it is off, and reads the catalogue only for a fresh feed and an exposed scan',
+    order(vf, "this.prisma.vulnFeedSetting.findUnique({ where: { feed: 'kev' }", "if (feed === 'off') return vulnFactor(", "if (feed === 'fresh' && exposure.state === 'exposed') {", 'this.prisma.vulnKev.count(')
+      && (vf.match(/this\.prisma\.vulnKev\./g) ?? []).length === 1 && !/vulnEpss/.test(vf),
+    'vulnFactorOf');
+
+  const csvc = code(read(`${DIR}/security-compliance.service.ts`));
+  const cctl = code(read(`${DIR}/security-compliance.controller.ts`));
+  check('§133: a tenant is a Platform Admin\'s summary level only; anyone else naming one is a 404; no other read parses one',
+    /if \(!actor\.isPlatformAdmin && q\.tenantId\) throw new NotFoundException\('Tenant not found'\);/.test(csvc)
+      && /if \(actor\.isPlatformAdmin && q\.tenantId\) \{/.test(csvc) && /\.\.\.\(tenant \? \[\{ tenantId: tenant\.id \}\] : \[\]\),/.test(csvc)
+      && /export function parseSummaryQuery\(q: Query\): CenterQuery \{\s*return \{ \.\.\.parseCenterQuery\(q\), tenantId: idOf\(q\.tenantId, 'tenantId'\) \};/.test(csvc)
+      && (cctl.match(/parseSummaryQuery\(/g) ?? []).length === 1 && /this\.svc\.summary\(actor, parseSummaryQuery\(q\)\)/.test(cctl)
+      && !/tenantId/.test((csvc.match(/export function parseCenterQuery[\s\S]*?\n\}/) ?? [''])[0])
+      && /const tenants = s\.level === 'organisation' && actor\.isPlatformAdmin && new Set\(devices\.map\(\(d\) => d\.tenantId\)\)\.size > 1/.test(csvc),
+    'security-compliance.service.ts / controller');
+  check('§133: the device routes keep computers:view, and the docs record the owner\'s decision',
+    /@Get\(\)\s*@RequireCapability\(CAP\.COMPUTERS_VIEW\)/.test(read(`${DIR}/security-scores.controller.ts`))
+      && /@Get\(\)\s*@RequireCapability\(CAP\.COMPUTERS_VIEW\)/.test(read(`${DIR}/security-findings.controller.ts`))
+      && /2026-12-08/.test(read('docs/security-center.md')) && /computers:view/.test(read('docs/security-center.md')),
+    'docs/security-center.md');
+
+  const card = read('apps/web/components/security/score-weights-card.tsx');
+  check('§133: the weights card asks with useConfirm and the security.weights policy, draws no hex or banned status colour, and edits only when the server says so',
+    /useAsks\('security\.weights'\)/.test(card) && /useConfirm\(\)/.test(card) && /v\.canConfigure &&/.test(card)
+      && !/window\.confirm|#[0-9a-fA-F]{3,6}\b|amber|yellow|orange|emerald|text-\[1[01]px\]/.test(card),
+    'score-weights-card.tsx');
+  const run = read('scripts/run-e2e.sh');
+  const ui = read('apps/web/scripts/e2e-ui.mjs');
+  check('§133: CI runs unit-security-score-weights.mjs, run-e2e.sh runs e2e-security-score-weights, e2e-ui drives the weights card',
+    /node apps\/api\/scripts\/unit-security-score-weights\.mjs/.test(read('.github/workflows/ci.yml')) && /\ssecurity-score-weights\b[^\n]*; do run\b/.test(run)
+      && /async function scoreWeightsUi\(/.test(ui) && /await scoreWeightsUi\(page, f, vp, label\);/.test(ui),
+    'ci.yml / run-e2e.sh / e2e-ui.mjs');
+  check('§133: the docs describe the weights, the KEV factor and why the stored row has no backups or alerts',
+    /## Score weights/.test(read('docs/security-scores.md')) && /Known exploited vulnerabilities/.test(read('docs/security-scores.md'))
+      && /never stored/i.test(read('docs/security-scores.md')) && /tenant/i.test(read('docs/security-center.md')),
+    'docs');
+  const md = read('CLAUDE.md');
+  const p = md.indexOf('§133 (0.141)');
+  check('§133: CLAUDE.md has the paragraph, and it says no weights have been used on a real fleet',
+    p > 0 && md.slice(p, p + 7000).includes('**No score weights have been used on a real fleet.**'), 'CLAUDE.md');
+  console.log('\n§133 Score weights and roll-ups (0.141): a closed, bounded weights list changed only with security:configure, a fresh confirmation and an audit row; history keeps each day\'s digest; backups and alerts only for a reader who may see them and never stored; the KEV factor only when the feed is on and fresh; tenant roll-ups a Platform Admin\'s');
 }
 
 if (failures.length > 0) {

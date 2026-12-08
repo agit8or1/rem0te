@@ -255,6 +255,9 @@ export const CONFIRM_CATALOG = [
   { key: 'security.webhook', group: 'Security & access', label: 'Security webhooks', default: 'off',
     prompt: 'change a security webhook',
     description: 'Creating a security webhook, or changing its address, signing secret, events or label, or switching it back on (0.132), which decides where this server sends a business\'s security events. Switching one off, deleting one and sending a test never ask.' },
+  { key: 'security.weights', group: 'Security & access', label: 'Security score weights', default: 'off',
+    prompt: 'change a customer\'s security score weights',
+    description: 'Changing how much each category counts in a customer\'s security posture score, lowering the cap a failed critical control applies, or putting the defaults back (0.141). Past daily scores keep the weights they were computed with.' },
 ] as const satisfies readonly ConfirmFunction[];
 
 export type ConfirmKey = (typeof CONFIRM_CATALOG)[number]['key'];

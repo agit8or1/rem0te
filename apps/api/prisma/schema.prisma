@@ -508,6 +508,8 @@ enum ActivityAction {
   SECURITY_EXCEPTION_REMINDED
   // 0.134 (sec.webhooks-replay, §126): a final security webhook delivery was put back in the queue as a new attempt series.
   SECURITY_WEBHOOK_RESENT
+  // 0.141 (sec.score-weights, §133): a customer's security score weights changed (a new revision, or back to the defaults).
+  SECURITY_SCORE_WEIGHTS_CHANGED
 }
 
 // ─── Tenant ───────────────────────────────────────────────────────────────────
@@ -843,6 +845,8 @@ model Customer {
   securityPolicies           SecurityPolicy[]
   securityWebhooks           SecurityWebhook[]
   securityPolicyAssignments  SecurityPolicyAssignment[]
+  /// 0.141 (§133): this customer's security score weights, one row per revision (insert-only).
+  securityScoreWeights       SecurityScoreWeights[]
   scripts              Script[]
   softwareEntries      SoftwareCatalogEntry[]
   softwareDeployments  SoftwareDeployment[]
@@ -6018,9 +6022,33 @@ model EndpointScoreDaily {
   // 0.124 (sec.exceptions): posture controls an exception held for that day
   // (counted apart, never as passing).
   postureExcepted   Int      @default(0)
+  // 0.141 (sec.score-weights, §133): the digest of the weights the posture
+  // score was computed with (score-weights.ts). Null only on rows written
+  // before 0.141, which were scored with Rem0te's default weights. Never
+  // recomputed: a change of weights shows in the history, it does not rewrite it.
+  weightsDigest     String?
 
   @@unique([endpointId, day])
   @@index([customerId, day])
+}
+
+// 0.141 (sec.score-weights, §133): a customer's Security Posture Score
+// weights, one row per revision, never edited (migration 0130). The newest
+// revision is in force; none means Rem0te's defaults. Written only by
+// SecurityScoreWeightsService.
+model SecurityScoreWeights {
+  id          String   @id
+  tenantId    String
+  customerId  String
+  customer    Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  revision    Int
+  categories  Json
+  criticalCap Int
+  digest      String
+  createdById String
+  createdAt   DateTime @default(now())
+
+  @@unique([customerId, revision])
 }
 
 // 0.124 (sec.exceptions, §117): an accepted risk on one security control,

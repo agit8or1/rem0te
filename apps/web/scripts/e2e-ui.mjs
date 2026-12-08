@@ -4790,6 +4790,79 @@ async function securityComplianceUi(page, f, vp, label) {
 }
 
 /**
+ * 0.141 (sec.score-weights, sec.vuln-score, sec.score-health-permissions,
+ * §133): the customer level of Security & Compliance draws its score weights
+ * card; the form shows its total and refuses to save until the weights add up
+ * to 100; saving asks to confirm it is you and writes one revision; putting
+ * the defaults back asks with the app's own dialog first (Cancel writes
+ * nothing). The device's Security tab then says which weights it was scored
+ * with and draws the KEV factor in words.
+ */
+async function scoreWeightsUi(page, f, vp, label) {
+  const cid = f.main.customerId;
+  const newest = () => prisma.securityScoreWeights.findFirst({ where: { customerId: cid }, orderBy: { revision: 'desc' } });
+  const before = await newest();
+  await go(page, `/security/compliance?customerId=${cid}`);
+  const card = page.locator('[data-testid="score-weights-card"]');
+  await card.waitFor({ timeout: 20_000 }).catch(() => {});
+  check(await card.isVisible().catch(() => false) && (await card.locator('[data-testid="score-weights-source"]').innerText().catch(() => '')).length > 0
+    && await card.locator('[data-testid="score-weights-cap"]').innerText().catch(() => '') === String(before?.criticalCap ?? 49),
+  `${label}: the customer level draws its score weights, their source in words and the critical cap`);
+  await card.locator('[data-testid="score-weights-edit"]').click().catch(() => {});
+  const form = card.locator('[data-testid="score-weights-form"]');
+  await form.waitFor({ timeout: 10_000 }).catch(() => {});
+  // Start from what the form shows (the effective weights, whichever level they come from), never a guessed default.
+  const shown = async (k) => Number(await form.locator(`[data-testid="score-weight-${k}"]`).inputValue().catch(() => 'NaN'));
+  const enc0 = await shown('encryption'), pat0 = await shown('patching');
+  await form.locator('[data-testid="score-weight-patching"]').fill('99').catch(() => {});
+  check(await form.locator('[data-testid="score-weights-save"]').isDisabled().catch(() => false) && /Total \d+ of 100/.test(await form.locator('[data-testid="score-weights-sum"]').innerText().catch(() => '')),
+    `${label}: weights out of bounds: Save is disabled, the total is shown`);
+  // Up to five points from patching to encryption: still 100.
+  const enc = enc0, pat = pat0;
+  const move = Math.min(5, pat, 50 - enc);
+  await form.locator('[data-testid="score-weight-encryption"]').fill(String(enc + move)).catch(() => {});
+  await form.locator('[data-testid="score-weight-patching"]').fill(String(pat - move)).catch(() => {});
+  await form.locator('[data-testid="score-weight-cap"]').fill('40').catch(() => {});
+  check(!(await form.locator('[data-testid="score-weights-save"]').isDisabled().catch(() => true)), `${label}: weights adding up to 100 can be saved`, await form.locator('[data-testid="score-weights-sum"]').innerText().catch(() => ''));
+  await cleanCheck(page, `${label} score weights form`);
+  await forgetStepUp(page);
+  await form.locator('[data-testid="score-weights-save"]').click().catch(() => {});
+  await confirmStepUp(page, label, 'changing score weights');
+  await form.waitFor({ state: 'hidden', timeout: 15_000 }).catch(() => {});
+  const saved = await newest();
+  check(saved && saved.revision === (before?.revision ?? 0) + 1 && saved.criticalCap === 40, `${label}: one revision was written, with the cap at 40`, JSON.stringify(saved && { r: saved.revision, c: saved.criticalCap }));
+  await card.locator('[data-testid="score-weights-cap"]').filter({ hasText: '40' }).waitFor({ timeout: 15_000 }).catch(() => {});
+  check(await card.locator('[data-testid="score-weights-cap"]').innerText().catch(() => '') === '40', `${label}: the card shows the new cap`);
+  await cleanCheck(page, `${label} score weights saved`, stepUp403);
+  const reset = card.locator('[data-testid="score-weights-reset"]');
+  await reset.click().catch(() => {});
+  const ask = page.getByRole('alertdialog').or(page.getByRole('dialog')).first();
+  await ask.waitFor({ timeout: 10_000 }).catch(() => {});
+  check(/default weights back/.test(await ask.innerText().catch(() => '')), `${label}: Use the defaults asks first`);
+  await ask.getByRole('button', { name: 'Cancel' }).click().catch(() => {});
+  await sleep(400);
+  check((await newest())?.revision === saved?.revision, `${label}: cancelling writes nothing`);
+  await reset.click().catch(() => {});
+  await ask.waitFor({ timeout: 10_000 }).catch(() => {});
+  await ask.getByRole('button', { name: 'Use the defaults' }).click().catch(() => {});
+  if (await stepUpDialog(page).isVisible().catch(() => false)) await confirmStepUp(page, label, 'putting the defaults back');
+  for (let i = 0; i < 30 && (await newest())?.revision !== (saved?.revision ?? 0) + 1; i++) await sleep(500);
+  const back = await newest();
+  check(back?.revision === (saved?.revision ?? 0) + 1 && back.criticalCap === 49, `${label}: confirming puts the defaults back as a new revision`, JSON.stringify(back && { r: back.revision, c: back.criticalCap }));
+  if (vp === 'phone') await noSideScroll(page, `${label} score weights`);
+  await cleanCheck(page, `${label} score weights`, stepUp403);
+
+  await go(page, `/endpoints/${f.main.id}?tab=security`);
+  const used = page.locator('[data-testid="score-weights-used"]');
+  await used.waitFor({ timeout: 20_000 }).catch(() => {});
+  check(/revision \d+, the defaults/.test(await used.innerText().catch(() => '')), `${label}: the Security tab says which weights the score used`, await used.innerText().catch(() => '(missing)'));
+  const vf = page.locator('[data-testid="score-vuln-factor"]');
+  check(await vf.count() === 1 && (await vf.getAttribute('data-state').catch(() => '')) !== null && /Known exploited vulnerabilities:/.test(await vf.innerText().catch(() => '')),
+    `${label}: the KEV factor is drawn in words`, await vf.innerText().catch(() => '(missing)'));
+  await cleanCheck(page, `${label} security tab weights`);
+}
+
+/**
  * 0.124 (sec.exceptions): on the device's Security tab, Accept risk… is drawn
  * for an exceptable failing control and never for a critical one; the dialog
  * asks for a reason and an expiry, then to confirm it is you; the finding
@@ -5543,6 +5616,7 @@ async function coverage035(page, f, vp, label) {
   await scoreBandHistoryUi(page, f, vp, label);
   await kevHistoryUi(page, f, vp, label);
   await securityExceptionsUi(page, f, vp, label);
+  await scoreWeightsUi(page, f, vp, label);
   await securityPoliciesUi(page, f, vp, label);
   await vulnerabilitiesUi(page, f, vp, label);
   await securityWebhooksUi(page, f, vp, label);

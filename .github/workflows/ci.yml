@@ -466,6 +466,14 @@ jobs:
       - name: Security roll-up tests
         run: node apps/api/scripts/unit-security-rollups.mjs
 
+      # Security score weights, the KEV factor and reader-gated health
+      # (0.141, §133): the closed weights list and its refusals, the defaults
+      # unchanged, the cap only lowered, the digest, the KEV factor's states
+      # (feed off is no factor; unknown lowers coverage, never the score),
+      # backups and alerts only when handed in, and migration 0130.
+      - name: Security score weight tests
+        run: node apps/api/scripts/unit-security-score-weights.mjs
+
       # Security finding exceptions (0.124, §117): every critical control is
       # never exceptable, an exception holds only open, unexpired, in scope
       # and on the evidence it was granted against, precedence, what the

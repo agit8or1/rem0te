@@ -5,6 +5,148 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.141.0] — 2026-12-08 · *Gauge*
+
+Security scores and roll-ups, finished (§133). Until now every customer was
+scored with Rem0te's fixed weights, a device's backups and open alerts and
+its exposure to known exploited vulnerabilities moved nothing, and a Platform
+Admin with several tenants saw them mixed together. Each of those was a
+roadmap gap left open by 0.122–0.125 on purpose, because doing it naively
+would either leak something or put a number on what is not known.
+
+- **Customer score weights.** A customer can set how much each of the nine
+  posture categories counts, and lower the critical cap, from a **Score
+  weights** card on the Center's customer level.
+- **Backups and open alerts in device health**, but only in the score shown
+  to someone allowed to see them.
+- **Known exploited vulnerabilities in the posture score**, only while a
+  Platform Admin has the CISA KEV feed switched on.
+- **Roll-ups per tenant** for a Platform Admin whose devices span several.
+- **The device Security tab stays under *View devices*.** The owner decided
+  this on 2026-12-08; it is now written down.
+
+### Score weights
+
+- **A closed, bounded list.** `security-center/score-weights.ts` is pure. A
+  revision is exactly the nine categories, whole numbers from 0 to 50 adding
+  up to 100, and a critical cap from 0 to 49. Anything else is refused with
+  a code (`BAD_WEIGHTS`, `WEIGHTS_SUM`, `BAD_CAP`), never adjusted. The cap
+  can only be lowered: 49, the top of the Critical band, stays the ceiling
+  for every customer. The defaults are exactly 0.122's, so a customer that
+  never set any scores exactly as before (the unit test compares the two
+  computations to the byte).
+- **Who.** Reading needs `security:view`. Changing needs
+  `security:configure` over every device of the customer (`SCOPE_TOO_WIDE`
+  otherwise, because the weights move every device's score), then a fresh
+  confirmation naming the new §62 key `security.weights` (default off), then
+  `SECURITY_SCORE_WEIGHTS_CHANGED` with `logOrFail`: ids, the revision, the
+  digests before and after and the numbers. Never a name.
+- **Revisions, never edits.** `SecurityScoreWeights` (migration 0130) is
+  insert-only; the newest revision is in force; *Use the defaults* is a
+  revision too. A save names the revision it read, so two people editing at
+  once get `WEIGHTS_CHANGED`, not a silent overwrite.
+- **History is never recomputed.** Each daily row now stores the digest of
+  the weights it was computed with (`EndpointScoreDaily.weightsDigest`). Rows
+  from before 0.141 keep null, which is the defaults. 0114 refuses rewriting
+  a past day, so nothing is back-filled. The device tab says when the
+  weights changed inside its 90 days, and the customer roll-up says how many
+  devices' latest snapshot used other weights. The roll-up is unchanged: it
+  still averages each device's stored score.
+
+### Backups and alerts: decided, documented, never stored
+
+The score is shown to anyone with *View devices*, but backup verdicts need
+*View backups* and alerts need *View alerts*. 0.122 left both out rather
+than leak them. The decision now:
+
+- **The live score is per reader.** `SecurityScoresService` asks
+  `BackupsService.assetWhere` and `MonitoringAdminService.alertWhere` as the
+  person reading, and counts only what those rules return. Without the
+  permission the input is *not included*: no weight, no coverage, and the
+  tab says which permission it needs. Backups count 10 (the worst linked
+  backup: failing 0, stale 25, a failed restore drill at most 60) and open
+  alerts 10 (critical 20, warning 60, information 90).
+- **The stored row never has them.** The daily row is computed with no
+  reader. It feeds the roll-ups, band changes, webhooks, PDFs and the public
+  API, which reach people who may not see backups or alerts. When the tab
+  includes them it also shows the stored figure.
+
+`BackupsModule` now exports `BackupsService` and `MonitoringModule` exports
+`MonitoringAdminService`, for this read only.
+
+### The KEV factor
+
+`security-center/score-factors.ts` turns the KEV feed's state and the
+device's Windows Update exposure into one Patching input, *Known exploited
+vulnerabilities (CISA KEV)*. It weighs as critical severity but is never a
+named critical control, so it never caps a score and cannot be excepted.
+
+- The feed off (the default, owner decision D2): **not a factor**. No input
+  at all, so every score is exactly what it was.
+- On, but not fetched yet or older than three days, or the exposure
+  undecided (no scan in 36 hours, an agent before 0.118): **unknown**. It
+  lowers coverage, never the score.
+- On and fresh: a scan naming a KEV-listed CVE **fails** it; one naming none
+  passes it.
+
+The service reads the feed setting first and reads the catalogue only for a
+fresh feed and an exposed scan. EPSS does not move the score.
+`SCORES_VERSION` is 2.
+
+### Tenants
+
+`GET /security/compliance/summary` gives a Platform Admin whose devices span
+more than one tenant a `tenants` list, one roll-up each. `tenantId` opens a
+tenant level, with its customers as children. Only `parseSummaryQuery`
+reads `tenantId`, so devices, findings, exports and PDFs never see one; at a
+tenant level they are opened per customer (`sec.rollup-tenant-views`,
+planned). Anyone but a Platform Admin naming a tenant gets a 404, and so
+does a customer outside the tenant named.
+
+At a tenant level the Center draws neither **Download PDF** nor 0.138's
+**Schedule this report**: both would be the all-customers report, not the
+tenant's.
+
+### Found by CI
+
+The pull request's own browser suite failed two checks on the Score weights
+card: the test moved five points from patching to encryption starting from
+weights it guessed (15 and 20) rather than the ones the form showed, so on a
+fresh database the total read 108 and Save stayed disabled. It now reads the
+form's own effective weights first. The card itself was right.
+
+### Deploy
+
+- **Migration 0130**: a new table, a new nullable column with a CHECK, and an
+  `ActivityAction` value. Run `prisma migrate deploy`, rsync
+  `apps/api/prisma/`, and **run `prisma generate` at the target**, or the API
+  throws `Unknown field weightsDigest` on the first snapshot.
+- No production dependency, no agent or signer change, no new environment
+  switch.
+
+### Not built
+
+- Devices, findings and reports at the tenant level
+  (`sec.rollup-tenant-views`).
+- **No score weights have been used on a real fleet.** No KEV factor has
+  been computed from a real feed, and no backup has been counted from a real
+  provider.
+
+Tests: `unit-security-score-weights.mjs` (in CI, 62 checks) and
+`e2e-security-score-weights.mjs` (port 4411, 4412–4413 reserved, in
+`run-e2e.sh`; 51 checks, about 11 seconds). Also `e2e-ui.mjs`
+(`scoreWeightsUi`). `e2e-security-scores.mjs` was amended: the live health
+score now includes the reader's alerts, so its 85% coverage check reads
+`storedHealth`. A new check covers the alert input. Each key property was
+broken one at a time, 18 breaks in all. Twelve were against the
+static checks: the step-up, the audit order, a delete route, the stored
+health, the catalogue guard, a tenant in `parseCenterQuery`, the cap, 0130's
+cap, `window.confirm`, the e2e wiring, the catalog default and a second
+writer. Six were behavioural, three each against the unit and e2e suites.
+A test or invariant caught all 18.
+
+Roadmap: `sec.score-weights` (moved: not started → complete, automated tests), `sec.score-health-permissions` (moved: not started → complete, automated tests), `sec.vuln-score` (moved: not started → complete, automated tests), `sec.rollup-tenant-level` (moved: not started → complete, automated tests), `sec.score-rollups` (moved: substantial → complete), `sec.scores` (moved: substantial → complete), `sec.security-device-routes` (moved: not started → complete, owner decision 2026-12-08), `sec.rollup-tenant-views` (new, planned)
+
 ## [0.140.0] — 2026-12-08 · *Keystone*
 
 Windows machine certificate checks, and the security baseline in the Windows

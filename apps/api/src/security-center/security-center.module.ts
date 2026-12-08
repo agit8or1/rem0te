@@ -22,6 +22,9 @@ import { SecurityExceptionRemindersService } from './security-exception-reminder
 import { SecurityReportsController } from './security-reports.controller';
 import { SecurityReportsService } from './security-reports.service';
 import { ReportBrandingModule } from '../reports/branding/report-branding.module';
+import { BackupsModule } from '../backups/backups.module';
+import { SecurityScoreWeightsController } from './security-score-weights.controller';
+import { SecurityScoreWeightsService } from './security-score-weights.service';
 
 /**
  * The Endpoint Security & Compliance Center (0.120 onwards; design:
@@ -50,16 +53,20 @@ import { ReportBrandingModule } from '../reports/branding/report-branding.module
  * security-kev-exposure.service.ts, from the score sweep) and a device's
  * band changes (security-score-bands.*). 0.137: the KEV exposure history is
  * also asked after a stored scan and a KEV refresh, and shown on the
- * device's Security tab (security-kev-history.*).
+ * device's Security tab (security-kev-history.*). 0.141: a customer's score
+ * weights (score-weights.ts, security-score-weights.*), the KEV exposure
+ * factor in the posture score (score-factors.ts), and backups and alerts as
+ * reader-gated health inputs (BackupsModule's and MonitoringModule's read
+ * rules, asked as the reader).
  */
 @Module({
-  imports: [ReportBrandingModule],
+  imports: [ReportBrandingModule, BackupsModule],
   controllers: [
     SecurityFindingsController, SecurityScoresController, SecurityComplianceController, SecurityExceptionsController,
     SecurityVulnerabilitiesController, DeviceVulnerabilitiesController, VulnFeedSettingsController, SecurityPoliciesController,
-    SecurityReportsController, SecurityScoreBandsController, SecurityKevHistoryController,
+    SecurityReportsController, SecurityScoreBandsController, SecurityKevHistoryController, SecurityScoreWeightsController,
   ],
-  providers: [SecurityFindingsService, SecurityScoresService, SecurityComplianceService, SecurityExceptionsService, SecurityVulnerabilitiesService, VulnFeedService, SecurityPoliciesService, SecurityPolicyDriftService, SecurityReportsService, SecurityExceptionRemindersService, SecurityKevExposureService, SecurityScoreBandsService, SecurityKevHistoryService],
+  providers: [SecurityFindingsService, SecurityScoresService, SecurityComplianceService, SecurityExceptionsService, SecurityVulnerabilitiesService, VulnFeedService, SecurityPoliciesService, SecurityPolicyDriftService, SecurityReportsService, SecurityExceptionRemindersService, SecurityKevExposureService, SecurityScoreBandsService, SecurityKevHistoryService, SecurityScoreWeightsService],
   // 0.130 (in.security-api): the public API's security reads go through the Center's own services and scope().
   // 0.137 (sec.kev-exposure-on-scan, §129): EndpointInventoryService asks the KEV exposure history after a stored scan.
   exports: [SecurityFindingsService, SecurityComplianceService, SecurityExceptionsService, SecurityPoliciesService, VulnFeedService, SecurityReportsService, SecurityKevExposureService],
