@@ -1,30 +1,30 @@
 {
   "schema": 2,
-  "version": "0.144.0",
+  "version": "0.145.0",
   "asOf": "2026-12-08",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
     "items": 150,
-    "development": 88,
-    "testing": 59,
+    "development": 90,
+    "testing": 60,
     "readiness": 28
   },
-  "tracked": 166,
-  "futureItems": 16,
+  "tracked": 168,
+  "futureItems": 18,
   "grades": 164,
   "levels": {
     "implementation": {
-      "complete": 141,
+      "complete": 144,
       "substantial": 7,
       "partial": 0,
       "early": 0,
-      "not_started": 16
+      "not_started": 13
     },
     "testing": {
       "validated": 51,
-      "automated": 94,
-      "none": 19
+      "automated": 97,
+      "none": 16
     },
     "readiness": {
       "production": 44,
@@ -87,6 +87,8 @@
     "sec.certificates",
     "sec.finding-history-retention",
     "sec.assessment-posix",
+    "sec.posix-admin-group",
+    "sec.posix-antivirus",
     "sec.exceptions",
     "sec.exception-reminders",
     "sec.webhook-exception-expiring",
@@ -110,6 +112,7 @@
     "sec.policy-drift",
     "sec.policy-drift-alerts",
     "sec.policy-drift-grouping",
+    "sec.posix-authority",
     "sec.policy-schedule",
     "in.security-api",
     "sec.webhooks",
@@ -140,15 +143,12 @@
     "ux.p1-18",
     "sec.assessment-posix",
     "sec.posix-lab",
-    "sec.posix-admin-group",
-    "sec.posix-antivirus",
     "sec.exceptions",
     "sec.rollup-tenant-views",
     "sec.vuln-third-party",
     "sec.vuln-ubr-lab",
     "sec.vuln-nvd-api-key",
     "sec.authority-enrolment-read",
-    "sec.posix-authority",
     "sec.api-reassess",
     "sec.api-remediation-request",
     "cs.security",
@@ -254,6 +254,14 @@
       "reason": "Design §3.12 item 3: each list needs a later phase (S3 vulnerabilities, S3/S4 exceptions and policies, S6 deployments) that does not exist yet."
     },
     {
+      "id": "sec.posix-admin-sudoers",
+      "reason": "An optional enhancement: 0.145 counts only the sudo and wheel member lists and the macOS admin group's direct members; reading sudoers and passwd primary groups needs a parser for sudoers' grammar and the root-only sudoers files."
+    },
+    {
+      "id": "sec.posix-av-vendors",
+      "reason": "An optional enhancement: each vendor (CrowdStrike, SentinelOne, Defender for Endpoint on Linux and macOS) reports through its own tool, and XProtect's version needs an open value list that the closed-list parser does not take."
+    },
+    {
       "id": "sec.enforcement",
       "reason": "Owner decision D3: each family adds closed actions to the §14 catalog and is a signed agent release; not started until agreed."
     },
@@ -349,8 +357,8 @@
       "id": "security",
       "title": "Security",
       "items": 56,
-      "development": 79,
-      "testing": 43,
+      "development": 84,
+      "testing": 46,
       "readiness": 8
     },
     {
@@ -1185,16 +1193,16 @@
       "id": "sec.posix-admin-group",
       "area": "security",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {
       "id": "sec.posix-antivirus",
       "area": "security",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {
@@ -1435,9 +1443,19 @@
       "id": "sec.posix-authority",
       "area": "security",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
+    },
+    {
+      "id": "sec.posix-admin-sudoers",
+      "area": "security",
+      "scope": "future"
+    },
+    {
+      "id": "sec.posix-av-vendors",
+      "area": "security",
+      "scope": "future"
     },
     {
       "id": "sec.policy-schedule",

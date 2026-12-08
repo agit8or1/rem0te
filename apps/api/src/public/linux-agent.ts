@@ -36,7 +36,9 @@ import { assemblePosixAgent, POSIX_AGENT_HEREDOC, POSIX_COMMANDS, POSIX_HEARTBEA
  * the command loop — live in posix-agent.ts and are shared with the macOS
  * agent; this file holds what is Linux about it (paths, /proc, os-release,
  * DMI, apt/dnf/zypper, and from 0.119 the installed-package list from dpkg
- * or rpm, and from 0.126 the security facts: security_list below, §119). The
+ * or rpm, and from 0.126 the security facts: security_list below, §119;
+ * 0.145 added the sudo and wheel member count, ClamAV's signature age and the
+ * configuration management traces, §137). The
  * fragments are String.raw so shell backslashes
  * survive untouched, which is why the script never uses the `${…}`
  * parameter-expansion form: in a template literal that would be an
@@ -265,6 +267,9 @@ inventory_json() {
 # unknown: never "off" for "could not tell".
 sec_bounded() { if command -v timeout >/dev/null 2>&1; then timeout 10 "$@"; else "$@"; fi; }
 sec_present() { [ -e "$1" ] || [ -L "$1" ]; }
+# 0.145: whether any one of the paths given is there (presence only: nothing
+# in them is read).
+sec_any() { for sp in "$@"; do sec_present "$sp" && return 0; done; return 1; }
 # One sshd file's directives that matter, in order: its Include lines and the
 # two keywords with their values, lower-cased. Nothing after a Match: the rest
 # of a file under a Match applies only to some connections.
@@ -392,6 +397,46 @@ security_list() {
       else echo apparmor=off; fi
     fi
   fi
+
+  # 0.145: how many accounts besides root the sudo and wheel groups name, a
+  # count and never a name (the names stay in $TMPD). Accounts whose primary
+  # group is sudo or wheel, and sudoers lines naming other users or groups,
+  # are not counted. Neither group there: not sent.
+  if command -v getent >/dev/null 2>&1; then
+    sec_bounded getent group sudo wheel > "$TMPD/grp" 2>/dev/null
+    if [ -s "$TMPD/grp" ]; then
+      awk -F ':' '
+        { n = split($4, a, ","); for (i = 1; i <= n; i++) if (a[i] != "" && a[i] != "root") m[a[i]] = 1 }
+        END { c = 0; for (k in m) c++; print "adminCount=" (c > 10 ? "more" : c) }' "$TMPD/grp"
+    fi
+  fi
+
+  # 0.145: ClamAV, when it is installed: how old its daily signature database
+  # is, from the file's modification time (freshclam replaces the file). Not
+  # installed is said as such; other antivirus agents are not read. An age
+  # that cannot be read is not sent.
+  cl="$SEC_ROOT/var/lib/clamav"
+  if command -v freshclam >/dev/null 2>&1 || [ -d "$cl" ]; then
+    echo clamav=present
+    db=''
+    for f in "$cl/daily.cld" "$cl/daily.cvd"; do if [ -f "$f" ]; then db=$f; break; fi; done
+    if [ -n "$db" ]; then
+      if find "$db" -mtime -8 2>/dev/null | grep -q .; then echo clamDb=week
+      elif find "$db" -mtime -31 2>/dev/null | grep -q .; then echo clamDb=month
+      elif find "$db" -mtime +30 2>/dev/null | grep -q .; then echo clamDb=older
+      fi
+    fi
+  else echo clamav=absent; fi
+
+  # 0.145: configuration management on this computer, from a closed list of
+  # the files each tool's agent leaves (presence only: none is read). A
+  # Puppet, Chef or Salt agent, a scheduled ansible-pull, or Canonical's
+  # Landscape client. Ansible run from another computer leaves nothing here.
+  if sec_any "$SEC_ROOT/etc/puppetlabs/puppet/puppet.conf" "$SEC_ROOT/etc/puppet/puppet.conf" "$SEC_ROOT/opt/puppetlabs/bin/puppet"; then echo cmPuppet=yes; else echo cmPuppet=no; fi
+  if sec_any "$SEC_ROOT/etc/chef/client.rb" "$SEC_ROOT/opt/chef/bin/chef-client"; then echo cmChef=yes; else echo cmChef=no; fi
+  if sec_any "$SEC_ROOT/etc/salt/minion" "$SEC_ROOT/etc/salt/minion.d"; then echo cmSalt=yes; else echo cmSalt=no; fi
+  if sec_any "$SEC_ROOT/etc/cron.d/ansible-pull" "$SEC_ROOT/etc/systemd/system/ansible-pull.timer" "$SEC_ROOT/etc/systemd/system/timers.target.wants/ansible-pull.timer"; then echo cmAnsible=yes; else echo cmAnsible=no; fi
+  if sec_any "$SEC_ROOT/etc/landscape/client.conf"; then echo cmLandscape=yes; else echo cmLandscape=no; fi
 }
 
 # Installed software (0.119), asked of the package database, never changed.

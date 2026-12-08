@@ -278,7 +278,9 @@ From 0.142 an assignment in `GET /security/policies/:id` carries `startsAt`, `en
 ## Not built yet
 
 - **Enforcement** (`sec.enforcement`): changing a device's settings from a policy.
-- **Authority on macOS and Linux** (`sec.posix-authority`): their controls always read *Authority not known*.
+- **Authority on macOS and Linux** came in 0.145 (`sec.posix-authority`): a macOS managed preference names an
+  MDM; enrollment, any configuration profile and the Linux configuration management traces only make a
+  setting *Authority not known* ([Security findings](security-findings.md#who-manages-a-setting-0128)).
 - **Reading MDM enrolment directly** (`sec.authority-enrolment-read`): the management signals come from the
   Windows Update scan, so a device enrolled in an MDM that sets no update policy is not seen as enrolled.
   Reading the enrolment itself is a collector change.

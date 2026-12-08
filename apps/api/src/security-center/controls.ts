@@ -35,7 +35,7 @@
  * is unchanged and no Windows fingerprint moves.
  */
 import { createHash } from 'node:crypto';
-import { interpret, type HealthState } from '../diagnostics-catalog/interpret';
+import { interpret, THRESHOLDS, type HealthState } from '../diagnostics-catalog/interpret';
 import type { RegState } from '../diagnostics-catalog/catalog';
 
 export const CONTROL_STATUSES = ['pass', 'fail', 'unknown', 'not_applicable'] as const;
@@ -93,8 +93,20 @@ export const EXTERNAL_AUTHORITIES: readonly Authority[] = ['group_policy', 'mdm'
  * Where a control's authority is read, in the security_baseline result:
  * a REG_VALUES entry's Group Policy and MDM values, a DEFENDER_HINTS entry,
  * an AUTHORITY_HINTS entry (0.128), or Defender's tamper protection source.
+ *
+ * 0.145 (sec.posix-authority, §137): the read-only agents' presence facts
+ * (posix-facts.ts), read from the parsed inventory facts:
+ *   profile  a macOS managed preference for this setting, left by a
+ *            configuration profile (an MDM's, or one installed by hand):
+ *            `yes` names mdm, as a Windows PolicyManager value does;
+ *   trace    a trace that something manages the whole computer without
+ *            naming this setting (MDM enrollment, any configuration
+ *            profile, a Puppet, Chef or Salt agent, a scheduled
+ *            ansible-pull, Landscape): `yes` can only make it unknown,
+ *            never name an authority (the 0.142 signal rule).
+ * Either one `no` counts as read and absent; missing is unread.
  */
-export type AuthoritySource = { reg: string } | { defender: string } | { hint: string } | { tamper: true };
+export type AuthoritySource = { reg: string } | { defender: string } | { hint: string } | { tamper: true } | { profile: string } | { trace: string };
 export interface AuthorityDetection {
   sources: readonly AuthoritySource[];
   /** Set when another authority can manage this setting without leaving anything Windows reports: then nothing found is unknown, not none. */
@@ -130,8 +142,10 @@ export interface Control {
   /**
    * 0.128 (sec.policy-authority, §121): how another authority managing this
    * setting is detected. Every settable Windows control declares it (the
-   * unit test checks); a control without one records what its own judge
-   * says (managedBy), or unknown.
+   * unit test checks), and from 0.145 (sec.posix-authority, §137) every
+   * settable macOS and Linux control too, from the agents' presence facts;
+   * a control without one records what its own judge says (managedBy), or
+   * unknown.
    */
   authority?: AuthorityDetection;
   title: string;
@@ -415,59 +429,121 @@ function linuxMacJudge(result: unknown): Judgement {
   return judged('unknown', 'The kernel\'s security modules could not be read.', f);
 }
 
+// 0.145 (sec.posix-admin-group, §137): a count of the accounts besides root
+// in the admin group (macOS) or the sudo and wheel groups (Linux), never a
+// name. More than THRESHOLDS.adminUsersWarn fails, as Windows' local
+// administrators check warns.
+function adminCountJudge(group: string) {
+  return (result: unknown): Judgement => {
+    const f = facts(result, ['adminCount']);
+    const v = f.adminCount as string | null;
+    // Only posix-facts.ts' list (0–10 or "more"); anything else is unread.
+    if (v === null || !/^([0-9]|10|more)$/.test(v)) return judged('unknown', `The ${group} could not be read.`, f);
+    const n = v === 'more' ? Infinity : Number(v);
+    const said = v === 'more' ? 'More than ten accounts' : n === 1 ? 'One account' : `${n === 0 ? 'No' : n} accounts`;
+    if (n > THRESHOLDS.adminUsersWarn) return judged('fail', `${said} besides root ${n === 1 ? 'is' : 'are'} in the ${group} (more than ${THRESHOLDS.adminUsersWarn}).`, f);
+    return judged('pass', `${said} besides root ${n === 1 ? 'is' : 'are'} in the ${group}.`, f);
+  };
+}
+
+// 0.145 (sec.posix-antivirus, §137): XProtect's definitions. Apple ships them
+// every few weeks, not daily, so up to two months is current.
+function macXprotectJudge(result: unknown): Judgement {
+  const f = facts(result, ['xprotectAge']);
+  if (f.xprotectAge === 'month') return judged('pass', 'XProtect\'s definitions were updated within the last 30 days.', f);
+  if (f.xprotectAge === 'twomonths') return judged('pass', 'XProtect\'s definitions were updated 31 to 60 days ago.', f);
+  if (f.xprotectAge === 'older') return judged('fail', 'XProtect\'s definitions are more than 60 days old.', f);
+  return judged('unknown', 'The age of XProtect\'s definitions could not be read.', f);
+}
+// ClamAV is judged only where it is installed: not installed is not
+// applicable (other antivirus agents are not read), never a failure.
+function linuxClamavJudge(result: unknown): Judgement {
+  const f = facts(result, ['clamav', 'clamDb']);
+  if (f.clamav === 'absent') return judged('not_applicable', 'ClamAV is not installed (other antivirus agents are not read).', f);
+  if (f.clamav !== 'present') return judged('unknown', 'Whether ClamAV is installed could not be read.', f);
+  if (f.clamDb === 'week') return judged('pass', 'ClamAV\'s daily signatures were updated within the last 7 days.', f);
+  if (f.clamDb === 'month') return judged('fail', 'ClamAV\'s daily signatures are 8 to 30 days old: freshclam is not updating them.', f);
+  if (f.clamDb === 'older') return judged('fail', 'ClamAV\'s daily signatures are more than 30 days old: freshclam is not updating them.', f);
+  return judged('unknown', 'ClamAV is installed, but the age of its daily signature database could not be read.', f);
+}
+
+// 0.145 (sec.posix-authority, §137): where another authority is detected,
+// from the presence facts only (detectAuthority). A Mac's settings that a
+// profile writes as managed preferences name it; every setting also reads
+// the Mac's enrollment and whether any profile is installed. A Linux
+// computer has no per-setting location: the configuration management traces
+// can only make a setting unknown, and nothing found is none.
+const MAC_TRACES: readonly AuthoritySource[] = [{ trace: 'mdmEnrolled' }, { trace: 'profilesInstalled' }];
+const macAuthority = (profile?: string): AuthorityDetection => ({ sources: [...(profile ? [{ profile }] : []), ...MAC_TRACES] });
+const LINUX_AUTHORITY: AuthorityDetection = { sources: [{ trace: 'cmPuppet' }, { trace: 'cmChef' }, { trace: 'cmSalt' }, { trace: 'cmAnsible' }, { trace: 'cmLandscape' }] };
+
 const I = 'inventory_v1' as const;
 const POSIX_CONTROLS: readonly Control[] = [
   // ── macOS ──
-  { id: 'mac.filevault.enabled', platform: 'macos', category: 'encryption', severity: 'critical', critical: true, desired: 'state', title: 'FileVault disk encryption on',
+  { id: 'mac.filevault.enabled', platform: 'macos', category: 'encryption', severity: 'critical', critical: true, desired: 'state', authority: macAuthority(), title: 'FileVault disk encryption on',
     why: 'A lost or stolen Mac gives away everything on a disk FileVault does not encrypt.', fix: 'Turn on FileVault in System Settings → Privacy & Security, and keep the recovery key where the customer can find it.',
     key: INVENTORY_KEY, path: 'security.fileVault', method: I, freshnessMs: DEFAULT_FRESHNESS_MS,
     judge: factJudge('fileVault', {
       on: { status: 'pass', says: 'FileVault is on.' }, off: { status: 'fail', says: 'FileVault is off.' },
       encrypting: { status: 'fail', says: 'FileVault is still encrypting the disk.' }, decrypting: { status: 'fail', says: 'FileVault is decrypting the disk (being turned off).' },
     }, 'FileVault\'s status could not be read.') },
-  { id: 'mac.gatekeeper.enabled', platform: 'macos', category: 'endpoint_protection', severity: 'high', critical: false, desired: 'state', title: 'Gatekeeper on',
+  { id: 'mac.gatekeeper.enabled', platform: 'macos', category: 'endpoint_protection', severity: 'high', critical: false, desired: 'state', authority: macAuthority('mpGatekeeper'), title: 'Gatekeeper on',
     why: 'Gatekeeper refuses apps that are not signed and notarised, which stops most downloaded malware from opening.', fix: 'Turn Gatekeeper back on (spctl --master-enable as an administrator, or a configuration profile).',
     key: INVENTORY_KEY, path: 'security.gatekeeper', method: I, freshnessMs: DEFAULT_FRESHNESS_MS,
     judge: factJudge('gatekeeper', { enabled: { status: 'pass', says: 'Gatekeeper is on.' }, disabled: { status: 'fail', says: 'Gatekeeper is off: apps from anywhere can open.' } }, 'Gatekeeper\'s status could not be read.') },
-  { id: 'mac.sip.enabled', platform: 'macos', category: 'hardening', severity: 'high', critical: false, desired: 'state', title: 'System Integrity Protection on',
+  { id: 'mac.sip.enabled', platform: 'macos', category: 'hardening', severity: 'high', critical: false, desired: 'state', authority: macAuthority(), title: 'System Integrity Protection on',
     why: 'System Integrity Protection stops even an administrator\'s programs from changing macOS itself.', fix: 'Turn it back on from Recovery (csrutil enable).',
     key: INVENTORY_KEY, path: 'security.sip', method: I, freshnessMs: DEFAULT_FRESHNESS_MS,
     judge: factJudge('sip', {
       enabled: { status: 'pass', says: 'System Integrity Protection is on.' }, disabled: { status: 'fail', says: 'System Integrity Protection is off.' },
       custom: { status: 'fail', says: 'System Integrity Protection has a custom configuration: some of its protections are off.' },
     }, 'System Integrity Protection\'s status could not be read.') },
-  { id: 'mac.firewall.enabled', platform: 'macos', category: 'network', severity: 'high', critical: false, desired: 'state', title: 'macOS application firewall on',
+  { id: 'mac.firewall.enabled', platform: 'macos', category: 'network', severity: 'high', critical: false, desired: 'state', authority: macAuthority('mpFirewall'), title: 'macOS application firewall on',
     why: 'The firewall refuses incoming connections to apps that were not allowed to receive them.', fix: 'Turn the firewall on in System Settings → Network → Firewall, or with a configuration profile.',
     key: INVENTORY_KEY, path: 'security.firewall', method: I, freshnessMs: DEFAULT_FRESHNESS_MS,
     judge: factJudge('firewall', {
       on: { status: 'pass', says: 'The application firewall is on.' }, block_all: { status: 'pass', says: 'The application firewall is on and blocks all incoming connections.' },
       off: { status: 'fail', says: 'The application firewall is off.' },
     }, 'The application firewall\'s state could not be read.') },
-  { id: 'mac.updates.automatic', platform: 'macos', category: 'patching', severity: 'medium', critical: false, desired: 'state', title: 'macOS checks for and installs security updates',
+  { id: 'mac.updates.automatic', platform: 'macos', category: 'patching', severity: 'medium', critical: false, desired: 'state', authority: macAuthority('mpSoftwareUpdate'), title: 'macOS checks for and installs security updates',
     why: 'Security responses and system data files (XProtect among them) fix actively exploited problems between macOS releases.', fix: 'Turn on automatic checking and "Install Security Responses and system files" in System Settings → General → Software Update, or with a configuration profile.',
     key: INVENTORY_KEY, path: 'security.suAutoCheck', method: I, freshnessMs: DEFAULT_FRESHNESS_MS, judge: macUpdatesJudge },
+  // 0.145: observations, not settings (no `desired`), as Windows' administrators and signatures.
+  { id: 'mac.admins.count', platform: 'macos', category: 'identity', severity: 'medium', critical: false, title: 'Few administrators on the Mac',
+    why: 'Every administrator account can install software, turn off protections and read every other account\'s files.', fix: 'Make the accounts that do not need to administer the Mac standard users (System Settings → Users & Groups).',
+    key: INVENTORY_KEY, path: 'security.adminCount', method: I, freshnessMs: DEFAULT_FRESHNESS_MS, judge: adminCountJudge('admin group') },
+  { id: 'mac.xprotect.current', platform: 'macos', category: 'endpoint_protection', severity: 'medium', critical: false, title: 'XProtect definitions current',
+    why: 'XProtect is macOS\'s built-in malware scanner; with old definitions it misses recent malware.', fix: 'Turn on "Install Security Responses and system files" in Software Update, and check the Mac reaches Apple\'s update servers.',
+    key: INVENTORY_KEY, path: 'security.xprotectAge', method: I, freshnessMs: DEFAULT_FRESHNESS_MS, judge: macXprotectJudge },
 
   // ── Linux ──
-  { id: 'linux.disk.root_encrypted', platform: 'linux', category: 'encryption', severity: 'critical', critical: true, desired: 'state', title: 'Root filesystem encrypted (LUKS)',
+  { id: 'linux.disk.root_encrypted', platform: 'linux', category: 'encryption', severity: 'critical', critical: true, desired: 'state', authority: LINUX_AUTHORITY, title: 'Root filesystem encrypted (LUKS)',
     why: 'A lost or stolen computer, or a disk sent for disposal, gives away everything on an unencrypted root filesystem.', fix: 'Reinstall onto an encrypted (LUKS) root, or move the system onto one; encryption cannot be turned on in place by most distributions.',
     key: INVENTORY_KEY, path: 'security.rootCrypt', method: I, freshnessMs: DEFAULT_FRESHNESS_MS,
     judge: factJudge('rootCrypt', { yes: { status: 'pass', says: 'The root filesystem is on a dm-crypt (LUKS) device.' }, no: { status: 'fail', says: 'Nothing under the root filesystem is encrypted.' } },
       'Whether the root filesystem is encrypted could not be read (not a block device, or findmnt and lsblk are missing).') },
-  { id: 'linux.firewall.active', platform: 'linux', category: 'network', severity: 'high', critical: false, desired: 'state', title: 'Linux firewall active',
+  { id: 'linux.firewall.active', platform: 'linux', category: 'network', severity: 'high', critical: false, desired: 'state', authority: LINUX_AUTHORITY, title: 'Linux firewall active',
     why: 'Without a firewall every listening service is reachable from every network the computer joins.', fix: 'Enable ufw (ufw enable) or firewalld, or load an nftables ruleset whose input chain drops by default.',
     key: INVENTORY_KEY, path: 'security.ufw', method: I, freshnessMs: DEFAULT_FRESHNESS_MS, judge: linuxFirewallJudge },
-  { id: 'linux.updates.automatic', platform: 'linux', category: 'patching', severity: 'medium', critical: false, desired: 'state', title: 'Linux installs security updates automatically',
+  { id: 'linux.updates.automatic', platform: 'linux', category: 'patching', severity: 'medium', critical: false, desired: 'state', authority: LINUX_AUTHORITY, title: 'Linux installs security updates automatically',
     why: 'Security fixes that wait for someone to log in and upgrade leave known holes open for days or weeks.', fix: 'Install and enable unattended-upgrades (Debian, Ubuntu) or enable dnf-automatic-install.timer (Fedora, RHEL).',
     key: INVENTORY_KEY, path: 'security.aptUnattended', method: I, freshnessMs: DEFAULT_FRESHNESS_MS, judge: linuxUpdatesJudge },
-  { id: 'linux.ssh.root_login', platform: 'linux', category: 'identity', severity: 'high', critical: false, desired: 'state', title: 'SSH refuses root sign-in with a password',
+  { id: 'linux.ssh.root_login', platform: 'linux', category: 'identity', severity: 'high', critical: false, desired: 'state', authority: LINUX_AUTHORITY, title: 'SSH refuses root sign-in with a password',
     why: 'Root is the one account name every attacker knows; with a password it can be guessed from anywhere sshd is reachable.', fix: 'Set PermitRootLogin no (or prohibit-password) in /etc/ssh/sshd_config, then reload sshd.',
     key: INVENTORY_KEY, path: 'security.sshRootLogin', method: I, freshnessMs: DEFAULT_FRESHNESS_MS, judge: linuxSshRootJudge },
-  { id: 'linux.ssh.password_auth', platform: 'linux', category: 'identity', severity: 'medium', critical: false, desired: 'state', title: 'SSH refuses password sign-in',
+  { id: 'linux.ssh.password_auth', platform: 'linux', category: 'identity', severity: 'medium', critical: false, desired: 'state', authority: LINUX_AUTHORITY, title: 'SSH refuses password sign-in',
     why: 'Passwords sent to sshd can be guessed or reused from another breach; keys cannot.', fix: 'Set PasswordAuthentication no in /etc/ssh/sshd_config once everyone has a key, then reload sshd.',
     key: INVENTORY_KEY, path: 'security.sshPasswordAuth', method: I, freshnessMs: DEFAULT_FRESHNESS_MS, judge: linuxSshPasswordJudge },
-  { id: 'linux.mac.enforcing', platform: 'linux', category: 'hardening', severity: 'medium', critical: false, desired: 'state', title: 'SELinux or AppArmor enforcing',
+  { id: 'linux.mac.enforcing', platform: 'linux', category: 'hardening', severity: 'medium', critical: false, desired: 'state', authority: LINUX_AUTHORITY, title: 'SELinux or AppArmor enforcing',
     why: 'Mandatory access control confines a compromised service to what its policy allows.', fix: 'Set SELinux to enforcing (/etc/selinux/config) or load and enforce the distribution\'s AppArmor profiles.',
     key: INVENTORY_KEY, path: 'security.selinux', method: I, freshnessMs: DEFAULT_FRESHNESS_MS, judge: linuxMacJudge },
+  // 0.145: observations, not settings (no `desired`).
+  { id: 'linux.admins.count', platform: 'linux', category: 'identity', severity: 'medium', critical: false, title: 'Few sudo or wheel members',
+    why: 'Every member of the sudo or wheel group can become root.', fix: 'Remove the accounts that do not need root from the sudo or wheel group (gpasswd -d user group).',
+    key: INVENTORY_KEY, path: 'security.adminCount', method: I, freshnessMs: DEFAULT_FRESHNESS_MS, judge: adminCountJudge('sudo and wheel groups') },
+  { id: 'linux.antivirus.clamav', platform: 'linux', category: 'endpoint_protection', severity: 'medium', critical: false, title: 'ClamAV signatures current',
+    why: 'An antivirus scanner with old signatures misses recent malware.', fix: 'Run the freshclam service (or its timer) so the signature database updates daily, and check the computer reaches the ClamAV mirrors.',
+    key: INVENTORY_KEY, path: 'security.clamDb', method: I, freshnessMs: DEFAULT_FRESHNESS_MS, judge: linuxClamavJudge },
 ];
 
 // ── The catalog ─────────────────────────────────────────────────────────────
@@ -741,6 +817,10 @@ export function detectAuthority(d: AuthorityDetection, result: unknown): Authori
       const a = obj(r.authority), h = obj(obj(a.hints)[s.hint]);
       if (a.read !== true || !('policyState' in h)) unread = true;
       else { look('group_policy', h.policyState); look('mdm', h.mdmState); }
+    } else if ('profile' in s || 'trace' in s) {
+      const v = 'profile' in s ? r[s.profile] : r[s.trace];
+      if (v === 'yes' && 'profile' in s) found.add('mdm');
+      else if (v !== 'no') unread = true;
     } else {
       const a = obj(r.authority);
       const t = a.read === true && typeof a.tamperSource === 'string' ? TAMPER_AUTHORITY.get(a.tamperSource) : undefined;

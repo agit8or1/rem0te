@@ -82,7 +82,10 @@ const S = (r) => c.sanitizeResult('security_baseline', r);
 {
   const settable = K.CONTROLS.filter((x) => x.platform === 'windows' && x.desired);
   check('every settable Windows control declares how another authority is detected', settable.length === 28 && settable.every((x) => x.authority), j(settable.filter((x) => !x.authority).map((x) => x.id)));
-  check('no other control declares one', K.CONTROLS.filter((x) => x.authority).length === settable.length);
+  // 0.145 (sec.posix-authority, §137): every settable macOS and Linux control declares one too, from the agents' presence facts.
+  const posixSettable = K.CONTROLS.filter((x) => x.platform !== 'windows' && x.desired);
+  check('every settable macOS and Linux control declares one (0.145), and no other control does', posixSettable.length === 11 && posixSettable.every((x) => x.authority)
+    && K.CONTROLS.filter((x) => x.authority).length === settable.length + posixSettable.length);
   const regIds = new Set(c.REG_VALUES.filter((s) => s.policy || s.mdm).map((s) => s.id));
   const ok = settable.every((x) => x.authority.sources.every((s) => ('reg' in s ? regIds.has(s.reg) : 'defender' in s ? c.DEFENDER_HINT_IDS.includes(s.defender) : 'hint' in s ? c.AUTHORITY_HINT_IDS.includes(s.hint) : s.tamper === true)));
   check('every source names a registry spec with a policy location, a Defender hint, an authority hint, or the tamper source', ok);

@@ -1644,20 +1644,32 @@
       "area": "security",
       "title": "macOS admin group and Linux sudo group membership as a control",
       "docs": "docs/security-center-design.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Left out of 0.126 (S1b): counting the admin (macOS, dscl) and sudo or wheel (Linux, getent) members without sending account names needs its own read-only rule and a count-only collector, as Windows' local administrators check does."
+      "note": "Left out of 0.126 (S1b): counting the admin (macOS, dscl) and sudo or wheel (Linux, getent) members without sending account names needs its own read-only rule and a count-only collector, as Windows' local administrators check does. Built in 0.145 (Lantern, §137): Linux asks getent group sudo wheel (through sec_bounded), macOS dscl . -read /Groups/admin GroupMembership; both print only adminCount, the members besides root, capped to 'more' above ten, and posix-facts.ts keeps only 0-10 or more, so no name can pass. linux.admins.count and mac.admins.count (observations, medium) fail above Windows' threshold (THRESHOLDS.adminUsersWarn, 3); no group read is unknown. Not counted: a Linux primary-group member, a sudoers line naming another user or group, nested macOS groups (sec.posix-admin-sudoers). Tested by unit-security-posix.mjs (CI: the generated blocks under sh against stubs, the judge, the parser) and e2e-linux-agent.mjs / e2e-macos-agent.mjs (run-e2e.sh: two and five members, a wrapped dscl list, no name kept). Never run on a real Mac or Linux host (sec.posix-lab), so readiness none.",
+      "release": "0.145",
+      "tests": [
+        "apps/api/scripts/unit-security-posix.mjs",
+        "apps/api/scripts/e2e-linux-agent.mjs",
+        "apps/api/scripts/e2e-macos-agent.mjs"
+      ]
     },
     {
       "id": "sec.posix-antivirus",
       "area": "security",
       "title": "XProtect and antivirus status on macOS and Linux",
       "docs": "docs/security-center-design.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Left out of 0.126 (S1b): XProtect's definition version and age (system_profiler SPInstallHistoryDataType or the bundle's Info.plist) and a Linux antivirus (ClamAV freshclam age, vendor agents). The 0.126 updates control only reads whether security responses and system files install automatically."
+      "note": "Left out of 0.126 (S1b): XProtect's definition version and age (system_profiler SPInstallHistoryDataType or the bundle's Info.plist) and a Linux antivirus (ClamAV freshclam age, vendor agents). The 0.126 updates control only reads whether security responses and system files install automatically. Built in 0.145 (Lantern, §137): XProtect's age from find -mtime on the newer of its two Info.plist copies (the system bundle and macOS 15's /var/protected/xprotect), bucketed month / two months / older (mac.xprotect.current passes up to 60 days); ClamAV looked up (command -v freshclam, never run, or /var/lib/clamav seen) and its daily.cld or daily.cvd age bucketed week / month / older (linux.antivirus.clamav passes within a week). ClamAV not installed is sent as clamav=absent and judged not applicable (as sshd absent is), never a failure; an unreadable age is not sent, so unknown. The XProtect version is not sent (it would need an open value list) and vendor Linux agents are not read (sec.posix-av-vendors). Tested by unit-security-posix.mjs (CI: the age matrices under sh) and e2e-linux-agent.mjs / e2e-macos-agent.mjs (run-e2e.sh). Never run on a real Mac or Linux host (sec.posix-lab), so readiness none.",
+      "release": "0.145",
+      "tests": [
+        "apps/api/scripts/unit-security-posix.mjs",
+        "apps/api/scripts/e2e-linux-agent.mjs",
+        "apps/api/scripts/e2e-macos-agent.mjs"
+      ]
     },
     {
       "id": "sec.posix-screen-lock",
@@ -2082,10 +2094,41 @@
       "area": "security",
       "title": "Management authority on macOS and Linux: configuration profiles and configuration management",
       "docs": "docs/security-findings.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Found in 0.128: authority is detected only on Windows. The macOS and Linux controls (sec.assessment-posix) declare no detection, so their findings read Authority not known. A Mac needs the installed configuration profiles (profiles, read-only, without sudo where possible); Linux has no common signal (Puppet, Ansible, Salt and Chef leave different traces). Built in 0.145 (Lantern, §137): presence facts only. macOS: profiles status -type enrollment and profiles list (matched in the shell, never sent) give mdmEnrolled and profilesInstalled; /Library/Managed Preferences holding the firewall's, Gatekeeper's or Software Update's plist gives mpFirewall / mpGatekeeper / mpSoftwareUpdate. Linux: a closed list of Puppet, Chef, Salt, ansible-pull and Landscape files tested by sec_any under SEC_ROOT, never read. detectAuthority gains profile (yes names mdm) and trace (yes only makes it unknown, the 0.142 signal rule); every source read and absent is none, anything unread unknown. Every settable macOS and Linux control declares it (macAuthority, LINUX_AUTHORITY); AUTHORITIES and 0119's CHECK are unchanged, no migration. assessInventory passes the parsed facts as the authority evidence. Tested by unit-security-posix.mjs and unit-security-authority.mjs (CI) and e2e-linux-agent.mjs / e2e-macos-agent.mjs (run-e2e.sh: none with no trace, unknown with a Puppet agent, mdm from a firewall profile, unknown when unread). Never run on a real Mac or Linux host (sec.posix-lab), so readiness none.",
+      "release": "0.145",
+      "tests": [
+        "apps/api/scripts/unit-security-posix.mjs",
+        "apps/api/scripts/e2e-linux-agent.mjs",
+        "apps/api/scripts/e2e-macos-agent.mjs",
+        "apps/api/scripts/unit-security-authority.mjs"
+      ]
+    },
+    {
+      "id": "sec.posix-admin-sudoers",
+      "area": "security",
+      "title": "Count Linux primary-group and sudoers administrators, and nested macOS admin groups",
+      "docs": "docs/security-findings.md",
+      "scope": "future",
+      "scopeReason": "An optional enhancement: 0.145 counts only the sudo and wheel member lists and the macOS admin group's direct members; reading sudoers and passwd primary groups needs a parser for sudoers' grammar and the root-only sudoers files.",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found in 0.128: authority is detected only on Windows. The macOS and Linux controls (sec.assessment-posix) declare no detection, so their findings read Authority not known. A Mac needs the installed configuration profiles (profiles, read-only, without sudo where possible); Linux has no common signal (Puppet, Ansible, Salt and Chef leave different traces)."
+      "note": "Found in 0.145 (sec.posix-admin-group): an account whose primary group is sudo or wheel, a sudoers line naming another user or group, and a group nested in the macOS admin group are not counted, so the count can be low."
+    },
+    {
+      "id": "sec.posix-av-vendors",
+      "area": "security",
+      "title": "Vendor antivirus agents on Linux and macOS, and XProtect's version",
+      "docs": "docs/security-findings.md",
+      "scope": "future",
+      "scopeReason": "An optional enhancement: each vendor (CrowdStrike, SentinelOne, Defender for Endpoint on Linux and macOS) reports through its own tool, and XProtect's version needs an open value list that the closed-list parser does not take.",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.145 (sec.posix-antivirus): only ClamAV's signature age and XProtect's definition age are read; a computer protected by a vendor agent without ClamAV reads ClamAV as not applicable, never as protected or unprotected."
     },
     {
       "id": "sec.policy-schedule",

@@ -105,7 +105,8 @@ export class SecurityFindingsService {
       const facts = parsePosixFacts(platform, raw);
       if (!facts) return { written: 0, events: 0 };
       const run: CompletedRun = { id: commandId, endpointId, key: INVENTORY_KEY, result: facts, completedAt, requestedById: null };
-      return await this.store(run, controlsForPlatform(platform), { tenantId: ep.tenantId, customerId: ep.customerId }, null);
+      // 0.145 (sec.posix-authority, §137): the same facts carry the presence traces each control's authority is read from.
+      return await this.store(run, controlsForPlatform(platform), { tenantId: ep.tenantId, customerId: ep.customerId }, { result: facts, at: completedAt });
     } catch (e) {
       this.logger.warn(`Security assessment of inventory ${commandId} failed: ${String(e)}`);
       return { written: 0, events: 0 };

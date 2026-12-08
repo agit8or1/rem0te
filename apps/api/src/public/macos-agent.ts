@@ -30,6 +30,9 @@ import { assemblePosixAgent, POSIX_AGENT_HEREDOC, POSIX_COMMANDS, POSIX_HEARTBEA
  *     `csrutil status`, the application firewall's `--getglobalstate` and
  *     `defaults read` of the Software Update settings (a configuration
  *     profile's first). Each only reports; a fact it cannot read is not sent.
+ *     0.145 (§137) adds `dscl . -read /Groups/admin GroupMembership` (a count
+ *     of members, never a name), XProtect's age by `find -mtime`, and
+ *     `profiles status -type enrollment` and `profiles list` (presence only).
  *
  * Paths: everything under /Library/Rem0te (root:wheel 0755), never
  * /usr/local, which Homebrew makes writable by an admin user on Intel Macs —
@@ -38,7 +41,8 @@ import { assemblePosixAgent, POSIX_AGENT_HEREDOC, POSIX_COMMANDS, POSIX_HEARTBEA
  *
  * Test overrides (REM0TE_AGENT_CONF, REM0TE_AGENT_SECRET_FILE,
  * REM0TE_RUSTDESK_CONFIG, REM0TE_RUSTDESK_APP, REM0TE_APPS_DIR, REM0TE_TEST_PATH,
- * REM0TE_SOCKETFILTERFW and TMPDIR)
+ * REM0TE_SOCKETFILTERFW, REM0TE_MANAGED_PREFS, REM0TE_XPROTECT,
+ * REM0TE_XPROTECT_NEW and TMPDIR)
  * only change where it reads from and which commands it finds, so
  * apps/api/scripts/e2e-macos-agent.mjs can run the generated script
  * unprivileged, on Linux, against stubs of the macOS commands.
@@ -149,6 +153,15 @@ SP_TIMEOUT=15
 SFW=/usr/libexec/ApplicationFirewall/socketfilterfw
 SU_MANAGED='/Library/Managed Preferences/com.apple.SoftwareUpdate'
 if [ -n "$REM0TE_SOCKETFILTERFW" ]; then SFW=$REM0TE_SOCKETFILTERFW; fi
+# 0.145 (§137): the computer-level managed preferences configuration profiles
+# leave (presence only), and XProtect's definitions: the system copy, and the
+# one macOS 15 and later update in place.
+MP_DIR='/Library/Managed Preferences'
+XP_PLIST=/Library/Apple/System/Library/CoreServices/XProtect.bundle/Contents/Info.plist
+XP_PLIST_NEW=/var/protected/xprotect/XProtect.bundle/Contents/Info.plist
+if [ -n "$REM0TE_MANAGED_PREFS" ]; then MP_DIR=$REM0TE_MANAGED_PREFS; fi
+if [ -n "$REM0TE_XPROTECT" ]; then XP_PLIST=$REM0TE_XPROTECT; fi
+if [ -n "$REM0TE_XPROTECT_NEW" ]; then XP_PLIST_NEW=$REM0TE_XPROTECT_NEW; fi
 if [ -n "$REM0TE_APPS_DIR" ]; then APPS_DIR=$REM0TE_APPS_DIR; fi
 if [ -n "$REM0TE_AGENT_CONF" ]; then CONF=$REM0TE_AGENT_CONF; fi
 if [ -n "$REM0TE_AGENT_SECRET_FILE" ]; then SECRET_FILE=$REM0TE_AGENT_SECRET_FILE; fi
@@ -531,5 +544,48 @@ security_list() {
   su_fact suCritical CriticalUpdateInstall
   su_fact suAutoDownload AutomaticDownload
   su_fact suAutoInstallOs AutomaticallyInstallMacOSUpdates
+
+  # 0.145: the admin group's members besides root, a count and never a name
+  # (dscl may put a long list on the lines after the key). Nested groups are
+  # not followed. No GroupMembership key: not sent.
+  dscl . -read /Groups/admin GroupMembership 2>/dev/null | awk '
+    /^[A-Za-z]/ { inm = ($1 == "GroupMembership:"); if (inm) got = 1; s = 2 }
+    !/^[A-Za-z]/ { s = 1 }
+    inm { for (i = s; i <= NF; i++) if ($i != "root") m[$i] = 1 }
+    END { if (got) { c = 0; for (k in m) c++; print "adminCount=" (c > 10 ? "more" : c) } }'
+
+  # 0.145: how old XProtect's definitions are, from the newer of the two
+  # copies' modification time. An age that cannot be read is not sent.
+  xa=''
+  for f in "$XP_PLIST" "$XP_PLIST_NEW"; do
+    [ -f "$f" ] || continue
+    if find "$f" -mtime -31 2>/dev/null | grep -q .; then xa=month; break
+    elif find "$f" -mtime -61 2>/dev/null | grep -q .; then xa=twomonths
+    elif [ -z "$xa" ] && find "$f" -mtime +60 2>/dev/null | grep -q .; then xa=older
+    fi
+  done
+  case "$xa" in
+    month) echo xprotectAge=month;;
+    twomonths) echo xprotectAge=twomonths;;
+    older) echo xprotectAge=older;;
+  esac
+
+  # 0.145: who else manages this Mac, presence only. Whether it is enrolled
+  # in an MDM, whether any configuration profile is installed (the list is
+  # read here and never sent), and which settings' managed preferences a
+  # profile left. A folder that cannot be searched is not read.
+  case "$(profiles status -type enrollment 2>/dev/null | sed -n 's/^MDM enrollment: \([A-Za-z]*\).*/\1/p' | head -n 1)" in
+    Yes) echo mdmEnrolled=yes;;
+    No) echo mdmEnrolled=no;;
+  esac
+  case "$(profiles list 2>/dev/null)" in
+    *'attribute: profileIdentifier:'*) echo profilesInstalled=yes;;
+    *'There are no configuration profiles installed'*) echo profilesInstalled=no;;
+  esac
+  if [ ! -e "$MP_DIR" ] || { [ -d "$MP_DIR" ] && [ -x "$MP_DIR" ]; }; then
+    if [ -e "$MP_DIR/com.apple.security.firewall.plist" ]; then echo mpFirewall=yes; else echo mpFirewall=no; fi
+    if [ -e "$MP_DIR/com.apple.systempolicy.control.plist" ]; then echo mpGatekeeper=yes; else echo mpGatekeeper=no; fi
+    if [ -e "$MP_DIR/com.apple.SoftwareUpdate.plist" ]; then echo mpSoftwareUpdate=yes; else echo mpSoftwareUpdate=no; fi
+  fi
 }
 `;

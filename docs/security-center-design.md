@@ -274,7 +274,9 @@ Defender's tamper protection source names Intune, ConfigMgr or the Defender port
 settable Windows control declares its detection or why none is possible; anything unread or
 undetectable is *unknown*, never none, and there is no *Rem0te* value. Not built: enrolment as a
 signal (nothing reads it yet), third-party EDR and other RMMs by service name, LAPS policy keys,
-and macOS and Linux (`sec.posix-authority`). WSUS and ConfigMgr updates stay with
+and macOS and Linux (`sec.posix-authority`, built in 0.145 from presence facts: a macOS managed
+preference names an MDM, enrollment, profiles and Linux configuration management only make it
+*unknown*). WSUS and ConfigMgr updates stay with
 `patch.Managers`. The policy setting is `rem0te`, `external_audit` (default, not stored) or
 `external_ignore`; ignored controls are counted apart and never compliant. Drift is a history
 of each device's state per policy, written by the score sweep on a change and shown in the

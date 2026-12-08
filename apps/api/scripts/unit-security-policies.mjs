@@ -62,10 +62,10 @@ const FW = 'win.firewall.profile.public', SMB = 'win.smb1.server_disabled', UAC 
   check('a value outside the closed list', bad({ schema: 1, settings: [{ control: UAC, value: 'enforced' }] }) === 'bad_value' && bad({ schema: 1, settings: [{ control: UAC, value: true }] }) === 'bad_value');
   check('a control twice', bad({ schema: 1, settings: [{ control: UAC, value: 'required' }, { control: UAC, value: 'not_required' }] }) === 'duplicate_control');
   check('every problem has words (0.128 adds bad_authority)', Object.keys(P.REVISION_PROBLEM_TEXT).length === 11 && 'bad_authority' in P.REVISION_PROBLEM_TEXT && Object.values(P.REVISION_PROBLEM_TEXT).every((t) => t.length > 10));
-  // 0.140 (§132): the three certificate controls are observations too (5 → 8).
+  // 0.140 (§132): the three certificate controls are observations too (5 → 8); 0.145 (§137) adds four macOS and Linux observations (8 → 12).
   check('settable controls are those that declare a desired state, and there are some on every platform',
     P.settableControls().every((c) => c.desired === 'state') && ['windows', 'macos', 'linux'].every((pl) => P.settableControls().some((c) => c.platform === pl))
-      && K.CONTROLS.filter((c) => !c.desired).length === 8, j(K.CONTROLS.filter((c) => !c.desired).map((c) => c.id)));
+      && K.CONTROLS.filter((c) => !c.desired).length === 12, j(K.CONTROLS.filter((c) => !c.desired).map((c) => c.id)));
   check('a name: 3–80 characters, one line, no control or bidi characters',
     P.cleanName('  Baseline  ') === 'Baseline' && P.cleanName('ab') === null && P.cleanName('x'.repeat(81)) === null && P.cleanName('a\nb c') === null && P.cleanName('abc‮') === null && P.cleanName(5) === null);
   check('a reason: 3–500 characters, no control characters', P.cleanReason('Quarterly review') === 'Quarterly review' && P.cleanReason('  ') === null && P.cleanReason('x'.repeat(501)) === null && P.cleanReason('ok\u0007ok') === null);
