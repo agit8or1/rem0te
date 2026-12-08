@@ -25,9 +25,13 @@
  *   - **None reported is not "not vulnerable".** A fresh scan from a
  *     current agent whose pending updates name no CVE is `none_reported`,
  *     and says only that.
- *   - **Ranking** is KEV first, then EPSS, then CVSS (when a feed supplied
- *     one), then how many computers are exposed. With no feed data it is
- *     by computers alone.
+ *   - **Ranking** is KEV first, then EPSS, then CVSS (when the NVD feed
+ *     supplied one, 0.143), then how many computers are exposed, unconfirmed
+ *     and matched by build. With no feed data it is by computers alone.
+ *   - **A build match is labelled as one (0.143, sec.vuln-msrc-builds).** A
+ *     Windows build that is missing a fix the Microsoft Security Update
+ *     Guide lists for it (vuln-msrc.ts) is counted apart from Windows
+ *     Update's exposure and never changes a decided scan's state.
  *   - **Feeds are parsed strictly.** A row that fails any check is dropped
  *     and counted, never repaired.
  */
@@ -46,11 +50,14 @@ export const FEED_STALE_MS = 72 * 3_600_000;
 export const FEED_REFRESH_MS = 24 * 3_600_000;
 export const FEED_RETRY_MS = 3_600_000;
 
-export const FEEDS = ['kev', 'epss'] as const;
+/** 0.143 (sec.vuln-cvss, sec.vuln-msrc-builds): NVD for CVSS and the Microsoft Security Update Guide for build matching. */
+export const FEEDS = ['kev', 'epss', 'nvd', 'msrc'] as const;
 export type Feed = (typeof FEEDS)[number];
 export const FEED_LABEL: Readonly<Record<Feed, string>> = {
   kev: 'CISA Known Exploited Vulnerabilities',
   epss: 'FIRST Exploit Prediction Scoring System',
+  nvd: 'NIST National Vulnerability Database (CVSS)',
+  msrc: 'Microsoft Security Update Guide (Windows builds)',
 };
 
 export const DEVICE_STATES = ['exposed', 'none_reported', 'unknown', 'not_applicable'] as const;
@@ -73,7 +80,7 @@ export const UNKNOWN_REASON_LABEL: Readonly<Record<UnknownReason, string>> = {
 
 /** Said on every page and in every export: what exposed means, and what it does not. */
 export const STATEMENT =
-  'A device is exposed to a CVE when an update Windows Update still offers it names that CVE. This is Microsoft\'s statement about its own updates, not a vulnerability scan: CVEs no pending update names, and third-party software, are not seen. A device with no recent scan, or an agent older than 0.118, is Unknown and is never counted as not exposed.';
+  'A device is exposed to a CVE when an update Windows Update still offers it names that CVE. This is Microsoft\'s statement about its own updates, not a vulnerability scan: CVEs no pending update names, and third-party software, are not seen. A device with no recent scan, or an agent older than 0.118, is Unknown and is never counted as not exposed. With the Microsoft Security Update Guide feed on, a Windows build missing a fix the guide lists for it is shown as a build match, counted apart, and never changes what a Windows Update scan decided. An accepted risk is still counted as exposed.';
 
 // ── Small pure helpers ──────────────────────────────────────────────────────
 
@@ -217,7 +224,9 @@ export function summarise(list: readonly DeviceExposure[]): DeviceSummary {
 
 export interface KevFacts { dateAdded: string; dueDate: string | null; ransomware: boolean }
 export interface EpssFacts { score: number; percentile: number; scoreDate: string | null }
-export interface CveFeedFacts { kev: KevFacts | null; epss: EpssFacts | null; cvss: number | null }
+/** 0.143 (sec.vuln-cvss): the NVD's CVSS base score for a CVE: the score, its CVSS version and severity band. */
+export interface CvssFacts { score: number; version: string; severity: string }
+export interface CveFeedFacts { kev: KevFacts | null; epss: EpssFacts | null; cvss: CvssFacts | null }
 
 export interface CveTally {
   cve: string;
@@ -225,40 +234,66 @@ export interface CveTally {
   exposed: number;
   /** Computers whose last scan named it but is Unknown now (stale). Never counted as exposed, never as not. */
   unconfirmed: number;
+  /** 0.143: computers whose Windows build is missing a fix the Security Update Guide lists for it. Counted apart. */
+  buildMatched: number;
   kbs: string[];
 }
 
-/** Tally every CVE the computers' last scans name: exposed (decided) and unconfirmed (unknown) apart. */
-export function tallyCves(list: readonly DeviceExposure[]): CveTally[] {
-  const by = new Map<string, { exposed: number; unconfirmed: number; kbs: Set<string> }>();
+/** 0.143: one computer's build match, as tallyCves needs it (vuln-msrc.ts BuildExposure has this shape). */
+export interface BuildMatchFacts { state: string; cves: readonly { cve: string; kb: string | null }[] }
+
+/**
+ * Tally every CVE the computers' last scans name: exposed (decided) and
+ * unconfirmed (unknown) apart; and (0.143) every CVE a build match names,
+ * as buildMatched, apart from both.
+ */
+export function tallyCves(list: readonly DeviceExposure[], builds: readonly BuildMatchFacts[] = []): CveTally[] {
+  const by = new Map<string, { exposed: number; unconfirmed: number; buildMatched: number; kbs: Set<string> }>();
+  const get = (cve: string) => {
+    let t = by.get(cve);
+    if (!t) { t = { exposed: 0, unconfirmed: 0, buildMatched: 0, kbs: new Set() }; by.set(cve, t); }
+    return t;
+  };
   for (const d of list) {
     if (d.state !== 'exposed' && d.reason !== 'stale_scan') continue;
     for (const c of d.cves) {
-      let t = by.get(c.cve);
-      if (!t) { t = { exposed: 0, unconfirmed: 0, kbs: new Set() }; by.set(c.cve, t); }
+      const t = get(c.cve);
       if (d.state === 'exposed') t.exposed++; else t.unconfirmed++;
       for (const u of c.updates) if (u.kb) t.kbs.add(u.kb);
     }
   }
-  return [...by.entries()].map(([cve, t]) => ({ cve, exposed: t.exposed, unconfirmed: t.unconfirmed, kbs: [...t.kbs].sort() }));
+  for (const b of builds) {
+    if (b.state !== 'matched') continue;
+    const seen = new Set<string>();
+    for (const c of b.cves) {
+      if (!CVE_RE.test(c.cve) || seen.has(c.cve)) continue;
+      seen.add(c.cve);
+      const t = get(c.cve);
+      t.buildMatched++;
+      if (c.kb) t.kbs.add(c.kb);
+    }
+  }
+  return [...by.entries()].map(([cve, t]) => ({ cve, exposed: t.exposed, unconfirmed: t.unconfirmed, buildMatched: t.buildMatched, kbs: [...t.kbs].sort() }));
 }
 
 export type RankedCve = CveTally & CveFeedFacts;
 
 /**
  * The ranking: a KEV entry first, then the higher EPSS score, then the
- * higher CVSS score, then more computers exposed, then more unconfirmed,
- * then the newer id. A missing feed value sorts after any present one, so
- * with every feed off it is by computers alone.
+ * higher CVSS base score (0.143: from the NVD feed), then more computers
+ * exposed, then more unconfirmed, then more matched by build, then the newer
+ * id. A missing feed value sorts after any present one, so with every feed
+ * off it is by computers alone.
  */
 export function compareCves(a: RankedCve, b: RankedCve): number {
   const k = Number(!!b.kev) - Number(!!a.kev);
   if (k) return k;
   const desc = (x: number | null, y: number | null) => (x === null && y === null ? 0 : x === null ? 1 : y === null ? -1 : y - x);
   return desc(a.epss?.score ?? null, b.epss?.score ?? null)
-    || desc(a.cvss, b.cvss)
+    || desc(a.cvss?.score ?? null, b.cvss?.score ?? null)
     || b.exposed - a.exposed
     || b.unconfirmed - a.unconfirmed
+    || b.buildMatched - a.buildMatched
     || b.cve.localeCompare(a.cve, 'en', { numeric: true });
 }
 

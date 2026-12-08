@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.142.0",
+  "version": "0.143.0",
   "asOf": "2026-12-08",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 148,
-    "development": 85,
-    "testing": 57,
+    "items": 150,
+    "development": 86,
+    "testing": 58,
     "readiness": 28
   },
-  "tracked": 164,
+  "tracked": 166,
   "futureItems": 16,
-  "grades": 162,
+  "grades": 164,
   "levels": {
     "implementation": {
-      "complete": 134,
-      "substantial": 8,
+      "complete": 139,
+      "substantial": 7,
       "partial": 0,
       "early": 0,
-      "not_started": 20
+      "not_started": 18
     },
     "testing": {
       "validated": 51,
-      "automated": 88,
-      "none": 23
+      "automated": 92,
+      "none": 21
     },
     "readiness": {
       "production": 44,
       "lab": 7,
-      "none": 111
+      "none": 113
     }
   },
   "builtUntested": [
@@ -101,6 +101,9 @@
     "sec.security-device-routes",
     "sec.rollup-tenant-level",
     "sec.vulnerabilities",
+    "sec.vuln-cvss",
+    "sec.vuln-msrc-builds",
+    "sec.vuln-exceptions",
     "sec.vuln-score",
     "sec.policy-engine",
     "sec.policy-authority",
@@ -115,6 +118,7 @@
     "sec.score-band-history-view",
     "sec.kev-exposure-on-scan",
     "sec.kev-exposure-history-view",
+    "sec.kev-exposure-center-view",
     "sec.webhooks-delivery-retention",
     "sec.webhooks-replay",
     "in.enrollment-token-list",
@@ -138,14 +142,11 @@
     "sec.posix-antivirus",
     "sec.exceptions",
     "sec.rollup-tenant-views",
-    "sec.vulnerabilities",
-    "sec.vuln-cvss",
-    "sec.vuln-msrc-builds",
-    "sec.vuln-exceptions",
     "sec.vuln-third-party",
+    "sec.vuln-ubr-lab",
+    "sec.vuln-nvd-api-key",
     "sec.authority-enrolment-read",
     "sec.posix-authority",
-    "sec.kev-exposure-center-view",
     "sec.kev-exposure-retention",
     "sec.band-drift-history-retention",
     "sec.api-reassess",
@@ -347,10 +348,10 @@
     {
       "id": "security",
       "title": "Security",
-      "items": 54,
-      "development": 70,
-      "testing": 39,
-      "readiness": 9
+      "items": 56,
+      "development": 75,
+      "testing": 41,
+      "readiness": 8
     },
     {
       "id": "integrations",
@@ -1322,7 +1323,7 @@
       "id": "sec.vulnerabilities",
       "area": "security",
       "scope": "current",
-      "development": 75,
+      "development": 100,
       "testing": 50,
       "readiness": 0
     },
@@ -1330,20 +1331,28 @@
       "id": "sec.vuln-cvss",
       "area": "security",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {
       "id": "sec.vuln-msrc-builds",
       "area": "security",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {
       "id": "sec.vuln-exceptions",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.vuln-third-party",
       "area": "security",
       "scope": "current",
       "development": 0,
@@ -1351,7 +1360,15 @@
       "readiness": 0
     },
     {
-      "id": "sec.vuln-third-party",
+      "id": "sec.vuln-ubr-lab",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sec.vuln-nvd-api-key",
       "area": "security",
       "scope": "current",
       "development": 0,
@@ -1490,8 +1507,8 @@
       "id": "sec.kev-exposure-center-view",
       "area": "security",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {

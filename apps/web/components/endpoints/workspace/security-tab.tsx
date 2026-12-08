@@ -322,7 +322,7 @@ export function DeviceSecurityTab({ endpointId, deviceName, groups }: { endpoint
         </CardContent>
       </Card>
       <DeviceSecurityPolicyCard endpointId={endpointId} />
-      <DeviceVulnerabilitiesCard endpointId={endpointId} />
+      <DeviceVulnerabilitiesCard endpointId={endpointId} deviceName={deviceName} groups={groups} />
       <KevExposureHistoryCard endpointId={endpointId} />
       <AcceptRiskDialog finding={accepting} groups={groups} canWiden={!!findings.data?.canWiden} onClose={() => setAccepting(null)}
         onDone={() => {

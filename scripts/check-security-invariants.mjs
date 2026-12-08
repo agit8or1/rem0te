@@ -4695,6 +4695,8 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     'security-center/security-exceptions.service.ts': ['security.exception'],
     // 0.141 (§133): a customer's score weights.
     'security-center/security-score-weights.service.ts': ['security.weights'],
+    // 0.143 (§135): granting a vulnerability exception.
+    'security-center/vuln-exceptions.service.ts': ['vulnerability.exception'],
     // 0.125 (§118): switching a vulnerability feed on. Switching one off never asks.
     'security-center/feeds/vuln-feed.service.ts': ['security.feeds'],
     // 0.127 (§120): creating, revising or assigning a security policy. Removing an assignment never asks.
@@ -9956,7 +9958,8 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
       // 0.127 (§120): the security policies controller reads under security:view too.
       // 0.131 (§123): the PDF report's controller, and a scheduled security report's capability (REPORT_CAPABILITY).
       // 0.141 (§133): the score weights' controller reads under security:view.
-      && naming.every((f) => /rbac\/capabilities\.ts$|security-center\/security-(compliance|exceptions)\.(service|controller)\.ts$|security-center\/security-score-weights\.controller\.ts$|security-center\/security-vulnerabilities\.controller\.ts$|security-center\/security-policies\.controller\.ts$|security-center\/security-reports\.controller\.ts$|reports\/report-schedules\.service\.ts$/.test(f))
+      // 0.143 (§135): vulnerability exceptions are listed under security:view.
+      && naming.every((f) => /rbac\/capabilities\.ts$|security-center\/security-(compliance|exceptions)\.(service|controller)\.ts$|security-center\/security-score-weights\.controller\.ts$|security-center\/security-vulnerabilities\.controller\.ts$|security-center\/security-policies\.controller\.ts$|security-center\/security-reports\.controller\.ts$|reports\/report-schedules\.service\.ts$|security-center\/vuln-exceptions\.(service|controller)\.ts$/.test(f))
       && /SECURITY_VIEW: 'security:view'/.test(read('apps/web/lib/auth.ts')),
     `named in: ${naming.join(', ')}`);
   check('the device routes keep computers:view in 0.123 (no new restriction on an existing route)',
@@ -10089,7 +10092,8 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
       // 0.127 (§120): security policies are created, revised and assigned under security:configure too.
       // 0.132 (§124): security webhooks are managed under security:configure.
       // 0.141 (§133): a customer's score weights are changed under security:configure.
-      && naming.every((f) => /rbac\/capabilities\.ts$|security-center\/security-(exceptions|findings|compliance|policies|score-weights)\.(service|controller)\.ts$|security-webhooks\/security-webhooks\.(service|controller)\.ts$/.test(f))
+      // 0.143 (§135): vulnerability exceptions are granted and ended under security:configure, and the vulnerability reads say who may.
+      && naming.every((f) => /rbac\/capabilities\.ts$|security-center\/security-(exceptions|findings|compliance|policies|score-weights)\.(service|controller)\.ts$|security-webhooks\/security-webhooks\.(service|controller)\.ts$|security-center\/vuln-exceptions\.(service|controller)\.ts$|security-center\/security-vulnerabilities\.service\.ts$/.test(f))
       && /SECURITY_CONFIGURE: 'security:configure'/.test(read('apps/web/lib/auth.ts')),
     `named in: ${naming.join(', ')}`);
   const sql = read('apps/api/prisma/migrations/0115_security_exceptions/migration.sql');
@@ -10176,19 +10180,22 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
       && /if \(d\.state !== 'exposed' && d\.reason !== 'stale_scan'\) continue;/.test(vu),
     `positions: ${order.join(', ')}`);
   const files = walk(SRC);
-  const hostHits = files.filter((f) => f !== `${DIR}/feeds/client.ts` && /cisa\.gov|first\.org|VULN_FEED_TEST_BASE_URL/.test(code(read(f))));
+  // 0.143 (§135): the NVD and the Security Update Guide joined the two 0.125 hosts.
+  const hostHits = files.filter((f) => f !== `${DIR}/feeds/client.ts` && /cisa\.gov|first\.org|services\.nvd\.nist\.gov|api\.msrc\.microsoft\.com|VULN_FEED_TEST_BASE_URL/.test(code(read(f))));
   const urls = [...code(cl).matchAll(/https?:\/\/[^\s'`"$]+/g)].map((m) => m[0]);
   const hosts = [...((cl.match(/export const FEED_HOSTS = \[([^\]]*)\] as const;/) ?? [])[1] ?? '').matchAll(/'([^']+)'/g)].map((m) => m[1]);
   check('vulnerabilities: the feed hosts appear only in feeds/client.ts, as fixed constants, and every URL there is https on them',
-    hostHits.length === 0 && JSON.stringify(hosts) === JSON.stringify(['www.cisa.gov', 'api.first.org'])
-      && urls.length === 2 && urls.every((u) => u.startsWith('https://') && hosts.includes(u.slice(8).split('/')[0]))
-      && /^export const KEV_URL = 'https:\/\/www\.cisa\.gov\/[^'?]+';$/m.test(cl) && /^export const EPSS_URL = 'https:\/\/api\.first\.org\/[^'?]+';$/m.test(cl),
+    hostHits.length === 0 && JSON.stringify(hosts) === JSON.stringify(['www.cisa.gov', 'api.first.org', 'services.nvd.nist.gov', 'api.msrc.microsoft.com'])
+      && urls.length === 5 && urls.every((u) => u.startsWith('https://') && hosts.includes(u.slice(8).split('/')[0]))
+      && /^export const KEV_URL = 'https:\/\/www\.cisa\.gov\/[^'?]+';$/m.test(cl) && /^export const EPSS_URL = 'https:\/\/api\.first\.org\/[^'?]+';$/m.test(cl)
+      && /^export const NVD_URL = 'https:\/\/services\.nvd\.nist\.gov\/[^'?]+';$/m.test(cl)
+      && /^export const MSRC_UPDATES_URL = 'https:\/\/api\.msrc\.microsoft\.com\/[^'?]+';$/m.test(cl) && /^export const MSRC_DOC_URL = 'https:\/\/api\.msrc\.microsoft\.com\/[^'?]+';$/m.test(cl),
     `elsewhere: ${hostHits.join(', ')}; urls: ${urls.join(', ')}`);
   const clImports = [...cl.matchAll(/^import [^;]*? from '([^']+)';/gm)].map((m) => m[1]);
   const secFiles = walk(DIR);
   const raw = secFiles.filter((f) => /\bfetch\(|from '(node:)?(https?|http2|net|tls)'|axios|undici/.test(code(read(f))));
   check('vulnerabilities: the client uses only safe-https — one safeGet with the 30 s bound and the caps — and nothing else in security-center/ goes outbound',
-    JSON.stringify(clImports) === JSON.stringify(['../../common/safe-https', '../vulnerabilities']) && raw.length === 0
+    JSON.stringify(clImports) === JSON.stringify(['../../common/safe-https', '../vulnerabilities', '../vuln-msrc', '../vuln-cvss']) && raw.length === 0
       && (code(cl).match(/\bsafe(Get|Post|Patch|Delete)\(/g) ?? []).length === 1
       && /safeGet\(url, \{[^}]*\}, \{ timeoutMs: FEED_TIMEOUT_MS, maxBytes \}\)/.test(cl) && /export const FEED_TIMEOUT_MS = 30_000;/.test(cl)
       && /export const KEV_MAX_BYTES = 8 \* 1024 \* 1024;/.test(cl) && /export const EPSS_MAX_BYTES = 256 \* 1024;/.test(cl)
@@ -10248,10 +10255,11 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   const ctlB = vctl.slice(vctl.indexOf("@Controller('endpoints/:id/security-vulnerabilities')"), vctl.indexOf("@Controller('security/vulnerability-feeds')"));
   const ctlC = vctl.slice(vctl.indexOf("@Controller('security/vulnerability-feeds')"));
   const routesA = [...ctlA.matchAll(/@(Get|Post|Put|Patch|Delete)\(([^)]*)\)\s*@RequireCapability\(([^)]*)\)/g)];
-  const methods = ['list', 'cve', 'devices', 'export'].map((n) => [n, (code(vsvc).match(new RegExp(`\\n  async ${n}\\(actor: ActorContext[^\\n]*\\{\\n([\\s\\S]*?)\\n  \\}\\n`)) ?? [])[1] ?? '']);
+  // 0.143 (§135, sec.kev-exposure-center-view): kevChanges is the sixth Center read.
+  const methods = ['list', 'cve', 'devices', 'kevChanges', 'export'].map((n) => [n, (code(vsvc).match(new RegExp(`\\n  async ${n}\\(actor: ActorContext[^\\n]*\\{\\n([\\s\\S]*?)\\n  \\}\\n`)) ?? [])[1] ?? '']);
   check('vulnerabilities: every Center route is a GET under security:view whose service read starts in the Center\'s scope(); the device route keeps computers:view and its scope; the settings are a Platform Admin\'s',
-    /@UseGuards\(JwtAuthGuard, CapabilitiesGuard\)/.test(ctlA) && routesA.length === 5 && routesA.every((m) => m[1] === 'Get' && m[3] === 'CAP.SECURITY_VIEW')
-      && (ctlA.match(/@(Get|Post|Put|Patch|Delete)\(/g) ?? []).length === 5
+    /@UseGuards\(JwtAuthGuard, CapabilitiesGuard\)/.test(ctlA) && routesA.length === 6 && routesA.every((m) => m[1] === 'Get' && m[3] === 'CAP.SECURITY_VIEW')
+      && (ctlA.match(/@(Get|Post|Put|Patch|Delete)\(/g) ?? []).length === 6
       && methods.every(([, b]) => /^\s*(const cve = parseCve\(cveRaw\);\s*)?const s = await this\.center\.scope\(actor, /.test(b))
       && (ctlB.match(/@(Get|Post|Put|Patch|Delete)\(/g) ?? []).length === 1 && /@Get\(\)\s*@RequireCapability\(CAP\.COMPUTERS_VIEW\)/.test(ctlB)
       && /async forDevice\(actor: ActorContext, endpointId: string\) \{\s*this\.acl\.assertCapability\(actor, 'computers:view'\);\s*await this\.acl\.assertEndpointInScope\(actor, endpointId, 'computers:view'\);\s*const ep = await this\.prisma\.endpoint\.findFirst\(\{ where: \{ AND: \[this\.acl\.endpointVisibilityWhere\(actor\), \{ id: endpointId \}\] \}/.test(vsvc)
@@ -10271,7 +10279,9 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   const cves = [...sql.matchAll(/"cveId" ~ '([^']+)'/g)].map((m) => m[1]);
   check('vulnerabilities: 0116 CHECKs CVE_RE\'s pattern on both feed tables, EPSS in [0, 1], the feeds as FEEDS, and never deletes a settings row',
     cves.length === 2 && cves.every((c) => c === cveOf(vu)) && /"score" BETWEEN 0 AND 1 AND "percentile" BETWEEN 0 AND 1/.test(sql)
-      && /CHECK \("feed" IN \('kev', 'epss'\)\)/.test(sql) && /export const FEEDS = \['kev', 'epss'\] as const;/.test(vu)
+      // 0.143 (§135): 0132 re-makes the feed CHECK with the NVD and the Security Update Guide, in FEEDS' order.
+      && /CHECK \("feed" IN \('kev', 'epss'\)\)/.test(sql) && /export const FEEDS = \['kev', 'epss', 'nvd', 'msrc'\] as const;/.test(vu)
+      && /CHECK \("feed" IN \('kev', 'epss', 'nvd', 'msrc'\)\)/.test(read('apps/api/prisma/migrations/0132_vulnerability_sentry/migration.sql'))
       && /CREATE TRIGGER vuln_feed_setting_keep BEFORE DELETE ON "VulnFeedSetting"/.test(sql)
       && /ADD VALUE IF NOT EXISTS 'VULN_FEED_CHANGED'/.test(sql),
     'migration 0116');
@@ -12357,6 +12367,171 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     p > 0 && md.slice(p, p + 6000).includes('**No schedule, grouped alert or management signal has been used on a real fleet.**'), 'CLAUDE.md');
   console.log('\n§134 security policy lifecycle (0.142): assignments decided from their dates on every read with one conditional, audited writer for history, opt-in drift grouping that hides no device\'s own alert, and management signals that only turn "none" into "unknown"');
 }
+
+// ── §135 (0.143): CVSS, Windows build matches, vulnerability exceptions, KEV changes
+//     sec.vuln-cvss, sec.vuln-msrc-builds, sec.vuln-exceptions,
+//     sec.kev-exposure-center-view; docs/vulnerabilities.md. §118's rules,
+//     widened to two more feeds and an accepted risk:
+//       - vuln-cvss.ts, vuln-msrc.ts and vuln-exceptions.ts are pure (no
+//         clock, no environment; one or two named imports each);
+//       - the NVD and the Security Update Guide are made off by 0132; the
+//         client asks the NVD one id that passed CVE_RE per request, paced
+//         under its public rate and bounded per pass, and the guide only a
+//         month id that passed MSRC_DOC_RE; both answers are parsed strictly;
+//       - a build match is its own dimension: the decision order makes every
+//         unknown before "no match", the minimum agent is 0.143.0, and it is
+//         tallied apart, never into Windows Update's exposed count;
+//       - the Windows revision is one read-only registry value, sanitised to
+//         0–999999 and CHECKed by 0132;
+//       - an exception is granted in order (capability, scope, validation,
+//         the current evidence, the KEV acknowledgement, assertFresh naming
+//         vulnerability.exception, logOrFail without the reason, the one
+//         insert); ending is a conditional updateMany with its audit row in
+//         one transaction; revoking never asks; only VulnExceptionsService
+//         writes the table and nothing deletes a row; it ends on its own
+//         only from the vulnerability sweep's cadence;
+//       - an accepted risk never changes a count: the summary is Windows
+//         Update's exposure alone;
+//       - the Center's KEV changes are a bounded GET that starts in scope()
+//         and writes nothing;
+//       - 0132 CHECKs the closed lists, the acknowledgement, the expiry and
+//         ending, and its triggers keep a row in its business and allow only
+//         ending;
+//       - CI, run-e2e.sh and e2e-ui run the proofs.
+{
+  const code = (s) => s.replace(/\/\*[\s\S]*?\*\/|(?<!:)\/\/.*$/gm, '');
+  const order = (b, ...xs) => xs.every((x) => b.indexOf(x) >= 0) && xs.every((x, i) => i === 0 || b.indexOf(xs[i - 1]) < b.indexOf(x));
+  const SRC = 'apps/api/src';
+  const DIR = `${SRC}/security-center`;
+  const files = walk(SRC).filter((f) => f.endsWith('.ts'));
+  const imports = (t) => [...t.matchAll(/^import [^;]*? from '([^']+)';/gm)].map((m) => m[1]);
+  const cv = read(`${DIR}/vuln-cvss.ts`), ms = read(`${DIR}/vuln-msrc.ts`), vx = read(`${DIR}/vuln-exceptions.ts`), vu = read(`${DIR}/vulnerabilities.ts`);
+  const impure = (t) => /Date\.now\(|new Date\b|Date\.parse\(|performance\.now|process\.|require\(|import\(/.test(code(t));
+  check('§135: vuln-cvss.ts, vuln-msrc.ts and vuln-exceptions.ts are pure (no clock, no environment, only their named imports)',
+    JSON.stringify(imports(cv)) === JSON.stringify(['./vulnerabilities']) && JSON.stringify(imports(ms)) === JSON.stringify(['./vulnerabilities'])
+      && JSON.stringify(imports(vx).sort()) === JSON.stringify(['./exceptions', 'node:crypto']) && ![cv, ms, vx].some(impure),
+    `cvss: ${imports(cv)}; msrc: ${imports(ms)}; exceptions: ${imports(vx)}`);
+
+  const sql = read('apps/api/prisma/migrations/0132_vulnerability_sentry/migration.sql');
+  check('§135: the NVD and the Security Update Guide are made off by 0132, FEEDS and the CHECK agree, and nothing else creates a feed row',
+    /INSERT INTO "VulnFeedSetting" \("feed", "enabled"\) VALUES \('nvd', false\), \('msrc', false\) ON CONFLICT \("feed"\) DO NOTHING;/.test(sql)
+      && /export const FEEDS = \['kev', 'epss', 'nvd', 'msrc'\] as const;/.test(vu)
+      && !files.some((f) => /\.vulnFeedSetting\.(create|createMany|upsert|delete|deleteMany)\(/.test(code(read(f)))),
+    '0132 / vulnerabilities.ts');
+
+  const cl = read(`${DIR}/feeds/client.ts`);
+  check('§135: the client asks the NVD only one id that passed CVE_RE, and the guide only a month id that passed MSRC_DOC_RE, each refused before any request; the caps are fixed',
+    /export function fetchNvd\(id: string\): Promise<FeedFetch> \{\s*if \(typeof id !== 'string' \|\| !CVE_RE\.test\(id\)\) return Promise\.resolve\(\{ ok: false, code: 'BAD_BATCH' \}\);/.test(cl)
+      && /\?cveId=\$\{encodeURIComponent\(id\)\}`, NVD_MAX_BYTES\)/.test(cl)
+      && /export function fetchMsrcDoc\(id: string\): Promise<FeedFetch> \{\s*if \(typeof id !== 'string' \|\| !MSRC_DOC_RE\.test\(id\)\) return Promise\.resolve\(\{ ok: false, code: 'BAD_BATCH' \}\);/.test(cl)
+      && /export const MSRC_DOC_RE = \/\^\(20\[1-9\]\[0-9\]\)-\(Jan\|Feb\|Mar\|Apr\|May\|Jun\|Jul\|Aug\|Sep\|Oct\|Nov\|Dec\)\$\/;/.test(ms)
+      && /export const NVD_MAX_BYTES = 1024 \* 1024;/.test(cl) && /export const MSRC_UPDATES_MAX_BYTES = 1024 \* 1024;/.test(cl) && /export const MSRC_DOC_MAX_BYTES = 64 \* 1024 \* 1024;/.test(cl)
+      && /export function nvdPaceMs\(\): number \{\s*return testBase\(\) \? 0 : NVD_PACE_MS;\s*\}/.test(cl),
+    'feeds/client.ts');
+  const fsvc = code(read(`${DIR}/feeds/vuln-feed.service.ts`));
+  const nvdFn = (fsvc.match(/\n  private async fetchNvdNow\([\s\S]*?\n  \}\n/) ?? [''])[0];
+  check('§135: the NVD pass is paced under the public rate (at least 6 s apart, at most 100 requests), asks only nvdDue\'s ids, and stops at the first failure keeping what was stored',
+    /export const NVD_PACE_MS = (\d[\d_]*);/.test(cv) && Number(cv.match(/export const NVD_PACE_MS = (\d[\d_]*);/)[1].replace(/_/g, '')) >= 6000
+      && /export const NVD_MAX_REQUESTS = 100;/.test(cv) && /\.slice\(0, NVD_MAX_REQUESTS\)/.test(cv)
+      && order(nvdFn, 'const due = nvdDue(ids, have, at.getTime());', 'if (i > 0) await new Promise((r) => setTimeout(r, nvdPaceMs()));', 'const r = await fetchNvd(id);', "if (!r.ok) { failed = r.code; break; }", 'const p = parseNvd(r.json, id);', "if (!p.ok) { failed = p.code; break; }")
+      && (fsvc.match(/\bfetchNvd\(/g) ?? []).length === 1 && (fsvc.match(/\bfetchMsrcDoc\(/g) ?? []).length === 1 && (fsvc.match(/\bfetchMsrcUpdates\(\)/g) ?? []).length === 1,
+    'vuln-feed.service.ts fetchNvdNow');
+  check('§135: answers are parsed strictly: an NVD answer about another id is refused whole, CVSS 2 is never read, a vector or band that disagrees is dropped; a guide document keeps only Windows products\' fixed builds',
+    /if \(!cve \|\| cve\.id !== asked\) return \{ ok: false, code: 'BAD_FEED' \};/.test(cv) && !/cvssMetricV2\b/.test(code(cv))
+      && /severity !== severityFor\(score\)/.test(cv) && /!vector\.startsWith\(`CVSS:\$\{version\}\/`\)/.test(cv)
+      && /WINDOWS_PRODUCT_RE\.test\(o\.Value\)/.test(ms) && /x\.Type !== 2/.test(ms) && /FIXED_BUILD_RE\.exec\(x\.FixedBuild\)/.test(ms),
+    'vuln-cvss.ts parseNvd / vuln-msrc.ts parseMsrcDoc');
+
+  const be = (code(ms).match(/export function buildExposure\([\s\S]*?\n\}\n/) ?? [''])[0];
+  const steps = ["out('not_applicable', null)", "out('unknown', 'feed_off')", "out('unknown', 'feed_not_fresh')", "out('unknown', 'agent_version_unknown')", "out('unknown', 'agent_too_old')", "out('unknown', 'no_build')", "out('unknown', 'stale_inventory')", "out('unknown', 'build_not_in_guide')", "out('no_match', null)"];
+  check('§135: a build match decides every Unknown before "no match" (the feed, the agent from 0.143.0, the build and revision, a stale inventory, a build the guide does not list)',
+    order(be, ...steps) && (be.match(/'no_match'/g) ?? []).length === 1 && /if \(feed !== 'fresh'\) return out\('unknown', 'feed_not_fresh'\);/.test(be)
+      && /export const MIN_REVISION_AGENT = '0\.143\.0';/.test(ms) && /export const BUILD_STALE_MS = 36 \* 3_600_000;/.test(ms),
+    'vuln-msrc.ts buildExposure');
+  const tally = (code(vu).match(/export function tallyCves\([\s\S]*?\n\}\n/) ?? [''])[0];
+  const assess = code(read(`${DIR}/vuln-assess.service.ts`));
+  check('§135: a build match never changes Windows Update\'s exposure: the scan is judged by deviceExposure alone, and a build-matched CVE is tallied only as buildMatched',
+    /const x = deviceExposure\(\{\s*platform: d\.platform, agentVersion: d\.agentVersion,\s*scannedAt: d\.inventory\?\.updatesCheckedAt\?\.getTime\(\) \?\? null,\s*pendingUpdates: d\.inventory\?\.pendingUpdates \?\? null,\s*\}, now\);/.test(assess)
+      && /for \(const b of builds\) \{\s*if \(b\.state !== 'matched'\) continue;[\s\S]*?\.buildMatched\+\+;/.test(tally) && (tally.match(/\.exposed\+\+/g) ?? []).length === 1,
+    'vuln-assess.service.ts / vulnerabilities.ts tallyCves');
+
+  const ws = read(`${SRC}/public/windows-script.ts`);
+  const invs = read(`${SRC}/endpoint-inventory/endpoint-inventory.service.ts`);
+  check('§135: the Windows revision is one read-only registry value (UBR), sanitised to 0–999999 by the inventory and CHECKed by 0132',
+    (ws.match(/-Name UBR\b/g) ?? []).length === 1 && /\\\$ubr = \[int\]\(Get-ItemProperty -Path 'HKLM:\\\\SOFTWARE\\\\Microsoft\\\\Windows NT\\\\CurrentVersion' -Name UBR -ErrorAction Stop\)\.UBR \} catch \{\}/.test(ws)
+      && /osRevision = \\\$ubr/.test(ws) && /osRevision: int\(r\.osRevision, 0, 999_999\),/.test(invs)
+      && /CHECK \("osRevision" IS NULL OR "osRevision" BETWEEN 0 AND 999999\)/.test(sql),
+    'windows-script.ts / endpoint-inventory.service.ts / 0132');
+
+  const xs = code(read(`${DIR}/vuln-exceptions.service.ts`));
+  const create = (xs.match(/\n  async create\([\s\S]*?\n  \}\n/) ?? [''])[0];
+  check('§135: granting runs in order: security:configure, the computer through endpointVisibilityWhere AND a grant carrying it, the reason and expiry, the current evidence, the KEV acknowledgement, assertFresh naming vulnerability.exception, logOrFail, then the one insert',
+    order(create, 'this.acl.assertCapability(actor, CAP.SECURITY_CONFIGURE);',
+      'this.acl.endpointVisibilityWhere(actor), this.acl.endpointRestrictionWhere(actor, CAP.SECURITY_CONFIGURE)',
+      'const reason = cleanReason(body.reason);', 'const expires = expiryFor(', 'const ev = evidenceOf(a, cve, source, []);', "code: 'NOT_EXPOSED_NOW'",
+      'if (kevAckRequired(kev) && !acknowledged)', "assertFresh(freshMethod, { action: 'vulnerability.exception'", "await this.audit.logOrFail({\n      action: 'VULN_EXCEPTION_GRANTED'", 'await this.prisma.vulnException.create(')
+      && (xs.match(/assertFresh\(/g) ?? []).length === 1 && /export function kevAckRequired\(kev: KevStatus\): boolean \{\s*return kev !== 'not_listed';\s*\}/.test(vx),
+    'VulnExceptionsService.create');
+  const meta = (create.match(/meta: \{([\s\S]*?)\},\n/) ?? ['', ''])[1];
+  const writers = files.filter((f) => /\.vulnException\.(create|createMany|update|updateMany|upsert|delete|deleteMany)\(|"VulnException"/.test(code(read(f))));
+  const revoke = (xs.match(/\n  async revoke\([\s\S]*?\n  \}\n/) ?? [''])[0];
+  check('§135: the audit carries ids, the CVE, scope, expiry, KEV status and hasReason, never the reason; only VulnExceptionsService writes the table, ends one by a conditional updateMany audited in the same transaction, never deletes; revoking never asks',
+    /hasReason: true/.test(meta) && !/\breason\b/.test(meta.replace(/hasReason: true/, '')) && !/\b(name|hostname)\b/.test(meta)
+      && writers.length === 1 && writers[0] === `${DIR}/vuln-exceptions.service.ts`
+      && (xs.match(/\.vulnException\.create\(/g) ?? []).length === 1 && (xs.match(/\.vulnException\.updateMany\(/g) ?? []).length === 1
+      && !/\.vulnException\.(update|upsert|delete|deleteMany|createMany)\(/.test(xs)
+      && /return this\.prisma\.\$transaction\(async \(tx\) => \{\s*const u = await tx\.vulnException\.updateMany\(\{ where: \{ id: e\.id, endedAt: null \}/.test(xs)
+      && /if \(!u\.count\) return false;\s*await tx\.activityLog\.create\(\{\s*data: this\.audit\.entry\(\{\s*action: 'VULN_EXCEPTION_ENDED'/.test(xs)
+      && /^\s*this\.acl\.assertCapability\(actor, CAP\.SECURITY_CONFIGURE\);/.test(revoke.split('{').slice(1).join('{')) && !/assertFresh|freshMethod/.test(revoke),
+    `writers: ${writers.join(', ')}`);
+  check('§135: an exception ends on its own only from the vulnerability sweep\'s cadence (VULN_FEED_SWEEP=off stops it): expired, kev_listed for an unacknowledged grant, evidence_changed only on decided evidence of one computer',
+    /onModuleInit\(\) \{\s*if \(!vulnFeedSweepEnabled\(process\.env\)\) return;/.test(xs)
+      && /if \(e\.scopeKind !== 'endpoint' \|\| current === null\) return null;/.test(vx) && /if \(kev === 'listed' && !e\.kevAcknowledged\) return 'kev_listed';/.test(vx)
+      && !/setInterval|setTimeout/.test(xs.replace(/this\.timer = setInterval\(\(\) => \{ void this\.pass\(\); \}, every\);/, '').replace('ReturnType<typeof setInterval>', '')),
+    'vuln-exceptions.service.ts / vuln-exceptions.ts');
+  const vctl = read(`${DIR}/vuln-exceptions.controller.ts`);
+  const routes = [...vctl.matchAll(/@(Get|Post|Put|Patch|Delete)\(([^)]*)\)\s*(?:@HttpCode\([^)]*\)\s*)?@RequireCapability\(([^)]*)\)/g)].map((m) => `${m[1]}(${m[2]}) ${m[3]}`);
+  check('§135: three routes: the list under security:view, grant and revoke under security:configure; no edit or delete route; the catalog key defaults to off',
+    /@UseGuards\(JwtAuthGuard, CapabilitiesGuard\)/.test(vctl) && JSON.stringify(routes) === JSON.stringify(['Get() CAP.SECURITY_VIEW', 'Post() CAP.SECURITY_CONFIGURE', "Post(':id/revoke') CAP.SECURITY_CONFIGURE"])
+      && (code(vctl).match(/@(Get|Post|Put|Patch|Delete)\(/g) ?? []).length === 3
+      && /\{ key: 'vulnerability\.exception', group: 'Security & access', label: 'Vulnerability exceptions', default: 'off',/.test(read(`${SRC}/security-controls/confirm-catalog.ts`)),
+    routes.join(', '));
+  const vsvc = code(read(`${DIR}/security-vulnerabilities.service.ts`));
+  check('§135: an accepted risk never changes a count: every summary is Windows Update\'s exposure alone, and accepted risks are counted beside it',
+    (vsvc.match(/summary: summarise\(loaded\.map\(\(l\) => l\.x\)\),/g) ?? []).length === 2 && !/summarise\([^)]*held/.test(vsvc) && /excepted: held\.size,/.test(vsvc),
+    'security-vulnerabilities.service.ts');
+  const kc = (vsvc.match(/\n  async kevChanges\([\s\S]*?\n  \}\n/) ?? [''])[0];
+  check('§135: the Center\'s KEV changes start in scope(), read only the visible computers\' rows over 7, 30 or 90 days, at most 100 with `more`, and write nothing',
+    /\}\) \{\s*const s = await this\.center\.scope\(actor, q\);/.test(kc) && /where: \{ at: \{ gte: since \}, endpoint: s\.where \}/.test(kc)
+      && /take: KEV_CHANGES_MAX \+ 1,/.test(kc) && /export const KEV_CHANGES_MAX = 100;/.test(vsvc) && /export const KEV_CHANGE_DAYS = \[7, 30, 90\] as const;/.test(vsvc)
+      && !/\.(create|createMany|update|updateMany|upsert|delete|deleteMany)\(|logOrFail|\$executeRaw/.test(kc),
+    'SecurityVulnerabilitiesService.kevChanges');
+  check('§135: 0132 CHECKs the closed lists, the acknowledgement, the reason, the 365-day expiry and all-or-nothing ending, one open exception per target, and its triggers keep a row in its business and allow only ending',
+    /"VulnException_kev_check" CHECK \("kevAtGrant" IN \('listed', 'not_listed', 'unknown'\) AND \("kevAtGrant" = 'not_listed' OR "kevAcknowledged"\)\)/.test(sql)
+      && /"VulnException_source_check" CHECK \("source" IN \('windows_update', 'build_match'\)\)/.test(sql)
+      && /"expiresAt" > "createdAt" AND "expiresAt" <= "createdAt" \+ INTERVAL '365 days'/.test(sql) && /char_length\(btrim\("reason"\)\) BETWEEN 3 AND 500/.test(sql)
+      && /"endReason" IN \('revoked', 'expired', 'evidence_changed', 'kev_listed'\)/.test(sql) && /CREATE UNIQUE INDEX "VulnException_open_key"[^;]*WHERE "endedAt" IS NULL;/.test(sql)
+      && /CREATE TRIGGER vuln_exception_same_business BEFORE INSERT ON "VulnException"/.test(sql) && /CREATE TRIGGER vuln_exception_end_only BEFORE UPDATE ON "VulnException"/.test(sql)
+      && /ADD VALUE IF NOT EXISTS 'VULN_EXCEPTION_GRANTED'/.test(sql) && /ADD VALUE IF NOT EXISTS 'VULN_EXCEPTION_ENDED'/.test(sql),
+    '0132_vulnerability_sentry/migration.sql');
+  const web = ['apps/web/components/security/vuln-accept-dialog.tsx', 'apps/web/components/security/vuln-views.tsx'].map(read).join('\n');
+  check('§135: the console asks with useConfirm and useAsks(vulnerability.exception), never window.confirm, no hex or banned colour, and never says an accepted risk is not exposed',
+    /useAsks\('vulnerability\.exception'\)/.test(web) && /useConfirm\(\)/.test(web) && !/window\.confirm|#[0-9a-fA-F]{3,6}\b|\b(amber|yellow|orange|emerald)-/.test(web)
+      && /still counted as exposed/.test(web) && /still exposed/.test(read('apps/web/lib/vulnerabilities.ts')),
+    'vuln-accept-dialog.tsx / vuln-views.tsx');
+  const run = read('scripts/run-e2e.sh');
+  const ui = read('apps/web/scripts/e2e-ui.mjs');
+  check('§135: CI runs unit-vuln-sentry.mjs, run-e2e.sh runs e2e-vuln-sentry, e2e-ui opens the dialog, the KEV changes and the accepted risks',
+    /run: node apps\/api\/scripts\/unit-vuln-sentry\.mjs/.test(read('.github/workflows/ci.yml')) && /\svuln-sentry\b[^\n]*; do run\b/.test(run)
+      && /\[data-testid="vuln-accept-dialog"\]/.test(ui) && /\[data-testid="kev-changes-held"\]/.test(ui) && /\[data-testid="vuln-exceptions"\]/.test(ui),
+    'ci.yml / run-e2e.sh / e2e-ui.mjs');
+  const md = read('CLAUDE.md');
+  const p = md.indexOf('§135 (0.143)');
+  check('§135: CLAUDE.md has the paragraph, and it says no NVD or Security Update Guide request has been made',
+    p > 0 && md.slice(p, p + 7000).includes('**No real NVD or Security Update Guide request has been made from this server.**'), 'CLAUDE.md');
+  console.log('\n§135 Vulnerability management (0.143): two more feeds off by default, one id per NVD request under its rate, strict parsing, build matches counted apart with every Unknown before "no match", and exceptions granted in order and never removing an exposure');
+}
+
 
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);

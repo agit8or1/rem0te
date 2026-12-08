@@ -425,7 +425,7 @@ export class SecurityReadService {
     const [loaded, views] = await Promise.all([this.loadExposure(s.where, now), this.feeds.views(now)]);
     const tallies = tallyCves(loaded.map((l) => l.x));
     const facts = await this.feeds.factsFor(tallies.map((t) => t.cve), views);
-    let rows = rankCves(tallies.map((t) => ({ ...t, kev: facts.kev.get(t.cve) ?? null, epss: facts.epss.get(t.cve) ?? null, cvss: null })));
+    let rows = rankCves(tallies.map((t) => ({ ...t, kev: facts.kev.get(t.cve) ?? null, epss: facts.epss.get(t.cve) ?? null, cvss: facts.cvss.get(t.cve) ?? null })));
     if (q.kev) rows = rows.filter((r) => r.kev);
     rows.sort((a, b) => byKey(a.cve, b.cve));
     const { items, more } = pageAfter(rows, (r) => r.cve, after, q.limit);
@@ -434,7 +434,8 @@ export class SecurityReadService {
         cve: r.cve, exposed: r.exposed, unconfirmed: r.unconfirmed, kbs: [...r.kbs],
         kev: r.kev ? { dateAdded: r.kev.dateAdded, dueDate: r.kev.dueDate, ransomware: r.kev.ransomware } : null,
         epss: r.epss ? { score: r.epss.score, percentile: r.epss.percentile, scoreDate: r.epss.scoreDate } : null,
-        cvss: null,
+        // 0.143 (sec.vuln-cvss): the NVD's base score, only when the NVD feed is on.
+        cvss: r.cvss ? { score: r.cvss.score, version: r.cvss.version, severity: r.cvss.severity } : null,
       })), last(items)?.cve ?? null, more, q.limit, now),
       version: VULNERABILITIES_VERSION,
       summary: summarise(loaded.map((l) => l.x)),

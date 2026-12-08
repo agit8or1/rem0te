@@ -8,9 +8,11 @@ import { assertFresh } from '../../security-controls/review';
 import { activePause } from '../../containment/pause';
 import {
   FEEDS, FEED_LABEL, FEED_STATE_LABEL, CVE_RE, epssBatches, feedDue, feedState, parseEpss, parseKev, vulnFeedSweepEnabled,
-  type EpssFacts, type Feed, type FeedState, type KevFacts,
+  type CvssFacts, type EpssFacts, type Feed, type FeedState, type KevFacts,
 } from '../vulnerabilities';
-import { FEED_HOST_OF, fetchEpss, fetchKev } from './client';
+import { NVD_CANDIDATES_MAX, nvdDue, parseNvd } from '../vuln-cvss';
+import { parseMsrcDoc, parseMsrcUpdates, type Family, type MsrcRow } from '../vuln-msrc';
+import { FEED_HOST_OF, fetchEpss, fetchKev, fetchMsrcDoc, fetchMsrcUpdates, fetchNvd, nvdPaceMs } from './client';
 import { SecurityKevExposureService } from '../security-kev-exposure.service';
 
 /** Distinct CVEs read from the computers' stored scans for one EPSS pass, at most. */
@@ -24,6 +26,8 @@ const ymd = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : null);
 export const FEED_SENDS: Readonly<Record<Feed, string>> = {
   kev: 'Nothing about this server or its devices: one fixed download of the whole catalogue, once a day.',
   epss: 'The CVE ids Windows Update named on this server\'s computers (no computer, customer or count), at most 35 to a request, once a day.',
+  nvd: 'The CVE ids Windows Update or a build match named on this server\'s computers (no computer, customer or count), one id to a request, paced under the NVD\'s public rate, at most 100 a pass.',
+  msrc: 'Nothing about this server or its devices: the list of monthly Security Update Guide documents, then the newest six documents, once a day.',
 };
 
 export interface FeedView {
@@ -35,7 +39,9 @@ export interface FeedView {
 
 /**
  * The vulnerability feeds (0.125, sec.vulnerabilities, §118;
- * docs/vulnerabilities.md): CISA KEV and FIRST EPSS.
+ * docs/vulnerabilities.md): CISA KEV and FIRST EPSS; from 0.143 (§135) also
+ * the NVD's CVSS scores and the Microsoft Security Update Guide's Windows
+ * builds, under exactly the same rules.
  *
  * Owner decision D2: **off until a Platform Admin switches a feed on.** The
  * two settings rows are made off by migration 0116 and only setEnabled
@@ -138,18 +144,39 @@ export class VulnFeedService implements OnModuleInit, OnModuleDestroy {
 
   // ── What the pages read ───────────────────────────────────────────────────
 
-  /** KEV and EPSS facts for these CVEs, only from a feed that is on (an off feed's rows are never read). */
-  async factsFor(cves: readonly string[], views: readonly FeedView[]): Promise<{ kev: Map<string, KevFacts>; epss: Map<string, EpssFacts> }> {
+  /** KEV, EPSS and (0.143) CVSS facts for these CVEs, only from a feed that is on (an off feed's rows are never read). */
+  async factsFor(cves: readonly string[], views: readonly FeedView[]): Promise<{ kev: Map<string, KevFacts>; epss: Map<string, EpssFacts>; cvss: Map<string, CvssFacts> }> {
     const on = (f: Feed) => views.some((v) => v.feed === f && v.enabled);
     const ids = cves.filter((c) => CVE_RE.test(c));
-    const [kev, epss] = await Promise.all([
+    const [kev, epss, cvss] = await Promise.all([
       on('kev') && ids.length ? this.prisma.vulnKev.findMany({ where: { cveId: { in: ids } } }) : Promise.resolve([]),
       on('epss') && ids.length ? this.prisma.vulnEpss.findMany({ where: { cveId: { in: ids } } }) : Promise.resolve([]),
+      on('nvd') && ids.length ? this.prisma.vulnCvss.findMany({ where: { cveId: { in: ids }, score: { not: null } } }) : Promise.resolve([] as Prisma.VulnCvssGetPayload<object>[]),
     ]);
     return {
       kev: new Map(kev.map((k) => [k.cveId, { dateAdded: ymd(k.dateAdded)!, dueDate: ymd(k.dueDate), ransomware: k.ransomware }])),
       epss: new Map(epss.map((e) => [e.cveId, { score: e.score, percentile: e.percentile, scoreDate: ymd(e.scoreDate) }])),
+      cvss: new Map(cvss.filter((c) => c.score !== null && c.version && c.severity).map((c) => [c.cveId, { score: c.score!, version: c.version!, severity: c.severity! }])),
     };
+  }
+
+  /**
+   * 0.143 (sec.vuln-msrc-builds): the stored Security Update Guide rows for
+   * these Windows build numbers, only when the msrc feed is on (an off
+   * feed's rows are never read). Whether they are current is the caller's
+   * (vuln-msrc.ts buildExposure takes the feed's state).
+   */
+  async msrcRowsFor(builds: readonly string[], views: readonly FeedView[]): Promise<Map<string, MsrcRow[]>> {
+    const out = new Map<string, MsrcRow[]>();
+    const ids = [...new Set(builds.filter((b) => /^[1-9][0-9]{3,4}$/.test(b)))];
+    if (!ids.length || !views.some((v) => v.feed === 'msrc' && v.enabled)) return out;
+    const rows = await this.prisma.vulnMsrcFix.findMany({ where: { build: { in: ids } }, select: { cveId: true, build: true, family: true, fixedRevision: true, kb: true } });
+    for (const r of rows) {
+      const row: MsrcRow = { cveId: r.cveId, build: r.build, family: r.family as Family, fixedRevision: r.fixedRevision, kb: r.kb };
+      const l = out.get(r.build);
+      if (l) l.push(row); else out.set(r.build, [row]);
+    }
+    return out;
   }
 
   /** The KEV ids, for a "KEV only" filter (only when the feed is on). */
@@ -175,9 +202,14 @@ export class VulnFeedService implements OnModuleInit, OnModuleDestroy {
       await this.prisma.vulnFeedSetting.updateMany({ where: { feed: { in: due.map((r) => r.feed) }, enabled: true }, data: { lastResult: 'PAUSED' } });
       return;
     }
+    // 0.143: the guide before the NVD, so the CVEs a newly stored month names for the fleet's builds are scored in the same pass.
+    const order: Record<string, number> = { kev: 0, epss: 1, msrc: 2, nvd: 3 };
+    due.sort((a, b) => (order[a.feed] ?? 9) - (order[b.feed] ?? 9));
     for (const r of due) {
       if (r.feed === 'kev') await this.fetchKevNow(new Date(now));
       else if (r.feed === 'epss') await this.fetchEpssNow(new Date(now));
+      else if (r.feed === 'msrc') await this.fetchMsrcNow(new Date(now));
+      else if (r.feed === 'nvd') await this.fetchNvdNow(new Date(now));
     }
   }
 
@@ -247,5 +279,87 @@ export class VulnFeedService implements OnModuleInit, OnModuleDestroy {
     }
     if (failed) return this.record('epss', at, failed, null);
     await this.record('epss', at, 'OK', { rows: await this.prisma.vulnEpss.count(), dropped, version });
+  }
+
+  // ── 0.143 (sec.vuln-cvss): the NVD, one CVE id to a request, paced ─────────
+
+  /** The CVEs to score: those the stored scans name, then (msrc on) those the stored guide rows name for builds the computers report. */
+  private async nvdCandidates(): Promise<string[]> {
+    const scans = await this.candidates();
+    const msrcOn = (await this.prisma.vulnFeedSetting.findUnique({ where: { feed: 'msrc' }, select: { enabled: true } }))?.enabled === true;
+    const builds = msrcOn ? await this.prisma.$queryRaw<{ cve: string }[]>(Prisma.sql`
+      SELECT DISTINCT f."cveId" AS cve
+      FROM "VulnMsrcFix" f
+      JOIN "EndpointInventory" i ON i."osBuild" = f."build"
+      JOIN "Endpoint" e ON e."id" = i."endpointId" AND e."status" = 'ACTIVE'
+      LIMIT ${NVD_CANDIDATES_MAX}`) : [];
+    return [...new Set([...scans, ...builds.map((b) => b.cve)])].filter((c) => CVE_RE.test(c)).slice(0, NVD_CANDIDATES_MAX);
+  }
+
+  /**
+   * Ask the NVD about the CVEs that are due (vuln-cvss.ts nvdDue: never
+   * asked first, at most NVD_MAX_REQUESTS), one at a time, NVD_PACE_MS
+   * apart. A refusal (403 or 429 when the rate is exceeded) stops the pass
+   * and keeps what was stored. With more still due the result is PARTIAL,
+   * and the sweep asks again after an hour rather than a day.
+   */
+  private async fetchNvdNow(at: Date) {
+    const ids = await this.nvdCandidates();
+    const have = new Map((await this.prisma.vulnCvss.findMany({ where: { cveId: { in: ids } }, select: { cveId: true, fetchedAt: true, score: true } }))
+      .map((c) => [c.cveId, { fetchedAt: c.fetchedAt.getTime(), scored: c.score !== null }]));
+    const due = nvdDue(ids, have, at.getTime());
+    let dropped = 0, failed: string | null = null;
+    for (let i = 0; i < due.length; i++) {
+      if (i > 0) await new Promise((r) => setTimeout(r, nvdPaceMs()));
+      const id = due[i];
+      const r = await fetchNvd(id);
+      if (!r.ok) { failed = r.code; break; }
+      const p = parseNvd(r.json, id);
+      if (!p.ok) { failed = p.code; break; }
+      dropped += p.dropped;
+      const data = p.row
+        ? { found: true, score: p.row.score, version: p.row.version, severity: p.row.severity, vector: p.row.vector, source: p.row.source, fetchedAt: at }
+        : { found: p.found, score: null, version: null, severity: null, vector: null, source: null, fetchedAt: at };
+      await this.prisma.vulnCvss.upsert({ where: { cveId: id }, create: { cveId: id, ...data }, update: data });
+      have.set(id, { fetchedAt: at.getTime(), scored: true });
+    }
+    if (failed) return this.record('nvd', at, failed, null);
+    const left = nvdDue(ids, have, at.getTime()).length;
+    await this.record('nvd', at, left ? 'PARTIAL' : 'OK', { rows: await this.prisma.vulnCvss.count({ where: { score: { not: null } } }), dropped, version: null });
+  }
+
+  // ── 0.143 (sec.vuln-msrc-builds): the Security Update Guide, by month ─────
+
+  /**
+   * The list of months, then each of the newest MSRC_MONTHS that is not
+   * stored or was revised since, each replaced whole; months that fell out
+   * of the newest six are deleted. The first failure stops the pass and
+   * keeps what was stored.
+   */
+  private async fetchMsrcNow(at: Date) {
+    const u = await fetchMsrcUpdates();
+    if (!u.ok) return this.record('msrc', at, u.code, null);
+    const list = parseMsrcUpdates(u.json);
+    if (!list.ok) return this.record('msrc', at, list.code, null);
+    const stored = new Map((await this.prisma.vulnMsrcDoc.findMany({ select: { docId: true, releasedAt: true } })).map((d) => [d.docId, d.releasedAt.getTime()]));
+    let dropped = list.dropped;
+    for (const ref of list.docs) {
+      const have = stored.get(ref.id);
+      if (have !== undefined && have >= ref.releasedAt) continue;
+      const r = await fetchMsrcDoc(ref.id);
+      if (!r.ok) return this.record('msrc', at, r.code, null);
+      const p = parseMsrcDoc(r.json);
+      if (!p.ok) return this.record('msrc', at, p.code, null);
+      dropped += p.dropped;
+      await this.prisma.$transaction(async (tx) => {
+        await tx.vulnMsrcDoc.deleteMany({ where: { docId: ref.id } });
+        await tx.vulnMsrcDoc.create({ data: { docId: ref.id, releasedAt: new Date(ref.releasedAt), fetchedAt: at, rows: p.rows.length } });
+        for (let i = 0; i < p.rows.length; i += 5_000) {
+          await tx.vulnMsrcFix.createMany({ data: p.rows.slice(i, i + 5_000).map((x) => ({ docId: ref.id, ...x })) });
+        }
+      }, { timeout: 120_000 });
+    }
+    await this.prisma.vulnMsrcDoc.deleteMany({ where: { docId: { notIn: list.docs.map((d) => d.id) } } });
+    await this.record('msrc', at, 'OK', { rows: await this.prisma.vulnMsrcFix.count(), dropped, version: list.docs[0]?.id ?? null });
   }
 }

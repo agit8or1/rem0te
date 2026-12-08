@@ -512,6 +512,9 @@ enum ActivityAction {
   SECURITY_WEBHOOK_RESENT
   // 0.141 (sec.score-weights, §133): a customer's security score weights changed (a new revision, or back to the defaults).
   SECURITY_SCORE_WEIGHTS_CHANGED
+  // 0.143 (sec.vuln-exceptions, §135): an accepted risk on one CVE granted, or ended (revoked, expired, evidence changed, KEV listed).
+  VULN_EXCEPTION_GRANTED
+  VULN_EXCEPTION_ENDED
 }
 
 // ─── Tenant ───────────────────────────────────────────────────────────────────
@@ -841,6 +844,7 @@ model Customer {
   // 0.117 (§111): blackout windows set for this customer.
   patchBlackouts        PatchBlackout[]
   securityExceptions    SecurityException[]
+  vulnExceptions        VulnException[]
   /// 0.133 (§125): expiry reminders claimed for this customer's exceptions.
   securityExceptionReminders SecurityExceptionReminder[]
   // 0.127 (§120): this customer's security policies, and assignments in it (of its own or a global policy).
@@ -1564,6 +1568,8 @@ model EndpointInventory {
   // Operating system
   osCaption     String?
   osBuild       String?
+  /// 0.143 (sec.vuln-msrc-builds, §135): the Windows revision (UBR, the number after the build), Windows agents from 0.143.
+  osRevision    Int?
   osArch        String?
   osInstalledAt DateTime?
   domain        String?
@@ -6241,6 +6247,79 @@ model VulnEpss {
   fetchedAt  DateTime
 
   @@index([fetchedAt])
+}
+
+/// 0.143 (sec.vuln-cvss, §135; migration 0132): the NVD's CVSS base score for
+/// the CVEs this server's computers reported. A row with no score is a CVE
+/// the NVD has not scored (or does not list) yet, asked again after a day.
+/// Written only by VulnFeedService.
+model VulnCvss {
+  cveId     String   @id
+  found     Boolean
+  score     Float?
+  version   String?
+  severity  String?
+  vector    String?
+  source    String?
+  fetchedAt DateTime
+
+  @@index([fetchedAt])
+}
+
+/// 0.143 (sec.vuln-msrc-builds, §135; migration 0132): one monthly Microsoft
+/// Security Update Guide document kept (the newest six), and its rows.
+/// Replaced whole per document by VulnFeedService, the only writer.
+model VulnMsrcDoc {
+  docId      String        @id
+  releasedAt DateTime
+  fetchedAt  DateTime
+  rows       Int
+  fixes      VulnMsrcFix[]
+}
+
+/// A Windows build (number and client or server) missing a fix for a CVE below `fixedRevision`, from one document.
+model VulnMsrcFix {
+  docId         String
+  doc           VulnMsrcDoc @relation(fields: [docId], references: [docId], onDelete: Cascade)
+  cveId         String
+  build         String
+  family        String
+  fixedRevision Int
+  kb            String?
+
+  @@id([docId, cveId, build, family])
+  @@index([build, family])
+}
+
+// Vulnerability exceptions (0.143, sec.vuln-exceptions, §135; migration 0132;
+// docs/vulnerabilities.md): an accepted risk on one CVE for a computer, a
+// device group or a customer, with a reason, a required expiry (at most 365
+// days), the fingerprint of the exposure it was granted against, and the
+// CVE's KEV status then. Written only by VulnExceptionsService; never edited,
+// only ended once (0132's trigger).
+model VulnException {
+  id              String    @id
+  tenantId        String
+  customerId      String
+  customer        Customer  @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  cveId           String
+  source          String
+  scopeKind       String
+  endpointId      String?
+  groupId         String?
+  fingerprint     String
+  kevAtGrant      String
+  kevAcknowledged Boolean
+  reason          String
+  expiresAt       DateTime
+  createdById     String
+  createdAt       DateTime  @default(now())
+  endedAt         DateTime?
+  endedById       String?
+  endReason       String?
+
+  @@index([customerId, cveId])
+  @@index([endedAt, expiresAt])
 }
 
 // ─── Security event webhooks (0.132, sec.webhooks, §124; migration 0121) ─────

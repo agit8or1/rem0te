@@ -270,6 +270,8 @@ export class EndpointInventoryService {
 
       osCaption: str(r.osCaption, 128),
       osBuild: str(r.osBuild, 64),
+      // 0.143 (sec.vuln-msrc-builds): the Windows revision (UBR), from Windows agents 0.143+.
+      osRevision: int(r.osRevision, 0, 999_999),
       osArch: str(r.osArch, 32),
       osInstalledAt: date(r.osInstalledAt),
       domain: str(r.domain, 128),

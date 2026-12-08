@@ -15,6 +15,9 @@ import { SecurityExceptionsService } from './security-exceptions.service';
 import { DeviceVulnerabilitiesController, SecurityVulnerabilitiesController, VulnFeedSettingsController } from './security-vulnerabilities.controller';
 import { SecurityVulnerabilitiesService } from './security-vulnerabilities.service';
 import { VulnFeedService } from './feeds/vuln-feed.service';
+import { VulnAssessService } from './vuln-assess.service';
+import { VulnExceptionsController } from './vuln-exceptions.controller';
+import { VulnExceptionsService } from './vuln-exceptions.service';
 import { SecurityPoliciesController } from './security-policies.controller';
 import { SecurityPoliciesService } from './security-policies.service';
 import { SecurityPolicyDriftService } from './security-policy-drift.service';
@@ -59,15 +62,19 @@ import { SecurityScoreWeightsService } from './security-score-weights.service';
  * factor in the posture score (score-factors.ts), and backups and alerts as
  * reader-gated health inputs (BackupsModule's and MonitoringModule's read
  * rules, asked as the reader).
+ * 0.143 (§135): CVSS from the NVD and Windows builds matched against the Microsoft
+ * Security Update Guide (two more feeds, off by default; vuln-cvss.ts, vuln-msrc.ts,
+ * vuln-assess.service.ts), vulnerability exceptions (vuln-exceptions.*) and
+ * the Center's KEV exposure changes.
  */
 @Module({
   imports: [ReportBrandingModule, BackupsModule],
   controllers: [
     SecurityFindingsController, SecurityScoresController, SecurityComplianceController, SecurityExceptionsController,
     SecurityVulnerabilitiesController, DeviceVulnerabilitiesController, VulnFeedSettingsController, SecurityPoliciesController,
-    SecurityReportsController, SecurityScoreBandsController, SecurityKevHistoryController, SecurityScoreWeightsController,
+    SecurityReportsController, SecurityScoreBandsController, SecurityKevHistoryController, SecurityScoreWeightsController, VulnExceptionsController,
   ],
-  providers: [SecurityFindingsService, SecurityScoresService, SecurityComplianceService, SecurityExceptionsService, SecurityVulnerabilitiesService, VulnFeedService, SecurityPoliciesService, SecurityPolicyDriftService, SecurityPolicyScheduleService, SecurityReportsService, SecurityExceptionRemindersService, SecurityKevExposureService, SecurityScoreBandsService, SecurityKevHistoryService, SecurityScoreWeightsService],
+  providers: [SecurityFindingsService, SecurityScoresService, SecurityComplianceService, SecurityExceptionsService, SecurityVulnerabilitiesService, VulnFeedService, SecurityPoliciesService, SecurityPolicyDriftService, SecurityPolicyScheduleService, SecurityReportsService, SecurityExceptionRemindersService, SecurityKevExposureService, SecurityScoreBandsService, SecurityKevHistoryService, SecurityScoreWeightsService, VulnAssessService, VulnExceptionsService],
   // 0.130 (in.security-api): the public API's security reads go through the Center's own services and scope().
   // 0.137 (sec.kev-exposure-on-scan, §129): EndpointInventoryService asks the KEV exposure history after a stored scan.
   exports: [SecurityFindingsService, SecurityComplianceService, SecurityExceptionsService, SecurityPoliciesService, VulnFeedService, SecurityReportsService, SecurityKevExposureService],

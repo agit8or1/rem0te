@@ -1494,6 +1494,12 @@ function Get-Rem0teInventory {
     }
     \$tz = ''
     try { \$tz = (Get-TimeZone -ErrorAction Stop).Id } catch {}
+    # 0.143 (sec.vuln-msrc-builds): the Windows revision (UBR), the number
+    # after the build (10.0.22631.<UBR>), so the portal can match the build
+    # against the Security Update Guide's fixed builds. One registry value,
+    # read only; nothing when it cannot be read.
+    \$ubr = \$null
+    try { \$ubr = [int](Get-ItemProperty -Path 'HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion' -Name UBR -ErrorAction Stop).UBR } catch {}
     \$biosDate = \$null
     if (\$bi -and \$bi.ReleaseDate) { \$biosDate = \$bi.ReleaseDate.ToUniversalTime().ToString('o') }
     \$installed = \$null
@@ -1507,6 +1513,7 @@ function Get-Rem0teInventory {
         biosDate = \$biosDate
         osCaption = [string]\$os.Caption
         osBuild = [string]\$os.BuildNumber
+        osRevision = \$ubr
         osArch = [string]\$os.OSArchitecture
         osInstalledAt = \$installed
         domain = [string]\$cs.Domain

@@ -13,7 +13,8 @@ update names (an application from another vendor, a missing configuration, an up
 is not seen at all.
 
 **No real feed has been called from this server.** The feeds were tested against a stand-in on the loopback address,
-never against CISA or FIRST, and the CVE ids have never come from a real Windows Update scan in testing either.
+never against CISA, FIRST, the NVD or Microsoft, and the CVE ids have never come from a real Windows Update scan in
+testing either.
 
 ## What "exposed" means
 
@@ -41,23 +42,65 @@ The list is ranked by, in order:
    due date and whether it is known to be used in ransomware campaigns are shown.
 2. **EPSS** — FIRST's estimate of the probability of exploitation in the next 30 days (only when that feed is on),
    shown with its percentile ("top 3%").
-3. **How many computers are exposed**, then how many are unconfirmed, then the newer CVE.
+3. **CVSS** — the NVD's base score (only when that feed is on, 0.143), CVSS 4.0 or 3.x, with its severity and vector.
+4. **How many computers are exposed**, then how many are unconfirmed, then the newer CVE.
 
-CVSS is not shown: Rem0te does not fetch NVD (a roadmap item). With both feeds off the page says so in one line and
-ranks by how many computers are exposed.
+With every feed off the page says so in one line and ranks by how many computers are exposed.
+
+## Windows build matches (0.143)
+
+When the **Microsoft Security Update Guide** feed is on, Rem0te also compares each Windows computer's build and
+revision (for example `10.0.22631.4890`; the revision is the `UBR` registry value, reported from agent 0.143) with the
+fixed builds the guide lists for each CVE, over its six newest months. A computer on a lower revision of a listed
+build is a **build match** for that CVE.
+
+- A build match is **labelled as one** and counted in its own column. It is never counted as *exposed*, which stays
+  Windows Update's own answer, and it never overrides a decided scan: a computer whose fresh scan names nothing is
+  still *None reported* by Windows Update, with its build match shown beside it.
+- **Unknown is never "no match".** A build is *Unknown*, with its reason, when the feed is off or not fresh, the agent
+  is older than 0.143 or did not report a revision, the inventory is older than 36 hours, or the stored months do not
+  list that build. *No match* means only that the stored months list no fix this build is missing.
+
+## Accepted risk (vulnerability exceptions, 0.143)
+
+A person with **Configure security** (`security:configure`) can accept the risk of one CVE on one computer, a device
+group or a whole customer, until a date, from the CVE's detail (*Accept risk*) or the device's Vulnerabilities card.
+It follows the rules of [security exceptions](security-exceptions.md):
+
+- **A reason** (3–500 characters) and **an expiry** of 1–365 days (default 90). A group or customer needs reach over
+  every computer of the customer.
+- **Only an exposure that exists now** can be accepted: a fresh Windows Update exposure or a build match.
+- **A known-exploited CVE needs an explicit acknowledgement.** If the CVE is in the CISA KEV catalogue, or the KEV feed
+  is off or stale so Rem0te cannot tell, the dialog asks you to tick that you accept a CVE that may be exploited.
+- Granting may ask you to confirm it is you (*Settings → Confirm it is you*, **Vulnerability exceptions**, off by
+  default). It is recorded in the audit log (`VULN_EXCEPTION_GRANTED`) with ids and the expiry, never the reason.
+- **An accepted risk is never "not exposed".** The exposure stays counted everywhere, with *Accepted risk until …*
+  beside it.
+- **It ends** when you end it early (*Accepted risks* view, never asks you to confirm it is you), when it expires, when
+  the evidence it was granted on changes on that computer, or, if it was granted without the acknowledgement, when its
+  CVE enters the KEV catalogue. Every end is recorded (`VULN_EXCEPTION_ENDED`) with its cause. Nothing is deleted.
+
+## KEV changes across devices (0.143)
+
+The page's **KEV changes** view lists the recorded known-exploited exposure changes (see below) across every device in
+view, newest first, over 7, 30 or 90 days, at most 100 (with a note when there are more). It says when recording is
+held (the KEV feed off or not fresh) and how many devices are Unknown, so an empty list never reads as "nothing
+changed".
 
 ## The feeds (off by default)
 
-Two public feeds can rank the list. **Each is off until a Platform Admin switches it on** in
+Four public feeds can rank the list or match builds. **Each is off until a Platform Admin switches it on** in
 *Settings → Vulnerability feeds* (`/settings/security/vulnerability-feeds`). The page works without them.
 
 | Feed | Fetched from | What this server sends |
 |---|---|---|
 | CISA Known Exploited Vulnerabilities | `www.cisa.gov` | Nothing about this server or its computers: one fixed download of the whole catalogue. |
 | FIRST EPSS | `api.first.org` | The CVE ids Windows Update named on this server's computers, at most 35 to a request. No computer, customer or count. |
+| NVD (CVSS, 0.143) | `services.nvd.nist.gov` | One CVE id per request, paced under the NVD's public rate limit (one every 6.5 s), at most 100 a pass; the rest are asked an hour later. No computer, customer or count. |
+| Microsoft Security Update Guide (0.143) | `api.msrc.microsoft.com` | Nothing about this server: the list of monthly documents, then the newest six months' documents. |
 
-Sending CVE ids to FIRST tells it which CVEs your fleet is missing patches for, in aggregate. That is the reason both
-feeds are off by default.
+Sending CVE ids to FIRST or the NVD tells them which CVEs your fleet is missing patches for, in aggregate. That is the
+reason every feed is off by default.
 
 - **Switching one on** may ask you to confirm it is you (*Settings → Confirm it is you*, **Vulnerability feeds**,
   off by default). Switching one off never asks. Both are recorded in the audit log (`VULN_FEED_CHANGED`).
@@ -136,9 +179,8 @@ says only that no change was recorded, and when recording is held, that it means
 ## What it does not do (yet)
 
 - **Scores are unchanged.** The [security posture score](security-scores.md) does not count vulnerabilities.
-- **No vulnerability exceptions.** [Security exceptions](security-exceptions.md) apply to security controls only.
-- **No NVD / CVSS**, no matching of Windows build numbers against Microsoft's Security Update Guide, and no CVEs for
-  third-party applications.
+- **No CVEs for third-party applications.** Only what Windows Update and the Security Update Guide name.
+- **No NVD API key.** The NVD is asked at the public rate.
 
 Each is an item on the [roadmap](https://github.com/agit8or1/rem0te/blob/main/ROADMAP.md).
 

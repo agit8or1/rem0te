@@ -581,6 +581,16 @@ jobs:
       - name: KEV exposure on scan tests
         run: node apps/api/scripts/unit-kev-exposure-prompt.mjs
 
+      # Vulnerability management (0.143, §135): strict NVD answers (another
+      # id, a vector or band that disagrees, CVSS 2 never read) and the
+      # request bound; strict Security Update Guide documents and the
+      # newest months; the build match's unknowns never "no match";
+      # vulnerability exceptions (fingerprint, KEV acknowledgement,
+      # precedence, ending, never on undecided evidence); the pure modules;
+      # the client's four hosts; migration 0132's lists.
+      - name: Vulnerability management tests
+        run: node apps/api/scripts/unit-vuln-sentry.mjs
+
       # macOS and Linux security checks (0.126, §119): the closed fact
       # parser (unknown keys and values dropped, absent never filled in),
       # every mac.* and linux.* judge with unknown never pass, the critical

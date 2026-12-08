@@ -116,7 +116,8 @@ const RollupView = z.looseObject({
 });
 const Kev = z.looseObject({ dateAdded: z.string(), dueDate: z.string().nullable(), ransomware: z.boolean() }).nullable().describe('Only when the KEV feed is on');
 const Epss = z.looseObject({ score: z.number(), percentile: z.number(), scoreDate: z.string().nullable() }).nullable().describe('Only when the EPSS feed is on');
-const Feeds = z.array(z.looseObject({ feed: z.enum(['kev', 'epss']), enabled: z.boolean(), state: z.string(), lastSuccessAt: iso.nullable(), ageHours: z.number().nullable() }));
+const Cvss = z.looseObject({ score: z.number(), version: z.string(), severity: z.string() }).nullable().describe('Only when the NVD feed is on (0.143)');
+const Feeds = z.array(z.looseObject({ feed: z.enum(['kev', 'epss', 'nvd', 'msrc']), enabled: z.boolean(), state: z.string(), lastSuccessAt: iso.nullable(), ageHours: z.number().nullable() }));
 
 export interface OperationMeta {
   summary: string;
@@ -267,10 +268,10 @@ export const OPERATIONS: Record<string, OperationMeta> = {
   },
   securityVulnerabilities: {
     summary: 'CVEs the key\'s devices are exposed to, per CVE',
-    description: 'Ordered by CVE id. `exposed` counts devices whose fresh scan names it; `unconfirmed` devices whose stale scan did, never counted as exposed or as not. KEV and EPSS appear only when that feed is on.',
+    description: 'Ordered by CVE id. `exposed` counts devices whose fresh scan names it; `unconfirmed` devices whose stale scan did, never counted as exposed or as not. KEV, EPSS and CVSS (from the NVD, 0.143) appear only when that feed is on.',
     query: { ...pageQuery(SECURITY_PAGE), kev: { schema: z.literal('only'), description: 'Only CVEs in the CISA KEV catalogue (needs the KEV feed on)' } },
     response: Page(z.looseObject({
-      cve: z.string(), exposed: z.number().int(), unconfirmed: z.number().int(), kbs: z.array(z.string()), kev: Kev, epss: Epss, cvss: z.null(),
+      cve: z.string(), exposed: z.number().int(), unconfirmed: z.number().int(), kbs: z.array(z.string()), kev: Kev, epss: Epss, cvss: Cvss,
     }), { version: z.number().int(), summary: z.looseObject({}), feeds: Feeds, statement: z.string() }),
     errors: { 400: securityErrors[400] },
   },
