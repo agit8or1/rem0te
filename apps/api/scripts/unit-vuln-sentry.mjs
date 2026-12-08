@@ -17,7 +17,14 @@
 // CVSS and build matches; exceptions (fingerprint, KEV acknowledgement,
 // standing, precedence, what ends one, never on undecided evidence); the
 // pure modules' imports; the client's hosts; and migration 0132's lists.
-// No database, no network.
+//
+// 0.147 (Warden, sec.vuln-nvd-api-key, §139): the NVD API key. Its form
+// (NVD_KEY_RE) and last four; the keyed pace (ten times the public rate,
+// still under the NVD's keyed limit) and the keyed bound per pass; the
+// client refuses a malformed key before any request and puts a good one only
+// in the apiKey header; the key's sealing purpose round-trips and does not
+// open under another; migration 0136's CHECKs accept a sealed key and refuse
+// anything else. No database, no network.
 
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -223,6 +230,40 @@ const NOW = Date.parse('2026-12-08T12:00:00.000Z');
   check('0132: an unacknowledged grant must be not_listed', /"kevAtGrant" = 'not_listed' OR "kevAcknowledged"/.test(sql));
   check('0132: 365 days at most; an exception is only ended', /INTERVAL '365 days'/.test(sql) && /an exception is only ended, never edited/.test(sql));
   check('0132: the vector CHECK is CVSS_VECTOR_RE', sql.includes(`"vector" ~ '${C.CVSS_VECTOR_RE.source.replace(/\\\//g, '/')}'`), C.CVSS_VECTOR_RE.source);
+}
+
+// ── 0.147 (§139): the NVD API key ──────────────────────────────────────────
+{
+  const key = '0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d';
+  check('NVD key: a UUID is accepted; short, long, spaced, CR/LF or header-breaking keys are refused',
+    C.NVD_KEY_RE.test(key) && !C.NVD_KEY_RE.test('short') && !C.NVD_KEY_RE.test('x'.repeat(65)) && !C.NVD_KEY_RE.test(`${key} `)
+      && !C.NVD_KEY_RE.test(`${key}\r\nX-Evil: 1`) && !C.NVD_KEY_RE.test(`${key};`) && !C.NVD_KEY_RE.test(`${key}:x`));
+  check('NVD key: only its last four characters are shown', C.nvdKeyLast4(key) === '3c4d');
+  check('NVD key: the keyed pace is ten times the public one or less, and under the keyed limit (50 in 30 s)',
+    C.NVD_KEYED_PACE_MS * 9 <= C.NVD_PACE_MS && C.NVD_KEYED_PACE_MS >= 600 && C.NVD_KEYED_PACE_MS === 700);
+  check('NVD key: a keyed pass is still bounded, at ten times the public bound', C.NVD_KEYED_MAX_REQUESTS === 10 * C.NVD_MAX_REQUESTS);
+  const many = Array.from({ length: 1500 }, (_, i) => `CVE-2026-${String(10000 + i)}`);
+  check('NVD key: nvdDue asks at most 100 without a key and 1,000 with one', C.nvdDue(many, new Map(), NOW).length === 100 && C.nvdDue(many, new Map(), NOW, true).length === 1000
+    && j(C.nvdDue(many, new Map(), NOW, true).slice(0, 100)) === j(C.nvdDue(many, new Map(), NOW)));
+  const CL = dist('security-center', 'feeds', 'client.js');
+  delete process.env.VULN_FEED_TEST_BASE_URL;
+  check('NVD key: the paces outside tests are the constants', CL.nvdPaceMs() === C.NVD_PACE_MS && CL.nvdKeyedPaceMs() === C.NVD_KEYED_PACE_MS);
+  const bad = await CL.fetchNvd('CVE-2026-0001', 'not a key\r\nX: y');
+  const bad2 = await CL.fetchNvd('CVE-2026-0001', 'short');
+  const badId = await CL.fetchNvd('not-a-cve', key);
+  check('NVD key: a malformed key is refused before any request (BAD_KEY); a bad id is still BAD_BATCH first', !bad.ok && bad.code === 'BAD_KEY' && !bad2.ok && bad2.code === 'BAD_KEY' && !badId.ok && badId.code === 'BAD_BATCH');
+  const cl = src('security-center', 'feeds', 'client.ts');
+  check('NVD key: the key goes only in the apiKey header, never the URL', /apiKey === null \? \{\} : \{ apiKey \}\)/.test(cl) && !/[?&]apiKey=/.test(cl));
+  const SB = dist('common', 'secret-box.js');
+  const ek = 'ab'.repeat(32);
+  const sealed = SB.sealSecret(ek, 'rem0te-nvd-api-key-v1', key);
+  let other; try { other = SB.openSecret(ek, 'rem0te-warranty-key-v1', sealed); } catch { other = 'refused'; }
+  check('NVD key: sealed under its own purpose, opened only under it', SB.openSecret(ek, 'rem0te-nvd-api-key-v1', sealed) === key && other === 'refused' && !sealed.includes(key));
+  const sql = readFileSync(join(here, '..', 'prisma', 'migrations', '0136_nvd_key', 'migration.sql'), 'utf8');
+  const re = (name) => new RegExp(sql.match(new RegExp(`"${name}" CHECK \\("\\w+" ~ '([^']+)'\\)`))[1]);
+  check('0136: the sealed CHECK accepts a sealed key and refuses the key itself', re('VulnFeedKey_sealed_check').test(sealed) && !re('VulnFeedKey_sealed_check').test(key));
+  check('0136: the last-four CHECK accepts four key characters only', re('VulnFeedKey_last4_check').test('3c4d') && !re('VulnFeedKey_last4_check').test(key) && !re('VulnFeedKey_last4_check').test('3c4'));
+  check('0136: one row, the NVD\'s', /CONSTRAINT "VulnFeedKey_feed_check" CHECK \("feed" = 'nvd'\)/.test(sql) && /ADD VALUE IF NOT EXISTS 'VULN_FEED_KEY_CHANGED'/.test(sql));
 }
 
 if (failures.length) {

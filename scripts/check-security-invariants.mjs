@@ -4706,6 +4706,8 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     'security-center/vuln-exceptions.service.ts': ['vulnerability.exception'],
     // 0.125 (§118): switching a vulnerability feed on. Switching one off never asks.
     'security-center/feeds/vuln-feed.service.ts': ['security.feeds'],
+    // 0.147 (§139): saving or replacing the NVD API key. Clearing it never asks.
+    'security-center/feeds/nvd-key.service.ts': ['security.nvdkey'],
     // 0.127 (§120): creating, revising or assigning a security policy. Removing an assignment never asks.
     'security-center/security-policies.service.ts': ['security.policy'],
     // 0.132 (§124): creating or changing a security webhook. Switching one off, deleting and testing never ask.
@@ -10686,11 +10688,13 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     paths.length === 18 && paths.every(okPath) && /export const AUTHORITY_HINT_IDS = AUTHORITY_HINTS\.map\(\(h\) => h\.id\);/.test(cat),
     `catalog.ts AUTHORITY_HINTS: ${JSON.stringify(paths.filter((p) => !okPath(p)))} (${paths.length})`);
   const present = /function Get-Rem0tePalPresent\(\[string\]\\\$path, \[string\]\\\$name\) \{([\s\S]*?)\n\}/.exec(ws)?.[1] ?? '';
-  check('authority: Get-Rem0tePalPresent reads presence only and is called only by the authority loop',
+  // 0.147 (§139): and once by the MDM enrolment read, for each enrolment's marker.
+  check('authority: Get-Rem0tePalPresent reads presence only and is called only by the authority loop and the enrolment read',
     present.length > 0 && !/\.Value\b|GetValue|\$p\.\\\$name|\$p\.\$name|\[\\\$name\]\.|Write-|Out-File|Set-|Invoke-/.test(present)
       && [...present.matchAll(/return '([a-z]+)'/g)].map((m) => m[1]).join(',') === 'nokey,unreadable,absent,set'
       && /if \(\\\$null -eq \\\$p\.PSObject\.Properties\[\\\$name\]\) \{ return 'absent' \}/.test(present)
-      && (ws.match(/Get-Rem0tePalPresent\b/g) ?? []).length === 3
+      && (ws.match(/Get-Rem0tePalPresent\b/g) ?? []).length === 4
+      && ws.split("\\$st = Get-Rem0tePalPresent (\\$root + '\\\\' + \\$k.PSChildName) 'DiscoveryServiceFullURL'").length === 2
       && /policyState = \(Get-Rem0tePalPresent \\\$a\[1\] \\\$a\[2\]\); mdmState = \(Get-Rem0tePalPresent \\\$a\[3\] \\\$a\[4\]\)/.test(ws),
     'windows-script.ts Get-Rem0tePalPresent');
   check('authority: the tamper source is a short word through Get-Rem0tePalMatch, and the sanitiser keeps closed states and a closed source',
@@ -12483,8 +12487,9 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
 
   const cl = read(`${DIR}/feeds/client.ts`);
   check('§135: the client asks the NVD only one id that passed CVE_RE, and the guide only a month id that passed MSRC_DOC_RE, each refused before any request; the caps are fixed',
-    /export function fetchNvd\(id: string\): Promise<FeedFetch> \{\s*if \(typeof id !== 'string' \|\| !CVE_RE\.test\(id\)\) return Promise\.resolve\(\{ ok: false, code: 'BAD_BATCH' \}\);/.test(cl)
-      && /\?cveId=\$\{encodeURIComponent\(id\)\}`, NVD_MAX_BYTES\)/.test(cl)
+    /export function fetchNvd\(id: string, apiKey: string \| null = null\): Promise<FeedFetch> \{\s*if \(typeof id !== 'string' \|\| !CVE_RE\.test\(id\)\) return Promise\.resolve\(\{ ok: false, code: 'BAD_BATCH' \}\);/.test(cl)
+      // 0.147 (§139): the optional key goes only in the apiKey header.
+      && /\?cveId=\$\{encodeURIComponent\(id\)\}`, NVD_MAX_BYTES, apiKey === null \? \{\} : \{ apiKey \}\)/.test(cl)
       && /export function fetchMsrcDoc\(id: string\): Promise<FeedFetch> \{\s*if \(typeof id !== 'string' \|\| !MSRC_DOC_RE\.test\(id\)\) return Promise\.resolve\(\{ ok: false, code: 'BAD_BATCH' \}\);/.test(cl)
       && /export const MSRC_DOC_RE = \/\^\(20\[1-9\]\[0-9\]\)-\(Jan\|Feb\|Mar\|Apr\|May\|Jun\|Jul\|Aug\|Sep\|Oct\|Nov\|Dec\)\$\/;/.test(ms)
       && /export const NVD_MAX_BYTES = 1024 \* 1024;/.test(cl) && /export const MSRC_UPDATES_MAX_BYTES = 1024 \* 1024;/.test(cl) && /export const MSRC_DOC_MAX_BYTES = 64 \* 1024 \* 1024;/.test(cl)
@@ -12494,8 +12499,9 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   const nvdFn = (fsvc.match(/\n  private async fetchNvdNow\([\s\S]*?\n  \}\n/) ?? [''])[0];
   check('§135: the NVD pass is paced under the public rate (at least 6 s apart, at most 100 requests), asks only nvdDue\'s ids, and stops at the first failure keeping what was stored',
     /export const NVD_PACE_MS = (\d[\d_]*);/.test(cv) && Number(cv.match(/export const NVD_PACE_MS = (\d[\d_]*);/)[1].replace(/_/g, '')) >= 6000
-      && /export const NVD_MAX_REQUESTS = 100;/.test(cv) && /\.slice\(0, NVD_MAX_REQUESTS\)/.test(cv)
-      && order(nvdFn, 'const due = nvdDue(ids, have, at.getTime());', 'if (i > 0) await new Promise((r) => setTimeout(r, nvdPaceMs()));', 'const r = await fetchNvd(id);', "if (!r.ok) { failed = r.code; break; }", 'const p = parseNvd(r.json, id);', "if (!p.ok) { failed = p.code; break; }")
+      // 0.147 (§139): with an API key, the keyed pace and bound (§139 checks them).
+      && /export const NVD_MAX_REQUESTS = 100;/.test(cv) && /\.slice\(0, keyed \? NVD_KEYED_MAX_REQUESTS : NVD_MAX_REQUESTS\)/.test(cv)
+      && order(nvdFn, 'const due = nvdDue(ids, have, at.getTime(), keyed);', 'if (i > 0) await new Promise((r) => setTimeout(r, keyed ? nvdKeyedPaceMs() : nvdPaceMs()));', 'const r = await fetchNvd(id, apiKey);', "if (!r.ok) { failed = r.code; break; }", 'const p = parseNvd(r.json, id);', "if (!p.ok) { failed = p.code; break; }")
       && (fsvc.match(/\bfetchNvd\(/g) ?? []).length === 1 && (fsvc.match(/\bfetchMsrcDoc\(/g) ?? []).length === 1 && (fsvc.match(/\bfetchMsrcUpdates\(\)/g) ?? []).length === 1,
     'vuln-feed.service.ts fetchNvdNow');
   check('§135: answers are parsed strictly: an NVD answer about another id is refused whole, CVSS 2 is never read, a vector or band that disagrees is dropped; a guide document keeps only Windows products\' fixed builds',
@@ -12897,6 +12903,134 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     p > 0 && md.slice(p, p + 6000).includes('**No tenant-level view or scheduled vulnerability export has been used on a real fleet.**'), 'CLAUDE.md');
   console.log('\n§138 Tenant views and vulnerability export schedules (0.146): every level read takes a Platform Admin\'s tenant through scope(), audited by id; the two vulnerability exports scheduled with one closed filter each, run as the owner through their own service');
 }
+// ── §139 (0.147): the NVD API key, and MDM enrolment as an authority signal
+//     sec.vuln-nvd-api-key (docs/vulnerabilities.md) and
+//     sec.authority-enrolment-read (docs/security-findings.md). §118's,
+//     §121's, §134's and §135's rules hold; this widens them by one optional
+//     credential and one presence read:
+//       - the key's form is closed (NVD_KEY_RE) and the client refuses a
+//         malformed one before any request; it goes only in the NVD's apiKey
+//         header, never a URL; with it the pass is paced under the NVD's
+//         keyed rate and still bounded;
+//       - only NvdKeyService writes VulnFeedKey and seals or opens the key,
+//         under its own purpose; saving runs: Platform Admin, the form,
+//         assertFresh naming security.nvdkey, the seal, logOrFail, the one
+//         upsert; clearing never asks and deletes the row; the audit meta is
+//         the feed and what happened, never the key or its last four; the
+//         view is set, last4 and setAt; nothing in it logs;
+//       - the key is opened once a pass, by forSweep, and handed only to
+//         fetchNvd; a key that does not open stops the pass;
+//       - two routes (PUT, DELETE) under PlatformAdminGuard, no GET of the key;
+//       - 0136 keeps one row, the NVD's, sealed in shape, with four characters;
+//       - the enrolment read is presence only: one closed key, GUID-named
+//         enrolments, at most 64, the marker through Get-Rem0tePalPresent,
+//         no value read, one word reported and kept closed by the sanitiser;
+//       - an enrolment only turns none into unknown (detectAuthority) and
+//         adds the mdm_enrolled signal; it never names an authority, and an
+//         unknown enrolment changes nothing;
+//       - CI, run-e2e.sh and e2e-ui run the proofs; CLAUDE.md says neither
+//         has been used for real.
+{
+  const code = (s) => s.replace(/\/\*[\s\S]*?\*\/|(?<!:)\/\/.*$/gm, '');
+  const order = (b, ...xs) => xs.every((x) => b.indexOf(x) >= 0) && xs.every((x, i) => i === 0 || b.indexOf(xs[i - 1]) < b.indexOf(x));
+  const SRC = 'apps/api/src';
+  const DIR = `${SRC}/security-center`;
+  const files = walk(SRC).filter((f) => f.endsWith('.ts'));
+  const cv = read(`${DIR}/vuln-cvss.ts`), cl = read(`${DIR}/feeds/client.ts`);
+  const ks = read(`${DIR}/feeds/nvd-key.service.ts`), kc = read(`${DIR}/feeds/nvd-key.controller.ts`), fsvc = code(read(`${DIR}/feeds/vuln-feed.service.ts`));
+
+  check('§139: the key\'s form is closed, the keyed pace is under the NVD\'s keyed rate (50 in 30 s) and a keyed pass is bounded at 1,000',
+    /export const NVD_KEY_RE = \/\^\[A-Za-z0-9-\]\{16,64\}\$\/;/.test(cv)
+      && Number((cv.match(/export const NVD_KEYED_PACE_MS = (\d[\d_]*);/) ?? [])[1]?.replace(/_/g, '')) >= 600
+      && /export const NVD_KEYED_MAX_REQUESTS = 1_000;/.test(cv) && /export const nvdKeyLast4 = \(key: string\): string => key\.slice\(-4\);/.test(cv),
+    'vuln-cvss.ts');
+  check('§139: the client refuses a malformed key before any request and sends a good one only in the apiKey header; the keyed pace is the constant outside tests',
+    order(code(cl), "if (typeof id !== 'string' || !CVE_RE.test(id)) return Promise.resolve({ ok: false, code: 'BAD_BATCH' });",
+      "if (apiKey !== null && (typeof apiKey !== 'string' || !NVD_KEY_RE.test(apiKey))) return Promise.resolve({ ok: false, code: 'BAD_KEY' });", 'return getJson(`${t ? `${t}/nvd` : NVD_URL}?cveId=')
+      && /NVD_MAX_BYTES, apiKey === null \? \{\} : \{ apiKey \}\);/.test(cl) && !/[?&]apiKey=|api_key|apikey=/i.test(code(cl))
+      && /export function nvdKeyedPaceMs\(\): number \{\s*return testBase\(\) \? 0 : NVD_KEYED_PACE_MS;\s*\}/.test(cl)
+      && /safeGet\(url, \{ accept: 'application\/json', 'user-agent': 'Rem0te', \.\.\.extra \}, \{ timeoutMs: FEED_TIMEOUT_MS, maxBytes \}\)/.test(cl),
+    'feeds/client.ts');
+
+  const writers = files.filter((f) => /\.vulnFeedKey\.(create|createMany|update|updateMany|upsert|delete|deleteMany)\(|"VulnFeedKey"/.test(code(read(f))));
+  const purpose = files.filter((f) => read(f).includes('rem0te-nvd-api-key-v1'));
+  check('§139: only NvdKeyService writes VulnFeedKey and uses the key\'s sealing purpose; nothing in it logs',
+    JSON.stringify(writers) === JSON.stringify([`${DIR}/feeds/nvd-key.service.ts`])
+      && JSON.stringify(purpose.sort()) === JSON.stringify([`${SRC}/common/secret-box.ts`, `${DIR}/feeds/nvd-key.service.ts`].sort())
+      && !/Logger|console\.|this\.logger/.test(code(ks)) && (code(ks).match(/sealSecret\(/g) ?? []).length === 1 && (code(ks).match(/openSecret\(/g) ?? []).length === 1,
+    `writers: ${writers.join(', ')}; purpose: ${purpose.join(', ')}`);
+  const fn = (name) => (code(ks).match(new RegExp(`\\n  async ${name}\\([^\\n]*\\{\\n([\\s\\S]*?)\\n  \\}\\n`)) ?? [])[1] ?? '';
+  const set = fn('set'), clear = fn('clear');
+  check('§139: saving runs Platform Admin, the form, assertFresh naming security.nvdkey, the seal, logOrFail, then the one upsert',
+    order(set, "if (!actor.isPlatformAdmin) throw new ForbiddenException('Platform Admin only');", 'if (!NVD_KEY_RE.test(key))',
+      "assertFresh(freshMethod, { action: 'security.nvdkey'", 'const sealed = sealSecret(this.encKey, PURPOSE, key);', 'await this.audit.logOrFail({', 'await this.prisma.vulnFeedKey.upsert(')
+      && (code(ks).match(/assertFresh\(/g) ?? []).length === 1 && /const PURPOSE = 'rem0te-nvd-api-key-v1' as const;/.test(ks),
+    'nvd-key.service.ts set');
+  check('§139: clearing never asks, is audited before the row is deleted, and deletes it',
+    order(clear, "if (!actor.isPlatformAdmin) throw new ForbiddenException('Platform Admin only');", 'await this.audit.logOrFail({', "await this.prisma.vulnFeedKey.deleteMany({ where: { feed: 'nvd' } });") && !/assertFresh/.test(clear),
+    'nvd-key.service.ts clear');
+  const metas = [...code(ks).matchAll(/meta: \{([^}]*)\}/g)].map((m) => m[1].trim());
+  check('§139: the audit meta is the feed and what happened, never the key or its last four; the view is set, last4 and setAt',
+    metas.length === 2 && metas.every((m) => /^feed: 'nvd', op: /.test(m) && !/key|last4|sealed/i.test(m.replace(/^feed: 'nvd', /, '')))
+      && /export interface NvdKeyView \{ set: boolean; last4: string \| null; setAt: string \| null \}/.test(ks)
+      && /select: \{ last4: true, setAt: true \}/.test(ks) && (code(ks).match(/sealed: true/g) ?? []).length === 1,
+    `meta: ${metas.join(' | ')}`);
+  const nvdFn = (fsvc.match(/\n  private async fetchNvdNow\([\s\S]*?\n  \}\n/) ?? [''])[0];
+  check('§139: the key is opened once a pass, by forSweep, handed only to fetchNvd; a key that does not open stops the pass',
+    (fsvc.match(/this\.nvdKey\.forSweep\(\)/g) ?? []).length === 1 && order(nvdFn, 'const k = await this.nvdKey.forSweep();', "if (k.kind === 'unreadable') return this.record('nvd', at, 'KEY_UNREADABLE', null);", 'const ids = await this.nvdCandidates();')
+      && (nvdFn.match(/\bapiKey\b/g) ?? []).length === 3 && files.filter((f) => /\.forSweep\(/.test(code(read(f)))).length === 1,
+    'vuln-feed.service.ts fetchNvdNow');
+  check('§139: two routes, PUT and DELETE, under PlatformAdminGuard; nothing returns the key',
+    /@Controller\('security\/vulnerability-feeds\/nvd\/key'\)\s*@UseGuards\(PlatformAdminGuard\)/.test(kc)
+      && JSON.stringify([...kc.matchAll(/@(Get|Post|Put|Patch|Delete)\(/g)].map((m) => m[1])) === JSON.stringify(['Put', 'Delete']),
+    'nvd-key.controller.ts');
+  check('§139: the step-up is a catalog key, security.nvdkey, default off',
+    /\{ key: 'security\.nvdkey', group: 'Security & access', label: 'NVD API key', default: 'off',/.test(read(`${SRC}/security-controls/confirm-catalog.ts`)), 'confirm-catalog.ts');
+  const sql = read('apps/api/prisma/migrations/0136_nvd_key/migration.sql');
+  check('§139: 0136 keeps one row, the NVD\'s, a sealed value in shape and four characters',
+    /CONSTRAINT "VulnFeedKey_feed_check" CHECK \("feed" = 'nvd'\)/.test(sql) && /CONSTRAINT "VulnFeedKey_sealed_check" CHECK \("sealed" ~ '\^\[0-9a-f\]\{24\}:\[0-9a-f\]\{32\}:\[0-9a-f\]\{32,128\}\$'\)/.test(sql)
+      && /CONSTRAINT "VulnFeedKey_last4_check" CHECK \("last4" ~ '\^\[A-Za-z0-9-\]\{4\}\$'\)/.test(sql) && /ADD VALUE IF NOT EXISTS 'VULN_FEED_KEY_CHANGED'/.test(sql),
+    '0136');
+
+  const cat = read(`${SRC}/diagnostics-catalog/catalog.ts`), ws = read(`${SRC}/public/windows-script.ts`), ctl = read(`${DIR}/controls.ts`);
+  const sig = code(read(`${DIR}/authority-signals.ts`)), ms = code(read(`${DIR}/management-signals.ts`));
+  const en = /function Get-Rem0tePalEnrolment \{([\s\S]*?)\n\}/.exec(ws)?.[1] ?? '';
+  check('§139: the enrolment read is presence only: one closed key, GUID-named enrolments, at most 64, the marker through Get-Rem0tePalPresent, no value read',
+    /export const MDM_ENROLLMENT = \{ path: 'HKLM:\\\\SOFTWARE\\\\Microsoft\\\\Enrollments', marker: 'DiscoveryServiceFullURL', max: 64 \} as const;/.test(cat)
+      && en.includes("\\$root = 'HKLM:\\\\SOFTWARE\\\\Microsoft\\\\Enrollments'") && en.includes('if (\\$seen -ge 64) { break }')
+      && en.includes("-notmatch '^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\\$'")
+      && en.includes("Get-Rem0tePalPresent (\\$root + '\\\\' + \\$k.PSChildName) 'DiscoveryServiceFullURL'")
+      && !/Get-ItemProperty|\.Value\b|GetValue|ToString|UPN|ProviderID|EnrollmentType|Write-|Out-File|Set-/.test(en)
+      && [...en.matchAll(/return '([a-z]+)'/g)].map((m) => m[1]).join(',') === 'nokey,unreadable,set,unreadable,absent'
+      && (ws.match(/Get-Rem0tePalEnrolment\b/g) ?? []).length === 2 && /mdmEnrollment = \(Get-Rem0tePalEnrolment\) \}/.test(ws)
+      && /mdmEnrollment: regState\(au\.mdmEnrollment\),/.test(cat),
+    'catalog.ts MDM_ENROLLMENT / windows-script.ts Get-Rem0tePalEnrolment');
+  const detect = /export function detectAuthority\([\s\S]*?\n\}/.exec(ctl)?.[0] ?? '';
+  const me = /export function mdmEnrolment\([\s\S]*?\n\}/.exec(ctl)?.[0] ?? '';
+  check('§139: an enrolment only turns none into unknown and never names an authority; an unknown one changes nothing',
+    /  if \(mdmEnrolment\(r\) === 'enrolled'\) return 'unknown';\n  return 'none';\n\}$/.test(detect)
+      && /if \(a\.read !== true\) return 'unknown';\s*if \(a\.mdmEnrollment === 'set'\) return 'enrolled';\s*return a\.mdmEnrollment === 'absent' \|\| a\.mdmEnrollment === 'nokey' \? 'not_enrolled' : 'unknown';/.test(me)
+      && /if \(r\.tooLarge === true\) return 'unknown';/.test(me)
+      && /if \(enrolment\.state === 'enrolled'\) got\.add\('mdm_enrolled'\);/.test(sig) && (sig.match(/got\.add\(/g) ?? []).length === 2
+      && /return authority === 'none' && s\.known && s\.signals\.length > 0 \? 'unknown' : authority;/.test(sig)
+      && (ms.match(/\$queryRaw/g) ?? []).length === 1 && /d\."key" = 'security_baseline' AND d\."status" = 'COMPLETED'/.test(ms)
+      && /'mdmEnrollment', b\."result"->'authority'->'mdmEnrollment'/.test(ms),
+    'controls.ts detectAuthority / mdmEnrolment, authority-signals.ts, management-signals.ts');
+
+  const ci = read('.github/workflows/ci.yml'), run = read('scripts/run-e2e.sh'), ui = read('apps/web/scripts/e2e-ui.mjs');
+  check('§139: CI runs unit-vuln-sentry and unit-security-authority, run-e2e.sh the two e2e suites, e2e-ui opens the key card',
+    /node apps\/api\/scripts\/unit-vuln-sentry\.mjs/.test(ci) && /node apps\/api\/scripts\/unit-security-authority\.mjs/.test(ci)
+      && /\bvuln-sentry\b/.test(run) && /\bsecurity-authority\b/.test(run)
+      && /0\.147 \(sec\.vuln-nvd-api-key, §139\)/.test(read('apps/api/scripts/e2e-vuln-sentry.mjs')) && /0\.147 \(sec\.authority-enrolment-read, §139\)/.test(read('apps/api/scripts/e2e-security-authority.mjs'))
+      && ui.includes('[data-testid="nvd-key-state"]'),
+    'ci.yml / run-e2e.sh / e2e-ui.mjs');
+  const md = read('CLAUDE.md');
+  const p = md.indexOf('§139 (0.147)');
+  check('§139: CLAUDE.md has the paragraph, and it says no key has been sent to the NVD and no enrolment read on a real device',
+    p > 0 && md.slice(p, p + 6000).includes('**No NVD API key has been sent to the NVD, and no MDM enrolment has been read on a real Windows device.**'), 'CLAUDE.md');
+  console.log('\n§139 The NVD API key and MDM enrolment (0.147): a sealed, write-only key sent only as a header under a bounded keyed pace, and a presence-only enrolment read that turns none into unknown and never names an authority');
+}
+
 
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);

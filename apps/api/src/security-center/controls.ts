@@ -830,7 +830,27 @@ export function detectAuthority(d: AuthorityDetection, result: unknown): Authori
   }
   for (const p of AUTHORITY_PRIORITY) if (found.has(p)) return p;
   if (unread || d.undetectable || d.sources.length === 0) return 'unknown';
+  // 0.147 (§139): an enrolled device's MDM can set this through a location not on the list, so nothing found is not known.
+  if (mdmEnrolment(r) === 'enrolled') return 'unknown';
   return 'none';
+}
+
+/**
+ * 0.147 (sec.authority-enrolment-read, §139): the device's MDM enrolment, as
+ * the security_baseline result reports it (catalog.ts MDM_ENROLLMENT, presence
+ * only). `enrolled` only from a read authority section saying `set`;
+ * `not_enrolled` only from `absent` or `nokey`; anything else (an agent
+ * before 0.147, unreadable, a result too large to keep) is `unknown`, never
+ * "not enrolled".
+ */
+export type MdmEnrolment = 'enrolled' | 'not_enrolled' | 'unknown';
+export function mdmEnrolment(result: unknown): MdmEnrolment {
+  const r = obj(result);
+  if (r.tooLarge === true) return 'unknown';
+  const a = obj(r.authority);
+  if (a.read !== true) return 'unknown';
+  if (a.mdmEnrollment === 'set') return 'enrolled';
+  return a.mdmEnrollment === 'absent' || a.mdmEnrollment === 'nokey' ? 'not_enrolled' : 'unknown';
 }
 
 /** A stored authority as it reads now: anything not on the list, or older than the control's freshness limit, is unknown. */

@@ -5217,6 +5217,11 @@ async function vulnerabilitiesUi(page, f, vp, label) {
   for (const fd of ['kev', 'epss', 'nvd', 'msrc']) offs.push(await page.locator(`[data-testid="vulnerability-feed-${fd}-state"]`).innerText().catch(() => ''));
   check(offs.every((x) => x === 'Off'), `${label}: all four feeds are Off by default`, offs.join(','));
   check(await page.getByRole('button', { name: /^Switch on/ }).count() === 4, `${label}: each feed offers Switch on`);
+  // 0.147 (§139): the NVD API key card, write-only: Not set, an empty password field, Save disabled until typed, no Clear.
+  const nvdKey = await page.locator('[data-testid="nvd-key-state"]').innerText().catch(() => '');
+  check(nvdKey === 'Not set' && (await page.locator('#nvd-key-input').getAttribute('type').catch(() => '')) === 'password' && (await page.locator('#nvd-key-input').inputValue().catch(() => 'x')) === ''
+    && await page.getByRole('button', { name: /^Save key/ }).isDisabled().catch(() => false) && await page.getByRole('button', { name: 'Clear key' }).count() === 0,
+    `${label}: the NVD API key card says Not set, with an empty password field and nothing to clear`, nvdKey);
   if (vp === 'phone') await noSideScroll(page, `${label} vulnerability feeds`);
   await cleanCheck(page, `${label} vulnerability feeds`);
   page.off('request', onReq);

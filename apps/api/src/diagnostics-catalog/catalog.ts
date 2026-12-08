@@ -191,6 +191,18 @@ export const AUTHORITY_HINT_IDS = AUTHORITY_HINTS.map((h) => h.id);
 export const TAMPER_SOURCES = ['UI', 'Intune', 'ATP', 'ConfigMgr', 'Signatures', 'Unknown', 'other'] as const;
 
 /**
+ * 0.147 (sec.authority-enrolment-read, §139): MDM enrolment, read directly,
+ * presence only. The agent's Get-Rem0tePalEnrolment looks at each enrolment
+ * under this key whose name is a GUID (at most `max`) and asks
+ * Get-Rem0tePalPresent whether `marker` exists there: never its content, and
+ * never the UPN, the provider, the enrolment's id or any other value. It
+ * reports one REG_STATES word: `set` (enrolled), `absent` (enrolments, none
+ * an MDM's), `nokey` (never enrolled) or `unreadable`. An agent before 0.147
+ * sends nothing, which reads as `unreadable`: unknown, never "not enrolled".
+ */
+export const MDM_ENROLLMENT = { path: 'HKLM:\\SOFTWARE\\Microsoft\\Enrollments', marker: 'DiscoveryServiceFullURL', max: 64 } as const;
+
+/**
  * The spec lines of the agent's block, rendered from REG_VALUES,
  * DEFENDER_HINTS and (0.128) AUTHORITY_HINTS: id, path, name, policy path,
  * policy name, MDM area or path, MDM name — single-quoted PowerShell
@@ -1096,6 +1108,8 @@ export function sanitizeResult(key: string, raw: unknown): Record<string, unknow
           read: bool(au.read) === true,
           hints: authorityHints,
           tamperSource: ts === null ? null : oneOf(ts, TAMPER_SOURCES, 'other'),
+          // 0.147 (§139): one closed word; an agent before 0.147 sends none, which is unreadable (unknown), never absent.
+          mdmEnrollment: regState(au.mdmEnrollment),
         },
         registry,
         smb1Server: { read: bool(smb.read) === true, enabled: bool(smb.read) === true ? bool(smb.enabled) : null, error: str(smb.error, 200) },

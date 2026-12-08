@@ -148,6 +148,9 @@ export function feedResultText(code: string | null): string {
   if (code === 'BAD_JSON') return 'refused: the answer was not JSON';
   if (code === 'RESPONSE_TOO_LARGE') return 'refused: the answer was larger than the cap';
   if (code === 'TIMEOUT') return 'the feed did not answer in time';
+  // 0.147 (§139): the NVD API key.
+  if (code === 'KEY_UNREADABLE') return 'stopped: the saved NVD API key cannot be read on this server (was ENCRYPTION_KEY changed?); save it again or clear it';
+  if (code === 'BAD_KEY') return 'stopped: the saved NVD API key is not in the NVD\'s form';
   if (/^HTTP_/.test(code)) return `the feed answered ${code.slice(5)}`;
   return `failed (${code})`;
 }
