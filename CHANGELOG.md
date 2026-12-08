@@ -5,6 +5,145 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.137.0] — 2026-12-08 · *Lookout*
+
+Two follow-ups to 0.136's KEV exposure history, both found while building it
+(§129):
+
+- **KEV exposure recorded when the evidence arrives.** 0.136 recorded a
+  device's exposure to a CVE on CISA's Known Exploited Vulnerabilities list
+  only on the score sweep's visit, which comes when a device's daily row is
+  more than six hours old. So a `kev.exposure_changed` webhook could reach a
+  PSA about six hours after the Windows Update scan or the KEV download that
+  caused it. A technician who installed the fix and rescanned saw the ticket
+  stay open for hours. The change is now recorded right after the scan is
+  stored and right after the KEV list is downloaded. The sweep stays as the
+  backstop.
+- **The history on the device.** The history was sent to webhooks but never
+  shown, so without a PSA nobody could see when a device became exposed or
+  when that ended. The device's Security tab now has a **Known-exploited
+  exposure history** card.
+
+### When a change is recorded
+
+- **Three ways into the one writer, exactly.** `SecurityKevExposureService`
+  is still the only writer of `SecurityKevExposureChange`, and `record` its
+  only writing method. It is reached from:
+  - the score sweep, as in 0.136;
+  - `afterScan`, called by `EndpointInventoryService` after
+    `recordUpdateScan` stores a standard agent's update scan, and after
+    `recordPatchPosture` stores a signed agent's patch scan. It is not called
+    for a posture that carried an error, which stores no scan;
+  - `afterKevRefresh`, called by `VulnFeedService` after a successful KEV
+    download has replaced the catalogue and recorded its success.
+
+  §129 checks those call sites one by one.
+- **The decision did not change.** `kev-exposure.ts` decides, and every hold
+  holds on every path. Nothing is recorded while the KEV feed is off, never
+  fetched or stale, or while the device is unknown (no scan, a stale scan,
+  an agent before 0.118) or not Windows. Unknown is never "no longer
+  exposed".
+- **A recording failure never fails a scan.** Neither new path throws. A
+  failure is counted and left to the score sweep, and the scan is stored and
+  acknowledged as before. The sweep logs the counts each pass; no log line
+  carries a CVE, a computer id or a hostname.
+- **A refresh is bounded.** It asks only the devices whose stored scan, or
+  whose history, names a CVE that joined or left the list. When the feed was
+  not fresh before the download, every device was held, so every listed CVE
+  counts. At most 500 devices are asked a download, in id order; the rest
+  wait for the sweep. The CVE ids reach SQL only as a bound parameter.
+
+### The race
+
+Two paths can now reach one device at once: a scan arriving during the
+sweep's pass, or a download landing while a device reports. The fix closes
+two separate problems:
+
+- **The same change twice.** 0125's unique `previousId` and one-first-row
+  index already refuse a duplicate.
+- **A change decided from old evidence.** In 0.136 the sweep read the scan
+  before it took its lock. Reading an older scan, waiting for the lock while
+  a newer scan ended an exposure, then re-opening it from the older scan was
+  possible once a second caller existed.
+
+What prevents them:
+
+- `record` decides a cheap hold without locking. Otherwise it takes the
+  per-computer advisory lock and reads **every** input again under it: the
+  scan, the feed setting, the catalogue rows and the history. The newest
+  stored scan decides.
+- A row's time is after the row it follows, whichever path wrote that one.
+  A sweep pass that started a minute earlier no longer trips 0125's ordering
+  rule.
+- **Migration 0126** re-makes 0125's chain trigger word for word, except
+  that it first takes the same lock. Any writer, with or without the
+  service's lock, is serialised, and the check sees the row the other just
+  committed. It also adds the `(endpointId, at)` index the history view
+  reads. Nothing else changes, and no row is written.
+
+`e2e-kev-exposure-prompt.mjs` races a real scan result against six of the
+sweep's own calls, twice (the open and the end): one row per transition. It
+also races two raw inserts of the same end: one row. The unit test drives the
+stale-input case on an in-memory Prisma: the outer read sees a KEV CVE, the
+read under the lock sees the newer scan without it, and nothing re-opens.
+
+### The history card
+
+- **The route.** `GET /endpoints/:id/security-vulnerabilities/kev-history`
+  is on its own controller, so the device vulnerabilities GET is unchanged.
+  It has that route's rule: *View devices*, then `assertEndpointInScope`,
+  then `endpointVisibilityWhere`. Another business's device is refused, and
+  so is a technician's device that is not assigned to them. It returns:
+  - the last 90 days, newest first, at most 100 rows, with `more` when older
+    ones were left out;
+  - the exposures open as last recorded;
+  - whether recording is held right now and why.
+
+  It writes nothing, never reads the KEV catalogue and has no write twin.
+- **In words.** Each row names the CVE, whether exposure began or ended and
+  why, and CISA's due date. The badge says **Recording** or **Held**. *Held*
+  gives its reason: the feed is off, the feed is not fresh, the device is
+  unknown (and why), it is not Windows, or it is unassigned. While held, the
+  card says the device may be exposed now. An empty list never says "not
+  exposed". The card uses `StatusBadge` tones only and is axe-clean on the
+  zero baseline.
+- The roadmap note asked for this on the Center's Vulnerabilities page under
+  *security:view*. The device's own exposure is already shown under *View
+  devices*, so the history follows that. A fleet-wide view is
+  `sec.kev-exposure-center-view`.
+
+### Deploy
+
+Apply migration 0126 (`prisma migrate deploy`) and copy `prisma/` to the
+target. The schema change is an index only, so `prisma generate` there is
+harmless but not needed. Nothing else changes: no production dependency, no
+agent or signer change, no new environment switch. `SCORE_SWEEP=off` no
+longer stops every KEV exposure write: a scan or a KEV download still
+records one.
+
+### Not built
+
+- A fleet-wide KEV exposure history on the Center's Vulnerabilities page
+  (`sec.kev-exposure-center-view`).
+- Pruning the history. Nothing prunes it, and the retention window waits for
+  the owner's decision (`sec.kev-exposure-retention`).
+- **No KEV exposure has been recorded from a real Windows scan or a real KEV
+  download.**
+
+Tests: `unit-kev-exposure-prompt.mjs` (in CI) and `e2e-kev-exposure-prompt.mjs`
+(ports 4311–4313, in `run-e2e.sh`; 13–25 seconds). Also `e2e-ui.mjs`
+(`kevHistoryUi`). `unit-security-kev-events.mjs`, `e2e-patch-references.mjs`
+and §128 were amended where the one call site became three. Each key
+property was broken one at a time, 23 breaks in all. Eighteen were against
+the static checks: the lock, the re-read, the row time, the bound, the
+per-computer catch, each call site, the history's scope, bound and lack of a
+write twin, 0126's lock, the held wording, and the CI, e2e and browser
+wiring. Five were behavioural: the lock, the re-read, the row time, a
+throwing `afterScan`, and a missing scan hook. A test or invariant caught
+all 23.
+
+Roadmap: `sec.kev-exposure-on-scan` (moved: not started → complete, automated tests), `sec.kev-exposure-history-view` (moved: not started → complete, automated tests), `sec.kev-exposure-center-view` (new, planned), `sec.kev-exposure-retention` (new, planned)
+
 ## [0.136.0] — 2026-12-07 · *Beacon*
 
 Two follow-ups to 0.134's security webhooks, both found while building them

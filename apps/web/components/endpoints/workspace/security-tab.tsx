@@ -12,6 +12,7 @@ import { HistoryChart, type HistoryGap, type HistorySeries } from '@/components/
 import { ago } from './device-model';
 import { DeviceVulnerabilitiesCard } from './vulnerabilities-card';
 import { ScoreBandHistoryCard } from './band-history-card';
+import { KevExposureHistoryCard } from './kev-history-card';
 import { DeviceSecurityPolicyCard } from './security-policy-card';
 import { AUTHORITY_TEXT, AUTHORITY_TONE, isExternal, type Authority } from '@/lib/security-policies';
 
@@ -269,6 +270,7 @@ export function DeviceSecurityTab({ endpointId, deviceName, groups }: { endpoint
       </Card>
       <DeviceSecurityPolicyCard endpointId={endpointId} />
       <DeviceVulnerabilitiesCard endpointId={endpointId} />
+      <KevExposureHistoryCard endpointId={endpointId} />
       <AcceptRiskDialog finding={accepting} groups={groups} canWiden={!!findings.data?.canWiden} onClose={() => setAccepting(null)}
         onDone={() => {
           setAccepting(null);

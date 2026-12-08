@@ -279,6 +279,11 @@ export class SecurityScoresService implements OnModuleInit, OnModuleDestroy {
         try { kevChanged += await this.kev.record(e.id, now); } catch { failed++; }
       }
       if (kevChanged) this.logger.log(`KEV exposure: ${kevChanged} change${kevChanged === 1 ? '' : 's'} recorded`);
+      // 0.137 (sec.kev-exposure-on-scan, §129): what the prompt paths (after a scan, after a KEV refresh) recorded or left to this sweep. Counts only.
+      const t = this.kev.drainTally();
+      if (t.scanRecorded || t.scanFailed || t.refreshRecorded || t.refreshFailed || t.refreshDeferred) {
+        this.logger.log(`KEV exposure since the last pass: ${t.scanRecorded} after scans, ${t.refreshRecorded} after KEV refreshes; ${t.scanFailed + t.refreshFailed} failed and ${t.refreshDeferred} refresh${t.refreshDeferred === 1 ? '' : 'es'} cut short, left to this sweep`);
+      }
       if (drifted) this.logger.log(`policy drift: ${drifted} change${drifted === 1 ? '' : 's'} recorded`);
       if (written || failed) this.logger.log(`daily scores: ${written} written, ${failed} failed`);
       return { written, failed };

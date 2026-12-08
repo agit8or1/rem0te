@@ -4818,6 +4818,54 @@ async function scoreBandHistoryUi(page, f, vp, label) {
   await cleanCheck(page, `${label} band history`);
 }
 
+/**
+ * 0.137 (§129, sec.kev-exposure-history-view): the device's Known-exploited
+ * exposure history card. Fixture rows for the main computer (made-up CVE
+ * ids, one chain), the KEV feed off as in a fresh database: the card says
+ * recording is held, in words, and that the device may be exposed now; it
+ * lists the changes inside 90 days, newest first, with each cause in words,
+ * and writes nothing.
+ */
+async function kevHistoryUi(page, f, vp, label) {
+  const K = 'CVE-2097-0001';
+  const base = { endpointId: f.main.id, tenantId: f.main.tenantId, customerId: f.main.customerId, cveId: K, scannedAt: new Date() };
+  if (await prisma.securityKevExposureChange.count({ where: { endpointId: f.main.id } }) === 0) {
+    const DAY = 86_400_000;
+    const facts = { kevDateAdded: new Date('2097-01-10T00:00:00Z'), kevDueDate: new Date('2097-01-31T00:00:00Z'), ransomware: true };
+    const ids = Array.from({ length: 4 }, () => randomBytes(16).toString('hex'));
+    const rows = [
+      { ...base, ...facts, id: ids[0], exposed: true, cause: 'offered', previousId: null, at: new Date(Date.now() - 100 * DAY) },
+      { ...base, id: ids[1], exposed: false, cause: 'not_offered', previousId: ids[0], at: new Date(Date.now() - 95 * DAY) },
+      { ...base, ...facts, id: ids[2], exposed: true, cause: 'offered', previousId: ids[1], at: new Date(Date.now() - 2 * DAY) },
+      { ...base, id: ids[3], exposed: false, cause: 'kev_removed', previousId: ids[2], at: new Date(Date.now() - 3_600_000) },
+    ];
+    for (const r of rows) await prisma.securityKevExposureChange.create({ data: r });
+  }
+  const writes = [];
+  const onReq = (r) => { if (r.method() !== 'GET' && /\/api\/v1\//.test(r.url()) && !/\/api\/v1\/me\/navigation\//.test(new URL(r.url()).pathname)) writes.push(`${r.method()} ${new URL(r.url()).pathname}`); };
+  page.on('request', onReq);
+  try {
+    await go(page, `/endpoints/${f.main.id}?tab=security`);
+    const card = page.locator('[data-testid="kev-history"]');
+    const rows = card.locator('[data-testid="kev-history-change"]');
+    await rows.first().waitFor({ timeout: 20_000 }).catch(() => {});
+    check(await rows.count() === 2, `${label}: the KEV history lists the two changes inside 90 days`, String(await rows.count()));
+    check(await rows.first().getAttribute('data-cause').catch(() => '') === 'kev_removed' && /removed from the KEV catalogue/.test(await rows.first().innerText().catch(() => ''))
+      && /Ended/.test(await rows.first().innerText().catch(() => '')), `${label}: newest first, the cause in words`, await rows.first().innerText().catch(() => '(missing)'));
+    check(/Began/.test(await rows.nth(1).innerText().catch(() => '')) && /CISA due 2097-01-31, known ransomware use/.test(await rows.nth(1).innerText().catch(() => '')), `${label}: an exposure that began, with CISA's due date`);
+    const held = card.locator('[data-testid="kev-history-recording"]');
+    check(await held.getAttribute('data-recording').catch(() => '') === 'feed_off' && await held.innerText().catch(() => '') === 'Held', `${label}: the KEV feed off: recording is Held, as a word`);
+    const line = await card.locator('[data-testid="kev-history-line"]').innerText().catch(() => '');
+    check(/The CISA KEV feed is off/.test(line) && /may be exposed now/.test(line), `${label}: says why it is held, and that the device may be exposed now`, line);
+    check(await card.locator('[data-testid="kev-history-open"]').count() === 0 && !/not exposed\./i.test(await card.innerText().catch(() => '')), `${label}: nothing open as last recorded, and never "not exposed"`);
+    if (vp === 'phone') await noSideScroll(page, `${label} KEV history`);
+    await cleanCheck(page, `${label} KEV history`);
+  } finally {
+    page.off('request', onReq);
+  }
+  check(writes.length === 0, `${label}: the KEV history writes nothing`, writes.join(', '));
+}
+
 async function securityExceptionsUi(page, f, vp, label) {
   const SMB = 'win.smb1.client_disabled';
   const at = new Date(Date.now() - 3_600_000);
@@ -5381,6 +5429,7 @@ async function coverage035(page, f, vp, label) {
   await securityCentreUi(page, vp, label);
   await securityComplianceUi(page, f, vp, label);
   await scoreBandHistoryUi(page, f, vp, label);
+  await kevHistoryUi(page, f, vp, label);
   await securityExceptionsUi(page, f, vp, label);
   await securityPoliciesUi(page, f, vp, label);
   await vulnerabilitiesUi(page, f, vp, label);

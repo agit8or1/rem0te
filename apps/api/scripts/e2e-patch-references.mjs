@@ -133,7 +133,9 @@ async function all() {
 
   // The inventory service, compiled, is what the heartbeat calls.
   const { EndpointInventoryService } = await import(path.join(dist, 'endpoint-inventory', 'endpoint-inventory.service.js'));
-  const inv = new EndpointInventoryService(prisma, {}, {}, {}, {});
+  // 0.137 (§129): the seventh is the KEV exposure history the service asks after a stored scan (it holds with the feed off).
+  const { SecurityKevExposureService } = await import(path.join(dist, 'security-center', 'security-kev-exposure.service.js'));
+  const inv = new EndpointInventoryService(prisma, {}, {}, {}, {}, {}, new SecurityKevExposureService(prisma));
   void a3;
 
   section('What a computer reports is kept only as far as it is well formed');

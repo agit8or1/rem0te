@@ -101,10 +101,37 @@ It is recorded only from what this page already decides:
   exposure is never ended because the evidence went missing: it stays open until a fresh scan says otherwise.
 
 The first time a fresh KEV feed meets a device's scan, each KEV CVE it is exposed to begins, so switching the feed on
-can record (and send) many at once. The history is checked on the daily score sweep's visit to each device, at most
-every six hours, so a change is recorded up to about six hours after the scan or the feed changes. The history is
-kept, never edited, and leaves with a device that moves to another customer. It holds the device, the CVE, the cause,
-the KEV list's dates and ransomware flag, and when; never an update title, a KB number or a device name.
+can record (and send) many at once. The history is kept, never edited, and leaves with a device that moves to another
+customer. It holds the device, the CVE, the cause, the KEV list's dates and ransomware flag, and when; never an update
+title, a KB number or a device name. Nothing prunes it yet: how long to keep it is an open decision.
+
+### When a change is recorded (0.137)
+
+The same rules are checked at three moments, so a change is usually recorded within seconds rather than hours:
+
+- **Right after a Windows Update scan** arrives for a device (the standard agent's update scan, or the signed agent's
+  patch scan). If recording fails, the scan is still stored; the failure is counted and the next visit below records
+  the change.
+- **Right after the KEV list is downloaded**, for the devices whose last scan (or history) names a CVE that joined or
+  left the list, at most 500 a download. When the feed was not fresh before the download, every device naming any
+  KEV CVE counts. The rest are left to the next point.
+- **On the daily score sweep's visit** to each device, at most every six hours, as in 0.136. This is the backstop.
+
+Two of these can reach the same device at once; the server records each change once. Each check takes a lock on the
+device and reads the scan, the feed and the history again under it, and the database refuses a second copy of the
+same change. Every rule above still holds at all three moments: a feed that is off, unfetched or stale, and a device
+that is *Unknown* or *Not assessed*, record nothing either way.
+
+### Known-exploited exposure history on the device (0.137)
+
+A device's **Security** tab shows a **Known-exploited exposure history** card, below *Vulnerabilities*: each change
+in the last 90 days, newest first, at most 100 (it says when older ones were left out), with the CVE, whether exposure
+began or ended and why, and CISA's due date. Anyone who can view the device can read it; there is nothing to change.
+
+The card's badge says **Recording** or **Held**. *Held* names the reason in words: the KEV feed is off or not fresh,
+the device's exposure is unknown (and why), it is not a Windows device, or it is not assigned to a customer. While held,
+what the card shows is as last recorded and the device may be exposed now. An empty list is never "not exposed": it
+says only that no change was recorded, and when recording is held, that it means nothing about exposure.
 
 ## What it does not do (yet)
 

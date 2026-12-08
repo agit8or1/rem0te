@@ -530,6 +530,15 @@ jobs:
       - name: KEV exposure event tests
         run: node apps/api/scripts/unit-security-kev-events.mjs
 
+      # KEV exposure recorded promptly and its history view (0.137, §129):
+      # which CVEs a KEV refresh moves, a held computer takes no lock, every
+      # input read again under the lock (a newer scan decides), the scan and
+      # refresh paths never throw and are bounded, migration 0126's lock, the
+      # history route's scope and bound, and words that never say "not
+      # exposed".
+      - name: KEV exposure on scan tests
+        run: node apps/api/scripts/unit-kev-exposure-prompt.mjs
+
       # macOS and Linux security checks (0.126, §119): the closed fact
       # parser (unknown keys and values dropped, absent never filled in),
       # every mac.* and linux.* judge with unknown never pass, the critical

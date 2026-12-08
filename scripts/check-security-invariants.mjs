@@ -11443,8 +11443,10 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
 //         only with the KEV feed fresh and the scan decided: an off, unfetched
 //         or stale feed, and an unknown or not-assessed computer, hold — they
 //         never open and never end an exposure;
-//       - one writer of SecurityKevExposureChange (insert only), called once,
-//         from the score sweep; it holds before reading the catalogue, writes
+//       - one writer of SecurityKevExposureChange (insert only), called once
+//         from the score sweep (0.137, §129: and from a stored scan and a KEV
+//         refresh, through the service's own afterScan / afterKevRefresh); it
+//         holds before reading the catalogue, writes
 //         no feed or catalogue row, audits and logs nothing, and makes no
 //         outbound call (no new host);
 //       - 0125's history: CVE_RE's pattern, the causes in order, an open with
@@ -11489,16 +11491,20 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   const writers = walk(SRC).filter((f) => /\.securityKevExposureChange\.(create|createMany|update|updateMany|upsert|delete|deleteMany)\(|"SecurityKevExposureChange"/.test(read(f)));
   const callers = walk(SRC).filter((f) => /\bkev\.record\(|SecurityKevExposureService\b/.test(code(read(f))));
   const ck = code(ksvc);
-  check('§128: one writer of the KEV exposure history, insert only, called once from the score sweep',
+  // 0.137 (§129) amended these two: the score sweep is still the one caller of `record` outside the service; the
+  // service's own afterScan and afterKevRefresh reach it too, from the two files §129 names, and the third history call
+  // is afterKevRefresh's read. The catalogue is now read only under the lock, after every input is read again.
+  check('§128: one writer of the KEV exposure history, insert only; the score sweep calls record once (§129 holds the other two ways in)',
     JSON.stringify(writers) === JSON.stringify([`${DIR}/security-kev-exposure.service.ts`])
-      && (ck.match(/\.securityKevExposureChange\.(\w+)\(/g) ?? []).join() === '.securityKevExposureChange.findMany(,.securityKevExposureChange.create('
-      && JSON.stringify(callers.sort()) === JSON.stringify([`${DIR}/security-center.module.ts`, `${DIR}/security-kev-exposure.service.ts`, `${DIR}/security-scores.service.ts`])
-      && (scores.match(/this\.kev\.record\(e\.id, now\)/g) ?? []).length === 1 && (scores.match(/\bkev\.\w+\(/g) ?? []).length === 1,
+      && (ck.match(/\.securityKevExposureChange\.(\w+)\(/g) ?? []).join() === '.securityKevExposureChange.findMany(,.securityKevExposureChange.create(,.securityKevExposureChange.findMany('
+      && JSON.stringify(callers.sort()) === JSON.stringify([`${DIR}/feeds/vuln-feed.service.ts`, `${DIR}/security-center.module.ts`, `${DIR}/security-kev-exposure.service.ts`, `${DIR}/security-scores.service.ts`, `${SRC}/endpoint-inventory/endpoint-inventory.service.ts`].sort())
+      && (scores.match(/this\.kev\.record\(e\.id, now\)/g) ?? []).length === 1 && (scores.match(/\bkev\.\w+\(/g) ?? []).join() === 'kev.record(,kev.drainTally(',
     `writers: ${writers.join(', ')}; callers: ${callers.join(', ')}`);
   check('§128: the writer holds before reading the catalogue, reads the feed setting without writing it, records under a lock along the chain, and audits, logs and sends nothing',
-    order(ck, "this.prisma.vulnFeedSetting.findUnique({ where: { feed: 'kev' }", 'feedState(', 'deviceExposure(', 'if (kevHold(feed, exposure) || !scannedAt) return 0;', 'this.prisma.vulnKev.findMany(',
-      'pg_advisory_xact_lock', 'tx.securityKevExposureChange.findMany(', 'kevExposureChanges(', 'tx.securityKevExposureChange.create(')
-      && /previousId: prev\.get\(c\.cveId\)\?\.id \?\? null/.test(ck)
+    order(ck, 'private async inputs(', "db.vulnFeedSetting.findUnique({ where: { feed: 'kev' }", 'feedState(', 'deviceExposure(', 'if (kevHold(feed, exposure) || !scannedAt) return null;',
+      'async record(', 'if (!(await this.inputs(this.prisma, endpointId, now))) return 0;',
+      'pg_advisory_xact_lock', 'const inp = await this.inputs(tx, endpointId, now);', 'tx.vulnKev.findMany(', 'tx.securityKevExposureChange.findMany(', 'kevExposureChanges(', 'tx.securityKevExposureChange.create(')
+      && !/this\.prisma\.vulnKev\./.test(ck) && /previousId: p\?\.id \?\? null/.test(ck)
       && !/\.(vulnFeedSetting|vulnKev|vulnEpss|endpoint|endpointInventory)\.(create|createMany|update|updateMany|upsert|delete|deleteMany)\(/.test(ck)
       && !/AuditService|activityLog|logOrFail|Logger|console\.|safe-https|safeGet|safePost|fetch\(|https?:\/\//.test(ck) && !/https?:\/\/|safe-https|fetch\(/.test(code(ke)),
     'security-kev-exposure.service.ts');
@@ -11567,6 +11573,141 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   check('§128: CLAUDE.md has the paragraph, and it says no KEV event has been sent to a real PSA',
     p > 0 && md.slice(p, p + 5000).includes('**No kev.exposure_changed event has been sent to a real PSA, and no KEV exposure has been recorded from a real fleet.**'), 'CLAUDE.md');
   console.log('\n§128 KEV exposure events and band history (0.136): exposure opens and ends only with a fresh KEV feed and a decided scan (unknown never ends one), one insert-only writer from the score sweep, a closed event of ids and a CVE id, and a scoped, bounded, read-only band history in words');
+}
+
+// ── §129 (0.137): KEV exposure recorded promptly, and a device's KEV history ─
+//     sec.kev-exposure-on-scan, sec.kev-exposure-history-view;
+//     docs/vulnerabilities.md, docs/security-webhooks.md.
+//       - SecurityKevExposureService.record is reached from exactly three
+//         places: the score sweep (§128), afterScan (called twice, from
+//         EndpointInventoryService's two scan writers, after the store) and
+//         afterKevRefresh (called once, from VulnFeedService after a
+//         successful KEV download). The two prompt paths never throw;
+//       - the refresh is bounded: only computers whose stored scan or history
+//         names a CVE that entered or left the catalogue (every catalogue id
+//         when the feed was not fresh before), at most 500, the rest left to
+//         the sweep; the ids reach SQL only as a bound parameter;
+//       - a row's time follows the row it follows; 0126 takes the writers'
+//         lock inside 0125's chain check and changes nothing else;
+//       - the logs carry counts only;
+//       - the history is one GET of its own under computers:view, scoped as
+//         the device vulnerabilities route, bounded, newest first, writing
+//         nothing and never reading the catalogue; the console says why
+//         recording is held and never that a device is not exposed;
+//       - nothing prunes the history (retention waits for the owner).
+{
+  const code = (s) => s.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const order = (b, ...xs) => xs.every((x) => b.indexOf(x) >= 0) && xs.every((x, i) => i === 0 || b.indexOf(xs[i - 1]) < b.indexOf(x));
+  const SRC = 'apps/api/src';
+  const DIR = `${SRC}/security-center`;
+  const ke = code(read(`${DIR}/kev-exposure.ts`));
+  const ks = code(read(`${DIR}/security-kev-exposure.service.ts`));
+  const inv = code(read(`${SRC}/endpoint-inventory/endpoint-inventory.service.ts`));
+  const feed = code(read(`${DIR}/feeds/vuln-feed.service.ts`));
+  const scores = code(read(`${DIR}/security-scores.service.ts`));
+  const fnOf = (src, name) => (src.match(new RegExp(`\\n  (?:private )?(?:async )?${name}\\([\\s\\S]*?\\n  \\}\\n`)) ?? [''])[0];
+
+  const refresh = (ke.match(/export function kevRefreshIds\([\s\S]*?\n\}\n/) ?? [''])[0];
+  check('§129: kevRefreshIds is the entered and left ids when the feed was fresh before, every id otherwise, only ids that pass CVE_RE; the bound is 500',
+    /i\.before\.filter\(\(c\) => CVE_RE\.test\(c\)\)/.test(refresh) && /i\.after\.filter\(\(c\) => CVE_RE\.test\(c\)\)/.test(refresh)
+      && /i\.wasFresh\s*\? \[\.\.\.\[\.\.\.after\]\.filter\(\(c\) => !before\.has\(c\)\), \.\.\.\[\.\.\.before\]\.filter\(\(c\) => !after\.has\(c\)\)\]\s*: \[\.\.\.new Set\(\[\.\.\.before, \.\.\.after\]\)\]/.test(refresh)
+      && /export const KEV_REFRESH_MAX_COMPUTERS = 500;/.test(ke),
+    'kev-exposure.ts kevRefreshIds');
+
+  // Exactly the call sites: who names each of the service's ways in.
+  const files = walk(SRC).filter((f) => f.endsWith('.ts'));
+  const sites = (re) => files.flatMap((f) => (code(read(f)).match(re) ?? []).map(() => f));
+  const scan = sites(/\.afterScan\(/g), ref = sites(/\.afterKevRefresh\(/g), rec = sites(/\b(?:kev|kevExposure|this)\.record\(e\.id, now\)|\bkev\.record\(|\bkevExposure\.record\(/g);
+  const inside = (ks.match(/this\.record\(/g) ?? []).length;
+  check('§129: afterScan is called exactly twice, both from EndpointInventoryService; afterKevRefresh once, from VulnFeedService; record from the score sweep once and inside the service twice',
+    JSON.stringify(scan) === JSON.stringify([`${SRC}/endpoint-inventory/endpoint-inventory.service.ts`, `${SRC}/endpoint-inventory/endpoint-inventory.service.ts`])
+      && JSON.stringify(ref) === JSON.stringify([`${DIR}/feeds/vuln-feed.service.ts`])
+      && JSON.stringify(rec) === JSON.stringify([`${DIR}/security-scores.service.ts`]) && inside === 2
+      && /async afterScan\(endpointId: string, now = Date\.now\(\)\): Promise<number> \{\s*try \{\s*const n = await this\.record\(endpointId, now\);/.test(ks)
+      && /for \(const id of todo\) \{\s*try \{ out\.recorded \+= await this\.record\(id, now\); \} catch \{ out\.failed\+\+; \}/.test(ks),
+    `afterScan: ${scan.join(', ')}; afterKevRefresh: ${ref.join(', ')}; record: ${rec.join(', ')}; inside: ${inside}`);
+  const upd = fnOf(inv, 'recordUpdateScan'), pos = fnOf(inv, 'recordPatchPosture');
+  check('§129: each scan path asks after the scan is stored (the posture only when it carried a scan), and EndpointInventoryService reaches the history through nothing else',
+    order(upd, 'await this.upsert(endpointId, {', 'updatesCheckedAt: new Date(),', 'await this.kevExposure.afterScan(endpointId);')
+      && order(pos, 'await this.upsert(endpointId, {', 'updatesCheckedAt: scannedAt,', 'if (!p.data.error) await this.kevExposure.afterScan(endpointId);')
+      && pos.lastIndexOf('if (!p.data.error) await this.kevExposure.afterScan(endpointId);') < pos.lastIndexOf('return p.data.scannedAt;')
+      && (inv.match(/this\.kevExposure\.\w+\(/g) ?? []).join() === 'this.kevExposure.afterScan(,this.kevExposure.afterScan(' && !/securityKevExposureChange|SecurityKevExposureChange/.test(inv),
+    'endpoint-inventory.service.ts');
+  const fk = fnOf(feed, 'fetchKevNow');
+  check('§129: the feed asks only after the catalogue is replaced and the success recorded, with the ids either side and whether it was fresh, and logs counts only',
+    order(fk, 'this.prisma.vulnKev.findMany({ select: { cveId: true } })', 'feedState(', 'this.prisma.vulnKev.deleteMany({})', "await this.record('kev', at, 'OK'", 'this.kevExposure.afterKevRefresh({ before: beforeRows.map((r) => r.cveId), after: p.rows.map((r) => r.cveId), wasFresh })')
+      && !/securityKevExposureChange/.test(feed)
+      && (fk.match(/this\.logger\.\w+\(`([^`]*)`\)/g) ?? []).every((l) => !/cve|hostname|endpointId|\bid\b/i.test(l.replace(/\$\{k\.(recorded|computers|failed|deferred)[^}]*\}/g, ''))),
+    'vuln-feed.service.ts fetchKevNow');
+  const ar = fnOf(ks, 'afterKevRefresh'), as = fnOf(ks, 'afterScan');
+  check('§129: the prompt paths never throw (every failure counted), and the refresh is bounded: active assigned computers, ids only as a bound parameter, at most KEV_REFRESH_MAX_COMPUTERS, the rest deferred',
+    !/\bthrow\b/.test(ar) && !/\bthrow\b/.test(as) && /\} catch \{\s*this\.tally\.scanFailed\+\+;\s*return 0;\s*\}/.test(as)
+      && /\} catch \{\s*out\.failed\+\+;\s*\}\s*this\.tally\.refreshRecorded/.test(ar)
+      && /const ids = kevRefreshIds\(i\);\s*if \(!ids\.length\) return out;/.test(ar)
+      && /e\."status" = 'ACTIVE' AND e\."tenantId" IS NOT NULL AND e\."customerId" IS NOT NULL/.test(ar) && /WHERE c = ANY\(\$\{ids\}::text\[\]\)/.test(ar)
+      && /LIMIT \$\{cap \+ 1\}/.test(ar) && /take: cap \+ 1/.test(ar) && /const todo = all\.slice\(0, cap\);/.test(ar) && /out\.deferred = all\.length > cap/.test(ar)
+      && !/\$queryRawUnsafe|\$executeRawUnsafe/.test(ks),
+    'security-kev-exposure.service.ts afterScan / afterKevRefresh');
+  check('§129: a row\'s time is after the row it follows, whichever path wrote that one; the score sweep logs the prompt paths\' counts only',
+    /const at = new Date\(Math\.max\(now, p \? p\.at\.getTime\(\) \+ 1 : 0\)\);/.test(ks) && /orderBy: \[\{ cveId: 'asc' \}, \{ at: 'desc' \}, \{ id: 'desc' \}\], distinct: \['cveId'\]/.test(ks)
+      && /const t = this\.kev\.drainTally\(\);/.test(scores)
+      && ((scores.match(/this\.logger\.log\(`KEV exposure since the last pass:[^`]*`\)/) ?? [''])[0].replace(/\$\{t\.\w+( \+ t\.\w+)?[^}]*\}/g, '').match(/\$\{/g) ?? []).length === 0,
+    'security-kev-exposure.service.ts record / security-scores.service.ts');
+
+  const sql = read('apps/api/prisma/migrations/0126_kev_exposure_on_scan/migration.sql');
+  const s125 = read('apps/api/prisma/migrations/0125_kev_exposure_events/migration.sql');
+  const body = (t) => (t.match(/security_kev_exposure_change_follows\(\) RETURNS trigger[\s\S]*?END \$\$;/) ?? [''])[0];
+  check('§129: 0126 takes the writers\' lock (the service\'s own key) first in 0125\'s chain check, keeps the rest of it word for word, adds the history\'s index and nothing else',
+    /CREATE OR REPLACE FUNCTION security_kev_exposure_change_follows\(\) RETURNS trigger/.test(sql)
+      && /BEGIN\s+PERFORM pg_advisory_xact_lock\(hashtext\('kev-exposure:' \|\| NEW\."endpointId"\)\);/.test(sql)
+      && /hashtext\(\$\{`kev-exposure:\$\{endpointId\}`\}\)/.test(read(`${DIR}/security-kev-exposure.service.ts`))
+      && body(sql).replace(/\s*PERFORM pg_advisory_xact_lock\([^;]*;/, '') === body(s125) && body(s125).length > 0
+      && /CREATE INDEX "SecurityKevExposureChange_endpointId_at_idx" ON "SecurityKevExposureChange"\("endpointId", "at"\);/.test(sql)
+      && !/ALTER TABLE|DROP |CREATE TRIGGER|INSERT INTO|UPDATE "|DELETE FROM|CREATE UNIQUE/.test(sql.replace(/^--.*$/gm, ''))
+      && /@@index\(\[endpointId, at\]\)/.test(read('apps/api/prisma/schema.prisma')),
+    '0126_kev_exposure_on_scan/migration.sql');
+  check('§129: nothing prunes or deletes the KEV exposure history (retention waits for the owner; only 0125\'s move trigger drops a moved computer\'s rows)',
+    !files.some((f) => /securityKevExposureChange\.(delete|deleteMany)\(|DELETE FROM "SecurityKevExposureChange"/.test(code(read(f)))),
+    'apps/api/src');
+
+  const hctl = read(`${DIR}/security-kev-history.controller.ts`);
+  const hsvc = code(read(`${DIR}/security-kev-history.service.ts`));
+  const hfn = fnOf(hsvc, 'forDevice');
+  check('§129: the KEV history is one GET of its own under computers:view, scoped as the device vulnerabilities route (assertEndpointInScope, then endpointVisibilityWhere), bounded and newest first, writing nothing and never reading the catalogue',
+    /@Controller\('endpoints\/:id\/security-vulnerabilities\/kev-history'\)\s*@UseGuards\(JwtAuthGuard, CapabilitiesGuard\)/.test(hctl)
+      && (code(hctl).match(/@(Get|Post|Put|Patch|Delete)\(/g) ?? []).length === 1 && /@Get\(\)\s*@RequireCapability\(CAP\.COMPUTERS_VIEW\)/.test(hctl)
+      && /async forDevice\(actor: ActorContext, endpointId: string\) \{\s*this\.acl\.assertCapability\(actor, 'computers:view'\);\s*await this\.acl\.assertEndpointInScope\(actor, endpointId, 'computers:view'\);\s*const ep = await this\.prisma\.endpoint\.findFirst\(\{\s*where: \{ AND: \[this\.acl\.endpointVisibilityWhere\(actor\), \{ id: endpointId \}\] \}/.test(hfn)
+      && /if \(!ep\) throw new NotFoundException/.test(hfn) && /orderBy: \[\{ at: 'desc' \}, \{ id: 'desc' \}\], take: KEV_HISTORY_MAX \+ 1,/.test(hfn)
+      && /export const KEV_HISTORY_MAX = 100;/.test(hsvc) && /export const KEV_HISTORY_DAYS = 90;/.test(hsvc)
+      && /const recording: KevRecording = !ep\.tenantId \|\| !ep\.customerId \? 'unassigned' : kevHold\(feed, exposure\);/.test(hfn)
+      && !/\.(create|createMany|update|updateMany|upsert|delete|deleteMany|\$executeRaw|\$queryRaw|\$transaction)\(|vulnKev|AuditService|Logger/.test(hsvc)
+      && /SecurityKevHistoryController/.test(read(`${DIR}/security-center.module.ts`)),
+    'security-kev-history.controller.ts / security-kev-history.service.ts');
+  const lib = read('apps/web/lib/kev-history.ts');
+  const card = read('apps/web/components/endpoints/workspace/kev-history-card.tsx');
+  check('§129: the console names every cause and hold in words from a pure module, says a held device may be exposed now, never that it is not exposed, and writes nothing',
+    !/^import\b/m.test(lib) && !/Date\.now|new Date\(|fetch\(/.test(code(lib))
+      && /offered: '[^']+',\s*not_offered: '[^']+',\s*kev_removed: '[^']+',/.test(lib) && /feed_off: '[^\n]+',\s*feed_not_fresh: '[^\n]+',\s*not_assessed: '[^\n]+',\s*unknown: '[^\n]+',\s*unassigned: '[^\n]+',/.test(lib)
+      && /the device may be exposed now/.test(lib) && /does not mean the device is not exposed/.test(lib) && /not a statement that the device is not exposed/.test(lib)
+      && /endpointsApi\.kevExposureHistory\(endpointId\)/.test(card) && !/useMutation|\.post\(|\.put\(|\.delete\(|window\.confirm|#[0-9a-fA-F]{3,6}\b|amber|yellow|orange|emerald/.test(card)
+      && /<KevExposureHistoryCard endpointId=\{endpointId\} \/>/.test(read('apps/web/components/endpoints/workspace/security-tab.tsx'))
+      && /kevExposureHistory: \(id: string\) => api\.get\(`\/endpoints\/\$\{id\}\/security-vulnerabilities\/kev-history`\)/.test(read('apps/web/lib/api-client.ts')),
+    'kev-history.ts / kev-history-card.tsx');
+  const run = read('scripts/run-e2e.sh');
+  const ui = read('apps/web/scripts/e2e-ui.mjs');
+  check('§129: CI runs unit-kev-exposure-prompt.mjs, run-e2e.sh runs e2e-kev-exposure-prompt, e2e-ui opens the card',
+    /node apps\/api\/scripts\/unit-kev-exposure-prompt\.mjs/.test(read('.github/workflows/ci.yml')) && /\skev-exposure-prompt\b[^\n]*; do run\b/.test(run)
+      && /async function kevHistoryUi\(/.test(ui) && /await kevHistoryUi\(page, f, vp, label\);/.test(ui) && /\[data-testid="kev-history"\]/.test(ui),
+    'ci.yml / run-e2e.sh / e2e-ui.mjs');
+  check('§129: the docs say when exposure is recorded and where the history is shown',
+    /after a Windows Update scan/i.test(read('docs/vulnerabilities.md')) && /Known-exploited exposure history/.test(read('docs/vulnerabilities.md'))
+      && /after a Windows Update scan/i.test(read('docs/security-webhooks.md')),
+    'docs');
+  const md = read('CLAUDE.md');
+  const p = md.indexOf('§129 (0.137)');
+  check('§129: CLAUDE.md has the paragraph, and it says no exposure has been recorded from a real scan',
+    p > 0 && md.slice(p, p + 6000).includes('**No KEV exposure has been recorded from a real Windows scan or a real KEV download.**'), 'CLAUDE.md');
+  console.log('\n§129 KEV exposure on scan and its history (0.137): three exactly enumerated ways into the one writer, the prompt paths never throw and are bounded, inputs re-read under one per-computer lock that 0126 also takes in the chain check, and a scoped, bounded, read-only history that never says "not exposed"');
 }
 
 if (failures.length > 0) {

@@ -30,6 +30,12 @@
  *   - **Bounded.** At most MAX_KEV_CHANGES rows a computer a visit, ends
  *     first; the rest are found on the next visit, because the open set is
  *     always read back from the history.
+ *
+ * 0.137 (sec.kev-exposure-on-scan, §129): the same decision is also asked
+ * right after a Windows Update scan is stored for a computer, and after a
+ * successful KEV refresh for the computers kevRefreshIds' CVEs touch (at
+ * most KEV_REFRESH_MAX_COMPUTERS a refresh; the rest are left to the score
+ * sweep). Nothing here changed meaning: every hold still holds.
  */
 import { CVE_RE, type DeviceExposure, type FeedState } from './vulnerabilities';
 
@@ -47,6 +53,9 @@ export type KevHold = (typeof KEV_HOLDS)[number];
 
 /** Rows written for one computer at one visit, at most. */
 export const MAX_KEV_CHANGES = 200;
+
+/** Computers asked again after one KEV refresh, at most; the rest wait for the score sweep (0.137). */
+export const KEV_REFRESH_MAX_COMPUTERS = 500;
 
 export interface KevChange { cveId: string; exposed: boolean; cause: KevCause }
 
@@ -79,4 +88,19 @@ export function kevExposureChanges(i: { feed: FeedState; exposure: Pick<DeviceEx
   const opens: KevChange[] = [...current].filter((c) => !open.has(c)).sort()
     .map((cveId) => ({ cveId, exposed: true, cause: 'offered' }));
   return { hold: null, changes: [...ends, ...opens].slice(0, MAX_KEV_CHANGES) };
+}
+
+/**
+ * The CVEs a KEV refresh may have changed a decision for (0.137, §129): the
+ * ids that entered or left the catalogue. When the feed was not fresh before
+ * the refresh, every computer was held, so every id on either side counts.
+ * Only ids that pass CVE_RE, sorted. Nothing when nothing moved.
+ */
+export function kevRefreshIds(i: { before: readonly string[]; after: readonly string[]; wasFresh: boolean }): string[] {
+  const before = new Set(i.before.filter((c) => CVE_RE.test(c)));
+  const after = new Set(i.after.filter((c) => CVE_RE.test(c)));
+  const ids = i.wasFresh
+    ? [...[...after].filter((c) => !before.has(c)), ...[...before].filter((c) => !after.has(c))]
+    : [...new Set([...before, ...after])];
+  return ids.sort();
 }

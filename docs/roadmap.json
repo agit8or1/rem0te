@@ -1,7 +1,7 @@
 {
   "$comment": "The one authoritative roadmap (0.103; schema 2 from 0.107). Each item, or each platform of one, grades implementation, testing and readiness separately; docs/development-status.md is the methodology. Edit this file, then run node scripts/dev-status.mjs.",
   "schema": 2,
-  "asOf": "2026-12-07",
+  "asOf": "2026-12-08",
   "areas": [
     {
       "id": "device-management",
@@ -2050,20 +2050,51 @@
       "area": "security",
       "title": "Record KEV exposure changes when a scan arrives, not only on the score sweep's visit",
       "docs": "docs/vulnerabilities.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.136: SecurityKevExposureService.record runs only from the score sweep, which visits a computer when its daily row is over six hours old, so a kev.exposure_changed event can arrive about six hours after the scan or the KEV refresh that caused it. Calling it also after an inventory scan is stored, and after a KEV fetch for the computers it touches, would cut that, with the same holds, lock and bound."
+      "note": "Found in 0.136: SecurityKevExposureService.record runs only from the score sweep, which visits a computer when its daily row is over six hours old, so a kev.exposure_changed event can arrive about six hours after the scan or the KEV refresh that caused it. Calling it also after an inventory scan is stored, and after a KEV fetch for the computers it touches, would cut that, with the same holds, lock and bound. Built in 0.137 (Lookout, §129): SecurityKevExposureService stays the one writer and `record` its one writing method, now reached from exactly three places: the score sweep (unchanged), afterScan (called twice, from EndpointInventoryService after recordUpdateScan's store and after recordPatchPosture's store when the posture carried a scan) and afterKevRefresh (called once, from VulnFeedService.fetchKevNow after the catalogue is replaced and the success recorded). The refresh asks only computers whose stored scan or history names a CVE that entered or left the catalogue (kevRefreshIds; every catalogue id when the feed was not fresh before), at most KEV_REFRESH_MAX_COMPUTERS (500) a refresh, the rest left to the sweep. kev-exposure.ts decides unchanged: every hold holds on every path. Neither prompt path throws: a failure is counted (drainTally, logged as counts by the score sweep) and left to the sweep, so a scan is never refused. The race: record decides a cheap hold without a lock, then takes the per-computer advisory lock and reads every input again under it (scan, feed setting, catalogue, history), so a caller that read an older scan decides from the newer one; a row's time follows the row it follows; 0126 re-makes 0125's chain trigger with the same lock first, so any writer is serialised, and adds the (endpointId, at) index. Tested by unit-kev-exposure-prompt.mjs (CI: kevRefreshIds, a held computer takes no lock, the stale-input race on an in-memory Prisma, the time rule, never throwing, the 500 bound, 0126) and e2e-kev-exposure-prompt.mjs (run-e2e.sh, the score sweep off: an UPDATE_SCAN result and a signed patch posture record before they return; every hold; an injected recording failure leaves the scan accepted and stored; the scan path and six sweep calls at once record one row per transition, and two raw inserts of the same end give one row; a KEV refresh opens, ends as kev_removed and leaves an unmoved CVE's computer alone). Never run against a real Windows scan or a real KEV download, so readiness none.",
+      "release": "0.137",
+      "tests": [
+        "apps/api/scripts/unit-kev-exposure-prompt.mjs",
+        "apps/api/scripts/e2e-kev-exposure-prompt.mjs"
+      ]
     },
     {
       "id": "sec.kev-exposure-history-view",
       "area": "security",
       "title": "Show a device's KEV exposure history in the console",
       "docs": "docs/vulnerabilities.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Found in 0.136: SecurityKevExposureChange records when each KEV exposure began and ended, and webhooks send it, but the console shows only today's exposure (computed on read). A read-only list on the device's Vulnerabilities view (security:view, the Center's scope) and the history's retention (with sec.score-history-retention) are not built. Built in 0.137 (Lookout, §129) on the device's Security tab, with the device vulnerabilities route's rule rather than the Center's (computers:view, as GET /endpoints/:id/security-vulnerabilities, which is what the device's exposure is already shown under): GET /endpoints/:id/security-vulnerabilities/kev-history, its own controller, computers:view then SecurityKevHistoryService's assertEndpointInScope and endpointVisibilityWhere AND the id. The last 90 days, newest first, at most 100 with `more`; the exposures open as last recorded; `recording`, kevHold's answer (feed off, not fresh, not assessed, unknown with its reason) or unassigned. Writes nothing, never reads the catalogue, no write twin. The Known-exploited exposure history card (pure lib/kev-history.ts) badges Recording or Held, says why in words, says a held device may be exposed now, and never reads an empty list as not exposed. Tested by unit-kev-exposure-prompt.mjs (CI), e2e-kev-exposure-prompt.mjs (run-e2e.sh: window, bound, the holds, another business, an unassigned technician, no computers:view, no write twin) and e2e-ui.mjs (kevHistoryUi, with axe, both viewports). Split out, not built: a fleet-wide view on the Center's Vulnerabilities page under security:view (sec.kev-exposure-center-view) and pruning the history (sec.kev-exposure-retention, waiting for the owner's retention decision). Never used on a real fleet, so readiness none.",
+      "release": "0.137",
+      "tests": [
+        "apps/api/scripts/unit-kev-exposure-prompt.mjs",
+        "apps/api/scripts/e2e-kev-exposure-prompt.mjs",
+        "apps/web/scripts/e2e-ui.mjs"
+      ]
+    },
+    {
+      "id": "sec.kev-exposure-center-view",
+      "area": "security",
+      "title": "Show KEV exposure changes across devices on the Security Center's Vulnerabilities page",
+      "docs": "docs/vulnerabilities.md",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found in 0.136: SecurityKevExposureChange records when each KEV exposure began and ended, and webhooks send it, but the console shows only today's exposure (computed on read). A read-only list on the device's Vulnerabilities view (security:view, the Center's scope) and the history's retention (with sec.score-history-retention) are not built."
+      "note": "Found in 0.137: the KEV exposure history is shown per device (computers:view, sec.kev-exposure-history-view), but the Center's Vulnerabilities page (security:view, the Center's scope()) has no list of recent KEV exposure changes across a customer's devices. It would need the Center's scope, a bound and the same held-in-words rule (a customer whose feed is off or whose devices are unknown is never 'no new exposure')."
+    },
+    {
+      "id": "sec.kev-exposure-retention",
+      "area": "security",
+      "title": "Prune the KEV exposure history after a retention window",
+      "docs": "docs/vulnerabilities.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.136, split from sec.kev-exposure-history-view in 0.137: SecurityKevExposureChange grows by one row per exposure change and nothing prunes it (the retention sweep does not name it, 0125 refuses every UPDATE and only a moved computer's rows are dropped). Pruning must keep each chain's newest row, because `record` reads the open set back from the history, and the webhook sweep's seen-marks. Waits for the owner's retention decision, with sec.score-history-retention and sec.finding-history-retention."
     },
     {
       "id": "sec.webhooks-delivery-retention",

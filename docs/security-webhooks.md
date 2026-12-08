@@ -80,9 +80,11 @@ Update offers the device an update that fixes the CVE, and the CVE is on the KEV
 sent for a device whose scan is missing, more than 36 hours old or from an agent before 0.118.** Unknown is never "no
 longer exposed": a device that stops reporting keeps its exposure open until a fresh scan says otherwise. The first
 time a fresh feed meets a device's scan, every KEV CVE it is exposed to is sent as beginning, so switching the KEV feed
-on can send a burst. The server notices on the daily score sweep's visit (a device is visited when its daily row is
-more than six hours old), so expect an event up to about six hours after the scan or the feed changes. The event never
-carries the update's title, its KB number, the device's name or any CVE not on the KEV list.
+on can send a burst. From 0.137 the server notices right after a Windows Update scan arrives and right after the KEV
+list is downloaded (for at most 500 devices a download), with the daily score sweep's visit (a device is visited when
+its daily row is more than six hours old) as the backstop, so expect an event within the webhook sweep's next pass
+after the scan or download, and at most about six hours later. Each change is sent once, whichever of those noticed
+it. The event never carries the update's title, its KB number, the device's name or any CVE not on the KEV list.
 
 **An event carries ids, listed values and times only.** It never carries a device name, a customer name, a person,
 the evidence a finding was judged from, an exception's reason or a policy's name. Use the
@@ -221,6 +223,7 @@ new dependency and no new outbound host.
 | Resend (permissions, limits, refusals, pauses, the database rules), the expiring moment with mail off, band changes from the real score sweep | **No** | — | Real API and database, a loopback receiver (`e2e-security-webhook-events.mjs`) |
 | `kev.exposure_changed` (0.136): when exposure begins and ends, the holds, what the event carries, the database rules | — | Every rule (`unit-security-kev-events.mjs`, in CI) | — |
 | `kev.exposure_changed` from the real score sweep, with the feed off, unfetched, stale and fresh, a stale scan, business isolation | **No** | — | Real API and database, a loopback receiver (`e2e-security-kev-events.mjs`) |
+| KEV exposure recorded after a Windows Update scan and after a KEV download (0.137), the holds on both, the scan path and the sweep at once, the history card's route | **No** | Which CVEs a download moves, the bound, never throwing, the lock (`unit-kev-exposure-prompt.mjs`, in CI) | Real API and database, a loopback KEV stand-in, the score sweep off (`e2e-kev-exposure-prompt.mjs`) |
 | The page, including Resend and the new events | **No** | — | The browser suite (`e2e-ui.mjs`), with an accessibility check |
 
 **No security webhook has been sent to a real PSA.** `check-security-invariants.mjs` §124, §126 and §128 check the

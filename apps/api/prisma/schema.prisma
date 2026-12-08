@@ -6344,6 +6344,7 @@ model SecurityKevExposureChange {
 
   @@index([customerId, at])
   @@index([endpointId, cveId, at])
+  @@index([endpointId, at])
 }
 
 /// A history row the webhook sweep has already read, so it is fanned out once.
