@@ -29,8 +29,21 @@
 // Windows Update. The DNS lookup asks for "localhost" and the TCP tests dial
 // 127.0.0.1 only.
 //
+// 0.140 (sec.baseline-lab, §132): security_baseline runs too, with its
+// certificate read (sec.certificates). Its result goes through the portal's
+// sanitizer and then every security control's judge (controls.ts, loaded the
+// same way, with its one value import pointed at interpret.ts), and each
+// control's status is recorded. A pass must rest on a value that was read:
+// the certificate controls pass only when the Personal and trust stores were
+// read, and no Personal certificate's subject may appear in the post. The
+// fingerprint adds the registry values the baseline reads and the thumbprints
+// in the LocalMachine Personal and Intermediate stores; Trusted Root and
+// Third-Party Root are reported, not compared, because Windows adds roots
+// on its own when a chain is built.
+//
 // Writes to the part directory: diagnostics-evidence.jsonl (one line per key
-// per caller, plus parse and read-only lines) and diagnostics-os.json.
+// per caller, plus parse and read-only lines, and one line per security
+// control per caller) and diagnostics-os.json.
 
 import { mkdirSync, writeFileSync, readFileSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
@@ -47,9 +60,22 @@ const dryRun = args.includes('--dry-run');
 const ws = await import(pathToFileURL(join(root, 'apps/api/src/public/windows-script.ts')).href);
 const cat = await import(pathToFileURL(join(root, 'apps/api/src/diagnostics-catalog/catalog.ts')).href);
 const itp = await import(pathToFileURL(join(root, 'apps/api/src/diagnostics-catalog/interpret.ts')).href);
+// controls.ts imports interpret.ts by an extensionless path, which Node's
+// type stripping does not resolve: a copy with that one specifier pointed at
+// the file is loaded instead. Its other import (catalog.ts) is type-only.
+const ctlSrc = readFileSync(join(root, 'apps/api/src/security-center/controls.ts'), 'utf8');
+const ITP_SPEC = "from '../diagnostics-catalog/interpret';";
+if (!ctlSrc.includes(ITP_SPEC)) throw new Error('controls.ts no longer imports interpret.ts as the lab expects');
+const ctlDir = mkdtempSync(join(tmpdir(), 'rem0te-lab-controls-'));
+writeFileSync(join(ctlDir, 'package.json'), '{"type":"module"}');
+writeFileSync(join(ctlDir, 'controls.ts'), ctlSrc.replace(ITP_SPEC, `from '${pathToFileURL(join(root, 'apps/api/src/diagnostics-catalog/interpret.ts')).href}';`));
+const ctl = await import(pathToFileURL(join(ctlDir, 'controls.ts')).href);
+process.on('exit', () => rmSync(ctlDir, { recursive: true, force: true }));
+const CERT_CONTROLS = ['win.certs.expiring', 'win.certs.expired', 'win.certs.untrusted'];
+for (const id of CERT_CONTROLS) if (!ctl.controlById(id)) throw new Error(`${id} is not a control`);
 
 // ── The agent's diagnostics region, as served ──────────────────────────────
-const script = ws.buildSignedWindowsScript('0.76.0');
+const script = ws.buildSignedWindowsScript('0.140.0');
 const hb = /\$hbBody = @'\r?\n([\s\S]*?)\r?\n'@/.exec(script)?.[1];
 if (!hb) throw new Error('no heartbeat body in the signed installer');
 const a = hb.indexOf('# ---- Diagnostics catalog (0.31)');
@@ -60,7 +86,10 @@ const region = hb.slice(a, b);
 // The thirteen palette keys, and the runs asked of each caller.
 const PALETTE = ['defender_status', 'firewall_status', 'bitlocker_status', 'secure_boot_tpm', 'local_admins', 'dns_lookup', 'tcp_port', 'route_table', 'time_sync', 'windows_activation', 'unexpected_shutdowns', 'scheduled_tasks', 'signed_in_sessions'];
 for (const k of PALETTE) if (!cat.isCatalogKey(k)) throw new Error(`${k} is not a catalog key`);
-const RUNS = PALETTE.map((key) => ({ id: `lab-${key.replace(/_/g, '-')}`, key, ...(key === 'dns_lookup' ? { params: { name: 'localhost' } } : key === 'tcp_port' ? { params: { host: '127.0.0.1', port: 135, timeoutSeconds: 2 } } : {}) }));
+// 0.140: and the security baseline, with its certificate read (§132).
+const KEYS = [...PALETTE, 'security_baseline'];
+for (const k of KEYS) if (!cat.isCatalogKey(k)) throw new Error(`${k} is not a catalog key`);
+const RUNS = KEYS.map((key) => ({ id: `lab-${key.replace(/_/g, '-')}`, key, ...(key === 'dns_lookup' ? { params: { name: 'localhost' } } : key === 'tcp_port' ? { params: { host: '127.0.0.1', port: 135, timeoutSeconds: 2 } } : {}) }));
 // The refused case: nothing listens on port 1. Five seconds, because Windows
 // retries a refused connect for about a second before it gives up.
 RUNS.push({ id: 'lab-tcp-port-refused', key: 'tcp_port', params: { host: '127.0.0.1', port: 1, timeoutSeconds: 5 } });
@@ -80,6 +109,9 @@ $regionFile = Join-Path $here 'region.ps1'
 $posts = Join-Path $Dir 'posts.txt'
 $enc = New-Object Text.UTF8Encoding($false)
 function Save([string]$name, $obj) { [IO.File]::WriteAllText((Join-Path $Dir $name), ($obj | ConvertTo-Json -Depth 8), $enc) }
+$regSpecs = @(
+__REGSPECS__
+)
 function Fingerprint {
     $cfg = New-Object System.Collections.Generic.List[string]
     $states = New-Object System.Collections.Generic.List[string]
@@ -93,12 +125,23 @@ function Fingerprint {
     if (Get-Command Get-BitLockerVolume -ErrorAction SilentlyContinue) {
         try { foreach ($v in @(Get-BitLockerVolume -ErrorAction Stop | Sort-Object MountPoint)) { $cfg.Add('bl|' + $v.MountPoint + '|' + $v.ProtectionStatus + '|' + $v.VolumeStatus + '|' + $v.EncryptionMethod) | Out-Null } } catch { $cfg.Add('bl|unavailable') | Out-Null }
     } else { $cfg.Add('bl|no cmdlet') | Out-Null }
+    # 0.140: the registry values security_baseline reads, and the certificate stores it reads (Root and AuthRoot as run states: Windows adds roots itself).
+    foreach ($rs in $regSpecs) {
+        $v = '(no key)'
+        if (Test-Path -LiteralPath $rs[0]) { $p = Get-ItemProperty -LiteralPath $rs[0] -ErrorAction SilentlyContinue; if ($p -and $null -ne $p.PSObject.Properties[$rs[1]]) { $v = [string]$p.PSObject.Properties[$rs[1]].Value } else { $v = '(not set)' } }
+        $cfg.Add('reg|' + $rs[0] + '|' + $rs[1] + '|' + $v) | Out-Null
+    }
+    foreach ($st in @('My', 'CA')) { foreach ($c in @(Get-ChildItem -LiteralPath ('Cert:\LocalMachine\' + $st) -ErrorAction SilentlyContinue | Sort-Object Thumbprint)) { $cfg.Add('cert|' + $st + '|' + $c.Thumbprint) | Out-Null } }
+    foreach ($st in @('Root', 'AuthRoot')) { foreach ($c in @(Get-ChildItem -LiteralPath ('Cert:\LocalMachine\' + $st) -ErrorAction SilentlyContinue | Sort-Object Thumbprint)) { $states.Add('cert|' + $st + '|' + $c.Thumbprint) | Out-Null } }
     $tp = Get-ItemProperty -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Services\W32Time\Parameters' -ErrorAction SilentlyContinue
     if ($tp) { foreach ($n in @($tp.PSObject.Properties | Where-Object { $_.Name -notlike 'PS*' } | Sort-Object Name)) { $cfg.Add('w32|' + $n.Name + '|' + [string]$n.Value) | Out-Null } }
     return @{ config = @($cfg); states = @($states) }
 }
 New-Item -ItemType Directory -Force -Path $Dir | Out-Null
 Remove-Item -LiteralPath $posts -ErrorAction SilentlyContinue
+# The Personal store's subjects, for the harness only: none may appear in a post.
+$subjects = @(Get-ChildItem -LiteralPath 'Cert:\LocalMachine\My' -ErrorAction SilentlyContinue | ForEach-Object { [string]$_.Subject })
+[IO.File]::WriteAllText((Join-Path $Dir 'subjects.json'), (ConvertTo-Json -InputObject @($subjects) -Compress), $enc)
 $who = @{ caller = $Caller; identity = $null; isSystem = $false; elevated = $false; psVersion = [string]$PSVersionTable.PSVersion; session = [Diagnostics.Process]::GetCurrentProcess().SessionId }
 try {
     $me = [Security.Principal.WindowsIdentity]::GetCurrent()
@@ -171,7 +214,9 @@ function writeFiles(work) {
   // A UTF-8 byte-order mark: Windows PowerShell 5.1 reads a file without one as the ANSI code page.
   const put = (name, s) => writeFileSync(join(work, name), '\ufeff' + crlf(s), 'utf8');
   put('region.ps1', region);
-  put('runner.ps1', RUNNER);
+  // The registry values security_baseline reads (catalog.ts REG_VALUES, with their Group Policy values), for the fingerprint.
+  const regPairs = [...new Map(cat.REG_VALUES.flatMap((v) => [[v.path, v.name], ...(v.policy ? [[v.policy.path, v.policy.name]] : [])]).map((x) => [x.join('|'), x])).values()];
+  put('runner.ps1', RUNNER.replace('__REGSPECS__', regPairs.map(([a, n]) => `    ,@('${a}', '${n}')`).join('\n')));
   put('wu-block.ps1', WU_BLOCK);
   put('as-system.ps1', AS_SYSTEM);
   BATCHES.forEach((bt, i) => writeFileSync(join(work, `batch-${String(i).padStart(2, '0')}.json`), JSON.stringify(bt)));
@@ -217,11 +262,34 @@ function healthyFromNull(key, s, it) {
   return bad;
 }
 
+// 0.140 (§132): what a security_baseline result must show on a real Windows.
+// The certificate stores are readable as the administrator and as SYSTEM, so
+// an unread store there is a broken collector, not an unknown; a certificate
+// control passes only on stores that were read; every control is judged into
+// a closed status; and no Personal certificate's subject is in the post.
+function baselineChecks(caller, dir, raw, stored) {
+  const bad = [];
+  const c = stored.certificates ?? {};
+  const at = nowIso();
+  for (const x of ctl.controlsForKey('security_baseline')) {
+    const jj = x.judge(stored, at);
+    if (!ctl.CONTROL_STATUSES.includes(jj.status)) bad.push(`${x.id} judged "${jj.status}"`);
+    if (CERT_CONTROLS.includes(x.id) && jj.status === 'pass' && !(c.read === true && (x.id !== 'win.certs.untrusted' || c.anchorsRead === true))) bad.push(`${x.id} passes without the stores read`);
+  }
+  if (caller !== 'dry' && !(c.reported === true && c.read === true && c.anchorsRead === true)) bad.push(`the certificate stores were not read (${c.error ?? 'no error given'})`);
+  const subjects = existsSync(join(dir, 'subjects.json')) ? [].concat(readJson(join(dir, 'subjects.json')) ?? []).filter((x) => typeof x === 'string' && x.length >= 4) : [];
+  const issuers = new Set([].concat(raw?.certificates?.items ?? []).map((x) => x?.issuer).filter(Boolean));
+  const posted = JSON.stringify(raw ?? null);
+  const leaked = subjects.filter((x) => !issuers.has(x) && posted.includes(JSON.stringify(x).slice(1, -1)));
+  if (leaked.length) bad.push(`${leaked.length} certificate subject(s) in the post`);
+  return bad;
+}
+
 // One caller's run: the harness, parse, read-only and one line per run.
 function evaluate(caller, dir, r, secs) {
   if (!existsSync(join(dir, 'done.txt'))) {
     add(`diagnostics/${caller}/harness`, 'fail', `the runner did not finish in ${secs} s (exit ${r.status}): ${(r.stdout + r.stderr).slice(-800)}`);
-    for (const k of PALETTE) add(`diagnostics/${caller}/${k}`, 'fail', 'not run: the harness did not finish');
+    for (const k of KEYS) add(`diagnostics/${caller}/${k}`, 'fail', 'not run: the harness did not finish');
     return;
   }
   const meta = readJson(join(dir, 'runner.json'));
@@ -266,15 +334,25 @@ function evaluate(caller, dir, r, secs) {
     const s = cat.sanitizeResult(run.key, raw);
     if (!s) { add(id, 'fail', 'the portal\'s sanitizer refused the result'); continue; }
     const capped = cat.capResult(s, cat.resultCapFor(run.key));
-    const it = itp.interpret(run.key, capped.result, nowIso());
+    // 0.140: security_baseline is judged by its controls, as the portal does (diagnostics-catalog.service.ts).
+    const it = run.key === 'security_baseline' ? ctl.baselineInterpretation(capped.result, nowIso()) : itp.interpret(run.key, capped.result, nowIso());
     if (!it || !it.findings.length || !itp.HEALTH_STATES.includes(it.overall)) { add(id, 'fail', 'interpret() produced no findings'); continue; }
     const viol = healthyFromNull(run.key, capped.result, it);
+    if (run.key === 'security_baseline') viol.push(...baselineChecks(caller, dir, raw, capped.result));
     let ok = states[0] === 'running' && viol.length === 0;
     let extra = '';
     if (run.id === 'lab-tcp-port-refused') { ok = ok && capped.result.outcome === 'refused'; extra = ` (expected refused, got ${capped.result.outcome})`; }
     if (run.key === 'tcp_port' && run.id !== 'lab-tcp-port-refused') { ok = ok && capped.result.outcome === 'open'; extra = ` (expected open on 127.0.0.1:135, got ${capped.result.outcome})`; }
     const f = it.findings.map((x) => `${x.label}: ${x.state} — ${x.detail}`).join('; ');
     add(id, ok ? 'pass' : 'fail', `${it.overall}${extra}. ${f}${viol.length ? ` | UNKNOWN SHOWN AS HEALTHY: ${viol.join('; ')}` : ''} [${states.join('→')}; ${size} characters posted, ${capped.bytes} bytes stored${capped.truncated ? ', truncated' : ''}]`, { overall: it.overall, key: run.key, caller });
+    // 0.140 (§132): one line per security control, its status as the portal stores it. A control
+    // that fails is a finding about this runner, not a broken lab; a status outside the closed list is.
+    if (run.key === 'security_baseline') {
+      for (const x of ctl.controlsForKey('security_baseline')) {
+        const jj = x.judge(capped.result, nowIso());
+        add(`${id}/${x.id}`, ctl.CONTROL_STATUSES.includes(jj.status) ? 'pass' : 'fail', `${jj.status} — ${jj.evidence}`, { overall: jj.status, key: run.key, caller });
+      }
+    }
   }
 }
 
@@ -303,7 +381,7 @@ if (dryRun) {
   evaluate('dry', dir, r, Math.round((Date.now() - started) / 1000));
   const PLUMBING = /^(the runner did not finish|no result posted|posted somewhere else|the portal's sanitizer refused|interpret\(\) produced no findings)|UNKNOWN SHOWN AS HEALTHY/;
   const broken = lines.filter((l) => (/\/parse$/.test(l.id) && l.status === 'fail') || PLUMBING.test(l.detail));
-  const reported = lines.filter((l) => l.key).length;
+  const reported = lines.filter((l) => l.key && !l.id.includes('security_baseline/')).length;
   const agentFailed = lines.filter((l) => /^the agent reported failed/.test(l.detail)).length;
   console.log(`\ndry run (pwsh ${probe.stdout.trim()}): ${RUNS.length} runs in ${BATCHES.length} batches, region ${region.length} characters; all four files parse; ${reported} results sanitized and interpreted, ${agentFailed} reported failed by the agent (expected off Windows); ${broken.length} plumbing failures`);
   for (const l of broken) console.error(`  ${l.id}: ${l.detail.slice(0, 300)}`);
@@ -323,7 +401,16 @@ const work = opt('--work', 'C:\\lab\\diag');
 mkdirSync(part, { recursive: true });
 writeFiles(work);
 const ps51 = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
-const ps = (file, extra = [], timeout = 30 * 60_000) => spawnSync(ps51, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', join(work, file), ...extra], { encoding: 'utf8', timeout });
+// The runner's own shell is PowerShell 7, whose PSModulePath names its own
+// module folders first. Windows PowerShell 5.1 inherits it and then fails to
+// load Microsoft.PowerShell.Security from them, so the certificate drive
+// (Cert:) never appears: the first lab run of the certificate checks read
+// "Cannot find drive" as the administrator and every store as SYSTEM, whose
+// scheduled task starts with a clean environment. A heartbeat is a scheduled
+// task too, so the administrator run gets 5.1's own module path: the variable
+// is dropped and powershell.exe rebuilds its default.
+const psEnv = Object.fromEntries(Object.entries(process.env).filter(([k]) => k.toUpperCase() !== 'PSMODULEPATH'));
+const ps = (file, extra = [], timeout = 30 * 60_000) => spawnSync(ps51, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', join(work, file), ...extra], { encoding: 'utf8', timeout, env: psEnv });
 
 const osr = spawnSync(ps51, ['-NoProfile', '-NonInteractive', '-Command', "$o = Get-CimInstance Win32_OperatingSystem; $c = Get-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion'; @{ caption = $o.Caption; version = $o.Version; build = $o.BuildNumber; ubr = $c.UBR; displayVersion = $c.DisplayVersion; productType = $o.ProductType } | ConvertTo-Json -Compress"], { encoding: 'utf8' });
 const os = (() => { try { return JSON.parse(osr.stdout.trim()); } catch { return { caption: null, error: osr.stderr } } })();

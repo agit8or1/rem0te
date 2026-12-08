@@ -116,6 +116,8 @@ const baseline = (uac) => ({
   guest: { read: true, found: true, enabled: true, sid: 'S-1-5-21-1-2-3-501' },
   defender: { read: true, supported: true, asrRules: [], puaProtection: 1, mapsReporting: 2, networkProtection: 1, controlledFolderAccess: 0, exclusionCounts: { path: 2, extension: 0, process: 0 }, exclusionPaths: ['C:\\secret-exclusion'], hints: {} },
   listeners: { read: true, count: 1, ports: [{ address: '0.0.0.0', port: 445, process: 'System', commandLine: 'SECRET-CMDLINE' }] },
+  // 0.140 (§132): one current machine certificate from a trusted root, so the three certificate controls are decided.
+  certificates: { read: true, anchorsRead: true, count: 1, anchors: { root: 40, authRoot: 3, ca: 6 }, items: [{ thumbprint: 'AB'.repeat(20), notAfter: new Date(Date.now() + 400 * 86_400_000).toISOString(), issuer: 'CN=Acme Issuing CA', hasPrivateKey: true, chain: 'root', renewed: false, subject: 'CN=SECRET-SUBJECT' }] },
 });
 const RESULTS = {
   defender_status: () => ({ supported: true, amServiceEnabled: true, antivirusEnabled: true, realTimeProtectionEnabled: true, isTamperProtected: true, runningMode: 'Normal', signatureLastUpdated: new Date().toISOString(), signatureAgeDays: 0, quickScanEndAt: new Date().toISOString() }),
@@ -214,7 +216,7 @@ async function all() {
     'the five older keys are judged too: Public firewall off fails, BitLocker on passes');
   check(byId['win.lsa.protection']?.status === 'pass' && byId['win.rdp.nla']?.status === 'not_applicable', 'RunAsPPL 2 passes; Remote Desktop off is not applicable');
   const stored = JSON.stringify(rows) + JSON.stringify(await prisma.diagnosticRun.findMany({ where: { endpointId: pc.id, key: 'security_baseline' } }));
-  check(!/secret-exclusion|SECRET-CMDLINE|S-1-5-21/.test(stored), 'no exclusion path, command line or SID is stored, in the run or a finding');
+  check(!/secret-exclusion|SECRET-CMDLINE|S-1-5-21|SECRET-SUBJECT/.test(stored), 'no exclusion path, command line, SID or certificate subject (0.140) is stored, in the run or a finding');
   const ev1 = await prisma.securityFindingEvent.findMany({ where: { endpointId: pc.id } });
   check(ev1.length === rows.length && ev1.every((e) => e.fromStatus === null), 'one first-seen event per finding', `${ev1.length} events for ${rows.length} findings`);
   check(await prisma.activityLog.count({ where: { resourceId: pc.id, action: { in: ['ENDPOINT_DIAGNOSTIC_REQUESTED', 'ENDPOINT_DIAGNOSTIC_COMPLETED'] } } }) === 0, 'and nothing in the audit log');

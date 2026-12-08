@@ -29,7 +29,7 @@ The six checks in the Diagnostics tab's Security group:
 | BitLocker (`bitlocker_status`) | The Windows volume encrypted |
 | Secure Boot and TPM (`secure_boot_tpm`) | Secure Boot on, TPM ready |
 | Local administrators (`local_admins`) | Few administrators |
-| Security settings (`security_baseline`, 0.120) | UAC (three), SMB 1.0 server and client, the NTLM level, Remote Desktop's Network Level Authentication, LSA protection, Credential Guard, virtualization-based security, PowerShell logging (two), AutoRun, the Guest account, anonymous enumeration (two), Defender's attack surface reduction rules, PUA blocking, cloud protection, network protection, Controlled Folder Access and exclusions |
+| Security settings (`security_baseline`, 0.120) | UAC (three), SMB 1.0 server and client, the NTLM level, Remote Desktop's Network Level Authentication, LSA protection, Credential Guard, virtualization-based security, PowerShell logging (two), AutoRun, the Guest account, anonymous enumeration (two), Defender's attack surface reduction rules, PUA blocking, cloud protection, network protection, Controlled Folder Access and exclusions; from 0.140 the machine's certificates ([below](#machine-certificates-0140)) |
 
 They run once a day on every Windows computer with agent 0.120 or later, at a minute taken from the computer's id,
 and whenever someone clicks **Run all security checks**. Either way, the findings are judged the moment the result
@@ -37,6 +37,45 @@ arrives. `security_baseline` needs agent 0.120.0; on an older agent the controls
 
 The Defender exclusions are **counted** on the computer; what they exclude never leaves it. No command line,
 executable path, account name or SID is read.
+
+## Machine certificates (0.140)
+
+From 0.140 `security_baseline` also reads the computer's own certificates and feeds three controls, in the
+*configuration* category:
+
+| Control | Severity | Passes when | Fails when |
+|---|---|---|---|
+| `win.certs.expiring` | medium | No current certificate expires within 30 days | One expires within 30 days of the reading |
+| `win.certs.expired` | low | No current certificate has expired | One has expired and was not renewed |
+| `win.certs.untrusted` | medium | Every current certificate traces by name to a root the computer trusts | One is self-signed, or ends at a root the computer does not trust |
+
+**What is read.** Four LocalMachine stores, each by its fixed path, never a signed-in user's: Personal (`My`), whose
+certificates are judged, and Trusted Root, Third-Party Root and Intermediate, read only to trace issuers. For each
+Personal certificate the agent sends its thumbprint, its expiry, its issuer, whether a private key is attached (a
+flag: the key is never opened or exported), how its issuer chain ends, and whether a later certificate with the same
+subject and issuer replaces it. At most fifty are sent, the untrusted first and then by expiry, with the count of all
+of them. **The subject never leaves the computer**: it is compared there to find renewals and self-signed
+certificates, and a self-signed certificate's issuer, which is its subject, is not sent either. Of the trust stores
+only the counts leave.
+
+**How it is judged.** An expiry is judged against the time the store was read, never the server's clock. A
+certificate replaced by a renewal is not counted, and an expired certificate is the expired control's, not the
+trust control's. Unknown is never pass:
+
+- an agent before 0.140 sends no certificates, and all three are *unknown* ("the agent is older than 0.140");
+- a store that could not be read is *unknown*; if only the trust stores could not be read, trust is unknown and the
+  expiry controls are still decided;
+- more than fifty certificates: a failure among the fifty still fails, but nothing passes on a cut list;
+- an expiry that could not be read is unknown;
+- an issuer the computer does not have (`issuer_not_found`), or a chain longer than eight, is *unknown*, never
+  trusted and never failed: Windows may still fetch a missing intermediate when the certificate is used.
+
+**What is not checked.** Chains are traced by name, as far as the computer's own stores go. No signature, revocation
+list, OCSP responder or download is checked, and nothing is fetched; a pass says so. Certificates in a user's store,
+the Remote Desktop store and Windows' own service stores are not read. Nothing about a certificate is changed. These
+are observations, not settings: a security policy cannot require them, and no authority is read for them. The
+certificate read has never run on real Windows; the Windows lab job runs it on GitHub's Windows Server runner
+([Lab testing](lab-testing.md)), and the catalog still marks the check *simulated only* until a lab run is recorded.
 
 ## macOS and Linux (0.126)
 
@@ -212,8 +251,10 @@ still works, and every finding then goes stale after four days. It is meant for 
 | The controls, fingerprint, freshness and schedule | — | Every judge against empty, hostile and stale input; the schedule's spread over 2,000 computers (`unit-security-findings.mjs`) | — |
 | Daily scheduling, judging, history, scoping | — | — | Real API and database with a simulated heartbeat (`e2e-security-findings.mjs`) |
 | Who manages a setting (0.128) | **No** | The collector under pwsh against stub cmdlets: a Group Policy value, an MDM value, an unreadable key, Intune's tamper source, and no Defender; every declaration and `detectAuthority` case (`unit-security-authority.mjs`) | Through the device's own result route on a real API and database (`e2e-security-authority.mjs`) |
+| The certificate read (0.140) | **No** (the Windows lab job runs it on GitHub's Windows Server runner; no run recorded yet) | `Get-Rem0tePalCerts` under pwsh against a stub certificate provider: a domain computer, unreadable trust stores, an unreadable Personal store, sixty certificates; no subject, private key or export (`unit-security-certificates.mjs`) | Results posted through the device's result route on a real API and database (`e2e-security-certificates.mjs`) |
 | The macOS and Linux reads (0.126) | **No** (no real Mac or Linux host) | The generated blocks run under sh against stub commands in a hardened, a weak, an unreadable and an empty world; every judge, and the parser against hostile input (`unit-security-posix.mjs`) | The real generated agents against a real API and database, with stubs and a scratch filesystem (`e2e-linux-agent.mjs`, `e2e-macos-agent.mjs`); the Linux run also reads this host's own files as an unprivileged user |
 
 `check-security-invariants.mjs` §114 checks the rules on this page, §50 the widening of what may run with no
 requester, §119 the macOS and Linux reads (the exact commands, nothing omitted reported as false, the parser),
-and §121 who manages a setting (presence only, not known never none).
+§121 who manages a setting (presence only, not known never none), and §132 the certificate read (four
+LocalMachine stores by fixed path, six fields, no subject or key, unknown never pass).
