@@ -1,30 +1,30 @@
 {
   "schema": 2,
-  "version": "0.150.0",
+  "version": "0.151.0",
   "asOf": "2026-12-08",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
     "items": 158,
-    "development": 91,
-    "testing": 59,
+    "development": 92,
+    "testing": 60,
     "readiness": 27
   },
-  "tracked": 176,
-  "futureItems": 18,
+  "tracked": 178,
+  "futureItems": 20,
   "grades": 172,
   "levels": {
     "implementation": {
-      "complete": 153,
-      "substantial": 7,
+      "complete": 157,
+      "substantial": 4,
       "partial": 0,
       "early": 0,
-      "not_started": 12
+      "not_started": 11
     },
     "testing": {
       "validated": 51,
-      "automated": 106,
-      "none": 15
+      "automated": 107,
+      "none": 14
     },
     "readiness": {
       "production": 44,
@@ -137,6 +137,7 @@
     "ux.security-center",
     "sec.reports",
     "sec.reports-customer-branding",
+    "sec.reports-unicode",
     "sec.reports-scheduled-exports",
     "sec.reports-export-schedule-link",
     "sec.reports-schedule-control-filter",
@@ -150,9 +151,7 @@
     "ux.health-report-alert-counts",
     "ux.p1-17",
     "ux.p1-18",
-    "sec.assessment-posix",
     "sec.posix-lab",
-    "sec.exceptions",
     "sec.vuln-third-party-lab",
     "sec.vuln-third-party-backports",
     "sec.vuln-third-party-exports",
@@ -160,9 +159,7 @@
     "sec.authority-enrolment-lab",
     "sec.remediation-request-retention",
     "sec.remediation-request-act",
-    "cs.security",
-    "ux.security-center",
-    "sec.reports-unicode"
+    "cs.security"
   ],
   "future": [
     {
@@ -254,12 +251,16 @@
       "reason": "An optional enhancement: 0.140's name-only tracing reports an untraced issuer as unknown, never trusted, so nothing is overstated meanwhile; real verification (X509Chain with revocation) fetches CRLs and OCSP from the device and needs the owner's decision on outbound fetches."
     },
     {
+      "id": "sec.posix-iptables-legacy",
+      "reason": "An optional enhancement for older distributions: Debian 10+, Ubuntu 20.10+, RHEL 8+ and Fedora 32+ run iptables on the nftables backend, whose rules nft list chains already reads (0.126). Only a host still on the legacy xtables backend needs iptables-legacy-save, which answers only to root and would be another exact command under §119."
+    },
+    {
       "id": "sec.posix-screen-lock",
       "reason": "A per-user preference: the root agent would have to read every user's home preferences, which §32 does not allow today. Revisit with configuration-profile reporting (MDM, sec.policy-engine)."
     },
     {
       "id": "sec.center-lists",
-      "reason": "Design §3.12 item 3: each list needs a later phase (S3 vulnerabilities, S3/S4 exceptions and policies, S6 deployments) that does not exist yet."
+      "reason": "Design §3.12 item 3: approvals and failed deployments would list what security enforcement produces, and enforcement is future scope (sec.enforcement, owner decision D3; sec.posix-enforcement, D5). The vulnerabilities and exceptions lists were built (0.125, 0.124)."
     },
     {
       "id": "sec.posix-admin-sudoers",
@@ -268,6 +269,10 @@
     {
       "id": "sec.posix-av-vendors",
       "reason": "An optional enhancement: each vendor (CrowdStrike, SentinelOne, Defender for Endpoint on Linux and macOS) reports through its own tool, and XProtect's version needs an open value list that the closed-list parser does not take."
+    },
+    {
+      "id": "sec.reports-complex-scripts",
+      "reason": "An optional enhancement: CJK needs a second font of about 16 MB (Noto Sans CJK) in the repository and every deploy, and Arabic, Hebrew and the Indic scripts need OpenType shaping (GSUB/GPOS) and bidirectional reordering, an engine the dependency-free writer does not have. 0.151 covers Latin, Greek, Cyrillic, Armenian and Georgian, and prints anything else as U+FFFD, never dropped."
     },
     {
       "id": "sec.enforcement",
@@ -365,7 +370,7 @@
       "id": "security",
       "title": "Security",
       "items": 63,
-      "development": 84,
+      "development": 87,
       "testing": 46,
       "readiness": 7
     },
@@ -1193,9 +1198,14 @@
       "id": "sec.assessment-posix",
       "area": "security",
       "scope": "current",
-      "development": 75,
+      "development": 100,
       "testing": 50,
       "readiness": 0
+    },
+    {
+      "id": "sec.posix-iptables-legacy",
+      "area": "security",
+      "scope": "future"
     },
     {
       "id": "sec.posix-lab",
@@ -1230,7 +1240,7 @@
       "id": "sec.exceptions",
       "area": "security",
       "scope": "current",
-      "development": 75,
+      "development": 100,
       "testing": 50,
       "readiness": 0
     },
@@ -1661,7 +1671,7 @@
       "id": "ux.security-center",
       "area": "console",
       "scope": "current",
-      "development": 75,
+      "development": 100,
       "testing": 50,
       "readiness": 0
     },
@@ -1685,9 +1695,14 @@
       "id": "sec.reports-unicode",
       "area": "security",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
+    },
+    {
+      "id": "sec.reports-complex-scripts",
+      "area": "security",
+      "scope": "future"
     },
     {
       "id": "sec.reports-scheduled-exports",

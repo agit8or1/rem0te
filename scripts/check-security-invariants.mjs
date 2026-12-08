@@ -10,6 +10,7 @@
  */
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -10905,7 +10906,8 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   const logo = read('apps/api/src/reports/pdf/logo.ts');
   const rep = read('apps/api/src/security-center/security-report.ts');
   check('§123: the PDF writer, the logo rule and the report layout are pure (their imports, no clock, environment, network, font or browser)',
-    JSON.stringify(imports(pdf)) === JSON.stringify(['node:zlib']) && JSON.stringify(imports(logo)) === JSON.stringify(['node:zlib', './pdf'])
+    // 0.151 (§143): the writer also imports ./truetype, itself import-free; the one font file reader is fonts-file.ts (§143).
+    JSON.stringify(imports(pdf)) === JSON.stringify(['node:zlib', './truetype']) && JSON.stringify(imports(logo)) === JSON.stringify(['node:zlib', './pdf'])
       && /^import type \{ PdfImageInput \} from '\.\/pdf';$/m.test(logo) && JSON.stringify(imports(rep)) === JSON.stringify(['../reports/pdf/pdf'])
       && ![pdf, logo, rep].some((f) => impure.test(code(f))),
     `pdf ${imports(pdf)}; logo ${imports(logo)}; report ${imports(rep)}`);
@@ -13068,6 +13070,86 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   check('§139: CLAUDE.md has the paragraph, and it says no key has been sent to the NVD and no enrolment read on a real device',
     p > 0 && md.slice(p, p + 6000).includes('**No NVD API key has been sent to the NVD, and no MDM enrolment has been read on a real Windows device.**'), 'CLAUDE.md');
   console.log('\n§139 The NVD API key and MDM enrolment (0.147): a sealed, write-only key sent only as a header under a bounded keyed pace, and a presence-only enrolment read that turns none into unknown and never names an authority');
+}
+
+// ── §143 (0.151): a Unicode font in PDF reports
+//     sec.reports-unicode (docs/security-reports.md). §123's rules hold; this
+//     widens the writer by one import and one committed font:
+//       - truetype.ts (the TrueType reader and subsetter) imports nothing and
+//         reads no clock, environment, file or URL; pdf.ts imports exactly
+//         node:zlib and ./truetype;
+//       - fonts-file.ts is the only module under apps/api/src that names a
+//         font file; it reads exactly two files, beside itself (join(__dirname,
+//         'fonts')), once at load, never a system font directory, the
+//         environment or a URL, and falls back to Helvetica (null) when it
+//         cannot;
+//       - the committed fonts are exactly DejaVuSans.ttf and
+//         DejaVuSans-Bold.ttf with their LICENSE, which names each file's
+//         SHA-256 and carries the Bitstream Vera licence; nest-cli.json copies
+//         them into dist;
+//       - the writer embeds a font only for a string WinAnsi cannot show
+//         (`fonts && needsUnicode(s)`), as Type0 / CIDFontType2 / Identity-H
+//         with /CIDToGIDMap /Identity, a FontFile2 subset and a ToUnicode map,
+//         and only when a glyph of it was drawn; a character the font lacks is
+//         U+FFFD, never dropped; the subset carries no cmap;
+//       - the report service hands REPORT_FONTS to the layout once and logs
+//         only the load error;
+//       - CI runs unit-pdf-unicode, run-e2e.sh e2e-security-reports with its
+//         0.151 section; CLAUDE.md says no such PDF has reached a customer.
+{
+  const code = (s) => s.replace(/\/\*[\s\S]*?\*\/|(?<!:)\/\/.*$/gm, '');
+  const imports = (f) => [...f.matchAll(/^import\b[^;]*from '([^']+)';/gm)].map((m) => m[1]);
+  const D = 'apps/api/src/reports/pdf';
+  const tt = read(`${D}/truetype.ts`), pdf = read(`${D}/pdf.ts`), ff = read(`${D}/fonts-file.ts`);
+  check('§143: truetype.ts imports nothing and reads no clock, environment, file or URL; pdf.ts imports exactly node:zlib and ./truetype',
+    imports(tt).length === 0 && !/Date\.now\(|new Date\(|performance\.now|process\.|require\(|import\(|fetch\(|https?:\/\/|readFileSync|node:fs|\.ttf\b/.test(code(tt))
+      && JSON.stringify(imports(pdf)) === JSON.stringify(['node:zlib', './truetype']) && !/readFileSync|node:fs|process\.|\.ttf\b/.test(code(pdf)),
+    `truetype ${imports(tt)}; pdf ${imports(pdf)}`);
+  const naming = walk('apps/api/src').filter((f) => /\.ttf\b|\.otf\b|\.woff/.test(code(read(f))));
+  check('§143: fonts-file.ts is the only module naming a font file; it reads exactly two, beside itself, never a system directory, the environment or a URL',
+    JSON.stringify(naming) === JSON.stringify([`${D}/fonts-file.ts`])
+      && JSON.stringify(imports(ff)) === JSON.stringify(['node:fs', 'node:path', './pdf', './truetype'])
+      && /^import type \{ PdfFonts \} from '\.\/pdf';$/m.test(ff)
+      && /const dir = join\(__dirname, 'fonts'\);/.test(ff) && (code(ff).match(/readFileSync\(/g) ?? []).length === 2
+      && /REPORT_FONT_FILES = \{ regular: 'DejaVuSans\.ttf', bold: 'DejaVuSans-Bold\.ttf' \} as const;/.test(ff)
+      && !/\/usr\/|fontconfig|process\.env|https?:\/\/|fetch\(/.test(code(ff)) && /return \{ fonts: null, error:/.test(ff),
+    `naming: ${naming.join(', ')}`);
+  const fontDir = join(ROOT, D, 'fonts');
+  const lic = existsSync(join(fontDir, 'LICENSE')) ? readFileSync(join(fontDir, 'LICENSE'), 'utf8') : '';
+  const sha = (n) => createHash('sha256').update(readFileSync(join(fontDir, n))).digest('hex');
+  const listed = existsSync(fontDir) ? readdirSync(fontDir).sort() : [];
+  check('§143: exactly the two DejaVu files and their LICENSE are committed; the LICENSE names each SHA-256 and carries the Bitstream Vera licence; nest-cli copies them into dist',
+    JSON.stringify(listed) === JSON.stringify(['DejaVuSans-Bold.ttf', 'DejaVuSans.ttf', 'LICENSE'])
+      && lic.includes(`${sha('DejaVuSans.ttf')}  DejaVuSans.ttf`) && lic.includes(`${sha('DejaVuSans-Bold.ttf')}  DejaVuSans-Bold.ttf`)
+      && /Bitstream Vera Fonts Copyright/.test(lic) && /Permission is hereby granted, free of charge/.test(lic) && /DejaVu changes are in public domain/.test(lic)
+      && JSON.stringify(JSON.parse(read('apps/api/nest-cli.json')).compilerOptions?.assets) === JSON.stringify([{ include: 'reports/pdf/fonts/*', watchAssets: false }]),
+    listed.join(', '));
+  const pc = code(pdf);
+  check('§143: the writer embeds only for a string WinAnsi cannot show, as Type0 / CIDFontType2 / Identity-H with a FontFile2 subset and a ToUnicode map, only when drawn; a missing glyph is U+FFFD',
+    /\(fonts && needsUnicode\(s\) \? \(bold \? fonts\.bold : fonts\.regular\) : null\)/.test(pc) && /export const REPLACEMENT = 0xfffd;/.test(pc)
+      && /else if \(repl\) out\.push\(\{ gid: repl, cp: REPLACEMENT \}\);/.test(pc)
+      && /\/Subtype \/Type0 \/BaseFont \/\$\{fontName\} \/Encoding \/Identity-H \/DescendantFonts \[\$\{base \+ 1\} 0 R\] \/ToUnicode \$\{base \+ 4\} 0 R/.test(pc)
+      && /\/Subtype \/CIDFontType2 [^`]*\/CIDToGIDMap \/Identity/.test(pc) && /\/FontFile2 \$\{base \+ 3\} 0 R/.test(pc)
+      && /if \(this\.use\) for \(const k of \[0, 1\] as const\) if \(this\.use\.glyphs\[k\]\.size\) \{ unicodeIds\[k\] = next; next \+= 5; \}/.test(pc)
+      && /\['glyf', Buffer\.concat\(parts\)\],\s*\['head', head\],\s*\['hhea', [^\]]*\],\s*\['hmtx', [^\]]*\],\s*\['loca', loca\],\s*\['maxp', [^\]]*\],\s*\]\);/.test(tt)
+      && /for \(const t of \['cvt ', 'fpgm', 'prep'\]\)/.test(tt) && !/'cmap'\]?\)?, *\[?'cmap'|out\.set\('cmap'/.test(tt),
+    'reports/pdf/pdf.ts, truetype.ts');
+  const svc = code(read('apps/api/src/security-center/security-reports.service.ts'));
+  check('§143: the report service hands REPORT_FONTS to the layout once, and logs only the load error',
+    (svc.match(/REPORT_FONTS\b(?!_)/g) ?? []).length === 2 && /\}, REPORT_FONTS\);/.test(svc)
+      && /if \(REPORT_FONTS_ERROR\) this\.log\.warn\(`report fonts not loaded, PDF reports fall back to Helvetica: \$\{REPORT_FONTS_ERROR\}`\);/.test(svc)
+      && (svc.match(/this\.log\.\w+\(/g) ?? []).length === 1,
+    'security-reports.service.ts');
+  const ci = read('.github/workflows/ci.yml'), run = read('scripts/run-e2e.sh');
+  check('§143: CI runs unit-pdf-unicode; run-e2e.sh runs e2e-security-reports with its 0.151 section',
+    /node apps\/api\/scripts\/unit-pdf-unicode\.mjs/.test(ci) && /\bsecurity-reports\b/.test(run)
+      && /0\.151: a non-Latin name prints as itself in the embedded font \(sec\.reports-unicode\)/.test(read('apps/api/scripts/e2e-security-reports.mjs')),
+    'ci.yml / run-e2e.sh');
+  const md = read('CLAUDE.md');
+  const p = md.indexOf('§143 (0.151)');
+  check('§143: CLAUDE.md has the paragraph, and it says no such PDF has been sent to a real customer',
+    p > 0 && md.slice(p, p + 6000).includes('**No PDF with a non-Latin name has been sent to a real customer.**'), 'CLAUDE.md');
+  console.log('\n§143 A Unicode font in PDF reports (0.151): a pure TrueType subsetter, one committed DejaVu font read once beside the code, Type0 / Identity-H with a ToUnicode map only when WinAnsi cannot show a string, U+FFFD for a missing glyph');
 }
 
 

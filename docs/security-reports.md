@@ -30,8 +30,25 @@ press **Download PDF**, or the customer and site a schedule names.
 A report covers at most 2,000 devices. A larger view is refused (*This report would list more than 2,000 devices*)
 and asks you to pick a customer or a site. It is never cut short.
 
-The report uses the PDF built-in Helvetica font. A character that font cannot show (for example Chinese, Japanese,
-Cyrillic or emoji in a device or customer name) prints as `?`. A Unicode font is roadmap `sec.reports-unicode`.
+### Names in other alphabets (0.151)
+
+Text that the PDF built-in Helvetica font can show (English and the Western European letters) is drawn in it, as
+before. A line with any other character, for example a customer, site or device name in Cyrillic or Greek, is drawn
+in **DejaVu Sans**, embedded in the PDF. Only the letters the report uses are embedded, so the file stays small, and
+the embedded font carries a map back to the characters, so the names can be searched for and copied out of the PDF.
+
+- **Covered:** Latin with every diacritic, Greek, Cyrillic, Armenian, Georgian, and most symbols and punctuation.
+- **Not covered:** Chinese, Japanese and Korean, Thai, the Indic scripts and most emoji. DejaVu Sans has no letters
+  for them, so each such character is printed as the replacement character (a question mark in a diamond, U+FFFD),
+  one per character, and copies out as U+FFFD. It is never left out silently.
+- **Not shaped:** Arabic and Hebrew letters are in the font but are drawn one at a time, left to right, without
+  joining or right-to-left reordering, so they will not read correctly. Shaping and a CJK font are roadmap
+  `sec.reports-complex-scripts`.
+
+The two font files and their licence (Bitstream Vera; DejaVu's changes are public domain) are in the repository,
+in `apps/api/src/reports/pdf/fonts/`, and are copied into the API's build. The API reads them once, when it starts,
+and never fetches a font or reads one from the system. If they cannot be read, reports are still made with Helvetica
+alone, a character it cannot show prints as `?`, and the API logs a warning once.
 
 ## Downloading one
 
@@ -192,6 +209,7 @@ you. Everything above holds, and:
 | | Real devices | Simulated | Integration |
 |---|---|---|---|
 | The PDF writer, the logo rule and the report layout | — | Every rule (`unit-security-reports.mjs`, in CI), the file read back by a small reader with no PDF library | — |
+| The embedded font (0.151): Cyrillic, Greek and other non-Latin names, a missing letter as U+FFFD, Latin-only reports unchanged | **No** | The font reader and subsetter, the text read back through the font's map (`unit-pdf-unicode.mjs`, in CI) | Real API and database, a site named in Cyrillic, Greek and Chinese (`e2e-security-reports.mjs`) |
 | The route, the permission, scoping, branding, the audit, a scheduled delivery with the PDF attached, the pause and an owner who lost access | **No** | — | Real API and database, a loopback mail server (`e2e-security-reports.mjs`) |
 | The button and the branding card | **No** | — | The browser suite (`e2e-ui.mjs`), with an accessibility check |
 | Scheduled CSV and JSON exports (formats, filters, the 10,000-row refusal, the audit) and branding per customer (who may set it, the logo rule, which branding a report uses) | **No** | Formats, precedence and the PDF read back (`unit-report-exports.mjs`, in CI) | Real API and database, a loopback mail server (`e2e-report-exports.mjs`) |
@@ -200,6 +218,7 @@ you. Everything above holds, and:
 | Scheduled vulnerability exports (0.146: formats, the one filter each, refusals, the delivery and its audit) and their link | **No** | The formats and filters (`unit-report-exports.mjs`, `unit-schedule-export-link.mjs`, in CI) | Real API and database, a loopback mail server (`e2e-report-exports.mjs`); the browser suite (`e2e-ui.mjs`) |
 | One tenant's schedule (0.150: who may, the three reports, refusals, the delivery with only that tenant's devices, an owner who lost access) and its link | **No** | The link and the reports (`unit-schedule-export-link.mjs`, `unit-fleet-aggregates.mjs`, in CI) | Real API and database, a loopback mail server (`e2e-fleet-aggregates.mjs`); the browser suite (`e2e-ui.mjs`) |
 
-The PDFs were also opened in Chromium's PDF viewer during development. **No PDF report has been sent to a real
+The PDFs were also opened in Chromium's PDF viewer during development, including (0.151) one with Cyrillic, Greek
+and Chinese names. **No PDF report has been sent to a real
 customer, and no scheduled export or customer-branded report either.** `check-security-invariants.mjs` §123, §127,
-§130 and §138 check the rules on this page.
+§130, §138 and §143 check the rules on this page.

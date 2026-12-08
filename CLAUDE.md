@@ -4356,6 +4356,45 @@ the tenant schedules. Unit: `unit-fleet-aggregates.mjs` and
 (`scheduleExportLinkUi`).
 **No figure has been counted in the database from a real fleet, and no tenant-level schedule has been sent to a real customer.**
 
+§143 (0.151) is a Unicode font in PDF reports (`docs/security-reports.md`;
+roadmap `sec.reports-unicode`). §123's rules hold, widened by one import
+and one committed font. A report still changes nothing on any device.
+
+- **Pure.** `reports/pdf/truetype.ts`, the TrueType reader and subsetter,
+  imports nothing and reads no clock, environment, file or URL. `pdf.ts`
+  imports exactly `node:zlib` and `./truetype`. The same input gives the same
+  bytes.
+- **One font reader.** `reports/pdf/fonts-file.ts` is the only module under
+  `apps/api/src` that names a font file. It reads exactly two,
+  `DejaVuSans.ttf` and `DejaVuSans-Bold.ttf`, once at load, from beside itself
+  (`join(__dirname, 'fonts')`). It never reads a system font directory, the
+  environment or a URL. If it cannot read them, `REPORT_FONTS` is null and
+  reports fall back to 0.131's Helvetica. The service logs that once, with
+  the reason only.
+- **Committed with its licence.** `reports/pdf/fonts/` holds exactly the two
+  DejaVu 2.37 files and `LICENSE`. The licence names each file's SHA-256 and
+  carries the Bitstream Vera licence; DejaVu's changes are public domain.
+  `nest-cli.json` copies the folder into `dist`, so a deploy's `dist` rsync
+  carries it.
+- **Embedded only when needed.** A string WinAnsi can show is drawn in
+  Helvetica as before (`fonts && needsUnicode(s)`), so a report whose text is
+  all WinAnsi is byte-identical to 0.131's. Any other string is drawn whole
+  in the embedded font: Type0, CIDFontType2, Identity-H, `/CIDToGIDMap
+  /Identity`, a `FontFile2` subset and a ToUnicode map. Its objects are
+  written only when one of its glyphs was drawn.
+- **The subset** keeps each drawn glyph and every composite component at its
+  original id, empties every other glyph, and carries no `cmap`.
+- **Never dropped.** A character the font has no glyph for (Chinese, Japanese,
+  Korean, most emoji) is drawn as U+FFFD and reads back as U+FFFD. There is
+  no shaping and no bidirectional reordering (`sec.reports-complex-scripts`).
+- **The report service** hands `REPORT_FONTS` to the layout once.
+
+Behavioural proof: `e2e-security-reports.mjs` (its 0.151 section, port 4251,
+in `run-e2e.sh`): a site named in Cyrillic, Greek and CJK, through the real
+API. Unit: `unit-pdf-unicode.mjs` (in CI), with `scripts/lib/pdf-read.mjs`
+reading text back through the ToUnicode map.
+**No PDF with a non-Latin name has been sent to a real customer.**
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
 
 ## Docs

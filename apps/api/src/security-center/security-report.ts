@@ -1,4 +1,4 @@
-import { A4, PdfDocument, fitText, textWidth, wrapText, type PdfImageInput, type PdfPage, type Rgb } from '../reports/pdf/pdf';
+import { A4, PdfDocument, fitText, textWidth, wrapText, type PdfFonts, type PdfImageInput, type PdfPage, type Rgb } from '../reports/pdf/pdf';
 
 /**
  * The Security & Compliance report as a PDF (0.131, sec.reports;
@@ -26,6 +26,13 @@ import { A4, PdfDocument, fitText, textWidth, wrapText, type PdfImageInput, type
  * (`preparedBy`), goes in the footer as "Prepared by <MSP>"; the MSP's logo
  * does not appear. An MSP-branded input is drawn exactly as in 0.131, byte
  * for byte.
+ *
+ * 0.151 (sec.reports-unicode): the caller may hand in the embedded fonts
+ * (`PdfFonts`, a type from the writer; the service reads them through
+ * reports/pdf/fonts-file.ts). Every measurement and every line then uses
+ * them for a string WinAnsi cannot show, so a Cyrillic or Greek name is
+ * measured, cut and wrapped as it will be drawn. Without them, and for a
+ * report whose text is all WinAnsi, the bytes are 0.131's.
  */
 
 export const REPORT_TITLE = 'Security & Compliance report';
@@ -108,11 +115,13 @@ class Layout {
   y = 0;
   constructor(private readonly doc: PdfDocument, private readonly running: string) { this.newPage(); }
 
+  get fonts(): PdfFonts | null { return this.doc.fonts; }
+
   newPage() {
     this.page = this.doc.addPage();
     this.y = M;
     if (this.doc.pages.length > 1) {
-      this.page.text(M, this.y + 8, fitText(this.running, W, 8), { size: 8, color: MUTED });
+      this.page.text(M, this.y + 8, fitText(this.running, W, 8, false, this.fonts), { size: 8, color: MUTED });
       this.page.line(M, this.y + 14, M + W, this.y + 14, RULE);
       this.y += 28;
     }
@@ -129,7 +138,7 @@ class Layout {
 
   para(t: string, o: { size?: number; color?: Rgb; bold?: boolean } = {}) {
     const size = o.size ?? 9;
-    for (const l of wrapText(t, W, size, o.bold)) {
+    for (const l of wrapText(t, W, size, o.bold ?? false, this.fonts)) {
       this.need(size + 4);
       this.page.text(M, this.y + size, l, { size, color: o.color ?? INK, bold: o.bold });
       this.y += size + 3.5;
@@ -144,8 +153,8 @@ class Layout {
     const rowH = size + 7;
     // A header may take two lines; anything longer is cut.
     const heads = cols.map((c, i) => {
-      const l = wrapText(c.head, widths[i] - 6, size, true);
-      return l.length > 2 ? [l[0], fitText(l.slice(1).join(' '), widths[i] - 6, size, true)] : l;
+      const l = wrapText(c.head, widths[i] - 6, size, true, this.fonts);
+      return l.length > 2 ? [l[0], fitText(l.slice(1).join(' '), widths[i] - 6, size, true, this.fonts)] : l;
     });
     const headLines = Math.max(...heads.map((l) => l.length));
     const headH = headLines * (size + 2) + 5;
@@ -164,7 +173,7 @@ class Layout {
       if (this.y + rowH > BOTTOM) { this.newPage(); head(); }
       let x = M;
       cols.forEach((c, i) => {
-        this.page.text(x + 3, this.y + size + 2.5, fitText(r[i] ?? '', widths[i] - 6, size), { size, color: INK, align: c.align ?? 'left', width: widths[i] - 6 });
+        this.page.text(x + 3, this.y + size + 2.5, fitText(r[i] ?? '', widths[i] - 6, size, false, this.fonts), { size, color: INK, align: c.align ?? 'left', width: widths[i] - 6 });
         x += widths[i];
       });
       this.y += rowH;
@@ -175,9 +184,10 @@ class Layout {
 }
 
 /** The PDF bytes for one report. */
-export function renderSecurityReport(r: SecurityReportInput): Buffer {
+export function renderSecurityReport(r: SecurityReportInput, fonts: PdfFonts | null = null): Buffer {
   const scope = scopeLine(r);
-  const doc = new PdfDocument({ title: `${REPORT_TITLE} — ${scope}`, createdAt: r.generatedAt, producer: 'Rem0te' });
+  const doc = new PdfDocument({ title: `${REPORT_TITLE} — ${scope}`, createdAt: r.generatedAt, producer: 'Rem0te', fonts });
+  const F = doc.fonts;
   const L = new Layout(doc, `${REPORT_TITLE} · ${scope} · ${iso(r.generatedAt)}`);
 
   // ── Header: the MSP's (or the customer's own) logo and name, then the title
@@ -191,17 +201,17 @@ export function renderSecurityReport(r: SecurityReportInput): Buffer {
     headerH = h;
   }
   if (r.branding.name) {
-    const name = fitText(r.branding.name, r.branding.logo ? W - 170 : W, 11, true);
-    const x = r.branding.logo ? M + W - textWidth(name, 11, true) : M;
+    const name = fitText(r.branding.name, r.branding.logo ? W - 170 : W, 11, true, F);
+    const x = r.branding.logo ? M + W - textWidth(name, 11, true, F) : M;
     L.page.text(x, L.y + 14, name, { size: 11, bold: true, color: INK });
     const label = customer ? 'Prepared for' : 'Prepared by';
-    L.page.text(r.branding.logo ? M + W - textWidth(label, 8) : M, L.y + 26, label, { size: 8, color: MUTED });
+    L.page.text(r.branding.logo ? M + W - textWidth(label, 8, false, F) : M, L.y + 26, label, { size: 8, color: MUTED });
     headerH = Math.max(headerH, 30);
   }
   if (headerH) { L.y += headerH + 12; L.page.line(M, L.y, M + W, L.y, RULE); L.y += 14; }
   L.page.text(M, L.y + 20, REPORT_TITLE, { size: 20, bold: true, color: INK });
   L.y += 32;
-  L.page.text(M, L.y + 12, fitText(scope, W, 12, true), { size: 12, bold: true, color: INK });
+  L.page.text(M, L.y + 12, fitText(scope, W, 12, true, F), { size: 12, bold: true, color: INK });
   L.y += 18;
   L.page.text(M, L.y + 9, `Generated ${iso(r.generatedAt)} from the stored daily snapshots and current findings. ${plural(r.posture.devices + r.posture.notApplicable, 'active device')}.`, { size: 9, color: MUTED });
   L.y += 18;
@@ -272,7 +282,7 @@ export function renderSecurityReport(r: SecurityReportInput): Buffer {
   doc.pages.forEach((p, i) => {
     p.line(M, FOOT - 10, M + W, FOOT - 10, RULE, 0.4);
     const who = customer ? (r.branding.preparedBy ? `Prepared by ${r.branding.preparedBy} · ` : '') : (r.branding.name ? `${r.branding.name} · ` : '');
-    p.text(M, FOOT, fitText(`${who}Rem0te · ${scope}`, W - 80, 7.5), { size: 7.5, color: MUTED });
+    p.text(M, FOOT, fitText(`${who}Rem0te · ${scope}`, W - 80, 7.5, false, F), { size: 7.5, color: MUTED });
     p.text(M, FOOT, `Page ${i + 1} of ${total}`, { size: 7.5, color: MUTED, align: 'right', width: W });
   });
   return doc.toBuffer();
