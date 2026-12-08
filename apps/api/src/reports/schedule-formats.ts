@@ -6,6 +6,11 @@
  *   security-summary        PDF (0.131, SecurityReportsService.exportPdf)
  *   security-findings       CSV or JSON (0.123, SecurityComplianceService.export)
  *   security-devices        CSV or JSON (0.123, the same export)
+ *   security-vulnerabilities     CSV or JSON (0.125, SecurityVulnerabilitiesService.export; 0.146)
+ *   security-vulnerable-devices  CSV or JSON (0.125, the same export; 0.146)
+ *
+ * 0.146 (sec.reports-vulnerability-exports-schedule, §138): the Vulnerabilities
+ * page's two exports joined; migration 0135 re-makes 0124's CHECKs with them.
  *
  * The list is migration 0124's ReportSchedule_format CHECK, report by report,
  * and its keys are SCHEDULABLE_REPORTS, in order (report-schedules.service.ts
@@ -21,6 +26,8 @@ export const SCHEDULE_FORMATS = {
   'security-summary': ['pdf'],
   'security-findings': ['csv', 'json'],
   'security-devices': ['csv', 'json'],
+  'security-vulnerabilities': ['csv', 'json'],
+  'security-vulnerable-devices': ['csv', 'json'],
 } as const;
 
 export type ScheduleFormatReport = keyof typeof SCHEDULE_FORMATS;
@@ -33,6 +40,20 @@ export const isSecurityExport = (r: string): r is SecurityExportReport => (SECUR
 
 /** The filters a findings schedule may keep, as 0124's ReportSchedule_findings_params CHECK. */
 export const FINDINGS_FILTER_KEYS = ['status', 'severity', 'category', 'controlId'] as const;
+
+/** The Vulnerabilities page's two exports, schedulable from 0.146 (§138). */
+export const VULN_EXPORT_REPORTS = ['security-vulnerabilities', 'security-vulnerable-devices'] as const;
+export type VulnExportReport = (typeof VULN_EXPORT_REPORTS)[number];
+export const isVulnExport = (r: string): r is VulnExportReport => (VULN_EXPORT_REPORTS as readonly string[]).includes(r);
+/**
+ * The one filter each vulnerability schedule may keep, as 0135's
+ * ReportSchedule_vulnerability_params CHECK: the CVE list's `kev` (only
+ * "only") and the device list's `state` (one of vulnerabilities.ts's
+ * DEVICE_STATES). Each is checked by the vulnerability service's own parser.
+ */
+export const VULN_FILTER_KEYS = { 'security-vulnerabilities': ['kev'], 'security-vulnerable-devices': ['state'] } as const;
+/** Every key a schedule's `filters` object may carry, findings' and vulnerabilities'. */
+export const SCHEDULE_FILTER_KEYS = [...FINDINGS_FILTER_KEYS, 'kev', 'state'] as const;
 
 /**
  * The format a schedule stores: the one asked for when the report offers it,

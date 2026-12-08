@@ -62,8 +62,15 @@ the address, so a view can be bookmarked.
 
 **Tenants (0.141).** A Platform Admin whose devices span more than one tenant also sees a **By tenant** table at the
 top level, one roll-up per tenant, and can open a tenant: **all customers → a tenant → a customer**. A tenant's level
-shows its roll-ups, trend and customers; its devices, findings and reports are opened per customer. Only a Platform
-Admin has a tenant level: anyone else naming one is a 404, and a customer outside the tenant named is a 404 too.
+shows its roll-ups, trend and customers. Only a Platform Admin has a tenant level: anyone else naming one is a 404,
+and a customer or site outside the tenant named is a 404 too.
+
+**Everything at a tenant's level (0.146).** A tenant's level also lists its devices, and **Download PDF**, **Export
+CSV** and **Export JSON** give that tenant's devices and findings; the findings page keeps the tenant too, and its
+customer list offers only the tenant's customers. Each export and PDF is audited with the tenant's id among its
+filters, never its name. A tenant's PDF carries the MSP's branding (it covers several customers) and says *Tenant:*
+with the tenant's name. **Schedule this report** and **Schedule this export** are not shown at a tenant's level,
+because a schedule belongs to one customer or to every customer; choose a customer to schedule one.
 
 **Score weights (0.141).** A customer's level shows its score weights and lets someone with *Configure security*
 over the whole customer change them ([Score weights](security-scores.md#score-weights)). Above a customer, the page
@@ -149,9 +156,11 @@ All `GET`, all under `security:view`, all scoped as above:
 | Route | Returns |
 |---|---|
 | `/security/compliance/summary?customerId=&siteId=&tenantId=` | One level: both roll-ups, the 90-day trend, its children; for a Platform Admin, one row per tenant (`tenants`) and, with `tenantId`, a tenant level; the weights the level was computed with (`weights`) |
-| `/security/compliance/customers` | One roll-up row per customer you can see |
-| `/security/compliance/devices?customerId=&siteId=&page=&pageSize=` | Devices with their latest daily scores |
-| `/security/compliance/findings?status=&severity=&category=&controlId=&customerId=&siteId=&page=&pageSize=` | Findings, with counts per status |
+| `/security/compliance/customers?tenantId=` | One roll-up row per customer you can see (in the tenant, when one is named) |
+| `/security/compliance/devices?tenantId=&customerId=&siteId=&page=&pageSize=` | Devices with their latest daily scores |
+| `/security/compliance/findings?status=&severity=&category=&controlId=&tenantId=&customerId=&siteId=&page=&pageSize=` | Findings, with counts per status |
+
+`tenantId` (0.146) is a Platform Admin's only, on every route above, on both exports and on the PDF.
 
 `status` is `fail`, `pass`, `unknown` or `not_applicable` (each read fresh) or `stale`. An unknown value is a 400,
 never widened into "everything". Page size is at most 100.
@@ -168,5 +177,6 @@ never widened into "everything". Page size is at most 100.
 | The public API's security routes (0.130) | **No**; no real PSA has called them | — | Real API and database, API keys as the console makes them (`e2e-security-public-api.mjs`); the cursor and parsing in `unit-security-public-api.mjs` (in CI) |
 
 | Tenant roll-ups and the weights card (0.141) | **No** | — | Real API and database, two tenants (`e2e-security-score-weights.mjs`); the browser suite drives the card (`e2e-ui.mjs`) |
+| Devices, findings, exports and the PDF at a tenant's level (0.146) | **No** | — | Real API and database, two tenants, the PDF read back (`e2e-security-center.mjs`); the browser suite opens a tenant's level (`e2e-ui.mjs`) |
 
-`check-security-invariants.mjs` §116 and §133 check the rules on this page.
+`check-security-invariants.mjs` §116, §133 and §138 check the rules on this page.

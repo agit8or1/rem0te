@@ -130,6 +130,11 @@ rows are kept and how many were dropped at the last fetch.
 filtered as shown. Each export is recorded in the audit log (`REPORT_EXPORTED`) with the report, the format, the
 filters and the number of rows, never a computer name or a CVE.
 
+**Schedule this export (0.146)** beside each list's export buttons opens Scheduled reports with the list, its
+customer and its one filter filled in (known exploited only for the CVE list, one exposure for the computers). Nothing
+is saved until you create the schedule. The file is then sent on that schedule, made as the schedule's owner, and
+each one is audited as above, naming the schedule ([Security reports](security-reports.md#the-vulnerability-exports-0146)).
+
 ## KEV exposure history (0.136)
 
 While the KEV feed is on, the server keeps a history of when each device became exposed to a KEV CVE and when that

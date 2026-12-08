@@ -50,9 +50,11 @@ export interface CenterQuery {
   customerId: string | null;
   siteId: string | null;
   /**
-   * 0.141 (sec.rollup-tenant-level): a Platform Admin's tenant. Read only by
-   * the summary (parseSummaryQuery); every other read, and so every export,
-   * leaves it unset. Anyone else naming one is a 404.
+   * 0.141 (sec.rollup-tenant-level): a Platform Admin's tenant. Anyone else
+   * naming one is a 404. 0.146 (sec.rollup-tenant-views, §138): parsed only
+   * by parseLevelQuery, for the summary, the customer list, the devices, the
+   * findings, their exports and the PDF; the policies and vulnerability reads
+   * parse with parseCenterQuery and never take one.
    */
   tenantId?: string | null;
 }
@@ -90,13 +92,17 @@ function intOf(v: unknown, min: number, max: number, fallback: number, name: str
 export function parseCenterQuery(q: Query): CenterQuery {
   return { customerId: idOf(q.customerId, 'customerId'), siteId: idOf(q.siteId, 'siteId') };
 }
-/** The summary's query: the Center's, plus a Platform Admin's tenant (0.141). */
-export function parseSummaryQuery(q: Query): CenterQuery {
+/**
+ * A level's query: the Center's, plus a Platform Admin's tenant (0.141 for the
+ * summary; 0.146, sec.rollup-tenant-views, for the devices, findings, exports
+ * and the PDF). scope() refuses a tenant from anyone else (404).
+ */
+export function parseLevelQuery(q: Query): CenterQuery {
   return { ...parseCenterQuery(q), tenantId: idOf(q.tenantId, 'tenantId') };
 }
 export function parseFindingsQuery(q: Query): FindingsQuery {
   return {
-    ...parseCenterQuery(q),
+    ...parseLevelQuery(q),
     status: oneOf(q.status, FINDING_FILTERS, 'status'),
     severity: oneOf(q.severity, SEVERITIES, 'severity'),
     category: oneOf(q.category, CATEGORIES, 'category'),
@@ -176,7 +182,8 @@ export class SecurityComplianceService {
     }
     let site: Ref | null = null;
     if (q.siteId) {
-      site = await this.prisma.site.findFirst({ where: { id: q.siteId, ...(business ? { customerId: business } : {}) }, select: { id: true, name: true } });
+      // 0.146: a site outside the named tenant is a 404, as a customer is.
+      site = await this.prisma.site.findFirst({ where: { id: q.siteId, ...(business ? { customerId: business } : {}), ...(tenant ? { customer: { tenantId: tenant.id } } : {}) }, select: { id: true, name: true } });
       if (!site) throw new NotFoundException('Site not found');
     }
     const where: Prisma.EndpointWhereInput = {
@@ -342,7 +349,7 @@ export class SecurityComplianceService {
 
   /** One row per customer the caller can see here (for anyone but a Platform Admin, their own). */
   async customers(actor: ActorContext, q: CenterQuery) {
-    const s = await this.scope(actor, { customerId: q.customerId, siteId: null });
+    const s = await this.scope(actor, { customerId: q.customerId, siteId: null, tenantId: q.tenantId ?? null });
     const now = Date.now();
     const today = utcDay(now);
     const devices = await this.deviceFacts(s.where, today);
@@ -385,13 +392,13 @@ export class SecurityComplianceService {
 
   /** One page of the visible computers with their latest daily scores, by name. */
   async devices(actor: ActorContext, q: Query) {
-    const cq = parseCenterQuery(q);
+    const cq = parseLevelQuery(q);
     const page = intOf(q.page, 1, 10_000, 1, 'page');
     const pageSize = intOf(q.pageSize, 1, PAGE_SIZE_MAX, PAGE_SIZE, 'pageSize');
     const s = await this.scope(actor, cq);
     const today = utcDay(Date.now());
     const [total, rows] = await Promise.all([this.prisma.endpoint.count({ where: s.where }), this.devicePage(s, (page - 1) * pageSize, pageSize, today)]);
-    return { level: s.level, customer: s.customer, site: s.site, page, pageSize, total, devices: rows };
+    return { level: s.level, tenant: s.tenant, customer: s.customer, site: s.site, page, pageSize, total, devices: rows };
   }
 
   // ── Findings ──────────────────────────────────────────────────────────────
@@ -494,7 +501,7 @@ export class SecurityComplianceService {
     const configurable = await this.exceptions.configurable(actor, rows.map((r) => r.endpoint.id));
     const widenable = new Set(rows.map((r) => r.endpoint.customer?.id).filter((c): c is string => !!c && this.exceptions.mayWiden(actor, c)));
     return {
-      level: s.level, customer: s.customer, site: s.site,
+      level: s.level, tenant: s.tenant, customer: s.customer, site: s.site,
       page: q.page, pageSize: q.pageSize, total,
       counts: Object.fromEntries(FINDING_FILTERS.map((f, i) => [f, counts[i]])) as Record<FindingFilter, number>,
       canConfigure: configurable.size > 0,
@@ -562,7 +569,7 @@ export class SecurityComplianceService {
       meta: {
         report, format, rows: lines.length,
         filters: {
-          customerId: q.customerId, siteId: q.siteId,
+          tenantId: q.tenantId ?? null, customerId: q.customerId, siteId: q.siteId,
           ...(report === 'security-findings' ? { status: q.status, severity: q.severity, category: q.category, controlId: q.controlId } : {}),
         },
         viaTechnicianAssignment: !!actor.technician,
@@ -573,7 +580,7 @@ export class SecurityComplianceService {
     if (format === 'json') {
       const body = JSON.stringify({
         report, generatedAt: new Date(now).toISOString(), statement: STATEMENT,
-        scope: { level: s.level, customer: s.customer, site: s.site },
+        scope: { level: s.level, tenant: s.tenant, customer: s.customer, site: s.site },
         filters: report === 'security-findings' ? { status: q.status, severity: q.severity, category: q.category, controlId: q.controlId } : {},
         rows: records,
       }, null, 2);
@@ -595,7 +602,7 @@ export class SecurityComplianceService {
    * It writes nothing; SecurityReportsService renders and audits.
    */
   async reportData(actor: ActorContext, q: CenterQuery) {
-    // A report is per organisation, customer or site: its callers parse with parseCenterQuery, which never sets a tenant (0.141).
+    // 0.146 (sec.rollup-tenant-views): a report is per organisation, tenant, customer or site; a scheduled one names no tenant.
     const s = await this.scope(actor, q);
     const now = Date.now();
     const today = utcDay(now);
@@ -605,7 +612,7 @@ export class SecurityComplianceService {
     }
     const fq: FindingsQuery = { ...q, status: null, severity: null, category: null, controlId: null, page: 1, pageSize: PAGE_SIZE };
     const [devices, rows, excepted] = await Promise.all([this.deviceFacts(s.where, today), this.devicePage(s, 0, n, today), this.excepted(s, fq, now)]);
-    const children = s.level === 'site' ? [] : await this.childrenOf(devices, today, s.level === 'organisation' ? 'customer' : 'site');
+    const children = s.level === 'site' ? [] : await this.childrenOf(devices, today, s.level === 'customer' ? 'site' : 'customer');
     const base = this.findingsWhere(s, fq, now, excepted, false);
     const counts = await Promise.all(FINDING_FILTERS.map((f) => this.prisma.endpointSecurityFinding.count({ where: { AND: [base, this.statusWhere(f, now, excepted)] } })));
     const fails = await this.prisma.endpointSecurityFinding.findMany({
@@ -629,7 +636,7 @@ export class SecurityComplianceService {
     return {
       version: { scores: SCORES_VERSION, rollups: ROLLUPS_VERSION },
       generatedAt: now,
-      level: (s.level === 'tenant' ? 'organisation' : s.level) as Exclude<ScopeOut['level'], 'tenant'>, customer: s.customer, site: s.site, auditCustomerId: s.auditCustomerId,
+      level: s.level, tenant: s.tenant, customer: s.customer, site: s.site, auditCustomerId: s.auditCustomerId,
       posture: this.rollupView(rollup(devices.map((d) => d.posture), today)),
       health: this.rollupView(rollup(devices.map((d) => d.health), today)),
       children,

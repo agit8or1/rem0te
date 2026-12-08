@@ -19,9 +19,15 @@
  * A control id is only a shape here (CONTROL_ID_RE); the picker offers only
  * the catalog the server sent (the findings read's facets.controls), and a
  * prefilled id the catalog does not list is dropped (keepCatalogControl).
+ *
+ * 0.146 (sec.reports-vulnerability-exports-schedule, §138): the
+ * Vulnerabilities page's two exports link here too, each with its one closed
+ * filter (VULN_FILTER_KEYS, the API's): the CVE list's `kev` (only "only")
+ * and the device list's exposure `state` (VULN_DEVICE_STATES, vulnerabilities.ts
+ * DEVICE_STATES, in order).
  */
 
-export const SCHEDULE_LINK_REPORTS = ['security-summary', 'security-findings', 'security-devices'] as const;
+export const SCHEDULE_LINK_REPORTS = ['security-summary', 'security-findings', 'security-devices', 'security-vulnerabilities', 'security-vulnerable-devices'] as const;
 export type ScheduleLinkReport = (typeof SCHEDULE_LINK_REPORTS)[number];
 
 export const FINDING_STATUSES = ['fail', 'pass', 'unknown', 'not_applicable', 'stale', 'excepted'] as const;
@@ -31,7 +37,14 @@ export const SCHEDULE_FORMATS: Readonly<Record<ScheduleLinkReport, readonly stri
   'security-summary': ['pdf'],
   'security-findings': ['csv', 'json'],
   'security-devices': ['csv', 'json'],
+  'security-vulnerabilities': ['csv', 'json'],
+  'security-vulnerable-devices': ['csv', 'json'],
 };
+/** The exposure states the device list filters by (the API's vulnerabilities.ts DEVICE_STATES). */
+export const VULN_DEVICE_STATES = ['exposed', 'none_reported', 'unknown', 'not_applicable'] as const;
+/** The one filter each vulnerability export's schedule keeps (the API's VULN_FILTER_KEYS). */
+export const VULN_FILTER_KEYS = { 'security-vulnerabilities': ['kev'], 'security-vulnerable-devices': ['state'] } as const;
+export type VulnFilters = { kev?: 'only'; state?: string };
 /** The four findings filters a schedule keeps (the API's FINDINGS_FILTER_KEYS). */
 export const FINDINGS_FILTER_KEYS = ['status', 'severity', 'category', 'controlId'] as const;
 export type FindingsFilterKey = (typeof FINDINGS_FILTER_KEYS)[number];
@@ -61,6 +74,15 @@ export function cleanFilters(f: Partial<Record<string, unknown>> | null | undefi
 export interface CenterView {
   customerId?: string | null; siteId?: string | null;
   status?: string | null; severity?: string | null; category?: string | null; controlId?: string | null;
+  /** 0.146: the vulnerability exports' filters. */
+  kev?: string | null; state?: string | null;
+}
+
+/** A vulnerability export's filter, kept only when it is the report's own key and one of its closed values. */
+export function cleanVulnFilters(report: ScheduleLinkReport, f: Partial<Record<string, unknown>> | null | undefined): VulnFilters {
+  if (report === 'security-vulnerabilities') return f?.kev === 'only' ? { kev: 'only' } : {};
+  if (report === 'security-vulnerable-devices') return has(VULN_DEVICE_STATES, f?.state) ? { state: f!.state as string } : {};
+  return {};
 }
 
 /**
@@ -76,6 +98,9 @@ export function exportScheduleHref(report: ScheduleLinkReport, view: CenterView,
     const f = cleanFilters(view as Record<string, unknown>);
     for (const k of FINDINGS_FILTER_KEYS) if (f[k]) q.set(k, f[k]!);
   }
+  const v = cleanVulnFilters(report, view as Record<string, unknown>);
+  if (v.kev) q.set('kev', v.kev);
+  if (v.state) q.set('state', v.state);
   const formats = SCHEDULE_FORMATS[report];
   q.set('format', has(formats, format) ? format : formats[0]);
   q.set('from', 'export');
@@ -85,7 +110,7 @@ export function exportScheduleHref(report: ScheduleLinkReport, view: CenterView,
 export interface ExportPrefill {
   report: ScheduleLinkReport;
   format: string;
-  filters: FindingsFilters | null;
+  filters: FindingsFilters | VulnFilters | null;
   /** Arrived from a Center export link: the file is meant to be attached. */
   attach: boolean;
 }
@@ -105,7 +130,9 @@ export function readExportPrefill(search: string): ExportPrefill | null {
   const asked = q.get('format');
   const filters = r === 'security-findings'
     ? cleanFilters(Object.fromEntries(FINDINGS_FILTER_KEYS.map((k) => [k, q.get(k)])))
-    : null;
+    : r === 'security-vulnerabilities' || r === 'security-vulnerable-devices'
+      ? cleanVulnFilters(r, { kev: q.get('kev'), state: q.get('state') })
+      : null;
   return { report: r, format: has(formats, asked) ? asked : formats[0], filters, attach: q.get('from') === 'export' };
 }
 

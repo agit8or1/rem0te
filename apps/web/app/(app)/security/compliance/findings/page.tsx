@@ -15,6 +15,12 @@
  * "Excepted until …" beside it. Accept risk… is drawn only on a row the
  * server marked canExcept (security:configure, the device, an exceptable
  * control); the server checks it all again when asked.
+ *
+ * 0.146 (sec.rollup-tenant-views, §138): a Platform Admin's tenant, opened
+ * from the Center's tenant level, narrows the list, its counts, its customer
+ * picker and both exports; the server scopes each read to it. Schedule this
+ * export stays absent at a tenant without a customer: a schedule has no
+ * tenant.
  */
 import * as React from 'react';
 import Link from 'next/link';
@@ -34,9 +40,9 @@ import {
   type FindingFilter, type FindingsPage, type Child,
 } from '@/lib/security-compliance';
 
-const KEYS = ['customerId', 'siteId', 'status', 'severity', 'category', 'controlId'] as const;
+const KEYS = ['tenantId', 'customerId', 'siteId', 'status', 'severity', 'category', 'controlId'] as const;
 type Filters = Record<(typeof KEYS)[number], string>;
-const EMPTY: Filters = { customerId: '', siteId: '', status: '', severity: '', category: '', controlId: '' };
+const EMPTY: Filters = { tenantId: '', customerId: '', siteId: '', status: '', severity: '', category: '', controlId: '' };
 const selectClass = 'h-9 rounded-md border border-input bg-background px-2 text-sm';
 const retry = (n: number, e: unknown) => ![400, 403, 404].includes((e as { response?: { status?: number } })?.response?.status ?? 0) && n < 2;
 
@@ -71,9 +77,10 @@ export default function SecurityFindingsPage() {
     retry,
   });
   // A Platform Admin picks a customer from the ones the Center can see.
+  // 0.146: inside a tenant, only that tenant's customers.
   const customers = useQuery({
-    queryKey: ['security-compliance', 'customers'],
-    queryFn: () => api.get('/security/compliance/customers').then((r) => r.data?.data?.customers as Child[]),
+    queryKey: ['security-compliance', 'customers', f.tenantId],
+    queryFn: () => api.get('/security/compliance/customers', { params: centerParams({ tenantId: f.tenantId }) }).then((r) => r.data?.data?.customers as Child[]),
     enabled: ready && allowed && isPlatformAdmin,
     retry,
   });
@@ -97,6 +104,9 @@ export default function SecurityFindingsPage() {
       ) : (
         <>
           <div className="flex flex-wrap items-end gap-3" data-testid="security-findings-filters">
+            {f.tenantId && d?.tenant && (
+              <p className="flex h-9 items-center text-sm" data-testid="security-findings-tenant">Tenant: <span className="ml-1 font-medium">{d.tenant.name}</span></p>
+            )}
             {isPlatformAdmin && (
               <label className="flex flex-col gap-1 text-xs text-muted-foreground">
                 Customer
@@ -138,7 +148,7 @@ export default function SecurityFindingsPage() {
             <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
               <ExportButtons path="/security/compliance/findings/export" params={params} disabled={!d?.total} testId="security-findings-export" />
               {/* 0.138 (§130): the schedule form, filled with these filters; drawn only on the server's word. */}
-              <ScheduleExportLink report="security-findings" view={f} viewLoaded={list.isSuccess} testId="security-findings-schedule" />
+              {!(f.tenantId && !f.customerId) && <ScheduleExportLink report="security-findings" view={f} viewLoaded={list.isSuccess} testId="security-findings-schedule" />}
             </div>
           </div>
 

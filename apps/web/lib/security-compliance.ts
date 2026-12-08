@@ -62,7 +62,8 @@ export function weightsCheck(w: Record<string, number | ''>, rules: WeightsView[
 export type DeviceState = 'scored' | 'not_enough_evidence' | 'no_snapshot' | 'not_applicable';
 export interface DeviceScore { state: DeviceState; stateLabel: string; score: number | null; coverage: number | null; confidence: Confidence | null; excepted?: number }
 export interface DeviceRow { device: Ref; customer: Ref | null; site: Ref | null; platform: string | null; posture: DeviceScore; health: DeviceScore; snapshotDay: string | null; computedAt: string | null }
-export interface DevicesPage { total: number; page: number; pageSize: number; devices: DeviceRow[] }
+/** 0.146 (sec.rollup-tenant-views): `tenant` is the Platform Admin's tenant the list was scoped to, when one was named. */
+export interface DevicesPage { total: number; page: number; pageSize: number; devices: DeviceRow[]; tenant?: Ref | null }
 
 export type FindingFilter = 'fail' | 'pass' | 'unknown' | 'not_applicable' | 'stale' | 'excepted';
 export interface FindingRow {
@@ -76,6 +77,8 @@ export interface FindingRow {
 }
 export interface FindingsPage {
   total: number; page: number; pageSize: number;
+  /** 0.146: the tenant the list was scoped to, when one was named. */
+  tenant?: Ref | null;
   counts: Record<FindingFilter, number>;
   canConfigure?: boolean;
   findings: FindingRow[];

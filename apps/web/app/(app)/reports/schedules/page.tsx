@@ -5,7 +5,8 @@ import Link from 'next/link';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Trash2 } from 'lucide-react';
 import { api, businessesApi, reportSchedulesApi, sitesApi, type ReportScheduleInput, type ScheduledReportKey, type ScheduleFormat } from '@/lib/api-client';
-import { controlOptions, keepCatalogControl, readExportPrefill, type CatalogControl } from '@/lib/schedule-export-link';
+import { VULN_DEVICE_STATES, controlOptions, keepCatalogControl, readExportPrefill, type CatalogControl } from '@/lib/schedule-export-link';
+import { STATE_LABEL, type DeviceState } from '@/lib/vulnerabilities';
 import { CATEGORY_LABEL, FILTER_LABEL, SEVERITY_LABEL } from '@/lib/security-compliance';
 import { usePermissions, CAP } from '@/lib/auth';
 import { PageHeader } from '@/components/common/page-header';
@@ -40,6 +41,12 @@ import { useMayOwnSchedules } from '@/components/reports/report-kit';
  * (facets.controls); and the Center's "Schedule this export" link
  * (sec.reports-export-schedule-link) arrives here with the view's filters
  * and a format, which only fill the form (readExportPrefill).
+ *
+ * 0.146 (§138, sec.reports-vulnerability-exports-schedule): the
+ * Vulnerabilities page's two exports too, CSV or JSON, each with its one
+ * closed filter: the CVE list's "known exploited only" and the device list's
+ * exposure state. The server checks both with the vulnerability service's
+ * own parser.
  */
 const REPORTS: { id: ScheduledReportKey; label: string }[] = [
   { id: 'patch-compliance', label: 'Patch compliance' }, { id: 'agent-coverage', label: 'Agent coverage' },
@@ -47,14 +54,19 @@ const REPORTS: { id: ScheduledReportKey; label: string }[] = [
   { id: 'security-summary', label: 'Security & Compliance (PDF)' },
   { id: 'security-findings', label: 'Security findings (CSV or JSON)' },
   { id: 'security-devices', label: 'Security device scores (CSV or JSON)' },
+  { id: 'security-vulnerabilities', label: 'Vulnerabilities by CVE (CSV or JSON)' },
+  { id: 'security-vulnerable-devices', label: 'Vulnerabilities by device (CSV or JSON)' },
 ];
 const SECURITY = 'security-summary';
 /** The security reports: security:view, a snapshot of the current scores and findings. */
-const SECURITY_REPORTS: readonly string[] = ['security-summary', 'security-findings', 'security-devices'];
+const SECURITY_REPORTS: readonly string[] = ['security-summary', 'security-findings', 'security-devices', 'security-vulnerabilities', 'security-vulnerable-devices'];
+/** 0.146: the Vulnerabilities page's two exports, each with its one filter. */
+const VULN_REPORTS: readonly string[] = ['security-vulnerabilities', 'security-vulnerable-devices'];
 /** The formats each report is attached as, the first being the default (the server's SCHEDULE_FORMATS). */
 const FORMATS: Record<ScheduledReportKey, readonly ScheduleFormat[]> = {
   'patch-compliance': ['csv'], 'agent-coverage': ['csv'], 'alert-frequency': ['csv'], 'offline-time': ['csv'],
   'security-summary': ['pdf'], 'security-findings': ['csv', 'json'], 'security-devices': ['csv', 'json'],
+  'security-vulnerabilities': ['csv', 'json'], 'security-vulnerable-devices': ['csv', 'json'],
 };
 const FORMAT_LABEL: Record<ScheduleFormat, string> = { csv: 'CSV', pdf: 'PDF', json: 'JSON' };
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -64,7 +76,7 @@ type Delivery = { period: string; status: string; dueAt: string; finishedAt: str
 type Schedule = {
   id: string; report: ScheduledReportKey; businessId: string | null; siteId: string | null; params: { silentDays?: number };
   frequency: 'weekly' | 'monthly'; dayOfWeek: number | null; dayOfMonth: number | null; time: string; timeZone: string; describe: string | null; periodDays: number;
-  attachCsv: boolean; format: ScheduleFormat; filters: { status?: string; severity?: string; category?: string; controlId?: string } | null;
+  attachCsv: boolean; format: ScheduleFormat; filters: { status?: string; severity?: string; category?: string; controlId?: string; kev?: string; state?: string } | null;
   enabled: boolean; disabledReason: string | null; nextRunAt: string | null; ownerId: string;
   recipients: { id: string; address: string | null; label: string | null; confirmed: boolean }[]; deliveries: Delivery[];
 };
@@ -166,7 +178,7 @@ export default function ReportSchedulesPage() {
         dayOfWeek: form.frequency === 'weekly' ? form.dayOfWeek ?? 1 : null, dayOfMonth: form.frequency === 'monthly' ? form.dayOfMonth ?? 1 : null,
         ...(form.report === 'agent-coverage' ? {} : { silentDays: undefined }),
         format: FORMATS[form.report].includes(form.format ?? FORMATS[form.report][0]) ? form.format ?? FORMATS[form.report][0] : FORMATS[form.report][0],
-        filters: form.report === 'security-findings' ? form.filters ?? null : null,
+        filters: form.report === 'security-findings' || VULN_REPORTS.includes(form.report) ? form.filters ?? null : null,
       };
       return (editing ? reportSchedulesApi.update(editing, { ...body, businessId: editingBiz }) : reportSchedulesApi.create(body)).then(() => undefined);
     },
@@ -224,13 +236,13 @@ export default function ReportSchedulesPage() {
                       <Button size="sm" variant="ghost" aria-label="Delete schedule" disabled={remove.isPending} onClick={() => remove.mutate(s.id)}><Trash2 className="h-4 w-4" /></Button>
                     </div>
                   </div>
-                  <p className="text-muted-foreground">{s.describe ?? `${s.frequency} at ${s.time} (${s.timeZone})`} · {SECURITY_REPORTS.includes(s.report) ? 'the current scores and findings' : `covers the last ${s.periodDays} days`}{s.filters && Object.keys(s.filters).length ? ` · ${[s.filters.status ? FILTER_LABEL[s.filters.status as keyof typeof FILTER_LABEL] ?? s.filters.status : null, s.filters.severity ? SEVERITY_LABEL[s.filters.severity] ?? s.filters.severity : null, s.filters.category ? CATEGORY_LABEL[s.filters.category] ?? s.filters.category : null, s.filters.controlId ? controlTitle(s.filters.controlId) : null].filter(Boolean).join(', ')} only` : ''} · next: {s.nextRunAt ? new Date(s.nextRunAt).toLocaleString() : '—'}</p>
+                  <p className="text-muted-foreground">{s.describe ?? `${s.frequency} at ${s.time} (${s.timeZone})`} · {SECURITY_REPORTS.includes(s.report) ? 'the current scores and findings' : `covers the last ${s.periodDays} days`}{s.filters && Object.keys(s.filters).length ? ` · ${[s.filters.status ? FILTER_LABEL[s.filters.status as keyof typeof FILTER_LABEL] ?? s.filters.status : null, s.filters.severity ? SEVERITY_LABEL[s.filters.severity] ?? s.filters.severity : null, s.filters.category ? CATEGORY_LABEL[s.filters.category] ?? s.filters.category : null, s.filters.controlId ? controlTitle(s.filters.controlId) : null, s.filters.kev === 'only' ? 'known exploited (KEV)' : null, s.filters.state ? STATE_LABEL[s.filters.state as DeviceState] ?? s.filters.state : null].filter(Boolean).join(', ')} only` : ''} · next: {s.nextRunAt ? new Date(s.nextRunAt).toLocaleString() : '—'}</p>
                   {s.disabledReason && <p className="text-xs text-destructive">{s.disabledReason}</p>}
                   <p className="text-xs">To: {s.recipients.map((r) => (r.address ? `${r.address}${r.confirmed ? '' : ' (not confirmed)'}` : 'a removed address')).join(', ')}</p>
                   {s.deliveries.length > 0 && (
                     <ul className="text-xs text-muted-foreground">
                       {s.deliveries.map((d) => (
-                        <li key={d.period}>{new Date(d.dueAt).toLocaleString()} — {STATUS[d.status] ?? d.status}{d.rows !== null ? ` · ${d.rows} ${s.report === SECURITY || s.report === 'security-devices' ? 'devices' : 'rows'}` : ''}{d.detail?.why ? ` · ${d.detail.why}` : d.detail?.reason ? ` · ${d.detail.reason}` : ''}</li>
+                        <li key={d.period}>{new Date(d.dueAt).toLocaleString()} — {STATUS[d.status] ?? d.status}{d.rows !== null ? ` · ${d.rows} ${s.report === SECURITY || s.report === 'security-devices' || s.report === 'security-vulnerable-devices' ? 'devices' : 'rows'}` : ''}{d.detail?.why ? ` · ${d.detail.why}` : d.detail?.reason ? ` · ${d.detail.reason}` : ''}</li>
                       ))}
                     </ul>
                   )}
@@ -296,6 +308,21 @@ export default function ReportSchedulesPage() {
                         {controlOptions(catalog, form.filters?.category).map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}
                         {form.filters?.controlId && !keepCatalogControl(form.filters.controlId, catalog, form.filters.category)
                           ? <option value={form.filters.controlId}>{`${form.filters.controlId} (${catalog ? 'not in the catalog: saving is refused' : 'loading the catalog'})`}</option> : null}
+                      </select>
+                    </div>
+                  </div>
+                )}
+                {form.report === 'security-vulnerabilities' && (
+                  <label className="flex items-center gap-2" data-testid="schedule-vuln-filters">
+                    <input type="checkbox" checked={form.filters?.kev === 'only'} onChange={(e) => set({ filters: e.target.checked ? { kev: 'only' } : null })} data-testid="schedule-kev" />
+                    Known exploited (KEV) only (needs the KEV feed on; with it off the list is empty)
+                  </label>
+                )}
+                {form.report === 'security-vulnerable-devices' && (
+                  <div className="grid gap-3 md:grid-cols-3" data-testid="schedule-vuln-filters">
+                    <div className="space-y-1"><Label htmlFor="sf-state">Exposure</Label>
+                      <select id="sf-state" data-testid="schedule-state" className="w-full rounded-md border bg-background p-2" value={form.filters?.state ?? ''} onChange={(e) => set({ filters: e.target.value ? { state: e.target.value } : null })}>
+                        <option value="">Every device</option>{VULN_DEVICE_STATES.map((k) => <option key={k} value={k}>{STATE_LABEL[k]}</option>)}
                       </select>
                     </div>
                   </div>

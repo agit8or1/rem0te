@@ -346,8 +346,14 @@ export class SecurityVulnerabilitiesService {
    * The ranked CVE list or the device list, every row (refused above
    * EXPORT_MAX_ROWS, never cut), audited as REPORT_EXPORTED with logOrFail
    * before it leaves: ids, closed-list filters and counts only.
+   *
+   * 0.146 (sec.reports-vulnerability-exports-schedule, §138): a report
+   * schedule attaches this same export, evaluated as its owner rebuilt from
+   * the database; `via` names the schedule and its recipient count in the
+   * audit meta. Above the cap a scheduled export is refused exactly as a
+   * download is, before anything is audited or sent.
    */
-  async export(actor: ActorContext, report: VulnReport, q: VulnQuery, format: ExportFormat): Promise<{ filename: string; body: string; contentType: string; rows: number }> {
+  async export(actor: ActorContext, report: VulnReport, q: VulnQuery, format: ExportFormat, via?: { scheduleId: string; recipients: number }): Promise<{ filename: string; body: string; contentType: string; rows: number }> {
     const s = await this.center.scope(actor, q);
     const now = Date.now();
     const views = await this.feeds.views(now);
@@ -388,6 +394,7 @@ export class SecurityVulnerabilitiesService {
           customerId: q.customerId, siteId: q.siteId, kev: q.kev, state: q.state,
         },
         viaTechnicianAssignment: !!actor.technician,
+        ...(via ? { via: 'schedule', scheduleId: via.scheduleId, recipients: via.recipients } : {}),
       },
     });
     const stamp = new Date(now).toISOString().slice(0, 16).replace(/[:T]/g, '-');

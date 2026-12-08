@@ -77,6 +77,8 @@ export const REPORT_TITLE: Record<string, string> = {
   'security-summary': 'Security & Compliance',
   // 0.135 (sec.reports-scheduled-exports): the Center's two exports.
   'security-findings': 'Security findings', 'security-devices': 'Security device scores',
+  // 0.146 (sec.reports-vulnerability-exports-schedule): the Vulnerabilities page's two exports.
+  'security-vulnerabilities': 'Vulnerabilities by CVE', 'security-vulnerable-devices': 'Vulnerabilities by device',
 };
 
 export interface ReportForMail {

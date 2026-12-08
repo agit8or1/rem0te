@@ -4103,6 +4103,45 @@ stubs in hardened, weak, unreadable and empty worlds, and every authority
 case) and `unit-security-authority.mjs`.
 **None of it has run on a real Mac or a real Linux host.**
 
+§138 (0.146) is tenant-level Center views and scheduled vulnerability exports
+(`docs/security-center.md`, `docs/security-reports.md`; roadmap
+`sec.rollup-tenant-views`, `sec.reports-vulnerability-exports-schedule`).
+Read-only, display only: nothing changes on any device. §133's tenant rule
+and §127's and §130's lists widen with it.
+
+- **A tenant everywhere a level is read.** `parseLevelQuery` is the one
+  parser of `tenantId`. The summary, customers, devices, findings, both
+  exports and the PDF take it, and `scope()` decides: a Platform Admin's
+  only (anyone else is a 404), a customer or site outside the tenant a 404,
+  the computers AND-ed with the tenant. The export and PDF audit rows carry
+  `tenantId` among their filters, never a name. A tenant's PDF is the MSP's
+  branding and says *Tenant:*.
+- **The console** draws the devices and Download PDF at a tenant's level.
+  No schedule link is drawn there, because a schedule has no tenant
+  (`sec.reports-schedule-tenant-level`, planned).
+- **Two more schedulable reports.** `security-vulnerabilities` and
+  `security-vulnerable-devices` are CSV or JSON, last in
+  `SCHEDULABLE_REPORTS`, with one closed filter each (`VULN_FILTER_KEYS`:
+  `kev` "only"; one `state` of `DEVICE_STATES`). A filter of another
+  report is `INVALID_REQUEST`, an unknown value the vulnerability service's
+  own `parseVulnQuery`'s `BAD_FILTER`. 0135 re-makes the report and format
+  CHECKs and adds `ReportSchedule_vulnerability_params`.
+- **Delivered as the owner.** `deliver` calls `SecurityVulnerabilitiesService.export`
+  once, after the `notifications` pause, `ownerRefusal` and the confirmed
+  recipients (§42 unchanged). The export starts in the Center's `scope()`,
+  refuses above `EXPORT_MAX_ROWS` before its `logOrFail`, and names the
+  schedule only through the one `via` spread.
+- **Schedule this export** on the Vulnerabilities page goes through
+  `ScheduleExportLink` and `lib/schedule-export-link.ts` (§130), whose
+  `VULN_DEVICE_STATES` and `VULN_FILTER_KEYS` are the API's.
+
+Behavioural proof: `e2e-security-center.mjs` (port 4171, a second tenant,
+the PDF read back) and `e2e-report-exports.mjs` (port 4291, an SMTP sink on
+4292), both in `run-e2e.sh`. Unit: `unit-report-exports.mjs` and
+`unit-schedule-export-link.mjs` (in CI). Browser: `e2e-ui.mjs`
+(`scheduleExportLinkUi`).
+**No tenant-level view or scheduled vulnerability export has been used on a real fleet.**
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
 
 ## Docs

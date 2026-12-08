@@ -1389,10 +1389,11 @@ export const psaApi = {
 
 // Scheduled reports (0.34). Creating or changing one needs fresh authentication.
 // 0.131 (sec.reports): the Security & Compliance report, sent as a PDF.
-export type ScheduledReportKey = 'patch-compliance' | 'agent-coverage' | 'alert-frequency' | 'offline-time' | 'security-summary' | 'security-findings' | 'security-devices';
+export type ScheduledReportKey = 'patch-compliance' | 'agent-coverage' | 'alert-frequency' | 'offline-time' | 'security-summary' | 'security-findings' | 'security-devices' | 'security-vulnerabilities' | 'security-vulnerable-devices';
 /** 0.135: the attached file's format; the server refuses a format the report does not offer (FORMAT_NOT_AVAILABLE). */
 export type ScheduleFormat = 'csv' | 'pdf' | 'json';
-export interface ScheduleFindingsFilters { status?: string | null; severity?: string | null; category?: string | null; controlId?: string | null }
+/** A findings schedule's four filters; 0.146: a vulnerability schedule's one (`kev` for the CVE list, `state` for the device list). */
+export interface ScheduleFindingsFilters { status?: string | null; severity?: string | null; category?: string | null; controlId?: string | null; kev?: string | null; state?: string | null }
 export interface ReportScheduleInput {
   report: ScheduledReportKey; businessId?: string | null; siteId?: string | null; silentDays?: number;
   frequency: 'weekly' | 'monthly'; dayOfWeek?: number | null; dayOfMonth?: number | null; time: string; timeZone: string;
