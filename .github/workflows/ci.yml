@@ -500,6 +500,13 @@ jobs:
       - name: Report export and customer branding tests
         run: node apps/api/scripts/unit-report-exports.mjs
 
+      # "Schedule this export" and the schedule form's control filter (0.138,
+      # §130): the link's closed lists against the API's, the round trip, an
+      # unknown value dropped, drawn only on the server's may.create, and the
+      # control picker offering only the catalog; the sources write nothing.
+      - name: Schedule this export (unit)
+        run: node apps/web/scripts/unit-schedule-export-link.mjs
+
       # Security event webhooks (0.132, §124): the closed event list against
       # migration 0121, what an event may carry (ids and listed values only),
       # the signature and its replay window, retry timing, the off switch and

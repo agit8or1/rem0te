@@ -38,6 +38,9 @@
     --popover-foreground: 220.7 37.8% 14.5%;
     --primary: 221.2 83.2% 53.3%;         /* #2563EB, white 5.2:1 */
     --primary-foreground: 0 0% 100%;
+    /* 0.138 (ux.button-hover-contrast): a primary button's hover, the token's primary-hover (#1D4ED8), white 6.7:1.
+       hover:bg-primary/90 blended toward the page (#3B73ED, white 4.3:1) and failed AA. */
+    --primary-hover: 224.3 76.3% 48%;     /* #1D4ED8 */
     --secondary: 213.3 36% 95.1%;         /* #EEF2F7 */
     --secondary-foreground: 220.7 37.8% 14.5%;
     --muted: 213.3 36% 95.1%;
@@ -93,6 +96,8 @@
     --popover-foreground: 214.3 31.8% 91.4%;
     --primary: 213.1 93.9% 67.8%;         /* #60A5FA, dark ink 7.4:1 */
     --primary-foreground: 220 48.8% 8.4%;
+    /* 0.138: the hover one step darker, the token's dark primary (#3B82F6), with the same dark ink 5.1:1. */
+    --primary-hover: 217.2 91.2% 59.8%;   /* #3B82F6 */
     --secondary: 216.7 39.1% 18%;
     --secondary-foreground: 214.3 31.8% 91.4%;
     --muted: 216.7 39.1% 18%;

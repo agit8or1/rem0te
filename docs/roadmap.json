@@ -1691,12 +1691,17 @@
     {
       "id": "ux.button-hover-contrast",
       "area": "console",
-      "title": "Primary button hover shade meets 4.5:1 in the light theme",
+      "title": "Primary button hover shade meets 4.5:1 in both themes",
       "docs": "docs/ux/SHARED_DESIGN_SYSTEM.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.133: the shared Button's default variant hovers to bg-primary/90, which over the light page is about #3B73ED under white text, roughly 4.3:1 (at rest #2563EB is 5.2:1). axe flagged it on the New monitor button when the browser suite's pointer was left on it after a click; the suite now moves the pointer away before scanning, so no suite covers hover shades. Needs a hover token that keeps 4.5:1 in both themes (check-design-tokens and unit-a11y pairs), not a baseline change."
+      "note": "Found in 0.133: the shared Button's default variant hovers to bg-primary/90, which over the light page is about #3B73ED under white text, roughly 4.3:1 (at rest #2563EB is 5.2:1). axe flagged it on the New monitor button when the browser suite's pointer was left on it after a click; the suite now moves the pointer away before scanning, so no suite covers hover shades. Needs a hover token that keeps 4.5:1 in both themes (check-design-tokens and unit-a11y pairs), not a baseline change. Built in 0.138 (Ledger): a solid --primary-hover token in globals.css, tailwind's primary.hover, and the Button default variant (and the default Badge, whose primary/80 was 3.6:1 on a card) hovers onto it. Light is the token draft's primary-hover #1D4ED8, white 6.71:1; dark is the draft's dark primary #3B82F6 with the same dark ink, 5.10:1 (primary/90 had been 6.16:1 there, so dark is lower but passes). check-design-tokens maps both themes to the draft (no deviation needed), unit-a11y checks the pair, that the Button and tailwind name the token and that nothing in the console hovers onto a translucent primary, and the browser suite hovers an enabled Create button in both themes, reads the computed colours (the token's, at least 4.5:1) and runs axe while it is hovered. Readiness none until deployed.",
+      "release": "0.138",
+      "tests": [
+        "apps/web/scripts/unit-a11y.mjs",
+        "apps/web/scripts/e2e-ui.mjs"
+      ]
     },
     {
       "id": "ux.toast-close-name",
@@ -2236,20 +2241,42 @@
       "area": "security",
       "title": "Security reports: schedule an export from the Center's findings page",
       "docs": "docs/security-reports.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.135: the Center's PDF has a 'Schedule this report' link (0.131), but the findings and device lists' CSV/JSON export buttons do not; a schedule for them is made from Reports → Schedules, choosing the report, format and filters again. A link carrying the current filters would save that."
+      "note": "Found in 0.135: the Center's PDF has a 'Schedule this report' link (0.131), but the findings and device lists' CSV/JSON export buttons do not; a schedule for them is made from Reports → Schedules, choosing the report, format and filters again. A link carrying the current filters would save that. Built in 0.138 (Ledger, §130): the findings page and the Center's device list draw 'Schedule this export' beside Export CSV and Export JSON, and the PDF's 'Schedule this report' (0.131) now goes the same way. ScheduleExportLink is drawn only on the server's word (mayScheduleExport): the view's own read succeeded and GET /reports/schedules for that business, the schedule page's own read and query key, said may.create; the browser's role check only spares non-owners that read. The pure lib/schedule-export-link.ts builds the link from closed values only (the Center's status, severity and category lists, a control id's shape, an id, a format the report offers, else its first) and reads it back the same way, dropping anything unknown; the schedule page only fills its form (report, business, site, format, the four filters, the file attached) and saves nothing until its own Create, which the server checks as any other. No API change. Tested by unit-schedule-export-link.mjs (CI: lists against the API's, round trip, injection dropped, drawn only on may.create === true, the sources write nothing), e2e-report-exports.mjs (run-e2e.sh: may.create true for an owner and a Platform Admin, never for a Business User, a technician or another customer's owner, and the read writes nothing) and e2e-ui.mjs (the link's address, the filled form, unknown values dropped, nothing saved). The link's format is CSV, the export buttons' first; a JSON schedule is chosen in the form. Never used by a real customer, so readiness none.",
+      "release": "0.138",
+      "tests": [
+        "apps/web/scripts/unit-schedule-export-link.mjs",
+        "apps/api/scripts/e2e-report-exports.mjs",
+        "apps/web/scripts/e2e-ui.mjs"
+      ]
     },
     {
       "id": "sec.reports-schedule-control-filter",
       "area": "security",
       "title": "Security reports: the control filter on a scheduled findings export",
       "docs": "docs/security-reports.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Found in 0.135: the API accepts and the database CHECKs a findings schedule's controlId filter, but the schedule form offers only status, severity and category. Needs a control picker fed by the catalog. Built in 0.138 (Ledger, §130): the form's Control picker offers only the catalog the server sends with the findings read (facets.controls, the API's CONTROLS), narrowed by the chosen category; changing the category drops a control outside it; a prefilled control the catalog does not list is dropped once the catalog is read, and an edit shows a stored one as it is (marked when the catalog no longer lists it, and refused on save). The list names a schedule's control by its title. The server is unchanged: parseFindingsQuery refuses an unknown, malformed or other-case control id (BAD_FILTER), zod an over-long one, and 0124's params CHECK holds; the one normalisation is its trimming of surrounding whitespace. No API widening was needed. Tested by unit-schedule-export-link.mjs (CI: the picker and keepCatalogControl), e2e-report-exports.mjs (run-e2e.sh: create, list, edit to another control, keep on an unrelated edit, clear, four refusals, a control on device scores refused, nothing refused stored) and e2e-ui.mjs (the picker narrowed and widened by category, a stored control round-tripping into Edit). Never used by a real customer, so readiness none.",
+      "release": "0.138",
+      "tests": [
+        "apps/web/scripts/unit-schedule-export-link.mjs",
+        "apps/api/scripts/e2e-report-exports.mjs",
+        "apps/web/scripts/e2e-ui.mjs"
+      ]
+    },
+    {
+      "id": "sec.reports-vulnerability-exports-schedule",
+      "area": "security",
+      "title": "Security reports: schedule the vulnerability exports",
+      "docs": "docs/security-reports.md",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found in 0.135: the API accepts and the database CHECKs a findings schedule's controlId filter, but the schedule form offers only status, severity and category. Needs a control picker fed by the catalog."
+      "note": "Found in 0.138: the Vulnerabilities page's two exports (by CVE and by device, 0.125) are download-only. SCHEDULABLE_REPORTS and 0124's CHECKs name the findings and device-score exports only, so scheduling them would mean a new report key, its formats and filters in the schedule CHECKs, the vulnerability service's own export run as the owner, and a 'Schedule this export' link on that page through ScheduleExportLink."
     },
     {
       "id": "sec.enforcement",

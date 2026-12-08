@@ -25,7 +25,7 @@ import { PageHeader } from '@/components/common/page-header';
 import { StatusBadge } from '@/components/common/status-badge';
 import { Button } from '@/components/ui/button';
 import { Definition, Empty, Refused, Table, ago } from '@/components/reports/report-kit';
-import { ExportButtons, Pager } from '@/components/security/compliance-kit';
+import { ExportButtons, Pager, ScheduleExportLink } from '@/components/security/compliance-kit';
 import { AcceptRiskDialog, type ExceptableFinding } from '@/components/security/accept-risk-dialog';
 import { exceptedLabel } from '@/lib/security-exceptions';
 import { cn } from '@/lib/utils';
@@ -135,8 +135,10 @@ export default function SecurityFindingsPage() {
               </select>
             </label>
             {Object.values(f).some(Boolean) && <Button variant="ghost" size="sm" className="h-9" onClick={() => { setF(EMPTY); setPage(1); }}>Clear filters</Button>}
-            <div className="sm:ml-auto">
+            <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
               <ExportButtons path="/security/compliance/findings/export" params={params} disabled={!d?.total} testId="security-findings-export" />
+              {/* 0.138 (§130): the schedule form, filled with these filters; drawn only on the server's word. */}
+              <ScheduleExportLink report="security-findings" view={f} viewLoaded={list.isSuccess} testId="security-findings-schedule" />
             </div>
           </div>
 

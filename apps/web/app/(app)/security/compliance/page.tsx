@@ -25,8 +25,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { HistoryChart } from '@/components/common/history-chart';
 import { Definition, Empty, Refused, Section, Table, ago } from '@/components/reports/report-kit';
-import { ExportButtons, LevelSummary, Pager, PdfReportButton } from '@/components/security/compliance-kit';
-import { useMayOwnSchedules } from '@/components/reports/report-kit';
+import { ExportButtons, LevelSummary, Pager, PdfReportButton, ScheduleExportLink } from '@/components/security/compliance-kit';
 import {
   BAND_TONE, LEVEL_LABEL, centerParams, deviceScoreText, pct, trendSeries,
   type Child, type DevicesPage, type Summary,
@@ -65,7 +64,6 @@ function ChildCell({ r }: { r: Child['posture'] }) {
 export default function SecurityCompliancePage() {
   const { can } = usePermissions();
   const allowed = can(CAP.SECURITY_VIEW);
-  const mayOwnSchedules = useMayOwnSchedules();
   const { level, setLevel: setLevelOnly, ready } = useLevel();
   const [page, setPage] = React.useState(1);
   const setLevel = (l: Level) => { setLevelOnly(l); setPage(1); };
@@ -87,8 +85,9 @@ export default function SecurityCompliancePage() {
   });
   const d = summary.data;
   const findingsHref = `/security/compliance/findings${Object.keys(params).length ? `?${new URLSearchParams(params)}` : ''}`;
-  // 0.131: Reports → Scheduled reports, prefilled with this level (the schedule page reads businessId and siteId).
-  const scheduleHref = `/reports/schedules?${new URLSearchParams({ report: 'security-summary', ...(d?.customer ? { businessId: d.customer.id } : {}), ...(d?.site ? { siteId: d.site.id } : {}) })}`;
+  // 0.131: Reports → Scheduled reports, prefilled with this level. 0.138 (§130): through
+  // ScheduleExportLink, drawn only when the server says this person may create the schedule.
+  const level0 = { customerId: d?.customer?.id ?? null, siteId: d?.site?.id ?? null };
 
   const crumbs: { label: string; go: Level | null }[] = [];
   if (d) {
@@ -112,7 +111,7 @@ export default function SecurityCompliancePage() {
             <Button asChild variant="outline" size="sm" className="h-9"><Link href="/security/compliance/vulnerabilities" data-testid="vulnerabilities-link">Vulnerabilities</Link></Button>
             <Button asChild variant="outline" size="sm" className="h-9"><Link href="/security/compliance/policies" data-testid="security-policies-link">Security policies</Link></Button>
             {allowed && ready && <PdfReportButton params={params} testId="security-report-pdf" />}
-            {allowed && mayOwnSchedules && <Button asChild variant="outline" size="sm" className="h-9"><Link href={scheduleHref} data-testid="security-report-schedule">Schedule this report</Link></Button>}
+            {allowed && <ScheduleExportLink report="security-summary" view={level0} viewLoaded={summary.isSuccess} label="Schedule this report" testId="security-report-schedule" />}
           </div>
         )}
       />
@@ -188,7 +187,10 @@ export default function SecurityCompliancePage() {
             <Section title="Devices" note="Open a device for its findings and evidence.">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <Pager page={devices.data.page} pageSize={devices.data.pageSize} total={devices.data.total} onPage={setPage} label="devices" />
-                <ExportButtons path="/security/compliance/devices/export" params={params} testId="security-devices-export" />
+                <div className="flex flex-wrap items-center gap-2">
+                  <ExportButtons path="/security/compliance/devices/export" params={params} testId="security-devices-export" />
+                  <ScheduleExportLink report="security-devices" view={level0} viewLoaded={devices.isSuccess} testId="security-devices-schedule" />
+                </div>
               </div>
               <Table
                 head={['Device', 'Customer · site', 'Security posture', 'Device health', 'Coverage', 'Snapshot']}

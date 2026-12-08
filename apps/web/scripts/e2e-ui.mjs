@@ -3073,6 +3073,10 @@ async function msaReadinessUi(page, f, vp, theme, label) {
     await page.getByTestId('msa-card-state').waitFor({ timeout: 15_000 }).catch(() => {});
     return { card, state: await page.getByTestId('msa-card-state').getAttribute('data-state').catch(() => null), text: await card.innerText().catch(() => '') };
   };
+  // 0.138: the Compatible computer stands for an agent still reporting. It was seeded once, at the start,
+  // and the fourth context (phone/dark) reached it more than HEARTBEAT_STALE_MS later on a loaded host,
+  // where it read "not reporting". A heartbeat now, as the agent would send.
+  await prisma.endpoint.update({ where: { id: f.msa.ready.id }, data: { lastSeenAt: new Date(), signedSeenAt: new Date(), isOnline: true } });
   await go(page, `/endpoints/${f.msa.ready.id}`);
   let c = await cardState();
   check(c.state === 'compatible' && c.text.includes(NOTE) && /lab-tested release/.test(c.text) && /11 of 11 answered/.test(c.text) && /1\.4\.7\+65/.test(c.text) && /not managed now/.test(c.text),
@@ -5168,7 +5172,7 @@ async function customerBrandingUi(page, f, vp, label) {
     const fmt = form.locator('[data-testid="schedule-format"]');
     const formats = await fmt.locator('option').evaluateAll((els) => els.map((e) => e.value)).catch(() => []);
     check(JSON.stringify(formats) === '["csv","json"]' && await fmt.inputValue().catch(() => '') === 'csv', `${label}: findings are CSV (the default) or JSON`, formats.join(','));
-    check(await form.locator('[data-testid="schedule-findings-filters"] select').count() === 3, `${label}: with the status, severity and category filters`);
+    check(await form.locator('[data-testid="schedule-findings-filters"] select').count() === 4, `${label}: with the status, severity, category and (0.138) control filters`);
     await fmt.selectOption('json').catch(() => {});
     await form.locator('#sf-report').selectOption('security-devices').catch(() => {});
     check(await form.locator('[data-testid="schedule-findings-filters"]').count() === 0 && await fmt.inputValue().catch(() => '') === 'csv', `${label}: device scores take no filters, and a new report starts at its own default format`);
@@ -5181,6 +5185,109 @@ async function customerBrandingUi(page, f, vp, label) {
     check(writes.length === 0, `${label}: previewing and choosing save nothing`, writes.join(', '));
     await cleanCheck(page, `${label} customer branding and export schedule form`);
   } finally { page.off('request', onReq); }
+}
+
+/**
+ * 0.138 (§130; sec.reports-export-schedule-link, sec.reports-schedule-control-filter,
+ * ux.button-hover-contrast). As the Platform Admin, at both widths and in both themes:
+ *   - the findings page draws "Schedule this export" once the server said may.create; its
+ *     link carries the view's filters and a format, and opening it fills the schedule form
+ *     (report, format, status, severity, category, control, the file attached) and saves
+ *     nothing; unknown values in the address are dropped (a control once the catalog is read);
+ *   - the control picker offers the catalog (narrowed by category), and a stored control
+ *     round-trips into Edit and is named by its title in the list;
+ *   - a hovered primary button (Create, enabled by ticking a recipient) is the --primary-hover
+ *     shade, at least 4.5:1 with its ink from the computed colours, and axe finds nothing
+ *     while it is hovered;
+ *   - the device-score list draws the same link for its export.
+ */
+async function scheduleExportLinkUi(page, f, vp, label) {
+  const writes = [];
+  const onReq = (r) => { if (r.method() !== 'GET' && /\/api\/v1\//.test(r.url()) && !/\/api\/v1\/me\/navigation\//.test(new URL(r.url()).pathname)) writes.push(`${r.method()} ${new URL(r.url()).pathname}`); };
+  const ctl = 'win.bitlocker.os_volume';
+  const stored = await prisma.reportSchedule.create({ data: {
+    tenantId: f.A.tenantId, customerId: f.A.id, report: 'security-findings', params: { category: 'encryption', controlId: ctl }, frequency: 'weekly', dayOfWeek: 5, time: '06:15', timeZone: 'UTC',
+    attachCsv: true, format: 'json', recipientIds: [f.c.recipient.id], ownerId: f.admin.id, enabled: false, nextRunAt: null,
+  } });
+  page.on('request', onReq);
+  try {
+    await go(page, `/security/compliance/findings?customerId=${f.A.id}&status=fail&severity=critical&category=encryption&controlId=${ctl}`);
+    const link = page.locator('[data-testid="security-findings-schedule"]');
+    await link.waitFor({ timeout: 20_000 }).catch(() => {});
+    const href = await link.getAttribute('href').catch(() => null) ?? '';
+    const q = Object.fromEntries(new URLSearchParams(href.split('?')[1] ?? ''));
+    check(href.startsWith('/reports/schedules?') && JSON.stringify(q) === JSON.stringify({ report: 'security-findings', businessId: f.A.id, status: 'fail', severity: 'critical', category: 'encryption', controlId: ctl, format: 'csv', from: 'export' }),
+      `${label}: the findings page offers Schedule this export, carrying the view's filters and a format`, href);
+    await link.click().catch(() => {});
+    await page.waitForURL((u) => u.pathname === '/reports/schedules', { timeout: 15_000 }).catch(() => {});
+    await hydrated(page); await settled(page);
+    const form = page.locator('[data-testid="report-schedule-form"]');
+    await form.waitFor({ timeout: 15_000 }).catch(() => {});
+    const catalogRead = () => page.waitForFunction(() => (document.querySelector('#sf-control')?.querySelectorAll('option').length ?? 0) > 2, null, { timeout: 15_000 }).catch(() => {});
+    await catalogRead();
+    const val = async (sel) => form.locator(sel).inputValue().catch(() => null);
+    const got = { business: await page.locator('#sched-business').inputValue().catch(() => null), report: await val('#sf-report'), format: await val('[data-testid="schedule-format"]'), status: await val('#sf-status'), severity: await val('#sf-severity'), category: await val('#sf-category'), control: await val('#sf-control'), attach: await form.locator('[data-testid="schedule-attach"]').isChecked().catch(() => null) };
+    check(JSON.stringify(got) === JSON.stringify({ business: f.A.id, report: 'security-findings', format: 'csv', status: 'fail', severity: 'critical', category: 'encryption', control: ctl, attach: true }),
+      `${label}: opening it fills the schedule form with the report, format, filters and control, the file attached`, JSON.stringify(got));
+    check(await page.locator('[data-testid="schedule-prefill"]').isVisible().catch(() => false), `${label}: and says it was prefilled`);
+    const opts = await form.locator('#sf-control option').evaluateAll((els) => els.map((e) => e.value)).catch(() => []);
+    check(opts[0] === '' && opts.includes(ctl) && !opts.includes('win.defender.tamper') && opts.length > 2, `${label}: the control picker offers the catalog, narrowed to the chosen category`, opts.join(','));
+    await form.locator('#sf-category').selectOption('').catch(() => {});
+    const all = await form.locator('#sf-control option').evaluateAll((els) => els.map((e) => e.value)).catch(() => []);
+    check(all.includes('win.defender.tamper') && all.length > opts.length && await val('#sf-control') === ctl, `${label}: with every category it offers every control and keeps the one chosen`, String(all.length));
+    await form.locator('#sf-category').selectOption('network').catch(() => {});
+    check(await val('#sf-control') === '', `${label}: choosing another category drops a control outside it`);
+
+    // Unknown values in the address are dropped (the control once the catalog is read); never kept, never sent.
+    await go(page, `/reports/schedules?report=security-findings&businessId=${f.A.id}&controlId=win.made.up&status=nope&format=xml&from=export`);
+    await form.waitFor({ timeout: 15_000 }).catch(() => {});
+    await catalogRead();
+    await sleep(300);
+    const junk = { report: await val('#sf-report'), format: await val('[data-testid="schedule-format"]'), status: await val('#sf-status'), control: await val('#sf-control') };
+    check(JSON.stringify(junk) === JSON.stringify({ report: 'security-findings', format: 'csv', status: '', control: '' }), `${label}: unknown values in the address are dropped, never kept`, JSON.stringify(junk));
+
+    // The stored control round-trips into Edit, and the list names it by its title.
+    const row = page.locator('[data-testid="report-schedules"] .rounded-md.border').filter({ hasText: /06:15/ }).first();
+    await row.getByRole('button', { name: 'Edit' }).click().catch(() => {});
+    await sleep(300);
+    const ed = { report: await val('#sf-report'), format: await val('[data-testid="schedule-format"]'), category: await val('#sf-category'), control: await val('#sf-control') };
+    check(JSON.stringify(ed) === JSON.stringify({ report: 'security-findings', format: 'json', category: 'encryption', control: ctl }), `${label}: a stored control round-trips into Edit`, JSON.stringify(ed));
+    const rowText = await row.innerText().catch(() => '');
+    check(/BitLocker/i.test(rowText) && !rowText.includes(ctl), `${label}: and the list names the control by its title, not its id`, rowText.slice(0, 300));
+    await form.getByRole('button', { name: 'Cancel' }).click().catch(() => {});
+
+    // ux.button-hover-contrast: a hovered primary button, with its ink, in this theme.
+    await form.locator('label').filter({ hasText: f.c.recipient.address }).locator('input[type=checkbox]').check().catch(() => {});
+    const create = form.getByRole('button', { name: /^Create/ });
+    await create.hover().catch(() => {});
+    await sleep(400);
+    const colours = await create.evaluate((el) => { const cs = getComputedStyle(el); return { bg: cs.backgroundColor, fg: cs.color, disabled: el.disabled, dark: document.documentElement.classList.contains('dark') }; }).catch(() => null);
+    const parse = (c) => (c?.match(/[\d.]+/g) ?? []).slice(0, 3).map(Number);
+    const lin = (x) => { x /= 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; };
+    const lumOf = ([r, g, b]) => 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+    const ratioOf = (a, b) => { const [x, y] = [lumOf(a), lumOf(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); };
+    const hov = colours ? ratioOf(parse(colours.bg), parse(colours.fg)) : 0;
+    // --primary-hover: #1D4ED8 in light, #3B82F6 in dark.
+    const want = colours?.dark ? [59, 130, 246] : [29, 78, 216];
+    check(!!colours && colours.disabled === false && hov >= 4.5 && parse(colours.bg).every((x, i) => Math.abs(x - want[i]) <= 2),
+      `${label}: a hovered primary button is the --primary-hover shade, at least 4.5:1 with its ink`, `${JSON.stringify(colours)} ${hov.toFixed(2)}:1`);
+    const found = A11Y_OFF ? [] : await scanPage(page).catch((e) => [{ id: `scan failed: ${e.message}` }]);
+    check(found.length === 0, `${label}: axe finds nothing with the primary button hovered`, found.map((v) => `${v.id} (${v.nodes}: ${v.sample})`).join(', '));
+    await page.mouse.move(0, 0).catch(() => {});
+    if (vp === 'phone') await noSideScroll(page, `${label} schedule export form`);
+
+    // The device-score list draws the same link for its own export.
+    await go(page, `/security/compliance?customerId=${f.A.id}`);
+    const dlink = page.locator('[data-testid="security-devices-schedule"]');
+    await dlink.waitFor({ timeout: 20_000 }).catch(() => {});
+    const dq = Object.fromEntries(new URLSearchParams((await dlink.getAttribute('href').catch(() => '') ?? '').split('?')[1] ?? ''));
+    check(JSON.stringify(dq) === JSON.stringify({ report: 'security-devices', businessId: f.A.id, format: 'csv', from: 'export' }), `${label}: the device-score list offers Schedule this export for its export, with no filters`, JSON.stringify(dq));
+    check(writes.length === 0, `${label}: the links, the prefill, the picker and hovering save nothing`, writes.join(', '));
+    await cleanCheck(page, `${label} schedule this export`);
+  } finally {
+    page.off('request', onReq);
+    await prisma.reportSchedule.delete({ where: { id: stored.id } }).catch(() => {});
+  }
 }
 
 async function securityWebhooksUi(page, f, vp, label) {
@@ -5436,6 +5543,7 @@ async function coverage035(page, f, vp, label) {
   await securityWebhooksUi(page, f, vp, label);
   await monitoringDriftKindUi(page, f, vp, label);
   await customerBrandingUi(page, f, vp, label);
+  await scheduleExportLinkUi(page, f, vp, label);
   await templatesUi(page, f, vp, label);
   await designShowcaseUi(page, f, vp, label);
   await emailSettings(page, f, vp, label);

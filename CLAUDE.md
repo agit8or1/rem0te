@@ -3655,6 +3655,51 @@ catalogue. Unit: `unit-kev-exposure-prompt.mjs` (in CI; an in-memory Prisma,
 including the stale-input race). Browser: `e2e-ui.mjs` (`kevHistoryUi`).
 **No KEV exposure has been recorded from a real Windows scan or a real KEV download.**
 
+§130 (0.138) is "Schedule this export" and the schedule form's control
+filter (`docs/security-reports.md`, roadmap
+`sec.reports-export-schedule-link`, `sec.reports-schedule-control-filter`;
+§129 is 0.137's). Display only: **the link only links and the form only
+fills**. No API route, DTO or column changed.
+
+- **Pure.** `apps/web/lib/schedule-export-link.ts` imports nothing and reads
+  no clock, window, storage or network. Its closed lists are the API's, in
+  order: the Center's `FINDING_FILTERS`, `controls.ts`'s `SEVERITIES` and
+  `CATEGORIES`, the schedule's `FINDINGS_FILTER_KEYS` and each security
+  report's `SCHEDULE_FORMATS`.
+- **The link.** `exportScheduleHref` carries only the report, a business and
+  site id, the four findings filters (findings only, listed values, a
+  control id by its shape), a format the report offers (else its first) and
+  `from=export`. `readExportPrefill` reads it back the same way and drops
+  anything unknown, never repairs it.
+- **Drawn on the server's word.** `ScheduleExportLink` (compliance-kit) is
+  drawn only by `mayScheduleExport`: the view's own read succeeded and
+  `GET /reports/schedules` for that business, the schedule page's own read
+  and query key, said `may.create === true`. It makes no write. The findings
+  page, the Center's device list and the PDF's *Schedule this report* use it.
+- **The form only fills.** The schedule page reads the export prefill inside
+  its own `readPrefill`, once, after mount. It saves only through its one
+  Create or Save, which asks `reports.schedule` and is checked by the server
+  as any other (§42, §127 unchanged).
+- **The control picker** offers only `controlOptions(catalog, category)`,
+  the catalog from the findings read's `facets.controls`. A prefilled control
+  the catalog does not list is dropped once the catalog is read; an edit
+  keeps what is stored. The server still refuses any control
+  `parseFindingsQuery` does not list (`BAD_FILTER`), and 0124's params CHECK
+  holds.
+- **The hover shade** (`ux.button-hover-contrast`). The Button default
+  variant and the default Badge hover onto the solid `--primary-hover`, the
+  token draft's (light `#1D4ED8`, white 6.7:1; dark `#3B82F6`, dark ink
+  5.1:1). Nothing in the console hovers onto a translucent primary.
+  `check-design-tokens.mjs` maps both themes and `unit-a11y.mjs` checks the
+  pair.
+
+Unit: `unit-schedule-export-link.mjs` (in CI) and `unit-a11y.mjs`.
+Behavioural: `e2e-report-exports.mjs` (its control-filter section, port 4291,
+in `run-e2e.sh`). Browser: `e2e-ui.mjs` (`scheduleExportLinkUi`: the filled
+form, unknown values dropped, nothing saved, a hovered primary button read
+back and scanned in both themes).
+**No scheduled export made from the link has been sent to a real customer.**
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
 
 ## Docs

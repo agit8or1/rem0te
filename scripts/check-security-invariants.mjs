@@ -11710,6 +11710,118 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   console.log('\n§129 KEV exposure on scan and its history (0.137): three exactly enumerated ways into the one writer, the prompt paths never throw and are bounded, inputs re-read under one per-computer lock that 0126 also takes in the chain check, and a scoped, bounded, read-only history that never says "not exposed"');
 }
 
+// ── §130 (0.138): "Schedule this export" and the schedule form's control filter
+//     sec.reports-export-schedule-link, sec.reports-schedule-control-filter,
+//     ux.button-hover-contrast; docs/security-reports.md. Display only:
+//       - lib/schedule-export-link.ts is pure, and its closed lists are the
+//         API's, in order (the Center's statuses, controls.ts's severities and
+//         categories, the schedule's filter keys and formats);
+//       - the link carries only listed values and a format the report offers,
+//         and reading it back drops anything unknown;
+//       - ScheduleExportLink is drawn only when the view's read succeeded and
+//         the schedules read said may.create === true, and writes nothing; the
+//         findings page, the device list and the PDF link use it;
+//       - the schedule page only fills its form (one Create, one Save), its
+//         control picker offers only the server's catalog, and a prefilled
+//         control the catalog does not list is dropped;
+//       - the API is unchanged: the schedules controller's four routes, the
+//         Center's parser refusing an unknown control, 0124's params CHECK;
+//       - a filled primary control hovers onto the solid --primary-hover token
+//         (never a translucent primary), mapped to the draft in both themes;
+//       - CI runs the unit test, run-e2e.sh the e2e section, e2e-ui the browser
+//         walk; the docs and CLAUDE.md say what it is.
+{
+  const code = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const quoted = (x) => (x ?? '').match(/'[^']+'/g)?.map((q) => q.slice(1, -1)) ?? [];
+  const J = JSON.stringify;
+  const lib = read('apps/web/lib/schedule-export-link.ts');
+  const libc = code(lib);
+  check('§130: lib/schedule-export-link.ts is pure (no import, no clock, window, storage or request)',
+    !/^\s*import\b/m.test(lib) && !/require\(|import\(|Date\.now|new Date|window\.|document\.|localStorage|fetch\(|axios|XMLHttpRequest|process\./.test(libc), 'schedule-export-link.ts');
+  const constOf = (src, name) => quoted((src.match(new RegExp(`export const ${name} = \\[([^\\]]*)\\]`)) ?? [])[1]);
+  const fmt = read('apps/api/src/reports/schedule-formats.ts');
+  const apiFormats = (r) => quoted((fmt.match(new RegExp(`'${r}': \\[([^\\]]*)\\]`)) ?? [])[1]);
+  const libFormats = (r) => quoted((lib.match(new RegExp(`'${r}': \\[([^\\]]*)\\]`)) ?? [])[1]);
+  const ctl = read('apps/api/src/security-center/controls.ts');
+  const svc = read('apps/api/src/security-center/security-compliance.service.ts');
+  check('§130: its closed lists are the API\'s, in order (statuses, severities, categories, filter keys, each security report\'s formats)',
+    J(constOf(lib, 'FINDING_STATUSES')) === J(constOf(svc, 'FINDING_FILTERS')) && constOf(lib, 'FINDING_STATUSES').length === 6
+      && J(constOf(lib, 'SEVERITIES')) === J(constOf(ctl, 'SEVERITIES')) && J(constOf(lib, 'CATEGORIES')) === J(constOf(ctl, 'CATEGORIES'))
+      && J(constOf(lib, 'FINDINGS_FILTER_KEYS')) === J(constOf(fmt, 'FINDINGS_FILTER_KEYS'))
+      && ['security-summary', 'security-findings', 'security-devices'].every((r) => J(libFormats(r)) === J(apiFormats(r)) && apiFormats(r).length > 0),
+    `${constOf(lib, 'FINDING_STATUSES')} / ${constOf(svc, 'FINDING_FILTERS')}`);
+  const href = (libc.match(/export function exportScheduleHref\([\s\S]*?\n\}\n/) ?? [''])[0];
+  const back = (libc.match(/export function readExportPrefill\([\s\S]*?\n\}\n/) ?? [''])[0];
+  check('§130: the link carries only listed values and a format the report offers; reading it back drops anything unknown',
+    /const f = cleanFilters\(view as Record<string, unknown>\);/.test(href) && /if \(report === 'security-findings'\)/.test(href) && /q\.set\('format', has\(formats, format\) \? format : formats\[0\]\);/.test(href)
+      && (href.match(/q\.set\(/g) ?? []).length === 5 && /ID_RE\.test\(view\.customerId\)/.test(href)
+      && /cleanFilters\(Object\.fromEntries\(FINDINGS_FILTER_KEYS\.map/.test(back) && /format: has\(formats, asked\) \? asked : formats\[0\]/.test(back) && /if \(!has\(SCHEDULE_LINK_REPORTS, report\)\) return null;/.test(back)
+      && /export const CONTROL_ID_RE = \/\^\[A-Za-z\]\[A-Za-z0-9_\.\]\{1,63\}\$\/;/.test(lib),
+    'exportScheduleHref / readExportPrefill');
+  check('§130: the link is drawn only on may.create === true after the view\'s own read',
+    /return viewLoaded === true && schedules\?\.may\?\.create === true;/.test(libc), 'mayScheduleExport');
+  const kit = code(read('apps/web/components/security/compliance-kit.tsx'));
+  const link = (kit.match(/export function ScheduleExportLink\([\s\S]*?\n\}\n/) ?? [''])[0];
+  check('§130: ScheduleExportLink reads the schedules list (the schedule page\'s query key), draws on mayScheduleExport, and writes nothing',
+    /queryKey: \['report-schedules', businessId\]/.test(link) && /reportSchedulesApi\.list\(businessId\)/.test(link) && /if \(!mayScheduleExport\(viewLoaded, schedules\.data\)\) return null;/.test(link)
+      && !/useMutation|\.post\(|\.put\(|\.patch\(|\.delete\(|\.create\(|\.update\(|\.remove\(|onClick/.test(link) && link.length > 0,
+    'compliance-kit.tsx');
+  const findings = code(read('apps/web/app/(app)/security/compliance/findings/page.tsx'));
+  const center = code(read('apps/web/app/(app)/security/compliance/page.tsx'));
+  check('§130: the findings page, the device list and the PDF link use it, each after its own read',
+    /<ScheduleExportLink report="security-findings" view=\{f\} viewLoaded=\{list\.isSuccess\}/.test(findings)
+      && /<ScheduleExportLink report="security-devices" view=\{level0\} viewLoaded=\{devices\.isSuccess\}/.test(center)
+      && /<ScheduleExportLink report="security-summary" view=\{level0\} viewLoaded=\{summary\.isSuccess\}/.test(center)
+      && !/\/reports\/schedules\?/.test(findings + center),
+    'findings/page.tsx / page.tsx');
+  const sched = code(read('apps/web/app/(app)/reports/schedules/page.tsx'));
+  const prefillFn = (sched.match(/function readPrefill\(\)[\s\S]*?\n\}\n/) ?? [''])[0];
+  check('§130: the schedule page only fills its form: the export prefill inside its own readPrefill, one Create, one Save',
+    /const exp = readExportPrefill\(window\.location\.search\);/.test(prefillFn) && (sched.match(/readExportPrefill\(/g) ?? []).length === 1
+      && (sched.match(/reportSchedulesApi\.create\(/g) ?? []).length === 1 && (sched.match(/save\.mutate\(\)/g) ?? []).length === 1
+      && /useEffect\(\(\) => \{ setPrefill\(readPrefill\(\)\); \}, \[\]\);/.test(sched),
+    'reports/schedules/page.tsx');
+  check('§130: its control picker offers only the server\'s catalog, and a prefilled control the catalog does not list is dropped',
+    /controlOptions\(catalog, form\.filters\?\.category\)\.map/.test(sched) && /r\.data\?\.data\?\.facets\?\.controls/.test(sched)
+      && /if \(!catalog \|\| editing\) return;/.test(sched) && /keepCatalogControl\(f\.filters\.controlId, catalog, f\.filters\.category\)/.test(sched)
+      && /return controlOptions\(catalog, category\)\.some\(\(c\) => c\.id === controlId\) \? controlId : null;/.test(libc) && /if \(!controlId \|\| !catalog\) return null;/.test(libc),
+    'reports/schedules/page.tsx / keepCatalogControl');
+  const sctl = code(read('apps/api/src/reports/report-schedules.controller.ts'));
+  const verbs = [...sctl.matchAll(/@(Get|Post|Put|Patch|Delete)\(([^)]*)\)/g)].map((m) => `${m[1]}(${m[2]})`);
+  check('§130: the API is unchanged: the schedules controller\'s four routes, may.create from scopeFor, the Center\'s parser refusing an unknown control, 0124\'s params CHECK',
+    J(verbs) === J(['Get()', 'Post()', "Patch(':id')", "Delete(':id')"])
+      && /try \{ await this\.scopeFor\(a, businessId \?\? null\); mayCreate = true; \} catch/.test(read('apps/api/src/reports/report-schedules.service.ts'))
+      && /controlId: oneOf\(q\.controlId, CONTROLS\.map\(\(c\) => c\.id\), 'controlId'\)/.test(svc)
+      && /"params" - ARRAY\[/.test(read('apps/api/prisma/migrations/0124_report_exports_customer_branding/migration.sql')),
+    verbs.join(', '));
+  const btn = read('apps/web/components/ui/button.tsx');
+  const css = read('apps/web/app/globals.css');
+  const block = (sel) => { const i = css.indexOf(`${sel} {`); return css.slice(i, css.indexOf('\n  }', i)); };
+  const translucent = walk('apps/web').filter((f) => /\.(tsx?|css)$/.test(f) && !/node_modules|\.next|docs-content\.generated/.test(f) && /hover:bg-primary\/\d/.test(read(f)));
+  check('§130: a filled primary control hovers onto the solid --primary-hover token in both themes, never a translucent primary',
+    /default: 'bg-primary text-primary-foreground hover:bg-primary-hover',/.test(btn) && /hover:bg-primary-hover/.test(read('apps/web/components/ui/badge.tsx'))
+      && /--primary-hover: 224\.3 76\.3% 48%;/.test(block(':root')) && /--primary-hover: 217\.2 91\.2% 59\.8%;/.test(block('.dark'))
+      && /hover: 'hsl\(var\(--primary-hover\)\)'/.test(read('apps/web/tailwind.config.ts')) && translucent.length === 0
+      && /'primary-hover': v\(L\['primary-hover'\]\)/.test(read('scripts/check-design-tokens.mjs')) && /'primary-hover': v\(D\.primary\)/.test(read('scripts/check-design-tokens.mjs'))
+      && /\['primary-foreground', 'primary-hover'\]/.test(read('apps/web/scripts/unit-a11y.mjs')),
+    translucent.join(', '));
+  const ui = read('apps/web/scripts/e2e-ui.mjs');
+  const rx = read('apps/api/scripts/e2e-report-exports.mjs');
+  check('§130: CI runs unit-schedule-export-link.mjs, run-e2e.sh the report-exports suite with its control-filter section, e2e-ui the browser walk',
+    /node apps\/web\/scripts\/unit-schedule-export-link\.mjs/.test(read('.github/workflows/ci.yml')) && /\sreport-exports\b[^\n]*; do run\b/.test(read('scripts/run-e2e.sh'))
+      && /The control filter round-trips, closed to the catalog/.test(rx) && /code\(r\) === 'BAD_FILTER', `\$\{why\} is refused by the Center's own parser/.test(rx)
+      && /async function scheduleExportLinkUi\(/.test(ui) && /await scheduleExportLinkUi\(page, f, vp, label\);/.test(ui)
+      && /a hovered primary button is the --primary-hover shade, at least 4\.5:1 with its ink/.test(ui) && /\[data-testid="security-findings-schedule"\]/.test(ui),
+    'ci.yml / run-e2e.sh / e2e-report-exports.mjs / e2e-ui.mjs');
+  const md = read('CLAUDE.md');
+  const at = md.indexOf('§130 (0.138)');
+  check('§130: the docs say it only fills the form, and CLAUDE.md has the paragraph',
+    /Nothing is saved\*\* until you choose who receives it/.test(read('docs/security-reports.md')) && /--primary-hover/.test(read('docs/UI_DESIGN_SYSTEM.md'))
+      && at > 0 && md.slice(at, at + 4000).includes('**No scheduled export made from the link has been sent to a real customer.**'),
+    'docs / CLAUDE.md');
+  console.log('\n§130 Schedule this export and the control filter (0.138): a pure link of closed values drawn only on the server\'s may.create, a form that only fills, a control picker of the server\'s catalog, no API change, and a solid hover token');
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);

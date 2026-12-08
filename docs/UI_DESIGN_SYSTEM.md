@@ -34,6 +34,7 @@ Platform Admin sets) is unchanged and drawn over these.
 | card | `#FFFFFF` | `#152033` |
 | popover | `#FFFFFF` | `#1C2A40` |
 | primary | `#2563EB`, white ink | `#60A5FA`, dark ink |
+| primary-hover (0.138) | `#1D4ED8`, white ink | `#3B82F6`, dark ink |
 | muted / secondary | `#EEF2F7` | `#1C2A40` |
 | muted-foreground | `#5B6B82` | `#94A3B8` |
 | destructive | `#B91C1C`, white ink | `#F87171`, dark ink |
@@ -55,6 +56,15 @@ shadcn uses one variable for a button's fill and a link's colour; `#3B82F6`
 with white ink is 3.7:1, and as a link on a dark card it is 4.0:1, both under
 AA. `#60A5FA` is 7.4:1 with dark ink and 6.4:1 as a link.
 
+**A primary button's hover (0.138).** The Button used `hover:bg-primary/90`,
+which blends the fill toward whatever is behind it: over the light page that
+was about `#3B73ED` under white, 4.3:1. It now hovers onto a solid
+`--primary-hover`: the draft's light *primary-hover* (`#1D4ED8`, white 6.7:1)
+and, in dark, the draft's dark *primary* (`#3B82F6`, one step darker than
+`--primary`, dark ink 5.1:1). The default Badge's `primary/80` (3.6:1 on a
+light card) uses it too. Use `bg-primary-hover`, never a translucent primary,
+for a filled control's hover; `unit-a11y.mjs` refuses one.
+
 ### Contrast
 
 Computed (WCAG 2.x relative luminance), not estimated. Every text pair is at
@@ -68,6 +78,7 @@ least 4.5:1.
 | Light | muted-foreground on muted | 4.8 |
 | Light | muted-foreground on background | 5.1 |
 | Light | white on primary | 5.2 |
+| Light | white on primary-hover | 6.7 |
 | Light | primary on card (links) | 5.2 |
 | Light | white on destructive | 6.5 |
 | Light | destructive on background (error text) | 6.0 |
@@ -78,6 +89,7 @@ least 4.5:1.
 | Dark | muted-foreground on card | 6.4 |
 | Dark | muted-foreground on popover | 5.6 |
 | Dark | dark ink on primary | 7.4 |
+| Dark | dark ink on primary-hover | 5.1 |
 | Dark | primary on card (links) | 6.4 |
 | Dark | dark ink on destructive | 6.8 |
 | Dark | destructive on background / card (error text) | 6.8 / 5.9 |

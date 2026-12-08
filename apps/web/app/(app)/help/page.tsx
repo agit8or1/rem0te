@@ -1928,6 +1928,13 @@ const SECTIONS: Section[] = [
           <Link href="/docs/security-reports" className="underline text-foreground">Security reports</Link>.
         </p>
         <p>
+          From 0.138 the Center&apos;s findings page and its device list have <strong className="text-foreground">Schedule
+          this export</strong> beside Export CSV and Export JSON, shown to someone who may create the schedule. It opens
+          Scheduled reports with the form filled in from what you are looking at (the customer, the status, severity,
+          category and control, and CSV); nothing is saved until you choose who receives it and select Create. A
+          findings schedule can now keep one control as well, picked from the Center&apos;s own list of controls.
+        </p>
+        <p>
           From 0.48 every event-log entry and alert on a device has <strong className="text-foreground">Ask AI</strong>{' '}
           and <strong className="text-foreground">Create ticket</strong>. Ask AI explains the entry using the provider a
           Platform Admin set under <Link href="/settings/ai" className="underline text-foreground">Administration → AI</Link>{' '}
