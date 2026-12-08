@@ -42,7 +42,8 @@ export PATCH_POLICY_SWEEP=off
 export METRIC_SWEEP=off
 # And the data-retention sweep (0.34), which removes aged rows from the whole
 # database: other suites' fixtures included. The retention suite turns it on
-# for its own API.
+# for its own API (0.139: and e2e-security-retention, on port 4341, for the
+# 400-day security history, with the webhook sweep after it).
 export RETENTION_SWEEP=off
 # And the scheduled-report sweep (0.34), which mails every due schedule in the
 # database; the email suite turns it on for its own API.
@@ -158,7 +159,7 @@ run() { # name, command...
 }
 
 echo "── self-starting suites"
-for t in credentials security-features presets monitoring integration dashboard diagnostics-catalog diagnostics-palette system-inventory device-list endpoint-visibility device-views dynamic-groups add-device auto-updates group-policies reports script-library linux-agent macos-agent enrol-stepup search metric-history retention presence-cache ai-timeline ai-psa email chat tray chat-attachments polish auto-snapshots agent-health agent-auto-update dual-agent software-browse confirm-policy sso-identity alert-tickets alert-quality alert-quality-rules warranty warranty-vendors backups backup-setup adoption msa-grants msa-readiness msa-managed msa-sessions host-security mdm mdm-setup mdm-android nav-prefs onboarding patch-references security-findings security-scores security-center security-exceptions vulnerabilities security-policies security-authority public-api-limits security-public-api security-reports security-webhooks security-alerts security-webhook-events report-exports security-kev-events kev-exposure-prompt; do run "$t" node "scripts/e2e-$t.mjs"; done
+for t in credentials security-features presets monitoring integration dashboard diagnostics-catalog diagnostics-palette system-inventory device-list endpoint-visibility device-views dynamic-groups add-device auto-updates group-policies reports script-library linux-agent macos-agent enrol-stepup search metric-history retention presence-cache ai-timeline ai-psa email chat tray chat-attachments polish auto-snapshots agent-health agent-auto-update dual-agent software-browse confirm-policy sso-identity alert-tickets alert-quality alert-quality-rules warranty warranty-vendors backups backup-setup adoption msa-grants msa-readiness msa-managed msa-sessions host-security mdm mdm-setup mdm-android nav-prefs onboarding patch-references security-findings security-scores security-center security-exceptions vulnerabilities security-policies security-authority public-api-limits security-public-api security-reports security-webhooks security-alerts security-webhook-events report-exports security-kev-events kev-exposure-prompt security-retention; do run "$t" node "scripts/e2e-$t.mjs"; done
 for t in blackouts containment approved-action staged-patching maintenance-actions patch-policies patch-assignment software-deploy software-catalog signed-updates ticket-workflow agent-upgrade auto-migration service-process task-progress restart-windows action-retry; do
   if [[ -n "${RELEASE_BIN:-}" && -n "${ACTION_SIM:-}" ]]; then run "$t" node "scripts/e2e-$t.mjs"
   else printf '%-22s SKIPPED (RELEASE_BIN / ACTION_SIM not set)\n' "$t"; skipped+=("$t"); fi

@@ -508,9 +508,10 @@ because the sweep acts on everything in it.
 
 §33 is data retention. The retention sweep names no audit table (`ActivityLog`,
 `AuditCheckpoint`, `AuditChainState`); its one audit entry per pass is an
-insert. It deletes or trims only in nine allow-listed tables. Every statement
-names the finished states and keeps the newest command and diagnostic, is
-bounded, and runs through the batch loop. `RETENTION_SWEEP=off` stops it and is
+insert. It deletes or trims only in thirteen allow-listed tables (nine until
+0.139 added the four security history tables, §131). Every statement names
+the finished states and keeps the newest command and diagnostic, is bounded,
+and runs through the batch loop. `RETENTION_SWEEP=off` stops it and is
 exported by `scripts/run-e2e.sh`. `GET /admin/retention` is one Platform Admin
 read with no way to run or change the sweep. Behavioural proof:
 `apps/api/scripts/e2e-retention.mjs` (port 3411); unit: `unit-retention.mjs`.
@@ -3699,6 +3700,60 @@ in `run-e2e.sh`). Browser: `e2e-ui.mjs` (`scheduleExportLinkUi`: the filled
 form, unknown values dropped, nothing saved, a hovered primary button read
 back and scanned in both themes).
 **No scheduled export made from the link has been sent to a real customer.**
+
+§131 (0.139) is 400-day retention for the security history
+(`docs/data-retention.md`; roadmap `sec.finding-history-retention`,
+`sec.score-history-retention`, `sec.webhooks-delivery-retention`). The owner
+chose 400 days on 2026-12-08. Pruning deletes evidence, so it is exactly this
+and nothing wider. §33's allow-list widens by the four tables, and §114's,
+§115's and §124's single-writer checks admit the retention sweep's raw
+DELETE and nothing else.
+
+- **One constant.** `SECURITY_HISTORY_RETENTION_DAYS = 400` in
+  `retention-policy.ts`. No environment variable or console setting reads or
+  sets it. The four tables carry it as `fixedDays`, and the System status
+  card shows it as *400 d (fixed)*.
+- **One pruner**, the 0.34 retention sweep (`RETENTION_SWEEP`, no new switch),
+  eleven bounded statements in all, one `RETENTION_PRUNED` entry per pass with
+  counts only:
+  - `SecurityFindingEvent` by `at`. The current finding
+    (`EndpointSecurityFinding`) is never named;
+  - `EndpointScoreDaily` by `day`, keeping each computer's newest row at any
+    age, because band-change detection and drift-alert freshness read it;
+  - `SecurityWebhookDelivery` only in a final state (`delivered`, `failed`,
+    `expired`, `cancelled`; never `pending`), with its finish, creation and
+    last try all past the window. Its `SecurityWebhookResend` records are
+    deleted first, in one locked batch (`SKIP LOCKED`), in a transaction
+    that sets `rem0te.security_prune` with `set_config(…, true)`. Nothing
+    else names the flag.
+- **0128 relaxes exactly that.** Two new trigger functions,
+  `security_webhook_delivery_keep()` and `security_webhook_resend_keep()`,
+  re-point the delivery and resend `BEFORE DELETE` triggers. Each still
+  allows a delete once the business is gone, and otherwise only with the
+  flag exactly `on`, the final state and 400 days (`interval '400 days'`,
+  equal to the constant). A delivery must also have no resend record left; a
+  resend record must be 400 days old itself and its delivery one the
+  delivery rule would delete. Everything else gets 0121's message word for
+  word. 0121's `security_webhook_keep()` and the `SecurityWebhook` trigger
+  are untouched, and the scores and finding history never had a delete
+  trigger.
+- **Never re-sent.** The webhook sweep reads history only from
+  `max(now - SCAN_WINDOW_MS, …)` (two hours). A delivery is made from an
+  event inside that window, so the event behind a 400-day-old delivery is
+  400 days outside it. Its seen-mark (`SecurityWebhookScan`, which retention
+  never touches) was pruned by the webhook sweep hours after it was made.
+  `RESEND_WITHIN_MS` (30 days) is far inside the window too.
+- **Not in 0.139:** KEV exposure history (`SecurityKevExposureChange`,
+  0.136) and score band changes are not pruned.
+
+Behavioural proof: `e2e-security-retention.mjs` (port 4341, a loopback
+receiver on 4342, 4343 reserved, in `run-e2e.sh`): 401 days go and 399 stay
+in every table, the current finding and a computer's only old score row
+stay, a 500-day-old pending delivery stays, the database refuses a direct
+delete without the flag and every other shape with it, and the webhook sweep
+with every seen-mark gone queues a fresh event and nothing older. Unit:
+`unit-retention.mjs` (in CI). Browser: `e2e-ui.mjs` (`retentionCard`).
+**No security history has been pruned on a real server yet.**
 
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
 

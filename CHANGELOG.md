@@ -5,6 +5,147 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.139.0] — 2026-12-08 · *Archive*
+
+400-day retention for the Security & Compliance Center's history (§131). The
+owner chose 400 days on 2026-12-08. Pruning deletes audit evidence, which is
+why it waited for that decision, and it is exactly this and nothing wider.
+
+**What grew.** Three tables had no prune at all, each found while it was being
+built:
+
+- `SecurityFindingEvent` (0.120) gets a row per status change of every control
+  on every computer;
+- `EndpointScoreDaily` (0.122) gets a row per computer per day;
+- `SecurityWebhookDelivery` (0.132) gets a row of up to 4 KB per event per
+  webhook, and 0121's trigger refused deleting one while its business existed.
+
+On a fleet of a few thousand computers the score table alone passes a million
+rows a year.
+
+### What is pruned
+
+The 0.34 retention sweep does it (`RETENTION_SWEEP`, every hour, no new
+switch). Its batches are bounded as before, and it writes one
+`RETENTION_PRUNED` audit entry per pass with counts per table, never a row's
+contents. The window is `SECURITY_HISTORY_RETENTION_DAYS = 400` in
+`retention-policy.ts`. No environment variable or console setting reads or
+sets it, unlike the `RETENTION_*_DAYS` windows: changing it is a release. The
+System status card shows the four tables as *400 d (fixed)*, and
+`GET /admin/retention` lists them with `fixedDays: 400`.
+
+- **Finding history.** Status changes older than 400 days, by `at`. The current
+  finding of each control (`EndpointSecurityFinding`) is never touched,
+  however old.
+- **Daily scores.** Days older than 400, except each computer's newest row at
+  any age. The score sweep's band-change detection reads the newest earlier
+  row, and drift-alert freshness reads the newest `computedAt`. A computer that
+  stopped reporting two years ago would otherwise lose its last row and read
+  as never scored. Trends and the Security tab read 90 days. The public API's
+  score history pages back through whatever is stored, so it now ends at 400
+  days.
+- **Webhook delivery log.** Only final deliveries are pruned: delivered,
+  failed, expired or cancelled. A delivery's finish, its creation and its last
+  try must all be older than 400 days, and its resend records go first. A
+  waiting (`pending`) delivery is never touched.
+
+### The trigger relaxation (migration 0128)
+
+0121 made the delivery log history: `security_webhook_keep()` refused deleting
+a delivery, and from 0123 a resend record, while the business existed. 0128
+re-points those two `BEFORE DELETE` triggers to two new functions,
+`security_webhook_delivery_keep()` and `security_webhook_resend_keep()`. Each
+still allows a delete once the business is gone. Otherwise each allows one
+only when all of these hold:
+
+- the transaction set `rem0te.security_prune` to exactly `on` with
+  `set_config(…, true)`, which only the retention sweep does;
+- the delivery is in a final state;
+- the finish, creation and last try are past `interval '400 days'`;
+- a delivery has no resend record left, and a resend record is itself 400
+  days old and belongs to a delivery that qualifies.
+
+Every other delete gets 0121's message word for word. `security_webhook_keep()`
+and the `SecurityWebhook` trigger are unchanged. Finding history and daily
+scores never had a delete trigger, so they need no migration.
+
+### Why a pruned event is never sent again
+
+The webhook sweep reads the Center's history only from
+`max(now - SCAN_WINDOW_MS, …)`, which is two hours. A delivery is made from an
+event inside that window, so the event behind a delivery old enough to prune is
+about 400 days outside it. The seen-marks (`SecurityWebhookScan`) do not matter
+here. The webhook sweep already prunes them four hours on, and retention never
+touches them. A resend is allowed only within 30 days.
+`e2e-security-retention.mjs` proves it by deleting every seen-mark and turning
+the webhook sweep on. A fresh event is queued and delivered; a 399-day-old
+event and the events of pruned deliveries are not.
+
+### First run on an existing server
+
+Nothing on this deployment is old enough. The tables were created by 0.120
+(2026-12-03), 0.122 and 0.132, so the oldest row is days old. The first row
+that can be pruned turns 400 days old in January 2028. Until then each hourly
+pass runs three empty bounded statements and writes no audit entry.
+
+### Not in this release
+
+KEV exposure history (`SecurityKevExposureChange`, 0.136) is not pruned. That
+follows in a later release under its own roadmap item. Score band changes and
+policy drift history are not pruned either. They are a new item,
+`sec.band-drift-history-retention`: drift is a chain whose newest row must
+stay, so pruning it is a migration and an owner decision of its own.
+
+### Tests
+
+- `unit-retention.mjs` (CI) adds:
+  - the constant and the cutoff;
+  - that no variable sets the window;
+  - the four tables and nothing else at 400 days;
+  - that the current findings, the seen-marks and the other Center histories
+    are not swept;
+  - that the scan window, the resend window and the expiry all sit inside 400
+    days.
+- `e2e-security-retention.mjs` (new, port 4341, in `run-e2e.sh`) shows:
+  - in every table, 401 days goes and 399 stays;
+  - the current finding at 600 days stays, and a computer's only old score row
+    stays;
+  - a delivery stays when its last try, or its finish after a resend, was 399
+    days ago, and so does a 500-day-old pending delivery;
+  - the database refuses a direct delete without the flag, with the flag set to
+    anything but `on`, and with it for pending, young, resend-bearing deliveries
+    and the webhook itself;
+  - the flag does not outlive its transaction;
+  - the re-send proof above;
+  - the audit counts.
+- `e2e-ui.mjs` checks the card's four rows.
+
+### Checks
+
+§131 is new. It holds:
+
+- the constant;
+- 0128's seven `interval '400 days'` equal to it;
+- both trigger functions' exact shape;
+- that 0128 touches nothing else and no later migration redefines them;
+- that the flag is named only by the retention service and 0128;
+- the order (resend records, then deliveries) and the final states;
+- the newest-row rule;
+- the scan window against the retention window.
+
+The older sections widen to match:
+
+- §33 lists thirteen tables and eleven bounded statements.
+- §114's and §115's single-writer checks admit the retention service's raw
+  `DELETE` and nothing else from it.
+- §124's label says only the retention sweep deletes a delivery.
+
+Deploy: the migration (`prisma migrate deploy`) and the API. There is no agent,
+signer, dependency or schema-model change, so no Prisma client regeneration is
+needed.
+
+Roadmap: `sec.finding-history-retention` (moved: not started → complete, automated tests), `sec.score-history-retention` (moved: not started → complete, automated tests), `sec.webhooks-delivery-retention` (moved: not started → complete, automated tests), `sec.band-drift-history-retention` (new, planned)
+
 ## [0.138.0] — 2026-12-08 · *Ledger*
 
 Three small follow-ups (§130), two to 0.135's scheduled exports and one to the

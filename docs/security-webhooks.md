@@ -178,6 +178,12 @@ slows down assessments, exceptions or policies.
 - **Switching off** cancels what was waiting. Events that happen while a webhook is off are never sent to it.
 - **A device that moves** to another customer takes no waiting event with it: those events are cancelled.
 
+**Kept for 400 days** (0.139, the owner's decision). A finished delivery (delivered, failed, expired or cancelled)
+whose last activity is older than 400 days is deleted, with its resend records, by the
+[retention sweep](data-retention.md#the-security-webhook-delivery-log-0139). A waiting delivery never is. Pruning
+never sends an event again: the sending sweep only reads events from its last two hours. The window is fixed in the
+code and cannot be changed from the console.
+
 The card shows the last result in words, the queue (waiting, delivered, failed, expired) and **Deliveries**: the newest
 50 with their state, tries and result. It never shows a body.
 
@@ -210,7 +216,9 @@ approved, to the same receiver.
 The sending sweep runs every 15 seconds. `SECURITY_WEBHOOK_SWEEP=off` stops it. That is a test switch: with it set,
 nothing is ever sent. *Admin → Security* reports it when it is set. Migration 0121 adds the tables; 0123 (0.134)
 widens the event list, adds the resend record and the score band history, and allows a final delivery back to
-*waiting* only through a resend; 0125 (0.136) adds `kev.exposure_changed` and the KEV exposure history. There is no
+*waiting* only through a resend; 0125 (0.136) adds `kev.exposure_changed` and the KEV exposure history; 0128
+(0.139) lets the retention sweep, and nothing else, delete a final delivery and its resend records 400 days after
+their last activity. There is no
 new dependency and no new outbound host.
 
 ## How far this has been tested

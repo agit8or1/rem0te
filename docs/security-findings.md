@@ -175,6 +175,10 @@ one row of history: the control, the old and new status and when. Nothing else i
 to another business, or back into the unassigned pool, leaves its findings and their history behind: they were the
 old business's evidence.
 
+The history is kept for 400 days (0.139, the owner's decision). Older status changes are deleted by the
+[retention sweep](data-retention.md); the current finding of every control is never deleted by it, however old.
+The window is fixed in the code and cannot be changed from the console.
+
 Findings are not written to the audit log one by one: a daily check on every computer would bury it. The check run a
 person asks for is audited as every diagnostic is.
 

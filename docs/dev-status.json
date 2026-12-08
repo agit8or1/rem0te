@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.138.0",
+  "version": "0.139.0",
   "asOf": "2026-12-08",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 145,
-    "development": 77,
-    "testing": 54,
+    "items": 146,
+    "development": 79,
+    "testing": 55,
     "readiness": 29
   },
-  "tracked": 160,
+  "tracked": 161,
   "futureItems": 15,
-  "grades": 159,
+  "grades": 160,
   "levels": {
     "implementation": {
-      "complete": 117,
+      "complete": 120,
       "substantial": 13,
       "partial": 0,
       "early": 0,
-      "not_started": 29
+      "not_started": 27
     },
     "testing": {
       "validated": 51,
-      "automated": 76,
-      "none": 32
+      "automated": 79,
+      "none": 30
     },
     "readiness": {
       "production": 44,
       "lab": 7,
-      "none": 108
+      "none": 109
     }
   },
   "builtUntested": [
@@ -83,6 +83,7 @@
     "ux.dashboard-work-queue",
     "sec.center-design",
     "sec.assessment-windows",
+    "sec.finding-history-retention",
     "sec.assessment-posix",
     "sec.exceptions",
     "sec.exception-reminders",
@@ -91,6 +92,7 @@
     "ux.toast-close-name",
     "sec.scores",
     "sec.score-rollups",
+    "sec.score-history-retention",
     "sec.security-view-capability",
     "sec.vulnerabilities",
     "sec.policy-engine",
@@ -104,6 +106,7 @@
     "sec.score-band-history-view",
     "sec.kev-exposure-on-scan",
     "sec.kev-exposure-history-view",
+    "sec.webhooks-delivery-retention",
     "sec.webhooks-replay",
     "in.enrollment-token-list",
     "ux.security-center",
@@ -123,7 +126,6 @@
     "sec.assessment-windows",
     "sec.baseline-lab",
     "sec.certificates",
-    "sec.finding-history-retention",
     "sec.assessment-posix",
     "sec.posix-lab",
     "sec.posix-admin-group",
@@ -133,7 +135,6 @@
     "sec.score-weights",
     "sec.score-rollups",
     "sec.score-health-permissions",
-    "sec.score-history-retention",
     "sec.security-device-routes",
     "sec.rollup-tenant-level",
     "sec.vulnerabilities",
@@ -149,7 +150,7 @@
     "sec.policy-schedule",
     "sec.kev-exposure-center-view",
     "sec.kev-exposure-retention",
-    "sec.webhooks-delivery-retention",
+    "sec.band-drift-history-retention",
     "sec.api-reassess",
     "sec.api-remediation-request",
     "cs.security",
@@ -345,17 +346,17 @@
     {
       "id": "security",
       "title": "Security",
-      "items": 51,
-      "development": 50,
-      "testing": 31,
+      "items": 52,
+      "development": 53,
+      "testing": 32,
       "readiness": 9
     },
     {
       "id": "integrations",
       "title": "Integrations",
       "items": 14,
-      "development": 78,
-      "testing": 35,
+      "development": 85,
+      "testing": 39,
       "readiness": 0
     },
     {
@@ -1153,8 +1154,8 @@
       "id": "sec.finding-history-retention",
       "area": "security",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {
@@ -1270,8 +1271,8 @@
       "id": "sec.score-history-retention",
       "area": "security",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {
@@ -1482,6 +1483,14 @@
     {
       "id": "sec.webhooks-delivery-retention",
       "area": "integrations",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.band-drift-history-retention",
+      "area": "security",
       "scope": "current",
       "development": 0,
       "testing": 0,

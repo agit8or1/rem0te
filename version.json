@@ -1,6 +1,6 @@
 {
-  "version": "0.138.0",
-  "codename": "Ledger",
+  "version": "0.139.0",
+  "codename": "Archive",
   "releaseDate": "2026-12-08",
   "channel": "stable"
 }

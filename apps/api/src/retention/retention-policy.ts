@@ -25,6 +25,29 @@
 
 export const DAY_MS = 86_400_000;
 
+/**
+ * Security history (0.139, owner's decision of 2026-12-08): the Security &
+ * Compliance Center's finding history, its daily score rows and the security
+ * webhook delivery log are kept for 400 days and then pruned. Pruning deletes
+ * evidence, so the window is fixed here, not read from the environment and
+ * not set from the console: changing it is a release, with the owner's
+ * agreement. Migration 0128's two delivery-log triggers write the same 400
+ * days (check-security-invariants §131 holds them equal).
+ *
+ *   SecurityFindingEvent    rows older than the window (the current finding,
+ *                           EndpointSecurityFinding, is never pruned);
+ *   EndpointScoreDaily      days older than the window, except each
+ *                           computer's newest row at any age (band-change
+ *                           detection and drift-alert freshness read it);
+ *   SecurityWebhookDelivery final deliveries (delivered, failed, expired,
+ *   + SecurityWebhookResend cancelled) whose last activity is older than the
+ *                           window, with their resend records; never pending.
+ */
+export const SECURITY_HISTORY_RETENTION_DAYS = 400;
+
+/** Rows older than this (epoch ms) are past the security history window. */
+export const securityHistoryCutoff = (now: number) => now - SECURITY_HISTORY_RETENTION_DAYS * DAY_MS;
+
 export interface RetentionConfig {
   /** Finished EndpointCommand rows (inventory, update scan, event-log query). */
   commandDays: number;
@@ -139,6 +162,8 @@ export interface TableEntry {
   timeColumn: string;
   /** The config key holding this table's window, when the retention sweep prunes it. */
   windowKey?: keyof RetentionConfig;
+  /** A window fixed in code rather than the environment (0.139: the security history, 400 days). */
+  fixedDays?: number;
   /** What the window means, in a sentence. */
   rule: string;
 }
@@ -187,6 +212,15 @@ export const RETENTION_TABLES: readonly TableEntry[] = [
     rule: 'Not pruned in 0.34: its signed event outbox is read by the peer by sequence.' },
   { key: 'integrationAlertEvents', table: 'IntegrationAlertEvent', label: 'ClientSt0r alert events', class: 'history', sweep: 'none', timeColumn: 'createdAt',
     rule: 'Not pruned in 0.34: a signed, sequenced stream the peer may poll from any point.' },
+  // Security history (0.139): a fixed 400 days, the owner's decision; not configurable.
+  { key: 'securityFindingEvents', table: 'SecurityFindingEvent', label: 'Security finding history', class: 'history', sweep: 'retention', timeColumn: 'at', fixedDays: SECURITY_HISTORY_RETENTION_DAYS,
+    rule: 'Status changes older than 400 days are deleted. The current finding of every control on every computer is never touched. Fixed by the owner; not configurable.' },
+  { key: 'securityScores', table: 'EndpointScoreDaily', label: 'Daily security scores', class: 'history', sweep: 'retention', timeColumn: 'day', fixedDays: SECURITY_HISTORY_RETENTION_DAYS,
+    rule: 'Days older than 400 days are deleted, except each computer\'s newest row at any age. Trends read 90 days. Fixed by the owner; not configurable.' },
+  { key: 'securityWebhookDeliveries', table: 'SecurityWebhookDelivery', label: 'Security webhook delivery log', class: 'history', sweep: 'retention', timeColumn: 'createdAt', fixedDays: SECURITY_HISTORY_RETENTION_DAYS,
+    rule: 'Finished deliveries (delivered, failed, expired, cancelled) whose last activity is older than 400 days are deleted with their resend records. A waiting delivery is never touched. Fixed by the owner; not configurable.' },
+  { key: 'securityWebhookResends', table: 'SecurityWebhookResend', label: 'Security webhook resend records', class: 'history', sweep: 'retention', timeColumn: 'requestedAt', fixedDays: SECURITY_HISTORY_RETENTION_DAYS,
+    rule: 'Deleted only with their delivery, once it is pruned. Fixed by the owner; not configurable.' },
   // Transient: only meaningful until they expire.
   { key: 'launcherTokens', table: 'LauncherToken', label: 'Unused launcher tokens', class: 'transient', sweep: 'retention', timeColumn: 'createdAt', windowKey: 'tokenDays',
     rule: 'Deleted this long after expiry if never used. A used token is kept: offboarding reads it as evidence of access.' },

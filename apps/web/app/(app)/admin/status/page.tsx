@@ -30,6 +30,8 @@ interface RetentionTable {
   key: string; table: string; label: string; class: 'evidence' | 'history' | 'transient';
   sweep: 'retention' | 'metrics' | 'support-requests' | 'own-expiry' | 'none';
   rule: string; rows: number; oldest: string | null; oldestNote?: string; windowDays: number | null;
+  /** 0.139: a window fixed in the code (the security history), not set by RETENTION_*_DAYS. */
+  fixedDays?: number;
 }
 interface RetentionData {
   generatedAt: string;
@@ -50,7 +52,7 @@ const SWEEP_LABEL: Record<RetentionTable['sweep'], string> = {
 function windowText(t: RetentionTable) {
   if (t.class === 'evidence') return 'Kept';
   if (t.windowDays === null) return t.sweep === 'own-expiry' ? 'Until it expires' : t.sweep === 'support-requests' ? 'Details erased 30 d after closing' : 'Not pruned';
-  return `${t.windowDays} d`;
+  return t.fixedDays ? `${t.windowDays} d (fixed)` : `${t.windowDays} d`;
 }
 
 /**
@@ -112,7 +114,7 @@ function RetentionCard() {
                 </tbody>
               </table>
             </ScrollRegion>
-            <p className="text-xs text-muted-foreground">Hover a row for its rule. Windows are set in the server&apos;s environment (RETENTION_*_DAYS); see the Data retention page in the documentation.</p>
+            <p className="text-xs text-muted-foreground">Hover a row for its rule. Windows are set in the server&apos;s environment (RETENTION_*_DAYS), except the security history&apos;s, which is a fixed 400 days; see the Data retention page in the documentation.</p>
           </>
         )}
       </CardContent>
