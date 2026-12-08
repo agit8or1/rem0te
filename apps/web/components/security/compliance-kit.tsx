@@ -3,17 +3,22 @@
 /**
  * Shared pieces of the Security & Compliance Center pages (0.123, §116): the
  * one-row-per-score summary, the audited JSON/CSV export buttons, the PDF
- * report button (0.131) and the pager. Display only: every figure is the server's.
+ * report button (0.131), the pager and (0.138) "Schedule this export". Display
+ * only: every figure is the server's.
  */
 import * as React from 'react';
-import { Download, FileText, Loader2 } from 'lucide-react';
-import { api } from '@/lib/api-client';
+import Link from 'next/link';
+import { useQuery } from '@tanstack/react-query';
+import { CalendarClock, Download, FileText, Loader2 } from 'lucide-react';
+import { api, reportSchedulesApi } from '@/lib/api-client';
+import { usePermissions } from '@/lib/auth';
 import { useToast } from '@/hooks/use-toast';
 import { Button } from '@/components/ui/button';
 import { StatusBadge } from '@/components/common/status-badge';
 import { ScrollRegion } from '@/components/common/scroll-region';
 import { refusalMessage } from '@/components/endpoints/list/api';
-import { ago } from '@/components/reports/report-kit';
+import { ago, useMayOwnSchedules } from '@/components/reports/report-kit';
+import { exportScheduleHref, mayScheduleExport, type CenterView, type ScheduleLinkReport } from '@/lib/schedule-export-link';
 import { BAND_TONE, CONFIDENCE_LABEL, CONFIDENCE_TONE, pct, type Rollup } from '@/lib/security-compliance';
 
 /** One row per score: the figure, its band, coverage and confidence, and the devices without a number, each counted apart. */
@@ -129,6 +134,41 @@ export function PdfReportButton({ params, testId }: { params: Record<string, str
   return (
     <Button variant="outline" size="sm" className="h-9" onClick={run} disabled={busy} data-testid={testId} title="Download this view as a PDF report. Recorded in the audit log.">
       {busy ? <Loader2 className="h-4 w-4 mr-1.5 animate-spin" /> : <FileText className="h-4 w-4 mr-1.5" />}Download PDF
+    </Button>
+  );
+}
+
+/**
+ * "Schedule this export" (0.138, sec.reports-export-schedule-link, §130):
+ * Reports → Scheduled reports with this view's filters and a format filled
+ * in. It only links: the schedule page fills its form from the address bar
+ * and saves nothing until its own Create, which asks the server as always.
+ *
+ * Drawn only on the server's word (mayScheduleExport): the view's own read
+ * succeeded, and GET /reports/schedules for that business, the read the
+ * schedule page makes itself (same query key), said `may.create`. The
+ * browser's role check only spares people who are not owners that read.
+ */
+export function ScheduleExportLink({ report, view, viewLoaded, format, label = 'Schedule this export', testId }: {
+  report: ScheduleLinkReport; view: CenterView; viewLoaded: boolean; format?: string | null; label?: string; testId: string;
+}) {
+  const { isPlatformAdmin, businessId: own } = usePermissions();
+  const mayOwn = useMayOwnSchedules();
+  const businessId = view.customerId || (isPlatformAdmin ? null : own);
+  const schedules = useQuery<{ may?: { create?: boolean } }>({
+    queryKey: ['report-schedules', businessId],
+    queryFn: () => reportSchedulesApi.list(businessId).then((r) => r.data.data),
+    enabled: mayOwn && viewLoaded,
+    retry: false,
+    staleTime: 60_000,
+  });
+  if (!mayScheduleExport(viewLoaded, schedules.data)) return null;
+  return (
+    <Button asChild variant="outline" size="sm" className="h-9">
+      <Link href={exportScheduleHref(report, { ...view, customerId: businessId }, format)} data-testid={testId}
+        title="Email this every week or month, with these filters. Opens Reports → Scheduled reports with the form filled in; nothing is saved until you create it.">
+        <CalendarClock className="h-4 w-4 mr-1.5" />{label}
+      </Link>
     </Button>
   );
 }

@@ -24,6 +24,16 @@
  *     sent); an owner who lost ownership sends nothing and the schedule
  *     switches off (§42 unchanged);
  *
+ *   The control filter and "Schedule this export" (0.138, §130)
+ *   - a findings schedule keeps a catalog control, round-trips it through
+ *     the list and an edit, and clears it; a control the catalog does not
+ *     list, markup, another case or an over-long id is refused by the
+ *     Center's own parser (BAD_FILTER), never repaired; a control on the
+ *     device-score export is refused;
+ *   - GET /reports/schedules says `may.create` only to an owner of that
+ *     business or a Platform Admin (the console draws the link on it), and
+ *     reading it writes nothing;
+ *
  *   Customer branding
  *   - a customer's branding is its Business Owner's or a Platform Admin's: a
  *     technician (even one with security:configure), a Business User and
@@ -282,6 +292,38 @@ async function all() {
   refused = false;
   try { await prisma.reportSchedule.update({ where: { id: schF.id }, data: { params: { status: 'fail', note: 'x' } } }); } catch { refused = true; }
   check(refused, '0124 refuses a findings schedule\'s params beyond the four filters');
+
+  // 0.138 (§130, sec.reports-schedule-control-filter, sec.reports-export-schedule-link).
+  section('The control filter round-trips, closed to the catalog; the schedules read says who may create one, and writes nothing');
+  r = await req('POST', '/reports/schedules', { s: up.ownerA, body: body({ dayOfWeek: 4, filters: { category: c0.category, controlId: c0.id } }) });
+  const schK = r.data;
+  check(r.status === 201 && J(schK?.filters) === J({ category: c0.category, controlId: c0.id }), 'a findings schedule keeps a catalog control (and its category)', msg(r));
+  r = await req('GET', `/reports/schedules?businessId=${A.id}`, { s: s.ownerA });
+  check(r.status === 200 && J(r.data?.schedules?.find((x) => x.id === schK?.id)?.filters) === J({ category: c0.category, controlId: c0.id }), 'the list returns it as saved', msg(r));
+  r = await req('PATCH', `/reports/schedules/${schK.id}`, { s: up.ownerA, body: { filters: { category: null, controlId: c1.id } } });
+  check(r.status === 200 && J(r.data?.filters) === J({ controlId: c1.id }), 'an edit moves it to another control and clears the category', msg(r));
+  check(J((await prisma.reportSchedule.findUnique({ where: { id: schK.id } }))?.params) === J({ controlId: c1.id }), 'stored as params: the control alone');
+  r = await req('PATCH', `/reports/schedules/${schK.id}`, { s: up.ownerA, body: { recipientIds: [recA.id] } });
+  check(r.status === 200 && J(r.data?.filters) === J({ controlId: c1.id }), 'an edit that does not name the filters keeps the control', msg(r));
+  r = await req('PATCH', `/reports/schedules/${schK.id}`, { s: up.ownerA, body: { filters: { controlId: null } } });
+  check(r.status === 200 && J(r.data?.filters) === J({}), 'clearing it leaves every control', msg(r));
+  for (const [v, why] of [['win.made.up', 'a control the catalog does not list'], ['<img src=x>', 'markup'], [c0.id.replace('.', ' '), 'a space inside'], [c0.id.toUpperCase(), 'another case']]) {
+    r = await req('PATCH', `/reports/schedules/${schK.id}`, { s: up.ownerA, body: { filters: { controlId: v } } });
+    check(r.status === 400 && code(r) === 'BAD_FILTER', `${why} is refused by the Center's own parser, never repaired`, msg(r));
+  }
+  r = await req('PATCH', `/reports/schedules/${schK.id}`, { s: up.ownerA, body: { filters: { controlId: 'x'.repeat(65) } } });
+  check(r.status === 400, 'an over-long control id is refused', msg(r));
+  r = await req('POST', '/reports/schedules', { s: up.ownerA, body: body({ report: 'security-devices', filters: { controlId: c0.id } }) });
+  check(r.status === 400, 'a control filter on the device-score export is refused', msg(r));
+  check(J((await prisma.reportSchedule.findUnique({ where: { id: schK.id } }))?.params) === J({}), 'nothing refused was stored');
+  await prisma.reportSchedule.delete({ where: { id: schK.id } });
+  const before = { audit: await prisma.activityLog.count(), schedules: await prisma.reportSchedule.count() };
+  const may = async (sess, biz) => { const x = await req('GET', `/reports/schedules${biz ? `?businessId=${biz}` : ''}`, { s: sess }); return x.status === 200 ? x.data?.may?.create : x.status; };
+  check(await may(s.ownerA, A.id) === true && await may(s.ownerA, null) === true, 'owner A may create one for A (named, or their own by default): the link is drawn');
+  check(await may(s.admin, A.id) === true && await may(s.admin, null) === true, 'a Platform Admin may, for A and for every customer');
+  const refusedMay = { userA: await may(s.userA, A.id), techA: await may(s.techA, A.id), ownerBonA: await may(s.ownerB, A.id) };
+  check(refusedMay.userA === 403 && refusedMay.techA !== true && refusedMay.ownerBonA !== true, 'a Business User, a technician and another customer\'s owner are not told they may: no link', J(refusedMay));
+  check(await prisma.activityLog.count() === before.audit && await prisma.reportSchedule.count() === before.schedules, 'asking writes nothing: no schedule and no audit row', J(before));
 
   const makeDue = (id) => prisma.reportSchedule.update({ where: { id }, data: { createdAt: new Date(Date.now() - 3 * DAY), nextRunAt: new Date(Date.now() - 30_000), dayOfWeek: new Date(Date.now() - 60_000).getUTCDay(), time: new Date(Date.now() - 60_000).toISOString().slice(11, 16) } });
   const waitDelivery = async (id, ms = 30_000) => { const t = Date.now(); while (Date.now() - t < ms) { const d = (await prisma.reportDelivery.findMany({ where: { scheduleId: id } })).find((x) => x.status !== 'sending'); if (d) return d; await sleep(300); } return null; };

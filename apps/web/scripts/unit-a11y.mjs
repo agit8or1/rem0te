@@ -108,6 +108,8 @@ const PAIRS = [
   ['foreground', 'background'], ['foreground', 'card'], ['foreground', 'popover'],
   ['muted-foreground', 'card'], ['muted-foreground', 'background'], ['muted-foreground', 'muted'],
   ['primary-foreground', 'primary'], ['primary', 'card'], ['primary', 'background'],
+  // 0.138 (ux.button-hover-contrast): a primary button's ink on its hover shade.
+  ['primary-foreground', 'primary-hover'],
   ['destructive-foreground', 'destructive'], ['destructive', 'card'], ['destructive', 'background'],
   ...['info', 'success', 'warning', 'critical', 'pending', 'unknown'].flatMap((s) => [[`status-${s}`, 'card'], [`status-${s}`, 'background']]),
 ];
@@ -132,6 +134,25 @@ for (const [theme, t] of [['light', light], ['dark', dark]]) {
     }
   }
 }
+// 0.138 (ux.button-hover-contrast): a filled primary control hovers onto the solid --primary-hover, never a
+// translucent primary (primary/90 blended toward the light page to #3B73ED, white 4.3:1), anywhere in the console.
+{
+  const btn = read(WEB, 'components', 'ui', 'button.tsx');
+  check(/default: 'bg-primary text-primary-foreground hover:bg-primary-hover',/.test(btn), 'the Button default variant hovers onto --primary-hover');
+  check(/hover: 'hsl\(var\(--primary-hover\)\)'/.test(read(WEB, 'tailwind.config.ts')), 'tailwind names primary.hover as the --primary-hover token');
+  const translucent = spawnSync('grep', ['-rnE', 'hover:bg-primary/[0-9]+', '--include=*.tsx', '--include=*.ts', 'app', 'components', 'lib', 'hooks', '--exclude=docs-content.generated.ts'], { cwd: WEB, encoding: 'utf8' }).stdout.trim();
+  check(translucent === '', 'no control hovers onto a translucent primary', translucent);
+  for (const [theme, t] of [['light', light], ['dark', dark]]) {
+    // What the old class drew: primary at 90% over the page and over a card.
+    const mix = (fg, bg, a) => { const f = rgb(fg), g = rgb(bg); return f.map((x, i) => x * a + g[i] * (1 - a)); };
+    const lumRgb = (c) => { const [r, g, b] = c.map((x) => (x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4)); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+    const old = Math.min(...['background', 'card'].map((bg) => { const [x, y] = [lumRgb(mix(t.primary, t[bg], 0.9)), lum(t['primary-foreground'])].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); }));
+    const now = ratio(t['primary-foreground'], t['primary-hover']);
+    check(now >= 4.5, `${theme}: a hovered primary button is at least 4.5:1`, `${now.toFixed(2)} (primary/90 was ${old.toFixed(2)})`);
+    console.log(`  ${theme}: hovered primary ${now.toFixed(2)}:1 (primary/90 was ${old.toFixed(2)}:1 at worst)`);
+  }
+}
+
 check(Math.round(ratio(light['destructive'], light['background']) * 10) / 10 >= 5.9 && ratio(dark['destructive'], dark['background']) >= 6.5,
   'destructive text is readable on the page background in both themes (0.98: #DC2626 was 4.49:1 light, 3.9:1 dark)');
 

@@ -1,0 +1,131 @@
+#!/usr/bin/env node
+// "Schedule this export" and the schedule form's control filter (0.138,
+// sec.reports-export-schedule-link, sec.reports-schedule-control-filter,
+// §130): apps/web/lib/schedule-export-link.ts.
+//
+//   cd apps/api && npx nest build && cd ../.. && node apps/web/scripts/unit-schedule-export-link.mjs
+//
+// The module is pure, so it is transpiled with the workspace's TypeScript and
+// run as it is; the API's closed lists are read from its compiled dist (and
+// FINDING_FILTERS from its source, whose service loads Nest). Covered: every
+// closed list agrees with the API's, in order; every catalog control id has
+// the shape the link accepts; the link carries only listed keys and values
+// and a format the report offers; reading it back drops anything unknown and
+// never invents a filter; the control picker offers only the catalog, and a
+// control the catalog does not list (or not in the chosen category) is never
+// kept; the link is drawn only when the server said `may.create`; and, from
+// the sources, the link and the form make no write of their own.
+
+import { createRequire } from 'node:module';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const WEB = join(here, '..');
+const ROOT = join(WEB, '..', '..');
+const API = join(ROOT, 'apps', 'api');
+const require = createRequire(join(WEB, 'package.json'));
+const ts = require('typescript');
+const src = readFileSync(join(WEB, 'lib', 'schedule-export-link.ts'), 'utf8');
+const js = ts.transpileModule(src, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2021 } }).outputText;
+const mod = { exports: {} };
+new Function('module', 'exports', js)(mod, mod.exports);
+const L = mod.exports;
+const apiDist = (...p) => require(join(API, 'dist', ...p));
+const C = apiDist('security-center', 'controls.js');
+const F = apiDist('reports', 'schedule-formats.js');
+const read = (...p) => readFileSync(join(ROOT, ...p), 'utf8');
+
+let passed = 0;
+const failures = [];
+const check = (name, ok, detail = '') => { if (ok) passed++; else failures.push(`${name}${detail ? ` — ${detail}` : ''}`); };
+const J = JSON.stringify;
+const q = (href) => Object.fromEntries(new URLSearchParams(href.slice(href.indexOf('?') + 1)));
+
+// ── Pure ────────────────────────────────────────────────────────────────────
+const code = src.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+check('the module imports nothing', !/^\s*import\b/m.test(src) && !/\brequire\s*\(/.test(js));
+check('and reads no clock, window, storage or network', !/Date\.now|new Date|window\.|document\.|localStorage|fetch\(|XMLHttpRequest|axios|process\./.test(code));
+
+// ── Closed lists agree with the API, in order ───────────────────────────────
+const svc = read('apps/api/src/security-center/security-compliance.service.ts');
+const apiFilters = [...((svc.match(/export const FINDING_FILTERS = \[([^\]]*)\]/) ?? [])[1] ?? '').matchAll(/'([^']+)'/g)].map((m) => m[1]);
+check('FINDING_STATUSES is the Center\'s FINDING_FILTERS, in order', J(L.FINDING_STATUSES) === J(apiFilters) && apiFilters.length === 6, J(apiFilters));
+check('SEVERITIES is controls.ts SEVERITIES, in order', J(L.SEVERITIES) === J(C.SEVERITIES), J(C.SEVERITIES));
+check('CATEGORIES is controls.ts CATEGORIES, in order', J(L.CATEGORIES) === J(C.CATEGORIES), J(C.CATEGORIES));
+check('FINDINGS_FILTER_KEYS is the schedule\'s, in order', J(L.FINDINGS_FILTER_KEYS) === J(F.FINDINGS_FILTER_KEYS), J(F.FINDINGS_FILTER_KEYS));
+for (const r of L.SCHEDULE_LINK_REPORTS) check(`${r}: the formats are SCHEDULE_FORMATS', in order`, J(L.SCHEDULE_FORMATS[r]) === J(F.SCHEDULE_FORMATS[r]), J(F.SCHEDULE_FORMATS[r]));
+check('the link reports are the security reports the schedule page offers', J(L.SCHEDULE_LINK_REPORTS) === J(['security-summary', ...F.SECURITY_EXPORT_REPORTS]));
+const ids = C.CONTROLS.map((c) => c.id);
+check('every catalog control id has the shape the link accepts', ids.length > 40 && ids.every((id) => L.CONTROL_ID_RE.test(id)), ids.filter((id) => !L.CONTROL_ID_RE.test(id)).join(', '));
+for (const bad of ['', 'x', '1abc', 'a b', 'a&b', 'a/b', '<script>', 'a'.repeat(65), 'win.bitlocker.os_volume\n']) check(`a control id ${J(bad)} is refused`, !L.CONTROL_ID_RE.test(bad) && L.cleanFilter('controlId', bad) === null);
+
+// ── The link ────────────────────────────────────────────────────────────────
+const A = 'cmA1234567890customer', S = 'cmS1234567890site0000';
+let h = L.exportScheduleHref('security-findings', { customerId: A, siteId: S, status: 'fail', severity: 'critical', category: 'encryption', controlId: 'win.bitlocker.os_volume' }, 'json');
+check('findings: the page, report, business, site, the four filters, the format and from', h.startsWith('/reports/schedules?')
+  && J(q(h)) === J({ report: 'security-findings', businessId: A, siteId: S, status: 'fail', severity: 'critical', category: 'encryption', controlId: 'win.bitlocker.os_volume', format: 'json', from: 'export' }), h);
+h = L.exportScheduleHref('security-findings', { status: 'nope', severity: 'urgent', category: 'x', controlId: 'a b', customerId: 'short', siteId: S }, 'pdf');
+check('unknown values, a bad id, a site without a business and a format the report does not offer are dropped (the first format instead)', J(q(h)) === J({ report: 'security-findings', format: 'csv', from: 'export' }), h);
+h = L.exportScheduleHref('security-devices', { customerId: A, status: 'fail', controlId: 'win.bitlocker.os_volume' }, 'json');
+check('device scores take no filters', J(q(h)) === J({ report: 'security-devices', businessId: A, format: 'json', from: 'export' }), h);
+h = L.exportScheduleHref('security-summary', { customerId: A, siteId: S }, 'csv');
+check('the PDF report is always PDF, with its level', J(q(h)) === J({ report: 'security-summary', businessId: A, siteId: S, format: 'pdf', from: 'export' }), h);
+check('the link never carries anything else (no page, pageSize, recipients, time or enabled)', !/page|recipient|time|enabled|attach|frequency/.test(L.exportScheduleHref('security-findings', { customerId: A, page: 2, pageSize: 50, recipientIds: ['x'], time: '01:00', enabled: true }, 'csv')));
+
+// ── Reading it back ─────────────────────────────────────────────────────────
+const back = (href) => L.readExportPrefill(href.slice(href.indexOf('?')));
+let p = back(L.exportScheduleHref('security-findings', { customerId: A, status: 'excepted', severity: 'low', category: 'patching', controlId: 'win.defender.tamper' }, 'json'));
+check('a findings link reads back as its report, format and four filters, to be attached', J(p) === J({ report: 'security-findings', format: 'json', filters: { status: 'excepted', severity: 'low', category: 'patching', controlId: 'win.defender.tamper' }, attach: true }), J(p));
+p = L.readExportPrefill('?report=security-findings&status=fail%26severity%3Dcritical&severity=High&category=encryption&controlId=%3Cimg%3E&format=xml');
+check('a value with an injected key, a wrong case, markup or an unknown format is dropped, never repaired', J(p) === J({ report: 'security-findings', format: 'csv', filters: { category: 'encryption' }, attach: false }), J(p));
+p = L.readExportPrefill('?report=security-devices&status=fail&format=json&from=export');
+check('a device-score prefill keeps no filter', J(p) === J({ report: 'security-devices', format: 'json', filters: null, attach: true }), J(p));
+check('any other report is not an export prefill', L.readExportPrefill('?report=patch-compliance&format=csv') === null && L.readExportPrefill('?report=security-findingsX') === null && L.readExportPrefill('') === null);
+check('only from=export asks to attach the file', L.readExportPrefill('?report=security-findings&from=elsewhere').attach === false);
+p = L.readExportPrefill('?report=security-findings&status=fail&status=pass');
+check('a repeated key takes the first value, as the page reads it', p.filters.status === 'fail', J(p));
+
+// ── The control picker ─────────────────────────────────────────────────────
+const catalog = C.CONTROLS.map((c) => ({ id: c.id, title: c.title, category: c.category }));
+check('the picker offers the whole catalog with no category', J(L.controlOptions(catalog, null).map((c) => c.id)) === J(ids));
+check('and only that category\'s controls with one', L.controlOptions(catalog, 'encryption').length > 0 && L.controlOptions(catalog, 'encryption').every((c) => c.category === 'encryption'));
+check('a malformed id from a catalog is never offered', L.controlOptions([{ id: 'a b', title: 'x', category: 'network' }, ...catalog], null).every((c) => c.id !== 'a b'));
+check('nothing is offered without a catalog', L.controlOptions(undefined, null).length === 0);
+check('a listed control is kept', L.keepCatalogControl('win.bitlocker.os_volume', catalog, null) === 'win.bitlocker.os_volume' && L.keepCatalogControl('win.bitlocker.os_volume', catalog, 'encryption') === 'win.bitlocker.os_volume');
+check('one in another category is dropped', L.keepCatalogControl('win.bitlocker.os_volume', catalog, 'network') === null);
+check('one the catalog does not list is dropped', L.keepCatalogControl('win.made.up', catalog, null) === null);
+check('with no catalog read yet nothing is taken as listed', L.keepCatalogControl('win.bitlocker.os_volume', undefined, null) === null && L.keepCatalogControl(null, catalog, null) === null);
+
+// ── Drawn only on the server's word ────────────────────────────────────────
+check('the server said may.create and the view loaded: drawn', L.mayScheduleExport(true, { may: { create: true } }) === true);
+for (const [why, v, d] of [['the view did not load', false, { may: { create: true } }], ['may.create is false', true, { may: { create: false } }], ['no answer yet', true, undefined], ['an answer without may', true, {}], ['"true" as a string', true, { may: { create: 'true' } }], ['1', true, { may: { create: 1 } }], ['a refusal (null)', true, null]]) {
+  check(`not drawn when ${why}`, L.mayScheduleExport(v, d) === false);
+}
+
+// ── The sources: the link only links, the form only fills ─────────────────
+const strip = (s) => s.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+const kit = strip(read('apps/web/components/security/compliance-kit.tsx'));
+const link = (kit.match(/export function ScheduleExportLink\([\s\S]*?\n\}\n/) ?? [''])[0];
+check('ScheduleExportLink reads the schedules list (the schedule page\'s own query key) and draws on mayScheduleExport', /queryKey: \['report-schedules', businessId\]/.test(link) && /reportSchedulesApi\.list\(businessId\)/.test(link)
+  && /if \(!mayScheduleExport\(viewLoaded, schedules\.data\)\) return null;/.test(link) && /href=\{exportScheduleHref\(report, \{ \.\.\.view, customerId: businessId \}, format\)\}/.test(link), link.slice(0, 200));
+check('and writes nothing (no mutation, no POST, PUT, PATCH or DELETE)', link.length > 0 && !/useMutation|\.post\(|\.put\(|\.patch\(|\.delete\(|\.create\(|\.update\(|\.remove\(|onClick/.test(link));
+const findings = strip(read('apps/web/app/(app)/security/compliance/findings/page.tsx'));
+const center = strip(read('apps/web/app/(app)/security/compliance/page.tsx'));
+check('the findings page links with its own filters once its own read succeeded', /<ScheduleExportLink report="security-findings" view=\{f\} viewLoaded=\{list\.isSuccess\} testId="security-findings-schedule" \/>/.test(findings));
+check('the device scores list and the PDF report link the same way', /<ScheduleExportLink report="security-devices" view=\{level0\} viewLoaded=\{devices\.isSuccess\} testId="security-devices-schedule" \/>/.test(center)
+  && /<ScheduleExportLink report="security-summary" view=\{level0\} viewLoaded=\{summary\.isSuccess\} label="Schedule this report" testId="security-report-schedule" \/>/.test(center) && !/useMayOwnSchedules/.test(center));
+const sched = strip(read('apps/web/app/(app)/reports/schedules/page.tsx'));
+check('the schedule page reads the export prefill inside its own prefill (read once, after mount)', /const exp = readExportPrefill\(window\.location\.search\);/.test(sched) && /useEffect\(\(\) => \{ setPrefill\(readPrefill\(\)\); \}, \[\]\);/.test(sched));
+check('the control picker offers only controlOptions(catalog, category), from the findings read\'s facets', /controlOptions\(catalog, form\.filters\?\.category\)\.map/.test(sched) && /facets\?\.controls/.test(sched) && /api\.get\('\/security\/compliance\/findings', \{ params: \{ page: 1, pageSize: 1,/.test(sched));
+check('a prefilled control the catalog does not list is dropped; an edit keeps what is stored', /if \(!catalog \|\| editing\) return;/.test(sched) && /keepCatalogControl\(f\.filters\.controlId, catalog, f\.filters\.category\)/.test(sched));
+check('the schedule page still saves only through its one Create or Save', (sched.match(/reportSchedulesApi\.create\(/g) ?? []).length === 1 && (sched.match(/reportSchedulesApi\.update\(/g) ?? []).length === 2 && (sched.match(/save\.mutate\(\)/g) ?? []).length === 1);
+check('the save sends the control filter for a findings schedule only', /filters: form\.report === 'security-findings' \? form\.filters \?\? null : null,/.test(sched));
+
+if (failures.length) {
+  console.error(`\n✗ ${failures.length} failed:\n${failures.map((f) => `   ✗ ${f}`).join('\n')}`);
+  console.error(`\nunit-schedule-export-link: ${passed} passed, ${failures.length} failed`);
+  process.exit(1);
+}
+console.log(`unit-schedule-export-link: ${passed} passed, 0 failed`);

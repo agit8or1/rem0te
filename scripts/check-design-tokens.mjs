@@ -76,6 +76,8 @@ Object.assign(MAP.light, {
   background: v(L.background), card: v(L.surface), popover: v(L.surface), muted: v(L['surface-sunken']), secondary: v(L['surface-sunken']),
   foreground: v(L.text), 'card-foreground': v(L.text), 'muted-foreground': v(L['text-muted']), border: v(L.border), input: v(L['border-strong']),
   primary: v(L.primary), 'primary-foreground': v(L['primary-fg']), ring: v(L['focus-ring']),
+  // 0.138 (ux.button-hover-contrast): a primary button's hover.
+  'primary-hover': v(L['primary-hover']),
   // 0.98: destructive is the critical status's text colour in each theme (as text it must be 4.5:1).
   destructive: v(S.critical['text-light']),
 });
@@ -83,6 +85,8 @@ Object.assign(MAP.dark, {
   background: v(D.background), card: v(D.surface), popover: v(D['surface-raised']), muted: v(D['surface-raised']), secondary: v(D['surface-raised']),
   foreground: v(D.text), 'card-foreground': v(D.text), 'muted-foreground': v(D['text-muted']), border: v(D.border), input: v(D['border-strong']),
   primary: v(D['primary-text']), ring: v(D['focus-ring']),
+  // 0.138: dark --primary is primary-text, so its hover is the draft's dark primary, one step darker, with the same dark ink.
+  'primary-hover': v(D.primary),
   destructive: v(S.critical['text-dark']), 'destructive-foreground': v(D.background),
 });
 for (const th of ['light', 'dark']) Object.assign(MAP[th], { 'nav-bg': v(B.navigation), 'nav-fg': v(B['navigation-fg']), 'nav-fg-muted': v(B['navigation-fg-muted']) });

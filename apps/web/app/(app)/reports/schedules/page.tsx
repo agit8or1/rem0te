@@ -4,7 +4,8 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Trash2 } from 'lucide-react';
-import { businessesApi, reportSchedulesApi, sitesApi, type ReportScheduleInput, type ScheduledReportKey, type ScheduleFormat } from '@/lib/api-client';
+import { api, businessesApi, reportSchedulesApi, sitesApi, type ReportScheduleInput, type ScheduledReportKey, type ScheduleFormat } from '@/lib/api-client';
+import { controlOptions, keepCatalogControl, readExportPrefill, type CatalogControl } from '@/lib/schedule-export-link';
 import { CATEGORY_LABEL, FILTER_LABEL, SEVERITY_LABEL } from '@/lib/security-compliance';
 import { usePermissions, CAP } from '@/lib/auth';
 import { PageHeader } from '@/components/common/page-header';
@@ -33,6 +34,12 @@ import { useMayOwnSchedules } from '@/components/reports/report-kit';
  * offers each report, SCHEDULE_FORMATS), a findings schedule with the
  * Center's status, severity and category filters. Like the PDF, they need
  * security:view and are a snapshot, not a period.
+ *
+ * 0.138 (§130): the control filter too (sec.reports-schedule-control-filter),
+ * a picker offering only the catalog the server sends with the findings read
+ * (facets.controls); and the Center's "Schedule this export" link
+ * (sec.reports-export-schedule-link) arrives here with the view's filters
+ * and a format, which only fill the form (readExportPrefill).
  */
 const REPORTS: { id: ScheduledReportKey; label: string }[] = [
   { id: 'patch-compliance', label: 'Patch compliance' }, { id: 'agent-coverage', label: 'Agent coverage' },
@@ -80,6 +87,8 @@ function readPrefill(): Prefill | null {
     const silent = Number(q.get('silentDays'));
     const days = q.get('days');
     const monthly = days === '30';
+    // 0.138: a Center export link's format and filters, closed values only (unknown ones are dropped).
+    const exp = readExportPrefill(window.location.search);
     return {
       businessId: id('businessId'),
       label: r.label,
@@ -87,6 +96,7 @@ function readPrefill(): Prefill | null {
         report: r.id, siteId: id('siteId'),
         ...(r.id === 'agent-coverage' && [1, 3, 7, 14, 30, 90].includes(silent) ? { silentDays: silent } : {}),
         ...(monthly ? { frequency: 'monthly' as const, dayOfMonth: 1, dayOfWeek: null } : {}),
+        ...(exp && exp.report === r.id ? { format: exp.format as ScheduleFormat, filters: exp.filters, ...(exp.attach ? { attachCsv: true } : {}) } : {}),
       },
       periodNote: days && days !== '7' && days !== '30'
         ? `The report was open on the last ${days === '1' ? '24 hours' : `${days} days`}. A schedule covers the last 7 days (weekly) or 30 days (monthly), so check Every below.`
@@ -123,6 +133,14 @@ export default function ReportSchedulesPage() {
   const { data: sites } = useQuery<{ id: string; name: string }[]>({
     queryKey: ['sites-for-schedules', businessId], queryFn: () => sitesApi.list(businessId ?? undefined).then((r) => ((r.data as { data?: { id: string; name: string }[] })?.data ?? [])), enabled: !!businessId,
   });
+  // 0.138: the control catalog for the findings filter, from the findings read's facets (the server's CONTROLS).
+  const wantsCatalog = can(CAP.SECURITY_VIEW) && !!data;
+  const { data: catalog } = useQuery<CatalogControl[]>({
+    queryKey: ['security-compliance', 'controls-catalog', businessId],
+    queryFn: () => api.get('/security/compliance/findings', { params: { page: 1, pageSize: 1, ...(businessId ? { customerId: businessId } : {}) } }).then((r) => (r.data?.data?.facets?.controls ?? []) as CatalogControl[]),
+    enabled: wantsCatalog, retry: false, staleTime: 300_000,
+  });
+  const controlTitle = (id: string) => catalog?.find((c) => c.id === id)?.title ?? id;
   const bizName = (id: string | null) => (id ? businesses?.find((b) => b.id === id)?.name ?? (id === ownBusiness ? 'Your customer' : id) : 'All customers');
 
   const [editing, setEditing] = useState<string | null>(null);
@@ -135,6 +153,11 @@ export default function ReportSchedulesPage() {
     setEditing(null);
     setForm(prefill && prefillApplies ? { ...blank(), ...prefill.form } : blank());
   }, [businessId, prefill, prefillApplies]);
+  // A prefilled control the catalog does not list (in its category) is dropped once the catalog is read; an edit keeps what is stored.
+  useEffect(() => {
+    if (!catalog || editing) return;
+    setForm((f) => (f.filters?.controlId && !keepCatalogControl(f.filters.controlId, catalog, f.filters.category) ? { ...f, filters: { ...f.filters, controlId: null } } : f));
+  }, [catalog, editing, form.filters?.controlId]);
   const refresh = () => qc.invalidateQueries({ queryKey: ['report-schedules'] });
   const save = useMutation({
     mutationFn: () => {
@@ -201,7 +224,7 @@ export default function ReportSchedulesPage() {
                       <Button size="sm" variant="ghost" aria-label="Delete schedule" disabled={remove.isPending} onClick={() => remove.mutate(s.id)}><Trash2 className="h-4 w-4" /></Button>
                     </div>
                   </div>
-                  <p className="text-muted-foreground">{s.describe ?? `${s.frequency} at ${s.time} (${s.timeZone})`} · {SECURITY_REPORTS.includes(s.report) ? 'the current scores and findings' : `covers the last ${s.periodDays} days`}{s.filters && Object.keys(s.filters).length ? ` · ${[s.filters.status ? FILTER_LABEL[s.filters.status as keyof typeof FILTER_LABEL] ?? s.filters.status : null, s.filters.severity ? SEVERITY_LABEL[s.filters.severity] ?? s.filters.severity : null, s.filters.category ? CATEGORY_LABEL[s.filters.category] ?? s.filters.category : null, s.filters.controlId ?? null].filter(Boolean).join(', ')} only` : ''} · next: {s.nextRunAt ? new Date(s.nextRunAt).toLocaleString() : '—'}</p>
+                  <p className="text-muted-foreground">{s.describe ?? `${s.frequency} at ${s.time} (${s.timeZone})`} · {SECURITY_REPORTS.includes(s.report) ? 'the current scores and findings' : `covers the last ${s.periodDays} days`}{s.filters && Object.keys(s.filters).length ? ` · ${[s.filters.status ? FILTER_LABEL[s.filters.status as keyof typeof FILTER_LABEL] ?? s.filters.status : null, s.filters.severity ? SEVERITY_LABEL[s.filters.severity] ?? s.filters.severity : null, s.filters.category ? CATEGORY_LABEL[s.filters.category] ?? s.filters.category : null, s.filters.controlId ? controlTitle(s.filters.controlId) : null].filter(Boolean).join(', ')} only` : ''} · next: {s.nextRunAt ? new Date(s.nextRunAt).toLocaleString() : '—'}</p>
                   {s.disabledReason && <p className="text-xs text-destructive">{s.disabledReason}</p>}
                   <p className="text-xs">To: {s.recipients.map((r) => (r.address ? `${r.address}${r.confirmed ? '' : ' (not confirmed)'}` : 'a removed address')).join(', ')}</p>
                   {s.deliveries.length > 0 && (
@@ -250,7 +273,7 @@ export default function ReportSchedulesPage() {
                   )}
                 </div>
                 {form.report === 'security-findings' && (
-                  <div className="grid gap-3 md:grid-cols-3" data-testid="schedule-findings-filters">
+                  <div className="grid gap-3 md:grid-cols-4" data-testid="schedule-findings-filters">
                     <div className="space-y-1"><Label htmlFor="sf-status">Status</Label>
                       <select id="sf-status" className="w-full rounded-md border bg-background p-2" value={form.filters?.status ?? ''} onChange={(e) => set({ filters: { ...form.filters, status: e.target.value || null } })}>
                         <option value="">Every status</option>{Object.entries(FILTER_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
@@ -262,8 +285,17 @@ export default function ReportSchedulesPage() {
                       </select>
                     </div>
                     <div className="space-y-1"><Label htmlFor="sf-category">Category</Label>
-                      <select id="sf-category" className="w-full rounded-md border bg-background p-2" value={form.filters?.category ?? ''} onChange={(e) => set({ filters: { ...form.filters, category: e.target.value || null } })}>
+                      <select id="sf-category" className="w-full rounded-md border bg-background p-2" value={form.filters?.category ?? ''}
+                        onChange={(e) => { const category = e.target.value || null; set({ filters: { ...form.filters, category, controlId: keepCatalogControl(form.filters?.controlId, catalog, category) } }); }}>
                         <option value="">Every category</option>{Object.entries(CATEGORY_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                      </select>
+                    </div>
+                    <div className="space-y-1"><Label htmlFor="sf-control">Control</Label>
+                      <select id="sf-control" data-testid="schedule-control" className="w-full rounded-md border bg-background p-2" value={form.filters?.controlId ?? ''} onChange={(e) => set({ filters: { ...form.filters, controlId: e.target.value || null } })}>
+                        <option value="">Every control</option>
+                        {controlOptions(catalog, form.filters?.category).map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}
+                        {form.filters?.controlId && !keepCatalogControl(form.filters.controlId, catalog, form.filters.category)
+                          ? <option value={form.filters.controlId}>{`${form.filters.controlId} (${catalog ? 'not in the catalog: saving is refused' : 'loading the catalog'})`}</option> : null}
                       </select>
                     </div>
                   </div>

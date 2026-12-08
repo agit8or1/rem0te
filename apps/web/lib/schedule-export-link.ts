@@ -1,0 +1,137 @@
+/**
+ * "Schedule this export" (0.138, sec.reports-export-schedule-link, §130;
+ * docs/security-reports.md) and the schedule form's control filter
+ * (sec.reports-schedule-control-filter).
+ *
+ * Pure: no import, no clock, no request. The Security & Compliance Center's
+ * findings page and its device-score list link to Reports → Scheduled
+ * reports with the view's filters and a format in the address bar; the
+ * schedule page reads them back through readExportPrefill and only fills its
+ * form. Nothing here saves, and nothing here is trusted: the server parses a
+ * schedule with the Center's own parser (parseFindingsQuery) when it is
+ * saved, as it parses any other.
+ *
+ * Every value is one of a closed list, the API's own, in its order:
+ *   FINDING_STATUSES  security-compliance.service.ts FINDING_FILTERS
+ *   SEVERITIES        security-center/controls.ts SEVERITIES
+ *   CATEGORIES        security-center/controls.ts CATEGORIES
+ *   SCHEDULE_FORMATS  reports/schedule-formats.ts, for these three reports
+ * A control id is only a shape here (CONTROL_ID_RE); the picker offers only
+ * the catalog the server sent (the findings read's facets.controls), and a
+ * prefilled id the catalog does not list is dropped (keepCatalogControl).
+ */
+
+export const SCHEDULE_LINK_REPORTS = ['security-summary', 'security-findings', 'security-devices'] as const;
+export type ScheduleLinkReport = (typeof SCHEDULE_LINK_REPORTS)[number];
+
+export const FINDING_STATUSES = ['fail', 'pass', 'unknown', 'not_applicable', 'stale', 'excepted'] as const;
+export const SEVERITIES = ['low', 'medium', 'high', 'critical'] as const;
+export const CATEGORIES = ['identity', 'endpoint_protection', 'patching', 'network', 'encryption', 'hardening', 'logging', 'application', 'configuration'] as const;
+export const SCHEDULE_FORMATS: Readonly<Record<ScheduleLinkReport, readonly string[]>> = {
+  'security-summary': ['pdf'],
+  'security-findings': ['csv', 'json'],
+  'security-devices': ['csv', 'json'],
+};
+/** The four findings filters a schedule keeps (the API's FINDINGS_FILTER_KEYS). */
+export const FINDINGS_FILTER_KEYS = ['status', 'severity', 'category', 'controlId'] as const;
+export type FindingsFilterKey = (typeof FINDINGS_FILTER_KEYS)[number];
+export type FindingsFilters = Partial<Record<FindingsFilterKey, string>>;
+
+/** A record id, as the schedule page and the API accept one. */
+export const ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
+/** The shape of a catalog control id; whether it is one is the catalog's answer. */
+export const CONTROL_ID_RE = /^[A-Za-z][A-Za-z0-9_.]{1,63}$/;
+
+const has = (list: readonly string[], v: unknown): v is string => typeof v === 'string' && list.includes(v);
+
+/** One findings filter, kept only when it is one of its closed values. */
+export function cleanFilter(key: FindingsFilterKey, v: unknown): string | null {
+  if (key === 'status') return has(FINDING_STATUSES, v) ? v : null;
+  if (key === 'severity') return has(SEVERITIES, v) ? v : null;
+  if (key === 'category') return has(CATEGORIES, v) ? v : null;
+  return typeof v === 'string' && CONTROL_ID_RE.test(v) ? v : null;
+}
+
+export function cleanFilters(f: Partial<Record<string, unknown>> | null | undefined): FindingsFilters {
+  const out: FindingsFilters = {};
+  for (const k of FINDINGS_FILTER_KEYS) { const v = cleanFilter(k, f?.[k]); if (v) out[k] = v; }
+  return out;
+}
+
+export interface CenterView {
+  customerId?: string | null; siteId?: string | null;
+  status?: string | null; severity?: string | null; category?: string | null; controlId?: string | null;
+}
+
+/**
+ * Reports → Scheduled reports, prefilled with this view. Only the report, the
+ * business and site (ids), the findings filters (findings only, closed
+ * values), the format (one the report offers, else its first) and `from`.
+ */
+export function exportScheduleHref(report: ScheduleLinkReport, view: CenterView, format?: string | null): string {
+  const q = new URLSearchParams({ report });
+  if (view.customerId && ID_RE.test(view.customerId)) q.set('businessId', view.customerId);
+  if (view.siteId && ID_RE.test(view.siteId) && q.has('businessId')) q.set('siteId', view.siteId);
+  if (report === 'security-findings') {
+    const f = cleanFilters(view as Record<string, unknown>);
+    for (const k of FINDINGS_FILTER_KEYS) if (f[k]) q.set(k, f[k]!);
+  }
+  const formats = SCHEDULE_FORMATS[report];
+  q.set('format', has(formats, format) ? format : formats[0]);
+  q.set('from', 'export');
+  return `/reports/schedules?${q}`;
+}
+
+export interface ExportPrefill {
+  report: ScheduleLinkReport;
+  format: string;
+  filters: FindingsFilters | null;
+  /** Arrived from a Center export link: the file is meant to be attached. */
+  attach: boolean;
+}
+
+/**
+ * The export half of the schedule page's prefill, read from the address bar.
+ * Null for any other report. Unknown values are dropped, never kept; the
+ * business and site are read by the page's own prefill as before.
+ */
+export function readExportPrefill(search: string): ExportPrefill | null {
+  let q: URLSearchParams;
+  try { q = new URLSearchParams(search); } catch { return null; }
+  const report = q.get('report');
+  if (!has(SCHEDULE_LINK_REPORTS, report)) return null;
+  const r = report as ScheduleLinkReport;
+  const formats = SCHEDULE_FORMATS[r];
+  const asked = q.get('format');
+  const filters = r === 'security-findings'
+    ? cleanFilters(Object.fromEntries(FINDINGS_FILTER_KEYS.map((k) => [k, q.get(k)])))
+    : null;
+  return { report: r, format: has(formats, asked) ? asked : formats[0], filters, attach: q.get('from') === 'export' };
+}
+
+export interface CatalogControl { id: string; title: string; category: string }
+
+/** The control picker's options: the server's catalog, narrowed to a category when one is chosen. */
+export function controlOptions(catalog: readonly CatalogControl[] | null | undefined, category: string | null | undefined): CatalogControl[] {
+  return (catalog ?? []).filter((c) => CONTROL_ID_RE.test(c.id) && (!category || c.category === category));
+}
+
+/**
+ * A control id kept only when the catalog lists it (and, with a category,
+ * in that category). Null while the catalog is not loaded: unknown is never
+ * taken as listed.
+ */
+export function keepCatalogControl(controlId: string | null | undefined, catalog: readonly CatalogControl[] | null | undefined, category?: string | null): string | null {
+  if (!controlId || !catalog) return null;
+  return controlOptions(catalog, category).some((c) => c.id === controlId) ? controlId : null;
+}
+
+/**
+ * Whether to draw the link: only on the server's word. The view's own read
+ * succeeded (security:view, scoped) and the schedules read for that business
+ * said this person may create a schedule there. Anything else (loading, an
+ * error, a refusal) is no link.
+ */
+export function mayScheduleExport(viewLoaded: boolean, schedules: { may?: { create?: unknown } } | null | undefined): boolean {
+  return viewLoaded === true && schedules?.may?.create === true;
+}

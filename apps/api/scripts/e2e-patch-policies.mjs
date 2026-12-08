@@ -417,7 +417,8 @@ async function all() {
     const env = await until('envelope', async () => (await prisma.actionJob.findUnique({ where: { id: canaryJob.id } }))?.envelope);
     const signed = JSON.parse(Buffer.from(env.plan, 'base64').toString('utf8'));
     check(signed.approvers.length === 2 && signed.approvers.every((a) => [olivia.id, quinn.id].includes(a.userId)), 'the signed plan carries the policy\'s two approvers', JSON.stringify(signed.approvers));
-    const audit = await prisma.activityLog.findFirst({ where: { action: 'PATCH_POLICY_PROPOSED', resourceId: pol.id } });
+    // record() writes the audit row after createPlan returns, so the envelope can be visible first.
+    const audit = await until('proposal audit', () => prisma.activityLog.findFirst({ where: { action: 'PATCH_POLICY_PROPOSED', resourceId: pol.id } }), 10_000);
     check(!!audit, 'the auto-proposal is audited (PATCH_POLICY_PROPOSED)');
   }
 

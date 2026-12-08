@@ -122,8 +122,9 @@ the Center's **Export CSV** and **Export JSON** buttons give, sent on a schedule
 
 - **Format**: CSV (the default) or JSON. Each report offers only its own formats: the PDF report is PDF, the other
   scheduled reports are CSV, and asking for anything else is refused, never swapped.
-- **Filters** (findings only): status, severity and category, the same as on the Center's findings page. Device
-  scores take none; choose a site to narrow them.
+- **Filters** (findings only): status, severity, category and (0.138) control, the same as on the Center's findings
+  page. The **Control** list is the Center's own list of controls, narrowed to the category when one is chosen;
+  choosing another category clears a control outside it. Device scores take none; choose a site to narrow them.
 - The file is made **as the owner**, through the Center's own export: every row, formula-looking cells made safe for
   a spreadsheet, the JSON's *aligned with* statement.
 - **Never cut short.** An export over 10,000 rows is refused, as a download is. That period is recorded as failed,
@@ -132,9 +133,24 @@ the Center's **Export CSV** and **Export JSON** buttons give, sent on a schedule
 - Each one sent is audited (*Report exported*) before the email leaves: the report, format, row count, filters, the
   schedule and how many addresses it went to, never a name or evidence.
 
-**Schedule this report** on the Center opens the PDF report only; for an export choose it in the form
-(roadmap `sec.reports-export-schedule-link`). The control filter is taken by the API but not yet offered in the form
-(`sec.reports-schedule-control-filter`).
+### Schedule this export (0.138)
+
+The Center's findings page has **Schedule this export** beside **Export CSV** and **Export JSON**, and so does the
+device list on the Center's main page. It opens Scheduled reports with the form already filled in from what you are
+looking at:
+
+- the report (findings or device scores) and its customer and site;
+- for findings, the status, severity, category and control you filtered by;
+- CSV, the first of the export buttons (choose JSON in the form), with **Attach the export** ticked.
+
+It only fills the form. **Nothing is saved** until you choose who receives it and select **Create**, which asks you
+to confirm it is you and is checked by the server like any other schedule. Anything in the address that is not one
+of the Center's own values (an unknown status, a control the Center does not list, a format the report does not
+offer) is left out of the form, never kept.
+
+The link is shown only to someone who may create that schedule, as the server says: the same answer the Scheduled
+reports page reads for that customer. A technician or a Business User, who cannot own a schedule, does not see it.
+**Schedule this report** beside **Download PDF** works the same way.
 
 ## How far this has been tested
 
@@ -145,7 +161,8 @@ the Center's **Export CSV** and **Export JSON** buttons give, sent on a schedule
 | The button and the branding card | **No** | — | The browser suite (`e2e-ui.mjs`), with an accessibility check |
 | Scheduled CSV and JSON exports (formats, filters, the 10,000-row refusal, the audit) and branding per customer (who may set it, the logo rule, which branding a report uses) | **No** | Formats, precedence and the PDF read back (`unit-report-exports.mjs`, in CI) | Real API and database, a loopback mail server (`e2e-report-exports.mjs`) |
 | The customer branding card and the export choices in the schedule form | **No** | — | The browser suite (`e2e-ui.mjs`), with an accessibility check |
+| Schedule this export and the control filter (who sees the link, the filled form, unknown values dropped, the control saved, edited and refused) | **No** | The link and the picker (`unit-schedule-export-link.mjs`, in CI) | Real API and database (`e2e-report-exports.mjs`); the browser suite (`e2e-ui.mjs`), with an accessibility check |
 
 The PDFs were also opened in Chromium's PDF viewer during development. **No PDF report has been sent to a real
-customer, and no scheduled export or customer-branded report either.** `check-security-invariants.mjs` §123 and §127
-check the rules on this page.
+customer, and no scheduled export or customer-branded report either.** `check-security-invariants.mjs` §123, §127
+and §130 check the rules on this page.

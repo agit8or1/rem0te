@@ -5,6 +5,154 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.138.0] — 2026-12-08 · *Ledger*
+
+Three small follow-ups (§130), two to 0.135's scheduled exports and one to the
+shared design system:
+
+- **Schedule this export.** 0.135 made the Center's findings and device-score
+  exports schedulable, but only from Reports → Scheduled reports, where the
+  report, the format and every filter had to be chosen again. The findings
+  page and the Center's device list now have **Schedule this export** beside
+  **Export CSV** and **Export JSON**. It opens the schedule form filled in from
+  the view, and saves nothing.
+- **The control filter in the schedule form.** The API has accepted, and 0124
+  has CHECKed, a findings schedule's `controlId` since 0.135, but the form
+  offered only status, severity and category. A schedule could keep a control
+  only if it was written through the API. The form now has a **Control**
+  picker.
+- **A primary button's hover is readable.** The shared Button hovered to
+  `bg-primary/90`, which blends the fill toward the page. On the light page
+  that is about `#3B73ED` under white text, 4.3:1, under WCAG AA's 4.5:1. axe
+  first caught it in 0.133, on the New monitor button, when the browser
+  suite's pointer was left on it.
+
+### Schedule this export
+
+- **Where.** The findings page, beside its export buttons, and the device
+  list on the Center's main page. The PDF's **Schedule this report** (0.131)
+  now goes through the same component.
+- **What it carries.** `lib/schedule-export-link.ts` is pure and builds the
+  link from closed values only:
+  - the report;
+  - the customer and site, as ids;
+  - for findings, the status, severity, category and control;
+  - a format the report offers, otherwise its first (CSV);
+  - `from=export`, which ticks **Attach the export**.
+
+  The status, severity and category lists are the API's, in order, and a
+  test compares them. A control id is checked only for its shape here; the
+  catalog decides the rest (below).
+- **It only fills.** The schedule page reads the link back with
+  `readExportPrefill` inside its existing prefill, once, after mount.
+  Anything that is not a listed value is dropped, never repaired: an unknown
+  status, a control the catalog does not list, or a format the report does
+  not offer. Nothing is saved until the person ticks a recipient and selects
+  **Create**. That asks `reports.schedule`, and the server checks it like any
+  other schedule (§42 and §127 unchanged).
+- **Shown only on the server's word.** The link is drawn only when both of
+  these hold:
+  - the view's own read succeeded (security:view, scoped);
+  - `GET /reports/schedules` for that customer said `may.create`. That is
+    the schedule page's own read, under the same query key.
+
+  The browser's role check only spares a technician or a Business User that
+  request. Before this, the PDF's link was drawn from the browser's guess
+  alone.
+- **No API change.** No route, DTO, column or migration.
+
+### The control filter
+
+- **The picker** offers only the catalog the server sends with the findings
+  read (`facets.controls`, the API's `CONTROLS`), narrowed to the chosen
+  category. Changing the category drops a control outside it, as the findings
+  page does.
+- **Unknown values.** A prefilled control the catalog does not list is
+  dropped once the catalog is read. Editing a stored schedule shows its
+  control as stored. If the catalog no longer lists it, the option says so,
+  and saving is refused.
+- **The schedule list** names a schedule's control by its title, not its id.
+- **The server is unchanged.** `parseFindingsQuery` refuses an unknown,
+  malformed or other-case control (`BAD_FILTER`), and zod refuses an over-long
+  one. Its one normalisation is trimming surrounding whitespace.
+
+### Hover contrast
+
+- **A solid token.** `--primary-hover` is in `globals.css`, `primary.hover` in
+  Tailwind's config, and the Button's default variant uses
+  `hover:bg-primary-hover`. The default Badge's `hover:bg-primary/80`, 3.6:1
+  on a light card, uses it too.
+- **Light** is the token draft's `primary-hover`, `#1D4ED8`: white text is
+  6.71:1.
+- **Dark** is the draft's dark `primary`, `#3B82F6`, one step darker than
+  dark `--primary` (`#60A5FA`), with the same dark ink: 5.10:1. The old blend
+  was 6.16:1 there, so dark is lower than before but passes.
+  `check-design-tokens.mjs` maps both themes to the draft, so no deviation
+  entry was needed.
+- **What catches it now.**
+  - `unit-a11y.mjs` checks the ink on `--primary-hover` in both themes, that
+    the Button and Tailwind name the token, and that nothing in the console
+    hovers onto a translucent primary.
+  - The browser suite hovers an enabled **Create** button in both themes,
+    reads its computed colours (the token's, at least 4.5:1) and runs axe
+    while it is hovered.
+
+  The a11y baseline and the design-drift ceilings are unchanged.
+
+### A test race in the patch policy suite
+
+`e2e-patch-policies.mjs` failed once on this branch's CI with 145 of 146:
+*the auto-proposal is audited (PATCH_POLICY_PROPOSED)*. Nothing in 0.138
+touches patching. The suite waited for the signed envelope and then read the
+audit row once, but `PatchPoliciesService.record()` writes that row after
+`createPlan` returns, so on a slow runner the envelope can be visible first.
+The check now waits for the row (up to 10 s), as the lines above it wait for
+the envelope. The service is unchanged.
+
+### Deploy
+
+Web and docs only: build and rsync the web app as usual. No migration, no
+production dependency, no agent or signer change, no new environment switch.
+The API's `dist` is unchanged apart from the version.
+
+### Not built
+
+- Scheduling the Vulnerabilities page's two exports
+  (`sec.reports-vulnerability-exports-schedule`, new). They are not in
+  `SCHEDULABLE_REPORTS` or 0124's CHECKs.
+- **No scheduled export made from the link has been sent to a real
+  customer.**
+
+Tests:
+
+- `unit-schedule-export-link.mjs` (new, in CI): the lists against the API's,
+  the round trip, injected values dropped, drawn only on `may.create === true`,
+  and the sources making no write.
+- `unit-a11y.mjs`: the hover pair and the static checks.
+- `e2e-report-exports.mjs` (in `run-e2e.sh`), a new section:
+  - the control created, listed, edited, kept and cleared;
+  - four refusals, and a control on device scores refused;
+  - who is told `may.create`, and the read writing nothing.
+- `e2e-ui.mjs` (`scheduleExportLinkUi`): the link's address, the filled form,
+  unknown values dropped, the picker, a stored control in Edit, the hovered
+  button in both themes, and nothing saved.
+
+Each key property was broken one at a time, 28 breaks in all: the closed
+lists, the link's format and filters, the read-back, `may.create`, the
+catalog check, purity, a write in the link, the picker, the edit, the save
+body, a second create path, the hover token in the Button, the Badge, both
+themes and Tailwind, a translucent hover elsewhere, and the CI, e2e, browser,
+API, docs and CLAUDE.md wiring. A test or invariant caught all 28.
+
+`e2e-ui.mjs`'s Remote access readiness walk now sends its Compatible
+computer a fresh heartbeat before opening it. The computer was seeded once,
+at the start of the run. With this release's extra steps, the fourth context
+(phone/dark) reached it more than `HEARTBEAT_STALE_MS` later on a loaded
+host, where it rightly read "not reporting" and three checks failed. The
+product's rule is unchanged; only the fixture stays current.
+
+Roadmap: `sec.reports-export-schedule-link` (moved: not started → complete, automated tests), `sec.reports-schedule-control-filter` (moved: not started → complete, automated tests), `ux.button-hover-contrast` (moved: not started → complete, automated tests), `sec.reports-vulnerability-exports-schedule` (new, planned)
+
 ## [0.137.0] — 2026-12-08 · *Lookout*
 
 Two follow-ups to 0.136's KEV exposure history, both found while building it
