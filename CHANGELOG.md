@@ -5,6 +5,152 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.144.0] — 2026-12-08 · *Compost*
+
+400-day retention for the three chained security histories (§136): the KEV
+exposure history, the score band changes and the security policy drift
+history. The owner's decision of 2026-12-08 (400 days) now covers every
+history the Security & Compliance Center writes. Nothing on a device changes.
+
+**What grew.** All three were found while they were being built, and none had
+a prune:
+
+- `SecurityKevExposureChange` (0.136) gets a row each time a device's exposure
+  to a KEV-listed CVE opens or ends;
+- `SecurityScoreBandChange` (0.134) gets a row each time a device's posture or
+  health band moves;
+- `SecurityPolicyDrift` (0.128) gets a row each time a device's compliance with
+  a policy changes.
+
+They are smaller than 0.139's tables, but they are bounded by how often a
+fleet flaps, not by time.
+
+### Why it is not 0.139's rule
+
+Each of the three is a **chain**, and its newest row is read:
+
+- KEV exposure, per device and CVE. `SecurityKevExposureService.record` takes
+  each chain's newest row as the open set, and names it as the new row's
+  `previousId`. 0125/0126's trigger refuses a row that does not follow the
+  newest. If a prune deleted the only row of an exposure opened two years ago,
+  the device would read as not exposed, and the next scan would open it again
+  as new and send `kev.exposure_changed` a second time.
+- Policy drift, per device and policy. The drift writer, the drift alerts
+  (their grace period counts from the newest row's `at`) and the policy page's
+  "changed from …" read the newest row. 0119's trigger makes a new row follow
+  it.
+- Band changes, per device and score. Nothing reads the newest row as state,
+  but it is kept the same way, so the device's last move is never lost.
+
+So the rule is: a row goes only when its `at` is past 400 days **and** a
+strictly newer row of the same chain exists. A tie at the newest time keeps
+both. The newest row of every chain stays at any age.
+
+### What is pruned
+
+The 0.34 retention sweep does it (`RETENTION_SWEEP`, no new switch), with the
+same constant, `SECURITY_HISTORY_RETENTION_DAYS = 400`. There is one bounded
+statement per table, so fourteen in all. Each runs in its own transaction,
+which first sets `rem0te.security_prune` locally (0128's flag). The pass's one
+`RETENTION_PRUNED` entry gains three counts: `securityKevExposure`,
+`securityBandChanges` and `securityPolicyDrift`. It still carries counts only,
+never a CVE, device, policy or row id. `SECURITY_CHAINS` in
+`retention-policy.ts` names each table's chain columns. `prunableChainRows` is
+the rule as a pure function, which the unit test checks. The System status card
+and `GET /admin/retention` list the three tables at *400 d (fixed)*.
+
+No writer's lock is taken. A writer only ever follows a chain's newest row,
+and that row is never deleted, so a prune and a writer cannot meet. An older
+row's deletion may leave a newer row's `previousId` naming an id that is gone.
+Nothing joins on it: there is no foreign key, the unique index still refuses a
+second follower of any row, and the first-row index matters only for a chain
+with no row at all, which the prune never makes.
+
+### The guards (migration 0133)
+
+Unlike the delivery log, none of the three tables had a delete trigger. Rows
+went only with a device's move (the forget triggers), or with a device or
+policy (cascade), and that stays exactly so. 0133 adds one `BEFORE DELETE`
+guard per table, and it acts **only** when `rem0te.security_prune` is exactly
+`on`. Then it allows exactly the sweep's shape (400 days, and a newer row of
+the chain) and refuses anything else with its own message. So a mistake in the
+sweep's SQL could not delete a chain's newest row. Without the flag a delete is
+what it was before.
+
+The `no_update` triggers, 0125/0126's chain check and 0119's same-policy check
+are untouched: UPDATE stays refused on all three. 0133 also adds
+`SecurityScoreBandChange(endpointId, score, at)` for the sweep's "a newer row
+exists". The other two chains already had their index.
+
+### Webhooks
+
+The sending sweep reads only its two-hour scan window (§131), so a pruned row,
+400 days old, is never fanned out again, with or without its seen-mark.
+`e2e-security-chain-retention.mjs` proves it. It deletes every seen-mark and
+turns the sweep on, and exactly the three fresh events (a KEV end, a drift
+change and a band move) are queued.
+
+### First run on an existing server
+
+Nothing on this deployment is old enough. The oldest of the three tables
+(drift, 0.128) dates from 2026-12-04, so the first row that can be pruned turns
+400 days old in January 2028.
+
+### Tests
+
+- `unit-retention.mjs` (CI) adds:
+  - `SECURITY_CHAINS` and its columns;
+  - the three table entries;
+  - `prunableChainRows`: past 400 days with a newer row goes, a lone row of
+    any age stays, a newer row of another chain does not count, a tie keeps
+    both, the cutoff itself is kept, and over fifty rows in five chains no
+    chain loses its newest.
+- `e2e-security-chain-retention.mjs` (new, port 4351, in `run-e2e.sh`) shows:
+  - old rows that a newer row follows go, in all three tables;
+  - each chain's newest (450, 420, and a lone 900 days old) and 399-day rows
+    stay;
+  - the guards refuse, under the flag, a newest row, a whole chain and a
+    399-day row;
+  - without the flag, or with any other value, a delete is unchanged (rolled
+    back);
+  - UPDATE is still refused;
+  - the device's KEV history still lists every open exposure, with its own
+    start;
+  - after the prune, a new KEV row and a new drift row follow the kept rows,
+    while a second "first" row, or a row naming a pruned row, is refused;
+  - the webhook proof above;
+  - the audit counts.
+- `e2e-security-retention.mjs` and `e2e-retention.mjs` pass unchanged.
+- `e2e-ui.mjs` checks the card's three new rows.
+
+### Checks
+
+§136 is new. It holds:
+
+- `SECURITY_CHAINS` and the three fixed-400 entries;
+- each statement's exact shape (the flag first, the 400 days, the chain's own
+  columns, bounded through the batch loop);
+- that nothing else in the API deletes from the three tables;
+- 0133's three guards, their 400 days, and that 0133 touches nothing else;
+- that no later migration redefines the guards;
+- the tests, the docs and the CLAUDE.md paragraph.
+
+The older sections widen to match:
+
+- §33 lists sixteen tables and fourteen bounded statements.
+- §131 counts seven fixed-400 tables and four uses of the flag in the
+  retention service. The flag is now named by migrations 0128 and 0133.
+- §128's and the drift section's single-writer checks admit the retention
+  service's one raw `DELETE`, and nothing else from it.
+- §129's "nothing prunes the KEV exposure history" becomes "nothing but the
+  retention sweep's one statement".
+
+Deploy: the migration (`prisma migrate deploy`) and the API. The schema gains
+only an index, which the Prisma client does not depend on, so no regeneration
+is needed. There is no agent, signer or dependency change.
+
+Roadmap: `sec.kev-exposure-retention` (moved: not started → complete, automated tests), `sec.band-drift-history-retention` (moved: not started → complete, automated tests)
+
 ## [0.143.0] — 2026-12-08 · *Sentry*
 
 Vulnerability management, finished apart from third-party application CVEs

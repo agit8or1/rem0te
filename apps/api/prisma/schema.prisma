@@ -6436,6 +6436,8 @@ model SecurityScoreBandChange {
 
   @@index([customerId, at])
   @@index([endpointId, at])
+  // 0133 (0.144, §136): the retention prune's "a newer row of the same chain".
+  @@index([endpointId, score, at])
 }
 
 /// 0.136 (sec.webhooks-kev-events, §128): one computer's exposure to one CISA

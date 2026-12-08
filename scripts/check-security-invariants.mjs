@@ -1598,17 +1598,21 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
 //     0.139 (§131) widened the allow-list by the four security history tables
 //     (SecurityFindingEvent, EndpointScoreDaily, SecurityWebhookDelivery,
 //     SecurityWebhookResend): thirteen tables, eleven bounded statements.
+//     0.144 (§136) widened it by the three chained security histories
+//     (SecurityKevExposureChange, SecurityScoreBandChange,
+//     SecurityPolicyDrift): sixteen tables, fourteen bounded statements.
 {
   const svcRaw = read('apps/api/src/retention/retention.service.ts');
   const svc = svcRaw.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '').replace(/\s\/\/ [^\n`]*$/gm, '');
   const policy = read('apps/api/src/retention/retention-policy.ts');
   const ctl = read('apps/api/src/retention/retention.controller.ts');
   const ALLOWED = ['EndpointCommand', 'DiagnosticRun', 'EndpointChange', 'MonitorAlert', 'MonitorAlertEvent', 'SupportSessionEvent', 'LauncherToken', 'ConnectionGrant', 'PrivilegedActivity',
-    'SecurityFindingEvent', 'EndpointScoreDaily', 'SecurityWebhookDelivery', 'SecurityWebhookResend'];
+    'SecurityFindingEvent', 'EndpointScoreDaily', 'SecurityWebhookDelivery', 'SecurityWebhookResend',
+    'SecurityKevExposureChange', 'SecurityScoreBandChange', 'SecurityPolicyDrift'];
   const writes = [...svc.matchAll(/\b(DELETE FROM|(?<!FOR )UPDATE|INSERT INTO|TRUNCATE)\s+"?([A-Za-z]+)"?/g)].map((m) => [m[1], m[2]]);
   check('retention: the sweep never names the audit chain, and writes only to allow-listed tables',
     !/ActivityLog|AuditCheckpoint|AuditChainState|activityLog|auditCheckpoint|auditChainState|TRUNCATE|INSERT INTO/i.test(svc)
-      && writes.length >= 13 && writes.every(([op, t]) => (op === 'DELETE FROM' || op === 'UPDATE') && ALLOWED.includes(t))
+      && writes.length >= 16 && writes.every(([op, t]) => (op === 'DELETE FROM' || op === 'UPDATE') && ALLOWED.includes(t))
       && !/\$(execute|query)RawUnsafe|\.(delete|deleteMany|update|updateMany|upsert|create|createMany)\(/.test(svc)
       && (svc.match(/this\.audit\.(log|logOrFail)\(/g) ?? []).length === 1 && /action: 'RETENTION_PRUNED'/.test(svc),
     `writes: ${writes.map((w) => w.join(' ')).join(' | ')}; the only audit call is one RETENTION_PRUNED insert`);
@@ -1636,13 +1640,14 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     'the "newer exists" and "newer success exists" conditions');
   const limits = (svc.match(/LIMIT \$\{n\}/g) ?? []).length, runs = (svc.match(/await run\(\(\) => /g) ?? []).length;
   check('retention: every statement is bounded and runs through the batch loop',
-    // Eleven bounded statements (0.139 added the finding history, the daily
-    // scores and the delivery log); the alert batch's and the delivery batch's
-    // two DELETEs each act on the ids their bounded, locked SELECT returned.
-    limits === 11 && runs === 11 && (svc.match(/= ANY\(\$\{ids\}::text\[\]\)/g) ?? []).length === 4 && /= ANY\(\$\{ids\}::text\[\]\)/.test(svc) && /const run = \(one: \(\) => Promise<number>\) => drain\(one, n, k\);/.test(svc)
+    // Fourteen bounded statements (0.139 added the finding history, the daily
+    // scores and the delivery log; 0.144 the three chained histories); the
+    // alert batch's and the delivery batch's two DELETEs each act on the ids
+    // their bounded, locked SELECT returned.
+    limits === 14 && runs === 14 && (svc.match(/= ANY\(\$\{ids\}::text\[\]\)/g) ?? []).length === 4 && /= ANY\(\$\{ids\}::text\[\]\)/.test(svc) && /const run = \(one: \(\) => Promise<number>\) => drain\(one, n, k\);/.test(svc)
       && /for \(let i = 0; i < batches; i\+\+\) \{[\s\S]{0,120}if \(k < batch\) break;/.test(policy)
       && /batch: \{ def: 2000, min: 1, max: 50_000/.test(policy) && /batches: \{ def: 10, min: 1, max: 100/.test(policy),
-    `${limits} LIMIT \${n}, ${runs} run(); want 11 of each`);
+    `${limits} LIMIT \${n}, ${runs} run(); want 14 of each`);
   const e2e = read('scripts/run-e2e.sh');
   check('retention: RETENTION_SWEEP=off stops the sweep, and the suites run with it off',
     /export const sweepEnabled = \(env: Record<string, string \| undefined>\) => env\.RETENTION_SWEEP !== 'off';/.test(policy)
@@ -10679,7 +10684,8 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
       && /out\.push\(authority \? \{ control: c\.id, value: s\.value as SettingValue, authority \} : \{ control: c\.id, value: s\.value as SettingValue \}\);/.test(pol),
     'policies.ts parseRevision');
   const files = walk(SRC);
-  const driftWriters = files.filter((f) => /\.securityPolicyDrift\.(create|createMany|update|updateMany|upsert|delete|deleteMany)\(|"SecurityPolicyDrift"/.test(read(f)));
+  // 0.144 (§136): the retention sweep's bounded prune of rows past 400 days (each chain's newest kept) is §136's, not a writer.
+  const driftWriters = files.filter((f) => !f.endsWith('retention/retention.service.ts') && /\.securityPolicyDrift\.(create|createMany|update|updateMany|upsert|delete|deleteMany)\(|"SecurityPolicyDrift"/.test(read(f)));
   const callers = files.filter((f) => /\bdrift\W{0,3}record\b/.test(read(f)));
   const injectors = files.filter((f) => /SecurityPolicyDriftService\b/.test(code(read(f))));
   check('drift: one writer, called once, from the score sweep',
@@ -11524,7 +11530,8 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
       && /export const KEV_CAUSES = \['offered', 'not_offered', 'kev_removed'\] as const;/.test(ke) && /export const MAX_KEV_CHANGES = 200;/.test(ke)
       && /\.slice\(0, MAX_KEV_CHANGES\)/.test(changesFn),
     'kev-exposure.ts kevHold / kevExposureChanges');
-  const writers = walk(SRC).filter((f) => /\.securityKevExposureChange\.(create|createMany|update|updateMany|upsert|delete|deleteMany)\(|"SecurityKevExposureChange"/.test(read(f)));
+  // 0.144 (§136): the retention sweep's bounded prune of rows past 400 days (each chain's newest kept) is §136's, not a writer.
+  const writers = walk(SRC).filter((f) => !f.endsWith('retention/retention.service.ts') && /\.securityKevExposureChange\.(create|createMany|update|updateMany|upsert|delete|deleteMany)\(|"SecurityKevExposureChange"/.test(read(f)));
   const callers = walk(SRC).filter((f) => /\bkev\.record\(|SecurityKevExposureService\b/.test(code(read(f))));
   const ck = code(ksvc);
   // 0.137 (§129) amended these two: the score sweep is still the one caller of `record` outside the service; the
@@ -11702,9 +11709,12 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
       && !/ALTER TABLE|DROP |CREATE TRIGGER|INSERT INTO|UPDATE "|DELETE FROM|CREATE UNIQUE/.test(sql.replace(/^--.*$/gm, ''))
       && /@@index\(\[endpointId, at\]\)/.test(read('apps/api/prisma/schema.prisma')),
     '0126_kev_exposure_on_scan/migration.sql');
-  check('§129: nothing prunes or deletes the KEV exposure history (retention waits for the owner; only 0125\'s move trigger drops a moved computer\'s rows)',
-    !files.some((f) => /securityKevExposureChange\.(delete|deleteMany)\(|DELETE FROM "SecurityKevExposureChange"/.test(code(read(f)))),
-    'apps/api/src');
+  // 0.144 (§136, the owner's 400 days): the retention sweep's one bounded statement is the only delete; §136 holds its shape.
+  const kevDeleters = files.filter((f) => /securityKevExposureChange\.(delete|deleteMany)\(|DELETE FROM "SecurityKevExposureChange"/.test(code(read(f))));
+  check('§129: nothing but the retention sweep (§136, 400 days, each chain\'s newest row kept) deletes the KEV exposure history; otherwise only 0125\'s move trigger drops a moved computer\'s rows',
+    JSON.stringify(kevDeleters) === JSON.stringify([`${SRC}/retention/retention.service.ts`])
+      && (code(read(`${SRC}/retention/retention.service.ts`)).match(/DELETE FROM "SecurityKevExposureChange"/g) ?? []).length === 1,
+    kevDeleters.join(', '));
 
   const hctl = read(`${DIR}/security-kev-history.controller.ts`);
   const hsvc = code(read(`${DIR}/security-kev-history.service.ts`));
@@ -11887,13 +11897,14 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   const mig = read('apps/api/prisma/migrations/0128_security_history_retention/migration.sql');
   const migCode = mig.replace(/^--.*$/gm, '');
   const DAYS = Number(/export const SECURITY_HISTORY_RETENTION_DAYS = (\d+);/.exec(policy)?.[1]);
-  check('§131: one constant, 400 days, read from no environment variable; exactly the four security tables carry it',
+  // 0.144 (§136) gave the same constant to the three chained histories: seven tables, the 0.139 four first.
+  check('§131: one constant, 400 days, read from no environment variable; exactly the four security tables carry it (and §136\'s three)',
     DAYS === 400
       && /export const securityHistoryCutoff = \(now: number\) => now - SECURITY_HISTORY_RETENTION_DAYS \* DAY_MS;/.test(policy)
       && !/RETENTION_SECURITY|env\.\w*SECURITY/.test(policy)
       && JSON.stringify([...policy.matchAll(/table: '(\w+)'[^\n]*fixedDays: SECURITY_HISTORY_RETENTION_DAYS/g)].map((m) => m[1]))
-        === JSON.stringify(['SecurityFindingEvent', 'EndpointScoreDaily', 'SecurityWebhookDelivery', 'SecurityWebhookResend'])
-      && (policy.match(/fixedDays: /g) ?? []).length === 4
+        === JSON.stringify(['SecurityFindingEvent', 'EndpointScoreDaily', 'SecurityWebhookDelivery', 'SecurityWebhookResend', 'SecurityKevExposureChange', 'SecurityScoreBandChange', 'SecurityPolicyDrift'])
+      && (policy.match(/fixedDays: /g) ?? []).length === 7
       && walk(SRC).filter((f) => /SECURITY_HISTORY_RETENTION_DAYS/.test(read(f))).every((f) => /retention\/retention(-policy|\.service)\.ts$/.test(f)),
     'retention-policy.ts');
   const migDays = [...migCode.matchAll(/interval '(\d+) days'/g)].map((m) => Number(m[1]));
@@ -11938,7 +11949,8 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   const delTx = flagAt < 0 ? '' : svc.slice(flagAt, delAt + 200);
   check('§131: only the retention sweep sets the flag, transaction-local, and it deletes resend records before their final, aged deliveries, never a pending one',
     flagFiles.length === 1 && flagFiles[0].endsWith('retention/retention.service.ts')
-      && (svc.match(/rem0te\.security_prune/g) ?? []).length === 1 && /await tx\.\$queryRaw`SELECT set_config\('rem0te\.security_prune', 'on', true\)`;/.test(svc)
+      // 0.144 (§136): the three chained histories' batches set the same flag, one each.
+      && (svc.match(/rem0te\.security_prune/g) ?? []).length === 4 && /await tx\.\$queryRaw`SELECT set_config\('rem0te\.security_prune', 'on', true\)`;/.test(svc)
       && /const DONE_DELIVERY = Prisma\.raw\(`\('delivered','failed','expired','cancelled'\)`\);/.test(svc)
       && resAt > flagAt && delAt > resAt && delTx.indexOf('FOR UPDATE OF d SKIP LOCKED') > 0
       && /d\."state" IN \$\{DONE_DELIVERY\} AND d\."finishedAt" < \(\$\{sec\}::timestamptz AT TIME ZONE 'UTC'\)/.test(delTx)
@@ -11949,14 +11961,15 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
       && !/'pending'/.test(svc),
     flagFiles.join(', '));
   const migFlag = migs.filter((d) => /rem0te\.security_prune/.test(read(`apps/api/prisma/migrations/${d}/migration.sql`)));
-  check('§131: the flag is named by migration 0128 alone',
-    JSON.stringify(migFlag) === JSON.stringify(['0128_security_history_retention']), migFlag.join(', '));
+  check('§131: the flag is named by migration 0128 alone (and, from 0.144, 0133\'s chain guards, §136)',
+    JSON.stringify(migFlag) === JSON.stringify(['0128_security_history_retention', '0133_security_history_retention_chains']), migFlag.join(', '));
   check('§131: finding history goes by its time and the current findings are never named; daily scores go by day and each computer\'s newest row stays',
     /DELETE FROM "SecurityFindingEvent" WHERE "id" = ANY\(ARRAY\(\s*SELECT "id" FROM "SecurityFindingEvent" WHERE "at" < \(\$\{sec\}::timestamptz AT TIME ZONE 'UTC'\)\s*ORDER BY "at" LIMIT \$\{n\}\)\)/.test(svc)
       && !/EndpointSecurityFinding|endpointSecurityFinding/.test(svc)
       && /DELETE FROM "EndpointScoreDaily" WHERE "id" = ANY\(ARRAY\(\s*SELECT s\."id" FROM "EndpointScoreDaily" s\s*WHERE s\."day" < \(\$\{sec\}::timestamptz AT TIME ZONE 'UTC'\)::date\s*AND EXISTS \(SELECT 1 FROM "EndpointScoreDaily" x WHERE x\."endpointId" = s\."endpointId" AND x\."day" > s\."day"\)/.test(svc)
       && /const sec = iso\(securityHistoryCutoff\(now\.getTime\(\)\)\);/.test(svc)
-      && !/SecurityWebhookScan|"SecurityWebhook"|SecurityScoreBandChange|SecurityKevExposureChange|SecurityPolicyDrift|"SecurityException"/.test(svc),
+      // The three chained histories are §136's (0.144).
+      && !/SecurityWebhookScan|"SecurityWebhook"|"SecurityException"|VulnException/.test(svc),
     'retention.service.ts');
   const wh = read(`${SRC}/security-webhooks/webhooks.ts`);
   const sweep = read(`${SRC}/security-webhooks/security-webhook-sweep.service.ts`);
@@ -11986,9 +11999,10 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     'docs');
   const md = read('CLAUDE.md');
   const p = md.indexOf('§131 (0.139)');
-  check('§131: CLAUDE.md has the paragraph, and §33 says thirteen tables',
+  // 0.144 (§136): sixteen from then on.
+  check('§131: CLAUDE.md has the paragraph, and §33 says sixteen tables',
     p > 0 && md.slice(p, p + 5000).includes('**No security history has been pruned on a real server yet.**')
-      && /It deletes or trims only in thirteen allow-listed tables/.test(md), 'CLAUDE.md');
+      && /It deletes or trims only in sixteen allow-listed tables/.test(md), 'CLAUDE.md');
   console.log('\n§131 Security history retention (0.139): a fixed 400 days, pruned only by the retention sweep (finding history, daily scores but each computer\'s newest, final deliveries and their resends under a transaction-local flag 0128 alone accepts), never re-sent');
 }
 
@@ -12530,6 +12544,102 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   check('§135: CLAUDE.md has the paragraph, and it says no NVD or Security Update Guide request has been made',
     p > 0 && md.slice(p, p + 7000).includes('**No real NVD or Security Update Guide request has been made from this server.**'), 'CLAUDE.md');
   console.log('\n§135 Vulnerability management (0.143): two more feeds off by default, one id per NVD request under its rate, strict parsing, build matches counted apart with every Unknown before "no match", and exceptions granted in order and never removing an exposure');
+}
+
+
+// ── §136 (0.144): 400-day retention for the chained security histories ─────
+//     roadmap sec.kev-exposure-retention, sec.band-drift-history-retention;
+//     docs/data-retention.md. The owner's 400 days (2026-12-08), extended to
+//     the KEV exposure history, the score band changes and the policy drift
+//     history. Each is a chain whose newest row a writer or reader depends
+//     on, so:
+//       - SECURITY_CHAINS (retention-policy.ts) names each table's chain
+//         columns, and the three tables carry the same fixed 400 days;
+//       - the retention sweep (§33) is the only pruner: one bounded statement
+//         per table, each in a transaction that sets rem0te.security_prune
+//         locally, deleting only rows past 400 days that a strictly newer row
+//         of the same chain follows, so no chain ever loses its newest row;
+//       - 0133 adds one BEFORE DELETE guard per table that acts only under
+//         that flag and allows exactly that shape; without the flag a delete
+//         is what it was (moves and cascades), no UPDATE trigger is touched,
+//         and nothing else in 0119/0123/0125/0126 changes;
+//       - the webhook sweep still reads only its scan window (§131).
+{
+  const SRC = 'apps/api/src';
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '').replace(/\s\/\/ [^\n`]*$/gm, '');
+  const policy = read(`${SRC}/retention/retention-policy.ts`);
+  const svc = strip(read(`${SRC}/retention/retention.service.ts`));
+  const DAYS = Number(/export const SECURITY_HISTORY_RETENTION_DAYS = (\d+);/.exec(policy)?.[1]);
+  const CHAINS = { SecurityKevExposureChange: 'cveId', SecurityScoreBandChange: 'score', SecurityPolicyDrift: 'policyId' };
+  check('§136: SECURITY_CHAINS names the three tables and their chain columns, in the sweep\'s order, and each carries the fixed 400 days with a rule keeping the newest row',
+    /export const SECURITY_CHAINS = \{\s*SecurityKevExposureChange: \['endpointId', 'cveId'\],\s*SecurityScoreBandChange: \['endpointId', 'score'\],\s*SecurityPolicyDrift: \['endpointId', 'policyId'\],\s*\} as const;/.test(policy)
+      && Object.keys(CHAINS).every((t) => new RegExp(`table: '${t}'[^\\n]*timeColumn: 'at', fixedDays: SECURITY_HISTORY_RETENTION_DAYS,\\n\\s*rule: '[^\\n]*newest[^\\n]*at any age[^\\n]*not configurable\\.' \\}`).test(policy))
+      && /export function prunableChainRows\(rows: readonly ChainRow\[\], now: number\): string\[\] \{/.test(policy)
+      && /return rows\.filter\(\(r\) => r\.at < cutoff && \(newest\.get\(r\.chain\) \?\? -Infinity\) > r\.at\)\.map\(\(r\) => r\.id\);/.test(policy),
+    'retention-policy.ts');
+  const stmts = Object.entries(CHAINS).map(([t, col]) => {
+    const a = svc.indexOf(`DELETE FROM "${t}"`);
+    const txAt = svc.lastIndexOf('this.prisma.$transaction(async (tx) => {', a);
+    const body = a < 0 || txAt < 0 ? '' : svc.slice(txAt, svc.indexOf('}));', a));
+    const want = new RegExp(`^this\\.prisma\\.\\$transaction\\(async \\(tx\\) => \\{\\s*await tx\\.\\$queryRaw\`SELECT set_config\\('rem0te\\.security_prune', 'on', true\\)\`;\\s*return tx\\.\\$executeRaw\`\\s*`
+      + `DELETE FROM "${t}" WHERE "id" = ANY\\(ARRAY\\(\\s*SELECT c\\."id" FROM "${t}" c\\s*WHERE c\\."at" < \\(\\$\\{sec\\}::timestamptz AT TIME ZONE 'UTC'\\)\\s*`
+      + `AND EXISTS \\(SELECT 1 FROM "${t}" x WHERE x\\."endpointId" = c\\."endpointId" AND x\\."${col}" = c\\."${col}" AND x\\."at" > c\\."at"\\)\\s*ORDER BY c\\."at" LIMIT \\$\\{n\\}\\)\\)\`;$`);
+    const lead = svc.slice(svc.lastIndexOf('\n', txAt) + 1, txAt);
+    return { t, ok: want.test(body.trim()) && (svc.match(new RegExp(`DELETE FROM "${t}"`, 'g')) ?? []).length === 1 && /^\s*const \w+ = await run\(\(\) => $/.test(lead) };
+  });
+  check('§136: the retention sweep deletes each chained table in one bounded statement, under the prune\'s flag, only rows past 400 days that a strictly newer row of the same chain follows',
+    stmts.every((x) => x.ok) && /const sec = iso\(securityHistoryCutoff\(now\.getTime\(\)\)\);/.test(svc)
+      && /securityKevExposure, securityBandChanges, securityPolicyDrift,\s*\};/.test(svc),
+    stmts.filter((x) => !x.ok).map((x) => x.t).join(', ') || 'retention.service.ts');
+  const deleters = walk(SRC).filter((f) => /\.(securityKevExposureChange|securityScoreBandChange|securityPolicyDrift)\.(delete|deleteMany)\(|DELETE FROM "(SecurityKevExposureChange|SecurityScoreBandChange|SecurityPolicyDrift)"/.test(strip(read(f))));
+  check('§136: nothing else in the API deletes from the three tables',
+    JSON.stringify(deleters) === JSON.stringify([`${SRC}/retention/retention.service.ts`]), deleters.join(', '));
+  const mig = read('apps/api/prisma/migrations/0133_security_history_retention_chains/migration.sql');
+  const migCode = mig.replace(/^--.*$/gm, '');
+  const FN = { SecurityKevExposureChange: 'security_kev_exposure_change_prune_guard', SecurityScoreBandChange: 'security_score_band_change_prune_guard', SecurityPolicyDrift: 'security_policy_drift_prune_guard' };
+  const guards = Object.entries(CHAINS).map(([t, col]) => {
+    const name = FN[t];
+    const a = migCode.indexOf(`CREATE FUNCTION ${name}() RETURNS trigger`);
+    const fn = a < 0 ? '' : migCode.slice(a, migCode.indexOf('END $$;', a));
+    return fn.length > 200
+      && /IF current_setting\('rem0te\.security_prune', true\) IS DISTINCT FROM 'on' THEN\s+RETURN OLD;\s+END IF;/.test(fn)
+      && fn.includes(`IF OLD."at" < (now() AT TIME ZONE 'UTC') - interval '${DAYS} days'`)
+      && fn.includes(`AND EXISTS (SELECT 1 FROM "${t}" x WHERE x."endpointId" = OLD."endpointId" AND x."${col}" = OLD."${col}" AND x."at" > OLD."at") THEN\n    RETURN OLD;\n  END IF;`)
+      && fn.includes(`RAISE EXCEPTION '${t}: the retention prune deletes only rows older than 400 days that a newer row of the same chain follows' USING ERRCODE = 'check_violation';`)
+      && (fn.match(/RETURN OLD;/g) ?? []).length === 2 && !/ELSIF|OR current_setting|UPDATE|INSERT/.test(fn)
+      && new RegExp(`CREATE TRIGGER ${name} BEFORE DELETE ON "${t}"\\s+FOR EACH ROW EXECUTE FUNCTION ${name}\\(\\);`).test(migCode);
+  });
+  const migDays = [...migCode.matchAll(/interval '(\d+) days'/g)].map((m) => Number(m[1]));
+  check('§136: 0133 adds one guard per table, acting only under the prune\'s exact flag, allowing only rows past the same 400 days that a newer row of the chain follows',
+    guards.every(Boolean) && migDays.length === 3 && migDays.every((d) => d === DAYS) && DAYS === 400, `${guards.join(', ')}; days ${migDays.join(', ')}`);
+  check('§136: 0133 creates three functions, three BEFORE DELETE triggers and one index, and touches nothing else (no UPDATE trigger, no drop, no row)',
+    (migCode.match(/CREATE FUNCTION/g) ?? []).length === 3 && (migCode.match(/CREATE TRIGGER/g) ?? []).length === 3
+      && (migCode.match(/BEFORE DELETE ON/g) ?? []).length === 3 && (migCode.match(/CREATE INDEX/g) ?? []).length === 1
+      && /CREATE INDEX "SecurityScoreBandChange_endpointId_score_at_idx" ON "SecurityScoreBandChange"\("endpointId", "score", "at"\);/.test(migCode)
+      && !/CREATE OR REPLACE|DROP |ALTER TABLE|BEFORE UPDATE|AFTER UPDATE|INSERT INTO|UPDATE "|DELETE FROM|set_config|SET LOCAL|_no_update|_follows|_same_policy|_forget/.test(migCode)
+      && /@@index\(\[endpointId, score, at\]\)/.test(read('apps/api/prisma/schema.prisma')),
+    '0133_security_history_retention_chains/migration.sql');
+  const migs = readdirSync(join(ROOT, 'apps/api/prisma/migrations')).filter((d) => /^\d{4}_/.test(d)).sort();
+  const later = migs.filter((d) => d.slice(0, 4) > '0133').map((d) => read(`apps/api/prisma/migrations/${d}/migration.sql`)).join('\n');
+  check('§136: no later migration changes or drops the guards', !/_prune_guard/.test(later), 'later migrations');
+  const run = read('scripts/run-e2e.sh');
+  const ui = read('apps/web/scripts/e2e-ui.mjs');
+  check('§136: CI runs unit-retention.mjs (SECURITY_CHAINS, prunableChainRows), run-e2e.sh runs e2e-security-chain-retention, e2e-ui checks the card',
+    /node apps\/api\/scripts\/unit-retention\.mjs/.test(read('.github/workflows/ci.yml')) && /prunableChainRows/.test(read('apps/api/scripts/unit-retention.mjs'))
+      && /\ssecurity-chain-retention\b[^\n]*; do run\b/.test(run)
+      && /const PORT = Number\(process\.env\.SECURITY_CHAIN_RETENTION_API_PORT \?\? 4351\);/.test(read('apps/api/scripts/e2e-security-chain-retention.mjs'))
+      && ['securityKevExposure', 'securityBandChanges', 'securityPolicyDrift'].every((k) => ui.includes(`'${k}'`)),
+    'ci.yml / run-e2e.sh / e2e-security-chain-retention.mjs / e2e-ui.mjs');
+  check('§136: the docs say 400 days and that each chain\'s newest row stays',
+    /### Chained security history \(0\.144\)/.test(read('docs/data-retention.md')) && /400 days/.test(read('docs/vulnerabilities.md'))
+      && /400 days/.test(read('docs/security-policies.md')),
+    'docs');
+  const md = read('CLAUDE.md');
+  const p = md.indexOf('§136 (0.144)');
+  check('§136: CLAUDE.md has the paragraph, and §33 says sixteen tables',
+    p > 0 && md.slice(p, p + 5000).includes('**No chained security history has been pruned on a real server yet.**')
+      && /It deletes or trims only in sixteen allow-listed tables/.test(md), 'CLAUDE.md');
+  console.log('\n§136 Chained security history retention (0.144): KEV exposure, band changes and policy drift kept 400 days, each chain\'s newest row at any age, pruned only by the retention sweep under the flag 0133\'s guards require');
 }
 
 

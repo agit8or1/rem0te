@@ -508,8 +508,9 @@ because the sweep acts on everything in it.
 
 §33 is data retention. The retention sweep names no audit table (`ActivityLog`,
 `AuditCheckpoint`, `AuditChainState`); its one audit entry per pass is an
-insert. It deletes or trims only in thirteen allow-listed tables (nine until
-0.139 added the four security history tables, §131). Every statement names
+insert. It deletes or trims only in sixteen allow-listed tables (nine until
+0.139 added the four security history tables, §131, and thirteen until 0.144
+added the three chained security histories, §136). Every statement names
 the finished states and keeps the newest command and diagnostic, is bounded,
 and runs through the batch loop. `RETENTION_SWEEP=off` stops it and is
 exported by `scripts/run-e2e.sh`. `GET /admin/retention` is one Platform Admin
@@ -3746,7 +3747,8 @@ DELETE and nothing else.
   never touches) was pruned by the webhook sweep hours after it was made.
   `RESEND_WITHIN_MS` (30 days) is far inside the window too.
 - **Not in 0.139:** KEV exposure history (`SecurityKevExposureChange`,
-  0.136) and score band changes are not pruned.
+  0.136) and score band changes are not pruned. 0.144 prunes them and the
+  policy drift history, keeping each chain's newest row (§136).
 
 Behavioural proof: `e2e-security-retention.mjs` (port 4341, a loopback
 receiver on 4342, 4343 reserved, in `run-e2e.sh`): 401 days go and 399 stay
@@ -3993,6 +3995,57 @@ Behavioural proof: `e2e-vuln-sentry.mjs` (port 4431, a loopback NVD, guide
 and KEV stand-in on 4432, 4433–4439 reserved, in `run-e2e.sh`). Unit:
 `unit-vuln-sentry.mjs` (in CI). Browser: `e2e-ui.mjs` (`vulnerabilitiesUi`).
 **No real NVD or Security Update Guide request has been made from this server.**
+
+§136 (0.144) is 400-day retention for the chained security histories
+(`docs/data-retention.md`; roadmap `sec.kev-exposure-retention`,
+`sec.band-drift-history-retention`). The owner's 400 days of 2026-12-08 now
+also cover `SecurityKevExposureChange` (0.136), `SecurityScoreBandChange`
+(0.134) and `SecurityPolicyDrift` (0.128). Each is a chain, and its newest row
+is read: `record` takes each (computer, CVE) chain's newest row as the open
+set and names it as `previousId`; the drift writer, the drift alerts and
+"changed from …" read each (computer, policy) chain's newest row, and 0119's
+trigger makes a new row follow it. So a chain never loses its newest row, at
+any age. §33's allow-list widens by the three tables, and §128's, §129's and
+the drift writer checks admit the retention sweep's one raw DELETE per table
+and nothing else.
+
+- **One constant, one list.** The tables carry `SECURITY_HISTORY_RETENTION_DAYS`
+  (§131) as `fixedDays`. `SECURITY_CHAINS` in `retention-policy.ts` names
+  each table's chain columns: (`endpointId`, `cveId`), (`endpointId`,
+  `score`) and (`endpointId`, `policyId`). `prunableChainRows` is the rule as
+  a pure function, for the unit test.
+- **One pruner**, the 0.34 retention sweep, fourteen bounded statements in
+  all. Each chained table is one statement in its own transaction that first
+  sets `rem0te.security_prune` with `set_config(…, true)`. It deletes only
+  rows whose `at` is past 400 days **and** that a strictly newer row of the
+  same chain follows. A tie at the newest time keeps both. No writer's lock
+  is taken: a writer only ever follows the newest row, which is never
+  deleted.
+- **0133 guards it.** One `BEFORE DELETE` trigger per table acts only when
+  the flag is exactly `on`, and then allows exactly that shape (400 days, a
+  newer row of the chain); anything else is refused with its own message.
+  Without the flag a delete is what it was before: a computer's move (the
+  forget triggers) and a computer's or policy's deletion (cascade) take whole
+  chains. The `no_update` triggers, 0125/0126's chain check and 0119's
+  same-policy check are untouched. 0133 also adds the band changes'
+  `(endpointId, score, at)` index.
+- **Chains still continue.** A deleted row may leave a newer row's
+  `previousId` naming a gone id; nothing joins on it, the unique index still
+  refuses a second follower, and the first-row index matters only for a
+  chain with no row, which the prune never makes.
+- **Never re-sent.** As §131: the webhook sweep reads only its two-hour
+  scan window, so no pruned row is fanned out again.
+
+Behavioural proof: `e2e-security-chain-retention.mjs` (port 4351, a
+loopback receiver on 4352, 4353 reserved, in `run-e2e.sh`): old rows a newer
+row follows go, each chain's newest (450, 420 and a lone 900 days old) and
+399-day rows stay, the guards refuse a newest row and a young row under the
+flag and change nothing without it, the device's KEV history still lists
+every open exposure with its own start, new KEV and drift rows still follow
+the kept rows, and the webhook sweep with every seen-mark gone queues only
+the three fresh events. Unit: `unit-retention.mjs` (in CI). Browser:
+`e2e-ui.mjs` (`retentionCard`).
+**No chained security history has been pruned on a real server yet.**
 
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
 

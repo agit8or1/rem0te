@@ -146,7 +146,9 @@ It is recorded only from what this page already decides:
 The first time a fresh KEV feed meets a device's scan, each KEV CVE it is exposed to begins, so switching the feed on
 can record (and send) many at once. The history is kept, never edited, and leaves with a device that moves to another
 customer. It holds the device, the CVE, the cause, the KEV list's dates and ransomware flag, and when; never an update
-title, a KB number or a device name. Nothing prunes it yet: how long to keep it is an open decision.
+title, a KB number or a device name. It is kept for 400 days (0.144, the owner's decision; see
+[data-retention.md](data-retention.md)): a change older than that is deleted, except the newest change of each device
+and CVE, which is kept at any age, so an exposure still open never loses its start.
 
 ### When a change is recorded (0.137)
 

@@ -1,13 +1,13 @@
 {
   "schema": 2,
-  "version": "0.143.0",
+  "version": "0.144.0",
   "asOf": "2026-12-08",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
     "items": 150,
-    "development": 86,
-    "testing": 58,
+    "development": 88,
+    "testing": 59,
     "readiness": 28
   },
   "tracked": 166,
@@ -15,16 +15,16 @@
   "grades": 164,
   "levels": {
     "implementation": {
-      "complete": 139,
+      "complete": 141,
       "substantial": 7,
       "partial": 0,
       "early": 0,
-      "not_started": 18
+      "not_started": 16
     },
     "testing": {
       "validated": 51,
-      "automated": 92,
-      "none": 21
+      "automated": 94,
+      "none": 19
     },
     "readiness": {
       "production": 44,
@@ -119,7 +119,9 @@
     "sec.kev-exposure-on-scan",
     "sec.kev-exposure-history-view",
     "sec.kev-exposure-center-view",
+    "sec.kev-exposure-retention",
     "sec.webhooks-delivery-retention",
+    "sec.band-drift-history-retention",
     "sec.webhooks-replay",
     "in.enrollment-token-list",
     "ux.security-center",
@@ -147,8 +149,6 @@
     "sec.vuln-nvd-api-key",
     "sec.authority-enrolment-read",
     "sec.posix-authority",
-    "sec.kev-exposure-retention",
-    "sec.band-drift-history-retention",
     "sec.api-reassess",
     "sec.api-remediation-request",
     "cs.security",
@@ -349,8 +349,8 @@
       "id": "security",
       "title": "Security",
       "items": 56,
-      "development": 75,
-      "testing": 41,
+      "development": 79,
+      "testing": 43,
       "readiness": 8
     },
     {
@@ -1515,8 +1515,8 @@
       "id": "sec.kev-exposure-retention",
       "area": "security",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {
@@ -1531,8 +1531,8 @@
       "id": "sec.band-drift-history-retention",
       "area": "security",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {
