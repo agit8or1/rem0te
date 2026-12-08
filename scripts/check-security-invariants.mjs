@@ -10549,11 +10549,14 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     writers.length === 1 && writers[0].endsWith('security-center/security-policies.service.ts')
       && !/\.securityPolicy(Revision)?\.(update|updateMany|upsert|delete|deleteMany|createMany)\(/.test(svc)
       && !/\.securityPolicyAssignment\.(update|upsert|delete|deleteMany|createMany)\(/.test(svc)
-      && (svc.match(/\.securityPolicyAssignment\.updateMany\(/g) ?? []).length === 1,
+      // 0.142 (§134): two conditional updateMany calls: end() (removal) and transition() (a scheduled start or expiry). Nothing else.
+      && (svc.match(/\.securityPolicyAssignment\.updateMany\(/g) ?? []).length === 2
+      && /const u = await tx\.securityPolicyAssignment\.updateMany\(args\);/.test(svc),
     `writers: ${writers.join(', ')}`);
   const metas = [...svc.matchAll(/meta: \{([\s\S]*?)\}/g)].map((m) => m[1]);
   check('no audit row carries the reason or a name: ids, digests, scope and hasReason only',
-    metas.length === 4 && metas.every((m) => !/\breason\b|\bname\b/.test(m)) && metas.filter((m) => /hasReason: true/.test(m)).length === 2,
+    // 0.142 (§134): a fifth, the scheduled start or expiry (ids, scope and the time only).
+    metas.length === 5 && metas.every((m) => !/\breason\b|\bname\b/.test(m)) && metas.filter((m) => /hasReason: true/.test(m)).length === 2,
     metas.join(' | '));
   const reads = ['list', 'get', 'effective', 'compliance'].map((n) => body(n));
   check('every read starts in the Center\'s scope(); export reads through get()',
@@ -11083,7 +11086,8 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
       && /const SWEEP_KINDS = new Set\(\['OFFLINE', 'REBOOT_PENDING', 'AGENT_SILENT'\]\);/.test(mon)
       && /const INVENTORY_KINDS: ReadonlySet<string> = new Set\(\['DRIVE_FREE', 'UPTIME_LONG', 'UPDATES_MISSING', 'UPDATE_FAILED'\]\);/.test(mon)
       && /export const BACKUP_KINDS: ReadonlySet<MonitorKind> = new Set\(\['BACKUP_STALE', 'BACKUP_FAILED', 'DRILL_FAILED', 'RPO_EXCEEDED'\]\);/.test(engine)
-      && /SECURITY_POLICY_DRIFT: z\.object\(\{ hours: ints\(DRIFT_HOURS\.min, DRIFT_HOURS\.max\)\.default\(DRIFT_HOURS\.def\), conflicts: z\.boolean\(\)\.default\(true\) \}\)\.strict\(\),/.test(engine)
+      // 0.142 (§134): two optional grouping parameters, with no default, so a 0.133 monitor's params parse to the same object.
+      && /SECURITY_POLICY_DRIFT: z\.object\(\{\s*hours: ints\(DRIFT_HOURS\.min, DRIFT_HOURS\.max\)\.default\(DRIFT_HOURS\.def\), conflicts: z\.boolean\(\)\.default\(true\),\s*group: ints\(0, DRIFT_GROUP\.max\)\.refine\([^\n]*\)\.optional\(\),\s*groupMinutes: ints\(DRIFT_GROUP_MINUTES\.min, DRIFT_GROUP_MINUTES\.max\)\.optional\(\),\s*\}\)\.strict\(\),/.test(engine)
       && /export const DRIFT_HOURS = \{ min: 0, max: 168, def: 24 \} as const;/.test(drift),
     `creators: ${creators.join(', ')}; migrations: ${migInserts.join(', ')}`);
 
@@ -12230,6 +12234,128 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   check('§133: CLAUDE.md has the paragraph, and it says no weights have been used on a real fleet',
     p > 0 && md.slice(p, p + 7000).includes('**No score weights have been used on a real fleet.**'), 'CLAUDE.md');
   console.log('\n§133 Score weights and roll-ups (0.141): a closed, bounded weights list changed only with security:configure, a fresh confirmation and an audit row; history keeps each day\'s digest; backups and alerts only for a reader who may see them and never stored; the KEV factor only when the feed is on and fresh; tenant roll-ups a Platform Admin\'s');
+}
+
+// §134 (0.142): security policy lifecycle — scheduled assignments, drift grouping, management signals.
+{
+  const code = (s) => s.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const order = (b, ...xs) => xs.every((x) => b.indexOf(x) >= 0) && xs.every((x, i) => i === 0 || b.indexOf(xs[i - 1]) < b.indexOf(x));
+  const SRC = 'apps/api/src';
+  const DIR = `${SRC}/security-center`;
+  const ps = code(read(`${DIR}/policy-schedule.ts`));
+  const sig = code(read(`${DIR}/authority-signals.ts`));
+  const ms = code(read(`${DIR}/management-signals.ts`));
+  const svc = code(read(`${DIR}/security-policies.service.ts`));
+  const sweep = code(read(`${DIR}/security-policy-schedule.service.ts`));
+  const fsvc = code(read(`${DIR}/security-findings.service.ts`));
+  const sql = read('apps/api/prisma/migrations/0131_security_policy_lifecycle/migration.sql');
+  const da = code(read(`${SRC}/monitoring/drift-alerts.ts`));
+  const eng = code(read(`${SRC}/monitoring/engine.ts`));
+  const mon = code(read(`${SRC}/monitoring/monitoring.service.ts`));
+  const fnOf = (src, name) => (src.match(new RegExp(`\\n  (?:private )?(?:async )?${name}\\([\\s\\S]*?\\n  \\}\\n`)) ?? [''])[0];
+
+  check('§134: policy-schedule.ts imports nothing and reads no clock; authority-signals.ts has one type import of ./controls and no clock; drift-alerts.ts still imports nothing',
+    !/^\s*import\b/m.test(ps) && !/Date\.now|new Date\(|process\.env/.test(ps)
+      && (sig.match(/^\s*import\b.*$/gm) ?? []).length === 1 && /^import type \{ Authority \} from '\.\/controls';$/m.test(sig) && !/Date\.now|new Date\(|process\.env/.test(sig)
+      && !/^\s*import\b/m.test(da),
+    'policy-schedule.ts / authority-signals.ts / drift-alerts.ts');
+
+  check('§134: the schedule bounds are a year ahead, an hour to a year long, five minutes of grace; a past start is refused, never moved; 0131 CHECKs the same',
+    /export const SCHEDULE_AHEAD_MAX_DAYS = 365;/.test(ps) && /export const SCHEDULE_SPAN_MIN_MS = 3_600_000;/.test(ps) && /export const SCHEDULE_SPAN_MAX_DAYS = 365;/.test(ps)
+      && /export const SCHEDULE_PAST_GRACE_MS = 5 \* 60_000;/.test(ps)
+      && /if \(startsAt < now - SCHEDULE_PAST_GRACE_MS\) return \{ ok: false, problem: 'start_in_past' \};/.test(ps)
+      && /export const END_REASONS = \['removed', 'expired'\] as const;/.test(ps)
+      && /"startsAt" <= "createdAt" \+ interval '365 days'/.test(sql)
+      && /"endsAt" >= COALESCE\("startsAt", "createdAt"\) \+ interval '1 hour' AND "endsAt" <= COALESCE\("startsAt", "createdAt"\) \+ interval '365 days'/.test(sql),
+    'policy-schedule.ts / 0131');
+
+  check('§134: inForce decides from the dates alone (an ended or past-end assignment never counts), and policyFacts reads only assignmentsInForce',
+    /if \(a\.endedAt !== null\) return false;/.test(ps) && /if \(a\.endsAt !== null && !\(now < a\.endsAt\)\) return 'expired';/.test(ps)
+      && /if \(a\.startsAt !== null && !\(a\.startsAt <= now\)\) return 'scheduled';/.test(ps)
+      && /const assignments = assignmentsInForce\(withFacts, now\)\.map\(\(x\) => x\.a\);/.test(svc),
+    'policy-schedule.ts / security-policies.service.ts policyFacts');
+
+  const assign = fnOf(svc, 'assign');
+  check('§134: assign checks the schedule before anything is written, after the scope and before the step-up and logOrFail; the audit meta carries the dates and no reason',
+    order(assign, 'checkSchedule(', 'assertFresh(', 'logOrFail(', '.create(') && /startsAt: schedule\.startsAt\?\.toISOString\(\) \?\? null, endsAt: schedule\.endsAt\?\.toISOString\(\) \?\? null \}/.test(assign) && !/reason:/.test(assign.slice(assign.indexOf('meta:'), assign.indexOf('meta:') + 300)),
+    'security-policies.service.ts assign');
+
+  const tr = fnOf(svc, 'transition');
+  const ap = fnOf(svc, 'applySchedule');
+  check('§134: the one schedule writer is transition(): one conditional updateMany (start: open and not yet started; expire: open, at its own end) and its audit row, in one transaction, called only by applySchedule',
+    /return this\.prisma\.\$transaction\(async \(tx\) =>/.test(tr)
+      && /\{ where: \{ id: a\.id, endedAt: null, startedAt: null, startsAt: a\.startsAt! \}, data: \{ startedAt: a\.startsAt! \} \}/.test(tr)
+      && /\{ where: \{ id: a\.id, endedAt: null, endsAt: a\.endsAt! \}, data: \{ endedAt: a\.endsAt!, endReason: 'expired' \} \}/.test(tr)
+      && order(tr, 'updateMany(args)', 'if (!u.count) return false;', 'activityLog.create(')
+      && /'SECURITY_POLICY_ASSIGNMENT_STARTED' : 'SECURITY_POLICY_ASSIGNMENT_EXPIRED'/.test(tr) && !/reason:|name:/.test(tr.slice(tr.indexOf('meta:')))
+      && (svc.match(/this\.transition\(/g) ?? []).length === 1 && /this\.transition\(a, step\)/.test(ap) && /scheduleDue\(/.test(ap),
+    'security-policies.service.ts transition / applySchedule');
+
+  const files = walk(SRC).filter((f) => f.endsWith('.ts'));
+  const callers = files.filter((f) => /\.applySchedule\(/.test(code(read(f))));
+  check('§134: only the schedule sweep calls applySchedule, it writes nothing itself, and SECURITY_POLICY_SWEEP=off is exact',
+    callers.length === 1 && callers[0].endsWith('security-policy-schedule.service.ts')
+      && /const enabled = env\.SECURITY_POLICY_SWEEP !== 'off';/.test(sweep) && !/prisma|\.create\(|\.update|\.delete/.test(sweep)
+      && /SecurityPolicyScheduleService/.test(read(`${DIR}/security-center.module.ts`)),
+    callers.join(', '));
+
+  check('§134: SECURITY_POLICY_SWEEP=off is exported by run-e2e.sh, set by e2e-ui.mjs and named in §84\'s OFF_SWITCHES',
+    /^export SECURITY_POLICY_SWEEP=off$/m.test(read('scripts/run-e2e.sh')) && /SECURITY_POLICY_SWEEP: 'off',/.test(read('apps/web/scripts/e2e-ui.mjs'))
+      && /name: 'SECURITY_POLICY_SWEEP'/.test(read(`${SRC}/admin/host-security/posture.ts`)),
+    'run-e2e.sh / e2e-ui.mjs / posture.ts');
+
+  check('§134: 0131 allows only a start once after it comes, a removal, and an expiry after its end; dates never edited, nothing deleted; the reasons CHECKed',
+    /CREATE OR REPLACE FUNCTION security_policy_assignment_end_only\(\)/.test(sql)
+      && /an assignment is ended, never deleted/.test(sql) && /an ended assignment does not change/.test(sql)
+      && /never edited/.test(sql) && /whose start has come is recorded as started, once/.test(sql)
+      && /an assignment expires only once its end has come/.test(sql)
+      && /"SecurityPolicyAssignment_ended_check"/.test(sql) && /"SecurityPolicyAssignment_started_check"/.test(sql)
+      && (sql.match(/DROP TRIGGER/g) ?? []).length === 1 && /CREATE TRIGGER security_policy_assignment_end_only BEFORE UPDATE OR DELETE ON "SecurityPolicyAssignment"/.test(sql)
+      && !/DROP TABLE|DELETE FROM/i.test(sql),
+    '0131');
+
+  check('§134: grouping is opt-in: group and groupMinutes are optional with no default, so a 0.133 monitor parses to the same object; group is 0 or 2–1000',
+    /group: ints\(0, DRIFT_GROUP\.max\)\.refine\(\(g\) => g === 0 \|\| g >= DRIFT_GROUP\.min, `[^`]*`\)\.optional\(\),/.test(eng)
+      && /groupMinutes: ints\(DRIFT_GROUP_MINUTES\.min, DRIFT_GROUP_MINUTES\.max\)\.optional\(\),/.test(eng)
+      && /export const DRIFT_GROUP = \{ min: 2, max: 1000 \} as const;/.test(da)
+      && /if \(typeof g !== 'number' \|\| !Number\.isInteger\(g\) \|\| g < DRIFT_GROUP\.min \|\| g > DRIFT_GROUP\.max\) return \{ on: false \};/.test(da)
+      && !/'SECURITY_POLICY_DRIFT_GROUP'/.test((eng.match(/export const MONITOR_KINDS = \[[\s\S]*?\];/) ?? [''])[0])
+      && !/SECURITY_POLICY_DRIFT/.test((eng.match(/export const RECOMMENDED: [^\n]*\n[\s\S]*?\n\];/) ?? ['SECURITY_POLICY_DRIFT'])[0]),
+    'engine.ts / drift-alerts.ts');
+
+  check('§134: a group never raises from unknown, and clears only when breaching plus unknown fall below half its size (at least two)',
+    /export const driftGroupClearBelow = \(threshold: number\) => Math\.max\(2, Math\.ceil\(threshold \/ 2\)\);/.test(da)
+      && /return i\.breaching \+ i\.holding < driftGroupClearBelow\(i\.threshold\) \? 'clear' : 'hold';/.test(da)
+      && /i\.breaching >= i\.threshold/.test(da) && !/i\.holding >= i\.threshold|i\.breaching \+ i\.holding >= i\.threshold/.test(da),
+    'drift-alerts.ts driftGroupDecision');
+
+  const gp = fnOf(mon, 'groupPolicyDrift');
+  check('§134: no device\'s drift is hidden: the group kind is kept out of the orphan loop, adopts only open drift alerts in breach of its own monitor and customer, never raises or resolves a device\'s alert, and resolve() releases its children',
+    /kind: \{ notIn: \['SITE_OUTAGE', DRIFT_GROUP_KIND\] \}/.test(mon)
+      && /if \(a\.kind === 'SITE_OUTAGE' \|\| a\.kind === DRIFT_GROUP_KIND\) \{/.test(mon)
+      && /where: \{ id: \{ in: bb\.breaching \}, state: \{ not: 'RESOLVED' \}, ruleKey: bb\.rule\.key, customerId: bb\.customerId,/.test(gp)
+      && !/this\.raise\(|resolveOpen\(/.test(gp) && (gp.match(/this\.resolve\(cur,/g) ?? []).length === 1
+      && /if \(v\.verdict === 'breach' && alertId\) b\.breaching\.push\(alertId\);/.test(mon)
+      && /const notifyFrom = rule\.kind === 'OFFLINE' \? [^\n]* : grouping\.on \? new Date\(now\.getTime\(\) \+ grouping\.holdMs\) : now;/.test(mon),
+    'monitoring.service.ts');
+
+  check('§134: signals only turn none into unknown, never name an authority; management-signals.ts only reads (one SELECT per chunk); the findings view and the policy reads apply them',
+    /return authority === 'none' && s\.known && s\.signals\.length > 0 \? 'unknown' : authority;/.test(sig)
+      && /export const MANAGEMENT_SIGNALS = \['mdm_enrolled', 'configmgr_client'\] as const;/.test(sig)
+      && !/\.(create|createMany|update|updateMany|upsert|delete|deleteMany|\$executeRaw)\(/.test(ms) && (ms.match(/\$queryRaw/g) ?? []).length === 1
+      && /withSignals\(effectiveAuthority\(/.test(fsvc) && (svc.match(/readManagementSignals\(/g) ?? []).length >= 3,
+    'authority-signals.ts / management-signals.ts');
+
+  check('§134: CI runs unit-security-policy-lifecycle.mjs, run-e2e.sh runs e2e-security-policy-lifecycle, e2e-ui drives the schedule and the grouping fields',
+    /node apps\/api\/scripts\/unit-security-policy-lifecycle\.mjs/.test(read('.github/workflows/ci.yml')) && /\ssecurity-policy-lifecycle\b[^\n]*; do run\b/.test(read('scripts/run-e2e.sh'))
+      && /\[data-testid="security-policy-starts"\]/.test(read('apps/web/scripts/e2e-ui.mjs')) && /Group into one alert from this many devices/.test(read('apps/web/scripts/e2e-ui.mjs')),
+    'ci.yml / run-e2e.sh / e2e-ui.mjs');
+
+  const md = read('CLAUDE.md');
+  const p = md.indexOf('§134 (0.142)');
+  check('§134: CLAUDE.md has the paragraph, and it says none of it has been used on a real fleet',
+    p > 0 && md.slice(p, p + 6000).includes('**No schedule, grouped alert or management signal has been used on a real fleet.**'), 'CLAUDE.md');
+  console.log('\n§134 security policy lifecycle (0.142): assignments decided from their dates on every read with one conditional, audited writer for history, opt-in drift grouping that hides no device\'s own alert, and management signals that only turn "none" into "unknown"');
 }
 
 if (failures.length > 0) {

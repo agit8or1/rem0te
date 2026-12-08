@@ -16,14 +16,25 @@ export const Schedule = z.object({
 }).strict();
 export type Schedule = z.infer<typeof Schedule>;
 
-/** The instant a schedule names, checked: a known zone, not in the past (5 minutes' grace), at most MAX_SCHEDULE_DAYS ahead. */
-export function scheduledStart(s: Schedule, now = new Date(), what = 'An install', regular?: string): Date {
+/**
+ * 0.142: the instant a schedule names, checked only for a known zone and a
+ * date and time that exist. Callers apply their own bounds (a scheduled
+ * install's below; a security policy assignment's in
+ * security-center/policy-schedule.ts).
+ */
+export function scheduleInstant(s: Schedule): Date {
   if (!validTimezone(s.timeZone)) throw new BadRequestException({ code: 'INVALID_TIMEZONE', message: `${s.timeZone} is not a time zone this server knows (an IANA name, e.g. Europe/London).` });
   const [d, t] = s.local.split('T');
   const [y, m, day] = d.split('-').map(Number), [hh, mm] = t.split(':').map(Number);
   if (m < 1 || m > 12 || day < 1 || new Date(Date.UTC(y, m - 1, day)).getUTCDate() !== day || hh > 23 || mm > 59) throw new BadRequestException({ code: 'INVALID_REQUEST', message: 'That date or time does not exist.' });
   const at = zonedToUtc(y, m, day, hh, mm, s.timeZone);
   if (Number.isNaN(at.getTime())) throw new BadRequestException({ code: 'INVALID_REQUEST', message: 'That date or time does not exist.' });
+  return at;
+}
+
+/** The instant a schedule names, checked: a known zone, not in the past (5 minutes' grace), at most MAX_SCHEDULE_DAYS ahead. */
+export function scheduledStart(s: Schedule, now = new Date(), what = 'An install', regular?: string): Date {
+  const at = scheduleInstant(s);
   if (at.getTime() < now.getTime() - 5 * 60_000) throw new BadRequestException({ code: 'SCHEDULE_IN_PAST', message: `${s.local} in ${s.timeZone} has already passed.` });
   if (at.getTime() > now.getTime() + MAX_SCHEDULE_DAYS * 86_400_000) throw new BadRequestException({ code: 'SCHEDULE_TOO_FAR', message: `${what} can be scheduled at most ${MAX_SCHEDULE_DAYS} days ahead. For a regular schedule, use ${regular ?? `a patch policy's ${what === 'An install' ? 'maintenance' : 'restart'} window`}.` });
   return new Date(Math.max(at.getTime(), now.getTime()));

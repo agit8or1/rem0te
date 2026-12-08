@@ -11,11 +11,15 @@ import { controlById, effectiveAuthority, effectiveStatus } from './controls';
 import { assessedPlatform } from './posix-facts';
 import {
   ASSIGNMENT_SCOPES, AUTHORITY_SETTINGS, DEFAULT_AUTHORITY, DEVICE_COMPLIANCE, DEVICE_TYPES, OS_VALUES, POLICY_MODES, REVISION_PROBLEM_TEXT, REVISION_SCHEMA, SCOPE_WORDS, SETTING_VALUES,
-  authorityCompliance, cleanName, cleanReason, controlCompliance, deviceCompliance, deviceTypeOf, digestOf, effectivePolicy, parseRevision, settableControls, settingsOfPolicy, tally,
+  assignmentApplies, authorityCompliance, cleanName, cleanReason, controlCompliance, deviceCompliance, deviceTypeOf, digestOf, effectivePolicy, parseRevision, settableControls, settingsOfPolicy, tally,
   type AssignmentFacts, type AssignmentScope, type AuthorityJudgement, type DeviceCompliance, type DeviceFacts, type EffectivePolicy, type FindingFacts, type OsValue, type PolicyFacts,
   type RevisionDoc,
 } from './policies';
 import { POLICY_TEMPLATES } from './policy-templates';
+import { Schedule, scheduleInstant } from '../common/schedule';
+import { PHASE_WORDS, SCHEDULE_PROBLEM_TEXT, assignmentPhase, assignmentsInForce, checkSchedule, scheduleDue, type ScheduledFacts } from './policy-schedule';
+import { NO_SIGNALS, signalNote, withSignals, type Signals } from './authority-signals';
+import { readManagementSignals } from './management-signals';
 import { SecurityComplianceService, ROLLUP_MAX_DEVICES, parseCenterQuery } from './security-compliance.service';
 import { SecurityExceptionsService } from './security-exceptions.service';
 
@@ -24,6 +28,8 @@ const ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
 const ASSIGNMENT_READ_MAX = 5000;
 /** Devices listed under one policy's compliance, worst first. */
 export const POLICY_DEVICES_MAX = 200;
+/** 0.142: scheduled starts and expiries the sweep records in one pass, each. */
+export const SCHEDULE_PASS_MAX = 500;
 
 type Body = Record<string, unknown>;
 const bodyOf = (raw: unknown): Body => (raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Body) : {});
@@ -36,6 +42,17 @@ function revisionOrThrow(raw: unknown): RevisionDoc {
   }
   return p.doc;
 }
+/** 0.142: a schedule field, `{ local, timeZone }` (common/schedule.ts), or absent. */
+function instantOrThrow(v: unknown, field: string): number | null {
+  if (v === undefined || v === null || v === '') return null;
+  const p = Schedule.safeParse(v);
+  if (!p.success) throw new BadRequestException({ code: 'BAD_SCHEDULE', message: `${field} is { local: "YYYY-MM-DDTHH:MM", timeZone } or absent.` });
+  return scheduleInstant(p.data).getTime();
+}
+/** 0.142: an assignment row's schedule facts, as epoch milliseconds. */
+const scheduled = (a: { startsAt: Date | null; endsAt: Date | null; endedAt: Date | null; endReason: string | null }): ScheduledFacts => ({
+  startsAt: a.startsAt ? a.startsAt.getTime() : null, endsAt: a.endsAt ? a.endsAt.getTime() : null, endedAt: a.endedAt ? a.endedAt.getTime() : null, endReason: a.endReason,
+});
 function reasonOrThrow(v: unknown): string {
   const r = cleanReason(v);
   if (!r) throw new BadRequestException({ code: 'BAD_REASON', message: 'Say why: 3–500 characters, no control characters.' });
@@ -263,6 +280,11 @@ export class SecurityPoliciesService {
       if (!(DEVICE_TYPES as readonly unknown[]).includes(body.value)) throw new BadRequestException({ code: 'BAD_VALUE', message: `value must be one of: ${DEVICE_TYPES.join(', ')}.` });
       target.value = body.value as string;
     }
+    // 0.142 (sec.policy-schedule): an optional start and end, bounded (policy-schedule.ts checkSchedule; 0131 CHECKs the same).
+    const now = Date.now();
+    const sched = checkSchedule({ startsAt: instantOrThrow(body.startsAt, 'startsAt'), endsAt: instantOrThrow(body.endsAt, 'endsAt') }, now);
+    if (!sched.ok) throw new BadRequestException({ code: 'BAD_SCHEDULE', message: SCHEDULE_PROBLEM_TEXT[sched.problem] });
+    const schedule = { startsAt: sched.startsAt === null ? null : new Date(sched.startsAt), endsAt: sched.endsAt === null ? null : new Date(sched.endsAt) };
     const existing = await this.prisma.securityPolicyAssignment.findFirst({ where: { policyId: p.id, scopeKind: kind, customerId, ...target, endedAt: null }, select: { id: true, exclude: true } });
     if (existing) throw new ConflictException({ code: 'ASSIGNMENT_EXISTS', message: existing.exclude ? 'This policy is already excluded here. Remove the exclusion first.' : 'This policy is already assigned here. Remove that assignment first.' });
 
@@ -273,11 +295,15 @@ export class SecurityPoliciesService {
       action: 'SECURITY_POLICY_ASSIGNED', actorId: actor.userId, actorIp: actor.ip,
       tenantId: customer?.tenantId ?? undefined, customerId: customerId ?? undefined,
       resource: 'security_policy', resourceId: p.id,
-      meta: { policyId: p.id, assignmentId, scope: kind, ...target, exclude },
+      meta: { policyId: p.id, assignmentId, scope: kind, ...target, exclude, startsAt: schedule.startsAt?.toISOString() ?? null, endsAt: schedule.endsAt?.toISOString() ?? null },
     });
     try {
       await this.prisma.securityPolicyAssignment.create({
-        data: { id: assignmentId, policyId: p.id, tenantId: customer?.tenantId ?? null, customerId, scopeKind: kind, ...target, exclude, createdById: actor.userId },
+        data: {
+          id: assignmentId, policyId: p.id, tenantId: customer?.tenantId ?? null, customerId, scopeKind: kind, ...target, exclude, createdById: actor.userId,
+          // 0.142: createdAt is the same moment the schedule was checked against; an unscheduled assignment started then.
+          createdAt: new Date(now), ...schedule, startedAt: schedule.startsAt ? null : new Date(now),
+        },
       });
     } catch (e) {
       if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
@@ -296,20 +322,71 @@ export class SecurityPoliciesService {
     if (!a) throw new NotFoundException('Assignment not found');
     if (!actor.isPlatformAdmin && a.customerId !== this.ownBusiness(actor)) throw new NotFoundException('Assignment not found');
     if (!this.mayConfigure(actor, a.customerId)) throw new ForbiddenException({ code: 'SCOPE_TOO_WIDE', message: 'Removing an assignment needs access to every device of the customer.' });
-    if (a.endedAt) throw new ConflictException({ code: 'ASSIGNMENT_ENDED', message: 'This assignment has already been removed.' });
+    if (a.endedAt) throw new ConflictException({ code: 'ASSIGNMENT_ENDED', message: a.endReason === 'expired' ? 'This assignment has already expired.' : 'This assignment has already been removed.' });
+    if (assignmentPhase(scheduled(a), Date.now()) === 'expired') throw new ConflictException({ code: 'ASSIGNMENT_ENDED', message: 'This assignment has already expired.' });
     if (!(await this.end(a, actor))) throw new ConflictException({ code: 'ASSIGNMENT_ENDED', message: 'This assignment was removed by someone else.' });
     return this.get(actor, a.policyId);
   }
 
   private async end(a: SecurityPolicyAssignment, by: ActorContext): Promise<boolean> {
     return this.prisma.$transaction(async (tx) => {
-      const u = await tx.securityPolicyAssignment.updateMany({ where: { id: a.id, endedAt: null }, data: { endedAt: new Date(), endedById: by.userId } });
+      const u = await tx.securityPolicyAssignment.updateMany({ where: { id: a.id, endedAt: null }, data: { endedAt: new Date(), endedById: by.userId, endReason: 'removed' } });
       if (!u.count) return false;
       await tx.activityLog.create({
         data: this.audit.entry({
           action: 'SECURITY_POLICY_UNASSIGNED', actorId: by.userId, actorIp: by.ip, tenantId: a.tenantId ?? undefined, customerId: a.customerId ?? undefined,
           resource: 'security_policy', resourceId: a.policyId,
           meta: { policyId: a.policyId, assignmentId: a.id, scope: a.scopeKind, siteId: a.siteId, groupId: a.groupId, endpointId: a.endpointId, value: a.value, exclude: a.exclude },
+        }),
+      });
+      return true;
+    });
+  }
+
+  // ── The schedule (0.142, sec.policy-schedule, §134) ──────────────────────
+
+  /**
+   * One pass of the schedule sweep (SecurityPolicyScheduleService, the only
+   * caller): record the start of every scheduled assignment whose start has
+   * come, then end every open one whose end has come (`expired`, at its
+   * `endsAt`, by nobody). Each is one conditional write with its audit row
+   * in the same transaction, so two sweepers never record a change twice.
+   * Whether an assignment counts is decided from its dates on every read
+   * (policy-schedule.ts inForce); this records what happened, as history.
+   */
+  async applySchedule(now = Date.now()): Promise<{ started: number; expired: number }> {
+    const at = new Date(now);
+    const sel = { id: true, policyId: true, tenantId: true, customerId: true, scopeKind: true, siteId: true, groupId: true, endpointId: true, value: true, exclude: true, startsAt: true, endsAt: true, startedAt: true, endedAt: true, endReason: true } as const;
+    const due = [
+      ...await this.prisma.securityPolicyAssignment.findMany({ where: { endedAt: null, startedAt: null, startsAt: { lte: at } }, select: sel, orderBy: { startsAt: 'asc' }, take: SCHEDULE_PASS_MAX }),
+      ...await this.prisma.securityPolicyAssignment.findMany({ where: { endedAt: null, endsAt: { lte: at } }, select: sel, orderBy: { endsAt: 'asc' }, take: SCHEDULE_PASS_MAX }),
+    ];
+    let started = 0, expired = 0;
+    const done = new Set<string>();
+    for (const a of due) {
+      // Starts first, then expiries; one assignment is moved once a pass.
+      if (done.has(a.id)) continue;
+      const step = scheduleDue({ ...scheduled(a), startedAt: a.startedAt ? a.startedAt.getTime() : null }, now);
+      if (!step) continue;
+      done.add(a.id);
+      if (await this.transition(a, step)) { if (step === 'start') started++; else expired++; }
+    }
+    return { started, expired };
+  }
+
+  /** The one write of a scheduled change: conditional on the state read, with its audit row in the same transaction. */
+  private async transition(a: Pick<SecurityPolicyAssignment, 'id' | 'policyId' | 'tenantId' | 'customerId' | 'scopeKind' | 'siteId' | 'groupId' | 'endpointId' | 'value' | 'exclude' | 'startsAt' | 'endsAt'>, step: 'start' | 'expire'): Promise<boolean> {
+    return this.prisma.$transaction(async (tx) => {
+      const args: Prisma.SecurityPolicyAssignmentUpdateManyArgs = step === 'start'
+        ? { where: { id: a.id, endedAt: null, startedAt: null, startsAt: a.startsAt! }, data: { startedAt: a.startsAt! } }
+        : { where: { id: a.id, endedAt: null, endsAt: a.endsAt! }, data: { endedAt: a.endsAt!, endReason: 'expired' } };
+      const u = await tx.securityPolicyAssignment.updateMany(args);
+      if (!u.count) return false;
+      await tx.activityLog.create({
+        data: this.audit.entry({
+          action: step === 'start' ? 'SECURITY_POLICY_ASSIGNMENT_STARTED' : 'SECURITY_POLICY_ASSIGNMENT_EXPIRED',
+          tenantId: a.tenantId ?? undefined, customerId: a.customerId ?? undefined, resource: 'security_policy', resourceId: a.policyId,
+          meta: { policyId: a.policyId, assignmentId: a.id, scope: a.scopeKind, siteId: a.siteId, groupId: a.groupId, endpointId: a.endpointId, value: a.value, exclude: a.exclude, at: (step === 'start' ? a.startsAt! : a.endsAt!).toISOString() },
         }),
       });
       return true;
@@ -371,12 +448,15 @@ export class SecurityPoliciesService {
     const business = s.customer?.id ?? null;
     const policies = await this.prisma.securityPolicy.findMany({ where: this.policyWhere(actor, business), orderBy: [{ name: 'asc' }, { id: 'asc' }], take: 500 });
     const ids = policies.map((p) => p.id);
-    const [latest, counts] = await Promise.all([
+    const now = Date.now();
+    const [latest, open] = await Promise.all([
       this.latest(ids),
       ids.length
-        ? this.prisma.securityPolicyAssignment.groupBy({ by: ['policyId', 'exclude'], where: { AND: [{ policyId: { in: ids }, endedAt: null }, this.assignmentWhere(actor, business)] }, _count: { _all: true } })
-        : Promise.resolve([] as { policyId: string; exclude: boolean; _count: { _all: number } }[]),
+        ? this.prisma.securityPolicyAssignment.findMany({ where: { AND: [{ policyId: { in: ids }, endedAt: null }, this.assignmentWhere(actor, business)] }, select: { policyId: true, exclude: true, startsAt: true, endsAt: true, endedAt: true, endReason: true }, take: ASSIGNMENT_READ_MAX })
+        : Promise.resolve([] as { policyId: string; exclude: boolean; startsAt: Date | null; endsAt: Date | null; endedAt: Date | null; endReason: string | null }[]),
     ]);
+    // 0.142: counted by phase as read now; an expired one the sweep has not ended yet counts for nothing.
+    const phased = open.map((a) => ({ policyId: a.policyId, exclude: a.exclude, phase: assignmentPhase(scheduled(a), now) }));
     const n = await this.names({ customers: policies.map((p) => p.customerId).filter((x): x is string => !!x) }, s.where);
     return {
       customer: s.customer,
@@ -390,8 +470,9 @@ export class SecurityPoliciesService {
           customer: p.customerId ? { id: p.customerId, name: n.customer.get(p.customerId) ?? '—' } : null,
           revision: r?.number ?? 0, digest: r?.digest ?? null, updatedAt: (r?.createdAt ?? p.createdAt).toISOString(),
           settings: doc?.ok ? doc.doc.settings.length : 0,
-          assignments: counts.filter((c) => c.policyId === p.id && !c.exclude).reduce((a, c) => a + c._count._all, 0),
-          exclusions: counts.filter((c) => c.policyId === p.id && c.exclude).reduce((a, c) => a + c._count._all, 0),
+          assignments: phased.filter((c) => c.policyId === p.id && !c.exclude && c.phase === 'active').length,
+          exclusions: phased.filter((c) => c.policyId === p.id && c.exclude && c.phase === 'active').length,
+          scheduled: phased.filter((c) => c.policyId === p.id && c.phase === 'scheduled').length,
           canConfigure: this.mayConfigure(actor, p.customerId),
         };
       }),
@@ -419,6 +500,7 @@ export class SecurityPoliciesService {
     const current = revisions[0];
     const doc = current ? parseRevision(current.document) : null;
     const canConfigure = this.mayConfigure(actor, p.customerId);
+    const now = Date.now();
     return {
       id: p.id, name: p.name, mode: p.mode, global: p.customerId === null,
       customer: p.customerId ? { id: p.customerId, name: n.customer.get(p.customerId) ?? '—' } : null,
@@ -433,7 +515,11 @@ export class SecurityPoliciesService {
         target: this.targetName(a, n),
         createdAt: a.createdAt.toISOString(), createdBy: n.user.get(a.createdById) ?? null,
         endedAt: a.endedAt ? a.endedAt.toISOString() : null, endedBy: a.endedById ? n.user.get(a.endedById) ?? null : null,
-        canRemove: !a.endedAt && canConfigure && this.mayConfigure(actor, a.customerId),
+        // 0.142 (sec.policy-schedule): the schedule, when it took effect, why it ended, and its phase as read now.
+        startsAt: a.startsAt ? a.startsAt.toISOString() : null, endsAt: a.endsAt ? a.endsAt.toISOString() : null,
+        startedAt: a.startedAt ? a.startedAt.toISOString() : null, endReason: a.endReason,
+        phase: assignmentPhase(scheduled(a), now), phaseText: PHASE_WORDS[assignmentPhase(scheduled(a), now)],
+        canRemove: !a.endedAt && assignmentPhase(scheduled(a), now) !== 'expired' && canConfigure && this.mayConfigure(actor, a.customerId),
       })),
     };
   }
@@ -452,12 +538,16 @@ export class SecurityPoliciesService {
   // ── Effective policy and compliance ───────────────────────────────────────
 
   /** The open assignments and latest revisions that could reach computers of these businesses. */
-  private async policyFacts(customerIds: string[]) {
-    const assignments = await this.prisma.securityPolicyAssignment.findMany({
+  private async policyFacts(customerIds: string[], now: number) {
+    const open = await this.prisma.securityPolicyAssignment.findMany({
       where: { endedAt: null, OR: [{ customerId: { in: customerIds } }, { customerId: null }] },
       take: ASSIGNMENT_READ_MAX,
     });
-    const policyIds = [...new Set(assignments.map((a) => a.policyId))];
+    // 0.142 (sec.policy-schedule): only those in force now, from their dates (never waiting on the sweep).
+    const withFacts = open.map((a) => ({ a, ...scheduled(a) }));
+    const assignments = assignmentsInForce(withFacts, now).map((x) => x.a);
+    const upcoming = withFacts.filter((x) => assignmentPhase(x, now) === 'scheduled').map((x) => x.a);
+    const policyIds = [...new Set([...assignments, ...upcoming].map((a) => a.policyId))];
     const [rows, latest] = await Promise.all([
       policyIds.length ? this.prisma.securityPolicy.findMany({ where: { id: { in: policyIds } }, select: { id: true, name: true, customerId: true } }) : [],
       this.latest(policyIds),
@@ -469,12 +559,19 @@ export class SecurityPoliciesService {
       // A revision that no longer parses (a control left the catalog) contributes nothing, rather than part of itself.
       if (r && doc?.ok) policies.push({ id: p.id, name: p.name, customerId: p.customerId, revision: r.number, digest: r.digest, settings: doc.doc.settings });
     }
-    const facts: AssignmentFacts[] = assignments.map((a) => ({ id: a.id, policyId: a.policyId, scopeKind: a.scopeKind, customerId: a.customerId, siteId: a.siteId, groupId: a.groupId, endpointId: a.endpointId, value: a.value, exclude: a.exclude }));
-    return { policies, assignments: facts, groupIds: [...new Set(assignments.map((a) => a.groupId).filter((x): x is string => !!x))] };
+    const toFacts = (a: SecurityPolicyAssignment): AssignmentFacts => ({ id: a.id, policyId: a.policyId, scopeKind: a.scopeKind, customerId: a.customerId, siteId: a.siteId, groupId: a.groupId, endpointId: a.endpointId, value: a.value, exclude: a.exclude });
+    const facts = assignments.map(toFacts);
+    return {
+      policies, assignments: facts,
+      // 0.142: when each assignment in force ends, and those not in force yet, for the effective view.
+      endsAt: new Map(assignments.map((a) => [a.id, a.endsAt ? a.endsAt.toISOString() : null])),
+      upcoming: upcoming.map((a) => ({ facts: toFacts(a), startsAt: a.startsAt!.toISOString(), endsAt: a.endsAt ? a.endsAt.toISOString() : null })),
+      groupIds: [...new Set([...assignments, ...upcoming].map((a) => a.groupId).filter((x): x is string => !!x))],
+    };
   }
 
   /** Findings of these computers for these controls, with whether an exception holds on each current failure. */
-  private async findingFacts(endpointIds: string[], controlIds: string[], now: number) {
+  private async findingFacts(endpointIds: string[], controlIds: string[], now: number, signals: Map<string, Signals>) {
     const out = new Map<string, FindingFacts>();
     if (!endpointIds.length || !controlIds.length) return out;
     const rows = await this.prisma.endpointSecurityFinding.findMany({
@@ -487,8 +584,8 @@ export class SecurityPoliciesService {
       const c = controlById(r.controlId);
       out.set(`${r.endpointId}|${r.controlId}`, {
         status: r.status, checkedAt: r.checkedAt.getTime(), excepted: held.has(r.id),
-        // 0.128: who manages it, as it reads now (stale is unknown).
-        authority: c ? effectiveAuthority(c, r.authority, r.authorityCheckedAt, now) : 'unknown',
+        // 0.128: who manages it, as it reads now (stale is unknown); 0.142: none on a device an MDM or ConfigMgr manages is unknown (authority-signals.ts).
+        authority: c ? withSignals(effectiveAuthority(c, r.authority, r.authorityCheckedAt, now), signals.get(r.endpointId) ?? NO_SIGNALS) : 'unknown',
       });
     }
     return out;
@@ -529,11 +626,11 @@ export class SecurityPoliciesService {
   async policyStates(endpointId: string, now = Date.now()): Promise<{ tenantId: string; customerId: string; states: Map<string, { state: DeviceCompliance; revision: number }> } | null> {
     const ep = await this.prisma.endpoint.findUnique({ where: { id: endpointId }, select: { id: true, tenantId: true, customerId: true, siteId: true, platform: true, deviceClass: true } });
     if (!ep?.tenantId || !ep.customerId) return null;
-    const { policies, assignments, groupIds } = await this.policyFacts([ep.customerId]);
+    const { policies, assignments, groupIds } = await this.policyFacts([ep.customerId], now);
     const membership = groupIds.length ? await this.groups.snapshot(groupIds, [ep.id]) : null;
     const device = this.deviceFactsOf(ep, membership ? membership.groupsOf(ep.id) : new Set());
     const eff = effectivePolicy(device, policies, assignments);
-    const findings = await this.findingFacts([ep.id], eff.settings.map((x) => x.controlId), now);
+    const findings = await this.findingFacts([ep.id], eff.settings.map((x) => x.controlId), now, await readManagementSignals(this.prisma, [ep.id], now));
     const per = this.judgeControls(ep.id, device.os, eff, findings, now);
     const states = new Map(eff.policies.map((p) => [p.id, { state: deviceCompliance(settingsOfPolicy(eff, p.id).map((x) => per.get(x.controlId)!.compliance)), revision: p.revision }]));
     return { tenantId: ep.tenantId, customerId: ep.customerId, states };
@@ -552,11 +649,12 @@ export class SecurityPoliciesService {
       select: { id: true, name: true, hostname: true, customerId: true, siteId: true, platform: true, deviceClass: true },
     });
     if (!ep || !ep.customerId) throw new NotFoundException('Device not found');
-    const { policies, assignments, groupIds } = await this.policyFacts([ep.customerId]);
+    const { policies, assignments, groupIds, endsAt, upcoming } = await this.policyFacts([ep.customerId], now);
     const membership = groupIds.length ? await this.groups.snapshot(groupIds, [ep.id]) : null;
     const device = this.deviceFactsOf(ep, membership ? membership.groupsOf(ep.id) : new Set());
     const eff = effectivePolicy(device, policies, assignments);
-    const findings = await this.findingFacts([ep.id], eff.settings.map((x) => x.controlId), now);
+    const signals = (await readManagementSignals(this.prisma, [ep.id], now)).get(ep.id) ?? NO_SIGNALS;
+    const findings = await this.findingFacts([ep.id], eff.settings.map((x) => x.controlId), now, new Map([[ep.id, signals]]));
     const per = this.judgeControls(ep.id, device.os, eff, findings, now);
     const settings = eff.settings.map((x) => {
       const c = controlById(x.controlId)!;
@@ -567,7 +665,7 @@ export class SecurityPoliciesService {
         compliance: j.compliance,
         // 0.128 (§121): the policy's authority setting, who manages it on the device, and a conflict flagged (never fought).
         authoritySetting: x.authority, authority: j.authority, external: j.external, authorityConflict: j.conflict,
-        candidates: x.candidates.map((k) => ({ policyId: k.policyId, policyName: k.policyName, revision: k.revision, assignmentId: k.assignmentId, scopeKind: k.scopeKind, scope: SCOPE_WORDS[k.scopeKind], value: k.value, authority: k.authority, outcome: k.outcome })),
+        candidates: x.candidates.map((k) => ({ policyId: k.policyId, policyName: k.policyName, revision: k.revision, assignmentId: k.assignmentId, scopeKind: k.scopeKind, scope: SCOPE_WORDS[k.scopeKind], value: k.value, authority: k.authority, outcome: k.outcome, endsAt: endsAt.get(k.assignmentId) ?? null })),
       };
     });
     const changes = await this.lastChanges([ep.id], eff.policies.map((p) => p.id));
@@ -584,6 +682,13 @@ export class SecurityPoliciesService {
       excluded: eff.excluded.map((x) => ({ ...x, scope: SCOPE_WORDS[x.scopeKind] })),
       otherPlatform: eff.otherPlatform,
       settings,
+      // 0.142 (sec.policy-schedule): assignments that will reach this device once their start comes.
+      upcoming: upcoming.filter((u) => assignmentApplies(u.facts, device)).map((u) => ({
+        assignmentId: u.facts.id, policyId: u.facts.policyId, policyName: policies.find((p) => p.id === u.facts.policyId)?.name ?? '—',
+        scopeKind: u.facts.scopeKind, scope: SCOPE_WORDS[u.facts.scopeKind as AssignmentScope], exclude: u.facts.exclude, startsAt: u.startsAt, endsAt: u.endsAt,
+      })),
+      // 0.142 (sec.policy-authority): the device's management signals, and why a setting with no listed location reads as not known.
+      managementSignals: { known: signals.known, signals: signals.signals, scannedAt: signals.scannedAt === null ? null : new Date(signals.scannedAt).toISOString(), note: signalNote(signals) },
       mode: 'audit' as const,
     };
   }
@@ -609,14 +714,14 @@ export class SecurityPoliciesService {
     if (policyId && !visibleIds.has(policyId)) throw new NotFoundException('Policy not found');
 
     const customerIds = [...new Set(devices.map((d) => d.customerId).filter((x): x is string => !!x))];
-    const { policies, assignments, groupIds } = await this.policyFacts(customerIds);
+    const { policies, assignments, groupIds } = await this.policyFacts(customerIds, now);
     const membership = groupIds.length ? await this.groups.snapshot(groupIds, devices.map((d) => d.id)) : null;
     const effs = devices.map((d) => {
       const device = this.deviceFactsOf(d, membership ? membership.groupsOf(d.id) : new Set());
       return { d, device, eff: effectivePolicy(device, policies, assignments) };
     });
     const controlIds = [...new Set(effs.flatMap((x) => x.eff.settings.map((y) => y.controlId)))];
-    const findings = await this.findingFacts(devices.map((d) => d.id), controlIds, now);
+    const findings = await this.findingFacts(devices.map((d) => d.id), controlIds, now, await readManagementSignals(this.prisma, devices.map((d) => d.id), now));
     const judged = effs.map(({ d, device, eff }) => {
       const per = this.judgeControls(d.id, device.os, eff, findings, now);
       const byPolicy = new Map<string, DeviceCompliance>(eff.policies.map((p) => [p.id, deviceCompliance(settingsOfPolicy(eff, p.id).map((x) => per.get(x.controlId)!.compliance))]));

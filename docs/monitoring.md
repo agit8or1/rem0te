@@ -232,6 +232,16 @@ reaches the device. **Unknown or stale compliance never clears it and never rais
 stays open and its title says compliance is unknown or not re-checked. Its evidence is stored history,
 never fresh telemetry, and the alert says so.
 
+From 0.142 the monitor can **group a mass drift** (`group`, 2 to 1,000, off when empty or 0; `groupMinutes`,
+default 60). When at least `group` devices of one customer drift from the same policy, one grouped alert
+(kind `SECURITY_POLICY_DRIFT_GROUP`, keyed `<monitor>:policy-group:<customer>:<policy>`, no device) is the
+one notification, as a site outage is for offline devices. Each device's own alert is unchanged and is
+listed under it; a new one waits `groupMinutes` before anyone is told, so devices drifting within that
+window become one notification. The group clears when fewer than half `group` (and fewer than two) are
+still drifting or unknown, and releases the rest to be told about on their own. It is never ticketed
+automatically, and a Business User does not see it but still sees each device's alert
+([security-policies.md](security-policies.md#grouping-a-mass-drift-0142)).
+
 ### Automatic tickets (0.55)
 
 **Monitoring → Monitoring policies → Automatic tickets** opens a ticket in the PSA when

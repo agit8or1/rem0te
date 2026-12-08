@@ -548,6 +548,14 @@ jobs:
       - name: Security alert tests
         run: node apps/api/scripts/unit-security-alerts.mjs
 
+      # Security policy lifecycle (0.142, §134): scheduled start and expiry
+      # of assignments (decided from dates on every read, bounded, history
+      # kept, 0131), grouped drift alerts (opt-in, unknown never raises or
+      # clears a group) and management signals (none on an MDM- or
+      # ConfigMgr-managed device reads as not known).
+      - name: Security policy lifecycle tests
+        run: node apps/api/scripts/unit-security-policy-lifecycle.mjs
+
       # Security webhook events (0.134, §126): resending a final delivery
       # (final states only, at most three, same id and body), the
       # exception.expiring moment (agrees with the mail reminders' rule),

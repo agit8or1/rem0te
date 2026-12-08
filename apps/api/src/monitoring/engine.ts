@@ -14,7 +14,7 @@ import { PROGRAM_KEY_RE, REMOVAL_KINDS } from '../actions/catalog';
 import { Posture } from '../patching/posture';
 import { STALE_AFTER_MS } from '../patching/summary';
 import { drillVerdict, failedVerdict, rpoVerdict, staleVerdict, type AssetFacts, type BackupVerdict } from '../backups/state';
-import { DRIFT_HOURS, driftAlertVerdict, type DriftAlertVerdict } from './drift-alerts';
+import { DRIFT_GROUP, DRIFT_GROUP_MINUTES, DRIFT_HOURS, driftAlertVerdict, driftGrouping, type DriftAlertVerdict } from './drift-alerts';
 
 export const MONITOR_KINDS = [
   'OFFLINE', 'DISK_FREE', 'CPU_HIGH', 'MEMORY_HIGH', 'SERVICE_STOPPED', 'EVENT_MATCH', 'REBOOT_PENDING', 'AGENT_SILENT',
@@ -124,7 +124,12 @@ export const PARAMS: Record<MonitorKind, z.ZodTypeAny> = {
   // 0.133: opt-in, never in RECOMMENDED. See evaluatePolicyDrift. `hours` is
   // how long a computer stays out of compliance before it alerts (0 = at
   // once); `conflicts` whether a conflict between assignments alerts too.
-  SECURITY_POLICY_DRIFT: z.object({ hours: ints(DRIFT_HOURS.min, DRIFT_HOURS.max).default(DRIFT_HOURS.def), conflicts: z.boolean().default(true) }).strict(),
+  // 0.142 (sec.policy-drift-grouping, §134): group (0 or 2–1000, absent is off) and groupMinutes are optional, with no default, so a 0.133 monitor's params are unchanged.
+  SECURITY_POLICY_DRIFT: z.object({
+    hours: ints(DRIFT_HOURS.min, DRIFT_HOURS.max).default(DRIFT_HOURS.def), conflicts: z.boolean().default(true),
+    group: ints(0, DRIFT_GROUP.max).refine((g) => g === 0 || g >= DRIFT_GROUP.min, `group is 0 (off) or ${DRIFT_GROUP.min}-${DRIFT_GROUP.max}`).optional(),
+    groupMinutes: ints(DRIFT_GROUP_MINUTES.min, DRIFT_GROUP_MINUTES.max).optional(),
+  }).strict(),
 };
 
 export const RULE_KEY = /^[a-z0-9][a-z0-9._-]{0,63}$/;
@@ -530,6 +535,17 @@ export function evaluateBackup(rule: RuleLike, name: string, facts: AssetFacts, 
  * monitor's parameters.
  */
 export const SECURITY_KINDS: ReadonlySet<MonitorKind> = new Set(['SECURITY_POLICY_DRIFT']);
+
+/**
+ * 0.142 (sec.policy-drift-grouping, §134): a monitor's grouping, from its
+ * stored parameters (off when they do not parse). Its `holdMs` is how long a
+ * new per-computer drift alert waits before anyone is told.
+ */
+export function driftGroupingOf(rule: RuleLike): ReturnType<typeof driftGrouping> {
+  if (rule.kind !== 'SECURITY_POLICY_DRIFT') return { on: false };
+  const p = parseParams(rule.kind, rule.params);
+  return p.ok ? driftGrouping(p.params as { group?: number; groupMinutes?: number }) : { on: false };
+}
 
 export function evaluatePolicyDrift(rule: RuleLike, i: { name: string; policyId: string; state: string; since: Date; revision: number; visitedAt: Date | null }, now: Date): DriftAlertVerdict | { verdict: 'skip'; reason: string } {
   if (rule.kind !== 'SECURITY_POLICY_DRIFT') return { verdict: 'skip', reason: 'not a security rule' };

@@ -240,7 +240,7 @@ async function all() {
     const id = randomBytes(16).toString('hex');
     await prisma.securityPolicy.create({ data: { id, tenantId: tenant.id, customerId: b.id, name, mode: 'audit', createdById: owner.id } });
     await prisma.securityPolicyRevision.create({ data: { id: randomBytes(16).toString('hex'), policyId: id, number: 1, document: doc, digest: P.digestOf(doc), reason: `secret policy reason ${sfx}`, createdById: owner.id } });
-    if (assign) await prisma.securityPolicyAssignment.create({ data: { id: randomBytes(16).toString('hex'), policyId: id, tenantId: tenant.id, customerId: b.id, scopeKind: 'customer', createdById: owner.id } });
+    if (assign) await prisma.securityPolicyAssignment.create({ data: { id: randomBytes(16).toString('hex'), policyId: id, tenantId: tenant.id, customerId: b.id, scopeKind: 'customer', createdById: owner.id, startedAt: new Date() } }); // 0.142 (0131): an unscheduled assignment started when it was added
     created.policies.push(id);
     return id;
   };

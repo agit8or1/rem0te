@@ -8,8 +8,9 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { StatusBadge } from '@/components/common/status-badge';
 import {
   AUTHORITY_CONFLICT_TEXT, AUTHORITY_SETTING_TEXT, AUTHORITY_TEXT, AUTHORITY_TONE, CONTROL_STATE_TEXT, CONTROL_STATE_TONE, DEVICE_STATE_TEXT, DEVICE_STATE_TONE,
-  OUTCOME_TEXT, VALUE_TEXT, changeText, type EffectiveView,
+  OUTCOME_TEXT, SIGNAL_TEXT, VALUE_TEXT, changeText, type EffectiveView,
 } from '@/lib/security-policies';
+import { shortDate } from '@/lib/security-exceptions';
 
 /**
  * The effective security policy on one device (0.127, sec.policy-engine,
@@ -23,6 +24,11 @@ import {
  * 0.128 (§121): who manages each setting on the device ("Managed by Group
  * Policy"), a conflict with another authority (flagged, never fought), and
  * the last change of each policy's state here (history only).
+ *
+ * 0.142 (§134): assignments scheduled to reach this device, when an
+ * assignment in force ends, and the device's management signals (an MDM or
+ * the Configuration Manager client, from its Windows Update scan), which make
+ * a setting with no listed location read as "Authority not known".
  */
 export function DeviceSecurityPolicyCard({ endpointId }: { endpointId: string }) {
   const { can } = usePermissions();
@@ -47,8 +53,18 @@ export function DeviceSecurityPolicyCard({ endpointId }: { endpointId: string })
       <CardContent className="space-y-3">
         {q.isError && <p className="text-sm text-destructive">Could not load the security policy for this device.</p>}
         {!v && !q.isError && <p className="text-sm text-muted-foreground">Loading…</p>}
+        {v && v.managementSignals?.note && (
+          <p className="text-xs text-muted-foreground" data-testid="security-policy-signals" data-signals={v.managementSignals.signals.join(',')}>
+            {v.managementSignals.signals.map((x) => SIGNAL_TEXT[x]).join(' and ')}: {v.managementSignals.note}
+          </p>
+        )}
+        {v && (v.upcoming?.length ?? 0) > 0 && (
+          <ul className="space-y-0.5 text-xs text-muted-foreground" data-testid="security-policy-upcoming">
+            {v.upcoming!.map((u) => <li key={u.assignmentId}>Scheduled: {u.policyName} ({u.scope}{u.exclude ? ', exclusion' : ''}) from {shortDate(u.startsAt)}{u.endsAt ? ` until ${shortDate(u.endsAt)}` : ''}. Not in force yet.</li>)}
+          </ul>
+        )}
         {v && (v.policies.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No security policy is assigned to this device.</p>
+          <p className="text-sm text-muted-foreground">No security policy is in force on this device.</p>
         ) : (
           <>
             <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -91,7 +107,7 @@ export function DeviceSecurityPolicyCard({ endpointId }: { endpointId: string })
                     <details className="text-xs text-muted-foreground">
                       <summary className="cursor-pointer">Every assignment that reaches this control ({x.candidates.length})</summary>
                       <ul className="mt-1 space-y-0.5">
-                        {x.candidates.map((c) => <li key={c.assignmentId}>{c.policyName}, {c.scope}: {VALUE_TEXT[c.value]}. {OUTCOME_TEXT[c.outcome]}.</li>)}
+                        {x.candidates.map((c) => <li key={c.assignmentId}>{c.policyName}, {c.scope}: {VALUE_TEXT[c.value]}. {OUTCOME_TEXT[c.outcome]}.{c.endsAt ? ` Ends ${shortDate(c.endsAt)}.` : ''}</li>)}
                       </ul>
                     </details>
                   )}

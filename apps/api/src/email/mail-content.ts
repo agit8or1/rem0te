@@ -59,7 +59,7 @@ export function alertMail(a: AlertForMail, type: 'alert.notify' | 'alert.resolve
     '',
     `Alert:     ${title}`,
     `Severity:  ${sev.toLowerCase()}`,
-    a.kind === 'SITE_OUTAGE' ? `Site:      ${oneLine(a.site, 100) || '—'}` : `Computer:  ${oneLine(a.computer, 100) || '—'}`,
+    a.kind === 'SITE_OUTAGE' ? `Site:      ${oneLine(a.site, 100) || '—'}` : a.kind === 'SECURITY_POLICY_DRIFT_GROUP' ? 'Computers: several (grouped; each has its own alert)' : `Computer:  ${oneLine(a.computer, 100) || '—'}`,
     `Business:  ${oneLine(a.business, 100) || '—'}`,
     `Raised:    ${a.firstSeenAt.toISOString()}`,
     ...(resolved && a.resolvedAt ? [`Resolved:  ${a.resolvedAt.toISOString()}`] : []),

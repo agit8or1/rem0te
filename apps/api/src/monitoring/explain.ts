@@ -69,6 +69,7 @@ const KIND_TEXT: Record<string, { what: (d: Record<string, unknown>, title: stri
   UPDATE_FAILED: { what: () => 'An update failed to install on this computer.', action: 'Look at the failure code on the Patches tab, then retry. Repeated failures usually need disk space, a restart or a repair of Windows Update.' },
   WARRANTY_EXPIRING: { what: () => 'The hardware warranty ends soon, or has ended.', action: 'Decide whether to extend the warranty or plan a replacement.' },
   SECURITY_POLICY_DRIFT: { what: (d) => (d.state === 'conflict' ? 'Two assignments of a security policy disagree about a setting on this computer, so it cannot be judged.' : d.state === 'unknown' || d.state === 'stale' ? 'This computer was out of a security policy\'s compliance; its compliance is not known now.' : 'This computer no longer has a security setting its policy requires.'), action: 'Open the computer\'s Security tab or the Security & Compliance Center\'s policy view to see which control fails, then fix it or grant an exception. Nothing on the device is changed from the alert.' },
+  SECURITY_POLICY_DRIFT_GROUP: { what: (d) => `${typeof d.computers === 'number' ? d.computers : 'Several'} computers of one customer stopped complying with the same security policy at about the same time.`, action: 'Open the policy in the Security & Compliance Center: a revision, a new assignment or a shared change is the likely cause. Each computer still has its own alert. Nothing on any device is changed from the alert.' },
   SITE_OUTAGE: { what: () => 'Most of the computers at one site went offline at about the same time.', action: 'Check the site\'s internet connection and power before looking at single computers.' },
 };
 
@@ -82,7 +83,9 @@ export function explainAlert(a: ExplainInput): Explanation {
       whatHappened: t ? t.what(d, a.title) : a.title,
       whyGenerated: a.kind === 'SITE_OUTAGE'
         ? 'Rem0te groups offline alerts when at least three computers at a site, and at least half of it, are offline at once.'
-        : `The monitor "${ruleName}" (${a.ruleKey}) found the condition it watches for, past its threshold. Its severity is ${sevWord(a.severity)}.${ruleNote(a)}`,
+        : a.kind === 'SECURITY_POLICY_DRIFT_GROUP'
+          ? `The monitor "${ruleName}" (${a.ruleKey}) groups security policy drift: it raised this one alert when enough computers drifted from the same policy together, instead of notifying for each.`
+          : `The monitor "${ruleName}" (${a.ruleKey}) found the condition it watches for, past its threshold. Its severity is ${sevWord(a.severity)}.${ruleNote(a)}`,
       howSerious: a.severity === 'CRITICAL' ? 'Set as critical on the monitor: someone should look soon.' : a.severity === 'WARNING' ? 'Set as a warning on the monitor: worth looking at, rarely urgent.' : 'Set as information on the monitor: for the record.',
       recommendedAction: t?.action ?? 'Open the computer and check the condition the monitor describes.',
       certainty: c.basis === 'quality_rule' ? CERTAINTY.quality_rule : CERTAINTY.threshold,

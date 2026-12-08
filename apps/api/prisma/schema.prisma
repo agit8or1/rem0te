@@ -496,6 +496,8 @@ enum ActivityAction {
   SECURITY_POLICY_REVISED
   SECURITY_POLICY_ASSIGNED
   SECURITY_POLICY_UNASSIGNED
+  SECURITY_POLICY_ASSIGNMENT_STARTED
+  SECURITY_POLICY_ASSIGNMENT_EXPIRED
   // 0.131 report branding (§123): a Platform Admin changed the name or logo printed on PDF reports.
   REPORT_BRANDING_CHANGED
   CUSTOMER_REPORT_BRANDING_CHANGED
@@ -6164,6 +6166,15 @@ model SecurityPolicyAssignment {
   createdAt   DateTime       @default(now())
   endedAt     DateTime?
   endedById   String?
+  /// 0.142 (sec.policy-schedule, §134; migration 0131): when it starts (null:
+  /// when it was added) and ends (null: until removed). In force is decided
+  /// from these on every read (policy-schedule.ts inForce); the schedule sweep
+  /// records `startedAt` and ends an expired one (`endReason` 'expired', at
+  /// `endsAt`, nobody). `endReason` is 'removed' (a person) or 'expired'.
+  startsAt    DateTime?
+  endsAt      DateTime?
+  startedAt   DateTime?
+  endReason   String?
 
   @@index([policyId])
   @@index([customerId, endedAt])

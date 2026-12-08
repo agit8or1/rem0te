@@ -66,6 +66,32 @@ deleted.
 A customer's policy is assigned only inside that customer. A global policy is a Platform Admin's and may be
 assigned anywhere.
 
+### Scheduled start and expiry (0.142)
+
+An assignment or exclusion may **start later** and **end on a date**. Leave both empty and it starts when it
+is added and lasts until someone removes it, as before. The dates are the wall-clock time in your browser's
+time zone, and the server checks them:
+
+| | Allowed |
+|---|---|
+| Start | From now (five minutes' grace) to a year ahead. A start in the past is refused, never moved. |
+| End | At least an hour and at most a year after the start (or after now, with no start). |
+
+Whether an assignment counts is decided **from its dates every time anything is read**: a scheduled
+assignment judges no device until its start, and one whose end has passed judges nothing, even before
+anything has recorded it. The schedule sweep (every minute) then **records** what happened, as history:
+the moment a scheduled assignment started, and the end of an expired one (*Expired*, at its end time, by
+nobody). Each is one conditional write with its audit row (`SECURITY_POLICY_ASSIGNMENT_STARTED`,
+`SECURITY_POLICY_ASSIGNMENT_EXPIRED`), and an expired assignment stays listed with the removed ones; nothing
+is deleted. `SECURITY_POLICY_SWEEP=off` stops only the recording (a test switch).
+
+The policy's Assignments list shows each one as *Scheduled*, *In force*, *Expired* or *Removed*, with its
+dates; the policy list counts scheduled ones apart; and a device's Security policy card lists the
+assignments scheduled to reach it. A schedule is still **audit mode**: it changes which devices a policy
+judges and when, and nothing on any device. The dates cannot be edited: remove the assignment and add it
+again. The database refuses editing them, ending an assignment before its end as *Expired*, and recording
+a start before it comes (0131).
+
 ## Which setting wins
 
 On each device, each control is decided by the most specific assignment that reaches it:
@@ -111,6 +137,14 @@ setting a policy names. Rem0te reads which one does (see [Security findings](sec
 and shows it: *Managed by Group Policy*, *Managed by MDM (Intune or another)*, *Managed by Configuration
 Manager*, *Managed in the Defender portal*. When it cannot tell, it says *Authority not known*, never that
 nothing manages it.
+
+From 0.142 a device's own management is taken into account too. When the device's latest Windows Update
+scan (no more than four days old) shows it is **enrolled in an MDM** (it has an MDM update policy) or
+**running the Configuration Manager client**, a setting none of the listed locations holds reads as
+*Authority not known* rather than unmanaged: an MDM or Configuration Manager can manage a setting through
+locations Rem0te does not read. The Security tab and the Security policy card say why. A signal never names
+an authority for a setting, only stops claiming there is none; a device with no recent scan keeps 0.128's
+reading.
 
 Each control in a policy says what to do about another authority:
 
@@ -172,6 +206,27 @@ and escalation, maintenance windows, automatic tickets and alert quality rules a
 alert is the ordinary alert rule (`monitoring:alerts`, and a Business User only for devices they can see).
 `MONITOR_SWEEP=off` stops it, and the drift history itself still comes from the score sweep.
 
+### Grouping a mass drift (0.142)
+
+A revision, a new assignment or one shared change can put many devices out of compliance at once. Give the
+monitor a **group size** (2 to 1,000) and, when at least that many of one customer's devices drift from the
+same policy, they are folded into **one grouped alert**: *7 computers not compliant with one security
+policy*, naming the policy by id and the count. It is the one notification, and the one automatic ticket
+is not made for it (it names no single computer).
+
+| Setting | Default | |
+|---|---|---|
+| Group into one alert from this many devices | Off | 2 to 1,000; empty or 0 is off, and the monitor behaves exactly as in 0.133. |
+| While grouping, wait this many minutes before notifying for one device | 60 | 0 to 1,440. A device's new alert waits this long, so devices that drift within the window become one notification. |
+
+**No device's drift is hidden.** Every device keeps its own alert, raised, cleared and listed exactly as
+before; grouping only decides who is told. While the group is open its devices' alerts are listed under it
+and wait. A Business User does not see the group (it names no device they can see) but still sees the
+alert of each device they can see. The group clears when fewer than half its size (and fewer than two)
+are still drifting or unknown, and the devices still drifting are then told about on their own. Unknown
+and not re-checked devices only hold a group, exactly as they hold their own alert: they never raise one
+and never clear one. A group whose monitor stops grouping, or is removed, clears.
+
 The Security policies page counts the devices you can see in each state, for every policy together and
 for each policy, and lists a policy's devices worst first when it is opened.
 
@@ -186,7 +241,9 @@ for each policy, and lists a policy's devices worst first when it is opened.
 Creating, revising and assigning name *Security policies* (`security.policy`) in **Settings → Confirm it
 is you**, off by default. Every write is recorded in the audit log as `SECURITY_POLICY_CREATED`,
 `SECURITY_POLICY_REVISED`, `SECURITY_POLICY_ASSIGNED` or `SECURITY_POLICY_UNASSIGNED`, with ids, the
-revision's digest and the scope; never the reason or the settings' text.
+revision's digest and the scope (and, from 0.142, an assignment's start and end); never the reason or the
+settings' text. A scheduled start or expiry is recorded with no person as
+`SECURITY_POLICY_ASSIGNMENT_STARTED` or `SECURITY_POLICY_ASSIGNMENT_EXPIRED`.
 
 ## API
 
@@ -200,7 +257,7 @@ revision's digest and the scope; never the reason or the settings' text.
 | `GET /security/policies/:id/revisions/:number/export` | `security:view` |
 | `POST /security/policies` | `security:configure` — `{ name, customerId?, document, reason }` |
 | `POST /security/policies/:id/revisions` | `security:configure` — `{ document, reason }` |
-| `POST /security/policies/:id/assignments` | `security:configure` — `{ scope, customerId?, siteId?, groupId?, endpointId?, value?, exclude? }` |
+| `POST /security/policies/:id/assignments` | `security:configure` — `{ scope, customerId?, siteId?, groupId?, endpointId?, value?, exclude?, startsAt?, endsAt? }`; a date is `{ "local": "YYYY-MM-DDTHH:MM", "timeZone": "<IANA>" }` (0.142), refused with `BAD_SCHEDULE` outside the bounds |
 | `POST /security/policies/assignments/:assignmentId/remove` | `security:configure` |
 
 A revision document is exactly `{ "schema": 1, "settings": [{ "control": "<id>", "value": "required" | "not_required" }] }`,
@@ -212,12 +269,17 @@ The effective policy and compliance routes carry, from 0.128, each control's `au
 `authority` and `authorityConflict`, the counts of controls left out and of conflicts with another
 authority, and each policy's `lastChange` on a device. No route was added.
 
+From 0.142 an assignment in `GET /security/policies/:id` carries `startsAt`, `endsAt`, `startedAt`,
+`endReason` (`removed` or `expired`) and `phase`; the list carries `scheduled`; the effective view carries
+`upcoming` and `managementSignals`, and each candidate its `endsAt`. No route was added.
+
 ## Not built yet
 
 - **Enforcement** (`sec.enforcement`): changing a device's settings from a policy.
-- **Grouping a mass drift** (`sec.policy-drift-grouping`): one alert for many devices that drift together,
-  as a site outage groups offline devices. Today each device and policy has its own alert.
 - **Authority on macOS and Linux** (`sec.posix-authority`): their controls always read *Authority not known*.
-- **Scheduled start and expiry** of an assignment (`sec.policy-schedule`).
+- **Reading MDM enrolment directly** (`sec.authority-enrolment-read`): the management signals come from the
+  Windows Update scan, so a device enrolled in an MDM that sets no update policy is not seen as enrolled.
+  Reading the enrolment itself is a collector change.
+- **Editing an assignment's dates**: remove it and add it again.
 
 No policy has judged a real fleet yet, and no authority has been read on a real Windows device.

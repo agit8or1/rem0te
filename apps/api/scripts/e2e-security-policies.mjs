@@ -388,7 +388,7 @@ async function all() {
   check(x === true, 'editing a revision: refused', String(x));
   x = await refused(() => prisma.securityPolicyRevision.delete({ where: { id: rev1.id } }), /never deleted/);
   check(x === true, 'deleting a revision: refused', String(x));
-  x = await refused(() => prisma.securityPolicyAssignment.update({ where: { id: baseAssign.id }, data: { exclude: true } }), /only ended, never edited/);
+  x = await refused(() => prisma.securityPolicyAssignment.update({ where: { id: baseAssign.id }, data: { exclude: true } }), /never edited/);
   check(x === true, 'editing an assignment: refused', String(x));
   x = await refused(() => prisma.securityPolicyAssignment.delete({ where: { id: baseAssign.id } }), /never deleted/);
   check(x === true, 'deleting an assignment: refused', String(x));

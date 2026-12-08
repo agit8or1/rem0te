@@ -3853,6 +3853,83 @@ reserved, `SCORE_SWEEP` on, in `run-e2e.sh`). Unit:
 `unit-security-score-weights.mjs` (in CI). Browser: `e2e-ui.mjs`
 (`scoreWeightsUi`). **No score weights have been used on a real fleet.**
 
+§134 (0.142) is the security policy lifecycle (`docs/security-policies.md`,
+roadmap `sec.policy-schedule`, `sec.policy-drift-grouping`,
+`sec.policy-engine`, `sec.policy-authority`). It is still audit mode: nothing
+changes on a device, and enforcement stays `sec.enforcement` (owner decision
+D3).
+
+- **Pure.**
+  - `security-center/policy-schedule.ts` imports nothing and reads no clock.
+  - `security-center/authority-signals.ts` has one type import of
+    `./controls`.
+  - `monitoring/drift-alerts.ts` still imports nothing.
+- **Bounded dates.** An assignment may carry `startsAt` and `endsAt`
+  (`{ local, timeZone }`, through `common/schedule.ts` `scheduleInstant`).
+  - The start is from now (five minutes' grace) to 365 days ahead. A past
+    start is `400 BAD_SCHEDULE`, never moved.
+  - The end is 1 hour to 365 days after the start.
+  - 0131 CHECKs the same.
+  - `checkSchedule` runs in `assign` before the step-up, the `logOrFail` and
+    the insert. The assign audit meta carries the dates, never a reason or a
+    name.
+- **Decided on every read.** `policyFacts` reads only `assignmentsInForce`,
+  from the dates alone. An assignment whose end has passed judges nothing
+  before anything records it, and cannot be removed (`409 ASSIGNMENT_ENDED`).
+- **One writer for the history.** `transition()` is called only by
+  `applySchedule`, which is called only by `SecurityPolicyScheduleService`.
+  It runs one conditional `updateMany` and its audit row in one transaction:
+  - start: open, not yet started, `startedAt = startsAt`;
+  - expire: open, `endedAt = endsAt`, `endReason: 'expired'`, by nobody;
+  - the audit rows are `SECURITY_POLICY_ASSIGNMENT_STARTED` / `_EXPIRED`,
+    with ids, scope and the time.
+
+  `SECURITY_POLICY_SWEEP=off` is exact, exported by `run-e2e.sh`, set by
+  `e2e-ui.mjs` and named in §84's `OFF_SWITCHES`. Turning it off only delays
+  the history.
+- **0131.** It replaces 0118's end-only trigger. The trigger allows exactly:
+  - a start, recorded once after it comes;
+  - a removal (`endReason: 'removed'`, a person);
+  - an expiry once the end has come.
+
+  The dates are never edited and nothing is deleted. §120 now counts two
+  conditional `updateMany` calls (`end`, `transition`) and five audit metas.
+- **Grouping is opt-in.** `SECURITY_POLICY_DRIFT` takes optional `group` (0
+  or 2–1000; absent or 0 is off) and `groupMinutes` (0–1440, read as 60). It
+  has no default, so a 0.133 monitor's parameters are unchanged.
+  `driftGroupDecision`:
+  - raises only on devices in breach, at least `group` of them;
+  - an open group holds while breaching plus unknown stay at
+    `driftGroupClearBelow` (half, at least two);
+  - a monitor that stops grouping clears it.
+- **No device's drift is hidden.** Every device's own alert is decided
+  exactly as in 0.133.
+  - The group alert (`SECURITY_POLICY_DRIFT_GROUP`) is not a monitor kind and
+    not in `RECOMMENDED`. It has no endpoint, is keyed
+    `<rule>:policy-group:<customer>:<policy>` and names the policy by id.
+  - It is kept out of the orphan loop.
+  - It adopts only open alerts in breach of its own monitor and customer as
+    children, and never raises or resolves one. `resolve()` releases them.
+  - While grouping is on, `raise()` holds a new drift alert's `notifyFrom`
+    by `groupMinutes`.
+  - The group is never auto-ticketed. A Business User does not see it, but
+    still sees each device's alert.
+- **Signals only say "not known".** `readManagementSignals` (one SELECT of
+  the stored scan's `managers` and `scannedAt` per chunk, nothing written)
+  gives `mdm_enrolled` (`mdm_policy`) and `configmgr_client` (`configmgr`)
+  from a scan at most four days old. `withSignals` turns only `none` into
+  `unknown`, and never names an authority. The findings view, the effective
+  policy and compliance apply it on read. What is stored is unchanged, and
+  no collector changed. Reading enrolment itself is
+  `sec.authority-enrolment-read`.
+
+Behavioural proof: `e2e-security-policy-lifecycle.mjs` (port 4421, an SMTP
+sink on 4422, 4423–4429 reserved, `MONITOR_SWEEP` and `SCORE_SWEEP` on, the
+schedule sweep off then on, in `run-e2e.sh`). Unit:
+`unit-security-policy-lifecycle.mjs` (in CI). Browser: `e2e-ui.mjs`
+(`securityPoliciesUi`, `monitoringDriftKindUi`).
+**No schedule, grouped alert or management signal has been used on a real fleet.**
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
 
 ## Docs

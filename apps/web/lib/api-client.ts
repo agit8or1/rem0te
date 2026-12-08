@@ -1535,7 +1535,7 @@ export const securityWebhooksApi = {
 // creating, revising and assigning need security:configure and may ask to
 // confirm it is you (security.policy); removing an assignment never does.
 export type SecurityPolicyDoc = { schema: number; settings: { control: string; value: 'required' | 'not_required' }[] };
-export type SecurityPolicyAssignInput = { scope: string; customerId?: string; siteId?: string; groupId?: string; endpointId?: string; value?: string; exclude?: boolean };
+export type SecurityPolicyAssignInput = { scope: string; customerId?: string; siteId?: string; groupId?: string; endpointId?: string; value?: string; exclude?: boolean; startsAt?: { local: string; timeZone: string }; endsAt?: { local: string; timeZone: string } };
 export const securityPoliciesApi = {
   catalog: () => api.get('/security/policies/catalog'),
   list: (params: Record<string, string>) => api.get('/security/policies', { params }),

@@ -20,6 +20,9 @@ const require = createRequire(import.meta.url);
 const Q = require(join(here, '..', 'dist', 'monitoring', 'alert-questions.js'));
 const { MONITOR_KINDS } = require(join(here, '..', 'dist', 'monitoring', 'engine.js'));
 const { HEARTBEAT_STALE_MS } = require(join(here, '..', 'dist', 'common', 'connectivity.js'));
+// Alert kinds that are not monitor kinds: a site outage, and (0.142) a grouped policy drift.
+const { DRIFT_GROUP_KIND } = require(join(here, '..', 'dist', 'monitoring', 'drift-alerts.js'));
+const GROUP_KINDS = ['SITE_OUTAGE', DRIFT_GROUP_KIND];
 
 let passed = 0;
 const failures = [];
@@ -37,13 +40,13 @@ const base = {
 const by = (o) => Object.fromEntries(Q.answerAlert({ ...base, ...o }).map((a) => [a.key, a]));
 
 check('the eight keys, in the directive\'s order', JSON.stringify(Q.QUESTION_KEYS) === JSON.stringify(['what', 'who', 'when', 'fresh', 'why', 'act', 'ticket', 'resolved']));
-for (const k of [...MONITOR_KINDS, 'SITE_OUTAGE']) check(`${k} has an evidence source`, ['agent', 'absence', 'vendor', 'provider', 'history'].includes(Q.SOURCE_OF[k]), String(Q.SOURCE_OF[k]));
+for (const k of [...MONITOR_KINDS, ...GROUP_KINDS]) check(`${k} has an evidence source`, ['agent', 'absence', 'vendor', 'provider', 'history'].includes(Q.SOURCE_OF[k]), String(Q.SOURCE_OF[k]));
 // 0.133: security policy drift is read from the stored drift history: stored, never fresh, whatever the agent did.
 {
   const f = Q.freshnessOf({ kind: 'SECURITY_POLICY_DRIFT', lastSeenAt: min(1), agentLastSeenAt: min(1), now, childCount: 0 });
   check('SECURITY_POLICY_DRIFT evidence is stored history, never "fresh"', Q.SOURCE_OF.SECURITY_POLICY_DRIFT === 'history' && f.status === 'stored' && /never clears it/.test(f.text), JSON.stringify(f));
 }
-check('no source is listed for a kind that does not exist', Object.keys(Q.SOURCE_OF).every((k) => MONITOR_KINDS.includes(k) || k === 'SITE_OUTAGE'));
+check('no source is listed for a kind that does not exist', Object.keys(Q.SOURCE_OF).every((k) => MONITOR_KINDS.includes(k) || GROUP_KINDS.includes(k)));
 
 {
   const a = Q.answerAlert(base);
@@ -58,6 +61,7 @@ check('no source is listed for a kind that does not exist', Object.keys(Q.SOURCE
   check('act says acknowledging and resolving change nothing and need no ticket', /change nothing on the device/.test(f.act.text) && /no ticket is needed/.test(f.act.text));
   check('a maintenance hold is said, not hidden', /maintenance window/.test(by({ suppressed: true }).when.text));
   check('no customer is said plainly', /No customer/.test(by({ business: null }).who.text));
+  check('a grouped policy drift counts its devices and says each keeps its own alert', /4 devices grouped/.test(by({ kind: DRIFT_GROUP_KIND, device: null, childCount: 4 }).who.text) && /keeps its own alert/.test(by({ kind: DRIFT_GROUP_KIND, device: null, childCount: 4 }).who.text));
   check('a site outage counts its devices', /3 devices grouped/.test(by({ kind: 'SITE_OUTAGE', device: null, childCount: 3 }).who.text));
 }
 

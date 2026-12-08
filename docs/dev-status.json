@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.141.0",
+  "version": "0.142.0",
   "asOf": "2026-12-08",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 147,
-    "development": 84,
+    "items": 148,
+    "development": 85,
     "testing": 57,
-    "readiness": 29
+    "readiness": 28
   },
-  "tracked": 163,
+  "tracked": 164,
   "futureItems": 16,
-  "grades": 161,
+  "grades": 162,
   "levels": {
     "implementation": {
-      "complete": 130,
-      "substantial": 10,
+      "complete": 134,
+      "substantial": 8,
       "partial": 0,
       "early": 0,
-      "not_started": 21
+      "not_started": 20
     },
     "testing": {
       "validated": 51,
-      "automated": 86,
-      "none": 24
+      "automated": 88,
+      "none": 23
     },
     "readiness": {
       "production": 44,
       "lab": 7,
-      "none": 110
+      "none": 111
     }
   },
   "builtUntested": [
@@ -106,6 +106,8 @@
     "sec.policy-authority",
     "sec.policy-drift",
     "sec.policy-drift-alerts",
+    "sec.policy-drift-grouping",
+    "sec.policy-schedule",
     "in.security-api",
     "sec.webhooks",
     "sec.webhooks-score-events",
@@ -141,11 +143,8 @@
     "sec.vuln-msrc-builds",
     "sec.vuln-exceptions",
     "sec.vuln-third-party",
-    "sec.policy-engine",
-    "sec.policy-authority",
-    "sec.policy-drift-grouping",
+    "sec.authority-enrolment-read",
     "sec.posix-authority",
-    "sec.policy-schedule",
     "sec.kev-exposure-center-view",
     "sec.kev-exposure-retention",
     "sec.band-drift-history-retention",
@@ -348,9 +347,9 @@
     {
       "id": "security",
       "title": "Security",
-      "items": 53,
-      "development": 67,
-      "testing": 38,
+      "items": 54,
+      "development": 70,
+      "testing": 39,
       "readiness": 9
     },
     {
@@ -1371,7 +1370,7 @@
       "id": "sec.policy-engine",
       "area": "security",
       "scope": "current",
-      "development": 75,
+      "development": 100,
       "testing": 50,
       "readiness": 0
     },
@@ -1379,8 +1378,16 @@
       "id": "sec.policy-authority",
       "area": "security",
       "scope": "current",
-      "development": 75,
+      "development": 100,
       "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.authority-enrolment-read",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
       "readiness": 0
     },
     {
@@ -1403,8 +1410,8 @@
       "id": "sec.policy-drift-grouping",
       "area": "security",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {
@@ -1419,8 +1426,8 @@
       "id": "sec.policy-schedule",
       "area": "security",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {

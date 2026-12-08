@@ -7,7 +7,7 @@ import {
   NotifyLevel, OUTAGE, outageDecision, outageKeyOf, sanitizeReport, scopesFor, SEVERITY_RANK, suppressionFor,
   drivePrefixOf, evaluateDrives, evaluateFailedUpdates, evaluateMissingUpdates, evaluateUptime, type SeenUpdates,
   ASSET_ID, assetKeyOf, BACKUP_KINDS, evaluateBackup,
-  SECURITY_KINDS, evaluatePolicyDrift,
+  SECURITY_KINDS, evaluatePolicyDrift, driftGroupingOf,
   type Live, type MonitorStateLike, type RuleLike, type Severity, type Verdict,
 } from './engine';
 import { AlertTicketsService } from './alert-tickets.service';
@@ -18,7 +18,7 @@ import { PublicUrlService } from '../platform/public-url.service';
 import { GroupMembershipService } from '../group-policy/membership.service';
 import { classifyEvents, classifyThreshold, worse, type Classification } from './classify';
 import { QualityEngineService } from './quality-engine.service';
-import { POLICY_ID, driftKeyOf } from './drift-alerts';
+import { DRIFT_GROUP_KIND, POLICY_ID, driftGroupAlert, driftGroupDecision, driftGroupKeyOf, driftKeyOf } from './drift-alerts';
 
 /**
  * Monitoring (v0.29): the evaluator, the sweep and the notifier.
@@ -41,6 +41,8 @@ import { POLICY_ID, driftKeyOf } from './drift-alerts';
  * turns the sweep off in a process anyway.
  */
 
+/** 0.142 (sec.policy-drift-grouping): one monitor, customer and policy's computers this pass. */
+type DriftBucket = { rule: { id: string; key: string; severity: string }; tenantId: string | null; customerId: string; policyId: string; threshold: number | null; breaching: string[]; holding: string[] };
 type Ep = { id: string; tenantId: string | null; customerId: string | null; siteId: string | null; name: string; platform?: string | null; osVersion?: string | null };
 type Policy = { scopeKey: string; levels: NotifyLevel[]; ticketing: { enabled: boolean; minSeverity: Severity } };
 
@@ -288,7 +290,9 @@ export class MonitoringService implements OnModuleInit, OnModuleDestroy {
     };
     const open = await this.prisma.monitorAlert.findFirst({ where: { dedupKey, state: { not: 'RESOLVED' } } });
     if (open) { await bump(open); return open.id; }
-    const notifyFrom = rule.kind === 'OFFLINE' ? new Date(now.getTime() + offlineHoldMs()) : now;
+    // 0.142 (sec.policy-drift-grouping): a grouping drift monitor's new alert waits its window, so computers that drift together are told about once.
+    const grouping = rule.kind === 'SECURITY_POLICY_DRIFT' ? driftGroupingOf(rule) : { on: false as const };
+    const notifyFrom = rule.kind === 'OFFLINE' ? new Date(now.getTime() + offlineHoldMs()) : grouping.on ? new Date(now.getTime() + grouping.holdMs) : now;
     try {
       const a = await this.prisma.monitorAlert.create({
         data: {
@@ -319,8 +323,8 @@ export class MonitoringService implements OnModuleInit, OnModuleDestroy {
     const r = await this.prisma.monitorAlert.updateMany({ where: { id: a.id, state: { not: 'RESOLVED' } }, data: { state: 'RESOLVED', resolvedAt: now, resolvedById: actorId, resolveNote: note.slice(0, 300) } });
     if (!r.count) return null;
     await this.prisma.monitorAlertEvent.create({ data: { alertId: a.id, type: 'resolved', actorId, detail: { note: note.slice(0, 300) } } });
-    if (a.kind === 'SITE_OUTAGE') {
-      // Its computers are no longer grouped: any still offline are told about on their own from now.
+    if (a.kind === 'SITE_OUTAGE' || a.kind === DRIFT_GROUP_KIND) {
+      // Its computers are no longer grouped: any still offline (0.142: or still drifting) are told about on their own from now.
       await this.prisma.monitorAlert.updateMany({ where: { parentId: a.id, state: 'OPEN' }, data: { notifyFrom: now, nextCheckAt: now } });
     }
     if (a.lastNotifiedAt) {
@@ -372,7 +376,7 @@ export class MonitoringService implements OnModuleInit, OnModuleDestroy {
       select: { id: true, tenantId: true, customerId: true, siteId: true, name: true, isOnline: true, lastSeenAt: true, warrantyEndsAt: true, inventory: { select: { rebootRequired: true, updatesCheckedAt: true } } },
     });
     const valid = new Set<string>();
-    const openRows = await this.prisma.monitorAlert.findMany({ where: { state: { not: 'RESOLVED' }, kind: { not: 'SITE_OUTAGE' } }, select: { id: true, dedupKey: true, kind: true, endpointId: true, title: true, detail: true } });
+    const openRows = await this.prisma.monitorAlert.findMany({ where: { state: { not: 'RESOLVED' }, kind: { notIn: ['SITE_OUTAGE', DRIFT_GROUP_KIND] } }, select: { id: true, dedupKey: true, kind: true, endpointId: true, title: true, detail: true } });
     const open = new Map(openRows.map((a) => [a.dedupKey, a]));
     const sweepKeys = [...new Set(rules.filter((r) => SWEEP_KINDS.has(r.kind) || r.kind === 'EVENT_MATCH').map((r) => r.key))];
     const stateRows = sweepKeys.length ? await this.prisma.endpointMonitorState.findMany({ where: { ruleKey: { in: sweepKeys } } }) : [];
@@ -438,11 +442,14 @@ export class MonitoringService implements OnModuleInit, OnModuleDestroy {
         }
       }
     }
-    if ((inventoryWork.length || backupWork.length || securityWork.length) && now.getTime() - this.inventoryAt >= inventoryEveryMs()) {
+    const inventoryDue = now.getTime() - this.inventoryAt >= inventoryEveryMs();
+    // 0.142: an open drift group is looked at on the same cadence even with no security work left, so a group whose monitor is gone closes.
+    if (inventoryDue && (inventoryWork.length || backupWork.length || securityWork.length || await this.prisma.monitorAlert.count({ where: { kind: DRIFT_GROUP_KIND, state: { not: 'RESOLVED' } } }))) {
       this.inventoryAt = now.getTime();
       if (inventoryWork.length) await this.evaluateInventoryRules(inventoryWork, open, now);
       if (backupWork.length) await this.evaluateBackupRules(backupWork, open, now);
-      if (securityWork.length) await this.evaluatePolicyDriftRules(securityWork, open, now);
+      const buckets = securityWork.length ? await this.evaluatePolicyDriftRules(securityWork, open, now) : new Map<string, DriftBucket>();
+      await this.groupPolicyDrift(buckets, now);
     }
     // An open alert whose monitor no longer applies (removed, disabled, moved scope) or whose computer was retired.
     for (const [dk, a] of open) {
@@ -524,7 +531,9 @@ export class MonitoringService implements OnModuleInit, OnModuleDestroy {
    * open alert so it says what is known now, and never raises or clears;
    * pending waits out the grace period.
    */
-  private async evaluatePolicyDriftRules(work: { ep: Ep; rules: (RuleLike & MonitorRule)[] }[], open: Map<string, { id: string; dedupKey: string; title: string }>, now: Date) {
+  private async evaluatePolicyDriftRules(work: { ep: Ep; rules: (RuleLike & MonitorRule)[] }[], open: Map<string, { id: string; dedupKey: string; title: string }>, now: Date): Promise<Map<string, DriftBucket>> {
+    // 0.142 (sec.policy-drift-grouping): each computer's alert is decided exactly as in 0.133; the buckets only count them for groupPolicyDrift.
+    const buckets = new Map<string, DriftBucket>();
     const ids = work.map((w) => w.ep.id);
     type Row = { endpointId: string; customerId: string; policyId: string; toState: string; revision: number; at: Date };
     const byEp = new Map<string, Row[]>();
@@ -548,24 +557,88 @@ export class MonitoringService implements OnModuleInit, OnModuleDestroy {
         try {
           const prefix = drivePrefixOf(r.key, ep.id);
           const seen = new Set<string>();
+          const grouping = driftGroupingOf(r);
           for (const x of rows) {
             const dk = driftKeyOf(r.key, ep.id, x.policyId);
             seen.add(dk);
             const v = evaluatePolicyDrift(r, { name: ep.name, policyId: x.policyId, state: x.toState, since: x.at, revision: x.revision, visitedAt: visited.get(ep.id) ?? null }, now);
             const cur = open.get(dk);
+            let alertId: string | null = cur?.id ?? null;
             if (v.verdict === 'breach') {
-              if (!cur || cur.title !== v.title.slice(0, 300)) await this.raise(ep, r, v.title, v.detail, now, false, dk);
+              if (!cur || cur.title !== v.title.slice(0, 300)) alertId = await this.raise(ep, r, v.title, v.detail, now, false, dk);
             } else if (v.verdict === 'ok') {
               if (cur) await this.resolveOpen(dk, null, v.note, now);
             } else if (v.verdict === 'hold' && cur && cur.title !== v.openTitle.slice(0, 300)) {
               // Only an alert already open is touched: it now says the state is unknown or not re-checked. Nothing is raised.
               await this.raise(ep, r, v.openTitle, v.openDetail, now, false, dk);
             }
+            if (!ep.customerId) continue;
+            const gk = driftGroupKeyOf(r.key, ep.customerId, x.policyId);
+            const b = buckets.get(gk) ?? { rule: { id: r.id, key: r.key, severity: r.severity }, tenantId: ep.tenantId, customerId: ep.customerId, policyId: x.policyId, threshold: grouping.on ? grouping.threshold : null, breaching: [], holding: [] };
+            buckets.set(gk, b);
+            if (v.verdict === 'breach' && alertId) b.breaching.push(alertId);
+            else if (v.verdict === 'hold' && cur) b.holding.push(cur.id);
           }
           for (const dk of open.keys()) if (dk.startsWith(prefix) && !seen.has(dk)) await this.resolveOpen(dk, null, 'Closed: that security policy no longer has a history on this computer (deleted, or the computer moved business).', now);
         } catch (e) {
           this.logger.warn(`security monitor ${r.key} on ${ep.id}: ${(e as Error).message}`);
         }
+      }
+    }
+    return buckets;
+  }
+
+  /**
+   * 0.142 (sec.policy-drift-grouping, §134): fold a mass drift into one
+   * notification. Per monitor, customer and policy (driftGroupKeyOf),
+   * drift-alerts.ts driftGroupDecision says raise, hold or clear. A group
+   * alert has no computer: it names the policy by id and a count, and its
+   * computers' own alerts (unchanged, each on its own record) are its
+   * children, so notifyOne tells nobody about them while it is open and
+   * resolve() releases them when it clears. Computers counted only as
+   * unknown are never adopted, and a group never raises or resolves a
+   * computer's alert. A group whose monitor stopped grouping, or is gone,
+   * clears (no bucket says otherwise).
+   */
+  private async groupPolicyDrift(buckets: Map<string, DriftBucket>, now: Date) {
+    const groups = await this.prisma.monitorAlert.findMany({ where: { kind: DRIFT_GROUP_KIND, state: { not: 'RESOLVED' } } });
+    const openBy = new Map(groups.map((g) => [g.dedupKey, g]));
+    for (const key of new Set([...buckets.keys(), ...openBy.keys()])) {
+      try {
+        const b = buckets.get(key);
+        const cur = openBy.get(key);
+        const d = driftGroupDecision({ breaching: b?.breaching.length ?? 0, holding: b?.holding.length ?? 0, threshold: b?.threshold ?? null, open: !!cur });
+        if (d === 'none') continue;
+        if (d === 'clear') {
+          if (cur) await this.resolve(cur, null, b?.threshold == null ? 'Cleared: the monitor no longer groups security policy drift.' : `Cleared: ${b.breaching.length} computers still not compliant with this policy; each is told about on its own.`, now);
+          continue;
+        }
+        const bb = b!;
+        const shown = driftGroupAlert({ policyId: bb.policyId, breaching: bb.breaching.length, threshold: bb.threshold! });
+        let id = cur?.id;
+        if (d === 'raise') {
+          try {
+            const a = await this.prisma.monitorAlert.create({
+              data: {
+                tenantId: bb.tenantId, customerId: bb.customerId, ruleId: bb.rule.id, ruleKey: bb.rule.key, kind: DRIFT_GROUP_KIND, dedupKey: key,
+                severity: bb.rule.severity as Severity, title: shown.title.slice(0, 300), detail: shown.detail as Prisma.InputJsonValue,
+                firstSeenAt: now, lastSeenAt: now, notifyFrom: now, nextCheckAt: now,
+                events: { create: { type: 'raised', detail: { grouped: bb.breaching.length, policyId: bb.policyId } } },
+              },
+            });
+            id = a.id;
+          } catch (e) { if ((e as { code?: string }).code !== 'P2002') throw e; continue; }
+        } else if (cur && cur.title !== shown.title.slice(0, 300)) {
+          await this.prisma.monitorAlert.update({ where: { id: cur.id }, data: { title: shown.title.slice(0, 300), detail: shown.detail as Prisma.InputJsonValue, lastSeenAt: now } });
+        }
+        if (!id || !bb.breaching.length) continue;
+        // Adopt only computers in breach, only open alerts of this monitor and customer, never one already under this group.
+        const adopt = await this.prisma.monitorAlert.findMany({ where: { id: { in: bb.breaching }, state: { not: 'RESOLVED' }, ruleKey: bb.rule.key, customerId: bb.customerId, OR: [{ parentId: null }, { parentId: { not: id } }] }, select: { id: true } });
+        if (!adopt.length) continue;
+        await this.prisma.monitorAlert.updateMany({ where: { id: { in: adopt.map((x) => x.id) } }, data: { parentId: id } });
+        await this.prisma.monitorAlertEvent.createMany({ data: adopt.map((x) => ({ alertId: x.id, type: 'grouped', detail: { groupAlertId: id } })) });
+      } catch (e) {
+        this.logger.warn(`security policy drift group ${key}: ${(e as Error).message}`);
       }
     }
   }

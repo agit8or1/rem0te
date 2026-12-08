@@ -10,6 +10,8 @@ import {
 import { assessedPlatform, parsePosixFacts } from './posix-facts';
 import { notExceptableWhy } from './exceptions';
 import { SecurityExceptionsService } from './security-exceptions.service';
+import { NO_SIGNALS, signalNote, withSignals } from './authority-signals';
+import { readManagementSignals } from './management-signals';
 
 /** 0.128: the security_baseline result that says who manages each setting, and when it was read. */
 interface AuthorityEvidence { result: unknown; at: Date }
@@ -204,11 +206,14 @@ export class SecurityFindingsService {
     // 0.126: Windows, macOS and Linux are assessed, each against its own controls.
     const platform = assessedPlatform(ep.platform);
     const supported = platform !== null;
-    const [rows, events] = await Promise.all([
+    const now = Date.now();
+    const [rows, events, signalMap] = await Promise.all([
       this.prisma.endpointSecurityFinding.findMany({ where: { endpointId } }),
       this.prisma.securityFindingEvent.findMany({ where: { endpointId }, orderBy: { at: 'desc' }, take: 50 }),
+      // 0.142 (sec.policy-authority, §134): an MDM or ConfigMgr on this device, from its stored Windows Update scan.
+      readManagementSignals(this.prisma, [endpointId], now),
     ]);
-    const now = Date.now();
+    const signals = signalMap.get(endpointId) ?? NO_SIGNALS;
     const byId = new Map(rows.map((r) => [r.controlId, r]));
     const controls = platform ? controlsForPlatform(platform) : [];
     // 0.124: the exception that holds on each current failure (exceptions.ts), and whether this person may grant one here.
@@ -231,7 +236,8 @@ export class SecurityFindingsService {
         exception: row ? held.get(row.id) ?? null : null,
         stored: row ? { id: row.id, status: row.status, evidence: row.evidence, fingerprint: row.fingerprint, managedBy: row.managedBy, checkedAt: row.checkedAt, assessedAt: row.assessedAt, statusSince: row.statusSince, runId: row.runId } : null,
         // 0.128 (§121): who manages the setting on the device; a stale or missing reading is unknown, never none.
-        authority: row ? effectiveAuthority(c, row.authority, row.authorityCheckedAt, now) : 'unknown',
+        // 0.142: a setting with no listed location on a device an MDM or ConfigMgr manages is not known, never none (authority-signals.ts).
+        authority: row ? withSignals(effectiveAuthority(c, row.authority, row.authorityCheckedAt, now), signals) : 'unknown',
         authorityCheckedAt: row?.authorityCheckedAt ?? null,
         authorityUndetectable: c.authority?.undetectable ?? null,
         stale,
@@ -255,6 +261,8 @@ export class SecurityFindingsService {
       oldestDecidedAt: decidedAt.length ? new Date(Math.min(...decidedAt)).toISOString() : null,
       newestCheckedAt: rows.length ? new Date(Math.max(...rows.map((r) => r.checkedAt.getTime()))).toISOString() : null,
       findings,
+      // 0.142 (sec.policy-authority): the device's management signals and what they change.
+      managementSignals: { known: signals.known, signals: signals.signals, scannedAt: signals.scannedAt === null ? null : new Date(signals.scannedAt).toISOString(), note: signalNote(signals) },
       events: events.map((e) => ({ controlId: e.controlId, fromStatus: e.fromStatus, toStatus: e.toStatus, checkedAt: e.checkedAt, at: e.at })),
     };
   }
