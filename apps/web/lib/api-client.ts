@@ -268,6 +268,8 @@ export const endpointsApi = {
   securityScoreBands: (id: string) => api.get(`/endpoints/${id}/security-score/band-changes`),
   // 0.125 (§118): CVEs named by the device's pending updates (computers:view, as the two above).
   securityVulnerabilities: (id: string) => api.get(`/endpoints/${id}/security-vulnerabilities`),
+  // 0.137 (§129): the KEV exposure changes recorded for the device, newest first (computers:view, scoped as the line above).
+  kevExposureHistory: (id: string) => api.get(`/endpoints/${id}/security-vulnerabilities/kev-history`),
   // Chat (0.34): the person at the computer, through the signed Windows agent.
   chat: (id: string) => api.get(`/endpoints/${id}/chat`),
   chatTranscript: (id: string, cid: string) => api.get(`/endpoints/${id}/chat/conversations/${cid}`),

@@ -10,6 +10,7 @@ import { KB_RE, cleanCves } from '../patching/references';
 import { diffInventory, sanitizeSoftware, type InvSnapshot } from '../monitoring/engine';
 import { MetricsService } from '../metrics/metrics.service';
 import { SecurityFindingsService } from '../security-center/security-findings.service';
+import { SecurityKevExposureService } from '../security-center/security-kev-exposure.service';
 
 /**
  * What a managed computer knows about itself, and the queue that asks it.
@@ -161,6 +162,7 @@ export class EndpointInventoryService {
     private readonly abuse: AbuseGuardService,
     private readonly metrics: MetricsService,
     private readonly findings: SecurityFindingsService,
+    private readonly kevExposure: SecurityKevExposureService,
   ) {}
 
   /**
@@ -354,6 +356,9 @@ export class EndpointInventoryService {
       rebootRequired: bool(r.rebootRequired),
       updatesCheckedAt: new Date(),
     });
+    // 0.137 (sec.kev-exposure-on-scan, §129): KEV exposure that began or ended with this scan, now rather than at the
+    // next score-sweep visit. Never throws: a failure is counted and left to the sweep, and the scan stays stored.
+    await this.kevExposure.afterScan(endpointId);
   }
 
   /**
@@ -380,6 +385,8 @@ export class EndpointInventoryService {
         updatesCheckedAt: scannedAt,
       }),
     });
+    // 0.137 (§129): only a posture that carried a scan changes what the KEV history decides from. Never throws.
+    if (!p.data.error) await this.kevExposure.afterScan(endpointId);
     return p.data.scannedAt;
   }
 

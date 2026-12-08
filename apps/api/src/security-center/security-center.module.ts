@@ -6,6 +6,8 @@ import { SecurityScoresService } from './security-scores.service';
 import { SecurityScoreBandsController } from './security-score-bands.controller';
 import { SecurityScoreBandsService } from './security-score-bands.service';
 import { SecurityKevExposureService } from './security-kev-exposure.service';
+import { SecurityKevHistoryController } from './security-kev-history.controller';
+import { SecurityKevHistoryService } from './security-kev-history.service';
 import { SecurityComplianceController } from './security-compliance.controller';
 import { SecurityComplianceService } from './security-compliance.service';
 import { SecurityExceptionsController } from './security-exceptions.controller';
@@ -46,17 +48,20 @@ import { ReportBrandingModule } from '../reports/branding/report-branding.module
  * (exception-reminders.ts, security-exception-reminders.service.ts, from the
  * score sweep). 0.136: KEV exposure history (kev-exposure.ts,
  * security-kev-exposure.service.ts, from the score sweep) and a device's
- * band changes (security-score-bands.*).
+ * band changes (security-score-bands.*). 0.137: the KEV exposure history is
+ * also asked after a stored scan and a KEV refresh, and shown on the
+ * device's Security tab (security-kev-history.*).
  */
 @Module({
   imports: [ReportBrandingModule],
   controllers: [
     SecurityFindingsController, SecurityScoresController, SecurityComplianceController, SecurityExceptionsController,
     SecurityVulnerabilitiesController, DeviceVulnerabilitiesController, VulnFeedSettingsController, SecurityPoliciesController,
-    SecurityReportsController, SecurityScoreBandsController,
+    SecurityReportsController, SecurityScoreBandsController, SecurityKevHistoryController,
   ],
-  providers: [SecurityFindingsService, SecurityScoresService, SecurityComplianceService, SecurityExceptionsService, SecurityVulnerabilitiesService, VulnFeedService, SecurityPoliciesService, SecurityPolicyDriftService, SecurityReportsService, SecurityExceptionRemindersService, SecurityKevExposureService, SecurityScoreBandsService],
+  providers: [SecurityFindingsService, SecurityScoresService, SecurityComplianceService, SecurityExceptionsService, SecurityVulnerabilitiesService, VulnFeedService, SecurityPoliciesService, SecurityPolicyDriftService, SecurityReportsService, SecurityExceptionRemindersService, SecurityKevExposureService, SecurityScoreBandsService, SecurityKevHistoryService],
   // 0.130 (in.security-api): the public API's security reads go through the Center's own services and scope().
-  exports: [SecurityFindingsService, SecurityComplianceService, SecurityExceptionsService, SecurityPoliciesService, VulnFeedService, SecurityReportsService],
+  // 0.137 (sec.kev-exposure-on-scan, §129): EndpointInventoryService asks the KEV exposure history after a stored scan.
+  exports: [SecurityFindingsService, SecurityComplianceService, SecurityExceptionsService, SecurityPoliciesService, VulnFeedService, SecurityReportsService, SecurityKevExposureService],
 })
 export class SecurityCenterModule {}

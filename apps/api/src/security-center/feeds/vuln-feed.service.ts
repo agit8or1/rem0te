@@ -11,6 +11,7 @@ import {
   type EpssFacts, type Feed, type FeedState, type KevFacts,
 } from '../vulnerabilities';
 import { FEED_HOST_OF, fetchEpss, fetchKev } from './client';
+import { SecurityKevExposureService } from '../security-kev-exposure.service';
 
 /** Distinct CVEs read from the computers' stored scans for one EPSS pass, at most. */
 export const EPSS_CANDIDATES_MAX = 5_000;
@@ -58,7 +59,7 @@ export class VulnFeedService implements OnModuleInit, OnModuleDestroy {
   private first: ReturnType<typeof setTimeout> | null = null;
   private busy = false;
 
-  constructor(private readonly prisma: PrismaService, private readonly audit: AuditService) {}
+  constructor(private readonly prisma: PrismaService, private readonly audit: AuditService, private readonly kevExposure: SecurityKevExposureService) {}
 
   onModuleInit() {
     if (!vulnFeedSweepEnabled(process.env)) return;
@@ -192,12 +193,24 @@ export class VulnFeedService implements OnModuleInit, OnModuleDestroy {
     if (!r.ok) return this.record('kev', at, r.code, null);
     const p = parseKev(r.json);
     if (!p.ok) return this.record('kev', at, p.code, null);
+    // 0.137 (§129): what the catalogue and the feed were before, so the KEV exposure history can be asked about what moved.
+    const [beforeSetting, beforeRows] = await Promise.all([
+      this.prisma.vulnFeedSetting.findUnique({ where: { feed: 'kev' }, select: { enabled: true, lastSuccessAt: true } }),
+      this.prisma.vulnKev.findMany({ select: { cveId: true } }),
+    ]);
+    const wasFresh = !!beforeSetting && feedState({ enabled: beforeSetting.enabled, lastSuccessAt: beforeSetting.lastSuccessAt?.getTime() ?? null }, at.getTime()) === 'fresh';
     // The catalogue is replaced whole: an entry CISA removed goes with it.
     await this.prisma.$transaction([
       this.prisma.vulnKev.deleteMany({}),
       this.prisma.vulnKev.createMany({ data: p.rows.map((k) => ({ cveId: k.cveId, dateAdded: day(k.dateAdded), dueDate: day(k.dueDate), ransomware: k.ransomware, fetchedAt: at })) }),
     ]);
     await this.record('kev', at, 'OK', { rows: p.rows.length, dropped: p.dropped, version: p.version });
+    // 0.137 (sec.kev-exposure-on-scan, §129): exposure that began or ended with this refresh, now rather than at the
+    // next score-sweep visit, for a bounded set of computers; the rest wait for the sweep. Never throws; counts only.
+    const k = await this.kevExposure.afterKevRefresh({ before: beforeRows.map((r) => r.cveId), after: p.rows.map((r) => r.cveId), wasFresh });
+    if (k.recorded || k.failed || k.deferred) {
+      this.logger.log(`KEV refresh: ${k.recorded} exposure change${k.recorded === 1 ? '' : 's'} recorded on ${k.computers} computer${k.computers === 1 ? '' : 's'}${k.failed ? `, ${k.failed} failed` : ''}${k.deferred ? ', the rest left to the score sweep' : ''}`);
+    }
   }
 
   /** The CVEs the computers' stored scans name: those with no EPSS row first, then the oldest. */

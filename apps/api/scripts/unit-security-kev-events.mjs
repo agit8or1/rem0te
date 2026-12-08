@@ -157,7 +157,8 @@ const changes = (o) => X.kevExposureChanges({ feed: 'fresh', kev: KEV, open: [],
   check('kev-exposure.ts: one import (./vulnerabilities), no clock, no environment', j(imports(ke)) === j(['./vulnerabilities']) && !/Date\.now\(|new Date\(|process\.|require\(/.test(code(ke)));
   const svc = src('security-center', 'security-kev-exposure.service.ts');
   check('the service reads the feed and the catalogue, and writes only its own history', !/\.(vulnFeedSetting|vulnKev|vulnEpss|endpoint|endpointInventory)\.(create|createMany|update|updateMany|upsert|delete|deleteMany)\(/.test(svc)
-    && (code(svc).match(/\.securityKevExposureChange\.(\w+)\(/g) ?? []).join() === '.securityKevExposureChange.findMany(,.securityKevExposureChange.create(');
+    // 0.137 (§129): afterKevRefresh reads which computers' histories name a CVE that moved (a third call, a read).
+    && (code(svc).match(/\.securityKevExposureChange\.(\w+)\(/g) ?? []).join() === '.securityKevExposureChange.findMany(,.securityKevExposureChange.create(,.securityKevExposureChange.findMany(');
   check('the service holds before reading the catalogue', code(svc).indexOf('kevHold(feed, exposure)') < code(svc).indexOf('vulnKev.findMany('));
 }
 

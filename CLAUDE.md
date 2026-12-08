@@ -3551,10 +3551,11 @@ and §126's checks widen with it.
   CVE the decided scan names (`offered`) and ends each open one it no longer
   names (`not_offered`) or the catalogue dropped (`kev_removed`), ends
   first, at most `MAX_KEV_CHANGES` (200) a visit.
-- **One writer, one call site.** Only `SecurityKevExposureService` writes
-  `SecurityKevExposureChange`, by insert only. `record` is called once, from
-  the score sweep after the drift record, so `SCORE_SWEEP=off` stops it and
-  a computer is seen at most every six hours. It reads the `kev` feed
+- **One writer.** Only `SecurityKevExposureService` writes
+  `SecurityKevExposureChange`, by insert only. `record` is called once from
+  the score sweep after the drift record (0.137 adds the service's own two
+  prompt paths, §129, so `SCORE_SWEEP=off` no longer stops every write and a
+  computer is no longer seen only every six hours). It reads the `kev` feed
   setting and decides the hold before it reads the catalogue. It writes no
   feed or catalogue row, audits and logs nothing, and makes no outbound call
   (no new host; the feeds stay off by default, D2). It records under a
@@ -3592,6 +3593,67 @@ own made-up CVE ids and restores both. Unit: `unit-security-kev-events.mjs`
 (in CI). Browser: `e2e-ui.mjs` (`scoreBandHistoryUi`, the picker in
 `securityWebhooksUi`).
 **No kev.exposure_changed event has been sent to a real PSA, and no KEV exposure has been recorded from a real fleet.**
+
+§129 (0.137) is KEV exposure recorded promptly, and a device's KEV exposure
+history (`docs/vulnerabilities.md`, `docs/security-webhooks.md`; roadmap
+`sec.kev-exposure-on-scan`, `sec.kev-exposure-history-view`). §128 is
+amended where its one call site became three; nothing on a device changes.
+
+- **Three ways into one writer, exactly.** `SecurityKevExposureService.record`
+  is reached only from the score sweep (`this.kev.record(e.id, now)`, §128),
+  from `afterScan` and from `afterKevRefresh`, each of which calls it once.
+  `afterScan` is called exactly twice, both in `EndpointInventoryService`:
+  after `recordUpdateScan`'s store, and after `recordPatchPosture`'s store
+  when the posture carried a scan (`if (!p.data.error)`). `afterKevRefresh`
+  is called once, in `VulnFeedService.fetchKevNow`, after the catalogue is
+  replaced and the success recorded, with the ids either side and whether
+  the feed was fresh before. Nothing else names them.
+- **The decision is unchanged.** `kev-exposure.ts` still decides, and every
+  hold still holds on every path. Its one addition is `kevRefreshIds`: the
+  ids that entered or left the catalogue, or every id on either side when
+  the feed was not fresh before (every computer was held).
+- **Never fails a scan or a refresh.** Neither prompt path throws. A failure
+  is counted (`drainTally`) and left to the sweep, which logs the counts
+  each pass. The feed logs counts only. No log line carries a CVE, a
+  computer or a hostname.
+- **Bounded.** A refresh asks at most `KEV_REFRESH_MAX_COMPUTERS` (500)
+  assigned, active computers whose stored scan, or whose history, names one
+  of those ids, in id order; the rest are left to the sweep. The ids reach
+  SQL only as a bound parameter.
+- **The race.** `record` decides a cheap hold without a lock. Otherwise it
+  takes `pg_advisory_xact_lock(hashtext('kev-exposure:<id>'))` and reads
+  every input again under it: the scan, the feed setting, the catalogue
+  rows and the history. A caller that read an older scan before another
+  path stored a newer one therefore decides from the newer one. A row's
+  time is after the row it follows. **0126** re-makes 0125's chain trigger
+  word for word, except that it first takes the same lock, so any writer is
+  serialised and the check sees what the other just committed. It adds the
+  `(endpointId, at)` index and nothing else. 0125's unique `previousId` and
+  one-first-row indexes still refuse a copy.
+- **The history view.** `GET endpoints/:id/security-vulnerabilities/kev-history`
+  is on its own controller, so §118's device GET is unchanged. It is
+  `computers:view`, then `SecurityKevHistoryService.forDevice`'s
+  `assertEndpointInScope` and `endpointVisibilityWhere` AND the id, as the
+  device vulnerabilities route. It returns:
+  - the last `KEV_HISTORY_DAYS` (90), newest first, at most
+    `KEV_HISTORY_MAX` (100), with `more` when cut;
+  - the exposures open as last recorded;
+  - `recording`, which is `kevHold`'s answer, or `unassigned`.
+
+  It writes nothing, never reads the catalogue and has no write twin. The
+  console's `lib/kev-history.ts` is pure and names every cause and hold in
+  words. A held device "may be exposed now", and an empty list never means
+  "not exposed".
+- **Nothing prunes the history.** Retention waits for an owner decision
+  (`sec.kev-exposure-retention`, planned).
+
+Behavioural proof: `e2e-kev-exposure-prompt.mjs` (port 4311, a loopback KEV
+stand-in on 4312, 4313 reserved, the score sweep off and the feed sweep on
+every 2 s, in `run-e2e.sh`). It races the scan path against the sweep's own
+call and two raw inserts, and saves and restores both feed settings and the
+catalogue. Unit: `unit-kev-exposure-prompt.mjs` (in CI; an in-memory Prisma,
+including the stale-input race). Browser: `e2e-ui.mjs` (`kevHistoryUi`).
+**No KEV exposure has been recorded from a real Windows scan or a real KEV download.**
 
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
 

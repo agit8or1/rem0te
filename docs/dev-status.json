@@ -1,21 +1,21 @@
 {
   "schema": 2,
-  "version": "0.136.0",
-  "asOf": "2026-12-07",
+  "version": "0.137.0",
+  "asOf": "2026-12-08",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 142,
-    "development": 75,
+    "items": 144,
+    "development": 76,
     "testing": 54,
-    "readiness": 30
+    "readiness": 29
   },
-  "tracked": 157,
+  "tracked": 159,
   "futureItems": 15,
-  "grades": 156,
+  "grades": 158,
   "levels": {
     "implementation": {
-      "complete": 112,
+      "complete": 114,
       "substantial": 13,
       "partial": 0,
       "early": 0,
@@ -23,13 +23,13 @@
     },
     "testing": {
       "validated": 51,
-      "automated": 71,
+      "automated": 73,
       "none": 34
     },
     "readiness": {
       "production": 44,
       "lab": 7,
-      "none": 105
+      "none": 107
     }
   },
   "builtUntested": [
@@ -101,6 +101,8 @@
     "sec.webhooks-score-events",
     "sec.webhooks-kev-events",
     "sec.score-band-history-view",
+    "sec.kev-exposure-on-scan",
+    "sec.kev-exposure-history-view",
     "sec.webhooks-replay",
     "in.enrollment-token-list",
     "ux.security-center",
@@ -143,8 +145,8 @@
     "sec.policy-drift-grouping",
     "sec.posix-authority",
     "sec.policy-schedule",
-    "sec.kev-exposure-on-scan",
-    "sec.kev-exposure-history-view",
+    "sec.kev-exposure-center-view",
+    "sec.kev-exposure-retention",
     "sec.webhooks-delivery-retention",
     "sec.api-reassess",
     "sec.api-remediation-request",
@@ -342,9 +344,9 @@
     {
       "id": "security",
       "title": "Security",
-      "items": 48,
-      "development": 45,
-      "testing": 29,
+      "items": 50,
+      "development": 48,
+      "testing": 30,
       "readiness": 10
     },
     {
@@ -1448,12 +1450,28 @@
       "id": "sec.kev-exposure-on-scan",
       "area": "security",
       "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.kev-exposure-history-view",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.kev-exposure-center-view",
+      "area": "security",
+      "scope": "current",
       "development": 0,
       "testing": 0,
       "readiness": 0
     },
     {
-      "id": "sec.kev-exposure-history-view",
+      "id": "sec.kev-exposure-retention",
       "area": "security",
       "scope": "current",
       "development": 0,
