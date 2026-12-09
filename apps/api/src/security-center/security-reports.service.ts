@@ -47,10 +47,11 @@ export class SecurityReportsService {
   async exportPdf(actor: ActorContext, q: CenterQuery, via?: { scheduleId: string; recipients: number }): Promise<{ filename: string; body: Buffer; contentType: string; rows: number }> {
     const d = await this.center.reportData(actor, q);
     // The customer's own branding on a report about one customer (or one of its sites), else the MSP's, else none.
-    const brand = await this.branding.forReport(d.level === 'organisation' ? null : d.customer?.id ?? null);
+    // A tenant's report (0.146) is about several customers, so it is the MSP's, as the organisation's is.
+    const brand = await this.branding.forReport(d.level === 'organisation' || d.level === 'tenant' ? null : d.customer?.id ?? null);
     const body = renderSecurityReport({
       generatedAt: d.generatedAt,
-      level: d.level, customer: d.customer?.name ?? null, site: d.site?.name ?? null,
+      level: d.level, ...(d.level === 'tenant' ? { tenant: d.tenant?.name ?? null } : {}), customer: d.customer?.name ?? null, site: d.site?.name ?? null,
       branding: { source: brand.source === 'customer' ? 'customer' : 'msp', name: brand.name, logo: brand.logo ? { image: brand.logo.image, width: brand.logo.width, height: brand.logo.height } : null, preparedBy: brand.preparedBy },
       posture: roll(d.posture), health: roll(d.health),
       children: d.children.map((c) => ({ name: c.ref?.name ?? null, kind: c.kind, devices: c.devices, posture: roll(c.posture), health: roll(c.health) })),
@@ -71,7 +72,7 @@ export class SecurityReportsService {
       resource: 'report', resourceId: SECURITY_SUMMARY_REPORT,
       meta: {
         report: SECURITY_SUMMARY_REPORT, format: 'pdf', rows,
-        filters: { customerId: q.customerId, siteId: q.siteId },
+        filters: { tenantId: q.tenantId ?? null, customerId: q.customerId, siteId: q.siteId },
         branded: !!(brand.name || brand.logo),
         viaTechnicianAssignment: !!actor.technician,
         ...(via ? { via: 'schedule', scheduleId: via.scheduleId, recipients: via.recipients } : {}),

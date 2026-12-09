@@ -16,6 +16,12 @@
  * 0.141: a Platform Admin whose view spans more than one tenant sees one row
  * per tenant and can open a tenant (sec.rollup-tenant-level); a customer's
  * level shows its score weights (sec.score-weights, ScoreWeightsCard).
+ *
+ * 0.146 (sec.rollup-tenant-views, §138): a tenant's level is a whole level:
+ * its devices, the findings link, both exports and Download PDF carry the
+ * tenant, and the server scopes each read to it. Schedule this report and
+ * Schedule this export stay absent there: a schedule is set for one customer
+ * or for every customer, and has no tenant (sec.reports-schedule-tenant-level).
  */
 import * as React from 'react';
 import Link from 'next/link';
@@ -36,7 +42,7 @@ import {
   type Child, type DevicesPage, type Summary,
 } from '@/lib/security-compliance';
 
-/** `tenantId` is a Platform Admin's tenant (0.141); only the summary reads it. */
+/** `tenantId` is a Platform Admin's tenant (0.141); from 0.146 every read of the level takes it. */
 interface Level { tenantId: string; customerId: string; siteId: string }
 
 /** The level, kept in the address bar so a view can be bookmarked (the server scopes it for whoever opens it). */
@@ -73,14 +79,14 @@ export default function SecurityCompliancePage() {
   const { level, setLevel: setLevelOnly, ready } = useLevel();
   const [page, setPage] = React.useState(1);
   const setLevel = (l: Level) => { setLevelOnly(l); setPage(1); };
-  const params = centerParams({ customerId: level.customerId, siteId: level.siteId });
-  // The tenant goes to the summary only: devices, findings and reports are per customer or site.
-  const summaryParams = centerParams({ tenantId: level.tenantId, customerId: level.customerId, siteId: level.siteId });
+  // 0.146: the tenant goes to every read of the level (summary, devices, findings, exports, PDF).
+  const params = centerParams({ tenantId: level.tenantId, customerId: level.customerId, siteId: level.siteId });
+  // A schedule has no tenant, so at a tenant's level the schedule links stay absent.
   const atTenant = !!level.tenantId && !level.customerId;
 
   const summary = useQuery({
-    queryKey: ['security-compliance', 'summary', summaryParams],
-    queryFn: () => api.get('/security/compliance/summary', { params: summaryParams }).then((r) => r.data?.data as Summary),
+    queryKey: ['security-compliance', 'summary', params],
+    queryFn: () => api.get('/security/compliance/summary', { params }).then((r) => r.data?.data as Summary),
     enabled: ready && allowed,
     placeholderData: keepPreviousData,
     retry: (n, e) => ![403, 404].includes((e as { response?: { status?: number } })?.response?.status ?? 0) && n < 2,
@@ -88,7 +94,7 @@ export default function SecurityCompliancePage() {
   const devices = useQuery({
     queryKey: ['security-compliance', 'devices', params, page],
     queryFn: () => api.get('/security/compliance/devices', { params: { ...params, page, pageSize: 50 } }).then((r) => r.data?.data as DevicesPage),
-    enabled: ready && allowed && !atTenant,
+    enabled: ready && allowed,
     placeholderData: keepPreviousData,
     retry: (n, e) => ![403, 404].includes((e as { response?: { status?: number } })?.response?.status ?? 0) && n < 2,
   });
@@ -122,7 +128,7 @@ export default function SecurityCompliancePage() {
             <Button asChild variant="outline" size="sm" className="h-9"><Link href={findingsHref} data-testid="security-findings-link">Security findings</Link></Button>
             <Button asChild variant="outline" size="sm" className="h-9"><Link href="/security/compliance/vulnerabilities" data-testid="vulnerabilities-link">Vulnerabilities</Link></Button>
             <Button asChild variant="outline" size="sm" className="h-9"><Link href="/security/compliance/policies" data-testid="security-policies-link">Security policies</Link></Button>
-            {allowed && ready && !atTenant && <PdfReportButton params={params} testId="security-report-pdf" />}
+            {allowed && ready && <PdfReportButton params={params} testId="security-report-pdf" />}
             {allowed && !atTenant && <ScheduleExportLink report="security-summary" view={level0} viewLoaded={summary.isSuccess} label="Schedule this report" testId="security-report-schedule" />}
           </div>
         )}
@@ -221,15 +227,14 @@ export default function SecurityCompliancePage() {
             </>
           )}
 
-          {atTenant && d && d.devices > 0 && <p className="text-sm text-muted-foreground" data-testid="security-tenant-devices-note">Open a customer for its devices, findings and reports.</p>}
-          {!atTenant && devices.error ? <Refused error={devices.error} /> : null}
-          {!atTenant && devices.data && devices.data.total > 0 && (
+          {devices.error ? <Refused error={devices.error} /> : null}
+          {devices.data && devices.data.total > 0 && (
             <Section title="Devices" note="Open a device for its findings and evidence.">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <Pager page={devices.data.page} pageSize={devices.data.pageSize} total={devices.data.total} onPage={setPage} label="devices" />
                 <div className="flex flex-wrap items-center gap-2">
                   <ExportButtons path="/security/compliance/devices/export" params={params} testId="security-devices-export" />
-                  <ScheduleExportLink report="security-devices" view={level0} viewLoaded={devices.isSuccess} testId="security-devices-schedule" />
+                  {!atTenant && <ScheduleExportLink report="security-devices" view={level0} viewLoaded={devices.isSuccess} testId="security-devices-schedule" />}
                 </div>
               </div>
               <Table

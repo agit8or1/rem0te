@@ -23,11 +23,16 @@
 //     another customer's owner;
 //   - 0124 mirrors 0120's logo and name CHECKs and keeps the row with its
 //     customer; the pure modules' imports.
+//   - 0.146 (§138): the Vulnerabilities page's two exports are schedulable
+//     (CSV or JSON, under security:view, each with its one closed filter, the
+//     vulnerability service's own export run as the owner), 0135 re-makes
+//     0124's report and format CHECKs and CHECKs their params; a tenant's PDF
+//     (sec.rollup-tenant-views) says "Tenant: …" and lists customer · site.
 
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
 import { readPdf } from './lib/pdf-read.mjs';
 
@@ -43,6 +48,11 @@ const L = dist('reports', 'pdf', 'logo.js');
 const RS = dist('reports', 'report-schedules.service.js');
 const M = dist('email', 'mail-content.js');
 const sql = readFileSync(join(here, '..', 'prisma', 'migrations', '0124_report_exports_customer_branding', 'migration.sql'), 'utf8');
+// The newest migration that re-makes the schedule CHECKs (0124, then 0135 in 0.146).
+const MIG = join(here, '..', 'prisma', 'migrations');
+const latest = readdirSync(MIG).filter((d) => existsSync(join(MIG, d, 'migration.sql'))).sort().map((d) => readFileSync(join(MIG, d, 'migration.sql'), 'utf8'))
+  .filter((x) => /"ReportSchedule_format" CHECK/.test(x)).pop() ?? '';
+const sql0135 = readFileSync(join(MIG, '0135_vulnerability_export_schedules', 'migration.sql'), 'utf8');
 const sql0120 = readFileSync(join(here, '..', 'prisma', 'migrations', '0120_security_reports', 'migration.sql'), 'utf8');
 
 let passed = 0;
@@ -56,8 +66,8 @@ const quoted = (s) => (s ?? '').match(/'[^']+'/g)?.map((x) => x.slice(1, -1)) ??
 // ── Which file a schedule attaches ──────────────────────────────────────────
 {
   check('SCHEDULE_FORMATS has exactly the schedulable reports, in order', j(Object.keys(F.SCHEDULE_FORMATS)) === j([...RS.SCHEDULABLE_REPORTS]), j(Object.keys(F.SCHEDULE_FORMATS)));
-  check('the four 0.32 reports are CSV, the security report PDF, the two exports CSV or JSON',
-    j(F.SCHEDULE_FORMATS) === j({ 'patch-compliance': ['csv'], 'agent-coverage': ['csv'], 'alert-frequency': ['csv'], 'offline-time': ['csv'], 'security-summary': ['pdf'], 'security-findings': ['csv', 'json'], 'security-devices': ['csv', 'json'] }));
+  check('the four 0.32 reports are CSV, the security report PDF, the four exports CSV or JSON',
+    j(F.SCHEDULE_FORMATS) === j({ 'patch-compliance': ['csv'], 'agent-coverage': ['csv'], 'alert-frequency': ['csv'], 'offline-time': ['csv'], 'security-summary': ['pdf'], 'security-findings': ['csv', 'json'], 'security-devices': ['csv', 'json'], 'security-vulnerabilities': ['csv', 'json'], 'security-vulnerable-devices': ['csv', 'json'] }));
   check('no format asked: the report\'s first', j(F.formatFor('security-findings', undefined)) === j({ ok: true, format: 'csv' }) && j(F.formatFor('security-summary', null)) === j({ ok: true, format: 'pdf' }) && j(F.formatFor('offline-time', undefined)) === j({ ok: true, format: 'csv' }));
   check('a format the report offers is kept', j(F.formatFor('security-devices', 'json')) === j({ ok: true, format: 'json' }) && j(F.formatFor('security-findings', 'csv')) === j({ ok: true, format: 'csv' }));
   for (const [r, f] of [['security-summary', 'csv'], ['security-summary', 'json'], ['patch-compliance', 'json'], ['patch-compliance', 'pdf'], ['security-findings', 'pdf'], ['security-devices', 'xlsx']]) {
@@ -70,14 +80,14 @@ const quoted = (s) => (s ?? '').match(/'[^']+'/g)?.map((x) => x.slice(1, -1)) ??
   const C = dist('security-center', 'security-compliance.service.js');
   check('the schedulable export names are the Center\'s own export names', j(F.SECURITY_EXPORT_REPORTS) === j([...C.SECURITY_REPORTS]) && j(C.EXPORT_FORMATS) === j(['csv', 'json']));
 
-  const reportCheck = quoted(/"ReportSchedule_report" CHECK \("report" IN \(([^)]*)\)\)/.exec(sql)?.[1]);
-  check('0124 re-makes the schedulable-report CHECK as SCHEDULABLE_REPORTS, in order', j(reportCheck) === j([...RS.SCHEDULABLE_REPORTS]), j(reportCheck));
-  const fmt = /"ReportSchedule_format" CHECK \(([\s\S]*?)\n\);/.exec(sql)?.[1] ?? '';
+  const reportCheck = quoted(/"ReportSchedule_report" CHECK \("report" IN \(([^)]*)\)\)/.exec(latest)?.[1]);
+  check('the newest migration (0135) re-makes the schedulable-report CHECK as SCHEDULABLE_REPORTS, in order', latest === sql0135 && j(reportCheck) === j([...RS.SCHEDULABLE_REPORTS]), j(reportCheck));
+  const fmt = /"ReportSchedule_format" CHECK \(([\s\S]*?)\n\);/.exec(latest)?.[1] ?? '';
   const arms = [...fmt.matchAll(/\("report" (?:IN \(([^)]*)\)|= ('[^']+')) AND "format" (?:= ('[^']+')|IN \(([^)]*)\))\)/g)]
     .map((m) => ({ reports: quoted(m[1] ?? m[2]), formats: quoted(m[3] ?? m[4]) }));
   const fromSql = {};
   for (const a of arms) for (const r of a.reports) fromSql[r] = a.formats;
-  check('0124\'s format CHECK pairs every report with exactly its formats', j(Object.keys(fromSql).sort()) === j(Object.keys(F.SCHEDULE_FORMATS).sort())
+  check('the newest format CHECK pairs every report with exactly its formats', j(Object.keys(fromSql).sort()) === j(Object.keys(F.SCHEDULE_FORMATS).sort())
     && Object.entries(F.SCHEDULE_FORMATS).every(([r, f]) => j(fromSql[r]) === j(f)), j(fromSql));
   check('existing schedules keep what they attached (security-summary a PDF, the rest a CSV), and format is NOT NULL',
     /SET "format" = CASE WHEN "report" = 'security-summary' THEN 'pdf' ELSE 'csv' END;/.test(sql) && /ALTER COLUMN "format" SET NOT NULL;/.test(sql));
@@ -197,6 +207,50 @@ const input = (branding) => ({
   check('security-report.ts still imports only the PDF writer', j(imports(src('security-center', 'security-report.ts'))) === j(['../reports/pdf/pdf']));
   const bsvc = code(src('reports', 'branding', 'customer-report-branding.service.ts'));
   check('the customer branding service never reads TenantBranding or a URL', !/tenantBranding|logoUrl|fetch\(|safe-https|https?:\/\//.test(bsvc));
+}
+
+// ── 0.146 (§138): the vulnerability exports scheduled, and a tenant's PDF ────
+{
+  const V = dist('security-center', 'security-vulnerabilities.service.js');
+  const VU = dist('security-center', 'vulnerabilities.js');
+  check('the vulnerability exports are the Vulnerabilities page\'s own two reports, schedulable as CSV or JSON',
+    j(F.VULN_EXPORT_REPORTS) === j([...V.VULN_REPORTS]) && F.isVulnExport('security-vulnerable-devices') && !F.isVulnExport('security-devices') && !F.isSecurityExport('security-vulnerabilities')
+      && j(RS.SCHEDULABLE_REPORTS.slice(-2)) === j([...V.VULN_REPORTS]));
+  check('they are schedulable under security:view, as that page', RS.REPORT_CAPABILITY['security-vulnerabilities'] === 'security:view' && RS.REPORT_CAPABILITY['security-vulnerable-devices'] === 'security:view');
+  for (const [r, f] of [['security-vulnerabilities', 'pdf'], ['security-vulnerable-devices', 'xlsx']]) check(`${r} as ${f} is refused, never swapped`, F.formatFor(r, f).ok === false);
+  check('no format asked: CSV', j(F.formatFor('security-vulnerabilities', null)) === j({ ok: true, format: 'csv' }));
+  check('each keeps exactly one filter key: kev for the CVE list, state for the device list; findings keep their four',
+    j(RS.filterKeysOf('security-vulnerabilities')) === j(['kev']) && j(RS.filterKeysOf('security-vulnerable-devices')) === j(['state'])
+      && j(RS.filterKeysOf('security-findings')) === j([...F.FINDINGS_FILTER_KEYS]) && RS.filterKeysOf('security-devices').length === 0 && RS.filterKeysOf('security-summary').length === 0);
+  const vp = /"ReportSchedule_vulnerability_params" CHECK \(([\s\S]*?)\n\);/.exec(sql0135)?.[1] ?? '';
+  check('0135 CHECKs the CVE list\'s params as kev "only" and nothing else', /"report" <> 'security-vulnerabilities' OR/.test(vp) && /\("params" - ARRAY\['kev'\]\) = '\{\}'::jsonb/.test(vp) && /"params"->'kev' = '"only"'::jsonb/.test(vp));
+  check('and the device list\'s as one exposure state, vulnerabilities.ts DEVICE_STATES in order',
+    /\("params" - ARRAY\['state'\]\) = '\{\}'::jsonb/.test(vp) && j(quoted(/"params"->>'state' IN \(([^)]*)\)/.exec(vp)?.[1])) === j([...VU.DEVICE_STATES]), vp);
+  check('0135 keeps 0124\'s findings params CHECK and touches no existing row', !/ReportSchedule_findings_params|UPDATE "ReportSchedule"|DELETE FROM/.test(sql0135));
+  check('the parser refuses an unknown kev or state (400), never widens',
+    (() => { try { V.parseVulnQuery({ kev: 'yes' }); return false; } catch (e) { return e.status === 400; } })()
+      && (() => { try { V.parseVulnQuery({ state: 'safe' }); return false; } catch (e) { return e.status === 400; } })());
+  const svc = code(src('reports', 'report-schedules.service.ts'));
+  const del = (svc.match(/\n {2}private async deliver\([\s\S]*?\n {2}\}\n/) ?? [''])[0];
+  check('the scheduled vulnerability export is the vulnerability service\'s own export, as the owner, after ownerRefusal, naming the schedule',
+    del.includes("this.vulns.export(actor!, report, this.vulnQuery(s), s.format as 'csv' | 'json', { scheduleId: s.id, recipients: confirmed })")
+      && del.indexOf('this.ownerRefusal(actor, s)') < del.indexOf('this.vulns.export(') && (svc.match(/this\.vulns\.export\(/g) ?? []).length === 1);
+  check('its filter goes through parseVulnQuery (twice: saving and sending)', (svc.match(/parseVulnQuery\(/g) ?? []).length === 2);
+  const vsvc = code(src('security-center', 'security-vulnerabilities.service.ts'));
+  const vexp = (vsvc.match(/\n {2}async export\([\s\S]*?\n {2}\}\n/) ?? [''])[0];
+  check('that export still refuses above EXPORT_MAX_ROWS before it audits, neutralises every cell and names a schedule only through `via`',
+    /via\?: \{ scheduleId: string; recipients: number \}/.test(vexp) && (vexp.match(/if \(rows\.length > EXPORT_MAX_ROWS\) throw this\.tooLarge\(\);/g) ?? []).length === 2
+      && vexp.lastIndexOf('throw this.tooLarge()') < vexp.indexOf('this.audit.logOrFail(') && /cells\.map\(csvCell\)/.test(vexp)
+      && /\.\.\.\(via \? \{ via: 'schedule', scheduleId: via\.scheduleId, recipients: via\.recipients \} : \{\}\)/.test(vexp));
+  const m = M.reportMail({ report: 'security-vulnerabilities', business: 'Acme', site: null, days: null, schedule: 'Every Monday', generatedAt: new Date(0), rows: 4, attached: true, format: 'csv' }, 'l');
+  check('the mail names the vulnerability export and says the file is attached', /attached as CSV \(4 rows\)/.test(m.text) && /Vulnerabilities/.test(m.subject), m.subject);
+
+  check('a tenant\'s scope line says Tenant, and the organisation\'s is unchanged',
+    R.scopeLine({ level: 'tenant', tenant: 'North tenant', customer: null, site: null }) === 'Tenant: North tenant' && R.scopeLine({ level: 'organisation', customer: null, site: null }) === 'All customers');
+  const tIn = { ...input({ name: 'Example MSP', logo: null }), level: 'tenant', tenant: 'North tenant', customer: null, devices: [{ ...input({}).devices[0], site: 'Leeds' }] };
+  const tr = readPdf(R.renderSecurityReport(tIn));
+  const tt = tr.text.join('\n');
+  check('a tenant\'s PDF prints Tenant in its footer and lists each device\'s customer · site', tr.ok && tr.text.every((x) => x.includes('Rem0te · Tenant: North tenant')) && tt.includes('Customer · site') && tt.includes('Acme Ltd · Leeds'), tt.slice(-400));
 }
 
 if (failures.length) {

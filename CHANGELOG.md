@@ -5,6 +5,93 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.146.0] — 2026-12-08 · *Atlas*
+
+Two Security & Compliance gaps closed (§138). A tenant's level now has
+everything a customer's has: devices, findings, exports and the PDF. Before,
+it showed only the summary. The Vulnerabilities page's two exports can now be
+scheduled like the Center's. Read-only, display only: nothing on a device
+changes, and scores, policies and retention are untouched.
+
+### Added
+
+- **Everything at a tenant's level** (`sec.rollup-tenant-views`). Since
+  0.141 a Platform Admin could open a tenant, but only the summary read the
+  tenant: the devices, findings, exports and PDF parsed no `tenantId`, so
+  they were drawn per customer only and the page said so.
+  - `parseLevelQuery` (replacing 0.141's `parseSummaryQuery`) is now the
+    one parser of `tenantId`. The summary, the customer list, the devices,
+    the findings, both exports and the PDF take it through the Center's
+    `scope()`.
+  - Only a Platform Admin may name a tenant. Anyone else gets a 404 on
+    every route, as before. A customer or site outside the named tenant is
+    also a 404.
+  - Each export and PDF records `tenantId` among its audit filters, never a
+    name. A tenant's PDF carries the MSP's branding (it covers several
+    customers), says *Tenant: …*, and its device column reads
+    *Customer · site*.
+  - The console lists a tenant's devices and offers *Download PDF* there.
+    The findings page keeps the tenant, and its customer picker offers only
+    the tenant's customers.
+- **Scheduled vulnerability exports**
+  (`sec.reports-vulnerability-exports-schedule`). Two new schedulable
+  reports, each CSV or JSON: *Vulnerabilities by CVE*
+  (`security-vulnerabilities`) and *Vulnerabilities by device*
+  (`security-vulnerable-devices`).
+  - Each takes one closed filter (`VULN_FILTER_KEYS`). The CVE list takes
+    `kev: "only"`. The device list takes one exposure state from
+    `DEVICE_STATES`.
+  - Another report's filter is `INVALID_REQUEST`. An unknown value is
+    refused by the vulnerability service's own `parseVulnQuery`
+    (`BAD_FILTER`), never repaired. Migration 0135 refuses both past the
+    API.
+  - The sweep runs `SecurityVulnerabilitiesService.export` once, as the
+    owner, after the `notifications` pause, `ownerRefusal` and the
+    confirmed recipients (§42 unchanged). The export starts in the Center's
+    `scope()`, refuses above 10,000 rows before its `logOrFail`, and names
+    the schedule only through `via`.
+  - The mail's subject names the report, and its link opens the same view
+    on the Vulnerabilities page.
+  - The Vulnerabilities page draws *Schedule this export* beside each
+    list's exports, through `ScheduleExportLink` (§130). The schedule form
+    has a *Known exploited only* box and an *Exposure* select.
+
+### Changed
+
+- §116, §123, §127, §130 and §133 widen with it:
+  - the export audit filters gain `tenantId`;
+  - the PDF meta's `tenantId` is the level's;
+  - the format CHECK is read from the newest migration that re-makes it
+    (0135);
+  - the link module sets two more values;
+  - only `parseLevelQuery` parses a tenant.
+- The schedule links stay absent at a tenant's level, because a schedule
+  belongs to one customer or to every customer. Scheduling a tenant's
+  reports is `sec.reports-schedule-tenant-level` (new, planned).
+
+### Deploy
+
+- Apply migration 0135 (`prisma migrate deploy`). It re-makes two CHECKs
+  on `ReportSchedule` and adds one, and touches no row. Copy `prisma/` to
+  the target and run `prisma generate` there.
+- No new environment switch, production dependency, agent or signer
+  change.
+
+### Not built
+
+- Schedules at a tenant's level (`sec.reports-schedule-tenant-level`).
+- **No tenant-level view or scheduled vulnerability export has been used on
+  a real fleet.**
+
+Tests: `unit-report-exports.mjs` (75 checks, in CI),
+`unit-schedule-export-link.mjs` (71, in CI), `e2e-security-center.mjs` (89;
+a second tenant, the PDF read back) and `e2e-report-exports.mjs` (133; the
+vulnerability schedules delivered to a loopback SMTP sink), both in
+`run-e2e.sh`. `e2e-ui.mjs` (`scheduleExportLinkUi`) adds the Vulnerabilities
+link, the filled form and a tenant's level.
+
+Roadmap: `sec.rollup-tenant-views` (moved: not started → complete, automated tests), `sec.reports-vulnerability-exports-schedule` (moved: not started → complete, automated tests), `sec.reports-schedule-tenant-level` (new, planned)
+
 ## [0.145.0] — 2026-12-08 · *Lantern*
 
 Administrators, antivirus age and management authority on macOS and Linux

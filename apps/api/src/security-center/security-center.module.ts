@@ -77,6 +77,7 @@ import { SecurityScoreWeightsService } from './security-score-weights.service';
   providers: [SecurityFindingsService, SecurityScoresService, SecurityComplianceService, SecurityExceptionsService, SecurityVulnerabilitiesService, VulnFeedService, SecurityPoliciesService, SecurityPolicyDriftService, SecurityPolicyScheduleService, SecurityReportsService, SecurityExceptionRemindersService, SecurityKevExposureService, SecurityScoreBandsService, SecurityKevHistoryService, SecurityScoreWeightsService, VulnAssessService, VulnExceptionsService],
   // 0.130 (in.security-api): the public API's security reads go through the Center's own services and scope().
   // 0.137 (sec.kev-exposure-on-scan, §129): EndpointInventoryService asks the KEV exposure history after a stored scan.
-  exports: [SecurityFindingsService, SecurityComplianceService, SecurityExceptionsService, SecurityPoliciesService, VulnFeedService, SecurityReportsService, SecurityKevExposureService],
+  // 0.146: SecurityVulnerabilitiesService for a scheduled vulnerability export (ReportSchedulesService.deliver).
+  exports: [SecurityFindingsService, SecurityComplianceService, SecurityExceptionsService, SecurityPoliciesService, VulnFeedService, SecurityReportsService, SecurityKevExposureService, SecurityVulnerabilitiesService],
 })
 export class SecurityCenterModule {}

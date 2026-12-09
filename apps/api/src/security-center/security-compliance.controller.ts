@@ -8,7 +8,7 @@ import { RateLimit } from '../common/throttling';
 import type { ActorContext } from '../rbac/access-control.service';
 import { CAP } from '../rbac/capabilities';
 import {
-  SecurityComplianceService, parseCenterQuery, parseFindingsQuery, parseFormat, parseSummaryQuery, type SecurityReport,
+  SecurityComplianceService, parseFindingsQuery, parseFormat, parseLevelQuery, type SecurityReport,
 } from './security-compliance.service';
 
 /**
@@ -27,14 +27,14 @@ export class SecurityComplianceController {
   @Get('summary')
   @RequireCapability(CAP.SECURITY_VIEW)
   async summary(@Actor() actor: ActorContext, @Query() q: Record<string, unknown>) {
-    return { success: true, data: await this.svc.summary(actor, parseSummaryQuery(q)) };
+    return { success: true, data: await this.svc.summary(actor, parseLevelQuery(q)) };
   }
 
   /** One roll-up row per customer the caller can see. */
   @Get('customers')
   @RequireCapability(CAP.SECURITY_VIEW)
   async customers(@Actor() actor: ActorContext, @Query() q: Record<string, unknown>) {
-    return { success: true, data: await this.svc.customers(actor, parseCenterQuery(q)) };
+    return { success: true, data: await this.svc.customers(actor, parseLevelQuery(q)) };
   }
 
   /** One page of devices with their latest daily scores. */

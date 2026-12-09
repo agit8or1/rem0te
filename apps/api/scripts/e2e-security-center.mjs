@@ -20,7 +20,12 @@
  *   - each export (findings and devices, CSV and JSON) is audited as
  *     REPORT_EXPORTED with ids, closed-list filters and counts only, and a
  *     refused export writes no audit row;
- *   - the device routes keep computers:view (no new restriction).
+ *   - the device routes keep computers:view (no new restriction);
+ *   - 0.146 (sec.rollup-tenant-views, §138): a Platform Admin's tenant
+ *     narrows the devices, the findings, the customer list, both exports and
+ *     the PDF to that tenant; a customer or site outside it is a 404, anyone
+ *     else naming a tenant is a 404 on every one of them, and the export and
+ *     PDF audit rows carry the tenant id among their filters.
  *
  *   cd apps/api && npx nest build
  *   DATABASE_URL=postgresql://…/<name containing scratch or test> node scripts/e2e-security-center.mjs
@@ -41,6 +46,7 @@ import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readPdf } from './lib/pdf-read.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const dist = path.join(here, '..', 'dist');
@@ -96,7 +102,7 @@ async function login(email) {
   return { cookie: `access_token=${mm[1]}` };
 }
 const msg = (r) => `HTTP ${r.status} ${(typeof r.body === 'string' ? r.body : J(r.body)).slice(0, 400)}`;
-const created = { businesses: [], users: [], endpoints: [], sites: [] };
+const created = { businesses: [], users: [], endpoints: [], sites: [], tenants: [] };
 
 const today = S.utcDay(Date.now());
 const bandOf = (s) => (s === null ? null : S.bandOf(s));
@@ -171,6 +177,15 @@ async function all() {
   const pc4 = await mkEp(`SC-PC4-${sfx}`, { site: siteS });
   const mac = await mkEp(`SC-MAC-${sfx}`, { platform: 'macOS 15', site: siteS });
   const pcB = await mkEp(`SC-PCB-${sfx}`, { customer: B, site: siteB });
+  // 0.146: a second tenant with one customer, one site and one computer (scored 60, every finding passing but one).
+  const T2 = await prisma.tenant.create({ data: { name: `SC tenant two ${sfx}`, slug: `sc-two-${sfx}` } });
+  created.tenants.push(T2.id);
+  const C = await prisma.customer.create({ data: { tenantId: T2.id, name: `SC Second tenant ${sfx}` } });
+  created.businesses.push(C.id);
+  const siteC = await prisma.site.create({ data: { tenantId: T2.id, customerId: C.id, name: `Charlie ${sfx}` } });
+  created.sites.push(siteC.id);
+  const pcC = await prisma.endpoint.create({ data: { tenantId: T2.id, customerId: C.id, siteId: siteC.id, name: `SC-PCC-${sfx}`, hostname: `SC-PCC-${sfx}`, platform: 'Windows 11 Pro', status: 'ACTIVE', isOnline: true, isManaged: true, accessMode: 'ASSIGNED_USERS', lastSeenAt: new Date(), deviceClass: 'WORKSTATION', agentVersion: version } });
+  created.endpoints.push(pcC.id);
   await prisma.computerAccess.create({ data: { tenantId: tenant.id, endpointId: pc1.id, userId: userSec.id } });
   await prisma.computerAccess.create({ data: { tenantId: tenant.id, endpointId: pc1.id, userId: userNo.id } });
 
@@ -182,6 +197,7 @@ async function all() {
       daily(pc3, today, { score: null, coverage: 0.3 }, { score: null, coverage: 0.4 }),
       daily(mac, today, { score: null, coverage: null }, { score: 80, coverage: 0.85 }),
       daily(pcB, today, { score: 40, coverage: 0.9 }, { score: 90, coverage: 0.9 }),
+      daily(pcC, today, { score: 60, coverage: 0.9 }, { score: 70, coverage: 0.9 }),
     ],
   });
   // History: yesterday pc1 80 and pc2 60; two days ago nothing; five days ago only pc3, with no number; ten days ago pc1 at 51% coverage.
@@ -197,6 +213,7 @@ async function all() {
   await setFindings(pc1, (c) => (c.id === c0.id ? 'fail' : 'pass'));
   await setFindings(pc2, (c) => (c.id === c0.id ? 'fail' : c.id === c1.id ? ['fail', 5 * DAY] : c.id === c2.id ? ['pass', 5 * DAY] : c.id === c3.id ? 'unknown' : 'pass'));
   await setFindings(pcB, () => 'fail');
+  await setFindings(pcC, (c) => (c.id === c1.id ? 'fail' : 'pass'));
 
   api = spawn(process.execPath, [path.join(dist, 'main.js')], { env, stdio: ['ignore', 'pipe', 'pipe'] });
   api.log = ''; api.stdout.on('data', (d) => { api.log += d; }); api.stderr.on('data', (d) => { api.log += d; });
@@ -374,6 +391,61 @@ async function all() {
   check(audits.every((x) => Object.keys(x.metadata ?? {}).every((k) => allowed.has(k))) && !metaText.includes('SC-PC') && !metaText.includes('fixture') && !/"score"/.test(metaText),
     'audit meta carries no device name, evidence or score', metaText.slice(0, 400));
   check(audits[3]?.metadata?.viaTechnicianAssignment === true && audits[3].resourceId === 'security-devices', 'the technician\'s export is marked as through an assignment', J(audits[3]?.metadata));
+  check(audits.every((x) => x.metadata?.filters?.tenantId === null), 'an export naming no tenant records tenantId null among its filters', J(audits.map((x) => x.metadata?.filters)));
+
+  section('sec.rollup-tenant-views (0.146): devices, findings, exports and the PDF at a tenant\'s level');
+  const tq = `tenantId=${T2.id}`;
+  r = await req('GET', `/security/compliance/devices?${tq}&pageSize=100`, { s: s.admin });
+  check(r.status === 200 && r.data.level === 'tenant' && r.data.tenant?.id === T2.id && r.data.total === 1 && r.data.devices[0].device.id === pcC.id && r.data.devices[0].posture.score === 60,
+    'the devices at the second tenant: its one computer, scored 60, nothing of the first tenant', msg(r));
+  r = await req('GET', `/security/compliance/devices?tenantId=${tenant.id}&pageSize=100`, { s: s.admin });
+  const firstIds = (r.data?.devices ?? []).map((x) => x.device.id);
+  check(r.status === 200 && r.data.level === 'tenant' && [pc1.id, pc2.id, pcB.id].every((x) => firstIds.includes(x)) && !firstIds.includes(pcC.id), 'the first tenant\'s devices: A\'s and B\'s, never the second tenant\'s', msg(r));
+  r = await req('GET', `/security/compliance/findings?${tq}&pageSize=100`, { s: s.admin });
+  check(r.status === 200 && r.data.level === 'tenant' && r.data.tenant?.id === T2.id && r.data.total === n && r.data.findings.every((f) => f.device.id === pcC.id) && r.data.counts.fail === 1,
+    'the findings at the second tenant: its computer\'s only, one failing', msg(r));
+  r = await req('GET', `/security/compliance/findings?${tq}&status=fail`, { s: s.admin });
+  check(r.status === 200 && r.data.total === 1 && r.data.findings[0].controlId === c1.id, 'and the status filter still applies inside it', msg(r));
+  r = await req('GET', `/security/compliance/customers?${tq}`, { s: s.admin });
+  check(r.status === 200 && r.data.customers.length === 1 && r.data.customers[0].ref.id === C.id, 'the customer picker inside the tenant: its own customer only', msg(r));
+  r = await req('GET', `/security/compliance/devices?${tq}&customerId=${A.id}`, { s: s.admin });
+  check(r.status === 404, 'a customer outside the named tenant: 404 on the devices', msg(r));
+  r = await req('GET', `/security/compliance/findings?${tq}&siteId=${siteN.id}`, { s: s.admin });
+  check(r.status === 404, 'a site outside the named tenant: 404 on the findings', msg(r));
+  r = await req('GET', `/security/compliance/findings/export?format=csv&${tq}&customerId=${A.id}`, { s: s.admin });
+  check(r.status === 404, 'and on an export', msg(r));
+  r = await req('GET', `/security/compliance/devices?${tq}&customerId=${C.id}`, { s: s.admin });
+  check(r.status === 200 && r.data.level === 'customer' && r.data.total === 1, 'its own customer inside it: the customer level', msg(r));
+  r = await req('GET', '/security/compliance/devices?tenantId=nosuchtenant123', { s: s.admin });
+  check(r.status === 404, 'an unknown tenant: 404', msg(r));
+  r = await req('GET', '/security/compliance/devices?tenantId=x%27--', { s: s.admin });
+  check(r.status === 400, 'a tenant id that is not an id: 400', msg(r));
+  const rs2 = [];
+  for (const p of ['/security/compliance/devices', '/security/compliance/findings', '/security/compliance/customers', '/security/compliance/findings/export?format=csv', '/security/compliance/devices/export?format=json', '/security/compliance/report/pdf']) {
+    rs2.push(await req('GET', `${p}${p.includes('?') ? '&' : '?'}tenantId=${tenant.id}`, { s: s.ownerA }));
+  }
+  check(rs2.every((x) => x.status === 404), 'an owner naming a tenant, even their own: 404 on the devices, findings, customers, both exports and the PDF', rs2.map(msg).join(' | '));
+  rs2.length = 0;
+  for (const p of ['/security/compliance/devices', '/security/compliance/findings/export?format=csv']) rs2.push(await req('GET', `${p}${p.includes('?') ? '&' : '?'}tenantId=${tenant.id}`, { s: s.techOne, business: A.id }));
+  check(rs2.every((x) => x.status === 404), 'and a technician too', rs2.map(msg).join(' | '));
+
+  const t1 = new Date(Date.now() - 1000);
+  r = await req('GET', `/security/compliance/findings/export?format=json&${tq}`, { s: s.admin });
+  check(r.status === 200 && r.body?.scope?.level === 'tenant' && r.body.scope.tenant?.id === T2.id && r.body.rows.length === n && r.body.rows.every((x) => x.device.id === pcC.id),
+    'the findings export at the tenant: its rows only, the tenant in its scope', msg(r));
+  r = await req('GET', `/security/compliance/devices/export?format=csv&${tq}`, { s: s.admin });
+  check(r.status === 200 && r.headers.get('x-rows') === '1' && r.text.includes(`SC-PCC-${sfx}`) && !r.text.includes(`SC-PC1-${sfx}`), 'the devices CSV at the tenant: one row, its computer', `${r.status} ${r.text?.slice(0, 200)}`);
+  const pdf = await fetch(`${BASE}/security/compliance/report/pdf?${tq}`, { headers: { cookie: s.admin.cookie, 'x-forwarded-for': ip() } });
+  const pdfBytes = Buffer.from(await pdf.arrayBuffer());
+  const rp = readPdf(pdfBytes);
+  const ptext = rp.text?.join('\n') ?? '';
+  check(pdf.status === 200 && pdf.headers.get('content-type') === 'application/pdf' && pdf.headers.get('x-rows') === '1' && rp.ok && ptext.includes(`Tenant: SC tenant two ${sfx}`) && ptext.includes(`SC-PCC-${sfx}`) && !ptext.includes(`SC-PC1-${sfx}`),
+    'the PDF at the tenant: one device, "Tenant: …" on it, nothing of the first tenant', `${pdf.status} ${ptext.slice(0, 300)}`);
+  const ta = await prisma.activityLog.findMany({ where: { action: 'REPORT_EXPORTED', actorId: admin.id, createdAt: { gte: t1 } }, orderBy: { createdAt: 'asc' } });
+  check(ta.length === 3 && ta.every((x) => x.metadata?.filters?.tenantId === T2.id && x.customerId === null) && ta.map((x) => x.resourceId).join() === 'security-findings,security-devices,security-summary',
+    'three exports, three REPORT_EXPORTED rows, each with the tenant id among its filters', J(ta.map((x) => [x.resourceId, x.metadata?.filters])));
+  const tmeta = J(ta.map((x) => x.metadata));
+  check(!tmeta.includes('SC tenant two') && !tmeta.includes('SC-PCC'), 'and no tenant or device name in the audit meta', tmeta.slice(0, 300));
 }
 
 async function cleanup() {
@@ -390,6 +462,7 @@ async function cleanup() {
     await prisma.membership.deleteMany({ where: { customerId: { in: created.businesses } } });
     await prisma.customer.deleteMany({ where: { id: { in: created.businesses } } });
     if (created.users.length) await prisma.user.deleteMany({ where: { id: { in: created.users } } });
+    if (created.tenants.length) await prisma.tenant.deleteMany({ where: { id: { in: created.tenants } } });
   } catch (e) { console.error('cleanup:', e.message); }
   await prisma.$disconnect();
 }

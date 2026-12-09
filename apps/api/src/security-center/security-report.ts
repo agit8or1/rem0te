@@ -51,7 +51,10 @@ export interface ReportDevice {
 }
 export interface SecurityReportInput {
   generatedAt: number;
-  level: 'organisation' | 'customer' | 'site';
+  /** 0.146 (sec.rollup-tenant-views): a Platform Admin's tenant, its customers as children. */
+  level: 'organisation' | 'tenant' | 'customer' | 'site';
+  /** The tenant's name, on a tenant's report only. */
+  tenant?: string | null;
   customer: string | null;
   site: string | null;
   branding: {
@@ -86,9 +89,10 @@ const pct = (x: number | null) => (x === null ? '—' : `${Math.round(x * 100)}%
 const iso = (ms: number) => new Date(ms).toISOString().replace('T', ' ').slice(0, 16) + ' UTC';
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-export function scopeLine(r: Pick<SecurityReportInput, 'level' | 'customer' | 'site'>): string {
+export function scopeLine(r: Pick<SecurityReportInput, 'level' | 'tenant' | 'customer' | 'site'>): string {
   if (r.level === 'site') return `Site: ${r.site ?? '—'}${r.customer ? ` (customer: ${r.customer})` : ''}`;
   if (r.level === 'customer') return `Customer: ${r.customer ?? '—'}`;
+  if (r.level === 'tenant') return `Tenant: ${r.tenant ?? '—'}`;
   return 'All customers';
 }
 
@@ -252,11 +256,11 @@ export function renderSecurityReport(r: SecurityReportInput): Buffer {
     const showWhere = r.level !== 'site';
     L.table([
       // Wide enough that "Not enough evidence" and "No recent snapshot" are never cut.
-      { head: 'Device', width: 105 }, ...(showWhere ? [{ head: r.level === 'organisation' ? 'Customer · site' : 'Site', width: 90 }] : []),
+      { head: 'Device', width: 105 }, ...(showWhere ? [{ head: r.level === 'organisation' || r.level === 'tenant' ? 'Customer · site' : 'Site', width: 90 }] : []),
       { head: 'Platform', width: 75 }, { head: 'Security posture', width: 100 }, { head: 'Device health', width: 100 }, { head: 'Coverage', width: 55, align: 'right' as const },
       { head: 'Failing', width: 38, align: 'right' as const }, { head: 'Snapshot', width: 55 },
     ], r.devices.map((d) => [
-      d.name, ...(showWhere ? [r.level === 'organisation' ? [d.customer, d.site ?? 'No site'].filter(Boolean).join(' · ') : (d.site ?? 'No site')] : []),
+      d.name, ...(showWhere ? [r.level === 'organisation' || r.level === 'tenant' ? [d.customer, d.site ?? 'No site'].filter(Boolean).join(' · ') : (d.site ?? 'No site')] : []),
       d.platform ?? '—', d.posture, d.health, d.coverage, String(d.failing), d.snapshotDay ?? 'none',
     ]), 7.5);
   }

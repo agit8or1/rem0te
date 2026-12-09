@@ -34,6 +34,15 @@
  *     business or a Platform Admin (the console draws the link on it), and
  *     reading it writes nothing;
  *
+ *   The vulnerability exports (0.146, §138)
+ *   - the Vulnerabilities page's CVE and device exports are schedulable as
+ *     CSV or JSON, each with its one closed filter (kev "only"; one exposure
+ *     state): a PDF, a findings filter, the other export's filter and an
+ *     unknown value are refused, and 0135 refuses them written past the API;
+ *   - the sweep mails the vulnerability service's own export as the owner:
+ *     only that business's devices, the state honoured, audited as
+ *     REPORT_EXPORTED naming the schedule, the link opening the same view;
+ *
  *   Customer branding
  *   - a customer's branding is its Business Owner's or a Platform Admin's: a
  *     technician (even one with security:configure), a Business User and
@@ -361,7 +370,68 @@ async function all() {
   check(doc?.report === 'security-devices' && doc.rows?.length === 2 && doc.scope?.customer?.id === A.id && doc.statement?.includes('aligned with') && !J(doc).includes(pcB.hostname), 'the JSON is the Center\'s document: every row, A\'s scope, the statement, nothing of B', J(doc)?.slice(0, 300));
   check(/attached as JSON \(2 rows\)/.test(m?.text ?? ''), 'the mail says a JSON file is attached', m?.text?.slice(0, 300));
   aud = await prisma.activityLog.findFirst({ where: { action: 'REPORT_EXPORTED', resourceId: 'security-devices', metadata: { path: ['scheduleId'], equals: schD.id } } });
-  check(aud?.metadata?.format === 'json' && aud.metadata.rows === 2 && aud.metadata.recipients === 1 && J(Object.keys(aud.metadata.filters ?? {}).sort()) === J(['customerId', 'siteId']), 'audited as REPORT_EXPORTED (json, two rows, the schedule)', J(aud?.metadata));
+  check(aud?.metadata?.format === 'json' && aud.metadata.rows === 2 && aud.metadata.recipients === 1 && J(Object.keys(aud.metadata.filters ?? {}).sort()) === J(['customerId', 'siteId', 'tenantId']) && aud.metadata.filters.tenantId === null, 'audited as REPORT_EXPORTED (json, two rows, the schedule)', J(aud?.metadata));
+
+  // 0.146 (§138, sec.reports-vulnerability-exports-schedule).
+  section('The vulnerability exports: closed filters, the vulnerability service\'s own export, as the owner');
+  const vbody = (o = {}) => body({ report: 'security-vulnerable-devices', dayOfWeek: 6, ...o });
+  // A session of its own (its own address): the schedules route is rate-limited per address.
+  const upV = await stepUp(await login(ownerA.email));
+  for (const [o, why, want] of [
+    [{ format: 'pdf' }, 'the device list as PDF', 'FORMAT_NOT_AVAILABLE'], [{ report: 'security-vulnerabilities', format: 'pdf' }, 'the CVE list as PDF', 'FORMAT_NOT_AVAILABLE'],
+    [{ filters: { status: 'fail' } }, 'a findings filter on the device list', 'INVALID_REQUEST'], [{ filters: { kev: 'only' } }, 'the CVE list\'s filter on the device list', 'INVALID_REQUEST'],
+    [{ report: 'security-vulnerabilities', filters: { state: 'exposed' } }, 'the device list\'s filter on the CVE list', 'INVALID_REQUEST'],
+    [{ filters: { state: 'safe' } }, 'an unknown state', 'BAD_FILTER'], [{ filters: { state: 'Exposed' } }, 'a state in another case', 'BAD_FILTER'],
+    [{ report: 'security-vulnerabilities', filters: { kev: 'all' } }, 'kev other than "only"', 'BAD_FILTER'],
+  ]) {
+    r = await req('POST', '/reports/schedules', { s: upV, body: vbody(o) });
+    check(r.status === 400 && code(r) === want, `refused: ${why} (${want})`, msg(r));
+  }
+  r = await req('POST', '/reports/schedules', { s: await stepUp(s.userA), body: vbody() });
+  check(r.status === 403, 'a Business User with security:view is not a schedule owner: refused', msg(r));
+  r = await req('POST', '/reports/schedules', { s: upV, body: vbody({ format: 'csv', filters: { state: 'unknown' } }) });
+  const schV = r.data;
+  check(r.status === 201 && schV?.report === 'security-vulnerable-devices' && schV.format === 'csv' && J(schV.filters) === J({ state: 'unknown' }), 'owner A schedules the devices of unknown exposure as CSV', msg(r));
+  r = await req('POST', '/reports/schedules', { s: upV, body: vbody({ report: 'security-vulnerabilities', format: 'json', dayOfWeek: 0, filters: { kev: 'only' } }) });
+  const schCve = r.data;
+  check(r.status === 201 && schCve?.format === 'json' && J(schCve.filters) === J({ kev: 'only' }), 'and the known exploited CVEs as JSON', msg(r));
+  check(J((await prisma.reportSchedule.findUnique({ where: { id: schV.id } }))?.params) === J({ state: 'unknown' }) && J((await prisma.reportSchedule.findUnique({ where: { id: schCve.id } }))?.params) === J({ kev: 'only' }),
+    'stored: each filter as params');
+  r = await req('PATCH', `/reports/schedules/${schV.id}`, { s: upV, body: { recipientIds: [recA.id] } });
+  check(r.status === 200 && J(r.data?.filters) === J({ state: 'unknown' }), 'an edit that does not name the filter keeps it', msg(r));
+  for (const [id, params, why] of [[schV.id, { state: 'safe' }, 'an unknown state'], [schV.id, { state: 'unknown', kev: 'only' }, 'a second key'], [schCve.id, { kev: 'all' }, 'kev other than "only"'], [schCve.id, { kev: 'only', status: 'fail' }, 'a findings filter']]) {
+    refused = false;
+    try { await prisma.reportSchedule.update({ where: { id }, data: { params } }); } catch { refused = true; }
+    check(refused, `0135 refuses ${why} written past the API`);
+  }
+  refused = false;
+  try { await prisma.reportSchedule.update({ where: { id: schCve.id }, data: { format: 'pdf' } }); } catch { refused = true; }
+  check(refused, '0135 refuses a PDF vulnerability export written past the API');
+
+  await makeDue(schV.id);
+  d = await waitDelivery(schV.id);
+  m = await waitMail((x) => x.to.includes(noc) && /Vulnerabilities by device report/.test(x.subject));
+  att = m?.attachments?.[0];
+  const vcsv = att?.bytes?.toString('utf8') ?? '';
+  const vrows = parseCsv(vcsv.replace(/^\uFEFF/, ''));
+  check(d?.status === 'sent' && d.rows === 2 && /^security-vulnerable-devices-.*\.csv$/.test(att?.filename ?? '') && /text\/csv/.test(att?.type ?? ''), 'the device-list schedule is sent with a CSV (A\'s two devices, both unknown: no scan)', J({ d, f: att?.filename }));
+  check(vrows[0]?.[4] === 'Exposure' && vrows.slice(1).every((x) => x[4] === 'Unknown') && !vcsv.includes(pcB.hostname) && vcsv.includes(`"'=HYPERLINK(""http://x.example"")-${sfx}"`),
+    'only A\'s devices, every one Unknown (never "none reported"), a formula name neutralised', J(vrows.map((x) => x.slice(2, 6))));
+  check(/\/security\/compliance\/vulnerabilities\?/.test(m?.text ?? '') && m.text.includes('state=unknown') && /attached as CSV \(2 rows\)/.test(m.text), 'the mail links to the same view on the Vulnerabilities page and says the file is attached', m?.text?.slice(0, 400));
+  aud = await prisma.activityLog.findFirst({ where: { action: 'REPORT_EXPORTED', resourceId: 'security-vulnerable-devices', metadata: { path: ['scheduleId'], equals: schV.id } } });
+  check(aud?.actorId === ownerA.id && aud.customerId === A.id && aud.metadata?.format === 'csv' && aud.metadata.rows === 2 && aud.metadata.via === 'schedule' && aud.metadata.recipients === 1
+    && aud.metadata.filters?.state === 'unknown' && aud.metadata.filters?.customerId === A.id && Object.keys(aud.metadata).every((k) => allowed.has(k)) && !/RX-|HYPERLINK|Acme/.test(J(aud.metadata)),
+  'REPORT_EXPORTED as the owner: the report, format, rows, the state, the schedule; no name', J(aud?.metadata));
+  await makeDue(schCve.id);
+  d = await waitDelivery(schCve.id);
+  m = await waitMail((x) => x.to.includes(noc) && /Vulnerabilities by CVE report/.test(x.subject));
+  att = m?.attachments?.[0];
+  doc = null; try { doc = JSON.parse(att?.bytes?.toString('utf8') ?? ''); } catch { /* checked below */ }
+  check(d?.status === 'sent' && doc?.report === 'security-vulnerabilities' && doc.filters?.kev === true && Array.isArray(doc.rows) && doc.scope?.customer?.id === A.id && Array.isArray(doc.feeds),
+    'the CVE-list schedule attaches the vulnerability service\'s JSON: KEV only, A\'s scope, the feeds\' state', J({ d, doc: J(doc)?.slice(0, 300) }));
+  aud = await prisma.activityLog.findFirst({ where: { action: 'REPORT_EXPORTED', resourceId: 'security-vulnerabilities', metadata: { path: ['scheduleId'], equals: schCve.id } } });
+  check(aud?.metadata?.format === 'json' && aud.metadata.filters?.kev === true && aud.metadata.via === 'schedule', 'audited as REPORT_EXPORTED (json, KEV only, the schedule)', J(aud?.metadata));
+  await prisma.reportSchedule.deleteMany({ where: { id: { in: [schV.id, schCve.id] } } });
 
   section('Above the cap a scheduled export is refused and recorded, never cut');
   // Business C: one more device than an export may hold (removed again after this section, so the all-customers PDF below stays within its own cap).

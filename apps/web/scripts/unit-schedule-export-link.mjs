@@ -15,6 +15,12 @@
 // control the catalog does not list (or not in the chosen category) is never
 // kept; the link is drawn only when the server said `may.create`; and, from
 // the sources, the link and the form make no write of their own.
+//
+// 0.146 (§138, sec.reports-vulnerability-exports-schedule): the
+// Vulnerabilities page's two exports link too, each with its one closed
+// filter (kev "only", an exposure state from DEVICE_STATES), and
+// (sec.rollup-tenant-views) the Center's schedule links stay absent at a
+// tenant's level, where every read now carries the tenant.
 
 import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
@@ -56,7 +62,10 @@ check('SEVERITIES is controls.ts SEVERITIES, in order', J(L.SEVERITIES) === J(C.
 check('CATEGORIES is controls.ts CATEGORIES, in order', J(L.CATEGORIES) === J(C.CATEGORIES), J(C.CATEGORIES));
 check('FINDINGS_FILTER_KEYS is the schedule\'s, in order', J(L.FINDINGS_FILTER_KEYS) === J(F.FINDINGS_FILTER_KEYS), J(F.FINDINGS_FILTER_KEYS));
 for (const r of L.SCHEDULE_LINK_REPORTS) check(`${r}: the formats are SCHEDULE_FORMATS', in order`, J(L.SCHEDULE_FORMATS[r]) === J(F.SCHEDULE_FORMATS[r]), J(F.SCHEDULE_FORMATS[r]));
-check('the link reports are the security reports the schedule page offers', J(L.SCHEDULE_LINK_REPORTS) === J(['security-summary', ...F.SECURITY_EXPORT_REPORTS]));
+check('the link reports are the security reports the schedule page offers', J(L.SCHEDULE_LINK_REPORTS) === J(['security-summary', ...F.SECURITY_EXPORT_REPORTS, ...F.VULN_EXPORT_REPORTS]));
+const VU = apiDist('security-center', 'vulnerabilities.js');
+check('VULN_DEVICE_STATES is vulnerabilities.ts DEVICE_STATES, in order', J(L.VULN_DEVICE_STATES) === J(VU.DEVICE_STATES), J(VU.DEVICE_STATES));
+check('VULN_FILTER_KEYS is the schedule\'s', J(L.VULN_FILTER_KEYS) === J(F.VULN_FILTER_KEYS), J(F.VULN_FILTER_KEYS));
 const ids = C.CONTROLS.map((c) => c.id);
 check('every catalog control id has the shape the link accepts', ids.length > 40 && ids.every((id) => L.CONTROL_ID_RE.test(id)), ids.filter((id) => !L.CONTROL_ID_RE.test(id)).join(', '));
 for (const bad of ['', 'x', '1abc', 'a b', 'a&b', 'a/b', '<script>', 'a'.repeat(65), 'win.bitlocker.os_volume\n']) check(`a control id ${J(bad)} is refused`, !L.CONTROL_ID_RE.test(bad) && L.cleanFilter('controlId', bad) === null);
@@ -74,6 +83,15 @@ h = L.exportScheduleHref('security-summary', { customerId: A, siteId: S }, 'csv'
 check('the PDF report is always PDF, with its level', J(q(h)) === J({ report: 'security-summary', businessId: A, siteId: S, format: 'pdf', from: 'export' }), h);
 check('the link never carries anything else (no page, pageSize, recipients, time or enabled)', !/page|recipient|time|enabled|attach|frequency/.test(L.exportScheduleHref('security-findings', { customerId: A, page: 2, pageSize: 50, recipientIds: ['x'], time: '01:00', enabled: true }, 'csv')));
 
+h = L.exportScheduleHref('security-vulnerabilities', { customerId: A, kev: 'only', state: 'exposed', status: 'fail' }, 'json');
+check('the CVE list: its business, kev only, nothing else (no state, no findings filter)', J(q(h)) === J({ report: 'security-vulnerabilities', businessId: A, kev: 'only', format: 'json', from: 'export' }), h);
+h = L.exportScheduleHref('security-vulnerable-devices', { customerId: A, state: 'unknown', kev: 'only' }, 'csv');
+check('the device list: its business and one state, never kev', J(q(h)) === J({ report: 'security-vulnerable-devices', businessId: A, state: 'unknown', format: 'csv', from: 'export' }), h);
+h = L.exportScheduleHref('security-vulnerable-devices', { state: 'safe' }, 'pdf');
+check('an unknown state and a format it does not offer are dropped', J(q(h)) === J({ report: 'security-vulnerable-devices', format: 'csv', from: 'export' }), h);
+h = L.exportScheduleHref('security-vulnerabilities', { kev: 'yes' }, null);
+check('kev other than "only" is dropped', J(q(h)) === J({ report: 'security-vulnerabilities', format: 'csv', from: 'export' }), h);
+
 // ── Reading it back ─────────────────────────────────────────────────────────
 const back = (href) => L.readExportPrefill(href.slice(href.indexOf('?')));
 let p = back(L.exportScheduleHref('security-findings', { customerId: A, status: 'excepted', severity: 'low', category: 'patching', controlId: 'win.defender.tamper' }, 'json'));
@@ -82,6 +100,12 @@ p = L.readExportPrefill('?report=security-findings&status=fail%26severity%3Dcrit
 check('a value with an injected key, a wrong case, markup or an unknown format is dropped, never repaired', J(p) === J({ report: 'security-findings', format: 'csv', filters: { category: 'encryption' }, attach: false }), J(p));
 p = L.readExportPrefill('?report=security-devices&status=fail&format=json&from=export');
 check('a device-score prefill keeps no filter', J(p) === J({ report: 'security-devices', format: 'json', filters: null, attach: true }), J(p));
+p = L.readExportPrefill('?report=security-vulnerabilities&kev=only&state=exposed&status=fail&format=json&from=export');
+check('a CVE-list prefill keeps kev only', J(p) === J({ report: 'security-vulnerabilities', format: 'json', filters: { kev: 'only' }, attach: true }), J(p));
+p = L.readExportPrefill('?report=security-vulnerable-devices&state=none_reported&kev=only');
+check('a device-list prefill keeps one state only', J(p) === J({ report: 'security-vulnerable-devices', format: 'csv', filters: { state: 'none_reported' }, attach: false }), J(p));
+p = L.readExportPrefill('?report=security-vulnerable-devices&state=Exposed&format=json');
+check('a state in the wrong case is dropped, never repaired', J(p) === J({ report: 'security-vulnerable-devices', format: 'json', filters: {}, attach: false }), J(p));
 check('any other report is not an export prefill', L.readExportPrefill('?report=patch-compliance&format=csv') === null && L.readExportPrefill('?report=security-findingsX') === null && L.readExportPrefill('') === null);
 check('only from=export asks to attach the file', L.readExportPrefill('?report=security-findings&from=elsewhere').attach === false);
 p = L.readExportPrefill('?report=security-findings&status=fail&status=pass');
@@ -114,14 +138,24 @@ check('and writes nothing (no mutation, no POST, PUT, PATCH or DELETE)', link.le
 const findings = strip(read('apps/web/app/(app)/security/compliance/findings/page.tsx'));
 const center = strip(read('apps/web/app/(app)/security/compliance/page.tsx'));
 check('the findings page links with its own filters once its own read succeeded', /<ScheduleExportLink report="security-findings" view=\{f\} viewLoaded=\{list\.isSuccess\} testId="security-findings-schedule" \/>/.test(findings));
-check('the device scores list and the PDF report link the same way', /<ScheduleExportLink report="security-devices" view=\{level0\} viewLoaded=\{devices\.isSuccess\} testId="security-devices-schedule" \/>/.test(center)
-  && /<ScheduleExportLink report="security-summary" view=\{level0\} viewLoaded=\{summary\.isSuccess\} label="Schedule this report" testId="security-report-schedule" \/>/.test(center) && !/useMayOwnSchedules/.test(center));
+check('the device scores list and the PDF report link the same way, and neither at a tenant\'s level (a schedule has no tenant)', /\{!atTenant && <ScheduleExportLink report="security-devices" view=\{level0\} viewLoaded=\{devices\.isSuccess\} testId="security-devices-schedule" \/>\}/.test(center)
+  && /\{allowed && !atTenant && <ScheduleExportLink report="security-summary" view=\{level0\} viewLoaded=\{summary\.isSuccess\} label="Schedule this report" testId="security-report-schedule" \/>\}/.test(center) && !/useMayOwnSchedules/.test(center));
+check('every read of the Center\'s level carries the tenant (0.146): one params, the summary and the devices both read it, Download PDF is drawn there',
+  /const params = centerParams\(\{ tenantId: level\.tenantId, customerId: level\.customerId, siteId: level\.siteId \}\);/.test(center) && !/summaryParams/.test(center)
+    && /\{allowed && ready && <PdfReportButton params=\{params\} testId="security-report-pdf" \/>\}/.test(center) && /enabled: ready && allowed,\s*placeholderData/.test(center));
+check('the findings page keeps the tenant, narrows its customer picker to it, and draws no schedule link at a tenant without a customer',
+  /const KEYS = \['tenantId', 'customerId'/.test(findings) && /\{!\(f\.tenantId && !f\.customerId\) && <ScheduleExportLink report="security-findings"/.test(findings) && /params: centerParams\(\{ tenantId: f\.tenantId \}\)/.test(findings));
+const vuln = strip(read('apps/web/app/(app)/security/compliance/vulnerabilities/page.tsx'));
+check('the Vulnerabilities page links each export with its own view once its own read succeeded',
+  /<ScheduleExportLink report="security-vulnerabilities" view=\{cveParams\} viewLoaded=\{list\.isSuccess\} testId="vulnerabilities-schedule" \/>/.test(vuln)
+    && /<ScheduleExportLink report="security-vulnerable-devices" view=\{devParams\} viewLoaded=\{devices\.isSuccess\} testId="vulnerable-devices-schedule" \/>/.test(vuln));
 const sched = strip(read('apps/web/app/(app)/reports/schedules/page.tsx'));
 check('the schedule page reads the export prefill inside its own prefill (read once, after mount)', /const exp = readExportPrefill\(window\.location\.search\);/.test(sched) && /useEffect\(\(\) => \{ setPrefill\(readPrefill\(\)\); \}, \[\]\);/.test(sched));
 check('the control picker offers only controlOptions(catalog, category), from the findings read\'s facets', /controlOptions\(catalog, form\.filters\?\.category\)\.map/.test(sched) && /facets\?\.controls/.test(sched) && /api\.get\('\/security\/compliance\/findings', \{ params: \{ page: 1, pageSize: 1,/.test(sched));
 check('a prefilled control the catalog does not list is dropped; an edit keeps what is stored', /if \(!catalog \|\| editing\) return;/.test(sched) && /keepCatalogControl\(f\.filters\.controlId, catalog, f\.filters\.category\)/.test(sched));
 check('the schedule page still saves only through its one Create or Save', (sched.match(/reportSchedulesApi\.create\(/g) ?? []).length === 1 && (sched.match(/reportSchedulesApi\.update\(/g) ?? []).length === 2 && (sched.match(/save\.mutate\(\)/g) ?? []).length === 1);
-check('the save sends the control filter for a findings schedule only', /filters: form\.report === 'security-findings' \? form\.filters \?\? null : null,/.test(sched));
+check('the save sends filters for a findings or vulnerability schedule only', /filters: form\.report === 'security-findings' \|\| VULN_REPORTS\.includes\(form\.report\) \? form\.filters \?\? null : null,/.test(sched));
+check('the vulnerability filters offer kev only and the closed states', /set\(\{ filters: e\.target\.checked \? \{ kev: 'only' \} : null \}\)/.test(sched) && /VULN_DEVICE_STATES\.map\(/.test(sched));
 
 if (failures.length) {
   console.error(`\n✗ ${failures.length} failed:\n${failures.map((f) => `   ✗ ${f}`).join('\n')}`);

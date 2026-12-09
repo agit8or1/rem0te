@@ -19,6 +19,14 @@
  * (shown beside an exposure, never removing it from a count; granted only
  * where the server says canExcept) and the KEV exposure changes across
  * devices.
+ *
+ * 0.146 (§138, sec.reports-vulnerability-exports-schedule): beside each
+ * export, "Schedule this export" (ScheduleExportLink, §130): Reports →
+ * Scheduled reports with this view's customer, filter and format filled in,
+ * drawn only when the view's own read succeeded and the server says this
+ * person may create the schedule. The page reads its customer, KEV filter and
+ * exposure state from the address bar once, so a scheduled mail's link opens
+ * the same view.
  */
 import * as React from 'react';
 import Link from 'next/link';
@@ -29,7 +37,7 @@ import { PageHeader } from '@/components/common/page-header';
 import { StatusBadge } from '@/components/common/status-badge';
 import { Button } from '@/components/ui/button';
 import { Definition, Empty, Refused, Table, ago } from '@/components/reports/report-kit';
-import { ExportButtons, Pager } from '@/components/security/compliance-kit';
+import { ExportButtons, Pager, ScheduleExportLink } from '@/components/security/compliance-kit';
 import { cn } from '@/lib/utils';
 import type { Child } from '@/lib/security-compliance';
 import { cveLinks } from '@/lib/patch-references';
@@ -55,6 +63,17 @@ export default function VulnerabilitiesPage() {
   const [state, setState] = React.useState<DeviceState | ''>('');
   const [page, setPage] = React.useState(1);
   const [selected, setSelected] = React.useState<string | null>(null);
+  // 0.146: a view named in the address bar (a scheduled mail's link), read once after mount; unknown values are ignored.
+  React.useEffect(() => {
+    try {
+      const q = new URLSearchParams(window.location.search);
+      const c = q.get('customerId');
+      if (c && /^[A-Za-z0-9_-]{8,64}$/.test(c)) setCustomerId(c);
+      if (q.get('kev') === 'only') setKevOnly(true);
+      const st = q.get('state');
+      if (st && (STATES as string[]).includes(st)) { setState(st as DeviceState); setView('devices'); }
+    } catch { /* no URL state */ }
+  }, []);
   const base: Record<string, string> = { ...(customerId ? { customerId } : {}) };
   const cveParams: Record<string, string> = { ...base, ...(kevOnly ? { kev: 'only' } : {}) };
   const devParams: Record<string, string> = { ...base, ...(state ? { state } : {}) };
@@ -147,10 +166,13 @@ export default function VulnerabilitiesPage() {
                 </select>
               </label>
             )}
-            <div className="sm:ml-auto">
+            <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
               {view === 'kev' || view === 'risks' ? null : view === 'cves'
                 ? <ExportButtons path="/security/compliance/vulnerabilities/export" params={cveParams} disabled={!d?.total} testId="vulnerabilities-export" />
                 : <ExportButtons path="/security/compliance/vulnerabilities/devices/export" params={devParams} disabled={!devices.data?.total} testId="vulnerable-devices-export" />}
+              {/* 0.146 (§138): the schedule form, filled with this view; drawn only on the server's word. */}
+              {view === 'cves' && <ScheduleExportLink report="security-vulnerabilities" view={cveParams} viewLoaded={list.isSuccess} testId="vulnerabilities-schedule" />}
+              {view === 'devices' && <ScheduleExportLink report="security-vulnerable-devices" view={devParams} viewLoaded={devices.isSuccess} testId="vulnerable-devices-schedule" />}
             </div>
           </div>
 

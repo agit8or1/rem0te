@@ -14,7 +14,8 @@ import { mayManageNotifications } from '../monitoring/notify-who';
 import { PERIOD_DAYS, ReportsService, SILENT_DAYS, type ReportKey, type ReportQuery } from './reports.service';
 import { SecurityReportsService, SECURITY_SUMMARY_REPORT } from '../security-center/security-reports.service';
 import { SecurityComplianceService, parseFindingsQuery, type FindingsQuery } from '../security-center/security-compliance.service';
-import { FINDINGS_FILTER_KEYS, formatFor, isSecurityExport, type ScheduleFormat } from './schedule-formats';
+import { SecurityVulnerabilitiesService, parseVulnQuery, type VulnQuery } from '../security-center/security-vulnerabilities.service';
+import { FINDINGS_FILTER_KEYS, VULN_FILTER_KEYS, formatFor, isSecurityExport, isVulnExport, type ScheduleFormat } from './schedule-formats';
 import { CATCH_UP_MS, describeSpec, nextOccurrence, parseScheduleSpec, periodDaysFor, previousOccurrence, type ReportScheduleSpec } from './schedule';
 
 /**
@@ -64,6 +65,17 @@ import { CATCH_UP_MS, describeSpec, nextOccurrence, parseScheduleSpec, periodDay
  * audited. Every schedule stores its format (0124's CHECK pairs it with the
  * report).
  *
+ * The Vulnerabilities page's two exports (0.146, sec.reports-vulnerability-
+ * exports-schedule, §138) are schedulable the same way:
+ * `security-vulnerabilities` (the ranked CVE list, which may keep `kev:
+ * only`) and `security-vulnerable-devices` (the device list, which may keep
+ * one exposure `state`), under security:view, CSV or JSON. The file is
+ * SecurityVulnerabilitiesService.export run as the owner, the same audited
+ * export a person downloads (refused above EXPORT_MAX_ROWS, never cut,
+ * csvCell, REPORT_EXPORTED with logOrFail naming the schedule). Its filter
+ * goes through the vulnerability service's own parser (parseVulnQuery), and
+ * 0135 CHECKs it in `params`.
+ *
  * Exactly once per period: a ReportDelivery row unique on (schedule, period)
  * is created BEFORE anything is sent. A second sweeper, a restart, or a
  * retry finds it and sends nothing. A crash between the claim and the send
@@ -85,7 +97,7 @@ export const MAX_SCHEDULES_PER_SCOPE = 50;
  * site or silent-days query, and migration 0054's CHECK names these four, so
  * adding it is a change of its own (zod refuses it here before the database).
  */
-export const SCHEDULABLE_REPORTS = ['patch-compliance', 'agent-coverage', 'alert-frequency', 'offline-time', 'security-summary', 'security-findings', 'security-devices'] as const satisfies readonly (ReportKey | typeof SECURITY_SUMMARY_REPORT | 'security-findings' | 'security-devices')[];
+export const SCHEDULABLE_REPORTS = ['patch-compliance', 'agent-coverage', 'alert-frequency', 'offline-time', 'security-summary', 'security-findings', 'security-devices', 'security-vulnerabilities', 'security-vulnerable-devices'] as const satisfies readonly (ReportKey | typeof SECURITY_SUMMARY_REPORT | 'security-findings' | 'security-devices' | 'security-vulnerabilities' | 'security-vulnerable-devices')[];
 export type SchedulableReport = (typeof SCHEDULABLE_REPORTS)[number];
 
 export const REPORT_CAPABILITY: Record<SchedulableReport, Capability> = {
@@ -95,7 +107,16 @@ export const REPORT_CAPABILITY: Record<SchedulableReport, Capability> = {
   'security-summary': CAP.SECURITY_VIEW,
   // 0.135 (sec.reports-scheduled-exports): the Center's two exports, as the Center.
   'security-findings': CAP.SECURITY_VIEW, 'security-devices': CAP.SECURITY_VIEW,
+  // 0.146 (sec.reports-vulnerability-exports-schedule): the Vulnerabilities page's two exports, as that page.
+  'security-vulnerabilities': CAP.SECURITY_VIEW, 'security-vulnerable-devices': CAP.SECURITY_VIEW,
 };
+
+/** The filter keys a report's schedule may keep: the Center's four for findings, one for each vulnerability export, none otherwise. */
+export function filterKeysOf(report: string): readonly string[] {
+  if (report === 'security-findings') return FINDINGS_FILTER_KEYS;
+  if (isVulnExport(report)) return VULN_FILTER_KEYS[report];
+  return [];
+}
 
 const filterValue = z.string().max(64).nullable().optional();
 
@@ -111,7 +132,7 @@ const ScheduleInput = z.object({
   timeZone: z.string(),
   attachCsv: z.boolean().default(false),
   format: z.enum(['csv', 'pdf', 'json']).nullable().optional(),
-  filters: z.object({ status: filterValue, severity: filterValue, category: filterValue, controlId: filterValue }).strict().nullable().optional(),
+  filters: z.object({ status: filterValue, severity: filterValue, category: filterValue, controlId: filterValue, kev: filterValue, state: filterValue }).strict().nullable().optional(),
   recipientIds: z.array(z.string().regex(ID)).min(1).max(10),
   enabled: z.boolean().default(true),
 }).strict();
@@ -134,6 +155,7 @@ export class ReportSchedulesService implements OnModuleInit, OnModuleDestroy {
     private readonly reports: ReportsService,
     private readonly securityReports: SecurityReportsService,
     private readonly center: SecurityComplianceService,
+    private readonly vulns: SecurityVulnerabilitiesService,
   ) {}
 
   onModuleInit() {
@@ -184,7 +206,7 @@ export class ReportSchedulesService implements OnModuleInit, OnModuleDestroy {
       id: s.id, report: s.report, businessId: s.customerId, siteId: s.siteId, params: s.params,
       frequency: s.frequency, dayOfWeek: s.dayOfWeek, dayOfMonth: s.dayOfMonth, time: s.time, timeZone: s.timeZone, describe,
       periodDays: periodDaysFor(s.frequency as 'weekly'),
-      attachCsv: s.attachCsv, format: s.format, filters: s.report === 'security-findings' ? this.filtersOf(s) : null, enabled: s.enabled, disabledReason: s.disabledReason, nextRunAt: s.enabled ? s.nextRunAt : null,
+      attachCsv: s.attachCsv, format: s.format, filters: filterKeysOf(s.report).length ? this.filtersOf(s) : null, enabled: s.enabled, disabledReason: s.disabledReason, nextRunAt: s.enabled ? s.nextRunAt : null,
       ownerId: s.ownerId, createdAt: s.createdAt, updatedAt: s.updatedAt,
       recipients: s.recipientIds.map((id) => { const r = book.get(id); return { id, address: r?.address ?? null, label: r?.label ?? null, confirmed: !!r?.verifiedAt }; }),
       deliveries: (s.deliveries ?? []).map((d) => ({ period: d.periodKey, status: d.status, dueAt: d.occurrenceAt, finishedAt: d.finishedAt, rows: d.rows, detail: d.detail })),
@@ -231,7 +253,7 @@ export class ReportSchedulesService implements OnModuleInit, OnModuleDestroy {
       ? {
         report: base.report, businessId: base.customerId, siteId: base.siteId, frequency: base.frequency, dayOfWeek: base.dayOfWeek, dayOfMonth: base.dayOfMonth, time: base.time, timeZone: base.timeZone, attachCsv: base.attachCsv, recipientIds: base.recipientIds, enabled: base.enabled,
         ...((base.params as { silentDays?: number }).silentDays ? { silentDays: (base.params as { silentDays: number }).silentDays } : {}),
-        ...(sameReport ? { format: base.format, ...(base.report === 'security-findings' ? { filters: this.filtersOf(base) } : {}) } : {}),
+        ...(sameReport ? { format: base.format, ...(filterKeysOf(base.report).length ? { filters: this.filtersOf(base) } : {}) } : {}),
         ...(raw as object ?? {}),
       }
       : raw;
@@ -239,11 +261,14 @@ export class ReportSchedulesService implements OnModuleInit, OnModuleDestroy {
     if (!d.success) throw bad(d.error);
     const fmt = formatFor(d.data.report, d.data.format);
     if (!fmt.ok) throw new BadRequestException({ code: 'FORMAT_NOT_AVAILABLE', message: fmt.message });
-    if (d.data.filters && Object.values(d.data.filters).some((v) => v) && d.data.report !== 'security-findings') {
-      throw new BadRequestException({ code: 'INVALID_REQUEST', message: 'Only a findings schedule takes filters.' });
+    // A filter the report does not take is refused, never kept or dropped quietly (0.146: kev and state for the vulnerability exports).
+    const keys = filterKeysOf(d.data.report);
+    if (d.data.filters && Object.entries(d.data.filters).some(([k, v]) => v && !keys.includes(k))) {
+      throw new BadRequestException({ code: 'INVALID_REQUEST', message: keys.length ? `This report takes only these filters: ${keys.join(', ')}.` : 'This report takes no filters.' });
     }
-    // The Center's own parser: an unknown status, severity, category or control is a 400, never widened.
-    const filters = d.data.report === 'security-findings' ? this.cleanFilters(d.data.filters ?? null) : null;
+    // The report's own parser: an unknown status, severity, category, control, kev or state is a 400, never widened.
+    const filters = d.data.report === 'security-findings' ? this.cleanFilters(d.data.filters ?? null)
+      : isVulnExport(d.data.report) ? this.cleanVulnFilters(d.data.filters ?? null) : null;
     if (base && (d.data.businessId ?? null) !== base.customerId) {
       throw new BadRequestException({ code: 'INVALID_REQUEST', message: 'A schedule cannot move to another customer. Create a new one there.' });
     }
@@ -271,17 +296,31 @@ export class ReportSchedulesService implements OnModuleInit, OnModuleDestroy {
     return out;
   }
 
-  private filtersOf(s: Pick<ReportSchedule, 'params'>): Record<string, string> {
+  /** A vulnerability schedule's filter (0.146): the vulnerability service's own parser, kev only "only", state one of DEVICE_STATES. */
+  private cleanVulnFilters(f: { kev?: string | null; state?: string | null } | null): Record<string, string> {
+    const q = parseVulnQuery({ kev: f?.kev ?? undefined, state: f?.state ?? undefined });
+    const out: Record<string, string> = {};
+    if (q.kev) out.kev = 'only';
+    if (q.state) out.state = q.state;
+    return out;
+  }
+
+  private filtersOf(s: Pick<ReportSchedule, 'params' | 'report'>): Record<string, string> {
     const p = (s.params ?? {}) as Record<string, unknown>;
     const out: Record<string, string> = {};
-    for (const k of FINDINGS_FILTER_KEYS) if (typeof p[k] === 'string') out[k] = p[k] as string;
+    for (const k of filterKeysOf(s.report)) if (typeof p[k] === 'string') out[k] = p[k] as string;
     return out;
   }
 
   private paramsFor(d: { report: string; silentDays?: number }, filters: Record<string, string> | null): Prisma.InputJsonValue {
     if (d.report === 'agent-coverage' && d.silentDays) return { silentDays: d.silentDays };
-    if (d.report === 'security-findings' && filters) return filters;
+    if ((d.report === 'security-findings' || isVulnExport(d.report)) && filters) return filters;
     return {};
+  }
+
+  /** The vulnerability query for a vulnerability export schedule: its business, site and filter, through the vulnerability service's own parser. */
+  private vulnQuery(s: ReportSchedule): VulnQuery {
+    return parseVulnQuery({ customerId: s.customerId ?? undefined, siteId: s.siteId ?? undefined, ...this.filtersOf(s) });
   }
 
   /** The Center's query for a security export schedule: its business, site and (findings) filters, through the Center's own parser. */
@@ -330,7 +369,7 @@ export class ReportSchedulesService implements OnModuleInit, OnModuleDestroy {
   }
 
   private auditShape(s: ReportSchedule) {
-    return { report: s.report, businessId: s.customerId, siteId: s.siteId, frequency: s.frequency, dayOfWeek: s.dayOfWeek, dayOfMonth: s.dayOfMonth, time: s.time, timeZone: s.timeZone, attachCsv: s.attachCsv, format: s.format, ...(s.report === 'security-findings' ? { filters: this.filtersOf(s) } : {}), recipientIds: s.recipientIds, enabled: s.enabled, ownerId: s.ownerId };
+    return { report: s.report, businessId: s.customerId, siteId: s.siteId, frequency: s.frequency, dayOfWeek: s.dayOfWeek, dayOfMonth: s.dayOfMonth, time: s.time, timeZone: s.timeZone, attachCsv: s.attachCsv, format: s.format, ...(filterKeysOf(s.report).length ? { filters: this.filtersOf(s) } : {}), recipientIds: s.recipientIds, enabled: s.enabled, ownerId: s.ownerId };
   }
 
   // ── The sweep ─────────────────────────────────────────────────────────────
@@ -425,6 +464,11 @@ export class ReportSchedulesService implements OnModuleInit, OnModuleDestroy {
           const out = await this.center.export(actor!, report, this.centerQuery(s), s.format as 'csv' | 'json', { scheduleId: s.id, recipients: confirmed });
           attachment = { filename: out.filename, content: out.body, contentType: out.contentType };
           rows = out.rows;
+        } else if (isVulnExport(report)) {
+          // 0.146: the vulnerability service's own export, read through the Center's scope() as the owner; refused above EXPORT_MAX_ROWS, never cut.
+          const out = await this.vulns.export(actor!, report, this.vulnQuery(s), s.format as 'csv' | 'json', { scheduleId: s.id, recipients: confirmed });
+          attachment = { filename: out.filename, content: out.body, contentType: out.contentType };
+          rows = out.rows;
         } else {
           const out = await this.reports.exportCsv(actor!, report, q, { scheduleId: s.id, recipients: confirmed });
           attachment = { filename: out.filename, content: out.csv, contentType: 'text/csv; charset=utf-8' };
@@ -442,12 +486,14 @@ export class ReportSchedulesService implements OnModuleInit, OnModuleDestroy {
 
     const params = new URLSearchParams({ ...(s.customerId ? { businessId: s.customerId } : {}), ...(s.siteId ? { siteId: s.siteId } : {}), ...(report === 'alert-frequency' || report === 'offline-time' ? { days: String(q.days) } : {}), ...(report === 'agent-coverage' ? { silentDays: String(q.silentDays) } : {}) });
     const qs = params.toString();
-    const centerQs = new URLSearchParams({ ...(s.customerId ? { customerId: s.customerId } : {}), ...(s.siteId ? { siteId: s.siteId } : {}), ...(report === 'security-findings' ? this.filtersOf(s) : {}) }).toString();
+    const centerQs = new URLSearchParams({ ...(s.customerId ? { customerId: s.customerId } : {}), ...(s.siteId ? { siteId: s.siteId } : {}), ...this.filtersOf(s) }).toString();
     const link = report === SECURITY_SUMMARY_REPORT || report === 'security-devices'
       ? `${this.urls.web()}/security/compliance${centerQs ? `?${centerQs}` : ''}`
       : report === 'security-findings'
         ? `${this.urls.web()}/security/compliance/findings${centerQs ? `?${centerQs}` : ''}`
-        : `${this.urls.web()}/reports/${report}${qs ? `?${qs}` : ''}`;
+        : isVulnExport(report)
+          ? `${this.urls.web()}/security/compliance/vulnerabilities${centerQs ? `?${centerQs}` : ''}`
+          : `${this.urls.web()}/reports/${report}${qs ? `?${qs}` : ''}`;
     const mail = reportMail({ ...label, site: site?.name ?? null, days: report === 'alert-frequency' || report === 'offline-time' ? q.days : null, generatedAt: now, rows, attached: !!attachment, format: s.format as ScheduleFormat }, link);
     const results = await this.email.sendToRecipients(s.recipientIds, scopeKey, mail, { customerId: s.customerId, attachments: attachment ? [attachment] : [] });
     const ok = results.filter((r) => r.ok).length;

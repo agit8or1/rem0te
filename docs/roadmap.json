@@ -1874,10 +1874,17 @@
       "area": "security",
       "title": "Device list, findings and reports at the tenant level of the Security & Compliance Center",
       "docs": "docs/security-center.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.141: the tenant level (sec.rollup-tenant-level) is the summary only. Its devices, findings, exports and PDF are opened per customer, because those routes parse no tenant (parseCenterQuery). Adding one means a tenant filter in each read and in the export audit meta."
+      "note": "Found in 0.141: the tenant level (sec.rollup-tenant-level) is the summary only. Its devices, findings, exports and PDF are opened per customer, because those routes parse no tenant (parseCenterQuery). Adding one means a tenant filter in each read and in the export audit meta. Built in 0.146 (Atlas, §138): parseLevelQuery is now the one parser of tenantId, and the summary, customers, devices, findings, both exports and the PDF take it through scope(): a Platform Admin's only (anyone else naming one is a 404, on every route), a customer or site outside the tenant a 404, the computers AND-ed with the tenant. The export and PDF audit rows carry tenantId among their filters, never a name; a tenant's PDF is MSP-branded and says 'Tenant:'. The console draws the devices list and Download PDF at a tenant's level and the findings page keeps the tenant; the schedule links are not drawn there, because a schedule has no tenant (sec.reports-schedule-tenant-level). Tested by e2e-security-center.mjs (run-e2e.sh: a second tenant; devices, findings, customers, both exports and the PDF read back narrowed to it; outside customer/site 404; an owner and a technician naming a tenant 404 on all six; the tenant id in three REPORT_EXPORTED rows and no name), unit-report-exports.mjs (CI: the tenant scope line and a tenant PDF read back), unit-schedule-export-link.mjs (CI: the page's reads carry the tenant, no schedule link at a tenant) and e2e-ui.mjs (a tenant's level lists devices and offers Download PDF, no schedule link). Never used on a real fleet, so readiness none.",
+      "release": "0.146",
+      "tests": [
+        "apps/api/scripts/e2e-security-center.mjs",
+        "apps/api/scripts/unit-report-exports.mjs",
+        "apps/web/scripts/unit-schedule-export-link.mjs",
+        "apps/web/scripts/e2e-ui.mjs"
+      ]
     },
     {
       "id": "sec.center-lists",
@@ -2474,10 +2481,27 @@
       "area": "security",
       "title": "Security reports: schedule the vulnerability exports",
       "docs": "docs/security-reports.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Found in 0.138: the Vulnerabilities page's two exports (by CVE and by device, 0.125) are download-only. SCHEDULABLE_REPORTS and 0124's CHECKs name the findings and device-score exports only, so scheduling them would mean a new report key, its formats and filters in the schedule CHECKs, the vulnerability service's own export run as the owner, and a 'Schedule this export' link on that page through ScheduleExportLink. Built in 0.146 (Atlas, §138): security-vulnerabilities and security-vulnerable-devices join SCHEDULABLE_REPORTS (last, in order) as CSV or JSON, with one closed filter each (VULN_FILTER_KEYS: kev 'only'; one state of DEVICE_STATES). Another report's filter is INVALID_REQUEST and an unknown value the vulnerability service's own parseVulnQuery's BAD_FILTER, never repaired; migration 0135 re-makes the report and format CHECKs and adds ReportSchedule_vulnerability_params. deliver runs SecurityVulnerabilitiesService.export once as the owner, after the notifications pause, ownerRefusal and the confirmed recipients; it starts in the Center's scope(), refuses above EXPORT_MAX_ROWS before its logOrFail, and names the schedule only through via. The mail links to the same view on the Vulnerabilities page, which draws 'Schedule this export' beside each list's exports through ScheduleExportLink; the schedule form offers the KEV checkbox and the exposure select. Tested by unit-report-exports.mjs (CI: formats, filter keys, 0135's CHECKs, parser refusals, the deliver call, via, cap and csvCell), unit-schedule-export-link.mjs (CI: lists against the API's, the link and readback, unknown values dropped, the page's links), e2e-report-exports.mjs (run-e2e.sh: eight refusals, 0135 refusing five writes past the API, a CSV of A's devices all Unknown with a formula name neutralised, a KEV-only JSON, both REPORT_EXPORTED as the owner naming the schedule) and e2e-ui.mjs (the page's link and the filled form). Never sent to a real customer, so readiness none.",
+      "release": "0.146",
+      "tests": [
+        "apps/api/scripts/unit-report-exports.mjs",
+        "apps/web/scripts/unit-schedule-export-link.mjs",
+        "apps/api/scripts/e2e-report-exports.mjs",
+        "apps/web/scripts/e2e-ui.mjs"
+      ]
+    },
+    {
+      "id": "sec.reports-schedule-tenant-level",
+      "area": "security",
+      "title": "Security reports: schedule a tenant's PDF and exports",
+      "docs": "docs/security-reports.md",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found in 0.138: the Vulnerabilities page's two exports (by CVE and by device, 0.125) are download-only. SCHEDULABLE_REPORTS and 0124's CHECKs name the findings and device-score exports only, so scheduling them would mean a new report key, its formats and filters in the schedule CHECKs, the vulnerability service's own export run as the owner, and a 'Schedule this export' link on that page through ScheduleExportLink."
+      "note": "Found in 0.146: a tenant's level now has its devices, findings, exports and PDF (sec.rollup-tenant-views), but a report schedule belongs to one customer or to every customer and has no tenant column, so 'Schedule this report' and 'Schedule this export' are not drawn there. Scheduling one would mean a tenant on ReportSchedule (a Platform Admin's only, CHECKed), its recipients' scope, the owner's tenant rebuilt at delivery, and the link carrying it."
     },
     {
       "id": "sec.enforcement",

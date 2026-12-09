@@ -9946,7 +9946,8 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     `security-compliance.controller.ts: ${routes.map((m) => `${m[1]}(${m[2]}) ${m[3]}`).join(', ')}`);
   const methods = ['summary', 'customers', 'devices', 'findings', 'export'].map((n) => [n, (code(svc).match(new RegExp(`\\n  async ${n}\\(actor: ActorContext[^\\n]*\\{\\n([\\s\\S]*?)\\n  \\}\\n`)) ?? [])[1] ?? '']);
   check('every service read starts in scope(): security:view first, then the business, then endpointVisibilityWhere AND a grant carrying security:view; another business is a 404',
-    methods.every(([, b]) => /^\s*(const cq = parseCenterQuery\(q\);\s*const page = [^\n]*\n\s*const pageSize = [^\n]*\n\s*)?const s = await this\.scope\(actor, /.test(b))
+    // 0.146 (§138): the devices list parses the level (with its tenant) through parseLevelQuery.
+    methods.every(([, b]) => /^\s*(const cq = parseLevelQuery\(q\);\s*const page = [^\n]*\n\s*const pageSize = [^\n]*\n\s*)?const s = await this\.scope\(actor, /.test(b))
       && /async scope\(actor: ActorContext, q: CenterQuery\): Promise<ScopeOut> \{\s*this\.acl\.assertCapability\(actor, CAP\.SECURITY_VIEW\);/.test(svc)
       && /if \(!actor\.isPlatformAdmin && q\.customerId && q\.customerId !== \(actor\.technician\?\.businessId \?\? actor\.businessId\)\) \{\s*throw new NotFoundException/.test(svc)
       && /AND: \[\s*this\.acl\.endpointVisibilityWhere\(actor, business\),\s*this\.acl\.endpointRestrictionWhere\(actor, CAP\.SECURITY_VIEW\),/.test(svc)
@@ -9983,7 +9984,8 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
       && svc.indexOf('await this.audit.logOrFail(') < svc.indexOf("if (format === 'json')") && svc.indexOf("if (format === 'json')") > 0
       && JSON.stringify([...new Set(metaKeys)].sort()) === JSON.stringify(['filters', 'format', 'recipients', 'report', 'rows', 'scheduleId', 'via', 'viaTechnicianAssignment'])
       && /\.\.\.\(via \? \{ via: 'schedule', scheduleId: via\.scheduleId, recipients: via\.recipients \} : \{\}\),\s*$/.test(metaBlock)
-      && filterKeys.every((k) => ['customerId', 'siteId', 'status', 'severity', 'category', 'controlId'].includes(k)) && filterKeys.length === 6
+      // 0.146 (§138): the tenant id is a filter too (a Platform Admin's level).
+      && filterKeys.every((k) => ['tenantId', 'customerId', 'siteId', 'status', 'severity', 'category', 'controlId'].includes(k)) && filterKeys.length === 7
       && !/name|evidence|score|title|hostname/i.test(metaBlock.replace(/viaTechnicianAssignment/, '')),
     `meta keys: ${[...new Set(metaKeys)].join(', ')}; filters: ${filterKeys.join(', ')}`);
   const centerFiles = [
@@ -10904,7 +10906,7 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     (rsvc.match(/this\.audit\.\w+\(/g) ?? []).length === 1 && /this\.audit\.logOrFail\(\{\s*action: 'REPORT_EXPORTED'/.test(rsvc)
       && rsvc.indexOf('renderSecurityReport(') < rsvc.indexOf('this.audit.logOrFail(') && rsvc.indexOf('this.audit.logOrFail(') < rsvc.indexOf('return { filename')
       && rsvc.indexOf('this.center.reportData(actor, q)') > 0
-      && /report: SECURITY_SUMMARY_REPORT, format: 'pdf', rows,/.test(meta) && JSON.stringify(metaKeys) === JSON.stringify(['report', 'format', 'filters', 'customerId', 'siteId', 'branded', 'viaTechnicianAssignment', 'via', 'scheduleId', 'recipients']),
+      && /report: SECURITY_SUMMARY_REPORT, format: 'pdf', rows,/.test(meta) && JSON.stringify(metaKeys) === JSON.stringify(['report', 'format', 'filters', 'tenantId', 'customerId', 'siteId', 'branded', 'viaTechnicianAssignment', 'via', 'scheduleId', 'recipients']),
     `meta keys: ${metaKeys.join(', ')}`);
   const bctl = code(read('apps/api/src/reports/branding/report-branding.controller.ts'));
   const bsvc = code(read('apps/api/src/reports/branding/report-branding.service.ts'));
@@ -11409,10 +11411,14 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   const sched = quoted((rss.match(/export const SCHEDULABLE_REPORTS = \[([^\]]*)\]/) ?? [])[1]);
   const fmtBlock = (fmt.match(/export const SCHEDULE_FORMATS = \{([\s\S]*?)\n\} as const;/) ?? [])[1] ?? '';
   const formats = Object.fromEntries([...fmtBlock.matchAll(/'([\w-]+)': \[([^\]]*)\]/g)].map((m) => [m[1], quoted(m[2])]));
-  const fCheck = (sql.match(/"ReportSchedule_format" CHECK \(([\s\S]*?)\n\);/) ?? [])[1] ?? '';
+  // 0.146 (§138): the newest migration that re-makes the report and format CHECKs holds the list (0135 from 0.146).
+  const migDir127 = join(ROOT, 'apps/api/prisma/migrations');
+  const fmtMig = readdirSync(migDir127).sort().filter((d) => { try { return /ADD CONSTRAINT "ReportSchedule_format" CHECK/.test(readFileSync(join(migDir127, d, 'migration.sql'), 'utf8')); } catch { return false; } }).pop();
+  const fmtSql = fmtMig ? readFileSync(join(migDir127, fmtMig, 'migration.sql'), 'utf8') : '';
+  const fCheck = (fmtSql.match(/"ReportSchedule_format" CHECK \(([\s\S]*?)\n\);/) ?? [])[1] ?? '';
   const fromSql = {};
   for (const m of fCheck.matchAll(/\("report" (?:IN \(([^)]*)\)|= ('[^']+')) AND "format" (?:= ('[^']+')|IN \(([^)]*)\))\)/g)) for (const r of quoted(m[1] ?? m[2])) fromSql[r] = quoted(m[3] ?? m[4]);
-  const rCheck = quoted((sql.match(/"ReportSchedule_report" CHECK \("report" IN \(([^)]*)\)\)/) ?? [])[1]);
+  const rCheck = quoted((fmtSql.match(/"ReportSchedule_report" CHECK \("report" IN \(([^)]*)\)\)/) ?? [])[1]);
   check('§127: SCHEDULE_FORMATS has exactly the schedulable reports, in order; 0124 re-makes the report CHECK as that list and pairs each report with exactly its formats',
     JSON.stringify(Object.keys(formats)) === JSON.stringify(sched) && JSON.stringify(rCheck) === JSON.stringify(sched)
       && sched.includes('security-findings') && sched.includes('security-devices')
@@ -11476,7 +11482,8 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   const rsvc = code(read('apps/api/src/security-center/security-reports.service.ts'));
   check('§127: precedence is the customer\'s own, else the MSP\'s, else none, whole and never mixed; a report about every customer is the MSP\'s',
     order(code(prec), "if (has(customer)) return { source: 'customer', name: customer.name, logo: customer.logo, preparedBy: msp?.name ?? null };", "if (has(msp)) return { source: 'msp', name: msp.name, logo: msp.logo, preparedBy: null };", "return { source: 'none', name: null, logo: null, preparedBy: null };")
-      && /this\.branding\.forReport\(d\.level === 'organisation' \? null : d\.customer\?\.id \?\? null\)/.test(rsvc),
+      // 0.146 (§138): a tenant's report covers several customers, so it is the MSP's too.
+      && /this\.branding\.forReport\(d\.level === 'organisation' \|\| d\.level === 'tenant' \? null : d\.customer\?\.id \?\? null\)/.test(rsvc),
     'precedence.ts / security-reports.service.ts');
   const rep = code(read('apps/api/src/security-center/security-report.ts'));
   check('§127: a customer-branded report labels its name "Prepared for" and keeps the MSP\'s name in the footer as "Prepared by"; the layout still imports only the PDF writer',
@@ -11828,13 +11835,16 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     J(constOf(lib, 'FINDING_STATUSES')) === J(constOf(svc, 'FINDING_FILTERS')) && constOf(lib, 'FINDING_STATUSES').length === 6
       && J(constOf(lib, 'SEVERITIES')) === J(constOf(ctl, 'SEVERITIES')) && J(constOf(lib, 'CATEGORIES')) === J(constOf(ctl, 'CATEGORIES'))
       && J(constOf(lib, 'FINDINGS_FILTER_KEYS')) === J(constOf(fmt, 'FINDINGS_FILTER_KEYS'))
-      && ['security-summary', 'security-findings', 'security-devices'].every((r) => J(libFormats(r)) === J(apiFormats(r)) && apiFormats(r).length > 0),
+      && ['security-summary', 'security-findings', 'security-devices', 'security-vulnerabilities', 'security-vulnerable-devices'].every((r) => J(libFormats(r)) === J(apiFormats(r)) && apiFormats(r).length > 0),
     `${constOf(lib, 'FINDING_STATUSES')} / ${constOf(svc, 'FINDING_FILTERS')}`);
   const href = (libc.match(/export function exportScheduleHref\([\s\S]*?\n\}\n/) ?? [''])[0];
   const back = (libc.match(/export function readExportPrefill\([\s\S]*?\n\}\n/) ?? [''])[0];
   check('§130: the link carries only listed values and a format the report offers; reading it back drops anything unknown',
     /const f = cleanFilters\(view as Record<string, unknown>\);/.test(href) && /if \(report === 'security-findings'\)/.test(href) && /q\.set\('format', has\(formats, format\) \? format : formats\[0\]\);/.test(href)
-      && (href.match(/q\.set\(/g) ?? []).length === 5 && /ID_RE\.test\(view\.customerId\)/.test(href)
+      // 0.146 (§138): two more, each a vulnerability export's one closed filter, through cleanVulnFilters.
+      && (href.match(/q\.set\(/g) ?? []).length === 7 && /ID_RE\.test\(view\.customerId\)/.test(href)
+      && /const v = cleanVulnFilters\(report, view as Record<string, unknown>\);\s*if \(v\.kev\) q\.set\('kev', v\.kev\);\s*if \(v\.state\) q\.set\('state', v\.state\);/.test(href)
+      && /cleanVulnFilters\(r, \{ kev: q\.get\('kev'\), state: q\.get\('state'\) \}\)/.test(back)
       && /cleanFilters\(Object\.fromEntries\(FINDINGS_FILTER_KEYS\.map/.test(back) && /format: has\(formats, asked\) \? asked : formats\[0\]/.test(back) && /if \(!has\(SCHEDULE_LINK_REPORTS, report\)\) return null;/.test(back)
       && /export const CONTROL_ID_RE = \/\^\[A-Za-z\]\[A-Za-z0-9_\.\]\{1,63\}\$\/;/.test(lib),
     'exportScheduleHref / readExportPrefill');
@@ -12168,8 +12178,10 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
 //       - the KEV factor reads the feed setting first, is no input when the
 //         feed is off, and reads the catalogue only for a fresh feed and an
 //         exposed scan; it is never a named critical control;
-//       - a tenant is a Platform Admin's summary level only (parseSummaryQuery);
-//         anyone else naming one is a 404; exports never read one;
+//       - a tenant is a Platform Admin's level only; anyone else naming one is
+//         a 404. From 0.146 (§138) every read of a level takes it, through
+//         parseLevelQuery alone (the summary, customers, devices, findings,
+//         exports and the PDF); a schedule never carries one;
 //       - the device routes keep computers:view, and the docs say why.
 {
   const code = (s) => s.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
@@ -12258,11 +12270,13 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
 
   const csvc = code(read(`${DIR}/security-compliance.service.ts`));
   const cctl = code(read(`${DIR}/security-compliance.controller.ts`));
-  check('§133: a tenant is a Platform Admin\'s summary level only; anyone else naming one is a 404; no other read parses one',
+  check('§133: a tenant is a Platform Admin\'s level only; anyone else naming one is a 404; only parseLevelQuery parses one (0.146), and a schedule never carries one',
     /if \(!actor\.isPlatformAdmin && q\.tenantId\) throw new NotFoundException\('Tenant not found'\);/.test(csvc)
       && /if \(actor\.isPlatformAdmin && q\.tenantId\) \{/.test(csvc) && /\.\.\.\(tenant \? \[\{ tenantId: tenant\.id \}\] : \[\]\),/.test(csvc)
-      && /export function parseSummaryQuery\(q: Query\): CenterQuery \{\s*return \{ \.\.\.parseCenterQuery\(q\), tenantId: idOf\(q\.tenantId, 'tenantId'\) \};/.test(csvc)
-      && (cctl.match(/parseSummaryQuery\(/g) ?? []).length === 1 && /this\.svc\.summary\(actor, parseSummaryQuery\(q\)\)/.test(cctl)
+      && /export function parseLevelQuery\(q: Query\): CenterQuery \{\s*return \{ \.\.\.parseCenterQuery\(q\), tenantId: idOf\(q\.tenantId, 'tenantId'\) \};/.test(csvc)
+      && (code(csvc).match(/q\.tenantId, 'tenantId'/g) ?? []).length === 1 && !/parseSummaryQuery/.test(csvc + cctl)
+      && /this\.svc\.summary\(actor, parseLevelQuery\(q\)\)/.test(cctl) && /this\.svc\.customers\(actor, parseLevelQuery\(q\)\)/.test(cctl)
+      && /return parseFindingsQuery\(\{ customerId: s\.customerId \?\? undefined, siteId: s\.siteId \?\? undefined, \.\.\.f \}\);/.test(read(`${SRC}/reports/report-schedules.service.ts`))
       && !/tenantId/.test((csvc.match(/export function parseCenterQuery[\s\S]*?\n\}/) ?? [''])[0])
       && /const tenants = s\.level === 'organisation' && actor\.isPlatformAdmin && new Set\(devices\.map\(\(d\) => d\.tenantId\)\)\.size > 1/.test(csvc),
     'security-compliance.service.ts / controller');
@@ -12769,6 +12783,120 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   console.log('\n§136 Chained security history retention (0.144): KEV exposure, band changes and policy drift kept 400 days, each chain\'s newest row at any age, pruned only by the retention sweep under the flag 0133\'s guards require');
 }
 
+
+// ── §138 (0.146): tenant-level Center views, and scheduled vulnerability exports
+//     sec.rollup-tenant-views, sec.reports-vulnerability-exports-schedule;
+//     docs/security-center.md, docs/security-reports.md. Read-only:
+//       - a tenant is still a Platform Admin's level only (§133), and from
+//         0.146 every read of a level takes it: the devices, the findings,
+//         the customer list, both exports and the PDF, through scope(), with
+//         a customer or site outside the tenant a 404; the export and PDF
+//         audit rows carry the tenant id among their filters, never a name;
+//         a tenant's report is the MSP's (it covers several customers);
+//       - the console draws the devices and Download PDF at a tenant's level,
+//         and no schedule link there (a schedule has no tenant);
+//       - the Vulnerabilities page's two exports are schedulable as CSV or
+//         JSON, each with its one closed filter (kev "only"; one exposure
+//         state of DEVICE_STATES), refused never repaired, CHECKed by 0135;
+//       - a scheduled vulnerability export is the vulnerability service's own
+//         export, run as the owner after the pause, ownerRefusal and the
+//         confirmed recipients, naming the schedule only through `via`;
+//       - "Schedule this export" on the Vulnerabilities page goes through
+//         ScheduleExportLink and the pure link module, whose lists are the
+//         API's;
+//       - CI runs the unit tests, run-e2e.sh the e2e, e2e-ui the browser walk;
+//         the docs and CLAUDE.md say what it is.
+{
+  const code = (s) => s.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const quoted = (x) => (x ?? '').match(/'[^']+'/g)?.map((q) => q.slice(1, -1)) ?? [];
+  const order = (b, ...xs) => xs.every((x) => b.indexOf(x) >= 0) && xs.every((x, i) => i === 0 || b.indexOf(xs[i - 1]) < b.indexOf(x));
+  const J = JSON.stringify;
+  const DIR = 'apps/api/src/security-center';
+  const csvc = code(read(`${DIR}/security-compliance.service.ts`));
+  const scopeFn = (csvc.match(/\n  async scope\(actor: ActorContext, q: CenterQuery\)[\s\S]*?\n  \}\n/) ?? [''])[0];
+  check('§138: scope() takes the tenant for every level: a Platform Admin\'s only, a customer or site outside it a 404, and the computers narrowed to it',
+    order(scopeFn, "if (!actor.isPlatformAdmin && q.tenantId) throw new NotFoundException('Tenant not found');", 'if (actor.isPlatformAdmin && q.tenantId) {', 'customer.findFirst({ where: { id: business, ...(tenant ? { tenantId: tenant.id } : {}) }', '...(tenant ? { customer: { tenantId: tenant.id } } : {})', '...(tenant ? [{ tenantId: tenant.id }] : []),')
+      && /async devices\(actor: ActorContext, q: Query\) \{\s*const cq = parseLevelQuery\(q\);/.test(csvc)
+      && /export function parseFindingsQuery\(q: Query\): FindingsQuery \{\s*return \{\s*\.\.\.parseLevelQuery\(q\),/.test(csvc)
+      && /exportPdf\(actor, parseLevelQuery\(q\)\)/.test(read(`${DIR}/security-reports.controller.ts`)),
+    'security-compliance.service.ts / security-reports.controller.ts');
+  const rsvc = code(read(`${DIR}/security-reports.service.ts`));
+  check('§138: the export and PDF audit rows carry the tenant id among their filters, and a tenant\'s PDF is the MSP\'s',
+    /filters: \{\s*tenantId: q\.tenantId \?\? null, customerId:/.test(csvc) && /tenantId: q\.tenantId \?\? null/.test(rsvc)
+      && /this\.branding\.forReport\(d\.level === 'organisation' \|\| d\.level === 'tenant' \? null : d\.customer\?\.id \?\? null\)/.test(rsvc)
+      && /return `Tenant: \$\{r\.tenant \?\? '—'\}`/.test(read(`${DIR}/security-report.ts`)),
+    'security-compliance.service.ts / security-reports.service.ts / security-report.ts');
+  const center = code(read('apps/web/app/(app)/security/compliance/page.tsx'));
+  const findings = code(read('apps/web/app/(app)/security/compliance/findings/page.tsx'));
+  check('§138: the console reads every level with its tenant and draws the devices and Download PDF there, but no schedule link',
+    /const params = centerParams\(\{ tenantId: level\.tenantId, customerId: level\.customerId, siteId: level\.siteId \}\);/.test(center) && !/summaryParams/.test(center)
+      && /\{allowed && ready && <PdfReportButton params=\{params\}/.test(center)
+      && /\{!atTenant && <ScheduleExportLink report="security-devices"/.test(center) && /\{allowed && !atTenant && <ScheduleExportLink report="security-summary"/.test(center)
+      && /\{!\(f\.tenantId && !f\.customerId\) && <ScheduleExportLink report="security-findings"/.test(findings),
+    'compliance/page.tsx / findings/page.tsx');
+
+  const fmt = read('apps/api/src/reports/schedule-formats.ts');
+  const rss = code(read('apps/api/src/reports/report-schedules.service.ts'));
+  const vu = read(`${DIR}/vulnerabilities.ts`);
+  const states = quoted((vu.match(/export const DEVICE_STATES = \[([^\]]*)\]/) ?? [])[1]);
+  check('§138: the two vulnerability exports are CSV or JSON, each with its one closed filter, refused never repaired, under security:view',
+    /export const VULN_EXPORT_REPORTS = \['security-vulnerabilities', 'security-vulnerable-devices'\] as const;/.test(fmt)
+      && /'security-vulnerabilities': \['csv', 'json'\],/.test(fmt) && /'security-vulnerable-devices': \['csv', 'json'\],/.test(fmt)
+      && /export const VULN_FILTER_KEYS = \{ 'security-vulnerabilities': \['kev'\], 'security-vulnerable-devices': \['state'\] \} as const;/.test(fmt)
+      && /'security-vulnerabilities': CAP\.SECURITY_VIEW, 'security-vulnerable-devices': CAP\.SECURITY_VIEW/.test(rss)
+      && /const keys = filterKeysOf\(d\.data\.report\);[\s\S]{0,200}throw new BadRequestException\(\{ code: 'INVALID_REQUEST'/.test(rss)
+      && /private cleanVulnFilters\([^)]*\): Record<string, string> \{\s*const q = parseVulnQuery\(/.test(rss),
+    'schedule-formats.ts / report-schedules.service.ts');
+  const migDir = join(ROOT, 'apps/api/prisma/migrations');
+  const m135 = readdirSync(migDir).find((d) => d.startsWith('0135_'));
+  const sql = m135 ? readFileSync(join(migDir, m135, 'migration.sql'), 'utf8') : '';
+  check('§138: 0135 CHECKs a vulnerability schedule\'s params: kev only "only", one state of DEVICE_STATES in order, nothing else',
+    /ADD CONSTRAINT "ReportSchedule_vulnerability_params" CHECK/.test(sql)
+      && /\("params" - ARRAY\['kev'\]\) = '\{\}'::jsonb AND \("params"->'kev' IS NULL OR "params"->'kev' = '"only"'::jsonb\)/.test(sql)
+      && /\("params" - ARRAY\['state'\]\) = '\{\}'::jsonb/.test(sql)
+      && J(quoted((sql.match(/"params"->>'state' IN \(([^)]*)\)/) ?? [])[1])) === J(states) && states.length === 4
+      && /\("report" IN \('security-vulnerabilities', 'security-vulnerable-devices'\) AND "format" IN \('csv', 'json'\)\)/.test(sql),
+    m135 ?? '0135 missing');
+  const deliver = (rss.match(/\n  private async deliver\([\s\S]*?\n  \}\n/) ?? [''])[0];
+  const CALL = "this.vulns.export(actor!, report, this.vulnQuery(s), s.format as 'csv' | 'json', { scheduleId: s.id, recipients: confirmed })";
+  const vsvc = code(read(`${DIR}/security-vulnerabilities.service.ts`));
+  const vexp = (vsvc.match(/\n  async export\([\s\S]*?\n  \}\n/) ?? [''])[0];
+  const callers = walk('apps/api/src').filter((f) => f.endsWith('.ts') && /\.(vulns|svc)\.export\(actor[!]?, report, (this\.vulnQuery|parseVulnQuery)/.test(read(f)));
+  check('§138: a scheduled vulnerability export is the vulnerability service\'s own, as the owner after the pause, ownerRefusal and the confirmed recipients; refused above the cap before its audit; the schedule named only through via',
+    order(deliver, "activePause(this.prisma, 'notifications', s.customerId)", 'this.ownerRefusal(actor, s)', 'emailRecipient.count(', 'if (s.attachCsv)', CALL, 'reportFailedMail(label, String(msg))')
+      && (rss.match(/this\.vulns\.export\(/g) ?? []).length === 1
+      && /return parseVulnQuery\(\{ customerId: s\.customerId \?\? undefined, siteId: s\.siteId \?\? undefined, \.\.\.this\.filtersOf\(s\) \}\);/.test(rss)
+      && /const s = await this\.center\.scope\(actor, q\);/.test(vexp) && vexp.indexOf('throw this.tooLarge()') > 0 && vexp.lastIndexOf('throw this.tooLarge()') < vexp.indexOf('this.audit.logOrFail(')
+      && /\.\.\.\(via \? \{ via: 'schedule', scheduleId: via\.scheduleId, recipients: via\.recipients \} : \{\}\),/.test(vexp)
+      && J(callers.sort()) === J(['apps/api/src/reports/report-schedules.service.ts', `${DIR}/security-vulnerabilities.controller.ts`]),
+    `callers: ${callers.join(', ')}`);
+  const lib = read('apps/web/lib/schedule-export-link.ts');
+  const vpage = code(read('apps/web/app/(app)/security/compliance/vulnerabilities/page.tsx'));
+  check('§138: the Vulnerabilities page links each export through ScheduleExportLink, and the link module\'s vulnerability lists are the API\'s',
+    /<ScheduleExportLink report="security-vulnerabilities" view=\{cveParams\} viewLoaded=\{list\.isSuccess\}/.test(vpage)
+      && /<ScheduleExportLink report="security-vulnerable-devices" view=\{devParams\} viewLoaded=\{devices\.isSuccess\}/.test(vpage) && !/\/reports\/schedules\?/.test(vpage)
+      && J(quoted((lib.match(/export const VULN_DEVICE_STATES = \[([^\]]*)\]/) ?? [])[1])) === J(states)
+      && /export const VULN_FILTER_KEYS = \{ 'security-vulnerabilities': \['kev'\], 'security-vulnerable-devices': \['state'\] \} as const;/.test(lib),
+    'vulnerabilities/page.tsx / schedule-export-link.ts');
+  const ci = read('.github/workflows/ci.yml');
+  const run = read('scripts/run-e2e.sh');
+  const ui = read('apps/web/scripts/e2e-ui.mjs');
+  check('§138: CI runs the unit tests, run-e2e.sh the e2e (security-center, report-exports), e2e-ui the tenant level and the vulnerability link',
+    /run: node apps\/api\/scripts\/unit-report-exports\.mjs/.test(ci) && /run: node apps\/web\/scripts\/unit-schedule-export-link\.mjs/.test(ci)
+      && /\ssecurity-center\s[^\n]*\sreport-exports\s[^\n]*; do run\b/.test(run)
+      && /sec\.rollup-tenant-views \(0\.146\)/.test(read('apps/api/scripts/e2e-security-center.mjs')) && /The vulnerability exports: closed filters/.test(read('apps/api/scripts/e2e-report-exports.mjs'))
+      && /\[data-testid="vulnerabilities-schedule"\]/.test(ui) && /a tenant's level lists its devices and offers Download PDF/.test(ui),
+    'ci.yml / run-e2e.sh / e2e-ui.mjs');
+  check('§138: the docs say what a tenant\'s level shows and which vulnerability exports a schedule may attach',
+    /tenant/i.test(read('docs/security-center.md')) && /0\.146/.test(read('docs/security-center.md'))
+      && /security-vulnerabilities/.test(read('docs/security-reports.md')) && /security-vulnerable-devices/.test(read('docs/security-reports.md')),
+    'docs');
+  const md = read('CLAUDE.md');
+  const p = md.indexOf('§138 (0.146)');
+  check('§138: CLAUDE.md has the paragraph, and it says no tenant view or scheduled vulnerability export has been used for real',
+    p > 0 && md.slice(p, p + 6000).includes('**No tenant-level view or scheduled vulnerability export has been used on a real fleet.**'), 'CLAUDE.md');
+  console.log('\n§138 Tenant views and vulnerability export schedules (0.146): every level read takes a Platform Admin\'s tenant through scope(), audited by id; the two vulnerability exports scheduled with one closed filter each, run as the owner through their own service');
+}
 
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);

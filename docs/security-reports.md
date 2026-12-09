@@ -133,6 +133,23 @@ the Center's **Export CSV** and **Export JSON** buttons give, sent on a schedule
 - Each one sent is audited (*Report exported*) before the email leaves: the report, format, row count, filters, the
   schedule and how many addresses it went to, never a name or evidence.
 
+### The vulnerability exports (0.146)
+
+The form also offers **Vulnerabilities by CVE (CSV or JSON)** (`security-vulnerabilities`) and **Vulnerabilities by
+device (CSV or JSON)** (`security-vulnerable-devices`): the files the Vulnerabilities page's **Export CSV** and
+**Export JSON** give, sent on a schedule. Everything above holds, and:
+
+- **One filter each.** The CVE list may be narrowed to **known exploited only** (the CISA KEV catalogue, when that
+  feed is on); the device list to one exposure: *Exposed*, *None reported*, *Unknown* or *Not assessed*. Nothing
+  else is taken: a filter of the other export, a findings filter or an unknown value is refused, never repaired, and
+  the database refuses them too.
+- The file is made **as the owner**, through the Vulnerabilities page's own export, and is refused above 10,000 rows
+  as a download is. A device whose exposure is not known stays *Unknown* in the file, never "none reported".
+- Each one sent is audited (*Report exported*) before the email leaves, naming the schedule, and the email links to
+  the Vulnerabilities page with the same view.
+
+The Vulnerabilities page has **Schedule this export** beside each list's export buttons, as below.
+
 ### Schedule this export (0.138)
 
 The Center's findings page has **Schedule this export** beside **Export CSV** and **Export JSON**, and so does the
@@ -162,7 +179,8 @@ reports page reads for that customer. A technician or a Business User, who canno
 | Scheduled CSV and JSON exports (formats, filters, the 10,000-row refusal, the audit) and branding per customer (who may set it, the logo rule, which branding a report uses) | **No** | Formats, precedence and the PDF read back (`unit-report-exports.mjs`, in CI) | Real API and database, a loopback mail server (`e2e-report-exports.mjs`) |
 | The customer branding card and the export choices in the schedule form | **No** | — | The browser suite (`e2e-ui.mjs`), with an accessibility check |
 | Schedule this export and the control filter (who sees the link, the filled form, unknown values dropped, the control saved, edited and refused) | **No** | The link and the picker (`unit-schedule-export-link.mjs`, in CI) | Real API and database (`e2e-report-exports.mjs`); the browser suite (`e2e-ui.mjs`), with an accessibility check |
+| Scheduled vulnerability exports (0.146: formats, the one filter each, refusals, the delivery and its audit) and their link | **No** | The formats and filters (`unit-report-exports.mjs`, `unit-schedule-export-link.mjs`, in CI) | Real API and database, a loopback mail server (`e2e-report-exports.mjs`); the browser suite (`e2e-ui.mjs`) |
 
 The PDFs were also opened in Chromium's PDF viewer during development. **No PDF report has been sent to a real
-customer, and no scheduled export or customer-branded report either.** `check-security-invariants.mjs` §123, §127
-and §130 check the rules on this page.
+customer, and no scheduled export or customer-branded report either.** `check-security-invariants.mjs` §123, §127,
+§130 and §138 check the rules on this page.

@@ -7,7 +7,7 @@ import { Actor } from '../common/decorators/actor.decorator';
 import { RateLimit } from '../common/throttling';
 import type { ActorContext } from '../rbac/access-control.service';
 import { CAP } from '../rbac/capabilities';
-import { parseCenterQuery } from './security-compliance.service';
+import { parseLevelQuery } from './security-compliance.service';
 import { SecurityReportsService } from './security-reports.service';
 
 /**
@@ -20,12 +20,12 @@ import { SecurityReportsService } from './security-reports.service';
 export class SecurityReportsController {
   constructor(private readonly svc: SecurityReportsService) {}
 
-  /** The PDF for one level: every customer, a customer (`customerId`) or a site (`siteId`). */
+  /** The PDF for one level: every customer, a Platform Admin's tenant (`tenantId`, 0.146), a customer (`customerId`) or a site (`siteId`). */
   @Get('pdf')
   @RequireCapability(CAP.SECURITY_VIEW)
   @RateLimit(6)
   async pdf(@Actor() actor: ActorContext, @Query() q: Record<string, unknown>, @Res() res: Response) {
-    const out = await this.svc.exportPdf(actor, parseCenterQuery(q));
+    const out = await this.svc.exportPdf(actor, parseLevelQuery(q));
     res.setHeader('Content-Type', out.contentType);
     res.setHeader('Content-Disposition', `attachment; filename="${out.filename}"`);
     res.setHeader('Cache-Control', 'no-store');

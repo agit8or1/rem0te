@@ -5434,6 +5434,25 @@ async function scheduleExportLinkUi(page, f, vp, label) {
     await dlink.waitFor({ timeout: 20_000 }).catch(() => {});
     const dq = Object.fromEntries(new URLSearchParams((await dlink.getAttribute('href').catch(() => '') ?? '').split('?')[1] ?? ''));
     check(JSON.stringify(dq) === JSON.stringify({ report: 'security-devices', businessId: f.A.id, format: 'csv', from: 'export' }), `${label}: the device-score list offers Schedule this export for its export, with no filters`, JSON.stringify(dq));
+    // 0.146 (§138): the Vulnerabilities page links its two exports, and the form fills their one filter.
+    await go(page, `/security/compliance/vulnerabilities?customerId=${f.A.id}&kev=only`);
+    const vlink = page.locator('[data-testid="vulnerabilities-schedule"]');
+    await vlink.waitFor({ timeout: 20_000 }).catch(() => {});
+    const vq = Object.fromEntries(new URLSearchParams((await vlink.getAttribute('href').catch(() => '') ?? '').split('?')[1] ?? ''));
+    check(JSON.stringify(vq) === JSON.stringify({ report: 'security-vulnerabilities', businessId: f.A.id, kev: 'only', format: 'csv', from: 'export' }), `${label}: the Vulnerabilities page offers Schedule this export with its KEV filter`, JSON.stringify(vq));
+    await go(page, `/reports/schedules?report=security-vulnerable-devices&businessId=${f.A.id}&state=unknown&format=json&from=export`);
+    await form.waitFor({ timeout: 15_000 }).catch(() => {});
+    await sleep(300);
+    const vf = { report: await val('#sf-report'), format: await val('[data-testid="schedule-format"]'), state: await form.locator('[data-testid="schedule-state"]').inputValue().catch(() => null) };
+    check(JSON.stringify(vf) === JSON.stringify({ report: 'security-vulnerable-devices', format: 'json', state: 'unknown' }), `${label}: a vulnerability export prefill fills the report, format and exposure state`, JSON.stringify(vf));
+    await cleanCheck(page, `${label} vulnerability export schedule form`);
+    // 0.146 (sec.rollup-tenant-views): at a tenant's level the devices and Download PDF are drawn; no schedule link (a schedule has no tenant).
+    await go(page, `/security/compliance?tenantId=${f.tenant.id}`);
+    await page.locator('[data-testid="security-report-pdf"]').waitFor({ timeout: 20_000 }).catch(() => {});
+    check(await page.locator('[data-testid="security-report-pdf"]').isVisible().catch(() => false) && await page.locator('[data-testid="security-device-link"]').count() > 0,
+      `${label}: a tenant's level lists its devices and offers Download PDF`);
+    check(await page.locator('[data-testid="security-devices-schedule"], [data-testid="security-report-schedule"]').count() === 0, `${label}: and draws no schedule link there`);
+    await cleanCheck(page, `${label} security tenant level`);
     check(writes.length === 0, `${label}: the links, the prefill, the picker and hovering save nothing`, writes.join(', '));
     await cleanCheck(page, `${label} schedule this export`);
   } finally {
