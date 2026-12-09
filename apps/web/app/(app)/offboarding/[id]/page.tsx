@@ -29,6 +29,10 @@ interface Rotation {
   online: boolean;
   lastSeenAt: string | null;
   note?: string;
+  /** 0.162 (§153): durable evidence. Delivered is not done. */
+  deliveredAt?: string | null;
+  lastAcknowledgedAt?: string | null;
+  overdue?: boolean;
 }
 interface Case {
   id: string;
@@ -183,6 +187,13 @@ export default function OffboardingCasePage() {
                           <td className="max-w-sm px-4 py-2 text-xs">
                             {r.state === 'failed' && <span className="text-destructive">{r.error ?? 'Could not stage the rotation.'} The old password still works.</span>}
                             {r.state === 'pending' && <span className="text-muted-foreground">{r.note ?? 'Waiting for the device to confirm. The old password still works until then.'}</span>}
+                            {r.state === 'pending' && (
+                              <span className="block text-muted-foreground" data-testid="case-rotation-evidence">
+                                {r.deliveredAt ? `Handed to the device ${formatDate(r.deliveredAt)}, not yet acknowledged.` : 'Not yet handed to the device.'}
+                                {r.lastAcknowledgedAt ? ` Last acknowledged rotation: ${formatDate(r.lastAcknowledgedAt)}.` : ''}
+                                {r.overdue ? ' Overdue: pending for more than a day.' : ''}
+                              </span>
+                            )}
                             {r.state === 'confirmed' && <span className="text-muted-foreground">The device applied the new password. The old one no longer works for new connections.</span>}
                           </td>
                         </tr>

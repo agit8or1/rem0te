@@ -1,0 +1,213 @@
+'use client';
+
+/**
+ * Settings → Security → Remote access (0.162, §153).
+ *
+ * The remote access policy: may a Connect or a reveal hand out a device's
+ * permanent RustDesk password? Owner decision of 2026-12-09: prefer verified
+ * one-time access (Managed Secure Access, managed and verified); the
+ * permanent password is a fallback, allowed only where a policy here allows
+ * it. The most specific policy wins: a site, then the customer, then the
+ * server. No policy means off. Every customer that existed at 0.162 was set
+ * to allowed, so nothing stopped working.
+ *
+ * Who: the server-wide policy is a Platform Admin's; a customer's or a site's,
+ * its Business Owner's or a Platform Admin's. The server checks it all.
+ * Allowing the password may ask to confirm it is you (remote.fallback);
+ * not allowing it never does. Every change is audited.
+ *
+ * The table below is what each way of connecting actually enforces
+ * (lib/session-modes.ts, the API's own copy).
+ */
+import { useState } from 'react';
+import Link from 'next/link';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { ArrowLeft } from 'lucide-react';
+import { businessesApi, remoteAccessApi } from '@/lib/api-client';
+import { usePermissions } from '@/lib/auth';
+import { PageHeader } from '@/components/common/page-header';
+import { StatusBadge } from '@/components/common/status-badge';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
+import { Label } from '@/components/ui/label';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { apiError } from '@/components/security-controls/shared';
+import { SessionModeTable } from '@/components/security-controls/session-mode-table';
+import { reauthSuffix, useAsks } from '@/lib/confirm-policy';
+
+type Value = 'allowed' | 'off';
+interface PolicyRow { id: string; scope: 'global' | 'business' | 'site'; passwordFallback: Value; updatedAt: string }
+interface Decision { value: Value; source: 'global' | 'business' | 'site' | 'default'; text: string }
+interface Overview {
+  msaGrants: boolean;
+  defaultValue: Value;
+  global: PolicyRow | null;
+  mayEditGlobal: boolean;
+  business: null | {
+    id: string; name: string; policy: PolicyRow | null; effective: Decision; mayEdit: boolean;
+    sites: { id: string; name: string; policy: PolicyRow | null; effective: Decision }[];
+  };
+}
+
+const SOURCE: Record<Decision['source'], string> = { global: 'server-wide policy', business: "customer's policy", site: "site's policy", default: 'default: no policy' };
+
+function ValueBadge({ v, testId }: { v: Value; testId?: string }) {
+  return <StatusBadge tone={v === 'allowed' ? 'warning' : 'success'} label={v === 'allowed' ? 'Permanent password allowed' : 'Permanent password not handed out'} data-testid={testId} />;
+}
+
+/** One policy row: allow, not allow, or remove so the next one up applies. */
+function PolicyControls({ row, target, mayEdit, onDone, testId }: {
+  row: PolicyRow | null;
+  target: { scope: 'global' | 'business' | 'site'; businessId?: string; siteId?: string };
+  mayEdit: boolean;
+  onDone: (ok: boolean, text: string) => void;
+  testId: string;
+}) {
+  const qc = useQueryClient();
+  const ask = useAsks('remote.fallback');
+  const done = (text: string) => { onDone(true, text); qc.invalidateQueries({ queryKey: ['remote-access'] }); };
+  const set = useMutation({
+    mutationFn: (v: Value) => remoteAccessApi.set({ ...target, passwordFallback: v }),
+    onSuccess: (_r, v) => done(v === 'allowed' ? 'The permanent password may now be handed out where this policy governs. Every release is audited.' : 'The permanent password is no longer handed out where this policy governs. Legacy Connect opens RustDesk without it.'),
+    onError: (e) => onDone(false, apiError(e).message),
+  });
+  const remove = useMutation({
+    mutationFn: () => remoteAccessApi.remove(row!.id),
+    onSuccess: () => done('The policy is removed; the next one up applies.'),
+    onError: (e) => onDone(false, apiError(e).message),
+  });
+  if (!mayEdit) return null;
+  const busy = set.isPending || remove.isPending;
+  return (
+    <div className="flex flex-wrap gap-2" data-testid={testId}>
+      {row?.passwordFallback !== 'allowed' && (
+        <Button size="sm" variant="outline" disabled={busy} onClick={() => set.mutate('allowed')}>{`Allow the permanent password${reauthSuffix(ask)}`}</Button>
+      )}
+      {row?.passwordFallback !== 'off' && (
+        <Button size="sm" disabled={busy} onClick={() => set.mutate('off')}>Do not hand it out</Button>
+      )}
+      {row && target.scope !== 'business' && (
+        <Button size="sm" variant="ghost" disabled={busy} onClick={() => remove.mutate()}>{`Remove this policy${row.passwordFallback === 'allowed' ? '' : reauthSuffix(ask)}`}</Button>
+      )}
+      {row && target.scope === 'business' && (
+        <Button size="sm" variant="ghost" disabled={busy} onClick={() => remove.mutate()}>{`Use the server-wide policy${row.passwordFallback === 'allowed' ? '' : reauthSuffix(ask)}`}</Button>
+      )}
+    </div>
+  );
+}
+
+export default function RemoteAccessPage() {
+  const { user, isPlatformAdmin, isBusinessOwner, canManageTechnicians, technician } = usePermissions();
+  const allowed = !technician && (!!isPlatformAdmin || !!canManageTechnicians || !!isBusinessOwner);
+  const [businessId, setBusinessId] = useState<string>('');
+  const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
+  const onDone = (ok: boolean, text: string) => setNotice({ ok, text });
+  const { data: businesses = [] } = useQuery<{ id: string; name: string }[]>({
+    queryKey: ['businesses', ''],
+    queryFn: () => businessesApi.list().then((r) => r.data?.data ?? []),
+    enabled: !!isPlatformAdmin || !!canManageTechnicians,
+  });
+  const { data, error } = useQuery<Overview>({
+    queryKey: ['remote-access', businessId || 'own'],
+    queryFn: () => remoteAccessApi.overview(businessId || undefined).then((r) => r.data.data),
+    enabled: allowed, retry: false,
+  });
+  if (!user) return null;
+  return (
+    <div className="max-w-5xl space-y-4 p-4 md:p-6" data-testid="remote-access-page">
+      <Link href="/settings" className="inline-flex items-center text-sm text-muted-foreground hover:underline"><ArrowLeft className="mr-1 h-4 w-4" />Settings</Link>
+      <PageHeader title="Remote access" description="Whether a Connect may hand out a device's permanent RustDesk password, and what each way of connecting actually enforces." />
+      {!allowed && <p className="text-sm text-muted-foreground">The remote access policy is visible to Platform Admins, technician managers and Business Owners, from their own account.</p>}
+      {notice && <div role="status" className={`rounded-md border p-3 text-sm ${notice.ok ? 'border-status-success-base/40 bg-status-success-soft text-status-success' : 'border-destructive/40 bg-destructive/10 text-status-critical'}`}>{notice.text}</div>}
+      {error ? <p className="text-sm text-muted-foreground">{apiError(error).message}</p> : null}
+      {data && (
+        <>
+          <Card>
+            <CardContent className="space-y-2 pt-6 text-sm text-muted-foreground">
+              <p>
+                Verified one-time access is preferred: on a device that is managed and verified under Managed Secure Access, Connect issues a signed grant with a
+                one-time password and the permanent password is never handed out. Everywhere else Connect is Legacy, and the permanent password is a fallback this
+                policy allows or not. Without it, Connect still opens RustDesk, but a device installed by Rem0te accepts only its permanent password, so in practice
+                Legacy Connect does not sign in there.
+              </p>
+              <p data-testid="remote-access-msa-line">
+                {data.msaGrants
+                  ? 'Managed Secure Access is switched on on this server (for testing): only devices a Platform Admin moved in and verified use one-time access.'
+                  : 'Managed Secure Access is off on this server (MSA_GRANTS), so every device connects the Legacy way and this policy decides whether the permanent password is handed out.'}
+                {' '}The most specific policy wins: a site, then the customer, then the server. With none, the permanent password is not handed out.
+                This policy binds everyone, Platform Admins included; a preset technician is never handed the password either way.
+              </p>
+            </CardContent>
+          </Card>
+
+          <Card data-testid="remote-access-global">
+            <CardHeader>
+              <CardTitle className="flex flex-wrap items-center gap-2 text-sm">
+                Server-wide
+                {data.global ? <ValueBadge v={data.global.passwordFallback} testId="remote-access-global-state" /> : <StatusBadge tone="neutral" label="No policy" data-testid="remote-access-global-state" />}
+              </CardTitle>
+              <CardDescription>Applies to every customer without a policy of its own, including customers added later. Only a Platform Admin changes it.</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <PolicyControls row={data.global} target={{ scope: 'global' }} mayEdit={data.mayEditGlobal} onDone={onDone} testId="remote-access-global-controls" />
+            </CardContent>
+          </Card>
+
+          {(isPlatformAdmin || canManageTechnicians) && (
+            <div className="space-y-1">
+              <Label htmlFor="remote-access-business">Customer</Label>
+              <Select value={businessId || '__none'} onValueChange={(v) => setBusinessId(v === '__none' ? '' : v)}>
+                <SelectTrigger id="remote-access-business" className="w-72"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__none">Choose a customer…</SelectItem>
+                  {businesses.map((b) => <SelectItem key={b.id} value={b.id}>{b.name}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
+
+          {data.business && (
+            <Card data-testid="remote-access-business-card">
+              <CardHeader>
+                <CardTitle className="flex flex-wrap items-center gap-2 text-sm">
+                  {data.business.name}
+                  <ValueBadge v={data.business.effective.value} testId="remote-access-business-state" />
+                </CardTitle>
+                <CardDescription>From the {SOURCE[data.business.effective.source]}. {data.business.effective.text}</CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-4 text-sm">
+                <PolicyControls row={data.business.policy} target={{ scope: 'business', businessId: data.business.id }} mayEdit={data.business.mayEdit} onDone={onDone} testId="remote-access-business-controls" />
+                {data.business.sites.length > 0 && (
+                  <div className="space-y-2">
+                    <p className="font-medium">Sites</p>
+                    <ul className="divide-y rounded-md border" data-testid="remote-access-sites">
+                      {data.business.sites.map((s) => (
+                        <li key={s.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2" data-site={s.id}>
+                          <div className="min-w-0">
+                            <p className="font-medium">{s.name}</p>
+                            <p className="text-xs text-muted-foreground">{s.policy ? 'Its own policy' : `From the ${SOURCE[s.effective.source]}`}: {s.effective.value === 'allowed' ? 'permanent password allowed' : 'not handed out'}.</p>
+                          </div>
+                          <PolicyControls row={s.policy} target={{ scope: 'site', businessId: data.business!.id, siteId: s.id }} mayEdit={data.business!.mayEdit} onDone={onDone} testId={`remote-access-site-${s.id}`} />
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          )}
+
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-sm">What each way of connecting enforces</CardTitle>
+              <CardDescription>
+                Legacy blocks new sessions only. Managed Secure Access ends a live session once the agent polls. A device&apos;s own page says which way its Connect goes.
+              </CardDescription>
+            </CardHeader>
+            <CardContent><SessionModeTable /></CardContent>
+          </Card>
+        </>
+      )}
+    </div>
+  );
+}

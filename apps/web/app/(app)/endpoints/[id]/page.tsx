@@ -151,7 +151,7 @@ export default function EndpointDetailPage() {
       setGrantRequired(null);
       const info = res.data?.data as {
         rustdeskId?: string; hasPassword?: boolean; sessionId?: string | null;
-        mode?: string; accessPath?: string; maxSessionMinutes?: number | null;
+        mode?: string; accessPath?: string; maxSessionMinutes?: number | null; passwordFallbackOff?: boolean;
       } | undefined;
       const rdId = info?.rustdeskId;
       if (!rdId) {
@@ -170,7 +170,9 @@ export default function EndpointDetailPage() {
         toast({
           title: info?.mode === 'view_only' ? 'Starting a view-only session' : 'Starting the session',
           description: [
-            !pw ? 'No password is released for this launch. A device installed by Rem0te accepts only its permanent password, so RustDesk may not be able to sign in.' : null,
+            !pw && info?.passwordFallbackOff
+              ? 'The remote access policy does not allow this device\'s permanent password, so none is released. A device installed by Rem0te accepts only that password, so RustDesk may not be able to sign in (Security → Remote access).'
+              : !pw ? 'No password is released for this launch. A device installed by Rem0te accepts only its permanent password, so RustDesk may not be able to sign in.' : null,
             info?.maxSessionMinutes ? `Policy limit: ${info.maxSessionMinutes} minutes. Nothing on the device enforces it — end the session when the time is up.` : null,
           ].filter(Boolean).join(' '),
         });

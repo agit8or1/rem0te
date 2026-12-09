@@ -717,6 +717,18 @@ export const offboardingApi = {
   get: (id: string) => api.get(`/offboarding/${id}`),
   pendingRotations: (businessId?: string) =>
     api.get('/offboarding/pending-rotations', { params: businessId ? { businessId } : {} }),
+  // 0.162 (§153): previously disclosed passwords, and rotating them in one request.
+  disclosedCredentials: (businessId?: string) =>
+    api.get('/offboarding/disclosed-credentials', { params: businessId ? { businessId } : {} }),
+  rotateDisclosed: (data: { businessId?: string; endpointIds?: string[] }) => api.post('/offboarding/rotate-disclosed', data),
+};
+
+/** 0.162 (§153): Settings → Security → Remote access. */
+export const remoteAccessApi = {
+  overview: (businessId?: string) => api.get('/remote-access/policy', { params: businessId ? { businessId } : {} }),
+  set: (data: { scope: 'global' | 'business' | 'site'; businessId?: string; siteId?: string; passwordFallback: 'allowed' | 'off' }) =>
+    api.put('/remote-access/policy', data),
+  remove: (id: string) => api.delete(`/remote-access/policy/${id}`),
 };
 
 // ─── v0.20: support requests ─────────────────────────────────────────────────

@@ -10,6 +10,8 @@ import { CardHeading } from '@/components/endpoints/card-heading';
 import { cn, formatDate } from '@/lib/utils';
 import { MsaManagedControls } from '@/components/endpoints/msa-managed';
 import { MsaSessionsList } from '@/components/endpoints/msa-sessions';
+import { SessionModeTable } from '@/components/security-controls/session-mode-table';
+import type { SessionMode } from '@/lib/session-modes';
 
 /**
  * Managed Secure Access readiness (0.69): what the signed agent's read-only
@@ -38,6 +40,26 @@ export interface MsaEndpointView {
   facts?: MsaFact[];
   /** 0.72: MSA_GRANTS is on, so the managed routes exist. Absent or false: never ask them. */
   managedControls?: boolean;
+  /** 0.162 (§153): the remote access policy here, and which way a Connect goes (remote-access/session-modes.ts). */
+  connect?: {
+    mode: SessionMode | 'none'; text: string;
+    fallback: { value: 'allowed' | 'off'; source: 'global' | 'business' | 'site' | 'default'; text: string };
+  };
+}
+
+/** 0.162 (§153): how a Connect goes on this device, and what each way enforces. Display only. */
+export function ConnectModeBlock({ connect }: { connect: NonNullable<MsaEndpointView['connect']> }) {
+  return (
+    <div className="space-y-1.5 rounded-md border px-3 py-2 text-xs" data-testid="connect-mode" data-mode={connect.mode} data-fallback={connect.fallback.value}>
+      <p className="text-sm font-medium">How Connect works here</p>
+      <p>{connect.text}</p>
+      <p className="text-muted-foreground">{connect.fallback.text} <Link className="underline" href="/settings/security/remote-access">Remote access policy</Link></p>
+      <details>
+        <summary className="cursor-pointer font-medium">What each way of connecting enforces</summary>
+        <div className="mt-2"><SessionModeTable current={connect.mode} testId="connect-mode-table" /></div>
+      </details>
+    </div>
+  );
 }
 
 export interface MsaFact { key: string; label: string; answer: 'yes' | 'no' | 'partial' | 'unknown'; text: string }
@@ -145,6 +167,7 @@ export function MsaReadinessCard({ endpointId }: { endpointId: string }) {
             </p>
           </>
         )}
+        {data?.connect && <ConnectModeBlock connect={data.connect} />}
         {data?.facts && data.facts.length > 0 && <MsaFacts facts={data.facts} />}
         {data?.managedControls === true && (
           <>

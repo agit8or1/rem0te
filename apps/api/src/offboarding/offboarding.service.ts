@@ -5,6 +5,9 @@ import { AuditService } from '../audit/audit.service';
 import { AccessControlService, type ActorContext } from '../rbac/access-control.service';
 import { EndpointsService } from '../endpoints/endpoints.service';
 import { PLATFORM_PERM } from '../rbac/platform-permissions';
+import { CAP } from '../rbac/capabilities';
+import { assertFresh } from '../security-controls/review';
+import { BULK_ROTATE_MAX, needsRotation, rotationEvidence } from '../remote-access/rotation-evidence';
 
 export type StepState = 'done' | 'pending' | 'skipped' | 'failed';
 export interface OffboardingStep { key: string; label: string; state: StepState; detail?: string; count?: number }
@@ -324,7 +327,7 @@ export class OffboardingService {
     const [nodes, confirmed] = await Promise.all([
       this.prisma.endpoint.findMany({
         where: { id: { in: ids } },
-        select: { id: true, isOnline: true, lastSeenAt: true, rustdeskNode: { select: { pendingPasswordAt: true } } },
+        select: { id: true, isOnline: true, lastSeenAt: true, rustdeskNode: { select: { pendingPasswordAt: true, rotationDeliveredAt: true, rotationAckAt: true } } },
       }),
       this.prisma.activityLog.findMany({
         where: { action: 'ENDPOINT_CREDENTIAL_ROTATED', resourceId: { in: ids }, createdAt: { gte: r.startedAt } },
@@ -335,10 +338,17 @@ export class OffboardingService {
     const node = new Map(nodes.map((n) => [n.id, n]));
     const items = rotations.map((x) => {
       const n = node.get(x.endpointId);
-      const at = conf.get(x.endpointId);
+      // 0.162 (§153): the device's own acknowledgement, kept on the node
+      // (rotationAckAt), counts when it is not older than this case's
+      // staging; the audit row is the record for acknowledgements before 0.162.
+      const ack = n?.rustdeskNode?.rotationAckAt ?? null;
+      const staged = x.stagedAt ? new Date(x.stagedAt) : null;
+      const at = conf.get(x.endpointId) ?? (ack && staged && ack >= staged ? ack : undefined);
+      const ev = rotationEvidence(n?.rustdeskNode ?? { pendingPasswordAt: null }, Date.now());
       const state = x.error ? 'failed' : at ? 'confirmed' : 'pending';
       return {
         ...x, state, confirmedAt: at?.toISOString() ?? null,
+        deliveredAt: state === 'pending' ? ev.deliveredAt : null, lastAcknowledgedAt: ev.acknowledgedAt, overdue: state === 'pending' && ev.overdue,
         online: n?.isOnline ?? false, lastSeenAt: n?.lastSeenAt?.toISOString() ?? null,
         note: state === 'pending' ? (n?.isOnline ? 'Waiting for the computer\'s next check-in (every 3 minutes).' : 'The computer is offline. The old password keeps working on it until it comes back and acknowledges the new one.') : undefined,
       };
@@ -368,17 +378,114 @@ export class OffboardingService {
     return { id: r.id, subject, businessId: r.customerId, startedAt: r.startedAt, completedAt: r.completedAt, notes: r.notes, steps, rotations: rot.items, rotationSummary: rot.summary };
   }
 
-  /** Every computer with a staged rotation that its endpoint has not acknowledged. */
-  async unresolvedRotations(actor: ActorContext, businessId?: string) {
-    const scope = this.acl.resolveScope(actor, businessId);
+  /**
+   * Every computer with a staged rotation that its endpoint has not
+   * acknowledged, among the computers this person can see.
+   *
+   * 0.162 (§153): through endpointVisibilityWhere. Until 0.162 it was scoped
+   * to the business only, so a Business User or a technician could read the
+   * names of computers they cannot see. Each row carries the durable
+   * evidence (handed to the device, last acknowledgement, overdue), and
+   * `overdue` narrows to the overdue ones: the read the work queue's
+   * overdue-rotation cause is built on (0.165).
+   */
+  async unresolvedRotations(actor: ActorContext, businessId?: string, opts: { overdue?: boolean } = {}) {
+    const now = Date.now();
     const rows = await this.prisma.endpoint.findMany({
-      where: { ...(scope ? { customerId: scope } : {}), status: { not: 'ARCHIVED' }, rustdeskNode: { pendingPasswordAt: { not: null } } },
-      select: { id: true, name: true, isOnline: true, lastSeenAt: true, customer: { select: { name: true } }, rustdeskNode: { select: { pendingPasswordAt: true } } },
+      where: { AND: [this.acl.endpointVisibilityWhere(actor, businessId), { status: { not: 'ARCHIVED' }, rustdeskNode: { pendingPasswordAt: { not: null } } }] },
+      select: {
+        id: true, name: true, customerId: true, isOnline: true, lastSeenAt: true, customer: { select: { name: true } },
+        rustdeskNode: { select: { pendingPasswordAt: true, rotationRequestedAt: true, rotationDeliveredAt: true, rotationAckAt: true, passwordDisclosedAt: true } },
+      },
       orderBy: { name: 'asc' },
+      take: 1000,
     });
-    return rows.map((e) => ({
-      endpointId: e.id, name: e.name, businessName: e.customer?.name ?? null, online: e.isOnline,
-      lastSeenAt: e.lastSeenAt?.toISOString() ?? null, stagedAt: e.rustdeskNode!.pendingPasswordAt!.toISOString(),
-    }));
+    return rows.map((e) => {
+      const ev = rotationEvidence(e.rustdeskNode!, now);
+      return {
+        endpointId: e.id, name: e.name, businessId: e.customerId, businessName: e.customer?.name ?? null, online: e.isOnline,
+        lastSeenAt: e.lastSeenAt?.toISOString() ?? null, stagedAt: ev.stagedAt!,
+        state: ev.state, deliveredAt: ev.deliveredAt, lastAcknowledgedAt: ev.acknowledgedAt, overdue: ev.overdue, overdueSince: ev.overdueSince, text: ev.text,
+      };
+    }).filter((r) => !opts.overdue || r.overdue);
+  }
+
+  // ── Previously disclosed credentials (0.162, §153) ──────────────────────
+
+  /**
+   * Computers this person can see whose permanent password was handed out
+   * since their last acknowledged rotation, with the evidence. Read-only.
+   */
+  async disclosedCredentials(actor: ActorContext, businessId?: string) {
+    if (actor.technician) throw new ForbiddenException('Switch back to your own customer');
+    const now = Date.now();
+    const rows = await this.prisma.endpoint.findMany({
+      where: { AND: [this.acl.endpointVisibilityWhere(actor, businessId), { status: { not: 'ARCHIVED' }, rustdeskNode: { passwordDisclosedAt: { not: null } } }] },
+      select: {
+        id: true, name: true, customerId: true, isOnline: true, lastSeenAt: true, customer: { select: { name: true } },
+        rustdeskNode: { select: { agentSecretHash: true, pendingPasswordAt: true, rotationRequestedAt: true, rotationDeliveredAt: true, rotationAckAt: true, passwordDisclosedAt: true } },
+      },
+      orderBy: { name: 'asc' },
+      take: 1000,
+    });
+    const items = rows.map((e) => {
+      const n = e.rustdeskNode!;
+      const ev = rotationEvidence(n, now);
+      return {
+        endpointId: e.id, name: e.name, businessId: e.customerId, businessName: e.customer?.name ?? null,
+        online: e.isOnline, lastSeenAt: e.lastSeenAt?.toISOString() ?? null,
+        disclosedAt: ev.disclosedAt, lastAcknowledgedAt: ev.acknowledgedAt, state: ev.state, pending: ev.pending, overdue: ev.overdue,
+        needsRotation: needsRotation(n), canRotate: !!n.agentSecretHash,
+      };
+    }).filter((i) => i.needsRotation || i.pending);
+    return { items, needsRotation: items.filter((i) => i.needsRotation).length, max: BULK_ROTATE_MAX };
+  }
+
+  /**
+   * Rotate previously disclosed credentials, in one request. In order:
+   * computers:edit, not a technician context, the candidates among the
+   * computers this person can see (disclosed since their last acknowledged
+   * rotation, none pending, a device secret), at most BULK_ROTATE_MAX, then
+   * `assertFresh` naming credential.rotate, then
+   * CREDENTIALS_BULK_ROTATION_REQUESTED with logOrFail, then each one through
+   * rotateCredential — every per-computer check and audit row unchanged.
+   */
+  async rotateDisclosed(actor: ActorContext, dto: { businessId?: string; endpointIds?: string[] }, freshMethod: string | null) {
+    if (actor.technician) throw new ForbiddenException('Switch back to your own customer');
+    this.acl.assertCapability(actor, CAP.COMPUTERS_EDIT);
+    const scope = this.acl.resolveScope(actor, dto.businessId);
+    const named = dto.endpointIds?.length ? [...new Set(dto.endpointIds)] : null;
+    if (named && named.length > BULK_ROTATE_MAX) {
+      throw new BadRequestException({ code: 'TOO_MANY_DEVICES', message: `At most ${BULK_ROTATE_MAX} devices in one request.` });
+    }
+    const rows = await this.prisma.endpoint.findMany({
+      where: { AND: [this.acl.endpointVisibilityWhere(actor, scope), { status: { not: 'ARCHIVED' }, ...(named ? { id: { in: named } } : {}), rustdeskNode: { passwordDisclosedAt: { not: null }, pendingPasswordAt: null, agentSecretHash: { not: null } } }] },
+      select: { id: true, name: true, rustdeskNode: { select: { pendingPasswordAt: true, rotationAckAt: true, passwordDisclosedAt: true } } },
+      orderBy: { name: 'asc' },
+      take: 1000,
+    });
+    const candidates = rows.filter((r) => needsRotation(r.rustdeskNode!));
+    if (named && candidates.length !== named.length) {
+      throw new BadRequestException({ code: 'NOT_DISCLOSED', message: 'Only devices you can see whose password was handed out since their last acknowledged rotation, with none pending, can be rotated here.' });
+    }
+    const chosen = candidates.slice(0, BULK_ROTATE_MAX);
+    if (!chosen.length) return { requested: 0, staged: 0, remaining: 0, results: [] };
+
+    assertFresh(freshMethod, { action: 'credential.rotate', message: 'This stages a new RustDesk password on every device listed. Confirm it is you.' });
+    await this.audit.logOrFail({
+      tenantId: actor.tenantId ?? undefined, customerId: scope ?? undefined, actorId: actor.userId, actorIp: actor.ip,
+      action: 'CREDENTIALS_BULK_ROTATION_REQUESTED', resource: 'endpoint', resourceId: chosen[0].id,
+      meta: { count: chosen.length, endpointIds: chosen.map((c) => c.id) },
+    });
+    const results: { endpointId: string; name: string; staged: boolean; error?: string }[] = [];
+    for (const c of chosen) {
+      try {
+        await this.endpoints.rotateCredential(actor, c.id);
+        results.push({ endpointId: c.id, name: c.name, staged: true });
+      } catch (e) {
+        results.push({ endpointId: c.id, name: c.name, staged: false, error: (e as Error).message });
+      }
+    }
+    return { requested: chosen.length, staged: results.filter((r) => r.staged).length, remaining: candidates.length - chosen.length, results };
   }
 }

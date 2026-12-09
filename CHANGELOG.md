@@ -5,6 +5,176 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.162.0] — 2026-12-09 · *Postern*
+
+The permanent RustDesk password becomes a fallback (§153). The owner's
+decision of 2026-12-09: verified one-time access is preferred, meaning a
+device that is managed and verified under Managed Secure Access, where
+Connect issues a signed grant with a one-time password. Everywhere else
+Connect is Legacy. There the permanent password is handed out only where a
+**remote access policy** allows it, and no policy means it is not. This
+release also fixes three defects found in the 0.145 audit, records durable
+evidence for every rotation, and adds a bulk "rotate previously disclosed
+passwords" action.
+
+### What changed for existing customers
+
+Nothing stopped working. Migration 0147 writes an `allowed` policy for every
+customer that existed, so their Connect and Reveal behave as in 0.161. A
+customer added from now on has no policy of its own. It follows the
+server-wide policy, and with none, its devices do not hand out the password.
+A Platform Admin who wants new customers to behave as before sets the
+server-wide policy to allowed in *Settings → Security → Remote access*.
+
+### Defects fixed
+
+- **`GET offboarding/pending-rotations` listed devices the caller cannot see.**
+  - *Cause:* it was scoped by business only. A Business User with
+    `computers:view` saw the name and connectivity of every device in the
+    customer with a staged rotation, including devices outside their
+    assignment.
+  - *Fix:* it now reads through `endpointVisibilityWhere`, the rule every
+    device read uses.
+- **A member's view-only Connect was recorded as view-only and handed the
+  full-control password.**
+  - *Cause:* the launch policy applied the requested mode only to preset
+    technicians. A Business Owner's, Business User's or Platform Admin's
+    `?mode=view_only` was approved as a member launch. The session and grant
+    rows said `view_only`, the grant carried the permanent password, and
+    RustDesk opened with full control.
+  - *Symptom:* the audit trail said view-only for a session that had full
+    control.
+  - *Fix:* off the managed path the request is now refused, for everyone,
+    with `ENDPOINT_CANNOT_ENFORCE_VIEW_ONLY`. A verified Managed Secure
+    Access grant is the only thing that can enforce view-only.
+    `e2e-security-features.mjs` had pinned the old behaviour as a documented
+    limitation; it now pins the refusal.
+- **The device card overstated what ending access does.**
+  - *Cause:* `msa/access-facts.ts` said revocation ended the session and that
+    the password was never shown in full. On a Legacy device neither is
+    true: revoking or rotating stops new Connects from Rem0te, and the
+    session already open ends only in RustDesk on the device.
+  - *Fix:* the facts now say so. On a verified managed device they say the
+    session ends **once the agent polls**, not before.
+
+### The remote access policy
+
+- **Where it is set.** Rows at three scopes: server-wide, customer and site.
+  The most specific wins (site > customer > server), through the same
+  `group-policy/precedence.ts` the other policies use. No row means off.
+  - The decision is `remote-access/fallback.ts`, which is pure.
+  - An unknown value never allows.
+- **When it is off:**
+  - Reveal is refused with `PASSWORD_FALLBACK_OFF`, audited as
+    `ENDPOINT_PASSWORD_FALLBACK_REFUSED`.
+  - Connect goes ahead without the password (`passwordFallbackOff`, and the
+    console says why). A device installed by Rem0te accepts only its
+    permanent password, so in practice it will not sign in.
+  - The Connect script carries no password.
+  - A launcher grant redeems to none.
+- **Nobody bypasses it.** It binds Platform Admins, Business Owners, members
+  and custom assignments. A preset technician was never handed the password.
+  A Platform Admin's explicit, audited way round it is to change the policy.
+- **Who changes it:**
+  - The server-wide policy is a Platform Admin's.
+  - A customer's or a site's is its Business Owner's or a Platform Admin's.
+  - Technicians and Business Users never change it.
+- **Confirmation and audit.**
+  - Allowing the password, or removing a row that does not allow it, needs
+    *Confirm it is you* under the new key `remote.fallback` (§62, default
+    off).
+  - Tightening never asks.
+  - Every change is `REMOTE_ACCESS_POLICY_CHANGED` (scope, before, after),
+    written with `logOrFail` before a conditional write.
+- **Database.** 0147 CHECKs the scopes and values and holds one server-wide
+  and one per-customer row. A trigger keeps a site's policy in its own
+  customer.
+- **Managed Secure Access is still off in production** (`MSA_GRANTS`). The
+  device card says which way its Connect goes, in words. A verified device
+  never falls back to the permanent password, as before.
+
+### What each way of connecting enforces
+
+`remote-access/session-modes.ts` is pure, with a byte-identical web copy. It
+is one table, drawn on the new Settings page and in a device's Remote access
+readiness card, with the row its Connect takes:
+
+| Way of connecting | Consent | View-only | Ends a current session | Blocks new sessions |
+|---|---|---|---|---|
+| Legacy, password | No | No | No | Partly |
+| Legacy, no password | No | No | No | Partly |
+| MSA one-time | Yes | Yes | Once the agent polls | Yes |
+
+### Rotation evidence
+
+- **Four new `RustdeskNode` columns (0147):**
+  - `passwordDisclosedAt`: written after every release's audit row;
+  - `rotationRequestedAt`;
+  - `rotationDeliveredAt`: the heartbeat's first hand-out of the staged
+    password, a conditional write;
+  - `rotationAckAt`: written only by `confirm-rotation`, conditional on the
+    staged password. That call is now a conditional update, so an
+    acknowledgement racing a newer staging reports `superseded` instead of
+    overwriting it.
+- **Delivered is never done.** An offline device stays pending, and keeps
+  its old password, until it comes back and acknowledges.
+- **Overdue** is pending for more than 24 hours, computed on read.
+  `?overdue=1` on pending-rotations is the read the 0.165 work queue's
+  overdue cause will use. The cause itself is not added here.
+- **The offboarding screen** shows when each pending rotation was handed to
+  the device, its last acknowledgement and whether it is overdue.
+- **Bulk rotation.** *Previously disclosed passwords* lists the visible
+  devices whose password was handed out since their last acknowledged
+  rotation. `POST offboarding/rotate-disclosed` then:
+  - needs `computers:edit`;
+  - takes at most 50 devices;
+  - asks under the new key `credential.rotate` (default off);
+  - writes `CREDENTIALS_BULK_ROTATION_REQUESTED` with `logOrFail`;
+  - rotates each device exactly as from its own page.
+
+### Managed Secure Access release paths
+
+Unchanged: both one-time password releases write their audit row with
+`logOrFail` before the single-use claim. `e2e-msa-managed.mjs` and
+`e2e-msa-sessions.mjs` now refuse the `MSA_PASSWORD_REVEALED` and
+`MSA_PASSWORD_RELEASED` inserts with a trigger. They prove:
+
+- a 503 `AUDIT_UNAVAILABLE`;
+- no password in the response;
+- the grant still unclaimed, so the next, audited, attempt works once.
+
+### Tests
+
+- `unit-remote-access.mjs` (in CI): 60 checks.
+- `e2e-remote-access.mjs` (port 4641, 4642–4643 reserved, in `run-e2e.sh`):
+  61 checks. Its offline rotation runs against a simulated device.
+- Test databases are migrated empty, so
+  `scripts/lib/password-fallback.mjs` allows the fallback server-wide for
+  `run-e2e.sh` and `e2e-ui.mjs`. It refuses any database not named scratch
+  or test.
+- Re-run and passing: e2e-msa-managed (113), e2e-msa-sessions (116),
+  e2e-msa-grants, e2e-msa-readiness, e2e-security-features, e2e-credentials,
+  e2e-offboarding, e2e-security-audit and e2e-full.
+- `e2e-ui.mjs` gains `remoteAccessUi`, which opens the new page with axe and
+  reads the table's answers. In a local run it passed in desktop/light,
+  desktop/dark and phone/light. The run ended 3302 passed, 6 failed:
+  - three failures are the signed-release check, which needs `RELEASE_BIN`
+    (built by CI, not on this host);
+  - three came late in the hour-long run, when the fixture devices had gone
+    stale (a Business User's Tools reading `offline`, then a rule group that
+    matches online devices). None of them touch this change.
+
+**No real Windows endpoint has been tested against any of it**: not the
+policy, not the view-only refusal, not the offline rotation
+(`ra.remote-access-real-endpoint`).
+
+Also: the ticket-rmm-v1 revision 3 examples are regenerated for the new
+version string (`gen-r3-examples.mjs`).
+
+Roadmap: `ra.password-fallback-policy` (new, complete, automated), `ra.session-mode-table` (new, complete, automated), `ra.rotation-evidence` (new, complete, automated), `ra.connect-scope-fixes` (new, complete, automated), `ra.msa-release-audit-failure` (new, complete, automated), `ra.remote-access-real-endpoint` (new, not started)
+
+---
+
 ## [0.161.0] — 2026-12-09 · *Lanyard*
 
 API keys get an identity of their own (§152, `in.apikey-machine-identity`,

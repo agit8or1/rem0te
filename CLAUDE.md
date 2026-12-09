@@ -4895,6 +4895,69 @@ CI), with a fixture controller whose undeclared route both inventories
 catch. `e2e-security-requests.mjs` checks the attribution.
 **No real integration has called the public API as a machine principal yet.**
 
+§153 (0.162) is the remote access policy and rotation evidence
+(`docs/connecting.md`, `docs/managed-secure-access.md`,
+`docs/offboarding.md`; roadmap `security.remote-fallback-policy`,
+`security.session-mode-table`, `security.rotation-evidence`). The owner's
+decision of 2026-12-09: verified one-time access (Managed Secure Access,
+managed and verified) is preferred, and the permanent RustDesk password is a
+fallback, handed out only where a policy allows it.
+
+- **One rule, for everyone.** `remote-access/fallback.ts` is pure (it imports
+  only `group-policy/precedence`): site > customer > server, and no policy is
+  off. An unknown value never allows. `authorizeConnect` withholds the
+  password off the managed path unless the policy allows it, before the
+  credential gate, with no Platform Admin, member or technician exception;
+  the launch goes ahead without it (`passwordFallbackOff`). A reveal is
+  refused before `admitWrite` (`PASSWORD_FALLBACK_OFF`, audited as
+  `ENDPOINT_PASSWORD_FALLBACK_REFUSED`). A Platform Admin's way round it is
+  to change the policy, which is audited.
+- **0147** allows the fallback for every customer that existed, so nothing
+  stopped working. A customer added later has none, unless a server-wide
+  policy allows it. Test databases are migrated empty:
+  `scripts/lib/password-fallback.mjs` (scratch or test databases only) allows
+  it server-wide for `run-e2e.sh` and `e2e-ui.mjs`. It CHECKs the lists,
+  holds one server-wide and one per-customer row, and keeps a site's policy
+  in its own customer (trigger).
+- **Changing it.** Only `RemoteAccessPolicyService` writes the table. The
+  server-wide policy is a Platform Admin's; a customer's or a site's, its
+  Business Owner's or a Platform Admin's. Allowing it (or removing a row that
+  does not allow it) needs `assertFresh` naming `remote.fallback` (§62,
+  default `off`); tightening never asks. Every change is
+  `REMOTE_ACCESS_POLICY_CHANGED` with `logOrFail` before the conditional
+  write.
+- **Three defects fixed.**
+  - `GET offboarding/pending-rotations` reads through
+    `endpointVisibilityWhere`. It was scoped to the business, so a Business
+    User saw computers they cannot see.
+  - A member's or Platform Admin's view-only Connect is refused off the
+    managed path (`ENDPOINT_CANNOT_ENFORCE_VIEW_ONLY`). It was recorded as
+    view-only and handed the full-control password.
+  - `msa/access-facts.ts` no longer says Legacy revocation ends a session, or
+    that the password is never shown in full.
+- **What each way enforces** is `remote-access/session-modes.ts`, pure, with
+  a byte-identical web copy. Legacy ends no session and blocks new ones only
+  partly; MSA ends a live one only once the agent polls. The device page and
+  Settings → Security → Remote access draw it.
+- **Rotation evidence.** Four `RustdeskNode` columns: disclosed (after every
+  release's audit row), requested, delivered (the heartbeat's first hand-out,
+  conditional) and acknowledged (only `confirm-rotation`, conditional on the
+  staged password). Delivered is never done. Overdue is pending over 24
+  hours, computed on read; `?overdue=1` is the read 0.165's work queue will
+  use. Bulk rotation (`POST offboarding/rotate-disclosed`) is
+  `computers:edit`, at most 50, only visible disclosed devices, `assertFresh`
+  naming `credential.rotate`, then `CREDENTIALS_BULK_ROTATION_REQUESTED`
+  with `logOrFail`, then each through `rotateCredential`.
+- **MSA audit failure.** `e2e-msa-managed.mjs` and `e2e-msa-sessions.mjs`
+  refuse the `MSA_PASSWORD_REVEALED` / `MSA_PASSWORD_RELEASED` write and
+  prove nothing is released and the grant stays unclaimed. `MSA_GRANTS` stays
+  off in production.
+
+Behavioural proof: `e2e-remote-access.mjs` (port 4641, 4642–4643 reserved,
+in `run-e2e.sh`; a simulated device for the offline rotation). Unit:
+`unit-remote-access.mjs` (in CI).
+**No real Windows endpoint has been tested against any of it.**
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
 
 ## Docs

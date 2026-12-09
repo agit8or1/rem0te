@@ -1053,6 +1053,15 @@ export class EnrollmentService {
         const sha = createHash('sha256').update(plain).digest('hex');
         rotate = { password: plain, sha256: sha };
       } catch { /* ignore */ }
+      // 0.162 (§153): durable evidence that the staged password was handed
+      // to the device — the first time, for this staging. Delivered is not
+      // done: only confirm-rotation is.
+      if (rotate) {
+        await this.prisma.rustdeskNode.updateMany({
+          where: { id: node.id, pendingPassword: refreshed.pendingPassword, rotationDeliveredAt: null },
+          data: { rotationDeliveredAt: new Date() },
+        });
+      }
     }
 
     // Tell the endpoint to upgrade its RustDesk client when one is staged and
@@ -1622,14 +1631,20 @@ export class EnrollmentService {
     const expected = createHash('sha256').update(plain).digest('hex');
     if (expected !== passwordSha256) return { confirmed: false, reason: 'digest_mismatch' };
 
-    await this.prisma.rustdeskNode.update({
-      where: { id: node.id },
+    // Conditional on the pending password read (0.162): a newer rotation
+    // staged in between is not acknowledged by this confirmation.
+    const swapped = await this.prisma.rustdeskNode.updateMany({
+      where: { id: node.id, pendingPassword: node.pendingPassword },
       data: {
         permanentPassword: node.pendingPassword,
         pendingPassword: null,
         pendingPasswordAt: null,
+        // 0.162 (§153): the last acknowledgement by the device, kept on the
+        // node, so it no longer depends on a best-effort audit row.
+        rotationAckAt: new Date(),
       },
     });
+    if (swapped.count !== 1) return { confirmed: false, reason: 'superseded' };
     await this.audit.log({
       tenantId: node.tenantId ?? undefined,
       action: 'ENDPOINT_CREDENTIAL_ROTATED',

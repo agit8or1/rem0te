@@ -16,6 +16,7 @@ import { RetentionModule } from './retention/retention.module';
 import { ChatModule } from './chat/chat.module';
 import { ClientUpdatesModule } from './client-updates/client-updates.module';
 import { GroupPolicyModule } from './group-policy/group-policy.module';
+import { RemoteAccessModule } from './remote-access/remote-access.controller';
 import { HealthModule } from './health/health.module';
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
@@ -131,6 +132,7 @@ import { TrayModule } from './tray/tray.module';
     TrayModule,
     ClientUpdatesModule,
     GroupPolicyModule,
+    RemoteAccessModule,
     HealthModule,
     AuthModule,
     StepUpModule,

@@ -46,7 +46,7 @@ Every way of starting a session goes through one decision (`AccessPolicyService.
 1. **Paused identity** gets nothing.
 2. **Protected device class** (below): denied for everyone.
 3. **Unattended** mode: refused while the policy says off.
-4. Customer members and Platform Admins: the pre-0.23 decision, unchanged. **The requested mode is not applied to them**: a view-only or elevated request is approved with the permanent password and RustDesk opens with full control. Since 0.25.0 the View only button is offered only in a technician context, so it no longer implies otherwise.
+4. Customer members and Platform Admins: the pre-0.23 decision. From 0.162 a view-only request from them is refused off the Managed Secure Access path (`ENDPOINT_CANNOT_ENFORCE_VIEW_ONLY`); until then it was recorded as view-only and handed the full-control password. Whether a control launch carries the permanent password is the remote access policy's ([connecting.md](connecting.md#remote-access-policy-0162)).
 5. Custom technician assignments with `computers:connect` on this device: unchanged.
 6. **Preset-backed** technicians:
    - **view-only** needs a preset that allows it on this device class, *and* a device that reports it can enforce view-only and (when consent is required) attended consent;

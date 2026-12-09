@@ -249,9 +249,12 @@ async function main() {
     const again = await req('POST', '/endpoints/grants/redeem', { body: { token: pc.body.data.grantToken } });
     check(again.status === 404 && !again.body?.data?.password, 'redeeming the same grant again: 404, no password', msg(again));
 
-    // Documented as NOT applied for members: pin that, so the docs cannot drift from it.
+    // 0.162 (§153): until 0.162 a member's view-only request was recorded as
+    // view-only and handed the full-control password. It is now refused, as
+    // for anyone, because nothing on a Legacy device enforces view-only.
     const pv = await req('POST', `/endpoints/${fdA.id}/connect?mode=view_only`, { s: S.pat });
-    check(pv.status === 200 && pv.body.data?.hasPassword === true && !('password' in (pv.body.data ?? {})), 'DOCUMENTED LIMITATION: a Business User\'s view-only request is approved and its grant carries the full password (not applied)', msg(pv));
+    check(pv.status === 403 && pv.body?.code === 'ENDPOINT_CANNOT_ENFORCE_VIEW_ONLY' && !('password' in (pv.body ?? {})) && !pv.body?.data,
+      'a Business User\'s view-only request is refused (ENDPOINT_CANNOT_ENFORCE_VIEW_ONLY): no grant, no password', msg(pv));
   }
 }
 

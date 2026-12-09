@@ -98,6 +98,7 @@ menu or the palette, and the *Now* column must name the group it is in.
 | Integrations (0.113) | New | `/settings/integrations` | Administration → Integrations (a tab of Settings; Platform Admin) |
 | Updates | Settings | `/about` | Administration → Updates (others: profile menu → About) |
 | Security features | Settings → Security tab | `/settings/security/features` | Security → Security features (Advanced; a tab of Containment) |
+| Remote access (0.162) | New | `/settings/security/remote-access` | Security → Remote access (Advanced; a tab of Containment; linked from Settings → Security and a device's Remote access readiness card) |
 | Technician access | Settings → Security tab | `/settings/security/technician-access` | Security → Technician access (Advanced; a tab of Containment) |
 | Containment | Settings → Security tab | `/settings/security/containment` | Security → Containment |
 | Update signing | Settings → Security tab | `/settings/security/update-signing` | Security → Update signing (Advanced; a tab of Containment) |
