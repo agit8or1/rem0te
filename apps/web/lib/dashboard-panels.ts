@@ -46,7 +46,7 @@ export interface DefinitionEntry {
 export const PANEL_DEFINITIONS: Record<PanelId, DefinitionEntry> = {
   queue: {
     title: 'Work on next',
-    counts: 'One row per device (or site outage), most urgent first: site outages, open alerts, failed or uncertain actions, failed client update rollouts, approval requests, offline devices, silent agents and pending restarts you can see, each issue with its own reason, link and age. Acknowledged alerts (under Being worked on) and alerts in a maintenance window are left out.',
+    counts: 'One row per device (or site outage), most urgent first: site outages, open alerts, failed or uncertain actions, failed client update rollouts, approval requests, offline devices, silent agents and pending restarts you can see, and (0.165) known-exploited vulnerabilities, policy drift, expiring exceptions, overdue rotations and reboots, unknown critical checks and blocked patch rings you can act on; each issue with its own reason, owner, evidence and age. Several of one cause at one site are one row. Acknowledged alerts (under Being worked on) and alerts in a maintenance window are left out.',
     href: '/alerts?state=open', hrefLabel: 'Open alerts',
   },
   attention: {

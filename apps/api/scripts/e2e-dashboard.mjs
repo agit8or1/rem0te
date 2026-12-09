@@ -217,6 +217,15 @@ async function all() {
   eq(d.restart.list.map((x) => [x.device.id, x.stale]).sort(), [[a4.id, false], [a6.id, true]].sort(), 'restart pending: A-PC4 (fresh) and A-PC6 (stale evidence, flagged stale)');
   eq(queueKinds(d), ['site_outage', 'alert:critical', 'action_uncertain', 'action_failed', 'alert:warning', 'approval_waiting', 'approval_waiting', 'alert:info'], 'work-on-next: outage, critical, uncertain, failed, warning, approvals, info — in that order');
   check(d.queue.items.every((i) => typeof i.reason === 'string' && i.reason.length > 20 && i.href), 'every queue item says why it is there and links somewhere', JSON.stringify(d.queue.items.map((i) => i.reason)));
+  // 0.165 (ux.queue-row-fields): every row carries its facts.
+  check(d.queue.items.every((i) => i.owner && typeof i.owner.name === 'string' && i.evidence && ['fresh', 'stale', 'unknown'].includes(i.evidence.state) && typeof i.evidence.text === 'string'
+    && ['Urgent', 'High', 'Normal', 'Low'].includes(i.priority) && typeof i.affected === 'number' && 'site' in i && 'next' in i),
+  'every row carries owner, evidence in words, priority, affected count, site and next step (or none)', JSON.stringify(d.queue.items[0]));
+  const outRow = d.queue.items.find((i) => i.kind === 'site_outage');
+  check(outRow?.site?.id === hq.id && outRow.affected >= 1 && outRow.next?.href === `/alerts?alert=${outage.id}`, 'the outage row names its site, counts its devices and offers Acknowledge', JSON.stringify(outRow));
+  const failRow = d.queue.items.find((i) => i.kind === 'action_failed');
+  check(failRow?.owner?.kind === 'person' && /owner-a/.test(failRow.owner.name), 'a failed action is owned by its requester', JSON.stringify(failRow?.owner));
+  check(d.links && /^\/alerts\?state=open&severity=critical/.test(d.links.criticalAlerts ?? ''), 'KPI links are filtered URLs', JSON.stringify(d.links));
   check(!d.queue.items.some((i) => i.key === `alert:${alA5sup.id}` || i.key === `alert:${child.id}` || i.key === `alert:${alA4ack.id}`), 'not queued: the maintenance-window alert, the alert grouped under the outage, the acknowledged one');
   check(!d.queue.items.some((i) => i.key === `job:${jAexpired}`), 'an expired approval request is not shown as waiting');
   check(!d.queue.items.some((i) => i.kind === 'restart_pending'), 'restart from a scan is not queued when an alert already covers it, nor from stale evidence');
@@ -236,7 +245,9 @@ async function all() {
   eq({ total: d.devices.total, offline: d.devices.offline, agentSilent: d.devices.agentSilent }, { total: 3, offline: 1, agentSilent: 0 }, 'devices: their three');
   eq({ open: d.alerts.open, acknowledged: d.alerts.acknowledged, critical: d.alerts.critical, suppressed: d.alerts.suppressed, outages: d.alerts.outages.length }, { open: 3, acknowledged: 1, critical: 1, suppressed: 0, outages: 0 }, 'alerts: only for their devices; no site outage (it needs the whole business)');
   eq({ fresh: d.patch.fresh, upToDate: d.patch.upToDate, noScan: d.patch.noScan, compliancePercent: d.patch.compliancePercent }, { fresh: 1, upToDate: 0, noScan: 2, compliancePercent: 0 }, 'patch compliance over their devices');
-  eq(queueKinds(d), ['alert:critical', 'action_uncertain', 'action_failed', 'alert:warning', 'approval_waiting', 'alert:info'], 'their queue');
+  // 0.165 (ux.queue-approvals-all): an approval is queued only for someone who can act on it (the
+  // requester, the Business Owner or a Platform Admin); a Business User who only sees the device is not.
+  eq(queueKinds(d), ['alert:critical', 'action_uncertain', 'action_failed', 'alert:warning', 'alert:info'], 'their queue (no approval: they can neither decide it nor follow it up)');
   eq(d.sessions.live.map((s) => s.id), [sTech.id], 'live sessions: only the one on a device they can see');
   eq(d.activity.map((x) => x.id).sort(), [actA.id, actA2.id].sort(), 'activity: A\'s (audit:view is business-wide)');
   r = await get(S.userA, { q: `?businessId=${B.id}` });
@@ -274,6 +285,7 @@ async function all() {
   r = await get(S.admin, { q: `?businessId=${A.id}` });
   eq({ total: r.data.devices.total, open: r.data.alerts.open, fresh: r.data.patch.fresh, awaiting: r.data.actions.awaitingApproval }, { total: 6, open: 6, fresh: 2, awaiting: 2 }, 'narrowed to A: A\'s counts exactly');
   eq(leaks(r.text, bMarkers), [], 'narrowed to A: nothing of Birch');
+  check(Object.values(r.data.links).filter(Boolean).every((h) => h.includes(`businessId=${A.id}`)), 'narrowed to A: every KPI and View all link keeps the customer', JSON.stringify(r.data.links));
   r = await get(S.admin, { q: `?businessId=${B.id}` });
   eq({ total: r.data.devices.total, open: r.data.alerts.open }, { total: 3, open: 2 }, 'narrowed to B: B\'s counts exactly');
 

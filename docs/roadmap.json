@@ -1491,14 +1491,14 @@
       "note": "Split from ux.p1-12 in 0.154; the native connectors' workflow is ux.p1-12."
     },
     {
-     "id": "ux.security-center-refusal-flash",
-     "area": "console",
-     "title": "Security & Compliance pages wait for permissions before refusing",
-     "docs": "docs/security-center.md",
-     "implementation": "not_started",
-     "testing": "none",
-     "readiness": "none",
-     "note": "Found in 0.160 while recording the walkthrough: opening /security/compliance draws, for under a second, \"This report is not available to you: The Security & Compliance Center needs the See the Security & Compliance Center permission.\" for a Platform Admin. The page decides `allowed` from usePermissions().can(CAP.SECURITY_VIEW), which is false until the session's permissions are read, and renders Refused on !allowed before that. It should show Loading until permissions are known (the Center's other pages likely share the check). Display only: the server refuses nothing it should allow, and the recording shows the flash during its chapter card."
+      "id": "ux.security-center-refusal-flash",
+      "area": "console",
+      "title": "Security & Compliance pages wait for permissions before refusing",
+      "docs": "docs/security-center.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.160 while recording the walkthrough: opening /security/compliance draws, for under a second, \"This report is not available to you: The Security & Compliance Center needs the See the Security & Compliance Center permission.\" for a Platform Admin. The page decides `allowed` from usePermissions().can(CAP.SECURITY_VIEW), which is false until the session's permissions are read, and renders Refused on !allowed before that. It should show Loading until permissions are known (the Center's other pages likely share the check). Display only: the server refuses nothing it should allow, and the recording shows the flash during its chapter card."
     },
     {
       "id": "ux.alert-ticket-links",
@@ -1687,6 +1687,187 @@
       "tests": [
         "apps/web/scripts/unit-dashboard-layout.mjs",
         "apps/web/scripts/unit-dashboard.mjs",
+        "apps/web/scripts/e2e-ui.mjs"
+      ]
+    },
+    {
+      "id": "ux.queue-kev",
+      "area": "console",
+      "title": "Work on next: known-exploited vulnerabilities, only where decided and fixable",
+      "docs": "docs/technician-guide.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "release": "0.165",
+      "note": "0.165 (owner directive 2026-12-09, Batch 2 item 1). A device whose latest current update scan still offers a fix for a CVE on CISA's KEV list is a row (High), read through the Security & Compliance Center's scope() and only while the KEV feed is on and fresh; kevHold (stale scan, old or unknown agent) is not a row, never 'not exposed'. Shown only to someone who may request an approved action on the device (requestable: actions:request through a grant, the business's owner or actions:request, a Platform Admin); next step 'Install the updates'. Grouped by customer and site, linking to the vulnerabilities page filtered to the customer and KEV. e2e-work-queue proves the owner sees it, the restricted technician without actions:request does not, and a stale feed or a device without an agent version gives no row; §156 checks the gates. Readiness none: not deployed, and no real fleet has worked from it.",
+      "tests": [
+        "apps/api/scripts/unit-dashboard-queue.mjs",
+        "apps/api/scripts/e2e-work-queue.mjs"
+      ]
+    },
+    {
+      "id": "ux.queue-drift",
+      "area": "console",
+      "title": "Work on next: significant security policy drift",
+      "docs": "docs/technician-guide.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "release": "0.165",
+      "note": "0.165 (owner directive 2026-12-09, Batch 2 item 1). A device not compliant with, or in conflict under, a security policy past the 24-hour grace period from a fresh score visit (§125's driftAlertVerdict, breach only) is a row, through the Center's scope(), for someone holding security:configure over it (SecurityExceptionsService.configurable). Next step opens the policy filtered to the customer. Proved by e2e-work-queue (owner yes, restricted technician no). Readiness none: not deployed, and no real fleet has worked from it.",
+      "tests": [
+        "apps/api/scripts/unit-dashboard-queue.mjs",
+        "apps/api/scripts/e2e-work-queue.mjs"
+      ]
+    },
+    {
+      "id": "ux.queue-exceptions",
+      "area": "console",
+      "title": "Work on next: security exceptions expiring within 14 days",
+      "docs": "docs/technician-guide.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "release": "0.165",
+      "note": "0.165 (owner directive 2026-12-09, Batch 2 item 1). An open exception ending within 14 days (§125's first reminder) is a row: a computer's through the Center's scope() and configurable, a group's or the customer's through mayWiden; security:configure first. Owned by who granted it; the reason never appears. Proved by e2e-work-queue (5-day computer and 10-day customer exceptions are rows, a 40-day one is not, the reason absent). Readiness none: not deployed, and no real fleet has worked from it.",
+      "tests": [
+        "apps/api/scripts/unit-dashboard-queue.mjs",
+        "apps/api/scripts/e2e-work-queue.mjs"
+      ]
+    },
+    {
+      "id": "ux.queue-rotation",
+      "area": "console",
+      "title": "Work on next: overdue password rotations",
+      "docs": "docs/technician-guide.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "release": "0.165",
+      "note": "0.165 (owner directive 2026-12-09, Batch 2 item 1). A staged RustDesk password unacknowledged past ROTATION_OVERDUE_HOURS, from Offboarding's own unresolvedRotations({ overdue }) read (0.162), is a row only for someone with computers:edit over the device (the rotate-credential route's rule); the group link to Offboarding only for an owner or a Platform Admin. Proved by e2e-work-queue. Readiness none: not deployed, and no real fleet has worked from it.",
+      "tests": [
+        "apps/api/scripts/unit-dashboard-queue.mjs",
+        "apps/api/scripts/e2e-work-queue.mjs"
+      ]
+    },
+    {
+      "id": "ux.queue-reboot-overdue",
+      "area": "console",
+      "title": "Work on next: overdue reboots",
+      "docs": "docs/technician-guide.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "release": "0.165",
+      "note": "0.165 (owner directive 2026-12-09, Batch 2 item 1). A restart pending from a current scan on a device that last booted over seven days ago is reboot_overdue (ranked above a plain pending restart); an unknown last boot is never overdue. 'Schedule a restart' only for someone who may request an approved action on it. Proved by e2e-work-queue (two overdue at one site are one row; a pending restart for the technician has no next step). Readiness none: not deployed, and no real fleet has worked from it.",
+      "tests": [
+        "apps/api/scripts/unit-dashboard-queue.mjs",
+        "apps/api/scripts/e2e-work-queue.mjs"
+      ]
+    },
+    {
+      "id": "ux.queue-coverage",
+      "area": "console",
+      "title": "Work on next: unknown critical security checks",
+      "docs": "docs/technician-guide.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "release": "0.165",
+      "note": "0.165 (owner directive 2026-12-09, Batch 2 item 1). A device with security findings whose critical controls for its own platform are unknown or older than the four-day freshness limit is a row (Stale or Unknown in words), through the Center's scope(); security:view over a visible device is enough to run the checks. Proved by e2e-work-queue (the restricted technician with security:view sees their own computer's). Readiness none: not deployed, and no real fleet has worked from it.",
+      "tests": [
+        "apps/api/scripts/unit-dashboard-queue.mjs",
+        "apps/api/scripts/e2e-work-queue.mjs"
+      ]
+    },
+    {
+      "id": "ux.queue-ring-blocked",
+      "area": "console",
+      "title": "Work on next: blocked or paused patch rings",
+      "docs": "docs/technician-guide.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "release": "0.165",
+      "note": "0.165 (owner directive 2026-12-09, Batch 2 item 1). A visible deployment that is paused, or whose canary gate blocks the next ring (too many failures, canary not effective or proving nothing, unreconciled, a ring not run), is a row for its creator, the customer's Business Owner or a Platform Admin. PatchingService.blockedRings reads the ring plans itself and writes nothing (no lazy pause or completion), checked by §156. e2e-work-queue proves the paused case (owner and admin yes, the technician who cannot see every computer no); the gate-blocked case has static cover only (ux.queue-ring-gate-e2e). Readiness none: not deployed, and no real fleet has worked from it.",
+      "tests": [
+        "apps/api/scripts/unit-dashboard-queue.mjs",
+        "apps/api/scripts/e2e-work-queue.mjs"
+      ]
+    },
+    {
+      "id": "ux.queue-ring-gate-e2e",
+      "area": "console",
+      "title": "Work on next: a gate-blocked pilot ring proved end to end",
+      "docs": "docs/technician-guide.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "release": "0.165",
+      "note": "0.165 (owner directive 2026-12-09, Batch 2 item 1). Found in 0.165: e2e-work-queue seeds a paused deployment only. A canary ring whose gate refuses the next ring (too_many_failures, canary_not_effective, unreconciled) needs signed plans, targets and scans; it is read by the same blockedRings and gate() as the deployment page, but no suite drives that case through the queue. Readiness none: not deployed, and no real fleet has worked from it."
+    },
+    {
+      "id": "ux.queue-approvals-all",
+      "area": "console",
+      "title": "Work on next: approvals from every queue, only to someone who can act",
+      "docs": "docs/technician-guide.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "release": "0.165",
+      "note": "0.165 (owner directive 2026-12-09, Batch 2 item 1). Approval rows come from PendingApprovalsService.forQueue (approved actions, patch policies, automation schedules, scripts to enable or review, technician access), each through its own page's rule; a signer-decided item only for its requester, the business's owner or a Platform Admin ('Follow up or cancel'), a console-decided one 'Approve or deny'. A Business User who only sees the device no longer gets an action's approval row (e2e-dashboard updated). pending() still strips who asked. Readiness none: not deployed, and no real fleet has worked from it.",
+      "tests": [
+        "apps/api/scripts/unit-dashboard-queue.mjs",
+        "apps/api/scripts/e2e-work-queue.mjs",
+        "apps/api/scripts/e2e-dashboard.mjs"
+      ]
+    },
+    {
+      "id": "ux.queue-row-fields",
+      "area": "console",
+      "title": "Work on next rows: site, affected count, priority, reason, owner, age and evidence in words, next step",
+      "docs": "docs/technician-guide.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "release": "0.165",
+      "note": "0.165 (owner directive 2026-12-09, Batch 2 item 1). Every queue item carries customer and site, device or affected count, priority in words (Urgent, High, Normal, Low), a plain reason, an owner (person, role or 'Unassigned'), age, evidence freshness (Current, Stale or Unknown, never fresh without a time) and the next permitted action, a link only when permitted. The web renders them minimally (priority badge, evidence word, owner, next link); 0.167 does the layout. unit-dashboard-queue (CI), e2e-dashboard and e2e-work-queue check the fields; e2e-ui checks owner and evidence words on every row. Readiness none: not deployed, and no real fleet has worked from it.",
+      "tests": [
+        "apps/api/scripts/unit-dashboard-queue.mjs",
+        "apps/api/scripts/e2e-work-queue.mjs",
+        "apps/api/scripts/e2e-dashboard.mjs",
+        "apps/web/scripts/e2e-ui.mjs"
+      ]
+    },
+    {
+      "id": "ux.queue-grouping",
+      "area": "console",
+      "title": "Work on next grouping and ranking in a pure module",
+      "docs": "docs/technician-guide.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "release": "0.165",
+      "note": "0.165 (owner directive 2026-12-09, Batch 2 item 1). dashboard/queue.ts (no import, clock or database) ranks by a fixed ladder and groups two or more items of one cause at one site into one row with the devices it covers, worst severity, oldest start, least current evidence and an owner only when shared; the same input in any order gives the same rows. 97 checks in unit-dashboard-queue.mjs (CI); §156 checks purity. Readiness none: not deployed, and no real fleet has worked from it.",
+      "tests": [
+        "apps/api/scripts/unit-dashboard-queue.mjs",
+        "apps/api/scripts/e2e-work-queue.mjs"
+      ]
+    },
+    {
+      "id": "ux.queue-links",
+      "area": "console",
+      "title": "Dashboard KPI and View all links keep the customer scope",
+      "docs": "docs/technician-guide.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "release": "0.165",
+      "note": "0.165 (owner directive 2026-12-09, Batch 2 item 1). The overview returns its figure, counter and View all targets as filtered URLs carrying businessId (links). The alerts, tasks, sessions and audit pages read businessId, the exceptions and policies pages customerId (and policy), and offboarding starts its filter on it; each passes it to its own API, which applies its own scope, with a note and a way back to every customer. e2e-dashboard checks a narrowed admin's links all keep the customer; e2e-ui checks the critical alerts figure's filtered link. Readiness none: not deployed, and no real fleet has worked from it.",
+      "tests": [
+        "apps/api/scripts/unit-dashboard-queue.mjs",
+        "apps/api/scripts/e2e-work-queue.mjs",
+        "apps/api/scripts/e2e-dashboard.mjs",
         "apps/web/scripts/e2e-ui.mjs"
       ]
     },

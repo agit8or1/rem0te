@@ -46,6 +46,7 @@ import { Definition, Empty, Refused, Section, Table } from '@/components/reports
 import { cn } from '@/lib/utils';
 import type { Child } from '@/lib/security-compliance';
 import { shortDate } from '@/lib/security-exceptions';
+import { scopeParam, SCOPE_ID } from '@/lib/scope-param';
 import {
   AUTHORITY_SETTINGS, AUTHORITY_SETTING_TEXT, DEFAULT_AUTHORITY, DEVICE_STATE_TEXT, DEVICE_STATE_TONE, DEVICE_TYPE_TEXT, NAME_MAX, PHASE_TEXT, PHASE_TONE, PLATFORM_TEXT, REASON_MAX, SCOPE_TEXT, VALUE_TEXT,
   authoritiesFromDoc, browserZone, changeText, scheduleOf, choicesFromDoc, docFromChoices, importedDoc, nameOk, reasonOk, tallyText,
@@ -432,6 +433,11 @@ export default function SecurityPoliciesPage() {
   const [customerId, setCustomerId] = React.useState('');
   const [creating, setCreating] = React.useState(false);
   const [openId, setOpenId] = React.useState<string | null>(null);
+  // 0.165 (ux.queue-links): ?customerId=…&policy=… from the work queue's drift rows. The Center's scope() and the policy's own read apply their rules.
+  React.useEffect(() => {
+    const c = scopeParam(window.location.search, 'customerId'); if (c) setCustomerId(c);
+    const p = new URLSearchParams(window.location.search).get('policy'); if (p && SCOPE_ID.test(p)) setOpenId(p);
+  }, []);
   const params: Record<string, string> = customerId ? { customerId } : {};
   const catalog = useQuery({ queryKey: ['security-policies', 'catalog'], queryFn: () => securityPoliciesApi.catalog().then((r) => r.data?.data as PolicyCatalog), enabled: allowed, retry });
   const list = useQuery({ queryKey: ['security-policies', 'list', params], queryFn: () => securityPoliciesApi.list(params).then((r) => r.data?.data as PolicyList), enabled: allowed, placeholderData: keepPreviousData, retry });

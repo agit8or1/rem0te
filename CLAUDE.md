@@ -5054,6 +5054,62 @@ the suite's own people), `unit-audit-findings.mjs` (in CI) and
 `e2e-security-audit.mjs`'s headers section.
 **No real endpoint has verified consent, session termination or the rotation of disclosed passwords.**
 
+§156 (0.165) is the work queue's causes (`docs/technician-guide.md`, roadmap
+`ux.queue-*`): Work on next on the dashboard gains seven causes and every row
+says who, where, how stale and what to do. Read-only and display only:
+nothing here changes a device, a record or a setting.
+
+- **Pure.** `dashboard/queue.ts` imports nothing and reads no clock,
+  environment or database. It holds the closed kind list, the ladder
+  (`RANK`), priority in words, evidence (`evidenceOf`: never fresh without a
+  time, Stale past the window, in words), grouping (`groupQueue`: two or more
+  items of one cause at one site are one row with the devices it covers, the
+  worst severity, the oldest start and the least current evidence; an owner
+  only when shared, else Unassigned) and `scopedHref`.
+- **Read-only.** `queue-causes.service.ts` has no create, update, upsert,
+  delete, raw SQL, audit or log. `PatchingService.blockedRings` reads the ring
+  plans itself, never through `ringJobs`/`ActionsService.load` (which may
+  refresh a plan) and never the lazy pause or completion of `detail`.
+- **Each cause through its own page's rule, and only for someone who can act.**
+  - KEV exposure: the Center's `scope()` (§116), the feed on and fresh, and
+    `kevHold` null (a hold is not a row, never "not exposed"); then
+    `requestable` (actions:request through a grant, or the business's own
+    owner or `actions:request`, or a Platform Admin).
+  - Policy drift: `security:configure`, §125's `driftAlertVerdict` (breach
+    only, the default grace, a fresh visit), then `configurable`.
+  - Exceptions expiring within 14 days: `security:configure`, `configurable`
+    for a computer's, `mayWiden` for a group's or the customer's. Never the
+    reason.
+  - Overdue rotation: Offboarding's `unresolvedRotations({ overdue })`, then
+    `computers:edit` on the computer (the group link to Offboarding only for
+    an owner or a Platform Admin).
+  - Overdue reboot: a restart pending from a current scan and a last boot
+    over seven days ago; an unknown boot is never overdue.
+  - Stale critical coverage: the Center's `scope()`; a critical control of
+    the device's own platform unknown or past its freshness limit.
+  - Blocked rings: a deployment whose every computer is visible, managed by
+    the caller (`mayManage`'s rule), whose ring gate blocks or which is paused.
+  - Approvals from every queue: `PendingApprovalsService.forQueue`, each
+    queue through its own read, a signer-decided one only for the requester,
+    the business's owner or a Platform Admin. `pending()` still never hands
+    out who asked.
+
+  A row someone may see but not act on (a restart without actions:request)
+  carries no next step; for the causes above it is not a row at all.
+- **Links.** The overview returns its KPI and View all targets as URLs that
+  keep the scope (`links`). The target pages (alerts, tasks, sessions, audit,
+  exceptions, policies, offboarding) read `businessId` / `customerId` and pass
+  it to their own API, which applies its own scope; a link never widens
+  anything. No route, DTO or column changed, and there is no migration.
+
+Proof: `e2e-work-queue.mjs` (port 4661, 4662–4663 reserved, in `run-e2e.sh`):
+a technician restricted to one computer, a Business Owner and a Platform Admin
+each see exactly what they may, nothing of another customer, one row for two
+overdue reboots, a KEV hold that is no row, and no write. Unit:
+`unit-dashboard-queue.mjs` (in CI); `e2e-dashboard.mjs` and `e2e-ui.mjs`
+check the row fields and the links.
+**No real fleet has worked from these causes yet.**
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
 
 ## Docs
