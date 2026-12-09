@@ -13,8 +13,8 @@ addresses are replaced with sample values in the browser immediately before each
 capture — see [Regenerating these](#regenerating-these).
 
 ↩︎ [Back to the README](../README.md) ·
-[▶ Watch the walkthrough](https://github.com/agit8or1/rem0te/releases/download/v0.53.2/walkthrough.mp4) (v0.53, 14 min 35 s) ·
-[highlight](https://github.com/agit8or1/rem0te/releases/download/v0.53.2/highlight.mp4) ·
+[▶ Watch the walkthrough](https://github.com/agit8or1/rem0te/releases/download/v0.160.0/walkthrough.mp4) (v0.160, 16 min 21 s) ·
+[highlight](https://github.com/agit8or1/rem0te/releases/download/v0.160.0/highlight.mp4) ·
 [Quick start](setup.md) · [Architecture](architecture.md) ·
 [More MSP tools at mspreboot.com](https://mspreboot.com)
 
@@ -639,6 +639,7 @@ DATABASE_URL=… DOCS_AGENT_SHA256=… [DOCS_CHAT_IMAGE=…] \
   npx tsx prisma/_docs-demo-dispatch.ts                 # 0.41–0.48 pages, see below
 DATABASE_URL=… npx tsx prisma/_docs-demo-roster.ts     # 0.46–0.50 pages, see below
 DATABASE_URL=… npx tsx prisma/_docs-demo-almanac.ts    # 0.51–0.53 pages, see below
+DATABASE_URL=… npx tsx prisma/_docs-demo-compliance.ts # 0.120+ Security & Compliance, see below
 DATABASE_URL=… npx tsx prisma/_docs-demo-refresh.ts    # last, right before capturing
 # Run the demo API with every sweep off, or it acts on the demo data:
 #   MONITOR_SWEEP=off CLIENT_UPDATE_SWEEP=off PATCH_POLICY_SWEEP=off \
@@ -646,7 +647,11 @@ DATABASE_URL=… npx tsx prisma/_docs-demo-refresh.ts    # last, right before ca
 #   SCRIPT_OUTPUT_SWEEP=off CHAT_RETENTION_SWEEP=off AUDIT_SEALER=off \
 #   STALE_SWEEP=off SNAPSHOT_SWEEP=off TRAY_SWEEP=off \
 #   AUTO_MIGRATION_SWEEP=off WINGET_INDEX_SWEEP=off AGENT_AUTO_UPDATE=off \
-#   AUTOMATION_SWEEP=off
+#   AUTOMATION_SWEEP=off RESTART_WINDOW_SWEEP=off WARRANTY_SWEEP=off \
+#   BACKUP_SYNC_SWEEP=off MDM_SWEEP=off SSO_SESSION_SWEEP=off TERMINAL_SWEEP=off \
+#   ACTION_RETRY_SWEEP=off INTEGRATION_REQUEST_SWEEP=off SECURITY_SWEEP=off \
+#   VULN_FEED_SWEEP=off SECURITY_WEBHOOK_SWEEP=off SECURITY_POLICY_SWEEP=off
+#   (every one but SCORE_SWEEP, which the Security & Compliance pages need; see below)
 #   GEOIP_DB_PATH=docs-geoip.mmdb   # from apps/api/scripts/docs-geoip-fixture.mjs; unset, it reads this
 #                                   # host's GeoIP, and a missing file leaves the maps empty
 # For the 0.41–0.48 pages the demo API also needs (see below):
@@ -759,6 +764,24 @@ requester and marks it succeeded. The toast is for a task *you* started, and the
 so without the email no toast appears. That is the one change a capture makes
 to the data: the toast shots and the walkthrough's Tasks chapter run it through `TASK_FINISH_CMD` so the toast
 appears, and the module is re-run afterwards.
+
+`_docs-demo-compliance.ts` (0.160) seeds the Security & Compliance Center for the walkthrough and the gallery, after
+`_docs-demo-data.ts`, and can be re-run: it deletes what it owns first. It refuses any database not named
+`reboot_remote_docs`. For every assigned Windows device it writes one stored finding per Windows control in the
+catalog, mostly passing, with failures and unreported values chosen by a hash of the device and the control (no
+critical control fails), and fourteen days of daily score rows before today. Every evidence line says *Demo data*.
+Today's row is not written: run the demo API with the score sweep on (`SCORE_SWEEP` unset, `SCORE_SWEEP_SECONDS=30`)
+so it computes today's scores from those findings, as on a real server. Run it before the API starts, or the first
+pass scores the devices with no findings and the next one is six hours away.
+
+From 0.160 `_docs-demo-dispatch.ts` reports HARB-DISPATCH-01 and -02 on the agent of the release in `version.json`
+(`DOCS_AGENT_VERSION` overrides it), so the Tools panel, Terminal and Files offer what that agent can do. Publish
+the same version in the scratch release repository, or the Agent card says an update is waiting.
+
+Ask AI and Create ticket need the stand-ins configured once, through the API as the capture's operator: *Settings →
+AI* with provider Anthropic and an obviously fake key (the API's `AI_TEST_BASE_URL` sends it to the loopback
+stand-in), and a global *Webhook* PSA connector to the loopback listener (`http://127.0.0.1:<port>/hook`, accepted
+only under `NODE_ENV=test`).
 
 The seeded revisions are not on the scratch signer, so a revision's own page says *not reachable* for its
 approvals; the captures stay on the Patching page.

@@ -9,7 +9,7 @@
  *     [DOCS_CHAT_IMAGE=<png>] npx tsx prisma/_docs-demo-dispatch.ts
  *
  * What it writes, and why:
- *   - HARB-DISPATCH-01 and HARB-DISPATCH-02 report a 0.48 signed agent with
+ *   - HARB-DISPATCH-01 and HARB-DISPATCH-02 report a signed agent of the release in version.json (0.48 until 0.160) with
  *     every catalog action and the tray chat protocol, so the Actions,
  *     Services, Processes and Chat tabs show what a current agent offers.
  *     DOCS_AGENT_SHA256 is the digest of the stand-in agent the docs stack's
@@ -70,11 +70,14 @@ function generatedPng(): Buffer {
 
 async function main() {
   const actions = CATALOG.map((a) => `${a.id}@${a.version}`);
+  // 0.160: the dispatch computers run the release being documented (version.json, read from apps/api),
+  // so the console offers what that agent can do instead of "needs a newer agent". DOCS_AGENT_VERSION overrides.
+  const agentVersion = process.env.DOCS_AGENT_VERSION ?? (JSON.parse(readFileSync('../../version.json', 'utf8')) as { version: string }).version;
   const agentSha = /^[0-9a-f]{64}$/.test(process.env.DOCS_AGENT_SHA256 ?? '') ? process.env.DOCS_AGENT_SHA256! : null;
   for (const name of ['HARB-DISPATCH-01', 'HARB-DISPATCH-02']) {
     await prisma.endpoint.updateMany({
       where: { name },
-      data: { updateChannel: 'signed', agentVersion: '0.48.0', agentActions: actions, chatProtocol: 2, ...(agentSha ? { agentSha256: agentSha } : {}) },
+      data: { updateChannel: 'signed', agentVersion, agentActions: actions, chatProtocol: 2, ...(agentSha ? { agentSha256: agentSha } : {}) },
     });
   }
 

@@ -53,10 +53,11 @@ has no audio track.
 
 Recorded against the isolated demo stack described in
 [docs/screenshots.md](../screenshots.md#regenerating-these), on v${VERSION}. Every
-business, person and computer in it is fictitious, and the computers report
-through a **simulated agent**: none of the computer actions shown ran on a real
+customer, person and device in it is fictitious, and the devices report
+through a **simulated agent**: none of the device actions shown ran on a real
 Windows PC. The AI provider and the PSA are loopback stand-ins on the demo
-server.
+server, and the security findings and scores are demo data
+(\`prisma/_docs-demo-compliance.ts\`), not read from any computer.
 
 **Length:** ${clock(dur)}${hl ? ` · highlight cut: ${clock(hl.duration)}` : ''}
 
@@ -85,10 +86,12 @@ ${cues.map((c, i) => `| ${i + 1} | ${clock(c.start)} | ${esc(c.chapter ?? (c.kin
   anything is painted: enrolment tokens, long hex secrets, RustDesk IDs, public
   IP addresses and host names outside a small allowlist are replaced in the
   DOM, so no frame carries them. Nothing is written back to the database.
-- No remote session is established. Connect stops at its confirmation dialog;
-  the service, process, uninstall, install and catalog dialogs are opened and
-  cancelled. The only writes are one chat message and one ticket sent to the
-  loopback PSA stand-in.
+- No remote session is established: Connect is pointed at, never pressed.
+  The service, process, uninstall, install and catalog dialogs are opened and
+  cancelled, and the Tools panel is opened and closed. The only writes are one
+  chat message, one ticket sent to the loopback PSA stand-in, the demo's
+  running update install answered as the agent would (\`TASK_FINISH_CMD\`), and
+  the device's Patch policy set to Exclude and back to Inherit.
 `;
 writeFileSync(path.join(ROOT, 'docs/media/walkthrough-script.md'), md);
 console.log(`wrote ${cues.length} cues, ${chapters.length} chapters, ${clock(dur)}`);
