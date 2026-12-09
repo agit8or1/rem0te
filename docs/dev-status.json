@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.149.0",
+  "version": "0.150.0",
   "asOf": "2026-12-08",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 157,
-    "development": 90,
+    "items": 158,
+    "development": 91,
     "testing": 59,
     "readiness": 27
   },
-  "tracked": 175,
+  "tracked": 176,
   "futureItems": 18,
-  "grades": 171,
+  "grades": 172,
   "levels": {
     "implementation": {
-      "complete": 151,
+      "complete": 153,
       "substantial": 7,
       "partial": 0,
       "early": 0,
-      "not_started": 13
+      "not_started": 12
     },
     "testing": {
       "validated": 51,
-      "automated": 104,
-      "none": 16
+      "automated": 106,
+      "none": 15
     },
     "readiness": {
       "production": 44,
       "lab": 7,
-      "none": 120
+      "none": 121
     }
   },
   "builtUntested": [
@@ -77,6 +77,7 @@
     "ux.settings-owner-split",
     "ux.settings-integrations",
     "ux.p1-14",
+    "ux.large-fleet-aggregates",
     "monitoring.quality-rule-expiry-test-race",
     "ux.p1-17",
     "ux.p1-18",
@@ -139,13 +140,14 @@
     "sec.reports-scheduled-exports",
     "sec.reports-export-schedule-link",
     "sec.reports-schedule-control-filter",
-    "sec.reports-vulnerability-exports-schedule"
+    "sec.reports-vulnerability-exports-schedule",
+    "sec.reports-schedule-tenant-level"
   ],
   "incomplete": [
     "cs.ticket-analysis",
     "cs.alerts-tickets",
     "ux.p1-12",
-    "ux.large-fleet-aggregates",
+    "ux.health-report-alert-counts",
     "ux.p1-17",
     "ux.p1-18",
     "sec.assessment-posix",
@@ -160,8 +162,7 @@
     "sec.remediation-request-act",
     "cs.security",
     "ux.security-center",
-    "sec.reports-unicode",
-    "sec.reports-schedule-tenant-level"
+    "sec.reports-unicode"
   ],
   "future": [
     {
@@ -364,8 +365,8 @@
       "id": "security",
       "title": "Security",
       "items": 63,
-      "development": 83,
-      "testing": 45,
+      "development": 84,
+      "testing": 46,
       "readiness": 7
     },
     {
@@ -387,10 +388,10 @@
     {
       "id": "console",
       "title": "Console and UX",
-      "items": 34,
-      "development": 91,
-      "testing": 79,
-      "readiness": 67
+      "items": 35,
+      "development": 92,
+      "testing": 78,
+      "readiness": 65
     }
   ],
   "items": [
@@ -1078,6 +1079,14 @@
       "id": "ux.large-fleet-aggregates",
       "area": "console",
       "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "ux.health-report-alert-counts",
+      "area": "console",
+      "scope": "current",
       "development": 0,
       "testing": 0,
       "readiness": 0
@@ -1716,8 +1725,8 @@
       "id": "sec.reports-schedule-tenant-level",
       "area": "security",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {

@@ -25,10 +25,21 @@
  * filter (VULN_FILTER_KEYS, the API's): the CVE list's `kev` (only "only")
  * and the device list's exposure `state` (VULN_DEVICE_STATES, vulnerabilities.ts
  * DEVICE_STATES, in order).
+ *
+ * 0.150 (sec.reports-schedule-tenant-level, §142): at a tenant's level (a
+ * Platform Admin's), the link carries the tenant (`tenantId`) instead of a
+ * business and site, and only for the Center's three reports that read one
+ * (TENANT_LINK_REPORTS, the API's TENANT_LEVEL_REPORTS); a vulnerability
+ * export at a tenant's level gets no tenant, and the link is not drawn there.
+ * Whether to draw it at all is still the server's word (`may.create`, read
+ * for that tenant).
  */
 
 export const SCHEDULE_LINK_REPORTS = ['security-summary', 'security-findings', 'security-devices', 'security-vulnerabilities', 'security-vulnerable-devices'] as const;
 export type ScheduleLinkReport = (typeof SCHEDULE_LINK_REPORTS)[number];
+/** 0.150: the reports a tenant's schedule may name (the API's TENANT_LEVEL_REPORTS, in order). */
+export const TENANT_LINK_REPORTS = ['security-summary', 'security-findings', 'security-devices'] as const;
+export const isTenantLinkReport = (r: string): boolean => (TENANT_LINK_REPORTS as readonly string[]).includes(r);
 
 export const FINDING_STATUSES = ['fail', 'pass', 'unknown', 'not_applicable', 'stale', 'excepted'] as const;
 export const SEVERITIES = ['low', 'medium', 'high', 'critical'] as const;
@@ -72,6 +83,8 @@ export function cleanFilters(f: Partial<Record<string, unknown>> | null | undefi
 }
 
 export interface CenterView {
+  /** 0.150: a tenant's level (a Platform Admin's); ignored once a business is named. */
+  tenantId?: string | null;
   customerId?: string | null; siteId?: string | null;
   status?: string | null; severity?: string | null; category?: string | null; controlId?: string | null;
   /** 0.146: the vulnerability exports' filters. */
@@ -93,6 +106,7 @@ export function cleanVulnFilters(report: ScheduleLinkReport, f: Partial<Record<s
 export function exportScheduleHref(report: ScheduleLinkReport, view: CenterView, format?: string | null): string {
   const q = new URLSearchParams({ report });
   if (view.customerId && ID_RE.test(view.customerId)) q.set('businessId', view.customerId);
+  else if (view.tenantId && ID_RE.test(view.tenantId) && isTenantLinkReport(report)) q.set('tenantId', view.tenantId);
   if (view.siteId && ID_RE.test(view.siteId) && q.has('businessId')) q.set('siteId', view.siteId);
   if (report === 'security-findings') {
     const f = cleanFilters(view as Record<string, unknown>);
@@ -111,6 +125,8 @@ export interface ExportPrefill {
   report: ScheduleLinkReport;
   format: string;
   filters: FindingsFilters | VulnFilters | null;
+  /** 0.150: a tenant's level, only for TENANT_LINK_REPORTS and only a well-formed id. */
+  tenantId: string | null;
   /** Arrived from a Center export link: the file is meant to be attached. */
   attach: boolean;
 }
@@ -133,7 +149,9 @@ export function readExportPrefill(search: string): ExportPrefill | null {
     : r === 'security-vulnerabilities' || r === 'security-vulnerable-devices'
       ? cleanVulnFilters(r, { kev: q.get('kev'), state: q.get('state') })
       : null;
-  return { report: r, format: has(formats, asked) ? asked : formats[0], filters, attach: q.get('from') === 'export' };
+  const tenant = q.get('tenantId');
+  const tenantId = tenant && ID_RE.test(tenant) && isTenantLinkReport(r) && !q.get('businessId') ? tenant : null;
+  return { report: r, format: has(formats, asked) ? asked : formats[0], filters, tenantId, attach: q.get('from') === 'export' };
 }
 
 export interface CatalogControl { id: string; title: string; category: string }

@@ -69,8 +69,9 @@ and a customer or site outside the tenant named is a 404 too.
 CSV** and **Export JSON** give that tenant's devices and findings; the findings page keeps the tenant too, and its
 customer list offers only the tenant's customers. Each export and PDF is audited with the tenant's id among its
 filters, never its name. A tenant's PDF carries the MSP's branding (it covers several customers) and says *Tenant:*
-with the tenant's name. **Schedule this report** and **Schedule this export** are not shown at a tenant's level,
-because a schedule belongs to one customer or to every customer; choose a customer to schedule one.
+with the tenant's name. From 0.150, **Schedule this report** and **Schedule this export** are shown there too, for
+a Platform Admin. They open a schedule for that one tenant
+([One tenant's report](security-reports.md#one-tenants-report-0150)).
 
 **Score weights (0.141).** A customer's level shows its score weights and lets someone with *Configure security*
 over the whole customer change them ([Score weights](security-scores.md#score-weights)). Above a customer, the page

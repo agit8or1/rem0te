@@ -15,7 +15,8 @@ import { PERIOD_DAYS, ReportsService, SILENT_DAYS, type ReportKey, type ReportQu
 import { SecurityReportsService, SECURITY_SUMMARY_REPORT } from '../security-center/security-reports.service';
 import { SecurityComplianceService, parseFindingsQuery, type FindingsQuery } from '../security-center/security-compliance.service';
 import { SecurityVulnerabilitiesService, parseVulnQuery, type VulnQuery } from '../security-center/security-vulnerabilities.service';
-import { FINDINGS_FILTER_KEYS, VULN_FILTER_KEYS, formatFor, isSecurityExport, isVulnExport, type ScheduleFormat } from './schedule-formats';
+import { FINDINGS_FILTER_KEYS, VULN_FILTER_KEYS, formatFor, isSecurityExport, isTenantLevelReport, isVulnExport, type ScheduleFormat } from './schedule-formats';
+import { TENANT_LEVEL_REPORTS } from './schedule-formats';
 import { CATCH_UP_MS, describeSpec, nextOccurrence, parseScheduleSpec, periodDaysFor, previousOccurrence, type ReportScheduleSpec } from './schedule';
 
 /**
@@ -76,6 +77,18 @@ import { CATCH_UP_MS, describeSpec, nextOccurrence, parseScheduleSpec, periodDay
  * goes through the vulnerability service's own parser (parseVulnQuery), and
  * 0135 CHECKs it in `params`.
  *
+ * A tenant's level (0.150, sec.reports-schedule-tenant-level, §142): a
+ * Platform Admin may schedule the Center's three reports that read a tenant
+ * (the PDF, the findings and the device scores, TENANT_LEVEL_REPORTS) for one
+ * tenant, `reportTenantId`, naming no customer and no site. It is a Platform
+ * Admin's only, as a tenant's level of the Center is (§138): anyone else
+ * naming a tenant is a 404, here and at delivery. Its recipients are the
+ * platform-wide list's ('global'), its owner is rebuilt and checked by
+ * ownerRefusal as any other, and its file is the same export run with the
+ * tenant through the Center's scope(), whose audit filters carry tenantId.
+ * Migration 0139 CHECKs the shape (no customer, no site, tenantId the same
+ * tenant, one of the three reports).
+ *
  * Exactly once per period: a ReportDelivery row unique on (schedule, period)
  * is created BEFORE anything is sent. A second sweeper, a restart, or a
  * retry finds it and sends nothing. A crash between the claim and the send
@@ -123,6 +136,8 @@ const filterValue = z.string().max(64).nullable().optional();
 const ScheduleInput = z.object({
   report: z.enum(SCHEDULABLE_REPORTS),
   businessId: z.string().regex(ID).nullable().optional(),
+  /** 0.150: a tenant's level, a Platform Admin's only (TENANT_LEVEL_REPORTS). */
+  tenantId: z.string().regex(ID).nullable().optional(),
   siteId: z.string().regex(ID).nullable().optional(),
   silentDays: z.number().int().refine((n) => (SILENT_DAYS as readonly number[]).includes(n)).optional(),
   frequency: z.enum(['weekly', 'monthly']),
@@ -175,16 +190,24 @@ export class ReportSchedulesService implements OnModuleInit, OnModuleDestroy {
     return a.isPlatformAdmin || (mayManageNotifications(a, customerId, this.acl.isBusinessOwner(a)) && a.businessId === customerId);
   }
 
-  private async scopeFor(a: ActorContext, businessId: string | null | undefined) {
+  private async scopeFor(a: ActorContext, businessId: string | null | undefined, tenantId?: string | null) {
+    if (tenantId) {
+      // 0.150 (§142): a tenant's level is a Platform Admin's only, as the Center's is (§138); anyone else is a 404.
+      if (!a.isPlatformAdmin) throw new NotFoundException('Tenant not found');
+      if (businessId) throw new BadRequestException({ code: 'INVALID_REQUEST', message: 'A tenant\'s schedule names no customer: it covers every customer of the tenant.' });
+      const t = await this.prisma.tenant.findUnique({ where: { id: tenantId }, select: { id: true, name: true } });
+      if (!t) throw new NotFoundException('Tenant not found');
+      return { customerId: null as string | null, scopeKey: 'global', tenantId: t.id as string | null, name: t.name as string | null, reportTenantId: t.id as string | null };
+    }
     const id = businessId ?? (a.isPlatformAdmin ? null : a.businessId);
     if (!id) {
       if (!a.isPlatformAdmin) throw new ForbiddenException({ code: 'NOT_ALLOWED', message: 'Scheduled reports are set up by a Business Owner, or by a Platform Admin.' });
-      return { customerId: null as string | null, scopeKey: 'global', tenantId: a.tenantId, name: null as string | null };
+      return { customerId: null as string | null, scopeKey: 'global', tenantId: a.tenantId, name: null as string | null, reportTenantId: null as string | null };
     }
     const c = await this.prisma.customer.findUnique({ where: { id }, select: { id: true, name: true, tenantId: true } });
     if (!c || (!a.isPlatformAdmin && a.businessId !== c.id)) throw new NotFoundException('Business not found');
     if (!this.mayOwn(a, c.id)) throw new ForbiddenException({ code: 'NOT_ALLOWED', message: 'Scheduled reports are set up by a Business Owner of this customer, or by a Platform Admin.' });
-    return { customerId: c.id as string | null, scopeKey: `b:${c.id}`, tenantId: c.tenantId as string | null, name: c.name as string | null };
+    return { customerId: c.id as string | null, scopeKey: `b:${c.id}`, tenantId: c.tenantId as string | null, name: c.name as string | null, reportTenantId: null as string | null };
   }
 
   // ── Views ─────────────────────────────────────────────────────────────────
@@ -203,7 +226,7 @@ export class ReportSchedulesService implements OnModuleInit, OnModuleDestroy {
     let describe: string | null = null;
     try { describe = describeSpec(this.spec(s)); } catch { /* stored before a rule tightened: shown as is */ }
     return {
-      id: s.id, report: s.report, businessId: s.customerId, siteId: s.siteId, params: s.params,
+      id: s.id, report: s.report, businessId: s.customerId, tenantId: s.reportTenantId, siteId: s.siteId, params: s.params,
       frequency: s.frequency, dayOfWeek: s.dayOfWeek, dayOfMonth: s.dayOfMonth, time: s.time, timeZone: s.timeZone, describe,
       periodDays: periodDaysFor(s.frequency as 'weekly'),
       attachCsv: s.attachCsv, format: s.format, filters: filterKeysOf(s.report).length ? this.filtersOf(s) : null, enabled: s.enabled, disabledReason: s.disabledReason, nextRunAt: s.enabled ? s.nextRunAt : null,
@@ -213,9 +236,11 @@ export class ReportSchedulesService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
-  async list(a: ActorContext, businessId?: string | null) {
+  async list(a: ActorContext, businessId?: string | null, tenantId?: string | null) {
     let where: Prisma.ReportScheduleWhereInput;
-    if (a.isPlatformAdmin) where = businessId ? { customerId: businessId } : {};
+    // 0.150: a tenant's schedules, a Platform Admin's only (scopeFor's 404 for anyone else).
+    if (tenantId) where = { reportTenantId: (await this.scopeFor(a, null, tenantId)).reportTenantId };
+    else if (a.isPlatformAdmin) where = businessId ? { customerId: businessId } : {};
     else {
       const s = await this.scopeFor(a, businessId ?? a.businessId);
       where = { customerId: s.customerId };
@@ -224,14 +249,17 @@ export class ReportSchedulesService implements OnModuleInit, OnModuleDestroy {
       where, orderBy: [{ createdAt: 'asc' }], take: 200,
       include: { deliveries: { orderBy: { occurrenceAt: 'desc' }, take: 5, select: { periodKey: true, status: true, occurrenceAt: true, finishedAt: true, rows: true, detail: true } } },
     });
-    const scopeKey = businessId ? `b:${businessId}` : (a.isPlatformAdmin ? 'global' : `b:${a.businessId}`);
+    const scopeKey = businessId && !tenantId ? `b:${businessId}` : (a.isPlatformAdmin ? 'global' : `b:${a.businessId}`);
     let mayCreate = false;
-    try { await this.scopeFor(a, businessId ?? null); mayCreate = true; } catch { /* read-only */ }
+    try { await this.scopeFor(a, tenantId ? null : businessId ?? null, tenantId); mayCreate = true; } catch { /* read-only */ }
     return {
       schedules: await Promise.all(rows.map((r) => this.view(r))),
       recipients: mayCreate ? (await this.email.confirmedIn(scopeKey)).map((r) => ({ id: r.id, address: r.address, label: r.label })) : [],
       email: await this.email.status(),
       may: { create: mayCreate },
+      // 0.150: the tenants a Platform Admin may schedule for, and the reports a tenant's schedule may name.
+      tenants: a.isPlatformAdmin ? await this.prisma.tenant.findMany({ select: { id: true, name: true }, orderBy: { name: 'asc' }, take: 200 }) : [],
+      tenantReports: TENANT_LEVEL_REPORTS,
       periods: { weekly: periodDaysFor('weekly'), monthly: periodDaysFor('monthly') }, silentDays: SILENT_DAYS, periodDays: PERIOD_DAYS,
     };
   }
@@ -251,7 +279,7 @@ export class ReportSchedulesService implements OnModuleInit, OnModuleDestroy {
     const sameReport = !base || !raw || typeof raw !== 'object' || !('report' in raw) || (raw as { report?: unknown }).report === base.report;
     const merged = base
       ? {
-        report: base.report, businessId: base.customerId, siteId: base.siteId, frequency: base.frequency, dayOfWeek: base.dayOfWeek, dayOfMonth: base.dayOfMonth, time: base.time, timeZone: base.timeZone, attachCsv: base.attachCsv, recipientIds: base.recipientIds, enabled: base.enabled,
+        report: base.report, businessId: base.customerId, tenantId: base.reportTenantId, siteId: base.siteId, frequency: base.frequency, dayOfWeek: base.dayOfWeek, dayOfMonth: base.dayOfMonth, time: base.time, timeZone: base.timeZone, attachCsv: base.attachCsv, recipientIds: base.recipientIds, enabled: base.enabled,
         ...((base.params as { silentDays?: number }).silentDays ? { silentDays: (base.params as { silentDays: number }).silentDays } : {}),
         ...(sameReport ? { format: base.format, ...(filterKeysOf(base.report).length ? { filters: this.filtersOf(base) } : {}) } : {}),
         ...(raw as object ?? {}),
@@ -259,6 +287,13 @@ export class ReportSchedulesService implements OnModuleInit, OnModuleDestroy {
       : raw;
     const d = ScheduleInput.safeParse(merged ?? {});
     if (!d.success) throw bad(d.error);
+    // 0.150 (§142): a tenant's level is a Platform Admin's only (a 404 before anything else is said about it),
+    // names no customer or site, holds one of the Center's three reports, and never moves.
+    const tenantId = d.data.tenantId ?? null;
+    if (tenantId && !a.isPlatformAdmin) throw new NotFoundException('Tenant not found');
+    if (tenantId && (d.data.businessId || d.data.siteId)) throw new BadRequestException({ code: 'INVALID_REQUEST', message: 'A tenant\'s schedule names no customer or site: it covers every customer of the tenant.' });
+    if (tenantId && !isTenantLevelReport(d.data.report)) throw new BadRequestException({ code: 'REPORT_NOT_AT_TENANT', message: 'Only the Security & Compliance report, its findings and its device scores can be scheduled for a tenant.' });
+    if (base && tenantId !== base.reportTenantId) throw new BadRequestException({ code: 'INVALID_REQUEST', message: 'A schedule cannot move to another tenant or customer. Create a new one there.' });
     const fmt = formatFor(d.data.report, d.data.format);
     if (!fmt.ok) throw new BadRequestException({ code: 'FORMAT_NOT_AVAILABLE', message: fmt.message });
     // A filter the report does not take is refused, never kept or dropped quietly (0.146: kev and state for the vulnerability exports).
@@ -274,7 +309,7 @@ export class ReportSchedulesService implements OnModuleInit, OnModuleDestroy {
     }
     let spec: ReportScheduleSpec;
     try { spec = parseScheduleSpec(d.data); } catch (e) { throw new BadRequestException({ code: 'INVALID_SCHEDULE', message: (e as Error).message }); }
-    const s = await this.scopeFor(a, d.data.businessId ?? null);
+    const s = await this.scopeFor(a, d.data.businessId ?? null, tenantId);
     // The owner must be able to see the report now; a report they cannot run is refused here, not at 3 a.m.
     this.acl.assertCapability(a, REPORT_CAPABILITY[d.data.report]);
     if (d.data.siteId) {
@@ -282,7 +317,7 @@ export class ReportSchedulesService implements OnModuleInit, OnModuleDestroy {
       if (!site || !s.customerId || site.customerId !== s.customerId) throw new NotFoundException('Site not found');
     }
     const recipientIds = await this.email.assertConfirmed(d.data.recipientIds, s.scopeKey);
-    if (base === undefined && (await this.prisma.reportSchedule.count({ where: { customerId: s.customerId } })) >= MAX_SCHEDULES_PER_SCOPE) {
+    if (base === undefined && (await this.prisma.reportSchedule.count({ where: s.reportTenantId ? { reportTenantId: s.reportTenantId } : { customerId: s.customerId, reportTenantId: null } })) >= MAX_SCHEDULES_PER_SCOPE) {
       throw new BadRequestException({ code: 'TOO_MANY', message: `At most ${MAX_SCHEDULES_PER_SCOPE} scheduled reports per customer.` });
     }
     return { d: d.data, spec, s, recipientIds, format: fmt.format, filters };
@@ -326,7 +361,7 @@ export class ReportSchedulesService implements OnModuleInit, OnModuleDestroy {
   /** The Center's query for a security export schedule: its business, site and (findings) filters, through the Center's own parser. */
   private centerQuery(s: ReportSchedule): FindingsQuery {
     const f = s.report === 'security-findings' ? this.filtersOf(s) : {};
-    return parseFindingsQuery({ customerId: s.customerId ?? undefined, siteId: s.siteId ?? undefined, ...f });
+    return parseFindingsQuery({ tenantId: s.reportTenantId ?? undefined, customerId: s.customerId ?? undefined, siteId: s.siteId ?? undefined, ...f });
   }
 
   async create(a: ActorContext, raw: unknown) {
@@ -334,7 +369,7 @@ export class ReportSchedulesService implements OnModuleInit, OnModuleDestroy {
     const now = new Date();
     const row = await this.prisma.reportSchedule.create({
       data: {
-        tenantId: s.tenantId, customerId: s.customerId, siteId: d.siteId ?? null, report: d.report,
+        tenantId: s.tenantId, customerId: s.customerId, reportTenantId: s.reportTenantId, siteId: d.siteId ?? null, report: d.report,
         params: this.paramsFor(d, filters),
         frequency: spec.frequency, dayOfWeek: spec.dayOfWeek, dayOfMonth: spec.dayOfMonth, time: spec.time, timeZone: spec.timeZone,
         attachCsv: d.attachCsv, format, recipientIds, ownerId: a.userId, enabled: d.enabled, nextRunAt: nextOccurrence(spec, now).at,
@@ -369,7 +404,7 @@ export class ReportSchedulesService implements OnModuleInit, OnModuleDestroy {
   }
 
   private auditShape(s: ReportSchedule) {
-    return { report: s.report, businessId: s.customerId, siteId: s.siteId, frequency: s.frequency, dayOfWeek: s.dayOfWeek, dayOfMonth: s.dayOfMonth, time: s.time, timeZone: s.timeZone, attachCsv: s.attachCsv, format: s.format, ...(filterKeysOf(s.report).length ? { filters: this.filtersOf(s) } : {}), recipientIds: s.recipientIds, enabled: s.enabled, ownerId: s.ownerId };
+    return { report: s.report, businessId: s.customerId, ...(s.reportTenantId ? { reportTenantId: s.reportTenantId } : {}), siteId: s.siteId, frequency: s.frequency, dayOfWeek: s.dayOfWeek, dayOfMonth: s.dayOfMonth, time: s.time, timeZone: s.timeZone, attachCsv: s.attachCsv, format: s.format, ...(filterKeysOf(s.report).length ? { filters: this.filtersOf(s) } : {}), recipientIds: s.recipientIds, enabled: s.enabled, ownerId: s.ownerId };
   }
 
   // ── The sweep ─────────────────────────────────────────────────────────────
@@ -416,11 +451,12 @@ export class ReportSchedulesService implements OnModuleInit, OnModuleDestroy {
   private async deliver(s: ReportSchedule, spec: ReportScheduleSpec, periodKey: string, now: Date) {
     const scopeKey = s.customerId ? `b:${s.customerId}` : 'global';
     const report = s.report as SchedulableReport;
-    const [biz, site] = await Promise.all([
+    const [biz, site, tenant] = await Promise.all([
       s.customerId ? this.prisma.customer.findUnique({ where: { id: s.customerId }, select: { name: true } }) : null,
       s.siteId ? this.prisma.site.findUnique({ where: { id: s.siteId }, select: { name: true } }) : null,
+      s.reportTenantId ? this.prisma.tenant.findUnique({ where: { id: s.reportTenantId }, select: { name: true } }) : null,
     ]);
-    const label = { report, business: biz?.name ?? null, schedule: describeSpec(spec) };
+    const label = { report, business: biz?.name ?? (tenant ? `Tenant ${tenant.name}` : null), schedule: describeSpec(spec) };
     const auditBase = { tenantId: s.tenantId ?? undefined, customerId: s.customerId ?? undefined, resource: 'report_schedule', resourceId: s.id };
 
     const pause = await activePause(this.prisma, 'notifications', s.customerId);
@@ -456,7 +492,7 @@ export class ReportSchedulesService implements OnModuleInit, OnModuleDestroy {
       try {
         if (report === SECURITY_SUMMARY_REPORT) {
           // The Center's PDF, read through its scope() as the owner (security:view checked again there).
-          const out = await this.securityReports.exportPdf(actor!, { customerId: s.customerId, siteId: s.siteId }, { scheduleId: s.id, recipients: confirmed });
+          const out = await this.securityReports.exportPdf(actor!, { customerId: s.customerId, siteId: s.siteId, tenantId: s.reportTenantId }, { scheduleId: s.id, recipients: confirmed });
           attachment = { filename: out.filename, content: out.body, contentType: out.contentType };
           rows = out.rows;
         } else if (isSecurityExport(report)) {
@@ -486,7 +522,7 @@ export class ReportSchedulesService implements OnModuleInit, OnModuleDestroy {
 
     const params = new URLSearchParams({ ...(s.customerId ? { businessId: s.customerId } : {}), ...(s.siteId ? { siteId: s.siteId } : {}), ...(report === 'alert-frequency' || report === 'offline-time' ? { days: String(q.days) } : {}), ...(report === 'agent-coverage' ? { silentDays: String(q.silentDays) } : {}) });
     const qs = params.toString();
-    const centerQs = new URLSearchParams({ ...(s.customerId ? { customerId: s.customerId } : {}), ...(s.siteId ? { siteId: s.siteId } : {}), ...this.filtersOf(s) }).toString();
+    const centerQs = new URLSearchParams({ ...(s.reportTenantId ? { tenantId: s.reportTenantId } : {}), ...(s.customerId ? { customerId: s.customerId } : {}), ...(s.siteId ? { siteId: s.siteId } : {}), ...this.filtersOf(s) }).toString();
     const link = report === SECURITY_SUMMARY_REPORT || report === 'security-devices'
       ? `${this.urls.web()}/security/compliance${centerQs ? `?${centerQs}` : ''}`
       : report === 'security-findings'
@@ -505,6 +541,7 @@ export class ReportSchedulesService implements OnModuleInit, OnModuleDestroy {
   /** Why the owner may no longer send this, or null. */
   private ownerRefusal(actor: ActorContext | null, s: ReportSchedule): string | null {
     if (!actor) return 'the owner\'s account is not active';
+    // 0.150: a tenant's schedule (customerId null) is a Platform Admin's, as an every-customer one is.
     if (!this.mayOwn(actor, s.customerId)) return s.customerId ? 'the owner is no longer a Business Owner of this business' : 'the owner is no longer a Platform Admin';
     if (!actor.isPlatformAdmin && !actor.capabilities.includes(REPORT_CAPABILITY[s.report as SchedulableReport])) return `the owner no longer has ${REPORT_CAPABILITY[s.report as SchedulableReport]}`;
     try { this.acl.resolveScope(actor, s.customerId); } catch { return 'the owner can no longer reach this business'; }

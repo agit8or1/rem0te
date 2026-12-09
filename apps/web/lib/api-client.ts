@@ -1397,13 +1397,14 @@ export type ScheduleFormat = 'csv' | 'pdf' | 'json';
 /** A findings schedule's four filters; 0.146: a vulnerability schedule's one (`kev` for the CVE list, `state` for the device list). */
 export interface ScheduleFindingsFilters { status?: string | null; severity?: string | null; category?: string | null; controlId?: string | null; kev?: string | null; state?: string | null }
 export interface ReportScheduleInput {
-  report: ScheduledReportKey; businessId?: string | null; siteId?: string | null; silentDays?: number;
+  report: ScheduledReportKey; businessId?: string | null; tenantId?: string | null; siteId?: string | null; silentDays?: number;
   frequency: 'weekly' | 'monthly'; dayOfWeek?: number | null; dayOfMonth?: number | null; time: string; timeZone: string;
   attachCsv: boolean; recipientIds: string[]; enabled?: boolean;
   format?: ScheduleFormat | null; filters?: ScheduleFindingsFilters | null;
 }
 export const reportSchedulesApi = {
-  list: (businessId?: string | null) => api.get('/reports/schedules', bq(businessId)),
+  // 0.150: a tenant's schedules (a Platform Admin's), instead of a business's.
+  list: (businessId?: string | null, tenantId?: string | null) => api.get('/reports/schedules', { params: tenantId ? { tenantId } : businessId ? { businessId } : {} }),
   create: (data: ReportScheduleInput) => api.post('/reports/schedules', data),
   update: (id: string, data: Partial<ReportScheduleInput>) => api.patch(`/reports/schedules/${id}`, data),
   remove: (id: string) => api.delete(`/reports/schedules/${id}`),

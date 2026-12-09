@@ -169,6 +169,24 @@ The link is shown only to someone who may create that schedule, as the server sa
 reports page reads for that customer. A technician or a Business User, who cannot own a schedule, does not see it.
 **Schedule this report** beside **Download PDF** works the same way.
 
+### One tenant's report (0.150)
+
+A Platform Admin may also schedule one **tenant's** report. In the **Customer** list, choose **One tenant** and then
+the tenant. **Schedule this report** and **Schedule this export** at a tenant's level on the Center fill this in for
+you. Everything above holds, and:
+
+- **Only the Center's three reports**: Security & Compliance (PDF), Security findings and Security device scores. A
+  tenant's schedule names no customer and no site. The vulnerability exports and the 0.32 reports are not offered
+  for a tenant, because their reads take none. The server refuses each of these, and so does the database.
+- **A Platform Admin's only.** Anyone else who names a tenant gets "Tenant not found", whether listing or creating.
+  At every send the owner is checked again. If they are no longer a Platform Admin, nothing is sent, the recipients
+  are told, and the schedule switches off.
+- **The same file as the Center's own** at that tenant's level, made as the owner: every customer of that tenant,
+  and nothing of another tenant's. Its audit row (*Report exported*) carries the tenant id among its filters. A
+  tenant's PDF uses the MSP's branding and says *Tenant:*.
+- **Sent to the platform-wide confirmed list**, as every-customer schedules are.
+- **It never moves.** A schedule cannot change between a tenant, a customer and every customer; create a new one.
+
 ## How far this has been tested
 
 | | Real devices | Simulated | Integration |
@@ -180,6 +198,7 @@ reports page reads for that customer. A technician or a Business User, who canno
 | The customer branding card and the export choices in the schedule form | **No** | — | The browser suite (`e2e-ui.mjs`), with an accessibility check |
 | Schedule this export and the control filter (who sees the link, the filled form, unknown values dropped, the control saved, edited and refused) | **No** | The link and the picker (`unit-schedule-export-link.mjs`, in CI) | Real API and database (`e2e-report-exports.mjs`); the browser suite (`e2e-ui.mjs`), with an accessibility check |
 | Scheduled vulnerability exports (0.146: formats, the one filter each, refusals, the delivery and its audit) and their link | **No** | The formats and filters (`unit-report-exports.mjs`, `unit-schedule-export-link.mjs`, in CI) | Real API and database, a loopback mail server (`e2e-report-exports.mjs`); the browser suite (`e2e-ui.mjs`) |
+| One tenant's schedule (0.150: who may, the three reports, refusals, the delivery with only that tenant's devices, an owner who lost access) and its link | **No** | The link and the reports (`unit-schedule-export-link.mjs`, `unit-fleet-aggregates.mjs`, in CI) | Real API and database, a loopback mail server (`e2e-fleet-aggregates.mjs`); the browser suite (`e2e-ui.mjs`) |
 
 The PDFs were also opened in Chromium's PDF viewer during development. **No PDF report has been sent to a real
 customer, and no scheduled export or customer-branded report either.** `check-security-invariants.mjs` §123, §127,
