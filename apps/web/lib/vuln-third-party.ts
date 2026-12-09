@@ -8,6 +8,13 @@
  * A possible match is a lead, never an exposure: it is labelled
  * "possible" everywhere, kept apart from Windows Update's exposure, and
  * never counted with it.
+ *
+ * 0.157 (sec.vuln-third-party-backports, §149): for Debian, Ubuntu,
+ * AlmaLinux and Rocky Linux packages the distribution's own advisories are
+ * asked too. A CVE the distribution fixed in the installed version is
+ * withdrawn and shown as "Fixed by the distribution" with its advisory; one
+ * it says affects that version stays possible. With no answer, the match is
+ * unchanged, and that is said, never read as "not vulnerable".
  */
 
 export type AppState = 'possible' | 'none_found' | 'unknown' | 'not_applicable';
@@ -16,18 +23,45 @@ type Tone = 'info' | 'success' | 'warning' | 'critical' | 'pending' | 'unknown' 
 
 export interface AppFeed { enabled: boolean; state: 'off' | 'empty' | 'fresh' | 'stale'; stateLabel: string; lastSuccessAt: string | null; ageHours: number | null; lastResult: string | null }
 export interface AppSkipped { microsoft: number; no_version: number; unrecognised: number }
-export interface AppMatchView { vendor: string; product: string; version: string; names: string[]; cveCount: number; cves: string[]; truncated: boolean }
+export interface DistroCve { cve: string; advisory: string }
+export type DistroState = 'applied' | 'not_linux' | 'feed_off' | 'feed_not_fresh' | 'unrecognised_release';
+export interface AppMatchView {
+  vendor: string; product: string; version: string; names: string[]; cveCount: number; cves: string[]; truncated: boolean;
+  /** 0.157 (§149): the distribution's word. Absent from a server before 0.157. */
+  package?: { name: string; version: string } | null; distroAnswered?: boolean;
+  distroAffected?: DistroCve[]; distroFixed?: DistroCve[]; distroFixedCount?: number;
+}
 export interface AppDeviceState {
   state: AppState; stateLabel: string; reason: AppReason | null; reasonLabel: string | null; inventoryAt: string | null;
   programs: number; products: number; pending: number; skipped: AppSkipped; possible: number; unconfirmed: number;
+  fixedByDistribution?: number; withdrawnProducts?: number; distro?: { state: DistroState; label: string; ecosystem: string | null };
 }
-export interface DeviceThirdParty extends AppDeviceState { feed: AppFeed; statement: string; matches: AppMatchView[] }
+export interface DeviceThirdParty extends AppDeviceState {
+  feed: AppFeed; statement: string; matches: AppMatchView[];
+  withdrawn?: AppMatchView[]; distroFeed?: AppFeed; distroStatement?: string;
+}
 export interface AppSummary { devices: number; possible: number; noneFound: number; unknown: number; notAssessed: number; unknownBy: Record<AppReason, number> }
 export interface ThirdPartyProduct { vendor: string; product: string; version: string; names: string[]; devices: number; cveCount: number; cves: string[]; truncated: boolean }
+export interface ThirdPartyWithdrawn { vendor: string; product: string; version: string; names: string[]; devices: number; fixedCount: number; fixes: DistroCve[] }
 export interface ThirdPartyDeviceRow extends AppDeviceState { device: { id: string; name: string }; customer: { id: string; name: string } | null; site: { id: string; name: string } | null }
 export interface ThirdPartyList {
   feed: AppFeed; summary: AppSummary; statement: string; view: 'products' | 'devices';
   page: number; pageSize: number; total: number; products?: ThirdPartyProduct[]; devices?: ThirdPartyDeviceRow[];
+  withdrawn?: ThirdPartyWithdrawn[];
+  distro?: { feed: AppFeed; statement: string; devices: number; cves: number };
+}
+
+/** 0.157 (§149): "CVE-2026-1 (DSA-5600-1)", each CVE with the advisory that says so. */
+export function distroCvesText(xs: readonly DistroCve[]): string {
+  return xs.map((x) => `${x.cve} (${x.advisory})`).join(', ');
+}
+
+/** 0.157 (§149): the line about the distribution feed on the Center's view, never "not vulnerable". */
+export function distroLine(d: { feed: AppFeed; devices: number; cves: number }): string {
+  if (!d.feed.enabled) return 'The distribution advisory feed is off, so a fix a Linux distribution backported is not seen: every possible match stays as the NVD gave it.';
+  if (d.feed.state !== 'fresh') return 'The distribution advisory feed has no current data, so its answers are not used: every possible match stays as the NVD gave it.';
+  if (!d.cves) return 'Distribution advisories are on. No possible match here was fixed by a distribution; a package with no answer stays as the NVD gave it.';
+  return `Distribution advisories withdrew ${d.cves} possible CVE${d.cves === 1 ? '' : 's'} on ${d.devices} device${d.devices === 1 ? '' : 's'}: the distribution says each is fixed in the installed version.`;
 }
 
 /** Possible is a lead to check (warning), never "critical" like an exposure; none found is information, never success. */

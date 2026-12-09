@@ -187,7 +187,8 @@ const dev = (o = {}) => ({ platform: 'windows', agentVersion: '0.125.0', scanned
   const cl = readFileSync(join(here, '..', 'src', 'security-center', 'feeds', 'client.ts'), 'utf8');
   const urls = [...cl.matchAll(/'(https:\/\/[^']+)'/g)].map((m) => new URL(m[1]).hostname);
   // 0.143 (§135) added the NVD and the Security Update Guide (two URLs on one host): five fixed URLs on four hosts.
-  check('the client\'s fixed URLs are on its four hosts only', urls.length === 5 && urls.every((h) => ['www.cisa.gov', 'api.first.org', 'services.nvd.nist.gov', 'api.msrc.microsoft.com'].includes(h)), j(urls));
+  // 0.157 (§149) added OSV.dev's query URL: six fixed URLs on five hosts.
+  check('the client\'s fixed URLs are on its five hosts only', urls.length === 6 && urls.every((h) => ['www.cisa.gov', 'api.first.org', 'services.nvd.nist.gov', 'api.msrc.microsoft.com', 'api.osv.dev'].includes(h)), j(urls));
   const sql = readFileSync(join(here, '..', 'prisma', 'migrations', '0116_vulnerability_feeds', 'migration.sql'), 'utf8');
   const list = (re) => [...(re.exec(sql)?.[1] ?? '').matchAll(/'([a-z_]+)'/g)].map((m) => m[1]);
   // 0116 made the first two; 0132 (0.143) re-makes the CHECK with all four (unit-vuln-sentry.mjs).

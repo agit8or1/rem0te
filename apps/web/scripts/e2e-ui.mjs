@@ -5240,7 +5240,7 @@ async function vulnerabilitiesUi(page, f, vp, label) {
   check(states.length === 4 && states.every(([, w]) => w.length > 0) && states.some(([s, w]) => s === 'unknown' && w === 'Unknown'), `${label}: Vulnerabilities counts computers in four states, each in words, Unknown apart`, JSON.stringify(states));
   const line = await page.locator('[data-testid="vulnerability-feeds-line"]').innerText().catch(() => '');
   // 0.148 added the NVD third-party matches to the list (fixed in 0.153).
-  check(/feeds \(CISA KEV, FIRST EPSS, NVD, the Microsoft Security Update Guide and NVD third-party application matches\) are off/.test(line), `${label}: with every feed off the page says so in one line`, line);
+  check(/feeds \(CISA KEV, FIRST EPSS, NVD, the Microsoft Security Update Guide, NVD third-party application matches and OSV\.dev distribution advisories\) are off/.test(line), `${label}: with every feed off the page says so in one line`, line);
   check(await page.locator('[data-testid="vulnerabilities-export"] button').count() === 2, `${label}: CSV and JSON exports are offered`);
   const builds = await page.locator('[data-testid="vulnerabilities-builds"]').innerText().catch(() => '');
   check(/never "no match"/.test(builds), `${label}: with the guide off, builds are said to be Unknown, never "no match"`, builds);
@@ -5279,6 +5279,12 @@ async function vulnerabilitiesUi(page, f, vp, label) {
   check(/Feed off/.test(await page.locator('[data-testid="third-party-feed"]').innerText().catch(() => '')) && /No possible match found: 0/.test(await page.locator('[data-testid="third-party-summary"]').innerText().catch(() => '')),
     `${label}: the Third-party (possible) view says its feed is off and counts nothing as "no possible match"`);
   check(await page.locator('[data-testid="third-party-export"] button').count() === 2, `${label}: the third-party view offers CSV and JSON exports (0.152)`);
+  // 0.157 (§149): the distribution advisory line, off by default: it says a backported fix is not seen, and nothing is listed as fixed by the distribution.
+  check(await page.locator('[data-testid="third-party-distro"]').getAttribute('data-enabled').catch(() => '') === 'no'
+    && /Distribution advisories off/.test(await page.locator('[data-testid="third-party-distro"]').innerText().catch(() => ''))
+    && /every possible match stays as the NVD gave it/.test(await page.locator('[data-testid="third-party-distro"]').innerText().catch(() => ''))
+    && await page.locator('[data-testid="third-party-withdrawn"]').count() === 0,
+  `${label}: the third-party view says distribution advisories are off and lists nothing as fixed by the distribution`);
   await cleanCheck(page, `${label} vulnerabilities third-party`);
   await go(page, `/endpoints/${f.main.id}?tab=security`);
   const card = page.locator('[data-testid="device-vulnerabilities-state"]');
@@ -5291,9 +5297,12 @@ async function vulnerabilitiesUi(page, f, vp, label) {
   const kev = page.locator('[data-testid="vulnerability-feed-kev-state"]');
   await kev.waitFor({ timeout: 20_000 }).catch(() => {});
   const offs = [];
-  for (const fd of ['kev', 'epss', 'nvd', 'msrc', 'apps']) offs.push(await page.locator(`[data-testid="vulnerability-feed-${fd}-state"]`).innerText().catch(() => ''));
-  check(offs.every((x) => x === 'Off'), `${label}: all five feeds are Off by default (0.148: apps)`, offs.join(','));
-  check(await page.getByRole('button', { name: /^Switch on/ }).count() === 5, `${label}: each feed offers Switch on`);
+  for (const fd of ['kev', 'epss', 'nvd', 'msrc', 'apps', 'osv']) offs.push(await page.locator(`[data-testid="vulnerability-feed-${fd}-state"]`).innerText().catch(() => ''));
+  check(offs.every((x) => x === 'Off'), `${label}: all six feeds are Off by default (0.148: apps; 0.157: osv)`, offs.join(','));
+  check(await page.getByRole('button', { name: /^Switch on/ }).count() === 6, `${label}: each feed offers Switch on`);
+  // 0.157 (§149): the distribution advisory feed says where it goes and that it needs the third-party feed.
+  check(/api\.osv\.dev/.test(await page.locator('[data-testid="vulnerability-feed-osv"]').innerText().catch(() => '')) && /Needs the third-party application feed on/.test(await page.locator('[data-testid="vulnerability-feed-osv"]').innerText().catch(() => '')),
+    `${label}: the distribution advisory feed names api.osv.dev and says it needs the third-party feed`);
   // 0.147 (§139): the NVD API key card, write-only: Not set, an empty password field, Save disabled until typed, no Clear.
   const nvdKey = await page.locator('[data-testid="nvd-key-state"]').innerText().catch(() => '');
   check(nvdKey === 'Not set' && (await page.locator('#nvd-key-input').getAttribute('type').catch(() => '')) === 'password' && (await page.locator('#nvd-key-input').inputValue().catch(() => 'x')) === ''

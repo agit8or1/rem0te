@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { endpointsApi } from '@/lib/api-client';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { StatusBadge } from '@/components/common/status-badge';
-import { APP_STATE_TONE, cveCountText, deviceLine, productText, skippedText, type DeviceThirdParty } from '@/lib/vuln-third-party';
+import { APP_STATE_TONE, cveCountText, deviceLine, distroCvesText, productText, skippedText, type DeviceThirdParty } from '@/lib/vuln-third-party';
 
 /**
  * Third-party applications: possible CVEs (0.148, sec.vuln-third-party,
@@ -16,6 +16,13 @@ import { APP_STATE_TONE, cveCountText, deviceLine, productText, skippedText, typ
  * Update card above and never counted as exposed. Unknown says why, and
  * "no possible match found" says it is not a statement that nothing is
  * vulnerable.
+ *
+ * 0.157 (sec.vuln-third-party-backports, §149): on a Linux computer, each
+ * match says what the distribution's own advisories say about the installed
+ * package: CVEs fixed in that version are withdrawn and listed as "Fixed by
+ * the distribution" with their advisory, CVEs it says affect that version
+ * stay possible. Why the distribution was not asked (off, stale, another
+ * release) is said in words.
  */
 export function ThirdPartyVulnerabilitiesCard({ endpointId }: { endpointId: string }) {
   const q = useQuery<DeviceThirdParty>({
@@ -50,10 +57,30 @@ export function ThirdPartyVulnerabilitiesCard({ endpointId }: { endpointId: stri
                       <span className="text-xs text-muted-foreground">looked up as {productText(m)}; {cveCountText(m.cveCount, m.truncated)}</span>
                     </div>
                     <p className="font-mono text-xs">{m.cves.join(', ')}{m.cveCount > m.cves.length ? `, and ${m.cveCount - m.cves.length} more` : ''}</p>
+                    {m.distroAffected && m.distroAffected.length > 0 && <p className="text-xs text-muted-foreground" data-testid="device-third-party-distro-affected">The distribution says these affect {m.package?.version ?? 'the installed version'} (still possible): {distroCvesText(m.distroAffected)}</p>}
+                    {m.distroFixed && m.distroFixed.length > 0 && <p className="text-xs text-muted-foreground" data-testid="device-third-party-distro-fixed">Fixed by the distribution in {m.package?.version ?? 'the installed version'}, so not counted: {distroCvesText(m.distroFixed)}</p>}
                   </li>
                 ))}
               </ul>
             )}
+            {d.withdrawn && d.withdrawn.length > 0 && (
+              <div className="space-y-1" data-testid="device-third-party-withdrawn">
+                <p className="text-sm font-medium">Fixed by the distribution</p>
+                <ul className="divide-y rounded-md border text-sm" aria-label="Third-party matches the distribution fixed on this device">
+                  {d.withdrawn.map((m) => (
+                    <li key={`${m.vendor}:${m.product}:${m.version}`} className="space-y-1 px-3 py-2" data-product={m.product}>
+                      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                        <span className="font-medium">{m.names.join(' · ')}</span>
+                        <StatusBadge tone="info" label="Fixed by the distribution" />
+                        <span className="text-xs text-muted-foreground">installed {m.package?.version ?? m.version}</span>
+                      </div>
+                      <p className="font-mono text-xs">{distroCvesText(m.distroFixed ?? [])}</p>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {d.distro && d.distro.state !== 'not_linux' && <p className="text-xs text-muted-foreground" data-testid="device-third-party-distro" data-state={d.distro.state}>{d.distro.label}</p>}
             {skipped && <p className="text-xs text-muted-foreground">{skipped}</p>}
           </>
         )}
