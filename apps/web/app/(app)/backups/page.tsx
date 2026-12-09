@@ -10,7 +10,8 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Definition, Empty, Figure, Refused, Section, Table, ago, duration } from '@/components/reports/report-kit';
+import { Definition, Empty, Figure, PermissionChecking, Refused, Section, Table, ago, duration } from '@/components/reports/report-kit';
+import { permissionGate } from '@/lib/permission-gate';
 import { apiError } from '@/components/security-controls/shared';
 
 /**
@@ -70,8 +71,9 @@ const measure = (m: Measure) => (m.targetMinutes === null
   </span>);
 
 export default function BackupsPage() {
-  const { can, isPlatformAdmin } = usePermissions();
+  const { can, isLoading: permsLoading, isPlatformAdmin } = usePermissions();
   const allowed = can(CAP.BACKUPS_VIEW);
+  const gate = permissionGate(permsLoading, allowed);
   const [biz, setBiz] = useState('');
   const businesses = useQuery({
     queryKey: ['businesses', ''],
@@ -89,7 +91,7 @@ export default function BackupsPage() {
   return (
     <div className="space-y-6 p-4 sm:p-6" data-testid="backups-page">
       <PageHeader title="Backups" description="What your backup provider reports: the last job, the last verified restore, and recovery point and time objectives measured against target. Read-only." />
-      {!allowed ? <Refused error={{ response: { status: 403, data: { message: 'Backups need the See backup status (backups:view) permission.' } } }} /> : (
+      {gate !== 'allowed' ? gate === 'checking' ? <PermissionChecking /> : <Refused error={{ response: { status: 403, data: { message: 'Backups need the See backup status (backups:view) permission.' } } }} /> : (
         <>
           {isPlatformAdmin && (
             <div className="flex flex-wrap items-center gap-2">

@@ -4,9 +4,10 @@ import Link from 'next/link';
 import { PageHeader } from '@/components/common/page-header';
 import { usePermissions, CAP } from '@/lib/auth';
 import {
-  Definition, RetentionNote, Empty, FilterBar, Figure, Generated, Refused, Section, Table, duration, where,
+  Definition, RetentionNote, Empty, FilterBar, Figure, Generated, PermissionChecking, Refused, Section, Table, duration, where,
   useReport, useReportFilters, type Facets, type Ref, type ReportFilters, type RetentionCoverage,
 } from '@/components/reports/report-kit';
+import { permissionGate } from '@/lib/permission-gate';
 
 /**
  * Alert frequency (0.32): alerts raised per business, site, computer and
@@ -40,16 +41,17 @@ const head = ['Raised', 'Critical', 'Warning', 'Info', 'Open', 'Resolved', 'Medi
 const cells = (g: Summary) => [g.raised, g.critical, g.warning, g.info, g.open, g.resolved, duration(g.medianResolveMinutes), duration(g.longestResolveMinutes)];
 
 export default function AlertFrequencyPage() {
-  const { can } = usePermissions();
+  const { can, isLoading: permsLoading } = usePermissions();
   const { filters, set, params, ready } = useReportFilters(KEYS);
   const allowed = can(CAP.ALERTS_VIEW);
+  const gate = permissionGate(permsLoading, allowed);
   const { data, error, isLoading } = useReport<Data>('alert-frequency', params, ready && allowed);
   const t = data?.totals;
 
   return (
     <div className="p-6 space-y-6">
       <PageHeader title="Alert frequency" description="How often each customer, site, device and monitor raised alerts, and how long they took to resolve." />
-      {!allowed ? <Refused error={{ response: { status: 403, data: { message: 'Alert reports need the monitoring:alerts permission.' } } }} /> : (
+      {gate !== 'allowed' ? gate === 'checking' ? <PermissionChecking /> : <Refused error={{ response: { status: 403, data: { message: 'Alert reports need the monitoring:alerts permission.' } } }} /> : (
         <>
           <FilterBar facets={data?.facets} filters={filters} set={set} period report="alert-frequency" params={params} disabled={!t?.raised} />
           {error ? <Refused error={error} /> : null}

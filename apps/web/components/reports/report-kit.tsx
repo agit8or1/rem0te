@@ -276,6 +276,19 @@ export function Table({ head, rows, empty }: { head: React.ReactNode[]; rows: Re
   );
 }
 
+/**
+ * 0.166 (ux.security-center-refusal-flash): drawn while the session's
+ * permissions are still being read, so a page never refuses someone it is
+ * about to allow (lib/permission-gate.ts).
+ */
+export function PermissionChecking() {
+  return (
+    <p role="status" data-testid="permission-checking" className="text-sm text-muted-foreground">
+      Checking your permissions…
+    </p>
+  );
+}
+
 export function Refused({ error }: { error: unknown }) {
   const status = (error as { response?: { status?: number } } | null)?.response?.status;
   return (

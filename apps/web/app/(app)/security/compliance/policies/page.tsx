@@ -42,7 +42,8 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { useConfirm } from '@/components/providers/confirm-provider';
 import { useToast } from '@/hooks/use-toast';
-import { Definition, Empty, Refused, Section, Table } from '@/components/reports/report-kit';
+import { Definition, Empty, PermissionChecking, Refused, Section, Table } from '@/components/reports/report-kit';
+import { permissionGate } from '@/lib/permission-gate';
 import { cn } from '@/lib/utils';
 import type { Child } from '@/lib/security-compliance';
 import { shortDate } from '@/lib/security-exceptions';
@@ -427,8 +428,9 @@ function PolicyPanel({ id, catalog, customerId, isPlatformAdmin, onClose }: { id
 }
 
 export default function SecurityPoliciesPage() {
-  const { can, isPlatformAdmin } = usePermissions();
+  const { can, isLoading: permsLoading, isPlatformAdmin } = usePermissions();
   const allowed = can(CAP.SECURITY_VIEW);
+  const gate = permissionGate(permsLoading, allowed);
   const qc = useQueryClient();
   const [customerId, setCustomerId] = React.useState('');
   const [creating, setCreating] = React.useState(false);
@@ -460,7 +462,7 @@ export default function SecurityPoliciesPage() {
         description="What each device should have, judged against its security findings. Audit mode: a policy reports, and changes nothing on any device."
         actions={<Button asChild variant="outline" size="sm" className="h-9"><Link href="/security/compliance">Security &amp; Compliance</Link></Button>}
       />
-      {!allowed ? (
+      {gate !== 'allowed' ? gate === 'checking' ? <PermissionChecking /> : (
         <Refused error={{ response: { status: 403, data: { message: 'Security policies need the See the Security & Compliance Center permission.' } } }} />
       ) : (
         <>

@@ -157,6 +157,7 @@ enum ActivityAction {
   USER_SUSPENDED
   USER_DELETED
   USER_INVITED
+  USER_INVITE_ACCEPTED
   ROLE_ASSIGNED
   ROLE_REVOKED
   ROLE_CHANGED
@@ -2081,14 +2082,15 @@ model Invitation {
   invitedBy   User      @relation(fields: [invitedById], references: [id])
   email       String
   roleId      String?
-  token       String    @unique
+  // 0.166 (§157, migration 0149): the SHA-256 of the token the link carries,
+  // never the token. Consumed once by POST /auth/invite/accept.
+  tokenHash   String    @unique
   expiresAt   DateTime
   acceptedAt  DateTime?
 
   createdAt DateTime @default(now())
 
   @@index([tenantId])
-  @@index([token])
 }
 
 // ─── Saved Views ──────────────────────────────────────────────────────────────

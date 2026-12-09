@@ -36,7 +36,8 @@ import { StatusBadge } from '@/components/common/status-badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { HistoryChart } from '@/components/common/history-chart';
-import { Definition, Empty, Refused, Section, Table, ago } from '@/components/reports/report-kit';
+import { Definition, Empty, PermissionChecking, Refused, Section, Table, ago } from '@/components/reports/report-kit';
+import { permissionGate } from '@/lib/permission-gate';
 import { ExportButtons, LevelSummary, Pager, PdfReportButton, ScheduleExportLink } from '@/components/security/compliance-kit';
 import { ScoreWeightsCard } from '@/components/security/score-weights-card';
 import {
@@ -76,8 +77,9 @@ function ChildCell({ r }: { r: Child['posture'] }) {
 }
 
 export default function SecurityCompliancePage() {
-  const { can } = usePermissions();
+  const { can, isLoading: permsLoading } = usePermissions();
   const allowed = can(CAP.SECURITY_VIEW);
+  const gate = permissionGate(permsLoading, allowed);
   const { level, setLevel: setLevelOnly, ready } = useLevel();
   const [page, setPage] = React.useState(1);
   const setLevel = (l: Level) => { setLevelOnly(l); setPage(1); };
@@ -135,7 +137,7 @@ export default function SecurityCompliancePage() {
           </div>
         )}
       />
-      {!allowed ? (
+      {gate !== 'allowed' ? gate === 'checking' ? <PermissionChecking /> : (
         <Refused error={{ response: { status: 403, data: { message: 'The Security & Compliance Center needs the See the Security & Compliance Center permission.' } } }} />
       ) : (
         <>

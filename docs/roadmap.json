@@ -1495,10 +1495,15 @@
       "area": "console",
       "title": "Security & Compliance pages wait for permissions before refusing",
       "docs": "docs/security-center.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.160 while recording the walkthrough: opening /security/compliance draws, for under a second, \"This report is not available to you: The Security & Compliance Center needs the See the Security & Compliance Center permission.\" for a Platform Admin. The page decides `allowed` from usePermissions().can(CAP.SECURITY_VIEW), which is false until the session's permissions are read, and renders Refused on !allowed before that. It should show Loading until permissions are known (the Center's other pages likely share the check). Display only: the server refuses nothing it should allow, and the recording shows the flash during its chapter card."
+      "note": "Found in 0.160 while recording the walkthrough: opening /security/compliance drew, for under a second, \"This report is not available to you\" for a Platform Admin, because the page decided from can(CAP.SECURITY_VIEW), false until the session's permissions are read. Fixed in 0.166: lib/permission-gate.ts (pure) answers checking, refused or allowed, and every page that draws the 403 Refused box (the Center's six pages, the seven reports, Backups) and the three automation pages that refuse without View devices show \"Checking your permissions…\" (PermissionChecking, a status) until the read settles. Display only. unit-invite-page.mjs checks that every such page goes through the gate; e2e-ui.mjs (centerNoRefusalFlash) watches /security/compliance, its findings page and a report from before the page's own scripts run, and finds no refusal text for a Platform Admin.",
+      "release": "0.166",
+      "tests": [
+        "apps/web/scripts/unit-invite-page.mjs",
+        "apps/web/scripts/e2e-ui.mjs"
+      ]
     },
     {
       "id": "ux.alert-ticket-links",
@@ -2983,7 +2988,7 @@
       "implementation": "complete",
       "testing": "automated",
       "readiness": "none",
-      "note": "Built in 0.161 per the owner's decision of 2026-12-09. POST /pub/v1/users/invite (users:write) creates Business User memberships only (API_KEY_OWNER_REFUSED), with the Business User defaults or fewer (API_KEY_CAPABILITIES_REFUSED, refused never trimmed), needs outbound email on before any write (EMAIL_NOT_CONFIGURED), refuses an existing account (ACCOUNT_EXISTS), records USER_INVITED with logOrFail and the key as actor, emails the link and answers only the membership and the delivery status: no invite token. 10 a minute per key. Proven by e2e-apikey-identity.mjs (an SMTP sink: the mail carries the link, the answer and the audit row carry no token, no owner created) and unit-apikey-identity.mjs. The link points at /accept-invite, which does not exist yet (in.invite-accept-flow).",
+      "note": "Built in 0.161 per the owner's decision of 2026-12-09. POST /pub/v1/users/invite (users:write) creates Business User memberships only (API_KEY_OWNER_REFUSED), with the Business User defaults or fewer (API_KEY_CAPABILITIES_REFUSED, refused never trimmed), needs outbound email on before any write (EMAIL_NOT_CONFIGURED), refuses an existing account (ACCOUNT_EXISTS), records USER_INVITED with logOrFail and the key as actor, emails the link and answers only the membership and the delivery status: no invite token. 10 a minute per key. Proven by e2e-apikey-identity.mjs (an SMTP sink: the mail carries the link, the answer and the audit row carry no token, no owner created) and unit-apikey-identity.mjs. The link points at /accept-invite, which consumes it from 0.166 (in.invite-accept-flow; e2e-invite-accept.mjs follows the email end to end).",
       "tests": [
         "apps/api/scripts/unit-apikey-identity.mjs",
         "apps/api/scripts/e2e-apikey-identity.mjs"
@@ -2994,11 +2999,38 @@
       "id": "in.invite-accept-flow",
       "area": "integrations",
       "title": "An accept-invite page and route that consume an invitation",
-      "docs": "docs/PUBLIC-API.md",
+      "docs": "docs/access-control.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Found in 0.161 (in.apikey-invite-email): invitations were created, by the console and from 0.161 emailed by API-key invites, with a link to /accept-invite?token=…, but nothing consumed the token. Built in 0.166 (§157): POST /auth/invite/accept (public, @RateLimit(10)) checks the token's shape and the password (12–256) and hashes it before any database call, then consumes the invitation by one conditional UPDATE … RETURNING (unaccepted, unexpired) with nothing read first; then the tenant's own minimum (a refusal puts it back), the account and membership (removed, disabled, archived or suspended: 403, stays used), USER_INVITE_ACCEPTED with logOrFail (ids only; a failure puts it back), and a new person's password by one conditional write from INVITED or DELETED. An existing ACTIVE account is never written (outcome existing_account). In an MFA-required tenant without an authenticator, a 15-minute HttpOnly ticket on /api/v1/auth/invite opens enrolment, and the first code signs in. Tokens are stored only as SHA-256 (0149 migrated pending rows from their own tokens and dropped the clear column, so earlier links still work once). The /accept-invite page uses labels, a ScrollRegion, StatusBadges and useConfirm, and axe finds nothing on it. Proven by e2e-invite-accept.mjs (accept, replay, expired, removed and disabled membership, archived business, eight racing accepts, existing account, MFA enrolment, audit failure, a Postgres-hashed row, the API-key email end to end through an SMTP sink, the rate limit), unit-invite-accept.mjs, unit-invite-page.mjs and e2e-ui.mjs (acceptInviteUi). Not used by a real invited person on a real server.",
+      "release": "0.166",
+      "tests": [
+        "apps/api/scripts/unit-invite-accept.mjs",
+        "apps/api/scripts/e2e-invite-accept.mjs",
+        "apps/web/scripts/unit-invite-page.mjs",
+        "apps/web/scripts/e2e-ui.mjs"
+      ]
+    },
+    {
+      "id": "sec.mfa-enrol-at-sign-in",
+      "area": "security",
+      "title": "Enrol an authenticator at sign-in when the tenant requires MFA",
+      "docs": "docs/access-control.md",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found in 0.161 (in.apikey-invite-email): invitations are created, by the console and from 0.161 emailed by API-key invites, with a link to /accept-invite?token=…, but no console page or API route consumes an invitation token, so an invited person cannot set a password through the link. Pre-existing gap, not fixed in 0.161."
+      "note": "Found in 0.166 while building in.invite-accept-flow: when TenantSettings.requireMfa is on and an account has no active authenticator, the password sign-in answers requiresMfa with mfaEnrolled false and sends the person to /mfa, which only asks for a code they cannot have. Only the invitation flow (0.166) enrols at that point. A person in that state (for example after requireMfa is switched on) cannot sign in; enrolment from a partial sign-in is not built."
+    },
+    {
+      "id": "sec.tenant-password-policy",
+      "area": "security",
+      "title": "The tenant's password settings enforced on every password path",
+      "docs": "docs/access-control.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.166: Settings saves passwordMinLength, passwordRequireMixed and passwordRequireSpecial (TenantSettings), but no password path read them: change-password, an admin's reset and registration apply a fixed 12-character minimum. From 0.166 the invitation acceptance applies the tenant's minimum when it is above 12; mixed case and special characters are enforced nowhere, and the other paths still ignore the minimum."
     },
     {
       "id": "cs.security",

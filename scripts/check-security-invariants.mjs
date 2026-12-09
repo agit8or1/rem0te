@@ -14921,6 +14921,106 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   console.log('\n§156 Work queue causes (0.165): pure ranking and grouping, read-only causes, each scoped and gated on acting');
 }
 
+// ── §157 (0.166): accepting an invitation ──────────────────────────────────
+//     docs/access-control.md "Accepting an invitation", roadmap
+//     in.invite-accept-flow. The invitation token is a credential: whoever
+//     holds it sets the invited person's first password.
+//       - at rest only its SHA-256 (0149 drops the clear column, CHECKs the
+//         hash), written as tokenHash by every invitation create and delete;
+//       - consumed by ONE conditional UPDATE … RETURNING with nothing about the
+//         invitation read first (no findUnique/findFirst of Invitation in the
+//         auth module), after the token and password checks, which touch no
+//         database;
+//       - refused for an inactive or removed membership; an existing account's
+//         password is never written; a new password is a conditional write
+//         from INVITED or DELETED, after the USER_INVITE_ACCEPTED record
+//         (logOrFail, ids and closed values), whose failure puts the
+//         invitation back conditionally;
+//       - three public POSTs, each rate-limited; the enrolment ticket under
+//         its own derived secret, HttpOnly, scoped to /api/v1/auth/invite;
+//       - /accept-invite public by an exact match; the tests run in CI.
+{
+  const code = (x) => x.replace(/\/\*[\s\S]*?\*\/|(?<!:)\/\/.*$/gm, '');
+  const pure = read('apps/api/src/auth/invite-accept.ts');
+  const svc = read('apps/api/src/auth/invite-accept.service.ts');
+  const ctl = read('apps/api/src/auth/invite-accept.controller.ts');
+  const biz = read('apps/api/src/businesses/businesses.service.ts');
+  const schema = read('apps/api/prisma/schema.prisma');
+  const mig = read('apps/api/prisma/migrations/0149_invitation_token_hash/migration.sql');
+  const pureImports = [...pure.matchAll(/^import\b[^;]*from '([^']+)';/gm)].map((m) => m[1]);
+  check('§157: invite-accept.ts imports only node:crypto and reads no clock or environment; the stored form is the hex SHA-256',
+    JSON.stringify(pureImports) === JSON.stringify(['node:crypto']) && !/Date\.now|new Date\(|process\./.test(code(pure))
+      && /return createHash\('sha256'\)\.update\(token, 'utf8'\)\.digest\('hex'\);/.test(pure) && /export const INVITE_TOKEN_RE = \/\^\[0-9a-f\]\{64\}\$\/;/.test(pure),
+    'apps/api/src/auth/invite-accept.ts');
+  const inv = schema.slice(schema.indexOf('model Invitation {'), schema.indexOf('}', schema.indexOf('model Invitation {')));
+  check('§157: Invitation keeps tokenHash (unique) and no clear token; 0149 hashes pending rows, drops the column and CHECKs the hash',
+    /tokenHash\s+String\s+@unique/.test(inv) && !/^\s*token\s/m.test(inv)
+      && /UPDATE "Invitation" SET "tokenHash" = encode\(sha256\(convert_to\("token", 'UTF8'\)\), 'hex'\);/.test(mig) && /DROP COLUMN "token";/.test(mig)
+      && /ADD CONSTRAINT "Invitation_tokenHash_sha256"\s*\n\s*CHECK \("tokenHash" ~ '\^\[0-9a-f\]\{64\}\$'\);/.test(mig),
+    'schema.prisma / 0149');
+  const bizCode = code(biz);
+  check('§157: every invitation create and delete names tokenHash: inviteTokenHash(…); nothing writes or matches a clear token',
+    (bizCode.match(/tokenHash: inviteTokenHash\(inviteToken\)/g) ?? []).length === 5 && !/\btoken: inviteToken\b/.test(bizCode),
+    'apps/api/src/businesses/businesses.service.ts');
+  const acc = svc.slice(svc.indexOf('async accept('), svc.indexOf('/** The person an enrolment ticket names'));
+  const firstDb = acc.search(/this\.prisma\./);
+  const consume = acc.indexOf('const rows = await this.prisma.$queryRaw');
+  check('§157: the token and password are checked, and the password hashed, before any database call; the first call is the one conditional UPDATE … RETURNING',
+    acc.indexOf("if (tokenProblem(token)) this.refuse('INVITE_NOT_VALID');") > 0
+      && acc.indexOf("if (passwordProblem(password)) this.refuse('PASSWORD_POLICY');") > acc.indexOf('if (tokenProblem(token))')
+      && acc.indexOf('await argon2.hash(password, { type: argon2.argon2id })') < consume && consume > 0 && firstDb === consume + 'const rows = await '.length
+      && /UPDATE "Invitation" SET "acceptedAt" = now\(\)\s*\n\s*WHERE "tokenHash" = \$\{hash\} AND "acceptedAt" IS NULL AND "expiresAt" > now\(\)\s*\n\s*RETURNING "id", "tenantId", "email", "acceptedAt"`;/.test(acc)
+      && /if \(rows\.length !== 1\) this\.refuse\('INVITE_NOT_VALID'\);/.test(acc),
+    'invite-accept.service.ts accept()');
+  const authSrc = ['auth.service.ts', 'auth.controller.ts', 'invite-accept.service.ts', 'invite-accept.controller.ts'].map((f) => code(read(`apps/api/src/auth/${f}`))).join('\n');
+  check('§157: nothing in the auth module reads an Invitation (no read-test-write); the only other Invitation write is the conditional put-back',
+    !/invitation\.(findUnique|findFirst|findMany|count|update)\(/.test(authSrc)
+      && (code(svc).match(/this\.prisma\.invitation\./g) ?? []).length === 1
+      && /this\.prisma\.invitation\.updateMany\(\{ where: \{ id: inv\.id, acceptedAt: inv\.acceptedAt \}, data: \{ acceptedAt: null \} \}\)/.test(svc),
+    'apps/api/src/auth');
+  check('§157: refused before any credential write for a removed, disabled or archived membership; an existing account is never written',
+    acc.indexOf("if (decision.kind === 'refused') {") < acc.indexOf('await this.audit.logOrFail({')
+      && acc.indexOf("if (decision.kind === 'existing_account') {") < acc.indexOf('this.prisma.user.updateMany(')
+      && /if \(!f\.membership \|\| !f\.membership\.isActive\) return \{ kind: 'refused', code: 'INVITE_MEMBERSHIP_INACTIVE' \};/.test(pure)
+      && /if \(f\.user\.status === 'ACTIVE'\) return \{ kind: 'existing_account' \};/.test(pure)
+      && /businessActive: m\.customer \? m\.customer\.isActive && !m\.customer\.isArchived : null/.test(svc),
+    'invite-accept.ts / invite-accept.service.ts');
+  const rec = acc.slice(acc.indexOf('await this.audit.logOrFail({'), acc.indexOf('if (decision.kind === \'existing_account\') {'));
+  check('§157: USER_INVITE_ACCEPTED with logOrFail before the password write (ids and closed values only), its failure putting the invitation back; the write conditional on INVITED or DELETED',
+    /action: 'USER_INVITE_ACCEPTED', resource: 'membership', resourceId: mm\.id,\s*\n\s*meta: \{ invitationId: inv\.id, userId: u\.id, outcome: [^}]*, mfaEnrolment: enrol \},/.test(rec)
+      && /\.catch\(async \(e\) => \{\s*await putBack\(\);\s*throw e;\s*\}\);/.test(rec)
+      && acc.indexOf('await this.audit.logOrFail({') < acc.indexOf('this.prisma.user.updateMany(')
+      && /where: \{ id: u\.id, status: \{ in: \['INVITED', 'DELETED'\] \} \},/.test(acc)
+      && /meta: \{ invitationId: inv\.id, outcome: 'refused', code: decision\.code \},/.test(acc) && !/email:|token:|password:/.test(rec),
+    'invite-accept.service.ts accept()');
+  const posts = [...ctl.matchAll(/@Public\(\)\s*\n\s*@Post\('([^']+)'\)\s*\n\s*@HttpCode\(HttpStatus\.OK\)\s*\n\s*@RateLimit\((\d+)\)/g)];
+  check('§157: three public POSTs under auth/invite, each @RateLimit(10), with DTO bodies; nothing else on the controller',
+    /@Controller\('auth\/invite'\)/.test(ctl) && JSON.stringify(posts.map((m) => `${m[1]}:${m[2]}`)) === JSON.stringify(['accept:10', 'mfa/setup:10', 'mfa/confirm:10'])
+      && (ctl.match(/@(Get|Post|Put|Patch|Delete)\(/g) ?? []).length === 3
+      && /@Body\(\) dto: AcceptInviteDto/.test(ctl) && /@Body\(\) dto: InviteEnrolConfirmDto/.test(ctl),
+    'invite-accept.controller.ts');
+  check('§157: the enrolment ticket is signed under its own derived secret, HttpOnly, SameSite=Strict, scoped to /api/v1/auth/invite, and refused when older than the account\'s revocation point',
+    /createHmac\('sha256', base\)\.update\('rem0te:invite-enrol:v1'\)\.digest\('hex'\)/.test(svc) && /isRevoked\(p\.iat, user\.sessionsValidAfter\)/.test(svc)
+      && /p\.purpose !== 'invite-enrol'/.test(svc)
+      && /res\.cookie\(ENROL_COOKIE, r\.ticket, \{\s*httpOnly: true, secure: secure\(\), sameSite: 'strict',\s*maxAge: ENROL_TICKET_MINUTES \* 60 \* 1000, path: '\/api\/v1\/auth\/invite',/.test(ctl),
+    'invite-accept.service.ts / invite-accept.controller.ts');
+  check('§157: /accept-invite is public by an exact match, never a prefix',
+    /const PUBLIC_EXACT = \[[^\]]*'\/accept-invite'[^\]]*\];/.test(read('apps/web/middleware.ts')) && !/const PUBLIC_PREFIXES = \[[^\]]*accept-invite/.test(read('apps/web/middleware.ts')),
+    'apps/web/middleware.ts');
+  const ci = read('.github/workflows/ci.yml'), e2e = read('scripts/run-e2e.sh');
+  check('§157: CI runs unit-invite-accept.mjs and unit-invite-page.mjs; run-e2e.sh runs e2e-invite-accept (port 4671)',
+    /node apps\/api\/scripts\/unit-invite-accept\.mjs/.test(ci) && /node apps\/web\/scripts\/unit-invite-page\.mjs/.test(ci)
+      && e2e.split('\n').some((l) => /^for t in /.test(l.trim()) && l.split(/[\s;]+/).includes('invite-accept'))
+      && /const PORT = Number\(process\.env\.INVITE_ACCEPT_API_PORT \?\? 4671\);/.test(read('apps/api/scripts/e2e-invite-accept.mjs')),
+    'ci.yml / run-e2e.sh');
+  const md = read('CLAUDE.md');
+  const p = md.indexOf('§157 (0.166)');
+  check('§157: CLAUDE.md has the paragraph, and it says no real invited person has accepted on a real server',
+    p > 0 && md.slice(p, p + 5000).includes('**No real invited person has accepted an invitation on a real server.**'),
+    'CLAUDE.md');
+  console.log('\n§157 Accepting an invitation (0.166): the token as a SHA-256, one conditional consume with nothing read first, refused for a removed membership, an existing account untouched, audited, rate-limited');
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);

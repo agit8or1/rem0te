@@ -5,9 +5,10 @@ import Link from 'next/link';
 import { PageHeader } from '@/components/common/page-header';
 import { usePermissions, CAP } from '@/lib/auth';
 import {
-  Definition, FilterBar, Figure, Generated, Refused, Section, Table, Empty, ago, where,
+  Definition, FilterBar, Figure, Generated, PermissionChecking, Refused, Section, Table, Empty, ago, where,
   useReport, useReportFilters, type Facets, type Ref, type ReportFilters,
 } from '@/components/reports/report-kit';
+import { permissionGate } from '@/lib/permission-gate';
 
 /**
  * Agent coverage (0.32): which agent each device runs and at what version,
@@ -45,16 +46,17 @@ function DeviceTable({ list, empty, extra }: { list: List; empty: string; extra:
 }
 
 export default function AgentCoveragePage() {
-  const { can } = usePermissions();
+  const { can, isLoading: permsLoading } = usePermissions();
   const { filters, set, params, ready } = useReportFilters(KEYS);
   const allowed = can(CAP.COMPUTERS_VIEW);
+  const gate = permissionGate(permsLoading, allowed);
   const { data, error, isLoading } = useReport<Data>('agent-coverage', params, ready && allowed);
   const t = data?.totals;
 
   return (
     <div className="p-6 space-y-6">
       <PageHeader title="Agent coverage" description="Which agent each device runs, and the devices whose agent cannot be relied on." />
-      {!allowed ? <Refused error={{ response: { status: 403, data: { message: 'Agent coverage needs the View devices permission.' } } }} /> : (
+      {gate !== 'allowed' ? gate === 'checking' ? <PermissionChecking /> : <Refused error={{ response: { status: 403, data: { message: 'Agent coverage needs the View devices permission.' } } }} /> : (
         <>
           <FilterBar facets={data?.facets} filters={filters} set={set} silent report="agent-coverage" params={params} disabled={!t?.total} />
           {error ? <Refused error={error} /> : null}

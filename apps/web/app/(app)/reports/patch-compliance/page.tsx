@@ -4,9 +4,10 @@ import Link from 'next/link';
 import { PageHeader } from '@/components/common/page-header';
 import { usePermissions, CAP } from '@/lib/auth';
 import {
-  Definition, Empty, FilterBar, Figure, Generated, Refused, Section, Table, ago, pct, where,
+  Definition, Empty, FilterBar, Figure, Generated, PermissionChecking, Refused, Section, Table, ago, pct, where,
   useReport, useReportFilters, type Facets, type Ref, type ReportFilters,
 } from '@/components/reports/report-kit';
+import { permissionGate } from '@/lib/permission-gate';
 
 /**
  * Patch compliance (0.32), from stored Windows Update scans, per business and
@@ -32,9 +33,10 @@ const STATE: Record<string, string> = { needs_updates: 'Needs updates', stale_sc
 const SOURCE: Record<string, string> = { signed_agent_scan: 'Signed agent', standard_agent_scan: 'Standard agent', none: '—' };
 
 export default function PatchCompliancePage() {
-  const { can } = usePermissions();
+  const { can, isLoading: permsLoading } = usePermissions();
   const { filters, set, params, ready } = useReportFilters(KEYS);
   const allowed = can(CAP.COMPUTERS_VIEW);
+  const gate = permissionGate(permsLoading, allowed);
   const { data, error, isLoading } = useReport<Data>('patch-compliance', params, ready && allowed);
   const t = data?.totals;
   const row = (g: Summary) => [g.total, pct(g.compliancePercent), `${g.upToDate} / ${g.fresh}`, g.needsUpdates, pct(g.coveragePercent), g.stale, g.noScan, g.restartPending];
@@ -43,7 +45,7 @@ export default function PatchCompliancePage() {
   return (
     <div className="p-6 space-y-6">
       <PageHeader title="Patch compliance" description="Windows Update compliance per customer and site, from the update scans your devices have sent." />
-      {!allowed ? <Refused error={{ response: { status: 403, data: { message: 'Patch compliance needs the View devices permission.' } } }} /> : (
+      {gate !== 'allowed' ? gate === 'checking' ? <PermissionChecking /> : <Refused error={{ response: { status: 403, data: { message: 'Patch compliance needs the View devices permission.' } } }} /> : (
         <>
           <FilterBar facets={data?.facets} filters={filters} set={set} report="patch-compliance" params={params} disabled={!t?.total} />
           {error ? <Refused error={error} /> : null}

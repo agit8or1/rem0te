@@ -4,9 +4,10 @@ import Link from 'next/link';
 import { PageHeader } from '@/components/common/page-header';
 import { usePermissions, CAP } from '@/lib/auth';
 import {
-  Definition, Empty, FilterBar, Figure, Generated, Refused, Section, Table, ago, where,
+  Definition, Empty, FilterBar, Figure, Generated, PermissionChecking, Refused, Section, Table, ago, where,
   useReport, useReportFilters, type Facets, type Ref, type ReportFilters,
 } from '@/components/reports/report-kit';
+import { permissionGate } from '@/lib/permission-gate';
 
 /**
  * Software compliance (0.34): per software catalog entry, each Windows
@@ -30,16 +31,17 @@ const RULE: Record<string, string> = { display_name: 'Display name', uninstall_k
 const share = (n: number, of: number) => (of ? `${Math.round((n / of) * 100)}%` : 'No data');
 
 export default function SoftwareCompliancePage() {
-  const { can } = usePermissions();
+  const { can, isLoading: permsLoading } = usePermissions();
   const { filters, set, params, ready } = useReportFilters(KEYS);
   const allowed = can(CAP.COMPUTERS_VIEW);
+  const gate = permissionGate(permsLoading, allowed);
   const { data, error, isLoading } = useReport<Data>('software-compliance', params, ready && allowed);
   const t = data?.totals;
 
   return (
     <div className="p-6 space-y-6">
       <PageHeader title="Software compliance" description="Whether each software catalog entry is installed, at the version its detection rule accepts, on the devices it applies to." />
-      {!allowed ? <Refused error={{ response: { status: 403, data: { message: 'Software compliance needs the View devices permission.' } } }} /> : (
+      {gate !== 'allowed' ? gate === 'checking' ? <PermissionChecking /> : <Refused error={{ response: { status: 403, data: { message: 'Software compliance needs the View devices permission.' } } }} /> : (
         <>
           <FilterBar facets={data?.facets} filters={filters} set={set} report="software-compliance" params={params} disabled={!t?.total} />
           {error ? <Refused error={error} /> : null}

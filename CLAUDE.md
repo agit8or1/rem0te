@@ -5110,6 +5110,61 @@ overdue reboots, a KEV hold that is no row, and no write. Unit:
 check the row fields and the links.
 **No real fleet has worked from these causes yet.**
 
+§157 (0.166) is accepting an invitation (`docs/access-control.md`
+"Accepting an invitation", roadmap `in.invite-accept-flow`). The console's
+setup link and 0.161's emailed API-key invitation open `/accept-invite`,
+which until 0.166 nothing consumed. The token is a credential: whoever holds
+it sets the invited person's first password.
+
+- **At rest, a SHA-256.** Migration 0149 computes each pending invitation's
+  hash from its own token, drops the clear column and CHECKs the hash. A link
+  sent earlier still works once, until its expiry; nothing reads a clear
+  token afterwards. Every create and delete in `businesses.service.ts` names
+  `tokenHash: inviteTokenHash(…)`.
+- **Pure.** `auth/invite-accept.ts` imports only `node:crypto` and reads no
+  clock: the token shape, the hash, the password floor (12–256) and the
+  tenant's own minimum, and `inviteDecision`.
+- **One conditional consume, nothing read first.** `POST /auth/invite/accept`
+  checks the token's shape and the password, and hashes the password, before
+  any database call. Its first call is one `UPDATE "Invitation" … WHERE
+  "tokenHash" = … AND "acceptedAt" IS NULL AND "expiresAt" > now()
+  RETURNING`. No row is one answer, 410 `INVITE_NOT_VALID`. Nothing in the
+  auth module reads an Invitation.
+- **After it**, in order:
+  1. the tenant's minimum (a refusal puts the invitation back, conditional on
+     the time it set);
+  2. the account and its membership in the invitation's tenant: no account,
+     a suspended one, a removed or disabled membership or an archived
+     business is a 403 and the invitation stays used;
+  3. `USER_INVITE_ACCEPTED` with `logOrFail` (ids and closed values, never
+     the email, token or password), whose failure puts the invitation back;
+  4. a new or re-added person's password, by one conditional write from
+     `INVITED` or `DELETED` to `ACTIVE`.
+
+  An account that already signs in (`ACTIVE`) is never written: the link is
+  in the inviter's hands for a console invite.
+- **MFA.** Where the tenant requires it and the person has no authenticator,
+  the answer sets `invite_enrol`: a 15-minute ticket under its own derived
+  secret (`rem0te:invite-enrol:v1`), HttpOnly, SameSite=Strict, path
+  `/api/v1/auth/invite`, refused for another purpose or when older than the
+  account's revocation point. It opens `mfa/setup` and `mfa/confirm`, which
+  enrols through `MfaService` and then signs in (`method: 'invite'`).
+- **Public and rate-limited.** Three `@Public` POSTs, each `@RateLimit(10)`,
+  with DTO bodies. `/accept-invite` is in the web middleware's
+  `PUBLIC_EXACT`. Opening the page posts nothing, and it takes the token out
+  of the address bar.
+
+The same release's display fix (`ux.security-center-refusal-flash`):
+every page that draws the 403 Refused box decides through
+`lib/permission-gate.ts`, so it says *Checking your permissions…* until the
+permission read settles.
+
+Proof: `e2e-invite-accept.mjs` (port 4671, an SMTP sink on 4672, 4673
+reserved, in `run-e2e.sh`), `unit-invite-accept.mjs` and
+`apps/web/scripts/unit-invite-page.mjs` (in CI), and `e2e-ui.mjs`
+(`acceptInviteUi`, `centerNoRefusalFlash`).
+**No real invited person has accepted an invitation on a real server.**
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
 
 ## Docs

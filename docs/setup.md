@@ -144,7 +144,9 @@ The seed creates a Platform Admin — the Rem0te operator. Everything else hangs
 1. Sign in as the Platform Admin.
 2. Go to **Customers → Add Customer** and create one for your first customer.
 3. Open **Users → Add person**, choose that customer, and create its **Business Owner**. Send them
-   the one-time setup link that comes back.
+   the one-time setup link that comes back. It opens `/accept-invite`, where they choose a password
+   (and, if the tenant requires multi-factor, set up an authenticator); it works once and lasts 7
+   days. See [Accepting an invitation](access-control.md#accepting-an-invitation-0166).
 4. That owner can now add **Business Users** and set exactly what each one can do.
 
 See [access-control.md](access-control.md) for the three-level model and the permission list.

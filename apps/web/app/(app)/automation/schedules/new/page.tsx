@@ -17,6 +17,8 @@ import {
   type AutomationCreateInput, type AutomationOfflineInput, type ScriptArgument, type ScriptParameter,
 } from '@/lib/api-client';
 import { CAP, usePermissions } from '@/lib/auth';
+import { PermissionChecking } from '@/components/reports/report-kit';
+import { permissionGate } from '@/lib/permission-gate';
 import { useAsks } from '@/lib/confirm-policy';
 import { useToast } from '@/hooks/use-toast';
 import { useApprovalMode } from '@/hooks/use-approval-mode';
@@ -70,7 +72,7 @@ type Prior = { id: string; name: string; status: string; businessId: string; doc
 export default function NewSchedulePage() {
   const router = useRouter();
   const { toast } = useToast();
-  const { can, isPlatformAdmin, businessId: own, technician } = usePermissions();
+  const { can, isLoading: permsLoading, isPlatformAdmin, businessId: own, technician } = usePermissions();
   const askCreate = useAsks('automation.policy');
   const [q, setQ] = useState<{ business?: string; script?: string; entry?: string; supersedes?: string }>({});
   useEffect(() => {
@@ -194,7 +196,7 @@ export default function NewSchedulePage() {
     onError: (e) => toast({ title: 'Not created', description: apiMessage(e, 'The schedule was refused.'), variant: 'destructive' }),
   });
 
-  if (!can(CAP.COMPUTERS_VIEW)) return <div className="p-6 text-sm text-muted-foreground">You need View devices to make a schedule.</div>;
+  if (!can(CAP.COMPUTERS_VIEW)) return permissionGate(permsLoading, false) === 'checking' ? <div className="p-6"><PermissionChecking /></div> : <div className="p-6 text-sm text-muted-foreground">You need View devices to make a schedule.</div>;
   const shown = (eps.data ?? []).filter((e) => !filter.trim() || `${e.name} ${e.hostname ?? ''}`.toLowerCase().includes(filter.toLowerCase()));
   return (
     <div className="space-y-4 p-4 sm:p-6 max-w-4xl">
