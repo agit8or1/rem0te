@@ -41,7 +41,8 @@ import { usePermissions, CAP } from '@/lib/auth';
 import { PageHeader } from '@/components/common/page-header';
 import { StatusBadge } from '@/components/common/status-badge';
 import { Button } from '@/components/ui/button';
-import { Definition, Empty, Refused, Table, ago } from '@/components/reports/report-kit';
+import { Definition, Empty, PermissionChecking, Refused, Table, ago } from '@/components/reports/report-kit';
+import { permissionGate } from '@/lib/permission-gate';
 import { ExportButtons, Pager, ScheduleExportLink } from '@/components/security/compliance-kit';
 import { cn } from '@/lib/utils';
 import type { Child } from '@/lib/security-compliance';
@@ -59,8 +60,9 @@ const retry = (n: number, e: unknown) => ![400, 403, 404].includes((e as { respo
 const STATES: DeviceState[] = ['exposed', 'unknown', 'none_reported', 'not_applicable'];
 
 export default function VulnerabilitiesPage() {
-  const { can, isPlatformAdmin } = usePermissions();
+  const { can, isLoading: permsLoading, isPlatformAdmin } = usePermissions();
   const allowed = can(CAP.SECURITY_VIEW);
+  const gate = permissionGate(permsLoading, allowed);
   const [view, setView] = React.useState<'cves' | 'devices' | 'kev' | 'risks' | 'apps'>('cves');
   const [accepting, setAccepting] = React.useState<ExceptableExposure | null>(null);
   const qc = useQueryClient();
@@ -131,7 +133,7 @@ export default function VulnerabilitiesPage() {
           </div>
         )}
       />
-      {!allowed ? (
+      {gate !== 'allowed' ? gate === 'checking' ? <PermissionChecking /> : (
         <Refused error={{ response: { status: 403, data: { message: 'Vulnerabilities need the See the Security & Compliance Center permission.' } } }} />
       ) : (
         <>

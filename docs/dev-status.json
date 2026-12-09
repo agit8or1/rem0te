@@ -1,21 +1,21 @@
 {
   "schema": 2,
-  "version": "0.165.0",
+  "version": "0.166.0",
   "asOf": "2026-12-09",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 204,
+    "items": 206,
     "development": 91,
     "testing": 56,
     "readiness": 20
   },
-  "tracked": 237,
+  "tracked": 239,
   "futureItems": 33,
-  "grades": 218,
+  "grades": 220,
   "levels": {
     "implementation": {
-      "complete": 200,
+      "complete": 202,
       "substantial": 1,
       "partial": 0,
       "early": 1,
@@ -23,13 +23,13 @@
     },
     "testing": {
       "validated": 51,
-      "automated": 146,
+      "automated": 148,
       "none": 21
     },
     "readiness": {
       "production": 44,
       "lab": 7,
-      "none": 167
+      "none": 169
     }
   },
   "builtUntested": [
@@ -82,6 +82,7 @@
     "ux.settings-owner-split",
     "ux.settings-integrations",
     "ux.p1-12",
+    "ux.security-center-refusal-flash",
     "ux.alert-ticket-links",
     "ux.p1-14",
     "ux.large-fleet-aggregates",
@@ -166,6 +167,7 @@
     "in.apikey-machine-identity",
     "in.apikey-route-inventory",
     "in.apikey-invite-email",
+    "in.invite-accept-flow",
     "cs.security",
     "cs.revision3",
     "ux.security-center",
@@ -186,11 +188,11 @@
   ],
   "incomplete": [
     "ra.remote-access-real-endpoint",
-    "ux.security-center-refusal-flash",
     "ux.queue-ring-gate-e2e",
     "sec.vuln-third-party-lab",
     "sec.vuln-distro-lab",
-    "in.invite-accept-flow",
+    "sec.mfa-enrol-at-sign-in",
+    "sec.tenant-password-policy",
     "ops.release-drafts",
     "ops.upgrade-vm-from-0103",
     "ops.installer-prod-manifest",
@@ -464,17 +466,17 @@
     {
       "id": "security",
       "title": "Security",
-      "items": 74,
-      "development": 87,
-      "testing": 46,
+      "items": 76,
+      "development": 85,
+      "testing": 45,
       "readiness": 6
     },
     {
       "id": "integrations",
       "title": "Integrations",
       "items": 19,
-      "development": 94,
-      "testing": 44,
+      "development": 100,
+      "testing": 47,
       "readiness": 0
     },
     {
@@ -489,8 +491,8 @@
       "id": "console",
       "title": "Console and UX",
       "items": 50,
-      "development": 96,
-      "testing": 69,
+      "development": 98,
+      "testing": 70,
       "readiness": 46
     },
     {
@@ -1208,8 +1210,8 @@
       "id": "ux.security-center-refusal-flash",
       "area": "console",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {
@@ -2006,6 +2008,22 @@
     {
       "id": "in.invite-accept-flow",
       "area": "integrations",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.mfa-enrol-at-sign-in",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sec.tenant-password-policy",
+      "area": "security",
       "scope": "current",
       "development": 0,
       "testing": 0,

@@ -13,6 +13,8 @@ import { useQuery } from '@tanstack/react-query';
 import { CalendarClock, Plus } from 'lucide-react';
 import { automationApi, businessesApi } from '@/lib/api-client';
 import { CAP, usePermissions } from '@/lib/auth';
+import { PermissionChecking } from '@/components/reports/report-kit';
+import { permissionGate } from '@/lib/permission-gate';
 import { formatDate } from '@/lib/utils';
 import { PageHeader } from '@/components/common/page-header';
 import { Button } from '@/components/ui/button';
@@ -33,7 +35,7 @@ interface ListData {
 }
 
 export default function SchedulesPage() {
-  const { can, isPlatformAdmin } = usePermissions();
+  const { can, isLoading: permsLoading, isPlatformAdmin } = usePermissions();
   const [picked, setPicked] = useState('');
   const [filter, setFilter] = useState<ScheduleFilter>(EMPTY_SCHEDULE_FILTER);
   const { data: businesses = [] } = useQuery({
@@ -48,7 +50,7 @@ export default function SchedulesPage() {
     retry: false,
     refetchInterval: 30_000,
   });
-  if (!can(CAP.COMPUTERS_VIEW)) return <div className="p-6 text-sm text-muted-foreground">You need View devices to see automation schedules.</div>;
+  if (!can(CAP.COMPUTERS_VIEW)) return permissionGate(permsLoading, false) === 'checking' ? <div className="p-6"><PermissionChecking /></div> : <div className="p-6 text-sm text-muted-foreground">You need View devices to see automation schedules.</div>;
   const ready = data?.readiness;
   return (
     <div className="space-y-4 p-4 sm:p-6">

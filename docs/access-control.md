@@ -273,6 +273,53 @@ also needs a fresh re-authentication, for every role, and so does creating an
 API key (any key from 0.34). See
 [sign-in.md](sign-in.md#install-links-and-api-keys).
 
+## Accepting an invitation (0.166)
+
+Adding a person (**Users → Add person**, a customer's people page, or an API
+key's `POST /pub/v1/users/invite`) creates their account and membership and
+an **invitation**: a one-time link to `/accept-invite?token=…`. The console
+shows the link to whoever added the person; an API key's invitation is
+emailed to the person and never shown to the key. Until 0.166 nothing
+consumed the link, so an invited person could not get in.
+
+On `/accept-invite` the person chooses a password and presses **Set password
+and join**. Opening the page uses nothing up (mail scanners follow links);
+only the button does.
+
+- **Once, and for 7 days.** The link works once. A link that has been used,
+  has expired, or was replaced by **Reset access** gets one answer: *not
+  valid*. Ask whoever invited you for a new one.
+- **The password policy.** 12 to 256 characters, as everywhere else, or the
+  tenant's own minimum (*Settings → Password minimum length*) when it is
+  higher. A refused password does not use the link up.
+- **Removed in the meantime.** If the person was removed from the business,
+  their access was turned off, or the business was archived after the link
+  was sent, the link is refused and is used up.
+- **Someone who already has an account.** When the email address already
+  had a Rem0te account (a Platform Admin with no membership, or someone added
+  back), the console attaches that account and the link only confirms it:
+  **their password and second factor are not changed**, and they sign in
+  with the password they already use. The link is in the inviter's hands, so
+  it must never be able to set an existing account's password.
+- **Multi-factor.** When the tenant requires multi-factor (*Settings →
+  Require MFA*) and the person has no authenticator yet, the page goes
+  straight on to set one up: scan the QR code, enter the first code, save the
+  recovery codes, and the person is signed in. That step lasts 15 minutes; if
+  it lapses, the person signs in with the new password later. (A person in an
+  MFA-required tenant who has no authenticator cannot yet enrol from the
+  sign-in page itself: roadmap `sec.mfa-enrol-at-sign-in`.)
+- **Recorded.** Every acceptance, and every refusal of a valid link, is one
+  `USER_INVITE_ACCEPTED` audit entry with ids and the outcome, never the
+  email, the token or the password.
+
+**At rest** only the SHA-256 of the token is stored (migration 0149). Links
+made before 0.166 were migrated, not dropped: each pending invitation's hash
+was computed from its own token, so a link sent earlier still works, once,
+until its own expiry. The security rules are §157 in
+`scripts/check-security-invariants.mjs`.
+
+---
+
 ## Access review and offboarding (v0.20)
 
 Each device lists who can reach it and why; offboarding removes a person's

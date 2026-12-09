@@ -7,6 +7,8 @@ import { AuthController } from './auth.controller';
 import { JwtStrategy } from './strategies/jwt.strategy';
 import { MfaModule } from '../mfa/mfa.module';
 import { AuditModule } from '../audit/audit.module';
+import { InviteAcceptController } from './invite-accept.controller';
+import { InviteAcceptService } from './invite-accept.service';
 
 @Module({
   imports: [
@@ -21,8 +23,8 @@ import { AuditModule } from '../audit/audit.module';
     MfaModule,
     AuditModule,
   ],
-  controllers: [AuthController],
-  providers: [AuthService, JwtStrategy],
+  controllers: [AuthController, InviteAcceptController],
+  providers: [AuthService, JwtStrategy, InviteAcceptService],
   exports: [AuthService, JwtModule],
 })
 export class AuthModule {}

@@ -5,6 +5,109 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.166.0] — 2026-12-09 · *Latchkey*
+
+Accepting an invitation (§157, `in.invite-accept-flow`), and the Security &
+Compliance pages no longer flash a refusal at a Platform Admin
+(`ux.security-center-refusal-flash`).
+
+**What was broken.** Adding a person (*Users → Add person*, a customer's
+people page) showed a one-time setup link to `/accept-invite?token=…`, and
+from 0.161 an API key's `POST /pub/v1/users/invite` emailed the same link to
+the person. No page and no route consumed it. The link was a 404 behind the
+sign-in redirect, and the invited account stayed `INVITED` with a random
+password nobody knew: nobody added since the console first offered the link
+could get in, except by an admin setting their password by hand. The token
+also sat in the database in the clear.
+
+### Added
+
+- **`/accept-invite`.** The person chooses a password and presses *Set
+  password and join*. Opening the page uses nothing up (mail scanners follow
+  links), and the page takes the token out of the address bar once it has
+  read it. Labels on every field, a `StatusBadge` for every state, the
+  recovery codes in a `ScrollRegion`, and `useConfirm` before leaving them.
+  axe finds nothing on the form, a refusal or the accepted state, in all four
+  combinations.
+- **`POST /auth/invite/accept`** (public, `@RateLimit(10)`), in this order:
+  1. The token's shape and the password are checked, and the password is
+     hashed (argon2id), before any database call. A refused password never
+     uses the link up.
+  2. **One conditional consume, nothing read first**: `UPDATE "Invitation"
+     SET "acceptedAt" = now() WHERE "tokenHash" = … AND "acceptedAt" IS NULL
+     AND "expiresAt" > now() RETURNING …`. Unknown, used, replaced and expired
+     are one answer, 410 `INVITE_NOT_VALID`. Eight racing accepts of one link
+     give one 200 and seven 410s, and one audit row.
+  3. The tenant's own minimum (*Settings → Password minimum length*) when it
+     is above 12. A refusal puts the invitation back, conditional on the time
+     it set.
+  4. The account and its membership: no account, a suspended one, a removed
+     or disabled membership, or an archived business is a 403 with its own
+     code. The link stays used, and the refusal is recorded by id and code.
+  5. `USER_INVITE_ACCEPTED` with `logOrFail`: ids and the outcome, never the
+     email, token or password. A failed record puts the invitation back and
+     sets nothing.
+  6. A new or re-added person's password, by one conditional write from
+     `INVITED` or `DELETED` to `ACTIVE`. Nobody is signed in by this step:
+     the page sends them to sign in.
+- **Existing accounts keep their password.** When the address already had an
+  account that signs in (a Platform Admin with no membership, say), the
+  console attaches it as before, and the link only confirms it: outcome
+  `existing_account`, nothing about the account written. For a console
+  invite the link is in the inviter's hands, so it must never set an
+  existing account's password.
+- **Multi-factor.** In a tenant that requires it, a person with no
+  authenticator goes straight to enrolment: a 15-minute ticket
+  (`invite_enrol`, HttpOnly, SameSite=Strict, path `/api/v1/auth/invite`,
+  its own derived secret) opens `POST /auth/invite/mfa/setup` and
+  `mfa/confirm`. The first code turns the authenticator on through
+  `MfaService` (recording `MFA_ENROLLED`) and signs the person in. A sign-in
+  partial token is not a ticket, and the ticket cannot start a second
+  enrolment.
+
+### Changed
+
+- **Invitation tokens are stored as a SHA-256.** Migration 0149 adds
+  `tokenHash`, computes it for every row from its own token, drops the clear
+  `token` column and CHECKs the hash. Pending invitations are **migrated, not
+  dropped**: a link sent before 0.166 works once, until its own expiry, because
+  the API hashes what the link carries. There is no transition period in which
+  both forms are accepted. The e2e proves that the migration's Postgres
+  formula and the API's hash agree. Every create and delete in
+  `businesses.service.ts` names `tokenHash`.
+- **Pages wait for the permission read before refusing.** Opening
+  `/security/compliance` showed a Platform Admin "This report is not available
+  to you" for under a second, because the page decided from `can(…)`, which is
+  false until `/auth/me` answers. `lib/permission-gate.ts` (pure) answers
+  checking, refused or allowed. Every page that draws the 403 box shows
+  *Checking your permissions…* until the read settles: the Center's six
+  pages, the seven reports and Backups. So do the three automation pages that
+  refuse without *View devices*. Display only.
+- `e2e-apikey-identity.mjs` reads the token from the email and compares its
+  hash, since the row no longer holds the token.
+
+### Found, not fixed
+
+- `sec.mfa-enrol-at-sign-in`: in an MFA-required tenant, an account with no
+  authenticator cannot sign in. `/mfa` only asks for a code, and only the
+  invitation flow enrols.
+- `sec.tenant-password-policy`: the tenant's password settings (minimum
+  length, mixed case, special characters) are saved but no other password
+  path reads them.
+
+Tests: `e2e-invite-accept.mjs` (port 4671, an SMTP sink on 4672, 4673
+reserved, in `run-e2e.sh`) covers accept, the policy, replay, expired, a
+removed and a disabled membership, an archived business, the race, an
+existing account, MFA enrolment, a failed audit record, a Postgres-hashed row,
+0.161's API-key email end to end through the sink, and the rate limit.
+`unit-invite-accept.mjs` and `apps/web/scripts/unit-invite-page.mjs` run in
+CI. `e2e-ui.mjs` adds `acceptInviteUi` and `centerNoRefusalFlash`. **No real
+invited person has accepted an invitation on a real server.**
+
+Roadmap: `in.invite-accept-flow` (complete, automated), `ux.security-center-refusal-flash` (complete, automated), `in.apikey-invite-email` (note), `sec.mfa-enrol-at-sign-in` (new, not started), `sec.tenant-password-policy` (new, not started)
+
+---
+
 ## [0.165.0] — 2026-12-09 · *Triage*
 
 The work queue, API and data (§156, `ux.queue-*`; owner directive of

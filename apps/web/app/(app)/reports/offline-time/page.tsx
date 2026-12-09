@@ -4,9 +4,10 @@ import Link from 'next/link';
 import { PageHeader } from '@/components/common/page-header';
 import { usePermissions, CAP } from '@/lib/auth';
 import {
-  Definition, RetentionNote, Empty, FilterBar, Figure, Generated, Refused, Section, Table, ago, duration, where,
+  Definition, RetentionNote, Empty, FilterBar, Figure, Generated, PermissionChecking, Refused, Section, Table, ago, duration, where,
   useReport, useReportFilters, type Facets, type Ref, type ReportFilters, type RetentionCoverage,
 } from '@/components/reports/report-kit';
+import { permissionGate } from '@/lib/permission-gate';
 
 /**
  * Offline time (0.32), measured from OFFLINE monitor alerts — the only
@@ -30,9 +31,10 @@ interface Data {
 const KEYS: (keyof ReportFilters)[] = ['businessId', 'siteId', 'days'];
 
 export default function OfflineTimePage() {
-  const { can } = usePermissions();
+  const { can, isLoading: permsLoading } = usePermissions();
   const { filters, set, params, ready } = useReportFilters(KEYS);
   const allowed = can(CAP.ALERTS_VIEW);
+  const gate = permissionGate(permsLoading, allowed);
   const { data, error, isLoading } = useReport<Data>('offline-time', params, ready && allowed);
   const t = data?.totals;
   const cov = data?.coverage;
@@ -40,7 +42,7 @@ export default function OfflineTimePage() {
   return (
     <div className="p-6 space-y-6">
       <PageHeader title="Offline time" description="How long devices were unreachable, from the offline episodes the Offline monitor recorded." />
-      {!allowed ? <Refused error={{ response: { status: 403, data: { message: 'Alert reports need the monitoring:alerts permission.' } } }} /> : (
+      {gate !== 'allowed' ? gate === 'checking' ? <PermissionChecking /> : <Refused error={{ response: { status: 403, data: { message: 'Alert reports need the monitoring:alerts permission.' } } }} /> : (
         <>
           <FilterBar facets={data?.facets} filters={filters} set={set} period report="offline-time" params={params} disabled={!t?.computers} />
           {error ? <Refused error={error} /> : null}

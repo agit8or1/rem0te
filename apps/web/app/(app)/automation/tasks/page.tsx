@@ -15,6 +15,8 @@ import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { tasksApi } from '@/lib/api-client';
 import { CAP, usePermissions } from '@/lib/auth';
+import { PermissionChecking } from '@/components/reports/report-kit';
+import { permissionGate } from '@/lib/permission-gate';
 import { TYPE_LABEL, type TaskList } from '@/lib/tasks';
 import { viewPollMs } from '@/lib/task-poll';
 import { PageHeader } from '@/components/common/page-header';
@@ -32,7 +34,7 @@ const STATES: { v: string; label: string }[] = [
 const select = 'flex h-9 rounded-md border border-input bg-background px-3 py-1 text-sm shadow-sm';
 
 export default function TasksPage() {
-  const { can, user } = usePermissions();
+  const { can, isLoading: permsLoading, user } = usePermissions();
   const [state, setState] = useState('all');
   const [type, setType] = useState('');
   // 0.165 (ux.queue-links): ?businessId=… from a dashboard link; GET /tasks applies its own scope to it.
@@ -52,7 +54,7 @@ export default function TasksPage() {
     // 0.108 (P1-16): the watcher polls your own tasks; this polls fast only for someone else's (lib/task-poll.ts).
     refetchInterval: (q) => viewPollMs(q.state.data as TaskList | undefined, user?.id, 60_000),
   });
-  if (!can(CAP.COMPUTERS_VIEW)) return <div className="p-6 text-sm text-muted-foreground">You need View devices to see tasks.</div>;
+  if (!can(CAP.COMPUTERS_VIEW)) return permissionGate(permsLoading, false) === 'checking' ? <div className="p-6"><PermissionChecking /></div> : <div className="p-6 text-sm text-muted-foreground">You need View devices to see tasks.</div>;
   return (
     <div className="space-y-4 p-4 sm:p-6">
       <PageHeader title="Tasks" description="Everything sent or queued to your devices, and where each one is: scheduled, pending approval, queued for the next check-in, handed out, running or done." />

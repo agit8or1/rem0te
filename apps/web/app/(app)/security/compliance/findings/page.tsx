@@ -30,7 +30,8 @@ import { usePermissions, CAP } from '@/lib/auth';
 import { PageHeader } from '@/components/common/page-header';
 import { StatusBadge } from '@/components/common/status-badge';
 import { Button } from '@/components/ui/button';
-import { Definition, Empty, Refused, Table, ago } from '@/components/reports/report-kit';
+import { Definition, Empty, PermissionChecking, Refused, Table, ago } from '@/components/reports/report-kit';
+import { permissionGate } from '@/lib/permission-gate';
 import { ExportButtons, Pager, ScheduleExportLink } from '@/components/security/compliance-kit';
 import { AcceptRiskDialog, type ExceptableFinding } from '@/components/security/accept-risk-dialog';
 import { exceptedLabel } from '@/lib/security-exceptions';
@@ -47,10 +48,11 @@ const selectClass = 'h-9 rounded-md border border-input bg-background px-2 text-
 const retry = (n: number, e: unknown) => ![400, 403, 404].includes((e as { response?: { status?: number } })?.response?.status ?? 0) && n < 2;
 
 export default function SecurityFindingsPage() {
-  const { can, isPlatformAdmin } = usePermissions();
+  const { can, isLoading: permsLoading, isPlatformAdmin } = usePermissions();
   const qc = useQueryClient();
   const [accepting, setAccepting] = React.useState<(ExceptableFinding & { canWiden: boolean }) | null>(null);
   const allowed = can(CAP.SECURITY_VIEW);
+  const gate = permissionGate(permsLoading, allowed);
   const [f, setF] = React.useState<Filters>(EMPTY);
   const [page, setPage] = React.useState(1);
   const [ready, setReady] = React.useState(false);
@@ -99,7 +101,7 @@ export default function SecurityFindingsPage() {
           </div>
         )}
       />
-      {!allowed ? (
+      {gate !== 'allowed' ? gate === 'checking' ? <PermissionChecking /> : (
         <Refused error={{ response: { status: 403, data: { message: 'Security findings need the See the Security & Compliance Center permission.' } } }} />
       ) : (
         <>
