@@ -5,6 +5,95 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.160.0] — 2026-12-09 · *Matinee*
+
+The walkthrough video is recorded again, on today's console. The one on the
+release page was recorded at **0.53.2**: its captions said *business* and
+*computer*, it pointed at menus that have since moved into the device
+workspace's tab groups and the profile menu, its Connect scene ended in a
+confirmation dialog that is now off by default, and its patching chapter
+described a canary first and rings after when the default has been all at once
+since 0.62. Re-running the 0.53 script against 0.158 missed 17 of its targets.
+Nothing in it showed the Security & Compliance Center (0.120 onwards).
+
+### Changed
+
+- **`apps/web/scripts/capture-video.mjs`**, scene by scene: customer and
+  device wording throughout; the Customer filter on the device list; the
+  device workspace's tab groups, its header actions and the **Tools** panel
+  (0.75); Ctrl K search on the dashboard; Connect pointed at, never pressed
+  (it would hand a RustDesk link to the recording browser); the theme switched
+  from the profile menu; patching as installed today (all at once by default,
+  *Test on one device first* as an option, *Each device's Patch policy*, the
+  direct-mode Install button); and the *Confirm it is you* groups as the
+  catalog now names them. A new **Security & Compliance** chapter shows the
+  Center's roll-up, *Not enough evidence* counted apart, the 90-day trend, the
+  findings list filtered to failures, accepting a risk, exports, and a
+  device's Security tab.
+- **Dark is the majority, at the owner's request.** Both cuts and both
+  posters are recorded in the dark theme. The recorder seeds the app's own
+  store (`localStorage.theme = 'dark'`, the key `ThemeProvider` reads), never
+  a CSS filter, so what is shown is the shipped dark theme. The walkthrough
+  switches to light through the profile menu for one short stretch (the
+  reinstall link and Add device), so both shipped themes are seen, and then
+  back to dark to the end card. Until now it started and ended in light, with
+  dark only in the middle. The title cards read the version from
+  `version.json` instead of a written-in `v0.53`, and `CAPTURE_LOG=1` prints
+  each caption as it is shown, so a long recording can be followed.
+- **`prisma/_docs-demo-dispatch.ts`** reports HARB-DISPATCH-01 and -02 on the
+  agent of the release in `version.json` (it said 0.48), so the Tools panel,
+  Terminal and Files offer what that agent can do rather than *needs a newer
+  agent*. `DOCS_AGENT_VERSION` overrides it.
+- **`scripts/video-captions.mjs`** describes what the recording now writes
+  (one chat message, one ticket to the loopback PSA, the demo install answered
+  as the agent would, the Patch policy set to Exclude and back) and says the
+  security findings are demo data.
+- **README and `docs/screenshots.md`** link the v0.160.0 release assets.
+  `docs/screenshots.md` lists every sweep the demo API turns off (twelve
+  were missing) and documents the new seed module and the dispatch change.
+- **`scripts/build-video.sh`**'s header says the highlight is about 100 s;
+  its title card says *under two minutes* (it said *under 90 seconds*).
+- `docs/media/walkthrough.vtt` and `walkthrough-script.md` regenerated from
+  the recorder's own caption log.
+
+### Added
+
+- **`apps/api/prisma/_docs-demo-compliance.ts`**: demo security findings for
+  the Security & Compliance pages. It refuses any database but
+  `reboot_remote_docs` and deletes what it owns before writing. For every
+  assigned Windows device it stores one finding per Windows control, mostly
+  passing, with failures and unreported values chosen by a hash of the device
+  and control (no critical control fails), and fourteen days of score history
+  before today. Every evidence line says *Demo data*. Today's scores are left
+  to the API's own score sweep, as on a real server.
+
+### Recorded
+
+- Walkthrough 16 min 21 s, 132 cues (130 captions and two title cards) in 22 chapters; highlight 1 min 51 s. Dark throughout except 54 s in light (5.5%). 1920 × 1080, no
+  audio, against the isolated docs stack (database `reboot_remote_docs`,
+  every sweep but the score sweep off, the web from a patched copy of the
+  standalone build, a scratch approval signer in direct mode, loopback AI and
+  PSA stand-ins). No target was missed.
+- Masking held: enrolment tokens, long hex secrets, RustDesk IDs, public IP
+  addresses (the demo data's own, replaced with 198.51.100.24) and host names
+  outside the allowlist are replaced in the page before it is painted.
+- The video files are not in the repository (`media/` is ignored). They are
+  published as release assets.
+
+### Not in this release
+
+- The walkthrough is not a test, and nothing in it ran on a real Windows PC:
+  `ux.p1-18`'s testing stays none.
+- Found while recording: the Security & Compliance Center shows its
+  *not available to you* refusal for under a second while a Platform Admin's
+  permissions are still loading (it decides from `can()` before they arrive).
+  The recording shows it during the chapter card. Not fixed here
+  (`ux.security-center-refusal-flash`, new).
+
+Roadmap: `ux.p1-18` (moved: substantial → complete, testing none), `ux.security-center-refusal-flash` (new, not started)
+
+---
+
 ## [0.159.0] — 2026-12-09 · *Earshot*
 
 A screen-reader lab (§151, `ux.screen-reader-run`). Until now the console's

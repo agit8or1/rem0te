@@ -1,580 +1,657 @@
 WEBVTT
 
 NOTE
-Captions for the Rem0te walkthrough (media/walkthrough.mp4, 14:35).
+Captions for the Rem0te walkthrough (media/walkthrough.mp4, 16:21).
 The video is caption-led and has no narration or audio track; these cues are
 the on-screen captions, timed from the recorder's own log
 (scripts/video-captions.mjs).
 
 1
-00:00:00.850 --> 00:00:06.860
+00:00:02.080 --> 00:00:08.080
 Rem0te — Self-hosted remote support and management
-for the computers of your customer businesses, built
-on RustDesk. — A captioned tour of every feature ·
-v0.53
+for the devices of your customers, built on
+RustDesk. — A captioned tour of the console · v0.160
 
 2
-00:00:07.390 --> 00:00:16.630
-A demo environment: every business, person and
-computer here is fictitious
+00:00:08.640 --> 00:00:20.200
+A demo environment: every customer, person and
+device here is fictitious
 
 3
-00:00:16.680 --> 00:00:20.260
-The computers report through a simulated agent:
+00:00:20.250 --> 00:00:23.620
+The devices report through a simulated agent:
 nothing shown here ran on a real Windows PC
 
 4
-00:00:23.720 --> 00:00:28.490
+00:00:27.350 --> 00:00:31.870
 The dashboard: what needs attention now, across
-every customer business
+every customer
 
 5
-00:00:28.540 --> 00:00:33.170
+00:00:31.920 --> 00:00:36.390
 A site outage is grouped into one alert instead of
-one per computer
+one per device
 
 6
-00:00:33.220 --> 00:00:37.900
-Counts, customers affected and patch status, each a
-link into the detail
+00:00:36.440 --> 00:00:40.920
+Counts and patch status, each a link into the detail
 
 7
-00:00:41.080 --> 00:00:45.890
-Devices: every enrolled computer you may see, with
-health, agent and patches
+00:00:40.970 --> 00:00:45.280
+Being worked on: the tasks and deployments in flight
 
 8
-00:00:45.940 --> 00:00:52.520
-Search by name, host, IP, user or business
+00:00:45.330 --> 00:00:51.250
+Search finds a device, a customer or a page from
+anywhere (Ctrl K)
 
 9
-00:00:52.570 --> 00:01:00.020
-Filters for business, site, group, online state,
-alerts and agent
+00:00:54.760 --> 00:00:59.490
+Devices: every enrolled device you may see, with
+health, resources and patches
 
 10
-00:01:00.070 --> 00:01:04.840
+00:00:59.540 --> 00:01:06.330
+Search by name, host, IP, user or customer
+
+11
+00:01:06.380 --> 00:01:13.740
+Filters for customer, site, group, online state,
+alerts and agent
+
+12
+00:01:13.790 --> 00:01:18.540
 Views save a filter set, private or shared with the
 team
 
-11
-00:01:04.890 --> 00:01:09.720
-Columns come in at the window widths where they fit
-
-12
-00:01:09.770 --> 00:01:19.370
-Tick computers for bulk actions: update, reinstall,
-tags, groups, export
-
 13
-00:01:22.440 --> 00:01:27.050
-One computer's workspace: status, the actions you
-may take, and a tab per job
+00:01:18.590 --> 00:01:23.280
+Columns, row density and a CSV export of what is
+listed
 
 14
-00:01:27.100 --> 00:01:31.500
+00:01:23.330 --> 00:01:33.080
+Tick devices for bulk actions: update, reinstall,
+tags, groups, export
+
+15
+00:01:36.870 --> 00:01:42.600
+One device's workspace: its status, what you may do,
+and its sections in groups
+
+16
+00:01:42.650 --> 00:01:48.890
 The header says what is wrong at a glance: alerts,
 pending updates, which agent
 
-15
-00:01:31.550 --> 00:01:38.540
-The Tasks panel: everything sent to this computer,
-and where each one is
+17
+00:01:48.940 --> 00:01:54.990
+Connect, a background Terminal, Tools, Diagnose, Run
+action and Patch, one click away
 
-16
-00:01:38.590 --> 00:01:45.990
+18
+00:01:55.040 --> 00:02:02.670
+Tools lists everything you can do to this device,
+and opens the flow that already does it
+
+19
+00:02:02.720 --> 00:02:05.940
+Each one says whether it is available here, and why
+not when it is not
+
+20
+00:02:05.990 --> 00:02:15.640
+The Tasks panel: everything sent to this device, and
+where each one is
+
+21
+00:02:15.690 --> 00:02:26.600
 Recent tasks stay listed for two weeks, each with
 its steps and its result
 
-17
-00:01:46.040 --> 00:01:51.770
+22
+00:02:26.650 --> 00:02:32.610
 The Agent card: version, channel, and automatic
 agent updates
 
-18
-00:01:51.820 --> 00:01:57.460
-Automatic updates can be set per computer: Inherit,
-On or Off
+23
+00:02:32.660 --> 00:02:38.390
+Automatic updates can be set per device: Inherit, On
+or Off
 
-19
-00:01:57.510 --> 00:02:03.530
+24
+00:02:38.440 --> 00:02:48.900
 This demo server runs with automatic agent updates
-switched off, which wins over the computer's On
+switched off, which wins over the device's On
 
-20
-00:02:03.580 --> 00:02:10.680
-Inventory: hardware, operating system, disks and the
-logged-on user
-
-21
-00:02:10.730 --> 00:02:16.960
+25
+00:02:48.950 --> 00:02:56.540
 Performance: processor, memory and disk over up to
 30 days
 
-22
-00:02:17.010 --> 00:02:18.260
+26
+00:02:56.590 --> 00:02:57.750
 Software: the catalog, ready to install, and every
 installed program
 
-23
-00:02:18.310 --> 00:02:29.290
+27
+00:02:57.800 --> 00:03:06.620
 Install a package from the catalog: one signed plan
-for this computer
+for this device
 
-24
-00:02:29.340 --> 00:02:41.480
+28
+00:03:06.670 --> 00:03:16.430
 Remove an installed program: the agent reads the
 uninstall entry itself and decides how
 
-25
-00:02:41.530 --> 00:02:51.270
+29
+00:03:16.480 --> 00:03:27.120
 Rem0te and RustDesk are protected and never offered
 for removal
 
-26
-00:02:51.320 --> 00:03:03.400
+30
+00:03:27.170 --> 00:03:37.780
 Services: start, stop, restart, or change the
 startup type
 
-27
-00:03:03.450 --> 00:03:12.320
+31
+00:03:37.830 --> 00:03:48.380
 Each change is a signed plan; the agent checks the
 service again before it acts
 
-28
-00:03:12.370 --> 00:03:26.250
+32
+00:03:48.430 --> 00:04:03.500
 Processes: end one process, matched by name and
 start time, never a reused PID
 
-29
-00:03:26.300 --> 00:03:31.490
+33
+00:04:03.550 --> 00:04:08.270
 Event logs, with Ask AI and Create ticket on any
 entry
 
-30
-00:03:31.540 --> 00:03:39.180
+34
+00:04:08.320 --> 00:04:15.620
 Ask AI explains an entry in plain language. Here the
 provider is a local stand-in
 
-31
-00:03:39.230 --> 00:03:54.170
+35
+00:04:15.670 --> 00:04:29.000
 Create ticket sends the entry to your PSA, with the
 AI explanation if you want it
 
-32
-00:03:54.220 --> 00:04:00.740
+36
+00:04:29.050 --> 00:04:37.960
 The ticket number comes back from the PSA (a
 loopback stand-in in this demo)
 
-33
-00:04:00.790 --> 00:04:05.800
+37
+00:04:38.010 --> 00:04:42.960
 Patches: the signed agent's last Windows Update
 scan, and what it offers
 
-34
-00:04:05.850 --> 00:04:15.310
+38
+00:04:43.010 --> 00:04:52.520
 The Latest install follows an install from the
 request to the scan after it
 
-35
-00:04:15.360 --> 00:04:20.660
+39
+00:04:52.570 --> 00:04:57.790
 One row per update, with Windows' own error code and
 what it means
 
-36
-00:04:20.710 --> 00:04:25.590
+40
+00:04:57.840 --> 00:05:02.750
 Windows wants a restart: Schedule restart warns the
 signed-in user first, and never interrupts a session
 
-37
-00:04:25.640 --> 00:04:29.870
+41
+00:05:02.800 --> 00:05:06.970
 Scan now, or let the scan two minutes after the
 restart refresh the list
 
-38
-00:04:29.920 --> 00:04:35.480
-Updates that install put on the computer wait for
-the restart instead of being offered again
+42
+00:05:07.020 --> 00:05:12.450
+Updates that install put on the device wait for the
+restart instead of being offered again
 
-39
-00:04:35.530 --> 00:04:38.380
+43
+00:05:12.500 --> 00:05:15.320
 Tick the update that failed to try it again
 
-40
-00:04:38.430 --> 00:04:49.170
+44
+00:05:15.370 --> 00:05:27.280
 Install now, or Schedule it: a date, a time and a
 time zone, up to 14 days ahead
 
-41
-00:04:49.220 --> 00:04:58.340
-Or start at the next opening of this computer's
-patch policy window
+45
+00:05:27.330 --> 00:05:38.160
+Or start at the next opening of this device's patch
+policy window
 
-42
-00:04:58.390 --> 00:05:03.350
-Nothing is handed to the computer before then, and
+46
+00:05:38.210 --> 00:05:45.530
+Nothing is handed to the device before then, and
 until it starts it can be canceled
 
-43
-00:05:03.400 --> 00:05:08.620
-Each computer's Patch policy: Inherit the
-company-wide policy, Exclude, or use another policy
+47
+00:05:45.580 --> 00:05:51.870
+Each device's Patch policy: Inherit the company-wide
+policy, Exclude, or use another policy
 
-44
-00:05:08.670 --> 00:05:16.810
+48
+00:05:51.920 --> 00:05:59.880
 It says when the policy's window next opens
 
-45
-00:05:16.860 --> 00:05:24.070
+49
+00:05:59.930 --> 00:06:09.540
 Exclude stops automatic patching at once; Install
 updates on this tab still works
 
-46
-00:05:24.120 --> 00:05:29.770
-Monitoring: this computer's alerts, and which
-monitors apply to it
+50
+00:06:09.590 --> 00:06:17.620
+Monitoring: this device's alerts, and which monitors
+apply to it
 
-47
-00:05:29.820 --> 00:05:37.630
+51
+00:06:17.670 --> 00:06:25.100
 Actions: approved maintenance, like starting the
 Print Spooler, with its current state
 
-48
-00:05:37.680 --> 00:05:43.280
+52
+00:06:25.150 --> 00:06:32.820
 Diagnostics: a fixed catalog of read-only checks,
-run on the computer
+run on the device
 
-49
-00:05:43.330 --> 00:05:44.400
-Chat with the person at the computer, in the tray on
+53
+00:06:32.870 --> 00:06:34.110
+Chat with the person at the device, in the tray on
 their screen
 
-50
-00:05:44.450 --> 00:05:49.170
+54
+00:06:34.160 --> 00:06:38.640
 Pictures and files go both ways; a picture is shown
 only if its bytes really are one
 
-51
-00:05:49.220 --> 00:06:07.380
+55
+00:06:38.690 --> 00:07:01.170
 A built-in emoji picker
 
-52
-00:06:07.430 --> 00:06:16.200
-Unread replies from every computer collect in the
+56
+00:07:01.220 --> 00:07:15.290
+Unread replies from every device collect in the
 header's chat inbox
 
-53
-00:06:16.250 --> 00:06:19.120
+57
+00:07:15.340 --> 00:07:18.060
 History: sessions, changes and actions on this
-computer, newest first
+device, newest first
 
-54
-00:06:19.170 --> 00:06:27.950
+58
+00:07:18.110 --> 00:07:29.040
 The number in the top bar is your tasks in progress,
 on every page
 
-55
-00:06:28.000 --> 00:06:36.800
-Automation → Tasks: every task on every computer you
+59
+00:07:29.090 --> 00:07:40.140
+Automation → Tasks: every task on every device you
 can see
 
-56
-00:06:36.850 --> 00:06:41.880
+60
+00:07:40.190 --> 00:07:47.010
 Queued for the next check-in, handed out, scheduled,
 held, or done
 
-57
-00:06:41.930 --> 00:06:47.810
+61
+00:07:47.060 --> 00:07:54.860
 Overdue when it takes longer than its kind usually
 does, with what that usually means
 
-58
-00:06:47.860 --> 00:06:54.440
+62
+00:07:54.910 --> 00:08:01.510
 A scheduled install, held until its time; it can be
 canceled until then
 
-59
-00:06:54.490 --> 00:07:01.520
+63
+00:08:01.560 --> 00:08:07.280
 Filter by state and by type
 
-60
-00:07:01.570 --> 00:07:26.140
+64
+00:08:07.330 --> 00:08:21.820
 Now the gatehouse install answers. A task you
 started finishing shows a toast, wherever you are
 
-61
-00:07:26.190 --> 00:07:32.330
+65
+00:08:21.870 --> 00:08:26.600
 Done, with each update's result
 
-62
-00:07:36.390 --> 00:07:41.560
+66
+00:08:30.130 --> 00:08:35.040
 Connect opens RustDesk on your computer, configured
 for this server
 
-63
-00:07:41.610 --> 00:07:48.290
-It releases the computer's password, so it asks you
-to confirm it is you first
+67
+00:08:35.090 --> 00:08:37.770
+Whether it first asks you to confirm it is you is a
+setting, function by function
 
-64
-00:07:51.810 --> 00:07:57.830
-A computer that has gone quiet says so under its
+68
+00:08:37.820 --> 00:08:48.690
+Light and dark themes ship with the product, under
+your account menu
+
+69
+00:08:48.740 --> 00:08:53.980
+A device that has gone quiet says so under its
 buttons, with a link to reinstall its agent
 
-65
-00:07:57.880 --> 00:08:09.940
+70
+00:08:54.030 --> 00:09:04.660
 The same is under More → Reinstall manually
 (download link)
 
-66
-00:08:09.990 --> 00:08:15.490
+71
+00:09:04.710 --> 00:09:10.190
 The link re-attaches to the same record: history,
 site and settings kept, no duplicate
 
-67
-00:08:17.960 --> 00:08:27.580
-Add device: choose where the computer lands, and who
+72
+00:09:13.250 --> 00:09:22.660
+Add device: choose where the device lands, and who
 may connect to it
 
-68
-00:08:27.630 --> 00:08:33.890
-The business is fixed into the link; the computer
-that runs it cannot choose another
+73
+00:09:22.710 --> 00:09:28.710
+The customer is fixed into the link; the device that
+runs it cannot choose another
 
-69
-00:08:33.940 --> 00:08:37.000
+74
+00:09:28.760 --> 00:09:31.610
 Then pick the operating system and make a one-time
 install link
 
-70
-00:08:37.050 --> 00:08:45.860
-Light and dark themes ship with the product
+75
+00:09:31.660 --> 00:09:43.810
+Back to dark for the rest of the tour
 
-71
-00:08:45.910 --> 00:08:50.320
-Patching: Windows updates a canary first, then
-rings, inside a maintenance window
+76
+00:09:43.860 --> 00:09:49.300
+The Security & Compliance Center: security posture
+and device health, rolled up from each device's
+daily snapshot
 
-72
-00:08:50.370 --> 00:08:55.480
+77
+00:09:49.350 --> 00:09:54.540
+A device without enough evidence is counted apart,
+never averaged in as zero
+
+78
+00:09:54.590 --> 00:09:59.350
+Every figure has a trend: one point a day, from the
+stored snapshots
+
+79
+00:09:59.400 --> 00:10:07.850
+By customer, then by site and by device
+
+80
+00:10:07.900 --> 00:10:12.410
+Security findings: every control's judgement across
+the devices you can see, with its evidence
+
+81
+00:10:12.460 --> 00:10:17.490
+Unknown and stale are never counted as passing
+
+82
+00:10:17.540 --> 00:10:22.340
+A failure can be accepted as a risk until a date: it
+keeps its real status and never counts as a pass
+
+83
+00:10:22.390 --> 00:10:30.790
+Exports as CSV or JSON, a PDF report, and a schedule
+that emails them
+
+84
+00:10:30.840 --> 00:10:36.780
+On each device, its Security tab: the posture and
+health scores and what they were made from
+
+85
+00:10:36.830 --> 00:10:39.710
+Read-only: a finding judges what the device
+reported, and changes nothing on it
+
+86
+00:10:42.910 --> 00:10:47.160
+Patching: Windows updates for the devices you
+choose, installing together inside a maintenance
+window
+
+87
+00:10:47.210 --> 00:10:52.110
 The pre-flight reads what signed patching needs and
 says what is missing
 
-73
-00:08:55.530 --> 00:09:01.240
-A company-wide policy covers every computer set to
+88
+00:10:52.160 --> 00:10:57.860
+A company-wide policy covers every device set to
 Inherit
 
-74
-00:09:01.290 --> 00:09:06.440
-The portal builds the rings: a canary that checks in
-reliably, then rings of at most 25
+89
+00:10:57.910 --> 00:11:02.990
+This one tests on one device first, then rings of at
+most 25; all at once is the default
 
-75
-00:09:06.490 --> 00:09:12.050
-A computer that cannot be patched is listed with the
+90
+00:11:03.040 --> 00:11:08.340
+A device that cannot be patched is listed with the
 reason
 
-76
-00:09:12.100 --> 00:09:16.810
-When computers join or leave, a new revision is
+91
+00:11:08.390 --> 00:11:12.860
+When devices join or leave, a new revision is
 proposed and signed like any policy
 
-77
-00:09:16.860 --> 00:09:22.850
-An assignable policy covers only the computers set
-to use it: here the depots, monthly
+92
+00:11:12.910 --> 00:11:18.670
+An assignable policy covers only the devices set to
+use it: here the depots, monthly
 
-78
-00:09:22.900 --> 00:09:27.860
+93
+00:11:18.720 --> 00:11:23.540
 Two days after Patch Tuesday, and it says when its
 window next opens
 
-79
-00:09:27.910 --> 00:09:33.890
-Every computer's setting in one place: Inherit,
+94
+00:11:23.590 --> 00:11:29.340
+Every device's setting in one place: Inherit,
 Exclude or Use policy
 
-80
-00:09:33.940 --> 00:09:46.670
-A new policy chooses its classes, window, soak
-between rings, restart rule and canary
+95
+00:11:29.390 --> 00:11:43.810
+A new policy chooses its classes, window and restart
+rule, and whether to test on one device first
 
-81
-00:09:46.720 --> 00:09:59.610
+96
+00:11:43.870 --> 00:11:58.270
 A policy's maintenance window is weekly or monthly
 
-82
-00:09:59.660 --> 00:10:06.840
+97
+00:11:58.320 --> 00:12:06.940
 The nth or last weekday of the month, plus up to 14
 days: second Tuesday + 2 is the Thursday after Patch
 Tuesday
 
-83
-00:10:06.890 --> 00:10:12.840
+98
+00:12:06.990 --> 00:12:13.240
 Its next three openings come from the server, worked
 out exactly as the approval signer checks them
 
-84
-00:10:12.890 --> 00:10:24.350
+99
+00:12:13.290 --> 00:12:22.480
 Or a day of the month, 1 to 28, so it opens every
 month, February included
 
-85
-00:10:27.190 --> 00:10:39.050
-A deployment's next ring can start now or at a time
-too
+100
+00:12:22.530 --> 00:12:28.690
+Policies do not expire: each stands until it is
+revoked
 
-86
-00:10:39.100 --> 00:10:46.490
+101
+00:12:31.700 --> 00:12:39.140
+A deployment can install now or at a time too
+
+102
+00:12:39.190 --> 00:12:46.500
 The time becomes the signed plan's start, and the
 agent refuses it early. Not sent in this demo
 
-87
-00:10:46.540 --> 00:10:51.490
-A scheduled ring shows when it starts, and can be
+103
+00:12:46.550 --> 00:12:51.220
+A scheduled install shows when it starts, and can be
 canceled until then
 
-88
-00:10:51.540 --> 00:10:57.630
-The patch compliance report, by business and by
-computer
+104
+00:12:51.270 --> 00:12:57.790
+The patch compliance report, by customer and by
+device
 
-89
-00:11:00.290 --> 00:11:02.810
+105
+00:13:00.400 --> 00:13:02.770
 The software catalog: approved packages with the
 installer's hash pinned
 
-90
-00:11:02.860 --> 00:11:21.210
+106
+00:13:02.820 --> 00:13:21.000
 Browse the winget community index and add packages
 by selection
 
-91
-00:11:23.820 --> 00:11:30.170
+107
+00:13:24.280 --> 00:13:30.640
 The script library: versioned PowerShell, reviewed
 before it can run anywhere
 
-92
-00:11:30.220 --> 00:11:35.330
+108
+00:13:30.690 --> 00:13:35.710
 Each version shows its content hash and static
 checks, and needs approving
 
-93
-00:11:37.980 --> 00:11:42.800
+109
+00:13:38.960 --> 00:13:44.970
 Alerts from every monitor, grouped and filtered
 
-94
-00:11:42.850 --> 00:11:48.310
-An outage lists the computers in it; acknowledge or
+110
+00:13:45.020 --> 00:13:51.010
+An outage lists the devices in it; acknowledge or
 resolve it with a note
 
-95
-00:11:48.360 --> 00:11:55.460
-Monitors are set globally, per business, site, group
-or computer, the most specific winning
+111
+00:13:51.060 --> 00:13:57.160
+Monitors are set globally, per customer, site, group
+or device, the most specific winning
 
-96
-00:11:58.880 --> 00:12:05.010
+112
+00:13:59.910 --> 00:14:05.830
 Reports: patch status, offline time, alerts, agent
-coverage and software
+coverage, software and warranty
 
-97
-00:12:05.060 --> 00:12:07.970
+113
+00:14:05.880 --> 00:14:08.600
 Each one can be exported as CSV, or emailed on a
 schedule
 
-98
-00:12:11.620 --> 00:12:17.850
-Businesses: each customer owns its computers,
-people, sites and history
+114
+00:14:11.170 --> 00:14:16.800
+Customers: each one owns its devices, people, sites
+and history
 
-99
-00:12:17.900 --> 00:12:23.990
-Automatic agent updates per business: Inherit, On,
+115
+00:14:16.850 --> 00:14:22.880
+Automatic agent updates per customer: Inherit, On,
 Off or in its maintenance window
 
-100
-00:12:27.910 --> 00:12:33.430
+116
+00:14:26.460 --> 00:14:31.040
 Confirm it is you: choose, function by function,
 which changes ask again after sign-in
 
-101
-00:12:33.480 --> 00:12:45.800
-Here the everyday changes are set to Don't ask;
-install links and security changes still ask
+117
+00:14:31.090 --> 00:14:35.750
+Out of the box only sign-in asks; turn on the
+functions you want asked again
 
-102
-00:12:45.850 --> 00:12:55.920
+118
+00:14:35.800 --> 00:14:45.200
 Some always ask: your password, authenticator and
 passkeys, and turning a confirmation off
 
-103
-00:12:55.970 --> 00:13:02.360
+119
+00:14:45.250 --> 00:14:51.310
 AI: your own provider and key. This demo answers
 from a local stand-in, with a fake key
 
-104
-00:13:02.410 --> 00:13:08.160
-PSA / ticketing: a connector per business or for the
+120
+00:14:51.360 --> 00:14:57.280
+PSA / ticketing: a connector per customer or for the
 whole platform
 
-105
-00:13:08.210 --> 00:13:13.920
+121
+00:14:57.330 --> 00:15:03.030
 Email: your SMTP relay for alerts and scheduled
 reports, to confirmed recipients only
 
-106
-00:13:13.970 --> 00:13:19.270
+122
+00:15:03.080 --> 00:15:08.150
 Access control: Platform Admin, Business Owner and
 Business User
 
-107
-00:13:19.320 --> 00:13:24.650
+123
+00:15:08.200 --> 00:15:13.830
 Each user holds exactly the capabilities granted to
 them
 
-108
-00:13:24.700 --> 00:13:30.810
+124
+00:15:13.880 --> 00:15:19.290
 Users: invitations, roles, MFA status and
 offboarding
 
-109
-00:13:30.860 --> 00:13:33.940
-Security: what protects the server, read from the
-server itself
+125
+00:15:19.340 --> 00:15:22.220
+Server security: what protects the server, read from
+the server itself
 
-110
-00:13:36.820 --> 00:13:40.390
+126
+00:15:25.000 --> 00:15:28.360
 Every change is in the audit log, in a hash chain
 that shows any deletion
 
-111
-00:13:43.160 --> 00:13:57.980
+127
+00:15:31.990 --> 00:15:46.470
 The full documentation is built into the app, with
 search
 
-112
-00:13:58.030 --> 00:14:06.050
+128
+00:15:46.520 --> 00:15:54.280
 The tray runs on Windows. These are its generated
 icons; its menu has not been photographed on Windows
 
-113
-00:14:06.100 --> 00:14:15.840
-Its menu opens with the business and its IT
+129
+00:15:54.330 --> 00:16:05.070
+Its menu opens with the customer and its IT
 provider, and offers a support request only when a
 PSA is set up
 
-114
-00:14:15.890 --> 00:14:18.780
+130
+00:16:05.120 --> 00:16:07.840
 Help: short answers for technicians, in the app
 
-115
-00:14:25.160 --> 00:14:28.730
+131
+00:16:11.460 --> 00:16:14.820
 Self-hosted. Open source. No RustDesk Pro required.
 
-116
-00:14:29.170 --> 00:14:35.130
+132
+00:16:15.230 --> 00:16:21.190
 Rem0te — Self-hosted remote support and management,
 built on RustDesk. Install guide, docs and source on
 GitHub. — github.com/agit8or1/rem0te · mspreboot.com
