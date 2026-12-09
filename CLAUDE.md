@@ -5165,6 +5165,45 @@ reserved, in `run-e2e.sh`), `unit-invite-accept.mjs` and
 (`acceptInviteUi`, `centerNoRefusalFlash`).
 **No real invited person has accepted an invitation on a real server.**
 
+§158 (0.167) is the technician home (`docs/technician-guide.md`, roadmap
+`ux.home-*`): views, a site filter, a compact preview and five rows at
+1366 × 768, on 0.165's queue. Display only, and **a view or a site only
+narrows**: nothing here widens what anyone may see, and nothing is written.
+
+- **Pure.** `narrowQueue`, `narrowParams` and `DASHBOARD_VIEWS` (`all`,
+  `mine`) live in `dashboard/queue.ts`, still import-free (§156). A device row
+  stays when its device is in the narrowed set; an approval stays in every
+  view (it waits whatever is chosen); a device-less row stays only when it
+  names the filtered site.
+- **The overview.** `siteId` (an id) and `view` are checked before any read
+  (`400 INVALID_REQUEST`). My devices is the caller's own favourites, read
+  only through `myDeviceIds` (§96), and both are AND-ed with `baseVisible`
+  (visibility AND ACTIVE); alerts are narrowed inside the alert scope. Live
+  sessions and activity are never narrowed, and the site list is named only
+  through `baseVisible`. The links carry `siteId` / `mine=favorite` where the
+  target page reads them (the device list; tasks), and fall back to a device
+  list filter where it cannot (critical alerts under My devices).
+- **Targets.** `GET /tasks` takes `siteId` and `mine`, AND-ed with
+  `endpointVisibilityWhere`. The alert list's `siteId` now also matches an
+  alert on a device at that site, inside `alertWhere`, as the dashboard
+  counts it. The pages say they are narrowed and offer the way back.
+- **The page.** The view and site are in the URL. With what sits above the
+  grid measured, `planLayout` gives the bottom tabs only the height that
+  leaves Work on next five whole rows (links under 144 px). A row shows
+  where, how many, priority (a `StatusBadge` with a word), the reason,
+  owner, evidence in words, age and the next step only when the server sent
+  one. The preview is built by `previewOf` from what the overview sent and
+  makes no request; the selection is a key kept by `keepSelection` only
+  while its row is in the queue. Phone rows stack the same facts.
+
+Proof: `e2e-work-queue.mjs` (its 0.167 section: narrowing, refusals, links,
+`/tasks`). Unit: `unit-dashboard-queue.mjs` and `unit-dashboard-layout.mjs`
+(in CI). Browser: `e2e-ui.mjs` (`dashboardHome`: at 1366 × 768 the scope and
+five rows for an administrator, a Business Owner and a restricted
+technician, a refresh keeping focus and selection, My devices and the site
+filter; phone rows).
+**No real technician has worked from these views yet.**
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
 
 ## Docs

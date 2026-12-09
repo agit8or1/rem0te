@@ -5,6 +5,122 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.167.0] — 2026-12-09 · *Hearth*
+
+The dashboard becomes a home a technician can work from: *My devices* and
+*All permitted customers* views and a site filter under the same permissions,
+links that open the same narrowing, five Work on next rows on a 1366×768
+screen, a selection and preview that survive a refresh, and phone rows that
+say what they need to.
+
+**Views and the site filter** (`ux.home-views`). The header has three
+pickers, all in the URL (`customer`, `view=mine`, `site`), so a reload or a
+shared link keeps them:
+
+- *All permitted customers* (the Platform Admin's scope picker, until now
+  *Every customer*) or one customer; a Business Owner or a technician with one
+  customer sees its name, never a picker.
+- *Every device* or *My devices*: the caller's own favourites, read through
+  `myDeviceIds` (§96, the one reader), AND-ed with `endpointVisibilityWhere`
+  and ACTIVE. It only narrows: a restricted technician's favourite outside
+  their assignment is still nothing.
+- *Every site* or one site, AND-ed the same way. Alerts narrow inside the
+  alert scope (an alert's own site or its device's).
+
+`GET /dashboard/overview` checks `view` and `siteId` before it reads anything
+(400 otherwise). `narrowQueue` keeps a device row only in the narrowed set,
+keeps approvals in every view (an approval is not a device's), and keeps a
+device-less row only for the site it names. Sessions and activity are never
+narrowed. The sites offered come from the un-narrowed visible set.
+
+**Links keep the narrowing** (`ux.home-links-narrowed`). Every figure and
+*View all* carries the customer, `siteId` and `mine=favorite` to its page.
+`GET /tasks` takes `siteId` and `mine` (AND-ed with
+`endpointVisibilityWhere`), and `GET /alerts` takes `siteId`; the device
+list already read both. The alerts and tasks pages read them from the URL and
+say so above the list (`ScopeFilterNote`), with a way to drop them.
+
+**Five rows at 1366×768** (`ux.home-layout-1366`). The page measures how far
+below its top the grid starts, and `planLayout` gives the bottom tabs only
+what leaves Work on next five whole rows (`QUEUE_MIN_ROWS`), turning them
+into links under 144 px. The first build missed by one row: the estimate of
+the queue card's chrome (`QUEUE_CHROME`, 94) was short of the card as drawn,
+so at 1366×768 an administrator saw four rows with the tabs still at full
+height. `fitQueue` now corrects the plan from the card itself — its height
+less its list's, and its height plus the bottom's, which does not move when
+the bottom is resized, so the correction settles in one step — and only ever
+lowers the bottom. The queue's columns are titled (*Device · where*, *Issue
+and why*, *Owner · evidence*, *Priority · age*, *Next step*).
+
+**Selection and preview** (`ux.home-selection`, `ux.home-preview`). A row's
+arrow selects it (Enter or click; a short hover previews without selecting)
+and opens a compact preview over the side column: every issue with its
+reason, priority word, owner, evidence and next step. `previewOf` builds it
+from what the overview already sent, so it makes no request. `keepSelection`
+keeps the selected row across the 30-second refresh and a reload while the
+row is still in the queue, never another row in its place; focus stays on the
+button. Escape or × closes it. The preview's issue list is a `ScrollRegion`.
+
+**Phone rows** (`ux.home-mobile-rows`). Under 640 px a row is four lines:
+the device and its priority word, the issue, the reason, then where, whose,
+how old and how current with the next step, inside the screen.
+
+**Every row has an owner and evidence.** An offline or agent-silent device's
+row (from the attention list, not the queue) had neither. It is now
+*Unassigned*, at the server's own priority for its rank (offline *High*,
+agent silent *Normal*), and *Stale* ("nothing reported since its last
+check-in") or *Unknown* ("it has never reported"), never *Current*.
+
+**Images** (`ux.dashboard-images`). Recaptured from the isolated docs stack
+(`reboot_remote_docs`, demo data refreshed just before, sweeps off, a
+patched copy of the standalone build, masking on) in the app's own dark
+theme, one light: five guide images with numbered callouts in
+`technician-guide.md` (`home-admin` dark and light, `home-preview`,
+`home-owner`, `home-technician`; the old `guide/dashboard.png` is removed)
+and eleven gallery images (`dashboard-*` refreshed, seven new `home-*`:
+1366×768 dark and light, the preview, My devices, a Business Owner, a
+restricted technician, a phone). Images are documentation, not tests.
+
+Approvals from every queue were already on the dashboard from 0.165
+(`ux.queue-approvals-all`); nothing about them changed.
+
+§158 checks that the narrowing only narrows: the overview validates `view`
+and `siteId` first and AND-s both onto `endpointVisibilityWhere`, *My
+devices* reads only through `myDeviceIds`, `/tasks` and `/alerts` take the
+site only inside their own scope, `queue.ts` stays pure, and the preview and
+selection make no request.
+
+Tests:
+
+- `unit-dashboard-queue.mjs` (CI, 106): `narrowQueue`, `narrowParams`.
+- `unit-dashboard-layout.mjs` (CI, 88): the 1366×768 arithmetic,
+  `fitQueue`, `keepSelection`, `previewOf`, attention rows' owner, priority
+  and evidence.
+- `unit-dashboard.mjs` (CI, 67).
+- `e2e-work-queue.mjs` (port 4661): the views and the site for an owner and a
+  restricted technician, refusals, no widening, narrowed links, `/tasks` with
+  `siteId` and `mine`.
+- `e2e-ui.mjs` (`dashboardHome`): at 1366×768 in both themes, an
+  administrator, a Business Owner and a restricted technician each see the
+  scope and five whole rows (or all of theirs) without scrolling, and nothing
+  of another customer; a refresh keeps the selection, the preview and the
+  focus; My devices and the site filter narrow and their links keep it;
+  `dashboardFit` asserts five rows from 1366×768 up; phone rows show their
+  four lines. Two of its older checks change with the rows: a scoped
+  customer's row may name its site (`Acme · HQ`), and each combination now
+  moves the run's reporting fixtures' check-in to a minute ago, as
+  `toolsCheckIn` already did for the Tools computers. On a slow host a full
+  run outlasted the 30-minute heartbeat window, so the Business User's Tools
+  read *offline* and the Linux computer's restart row fell behind offline
+  rows. Silent and offline fixtures, which are days old, are left alone.
+
+Not yet: no real technician has worked from these views; nothing is
+deployed.
+
+Roadmap: `ux.home-views` (new, complete, automated), `ux.home-links-narrowed` (new, complete, automated), `ux.home-layout-1366` (new, complete, automated), `ux.home-selection` (new, complete, automated), `ux.home-preview` (new, complete, automated), `ux.home-mobile-rows` (new, complete, automated), `ux.home-role-tests` (new, complete, automated), `ux.dashboard-images` (new, complete, no tests)
+
+---
+
 ## [0.166.0] — 2026-12-09 · *Latchkey*
 
 Accepting an invitation (§157, `in.invite-accept-flow`), and the Security &

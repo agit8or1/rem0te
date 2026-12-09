@@ -91,19 +91,61 @@ assignment's customer and devices, a Platform Admin sees every customer. A
 section you have no permission for is not shown at all — it is never shown as a
 zero.
 
-![The dashboard: a site-outage strip, the tiles, Work on next and Customers affected](screenshots/guide/dashboard.png)
+![The dashboard at 1366×768 as a Platform Admin: the customer, view and site pickers, the summary strip, five Work on next rows and the bottom tabs](screenshots/guide/home-admin-dark.png)
 
-1. **Site outage** — several devices at one site stopped reporting together; *Open alerts* goes to them.
-2. **The tiles** — each is a count with what it is counted from underneath; each one links to where you act on it.
-   *Devices* splits the fleet three ways: online, agent silent and offline (here 23 · 1 · 10).
-3. **Work on next** — the ranked list, every item with the reason it is there.
-4. **Customers affected** — the customers with an outage, an alert, an offline device or a failed action.
+1. **Customer** — *All permitted customers*, or one customer. A Business Owner or technician with one customer sees its name instead of a picker.
+2. **View** — *Every device* you may see, or *My devices*: the devices you have made favourites.
+3. **Site** — *Every site*, or one site of the customer.
+4. **The summary strip** — each figure opens its list, already narrowed to the customer, site and view above.
+5. **A Work on next row** — where, the issue and why, owner and how current the evidence is, priority and age.
+6. **The next step** — a button only when you may take it.
+7. **Activity | Alerts | Recent devices | Locations** — the bottom tabs, which give up their height to Work on next first.
 
-*This picture is from before 0.129, which redesigned the page (below); it
-will be recaptured.* From 0.129 (*Lookout*) the page reads top to bottom as:
+The light theme is the same page:
+![The same dashboard in the light theme](screenshots/guide/home-admin.png)
+
+**Views, site and selection (0.167, *Hearth*).** The header has three
+pickers. *Customer* is *All permitted customers* or one; *View* is *Every
+device* or *My devices* (your favourites — add one with the star at the top of a
+device's page); *Site* narrows to one site of the customer. All three are in
+the address bar (`?customer=…&site=…&view=mine`), so a refresh, a bookmark or
+a link you send keeps them. They only narrow what you may already see: a
+technician restricted to three computers sees at most those three under any
+view, and naming another customer's site shows nothing. Every figure and
+*View all* link carries the narrowing to its page — the device list, alerts
+and tasks read `siteId` and `mine` from the URL and say so above the list.
+
+At 1366×768 and 100% zoom the scope and at least five Work on next rows are
+on screen without scrolling (when there are five). The page measures the
+card as drawn and lowers the bottom tabs, or turns them into links, until
+five whole rows fit; the tabs never take rows from the queue.
+
+![A row selected: its compact preview over the side column](screenshots/guide/home-preview-dark.png)
+
+1. **The row's arrow** — selects the row (Enter or click) and opens its preview; hovering it briefly shows the preview without selecting.
+2. **The preview** — every issue of the row with its reason, owner, evidence and next step. It is built from what the page already loaded and makes no request of its own. Escape or × closes it.
+
+The selected row, the open preview and the keyboard focus survive the
+30-second refresh and a reload; a row that has gone is deselected.
+
+![A Business Owner's dashboard: their customer by name, and Work on next](screenshots/guide/home-owner-dark.png)
+
+1. **The customer** — a Business Owner sees their own customer by name, with no picker.
+2. **Work on next** — only that customer's rows.
+
+![A technician restricted to three computers](screenshots/guide/home-technician-dark.png)
+
+1. **The scope** — the customer of the technician's assignment.
+2. **Devices online** — counts only the computers the assignment names.
+3. **Work on next** — rows for those computers only; a row the technician cannot act on has no next step.
+
+On a phone each row stacks its priority word, the issue, the reason, and
+where and whose, inside the screen width; nothing is cut off sideways.
+
+From 0.129 (*Lookout*) the page reads top to bottom as:
 
 - **One header**: *Dashboard*, the customer it covers (a Platform Admin can
-  pick one customer or *Every customer*), how old the data is, *Panels*,
+  pick one customer or *All permitted customers*), how old the data is, *Panels*,
   *Hide device locations* and, for Platform Admins, *Server health*.
 - **The summary strip**: four figures — *Devices online* (online / total,
   with agent silent and offline under it), *Critical alerts* (open critical

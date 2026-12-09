@@ -24,7 +24,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Label } from '@/components/ui/label';
 import { LastChecked, TaskRow } from '@/components/tasks/task-ui';
-import { scopeParam, withoutScope } from '@/lib/scope-param';
+import { mineParam, scopeParam, siteParam, withoutNarrowing } from '@/lib/scope-param';
 import { ScopeFilterNote } from '@/components/common/scope-filter-note';
 
 const STATES: { v: string; label: string }[] = [
@@ -39,18 +39,23 @@ export default function TasksPage() {
   const [type, setType] = useState('');
   // 0.165 (ux.queue-links): ?businessId=… from a dashboard link; GET /tasks applies its own scope to it.
   const [biz, setBiz] = useState<string | null>(null);
+  // 0.167 (§158): ?siteId=… or ?mine=favorite from a narrowed dashboard; GET /tasks ANDs them with its own scope.
+  const [site, setSite] = useState<string | null>(null);
+  const [mine, setMine] = useState<'favorite' | null>(null);
   useEffect(() => {
     try {
       const q = new URLSearchParams(window.location.search);
       const s = q.get('state'); if (s && STATES.some((x) => x.v === s)) setState(s);
       const t = q.get('type'); if (t && TYPE_LABEL[t]) setType(t);
       setBiz(scopeParam(window.location.search));
+      setSite(siteParam(window.location.search));
+      setMine(mineParam(window.location.search));
     } catch { /* no query */ }
   }, []);
   const { data, isLoading, isError } = useQuery<TaskList>({
-    queryKey: ['tasks', 'list', state, type, biz],
+    queryKey: ['tasks', 'list', state, type, biz, site, mine],
     enabled: can(CAP.COMPUTERS_VIEW),
-    queryFn: () => tasksApi.list({ state, ...(type ? { type } : {}), ...(biz ? { businessId: biz } : {}) }).then((r) => r.data.data as TaskList),
+    queryFn: () => tasksApi.list({ state, ...(type ? { type } : {}), ...(biz ? { businessId: biz } : {}), ...(site ? { siteId: site } : {}), ...(mine ? { mine } : {}) }).then((r) => r.data.data as TaskList),
     // 0.108 (P1-16): the watcher polls your own tasks; this polls fast only for someone else's (lib/task-poll.ts).
     refetchInterval: (q) => viewPollMs(q.state.data as TaskList | undefined, user?.id, 60_000),
   });
@@ -58,7 +63,7 @@ export default function TasksPage() {
   return (
     <div className="space-y-4 p-4 sm:p-6">
       <PageHeader title="Tasks" description="Everything sent or queued to your devices, and where each one is: scheduled, pending approval, queued for the next check-in, handed out, running or done." />
-      {biz && <ScopeFilterNote onClear={() => { setBiz(null); window.history.replaceState(null, '', withoutScope(window.location.pathname, window.location.search)); }} />}
+      {(biz || site || mine) && <ScopeFilterNote what={mine ? 'your favourite devices' : site ? 'one site' : 'one customer'} onClear={() => { setBiz(null); setSite(null); setMine(null); window.history.replaceState(null, '', withoutNarrowing(window.location.pathname, window.location.search)); }} />}
       <div className="flex flex-wrap items-end gap-3">
         <div className="space-y-1">
           <Label htmlFor="tasks-state" className="text-xs">Show</Label>

@@ -13487,7 +13487,9 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   const ov = code(read(`${SRC}/dashboard/overview.service.ts`));
   const ovCalls = [...ov.matchAll(/\b(overviewCounts|flaggedDevices|offlineByCustomer|warrantyGapGroups)\(this\.prisma, ([^,]+),/g)].map((m) => m[2]);
   check('§142: the overview gives fleet-sql only the ids of its own visible where, and reads a named computer only inside it',
-    /const visible: Prisma\.EndpointWhereInput \| null = canDevices\s*\? \{ AND: \[this\.acl\.endpointVisibilityWhere\(actor, scope\), \{ status: 'ACTIVE' \}\] \}/.test(ov)
+    // 0.167 (§158): the visible estate is baseVisible; visible is it AND-ed with the site and My devices, which only narrow.
+    /const baseVisible: Prisma\.EndpointWhereInput \| null = canDevices\s*\? \{ AND: \[this\.acl\.endpointVisibilityWhere\(actor, scope\), \{ status: 'ACTIVE' \}\] \}/.test(ov)
+      && /const visible: Prisma\.EndpointWhereInput \| null = baseVisible\s*\? \{ AND: \[baseVisible, \.\.\.\(siteId \? \[\{ siteId \}\] : \[\]\), \.\.\.\(mineIds \? \[\{ id: \{ in: mineIds \} \}\] : \[\]\)\] \}/.test(ov)
       && /const ids = visible \? \(await this\.prisma\.endpoint\.findMany\(\{ where: visible, select: \{ id: true \} \}\)\)\.map\(\(e\) => e\.id\) : \[\];/.test(ov)
       && ovCalls.length === 4 && ovCalls.every((a) => a === 'ids') && /where: \{ AND: \[visible, \{ id: \{ in: need \} \}\] \},/.test(ov),
     ovCalls.join(', '));
@@ -15019,6 +15021,62 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     p > 0 && md.slice(p, p + 5000).includes('**No real invited person has accepted an invitation on a real server.**'),
     'CLAUDE.md');
   console.log('\n§157 Accepting an invitation (0.166): the token as a SHA-256, one conditional consume with nothing read first, refused for a removed membership, an existing account untouched, audited, rate-limited');
+}
+
+// ── §158 (0.167): the technician home's views, site filter and preview ─────
+//     My devices and a site only narrow (roadmap ux.home-*):
+//       - narrowQueue / narrowParams live in the pure dashboard/queue.ts (§156);
+//       - the overview checks siteId and view before any read, reads My
+//         devices only through myDeviceIds (the caller's own favourites, §96),
+//         and AND-s both with the visible estate; sessions use the un-narrowed
+//         baseVisible, the site list is named only through baseVisible;
+//       - GET /tasks AND-s siteId and mine with endpointVisibilityWhere;
+//       - the alert list's site filter is AND-ed inside alertWhere;
+//       - the dashboard's preview makes no request; the selection is a key
+//         kept only while its row is in the queue (keepSelection);
+//       - the unit tests run in CI, e2e-work-queue in run-e2e.sh, and the
+//         browser suite proves five rows at 1366 × 768 for three roles.
+{
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+  const q = strip(read('apps/api/src/dashboard/queue.ts'));
+  check('§158: narrowQueue keeps approvals and only rows of the site or the narrowed devices; narrowParams names only siteId and mine',
+    /export function narrowQueue</.test(q) && /if \(i\.device\) return !n\.deviceIds \|\| n\.deviceIds\.has\(i\.device\.id\);/.test(q)
+      && /if \(i\.kind === 'approval_waiting'\) return true;/.test(q) && /return !!n\.siteId && i\.site\?\.id === n\.siteId;/.test(q)
+      && /export const DASHBOARD_VIEWS = \['all', 'mine'\] as const;/.test(q), 'dashboard/queue.ts');
+  const ov = strip(read('apps/api/src/dashboard/overview.service.ts'));
+  const firstRead = ov.indexOf('this.prisma.');
+  const checks = ov.indexOf("if (siteId && !/^[A-Za-z0-9_-]{8,64}$/.test(siteId))");
+  check('§158: the overview checks siteId and view before any read, and narrows only inside the visible estate',
+    checks > 0 && checks < firstRead && /if \(!\(DASHBOARD_VIEWS as readonly string\[\]\)\.includes\(view\)\)/.test(ov)
+      && (ov.match(/myDeviceIds\(/g) ?? []).length === 1 && /const mineIds = view === 'mine' && baseVisible \? await myDeviceIds\(this\.prisma, actor, 'favorite'\) : null;/.test(ov)
+      && /\{ AND: \[alertBase, /.test(ov) && /rankQueue\(narrowQueue\(items, \{ siteId, deviceIds: narrowed \? seen : null \}\), QUEUE_LIMIT\)/.test(ov)
+      && /\{ endpoint: baseVisible \}/.test(ov) && /where: \{ AND: \[baseVisible, \{ siteId: \{ not: null \} \}\] \}/.test(ov), 'overview.service.ts');
+  const ts = strip(read('apps/api/src/tasks/tasks.service.ts'));
+  check('§158: GET /tasks narrows by site and mine only inside endpointVisibilityWhere',
+    /\{ AND: \[where, \.\.\.\(q\.siteId \? \[\{ siteId: q\.siteId \}\] : \[\]\), \.\.\.\(mineIds \? \[\{ id: \{ in: mineIds \} \}\] : \[\]\)\] \}/.test(ts)
+      && /myDeviceIds\(this\.prisma, actor, q\.mine as 'favorite' \| 'recent'\)/.test(ts) && /if \(q\.mine && q\.mine !== 'favorite' && q\.mine !== 'recent'\)/.test(ts), 'tasks.service.ts');
+  const ma = strip(read('apps/api/src/monitoring/monitoring-admin.service.ts'));
+  check('§158: the alert list\'s site filter is AND-ed inside alertWhere',
+    /AND: \[\s*this\.alertWhere\(a, businessId\),[\s\S]*?q\.data\.siteId \? \{ OR: \[\{ siteId: q\.data\.siteId \}, \{ endpoint: \{ siteId: q\.data\.siteId \} \}\] \} : \{\}/.test(ma), 'monitoring-admin.service.ts listAlerts');
+  const page = read('apps/web/app/(app)/dashboard/page.tsx');
+  const pv = page.slice(page.indexOf('function QueuePreview('), page.indexOf('function PatchStatus('));
+  const lib = strip(read('apps/web/lib/dashboard-layout.ts'));
+  check('§158: the preview makes no request, and the selection is kept only while its row is in the queue',
+    pv.length > 200 && !/api\.|useQuery|useMutation|fetch\(/.test(pv) && /const selected = keepSelection\(rows, selectedRaw\);/.test(page)
+      && /return selected && rows\.some\(\(r\) => r\.key === selected\) \? selected : null;/.test(lib) && !/^\s*import\s/m.test(read('apps/web/lib/dashboard-layout.ts')), 'dashboard page / dashboard-layout.ts');
+  check('§158: the measured correction (fitQueue) only ever lowers the bottom, and the page plans through it',
+    /export function fitQueue\(/.test(lib) && /if \(max >= plan\.bottomHeight\) return plan;/.test(lib)
+      && /const plan = fitQueue\(firstPlan, queueRoom, rows\.length\);/.test(page), 'dashboard-layout.ts fitQueue');
+  const ci = read('.github/workflows/ci.yml');
+  const ui = read('apps/web/scripts/e2e-ui.mjs');
+  check('§158: CI runs the unit tests; the browser suite proves five rows at 1366 × 768 for the administrator, an owner and a restricted technician',
+    /unit-dashboard-layout\.mjs/.test(ci) && /unit-dashboard-queue\.mjs/.test(ci) && /async function dashboardHome\(/.test(ui) && /await dashboardHome\(browser, f, theme, label\);/.test(ui)
+      && /m\.rowsVisible >= 5 && m\.per >= 5/.test(ui) && /restricted technician/.test(ui) && /a live refresh keeps the selected row, its preview and the keyboard focus/.test(ui), 'ci.yml / e2e-ui.mjs');
+  const md = read('CLAUDE.md');
+  const p = md.indexOf('§158 (0.167)');
+  check('§158: CLAUDE.md has the paragraph, and it says no real fleet has worked from the views',
+    p > 0 && md.slice(p, p + 5000).includes('**No real technician has worked from these views yet.**'), 'CLAUDE.md');
+  console.log('\n§158 Technician home (0.167): My devices and a site only narrow; the preview asks nothing; five rows at 1366 × 768');
 }
 
 if (failures.length > 0) {

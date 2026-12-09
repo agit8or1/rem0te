@@ -120,6 +120,57 @@ check('the owner set names it for what it shows them', P.workQueueTitle(['attent
 check('every picker entry names only stored panel ids, and every stored id has an entry', P.PICKER_ENTRIES.every((e) => e.panels.every((p) => P.DASHBOARD_PANELS.includes(p)))
   && P.DASHBOARD_PANELS.every((p) => P.PICKER_ENTRIES.some((e) => e.panels.includes(p))));
 
+// ── 0.167 (§158, ux.home-layout, ux.home-selection, ux.home-preview) ───────────
+{
+  // A measured 1366 × 768 window: the shell leaves about 700 × 1366, and the header and figures take about 150.
+  const plain = L.planLayout(1366, 700);
+  const home = L.planLayout(1366, 700, 150);
+  const room = L.queueRoomBelow(700, 150, true);
+  check('planLayout with nothing measured above is unchanged', same(plain, L.planLayout(1366, 700, 0)));
+  check('the tabs give up height until Work on next has five whole rows', home.mode === 'fit' && (home.bottom === 'links' || home.bottomHeight <= room) && (home.bottom === 'links' || home.bottomHeight <= plain.bottomHeight),
+    JSON.stringify({ plain, home, room }));
+  check('five rows of 50 and the queue chrome fit beside a bottom of that height', home.bottom === 'links' || 700 - 150 - 8 - 8 - home.bottomHeight >= L.QUEUE_MIN_ROWS * L.QUEUE_ROW + L.QUEUE_CHROME);
+  const tight = L.planLayout(1366, 640, 200);
+  check('too little room for tabs: the bottom becomes links (the queue keeps its rows)', tight.bottom === 'links' && tight.bottomHeight === 0, JSON.stringify(tight));
+  const roomy = L.planLayout(1920, 1000, 150);
+  check('a tall window keeps its full bottom panel', roomy.bottom === 'tabs' && roomy.bottomHeight === L.planLayout(1920, 1000).bottomHeight, JSON.stringify(roomy));
+  check('queueRoomBelow is plain arithmetic', L.queueRoomBelow(1000, 100, false) === 1000 - 100 - 16 - 12 - 5 * 50 - 94 && L.queueRoomBelow(700, 100, true) === 700 - 100 - 8 - 8 - 5 * 50 - 94);
+  check('the phone row is taller than the desktop row (four stacked lines)', L.QUEUE_ROW_MOBILE > L.QUEUE_ROW * 2);
+
+  // fitQueue: the measured card corrects the estimate, and only lowers the bottom.
+  const tabs = { mode: 'fit', compact: true, bottom: 'tabs', bottomHeight: 230 };
+  const m = { extra: 560, chrome: 50 }; // card + bottom = 560; the card's own chrome 50
+  const fq = L.fitQueue(tabs, m, 12);
+  check('fitQueue: the bottom keeps what leaves five rows, the headings and the footer', fq.bottom === 'tabs' && fq.bottomHeight === 560 - (50 + L.QUEUE_HEADER + 5 * L.QUEUE_ROW + L.QUEUE_FOOTER), JSON.stringify(fq));
+  check('fitQueue: the same answer from either side of the correction (the sum does not move)', same(L.fitQueue(fq, m, 12), fq));
+  check('fitQueue: with three rows it reserves three, without a footer', L.fitQueue(tabs, m, 3).bottomHeight === 230);
+  check('fitQueue: too little room for tabs turns them into links', same(L.fitQueue(tabs, { extra: 420, chrome: 50 }, 12), { ...tabs, bottom: 'links', bottomHeight: 0 }));
+  check('fitQueue: never raises the bottom, and leaves flow, links and an unmeasured page alone', same(L.fitQueue(tabs, { extra: 2000, chrome: 50 }, 12), tabs)
+    && same(L.fitQueue({ ...tabs, mode: 'flow' }, m, 12), { ...tabs, mode: 'flow' }) && same(L.fitQueue(tabs, null, 12), tabs) && same(L.fitQueue(tabs, m, 0), tabs));
+  check('the lib\'s footer is the list\'s', /export const FOOTER_H = 30;/.test(read(WEB, 'components', 'dashboard', 'paged-list.tsx')) && L.QUEUE_FOOTER === 30);
+  const gw = L.groupWork([], [{ device: { id: 'x', name: 'X' }, business: null, reasons: ['Offline, last seen 2 d ago'], connectivity: 'offline', lastSeenAt: '2026-12-07T00:00:00Z' },
+    { device: { id: 'y', name: 'Y' }, business: null, reasons: [], connectivity: 'agent_silent', lastSeenAt: null }]);
+  check('an offline or silent row names its owner, priority (the server\'s ranks) and evidence in words, never fresh',
+    gw.every((r) => r.issues[0].owner?.name === 'Unassigned') && gw.find((r) => r.key === 'device:x').issues[0].priority === 'High' && gw.find((r) => r.key === 'device:x').issues[0].evidence.state === 'stale'
+      && gw.find((r) => r.key === 'device:y').issues[0].priority === 'Normal' && gw.find((r) => r.key === 'device:y').issues[0].evidence.state === 'unknown', JSON.stringify(gw.map((r) => r.issues[0])));
+  const rows = [{ key: 'device:a' }, { key: 'device:b' }];
+  check('keepSelection keeps a row still in the queue', L.keepSelection(rows, 'device:b') === 'device:b');
+  check('keepSelection drops a row that has gone, never picking another', L.keepSelection(rows, 'device:z') === null && L.keepSelection(rows, null) === null && L.keepSelection([], 'device:a') === null);
+
+  const issue = (o) => ({ key: 'k1', kind: 'alert', title: 'Spooler stopped', reason: 'The service is not running.', href: '/alerts/1', severity: 'critical', at: null, ...o });
+  const row = { key: 'device:a', device: { id: 'a', name: 'WS-01' }, business: { id: 'b', name: 'Alder' }, site: { id: 's', name: 'HQ' }, severity: 'critical', since: null, affected: 1,
+    issues: [issue({ priority: 'Urgent', owner: { kind: 'person', name: 'Ann' }, evidence: { state: 'stale', text: 'Stale: last report 3 days ago' }, next: { label: 'Open', href: '/x' } }), issue({ key: 'k2', severity: 'warning' })] };
+  const pv = L.previewOf(row, [{ device: { id: 'a', name: 'WS-01' }, isOnline: true, connectivity: 'agent_silent' }]);
+  check('previewOf: the title, where and device are the row\'s', pv.title === 'WS-01' && pv.where === 'Alder · HQ' && pv.device.id === 'a' && pv.affected === 1, JSON.stringify(pv));
+  check('previewOf: connectivity in words from the attention list, agent silent never "online"', /^Agent silent/.test(pv.connectivity ?? ''), String(pv.connectivity));
+  check('previewOf: no attention entry → no connectivity line, never a guess', L.previewOf(row, []).connectivity === null);
+  check('previewOf: every issue keeps its reason, owner, evidence and next step; missing ones are said, never invented',
+    pv.issues.length === 2 && pv.issues[0].owner === 'Ann' && pv.issues[0].evidence === 'Stale: last report 3 days ago' && pv.issues[0].next?.href === '/x'
+      && pv.issues[1].owner === 'Unassigned' && pv.issues[1].evidence === null && pv.issues[1].next === null && pv.issues[1].priority === 'High', JSON.stringify(pv.issues));
+  const group = { ...row, key: 'group:x', device: null, site: null, business: null, affected: 3 };
+  check('previewOf: a row with no device names what it covers', L.previewOf(group, []).where === '3 devices' && L.previewOf(group, []).device === null);
+}
+
 // ── The page and its pieces ────────────────────────────────────────────────
 const lib = read(WEB, 'lib', 'dashboard-layout.ts');
 const page = read(WEB, 'app', '(app)', 'dashboard', 'page.tsx');
@@ -131,6 +182,17 @@ check('no faking the fit: no zoom, transform, scale or overflow-hidden on the do
 check('the tab choice is kept in localStorage behind try/catch, and only in bottom-tabs.tsx', /try \{ return window\.localStorage\.getItem/.test(tabs) && /try \{ window\.localStorage\.setItem/.test(tabs) && !/localStorage/.test(page));
 check('the tabs are Radix tabs (tablist, tab, tabpanel, arrow keys)', /@\/components\/ui\/tabs/.test(tabs) && /<TabsList/.test(tabs) && /<TabsTrigger/.test(tabs) && /<TabsContent/.test(tabs));
 check('the paging controls are named buttons', /aria-label=\{`Previous page of \$\{label\}`\}/.test(paged) && /aria-label=\{`Next page of \$\{label\}`\}/.test(paged));
+check('the preview makes no request: QueuePreview and previewOf only read what the overview sent', (() => {
+  const body = page.slice(page.indexOf('function QueuePreview('), page.indexOf('function PatchStatus('));
+  return body.length > 100 && !/api\.|useQuery|fetch\(|useMutation/.test(body);
+})());
+check('the view and site live in the URL, so a reload keeps them', /params\.get\('site'\)/.test(page) && /params\.get\('view'\) === 'mine'/.test(page) && /router\.replace\(qs \?/.test(page));
+check('the overview is asked with the view and site, and they are in its query key', /queryKey: \['dashboard-overview', scope \?\? 'all', site \?\? '', view\]/.test(page));
+check('the selection survives a refresh only while its row is there (keepSelection)', /const selected = keepSelection\(rows, selectedRaw\);/.test(page));
+check('the preview is a ScrollRegion and every priority is a StatusBadge with a word', /<ScrollRegion label=\{`Issues of/.test(page) && /<StatusBadge tone=\{PRIORITY_TONE\[/.test(page));
+check('a phone row is its own component at QUEUE_ROW_MOBILE', /rowHeight=\{narrow \? QUEUE_ROW_MOBILE : ROW\.queue\}/.test(page) && /function MobileWorkRow\(/.test(page) && /data-mobile-row/.test(page));
+check('"All permitted customers" names the unscoped view', /<SelectItem value="all">All permitted customers<\/SelectItem>/.test(page));
+check('the page: no hex colour, no amber/yellow/orange/emerald, no text under 12px', !/#[0-9a-fA-F]{6}\b/.test(page) && !/\b(?:amber|yellow|orange|emerald)-\d/.test(page) && !/text-\[(?:[0-9]|1[01])px\]/.test(page));
 for (const [name, src] of [['dashboard-layout.ts', lib], ['paged-list.tsx', paged], ['bottom-tabs.tsx', tabs]]) {
   check(`${name}: no hex colour`, !/#[0-9a-fA-F]{3,8}\b/.test(src));
   check(`${name}: no amber/yellow/orange/emerald`, !/\b(?:amber|yellow|orange|emerald)-\d/.test(src));

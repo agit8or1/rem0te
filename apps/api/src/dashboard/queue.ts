@@ -281,3 +281,48 @@ export function scopedHref(path: string, scope: string | null, extra: Record<str
   const s = q.toString();
   return s ? `${base}?${s}` : base;
 }
+
+/**
+ * 0.167 (§158, ux.home-views): the dashboard's views. `all` is every customer
+ * and site this person may see (the customer scope still narrows it to one);
+ * `mine` is the devices on their own favourites list, the device list's
+ * `mine=favorite` (navigation/my-device-items.ts). A view and the site filter
+ * only narrow: both are AND-ed with the visibility the server already applies.
+ */
+export const DASHBOARD_VIEWS = ['all', 'mine'] as const;
+export type DashboardView = (typeof DASHBOARD_VIEWS)[number];
+
+/**
+ * 0.167: the queue narrowed to a site and/or a set of devices (the visible
+ * devices left once the site filter and My devices are applied). With no
+ * narrowing, every item. Narrowed:
+ *   - an item about a device is kept only when that device is in the set;
+ *   - an approval is kept in every view: it is a decision waiting for this
+ *     person, not a fact about a device, and its own page says which;
+ *   - any other item about no single device (a site outage, a blocked ring,
+ *     a customer-wide exception, a client rollout) is kept only when the
+ *     site filter is on and the item names that site.
+ * Pure: the caller decides the set; this only filters.
+ */
+export function narrowQueue<T extends Pick<QueueItem, 'kind' | 'device' | 'site'>>(
+  items: readonly T[], n: { siteId: string | null; deviceIds: ReadonlySet<string> | null },
+): T[] {
+  if (!n.siteId && !n.deviceIds) return [...items];
+  return items.filter((i) => {
+    if (i.device) return !n.deviceIds || n.deviceIds.has(i.device.id);
+    if (i.kind === 'approval_waiting') return true;
+    return !!n.siteId && i.site?.id === n.siteId;
+  });
+}
+
+/**
+ * 0.167: the query parameters a narrowed view adds to every link whose target
+ * page reads them (the device list, alerts and tasks read `siteId`; the
+ * device list and tasks read `mine`). Empty when nothing is narrowed.
+ */
+export function narrowParams(n: { siteId: string | null; view: DashboardView }): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (n.siteId) out.siteId = n.siteId;
+  if (n.view === 'mine') out.mine = 'favorite';
+  return out;
+}

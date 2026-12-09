@@ -1479,6 +1479,23 @@ async function dashboardFit(browser, f, vp, theme, label) {
       await noSideScroll(page, `${label} dashboard`);
       const m = await page.evaluate(() => document.querySelector('main').scrollHeight > innerHeight);
       check(m, `${label}: the dashboard stacks and scrolls down at phone width`);
+      // 0.167 (ux.home-mobile-rows): each queue row stacks its facts: the name and priority, the issue, the reason, and where, whose and how old.
+      const mob = await page.evaluate(() => [...document.querySelectorAll('[data-list="queue"] [data-mobile-row]')].map((r) => {
+        const b = r.getBoundingClientRect();
+        return { inside: b.left >= -0.5 && b.right <= innerWidth + 0.5, badge: !!r.querySelector('[data-tone]'), reason: (r.querySelector('[data-reason]')?.textContent ?? '').length > 0,
+          where: (r.querySelector('[data-customer]')?.textContent ?? '').length > 0, toggle: !!r.querySelector('[data-testid="queue-preview-toggle"]') };
+      }));
+      check(mob.length >= 1 && mob.every((x) => x.inside && x.badge && x.reason && x.where && x.toggle),
+        `${label}: Work on next's phone rows stack the priority word, the reason, and where and whose, inside the screen`, JSON.stringify(mob.slice(0, 4)));
+      const t0 = page.locator('[data-list="queue"] [data-testid="queue-preview-toggle"]').first();
+      if (await t0.count()) {
+        await t0.click();
+        const pv = page.locator('[data-testid="dashboard-preview"]');
+        await pv.waitFor({ timeout: 5_000 }).catch(() => {});
+        check(await pv.count() === 1 && await pv.getAttribute('data-pinned') === 'true', `${label}: a phone row opens its preview below the list`);
+        await noSideScroll(page, `${label} dashboard with the preview open`);
+        await page.screenshot({ path: path.join(OUT_DIR, `home-phone-${theme}-preview.png`), fullPage: true });
+      }
     } finally { await ctx.close(); }
     return;
   }
@@ -1522,6 +1539,12 @@ async function dashboardFit(browser, f, vp, theme, label) {
       check(m.rowsOut.length === 0, `${tag}: every row drawn is whole inside its card`, m.rowsOut.join(', '));
       check(m.labels >= 8 && m.overlaps === 0, `${tag}: no two summary labels overlap`, `${m.overlaps} overlaps among ${m.labels}`);
       check(m.lists.some((l) => l.id === 'queue') && m.lists.every((l) => l.per >= 1 || l.total === 0), `${tag}: Work on next and every list show at least one whole row`, JSON.stringify(m.lists));
+      // 0.167 (§158): from 1366 × 768 up, Work on next shows five whole rows, or all of them when there are fewer
+      // (dashboardHome proves five against a queue of more than five, for three roles).
+      if (size[0] >= 1366 && size[1] >= 768) {
+        const q = m.lists.find((l) => l.id === 'queue');
+        check(!!q && q.per >= Math.min(5, q.total), `${tag}: Work on next shows at least five whole rows (or all ${q?.total ?? 0})`, JSON.stringify(q));
+      }
       await page.screenshot({ path: path.join(OUT_DIR, `dashboard-${size[0]}x${size[1]}-${theme}.png`) });
 
       if (once && size[0] === 1280) {
@@ -1605,18 +1628,191 @@ async function dashboardFit(browser, f, vp, theme, label) {
         const jobs = await page.locator('[data-list="in-progress"]').count() ? Number(await page.locator('[data-list="in-progress"]').getAttribute('data-total')) : (await page.locator('[data-testid="in-progress-empty"]').count() ? 0 : NaN);
         const expectJobs = body ? (body.actions?.inFlight?.length ?? 0) + (body.patchDeployments?.length ?? 0) + (body.sessions?.live?.length ?? 0) + (body.acknowledged?.length ?? 0) : -1;
         check(!!body && body.scope === 'business' && new URL(page.url()).searchParams.get('customer') === f.A.id
-          && tileTxt.includes(`${body.devices.online} / ${body.devices.total}`) && cust.every((c) => c.trim() === f.A.name) && !!mpR,
+          && tileTxt.includes(`${body.devices.online} / ${body.devices.total}`) && cust.every((c) => c.trim() === f.A.name || c.trim().startsWith(`${f.A.name} · `)) && !!mpR,
           `${tag}: choosing ${f.A.name} re-reads the figures, the queue and the map for it together`, JSON.stringify({ scope: body?.scope, tileTxt, cust: [...new Set(cust)], map: !!mpR }));
         check(await page.locator('[data-testid="dashboard-map"]').count() === 1 && await page.locator('[data-testid="dashboard"]').getAttribute('data-scope') === f.A.id && jobs === expectJobs,
           `${tag}: the open Locations tab, the queue and Being worked on follow the scope`, JSON.stringify({ jobs, expectJobs }));
         await scopeSel.click();
-        await page.getByRole('option', { name: 'Every customer' }).click();
+        await page.getByRole('option', { name: 'All permitted customers' }).click();
         await settled(page);
         // Put the default tab back for the other checks.
         await page.locator('[data-testid="dashboard-tab-activity"]').click();
       }
       await cleanCheck(page, `${tag} dashboard`);
     } finally { await ctx.close(); }
+  }
+}
+
+/**
+ * 0.167 (§158, ux.home-*): the technician home at 1366 × 768 and 100% zoom.
+ * Six open alerts on six devices of A make Work on next hold more than five
+ * rows (they are removed afterwards, so the other sections see the suite's
+ * own fixtures). For a Platform Admin, a Business Owner of A and a
+ * technician restricted to one computer of A, each in turn:
+ *   - the customer scope (the selector, or the owner's and technician's label)
+ *     and at least five whole queue rows are inside the window without
+ *     scrolling (the technician, who may see one computer, sees exactly its
+ *     rows and no other device or customer);
+ *   - every row names its customer and nothing of another the person may not see.
+ * The administrator also: selects a row and keeps keyboard focus on it, and
+ * both survive the 30-second refresh with the preview still pinned; My
+ * devices narrows to their one favourite; the site filter narrows to the HQ
+ * site and its devices figure links to the device list with that site.
+ */
+const HOME_MEASURE = () => {
+  const vis = (el) => { if (!el) return false; const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.top >= 0 && r.bottom <= innerHeight + 0.5 && r.left >= 0 && r.right <= innerWidth + 0.5; };
+  const rows = [...document.querySelectorAll('[data-list="queue"] [data-row]')];
+  const scope = document.querySelector('[data-testid="dashboard-scope"]') ?? document.querySelector('[data-testid="dashboard-scope-label"]');
+  const list = document.querySelector('[data-list="queue"]');
+  return {
+    rowsVisible: rows.filter(vis).length, rows: rows.length,
+    // A row is clear when nothing lies over its middle (the preview sits over the side column, never a row).
+    rowsClear: rows.filter(vis).filter((r) => { const b = r.getBoundingClientRect(); return r.contains(document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2)); }).length, per: Number(list?.getAttribute('data-per-page') ?? 0), total: Number(list?.getAttribute('data-total') ?? 0),
+    scope: vis(scope), scopeText: scope?.textContent?.trim() ?? null, doc: document.scrollingElement.scrollHeight, vh: innerHeight,
+    mainScroll: document.querySelector('main').scrollHeight, mainClient: document.querySelector('main').clientHeight,
+    keys: [...document.querySelectorAll('[data-list="queue"] [data-work-row]')].map((e) => e.getAttribute('data-work-row')),
+    customers: [...document.querySelectorAll('[data-list="queue"] [data-customer]')].map((e) => e.textContent.trim()),
+    bottom: document.querySelector('[data-testid="dashboard-bottom"]')?.getAttribute('data-mode') ?? null,
+  };
+};
+async function dashboardHome(browser, f, theme, label) {
+  const tenant = f.tenant;
+  const alertIds = [];
+  const devices = [f.main, ...f.others];
+  for (const [n, e] of devices.entries()) {
+    const a = await prisma.monitorAlert.create({ data: {
+      tenantId: tenant.id, customerId: f.A.id, endpointId: e.id, siteId: e.siteId ?? null, ruleKey: 'home-fixture', kind: 'SERVICE_STOPPED', dedupKey: `home-fixture:${TAG}:${e.id}`,
+      severity: n % 2 ? 'WARNING' : 'CRITICAL', title: `${e.name}: Print Spooler stopped`, detail: { service: 'Spooler' }, firstSeenAt: new Date(Date.now() - (n + 1) * 3600_000), lastSeenAt: new Date(),
+    } });
+    alertIds.push(a.id);
+  }
+  // A sixth device of A's, so even after the restricted technician's checks there are more than five rows.
+  const extra = await prisma.endpoint.create({ data: {
+    tenantId: tenant.id, customerId: f.A.id, siteId: f.site.id, name: `${TAG}-WS-06`, hostname: `${TAG.toLowerCase()}-ws-06.corp.example.com`, platform: 'Windows', osVersion: 'Windows 11 Pro',
+    status: 'ACTIVE', isOnline: true, isManaged: true, accessMode: 'COMPANY_WIDE', lastSeenAt: new Date(), deviceClass: 'WORKSTATION', agentVersion: '0.33.0',
+  } });
+  alertIds.push((await prisma.monitorAlert.create({ data: {
+    tenantId: tenant.id, customerId: f.A.id, endpointId: extra.id, siteId: f.site.id, ruleKey: 'home-fixture', kind: 'SERVICE_STOPPED', dedupKey: `home-fixture:${TAG}:${extra.id}`,
+    severity: 'WARNING', title: `${extra.name}: Print Spooler stopped`, detail: { service: 'Spooler' }, firstSeenAt: new Date(Date.now() - 7 * 3600_000), lastSeenAt: new Date(),
+  } })).id);
+  const fav = await prisma.userNavItem.create({ data: { userId: f.admin.id, list: 'favorite', kind: 'device', ref: f.main.id } });
+  const tech = await prisma.user.create({ data: { email: `ui-tech-${TAG.toLowerCase()}-${theme}@test.invalid`, passwordHash: await argon2.hash(PW, { type: argon2.argon2id }), firstName: 'UI', lastName: 'tech', status: 'ACTIVE' } });
+  created.users.push(tech.id);
+  await prisma.technicianAssignment.create({ data: { tenantId: tenant.id, customerId: f.A.id, userId: tech.id, capabilities: ['computers:view', 'monitoring:alerts'], endpointIds: [f.main.id] } });
+  const size = { width: 1366, height: 768 };
+  const open = async (email, who) => {
+    const ctx = await browser.newContext({ viewport: size, extraHTTPHeaders: { 'x-forwarded-for': ip() } });
+    ctx.a11yCombo = `desktop/${theme}`;
+    await ctx.addInitScript((t) => { try { localStorage.setItem('theme', t); } catch { /* */ } }, theme);
+    const page = await signIn(ctx, email, `${label} 1366×768 ${who}`, theme);
+    await dashOpen(page);
+    return { ctx, page };
+  };
+  try {
+    // ── Platform Admin ─────────────────────────────────────────────────────
+    {
+      const tag = `${label} 1366×768 administrator`;
+      const { ctx, page } = await open(f.admin.email, 'administrator');
+      try {
+        const m = await page.evaluate(HOME_MEASURE);
+        check(m.doc <= m.vh && m.mainScroll <= m.mainClient + 1, `${tag}: nothing scrolls`, JSON.stringify(m));
+        check(m.scope && m.total >= 5 && m.rowsVisible >= 5 && m.per >= 5,
+          `${tag}: the customer scope and ${m.rowsVisible} whole Work on next rows (at least five of ${m.total}) are visible without scrolling`, JSON.stringify({ ...m, keys: m.keys.length, customers: undefined }));
+        await page.screenshot({ path: path.join(OUT_DIR, `home-1366x768-${theme}-admin.png`) });
+        // Select the second row and keep focus on its preview button; a live refresh keeps both.
+        const toggle = page.locator('[data-list="queue"] [data-testid="queue-preview-toggle"]').nth(1);
+        const name = await toggle.getAttribute('aria-label');
+        await toggle.focus();
+        await page.keyboard.press('Enter');
+        await page.locator('[data-testid="dashboard-preview"][data-pinned="true"]').waitFor({ timeout: 5_000 }).catch(() => {});
+        const before = await page.evaluate(() => ({ focus: document.activeElement?.getAttribute('aria-label'), expanded: document.activeElement?.getAttribute('aria-expanded'),
+          preview: document.querySelector('[data-testid="dashboard-preview"]')?.getAttribute('aria-label') ?? null, issues: document.querySelectorAll('[data-preview-issue]').length }));
+        check(before.focus === name && before.expanded === 'true' && !!before.preview && before.issues >= 1,
+          `${tag}: Enter on a row's preview button selects it and shows its compact preview, focus staying on the button`, JSON.stringify(before));
+        const pm = await page.evaluate(HOME_MEASURE);
+        check(pm.rowsVisible >= 5 && pm.rowsClear === pm.rowsVisible, `${tag}: the open preview covers no queue row (${pm.rowsClear} of ${pm.rowsVisible} clear)`, JSON.stringify({ rowsVisible: pm.rowsVisible, rowsClear: pm.rowsClear }));
+        const refreshed = await page.waitForResponse((r) => /\/dashboard\/overview/.test(r.url()) && r.status() === 200, { timeout: 40_000 }).catch(() => null);
+        await page.waitForTimeout(500);
+        const after = await page.evaluate(() => ({ focus: document.activeElement?.getAttribute('aria-label'), expanded: document.activeElement?.getAttribute('aria-expanded'),
+          preview: document.querySelector('[data-testid="dashboard-preview"]')?.getAttribute('aria-label') ?? null,
+          pinned: document.querySelector('[data-testid="dashboard-preview"]')?.getAttribute('data-pinned') ?? null }));
+        check(!!refreshed && after.focus === name && after.expanded === 'true' && after.preview === before.preview && after.pinned === 'true',
+          `${tag}: a live refresh keeps the selected row, its preview and the keyboard focus`, JSON.stringify({ refreshed: !!refreshed, before, after }));
+        await page.keyboard.press('Escape');
+        check(await page.locator('[data-testid="dashboard-preview"][data-pinned="true"]').count() === 0, `${tag}: Escape closes the pinned preview`);
+        await page.screenshot({ path: path.join(OUT_DIR, `home-1366x768-${theme}-admin-preview.png`) });
+        // My devices: the one favourite.
+        const viewSel = page.locator('[data-testid="dashboard-view"]');
+        const ovMine = page.waitForResponse((r) => /\/dashboard\/overview\?.*view=mine/.test(r.url()) && r.status() === 200, { timeout: 20_000 }).catch(() => null);
+        await viewSel.click();
+        await page.locator('[data-testid="dashboard-view-mine"]').click();
+        const mineR = await ovMine;
+        await settled(page); await page.waitForTimeout(300);
+        const mm = await page.evaluate(HOME_MEASURE);
+        const devKeys = mm.keys.filter((k) => k.startsWith('device:'));
+        check(!!mineR && new URL(page.url()).searchParams.get('view') === 'mine' && devKeys.length >= 1 && devKeys.every((k) => k === `device:${f.main.id}`),
+          `${tag}: My devices shows only the favourite device's rows, and the view is in the URL`, JSON.stringify({ url: page.url(), keys: mm.keys }));
+        const devHref = await page.locator('[data-testid="tile-devices"] a').first().getAttribute('href');
+        check(/mine=favorite/.test(devHref ?? ''), `${tag}: under My devices the devices figure opens the device list filtered to the favourites`, String(devHref));
+        await page.reload(); await hydrated(page); await settled(page);
+        await page.locator('[data-testid="dashboard-grid"]').waitFor({ timeout: 20_000 });
+        check((await page.locator('[data-testid="dashboard-view"]').innerText()).includes('My devices'), `${tag}: the view survives a reload`);
+        await viewSel.click();
+        await page.locator('[data-testid="dashboard-view-all"]').click();
+        await settled(page);
+        // The site filter: HQ.
+        const siteSel = page.locator('[data-testid="dashboard-site"]');
+        check(await siteSel.count() === 1, `${tag}: a site filter is offered`);
+        const ovSite = page.waitForResponse((r) => /\/dashboard\/overview\?.*siteId=/.test(r.url()) && r.status() === 200, { timeout: 20_000 }).catch(() => null);
+        await siteSel.click();
+        await page.getByRole('option', { name: new RegExp(`^${f.site.name}`) }).click();
+        const siteR = await ovSite;
+        await settled(page); await page.waitForTimeout(300);
+        const body = siteR ? (await siteR.json()).data : null;
+        const hq = new Set([f.main.id, extra.id, ...f.others.filter((e) => e.siteId === f.site.id).map((e) => e.id)]);
+        const sm = await page.evaluate(HOME_MEASURE);
+        const siteKeys = sm.keys.filter((k) => k.startsWith('device:'));
+        check(!!body && body.filters?.siteId === f.site.id && siteKeys.length >= 1 && siteKeys.every((k) => hq.has(k.slice(7))),
+          `${tag}: the site filter narrows Work on next to the HQ site's devices`, JSON.stringify({ keys: sm.keys, filters: body?.filters?.siteId }));
+        const siteHref = await page.locator('[data-testid="tile-devices"] a').first().getAttribute('href');
+        check(new URLSearchParams((siteHref ?? '').split('?')[1] ?? '').get('siteId') === f.site.id, `${tag}: the devices figure keeps the site in its link`, String(siteHref));
+        await cleanCheck(page, `${tag} dashboard`);
+      } finally { await ctx.close(); }
+    }
+    // ── Business Owner of A ────────────────────────────────────────────────
+    {
+      const tag = `${label} 1366×768 Business Owner`;
+      const { ctx, page } = await open(f.owner.email, 'Business Owner');
+      try {
+        const m = await page.evaluate(HOME_MEASURE);
+        check(m.scope && m.scopeText === f.A.name && m.rowsVisible >= 5 && m.total >= 5,
+          `${tag}: their customer's name and ${m.rowsVisible} whole rows are visible without scrolling`, JSON.stringify({ ...m, keys: m.keys.length }));
+        check(m.customers.length >= 5 && m.customers.every((c) => c.startsWith(f.A.name) || c === '—') && !m.customers.some((c) => c.includes(f.B.name)),
+          `${tag}: every row is their own customer's, none of ${f.B.name}`, JSON.stringify([...new Set(m.customers)]));
+        check(await page.locator('[data-testid="dashboard-scope"]').count() === 0, `${tag}: no customer selector (they have one customer)`);
+        await page.screenshot({ path: path.join(OUT_DIR, `home-1366x768-${theme}-owner.png`) });
+        await cleanCheck(page, `${tag} dashboard`);
+      } finally { await ctx.close(); }
+    }
+    // ── A technician restricted to one computer of A ───────────────────────
+    {
+      const tag = `${label} 1366×768 restricted technician`;
+      const { ctx, page } = await open(tech.email, 'restricted technician');
+      try {
+        const m = await page.evaluate(HOME_MEASURE);
+        const tile = (await page.locator('[data-testid="tile-devices"]').innerText().catch(() => '')).replace(/\s+/g, ' ');
+        check(m.scope && m.keys.length >= 1 && m.keys.every((k) => k === `device:${f.main.id}`) && / \/ 1\b/.test(tile),
+          `${tag}: the scope is visible and they see exactly their one computer's row and count`, JSON.stringify({ keys: m.keys, tile, scope: m.scopeText }));
+        check(!m.customers.some((c) => c.includes(f.B.name)), `${tag}: nothing of ${f.B.name}`);
+        await page.screenshot({ path: path.join(OUT_DIR, `home-1366x768-${theme}-technician.png`) });
+        await cleanCheck(page, `${tag} dashboard`);
+      } finally { await ctx.close(); }
+    }
+  } finally {
+    await prisma.monitorAlert.deleteMany({ where: { id: { in: alertIds } } }).catch(() => {});
+    await prisma.userNavItem.deleteMany({ where: { id: fav.id } }).catch(() => {});
+    await prisma.technicianAssignment.deleteMany({ where: { userId: tech.id } }).catch(() => {});
+    await prisma.endpoint.deleteMany({ where: { id: extra.id } }).catch(() => {});
   }
 }
 
@@ -2567,12 +2763,28 @@ async function toolsCheckIn(f) {
   const now = new Date();
   await prisma.endpoint.updateMany({ where: { id: { in: [T.signed.id, T.standard.id, T.linux.id, T.mac.id] } }, data: { lastSeenAt: now } });
   await prisma.endpoint.update({ where: { id: T.signed.id }, data: { signedSeenAt: now } });
+  // 0.167: the same for the run's other reporting fixtures (seeded a minute or two old and online),
+  // which a slow host's full run also outlasted: the Business User's Tools read offline and the
+  // Linux computer's restart row fell behind offline rows. Silent and offline ones (days old) stay.
+  await prisma.endpoint.updateMany({ where: { name: { startsWith: TAG }, isOnline: true, lastSeenAt: { gt: new Date(now.getTime() - 2 * 3600_000) } }, data: { lastSeenAt: new Date(now.getTime() - 60_000) } });
 }
 
 async function combo(browser, f, vp, theme) {
   const label = `${vp}/${theme}`;
   await toolsCheckIn(f);
   section(`${vp === 'desktop' ? 'Desktop 1440 × 900' : 'Phone 375 × 812'}, ${theme} theme`);
+  // UI_SECTIONS=dashboard (debugging, 0.167): only the dashboard's sections; the run counts as partial and fails.
+  if (process.env.UI_SECTIONS === 'dashboard') {
+    const c = await newContext(browser, vp, theme);
+    try {
+      const page = await signIn(c, f.admin.email, label, theme);
+      await dashboardPanelsUi(page, vp, label);
+      if (vp === 'desktop') await mapMarkers(page, label);
+    } finally { await c.close(); }
+    await dashboardFit(browser, f, vp, theme, label);
+    if (vp === 'desktop') { await dashboardHome(browser, f, theme, label); await dashboardBanner(browser, f, theme, label); }
+    return;
+  }
   const ctx = await newContext(browser, vp, theme);
   try {
     const page = await signIn(ctx, f.admin.email, label, theme);
@@ -2625,6 +2837,7 @@ async function combo(browser, f, vp, theme) {
   if (theme === 'light') await memberChecks(browser, f, vp, theme, label);
   await dashboardFit(browser, f, vp, theme, label);
   if (vp === 'desktop') {
+    await dashboardHome(browser, f, theme, label);
     await dashboardBanner(browser, f, theme, label);
     await accentPages(browser, f, theme, label);
   }
@@ -6808,10 +7021,12 @@ async function main() {
       if (only.length && !only.includes(`${vp}/${theme}`)) continue;
       await combo(browser, f, vp, theme);
     }
-    for (const vp of ['desktop', 'phone']) if (!only.length || only.some((c) => c.startsWith(`${vp}/`))) await snapshotAutoUpdate(browser, f, vp);
+    // UI_SECTIONS (debugging): the combinations' chosen sections only, nothing after them.
+    if (process.env.UI_SECTIONS) only.push('sections');
+    for (const vp of ['desktop', 'phone']) if (!only.length || (!process.env.UI_SECTIONS && only.some((c) => c.startsWith(`${vp}/`)))) await snapshotAutoUpdate(browser, f, vp);
     if (!only.length || only.includes('assist')) await assistWindow(browser, f);
     if (!only.length || only.includes('keyboard')) await keyboardPass(browser, f);
-    if (only.length) { fail++; failures.push(`UI_COMBOS=${only.join(',')}: a partial run`); }
+    if (only.length) { fail++; failures.push(`UI_COMBOS=${only.join(',')}${process.env.UI_SECTIONS ? ` UI_SECTIONS=${process.env.UI_SECTIONS}` : ''}: a partial run`); }
     a11yReport();
     if (!only.length || only.includes('standalone')) {
       await integrationFaultIsolation(browser, f);
