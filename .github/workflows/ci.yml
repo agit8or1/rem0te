@@ -994,6 +994,13 @@ jobs:
       - name: Signed release helper tests
         run: node apps/api/scripts/unit-signed-release.mjs
 
+      # Release channels (0.163, §154): the update check's words (unknown is
+      # never up to date; a GitHub behind the code is said to be behind), the
+      # removed panel updater's refusal, and release-evidence.mjs's TUF
+      # verifier, migration classifier and offline SBOM.
+      - name: Release channel and evidence tests
+        run: node apps/api/scripts/unit-release-channel.mjs
+
       # Chat (0.34): message text and the controls it drops, reported names,
       # which computers can chat and why not, presence and receipts, device
       # ids, and the retention window and its bounds.
@@ -1102,6 +1109,11 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y wixl msitools
+      # The upgrade suite (0.163) migrates a scratch database from v0.103.0's
+      # own migrations, read with `git archive v0.103.0`; the checkout is
+      # shallow and has no tags.
+      - name: Fetch the v0.103.0 tag for the upgrade suite
+        run: git fetch --no-tags --depth=1 origin +refs/tags/v0.103.0:refs/tags/v0.103.0
       - name: End-to-end suites
         run: scripts/run-e2e.sh
       # The console in a real browser (0.34). Until now nothing in CI opened a

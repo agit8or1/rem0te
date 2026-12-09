@@ -300,49 +300,20 @@ secret from their first heartbeat. They keep reporting online, but nothing they
 send is trusted until their installer is re-run from an enrollment link. The
 device's Specs tab says *This device cannot report its specs yet* for these.
 
-### In-app updates are off by default
+### Upgrading the panel
 
-Applying an update means the server checks out and builds code fetched from
-GitHub — supply-chain-critical, so it is opt-in:
+The panel never upgrades itself (0.163). The in-app updater that used to sit
+behind `ALLOW_IN_APP_UPDATE` was removed: it deployed only the web app (no
+API, no migrations, no Prisma client), refused every published release
+because the tags are not signed annotated tags, and was started by a GET with
+no fresh confirmation or audit row. `ALLOW_IN_APP_UPDATE`, `SOURCE_DIR`,
+`UPDATE_SIGNING_KEY_FINGERPRINT` and `UPDATE_GNUPGHOME` are no longer read;
+remove them from `api.env`.
 
-```bash
-# /etc/reboot-remote/api.env
-ALLOW_IN_APP_UPDATE=true
-SOURCE_DIR=/srv/rem0te-src      # a git clone the service account can write
-```
-
-`SOURCE_DIR` is **not** `PROJECT_ROOT`. `PROJECT_ROOT` (`/opt/reboot-remote`)
-is the deploy target — build output, `version.json`, uploads — and is
-deliberately not a git repository. Without `SOURCE_DIR` the About page reports
-that in-app updates are unavailable, and why, rather than offering a button
-that dies on its first command.
-
-The updater also refuses any release tag that is not signed by **the pinned
-release key** (0.30.1). Before 0.30.1 it accepted a signature from any key in the
-service account's keyring. Now it needs both:
-
-```bash
-# /etc/reboot-remote/api.env
-UPDATE_SIGNING_KEY_FINGERPRINT=0123456789ABCDEF0123456789ABCDEF01234567   # full fingerprint, not a key id
-UPDATE_GNUPGHOME=/etc/reboot-remote/release-keyring                     # used for nothing else
-```
-
-```bash
-sudo install -d -m 700 -o reboot -g reboot /etc/reboot-remote/release-keyring
-sudo -u reboot gpg --homedir /etc/reboot-remote/release-keyring --import release-key.asc
-sudo -u reboot gpg --homedir /etc/reboot-remote/release-keyring --fingerprint   # compare out of band
-```
-
-The tag is checked with `git verify-tag --raw` against that keyring, and gpg's
-status lines must show exactly one good, valid signature whose key (or primary
-key) is the pinned fingerprint; an expired or revoked key is refused. Without
-both settings the About page says why in-app updates are unavailable. Or update
-manually.
-
-
-From the web UI: **Admin → About & Updates → Check for Updates → Apply Update**
-
-This fetches the latest release tag, rebuilds, and restarts services in-place with a live progress stream.
+Upgrade, and recover from a failed upgrade, with
+[the documented path in updates.md](updates.md#upgrading-the-panel). The
+Updates page still checks for a newer release, read-only, and shows the
+panel, installer and agent versions separately.
 
 ---
 

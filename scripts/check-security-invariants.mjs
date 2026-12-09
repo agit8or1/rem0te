@@ -730,10 +730,11 @@ check(
   check('a session token never asserts mfaVerified: true unconditionally', !/mfaVerified: true,/.test(auth.slice(auth.indexOf('private issueFullToken'))), 'mfaVerified must come from the sign-in');
   check('step-up refuses the password when an authenticator is enrolled', /hasTotp && !input\.totpCode[\s\S]{0,300}TOTP_REQUIRED/.test(auth), 'verifyStepUp');
 
-  const upd = read('apps/api/src/admin/update.service.ts');
-  check('the panel updater verifies against the pinned key in a dedicated keyring',
-    !/'tag', '--verify'/.test(upd) && /'verify-tag', '--raw'/.test(upd) && /GNUPGHOME: key\.gnupgHome/.test(upd) && /checkTagSignature\(/.test(upd),
-    'plain `git tag --verify` trusts any key in the service account\'s keyring');
+  // 0.163 (§154): the panel updater this checked was removed; the panel never
+  // upgrades itself. The pinned tag check stays, unused, in tag-signature.ts.
+  check('the pinned release-tag check accepts only the pinned key, from gpg\'s status lines (tag-signature.ts, kept unused)',
+    /export function checkTagSignature\(status: string, pinned: string\)/.test(read('apps/api/src/admin/tag-signature.ts')),
+    'apps/api/src/admin/tag-signature.ts');
 }
 
 // 20. The read-only diagnostics catalog (0.31). A console user picks a KEY;
@@ -14577,6 +14578,81 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     p > 0 && md.slice(p, p + 6000).includes('**No real Windows endpoint has been tested against any of it.**'),
     'CLAUDE.md');
   console.log('\n§153 Remote access policy (0.162): the permanent password only where a policy allows it, for everyone; allowing asks; no member view-only; rotations scoped, evidenced and never done until acknowledged');
+}
+
+// §154 (0.163): release channels. The panel never upgrades itself; the
+//     update check is read-only and says when GitHub is behind; panel,
+//     installer and agent versions are shown separately; release evidence
+//     is recorded without a key and an SBOM is built offline.
+//       - no GET under admin/update mutates: GET progress only throws 410
+//         with the documented path, and the update service has no apply,
+//         checkout, build, web deploy or self-restart, nor its env switches;
+//       - the installer grants no restart of the panel's own units;
+//       - release-channel.ts is pure, and unknown is never "up to date";
+//       - the versions view reads UPDATE_REPO_DIR only through
+//         UpdateTrustService, which writes nothing (§56);
+//       - release-evidence.mjs names no key directory or key file, signs
+//         nothing, imports no network module, reads the target with git
+//         (never the working tree), and builds the SBOM from the lockfiles;
+//       - release-evidence/ is gitignored; the upgrade suite runs on its own
+//         test databases and ports and is in run-e2e.sh; CI fetches the tag.
+{
+  const code = (s) => s.replace(/\/\*[\s\S]*?\*\/|(?<!:)\/\/.*$/gm, '');
+  const ctl = read('apps/api/src/admin/update.controller.ts');
+  const svc = read('apps/api/src/admin/update.service.ts');
+  const rc = read('apps/api/src/admin/release-channel.ts');
+  const gets = [...ctl.matchAll(/@Get\('([^']*)'\)\s*\n\s*(?:async )?(\w+)\(([^)]*)\)[^{]*\{([\s\S]*?)\n  \}/g)];
+  const mutating = gets.filter(([, , , , body]) => /\.(rustdeskUpdate|requestRustdeskUpdate|updateRustdeskServer|cancelRustdeskUpdate|apply\w*)\(|\.subscribe\(|res\.write|spawn|exec/.test(body)).map((g) => g[1]);
+  const progress = gets.find((g) => g[1] === 'progress');
+  check('§154: no GET under admin/update mutates; GET progress only answers 410 PANEL_UPDATE_REFUSED',
+    gets.length >= 6 && mutating.length === 0 && !!progress && /^\s*throw new GoneException\(PANEL_UPDATE_REFUSED\);\s*$/.test(progress[4]) && !/@Res\(/.test(ctl),
+    `GETs: ${gets.map((g) => g[1]).join(', ')}; mutating: ${mutating.join(', ')}`);
+  const posts = [...ctl.matchAll(/@(Post|Put|Patch|Delete)\('([^']*)'\)/g)].map((m) => m[2]);
+  check('§154: no write route applies a panel update (only the RustDesk routes write)',
+    posts.every((p) => /^rustdesk/.test(p)), posts.join(', '));
+  const sc = code(svc);
+  check('§154: the update service has no partial deploy: no apply, checkout, fetch, build, rsync, web standalone, version.json rewrite or self-restart, and reads none of the old switches',
+    !/applyUpdate|'checkout'|'fetch', 'origin'|verify-tag|'pnpm'|'rsync'|web\/standalone|reboot-remote-web|writeFileSync|ALLOW_IN_APP_UPDATE|SOURCE_DIR|UPDATE_SIGNING_KEY_FINGERPRINT|UPDATE_GNUPGHOME/.test(sc)
+      && !/process\.env\.UPDATE_REPO_DIR/.test(sc) && /private readonly trust: UpdateTrustService/.test(svc),
+    'apps/api/src/admin/update.service.ts');
+  const inst = read('deploy/scripts/install.sh');
+  check('§154: the installer grants no restart of reboot-remote-api / reboot-remote-web, and records its own version',
+    !/NOPASSWD: \/usr\/bin\/systemctl restart reboot-remote-api/.test(inst) && /> "\$\{INSTALL_DIR\}\/install-record\.json"/.test(inst),
+    'deploy/scripts/install.sh');
+  check('§154: release-channel.ts imports nothing and reads no clock or environment; unknown is never up to date',
+    !/^import\b/m.test(rc) && !/Date\.now|new Date\(|process\./.test(code(rc))
+      && /if \(!latest\) \{\s*\n\s*return \{ \.\.\.base, state: 'unknown',[^\n]*hasUpdate: false/.test(rc)
+      && /state: 'github_behind',[^\n]*hasUpdate: false/.test(rc) && /export const UPGRADE_DOC = 'docs\/updates\.md#upgrading-the-panel';/.test(rc),
+    'apps/api/src/admin/release-channel.ts');
+  const ev = read('scripts/release-evidence.mjs');
+  const evc = code(ev);
+  check('§154: release-evidence.mjs names no key directory or key file and signs nothing',
+    !/\/var\/lib\/rem0te-release|\.pem\b|KEY_DIR|createPrivateKey|privateKey|\bsign\(|rem0te-signed-publish'|'sudo'/.test(evc),
+    'scripts/release-evidence.mjs');
+  const evImports = [...ev.matchAll(/^import\b[^;]*from '([^']+)';/gm)].map((m) => m[1]);
+  check('§154: release-evidence.mjs opens no network connection: only node:child_process, crypto, fs, os, path and url; no fetch; git only through git(); the SBOM from pnpm-lock.yaml and go.sum',
+    JSON.stringify(evImports.sort()) === JSON.stringify(['node:child_process', 'node:crypto', 'node:fs', 'node:os', 'node:path', 'node:url'])
+      && !/\bfetch\(|'curl'|'wget'|'npm'|'pnpm'|'go'/.test(evc)
+      && /show\(sha, 'pnpm-lock\.yaml'\)/.test(ev) && /show\(sha, 'tools\/windows-installer\/go\.sum'\)/.test(ev)
+      && /git\(\['archive', '--format=tar', sha\]/.test(ev) && !/Date\.now|new Date\(/.test(evc),
+    'scripts/release-evidence.mjs');
+  check('§154: release-evidence/ is gitignored', /^\/release-evidence\/$/m.test(read('.gitignore')), '.gitignore');
+  const up = read('apps/api/scripts/e2e-panel-upgrade.mjs');
+  check('§154: the upgrade suite refuses a database not named scratch or test and the production ports, creates only *_test databases, and touches no deploy target',
+    /if \(!\/scratch\|test\/\.test\(dbName\)\)/.test(up) && /\[3000, 3001, 443, 4000, 4001\]\.includes\(p\)/.test(up)
+      && /if \(!\/\^\[a-z0-9_\]\+_test\$\/\.test\(name\)\) throw/.test(up)
+      && !/\/opt\/reboot-remote'|systemctl|sudo|sudoers|install\.sh'/.test(code(up)),
+    'apps/api/scripts/e2e-panel-upgrade.mjs');
+  check('§154: run-e2e.sh runs the upgrade suite, and CI fetches the v0.103.0 tag before it',
+    /^for t in [^\n]*\bpanel-upgrade\b[^\n]*; do run "\$t" node "scripts\/e2e-\$t\.mjs"; done/m.test(read('scripts/run-e2e.sh'))
+      && /git fetch --no-tags --depth=1 origin \+refs\/tags\/v0\.103\.0:refs\/tags\/v0\.103\.0/.test(read('.github/workflows/ci.yml')),
+    'scripts/run-e2e.sh / .github/workflows/ci.yml');
+  const md = read('CLAUDE.md');
+  const p = md.indexOf('§154 (0.163)');
+  check('§154: CLAUDE.md has the paragraph, and it says no full VM upgrade has been done',
+    p > 0 && md.slice(p, p + 5000).includes('**No full install and upgrade from v0.103.0 has run on a disposable VM.**'),
+    'CLAUDE.md');
+  console.log('\n§154 Release channels (0.163): no GET mutates, no partial deploy, versions apart, evidence without keys, an offline SBOM');
 }
 
 if (failures.length > 0) {

@@ -4958,6 +4958,54 @@ in `run-e2e.sh`; a simulated device for the offline rotation). Unit:
 `unit-remote-access.mjs` (in CI).
 **No real Windows endpoint has been tested against any of it.**
 
+§154 (0.163) is release channels (`docs/updates.md`, `docs/releases.md`,
+roadmap `ops.panel-updater-refuses`, `ops.versions-view`,
+`ops.release-evidence`, `ops.upgrade-from-0103`). **The panel never upgrades
+itself**, at the owner's decision of 2026-12-09: the old in-app updater
+refused every published (lightweight) tag, deployed only the web app, and was
+started by a GET with no fresh confirmation or audit row.
+
+- **No GET mutates.** `GET admin/update/progress` only throws
+  `410 PANEL_UPDATE_REFUSED`, naming `docs/updates.md#upgrading-the-panel`.
+  No write route applies a panel update (only the RustDesk routes write), so
+  there is no §62 key for one. The update service has no apply, checkout,
+  build, rsync, web deploy, `version.json` rewrite or self-restart, and reads
+  none of `ALLOW_IN_APP_UPDATE`, `SOURCE_DIR`,
+  `UPDATE_SIGNING_KEY_FINGERPRINT` or `UPDATE_GNUPGHOME`. The installer no
+  longer grants `systemctl restart reboot-remote-api reboot-remote-web`.
+  `tag-signature.ts` stays, tested and unused.
+- **The check tells the truth.** `admin/release-channel.ts` is pure (no
+  import, no clock, no environment). It compares `version.json` with the
+  newest of GitHub's latest release and the release label the signing
+  process recorded on the published agent. Unknown is never "up to date",
+  and a GitHub behind the panel is `github_behind`, not "no update".
+- **Versions apart.** `GET admin/update/versions` (Platform Admin, read
+  only) shows the panel (`version.json`), the server installer
+  (`install-record.json`, which `install.sh` writes, read strictly), the
+  signed Windows installer target and the published agent. The signed
+  repository is read only through `UpdateTrustService`, which writes nothing
+  (§56).
+- **Evidence without keys.** `scripts/release-evidence.mjs` names no key
+  directory or key file, signs nothing, imports only `node:child_process`,
+  `crypto`, `fs`, `os`, `path` and `url`, and makes no network call. It reads
+  the target with git (`git show`, `git archive`), never the working tree,
+  and reads no clock, so the same inputs give the same bundle. It verifies a
+  published repository from a pinned root, read only. The SBOM is CycloneDX
+  1.5 from `pnpm-lock.yaml` and `go.sum`, offline. `release-evidence/` is
+  gitignored.
+- **The upgrade suite.** `e2e-panel-upgrade.mjs` refuses a database not
+  named scratch or test and the production ports, creates and drops only
+  `*_test` databases, and names no deploy target, systemd unit or sudo. CI
+  fetches the `v0.103.0` tag before `run-e2e.sh`.
+
+Behavioural proof: `e2e-panel-upgrade.mjs` (ports 4651–4652, in
+`run-e2e.sh`): v0.103.0's 100 migrations, data, `migrate deploy` to HEAD,
+HEAD's API and reads, then `pg_dump`/`pg_restore` into a second database and
+the API again. Unit: `unit-release-channel.mjs` (in CI), and
+`e2e-signed-release.mjs` verifies go-tuf's published repository with the
+evidence script's own verifier. Browser: `e2e-ui.mjs` (`updatesPageUi`).
+**No full install and upgrade from v0.103.0 has run on a disposable VM.**
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
 
 ## Docs

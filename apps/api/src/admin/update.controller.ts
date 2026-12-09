@@ -1,7 +1,7 @@
-import { Controller, Get, Post, Body, Param, Req, Res, UseGuards, ForbiddenException, HttpCode, HttpStatus } from '@nestjs/common';
+import { Controller, Get, Post, Body, Param, Req, UseGuards, ForbiddenException, GoneException, HttpCode, HttpStatus } from '@nestjs/common';
 import type { Request } from 'express';
-import { Response } from 'express';
 import { UpdateService } from './update.service';
+import { PANEL_UPDATE_REFUSED } from './release-channel';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import type { JwtPayload } from '../auth/strategies/jwt.strategy';
@@ -29,7 +29,7 @@ export class UpdateController {
   async getVersion(@CurrentUser() user: JwtPayload) {
     if (!user.isPlatformAdmin) throw new ForbiddenException('Platform admin required');
     const current = this.updateService.getCurrentVersion();
-    // Best-effort update check — never fail this endpoint if GitHub is unreachable.
+    // Best-effort, read-only check: never fails this endpoint if GitHub is unreachable.
     const info = await this.updateService.checkForUpdate().catch(() => null);
     return {
       success: true,
@@ -38,19 +38,30 @@ export class UpdateController {
         commit: process.env.BUILD_COMMIT ?? 'unknown',
         buildDate: process.env.BUILD_DATE ?? 'unknown',
         channel: process.env.RELEASE_CHANNEL ?? 'stable',
-        latestVersion: info?.latestVersion ?? current,
+        latestVersion: info?.latestVersion ?? null,
         updateAvailable: info?.hasUpdate ?? false,
-        inAppUpdateEnabled: process.env.ALLOW_IN_APP_UPDATE === 'true',
+        releaseChannel: info?.channel ?? null,
       },
     };
   }
 
+  /**
+   * Read-only (0.163, §154): compares version.json with GitHub's latest
+   * release and the signed release record, and says when GitHub is behind.
+   * It applies nothing; `upgrade` names the documented path.
+   */
   @Get('check')
   async checkUpdate(@CurrentUser() user: JwtPayload) {
     if (!user.isPlatformAdmin) throw new ForbiddenException('Platform admin required');
     const info = await this.updateService.checkForUpdate();
-    // Tell the UI whether the Update button can do anything, and why not.
-    return { success: true, data: { ...info, updater: this.updateService.updaterReadiness() } };
+    return { success: true, data: { ...info, upgrade: { docs: PANEL_UPDATE_REFUSED.docs, docsUrl: PANEL_UPDATE_REFUSED.docsUrl } } };
+  }
+
+  /** Panel, installer and agent versions, each from its own source (0.163). Read-only. */
+  @Get('versions')
+  versions(@CurrentUser() user: JwtPayload) {
+    if (!user.isPlatformAdmin) throw new ForbiddenException('Platform admin required');
+    return { success: true, data: this.updateService.versions() };
   }
 
   @Get('changelog')
@@ -60,29 +71,15 @@ export class UpdateController {
     return { success: true, data: releases };
   }
 
-  /** SSE stream — emits UpdateProgress events during an active update */
+  /**
+   * The removed in-app updater (0.163, §154). This GET used to start a build
+   * and deploy of the web app only, with no fresh confirmation and no audit
+   * row. The panel never upgrades itself now: anything that still asks gets
+   * 410 with the documented path, and nothing runs or is written.
+   */
   @Get('progress')
-  streamProgress(@CurrentUser() user: JwtPayload, @Res() res: Response) {
-    if (!user.isPlatformAdmin) throw new ForbiddenException('Platform admin required');
-
-    res.setHeader('Content-Type', 'text/event-stream');
-    res.setHeader('Cache-Control', 'no-cache');
-    res.setHeader('Connection', 'keep-alive');
-    res.flushHeaders();
-
-    const subject = this.updateService.applyUpdate();
-    const sub = subject.subscribe({
-      next: (progress) => {
-        res.write(`data: ${JSON.stringify(progress)}\n\n`);
-      },
-      error: (err) => {
-        res.write(`data: ${JSON.stringify({ step: 'error', message: err.message, percent: 0, error: err.message, done: true })}\n\n`);
-        res.end();
-      },
-      complete: () => res.end(),
-    });
-
-    res.on('close', () => sub.unsubscribe());
+  panelUpdateRemoved(): never {
+    throw new GoneException(PANEL_UPDATE_REFUSED);
   }
 
   // ── RustDesk server (hbbs / hbbr) ─────────────────────────────────────────
