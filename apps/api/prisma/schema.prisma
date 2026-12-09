@@ -6581,7 +6581,35 @@ model SecurityRemediationRequest {
   /// 0.153 (§145): when Rem0te closed it because its finding read a fresh pass, and when that pass was read.
   resolvedAt         DateTime?
   resolvedEvidenceAt DateTime?
+  /// 0.156 (§148): the insert-only record of its close, read by the security webhook sweep.
+  close              SecurityRemediationClose?
 
   @@index([customerId, state])
   @@index([endpointId, state])
+}
+
+// A remediation request's close (0.156, sec.webhooks-remediation-events, §148;
+// migration 0143). One insert-only row per closed request, written in the same
+// transaction as the conditional close by SecurityRemediationRequestsService
+// (dismiss, resolvePassed) and read by the security webhook sweep
+// (`remediation.closed`). Ids, the control, the closed state and three times:
+// never the note, the PSA's reference or who dismissed it. 0143's trigger
+// accepts a row only when its request is already closed exactly so, and
+// refuses every UPDATE. It goes with its request.
+model SecurityRemediationClose {
+  requestId   String                     @id
+  request     SecurityRemediationRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  tenantId    String
+  customerId  String
+  endpointId  String
+  controlId   String
+  /// dismissed | resolved (0143 CHECK).
+  state       String
+  requestedAt DateTime
+  /// When it closed: the request's dismissedAt or resolvedAt.
+  at          DateTime
+  /// A resolution's reading time (resolvedEvidenceAt); null for a dismissal.
+  evidenceAt  DateTime?
+
+  @@index([customerId, at])
 }

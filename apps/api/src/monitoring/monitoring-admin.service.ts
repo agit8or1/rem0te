@@ -6,7 +6,8 @@ import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { AccessControlService, type ActorContext } from '../rbac/access-control.service';
 import { CAP } from '../rbac/capabilities';
-import { validatePeerUrl } from '../integration/peers';
+import { loadTrust, validatePeerUrl } from '../integration/peers';
+import { parseTicketLinkHost, ticketLink } from '../psa/ticket-link';
 import {
   type Destination, isEmailDestination, LIMITS, MONITOR_KINDS, NotifyPolicyInput, parseParams, RECOMMENDED, RULE_KEY, RuleInput, RulePatch, scopeKeyOf, scopeOfKey, SEVERITIES,
   AUTO_TICKET, TicketPolicyInput,
@@ -69,6 +70,10 @@ export interface AlertScope {
   /** The business resolveScope gave. */
   scope: string | null;
 }
+/** 0.156 (ux.alert-ticket-links): an alert's ticket links as the server decided them; null means text. */
+type AlertLinks = { auto: string | null; ticket: string | null };
+const NO_LINKS: AlertLinks = { auto: null, ticket: null };
+
 @Injectable()
 export class MonitoringAdminService {
   constructor(
@@ -152,7 +157,31 @@ export class MonitoringAdminService {
 
   // ── Alerts ────────────────────────────────────────────────────────────────
 
-  private view(r: Prisma.MonitorAlertGetPayload<{ include: typeof VIEW_INCLUDE }>) {
+  /**
+   * 0.156 (ux.alert-ticket-links, §148): each alert's ticket links, decided
+   * here and never in the browser, exactly as the device page's (§146). The
+   * automatic PSA ticket's URL is a link only when its connector names a
+   * ticket link host and the URL is https to exactly that host
+   * (PsaService.linksForAlertTickets); a ClientSt0r ticket's only when it is
+   * https to exactly the host of that peer's own events URL, a DNS name
+   * (never an address or loopback). Anything else is null, and the console
+   * shows the reference as text.
+   */
+  private async ticketLinks(rows: readonly Prisma.MonitorAlertGetPayload<{ include: typeof VIEW_INCLUDE }>[]): Promise<Map<string, AlertLinks>> {
+    const autos = rows.filter((r) => r.autoTicket);
+    const auto = await this.psa.linksForAlertTickets(autos.map((r) => ({ customerId: r.customerId, connectorKind: r.autoTicket!.connectorKind, connectorScope: r.autoTicket!.connectorScope, url: r.autoTicket!.url })));
+    const autoBy = new Map(autos.map((r, i) => [r.id, auto[i]]));
+    const peerHost = (id: string | null) => {
+      if (!id) return null;
+      let t: ReturnType<typeof loadTrust>;
+      try { t = loadTrust(); } catch { return null; }
+      const p = t?.peers.get(id);
+      return p ? parseTicketLinkHost(p.eventsUrl.hostname) : null;
+    };
+    return new Map(rows.map((r) => [r.id, { auto: autoBy.get(r.id) ?? null, ticket: r.ticketUrl ? ticketLink(r.ticketUrl, peerHost(r.ticketPeerId)) : null }]));
+  }
+
+  private view(r: Prisma.MonitorAlertGetPayload<{ include: typeof VIEW_INCLUDE }>, links: AlertLinks = NO_LINKS) {
     return {
       id: r.id, kind: r.kind, monitor: r.ruleKey, severity: r.severity, state: r.state, title: r.title, detail: r.detail,
       business: r.customer ? { id: r.customer.id, name: r.customer.name } : null, site: r.site,
@@ -164,14 +193,15 @@ export class MonitoringAdminService {
       suppressed: r.suppressed, suppressionId: r.suppressionId, parentId: r.parentId,
       acknowledgedAt: r.acknowledgedAt, acknowledgedById: r.acknowledgedById,
       resolvedAt: r.resolvedAt, resolvedById: r.resolvedById, resolvedBy: (r.resolvedAt ? (r.resolvedById ? 'person' : 'monitor') : null) as 'person' | 'monitor' | null, resolveNote: r.resolveNote,
-      ticket: r.ticketId ? { id: r.ticketId, url: r.ticketUrl, peer: r.ticketPeerId, linkedAt: r.ticketLinkedAt } : null,
+      ticket: r.ticketId ? { id: r.ticketId, url: r.ticketUrl, link: links.ticket, peer: r.ticketPeerId, linkedAt: r.ticketLinkedAt } : null,
       // 0.66: the classifier's verdict, in short (the full record is on the detail).
       classification: r.classification ? { class: (r.classification as unknown as Classification).class, basis: (r.classification as unknown as Classification).basis, matched: (r.classification as unknown as Classification).matched, version: r.classifierVersion } : null,
       fingerprint: r.fingerprint,
-      // 0.55: the automatic PSA ticket. The URL is the connector's own answer (https only, cleanUrl).
+      // 0.55: the automatic PSA ticket. The URL is the connector's own answer (https only, cleanUrl);
+      // 0.156: `link` is that URL only when the server decided it may be one (ticketLinks), else null.
       autoTicket: r.autoTicket ? {
         status: r.autoTicket.status, attempts: r.autoTicket.attempts, lastStatus: r.autoTicket.lastStatus, connectorKind: r.autoTicket.connectorKind,
-        ref: r.autoTicket.ref, url: r.autoTicket.url, lastAttemptAt: r.autoTicket.lastAttemptAt, nextAttemptAt: r.autoTicket.nextAttemptAt,
+        ref: r.autoTicket.ref, url: r.autoTicket.url, link: links.auto, lastAttemptAt: r.autoTicket.lastAttemptAt, nextAttemptAt: r.autoTicket.nextAttemptAt,
       } : null,
     };
   }
@@ -193,7 +223,8 @@ export class MonitoringAdminService {
       ],
     };
     const rows = await this.prisma.monitorAlert.findMany({ where, include: VIEW_INCLUDE, orderBy: [{ lastSeenAt: 'desc' }], take: q.data.limit });
-    return { alerts: rows.map((r) => this.view(r)), next: rows.length === q.data.limit ? rows[rows.length - 1].lastSeenAt.toISOString() : null };
+    const links = await this.ticketLinks(rows);
+    return { alerts: rows.map((r) => this.view(r, links.get(r.id))), next: rows.length === q.data.limit ? rows[rows.length - 1].lastSeenAt.toISOString() : null };
   }
 
   private async alertFor(a: ActorContext, id: string, businessId?: string | null) {
@@ -232,7 +263,8 @@ export class MonitoringAdminService {
       rule: rule ? { name: rule.name, severity: rule.severity, params: (rule.params ?? {}) as Record<string, unknown> } : null,
       qualityRules: qualityRules.map((q) => ({ id: q.id, name: q.name })),
     });
-    const view = this.view(r);
+    const links = await this.ticketLinks([r, ...children, ...similar]);
+    const view = this.view(r, links.get(r.id));
     const questions = answerAlert({
       kind: r.kind, severity: r.severity, state: r.state, business: r.customer, site: r.site,
       device: r.endpoint ? { name: r.endpoint.name ?? r.endpoint.hostname ?? r.endpoint.id } : null,
@@ -247,10 +279,10 @@ export class MonitoringAdminService {
     return {
       ...view,
       questions,
-      events: events.map((e) => ({ type: e.type, actorId: e.actorId, detail: e.detail, at: e.createdAt })), children: children.map((c) => this.view(c)),
+      events: events.map((e) => ({ type: e.type, actorId: e.actorId, detail: e.detail, at: e.createdAt })), children: children.map((c) => this.view(c, links.get(c.id))),
       explanation, classificationDetail: classification,
       rule: rule ? { ...rule, scope: scopeOfKey(rule.scopeKey) } : null,
-      similar: { total: similarCount, recent: similar.map((x) => this.view(x)), onThisComputer: recorded },
+      similar: { total: similarCount, recent: similar.map((x) => this.view(x, links.get(x.id))), onThisComputer: recorded },
       qualityRules, falsePositive: { reports: fpReports, mine: myReport },
     };
   }
@@ -774,7 +806,8 @@ export class MonitoringAdminService {
     let alerts: ReturnType<MonitoringAdminService['view']>[] | null;
     try {
       const rows = await this.prisma.monitorAlert.findMany({ where: { AND: [this.alertWhere(a, full.customerId), { endpointId: ep.id }] }, include: VIEW_INCLUDE, orderBy: { lastSeenAt: 'desc' }, take: 50 });
-      alerts = rows.map((r) => this.view(r));
+      const links = await this.ticketLinks(rows);
+      alerts = rows.map((r) => this.view(r, links.get(r.id)));
     } catch { alerts = null; }
     const changes = await this.prisma.endpointChange.findMany({ where: { endpointId: ep.id }, orderBy: { detectedAt: 'desc' }, take: 100 });
     return {

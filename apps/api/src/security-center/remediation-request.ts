@@ -17,6 +17,13 @@
  */
 export const REQUEST_STATES = ['open', 'dismissed', 'resolved'] as const;
 export type RequestState = (typeof REQUEST_STATES)[number];
+/**
+ * 0.156 (sec.webhooks-remediation-events, §148): the states a request closes
+ * in, in order (0143's CHECK on SecurityRemediationClose). Each close is one
+ * insert-only row, and the `remediation.closed` webhook event is built from it.
+ */
+export const CLOSED_STATES = ['dismissed', 'resolved'] as const;
+export type ClosedState = (typeof CLOSED_STATES)[number];
 
 /** The PSA's own reference, a ticket number or the like. */
 export const EXTERNAL_REF_RE = /^[A-Za-z0-9._:#/-]{1,64}$/;

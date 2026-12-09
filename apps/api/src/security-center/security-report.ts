@@ -33,6 +33,15 @@ import { A4, PdfDocument, fitText, textWidth, wrapText, type PdfFonts, type PdfI
  * them for a string WinAnsi cannot show, so a Cyrillic or Greek name is
  * measured, cut and wrapped as it will be drawn. Without them, and for a
  * report whose text is all WinAnsi, the bytes are 0.131's.
+ *
+ * 0.156 (sec.vuln-third-party-pdf): an optional section for the third-party
+ * possible matches (vuln-apps.ts, 0.148), drawn only when `thirdParty` is
+ * handed in, which SecurityReportsService does only while the third-party
+ * application feed is switched on. Every product row says "possible", the
+ * devices are counted by state with each Unknown reason in words, and
+ * nothing in it is added to a status count or read as exposed or "not
+ * vulnerable". Without it, the bytes are exactly what they were before 0.156,
+ * whoever's branding the report carries.
  */
 
 export const REPORT_TITLE = 'Security & Compliance report';
@@ -56,6 +65,27 @@ export interface ReportDevice {
   name: string; customer: string | null; site: string | null; platform: string | null;
   posture: string; health: string; coverage: string; failing: number; snapshotDay: string | null;
 }
+/** 0.156 (sec.vuln-third-party-pdf): one possible match, by product and version, across the report's devices. */
+export interface ReportThirdPartyProduct { names: string; product: string; version: string; devices: number; cves: number; truncated: boolean }
+/**
+ * 0.156: the third-party section. Counts are devices by state (vuln-apps.ts
+ * summariseApps); `unknown` names each reason that has devices, in words.
+ */
+export interface ReportThirdParty {
+  feed: string;
+  feedFetchedAt: number | null;
+  devices: number;
+  possible: number;
+  noneFound: number;
+  unknownTotal: number;
+  unknown: { reason: string; devices: number }[];
+  notAssessed: number;
+  products: ReportThirdPartyProduct[];
+  statement: string;
+}
+/** What every third-party row says it is. */
+export const THIRD_PARTY_MATCH = 'possible';
+
 export interface SecurityReportInput {
   generatedAt: number;
   /** 0.146 (sec.rollup-tenant-views): a Platform Admin's tenant, its customers as children. */
@@ -80,6 +110,8 @@ export interface SecurityReportInput {
   devices: ReportDevice[];
   statement: string;
   versions: { scores: number; rollups: number };
+  /** 0.156: the third-party possible matches, only while that feed is on. Absent: no section, and the bytes are 0.155's. */
+  thirdParty?: ReportThirdParty | null;
 }
 
 const M = 40; // page margin
@@ -275,6 +307,9 @@ export function renderSecurityReport(r: SecurityReportInput, fonts: PdfFonts | n
     ]), 7.5);
   }
 
+  // ── Third-party applications (0.156): possible matches, never exposure ─────
+  if (r.thirdParty) thirdPartySection(L, r.thirdParty);
+
   L.para(`Scores version ${r.versions.scores}, roll-ups version ${r.versions.rollups}, report version ${SECURITY_REPORT_VERSION}. Read only: producing this report changed nothing on any device.`, { size: 7.5, color: MUTED });
 
   // ── Footers, now that the page count is known ──────────────────────────────
@@ -286,4 +321,34 @@ export function renderSecurityReport(r: SecurityReportInput, fonts: PdfFonts | n
     p.text(M, FOOT, `Page ${i + 1} of ${total}`, { size: 7.5, color: MUTED, align: 'right', width: W });
   });
   return doc.toBuffer();
+}
+
+/**
+ * 0.156 (sec.vuln-third-party-pdf): the third-party section. Devices by state
+ * first (Unknown with each reason in words), then one row per possible match
+ * with "possible" in its first column. No total is ever printed as "not
+ * vulnerable", and a possible match is never called exposed or confirmed.
+ */
+function thirdPartySection(L: Layout, t: ReportThirdParty) {
+  L.heading('Third-party applications: possible matches');
+  L.para(t.statement, { size: 8, color: MUTED });
+  L.para(`Third-party application feed: ${t.feed}${t.feedFetchedAt === null ? ', never fetched' : `, last fetched ${iso(t.feedFetchedAt)}`}. ${plural(t.devices, 'device')} in this view.`, { size: 8.5 });
+  L.table([{ head: 'Devices', width: 150 }, { head: 'Count', width: 50, align: 'right' }, { head: 'What it means', width: 315 }], [
+    ['Possible matches', String(t.possible), 'A lead to check. Never counted as exposed.'],
+    ['No possible match found', String(t.noneFound), 'Not a statement that nothing is vulnerable.'],
+    ['Unknown', String(t.unknownTotal), 'Not decided. Unknown is never "not vulnerable".'],
+    ['Not assessed', String(t.notAssessed), 'Installed software is not read on this platform.'],
+  ]);
+  // Each reason in full, as a paragraph: a table cell is cut to its column, and a reason must never be.
+  for (const u of t.unknown) L.para(`Unknown, ${plural(u.devices, 'device')}: ${u.reason}`, { size: 8 });
+  L.para('A possible match is a guessed product and version that the NVD lists with a CVE. No possible match found means every program that could be named was looked up and none matched.', { size: 7.5, color: MUTED });
+  if (!t.products.length) {
+    L.para('No possible match on a device with a decided answer in this view.', { color: MUTED });
+    return;
+  }
+  L.table([
+    { head: 'Match', width: 50 }, { head: 'Program names', width: 150 }, { head: 'Product (guessed)', width: 110 }, { head: 'Version', width: 65 },
+    { head: 'Devices', width: 45, align: 'right' }, { head: 'Possible CVEs', width: 55, align: 'right' },
+  ], t.products.map((p) => [THIRD_PARTY_MATCH, p.names, p.product, p.version, String(p.devices), `${p.cves}${p.truncated ? '+' : ''}`]), 7.5);
+  L.para('A "+" means the NVD listed more CVEs than it returned. Possible matches are listed apart from Windows Update and are never added to the counts above.', { size: 7.5, color: MUTED });
 }

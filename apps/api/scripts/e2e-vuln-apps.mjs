@@ -44,6 +44,10 @@
  * INTEGRATION, not Windows and not the real NVD: inventories are written to
  * the database the way the inventory service writes them, and no real feed
  * is ever called.
+ *   - 0.156 (sec.vuln-third-party-pdf, §148): with the feed on, the Security &
+ *     Compliance PDF carries a third-party section (every row "possible",
+ *     Unknown in words, the same scope), audited with `thirdParty` and
+ *     `thirdPartyRows`; with it off, no section and `thirdParty: false`.
  */
 import { PrismaClient } from '@prisma/client';
 import argon2 from 'argon2';
@@ -54,6 +58,7 @@ import { randomBytes } from 'node:crypto';
 import path from 'node:path';
 import { URL, fileURLToPath } from 'node:url';
 import { TextDecoder } from 'node:util';
+import { readPdf } from './lib/pdf-read.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const dist = path.join(here, '..', 'dist');
@@ -352,6 +357,23 @@ async function all() {
   check(EX.find((e) => e.resourceId === 'security-third-party-devices' && e.metadata?.filters?.state === 'possible')?.metadata?.viaTechnicianAssignment === false, 'the filter is recorded as its closed value');
   await prisma.endpoint.update({ where: { id: none.id }, data: { hostname: `IK-NONE-${sfx}`, name: `IK-NONE-${sfx}` } });
 
+  // 0.156 (sec.vuln-third-party-pdf, §148): the Security & Compliance PDF carries the possible matches while the feed is on.
+  section('The PDF (0.156): a third-party section, every row possible, the same scope and audit');
+  const pdfOf = async (sess, qs = '') => { await sleep(40); const x = await fetch(`${BASE}/security/compliance/report/pdf${qs}`, { headers: { cookie: sess.cookie, 'x-forwarded-for': sess.ip } }); const buf = Buffer.from(await x.arrayBuffer()); return { status: x.status, buf, text: x.status === 200 ? readPdf(buf).text.join('\n') : buf.toString('utf8') }; };
+  const tP = new Date();
+  let pd = await pdfOf(s.ownerA);
+  const pdFlat = pd.text.replace(/\n/g, ' ');
+  check(pd.status === 200 && pd.text.includes('Third-party applications: possible matches') && /Possible matches\n2\n/.test(pd.text) && /Unknown\n2\n/.test(pd.text), 'business A\'s PDF: the section, two devices with possible matches, two Unknown', pd.text.slice(pd.text.indexOf('Third-party'), pd.text.indexOf('Third-party') + 400));
+  check(/possible\n[^\n]*\nfirefox\n115\.0\.2\n/.test(pd.text) && !pd.text.includes(SECRET), 'Firefox\'s row says "possible" first; business B\'s program never appears', pd.text.slice(pd.text.indexOf('Match'), pd.text.indexOf('Match') + 300));
+  check(pdFlat.includes('Unknown, 1 device:') && pd.text.includes('Unknown is never "not vulnerable".'), 'each Unknown reason in words; Unknown is never "not vulnerable"');
+  pd = await pdfOf(s.ownerA, `?customerId=${B.id}`);
+  check(pd.status === 404, 'another business named by id: 404, no PDF', String(pd.status));
+  pd = await pdfOf(s.plain);
+  check(pd.status === 403, 'without security:view: refused', String(pd.status));
+  const PX = await prisma.activityLog.findMany({ where: { action: 'REPORT_EXPORTED', resourceId: 'security-summary', createdAt: { gte: tP } }, orderBy: { createdAt: 'asc' } });
+  check(PX.length === 1 && PX[0].metadata?.thirdParty === true && PX[0].metadata?.thirdPartyRows === 2 && PX[0].metadata?.format === 'pdf', 'one REPORT_EXPORTED: the flag and the row count added', J(PX.map((e) => e.metadata)));
+  check(![F1, 'firefox', 'openssl', win.id].some((v) => J(PX[0]?.metadata ?? {}).includes(v)), 'its meta never names a CVE, product or device', J(PX[0]?.metadata));
+
   section('A 429 stops the pass and keeps what was stored; a pause asks nothing');
   await prisma.vulnAppQuery.updateMany({ where: { key: 'google:chrome:120.0.6099.130' }, data: { fetchedAt: new Date(Date.now() - 8 * 24 * HOUR) } });
   stub.rateLimit = true;
@@ -375,6 +397,11 @@ async function all() {
   check(r.status === 200 && r.data?.enabled === false, 'switched off without a fresh sign-in', msg(r));
   r = await req('GET', `/endpoints/${win.id}/security-vulnerabilities/third-party`, { s: s.ownerA });
   check(r.status === 200 && r.data.state === 'unknown' && r.data.reason === 'feed_off' && r.data.matches.length === 0, 'the device is Unknown (the feed is off): its stored answers are not read', msg(r));
+  const tQ = new Date();
+  const off = await pdfOf(s.ownerA);
+  check(off.status === 200 && !/Third-party|possible match/i.test(off.text), 'the feed off: the PDF has no third-party section at all (the 0.155 report)');
+  const QX = await prisma.activityLog.findMany({ where: { action: 'REPORT_EXPORTED', resourceId: 'security-summary', createdAt: { gte: tQ } } });
+  check(QX.length === 1 && QX[0].metadata?.thirdParty === false && QX[0].metadata?.thirdPartyRows === 0, 'and its audit says so: thirdParty false, no rows', J(QX.map((e) => e.metadata)));
   check(!/71001|IK-WIN|ik_secret/i.test(api.log), 'the API logged no CVE, hostname or product name', api.log.slice(-500));
 }
 

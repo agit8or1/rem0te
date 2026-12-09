@@ -21,6 +21,11 @@
  *     the backoff, given up after four sends; an interrupted send given up;
  *   - the dashboard's Recent alerts: monitoring:alerts AND the device
  *     visibility rule, and an empty state when no monitor applies.
+ *   - 0.156 (ux.alert-ticket-links, §148): the alert detail, the list and the
+ *     device's Monitoring tab carry a ticket's `link` only when the server
+ *     decided one (https to exactly the connector's ticket link host, no
+ *     port); otherwise null, and the console shows the URL as text. A
+ *     ClientSt0r ticket from an unknown peer is never a link.
  *
  *   cd apps/api && npx nest build
  *   DATABASE_URL=postgresql://…/<scratch or test> node scripts/e2e-alert-tickets.mjs
@@ -403,6 +408,46 @@ async function all() {
   check(r.status === 200 && Array.isArray(rows) && rows.some((x) => x.id === dA.id && x.autoTicket?.ref), 'the list (Alerts page, device Monitoring tab) carries it too', msg(r));
   const evs = await prisma.monitorAlertEvent.findMany({ where: { alertId: dA.id, type: 'ticketed' } });
   check(evs.length === 1 && evs[0].detail?.ref === ticketedA.find((x) => x.id === dA.id)?.autoTicket.ref, 'the alert history: "Ticket opened in the PSA" once');
+
+  // 0.156 (§148, ux.alert-ticket-links): the list and the detail link a ticket only where the server decided one.
+  section('0.156: a ticket is a link only to its connector\'s ticket link host; otherwise text');
+  const linkOf = async (s) => {
+    const d = await req('GET', `/monitoring/alerts/${dA.id}`, { s, business: A.id });
+    const l = await req('GET', `/monitoring/alerts?endpointId=${a1.id}`, { s, business: A.id });
+    const row = (l.data?.alerts ?? []).find((x) => x.id === dA.id);
+    return { detail: d.data?.autoTicket ?? null, row: row?.autoTicket ?? null, status: [d.status, l.status] };
+  };
+  let lk = await linkOf(S.userA);
+  check(J(lk.status) === '[200,200]' && lk.detail?.link === null && lk.row?.link === null && /^https:\/\/psa\.example\.com\//.test(lk.detail?.url ?? ''),
+    'no ticket link host on Acme\'s connector: the URL is kept, the link is null (the console shows text)', J(lk));
+  r = await req('PUT', '/psa/connectors', { s: up.ownerA, business: A.id, body: { scope: 'business', businessId: A.id, kind: 'webhook', enabled: true, label: 'Acme PSA', webhookUrl: hook('acme'), ticketLinkHost: 'psa.example.com' } });
+  check(r.status === 200, 'Acme\'s owner names psa.example.com as the ticket link host', msg(r));
+  lk = await linkOf(S.userA);
+  check(lk.detail?.link === lk.detail?.url && lk.row?.link === lk.detail?.url && /^https:\/\/psa\.example\.com\/tickets\/\d+$/.test(lk.detail?.link ?? ''),
+    'the detail and the list now carry the link, exactly the URL the PSA gave', J(lk));
+  const dev = await req('GET', `/monitoring/endpoints/${a1.id}`, { s: S.userA, business: A.id });
+  const devRow = (dev.data?.alerts ?? []).find((x) => x.id === dA.id);
+  check(dev.status === 200 && devRow?.autoTicket?.link === lk.detail?.url, 'the device\'s Monitoring tab decides the same', J(devRow?.autoTicket ?? dev.status));
+  r = await req('PUT', '/psa/connectors', { s: up.ownerA, business: A.id, body: { scope: 'business', businessId: A.id, kind: 'webhook', enabled: true, label: 'Acme PSA', webhookUrl: hook('acme'), ticketLinkHost: 'tickets.example.org' } });
+  lk = await linkOf(S.userA);
+  check(r.status === 200 && lk.detail?.link === null && lk.row?.link === null, 'another host on the connector: text again, never a link to a host the connector does not name', J(lk));
+  await req('PUT', '/psa/connectors', { s: up.ownerA, business: A.id, body: { scope: 'business', businessId: A.id, kind: 'webhook', enabled: true, label: 'Acme PSA', webhookUrl: hook('acme'), ticketLinkHost: 'psa.example.com' } });
+  await prisma.monitorAlertTicket.update({ where: { alertId: dA.id }, data: { url: 'https://psa.example.com:8443/tickets/1' } });
+  lk = await linkOf(S.userA);
+  check(lk.detail?.link === null && lk.row?.link === null, 'a URL on the right host but with a port: text', J(lk));
+  await prisma.monitorAlertTicket.update({ where: { alertId: dA.id }, data: { url: 'https://psa.example.com.evil.example/tickets/1' } });
+  lk = await linkOf(S.userA);
+  check(lk.detail?.link === null, 'a host that only starts with the connector\'s: text', J(lk));
+  const kept = ticketedA.find((x) => x.id === dA.id)?.autoTicket.url;
+  await prisma.monitorAlertTicket.update({ where: { alertId: dA.id }, data: { url: kept } });
+  // A ClientSt0r ticket: a link only to that peer's own events host, and this suite configures no peer.
+  await prisma.monitorAlert.update({ where: { id: dA.id }, data: { ticketPeerId: 'clientst0r-test', ticketId: `CS-${sfx}`, ticketUrl: 'https://psa.example.com/tickets/cs', ticketLinkedAt: new Date() } });
+  r = await req('GET', `/monitoring/alerts/${dA.id}`, { s: S.userA, business: A.id });
+  check(r.status === 200 && r.data?.ticket?.id === `CS-${sfx}` && r.data.ticket.url === 'https://psa.example.com/tickets/cs' && r.data.ticket.link === null,
+    'a ClientSt0r ticket from a peer this server does not know: its URL as text, never a link', J(r.data?.ticket));
+  await prisma.monitorAlert.update({ where: { id: dA.id }, data: { ticketPeerId: null, ticketId: null, ticketUrl: null, ticketLinkedAt: null } });
+  r = await req('GET', `/monitoring/alerts?endpointId=${a1.id}`, { s: S.ownerB, business: B.id });
+  check(!(r.data?.alerts ?? []).some((x) => x.id === dA.id), 'Birch\'s owner still never sees Acme\'s alert or its link', msg(r));
 
   section('Dashboard: Recent alerts, inside the alerts capability and the device visibility rule');
   r = await req('GET', '/dashboard/overview', { s: S.userA, business: A.id });
