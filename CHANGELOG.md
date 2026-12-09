@@ -5,6 +5,132 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.153.0] — 2026-12-09 · *Mender*
+
+Acting on a PSA's fix request (§145), and the keyboard and axe walk extended
+to the four pages 0.110 left out. Before this release a fix request
+(0.149) stayed open until a person dismissed it, even after the setting was
+fixed and the finding passed, and the PSA that asked had no way to learn what
+became of it. Its card offered only Dismiss. **A peer requests and records;
+Rem0te authorizes, approves and executes**: nothing here plans, signs or runs
+anything on a device.
+
+### Added
+
+- **Links from a fix request to the flows that fix it**
+  (`sec.remediation-request-act`).
+  - Each open request on the device's Security tab lists the existing flows
+    for its control. For a Windows control these are *Run an approved
+    script* (Automation → Scripts) and *Schedule a script for this customer*
+    (a new automation schedule with the customer already chosen, through the
+    `?business=` that page already read). For `win.defender.signatures` there
+    is also *Install definition updates* (the device's Patches tab). With
+    `security:view`, any control also gets *Require it in a security
+    policy*. For a macOS or Linux control the card says the agent only reads,
+    so the setting is fixed on the device or by the tool that manages it.
+  - `apps/web/lib/remediation-routes.ts` is pure (no import, clock, window
+    or network). It builds paths only from ids of the right shape, and
+    pre-fills only what those pages already read. They are links and nothing
+    else: the card still has one mutation (Dismiss), and every flow asks for
+    every approval, signature, fresh confirmation and containment check it
+    always asks for.
+- **A request resolves itself on a fresh pass.**
+  - When the finding next reads a pass taken after the request, Rem0te
+    closes the request with state `resolved`. The pass is read through
+    `effectiveStatus`, so a stale pass is unknown.
+  - A failure, an unknown or stale reading, and an excepted failure never
+    resolve a request. A dismissed request stays dismissed, and dismissing a
+    resolved one is `409 REQUEST_RESOLVED`.
+  - `resolvesOn` (pure, `remediation-request.ts`) decides.
+    `SecurityRemediationRequestsService.resolvePassed` is the one writer: one
+    conditional `updateMany` from `open`, with `SECURITY_REMEDIATION_RESOLVED`
+    (no actor; ids, the control and the reading's time) in the same
+    transaction.
+  - It is called once, from `SecurityFindingsService`, after a judgement is
+    stored. A failure there is logged and never fails the assessment; the
+    next judgement asks again.
+- **The PSA reads a request back.** `GET
+  /pub/v1/security/remediation-requests/:id` needs `security:remediation:request`
+  (the key that may ask may read the outcome) and the Center's scope, so
+  another business's request is a 404.
+  - It answers `state` (`open`, `dismissed`, `resolved`), `closedAt` and
+    `resolvedEvidenceAt` (when the passing reading was taken).
+  - It never answers the note or who dismissed it, and it writes and audits
+    nothing.
+  - The OpenAPI document has 26 operations. The POST's answer also gains the
+    new fields.
+- **Migration 0141.** It adds the action, `resolvedAt` and
+  `resolvedEvidenceAt`, and `resolved` to 0138's state CHECK. Each state
+  carries exactly its own fields, and a resolution's reading must be after
+  the request. The trigger's function now allows closing an open request,
+  dismissed or resolved, once, and nothing else.
+- **Keyboard and axe on the signed-document pages** (`ux.p1-17`).
+  - `e2e-ui.mjs`'s `keyboardPass` now walks a patch policy, the automation
+    schedules list and a schedule, a software deployment, and the agent
+    rollouts list and a rollout. Each page is required to render its record,
+    with Tab order, focus and popups checked by keyboard and axe at 768 and
+    2560 px.
+  - The fixtures are honest (`seedSignedRecords`):
+    - The patch policy and the schedule are documents the API's own
+      `PolicyDoc` / `AutomationDoc` schemas, validators and digest functions
+      accept. They are stored as `AWAITING_APPROVAL`. No signer runs in the
+      suite, and the pages say so.
+    - The software deployment is cancelled and the rollout is a draft with
+      no jobs.
+  - The walk found nothing to fix on these pages.
+  - `remediationRequestsUi` also checks the links and follows the schedule
+    link, sending nothing.
+
+### Changed
+
+- §141 and §122 are amended for the third state and the new GET. §145 holds
+  the rest.
+- `e2e-security-findings.mjs` counted five macOS controls; there have been
+  seven since 0.145. It now counts them from the catalog.
+- `e2e-ui.mjs`'s score weights check (0.141) assumed encryption 15 and
+  patching 20 when a customer has no weights of its own, but the defaults
+  are 12 and 15, so its "move five points" made a total of 108 and Save stayed
+  disabled. It now starts from the values the form shows.
+- Four more `e2e-ui.mjs` checks had drifted from the product and are brought
+  in line:
+  - the Vulnerabilities feed line has named five feeds since 0.148;
+  - 0.142's scheduled assignment leaves a second assignment open, so removing
+    one ends exactly one, counted from before;
+  - its first POST's deliberate `403 STEP_UP_REQUIRED` is allowed in the next
+    clean check, as everywhere else;
+  - a tenant's schedule opens on the Security summary, which is PDF only, and
+    the form draws no format choice for a report with one format (0.150's
+    check expected one).
+
+### Deploy
+
+- Migration 0141, so the schema steps apply: `prisma migrate deploy`, rsync
+  `prisma/` and `prisma generate` at the target.
+- No environment switch, production dependency, agent or signer change.
+
+### Not built
+
+- **No webhook when a request closes** (`sec.webhooks-remediation-events`,
+  new, planned). The webhook sweep reads insert-only history, and a request
+  is a row that changes. For now the PSA polls the new GET.
+- **No real screen reader has been run** (`ux.screen-reader-run`, new,
+  planned, split from `ux.p1-17`).
+- **No real PSA has read a request back, and no request has been resolved by
+  a real Windows reading.**
+
+Tests: `unit-remediation-act.mjs` (43 checks, in CI), `e2e-remediation-act.mjs`
+(28 checks; port 4515, in `run-e2e.sh`), `unit-security-requests.mjs`,
+`unit-security-public-api.mjs`, `e2e-security-requests.mjs`,
+`e2e-security-public-api.mjs`, `e2e-public-api-limits.mjs`,
+`e2e-security-findings.mjs` and `e2e-ui.mjs` on the scratch stack: the keyboard
+combination (295 checks) and desktop/light (1,166 passed; the one failure needs
+`RELEASE_BIN`, whose Go toolchain this host lacks, and CI provides it). The
+other combinations were not run here.
+
+Roadmap: `sec.remediation-request-act` (moved: not started → complete, automated tests), `sec.webhooks-remediation-events` (new, planned), `ux.p1-17` (moved: substantially built → complete), `ux.screen-reader-run` (new, planned)
+
+---
+
 ## [0.152.0] — 2026-12-09 · *Gleaner*
 
 The endpoint health report's open alerts counted in the database, dismissed

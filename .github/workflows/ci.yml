@@ -153,12 +153,15 @@ jobs:
       # (§122): the security read API's cursor, capped limit and strict
       # parsing, and its routes' shape. 0.149 (§141): the two request
       # routes (re-check, fix request), their order, audit and one writer.
+      # 0.153 (§145): a fix request read back, resolved on a fresh pass, and
+      # the console's links to the existing flows (unit-remediation-act).
       - name: Public API OpenAPI and per-key rate limits
         run: |
           node scripts/gen-public-openapi.mjs --check
           node apps/api/scripts/unit-public-api-limits.mjs
           node apps/api/scripts/unit-security-public-api.mjs
           node apps/api/scripts/unit-security-requests.mjs
+          node apps/api/scripts/unit-remediation-act.mjs
 
       # Technician presets and the launch policy (0.23): every branch of
       # evaluateLaunch against the compiled code, with in-memory stand-ins.

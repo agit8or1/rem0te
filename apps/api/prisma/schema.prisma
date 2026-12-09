@@ -497,6 +497,7 @@ enum ActivityAction {
   SECURITY_REASSESS_REQUESTED
   SECURITY_REMEDIATION_REQUESTED
   SECURITY_REMEDIATION_DISMISSED
+  SECURITY_REMEDIATION_RESOLVED
   // 0.127 security policies in audit mode (§120): created, revised, assigned, unassigned.
   SECURITY_POLICY_CREATED
   SECURITY_POLICY_REVISED
@@ -6563,11 +6564,14 @@ model SecurityRemediationRequest {
   externalRef  String?
   /// What the PSA said, 1–500 characters, no control characters. Shown as text; never in an audit row.
   note         String?
-  /// open | dismissed (0138 CHECK).
+  /// open | dismissed | resolved (0141 CHECK; resolved from 0.153).
   state        String    @default("open")
   requestedAt  DateTime  @default(now())
   dismissedAt  DateTime?
   dismissedById String?
+  /// 0.153 (§145): when Rem0te closed it because its finding read a fresh pass, and when that pass was read.
+  resolvedAt         DateTime?
+  resolvedEvidenceAt DateTime?
 
   @@index([customerId, state])
   @@index([endpointId, state])

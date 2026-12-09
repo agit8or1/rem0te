@@ -1,7 +1,7 @@
 {
   "$comment": "The one authoritative roadmap (0.103; schema 2 from 0.107). Each item, or each platform of one, grades implementation, testing and readiness separately; docs/development-status.md is the methodology. Edit this file, then run node scripts/dev-status.mjs.",
   "schema": 2,
-  "asOf": "2026-12-08",
+  "asOf": "2026-12-09",
   "areas": [
     {
       "id": "device-management",
@@ -1493,13 +1493,23 @@
       "title": "Accessibility, full keyboard and screen-reader pass",
       "docs": "docs/ux/UX_ROADMAP.md",
       "release": "0.110",
-      "implementation": "substantial",
+      "implementation": "complete",
       "testing": "automated",
       "tests": [
         "apps/web/scripts/e2e-ui.mjs"
       ],
       "readiness": "none",
-      "note": "0.110 walked all 71 console pages without a record id on the scratch stack: Tab through each (name, visible focus indicator, on screen, no positive tabindex), 438 popup triggers opened and closed by keyboard (focus in, focus back), and six widths (390-2560) for sideways scroll. Fixed: date and time inputs had no focus ring, search and the chats panel (and the emoji picker) did not give focus back, Quick start overflowed 390 px; the device list's count is a status region. e2e-ui.mjs keyboardPass now walks 33 page groups with axe at 768 and 2560. 0.119.1 walked 14 more record pages (six more device tabs, a Linux device, the second customer, a script, a catalog entry, a patch deployment, an offboarding case, two mobile devices), each required to render its record, and fixed patch deployments and policies saying Loading… for ever when they could not be read. Substantial, not complete: no real screen reader (NVDA, JAWS, VoiceOver) has been run, and patch policies, automation schedules, software deployments and agent rollouts (signed documents the suite cannot seed honestly) were not walked."
+      "note": "0.110 walked all 71 console pages without a record id on the scratch stack: Tab through each (name, visible focus indicator, on screen, no positive tabindex), 438 popup triggers opened and closed by keyboard (focus in, focus back), and six widths (390-2560) for sideways scroll. Fixed: date and time inputs had no focus ring, search and the chats panel (and the emoji picker) did not give focus back, Quick start overflowed 390 px; the device list's count is a status region. e2e-ui.mjs keyboardPass now walks 33 page groups with axe at 768 and 2560. 0.119.1 walked 14 more record pages (six more device tabs, a Linux device, the second customer, a script, a catalog entry, a patch deployment, an offboarding case, two mobile devices), each required to render its record, and fixed patch deployments and policies saying Loading… for ever when they could not be read. Substantial, not complete: no real screen reader (NVDA, JAWS, VoiceOver) has been run, and patch policies, automation schedules, software deployments and agent rollouts (signed documents the suite cannot seed honestly) were not walked. 0.153 (Mender): the four left out are walked. e2e-ui.mjs seeds them honestly (seedSignedRecords): a patch policy and an automation schedule whose documents the API's own PolicyDoc/AutomationDoc schemas, validatePolicyDoc/validateAutomationDoc and digest functions accept, stored AWAITING_APPROVAL with no signer (which the pages say), a cancelled software deployment and a draft agent rollout, and keyboardPass walks /patching/policies/:id, /automation/schedules and its record, /automation/software/deployments/:id, /admin/rollouts and its record (Tab order, focus, popups, axe at 768 and 2560). The keyboard combination ran on the scratch stack (295 checks passed): each of the six pages rendered its record, every Tab stop was named, visible and on screen, and axe found no violation at desktop, 768 and 2560 px. Nothing needed fixing. The desktop/light combination also ran (1,166 passed; only the RELEASE_BIN check, which needs a Go toolchain this host lacks, could not), after four drifted checks were brought in line with the product. The real screen-reader run is split into ux.screen-reader-run; with it out of this item's scope, every page the console has is walked: complete. Readiness stays none (only the scratch stack)."
+    },
+    {
+      "id": "ux.screen-reader-run",
+      "area": "console",
+      "title": "Run the console with real screen readers (NVDA, JAWS, VoiceOver)",
+      "docs": "docs/ux/UX_ROADMAP.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Split from ux.p1-17 in 0.153. The keyboard pass and axe (e2e-ui.mjs) prove names, roles, focus and contrast, not what a screen reader actually announces. Needs a person running NVDA and JAWS on Windows and VoiceOver on macOS through sign-in, the device list and page, a patch policy, an alert and the Security tab, with what was heard recorded and fixed. This host cannot run Windows or macOS desktops."
     },
     {
       "id": "ux.p1-18",
@@ -2493,10 +2503,26 @@
       "area": "security",
       "title": "Act on a remediation request from its card",
       "docs": "docs/PUBLIC-API.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Found in 0.149: a fix request's card offers only Dismiss; the person goes to the approved actions, scripts or policies themselves. A link from a request to the flow that fixes its control (pre-filled, still asking for every approval and confirmation, never relaxing the signer), closing the request when the finding next passes, and telling the PSA through a webhook event when a request is closed are not built. Built in 0.153 (Mender, §145), the webhook part split out: (1) the card links to the existing flows that fix its control (apps/web/lib/remediation-routes.ts, pure): for a Windows control Automation → Scripts, a new automation schedule pre-filled with the request's customer (?business=, which that page already reads) and, for win.defender.signatures, the device's Patches tab; with security:view the security policies page; macOS and Linux get a note that the agent only reads. Links only: the card keeps one mutation (Dismiss) and every flow asks for its approvals, signatures, fresh confirmation and containment as always. (2) A request closes itself, state resolved, when its finding next reads a fresh pass (effectiveStatus) checked after the request: resolvesOn (pure) decides, SecurityRemediationRequestsService.resolvePassed is the one writer, one conditional updateMany from open with SECURITY_REMEDIATION_RESOLVED (no actor) in the same transaction, called once from SecurityFindingsService after a stored judgement and never failing it. A dismissed request stays dismissed (409 REQUEST_RESOLVED on dismissing a resolved one). Migration 0141 adds resolved to 0138's CHECK, resolvedAt and resolvedEvidenceAt (after requestedAt), and the trigger closes an open request only. (3) GET pub/v1/security/remediation-requests/:id under security:remediation:request, in the Center's scope, answers state, closedAt and resolvedEvidenceAt, never the note or who dismissed it, and writes nothing. Telling the PSA by webhook needs a history source the webhook sweep can read (it reads insert-only history; a request is a mutable row) and 0121's CHECKs re-made: sec.webhooks-remediation-events. Tested by unit-remediation-act.mjs (CI, 43 checks) and e2e-remediation-act.mjs (run-e2e.sh, 28 checks: a failing reading leaves it open, a fresh pass resolves it with one audit row, a pass read before the request does not, the public read and its 401/404s, the database refusals, no ActionJob) and e2e-ui.mjs (remediationRequestsUi follows the schedule link and sends nothing). No real PSA has read a request back and none has been resolved by a real Windows reading, so readiness none.",
+      "release": "0.153",
+      "tests": [
+        "apps/api/scripts/unit-remediation-act.mjs",
+        "apps/api/scripts/e2e-remediation-act.mjs",
+        "apps/web/scripts/e2e-ui.mjs"
+      ]
+    },
+    {
+      "id": "sec.webhooks-remediation-events",
+      "area": "integrations",
+      "title": "Security webhooks: an event when a remediation request is closed",
+      "docs": "docs/security-webhooks.md",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found in 0.149: a fix request's card offers only Dismiss; the person goes to the approved actions, scripts or policies themselves. A link from a request to the flow that fixes its control (pre-filled, still asking for every approval and confirmation, never relaxing the signer), closing the request when the finding next passes, and telling the PSA through a webhook event when a request is closed are not built."
+      "note": "Split from sec.remediation-request-act in 0.153. A PSA learns that its fix request was resolved or dismissed only by reading it back (GET pub/v1/security/remediation-requests/:id). A webhook event needs an insert-only history of closes for the webhook sweep to read (it reads only history tables through findMany, §124), a closed payload (request id, device id, control id, state, times; never the note or who dismissed it) and 0121's event and source CHECKs re-made with it."
     },
     {
       "id": "in.enrollment-token-list",

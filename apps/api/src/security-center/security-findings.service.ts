@@ -10,6 +10,7 @@ import {
 import { assessedPlatform, parsePosixFacts } from './posix-facts';
 import { notExceptableWhy } from './exceptions';
 import { SecurityExceptionsService } from './security-exceptions.service';
+import { SecurityRemediationRequestsService } from './security-remediation-requests.service';
 import { NO_SIGNALS, signalNote, withSignals } from './authority-signals';
 import { readManagementSignals } from './management-signals';
 
@@ -54,6 +55,12 @@ export interface CompletedRun {
  * conditional update each). Authority is not part of the judgement or its
  * fingerprint, so nothing about a finding's status or exceptions moves.
  *
+ * 0.153 (sec.remediation-request-act, §145): after a judgement is written,
+ * the computer's open fix requests whose finding now reads a fresh pass are
+ * closed by their one writer (SecurityRemediationRequestsService
+ * .resolvePassed); a failure there is logged and never fails the
+ * assessment.
+ *
  * Reads (`forDevice`) go through the same scope and visibility rule as the
  * diagnostics reads (computers:view, assertEndpointInScope and
  * endpointVisibilityWhere), and compute staleness on read: a finding past
@@ -67,6 +74,7 @@ export class SecurityFindingsService {
     private readonly prisma: PrismaService,
     private readonly acl: AccessControlService,
     private readonly exceptions: SecurityExceptionsService,
+    private readonly remediation: SecurityRemediationRequestsService,
   ) {}
 
   /** Judge one completed security run and store what changed. Never throws into the caller. */
@@ -191,6 +199,15 @@ export class SecurityFindingsService {
     }
     // 0.124: a one-computer exception whose evidence just moved ends now (evidence_changed), not at the next sweep.
     if (written) await this.exceptions.reconcileEndpoint(run.endpointId);
+    // 0.153 (sec.remediation-request-act, §145): a PSA's fix request closes when its finding now reads a fresh pass.
+    if (written) {
+      try {
+        await this.remediation.resolvePassed(run.endpointId);
+      } catch (e) {
+        // Left open: the next stored judgement asks again. Never fails the assessment.
+        this.logger.warn(`Remediation request check after run ${run.id} failed: ${String(e)}`);
+      }
+    }
     return { written, events };
   }
 

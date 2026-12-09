@@ -240,7 +240,8 @@ async function all() {
   r = await req('GET', `/endpoints/${pc.id}/security-findings`);
   check(r.status === 401, 'no session is a 401', msg(r));
   r = await req('GET', `/endpoints/${mac.id}/security-findings`, { s: S.owen });
-  // 0.126 (sec.assessment-posix): a Mac is judged on its five macOS controls, from its agent's inventory; none reported yet is unknown.
+  // 0.126 (sec.assessment-posix): a Mac is judged on its macOS controls, from its agent's inventory; none reported yet is unknown.
+  // 0.153: counted from the catalog (five in 0.126, seven since mac.admins.count and mac.xprotect.current), not a literal.
   check(r.status === 200 && r.data?.supported === true && r.data.platform === 'macos' && r.data.source === 'inventory' && r.data.findings.length === MAC_CONTROLS
     && r.data.findings.every((f) => f.controlId.startsWith('mac.') && f.status === 'unknown' && f.reason === 'not_checked'),
     `a Mac: its ${MAC_CONTROLS} macOS controls, all unknown until its agent reports (no Windows control)`, msg(r));

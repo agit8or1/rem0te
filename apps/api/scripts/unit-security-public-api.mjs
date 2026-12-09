@@ -140,13 +140,17 @@ section('The controller: ten reads under security:read (and, from 0.149, §141\'
   const proto = PublicApiController.prototype;
   const handlers = Object.getOwnPropertyNames(proto).filter((k) => k !== 'constructor' && Reflect.getMetadata(METHOD_METADATA, proto[k]) !== undefined);
   const all = handlers.filter((h) => [Reflect.getMetadata(PATH_METADATA, proto[h])].flat().some((p) => String(p).startsWith('security')));
-  const sec = all.filter((h) => Reflect.getMetadata(METHOD_METADATA, proto[h]) === RequestMethod.GET);
-  const writes = all.filter((h) => !sec.includes(h)).sort();
+  const gets = all.filter((h) => Reflect.getMetadata(METHOD_METADATA, proto[h]) === RequestMethod.GET);
+  // 0.153 (§145): one more GET, a fix request read back, under the request's own scope (unit-remediation-act.mjs holds it).
+  const sec = gets.filter((h) => h !== 'securityRemediationRequestRead');
+  check(gets.length === 11 && JSON.stringify(Reflect.getMetadata(API_SCOPES_KEY, proto.securityRemediationRequestRead)) === '["security:remediation:request"]',
+    'one more GET from 0.153, reading a fix request back, under security:remediation:request');
+  const writes = all.filter((h) => !gets.includes(h)).sort();
   check(sec.length === 10, `ten security reads (${sec.join(', ')})`);
   check(JSON.stringify(writes) === JSON.stringify(['securityReassess', 'securityRemediationRequest']), 'the only other security routes are 0.149\'s two requests (unit-security-requests.mjs holds them)', JSON.stringify(writes));
   check(sec.every((h) => JSON.stringify(Reflect.getMetadata(API_SCOPES_KEY, proto[h])) === '["security:read"]'), 'every read requires exactly security:read');
   check(API_SCOPES.includes('security:read') && !['security:write', 'security:configure', 'security:remediate'].some((s) => API_SCOPES.includes(s)), 'security:read is grantable; no security write or configure scope exists');
-  const ops = Object.entries(spec.paths).filter(([p]) => p.includes('/pub/v1/security/')).flatMap(([p, o]) => Object.entries(o).filter(([v]) => v === 'get').map(([v, op]) => ({ p, v, op })));
+  const ops = Object.entries(spec.paths).filter(([p]) => p.includes('/pub/v1/security/') && !p.includes('/remediation-requests/')).flatMap(([p, o]) => Object.entries(o).filter(([v]) => v === 'get').map(([v, op]) => ({ p, v, op })));
   check(ops.length === 10 && ops.every(({ v, op }) => v === 'get' && JSON.stringify(op['x-required-scopes']) === '["security:read"]' && op['x-rate-limit']?.tracker === 'api-key'),
     'the OpenAPI document: ten GETs, each under security:read and counted per key');
   const limits = ops.map(({ op }) => op.parameters.find((x) => x.name === 'limit')?.schema?.maximum);

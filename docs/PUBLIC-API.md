@@ -235,6 +235,7 @@ an approved action, asks the approval signer or runs anything new on a device.
 |---|---|---|---|
 | `POST /pub/v1/security/devices/:id/reassess` | `security:reassess` | 6 a minute | `202` |
 | `POST /pub/v1/security/findings/:id/remediation-requests` | `security:remediation:request` | 30 a minute | `201` |
+| `GET /pub/v1/security/remediation-requests/:id` (0.153) | `security:remediation:request` | the class's 300 a minute | `200` |
 
 Both scopes are granted only when a key is created (keys are immutable), and
 neither implies `security:read`. Both read through the same scope as the read
@@ -290,6 +291,43 @@ curl -s -X POST -H "Authorization: Bearer $KEY" -H 'content-type: application/js
   -d '{"externalRef":"CW-4711","note":"Customer asked for BitLocker on this laptop"}' \
   "$HOST/api/v1/pub/v1/security/findings/$FINDING/remediation-requests"
 ```
+
+**What became of a request** (0.153). The key that may ask for a fix reads one
+back by its id, inside the same scope (another business's request is a 404):
+
+```bash
+curl -s -H "Authorization: Bearer $KEY" "$HOST/api/v1/pub/v1/security/remediation-requests/$REQUEST"
+```
+
+```json
+{ "success": true, "data": { "id": "…", "findingId": "…", "deviceId": "…", "controlId": "win.defender.realtime",
+  "externalRef": "CW-4711", "hasNote": true, "state": "resolved", "requestedAt": "2026-12-09T09:00:00.000Z",
+  "closedAt": "2026-12-09T11:02:10.000Z", "resolvedEvidenceAt": "2026-12-09T11:02:09.000Z" } }
+```
+
+- `state` is `open`; `dismissed` (a person in Rem0te dismissed it); or
+  `resolved`: **Rem0te closed it itself** when the finding next read a fresh
+  pass taken after the request was made. `resolvedEvidenceAt` is when that
+  passing reading was taken, and `closedAt` is when the request left `open`.
+  A failure, an unknown or stale reading, and an excepted failure never
+  resolve a request; a dismissed request is never resolved afterwards.
+- It never returns the note or who dismissed it, and reading writes nothing
+  and is not audited. A resolution is audited
+  (`SECURITY_REMEDIATION_RESOLVED`, with no actor: ids and the reading's time).
+- When the control fails again, ask again: a new request.
+- Nothing is sent to you when a request closes: poll this route. A webhook
+  event for it is planned (`sec.webhooks-remediation-events`).
+
+**Acting on a request in the console** (0.153). Each open request on the
+device's Security tab links to the flows that can fix its control: for a
+Windows control, *Run an approved script* (Automation → Scripts), *Schedule a
+script for this customer* (a new schedule with the customer chosen) and, for
+antivirus signatures, *Install definition updates* (the device's Patches tab);
+for any control, *Require it in a security policy*. They are links and nothing
+else: each flow asks for every approval, signature and confirmation it always
+asks for, and a containment pause holds it as usual. The macOS and Linux
+agents only read, so for their controls the card says to fix the setting on the
+device or through the tool that manages it.
 
 ### Managed enrollment (one-command installers)
 

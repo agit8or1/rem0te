@@ -4296,11 +4296,14 @@ and neither creates a plan, asks the signer or runs anything new.
   Dismissing never asks for a fresh confirmation; it is one conditional
   `updateMany` with `SECURITY_REMEDIATION_DISMISSED` in the same
   transaction. The device card is drawn only with an open request, and its
-  one control is Dismiss.
+  one control is Dismiss. A resolved request is `409 REQUEST_RESOLVED`.
 - **0138** CHECKs the ids, the control, the reference, the note and the
   states, holds one open request per computer and control, keeps a request
   in its computer's business, refuses any change but dismissing an open
-  one, and drops a moved computer's requests.
+  one, and drops a moved computer's requests. 0.153 (§145) adds a third
+  state, `resolved`, and a third route, reading a request back: 0141
+  re-makes the state CHECK and lets the trigger close an open request,
+  dismissed or resolved, and nothing else.
 
 Behavioural proof: `e2e-security-requests.mjs` (port 4411, 4412–4413
 reserved, in `run-e2e.sh`). Unit: `unit-security-requests.mjs` (in CI);
@@ -4449,6 +4452,52 @@ in-memory reference for seven actors, alert drift included),
 `unit-fleet-aggregates.mjs`, `unit-retention.mjs`, `unit-report-exports.mjs`
 and `unit-schedule-export-link.mjs` (in CI). Browser: `e2e-ui.mjs`.
 **No alert count, prune or third-party export has run on a real fleet.**
+
+§145 (0.153) is acting on a remediation request (`docs/PUBLIC-API.md`;
+roadmap `sec.remediation-request-act`). **A peer requests and records;
+Rem0te authorizes, approves and executes**: the console links a person to the
+flows that already fix a control, a request closes itself when the evidence
+says it is fixed, and the PSA can read what became of it. Nothing here plans,
+signs or runs anything.
+
+- **Links, never a second way in.** `apps/web/lib/remediation-routes.ts` is
+  pure (no import, no clock, no window or network). It names the existing
+  flows for a Windows control (the device's Patches tab for antivirus
+  signatures, Automation → Scripts, a new schedule for the request's
+  customer) and, with `security:view`, the security policies page. It builds
+  paths only from ids of the right shape and pre-fills only what those pages
+  already read (`?tab=`, `?business=`). The card still has one mutation,
+  Dismiss. Each flow asks for every approval, signature, fresh confirmation
+  and containment check it always asks for. macOS and Linux controls get a
+  note that the agent only reads.
+- **Resolved only by a fresh pass.** `resolvesOn` (`remediation-request.ts`,
+  still pure) needs an open request and a finding whose effective status
+  (`effectiveStatus`, so stale is unknown) is `pass`, read after the request
+  was made. A failure, an unknown, a stale reading and an excepted failure
+  never resolve one, and a dismissed request stays dismissed.
+- **One writer, one call site.** `SecurityRemediationRequestsService.
+  resolvePassed` closes each such request by one conditional `updateMany`
+  from `open`, with `SECURITY_REMEDIATION_RESOLVED` (no actor: ids, the
+  control and the reading's time) in the same transaction. It is called once,
+  from `SecurityFindingsService` after it stored a judgement. A failure there
+  is logged and never fails the assessment; the next judgement asks again.
+- **Read back.** `GET pub/v1/security/remediation-requests/:id` needs exactly
+  `security:remediation:request` (the key that may ask may read what became
+  of it), starts in the Center's `scope()` with `KEY_SCOPE`, and reads the
+  request AND-ed with the key's device `where` (another business's is a 404).
+  It answers `state` (`open`, `dismissed`, `resolved`), `closedAt` and
+  `resolvedEvidenceAt`, never the note or who dismissed it, and writes and
+  audits nothing. Nothing is pushed to the PSA: a webhook event is
+  `sec.webhooks-remediation-events` (planned).
+- **0141** adds the action, the two columns and `resolved` to 0138's state
+  CHECK; each state carries exactly its own fields, a resolution's reading is
+  after the request, and the trigger's function allows only closing an open
+  request, once.
+
+Behavioural proof: `e2e-remediation-act.mjs` (port 4515, 4516–4517 reserved,
+in `run-e2e.sh`). Unit: `unit-remediation-act.mjs` (in CI); browser:
+`e2e-ui.mjs` (`remediationRequestsUi` follows a link and sends nothing).
+**No real PSA has read a request back, and no request has been resolved by a real Windows reading.**
 
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
 

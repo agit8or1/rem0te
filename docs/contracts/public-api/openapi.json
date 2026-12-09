@@ -4769,12 +4769,35 @@
                               "type": "string",
                               "enum": [
                                 "open",
-                                "dismissed"
+                                "dismissed",
+                                "resolved"
                               ]
                             },
                             "requestedAt": {
                               "type": "string",
                               "description": "ISO 8601 date-time"
+                            },
+                            "closedAt": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "description": "ISO 8601 date-time"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "resolvedEvidenceAt": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "description": "ISO 8601 date-time"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
                             }
                           },
                           "required": [
@@ -4785,7 +4808,9 @@
                             "externalRef",
                             "hasNote",
                             "state",
-                            "requestedAt"
+                            "requestedAt",
+                            "closedAt",
+                            "resolvedEvidenceAt"
                           ],
                           "additionalProperties": {}
                         },
@@ -5174,6 +5199,213 @@
           },
           "401": {
             "description": "No key, a malformed, unknown, revoked or expired key, or the key lacks the route's scope (`Missing required scopes: …`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over 20 requests a second or 300 a minute on this route, counted per key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After-burst": {
+                "description": "Seconds until the burst window lets requests through",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After-main": {
+                "description": "Seconds until the per-minute window lets requests through",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/pub/v1/security/remediation-requests/{id}": {
+      "get": {
+        "operationId": "securityRemediationRequestRead",
+        "summary": "Read one fix request back, with what became of it",
+        "description": "The request's state: `open`; `dismissed` by a person in Rem0te; or `resolved` by Rem0te itself when the finding next read a fresh pass taken after the request (`resolvedEvidenceAt` is when that pass was read). `closedAt` is when it left `open`. Never the note, and never who dismissed it. Only a request on a device of the key's business. A read: it changes nothing and is not audited.",
+        "tags": [
+          "security"
+        ],
+        "security": [
+          {
+            "apiKey": [
+              "security:remediation:request"
+            ]
+          }
+        ],
+        "x-required-scopes": [
+          "security:remediation:request"
+        ],
+        "x-rate-limit": {
+          "tracker": "api-key",
+          "burst": {
+            "limit": 20,
+            "ttl": 1000
+          },
+          "main": {
+            "limit": 300,
+            "ttl": 60000
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Record id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "X-RateLimit-Limit-burst": {
+                "$ref": "#/components/headers/X-RateLimit-Limit-burst"
+              },
+              "X-RateLimit-Remaining-burst": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining-burst"
+              },
+              "X-RateLimit-Reset-burst": {
+                "$ref": "#/components/headers/X-RateLimit-Reset-burst"
+              },
+              "X-RateLimit-Limit-main": {
+                "$ref": "#/components/headers/X-RateLimit-Limit-main"
+              },
+              "X-RateLimit-Remaining-main": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining-main"
+              },
+              "X-RateLimit-Reset-main": {
+                "$ref": "#/components/headers/X-RateLimit-Reset-main"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "findingId": {
+                          "type": "string",
+                          "description": "Record id (cuid)"
+                        },
+                        "deviceId": {
+                          "type": "string",
+                          "description": "Record id (cuid)"
+                        },
+                        "controlId": {
+                          "type": "string"
+                        },
+                        "externalRef": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "hasNote": {
+                          "type": "boolean",
+                          "description": "The note itself is never returned"
+                        },
+                        "state": {
+                          "type": "string",
+                          "enum": [
+                            "open",
+                            "dismissed",
+                            "resolved"
+                          ]
+                        },
+                        "requestedAt": {
+                          "type": "string",
+                          "description": "ISO 8601 date-time"
+                        },
+                        "closedAt": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "description": "ISO 8601 date-time"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "When it was dismissed or resolved; null while open"
+                        },
+                        "resolvedEvidenceAt": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "description": "ISO 8601 date-time"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "When the passing reading that resolved it was taken"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "findingId",
+                        "deviceId",
+                        "controlId",
+                        "externalRef",
+                        "hasNote",
+                        "state",
+                        "requestedAt",
+                        "closedAt",
+                        "resolvedEvidenceAt"
+                      ],
+                      "additionalProperties": {}
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "data"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, a malformed, unknown, revoked or expired key, or the key lacks the route's scope (`Missing required scopes: …`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "A request id that is not on a device of the key's business",
             "content": {
               "application/json": {
                 "schema": {

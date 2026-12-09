@@ -60,7 +60,7 @@ section('The reference and note rules: refused, never trimmed');
   check(R.checkNote('Please enable BitLocker.é ✓').ok && R.checkNote('x'.repeat(500)).ok, 'a note of up to 500 characters, any script, passes');
   const badNotes = ['', '   ', 'x'.repeat(501), 'line\nbreak', 'tab\there', 'nul\u0000', 'del\u007f', 'c1\u0085', 'rlo‮', 'iso⁧', 7];
   check(badNotes.every((v) => !R.checkNote(v).ok && R.checkNote(v).code === 'BAD_NOTE'), 'empty, blank, over 500, control characters and direction overrides are refused', J(badNotes.filter((v) => R.checkNote(v).ok)));
-  check(J(R.REQUEST_STATES) === '["open","dismissed"]' && R.dismissable('open') && !R.dismissable('dismissed'), 'two states; only an open request can be dismissed');
+  check(J(R.REQUEST_STATES) === '["open","dismissed","resolved"]' && R.dismissable('open') && !R.dismissable('dismissed') && !R.dismissable('resolved'), 'three states (0.153 adds resolved); only an open request can be dismissed');
   check(sql.includes(`"externalRef" ~ '${R.EXTERNAL_REF_RE.source}'`) && sql.includes(`BETWEEN 1 AND ${R.NOTE_MAX}`), '0138 CHECKs the same reference pattern and note length');
 }
 

@@ -10794,6 +10794,9 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
 //         0.149 (§141) amends this: exactly two POSTs, re-check a device
 //         (security:reassess) and record a fix request
 //         (security:remediation:request), each its own scope; nothing else;
+//         0.153 (§145) adds one GET under security:remediation:request,
+//         reading a fix request back (open, dismissed or resolved), which is
+//         not a security:read route and is checked by §145;
 //       - every read starts in the Center's own scope() (§116) for the key's
 //         business, and every device read is AND-ed with it;
 //       - no response carries a fingerprint, a basis, an exception's or a
@@ -10813,21 +10816,26 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   const verbs = [...code(ctl).matchAll(/@(Get|Post|Put|Patch|Delete)\(([^)]*)\)/g)].map((m) => ({ verb: m[1], path: m[2] }));
   const sec = verbs.filter((v) => /security/.test(v.path));
   // 0.149 (§141): "no security write route" became exactly two POSTs, each under its own scope: re-check a device, and record a fix request.
-  const secGets = sec.filter((v) => v.verb === 'Get');
+  // 0.153 (§145): one more GET, reading a fix request back under the request scope, not security:read.
+  const REQ_READ = "'security/remediation-requests/:id'";
+  const reqGets = sec.filter((v) => v.verb === 'Get' && v.path === REQ_READ);
+  const secGets = sec.filter((v) => v.verb === 'Get' && v.path !== REQ_READ);
   const secPosts = sec.filter((v) => v.verb !== 'Get');
-  check('§122: the security routes are ten GETs on PublicApiController, and the only other verbs naming security are §141\'s two POSTs',
-    secGets.length === 10 && secGets.every((v) => /^\['security\/[a-z/:-]+'\]$|^'security\/[a-z/:-]+'$/.test(v.path))
+  check('§122: the security routes are ten GETs on PublicApiController (and §145\'s one request read), and the only other verbs naming security are §141\'s two POSTs',
+    secGets.length === 10 && reqGets.length === 1 && secGets.every((v) => /^\['security\/[a-z/:-]+'\]$|^'security\/[a-z/:-]+'$/.test(v.path))
       && JSON.stringify(secPosts) === JSON.stringify([{ verb: 'Post', path: "'security/devices/:id/reassess'" }, { verb: 'Post', path: "'security/findings/:id/remediation-requests'" }]),
     `security routes: ${sec.map((v) => `${v.verb}(${v.path})`).join(', ')}`);
   check('§122: they are throttled per key: the controller is @ThrottleByApiKey() with a @RateLimit, and nothing skips the throttler',
     /@RateLimit\(\d+\)\n(?:\/\/[^\n]*\n)*@ThrottleByApiKey\(\)\nexport class PublicApiController/.test(ctl) && !/SkipThrottle|@Throttle\(/.test(ctl),
     'public-api.controller.ts');
-  const scoped = [...code(ctl).matchAll(/@Get\('security\/[^']*'\)\s*@RequireScopes\(([^)]*)\)\s*async (\w+)\(/g)];
+  const scoped = [...code(ctl).matchAll(/@Get\('security\/[^']*'\)\s*@RequireScopes\(([^)]*)\)\s*async (\w+)\(/g)].filter((m) => m[2] !== 'securityRemediationRequestRead');
+  const reqScoped = [...code(ctl).matchAll(/@Get\('security\/remediation-requests\/:id'\)\s*@RequireScopes\(([^)]*)\)\s*async (\w+)\(/g)].map((m) => `${m[2]} ${m[1]}`);
   const keys = read('apps/api/src/apikeys/apikeys.service.ts');
   const scopeList = (keys.match(/export const API_SCOPES = \[([\s\S]*?)\] as const;/) ?? [])[1] ?? '';
   const postScoped = [...code(ctl).matchAll(/@Post\('security\/[^']*'\)\s*@RequireScopes\(([^)]*)\)/g)].map((m) => m[1]);
   check('§122: each security read requires exactly security:read and §141\'s two POSTs their own scope; all three are grantable, and no other security scope exists',
     scoped.length === 10 && scoped.every((m) => m[1] === "'security:read'")
+      && JSON.stringify(reqScoped) === JSON.stringify(["securityRemediationRequestRead 'security:remediation:request'"])
       && JSON.stringify(postScoped) === JSON.stringify(["'security:reassess'", "'security:remediation:request'"])
       && JSON.stringify([...code(scopeList).matchAll(/'(security:[a-z:]+)'/g)].map((m) => m[1])) === JSON.stringify(['security:read', 'security:reassess', 'security:remediation:request'])
       && /'security:reassess', 'security:remediation:request',/.test(read('apps/web/lib/api-client.ts'))
@@ -10851,7 +10859,8 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   const revSel = (sc.match(/this\.prisma\.securityPolicyRevision\.findMany\(\{[\s\S]*?select: \{([^}]*)\}/) ?? [])[1] ?? 'missing';
   const spec = JSON.parse(read('docs/contracts/public-api/openapi.json'));
   const out = (p) => JSON.stringify(spec.paths[`/api/v1/pub/v1/security/${p}`]?.get?.responses?.['200'] ?? 'missing');
-  const allOut = Object.entries(spec.paths).filter(([p, o]) => p.includes('/pub/v1/security/') && o.get).map(([, o]) => JSON.stringify(o.get.responses?.['200']));
+  const allOut = Object.entries(spec.paths).filter(([p, o]) => p.includes('/pub/v1/security/') && !p.includes('/remediation-requests/') && o.get).map(([, o]) => JSON.stringify(o.get.responses?.['200']));
+  const reqOut = JSON.stringify(spec.paths['/api/v1/pub/v1/security/remediation-requests/{id}']?.get?.responses?.['200'] ?? 'missing');
   check('§122: no fingerprint, basis, reason or who-did-it leaves: never selected for output, and the OpenAPI document lists none',
     !/\bbasis\b|createdById|endedById|updatedById/.test(sc)
       && (sc.match(/fingerprint/g) ?? []).length === 4
@@ -10860,6 +10869,7 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
       && [...sc.matchAll(/\breason: ([^,\n]+)/g)].every((m) => m[1] === 'x.reason')
       && /hasReason: true,/.test(sc)
       && allOut.length === 10 && allOut.every((t) => !/"(fingerprint|basis|createdById|endedById|createdBy|endedBy)"/.test(t))
+      && reqOut !== '"missing"' && !/"(fingerprint|basis|note|dismissedById|dismissedBy|apiKeyId|reason)"/.test(reqOut)
       && !/"reason"/.test(out('exceptions')) && !/"reason"/.test(out('policies')),
     `exception select: ${excSel}; revision select: ${revSel}; reason keys: ${[...sc.matchAll(/\breason: ([^,\n]+)/g)].map((m) => m[1]).join(' | ')}`);
   const takes = [...sc.matchAll(/take: ([^,}\n]+)/g)].map((m) => m[1].trim());
@@ -13316,7 +13326,8 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     /const KEY_SCOPE = \{ customerId: null, siteId: null \} as const;/.test(rq)
       && order(ra, ['if (!ID_RE.test(id))', 'await this.center.scope(actor, KEY_SCOPE)', 'where: { AND: [s.where, { id }] }', 'assertAssigned(ep)', "await this.containment.assertOpen('integration', ep.customerId)", 'this.diagnostics.reassessPlan(ep.id)'])
       && order(rr, ['if (!ID_RE.test(findingId))', 'await this.center.scope(actor, KEY_SCOPE)', 'where: { id: findingId, endpoint: s.where }', 'assertAssigned(finding.endpoint)', "await this.containment.assertOpen('integration', finding.customerId)", 'this.remediation.create('])
-      && (rq.match(/this\.center\.scope\(/g) ?? []).length === 2,
+      // 0.153 (§145): a third, readRemediation, reading a fix request back; §145 checks its order.
+      && (rq.match(/this\.center\.scope\(/g) ?? []).length === 3,
     'security-requests.service.ts reassess / requestRemediation');
   check('§141: a re-check is the diagnostics plan, then logOrFail (ids and keys), then queueReassess; nothing open is asked again',
     order(ra, ['const plan = await this.diagnostics.reassessPlan(ep.id);', 'if (plan.refusal)', 'if (!plan.due.length)', "action: 'SECURITY_REASSESS_REQUESTED'", 'this.diagnostics.queueReassess(ep.id, plan.due)'])
@@ -13335,7 +13346,7 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
       && !/securityRemediationRequest\.|INSERT INTO "SecurityRemediationRequest"|UPDATE "SecurityRemediationRequest"/.test(read('apps/api/src/retention/retention.service.ts'))
       && order(cr, ['checkExternalRef(raw.externalRef)', 'checkNote(raw.note)', "!== 'fail'", "state: 'open' } });", 'await this.audit.logOrFail({', 'this.prisma.securityRemediationRequest.create('])
       && /meta: \{\s*requestId: id, findingId: finding\.id, endpointId: finding\.endpointId, controlId: finding\.controlId,\s*via: 'api-key', apiKeyId, hasNote: note\.value !== null, hasExternalRef: ref\.value !== null,\s*\},/.test(cr)
-      && !/hasNote: r\.note !== null, [^\n]*note:/.test(rem) && /private apiView\(r: SecurityRemediationRequest\) \{\s*return \{[^}]*hasNote: r\.note !== null,[^}]*\};/.test(rem) && !/note: r\.note/.test((rem.match(/private apiView[\s\S]*?\n  \}/) ?? [''])[0]),
+      && !/hasNote: r\.note !== null, [^\n]*note:/.test(rem) && /hasNote: r\.note !== null,/.test((rem.match(/private apiView[\s\S]*?\n  \}/) ?? [''])[0]) && !/note: r\.note/.test((rem.match(/private apiView[\s\S]*?\n  \}/) ?? [''])[0]),
     `writers: ${writers.join(', ')}`);
   check('§141: nothing in either path makes a plan, asks the signer, runs anything or asks for a fresh confirmation; nothing logs',
     ![rq, rem].some((t) => /createPlan|ActionsService|ApprovalSigner|signer|assertFresh|StepUpService|EndpointCommand|endpointCommand|child_process|Logger/.test(t))
@@ -13353,7 +13364,8 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   const ref = (pure.match(/export const EXTERNAL_REF_RE = \/(.*)\/;/) ?? [])[1];
   check('§141: remediation-request.ts is pure, and 0138 CHECKs the same states, reference and note, one open request, one business, dismissing only',
     ![...pure.matchAll(/^import\b/gm)].length && !/Date\.now\(|new Date\b|process\.|require\(/.test(code(pure))
-      && /export const REQUEST_STATES = \['open', 'dismissed'\] as const;/.test(pure) && /export const NOTE_MAX = 500;/.test(pure)
+      // 0.153 (§145): a third state, resolved; 0141 re-makes the CHECK and the trigger's function (§145 checks them).
+      && /export const REQUEST_STATES = \['open', 'dismissed', 'resolved'\] as const;/.test(pure) && /export const NOTE_MAX = 500;/.test(pure)
       && ref === '^[A-Za-z0-9._:#/-]{1,64}$' && sql.includes(`"externalRef" ~ '${ref}'`)
       && /CHECK \("state" IN \('open', 'dismissed'\)\)/.test(sql) && /char_length\("note"\) BETWEEN 1 AND 500 AND "note" !~ '\[\[:cntrl:\]\]'/.test(sql)
       && /CREATE UNIQUE INDEX "SecurityRemediationRequest_one_open" ON "SecurityRemediationRequest"\("endpointId", "controlId"\) WHERE "state" = 'open';/.test(sql)
@@ -13618,7 +13630,7 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   const ci = read('.github/workflows/ci.yml'), run = read('scripts/run-e2e.sh'), ui = read('apps/web/scripts/e2e-ui.mjs');
   check('§144: CI runs unit-fleet-aggregates, unit-retention, unit-report-exports and unit-schedule-export-link; run-e2e.sh runs e2e-remediation-retention (port 4511); e2e-ui follows the third-party links',
     ['apps/api/scripts/unit-fleet-aggregates.mjs', 'apps/api/scripts/unit-retention.mjs', 'apps/api/scripts/unit-report-exports.mjs', 'apps/web/scripts/unit-schedule-export-link.mjs'].every((f) => ci.includes(`node ${f}`))
-      && /\sremediation-retention; do run\b/.test(run) && /REMEDIATION_RETENTION_API_PORT \?\? 4511\)/.test(read('apps/api/scripts/e2e-remediation-retention.mjs'))
+      && /\sremediation-retention\b/.test(run) && /REMEDIATION_RETENTION_API_PORT \?\? 4511\)/.test(read('apps/api/scripts/e2e-remediation-retention.mjs'))
       && /\bvuln-apps\b/.test(run) && /\breport-exports\b/.test(run) && ui.includes('[data-testid="third-party-devices-schedule"]'),
     'ci.yml / run-e2e.sh / e2e-ui.mjs');
   const md = read('CLAUDE.md');
@@ -13627,6 +13639,88 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     p > 0 && md.slice(p, p + 6000).includes('**No alert count, prune or third-party export has run on a real fleet.**'),
     'CLAUDE.md');
   console.log('\n§144 Health report alert counts in SQL, remediation request retention and third-party exports (0.152)');
+}
+
+// ── §145 (0.153): acting on a remediation request ──────────────────────────
+//     sec.remediation-request-act, docs/PUBLIC-API.md. A peer requests and
+//     records; Rem0te authorizes, approves and executes:
+//       - the console card links to existing flows only: a pure module
+//         (remediation-routes.ts) builds paths from ids of the right shape,
+//         pre-fills only ?tab= and ?business=, and the card still has one
+//         mutation (dismiss) and makes no plan;
+//       - a request closes itself, `resolved`, only when its finding reads a
+//         fresh pass taken after the request (resolvesOn, pure), through
+//         resolvePassed: one conditional write from open with its audit row
+//         (SECURITY_REMEDIATION_RESOLVED, no actor) in one transaction,
+//         called once, from SecurityFindingsService after a stored judgement,
+//         never failing the assessment;
+//       - the public API reads one back with one GET under
+//         security:remediation:request, after the Center's scope() for the
+//         key's business; it writes and audits nothing;
+//       - 0141 adds `resolved` to 0138's CHECK, gives each state exactly its
+//         fields, and lets the trigger close an open request only;
+//       - CI runs the unit test, run-e2e.sh the e2e, e2e-ui the links.
+{
+  const SRC = 'apps/api/src';
+  const code = (t) => t.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const body = (src, name) => { const i = src.indexOf(`\n  async ${name}(`); const j = src.indexOf('\n  }\n', i); return i < 0 ? '' : src.slice(i, j); };
+  const order = (b, parts) => { let at = -1; for (const x of parts) { const i = b.indexOf(x); if (i <= at) return false; at = i; } return true; };
+  const rem = code(read(`${SRC}/security-center/security-remediation-requests.service.ts`));
+  const rq = code(read(`${SRC}/public-api/security-requests.service.ts`));
+  const ctl = code(read(`${SRC}/public-api/public-api.controller.ts`));
+  const pure = read(`${SRC}/security-center/remediation-request.ts`);
+  const fsvc = code(read(`${SRC}/security-center/security-findings.service.ts`));
+  const routes = read('apps/web/lib/remediation-routes.ts');
+  const card = read('apps/web/components/endpoints/workspace/remediation-requests-card.tsx');
+  const sql = read('apps/api/prisma/migrations/0141_remediation_request_resolved/migration.sql');
+
+  check('§145: resolvesOn is pure and needs an open request and a fresh pass read after it',
+    ![...pure.matchAll(/^import\b/gm)].length
+      && /export function resolvesOn\(request: \{ state: string; requestedAt: number \}, finding: \{ effective: string; checkedAt: number \} \| null\): boolean \{\s*return request\.state === 'open' && finding !== null && finding\.effective === 'pass' && finding\.checkedAt > request\.requestedAt;\s*\}/.test(pure),
+    'remediation-request.ts');
+  const rp = body(rem, 'resolvePassed');
+  const callers = walk(SRC).filter((f) => /\.resolvePassed\(/.test(read(f)));
+  check('§145: resolvePassed judges effectiveStatus, then one conditional write from open with its actor-less audit row in one transaction',
+    order(rp, ["where: { endpointId, state: 'open' }", 'effectiveStatus(c, f.status, f.checkedAt, now)', 'resolvesOn(', 'this.prisma.$transaction(', "updateMany({ where: { id: r.id, state: 'open' }, data: { state: 'resolved', resolvedAt: at, resolvedEvidenceAt: f.checkedAt } })", 'if (!u.count) return false;', "action: 'SECURITY_REMEDIATION_RESOLVED'"])
+      && !/actorId|assertFresh|createPlan|signer/.test(rp)
+      && /meta: \{ requestId: r\.id, findingId: f\.id, endpointId: r\.endpointId, controlId: r\.controlId, via: 'finding_pass', evidenceAt: f\.checkedAt\.toISOString\(\) \},/.test(rp),
+    'security-remediation-requests.service.ts resolvePassed');
+  check('§145: resolvePassed is called once, from SecurityFindingsService after a stored judgement, and its failure never fails the assessment',
+    callers.length === 1 && callers[0].endsWith('security-center/security-findings.service.ts')
+      && (fsvc.match(/\.resolvePassed\(/g) ?? []).length === 1
+      && /if \(written\) \{\s*try \{\s*await this\.remediation\.resolvePassed\(run\.endpointId\);\s*\} catch \(e\) \{/.test(fsvc),
+    `callers: ${callers.join(', ')}`);
+  const rr = body(rq, 'readRemediation'), rfa = body(rem, 'readForApi');
+  check('§145: one GET under security:remediation:request reads a request back in the Center\'s scope, writing and auditing nothing',
+    /@Get\('security\/remediation-requests\/:id'\)\s*@RequireScopes\('security:remediation:request'\)\s*async securityRemediationRequestRead\(@Req\(\) req: Request, @Param\('id'\) id: string\) \{\s*return \{ success: true, data: await this\.securityRequests\.readRemediation\(this\.actor\(req\), id\) \};/.test(ctl)
+      && order(rr, ['if (!/^[0-9a-f]{32}$/.test(id))', 'await this.center.scope(actor, KEY_SCOPE)', 'this.remediation.readForApi(id, s.where)'])
+      && /findFirst\(\{ where: \{ id, endpoint: devices \} \}\)/.test(rfa) && !/audit|create\(|update|delete/.test(rr + rfa),
+    'public-api.controller.ts / security-requests.service.ts / readForApi');
+  check('§145: 0141 adds resolved to the CHECK, gives each state exactly its fields, and its trigger closes an open request only',
+    /ADD VALUE IF NOT EXISTS 'SECURITY_REMEDIATION_RESOLVED'/.test(sql) && read('apps/api/prisma/schema.prisma').includes('  SECURITY_REMEDIATION_RESOLVED\n')
+      && /CHECK \("state" IN \('open', 'dismissed', 'resolved'\)\)/.test(sql)
+      && /"state" = 'resolved' AND "dismissedAt" IS NULL AND "dismissedById" IS NULL AND "resolvedAt" IS NOT NULL\s*AND "resolvedEvidenceAt" IS NOT NULL AND "resolvedEvidenceAt" > "requestedAt"/.test(sql)
+      && /IF OLD\."state" <> 'open' OR NEW\."state" NOT IN \('dismissed', 'resolved'\)/.test(sql)
+      && /OR NEW\."note" IS DISTINCT FROM OLD\."note"/.test(sql),
+    '0141_remediation_request_resolved/migration.sql');
+  const hrefs = [...routes.matchAll(/href: (`[^`]*`|'[^']*')/g)].map((m) => m[1]);
+  check('§145: the fix links are a pure module building paths from checked ids, pre-filling only ?tab= and ?business=; the card still has one mutation',
+    ![...routes.matchAll(/^import\b/gm)].length && !/Date\.now\(|new Date\b|window\.|localStorage|fetch\(|process\./.test(code(routes))
+      && hrefs.length >= 4 && hrefs.every((h) => !h.includes('?') || /\?tab=patches`$|\?business=\$\{[^}]+\}`$/.test(h))
+      && /ID_RE\.test\(req\.deviceId\)/.test(routes) && /ID_RE\.test\(req\.customerId\)/.test(routes)
+      && /fixRoutes/.test(card) && (card.match(/useMutation\(/g) ?? []).length === 1
+      && !/\.mutate\(|apiClient|fetch\(/.test(card.slice(card.indexOf('function FixLinks'))),
+    `hrefs: ${hrefs.join(', ')}`);
+  const ci = read('.github/workflows/ci.yml'), run = read('scripts/run-e2e.sh'), ui = read('apps/web/scripts/e2e-ui.mjs');
+  check('§145: CI runs unit-remediation-act, run-e2e.sh the e2e, e2e-ui follows a link and walks the signed-document pages',
+    /node apps\/api\/scripts\/unit-remediation-act\.mjs/.test(ci) && /\bremediation-act\b/.test(run)
+      && ui.includes('[data-testid="remediation-fix-schedule"]') && /function signedRecordGroups\(f\)/.test(ui),
+    'ci.yml / run-e2e.sh / e2e-ui.mjs');
+  const md = read('CLAUDE.md');
+  const p = md.indexOf('§145 (0.153)');
+  check('§145: CLAUDE.md has the paragraph, and it says no real PSA has read a request back',
+    p > 0 && md.slice(p, p + 6000).includes('**No real PSA has read a request back, and no request has been resolved by a real Windows reading.**'), 'CLAUDE.md');
+  console.log('\n§145 Acting on a remediation request (0.153): links to the existing flows only, a request resolved by a fresh pass through one conditional write and its audit row, read back under the request scope');
 }
 
 if (failures.length > 0) {
