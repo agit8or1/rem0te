@@ -5,8 +5,8 @@ import * as https from 'https';
 import * as fs from 'fs';
 import * as path from 'path';
 import { spawn } from 'child_process';
-import { checkTagSignature, normalizeFingerprint } from './tag-signature';
-import { Subject } from 'rxjs';
+import { UpdateTrustService } from '../update-trust/update-trust.service';
+import { cleanVersion, parseInstallRecord, releaseChannel, type ChannelView, type InstallRecord } from './release-channel';
 import { latestRustdeskVersion } from '../common/rustdesk-release';
 import { compareVersions } from '../common/agent-contract';
 import { readOnlyAgentOs } from '../common/platform';
@@ -18,19 +18,25 @@ const RUSTDESK_SERVER_UPGRADER = '/usr/local/sbin/rem0te-rustdesk-server-upgrade
 interface RustdeskServerAsset { name: string; url: string; sha256: string }
 interface RustdeskServerRelease { version: string; assets: RustdeskServerAsset[] }
 
-export interface UpdateProgress {
-  step: string;
-  message: string;
-  percent: number;
-  done?: boolean;
-  error?: string;
+/** What the update check answers (0.163): read-only, and never "up to date" unless it is. */
+export interface UpdateCheck {
+  currentVersion: string;
+  latestVersion: string | null;
+  hasUpdate: boolean;
+  releaseUrl: string | null;
+  releaseNotes: string | null;
+  publishedAt: string | null;
+  channel: ChannelView;
 }
+
+interface GithubLatest { version: string | null; url: string | null; notes: string | null; publishedAt: string | null }
 
 @Injectable()
 export class UpdateService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly trust: UpdateTrustService,
   ) {}
 
   private readonly logger = new Logger(UpdateService.name);
@@ -39,23 +45,6 @@ export class UpdateService {
   private readonly versionFile = process.env.VERSION_FILE ?? path.join(process.cwd(), '..', '..', 'version.json');
   private readonly projectRoot = process.env.PROJECT_ROOT ?? path.join(process.cwd(), '..', '..');
 
-  /**
-   * Git checkout the updater builds from.
-   *
-   * This is NOT the same directory as PROJECT_ROOT. PROJECT_ROOT is the deploy
-   * target (`/opt/reboot-remote`) — build output, version.json, uploads — and
-   * it is deliberately not a git repository. The updater used to run its
-   * `git fetch` there and fail on the very first step with a bare
-   * "not a git repository", which read like a bug in Rem0te rather than a
-   * missing configuration.
-   *
-   * Set SOURCE_DIR to a checkout of the repo for in-app updates to be possible
-   * at all. Unset, the updater reports precisely that instead of failing
-   * halfway through.
-   */
-  private readonly sourceDir = process.env.SOURCE_DIR ?? null;
-
-  private activeUpdate: Subject<UpdateProgress> | null = null;
 
   getCurrentVersion(): string {
     try {
@@ -89,44 +78,93 @@ export class UpdateService {
     }
   }
 
-  async checkForUpdate(): Promise<{
-    currentVersion: string;
-    latestVersion: string;
-    hasUpdate: boolean;
-    releaseUrl: string | null;
-    releaseNotes: string | null;
-    publishedAt: string | null;
-  }> {
-    // Readiness is folded into the response below by the controller.
-    const current = this.getCurrentVersion();
+  /**
+   * GitHub's latest published release, best effort, 8 s. Null fields when it
+   * could not be read: an unread GitHub is "unknown", never "no update".
+   */
+  private githubLatest(): Promise<GithubLatest> {
+    const none: GithubLatest = { version: null, url: null, notes: null, publishedAt: null };
     return new Promise((resolve) => {
       const req = https.get(
         `https://api.github.com/repos/${this.repoOwner}/${this.repoName}/releases/latest`,
-        { headers: { 'User-Agent': 'rem0te-updater', Accept: 'application/vnd.github.v3+json' } },
+        { headers: { 'User-Agent': 'rem0te-update-check', Accept: 'application/vnd.github.v3+json' } },
         (res) => {
           let data = '';
-          res.on('data', (c) => (data += c));
+          res.on('data', (c) => { if (data.length < 1_000_000) data += c; });
           res.on('end', () => {
             try {
-              const json = JSON.parse(data);
-              const latest: string = (json.tag_name ?? '').replace(/^v/, '');
+              if (res.statusCode !== 200) return resolve(none);
+              const json = JSON.parse(data) as Record<string, unknown>;
               resolve({
-                currentVersion: current,
-                latestVersion: latest || current,
-                hasUpdate: latest ? this.isNewer(latest, current) : false,
-                releaseUrl: json.html_url ?? null,
-                releaseNotes: json.body ?? null,
-                publishedAt: json.published_at ?? null,
+                version: cleanVersion(json.tag_name),
+                url: typeof json.html_url === 'string' ? json.html_url : null,
+                notes: typeof json.body === 'string' ? json.body : null,
+                publishedAt: typeof json.published_at === 'string' ? json.published_at : null,
               });
             } catch {
-              resolve({ currentVersion: current, latestVersion: current, hasUpdate: false, releaseUrl: null, releaseNotes: null, publishedAt: null });
+              resolve(none);
             }
           });
         },
       );
-      req.on('error', () => resolve({ currentVersion: current, latestVersion: current, hasUpdate: false, releaseUrl: null, releaseNotes: null, publishedAt: null }));
-      req.setTimeout(8000, () => { req.destroy(); resolve({ currentVersion: current, latestVersion: current, hasUpdate: false, releaseUrl: null, releaseNotes: null, publishedAt: null }); });
+      req.on('error', () => resolve(none));
+      req.setTimeout(8000, () => { req.destroy(); resolve(none); });
     });
+  }
+
+  /**
+   * The update check (0.163, §154): read-only. It compares version.json with
+   * the newest of GitHub's latest release and the release label the isolated
+   * signing process recorded on the published agent (read through
+   * UpdateTrustService, which writes nothing), and says when GitHub is behind
+   * the code instead of calling that "up to date". It applies nothing.
+   */
+  async checkForUpdate(): Promise<UpdateCheck> {
+    const current = this.getCurrentVersion();
+    const gh = await this.githubLatest();
+    const channel = releaseChannel({ panel: current, github: gh.version, signed: this.trust.servedAgent()?.version ?? null });
+    const fromGithub = channel.latestSource === 'github';
+    return {
+      currentVersion: current,
+      latestVersion: channel.latest,
+      hasUpdate: channel.hasUpdate,
+      releaseUrl: fromGithub ? gh.url : null,
+      releaseNotes: fromGithub ? gh.notes : null,
+      publishedAt: fromGithub ? gh.publishedAt : null,
+      channel,
+    };
+  }
+
+  /**
+   * Panel, installer and agent versions, separately (0.163). Each is read
+   * from its own source and none is inferred from another:
+   *
+   * - panel: version.json, as shipped with the build;
+   * - installer: what deploy/scripts/install.sh recorded the last time it ran
+   *   (install-record.json beside version.json; absent before 0.163, or on a
+   *   server only ever upgraded by hand), and the signed Windows installer
+   *   target's digest;
+   * - agent: the release label and digest the isolated signing process
+   *   published, read through UpdateTrustService.
+   */
+  versions() {
+    const panel = this.getVersionInfo();
+    let installer: InstallRecord | null = null;
+    try {
+      const raw = fs.readFileSync(path.join(path.dirname(this.versionFile), 'install-record.json'), 'utf8');
+      if (raw.length <= 4096) installer = parseInstallRecord(JSON.parse(raw));
+    } catch { /* not recorded */ }
+    const configured = this.trust.isConfigured();
+    const agent = configured ? this.trust.servedAgent() : null;
+    const windowsInstaller = configured ? this.trust.targetFile('windows/install.ps1') : null;
+    return {
+      panel: { ...panel, commit: process.env.BUILD_COMMIT ?? null },
+      installer: {
+        server: installer,
+        windows: windowsInstaller ? { sha256: windowsInstaller.sha256, publishedWith: agent?.version ?? null } : null,
+      },
+      agent: { signedRepository: configured, version: agent?.version ?? null, sha256: agent?.sha256 ?? null },
+    };
   }
 
   /**
@@ -243,235 +281,6 @@ export class UpdateService {
     });
   }
 
-  private isUpdateEnabled(): boolean {
-    return process.env.ALLOW_IN_APP_UPDATE === 'true';
-  }
-
-  /**
-   * Whether an in-app update could actually run, and if not, exactly why.
-   *
-   * Reported by GET /admin/update/check so the UI can disable the button with
-   * a reason rather than offering an action that dies on its first command.
-   */
-  updaterReadiness(): { ready: boolean; reason: string | null } {
-    if (!this.isUpdateEnabled()) {
-      return {
-        ready: false,
-        reason:
-          'In-app updates are disabled. Updates are supply-chain critical and are meant to be ' +
-          'applied by an operator who can verify the release signature. Set ALLOW_IN_APP_UPDATE=true ' +
-          'to opt in.',
-      };
-    }
-    if (!this.sourceDir) {
-      return {
-        ready: false,
-        reason:
-          'SOURCE_DIR is not set. The updater builds from a git checkout, which is a different ' +
-          'directory from PROJECT_ROOT (the deploy target). Point SOURCE_DIR at a clone of the ' +
-          'repository that the service account can read and write.',
-      };
-    }
-    if (!fs.existsSync(path.join(this.sourceDir, '.git'))) {
-      return {
-        ready: false,
-        reason: `SOURCE_DIR (${this.sourceDir}) is not a git checkout, so there is nothing to fetch a release into.`,
-      };
-    }
-    const key = this.releaseKey();
-    if (!key.ok) return { ready: false, reason: key.reason };
-    return { ready: true, reason: null };
-  }
-
-  /**
-   * The pinned release signing key: its fingerprint (UPDATE_SIGNING_KEY_FINGERPRINT)
-   * and a keyring that exists only for verifying releases (UPDATE_GNUPGHOME).
-   * Without both, the updater does not run — the service account's own
-   * keyring trusts whatever has ever been imported into it.
-   */
-  private releaseKey(): { ok: true; fingerprint: string; gnupgHome: string } | { ok: false; reason: string } {
-    const fingerprint = normalizeFingerprint(process.env.UPDATE_SIGNING_KEY_FINGERPRINT);
-    const gnupgHome = process.env.UPDATE_GNUPGHOME;
-    if (!fingerprint) {
-      return { ok: false, reason: 'UPDATE_SIGNING_KEY_FINGERPRINT is not set to a full key fingerprint. Pin the release signing key before enabling in-app updates.' };
-    }
-    if (!gnupgHome || !path.isAbsolute(gnupgHome) || !fs.existsSync(gnupgHome)) {
-      return { ok: false, reason: 'UPDATE_GNUPGHOME must name an existing directory holding only the release signing key (a keyring used for nothing else).' };
-    }
-    return { ok: true, fingerprint, gnupgHome };
-  }
-
-  /**
-   * Validates a version string before it reaches `git fetch` / `git checkout`.
-   * The value comes from a GitHub tag name, so it is remote input on a
-   * supply-chain-critical path.
-   *
-   * Every quantifier is bounded, so the total work is bounded and there is no
-   * catastrophic backtracking to exploit — but keep the bounds if you edit it.
-   */
-  private isValidVersion(v: string): boolean {
-    // Hard length cap before the pattern sees anything. Every quantifier below
-    // is already bounded, so the work was bounded regardless, but capping the
-    // input makes that true by inspection rather than by analysis — worth it
-    // on a path that feeds `git fetch` / `git checkout`.
-    if (typeof v !== 'string' || v.length > 64) return false;
-
-    // All quantifiers below are bounded ({1,5} / {1,32}) and the input is
-    // capped above, so there is no unbounded backtracking to exploit. Keep the
-    // bounds if you edit this.
-    // eslint-disable-next-line security/detect-unsafe-regex
-    return /^[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}(?:[-.+][A-Za-z0-9._-]{1,32})?$/.test(v);
-  }
-
-  applyUpdate(): Subject<UpdateProgress> {
-    if (this.activeUpdate) return this.activeUpdate;
-
-    const subject = new Subject<UpdateProgress>();
-    this.activeUpdate = subject;
-
-    const emit = (step: string, message: string, percent: number, extras?: Partial<UpdateProgress>) => {
-      subject.next({ step, message, percent, ...extras });
-    };
-
-    const fail = (step: string, error: string) => {
-      subject.next({ step, message: error, percent: 0, error, done: true });
-      subject.complete();
-      this.activeUpdate = null;
-    };
-
-    (async () => {
-      try {
-        const readiness = this.updaterReadiness();
-        if (!readiness.ready) {
-          fail('unavailable', readiness.reason!);
-          return;
-        }
-
-        emit('check', 'Checking for update…', 5);
-        const info = await this.checkForUpdate();
-        if (!info.hasUpdate) {
-          emit('check', `Already on latest version (${info.currentVersion})`, 100, { done: true });
-          subject.complete();
-          this.activeUpdate = null;
-          return;
-        }
-
-        // Validate the version string BEFORE it reaches any shell — otherwise a hostile
-        // GitHub response could inject arbitrary characters into `git fetch/checkout`.
-        if (!this.isValidVersion(info.latestVersion)) {
-          fail('validate', `Refusing to apply update — release tag '${info.latestVersion}' is not a valid semver`);
-          return;
-        }
-        // Reject downgrades even if the version parser is confused
-        if (!this.isNewer(info.latestVersion, info.currentVersion)) {
-          fail('validate', `Refusing to apply update — refusing downgrade from ${info.currentVersion} to ${info.latestVersion}`);
-          return;
-        }
-
-        const tag = `v${info.latestVersion}`;
-
-        emit('fetch', `Fetching tag ${tag} from GitHub…`, 10);
-        await this.runProc('git', ['fetch', 'origin', `tag`, tag, '--no-tags'], emit, 'fetch', 15, 20);
-
-        // Verify the tag is signed and the signature is trusted. If gpg is not
-        // installed or the tag is unsigned, refuse — better to fail than blindly
-        // build attacker-controlled code with elevated privileges.
-        emit('verify', `Verifying tag signature…`, 22);
-        const key = this.releaseKey();
-        if (!key.ok) { fail('verify', `Refusing to apply update — ${key.reason}`); return; }
-        // A dedicated keyring and the pinned fingerprint: a signature from any
-        // other key — one imported into some keyring for another reason — is
-        // refused. gpg's status lines are checked, not just its exit code.
-        const out = await this.capture('git', ['-c', 'gpg.program=gpg', '-c', 'gpg.format=openpgp', 'verify-tag', '--raw', tag], { GNUPGHOME: key.gnupgHome });
-        const verdict = out.code === 0 ? checkTagSignature(out.stderr, key.fingerprint) : { ok: false as const, reason: 'the tag is unsigned or its signature does not verify' };
-        if (!verdict.ok) {
-          fail('verify',
-            `Refusing to apply update — tag ${tag}: ${verdict.reason}. ` +
-            `Releases must be signed (git tag -s) by the key pinned in UPDATE_SIGNING_KEY_FINGERPRINT; otherwise update the server manually.`);
-          return;
-        }
-        emit('verify', `Tag ${tag} is signed by the pinned release key ${verdict.signer}`, 24);
-
-        emit('checkout', `Checking out ${tag}…`, 25);
-        await this.runProc('git', ['checkout', tag], emit, 'checkout', 25, 40);
-
-        emit('deps', 'Installing dependencies…', 42);
-        await this.runProc('pnpm', ['install', '--frozen-lockfile'], emit, 'deps', 42, 55);
-
-        emit('build-api', 'Building API…', 57);
-        await this.runProc('pnpm', ['--filter', '@reboot-remote/api', 'build'], emit, 'build-api', 57, 72);
-
-        emit('build-web', 'Building web app…', 74);
-        await this.runProc('pnpm', ['--filter', '@reboot-remote/web', 'build'], emit, 'build-web', 74, 88);
-
-        emit('deploy', 'Deploying web assets…', 90);
-
-        // Server code is replaced wholesale…
-        await this.runProc('rsync', [
-          '-a', '--delete',
-          '--exclude', 'apps/web/.next/static/',
-          'apps/web/.next/standalone/',
-          '/opt/reboot-remote/web/standalone/',
-        ], emit, 'deploy', 90, 92);
-
-        // …but the hashed client chunks are ADDED, never deleted.
-        //
-        // Next.js requests chunks by content hash. A browser that already has
-        // the app open is still asking for the previous build's filenames, and
-        // deleting them mid-session 404s the running client — which surfaces
-        // as the page reloading itself, or bouncing back to /login. New builds
-        // get new hashes, so old files simply go unreferenced; prune them on a
-        // maintenance window, not during a deploy.
-        await this.runProc('rsync', [
-          '-a',
-          'apps/web/.next/static/',
-          '/opt/reboot-remote/web/standalone/apps/web/.next/static/',
-        ], emit, 'deploy', 92, 94);
-
-        // version.json drives the version banner and the update check;
-        // CHANGELOG.md is what Release History is parsed from. Without these
-        // the UI keeps reporting the previous release after a successful update.
-        await this.runProc('cp', ['version.json', '/opt/reboot-remote/version.json'],
-          emit, 'deploy', 94, 94);
-        await this.runProc('cp', ['CHANGELOG.md', '/opt/reboot-remote/CHANGELOG.md'],
-          emit, 'deploy', 94, 95);
-
-        emit('restart', 'Restarting services…', 95);
-        await this.runProc('sudo', [
-          '-n',
-          'systemctl', 'restart', 'reboot-remote-api', 'reboot-remote-web',
-        ], emit, 'restart', 95, 99);
-
-        try {
-          const vJson = JSON.parse(fs.readFileSync(this.versionFile, 'utf8'));
-          vJson.version = info.latestVersion;
-          vJson.releaseDate = new Date().toISOString().split('T')[0];
-          fs.writeFileSync(this.versionFile, JSON.stringify(vJson, null, 2) + '\n');
-        } catch { /* ignore */ }
-
-        emit('done', `Successfully updated to v${info.latestVersion}!`, 100, { done: true });
-        subject.complete();
-        this.activeUpdate = null;
-      } catch (e: unknown) {
-        fail('error', (e as Error).message ?? 'Update failed');
-      }
-    })();
-
-    return subject;
-  }
-
-  /** Run a command and collect its output; never throws for a non-zero exit. */
-  private capture(cmd: string, args: string[], env: Record<string, string>): Promise<{ code: number | null; stdout: string; stderr: string }> {
-    return new Promise((resolve) => {
-      const proc = spawn(cmd, args, { cwd: this.sourceDir ?? this.projectRoot, shell: false, env: { ...process.env, ...env } });
-      let stdout = '', stderr = '';
-      proc.stdout.on('data', (d: Buffer) => { if (stdout.length < 65_536) stdout += d.toString(); });
-      proc.stderr.on('data', (d: Buffer) => { if (stderr.length < 65_536) stderr += d.toString(); });
-      proc.on('close', (code) => resolve({ code, stdout, stderr }));
-      proc.on('error', () => resolve({ code: null, stdout, stderr }));
-    });
-  }
-
   private runProc(
     cmd: string,
     args: string[],
@@ -483,9 +292,7 @@ export class UpdateService {
     return new Promise((resolve, reject) => {
       // shell:false — arguments never touch a shell interpreter so no globbing,
       // no interpolation, no command chaining.
-      // Build steps run in the checkout; only the rsync/cp targets below point
-      // at the deploy directory, and those are absolute paths.
-      const proc = spawn(cmd, args, { cwd: this.sourceDir ?? this.projectRoot, shell: false });
+      const proc = spawn(cmd, args, { cwd: this.projectRoot, shell: false });
       const lines: string[] = [];
       let pct = startPct;
       const range = endPct - startPct;
@@ -510,20 +317,6 @@ export class UpdateService {
     });
   }
 
-  private isNewer(a: string, b: string): boolean {
-    const parse = (v: string): number[] => {
-      const parts = v.split(/[.+-]/).slice(0, 3).map((p) => parseInt(p, 10));
-      if (parts.length < 3) parts.push(...new Array(3 - parts.length).fill(0));
-      return parts;
-    };
-    const av = parse(a);
-    const bv = parse(b);
-    if (av.some((n) => !Number.isFinite(n)) || bv.some((n) => !Number.isFinite(n))) return false;
-    for (let i = 0; i < 3; i++) {
-      if (av[i] !== bv[i]) return av[i] > bv[i];
-    }
-    return false;
-  }
 
   // ── RustDesk server (hbbs / hbbr) ─────────────────────────────────────────
   //
@@ -708,7 +501,7 @@ export class UpdateService {
 
   // ── RustDesk client updates on managed endpoints ──────────────────────────
   //
-  // Separate from the Rem0te self-update above: this tracks the RustDesk
+  // Separate from the panel's own version above: this tracks the RustDesk
   // version installed on each endpoint and stages upgrades for them. The
   // endpoint reports `version` on every heartbeat; staging writes a target and
   // the endpoint's next heartbeat response tells it to re-run the installer.

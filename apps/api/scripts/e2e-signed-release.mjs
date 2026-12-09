@@ -280,6 +280,14 @@ async function main() {
     }
     const v = execFileSync(TOOL, ['verify', '-repo', PUB, '-trusted-root', path.join(STATE, 'repo/metadata/1.root.json')], { encoding: 'utf8' });
     check(/verified: root v1, targets v\d+, 4 target\(s\)/.test(v), 'rem0te-release verify accepts the published directory: agent, tray, installer, RustDesk', v);
+    // 0.163 (§154): release-evidence.mjs's own verifier, read only, against what go-tuf signed.
+    {
+      const { verifyRepo } = await import(path.join(ROOT, 'scripts', 'release-evidence.mjs'));
+      const readMeta = (f, raw = false) => { try { const b = readFileSync(path.join(PUB, 'metadata', f), 'utf8'); return raw ? b : JSON.parse(b); } catch { return null; } };
+      const ev = verifyRepo(readMeta, JSON.parse(readFileSync(path.join(STATE, 'repo/metadata/1.root.json'), 'utf8')));
+      const evAgent = ev.targets?.find((x) => x.name === 'windows/rem0te-agent.exe');
+      check(ev.verified === true && evAgent?.custom?.version === v1 && ev.targets.length === 4, 'release-evidence verifies the same published directory from the pinned root (go-tuf\'s signatures, its own canonical JSON)', JSON.stringify({ reason: ev.reason, steps: ev.steps }));
+    }
     const t = servedTargets();
     check(t['windows/rem0te-agent.exe']?.custom?.version === v1 && t['windows/rem0te-agent.exe']?.custom?.commit === c1
       && t['windows/rem0te-tray.exe']?.custom?.version === v1 && t['windows/rem0te-tray.exe']?.custom?.commit === c1,

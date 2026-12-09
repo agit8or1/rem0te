@@ -7,6 +7,11 @@
  * status output (`git verify-tag --raw`) for the pinned fingerprint.
  *
  * Pure, so it can be tested against real gpg output without a running API.
+ *
+ * 0.163 (§154): the in-app updater that called this was removed; the panel
+ * never upgrades itself. Nothing in the API calls it now. It stays, with its
+ * test (unit-update-signing.mjs), for the day releases are cut as signed
+ * annotated tags and an operator wants the same pinned check by hand.
  */
 
 /** A full v4 (40 hex) or v5 (64 hex) OpenPGP fingerprint, or null. */

@@ -1,7 +1,8 @@
 'use client';
 
 import { useCurrentUser } from '@/lib/auth';
-import { useState, useEffect, useRef } from 'react';
+import { useState, type ReactNode } from 'react';
+import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
 import { adminApi, updateApi } from '@/lib/api-client';
 import { PageHeader } from '@/components/common/page-header';
@@ -10,7 +11,7 @@ import { RustdeskServerUpdate } from '@/components/admin/rustdesk-server-update'
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { Progress } from '@/components/ui/progress';
+import { StatusBadge, type Tone } from '@/components/common/status-badge';
 import {
   Shield, Server, Package, Cpu, HardDrive, MemoryStick,
   ExternalLink, CheckCircle2, XCircle, RefreshCw, ArrowUpCircle,
@@ -39,110 +40,128 @@ interface StatusData {
   disk?: { total: number; used: number; free: number; percent: number };
   services?: ServiceStatus[];
 }
+type ChannelState = 'newer_published' | 'current' | 'github_behind' | 'github_unreadable' | 'unknown';
 interface UpdateInfo {
-  currentVersion: string; latestVersion: string; hasUpdate: boolean;
+  currentVersion: string; latestVersion: string | null; hasUpdate: boolean;
   releaseUrl: string | null; releaseNotes: string | null; publishedAt: string | null;
-  /** Whether an in-app update could actually run here, and if not, why. */
-  updater?: { ready: boolean; reason: string | null };
+  channel: { state: ChannelState; panel: string; github: string | null; signed: string | null; message: string };
+  upgrade: { docs: string; docsUrl: string };
 }
-interface UpdateProgress { step: string; message: string; percent: number; done?: boolean; error?: string; }
+interface Versions {
+  panel: { version: string; codename: string | null; releaseDate: string | null; commit: string | null };
+  installer: {
+    server: { version: string; commit: string | null; installedAt: string } | null;
+    windows: { sha256: string; publishedWith: string | null } | null;
+  };
+  agent: { signedRepository: boolean; version: string | null; sha256: string | null };
+}
 interface ChangelogEntry { version: string; notes: string; publishedAt: string; }
+
+// 0.163 (§154): the check is read-only and says what it knows in words.
+// "Up to date" only when it is; a GitHub behind the code is said to be behind.
+const CHANNEL: Record<ChannelState, { tone: Tone; label: string }> = {
+  newer_published: { tone: 'info', label: 'Newer release published' },
+  current: { tone: 'success', label: 'Up to date' },
+  github_behind: { tone: 'warning', label: 'GitHub is behind this panel' },
+  github_unreadable: { tone: 'unknown', label: 'GitHub not read' },
+  unknown: { tone: 'unknown', label: 'Unknown' },
+};
+
+const short = (sha: string | null | undefined) => (sha ? sha.slice(0, 12) : null);
+
+// ─── Versions ────────────────────────────────────────────────────────────────
+
+function VersionsPanel({ isPlatformAdmin }: { isPlatformAdmin: boolean }) {
+  const { data, isError } = useQuery({
+    queryKey: ['update-versions'],
+    queryFn: () => updateApi.versions().then((r) => r.data?.data as Versions),
+    enabled: isPlatformAdmin,
+  });
+  if (!isPlatformAdmin) return null;
+  const row = (label: string, value: ReactNode, detail?: ReactNode) => (
+    <div className="grid grid-cols-[10rem_1fr] gap-2 py-2 text-sm">
+      <span className="text-muted-foreground">{label}</span>
+      <div className="space-y-0.5">
+        <div className="font-mono text-xs">{value}</div>
+        {detail && <p className="text-xs text-muted-foreground">{detail}</p>}
+      </div>
+    </div>
+  );
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="text-sm flex items-center gap-2">
+          <Package className="h-4 w-4" />
+          Versions
+        </CardTitle>
+      </CardHeader>
+      <CardContent className="divide-y" data-testid="update-versions">
+        {isError ? <p className="text-sm text-muted-foreground">The versions could not be read.</p> : !data ? <p className="text-sm text-muted-foreground">Loading…</p> : (
+          <>
+            {row('Panel', <>v{data.panel.version}{data.panel.codename && <span className="text-muted-foreground"> · {data.panel.codename}</span>}</>,
+              <>From version.json{data.panel.commit && data.panel.commit !== 'unknown' ? <>, build {short(data.panel.commit)}</> : null}.</>)}
+            {row('Server installer',
+              data.installer.server ? <>v{data.installer.server.version}</> : 'Not recorded',
+              data.installer.server
+                ? <>deploy/scripts/install.sh last ran {new Date(data.installer.server.installedAt).toLocaleString()}{data.installer.server.commit ? <> from {short(data.installer.server.commit)}</> : null}. A hand upgrade moves the panel, not this.</>
+                : <>install.sh records its version from 0.163. A server installed earlier, or upgraded only by hand, has no record.</>)}
+            {row('Windows installer',
+              data.installer.windows ? <>sha256 {short(data.installer.windows.sha256)}</> : 'Not published here',
+              data.installer.windows
+                ? <>The signed install.ps1, published with {data.installer.windows.publishedWith ? `v${data.installer.windows.publishedWith}` : 'an unlabelled release'}.</>
+                : data.agent.signedRepository ? 'The signed repository has no windows/install.ps1 target.' : 'No signed update repository is configured (UPDATE_REPO_DIR).')}
+            {row('Agent',
+              data.agent.version ? <>v{data.agent.version}</> : data.agent.sha256 ? 'Unlabelled build' : 'Not published here',
+              data.agent.sha256
+                ? <>The signed agent the isolated signing process published, sha256 {short(data.agent.sha256)}. Each device&apos;s own agent is on its Agent card.</>
+                : data.agent.signedRepository ? 'The signed repository has no agent target.' : 'No signed update repository is configured (UPDATE_REPO_DIR).')}
+          </>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
 
 // ─── Update Panel ─────────────────────────────────────────────────────────────
 
 function UpdatePanel({ isPlatformAdmin }: { isPlatformAdmin: boolean }) {
   const [checking, setChecking] = useState(false);
   const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
-  const [updating, setUpdating] = useState(false);
-  const [progress, setProgress] = useState<UpdateProgress[]>([]);
-  const [done, setDone] = useState(false);
-  const logRef = useRef<HTMLDivElement>(null);
-
-  // Keyed separately from the shared ['app-version'] query below: this payload
-  // is the Platform Admin one (update availability, updater readiness) and two
-  // different fetchers under one key mean whichever mounts first decides what
-  // the other one reads.
-  const { data: versionData } = useQuery({
-    queryKey: ['platform-version'],
-    queryFn: () => updateApi.version().then((r) => r.data?.data as { version: string }),
-    enabled: isPlatformAdmin,
-  });
+  const [failed, setFailed] = useState(false);
 
   async function checkForUpdate() {
     setChecking(true);
     setUpdateInfo(null);
+    setFailed(false);
     try {
       const res = await updateApi.check();
       setUpdateInfo(res.data?.data as UpdateInfo);
+    } catch {
+      setFailed(true);
     } finally {
       setChecking(false);
     }
   }
 
-  function startUpdate() {
-    if (updating) return;
-    setUpdating(true);
-    setDone(false);
-    setProgress([]);
-
-    const url = updateApi.progressUrl();
-    const es = new EventSource(url + `?t=${Date.now()}`);
-    es.onmessage = (e) => {
-      try {
-        const p = JSON.parse(e.data) as UpdateProgress;
-        setProgress((prev) => [...prev, p]);
-        if (p.done) {
-          es.close();
-          setUpdating(false);
-          setDone(true);
-        }
-      } catch { /* ignore */ }
-    };
-    es.onerror = () => {
-      es.close();
-      setUpdating(false);
-      setProgress((prev) => [...prev, { step: 'error', message: 'Connection lost', percent: 0, error: 'Connection lost', done: true }]);
-    };
-  }
-
-  useEffect(() => {
-    if (logRef.current) logRef.current.scrollTop = logRef.current.scrollHeight;
-  }, [progress]);
-
   if (!isPlatformAdmin) return null;
-
-  const lastProgress = progress[progress.length - 1];
-  const currentPct = lastProgress?.percent ?? 0;
+  const state = updateInfo ? CHANNEL[updateInfo.channel.state] : null;
 
   return (
     <Card>
       <CardHeader>
         <CardTitle className="text-sm flex items-center gap-2">
           <ArrowUpCircle className="h-4 w-4" />
-          Software update
+          Release check
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
         <div className="flex items-center justify-between gap-4">
-          <div className="text-sm">
-            <span className="text-muted-foreground">Current version: </span>
-            <span className="font-mono font-semibold">v{versionData?.version ?? '…'}</span>
-            {updateInfo && (
-              <>
-                {updateInfo.hasUpdate ? (
-                  <Badge variant="default" className="ml-2 text-xs">Update available: v{updateInfo.latestVersion}</Badge>
-                ) : (
-                  <Badge variant="secondary" className="ml-2 text-xs">Up to date</Badge>
-                )}
-              </>
-            )}
+          <div className="text-sm flex flex-wrap items-center gap-2">
+            <span className="text-muted-foreground">Compares this panel with GitHub&apos;s latest release and the signed release record.</span>
+            {state && <StatusBadge tone={state.tone} label={state.label} />}
+            {failed && <StatusBadge tone="unknown" label="Check failed" />}
           </div>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={checkForUpdate}
-            disabled={checking || updating}
-          >
+          <Button variant="outline" size="sm" onClick={checkForUpdate} disabled={checking}>
             {checking
               ? <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" />
               : <RefreshCw className="h-3.5 w-3.5 mr-1.5" />}
@@ -150,75 +169,28 @@ function UpdatePanel({ isPlatformAdmin }: { isPlatformAdmin: boolean }) {
           </Button>
         </div>
 
-        {updateInfo?.hasUpdate && !updating && !done && (
-          <div className="rounded-lg border border-primary/30 bg-primary/5 p-4 space-y-3">
-            <div className="flex items-start justify-between gap-4">
-              <div>
-                <p className="text-sm font-medium">v{updateInfo.latestVersion} is available</p>
-                {updateInfo.publishedAt && (
-                  <p className="text-xs text-muted-foreground">
-                    Released {new Date(updateInfo.publishedAt).toLocaleDateString()}
-                  </p>
-                )}
-              </div>
-              {updateInfo.releaseUrl && (
-                <a href={updateInfo.releaseUrl} target="_blank" rel="noopener noreferrer" className="text-xs text-muted-foreground hover:text-foreground flex items-center gap-1">
-                  <ExternalLink className="h-3 w-3" /> Release notes
-                </a>
-              )}
-            </div>
-            {updateInfo.releaseNotes && (
-              <pre className="text-xs text-muted-foreground bg-muted rounded p-2 whitespace-pre-wrap break-words max-h-32 overflow-y-auto">
-                {updateInfo.releaseNotes.slice(0, 600)}
-              </pre>
-            )}
-            {updateInfo.updater?.ready === false ? (
-              // Offering a button that dies on its first command is worse than
-              // saying plainly why it cannot run.
-              <div className="rounded-md border bg-background p-3 space-y-2">
-                <p className="text-xs font-medium">In-app update unavailable on this server</p>
-                <p className="text-xs text-muted-foreground">{updateInfo.updater.reason}</p>
-                <p className="text-xs text-muted-foreground">
-                  Update manually, or see{' '}
-                  <code className="rounded bg-muted px-1 py-0.5">docs/setup.md</code>.
-                </p>
-              </div>
-            ) : (
-              <Button onClick={startUpdate} size="sm">
-                <ArrowUpCircle className="h-3.5 w-3.5 mr-1.5" />
-                Apply update
-              </Button>
+        {updateInfo && (
+          <div className="space-y-2 rounded-md border p-3">
+            <p className="text-sm">{updateInfo.channel.message}</p>
+            <dl className="grid grid-cols-[10rem_1fr] gap-1 text-xs">
+              <dt className="text-muted-foreground">This panel</dt><dd className="font-mono">v{updateInfo.channel.panel}</dd>
+              <dt className="text-muted-foreground">GitHub latest release</dt><dd className="font-mono">{updateInfo.channel.github ? `v${updateInfo.channel.github}` : 'Not read'}</dd>
+              <dt className="text-muted-foreground">Signed release record</dt><dd className="font-mono">{updateInfo.channel.signed ? `v${updateInfo.channel.signed}` : 'None here'}</dd>
+            </dl>
+            {updateInfo.hasUpdate && updateInfo.releaseUrl && (
+              <a href={updateInfo.releaseUrl} target="_blank" rel="noopener noreferrer" className="text-xs underline flex items-center gap-1">
+                <ExternalLink className="h-3 w-3" /> Release notes for v{updateInfo.latestVersion}
+              </a>
             )}
           </div>
         )}
 
-        {updating && (
-          <div className="space-y-2">
-            <Progress value={currentPct} className="h-2" />
-            <p className="text-xs text-muted-foreground">
-              {lastProgress?.message ?? 'Starting…'} ({currentPct}%)
-            </p>
-          </div>
-        )}
-
-        {progress.length > 0 && (
-          <div
-            ref={logRef}
-            className="rounded bg-black/90 p-3 text-xs font-mono text-status-success max-h-48 overflow-y-auto space-y-0.5"
-          >
-            {progress.map((p, i) => (
-              <div key={i} className={p.error ? 'text-status-critical' : p.done ? 'text-status-success font-semibold' : ''}>
-                [{p.step}] {p.message}
-              </div>
-            ))}
-          </div>
-        )}
-
-        {done && !lastProgress?.error && (
-          <div className="rounded-lg border border-status-success-base/40 bg-status-success-soft p-3 text-sm text-status-success">
-            Update applied successfully. The page will reload in 5 seconds…
-          </div>
-        )}
+        {/* 0.163: the panel never upgrades itself. There is no Apply button. */}
+        <p className="text-xs text-muted-foreground" data-testid="update-upgrade-path">
+          The panel does not upgrade itself. Upgrade, and recover from a failed upgrade, with the documented path:{' '}
+          <Link className="underline" href="/docs/updates#upgrading-the-panel">Upgrading the panel</Link>.
+          How releases are cut and published: <Link className="underline" href="/docs/releases">Releases</Link>.
+        </p>
       </CardContent>
     </Card>
   );
@@ -352,7 +324,8 @@ export default function AboutPage() {
         </CardContent>
       </Card>
 
-      {/* Update panel — platform admin only */}
+      {/* Versions and the release check — platform admin only */}
+      <VersionsPanel isPlatformAdmin={isPlatformAdmin} />
       <UpdatePanel isPlatformAdmin={isPlatformAdmin} />
 
       {/* RustDesk on the managed endpoints, as distinct from Rem0te itself above. */}

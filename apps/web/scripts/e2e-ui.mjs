@@ -2602,6 +2602,7 @@ async function combo(browser, f, vp, theme) {
     await mdmSettingsUi(page, f, vp, theme, label);
     await integrationsUi(page, f, vp, theme, label);
     await remoteAccessUi(page, f, vp, theme, label);
+    await updatesPageUi(page, f, vp, theme, label);
     if (theme === 'light') await mainPagesSweep(page, f, vp, label);
     if (theme === 'light' && vp === 'desktop') await requestsOnce(page, f, label);
   } finally { await ctx.close(); }
@@ -6163,6 +6164,23 @@ async function remoteAccessUi(page, f, vp, theme, label) {
     `${label}: the table says Legacy ends no session and blocks new ones partly; MSA ends one once the agent polls`);
   await noSideScroll(page, `${label} Remote access`);
   await cleanCheck(page, `${label} Remote access`);
+}
+
+async function updatesPageUi(page, f, vp, theme, label) {
+  // 0.163 (§154): the panel never upgrades itself. Panel, installer and agent
+  // versions each from their own source; no Apply button, the documented path.
+  // The release check is not clicked: it asks GitHub, and a test stack asks no one.
+  await go(page, '/about');
+  await page.getByTestId('update-versions').waitFor({ timeout: 15_000 }).catch(() => {});
+  const v = await page.getByTestId('update-versions').innerText().catch(() => '');
+  const version = JSON.parse(readFileSync(path.join(ROOT, 'version.json'), 'utf8')).version;
+  check(v.includes(`v${version}`) && /Server installer/.test(v) && /Windows installer/.test(v) && /Agent/.test(v),
+    `${label}: Updates shows the panel, installer and agent versions separately`, v.slice(0, 300));
+  check(await page.getByRole('button', { name: /apply update/i }).count() === 0, `${label}: and offers no Apply update`);
+  const hrefs = await page.locator('[data-testid="update-upgrade-path"] a').evaluateAll((els) => els.map((e) => e.getAttribute('href')));
+  check(hrefs.includes('/docs/updates#upgrading-the-panel') && hrefs.includes('/docs/releases'), `${label}: it names the documented upgrade path`, hrefs.join(','));
+  await noSideScroll(page, `${label} Updates`);
+  await cleanCheck(page, `${label} Updates`);
 }
 
 async function mdmSettingsUi(page, f, vp, theme, label) {
