@@ -69,7 +69,7 @@ check('SEVERITIES is controls.ts SEVERITIES, in order', J(L.SEVERITIES) === J(C.
 check('CATEGORIES is controls.ts CATEGORIES, in order', J(L.CATEGORIES) === J(C.CATEGORIES), J(C.CATEGORIES));
 check('FINDINGS_FILTER_KEYS is the schedule\'s, in order', J(L.FINDINGS_FILTER_KEYS) === J(F.FINDINGS_FILTER_KEYS), J(F.FINDINGS_FILTER_KEYS));
 for (const r of L.SCHEDULE_LINK_REPORTS) check(`${r}: the formats are SCHEDULE_FORMATS', in order`, J(L.SCHEDULE_FORMATS[r]) === J(F.SCHEDULE_FORMATS[r]), J(F.SCHEDULE_FORMATS[r]));
-check('the link reports are the security reports the schedule page offers', J(L.SCHEDULE_LINK_REPORTS) === J(['security-summary', ...F.SECURITY_EXPORT_REPORTS, ...F.VULN_EXPORT_REPORTS]));
+check('the link reports are the security reports the schedule page offers', J(L.SCHEDULE_LINK_REPORTS) === J(['security-summary', ...F.SECURITY_EXPORT_REPORTS, ...F.VULN_EXPORT_REPORTS, ...F.APP_EXPORT_REPORTS]));
 const VU = apiDist('security-center', 'vulnerabilities.js');
 check('VULN_DEVICE_STATES is vulnerabilities.ts DEVICE_STATES, in order', J(L.VULN_DEVICE_STATES) === J(VU.DEVICE_STATES), J(VU.DEVICE_STATES));
 check('VULN_FILTER_KEYS is the schedule\'s', J(L.VULN_FILTER_KEYS) === J(F.VULN_FILTER_KEYS), J(F.VULN_FILTER_KEYS));
@@ -195,6 +195,35 @@ check('a prefilled control the catalog does not list is dropped; an edit keeps w
 check('the schedule page still saves only through its one Create or Save', (sched.match(/reportSchedulesApi\.create\(/g) ?? []).length === 1 && (sched.match(/reportSchedulesApi\.update\(/g) ?? []).length === 2 && (sched.match(/save\.mutate\(\)/g) ?? []).length === 1);
 check('the save sends filters for a findings or vulnerability schedule only', /filters: form\.report === 'security-findings' \|\| VULN_REPORTS\.includes\(form\.report\) \? form\.filters \?\? null : null,/.test(sched));
 check('the vulnerability filters offer kev only and the closed states', /set\(\{ filters: e\.target\.checked \? \{ kev: 'only' \} : null \}\)/.test(sched) && /VULN_DEVICE_STATES\.map\(/.test(sched));
+
+// ── 0.152 (§144, sec.vuln-third-party-exports): the third-party exports ──────
+{
+  const VA = apiDist('security-center', 'vuln-apps.js');
+  check('APP_DEVICE_STATES is vuln-apps.ts APP_STATES, in order', J(L.APP_DEVICE_STATES) === J(VA.APP_STATES), J(VA.APP_STATES));
+  check('APP_FILTER_KEYS is the schedule\'s', J(L.APP_FILTER_KEYS) === J(F.APP_FILTER_KEYS), J(F.APP_FILTER_KEYS));
+  let h = L.exportScheduleHref('security-third-party', { customerId: A, siteId: S, state: 'possible', kev: 'only', status: 'fail' }, 'json');
+  check('the products export: its business, site and format, never a filter', J(q(h)) === J({ report: 'security-third-party', businessId: A, siteId: S, format: 'json', from: 'export' }), h);
+  h = L.exportScheduleHref('security-third-party-devices', { customerId: A, state: 'unknown', kev: 'only' }, 'csv');
+  check('the devices export: its business and one third-party state, never kev', J(q(h)) === J({ report: 'security-third-party-devices', businessId: A, state: 'unknown', format: 'csv', from: 'export' }), h);
+  h = L.exportScheduleHref('security-third-party-devices', { state: 'exposed' }, 'pdf');
+  check('a Windows Update state (exposed) is not a third-party state: dropped; a format it does not offer: its first', J(q(h)) === J({ report: 'security-third-party-devices', format: 'csv', from: 'export' }), h);
+  h = L.exportScheduleHref('security-third-party-devices', { tenantId: T }, 'csv');
+  check('a third-party export never carries a tenant', !('tenantId' in q(h)), h);
+  let p = L.readExportPrefill('?report=security-third-party-devices&state=possible&kev=only&format=json&from=export');
+  check('a devices prefill keeps one state only', J(p) === J({ report: 'security-third-party-devices', format: 'json', filters: { state: 'possible' }, tenantId: null, attach: true }), J(p));
+  p = L.readExportPrefill('?report=security-third-party&state=possible');
+  check('a products prefill keeps no filter', J(p) === J({ report: 'security-third-party', format: 'csv', filters: {}, tenantId: null, attach: false }), J(p));
+  p = L.readExportPrefill('?report=security-third-party-devices&state=Possible');
+  check('a state in the wrong case is dropped, never repaired', J(p?.filters) === J({}), J(p));
+  const tp = strip(read('apps/web/components/security/vuln-third-party.tsx'));
+  check('the third-party view exports each grouping and links it, once its own read succeeded',
+    /<ExportButtons path=\{by === 'products' \? '\/security\/compliance\/third-party-vulnerabilities\/export' : '\/security\/compliance\/third-party-vulnerabilities\/devices\/export'\}/.test(tp)
+      && /<ScheduleExportLink report=\{report\} view=\{exportParams\} viewLoaded=\{q\.isSuccess\}/.test(tp)
+      && /const report = by === 'products' \? 'security-third-party' : 'security-third-party-devices';/.test(tp));
+  check('the export reads the view without its page', /const exportParams: Record<string, string> = \{ \.\.\.base, \.\.\.\(by === 'devices' && state \? \{ state \} : \{\}\) \};/.test(tp));
+  check('the schedule page offers the third-party states and says every row is possible',
+    /APP_DEVICE_STATES\.map\(/.test(sched) && /Every row of this file is a possible match/.test(sched) && /'security-third-party-devices'\];/.test(sched));
+}
 
 if (failures.length) {
   console.error(`\n✗ ${failures.length} failed:\n${failures.map((f) => `   ✗ ${f}`).join('\n')}`);

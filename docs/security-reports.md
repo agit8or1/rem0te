@@ -167,6 +167,20 @@ device (CSV or JSON)** (`security-vulnerable-devices`): the files the Vulnerabil
 
 The Vulnerabilities page has **Schedule this export** beside each list's export buttons, as below.
 
+### The third-party exports (0.152)
+
+The form also offers **Third-party applications: possible CVEs by product** (`security-third-party`) and **by
+device** (`security-third-party-devices`), CSV or JSON: the files the Third-party (possible) view's export buttons
+give ([vulnerabilities](vulnerabilities.md)). Everything above holds, and:
+
+- **Every row says `possible`.** The matches come from a guessed product name and version and are never counted as
+  exposed; the file says so in every row and, as JSON, in its statement.
+- **One filter**, on the device list only: one third-party state (*Possible*, *None found*, *Unknown*, *Not
+  applicable*). The product list takes none. Anything else is refused, never repaired, and the database refuses it
+  too.
+- The file is made **as the owner**, through the view's own export, refused above 10,000 rows, and audited before
+  the email leaves, naming the schedule. The email links to the Vulnerabilities page.
+
 ### Schedule this export (0.138)
 
 The Center's findings page has **Schedule this export** beside **Export CSV** and **Export JSON**, and so does the

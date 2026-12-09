@@ -4819,8 +4819,9 @@ async function scoreWeightsUi(page, f, vp, label) {
   await form.locator('[data-testid="score-weight-patching"]').fill('99').catch(() => {});
   check(await form.locator('[data-testid="score-weights-save"]').isDisabled().catch(() => false) && /Total \d+ of 100/.test(await form.locator('[data-testid="score-weights-sum"]').innerText().catch(() => '')),
     `${label}: weights out of bounds: Save is disabled, the total is shown`);
-  // Up to five points from patching to encryption: still 100.
-  const enc = enc0, pat = pat0;
+  // encryption 20 → 25 and patching back to 10 (the defaults' 20 → 15): still 100.
+  const cur = before ? before.categories : null;
+  const enc = Number(cur?.encryption ?? 12), pat = Number(cur?.patching ?? 15); // with no saved row, the defaults (CATEGORY_WEIGHTS: encryption 12, patching 15)
   const move = Math.min(5, pat, 50 - enc);
   await form.locator('[data-testid="score-weight-encryption"]').fill(String(enc + move)).catch(() => {});
   await form.locator('[data-testid="score-weight-patching"]').fill(String(pat - move)).catch(() => {});
@@ -5260,6 +5261,7 @@ async function vulnerabilitiesUi(page, f, vp, label) {
   await page.locator('[data-testid="third-party-feed"]').waitFor({ timeout: 20_000 }).catch(() => {});
   check(/Feed off/.test(await page.locator('[data-testid="third-party-feed"]').innerText().catch(() => '')) && /No possible match found: 0/.test(await page.locator('[data-testid="third-party-summary"]').innerText().catch(() => '')),
     `${label}: the Third-party (possible) view says its feed is off and counts nothing as "no possible match"`);
+  check(await page.locator('[data-testid="third-party-export"] button').count() === 2, `${label}: the third-party view offers CSV and JSON exports (0.152)`);
   await cleanCheck(page, `${label} vulnerabilities third-party`);
   await go(page, `/endpoints/${f.main.id}?tab=security`);
   const card = page.locator('[data-testid="device-vulnerabilities-state"]');
@@ -5509,6 +5511,28 @@ async function scheduleExportLinkUi(page, f, vp, label) {
     const vf = { report: await val('#sf-report'), format: await val('[data-testid="schedule-format"]'), state: await form.locator('[data-testid="schedule-state"]').inputValue().catch(() => null) };
     check(JSON.stringify(vf) === JSON.stringify({ report: 'security-vulnerable-devices', format: 'json', state: 'unknown' }), `${label}: a vulnerability export prefill fills the report, format and exposure state`, JSON.stringify(vf));
     await cleanCheck(page, `${label} vulnerability export schedule form`);
+    // 0.152 (§144, sec.vuln-third-party-exports): the third-party view links each grouping's export, and the form fills its state.
+    await go(page, `/security/compliance/vulnerabilities?customerId=${f.A.id}`);
+    await page.getByRole('button', { name: 'Third-party (possible)' }).click().catch(() => {});
+    const plink = page.locator('[data-testid="third-party-schedule"]');
+    await plink.waitFor({ timeout: 20_000 }).catch(() => {});
+    const pq = Object.fromEntries(new URLSearchParams((await plink.getAttribute('href').catch(() => '') ?? '').split('?')[1] ?? ''));
+    check(JSON.stringify(pq) === JSON.stringify({ report: 'security-third-party', businessId: f.A.id, format: 'csv', from: 'export' }), `${label}: the third-party view offers Schedule this export for its products, with no filter`, JSON.stringify(pq));
+    await page.locator('[data-testid="third-party-vulnerabilities"]').getByRole('button', { name: 'By device' }).click().catch(() => {});
+    await page.locator('[data-testid="third-party-state"]').selectOption('unknown').catch(() => {});
+    const dlk = page.locator('[data-testid="third-party-devices-schedule"]');
+    await dlk.waitFor({ timeout: 20_000 }).catch(() => {});
+    await sleep(300);
+    const tpq = Object.fromEntries(new URLSearchParams((await dlk.getAttribute('href').catch(() => '') ?? '').split('?')[1] ?? ''));
+    check(JSON.stringify(tpq) === JSON.stringify({ report: 'security-third-party-devices', businessId: f.A.id, state: 'unknown', format: 'csv', from: 'export' }), `${label}: and for its devices, with the state`, JSON.stringify(tpq));
+    check(await page.locator('[data-testid="third-party-devices-export"] button').count() === 2, `${label}: the third-party devices offer CSV and JSON exports`);
+    await go(page, `/reports/schedules?report=security-third-party-devices&businessId=${f.A.id}&state=possible&format=json&from=export`);
+    await form.waitFor({ timeout: 15_000 }).catch(() => {});
+    await sleep(300);
+    const tpf = { report: await val('#sf-report'), format: await val('[data-testid="schedule-format"]'), state: await form.locator('[data-testid="schedule-app-state"]').inputValue().catch(() => null) };
+    check(JSON.stringify(tpf) === JSON.stringify({ report: 'security-third-party-devices', format: 'json', state: 'possible' }), `${label}: a third-party export prefill fills the report, format and state`, JSON.stringify(tpf));
+    check(/possible match/.test(await form.locator('[data-testid="schedule-third-party-note"]').innerText().catch(() => '')), `${label}: the form says every row is a possible match`);
+    await cleanCheck(page, `${label} third-party export schedule form`);
     // 0.146 (sec.rollup-tenant-views): at a tenant's level the devices and Download PDF are drawn.
     await go(page, `/security/compliance?tenantId=${f.tenant.id}`);
     await page.locator('[data-testid="security-report-pdf"]').waitFor({ timeout: 20_000 }).catch(() => {});

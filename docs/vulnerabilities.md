@@ -121,7 +121,17 @@ Exposed count, the exports, the [security scores](security-scores.md), the KEV e
 webhooks. When the NVD says it has more than 100 CVEs for a product, the row says "at least".
 
 The view reads under `security:view`, as the rest of the page. The device card needs only View computers, as the
-device's Vulnerabilities card does. There is no export of third-party matches yet.
+device's Vulnerabilities card does.
+
+**Exporting them (0.152).** Each grouping has **Export CSV** and **Export JSON**: by product, and by device with its
+third-party state (optionally one state: *Possible*, *None found*, *Unknown* or *Not applicable*). Every row of the
+file says `possible` in its first column (JSON: `"match": "possible"`, and the file carries the view's statement), so
+a match lifted out of the file still says what it is. A device whose programs could not be judged stays *Unknown*
+with its reason, never "none found". The export reads under `security:view` as the view does, is refused above
+10,000 rows rather than cut, writes every cell as text (a name starting `=` cannot become a formula) and is recorded
+in the audit log (*Report exported*) before it leaves, with counts and filters only, never a CVE, product or name.
+**Schedule this export** sends the same file on a schedule ([security reports](security-reports.md)). The PDF report
+has no third-party section yet.
 
 ## The feeds (off by default)
 

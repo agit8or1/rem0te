@@ -26,6 +26,12 @@
  *   - what is stored is about products only, and a refused answer keeps no
  *     match (0137's trigger).
  *
+ * 0.152 (Gleaner, §144, sec.vuln-third-party-exports): the view's two exports,
+ * by product and by device, as CSV and JSON: every row says "possible", every
+ * cell is neutralised, an unknown state or format is refused, another
+ * business is a 404, and each export is REPORT_EXPORTED (counts and closed
+ * filters only, never a CVE or a name) before it leaves.
+ *
  *   cd apps/api && npx nest build
  *   DATABASE_URL=postgresql://…/<name containing scratch or test> node scripts/e2e-vuln-apps.mjs
  *
@@ -47,6 +53,7 @@ import net from 'node:net';
 import { randomBytes } from 'node:crypto';
 import path from 'node:path';
 import { URL, fileURLToPath } from 'node:url';
+import { TextDecoder } from 'node:util';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const dist = path.join(here, '..', 'dist');
@@ -304,6 +311,46 @@ async function all() {
   check(r.status === 200 && r.data.summary.exposed === 0 && r.data.cves.length === 0 && !J(r.data).includes(F1), 'the Windows Update list is unchanged: nothing exposed, no third-party CVE', J(r.data?.summary));
   r = await req('GET', `/endpoints/${win.id}/security-vulnerabilities`, { s: s.ownerA });
   check(r.status === 200 && !J(r.data).includes(F1), 'nor on the device\'s Windows Update card', msg(r));
+
+  section('Exports (0.152, sec.vuln-third-party-exports): every row possible, audited, scoped');
+  // A device whose name is a formula, to see every CSV cell neutralised.
+  await prisma.endpoint.update({ where: { id: none.id }, data: { hostname: `=HYPERLINK("x") ${sfx}`, name: `=HYPERLINK("x") ${sfx}` } });
+  const tE = new Date();
+  const raw = async (p, sess) => { await sleep(40); const ex = await fetch(`${BASE}${p}`, { headers: { cookie: sess.cookie, 'x-forwarded-for': sess.ip } }); return { status: ex.status, text: new TextDecoder('utf-8', { ignoreBOM: true }).decode(await ex.arrayBuffer()), type: ex.headers.get('content-type') ?? '', disp: ex.headers.get('content-disposition') ?? '', rows: ex.headers.get('x-rows') }; };
+  const csvRows = (t) => t.replace(/^\uFEFF/, '').trim().split('\r\n');
+  let ex = await raw('/security/compliance/third-party-vulnerabilities/export?format=csv', s.ownerA);
+  let lines = csvRows(ex.text);
+  check(ex.status === 200 && /text\/csv/.test(ex.type) && /attachment; filename="security-third-party-/.test(ex.disp) && ex.text.startsWith('﻿'), 'by product as CSV: an attachment', `${ex.status} ${ex.type} ${ex.disp}`);
+  check(lines[0].startsWith('"Match","Program names","Vendor (guessed)"') && lines.length === 3 && lines.slice(1).every((l) => l.startsWith('"possible",')), 'a header and two products, every row labelled "possible"', lines.join(' | '));
+  check(ex.rows === '2' && ex.text.includes(F1) && !ex.text.includes(SECRET) && !/secret/i.test(ex.text), 'Firefox\'s CVE in full; business B\'s program never appears', ex.text.slice(0, 400));
+  ex = await raw('/security/compliance/third-party-vulnerabilities/export?format=json', s.ownerA);
+  let jx = JSON.parse(ex.text);
+  check(ex.status === 200 && jx.report === 'security-third-party' && jx.match === 'possible' && /possible match/i.test(jx.statement) && jx.rows.length === 2 && jx.rows.every((r0) => r0.match === 'possible'),
+    'by product as JSON: the file and every record say possible, with the statement', ex.text.slice(0, 300));
+  ex = await raw('/security/compliance/third-party-vulnerabilities/devices/export?format=csv', s.ownerA);
+  lines = csvRows(ex.text);
+  check(ex.status === 200 && lines.length === 5 && lines.slice(1).every((l) => l.startsWith('"possible",')) && /"Possible matches"/.test(ex.text) && /"Unknown"/.test(ex.text), 'by device as CSV: four devices, each row labelled "possible", states in words', lines.join(' | '));
+  check(ex.text.includes(`"'=HYPERLINK(""x"") ${sfx}"`) && !ex.text.includes(`,"=HYPERLINK`), 'a cell that starts like a formula is neutralised (csvCell)', lines.find((l) => /HYPERLINK/.test(l)));
+  ex = await raw('/security/compliance/third-party-vulnerabilities/devices/export?format=json&state=possible', s.viewer);
+  jx = JSON.parse(ex.text);
+  check(ex.status === 200 && jx.rows.length === 2 && jx.rows.every((r0) => r0.state === 'possible' && r0.match === 'possible' && r0.possibleProducts.every((m) => m.match === 'possible')) && jx.filters.state === 'possible',
+    'by device as JSON, filtered to possible, for a Business User with security:view', ex.text.slice(0, 300));
+  r = await req('GET', '/security/compliance/third-party-vulnerabilities/export?format=csv', { s: s.plain });
+  check(r.status === 403, 'without security:view: refused', msg(r));
+  r = await req('GET', `/security/compliance/third-party-vulnerabilities/export?customerId=${B.id}`, { s: s.ownerA });
+  check(r.status === 404, 'another business named by id is a 404', msg(r));
+  r = await req('GET', '/security/compliance/third-party-vulnerabilities/devices/export?state=exposed', { s: s.ownerA });
+  check(r.status === 400 && code(r) === 'BAD_FILTER', 'a Windows Update state is not a third-party state: 400', msg(r));
+  r = await req('GET', '/security/compliance/third-party-vulnerabilities/export?format=pdf', { s: s.ownerA });
+  check(r.status === 400, 'a format it does not offer is refused', msg(r));
+  ex = await raw('/security/compliance/third-party-vulnerabilities/export?format=csv', s.admin);
+  check(ex.status === 200 && csvRows(ex.text).length >= 3 && ex.text.includes(SECRET.toLowerCase().split(' ')[0]) === false, 'a Platform Admin exports across businesses', String(ex.status));
+  const EX = await prisma.activityLog.findMany({ where: { action: 'REPORT_EXPORTED', createdAt: { gte: tE }, resourceId: { in: ['security-third-party', 'security-third-party-devices'] } }, orderBy: { createdAt: 'asc' } });
+  check(EX.length === 5 && EX.every((e) => e.metadata?.match === 'possible' && typeof e.metadata?.rows === 'number'), 'each of the five exports is REPORT_EXPORTED (refusals are not), marked possible', J(EX.map((e) => [e.resourceId, e.metadata?.rows])));
+  const exMeta = J(EX.map((e) => e.metadata));
+  check(![F1, 'firefox', 'openssl', 'HYPERLINK', win.id].some((v) => exMeta.includes(v)), 'its meta carries ids, filters and counts: never a CVE, product, device name or device', exMeta.slice(0, 300));
+  check(EX.find((e) => e.resourceId === 'security-third-party-devices' && e.metadata?.filters?.state === 'possible')?.metadata?.viaTechnicianAssignment === false, 'the filter is recorded as its closed value');
+  await prisma.endpoint.update({ where: { id: none.id }, data: { hostname: `IK-NONE-${sfx}`, name: `IK-NONE-${sfx}` } });
 
   section('A 429 stops the pass and keeps what was stored; a pause asks nothing');
   await prisma.vulnAppQuery.updateMany({ where: { key: 'google:chrome:120.0.6099.130' }, data: { fetchedAt: new Date(Date.now() - 8 * 24 * HOUR) } });

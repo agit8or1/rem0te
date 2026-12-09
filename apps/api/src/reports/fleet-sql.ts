@@ -71,9 +71,14 @@ export type WarrantyStateSql = 'expired' | 'expiring_30' | 'expiring_60' | 'expi
  * milliseconds. Nothing here leaves the database by itself: each query below
  * selects figures, groups or the few columns a list shows.
  */
+/** The one place the ids enter: one bound text[], as the CTE `v`. */
+function idSet(ids: string[]): Prisma.Sql {
+  return Prisma.sql`v AS (SELECT DISTINCT unnest(${ids}::text[]) AS id)`;
+}
+
 function classified(ids: string[], nowMs: number): Prisma.Sql {
   return Prisma.sql`
-    WITH v AS (SELECT DISTINCT unnest(${ids}::text[]) AS id),
+    WITH ${idSet(ids)},
     r AS (
       SELECT e.id, e.name, e.hostname, e.platform, e."isOnline", e."lastSeenAt", e."customerId", e."siteId", e."createdAt",
         e."warrantyEndsAt", e."warrantyLookupResult", e."warrantyLookupAt", e."serialNumber" AS ep_serial,
@@ -284,18 +289,63 @@ export const HEALTH_REASON_LEVEL: Record<HealthReasonCode, 'unhealthy' | 'attent
   alerts_hidden: 'unknown', critical_alert: 'unhealthy', warning_alert: 'attention',
 };
 
-export interface HealthAlertCounts { ids: string[]; critical: number[]; warning: number[] }
+/**
+ * 0.152 (ux.health-report-alert-counts, §144): the open alerts the health
+ * report counts, read in the database under the alert reports' own rule.
+ *
+ * The reports' alertsWhere is MonitoringAdminService.alertWhere AND "no
+ * computer, or a computer endpointVisibilityWhere(actor, businessId) lets this
+ * person see" AND the site. Here the alerts are only those on `v`, the ids of
+ * devicesWhere, which is that same endpointVisibilityWhere(actor, businessId)
+ * AND ACTIVE AND the site; so the visibility half holds for every row by
+ * construction, and what is left is alertWhere's rule on the alert's own
+ * columns (`alertScope`, from which alertWhere itself is built) and the
+ * report's site, each a bound value. A Business User's `endpointVisible` is
+ * the same rule with the same scope (resolveScope is idempotent), so it adds
+ * nothing over `v`. Counted per computer and severity as 0.149 did: CRITICAL,
+ * WARNING, and anything else as info.
+ */
+export interface OpenAlertScope {
+  /** alertScope's business: the alert's own customerId, or null for no limit. */
+  customerId: string | null;
+  /** alertScope's technician grants: only alerts on these computers; null for no limit. */
+  endpointIds: string[] | null;
+  /** The report's site: the alert's own siteId, or null for no limit. */
+  siteId: string | null;
+}
+
+function openAlerts(sc: OpenAlertScope): Prisma.Sql {
+  return Prisma.sql`al AS (
+      SELECT x."endpointId" AS id,
+        count(*) FILTER (WHERE x.severity = 'CRITICAL')::int AS critical,
+        count(*) FILTER (WHERE x.severity = 'WARNING')::int AS warning,
+        count(*) FILTER (WHERE x.severity NOT IN ('CRITICAL', 'WARNING'))::int AS info
+      FROM v JOIN "MonitorAlert" x ON x."endpointId" = v.id
+      WHERE x.state IN ('OPEN', 'ACKNOWLEDGED')
+        AND (${sc.customerId}::text IS NULL OR x."customerId" = ${sc.customerId}::text)
+        AND (NOT ${sc.endpointIds !== null}::boolean OR x."endpointId" = ANY(${sc.endpointIds ?? []}::text[]))
+        AND (${sc.siteId}::text IS NULL OR x."siteId" = ${sc.siteId}::text)
+      GROUP BY x."endpointId")`;
+}
+
+/** The open alert counts of the given computers (a list's rows, or every one for the export), under the same rule. */
+export async function openAlertCounts(prisma: PrismaService, ids: string[], sc: OpenAlertScope): Promise<Map<string, { critical: number; warning: number; info: number }>> {
+  const rows = await prisma.$queryRaw<Record<string, unknown>[]>(Prisma.sql`WITH ${idSet(ids)}, ${openAlerts(sc)}
+    SELECT id, critical, warning, info FROM al`);
+  return new Map(rows.map((x) => [x.id as string, { critical: num(x.critical), warning: num(x.warning), info: num(x.info) }]));
+}
 
 /**
  * The health classification CTE: every endpointHealth reason as a boolean,
- * then the state. Open alert counts arrive as three bound arrays (the alert
- * reports' own scoped groupBy); `seeAlerts` false is "alerts hidden".
+ * then the state. `alerts` null is "alerts hidden" (no monitoring:alerts);
+ * otherwise the open alerts are counted here, under `openAlerts`' rule.
  */
-function health(ids: string[], nowMs: number, silentDays: number, seeAlerts: boolean, al: HealthAlertCounts): Prisma.Sql {
+function health(ids: string[], nowMs: number, silentDays: number, alerts: OpenAlertScope | null): Prisma.Sql {
+  const seeAlerts = alerts !== null;
   return Prisma.sql`${classified(ids, nowMs)},
-    al AS (SELECT * FROM unnest(${al.ids}::text[], ${al.critical}::int[], ${al.warning}::int[]) AS t(id, critical, warning)),
+    ${openAlerts(alerts ?? { customerId: null, endpointIds: [], siteId: null })},
     h0 AS (
-      SELECT k.*, COALESCE(al.critical, 0) AS a_crit, COALESCE(al.warning, 0) AS a_warn,
+      SELECT k.id, k.name, k.hostname, k."customerId", k."siteId", k."createdAt", -- only what the figures read: never the inventory JSON, which a materialised h would read whole
         (k.since_ms IS NULL) AS never_reported,
         (k.since_ms IS NOT NULL AND k.since_ms > ${silentDays * DAY_MS}::float8) AS silent,
         (k.since_ms IS NOT NULL AND NOT (k.since_ms > ${silentDays * DAY_MS}::float8) AND k.since_ms > ${HEARTBEAT_STALE_MS}::float8) AS not_reporting,
@@ -327,44 +377,49 @@ function health(ids: string[], nowMs: number, silentDays: number, seeAlerts: boo
 
 export interface HealthGroup { customerId: string | null; siteId: string | null; total: number; unhealthy: number; attention: number; unknown: number; healthy: number }
 
-export interface HealthCounts { groups: HealthGroup[]; reasons: Record<HealthReasonCode, number> }
+export interface HealthCandidate { id: string; name: string; hostname: string | null; rank: number; reasons: number }
 
-/** The endpoint health figures: per customer and site by state, and how many computers carry each reason. */
-export async function healthCounts(prisma: PrismaService, ids: string[], now: Date, silentDays: number, seeAlerts: boolean, al: HealthAlertCounts): Promise<HealthCounts> {
-  const base = health(ids, now.getTime(), silentDays, seeAlerts, al);
-  const [groups, [rs]] = await Promise.all([
+export interface HealthCounts { groups: HealthGroup[]; reasons: Record<HealthReasonCode, number>; candidates: HealthCandidate[] }
+
+/**
+ * The endpoint health figures: per customer and site by state, how many
+ * computers carry each reason, and the computers that are not healthy with
+ * what the list sorts by (the state's rank and how many reasons). 0.152: two
+ * queries side by side, each classifying once with the open alerts counted
+ * inside it (0.150 ran three, after reading the alerts into the API).
+ */
+export async function healthCounts(prisma: PrismaService, ids: string[], now: Date, silentDays: number, alerts: OpenAlertScope | null): Promise<HealthCounts> {
+  const base = health(ids, now.getTime(), silentDays, alerts);
+  const [[row], cands] = await Promise.all([
+    prisma.$queryRaw<{ groups: Record<string, unknown>[] | null; reasons: Record<string, unknown> | null }[]>(Prisma.sql`${base}
+    SELECT
+      (SELECT json_agg(g) FROM (
+        SELECT "customerId", "siteId", count(*) AS total,
+          count(*) FILTER (WHERE hstate = 'unhealthy') AS unhealthy, count(*) FILTER (WHERE hstate = 'attention') AS attention,
+          count(*) FILTER (WHERE hstate = 'unknown') AS unknown, count(*) FILTER (WHERE hstate = 'healthy') AS healthy
+        FROM h GROUP BY "customerId", "siteId") g) AS groups,
+      (SELECT row_to_json(rs) FROM (
+        SELECT count(*) FILTER (WHERE never_reported) AS never_reported, count(*) FILTER (WHERE silent) AS silent,
+          count(*) FILTER (WHERE not_reporting) AS not_reporting, count(*) FILTER (WHERE no_agent) AS no_agent,
+          count(*) FILTER (WHERE no_scan) AS no_scan, count(*) FILTER (WHERE scan_stale) AS scan_stale,
+          count(*) FILTER (WHERE updates_missing) AS updates_missing, count(*) FILTER (WHERE restart_pending) AS restart_pending,
+          count(*) FILTER (WHERE disk_unknown) AS disk_unknown, count(*) FILTER (WHERE disk_critical) AS disk_critical,
+          count(*) FILTER (WHERE disk_low) AS disk_low, count(*) FILTER (WHERE alerts_hidden) AS alerts_hidden,
+          count(*) FILTER (WHERE critical_alert) AS critical_alert, count(*) FILTER (WHERE warning_alert) AS warning_alert
+        FROM h) rs) AS reasons`),
     prisma.$queryRaw<Record<string, unknown>[]>(Prisma.sql`${base}
-      SELECT "customerId", "siteId", count(*) AS total,
-        count(*) FILTER (WHERE hstate = 'unhealthy') AS unhealthy, count(*) FILTER (WHERE hstate = 'attention') AS attention,
-        count(*) FILTER (WHERE hstate = 'unknown') AS unknown, count(*) FILTER (WHERE hstate = 'healthy') AS healthy
-      FROM h GROUP BY "customerId", "siteId"`),
-    prisma.$queryRaw<Record<string, unknown>[]>(Prisma.sql`${base}
-      SELECT count(*) FILTER (WHERE never_reported) AS never_reported, count(*) FILTER (WHERE silent) AS silent,
-        count(*) FILTER (WHERE not_reporting) AS not_reporting, count(*) FILTER (WHERE no_agent) AS no_agent,
-        count(*) FILTER (WHERE no_scan) AS no_scan, count(*) FILTER (WHERE scan_stale) AS scan_stale,
-        count(*) FILTER (WHERE updates_missing) AS updates_missing, count(*) FILTER (WHERE restart_pending) AS restart_pending,
-        count(*) FILTER (WHERE disk_unknown) AS disk_unknown, count(*) FILTER (WHERE disk_critical) AS disk_critical,
-        count(*) FILTER (WHERE disk_low) AS disk_low, count(*) FILTER (WHERE alerts_hidden) AS alerts_hidden,
-        count(*) FILTER (WHERE critical_alert) AS critical_alert, count(*) FILTER (WHERE warning_alert) AS warning_alert
-      FROM h`),
+    SELECT id, name, hostname, CASE hstate WHEN 'unhealthy' THEN 0 WHEN 'attention' THEN 1 ELSE 2 END AS rank, nreasons
+    FROM h WHERE hstate <> 'healthy' ORDER BY "createdAt", id`),
   ]);
+  const rs = row?.reasons ?? null;
   return {
-    groups: groups.map((x) => ({
+    groups: (row?.groups ?? []).map((x) => ({
       customerId: (x.customerId as string | null) ?? null, siteId: (x.siteId as string | null) ?? null,
       total: num(x.total), unhealthy: num(x.unhealthy), attention: num(x.attention), unknown: num(x.unknown), healthy: num(x.healthy),
     })),
     reasons: Object.fromEntries(HEALTH_REASON_ORDER.map((c) => [c, num(rs?.[c])])) as Record<HealthReasonCode, number>,
+    candidates: cands.map((x) => ({ id: x.id as string, name: x.name as string, hostname: (x.hostname as string | null) ?? null, rank: num(x.rank), reasons: num(x.nreasons) })),
   };
-}
-
-export interface HealthCandidate { id: string; name: string; hostname: string | null; rank: number; reasons: number }
-
-/** The computers that are not healthy, with what the list sorts by: the state's rank and how many reasons. */
-export async function unhealthyCandidates(prisma: PrismaService, ids: string[], now: Date, silentDays: number, seeAlerts: boolean, al: HealthAlertCounts): Promise<HealthCandidate[]> {
-  const rows = await prisma.$queryRaw<Record<string, unknown>[]>(Prisma.sql`${health(ids, now.getTime(), silentDays, seeAlerts, al)}
-    SELECT id, name, hostname, CASE hstate WHEN 'unhealthy' THEN 0 WHEN 'attention' THEN 1 ELSE 2 END AS rank, nreasons
-    FROM h WHERE hstate <> 'healthy' ORDER BY "createdAt", id`);
-  return rows.map((x) => ({ id: x.id as string, name: x.name as string, hostname: (x.hostname as string | null) ?? null, rank: num(x.rank), reasons: num(x.nreasons) }));
 }
 
 export interface HealthFactRow extends PatchDeviceRow {

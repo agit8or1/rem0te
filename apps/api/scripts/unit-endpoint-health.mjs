@@ -78,7 +78,10 @@ check('endpoint-health.ts is pure: no import, no clock', !/^import /m.test(src) 
 const svc = read(API, 'src', 'reports', 'reports.service.ts');
 const rows = svc.slice(svc.indexOf('private async healthRows('), svc.indexOf('async endpointHealth('));
 check('devices through the reports\' own devicesWhere', /where: this\.devicesWhere\(actor, q\)/.test(rows));
-check('alerts only with monitoring:alerts, through alertsWhere, open or acknowledged', /const seeAlerts = this\.acl\.can\(actor, CAP\.ALERTS_VIEW\);/.test(rows) && /if \(seeAlerts && ids\.length\)/.test(rows) && /this\.alertsWhere\(actor, q\)/.test(rows) && /state: \{ in: \['OPEN', 'ACKNOWLEDGED'\] \}/.test(rows) && /alerts: seeAlerts \? .* : null/.test(rows));
+// 0.152 (§144): the open alerts are counted in the database (fleet-sql's openAlerts), behind alertsWhere's refusal and alertScope's limits.
+const inputs = svc.slice(svc.indexOf('private async healthInputs('), svc.indexOf('private async judgeHealth('));
+const fleet = read(API, 'src', 'reports', 'fleet-sql.ts');
+check('alerts only with monitoring:alerts, through alertsWhere and alertScope, open or acknowledged', /const seeAlerts = this\.acl\.can\(actor, CAP\.ALERTS_VIEW\);/.test(inputs) && /if \(seeAlerts\) \{\s*this\.alertsWhere\(actor, q\);\s*const sc = this\.monitoring\.alertScope\(actor, q\.businessId\);/.test(inputs) && /WHERE x\.state IN \('OPEN', 'ACKNOWLEDGED'\)/.test(fleet) && /alerts \? await openAlertCounts\(this\.prisma, ids, alerts\) : null/.test(svc));
 check('the reporting window is HEARTBEAT_STALE_MS', /reportingMs: HEARTBEAT_STALE_MS/.test(rows));
 check('it writes nothing', !/\.(create|update|upsert|delete)\w*\(/.test(rows));
 check('it is a report key with an export, and not schedulable (0054\'s CHECK is unchanged)',

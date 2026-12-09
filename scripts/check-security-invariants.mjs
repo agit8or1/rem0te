@@ -1604,6 +1604,8 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
 //     0.144 (§136) widened it by the three chained security histories
 //     (SecurityKevExposureChange, SecurityScoreBandChange,
 //     SecurityPolicyDrift): sixteen tables, fourteen bounded statements.
+//     0.152 (§144) widened it by the dismissed remediation requests
+//     (SecurityRemediationRequest): seventeen tables, fifteen statements.
 {
   const svcRaw = read('apps/api/src/retention/retention.service.ts');
   const svc = svcRaw.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '').replace(/\s\/\/ [^\n`]*$/gm, '');
@@ -1611,11 +1613,11 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   const ctl = read('apps/api/src/retention/retention.controller.ts');
   const ALLOWED = ['EndpointCommand', 'DiagnosticRun', 'EndpointChange', 'MonitorAlert', 'MonitorAlertEvent', 'SupportSessionEvent', 'LauncherToken', 'ConnectionGrant', 'PrivilegedActivity',
     'SecurityFindingEvent', 'EndpointScoreDaily', 'SecurityWebhookDelivery', 'SecurityWebhookResend',
-    'SecurityKevExposureChange', 'SecurityScoreBandChange', 'SecurityPolicyDrift'];
+    'SecurityKevExposureChange', 'SecurityScoreBandChange', 'SecurityPolicyDrift', 'SecurityRemediationRequest'];
   const writes = [...svc.matchAll(/\b(DELETE FROM|(?<!FOR )UPDATE|INSERT INTO|TRUNCATE)\s+"?([A-Za-z]+)"?/g)].map((m) => [m[1], m[2]]);
   check('retention: the sweep never names the audit chain, and writes only to allow-listed tables',
     !/ActivityLog|AuditCheckpoint|AuditChainState|activityLog|auditCheckpoint|auditChainState|TRUNCATE|INSERT INTO/i.test(svc)
-      && writes.length >= 16 && writes.every(([op, t]) => (op === 'DELETE FROM' || op === 'UPDATE') && ALLOWED.includes(t))
+      && writes.length >= 17 && writes.every(([op, t]) => (op === 'DELETE FROM' || op === 'UPDATE') && ALLOWED.includes(t))
       && !/\$(execute|query)RawUnsafe|\.(delete|deleteMany|update|updateMany|upsert|create|createMany)\(/.test(svc)
       && (svc.match(/this\.audit\.(log|logOrFail)\(/g) ?? []).length === 1 && /action: 'RETENTION_PRUNED'/.test(svc),
     `writes: ${writes.map((w) => w.join(' ')).join(' | ')}; the only audit call is one RETENTION_PRUNED insert`);
@@ -1644,13 +1646,14 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   const limits = (svc.match(/LIMIT \$\{n\}/g) ?? []).length, runs = (svc.match(/await run\(\(\) => /g) ?? []).length;
   check('retention: every statement is bounded and runs through the batch loop',
     // Fourteen bounded statements (0.139 added the finding history, the daily
-    // scores and the delivery log; 0.144 the three chained histories); the
+    // scores and the delivery log; 0.144 the three chained histories; 0.152
+    // the dismissed remediation requests, fifteen); the
     // alert batch's and the delivery batch's two DELETEs each act on the ids
     // their bounded, locked SELECT returned.
-    limits === 14 && runs === 14 && (svc.match(/= ANY\(\$\{ids\}::text\[\]\)/g) ?? []).length === 4 && /= ANY\(\$\{ids\}::text\[\]\)/.test(svc) && /const run = \(one: \(\) => Promise<number>\) => drain\(one, n, k\);/.test(svc)
+    limits === 15 && runs === 15 && (svc.match(/= ANY\(\$\{ids\}::text\[\]\)/g) ?? []).length === 4 && /= ANY\(\$\{ids\}::text\[\]\)/.test(svc) && /const run = \(one: \(\) => Promise<number>\) => drain\(one, n, k\);/.test(svc)
       && /for \(let i = 0; i < batches; i\+\+\) \{[\s\S]{0,120}if \(k < batch\) break;/.test(policy)
       && /batch: \{ def: 2000, min: 1, max: 50_000/.test(policy) && /batches: \{ def: 10, min: 1, max: 100/.test(policy),
-    `${limits} LIMIT \${n}, ${runs} run(); want 14 of each`);
+    `${limits} LIMIT \${n}, ${runs} run(); want 15 of each`);
   const e2e = read('scripts/run-e2e.sh');
   check('retention: RETENTION_SWEEP=off stops the sweep, and the suites run with it off',
     /export const sweepEnabled = \(env: Record<string, string \| undefined>\) => env\.RETENTION_SWEEP !== 'off';/.test(policy)
@@ -11986,8 +11989,9 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
       && /export const securityHistoryCutoff = \(now: number\) => now - SECURITY_HISTORY_RETENTION_DAYS \* DAY_MS;/.test(policy)
       && !/RETENTION_SECURITY|env\.\w*SECURITY/.test(policy)
       && JSON.stringify([...policy.matchAll(/table: '(\w+)'[^\n]*fixedDays: SECURITY_HISTORY_RETENTION_DAYS/g)].map((m) => m[1]))
-        === JSON.stringify(['SecurityFindingEvent', 'EndpointScoreDaily', 'SecurityWebhookDelivery', 'SecurityWebhookResend', 'SecurityKevExposureChange', 'SecurityScoreBandChange', 'SecurityPolicyDrift'])
-      && (policy.match(/fixedDays: /g) ?? []).length === 7
+        === JSON.stringify(['SecurityFindingEvent', 'EndpointScoreDaily', 'SecurityWebhookDelivery', 'SecurityWebhookResend', 'SecurityKevExposureChange', 'SecurityScoreBandChange', 'SecurityPolicyDrift', 'SecurityRemediationRequest'])
+      // 0.152 (§144): and the dismissed remediation requests, eight.
+      && (policy.match(/fixedDays: /g) ?? []).length === 8
       && walk(SRC).filter((f) => /SECURITY_HISTORY_RETENTION_DAYS/.test(read(f))).every((f) => /retention\/retention(-policy|\.service)\.ts$/.test(f)),
     'retention-policy.ts');
   const migDays = [...migCode.matchAll(/interval '(\d+) days'/g)].map((m) => Number(m[1]));
@@ -12032,8 +12036,8 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   const delTx = flagAt < 0 ? '' : svc.slice(flagAt, delAt + 200);
   check('§131: only the retention sweep sets the flag, transaction-local, and it deletes resend records before their final, aged deliveries, never a pending one',
     flagFiles.length === 1 && flagFiles[0].endsWith('retention/retention.service.ts')
-      // 0.144 (§136): the three chained histories' batches set the same flag, one each.
-      && (svc.match(/rem0te\.security_prune/g) ?? []).length === 4 && /await tx\.\$queryRaw`SELECT set_config\('rem0te\.security_prune', 'on', true\)`;/.test(svc)
+      // 0.144 (§136): the three chained histories' batches set the same flag, one each; 0.152 (§144) the remediation requests'.
+      && (svc.match(/rem0te\.security_prune/g) ?? []).length === 5 && /await tx\.\$queryRaw`SELECT set_config\('rem0te\.security_prune', 'on', true\)`;/.test(svc)
       && /const DONE_DELIVERY = Prisma\.raw\(`\('delivered','failed','expired','cancelled'\)`\);/.test(svc)
       && resAt > flagAt && delAt > resAt && delTx.indexOf('FOR UPDATE OF d SKIP LOCKED') > 0
       && /d\."state" IN \$\{DONE_DELIVERY\} AND d\."finishedAt" < \(\$\{sec\}::timestamptz AT TIME ZONE 'UTC'\)/.test(delTx)
@@ -12044,8 +12048,8 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
       && !/'pending'/.test(svc),
     flagFiles.join(', '));
   const migFlag = migs.filter((d) => /rem0te\.security_prune/.test(read(`apps/api/prisma/migrations/${d}/migration.sql`)));
-  check('§131: the flag is named by migration 0128 alone (and, from 0.144, 0133\'s chain guards, §136)',
-    JSON.stringify(migFlag) === JSON.stringify(['0128_security_history_retention', '0133_security_history_retention_chains']), migFlag.join(', '));
+  check('§131: the flag is named by migration 0128 alone (and, from 0.144, 0133\'s chain guards, §136; from 0.152, 0140\'s remediation request guard, §144)',
+    JSON.stringify(migFlag) === JSON.stringify(['0128_security_history_retention', '0133_security_history_retention_chains', '0140_remediation_retention_third_party_exports']), migFlag.join(', '));
   check('§131: finding history goes by its time and the current findings are never named; daily scores go by day and each computer\'s newest row stays',
     /DELETE FROM "SecurityFindingEvent" WHERE "id" = ANY\(ARRAY\(\s*SELECT "id" FROM "SecurityFindingEvent" WHERE "at" < \(\$\{sec\}::timestamptz AT TIME ZONE 'UTC'\)\s*ORDER BY "at" LIMIT \$\{n\}\)\)/.test(svc)
       && !/EndpointSecurityFinding|endpointSecurityFinding/.test(svc)
@@ -12083,9 +12087,10 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   const md = read('CLAUDE.md');
   const p = md.indexOf('§131 (0.139)');
   // 0.144 (§136): sixteen from then on.
-  check('§131: CLAUDE.md has the paragraph, and §33 says sixteen tables',
+  // 0.152 (§144): seventeen.
+  check('§131: CLAUDE.md has the paragraph, and §33 says seventeen tables',
     p > 0 && md.slice(p, p + 5000).includes('**No security history has been pruned on a real server yet.**')
-      && /It deletes or trims only in sixteen allow-listed tables/.test(md), 'CLAUDE.md');
+      && /It deletes or trims only in seventeen allow-listed tables/.test(md), 'CLAUDE.md');
   console.log('\n§131 Security history retention (0.139): a fixed 400 days, pruned only by the retention sweep (finding history, daily scores but each computer\'s newest, final deliveries and their resends under a transaction-local flag 0128 alone accepts), never re-sent');
 }
 
@@ -12772,7 +12777,7 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   });
   check('§136: the retention sweep deletes each chained table in one bounded statement, under the prune\'s flag, only rows past 400 days that a strictly newer row of the same chain follows',
     stmts.every((x) => x.ok) && /const sec = iso\(securityHistoryCutoff\(now\.getTime\(\)\)\);/.test(svc)
-      && /securityKevExposure, securityBandChanges, securityPolicyDrift,\s*\};/.test(svc),
+      && /securityKevExposure, securityBandChanges, securityPolicyDrift,( securityRemediationRequests,)?\s*\};/.test(svc),
     stmts.filter((x) => !x.ok).map((x) => x.t).join(', ') || 'retention.service.ts');
   const deleters = walk(SRC).filter((f) => /\.(securityKevExposureChange|securityScoreBandChange|securityPolicyDrift)\.(delete|deleteMany)\(|DELETE FROM "(SecurityKevExposureChange|SecurityScoreBandChange|SecurityPolicyDrift)"/.test(strip(read(f))));
   check('§136: nothing else in the API deletes from the three tables',
@@ -12804,7 +12809,8 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     '0133_security_history_retention_chains/migration.sql');
   const migs = readdirSync(join(ROOT, 'apps/api/prisma/migrations')).filter((d) => /^\d{4}_/.test(d)).sort();
   const later = migs.filter((d) => d.slice(0, 4) > '0133').map((d) => read(`apps/api/prisma/migrations/${d}/migration.sql`)).join('\n');
-  check('§136: no later migration changes or drops the guards', !/_prune_guard/.test(later), 'later migrations');
+  // 0.152 (§144): 0140 adds its own guard on another table; none of the three is named again.
+  check('§136: no later migration changes or drops the guards', !/security_(kev_exposure_change|score_band_change|policy_drift)_prune_guard/.test(later), 'later migrations');
   const run = read('scripts/run-e2e.sh');
   const ui = read('apps/web/scripts/e2e-ui.mjs');
   check('§136: CI runs unit-retention.mjs (SECURITY_CHAINS, prunableChainRows), run-e2e.sh runs e2e-security-chain-retention, e2e-ui checks the card',
@@ -12819,9 +12825,10 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     'docs');
   const md = read('CLAUDE.md');
   const p = md.indexOf('§136 (0.144)');
-  check('§136: CLAUDE.md has the paragraph, and §33 says sixteen tables',
+  // 0.152 (§144): seventeen.
+  check('§136: CLAUDE.md has the paragraph, and §33 says seventeen tables',
     p > 0 && md.slice(p, p + 5000).includes('**No chained security history has been pruned on a real server yet.**')
-      && /It deletes or trims only in sixteen allow-listed tables/.test(md), 'CLAUDE.md');
+      && /It deletes or trims only in seventeen allow-listed tables/.test(md), 'CLAUDE.md');
   console.log('\n§136 Chained security history retention (0.144): KEV exposure, band changes and policy drift kept 400 days, each chain\'s newest row at any age, pruned only by the retention sweep under the flag 0133\'s guards require');
 }
 
@@ -13216,7 +13223,8 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   const readers = files.filter((f) => /vulnAppQuery|vulnAppMatch|vuln-apps'|VulnAppsService/.test(code(read(f))));
   check('§140: only VulnFeedService writes VulnAppQuery and VulnAppMatch; nothing in the scores, the KEV exposure history or the webhooks reads them',
     writers.length === 1 && writers[0] === `${DIR}/feeds/vuln-feed.service.ts`
-      && readers.every((f) => [`${DIR}/feeds/vuln-feed.service.ts`, `${DIR}/feeds/client.ts`, `${DIR}/vuln-apps.service.ts`, `${DIR}/vuln-apps.controller.ts`, `${DIR}/security-center.module.ts`].includes(f))
+      // 0.152 (§144): a scheduled third-party export reaches VulnAppsService.export, the view's own read.
+      && readers.every((f) => [`${DIR}/feeds/vuln-feed.service.ts`, `${DIR}/feeds/client.ts`, `${DIR}/vuln-apps.service.ts`, `${DIR}/vuln-apps.controller.ts`, `${DIR}/security-center.module.ts`, `${SRC}/reports/report-schedules.service.ts`].includes(f))
       && !/\.(create|createMany|update|updateMany|upsert|delete|deleteMany)\(/.test(code(vsvc)),
     `writers: ${writers.join(', ')}; readers: ${readers.join(', ')}`);
   const dev = (va.match(/export function deviceAppExposure\([\s\S]*?\n\}\n/) ?? [''])[0];
@@ -13234,8 +13242,9 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
       && /CREATE TRIGGER vuln_app_match_ok BEFORE INSERT OR UPDATE ON "VulnAppMatch"/.test(sql) && !/ActivityAction|DELETE FROM/.test(sql)
       && /\{ key: 'security\.appfeed', group: 'Security & access', label: 'Third-party application feed', default: 'off',/.test(confirm),
     '0137 / confirm-catalog.ts');
-  check('§140: two GETs and no write: the Center\'s under security:view starting in scope(), the device\'s under computers:view with assertEndpointInScope and endpointVisibilityWhere',
-    JSON.stringify([...vctl.matchAll(/@(Get|Post|Put|Patch|Delete)\(/g)].map((m) => m[1])) === JSON.stringify(['Get', 'Get'])
+  // 0.152 (§144): the Center's two exports are GETs too, under security:view; still no write.
+  check('§140: GETs only and no write: the Center\'s under security:view starting in scope(), the device\'s under computers:view with assertEndpointInScope and endpointVisibilityWhere',
+    JSON.stringify([...vctl.matchAll(/@(Get|Post|Put|Patch|Delete)\(/g)].map((m) => m[1])) === JSON.stringify(['Get', 'Get', 'Get', 'Get'])
       && /@Get\(\)\s*@RequireCapability\(CAP\.SECURITY_VIEW\)/.test(vctl) && /@Get\(\)\s*@RequireCapability\(CAP\.COMPUTERS_VIEW\)/.test(vctl)
       && /async list\(actor: ActorContext, q: AppsQuery\)[^{]*\{\s*const s = await this\.center\.scope\(actor, q\);/.test(vsvc)
       && /this\.acl\.assertCapability\(actor, 'computers:view'\);\s*await this\.acl\.assertEndpointInScope\(actor, endpointId, 'computers:view'\);/.test(vsvc)
@@ -13321,7 +13330,9 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   const writers = walk(SRC).filter((f) => /securityRemediationRequest\.(create|createMany|update|updateMany|upsert|delete|deleteMany)\(|"SecurityRemediationRequest"/.test(read(f)));
   const cr = body(rem, 'create');
   check('§141: one writer; a fix request is the text rules, a current failure, one open request, logOrFail with ids and flags, then one insert',
-    writers.length === 1 && writers[0].endsWith('security-center/security-remediation-requests.service.ts')
+    // 0.152 (§144): the retention sweep prunes dismissed requests past 400 days; it creates and moves none.
+    writers.filter((f) => !f.endsWith('retention/retention.service.ts')).length === 1 && writers.filter((f) => !f.endsWith('retention/retention.service.ts'))[0].endsWith('security-center/security-remediation-requests.service.ts')
+      && !/securityRemediationRequest\.|INSERT INTO "SecurityRemediationRequest"|UPDATE "SecurityRemediationRequest"/.test(read('apps/api/src/retention/retention.service.ts'))
       && order(cr, ['checkExternalRef(raw.externalRef)', 'checkNote(raw.note)', "!== 'fail'", "state: 'open' } });", 'await this.audit.logOrFail({', 'this.prisma.securityRemediationRequest.create('])
       && /meta: \{\s*requestId: id, findingId: finding\.id, endpointId: finding\.endpointId, controlId: finding\.controlId,\s*via: 'api-key', apiKeyId, hasNote: note\.value !== null, hasExternalRef: ref\.value !== null,\s*\},/.test(cr)
       && !/hasNote: r\.note !== null, [^\n]*note:/.test(rem) && /private apiView\(r: SecurityRemediationRequest\) \{\s*return \{[^}]*hasNote: r\.note !== null,[^}]*\};/.test(rem) && !/note: r\.note/.test((rem.match(/private apiView[\s\S]*?\n  \}/) ?? [''])[0]),
@@ -13406,8 +13417,9 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
       && !/\$queryRawUnsafe|\$executeRaw|Prisma\.raw|Prisma\.join|Prisma\.empty|\.\w+\.(findMany|findFirst|findUnique|create|createMany|update|updateMany|delete|deleteMany|upsert|count|groupBy|aggregate)\(/.test(fsq)
       && !/\b(INSERT|UPDATE|DELETE|TRUNCATE|ALTER|CREATE|DROP|GRANT|COPY|LOCK)\b/.test(fsq.replace(/'[^'\n]*'/g, '')),
     `${raws} $queryRaw`);
-  check('§142: the ids enter once, as one bound text[]; the alert counts as three bound arrays; nothing is spliced',
-    (fsq.match(/unnest\(\$\{ids\}::text\[\]\)/g) ?? []).length === 1 && /unnest\(\$\{al\.ids\}::text\[\], \$\{al\.critical\}::int\[\], \$\{al\.warning\}::int\[\]\)/.test(fsq)
+  // 0.152 (§144): the alert counts are no longer passed in; the open alerts are counted in the database behind bound limits.
+  check('§142: the ids enter once, as one bound text[]; nothing is spliced',
+    (fsq.match(/unnest\(\$\{ids\}::text\[\]\)/g) ?? []).length === 1
       && !/\$\{[^}]*\.join\(/.test(fsq) && !/`\s*\+|\+\s*`/.test(fsq),
     'fleet-sql.ts');
   check('§142: fleet-sql.ts imports only Prisma, the service type and the shared constants, and uses each window from them',
@@ -13420,7 +13432,7 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   const importers = walk(SRC).filter((f) => f.endsWith('.ts') && /from '(\.\.\/reports\/|\.\/)fleet-sql'/.test(read(f))).map((f) => f.slice(SRC.length + 1)).sort();
   check('§142: only the overview and the reports service read through fleet-sql.ts', J(importers) === J(['dashboard/overview.service.ts', 'reports/reports.service.ts']), importers.join(', '));
   const rs = code(read(`${SRC}/reports/reports.service.ts`));
-  const fleetCalls = [...rs.matchAll(/\b(patchDevices|patchGroups|healthCounts|unhealthyCandidates|healthFacts|agentGroups|agentVersionGroups|agentListIds)\(this\.prisma, ([^,]+),/g)].map((m) => m[2]);
+  const fleetCalls = [...rs.matchAll(/\b(patchDevices|patchGroups|healthCounts|openAlertCounts|healthFacts|agentGroups|agentVersionGroups|agentListIds)\(this\.prisma, ([^,]+),/g)].map((m) => m[2]);
   const vi = (rs.match(/private async visibleIds\([\s\S]*?\n  \}\n/) ?? [''])[0];
   const hi = (rs.match(/private async healthInputs\([\s\S]*?\n  \}\n/) ?? [''])[0];
   check('§142: the reports give fleet-sql only ids from devicesWhere (visibleIds, healthInputs) or a subset of them',
@@ -13472,7 +13484,7 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
 
   const ci = read('.github/workflows/ci.yml'), run = read('scripts/run-e2e.sh'), ui = read('apps/web/scripts/e2e-ui.mjs');
   check('§142: CI runs unit-fleet-aggregates, run-e2e.sh e2e-fleet-aggregates (port 4441), e2e-ui the tenant-level link',
-    /run: node apps\/api\/scripts\/unit-fleet-aggregates\.mjs/.test(ci) && /\sfleet-aggregates; do run\b/.test(run)
+    /run: node apps\/api\/scripts\/unit-fleet-aggregates\.mjs/.test(ci) && /\sfleet-aggregates( [a-z-]+)*; do run\b/.test(run)
       && /FLEET_AGGREGATES_API_PORT \?\? 4441\)/.test(read('apps/api/scripts/e2e-fleet-aggregates.mjs')) && /a tenant's level links its schedule with the tenant/.test(ui),
     'ci.yml / run-e2e.sh / e2e-ui.mjs');
   const md = read('CLAUDE.md');
@@ -13484,6 +13496,138 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   console.log('\n§142 Fleet aggregates and tenant-level schedules (0.150): the overview and the device reports counted in SQL over the caller\'s own visible ids, and a Platform Admin\'s schedule for one tenant');
 }
 
+
+// ── §144 (0.152): the health report's open alerts counted in SQL, dismissed
+//    remediation requests pruned after 400 days, and the third-party
+//    (possible) exports, downloadable and schedulable.
+//     - ux.health-report-alert-counts: MonitoringAdminService.alertScope is
+//       alertWhere's only source; the health report asks alertsWhere (for its
+//       refusal), then alertScope, and hands fleet-sql the business, the
+//       granted computers and the site as bound values; fleet-sql counts open
+//       and acknowledged alerts only on the caller's visible ids;
+//     - sec.remediation-request-retention: one bounded statement under the
+//       prune's flag deletes only requests dismissed past 400 days; an open
+//       one is never named; 0140's guard writes the same rule;
+//     - sec.vuln-third-party-exports: two GETs under security:view, the
+//       view's own scope(), every row "possible", refused above the cap and
+//       never cut, csvCell, REPORT_EXPORTED with logOrFail before the body;
+//       schedulable as the last two SCHEDULABLE_REPORTS, 0140 CHECKs them;
+//     - CI, run-e2e.sh and e2e-ui run the proofs; CLAUDE.md says none of it
+//       has run on a real fleet.
+{
+  const code = (x) => x.replace(/\/\*[\s\S]*?\*\/|(?<!:)\/\/.*$/gm, '');
+  const order = (b, ...xs) => xs.every((x) => b.indexOf(x) >= 0) && xs.every((x, i) => i === 0 || b.indexOf(xs[i - 1]) < b.indexOf(x));
+  const SRC = 'apps/api/src';
+  const J = JSON.stringify;
+
+  // 1. The health report's open alerts.
+  const mon = code(read(`${SRC}/monitoring/monitoring-admin.service.ts`));
+  const aw = (mon.match(/\n {2}alertWhere\(a: ActorContext, businessId\?: string \| null\): Prisma\.MonitorAlertWhereInput \{[\s\S]*?\n {2}\}\n/) ?? [''])[0];
+  const as = (mon.match(/\n {2}alertScope\(a: ActorContext, businessId\?: string \| null\): AlertScope \{[\s\S]*?\n {2}\}\n/) ?? [''])[0];
+  check('§144: alertWhere is built only from alertScope, which refuses without monitoring:alerts and limits a technician to the grants that carry it',
+    /const s = this\.alertScope\(a, businessId\);/.test(aw) && !/technician|capabilities|resolveScope/.test(aw)
+      && /\.\.\.\(s\.endpointVisible \? \{ endpoint: this\.acl\.endpointVisibilityWhere\(a, s\.scope\) \} : \{\}\),/.test(aw)
+      && /\.filter\(\(s\) => \(s\.capabilities as string\[\]\)\.includes\(CAP\.ALERTS_VIEW\)\);/.test(as) && (as.match(/throw new ForbiddenException\(\{ code: 'NOT_ALLOWED'/g) ?? []).length === 2,
+    'monitoring-admin.service.ts');
+  const scopeCallers = walk(SRC).filter((f) => f.endsWith('.ts') && /\.monitoring\.alertScope\(|monitoringAdmin\.alertScope\(/.test(code(read(f)))).map((f) => f.slice(SRC.length + 1)).sort();
+  const rs = code(read(`${SRC}/reports/reports.service.ts`));
+  const hi = (rs.match(/private async healthInputs\([\s\S]*?\n {2}\}\n/) ?? [''])[0];
+  check('§144: the health report asks alertsWhere first (its refusal), then alertScope, and passes the business, the granted computers and the report\'s site; nothing else calls alertScope',
+    J(scopeCallers) === J(['reports/reports.service.ts'])
+      && order(hi, 'const ids = (await this.prisma.endpoint.findMany({ where: this.devicesWhere(actor, q), select: { id: true } })).map((e) => e.id);', 'this.acl.can(actor, CAP.ALERTS_VIEW)', 'this.alertsWhere(actor, q);', 'this.monitoring.alertScope(actor, q.businessId)')
+      && /alerts = \{ customerId: sc\.customerId, endpointIds: sc\.endpointIds, siteId: q\.siteId \|\| null \};/.test(hi),
+    scopeCallers.join(', '));
+  const fsq = code(read(`${SRC}/reports/fleet-sql.ts`));
+  const oa = (fsq.match(/function openAlerts\(sc: OpenAlertScope\): Prisma\.Sql \{[\s\S]*?\n\}/) ?? [''])[0];
+  check('§144: fleet-sql counts open and acknowledged alerts only on the visible ids, behind the business, the granted computers and the site, each a bound value',
+    /FROM v JOIN "MonitorAlert" x ON x\."endpointId" = v\.id/.test(oa) && /WHERE x\.state IN \('OPEN', 'ACKNOWLEDGED'\)/.test(oa)
+      && oa.includes('AND (${sc.customerId}::text IS NULL OR x."customerId" = ${sc.customerId}::text)')
+      && oa.includes('AND (NOT ${sc.endpointIds !== null}::boolean OR x."endpointId" = ANY(${sc.endpointIds ?? []}::text[]))')
+      && oa.includes('AND (${sc.siteId}::text IS NULL OR x."siteId" = ${sc.siteId}::text)')
+      && /\$\{openAlerts\(alerts \?\? \{ customerId: null, endpointIds: \[\], siteId: null \}\)\}/.test(fsq) && !/unhealthyCandidates|HealthAlertCounts/.test(fsq + rs),
+    'fleet-sql.ts openAlerts');
+
+  // 2. Dismissed remediation requests.
+  const ret = code(read(`${SRC}/retention/retention.service.ts`));
+  const a = ret.indexOf('DELETE FROM "SecurityRemediationRequest"');
+  const tx = a < 0 ? '' : ret.slice(ret.lastIndexOf('this.prisma.$transaction(async (tx) => {', a), ret.indexOf('}));', a));
+  check('§144: the sweep deletes remediation requests in one bounded statement, under the prune\'s flag, only dismissed ones past 400 days by their dismissal; an open one is never named',
+    (ret.match(/DELETE FROM "SecurityRemediationRequest"/g) ?? []).length === 1
+      && /^this\.prisma\.\$transaction\(async \(tx\) => \{\s*await tx\.\$queryRaw`SELECT set_config\('rem0te\.security_prune', 'on', true\)`;\s*return tx\.\$executeRaw`\s*DELETE FROM "SecurityRemediationRequest" WHERE "state" = 'dismissed' AND "id" = ANY\(ARRAY\(\s*SELECT r\."id" FROM "SecurityRemediationRequest" r\s*WHERE r\."state" = 'dismissed' AND r\."dismissedAt" < \(\$\{sec\}::timestamptz AT TIME ZONE 'UTC'\)\s*ORDER BY r\."dismissedAt" LIMIT \$\{n\}\)\)`;$/.test(tx.trim())
+      && /const securityRemediationRequests = await run\(\(\) => this\.prisma\.\$transaction/.test(ret) && !/'open'/.test(ret),
+    'retention.service.ts');
+  const pol = read(`${SRC}/retention/retention-policy.ts`);
+  check('§144: the policy lists the table at the owner\'s fixed 400 days, and its pure rule is the statement\'s',
+    /\{ key: 'securityRemediationRequests', table: 'SecurityRemediationRequest', label: 'Dismissed remediation requests', class: 'history', sweep: 'retention', timeColumn: 'requestedAt', fixedDays: SECURITY_HISTORY_RETENTION_DAYS,/.test(pol)
+      && /return rows\.filter\(\(r\) => r\.state === 'dismissed' && r\.dismissedAt !== null && r\.dismissedAt < cutoff\)\.map\(\(r\) => r\.id\);/.test(pol),
+    'retention-policy.ts');
+  const m140 = read('apps/api/prisma/migrations/0140_remediation_retention_third_party_exports/migration.sql');
+  const c140 = m140.replace(/^--.*$/gm, '');
+  const g = c140.slice(c140.indexOf('CREATE FUNCTION security_remediation_request_prune_guard() RETURNS trigger'), c140.indexOf('END $$;'));
+  check('§144: 0140\'s guard acts only under the prune\'s exact flag and allows only a request dismissed more than 400 days ago; it adds one trigger and one index and drops nothing',
+    g.length > 200 && /IF current_setting\('rem0te\.security_prune', true\) IS DISTINCT FROM 'on' THEN\s+RETURN OLD;\s+END IF;/.test(g)
+      && g.includes(`IF OLD."state" = 'dismissed' AND OLD."dismissedAt" IS NOT NULL\n     AND OLD."dismissedAt" < (now() AT TIME ZONE 'UTC') - interval '400 days' THEN\n    RETURN OLD;\n  END IF;`)
+      && g.includes(`RAISE EXCEPTION 'SecurityRemediationRequest: the retention prune deletes only requests dismissed more than 400 days ago, never an open one' USING ERRCODE = 'check_violation';`)
+      && (g.match(/RETURN OLD;/g) ?? []).length === 2 && !/ELSIF|OR current_setting|'open'/.test(g)
+      && /CREATE TRIGGER security_remediation_request_prune_guard BEFORE DELETE ON "SecurityRemediationRequest"\s+FOR EACH ROW EXECUTE FUNCTION security_remediation_request_prune_guard\(\);/.test(c140)
+      && (c140.match(/CREATE FUNCTION/g) ?? []).length === 1 && (c140.match(/CREATE TRIGGER/g) ?? []).length === 1 && (c140.match(/CREATE INDEX/g) ?? []).length === 1
+      && !/CREATE OR REPLACE|DROP TRIGGER|DROP FUNCTION|DROP TABLE|BEFORE UPDATE|AFTER UPDATE|INSERT INTO|UPDATE "|DELETE FROM|set_config|SET LOCAL/.test(c140),
+    '0140 guard');
+
+  // 3. The third-party (possible) exports.
+  const vctl = code(read(`${SRC}/security-center/vuln-apps.controller.ts`));
+  const vsvc = code(read(`${SRC}/security-center/vuln-apps.service.ts`));
+  const ex = (vsvc.match(/\n {2}async export\([\s\S]*?\n {2}\}\n/) ?? [''])[0];
+  check('§144: the two exports are GETs under security:view, rate-limited, through parseAppsQuery and parseFormat',
+    /@Get\('export'\)\s*@RequireCapability\(CAP\.SECURITY_VIEW\)\s*@RateLimit\(10\)/.test(vctl) && /@Get\('devices\/export'\)\s*@RequireCapability\(CAP\.SECURITY_VIEW\)\s*@RateLimit\(10\)/.test(vctl)
+      && /const out = await this\.svc\.export\(actor, report, parseAppsQuery\(q\), parseFormat\(q\.format\)\);/.test(vctl) && /res\.setHeader\('Cache-Control', 'no-store'\);/.test(vctl),
+    'vuln-apps.controller.ts');
+  check('§144: an export starts in the Center\'s scope(), refuses above EXPORT_MAX_ROWS (never cut), labels every row possible, neutralises every cell, and is REPORT_EXPORTED with logOrFail before the body',
+    order(ex, 'const s = await this.center.scope(actor, q);', 'if (rows.length > EXPORT_MAX_ROWS) throw this.tooLarge();', 'await this.audit.logOrFail({', "action: 'REPORT_EXPORTED'", 'JSON.stringify(', 'cells.map(csvCell)')
+      && (ex.match(/if \(rows\.length > EXPORT_MAX_ROWS\) throw this\.tooLarge\(\);/g) ?? []).length === 2 && !/rows\.slice\(|q\.page/.test(ex)
+      && /export const MATCH_LABEL = 'possible';/.test(vsvc) && (ex.match(/\[\s*MATCH_LABEL, /g) ?? []).length === 2 && /statement: APPS_STATEMENT/.test(ex)
+      && !/name|cve|product|vendor|program/i.test((ex.match(/meta: \{[\s\S]*?\n {6}\},/) ?? ['x'])[0]),
+    'vuln-apps.service.ts export');
+  const fmt = read(`${SRC}/reports/schedule-formats.ts`);
+  const rss = code(read(`${SRC}/reports/report-schedules.service.ts`));
+  const del = (rss.match(/\n {2}private async deliver\([\s\S]*?\n {2}\}\n/) ?? [''])[0];
+  const list = ((rss.match(/export const SCHEDULABLE_REPORTS = \[([^\]]*)\]/) ?? [])[1] ?? '').match(/'[^']+'/g)?.map((x) => x.slice(1, -1)) ?? [];
+  const chk = ((c140.match(/"ReportSchedule_report" CHECK \("report" IN \(([^)]*)\)\)/) ?? [])[1] ?? '').match(/'[^']+'/g)?.map((x) => x.slice(1, -1)) ?? [];
+  check('§144: schedulable as the last two reports under security:view, CSV or JSON, one closed state for the devices; 0140 re-makes the CHECKs as the same lists',
+    J(list.slice(-2)) === J(['security-third-party', 'security-third-party-devices']) && J(chk) === J(list)
+      && /'security-third-party': \['csv', 'json'\],\s*'security-third-party-devices': \['csv', 'json'\],/.test(fmt)
+      && /export const APP_FILTER_KEYS = \{ 'security-third-party': \[\], 'security-third-party-devices': \['state'\] \} as const;/.test(fmt)
+      && /'security-third-party': CAP\.SECURITY_VIEW, 'security-third-party-devices': CAP\.SECURITY_VIEW,/.test(rss)
+      && /OR \("report" IN \('security-third-party', 'security-third-party-devices'\) AND "format" IN \('csv', 'json'\)\)/.test(c140)
+      && /"params"->>'state' IN \('possible', 'none_found', 'unknown', 'not_applicable'\)/.test(c140) && /"report" <> 'security-third-party' OR "params" = '\{\}'::jsonb/.test(c140),
+    J(list));
+  check('§144: a scheduled third-party export is the view\'s own export, as the owner, after ownerRefusal, naming the schedule; its filter through parseAppsQuery',
+    del.includes("this.apps.export(actor!, report, this.appsQuery(s), s.format as 'csv' | 'json', { scheduleId: s.id, recipients: confirmed })")
+      && del.indexOf('this.ownerRefusal(actor, s)') < del.indexOf('this.apps.export(') && (rss.match(/this\.apps\.export\(/g) ?? []).length === 1
+      && (rss.match(/parseAppsQuery\(/g) ?? []).length === 2,
+    'report-schedules.service.ts');
+  const tp = read('apps/web/components/security/vuln-third-party.tsx');
+  const sel = read('apps/web/lib/schedule-export-link.ts');
+  check('§144: the third-party view exports and links only through ExportButtons and ScheduleExportLink; the link\'s lists are the API\'s',
+    /<ScheduleExportLink report=\{report\} view=\{exportParams\} viewLoaded=\{q\.isSuccess\}/.test(tp) && /<ExportButtons path=\{by === 'products'/.test(tp) && !/api\.(post|put|patch|delete)\(/.test(tp)
+      && /export const APP_DEVICE_STATES = \['possible', 'none_found', 'unknown', 'not_applicable'\] as const;/.test(sel)
+      && /'security-third-party', 'security-third-party-devices'\] as const;/.test(sel),
+    'vuln-third-party.tsx / schedule-export-link.ts');
+
+  // 4. The proofs.
+  const ci = read('.github/workflows/ci.yml'), run = read('scripts/run-e2e.sh'), ui = read('apps/web/scripts/e2e-ui.mjs');
+  check('§144: CI runs unit-fleet-aggregates, unit-retention, unit-report-exports and unit-schedule-export-link; run-e2e.sh runs e2e-remediation-retention (port 4511); e2e-ui follows the third-party links',
+    ['apps/api/scripts/unit-fleet-aggregates.mjs', 'apps/api/scripts/unit-retention.mjs', 'apps/api/scripts/unit-report-exports.mjs', 'apps/web/scripts/unit-schedule-export-link.mjs'].every((f) => ci.includes(`node ${f}`))
+      && /\sremediation-retention; do run\b/.test(run) && /REMEDIATION_RETENTION_API_PORT \?\? 4511\)/.test(read('apps/api/scripts/e2e-remediation-retention.mjs'))
+      && /\bvuln-apps\b/.test(run) && /\breport-exports\b/.test(run) && ui.includes('[data-testid="third-party-devices-schedule"]'),
+    'ci.yml / run-e2e.sh / e2e-ui.mjs');
+  const md = read('CLAUDE.md');
+  const p = md.indexOf('§144 (0.152)');
+  check('§144: CLAUDE.md has the paragraph, and it says none of it has run on a real fleet',
+    p > 0 && md.slice(p, p + 6000).includes('**No alert count, prune or third-party export has run on a real fleet.**'),
+    'CLAUDE.md');
+  console.log('\n§144 Health report alert counts in SQL, remediation request retention and third-party exports (0.152)');
+}
 
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);

@@ -281,6 +281,9 @@ nothing is trimmed or repaired.
   tab and may dismiss one (audited, `SECURITY_REMEDIATION_DISMISSED`). The fix
   itself goes through Rem0te's own tools (approved actions, scripts, policies),
   with their approvals. After a dismissal the PSA may ask again.
+- A dismissed request is kept 400 days after its dismissal, then deleted by the
+  retention sweep (0.152, [data retention](data-retention.md)). An open request
+  is never deleted, however old.
 
 ```bash
 curl -s -X POST -H "Authorization: Bearer $KEY" -H 'content-type: application/json' \

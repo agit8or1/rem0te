@@ -508,9 +508,10 @@ because the sweep acts on everything in it.
 
 §33 is data retention. The retention sweep names no audit table (`ActivityLog`,
 `AuditCheckpoint`, `AuditChainState`); its one audit entry per pass is an
-insert. It deletes or trims only in sixteen allow-listed tables (nine until
-0.139 added the four security history tables, §131, and thirteen until 0.144
-added the three chained security histories, §136). Every statement names
+insert. It deletes or trims only in seventeen allow-listed tables (nine until
+0.139 added the four security history tables, §131, thirteen until 0.144
+added the three chained security histories, §136, and sixteen until 0.152
+added the dismissed remediation requests, §144). Every statement names
 the finished states and keeps the newest command and diagnostic, is bounded,
 and runs through the batch loop. `RETENTION_SWEEP=off` stops it and is
 exported by `scripts/run-e2e.sh`. `GET /admin/retention` is one Platform Admin
@@ -4016,7 +4017,7 @@ and nothing else.
   `score`) and (`endpointId`, `policyId`). `prunableChainRows` is the rule as
   a pure function, for the unit test.
 - **One pruner**, the 0.34 retention sweep, fourteen bounded statements in
-  all. Each chained table is one statement in its own transaction that first
+  all (fifteen from 0.152, §144). Each chained table is one statement in its own transaction that first
   sets `rem0te.security_prune` with `set_config(…, true)`. It deletes only
   rows whose `at` is past 400 days **and** that a strictly newer row of the
   same chain follows. A tie at the newest time keeps both. No writer's lock
@@ -4394,6 +4395,60 @@ in `run-e2e.sh`): a site named in Cyrillic, Greek and CJK, through the real
 API. Unit: `unit-pdf-unicode.mjs` (in CI), with `scripts/lib/pdf-read.mjs`
 reading text back through the ToUnicode map.
 **No PDF with a non-Latin name has been sent to a real customer.**
+
+§144 (0.152) is the endpoint health report's open alerts counted in the
+database, dismissed remediation requests pruned after 400 days, and the
+third-party possible matches exported and scheduled (`docs/server-sizing.md`,
+`docs/data-retention.md`, `docs/vulnerabilities.md`,
+`docs/security-reports.md`; roadmap `ux.health-report-alert-counts`,
+`sec.remediation-request-retention`, `sec.vuln-third-party-exports`). §142,
+§131, §136, §140 and §141 are amended where they counted. Nothing on a device
+changes.
+
+- **One alert rule.** `MonitoringAdminService.alertScope` holds
+  `alertWhere`'s branches, and `alertWhere` is built only from it: a Business
+  Owner's business; a technician's business and only the grants that carry
+  `monitoring:alerts`; a Business User's business and the computers they can
+  see. No `monitoring:alerts` is a 403 in both. Only the health report calls
+  `alertScope` from outside.
+- **The health report** reads its ids from `devicesWhere`, asks
+  `alertsWhere` first for its refusal, then hands `fleet-sql.ts` the
+  business, the granted computers and the report's site. `openAlerts`
+  counts open and acknowledged alerts by severity on those ids only, each
+  limit a bound value; no alert row is read into the API. With alerts hidden
+  it counts none.
+- **Remediation requests** are pruned by one bounded statement of the
+  retention sweep, inside a transaction that sets `rem0te.security_prune`:
+  only `dismissed` rows whose `dismissedAt` is past 400 days. An open request
+  is never named, at any age. **0140** adds a `BEFORE DELETE` guard that,
+  under the exact flag, refuses anything else; without the flag a delete is
+  what it was (cascades and a computer's move). It adds one index and
+  touches no row. `retention-policy.ts` lists the table at the fixed
+  `SECURITY_HISTORY_RETENTION_DAYS`.
+- **The third-party exports** are two GETs on `VulnAppsController`
+  (`export`, `devices/export`), under `security:view` and `@RateLimit(10)`,
+  through `parseAppsQuery` and `parseFormat`. `VulnAppsService.export`
+  starts in the Center's `scope()`, refuses above `EXPORT_MAX_ROWS` (never
+  cuts), puts `possible` (`MATCH_LABEL`) in every row and the statement in
+  the JSON, passes every CSV cell through `csvCell`, and writes
+  `REPORT_EXPORTED` with `logOrFail` before the body. Its meta is ids,
+  closed filters and counts, never a CVE, product or name.
+- **Schedules.** `security-third-party` and `security-third-party-devices`
+  are the last two `SCHEDULABLE_REPORTS`, CSV or JSON, under
+  `security:view`; the devices export keeps at most one `state`
+  (`APP_FILTER_KEYS`). Delivery is `VulnAppsService.export` as the owner,
+  after `ownerRefusal`. 0140 re-makes `ReportSchedule_report` and
+  `_format` as the same lists and adds `ReportSchedule_third_party_params`.
+- **The view** draws `ExportButtons` and `ScheduleExportLink` and makes no
+  write; `schedule-export-link.ts` carries the same lists.
+
+Behavioural proof: `e2e-fleet-aggregates.mjs` (every figure equal to the
+in-memory reference for seven actors, alert drift included),
+`e2e-remediation-retention.mjs` (port 4511, 4512–4513 reserved),
+`e2e-vuln-apps.mjs` and `e2e-report-exports.mjs`, all in `run-e2e.sh`. Unit:
+`unit-fleet-aggregates.mjs`, `unit-retention.mjs`, `unit-report-exports.mjs`
+and `unit-schedule-export-link.mjs` (in CI). Browser: `e2e-ui.mjs`.
+**No alert count, prune or third-party export has run on a real fleet.**
 
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
 

@@ -53,6 +53,7 @@ const MIG = join(here, '..', 'prisma', 'migrations');
 const latest = readdirSync(MIG).filter((d) => existsSync(join(MIG, d, 'migration.sql'))).sort().map((d) => readFileSync(join(MIG, d, 'migration.sql'), 'utf8'))
   .filter((x) => /"ReportSchedule_format" CHECK/.test(x)).pop() ?? '';
 const sql0135 = readFileSync(join(MIG, '0135_vulnerability_export_schedules', 'migration.sql'), 'utf8');
+const sql0140 = readFileSync(join(MIG, '0140_remediation_retention_third_party_exports', 'migration.sql'), 'utf8');
 const sql0120 = readFileSync(join(here, '..', 'prisma', 'migrations', '0120_security_reports', 'migration.sql'), 'utf8');
 
 let passed = 0;
@@ -67,7 +68,7 @@ const quoted = (s) => (s ?? '').match(/'[^']+'/g)?.map((x) => x.slice(1, -1)) ??
 {
   check('SCHEDULE_FORMATS has exactly the schedulable reports, in order', j(Object.keys(F.SCHEDULE_FORMATS)) === j([...RS.SCHEDULABLE_REPORTS]), j(Object.keys(F.SCHEDULE_FORMATS)));
   check('the four 0.32 reports are CSV, the security report PDF, the four exports CSV or JSON',
-    j(F.SCHEDULE_FORMATS) === j({ 'patch-compliance': ['csv'], 'agent-coverage': ['csv'], 'alert-frequency': ['csv'], 'offline-time': ['csv'], 'security-summary': ['pdf'], 'security-findings': ['csv', 'json'], 'security-devices': ['csv', 'json'], 'security-vulnerabilities': ['csv', 'json'], 'security-vulnerable-devices': ['csv', 'json'] }));
+    j(F.SCHEDULE_FORMATS) === j({ 'patch-compliance': ['csv'], 'agent-coverage': ['csv'], 'alert-frequency': ['csv'], 'offline-time': ['csv'], 'security-summary': ['pdf'], 'security-findings': ['csv', 'json'], 'security-devices': ['csv', 'json'], 'security-vulnerabilities': ['csv', 'json'], 'security-vulnerable-devices': ['csv', 'json'], 'security-third-party': ['csv', 'json'], 'security-third-party-devices': ['csv', 'json'] }));
   check('no format asked: the report\'s first', j(F.formatFor('security-findings', undefined)) === j({ ok: true, format: 'csv' }) && j(F.formatFor('security-summary', null)) === j({ ok: true, format: 'pdf' }) && j(F.formatFor('offline-time', undefined)) === j({ ok: true, format: 'csv' }));
   check('a format the report offers is kept', j(F.formatFor('security-devices', 'json')) === j({ ok: true, format: 'json' }) && j(F.formatFor('security-findings', 'csv')) === j({ ok: true, format: 'csv' }));
   for (const [r, f] of [['security-summary', 'csv'], ['security-summary', 'json'], ['patch-compliance', 'json'], ['patch-compliance', 'pdf'], ['security-findings', 'pdf'], ['security-devices', 'xlsx']]) {
@@ -81,7 +82,7 @@ const quoted = (s) => (s ?? '').match(/'[^']+'/g)?.map((x) => x.slice(1, -1)) ??
   check('the schedulable export names are the Center\'s own export names', j(F.SECURITY_EXPORT_REPORTS) === j([...C.SECURITY_REPORTS]) && j(C.EXPORT_FORMATS) === j(['csv', 'json']));
 
   const reportCheck = quoted(/"ReportSchedule_report" CHECK \("report" IN \(([^)]*)\)\)/.exec(latest)?.[1]);
-  check('the newest migration (0135) re-makes the schedulable-report CHECK as SCHEDULABLE_REPORTS, in order', latest === sql0135 && j(reportCheck) === j([...RS.SCHEDULABLE_REPORTS]), j(reportCheck));
+  check('the newest migration (0140 in 0.152) re-makes the schedulable-report CHECK as SCHEDULABLE_REPORTS, in order', latest === sql0140 && j(reportCheck) === j([...RS.SCHEDULABLE_REPORTS]), j(reportCheck));
   const fmt = /"ReportSchedule_format" CHECK \(([\s\S]*?)\n\);/.exec(latest)?.[1] ?? '';
   const arms = [...fmt.matchAll(/\("report" (?:IN \(([^)]*)\)|= ('[^']+')) AND "format" (?:= ('[^']+')|IN \(([^)]*)\))\)/g)]
     .map((m) => ({ reports: quoted(m[1] ?? m[2]), formats: quoted(m[3] ?? m[4]) }));
@@ -215,7 +216,7 @@ const input = (branding) => ({
   const VU = dist('security-center', 'vulnerabilities.js');
   check('the vulnerability exports are the Vulnerabilities page\'s own two reports, schedulable as CSV or JSON',
     j(F.VULN_EXPORT_REPORTS) === j([...V.VULN_REPORTS]) && F.isVulnExport('security-vulnerable-devices') && !F.isVulnExport('security-devices') && !F.isSecurityExport('security-vulnerabilities')
-      && j(RS.SCHEDULABLE_REPORTS.slice(-2)) === j([...V.VULN_REPORTS]));
+      && j(RS.SCHEDULABLE_REPORTS.slice(-4, -2)) === j([...V.VULN_REPORTS]));
   check('they are schedulable under security:view, as that page', RS.REPORT_CAPABILITY['security-vulnerabilities'] === 'security:view' && RS.REPORT_CAPABILITY['security-vulnerable-devices'] === 'security:view');
   for (const [r, f] of [['security-vulnerabilities', 'pdf'], ['security-vulnerable-devices', 'xlsx']]) check(`${r} as ${f} is refused, never swapped`, F.formatFor(r, f).ok === false);
   check('no format asked: CSV', j(F.formatFor('security-vulnerabilities', null)) === j({ ok: true, format: 'csv' }));
@@ -251,6 +252,43 @@ const input = (branding) => ({
   const tr = readPdf(R.renderSecurityReport(tIn));
   const tt = tr.text.join('\n');
   check('a tenant\'s PDF prints Tenant in its footer and lists each device\'s customer · site', tr.ok && tr.text.every((x) => x.includes('Rem0te · Tenant: North tenant')) && tt.includes('Customer · site') && tt.includes('Acme Ltd · Leeds'), tt.slice(-400));
+}
+
+// ── 0.152 (§144, sec.vuln-third-party-exports): the third-party exports scheduled ──
+{
+  const A = dist('security-center', 'vuln-apps.service.js');
+  const VA = dist('security-center', 'vuln-apps.js');
+  check('the third-party exports are the view\'s own two reports, last in SCHEDULABLE_REPORTS, CSV or JSON',
+    j(F.APP_EXPORT_REPORTS) === j([...A.APP_EXPORTS]) && j(RS.SCHEDULABLE_REPORTS.slice(-2)) === j([...A.APP_EXPORTS])
+      && F.isAppExport('security-third-party-devices') && !F.isAppExport('security-vulnerable-devices') && !F.isVulnExport('security-third-party'));
+  check('schedulable under security:view, as that view', RS.REPORT_CAPABILITY['security-third-party'] === 'security:view' && RS.REPORT_CAPABILITY['security-third-party-devices'] === 'security:view');
+  for (const [r, f] of [['security-third-party', 'pdf'], ['security-third-party-devices', 'xlsx']]) check(`${r} as ${f} is refused, never swapped`, F.formatFor(r, f).ok === false);
+  check('the products export keeps no filter, the devices export one state', RS.filterKeysOf('security-third-party').length === 0 && j(RS.filterKeysOf('security-third-party-devices')) === j(['state']));
+  check('every exported row says possible', A.MATCH_LABEL === 'possible');
+  const tp = /"ReportSchedule_third_party_params" CHECK \(([\s\S]*?)\n\);/.exec(sql0140)?.[1] ?? '';
+  check('0140 CHECKs the products export\'s params as empty', /"report" <> 'security-third-party' OR "params" = '\{\}'::jsonb/.test(tp), tp);
+  check('and the devices export\'s as one state, vuln-apps.ts APP_STATES in order',
+    /\("params" - ARRAY\['state'\]\) = '\{\}'::jsonb/.test(tp) && j(quoted(/"params"->>'state' IN \(([^)]*)\)/.exec(tp)?.[1])) === j([...VA.APP_STATES]), tp);
+  check('0140 keeps 0135\'s vulnerability params and 0124\'s findings params, and touches no existing schedule',
+    !/ReportSchedule_findings_params|ReportSchedule_vulnerability_params|UPDATE "ReportSchedule"|DELETE FROM "ReportSchedule"/.test(sql0140));
+  check('the parser refuses an unknown state (400), never widens', (() => { try { A.parseAppsQuery({ state: 'exposed' }); return false; } catch (e) { return e.status === 400; } })());
+  const svc = code(src('reports', 'report-schedules.service.ts'));
+  const del = (svc.match(/\n {2}private async deliver\([\s\S]*?\n {2}\}\n/) ?? [''])[0];
+  check('the scheduled third-party export is the view\'s own export, as the owner, after ownerRefusal, naming the schedule',
+    del.includes("this.apps.export(actor!, report, this.appsQuery(s), s.format as 'csv' | 'json', { scheduleId: s.id, recipients: confirmed })")
+      && del.indexOf('this.ownerRefusal(actor, s)') < del.indexOf('this.apps.export(') && (svc.match(/this\.apps\.export\(/g) ?? []).length === 1);
+  check('its filter goes through parseAppsQuery (twice: saving and sending)', (svc.match(/parseAppsQuery\(/g) ?? []).length === 2);
+  const asvc = code(src('security-center', 'vuln-apps.service.ts'));
+  const aexp = (asvc.match(/\n {2}async export\([\s\S]*?\n {2}\}\n/) ?? [''])[0];
+  check('the export starts in the Center\'s scope(), refuses above EXPORT_MAX_ROWS twice and never slices',
+    aexp.indexOf('this.center.scope(actor, q)') > 0 && (aexp.match(/> EXPORT_MAX_ROWS\) throw this\.tooLarge\(\)/g) ?? []).length === 2 && !/rows\.slice\(|q\.page/.test(aexp));
+  check('every CSV cell goes through csvCell, and REPORT_EXPORTED is written with logOrFail before the body is built',
+    /cells\.map\(csvCell\)/.test(aexp) && aexp.indexOf('this.audit.logOrFail(') > 0 && aexp.indexOf('this.audit.logOrFail(') < aexp.indexOf('JSON.stringify(') && aexp.indexOf('this.audit.logOrFail(') < aexp.indexOf('cells.map(csvCell)'));
+  check('every row and the file say possible: MATCH_LABEL first in every CSV row, on every JSON record and the file, with the statement',
+    (aexp.match(/\[\s*MATCH_LABEL, /g) ?? []).length === 2 && (aexp.match(/match: MATCH_LABEL/g) ?? []).length >= 4 && /statement: APPS_STATEMENT/.test(aexp));
+  const meta = (aexp.match(/meta: \{[\s\S]*?\n {6}\},/) ?? [''])[0];
+  check('the audit meta is ids, closed filters and counts: no name, program, product or CVE', !/name|cve|product|vendor|program/i.test(meta), meta);
+  check('the mail names both', /'security-third-party': 'Third-party applications: possible CVEs by product'/.test(src('email', 'mail-content.ts')));
 }
 
 if (failures.length) {

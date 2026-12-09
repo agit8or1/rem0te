@@ -57,6 +57,18 @@ const AlertQuery = z.object({
 
 const MAX_WINDOW_MS = 14 * 24 * 3_600_000;
 
+
+/** alertWhere's rule on an alert's own columns (0.152, §144). */
+export interface AlertScope {
+  /** The alert's business, or null for every business the person may see. */
+  customerId: string | null;
+  /** A technician's alert grants naming computers: only alerts on these. Null: no such limit. */
+  endpointIds: string[] | null;
+  /** The alert's computer must be one the person can see (endpointVisibilityWhere with `scope`); a site-wide alert never is. */
+  endpointVisible: boolean;
+  /** The business resolveScope gave. */
+  scope: string | null;
+}
 @Injectable()
 export class MonitoringAdminService {
   constructor(
@@ -104,19 +116,38 @@ export class MonitoringAdminService {
     }
   }
 
-  /** Alerts this person may see. Throws when they may see none. */
-  alertWhere(a: ActorContext, businessId?: string | null): Prisma.MonitorAlertWhereInput {
+  /**
+   * Alerts this person may see, as the rule on an alert's own columns: its
+   * business, the computers a technician's alert grants name, and whether the
+   * computer must also be one they can see (`endpointVisible`, with the scope
+   * to pass to endpointVisibilityWhere). Throws when they may see none.
+   *
+   * 0.152 (§144): `alertWhere` is built from this and nothing else, so the
+   * endpoint health report's SQL count (reports/fleet-sql.ts, which reads only
+   * the caller's visible computers) applies exactly the same rule.
+   */
+  alertScope(a: ActorContext, businessId?: string | null): AlertScope {
     const scope = this.acl.resolveScope(a, businessId);
-    if (this.acl.isBusinessOwner(a)) return scope ? { customerId: scope } : {};
+    if (this.acl.isBusinessOwner(a)) return { customerId: scope, endpointIds: null, endpointVisible: false, scope };
     if (a.technician) {
       const g = a.technician.sources.filter((s) => (s.capabilities as string[]).includes(CAP.ALERTS_VIEW));
       if (!g.length) throw new ForbiddenException({ code: 'NOT_ALLOWED', message: 'Seeing alerts needs the monitoring:alerts permission.' });
-      if (g.some((s) => s.endpointIds === null)) return { customerId: a.technician.businessId };
-      return { customerId: a.technician.businessId, endpointId: { in: [...new Set(g.flatMap((s) => s.endpointIds ?? []))] } };
+      if (g.some((s) => s.endpointIds === null)) return { customerId: a.technician.businessId, endpointIds: null, endpointVisible: false, scope };
+      return { customerId: a.technician.businessId, endpointIds: [...new Set(g.flatMap((s) => s.endpointIds ?? []))], endpointVisible: false, scope };
     }
     if (!a.capabilities.includes(CAP.ALERTS_VIEW)) throw new ForbiddenException({ code: 'NOT_ALLOWED', message: 'Seeing alerts needs the monitoring:alerts permission.' });
     // A Business User sees computer alerts for computers they can see — never a site-wide one.
-    return { customerId: scope ?? undefined, endpoint: this.acl.endpointVisibilityWhere(a, scope) };
+    return { customerId: scope, endpointIds: null, endpointVisible: true, scope };
+  }
+
+  /** Alerts this person may see. Throws when they may see none. */
+  alertWhere(a: ActorContext, businessId?: string | null): Prisma.MonitorAlertWhereInput {
+    const s = this.alertScope(a, businessId);
+    return {
+      ...(s.customerId ? { customerId: s.customerId } : {}),
+      ...(s.endpointIds ? { endpointId: { in: s.endpointIds } } : {}),
+      ...(s.endpointVisible ? { endpoint: this.acl.endpointVisibilityWhere(a, s.scope) } : {}),
+    };
   }
 
   // ── Alerts ────────────────────────────────────────────────────────────────

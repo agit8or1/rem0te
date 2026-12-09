@@ -176,6 +176,29 @@ async function seedFleet(tenant, customer, sites, n, tag, now) {
   return eps;
 }
 
+/** Alerts on a share of the given computers, 1–3 each, every severity and state, some suppressed; the alert copies the computer's business and site. Returns how many. */
+async function seedAlerts(eps, share) {
+  const where = await prisma.endpoint.findMany({ where: { id: { in: eps.map((e) => e.id) } }, select: { id: true, customerId: true, siteId: true } });
+  const at = new Map(where.map((x) => [x.id, x]));
+  const rows = [];
+  for (const e of eps) {
+    if (rnd() >= share) continue;
+    const ep = at.get(e.id);
+    const k = 1 + Math.floor(rnd() * 3);
+    for (let j = 0; j < k; j++) rows.push({ tenantId: tenant.id, customerId: ep.customerId, siteId: ep.siteId, endpointId: e.id, ruleKey: `fa-${sfx}`, kind: 'SERVICE_STOPPED', dedupKey: `fa-${sfx}-${e.id}-${j}`, severity: pick(['CRITICAL', 'WARNING', 'INFO']), title: 'Fixture', detail: {}, state: pick(['OPEN', 'OPEN', 'ACKNOWLEDGED', 'RESOLVED']), suppressed: rnd() < 0.15 });
+  }
+  for (let k = 0; k < rows.length; k += 1000) await prisma.monitorAlert.createMany({ data: rows.slice(k, k + 1000) });
+  return rows.length;
+}
+
+/** 0.149's open alert read for the health report: a Prisma groupBy under the given alert where, counted per computer in memory. */
+async function refAlertCounts(alertWhere, eps) {
+  const g = await prisma.monitorAlert.groupBy({ by: ['endpointId', 'severity'], where: { AND: [alertWhere, { endpointId: { in: eps.map((e) => e.id) } }, { state: { in: ['OPEN', 'ACKNOWLEDGED'] } }] }, _count: { _all: true } });
+  const m = new Map();
+  for (const x of g) { const c = m.get(x.endpointId) ?? { critical: 0, warning: 0, info: 0 }; if (x.severity === 'CRITICAL') c.critical += x._count._all; else if (x.severity === 'WARNING') c.warning += x._count._all; else c.info += x._count._all; m.set(x.endpointId, c); }
+  return m;
+}
+
 // ── The 0.149 algorithms (the reference) ────────────────────────────────────
 const iso = (d) => (d ? d.toISOString() : null);
 const label = (e) => e.hostname || e.name;
@@ -405,9 +428,7 @@ async function compareFor(who, s, where, q, { alertsVisible, alertWhere }) {
   const eps = await rowsOf(where);
   const qs = new URLSearchParams(q).toString();
   section(`${who}: ${eps.length} visible computers${qs ? ` (${qs})` : ''}`);
-  const alerts = alertsVisible ? await prisma.monitorAlert.groupBy({ by: ['endpointId', 'severity'], where: { AND: [alertWhere, { endpointId: { in: eps.map((e) => e.id) } }, { state: { in: ['OPEN', 'ACKNOWLEDGED'] } }] }, _count: { _all: true } }) : null;
-  const alertCounts = alerts ? new Map() : null;
-  if (alerts) for (const x of alerts) { const c = alertCounts.get(x.endpointId) ?? { critical: 0, warning: 0, info: 0 }; if (x.severity === 'CRITICAL') c.critical += x._count._all; else if (x.severity === 'WARNING') c.warning += x._count._all; else c.info += x._count._all; alertCounts.set(x.endpointId, c); }
+  const alertCounts = alertsVisible ? await refAlertCounts(alertWhere, eps) : null;
 
   // Patch compliance.
   let r = await req('GET', `/reports/patch-compliance${qs ? `?${qs}` : ''}`, { s });
@@ -471,8 +492,10 @@ async function benchmark(admin) {
   created.businesses.push(Bz.id);
   const sites = await Promise.all([1, 2, 3, 4].map((k) => prisma.site.create({ data: { tenantId: tenant.id, customerId: Bz.id, name: `Bench ${k} ${sfx}` } })));
   const t0 = performance.now();
-  await seedFleet(tenant, Bz, sites, BENCH, `B${sfx}`, now0);
-  console.log(`  seeded ${BENCH} computers in ${((performance.now() - t0) / 1000).toFixed(1)} s`);
+  const benchEps = await seedFleet(tenant, Bz, sites, BENCH, `B${sfx}`, now0);
+  // 0.152: open, acknowledged and resolved alerts on about a third of them, so the health report's alert count is measured.
+  const benchAlerts = await seedAlerts(benchEps, 0.35);
+  console.log(`  seeded ${BENCH} computers and ${benchAlerts} alerts in ${((performance.now() - t0) / 1000).toFixed(1)} s`);
   const hash = await argon2.hash(PW, { type: argon2.argon2id });
   const u = await prisma.user.create({ data: { email: `fa-bench-${sfx}@test.invalid`, passwordHash: hash, firstName: 'FA', lastName: 'bench', status: 'ACTIVE' } });
   created.users.push(u.id);
@@ -485,7 +508,7 @@ async function benchmark(admin) {
   for (const [name, path_, refFn] of [
     ['dashboard', `/dashboard/overview?businessId=${Bz.id}`, async () => refOverview(await rowsOf(where), new Date(), [], [])],
     ['patch compliance', '/reports/patch-compliance', async () => refPatch(await rowsOf(where), new Date())],
-    ['endpoint health', '/reports/endpoint-health', async () => refHealth(await rowsOf(where), new Date(), 7, new Map())],
+    ['endpoint health', '/reports/endpoint-health', async () => { const eps = await rowsOf(where); return refHealth(eps, new Date(), 7, await refAlertCounts({ customerId: Bz.id }, eps)); }],
     ['agent coverage', '/reports/agent-coverage', async () => refAgents(await rowsOf(where), new Date(), 7)],
   ]) {
     await req('GET', path_, { s });
@@ -493,6 +516,17 @@ async function benchmark(admin) {
     const refMs = await time(refFn);
     lines.push(`${name}: API ${apiMs.toFixed(0)} ms, the 0.149 reads and judgements ${refMs.toFixed(0)} ms (median of five, ${BENCH} computers)`);
     check(apiMs > 0, lines[lines.length - 1]);
+  }
+  {
+    // The alert read alone: 0.151's Prisma groupBy over every visible id (the reference) and 0.152's count in the database.
+    const fs2 = require(path.join(dist, 'reports', 'fleet-sql.js'));
+    const ids = (await prisma.endpoint.findMany({ where, select: { id: true } })).map((e) => e.id);
+    const oldMs = await time(() => refAlertCounts({ customerId: Bz.id }, ids.map((id) => ({ id }))));
+    const newMs = await time(() => fs2.openAlertCounts(prisma, ids, { customerId: Bz.id, endpointIds: null, siteId: null }));
+    const a = await refAlertCounts({ customerId: Bz.id }, ids.map((id) => ({ id })));
+    const b = await fs2.openAlertCounts(prisma, ids, { customerId: Bz.id, endpointIds: null, siteId: null });
+    lines.push(`open alert read alone: 0.151's groupBy ${oldMs.toFixed(0)} ms, 0.152's count in the database ${newMs.toFixed(0)} ms (median of five)`);
+    check(a.size === b.size && [...a].every(([k, v]) => !diff(v, b.get(k))), lines[lines.length - 1], `${a.size} vs ${b.size}`);
   }
   await compareFor('Benchmark owner', s, where, {}, { alertsVisible: true, alertWhere: { customerId: Bz.id } });
   // The API process's memory after the reads (its resident set, from /proc).
@@ -520,15 +554,8 @@ async function all() {
   const epsA = await seedFleet(tenant, A, sitesA, 260, `A${sfx}`, now0);
   const epsB = await seedFleet(tenant, B, sitesB, 90, `B${sfx}`, now0);
   check(epsA.length === 260 && epsB.length === 90, `${epsA.length + epsB.length} computers seeded (a few ARCHIVED, never counted)`);
-  const alertRows = [];
-  for (const e of [...epsA, ...epsB]) {
-    if (rnd() < 0.7) continue;
-    const ep = await prisma.endpoint.findUnique({ where: { id: e.id }, select: { customerId: true, siteId: true } });
-    const k = 1 + Math.floor(rnd() * 3);
-    for (let j = 0; j < k; j++) alertRows.push({ tenantId: tenant.id, customerId: ep.customerId, siteId: ep.siteId, endpointId: e.id, ruleKey: `fa-${sfx}`, kind: 'SERVICE_STOPPED', dedupKey: `fa-${sfx}-${e.id}-${j}`, severity: pick(['CRITICAL', 'WARNING', 'INFO']), title: 'Fixture', detail: {}, state: pick(['OPEN', 'OPEN', 'ACKNOWLEDGED', 'RESOLVED']), suppressed: rnd() < 0.15 });
-  }
-  await prisma.monitorAlert.createMany({ data: alertRows });
-  check(alertRows.length > 20, `${alertRows.length} alerts on the computers (open, acknowledged, resolved, some suppressed)`);
+  const nAlerts = await seedAlerts([...epsA, ...epsB], 0.3);
+  check(nAlerts > 20, `${nAlerts} alerts on the computers (open, acknowledged, resolved, some suppressed)`);
 
   const hash = await argon2.hash(PW, { type: argon2.argon2id });
   const mkUser = async (tag, admin = false) => {
@@ -543,10 +570,36 @@ async function all() {
   const granted = epsA.filter((_, i) => i % 3 === 0).map((e) => e.id);
   await prisma.technicianAssignment.create({ data: { tenantId: tenant.id, customerId: A.id, userId: tech.id, capabilities: ['computers:view', 'reports:view'], endpointIds: granted } });
 
+  // 0.152 (ux.health-report-alert-counts, §144): actors whose alert rule is not their computer rule.
+  //   techAl: computers:view on the same third, monitoring:alerts on a different half (two assignments);
+  //   techAll: both on the whole business; user: a Business User with monitoring:alerts and a quarter of the computers.
+  const techAl = await mkUser('tech-alerts');
+  const alertGranted = epsA.filter((_, i) => i % 2 === 0).map((e) => e.id);
+  await prisma.technicianAssignment.create({ data: { tenantId: tenant.id, customerId: A.id, userId: techAl.id, capabilities: ['computers:view'], endpointIds: granted } });
+  await prisma.technicianAssignment.create({ data: { tenantId: tenant.id, customerId: A.id, userId: techAl.id, capabilities: ['monitoring:alerts'], endpointIds: alertGranted } });
+  const techAll = await mkUser('tech-all');
+  await prisma.technicianAssignment.create({ data: { tenantId: tenant.id, customerId: A.id, userId: techAll.id, capabilities: ['computers:view', 'monitoring:alerts'], endpointIds: [] } });
+  const roleUser = await prisma.role.findFirst({ where: { type: 'BUSINESS_USER' } });
+  const user = await mkUser('user');
+  await prisma.membership.create({ data: { userId: user.id, tenantId: tenant.id, customerId: A.id, roleId: roleUser.id, capabilities: ['computers:view', 'monitoring:alerts'] } });
+  const userEps = epsA.filter((_, i) => i % 4 === 1).map((e) => e.id);
+  await prisma.computerAccess.createMany({ data: userEps.map((endpointId) => ({ tenantId: tenant.id, endpointId, userId: user.id })) });
+  // Alerts whose own business or site is not the computer's (raised before the computer moved, or site-wide
+  // copies): the report counts them by the alert's columns, as alertsWhere does, never by the computer's.
+  const drift = [];
+  for (const [i, e] of epsA.entries()) {
+    if (i % 7 !== 0) continue;
+    const ep = await prisma.endpoint.findUnique({ where: { id: e.id }, select: { siteId: true } });
+    const other = sitesA.find((x) => x.id !== ep.siteId) ?? sitesA[0];
+    drift.push({ tenantId: tenant.id, customerId: i % 21 === 0 ? B.id : A.id, siteId: i % 2 ? other.id : null, endpointId: e.id, ruleKey: `fa-${sfx}`, kind: 'SERVICE_STOPPED', dedupKey: `fa-${sfx}-drift-${e.id}`, severity: pick(['CRITICAL', 'WARNING']), title: 'Fixture (moved)', detail: {}, state: 'OPEN' });
+  }
+  await prisma.monitorAlert.createMany({ data: drift });
+  check(drift.length > 10, `${drift.length} open alerts whose own business or site is not their computer's`);
+
   api = spawn(process.execPath, [path.join(dist, 'main.js')], { env, stdio: ['ignore', 'pipe', 'pipe'] });
   api.log = ''; api.stdout.on('data', (d) => { api.log += d; }); api.stderr.on('data', (d) => { api.log += d; });
   await waitUp();
-  const s = { admin: await login(admin.email), ownerA: await login(ownerA.email), tech: await login(tech.email) };
+  const s = { admin: await login(admin.email), ownerA: await login(ownerA.email), tech: await login(tech.email), techAl: await login(techAl.email), techAll: await login(techAll.email), user: await login(user.email) };
   const active = { status: 'ACTIVE' };
 
   if (BENCH) return benchmark(admin);
@@ -567,6 +620,30 @@ async function all() {
     const o = refOverview(eps, now, [], []);
     const d = (await req('GET', `/dashboard/overview?businessId=${A.id}`, { s: s.tech })).data;
     check(!diff(pickKeys(d?.devices, ['total', 'online', 'agentSilent', 'reachable', 'offline']), o.devices) && !diff(d?.warranty, o.warranty), `technician: the dashboard counts only the ${eps.length} computers the grant names`, J({ got: d?.devices, want: o.devices }));
+  }
+
+  // 0.152 (§144): the open alerts counted in the database, under each actor's own alert rule.
+  await compareFor('Technician: computers:view on a third, monitoring:alerts on a different half', s.techAl, { ...active, customerId: A.id, id: { in: granted } }, { businessId: A.id }, { alertsVisible: true, alertWhere: { customerId: A.id, endpointId: { in: alertGranted } } });
+  await compareFor('Technician: both on the whole business', s.techAll, { ...active, customerId: A.id }, { businessId: A.id }, { alertsVisible: true, alertWhere: { customerId: A.id } });
+  await compareFor('Technician: both on the whole business, one site', s.techAll, { ...active, customerId: A.id, siteId: sitesA[1].id }, { businessId: A.id, siteId: sitesA[1].id }, { alertsVisible: true, alertWhere: { customerId: A.id, siteId: sitesA[1].id } });
+  const userWhere = { computerAccess: { some: { userId: user.id } } };
+  await compareFor('Business User with monitoring:alerts and a quarter of the computers', s.user, { ...active, customerId: A.id, ...userWhere }, {}, { alertsVisible: true, alertWhere: { customerId: A.id, endpoint: userWhere } });
+  await compareFor('Business User, one site', s.user, { ...active, customerId: A.id, siteId: sitesA[0].id, ...userWhere }, { siteId: sitesA[0].id }, { alertsVisible: true, alertWhere: { customerId: A.id, siteId: sitesA[0].id, endpoint: userWhere } });
+  {
+    // The rule is the alert's own columns: a drifted alert is counted only where its own business and site say.
+    const dist2 = require(path.join(dist, 'reports', 'fleet-sql.js'));
+    const ids = epsA.map((e) => e.id);
+    const all = await dist2.openAlertCounts(prisma, ids, { customerId: null, endpointIds: null, siteId: null });
+    const asA = await dist2.openAlertCounts(prisma, ids, { customerId: A.id, endpointIds: null, siteId: null });
+    const asB = await dist2.openAlertCounts(prisma, ids, { customerId: B.id, endpointIds: null, siteId: null });
+    const none = await dist2.openAlertCounts(prisma, ids, { customerId: null, endpointIds: [], siteId: null });
+    const sum = (m) => [...m.values()].reduce((n, c) => n + c.critical + c.warning + c.info, 0);
+    const want = async (w) => prisma.monitorAlert.count({ where: { AND: [w, { endpointId: { in: ids } }, { state: { in: ['OPEN', 'ACKNOWLEDGED'] } }] } });
+    check(sum(all) === await want({}) && sum(asA) === await want({ customerId: A.id }) && sum(asB) === await want({ customerId: B.id }) && sum(asB) > 0 && sum(none) === 0,
+      'openAlertCounts: every open alert, by the alert\'s own business (B\'s copies on A\'s computers too), and an empty grant counts none', J({ all: sum(all), A: sum(asA), B: sum(asB), none: sum(none) }));
+    const r = await req('GET', `/reports/endpoint-health?businessId=${A.id}`, { s: s.tech });
+    check(r.status === 200 && r.data?.alertsVisible === false && (r.data?.devices ?? []).every((d) => d.alerts === null) && !(r.data?.reasons ?? []).some((x) => x.code === 'critical_alert' || x.code === 'warning_alert'),
+      'without monitoring:alerts: alerts hidden (never zero), no alert reason counted', msg(r));
   }
 
   section('§49: online is the heartbeat window, never isOnline');

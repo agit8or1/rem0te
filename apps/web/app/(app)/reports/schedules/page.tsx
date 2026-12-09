@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Trash2 } from 'lucide-react';
 import { api, businessesApi, reportSchedulesApi, sitesApi, type ReportScheduleInput, type ScheduledReportKey, type ScheduleFormat } from '@/lib/api-client';
-import { TENANT_LINK_REPORTS, VULN_DEVICE_STATES, controlOptions, keepCatalogControl, readExportPrefill, type CatalogControl } from '@/lib/schedule-export-link';
+import { APP_DEVICE_STATES, TENANT_LINK_REPORTS, VULN_DEVICE_STATES, controlOptions, keepCatalogControl, readExportPrefill, type CatalogControl } from '@/lib/schedule-export-link';
 import { STATE_LABEL, type DeviceState } from '@/lib/vulnerabilities';
 import { CATEGORY_LABEL, FILTER_LABEL, SEVERITY_LABEL } from '@/lib/security-compliance';
 import { usePermissions, CAP } from '@/lib/auth';
@@ -47,6 +47,10 @@ import { useMayOwnSchedules } from '@/components/reports/report-kit';
  * closed filter: the CVE list's "known exploited only" and the device list's
  * exposure state. The server checks both with the vulnerability service's
  * own parser.
+ *
+ * 0.152 (§144, sec.vuln-third-party-exports): the third-party (possible)
+ * view's two exports, CSV or JSON: by product (no filter) and by device (one
+ * third-party state). Every row of either file says "possible".
  */
 const REPORTS: { id: ScheduledReportKey; label: string }[] = [
   { id: 'patch-compliance', label: 'Patch compliance' }, { id: 'agent-coverage', label: 'Agent coverage' },
@@ -56,17 +60,22 @@ const REPORTS: { id: ScheduledReportKey; label: string }[] = [
   { id: 'security-devices', label: 'Security device scores (CSV or JSON)' },
   { id: 'security-vulnerabilities', label: 'Vulnerabilities by CVE (CSV or JSON)' },
   { id: 'security-vulnerable-devices', label: 'Vulnerabilities by device (CSV or JSON)' },
+  { id: 'security-third-party', label: 'Third-party applications: possible CVEs by product (CSV or JSON)' },
+  { id: 'security-third-party-devices', label: 'Third-party applications: possible CVEs by device (CSV or JSON)' },
 ];
 const SECURITY = 'security-summary';
 /** The security reports: security:view, a snapshot of the current scores and findings. */
-const SECURITY_REPORTS: readonly string[] = ['security-summary', 'security-findings', 'security-devices', 'security-vulnerabilities', 'security-vulnerable-devices'];
-/** 0.146: the Vulnerabilities page's two exports, each with its one filter. */
-const VULN_REPORTS: readonly string[] = ['security-vulnerabilities', 'security-vulnerable-devices'];
+const SECURITY_REPORTS: readonly string[] = ['security-summary', 'security-findings', 'security-devices', 'security-vulnerabilities', 'security-vulnerable-devices', 'security-third-party', 'security-third-party-devices'];
+/** 0.146: the Vulnerabilities page's two exports, each with its one filter; 0.152: the third-party devices export's state. */
+const VULN_REPORTS: readonly string[] = ['security-vulnerabilities', 'security-vulnerable-devices', 'security-third-party-devices'];
+/** 0.152: the third-party states in words (the API's APP_STATE_LABEL). */
+const APP_STATE_TEXT: Record<string, string> = { possible: 'Possible matches', none_found: 'No possible match found', unknown: 'Unknown', not_applicable: 'Not assessed' };
 /** The formats each report is attached as, the first being the default (the server's SCHEDULE_FORMATS). */
 const FORMATS: Record<ScheduledReportKey, readonly ScheduleFormat[]> = {
   'patch-compliance': ['csv'], 'agent-coverage': ['csv'], 'alert-frequency': ['csv'], 'offline-time': ['csv'],
   'security-summary': ['pdf'], 'security-findings': ['csv', 'json'], 'security-devices': ['csv', 'json'],
   'security-vulnerabilities': ['csv', 'json'], 'security-vulnerable-devices': ['csv', 'json'],
+  'security-third-party': ['csv', 'json'], 'security-third-party-devices': ['csv', 'json'],
 };
 const FORMAT_LABEL: Record<ScheduleFormat, string> = { csv: 'CSV', pdf: 'PDF', json: 'JSON' };
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -257,13 +266,13 @@ export default function ReportSchedulesPage() {
                       <Button size="sm" variant="ghost" aria-label="Delete schedule" disabled={remove.isPending} onClick={() => remove.mutate(s.id)}><Trash2 className="h-4 w-4" /></Button>
                     </div>
                   </div>
-                  <p className="text-muted-foreground">{s.describe ?? `${s.frequency} at ${s.time} (${s.timeZone})`} · {SECURITY_REPORTS.includes(s.report) ? 'the current scores and findings' : `covers the last ${s.periodDays} days`}{s.filters && Object.keys(s.filters).length ? ` · ${[s.filters.status ? FILTER_LABEL[s.filters.status as keyof typeof FILTER_LABEL] ?? s.filters.status : null, s.filters.severity ? SEVERITY_LABEL[s.filters.severity] ?? s.filters.severity : null, s.filters.category ? CATEGORY_LABEL[s.filters.category] ?? s.filters.category : null, s.filters.controlId ? controlTitle(s.filters.controlId) : null, s.filters.kev === 'only' ? 'known exploited (KEV)' : null, s.filters.state ? STATE_LABEL[s.filters.state as DeviceState] ?? s.filters.state : null].filter(Boolean).join(', ')} only` : ''} · next: {s.nextRunAt ? new Date(s.nextRunAt).toLocaleString() : '—'}</p>
+                  <p className="text-muted-foreground">{s.describe ?? `${s.frequency} at ${s.time} (${s.timeZone})`} · {SECURITY_REPORTS.includes(s.report) ? 'the current scores and findings' : `covers the last ${s.periodDays} days`}{s.filters && Object.keys(s.filters).length ? ` · ${[s.filters.status ? FILTER_LABEL[s.filters.status as keyof typeof FILTER_LABEL] ?? s.filters.status : null, s.filters.severity ? SEVERITY_LABEL[s.filters.severity] ?? s.filters.severity : null, s.filters.category ? CATEGORY_LABEL[s.filters.category] ?? s.filters.category : null, s.filters.controlId ? controlTitle(s.filters.controlId) : null, s.filters.kev === 'only' ? 'known exploited (KEV)' : null, s.filters.state ? (s.report === 'security-third-party-devices' ? APP_STATE_TEXT[s.filters.state] : STATE_LABEL[s.filters.state as DeviceState]) ?? s.filters.state : null].filter(Boolean).join(', ')} only` : ''} · next: {s.nextRunAt ? new Date(s.nextRunAt).toLocaleString() : '—'}</p>
                   {s.disabledReason && <p className="text-xs text-destructive">{s.disabledReason}</p>}
                   <p className="text-xs">To: {s.recipients.map((r) => (r.address ? `${r.address}${r.confirmed ? '' : ' (not confirmed)'}` : 'a removed address')).join(', ')}</p>
                   {s.deliveries.length > 0 && (
                     <ul className="text-xs text-muted-foreground">
                       {s.deliveries.map((d) => (
-                        <li key={d.period}>{new Date(d.dueAt).toLocaleString()} — {STATUS[d.status] ?? d.status}{d.rows !== null ? ` · ${d.rows} ${s.report === SECURITY || s.report === 'security-devices' || s.report === 'security-vulnerable-devices' ? 'devices' : 'rows'}` : ''}{d.detail?.why ? ` · ${d.detail.why}` : d.detail?.reason ? ` · ${d.detail.reason}` : ''}</li>
+                        <li key={d.period}>{new Date(d.dueAt).toLocaleString()} — {STATUS[d.status] ?? d.status}{d.rows !== null ? ` · ${d.rows} ${s.report === SECURITY || s.report === 'security-devices' || s.report === 'security-vulnerable-devices' || s.report === 'security-third-party-devices' ? 'devices' : 'rows'}` : ''}{d.detail?.why ? ` · ${d.detail.why}` : d.detail?.reason ? ` · ${d.detail.reason}` : ''}</li>
                       ))}
                     </ul>
                   )}
@@ -347,6 +356,18 @@ export default function ReportSchedulesPage() {
                       </select>
                     </div>
                   </div>
+                )}
+                {form.report === 'security-third-party-devices' && (
+                  <div className="grid gap-3 md:grid-cols-3" data-testid="schedule-vuln-filters">
+                    <div className="space-y-1"><Label htmlFor="sf-app-state">Third-party state</Label>
+                      <select id="sf-app-state" data-testid="schedule-app-state" className="w-full rounded-md border bg-background p-2" value={form.filters?.state ?? ''} onChange={(e) => set({ filters: e.target.value ? { state: e.target.value } : null })}>
+                        <option value="">Every device</option>{APP_DEVICE_STATES.map((k) => <option key={k} value={k}>{APP_STATE_TEXT[k]}</option>)}
+                      </select>
+                    </div>
+                  </div>
+                )}
+                {(form.report === 'security-third-party' || form.report === 'security-third-party-devices') && (
+                  <p className="text-xs text-muted-foreground" data-testid="schedule-third-party-note">Every row of this file is a possible match, a lead to check: never a confirmed vulnerability, and never counted as exposed.</p>
                 )}
                 <div className="grid gap-3 md:grid-cols-4">
                   <div className="space-y-1"><Label htmlFor="sf-freq">Every</Label>

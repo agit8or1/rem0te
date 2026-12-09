@@ -5,6 +5,130 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.152.0] — 2026-12-09 · *Gleaner*
+
+The endpoint health report's open alerts counted in the database, dismissed
+remediation requests pruned after the owner's 400 days, and the third-party
+(possible) matches exported and scheduled (§144). Before this release the
+health report took about as long at 5,000 devices as it did in 0.149, because
+it still loaded every open alert the caller could see into the API to count
+them; dismissed remediation requests were kept for ever; and the
+Third-party (possible) view could only be read on screen. Nothing on a
+device changes.
+
+### Added
+
+- **Third-party possible matches as CSV or JSON** (`sec.vuln-third-party-exports`).
+  - `GET security/compliance/third-party-vulnerabilities/export` (by
+    product) and `…/devices/export` (by device, with an optional state),
+    under `security:view` and `@RateLimit(10)`, read through the Center's
+    `scope()` exactly as the view is. Another business's id is a 404, an
+    unknown state a 400.
+  - **Every row says what it is.** The first CSV column is `Match` and every
+    row's value is `possible`; every JSON record carries `match: "possible"`,
+    and so does the file, with the view's statement ("a lead to check, not a
+    confirmed vulnerability"). A device that is Unknown is exported as
+    Unknown with its reason, never as "no possible match".
+  - Refused above `EXPORT_MAX_ROWS` (`EXPORT_TOO_LARGE`), never cut. Every
+    cell goes through `csvCell`, so a device named `=HYPERLINK(…)` is
+    written as text. `REPORT_EXPORTED` is written with `logOrFail` before
+    the file leaves; its meta is the report, the format, the row count,
+    `match: "possible"` and the closed filters, never a CVE, product or name.
+  - **Schedulable** as `security-third-party` and
+    `security-third-party-devices` (CSV or JSON; the devices export may keep
+    one third-party `state`, checked by `parseAppsQuery` on save and on
+    send). Delivery is `VulnAppsService.export` run as the owner after
+    `ownerRefusal`, the same audited export a person downloads, as 0.146 did
+    for the Windows Update lists. Migration 0140 re-makes
+    `ReportSchedule_report` and `ReportSchedule_format` with the two and adds
+    `ReportSchedule_third_party_params`.
+  - The view draws Export CSV / JSON and *Schedule this export*
+    (`ScheduleExportLink`, drawn only on the server's `may.create`) for each
+    grouping. The schedule form offers the third-party states and says every
+    row is a possible match.
+- **Dismissed remediation requests pruned after 400 days**
+  (`sec.remediation-request-retention`). The 0.34 retention sweep now deletes,
+  in one bounded statement inside a transaction that sets
+  `rem0te.security_prune`, only requests dismissed more than 400 days ago,
+  timed by the dismissal, never by when the PSA asked. An open request is
+  never named, however old: it is work someone still has to decide. Migration
+  0140 adds a delete guard that, under the flag, refuses anything else (without
+  the flag a delete is what it was: a customer's or computer's cascade and a
+  computer's move), and a partial index on `dismissedAt`. *Administration →
+  System status* lists the table at the fixed 400 days, and `RETENTION_PRUNED`
+  counts it.
+
+### Changed
+
+- **The endpoint health report counts open alerts in the database**
+  (`ux.health-report-alert-counts`). The open alert read was the one part of
+  the report 0.150 left in the API: a `groupBy` of every open alert the
+  caller could see, handed to SQL as three bound arrays.
+  - `MonitoringAdminService.alertScope` now holds `alertWhere`'s branches (a
+    Business Owner's business; a technician's business and only the grants
+    that carry `monitoring:alerts`; a Business User's business and the
+    computers they can see), and `alertWhere` is built from it field for
+    field, so the alert list, the alert reports and the health report agree
+    by construction.
+  - The health report still calls `alertsWhere` first for its refusal, then
+    hands `fleet-sql.ts` the business, the granted computers and the report's
+    site as bound values. `openAlerts` counts open and acknowledged alerts by
+    severity only on the caller's visible ids (`devicesWhere`), so a Business
+    User's computer limit is the ids themselves.
+  - The health query now reads only the columns its figures use. Selecting
+    `k.*` in the materialised CTE dragged every computer's patch posture JSON
+    through it and doubled its time.
+- §33, §131, §136, §140, §141 and §142 widen by one table, one statement,
+  one migration, one reader, the prune and the alert rule respectively; §144
+  holds the rest.
+- `unit-endpoint-health.mjs` checks the alert rule where it now lives
+  (`healthInputs` and `fleet-sql.ts`). `e2e-ui.mjs`'s score-weights form
+  assumed encryption 15 and patching 20 when the customer had no saved
+  weights; the defaults are 12 and 15 (`CATEGORY_WEIGHTS`), so on a fresh
+  database the form totalled 108 and the run stopped at the step-up. It now
+  starts from the real defaults.
+
+### Benchmark
+
+`FLEET_BENCH=5000 node scripts/e2e-fleet-aggregates.mjs` on a scratch
+database on the shared host (load 4 to 8), 5,000 devices and about 3,600
+open alerts, median of five, the 0.151 and 0.152 builds run alternately
+twice. Every figure was equal to the 0.149 in-memory reference in every run.
+
+| Endpoint health (API) | 0.151 | 0.152 |
+|---|---|---|
+| First pair | 2,108 ms | 631 ms |
+| Second pair | 1,299 ms | 621 ms |
+
+The open alert read alone: 218 and 229 ms as the 0.151 `groupBy`, 60 and
+68 ms counted in the database. The other three figures are unchanged within
+the host's noise.
+
+### Deploy
+
+- Apply migration 0140 (`prisma migrate deploy`) and regenerate the Prisma
+  client at the target as usual: it adds a trigger, an index and the
+  schedule CHECKs, and touches no row.
+- No environment switch, production dependency, agent or signer change.
+
+### Not built
+
+- A third-party section in the Security & Compliance PDF
+  (`sec.vuln-third-party-pdf`, planned).
+- **No alert count, prune or third-party export has run on a real fleet.**
+
+Tests: `unit-fleet-aggregates.mjs` (39 checks, in CI), `unit-retention.mjs`
+(85 checks, in CI), `unit-report-exports.mjs` (92 checks, in CI),
+`unit-schedule-export-link.mjs` (100 checks, in CI), and in `run-e2e.sh`:
+`e2e-fleet-aggregates.mjs` (126 checks), the new
+`e2e-remediation-retention.mjs` (16 checks, port 4511, 4512–4513 reserved),
+`e2e-vuln-apps.mjs` (59 checks) and `e2e-report-exports.mjs` (151 checks).
+`e2e-ui.mjs` follows the third-party links, buttons and filled form.
+
+Roadmap: `ux.health-report-alert-counts` (moved: not started → complete, automated tests), `sec.remediation-request-retention` (moved: not started → complete, automated tests), `sec.vuln-third-party-exports` (moved: not started → complete, automated tests), `sec.vuln-third-party-pdf` (new, planned)
+
+---
+
 ## [0.151.0] — 2026-12-08 · *Glyph*
 
 A Unicode font in the Security & Compliance PDF (§143), and a review of three

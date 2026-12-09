@@ -1452,10 +1452,15 @@
       "area": "console",
       "title": "Endpoint health report: open alert counts in the database",
       "docs": "docs/server-sizing.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.150 (ux.large-fleet-aggregates): the endpoint health report barely moved at 5,000 devices (1,445 to 1,366 ms) because its time is the open alert read, which still loads every open alert the caller may see through the alert reports' alertsWhere and counts per computer in the API before the counts go to SQL as three bound arrays. Counting them in the database would mean alertsWhere's visibility rule expressed in the same query (or a grouped Prisma read under it), kept equal to the report's own, with the same e2e proof for a person without monitoring:alerts."
+      "note": "Found in 0.150 (ux.large-fleet-aggregates): the endpoint health report barely moved at 5,000 devices (1,445 to 1,366 ms) because its time is the open alert read, which still loads every open alert the caller may see through the alert reports' alertsWhere and counts per computer in the API before the counts go to SQL as three bound arrays. Counting them in the database would mean alertsWhere's visibility rule expressed in the same query (or a grouped Prisma read under it), kept equal to the report's own, with the same e2e proof for a person without monitoring:alerts. Built in 0.152 (Gleaner, §144): MonitoringAdminService.alertScope now holds alertWhere's branches (a Business Owner's business; a technician's business and only the grants that carry monitoring:alerts; a Business User's business and the computers they can see), and alertWhere is built from it. The health report still asks alertsWhere first for its refusal, then hands fleet-sql the business, the granted computers and the report's site as bound values; fleet-sql's openAlerts counts open and acknowledged alerts by severity only on the caller's visible ids (devicesWhere), so a Business User's computer limit is the ids themselves. The 0.151 groupBy and its three bound arrays are gone, and the health query reads only the columns its figures need (selecting the inventory JSON in the materialised CTE doubled its time). Tested by e2e-fleet-aggregates.mjs (run-e2e.sh: every figure equal to the 0.149 in-memory reference, with alerts seeded on 30% of the fleet and drift alerts whose business or site disagree with their computer's, for a Platform Admin, a Business Owner (all and one site), a technician whose alert grant names half his computers, a whole-business technician (all and one site), a Business User with computer access rows (all and one site), and one without monitoring:alerts) and unit-fleet-aggregates.mjs (CI: alertScope against stub actors and alertWhere built from it field for field; openAlerts' bound limits). Benchmark (FLEET_BENCH=5000, about 3,600 open alerts, median of five, old and new builds alternated twice on the same scratch database): endpoint health 2,108 and 1,299 ms in 0.151 to 631 and 621 ms; the open alert read alone 218 and 229 ms as a groupBy to 60 and 68 ms in the database. Not run on a real fleet, so readiness none.",
+      "release": "0.152",
+      "tests": [
+        "apps/api/scripts/unit-fleet-aggregates.mjs",
+        "apps/api/scripts/e2e-fleet-aggregates.mjs"
+      ]
     },
     {
       "id": "monitoring.quality-rule-expiry-test-race",
@@ -2031,10 +2036,28 @@
       "area": "security",
       "title": "Export and schedule third-party possible matches",
       "docs": "docs/vulnerabilities.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Found in 0.148: the Third-party (possible) view is on screen only. It has no CSV/JSON export, no PDF section and no scheduled report, unlike the Windows Update lists (0.125, 0.146). Built in 0.152 (Gleaner, §144): GET security/compliance/third-party-vulnerabilities/export and /devices/export (security:view, rate-limited) export the possible matches by product and the devices with their third-party state as CSV or JSON, read through the Center's scope() as the view is. Every CSV row's first cell and every JSON record (and the file, with the statement) say \"possible\"; every cell goes through csvCell; above EXPORT_MAX_ROWS the export is refused (EXPORT_TOO_LARGE), never cut; REPORT_EXPORTED is written with logOrFail before the file leaves, its meta ids, closed filters and counts only. Both are schedulable (security-third-party, security-third-party-devices, the last two SCHEDULABLE_REPORTS, CSV or JSON, the devices export keeping one state through parseAppsQuery); migration 0140 re-makes ReportSchedule_report and _format and adds ReportSchedule_third_party_params. The view draws Export CSV / JSON and Schedule this export (ScheduleExportLink, on the server's may.create). Tested by e2e-vuln-apps.mjs (CSV and JSON for both groupings, every row possible, a formula-shaped device name neutralised, refusals, five audit rows with no CVE or name), e2e-report-exports.mjs (refused filters and formats, 0140's CHECKs past the API, both schedules delivered as the owner with the labelled file and the audit row), unit-report-exports.mjs and unit-schedule-export-link.mjs (CI), and e2e-ui.mjs (the buttons, both links and the filled form). The PDF report has no third-party section (sec.vuln-third-party-pdf). Not used on a real fleet, so readiness none.",
+      "release": "0.152",
+      "tests": [
+        "apps/api/scripts/unit-report-exports.mjs",
+        "apps/web/scripts/unit-schedule-export-link.mjs",
+        "apps/api/scripts/e2e-vuln-apps.mjs",
+        "apps/api/scripts/e2e-report-exports.mjs",
+        "apps/web/scripts/e2e-ui.mjs"
+      ]
+    },
+    {
+      "id": "sec.vuln-third-party-pdf",
+      "area": "security",
+      "title": "Third-party possible matches in the Security & Compliance PDF",
+      "docs": "docs/security-reports.md",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found in 0.148: the Third-party (possible) view is on screen only. It has no CSV/JSON export, no PDF section and no scheduled report, unlike the Windows Update lists (0.125, 0.146)."
+      "note": "Found in 0.152 (sec.vuln-third-party-exports): the third-party possible matches now export as CSV or JSON and can be scheduled, but the Security & Compliance PDF (0.131) has no section for them, so a customer reading only the PDF does not see them. A section would need the same \"possible\" labelling and the Unknown counts with their reasons, never a total read as \"not vulnerable\"."
     },
     {
       "id": "sec.vuln-ubr-lab",
@@ -2455,10 +2478,15 @@
       "area": "security",
       "title": "Retention for dismissed remediation requests",
       "docs": "docs/PUBLIC-API.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.149: nothing prunes SecurityRemediationRequest. Open requests are one per computer and control, so the table is bounded while open, but dismissed ones accumulate as history. Should follow the owner's 400-day security history retention (2026-12-08) through the retention sweep, keeping open requests."
+      "note": "Found in 0.149: nothing prunes SecurityRemediationRequest. Open requests are one per computer and control, so the table is bounded while open, but dismissed ones accumulate as history. Should follow the owner's 400-day security history retention (2026-12-08) through the retention sweep, keeping open requests. Built in 0.152 (Gleaner, §144): the retention sweep deletes, in one bounded statement under the rem0te.security_prune flag, only requests dismissed more than 400 days ago (by dismissedAt, never requestedAt); an open request is never named at any age. Migration 0140 adds a BEFORE DELETE guard that, under the flag, refuses anything but such a row (without the flag a delete is what it was: cascades and a computer's move), and a partial index on dismissedAt for dismissed rows. GET /admin/retention lists the table at the fixed 400 days. Tested by e2e-remediation-retention.mjs (run-e2e.sh, port 4511: six aged requests, the guard under and without the flag, the sweep deleting only the two dismissed past 400 days, one asked 900 days ago and dismissed 10 days ago kept, the open one kept and still the one open request, RETENTION_PRUNED counts only) and unit-retention.mjs (CI: prunableRemediationRequests, the rule the statement writes). Not run on a real fleet, so readiness none.",
+      "release": "0.152",
+      "tests": [
+        "apps/api/scripts/unit-retention.mjs",
+        "apps/api/scripts/e2e-remediation-retention.mjs"
+      ]
     },
     {
       "id": "sec.remediation-request-act",
