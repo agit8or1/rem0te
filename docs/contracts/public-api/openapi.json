@@ -222,7 +222,7 @@
             }
           },
           "403": {
-            "description": "Always: an API key is never a Platform Admin",
+            "description": "Always, `MACHINE_CREDENTIAL_REFUSED` (0.161): an API key is never a Platform Admin",
             "content": {
               "application/json": {
                 "schema": {
@@ -846,7 +846,7 @@
             }
           },
           "403": {
-            "description": "Always: an API key is never a Platform Admin",
+            "description": "Always, `MACHINE_CREDENTIAL_REFUSED` (0.161): an API key is never a Platform Admin",
             "content": {
               "application/json": {
                 "schema": {
@@ -6781,8 +6781,8 @@
     "/api/v1/pub/v1/users/invite": {
       "post": {
         "operationId": "inviteUser",
-        "summary": "Add a Business User",
-        "description": "`BUSINESS_OWNER` needs a Platform Admin, so a key can add only Business Users.",
+        "summary": "Add a Business User (invited by email)",
+        "description": "0.161: a key adds Business Users only, with the Business User defaults (`computers:view`, `computers:connect`) or fewer. The invitation is emailed to the person; no invite token is returned. Outbound email must be on.",
         "tags": [
           "users"
         ],
@@ -6803,7 +6803,7 @@
             "ttl": 1000
           },
           "main": {
-            "limit": 300,
+            "limit": 10,
             "ttl": 60000
           }
         },
@@ -6851,7 +6851,46 @@
                     },
                     "data": {
                       "type": "object",
-                      "properties": {},
+                      "properties": {
+                        "membership": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "description": "Record id (cuid)"
+                            }
+                          },
+                          "required": [
+                            "id"
+                          ],
+                          "additionalProperties": {}
+                        },
+                        "invitation": {
+                          "type": "object",
+                          "properties": {
+                            "delivery": {
+                              "type": "string",
+                              "const": "email"
+                            },
+                            "sent": {
+                              "type": "boolean"
+                            },
+                            "status": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "delivery",
+                            "sent",
+                            "status"
+                          ],
+                          "additionalProperties": {}
+                        }
+                      },
+                      "required": [
+                        "membership",
+                        "invitation"
+                      ],
                       "additionalProperties": {}
                     }
                   },
@@ -6865,7 +6904,7 @@
             }
           },
           "400": {
-            "description": "Validation, or `level: BUSINESS_OWNER` (only a Platform Admin can create one)",
+            "description": "Validation; `API_KEY_OWNER_REFUSED` (`level: BUSINESS_OWNER`); `API_KEY_CAPABILITIES_REFUSED` (anything beyond the Business User defaults)",
             "content": {
               "application/json": {
                 "schema": {
@@ -6885,7 +6924,7 @@
             }
           },
           "409": {
-            "description": "The email already belongs to a member of this or another business",
+            "description": "`EMAIL_NOT_CONFIGURED` (outbound email is off); `ACCOUNT_EXISTS` (the email already has an account); or the email already belongs to a member",
             "content": {
               "application/json": {
                 "schema": {
@@ -6895,7 +6934,7 @@
             }
           },
           "429": {
-            "description": "Over 20 requests a second or 300 a minute on this route, counted per key",
+            "description": "Over 20 requests a second or 10 a minute on this route, counted per key",
             "content": {
               "application/json": {
                 "schema": {
@@ -6925,7 +6964,7 @@
       "get": {
         "operationId": "whoami",
         "summary": "The key's business, id and scopes",
-        "description": "The cheapest call for checking a key works. Fields are at the top level; there is no `data`.",
+        "description": "The cheapest call for checking a key works. Fields are at the top level; there is no `data`. The one route that needs no scope (0.161: the reviewed identity-only route, `x-identity-only`). `kind` is always `apikey`: the caller is the key, never the person who created it.",
         "tags": [
           "whoami"
         ],
@@ -6935,6 +6974,7 @@
           }
         ],
         "x-required-scopes": [],
+        "x-identity-only": "Answers only the key's own id, business and scopes, so an integration can check its configuration. Reads nothing else and writes nothing.",
         "x-rate-limit": {
           "tracker": "api-key",
           "burst": {
@@ -6978,6 +7018,10 @@
                       "type": "boolean",
                       "const": true
                     },
+                    "kind": {
+                      "type": "string",
+                      "const": "apikey"
+                    },
                     "businessId": {
                       "type": "string",
                       "description": "Record id (cuid)"
@@ -6999,6 +7043,7 @@
                   },
                   "required": [
                     "success",
+                    "kind",
                     "businessId",
                     "apiKeyId",
                     "scopes",

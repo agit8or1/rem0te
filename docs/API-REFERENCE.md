@@ -1001,7 +1001,7 @@ Admins and Business Owners are not confined by it; see
 | `GET` | `/api/v1/pub/v1/security/vulnerabilities` | public | — |
 | `GET` | `/api/v1/pub/v1/security/vulnerabilities/devices` | public | — |
 | `GET` | `/api/v1/pub/v1/users` | public | — |
-| `POST` | `/api/v1/pub/v1/users/invite` | public | — |
+| `POST` | `/api/v1/pub/v1/users/invite` | public, throttled | — |
 | `GET` | `/api/v1/pub/v1/whoami` | public | — |
 
 ## Public url adminpublicaddress

@@ -47,10 +47,16 @@ const execFileAsync = promisify(execFile);
  * How a token mint proved more than a session (0.33): a fresh step-up for a
  * person, or the API key itself. Every caller of createClaimToken has to say
  * which, so a new route cannot mint on a bare session by forgetting.
+ *
+ * 0.161 (§152): the api-key arm carries nothing. The key is the actor's own
+ * machine principal, set by ApiKeyAuthGuard, and it must hold
+ * `enrollment:write`. A key never passes a fresh-authentication check: it is
+ * authorised by its scope, which was granted when a person created the key
+ * (under `apikey.create`), and assertFresh refuses a key outright.
  */
 export type TokenMintAuth =
   | { via: 'session'; freshMethod: string | null }
-  | { via: 'api-key'; apiKeyId: string | undefined };
+  | { via: 'api-key' };
 
 @Injectable()
 export class EnrollmentService {
@@ -180,7 +186,7 @@ export class EnrollmentService {
         action: 'enrollment.create',
         message: 'Confirm it is you to make an install link: an enrolment token adds a computer to this business.',
       });
-    } else if (!auth.apiKeyId) {
+    } else if (!actor.machine || !actor.machine.scopes.includes('enrollment:write')) {
       throw new ForbiddenException('Only an API key with the enrollment:write scope can mint a token without a fresh sign-in');
     }
 
@@ -202,7 +208,9 @@ export class EnrollmentService {
         accessMode: dto.accessMode ?? 'ASSIGNED_USERS',
         assignedUserIds,
         endpointGroupId: dto.endpointGroupId ?? null,
-        createdById: actor.userId,
+        // A key's token is recorded against the person who created the key
+        // (a user id); the key itself is on the audit row (§152).
+        createdById: actor.machine?.createdById ?? actor.userId,
       },
     });
 
@@ -222,7 +230,7 @@ export class EnrollmentService {
         accessMode: dto.accessMode ?? 'ASSIGNED_USERS',
         assignedUserIds,
         // What proved this was not just a session (0.33).
-        ...(auth.via === 'session' ? { mintedVia: 'session', stepUpMethod: auth.freshMethod } : { mintedVia: 'api-key', apiKeyId: auth.apiKeyId }),
+        ...(auth.via === 'session' ? { mintedVia: 'session', stepUpMethod: auth.freshMethod } : { mintedVia: 'api-key', apiKeyId: actor.machine?.keyId }),
       },
     });
 
@@ -232,7 +240,8 @@ export class EnrollmentService {
   }
 
   async listClaimTokens(actor: ActorContext, businessId?: string) {
-    this.acl.assertCapability(actor, CAP.COMPUTERS_VIEW);
+    // 0.161 (§152): a key lists the tokens its enrollment:write scope mints.
+    this.acl.assertCapability(actor, actor.machine ? CAP.COMPUTERS_ADD : CAP.COMPUTERS_VIEW);
     const scope = this.acl.resolveScope(actor, businessId);
 
     const rows = await this.prisma.deviceClaimToken.findMany({

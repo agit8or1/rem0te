@@ -526,7 +526,8 @@ only, and nothing widens a key's scopes or clears `revokedAt`. Membership is
 the `EndpointGroupMember` table (`Endpoint.endpointGroupId` is gone). Two 0049
 triggers enforce the business rule: a cross-business insert is refused, and a
 computer that changes business or tenant leaves the old business's groups.
-Behavioural proof: `e2e-enrol-stepup.mjs` and `e2e-device-views.mjs`.
+Behavioural proof: `e2e-enrol-stepup.mjs` and `e2e-device-views.mjs`. From
+0.161 a key, once made, is a machine principal and never its creator (§152).
 
 0.121 throttles the public API per key. The global guard is
 `KeyAwareThrottlerGuard`, a `ThrottlerGuard` with both named throttlers
@@ -3217,7 +3218,9 @@ nothing changes on a device, and nothing is written.
   created; keys are immutable (§34), so no existing key gains it. The only
   other security scopes are 0.149's `security:reassess` and
   `security:remediation:request` (§141). A missing scope is the public
-  API's documented 401, as on every other public route.
+  API's documented 401, as on every other public route. From 0.161 the
+  security scopes are what give a key `security:view` (`SCOPE_CAPABILITIES`,
+  §152); the key is no longer an owner who holds it anyway.
 - **Scope bounding.** Every method of `SecurityReadService` starts in the
   Center's own `scope()` (§116) with `KEY_SCOPE` (no customer, no site: the
   key's business, pinned by `scope()` itself), and every device read is
@@ -4833,6 +4836,64 @@ Proof: `sr-lab.mjs --dry-run` (in CI) and `--stack-check` (a scratch
 database, headless Chromium, no reader). JAWS is `ux.screen-reader-jaws`
 (future: licensed, cannot run on a hosted runner).
 **No run of the screen-reader lab has been recorded yet.**
+
+§152 (0.161) is API keys as machine principals (`docs/PUBLIC-API.md`,
+roadmap `in.apikey-machine-identity`, `in.apikey-route-inventory`,
+`in.apikey-invite-email`). Until 0.161 `ApiKeyAuthGuard` made a key its
+creator as a Business Owner with `mfaVerified: true`, and a route with no
+`@RequireScopes` let any key through. Neither is true now.
+
+- **The key is the caller.** The request user is `apikey:<keyId>`
+  (`machineUserId`), with `roleType` null, not MFA-verified, no session
+  time and never a Platform Admin, its business and tenant from the key row
+  and its creator kept apart (`machine.createdById`). Its capabilities are
+  only its scopes' (`SCOPE_CAPABILITIES` in `apikeys/machine-principal.ts`,
+  pure: one entry per `API_SCOPES`, none an owner, manage, audit, connect,
+  action, configure or platform capability). It still sees exactly its
+  business, and the creator must still be its active owner (0.6).
+- **Nothing interactive passes, refused by name.** One AsyncLocalStorage
+  (`common/machine-context.ts`), entered only by `MachineContextInterceptor`
+  on `PublicApiController`, lets checks that are handed no actor know. These
+  refuse a key with `403 MACHINE_CREDENTIAL_REFUSED`, first, whatever the
+  confirm policy says: `assertFresh`, `StepUpService` (whose `read` is
+  always null for a key), `assertIndependentReviewer`, `createPlan` (the
+  approval signer's requester), `PlatformAdminGuard`, `assertBusinessOwner`,
+  `assertPlatformAdmin`, `assertPlatformPermission`, `assertMayManage` and
+  `addUser`. A key never reaches a computer for a connection
+  (`canReachEndpoint`). `JwtAuthGuard` answers an API-key bearer on any
+  session-only route `401 API_KEY_NOT_ACCEPTED`, and `JwtStrategy` refuses
+  a token carrying a machine.
+- **Deny by default.** Every route a key can reach declares
+  `@RequireScopes(…)` with known scopes, or `@IdentityOnly(reason)`, which
+  only the reviewed list allows (`IDENTITY_ONLY_ROUTES`: `whoami` alone;
+  `apikeys/route-policy.ts`, pure). It is checked three times: by the guard
+  on every request, before the key is looked up (`403 ROUTE_NOT_DECLARED`);
+  by `ApiKeyRouteInventory` over Nest's controller table at bootstrap, which
+  stops the API starting; and here, from the source
+  (`scripts/lib/apikey-route-inventory.mjs`). `API_KEY_CONTROLLERS` is
+  exactly `PublicApiController`. `gen-public-openapi.mjs` refuses an
+  undeclared route and marks the identity-only one (`x-identity-only`).
+- **Audited as the key.** `AuditService` writes every row of a key's
+  request with no person as `actorId`, the key's business and tenant, and
+  `principal: { kind: 'apikey', apiKeyId, businessId }` plus
+  `apiKeyCreatedById` in the meta, after anything the caller put there
+  (`audit/machine-attribution.ts`). Sealed rows are not touched; only new
+  rows carry it.
+- **users:write** (the owner's decision of 2026-12-09) is
+  `inviteForApiKey`, never `addUser`: a Business User only
+  (`API_KEY_OWNER_REFUSED`), the Business User defaults or fewer
+  (`API_KEY_CAPABILITIES_REFUSED`, refused, never trimmed), outbound email
+  on before any write (`EMAIL_NOT_CONFIGURED`), a new person only
+  (`ACCOUNT_EXISTS`), `USER_INVITED` with `logOrFail`, then the email. The
+  answer is the membership and the delivery, **never the token**.
+  `@RateLimit(10)`. No accept-invite page exists yet
+  (`in.invite-accept-flow`, planned).
+
+Behavioural proof: `e2e-apikey-identity.mjs` (port 4631, an SMTP sink on
+4632, 4633 reserved, in `run-e2e.sh`). Unit: `unit-apikey-identity.mjs` (in
+CI), with a fixture controller whose undeclared route both inventories
+catch. `e2e-security-requests.mjs` checks the attribution.
+**No real integration has called the public API as a machine principal yet.**
 
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
 

@@ -132,9 +132,9 @@ export interface OperationMeta {
 export const OPERATIONS: Record<string, OperationMeta> = {
   whoami: {
     summary: 'The key\'s business, id and scopes',
-    description: 'The cheapest call for checking a key works. Fields are at the top level; there is no `data`.',
+    description: 'The cheapest call for checking a key works. Fields are at the top level; there is no `data`. The one route that needs no scope (0.161: the reviewed identity-only route, `x-identity-only`). `kind` is always `apikey`: the caller is the key, never the person who created it.',
     response: z.looseObject({
-      success: z.literal(true), businessId: id, apiKeyId: id, scopes: z.array(z.string()), timestamp: iso,
+      success: z.literal(true), kind: z.literal('apikey'), businessId: id, apiKeyId: id, scopes: z.array(z.string()), timestamp: iso,
     }),
   },
   listBusinesses: {
@@ -152,19 +152,22 @@ export const OPERATIONS: Record<string, OperationMeta> = {
     summary: 'Create a business (always refused)',
     description: 'Creating a business is a Platform Admin\'s, and an API key never is one. Kept so the route answers 403, not 404.',
     response: ok(Business),
-    errors: { 403: 'Always: an API key is never a Platform Admin' },
+    errors: { 403: 'Always, `MACHINE_CREDENTIAL_REFUSED` (0.161): an API key is never a Platform Admin' },
   },
   listUsers: {
     summary: 'The people in the key\'s business',
     response: ok(z.array(Membership)),
   },
   inviteUser: {
-    summary: 'Add a Business User',
-    description: '`BUSINESS_OWNER` needs a Platform Admin, so a key can add only Business Users.',
-    response: ok(z.looseObject({})),
+    summary: 'Add a Business User (invited by email)',
+    description: '0.161: a key adds Business Users only, with the Business User defaults (`computers:view`, `computers:connect`) or fewer. The invitation is emailed to the person; no invite token is returned. Outbound email must be on.',
+    response: ok(z.looseObject({
+      membership: z.looseObject({ id }),
+      invitation: z.looseObject({ delivery: z.literal('email'), sent: z.boolean(), status: z.string() }),
+    })),
     errors: {
-      400: 'Validation, or `level: BUSINESS_OWNER` (only a Platform Admin can create one)',
-      409: 'The email already belongs to a member of this or another business',
+      400: 'Validation; `API_KEY_OWNER_REFUSED` (`level: BUSINESS_OWNER`); `API_KEY_CAPABILITIES_REFUSED` (anything beyond the Business User defaults)',
+      409: '`EMAIL_NOT_CONFIGURED` (outbound email is off); `ACCOUNT_EXISTS` (the email already has an account); or the email already belongs to a member',
     },
   },
   listComputers: {

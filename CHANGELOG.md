@@ -5,6 +5,85 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.161.0] — 2026-12-09 · *Lanyard*
+
+API keys get an identity of their own (§152, `in.apikey-machine-identity`,
+`in.apikey-route-inventory`, `in.apikey-invite-email`). Until now
+`ApiKeyAuthGuard` turned a valid key into its creator: a Business Owner with
+`mfaVerified: true`. Anything that asked "is this an owner?" or "is this
+person verified?" said yes to a key, and nothing but the route's own
+`@RequireScopes` stood between a key and an owner's powers. A route that
+forgot the decorator admitted any valid key. None of it showed: the public
+API's routes all happened to declare scopes and no owner-only code was
+reachable from them, so this was a missing protection, not an incident.
+(0.160 is a video release made elsewhere; this follows 0.159.)
+
+### What changed
+
+- **A key is a machine principal.** The request user is `apikey:<keyId>`:
+  no role, not MFA-verified, no session time, never a Platform Admin, its
+  business and tenant from the key row and its creator kept apart. Its
+  capabilities are only its scopes' (`SCOPE_CAPABILITIES`): `users:read`
+  gives `users:view`, `computers:read` `computers:view`, `enrollment:write`
+  `computers:add`, the security scopes `security:view`, and the rest
+  nothing. It still sees exactly its business, and its creator must still be
+  an active owner there.
+- **Nothing interactive passes.** Fresh authentication, step-up, approvals,
+  the approval signer's requester (`createPlan`), `PlatformAdminGuard` and
+  every owner, manage and platform-permission check refuse a key with
+  `403 MACHINE_CREDENTIAL_REFUSED`, first, whatever the confirm policy says.
+  An AsyncLocalStorage context, entered only by the public API controller's
+  interceptor, lets `assertFresh` (which is handed no actor) know. An
+  API-key bearer on any console route is `401 API_KEY_NOT_ACCEPTED`.
+- **Deny by default.** Every API-key route declares `@RequireScopes` or the
+  reviewed `@IdentityOnly` (only `whoami`). The guard refuses anything else
+  before looking the key up (`403 ROUTE_NOT_DECLARED`). `ApiKeyRouteInventory`
+  walks Nest's controller table at bootstrap and stops the API starting. §152
+  checks the source, and `gen-public-openapi.mjs` refuses an undeclared route.
+- **Audited as the key.** Every audit row written during a key's request has
+  no person as `actorId`, the key's business and tenant, and
+  `metadata.principal` (`kind`, `apiKeyId`, `businessId`) with
+  `apiKeyCreatedById` beside it. Sealed rows are not touched; no migration.
+- **`users:write`** (the owner's decision of 2026-12-09): a key invites
+  Business Users only, with the Business User defaults or fewer, by email,
+  and the answer never carries the invite token. Outbound email must be on
+  (`409 EMAIL_NOT_CONFIGURED`, nothing written); an existing account is
+  `409 ACCOUNT_EXISTS`; 10 a minute per key.
+
+### For existing keys
+
+No key needs re-issuing; keys, scopes, routes and paths are unchanged.
+`whoami` adds `kind: "apikey"`. `GET /businesses/:id` lists computers only
+for a key holding `computers:read`. An integration that invites people gets
+the membership and the delivery status, not the token. Audit filters that
+looked for the creator's id should read `metadata.principal.apiKeyId`.
+`docs/PUBLIC-API.md` has a compatibility and migration section.
+
+### Tests
+
+`unit-apikey-identity.mjs` (in CI, 71 checks), including a fixture controller
+whose undeclared route both inventories catch. `e2e-apikey-identity.mjs` (in
+`run-e2e.sh`, scratch API on 4631, SMTP sink on 4632, 61 checks): missing
+scopes, another business on every route family, expired, revoked,
+suspended-creator and archived-business keys, privileged and session-only
+routes refusing a key, the invite returning no token and creating no owner,
+and the attribution. `e2e-security-requests.mjs` now expects the key as the
+actor. `e2e-public-api.mjs`, `e2e-public-api-limits.mjs`,
+`e2e-security-public-api.mjs`, `e2e-enrol-stepup.mjs` and the public API
+unit suites pass unchanged.
+
+### Not built
+
+- **No accept-invite page exists.** Invitations (the console's and, now,
+  the key's emailed ones) link to `/accept-invite`, which nothing serves
+  (`in.invite-accept-flow`, new, planned). This predates 0.161.
+- **No real integration has called the public API as a machine principal
+  yet.**
+
+Roadmap: `in.apikey-machine-identity` (new, complete, automated), `in.apikey-route-inventory` (new, complete, automated), `in.apikey-invite-email` (new, complete, automated), `in.invite-accept-flow` (new, not started)
+
+---
+
 ## [0.160.0] — 2026-12-09 · *Matinee*
 
 The walkthrough video is recorded again, on today's console. The one on the

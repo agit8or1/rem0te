@@ -1444,6 +1444,12 @@ const SECTIONS: Section[] = [
           Platform Admin for any customer.
         </p>
         <p>
+          A key acts as itself, never as the person who created it: it is never an owner or an administrator,
+          and it can never confirm it is you, approve anything or sign in to the console. The audit log names
+          the key, with its creator alongside. A key with <em>Invite people</em> can add Business Users only,
+          with the standard permissions or fewer, and the invitation goes to the person by email.
+        </p>
+        <p>
           Creating a key asks you to <strong className="text-foreground">confirm it&apos;s you</strong> (unless a Platform
           Admin set <em>API keys</em> to Don&apos;t ask under Settings → Confirm it is you), whatever its
           scopes: a key keeps working after you sign out, so a stolen or unattended session must not be enough to make

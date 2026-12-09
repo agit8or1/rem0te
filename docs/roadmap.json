@@ -2672,6 +2672,61 @@
       "release": "0.121"
     },
     {
+      "id": "in.apikey-machine-identity",
+      "area": "integrations",
+      "title": "API keys act as a machine principal, never as their creator",
+      "docs": "docs/PUBLIC-API.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Built in 0.161 (§152). Until 0.161 ApiKeyAuthGuard presented a key as its creator, a Business Owner with mfaVerified: true. Now the request user is apikey:<keyId>: no role, not MFA-verified, no session time, never a Platform Admin, business and tenant from the key row, the creator kept apart; capabilities come only from scopes (SCOPE_CAPABILITIES). assertFresh, StepUpService, approvals (assertIndependentReviewer), createPlan, PlatformAdminGuard and the owner, manage and platform-permission checks refuse a key by name (MACHINE_CREDENTIAL_REFUSED), through an AsyncLocalStorage machine context entered only on the public API controller; JwtAuthGuard refuses an API-key bearer on every session-only route (API_KEY_NOT_ACCEPTED). Every audit row of a key's request names the key and business as principal with actorId null and the creator apart (apiKeyCreatedById); sealed rows untouched, no migration. Proven by unit-apikey-identity.mjs (CI) and e2e-apikey-identity.mjs (run-e2e.sh, scratch API on 4631: missing scopes, another business on every route family, expired, revoked and suspended-creator keys, privileged and session-only routes refusing a key, audit attribution); e2e-security-requests.mjs checks the attribution. No real integration has called it.",
+      "tests": [
+        "apps/api/scripts/unit-apikey-identity.mjs",
+        "apps/api/scripts/e2e-apikey-identity.mjs"
+      ],
+      "release": "0.161"
+    },
+    {
+      "id": "in.apikey-route-inventory",
+      "area": "integrations",
+      "title": "Deny-by-default API-key route inventory",
+      "docs": "docs/PUBLIC-API.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Built in 0.161 (§152). Every route a key can reach declares @RequireScopes with known scopes or the reviewed @IdentityOnly (whoami alone). Checked by the guard on every request before the key is looked up (403 ROUTE_NOT_DECLARED), by ApiKeyRouteInventory over Nest's controller table at bootstrap (the API refuses to start), statically from the source by check-security-invariants.mjs (scripts/lib/apikey-route-inventory.mjs), and by gen-public-openapi.mjs, which marks the identity-only route x-identity-only. unit-apikey-identity.mjs (CI) proves both inventories catch a fixture controller's undeclared route.",
+      "tests": [
+        "apps/api/scripts/unit-apikey-identity.mjs",
+        "apps/api/scripts/e2e-apikey-identity.mjs"
+      ],
+      "release": "0.161"
+    },
+    {
+      "id": "in.apikey-invite-email",
+      "area": "integrations",
+      "title": "API-key invites: Business Users only, by email, no token returned",
+      "docs": "docs/PUBLIC-API.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Built in 0.161 per the owner's decision of 2026-12-09. POST /pub/v1/users/invite (users:write) creates Business User memberships only (API_KEY_OWNER_REFUSED), with the Business User defaults or fewer (API_KEY_CAPABILITIES_REFUSED, refused never trimmed), needs outbound email on before any write (EMAIL_NOT_CONFIGURED), refuses an existing account (ACCOUNT_EXISTS), records USER_INVITED with logOrFail and the key as actor, emails the link and answers only the membership and the delivery status: no invite token. 10 a minute per key. Proven by e2e-apikey-identity.mjs (an SMTP sink: the mail carries the link, the answer and the audit row carry no token, no owner created) and unit-apikey-identity.mjs. The link points at /accept-invite, which does not exist yet (in.invite-accept-flow).",
+      "tests": [
+        "apps/api/scripts/unit-apikey-identity.mjs",
+        "apps/api/scripts/e2e-apikey-identity.mjs"
+      ],
+      "release": "0.161"
+    },
+    {
+      "id": "in.invite-accept-flow",
+      "area": "integrations",
+      "title": "An accept-invite page and route that consume an invitation",
+      "docs": "docs/PUBLIC-API.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.161 (in.apikey-invite-email): invitations are created, by the console and from 0.161 emailed by API-key invites, with a link to /accept-invite?token=…, but no console page or API route consumes an invitation token, so an invited person cannot set a password through the link. Pre-existing gap, not fixed in 0.161."
+    },
+    {
       "id": "cs.security",
       "area": "clientst0r-integration",
       "title": "Clientst0r security findings and scores",

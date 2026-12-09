@@ -1,5 +1,6 @@
 import { ForbiddenException } from '@nestjs/common';
 import type { ActorContext } from '../rbac/access-control.service';
+import { currentMachine, refuseMachine } from '../common/machine-context';
 import { ALWAYS_ASK_KEYS, CONFIRM_CATALOG, CONFIRM_KEYS, type ConfirmKey, type ConfirmValue, type StepUpKey } from './confirm-catalog';
 
 /**
@@ -12,6 +13,7 @@ import { ALWAYS_ASK_KEYS, CONFIRM_CATALOG, CONFIRM_KEYS, type ConfirmKey, type C
  * until a second person exists.
  */
 export function assertIndependentReviewer(actor: ActorContext, requesterId: string, what: string) {
+  if (actor.machine || currentMachine()) refuseMachine('an approval');
   if (actor.technician) throw new ForbiddenException('Switch back to your own account context to review requests');
   if (actor.userId === requesterId) {
     throw new ForbiddenException({ code: 'NOT_INDEPENDENT', message: `You cannot approve your own ${what}. Another reviewer must decide it.` });
@@ -40,6 +42,8 @@ export function assertIndependentReviewer(actor: ActorContext, requesterId: stri
  */
 export const PHISHING_RESISTANT_METHODS: ReadonlySet<string> = new Set(['passkey', 'sso-passkey']);
 export function assertFresh(method: string | null, opts: { action: StepUpKey; phishingResistant?: boolean; message?: string }) {
+  // 0.161 (§152): an API key is never fresh, whatever the confirm policy says.
+  if (currentMachine()) refuseMachine('fresh authentication');
   if (!opts.phishingResistant && !confirmRequired(opts.action)) return;
   if (!method) {
     throw new ForbiddenException({

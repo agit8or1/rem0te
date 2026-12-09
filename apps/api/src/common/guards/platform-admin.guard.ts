@@ -1,5 +1,7 @@
 import { CanActivate, ExecutionContext, ForbiddenException, Injectable } from '@nestjs/common';
 import type { JwtPayload } from '../../auth/strategies/jwt.strategy';
+import { isMachine } from '../../apikeys/machine-principal';
+import { refuseMachine } from '../machine-context';
 
 /**
  * Platform Admin, checked as a guard rather than inside the handler.
@@ -13,6 +15,8 @@ import type { JwtPayload } from '../../auth/strategies/jwt.strategy';
 export class PlatformAdminGuard implements CanActivate {
   canActivate(context: ExecutionContext): boolean {
     const user = context.switchToHttp().getRequest().user as JwtPayload | undefined;
+    // 0.161 (§152): an API key is never a Platform Admin, said by name.
+    if (isMachine(user)) refuseMachine('a Platform Admin check');
     if (!user?.isPlatformAdmin) throw new ForbiddenException('Platform admin access required');
     return true;
   }

@@ -29,6 +29,7 @@ import { targetTally } from './target-tally';
 import { RETRY_MAX, RETRY_WITHIN_HOURS, retryRefusal } from './retry';
 import { BlackoutService } from '../blackouts/blackout.service';
 import { heldPlan } from '../blackouts/blackout';
+import { currentMachine, refuseMachine } from '../common/machine-context';
 
 /**
  * Approved actions, portal side (v0.26; one plan, many computers since
@@ -358,6 +359,8 @@ export class ActionsService {
    * access, protected class, readiness and the one-at-a-time rule.
    */
   async createPlan(actor: ActorContext, r: PlanRequest): Promise<JobWithTargets> {
+    // 0.161 (§152): an API key never requests an approved action.
+    if (actor.machine || currentMachine()) refuseMachine('an approved-action request');
     const action = r.action;
     const origin = r.origin ?? { kind: 'technician' as const, ticketRef: null, via: 'portal' as const };
     if (r.endpointIds.length < 1 || r.endpointIds.length > action.maxTargets || new Set(r.endpointIds).size !== r.endpointIds.length) {
