@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.153.0",
+  "version": "0.154.0",
   "asOf": "2026-12-09",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 161,
+    "items": 163,
     "development": 93,
     "testing": 60,
     "readiness": 26
   },
-  "tracked": 181,
-  "futureItems": 20,
-  "grades": 175,
+  "tracked": 190,
+  "futureItems": 27,
+  "grades": 177,
   "levels": {
     "implementation": {
-      "complete": 162,
-      "substantial": 3,
+      "complete": 166,
+      "substantial": 1,
       "partial": 0,
       "early": 0,
       "not_started": 10
     },
     "testing": {
       "validated": 51,
-      "automated": 111,
+      "automated": 113,
       "none": 13
     },
     "readiness": {
       "production": 44,
       "lab": 7,
-      "none": 124
+      "none": 126
     }
   },
   "builtUntested": [
@@ -76,6 +76,7 @@
     "cs.alerts-tickets",
     "ux.settings-owner-split",
     "ux.settings-integrations",
+    "ux.p1-12",
     "ux.p1-14",
     "ux.large-fleet-aggregates",
     "ux.health-report-alert-counts",
@@ -138,6 +139,7 @@
     "sec.remediation-request-retention",
     "sec.remediation-request-act",
     "in.enrollment-token-list",
+    "cs.security",
     "ux.security-center",
     "sec.reports",
     "sec.reports-customer-branding",
@@ -149,9 +151,7 @@
     "sec.reports-schedule-tenant-level"
   ],
   "incomplete": [
-    "cs.ticket-analysis",
-    "cs.alerts-tickets",
-    "ux.p1-12",
+    "ux.alert-ticket-links",
     "ux.screen-reader-run",
     "ux.p1-18",
     "sec.posix-lab",
@@ -161,7 +161,7 @@
     "sec.vuln-ubr-lab",
     "sec.authority-enrolment-lab",
     "sec.webhooks-remediation-events",
-    "cs.security"
+    "cs.revision3"
   ],
   "future": [
     {
@@ -245,6 +245,10 @@
       "reason": "Roadmap Phase 10 (docs/readiness.md): long-term, not in the current release."
     },
     {
+      "id": "ux.p1-12-clientst0r",
+      "reason": "Needs contract revision 3 built (agreed, cs.revision3) and ClientSt0r's CX-1/CX-2 deep links agreed: diagnostics, fixes and launch from a ticket, return to the ticket."
+    },
+    {
       "id": "ux.p2",
       "reason": "The UX directive's P2 tier, after P1."
     },
@@ -271,6 +275,30 @@
     {
       "id": "sec.posix-av-vendors",
       "reason": "An optional enhancement: each vendor (CrowdStrike, SentinelOne, Defender for Endpoint on Linux and macOS) reports through its own tool, and XProtect's version needs an open value list that the closed-list parser does not take."
+    },
+    {
+      "id": "cs.security-peer",
+      "reason": "Needs ClientSt0r's agreement to contract revision 7 (P17, security_findings_v1), proposed in 0.154 and not agreed."
+    },
+    {
+      "id": "cs.ticket-create-agreed",
+      "reason": "Needs ClientSt0r's agreement to contract revisions 4 and 6 (P12 features, P16 ticket_create_request_v1), proposed 2026-11-14 and not agreed."
+    },
+    {
+      "id": "cs.revision5-events",
+      "reason": "Needs ClientSt0r's agreement to contract revision 5 (P13 to P15), proposed 2026-11-12 and not agreed; ClientSt0r's CR-3 asks for the same."
+    },
+    {
+      "id": "cs.double-tickets",
+      "reason": "ClientSt0r's SR-27 (2026-12-08) is a proposal that needs both sides' agreement before either builds."
+    },
+    {
+      "id": "cs.interop-record",
+      "reason": "Needs a running ClientSt0r beside Rem0te; these sessions never call a real ClientSt0r (owner decision 2026-12-08)."
+    },
+    {
+      "id": "cs.cross-app-proposals",
+      "reason": "Proposals received 2026-11-19 to 2026-12-08 and not yet agreed between the two sides (deep links, health wording, logout, session events, technician mapping, alert retention, elevation, test artefacts)."
     },
     {
       "id": "sec.reports-complex-scripts",
@@ -387,18 +415,18 @@
     {
       "id": "clientst0r-integration",
       "title": "Clientst0r integration",
-      "items": 5,
-      "development": 70,
+      "items": 6,
+      "development": 83,
       "testing": 50,
-      "readiness": 20
+      "readiness": 16
     },
     {
       "id": "console",
       "title": "Console and UX",
-      "items": 36,
+      "items": 37,
       "development": 93,
       "testing": 77,
-      "readiness": 63
+      "readiness": 62
     }
   ],
   "items": [
@@ -854,7 +882,7 @@
       "id": "cs.ticket-analysis",
       "area": "clientst0r-integration",
       "scope": "current",
-      "development": 75,
+      "development": 100,
       "testing": 50,
       "readiness": 0
     },
@@ -870,7 +898,7 @@
       "id": "cs.alerts-tickets",
       "area": "clientst0r-integration",
       "scope": "current",
-      "development": 75,
+      "development": 100,
       "testing": 50,
       "readiness": 0
     },
@@ -1044,6 +1072,19 @@
     },
     {
       "id": "ux.p1-12",
+      "area": "console",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "ux.p1-12-clientst0r",
+      "area": "console",
+      "scope": "future"
+    },
+    {
+      "id": "ux.alert-ticket-links",
       "area": "console",
       "scope": "current",
       "development": 0,
@@ -1689,9 +1730,47 @@
       "id": "cs.security",
       "area": "clientst0r-integration",
       "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "cs.security-peer",
+      "area": "clientst0r-integration",
+      "scope": "future"
+    },
+    {
+      "id": "cs.ticket-create-agreed",
+      "area": "clientst0r-integration",
+      "scope": "future"
+    },
+    {
+      "id": "cs.revision5-events",
+      "area": "clientst0r-integration",
+      "scope": "future"
+    },
+    {
+      "id": "cs.double-tickets",
+      "area": "clientst0r-integration",
+      "scope": "future"
+    },
+    {
+      "id": "cs.interop-record",
+      "area": "clientst0r-integration",
+      "scope": "future"
+    },
+    {
+      "id": "cs.revision3",
+      "area": "clientst0r-integration",
+      "scope": "current",
       "development": 0,
       "testing": 0,
       "readiness": 0
+    },
+    {
+      "id": "cs.cross-app-proposals",
+      "area": "clientst0r-integration",
+      "scope": "future"
     },
     {
       "id": "ux.security-center",

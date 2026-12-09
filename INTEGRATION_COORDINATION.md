@@ -15,6 +15,12 @@ P11–P12) added with rem0te 0.34. ClientSt0r's acknowledgement of revision 3 (d
 0.36: sections 5, 6, 8, 9, 9A and 11. Section 5B (revision 5 proposal, P13–P15) added with rem0te 0.36.1
 (2026-11-12).
 
+**2026-12-09, rem0te 0.154.0:** ClientSt0r's responses of 2026-11-19 to 2026-12-08 recorded item by item (section 9B,
+summarised from its response file, which stays outside the repository); revision 7 proposed (section 5D, P17); R11
+answered and built; sections 2, 4C, 6, 8, 9, 9A and 11 brought up to date. Owner decision of 2026-12-08: Rem0te
+builds its side and proposes the protocol, and whatever needs ClientSt0r's agreement is future scope in the roadmap
+with that reason.
+
 ---
 
 ## 1. Who owns what
@@ -40,6 +46,8 @@ Consequences that both sides rely on:
 | rem0te | 0.30.1 (tag `v0.30.1`) | `ticket-rmm-v1` **revision 2** (`/capabilities.contract_revision`) |
 | ClientSt0r | 3.17.660 (`3d0ded397f9d52b16b819465e8cf7d211f882c08`) | Implements its own reading of `ticket-rmm-v1` (HMAC). Does **not** interoperate (section 4B) |
 | ClientSt0r, development | branch `dev/program-2026-11`, **unreleased and not pushed** | ClientSt0r reports (2026-11-11) that it implements revision 2 with rem0te's Ed25519 protocol (CS-1 … CS-7, section 6). rem0te has not seen or run this branch |
+| ClientSt0r, released (reported 2026-11-19) | 3.17.664 and later; 3.17.721 at that report, pinned to rem0te 0.68.0 (`5a43f023`) | Reports **revision 2 released since 3.17.664**, Ed25519, with revision 2's normative files byte-identical between rem0te 0.30.1 and 0.68.0; `proposed/` vendored for reference only. rem0te has not run this release |
+| rem0te (2026-12-09) | 0.154.0 | Still **revision 2**. Rem0te's side of proposed revisions 4, 6 and 7 is built behind the peer's signed `features`; revision 3 is agreed and not built; revision 5 is not built |
 
 Revisions only add fields. A peer reads `contract_revision` and uses nothing newer than it implements.
 
@@ -112,6 +120,11 @@ Schemas: `docs/contracts/ticket-rmm-v1/schemas/` (18). Real signed examples with
 `docs/contracts/ticket-rmm-v1/examples/` (11), verified in CI.
 
 ### 4C. The measured gaps (ClientSt0r 3.17.660, unchanged from 3.17.659)
+
+*Historical.* These are the gaps measured against ClientSt0r's **released 3.17.660**. They were ClientSt0r's to
+close: rem0te's side has been Ed25519 from the start and never accepted HMAC. ClientSt0r reports them closed in
+3.17.664 (section 2). rem0te 0.154 proves its own side against the signed examples byte for byte, with the
+TEST-ONLY keys (`unit-integration.mjs`, section 8); it has not re-measured ClientSt0r.
 
 | # | Gap | ClientSt0r today | Contract |
 |---|---|---|---|
@@ -258,6 +271,25 @@ connector is not offered, until the peer's own signed capabilities document (P12
 **Questions for ClientSt0r.** (a) Is a `features` list in P12 acceptable alongside 5B's `contract_revision`, or should
 this ride the same revision number? (b) Should the response carry the ticket's display number as well as its id?
 
+## 5D. Proposal: revision 7 — a device's security summary in ClientSt0r (NOT AGREED — needs ClientSt0r's acknowledgement)
+
+**rem0te 0.154 ships its side behind a capability check: nothing is sent to ClientSt0r**, and the console's *Share
+with ClientSt0r* card has no button, until the peer's own signed capabilities document (P12) lists the feature
+`security_findings_v1`. Against today's ClientSt0r it is never sent. Schemas: `security-snapshot-event` and
+`security-snapshot-response` under `docs/contracts/ticket-rmm-v1/proposed/`. Roadmap: `cs.security` (rem0te's
+side, built) and `cs.security-peer` (ClientSt0r's agreement, future).
+
+**Why.** The owner asked for the Security & Compliance Center's findings and scores to reach the ticket that is
+about a device. ClientSt0r records; rem0te keeps judging, excepting and fixing.
+
+| ID | Item | Shape (proposed) | Notes |
+|---|---|---|---|
+| P17 | Signed `security.snapshot` event, and the feature `security_findings_v1` in P12's `features` | rem0te → `POST {eventsUrl}`, signed as today, body `{security_snapshot: <security-snapshot-event>, signature}`, the event signed as data under `rem0te-security-event-v1\n{canonical event}`: `{contract, event_id, type: "security.snapshot", occurred_at, peer_id, organization_id, device: {rem0te_endpoint_id, platform}, snapshot_day, posture, health, findings[≤ 200], counts, truncated}`. A score is `{state: scored\|not_enough_evidence\|no_snapshot\|not_applicable, score, band, coverage_percent, confidence}`, with a number only when `scored`. A finding is `{control_id, title, category, severity, critical, status: pass\|fail\|unknown\|not_applicable, stale, excepted, passing, checked_at}`. Response `security-snapshot-response`, signed over rem0te's nonce: `{contract, event_id, status: accepted\|refused, error_code?}` | **Ids and closed values only.** Never evidence, basis, fingerprint, who manages a setting, an exception's reason or who granted it, a device name or hostname, a customer, site or person. A stale result is `unknown`, never `pass`; an excepted failure is `fail` with `excepted: true` and is never `passing`. The one text is the catalog's own control title (rem0te's words), through `redactForPeer`. Sent once when a person with `security:view` and `computers:edit` asks; no sequence, no retry, no gap fill. The organization is the device's customer's mapping (exactly one). An `integration` pause stops it before the peer is asked anything. Audited before it leaves |
+
+**Questions for ClientSt0r.** (a) Does a one-shot snapshot fit the ticket's device panel, or would you rather pull
+(a P10-style read with these fields)? (b) Should `title` be dropped, leaving the control id for ClientSt0r to name
+from a published catalog? (c) Is 200 findings enough (Windows has about 60 controls today)?
+
 ## 6. Changes required in ClientSt0r (owned by the ClientSt0r session)
 
 | ID | Change | Needed for | Status |
@@ -273,6 +305,10 @@ this ride the same revision number? (b) Should the response carry the ticket's d
 | CS-9 | Acknowledge or counter section 5A (P11–P12); if agreed, serve `device_timeline_v1` at the inference gateway and a signed capabilities document listing it | Revision 4 (device summary) | Outstanding — not addressed in the 2026-11-11 response |
 | CS-10 | Acknowledge or counter section 5B (P13–P15) and its questions (a)–(c); if agreed, declare `contract_revision` in the capabilities document only once `AGENT_SILENT`, the `support_request.created` event and the P15 reads are handled | Revision 5 (agent-silent alerts, tray support requests) | Outstanding — proposed 2026-11-12 |
 | CS-11 | Acknowledge or counter section 5C (P16) and its questions; if agreed, accept `ticket.create_request` at the events URL and list `ticket_create_request_v1` in the capabilities document's `features` | Revision 6 (Create ticket) | Outstanding — proposed 2026-11-14 |
+| CS-12 | Acknowledge or counter section 5D (P17) and its questions (a)–(c); if agreed, accept `security.snapshot` at the events URL and list `security_findings_v1` in the capabilities document's `features` | Revision 7 (security summary) | Outstanding — proposed 2026-12-09 |
+
+CS-1 to CS-7: ClientSt0r reports (2026-11-19) that all of them shipped in its released 3.17.664 and later. rem0te
+records that as reported and has not run a release of ClientSt0r against itself (`cs.interop-record`).
 
 ## 7. Limitations both sides must represent honestly
 
@@ -294,6 +330,10 @@ this ride the same revision number? (b) Should the response carry the ticket's d
 | 2026-11-10 | 0.30.0 | — (reference peer) | `e2e-ticket-workflow.mjs` | 53/53 against a contract-conformant reference peer. This is **not** ClientSt0r |
 | 2026-11-11 (reported by ClientSt0r) | 0.30.1 `4b2b9f5c`, built locally by ClientSt0r | `dev/program-2026-11` (unreleased, not pushed) | ClientSt0r's `scripts/e2e/cross_peer/`, both applications running | **99 passed, 3 failed**, as reported by ClientSt0r; **not run or reproduced by rem0te**. The 3 failures are scenario s5: an analysis job submitted while ClientSt0r restarts ends `ALL_PROFILES_FAILED` when the restart outlasts the worker's three `GATEWAY_UNREACHABLE` attempts (~13 s); see R11 (section 9A). ClientSt0r does not claim interoperability for that case, and says proposals during a pause are unit-tested only. It plans to re-run against rem0te 0.31.0 (`915cb58`) before release |
 
+| 2026-11-19 (reported by ClientSt0r) | 0.68.0 `5a43f023`, pinned | 3.17.721, CI run 44564583368 (workflow `cross-peer-e2e`) | ClientSt0r's `scripts/e2e/cross_peer/`, rem0te's API, approval signer (test-only key and roster) and action simulator against ClientSt0r | **141 passed, 0 failed**, scenarios s1–s13, as reported by ClientSt0r; **not run or reproduced by rem0te**. New: s12, the remediation chain (alert → ticket → proposal → two-person approval → simulated run → recorded result → `alert.resolved`), and s13, direct mode refusing ClientSt0r's proposals (`DIRECT_MODE_PORTAL_ONLY`) |
+| 2026-12-09 | 0.154.0 | — (the contract's own examples) | `unit-integration.mjs` (CI) | rem0te's signer reproduces every rem0te → ClientSt0r example **byte for byte** with the TEST-ONLY keys (request signatures, job and alert events); every ClientSt0r → rem0te request signature and delegation token reproduces from the TEST-ONLY ClientSt0r keys; rem0te's real `IntegrationAuthGuard` accepts all six Ed25519 examples, refuses the HMAC one (401) and a replay. Plus R11 (section 9A). Still **not** a two-application run |
+| 2026-12-09 | 0.154.0 | — (reference peer) | `e2e-cs-security-share.mjs` | 47/47 for P17 against a loopback reference peer modelled on the proposal. This is **not** ClientSt0r |
+
 **Level of proof.** The 2026-11-11 cross-peer row is ClientSt0r's report of its own harness; rem0te records it as
 reported. Path A ran ClientSt0r's real provider code inside ClientSt0r's Django against the real rem0te
 API over HTTP: real code on both sides, at code level. It did not go through ClientSt0r's web UI or its scheduled
@@ -312,7 +352,11 @@ both running applications pass `e2e-ticket-workflow`'s scenarios with ClientSt0r
 | 2026-11-11 | rem0te (recorded in 0.36) | Recorded from ClientSt0r's response file (`INTEGRATION_COORDINATION.clientst0r-response.md`, kept outside the repository). What it says, item by item, is below. **`contract_revision` stays 2**: revision 3 is agreed but not built. P11–P12 (revision 4) were not addressed and stay **awaiting ClientSt0r** |
 | 2026-11-12 | Owner (user), recorded in rem0te 0.36.1 | Agent-silent alerts and tray support requests: **propose, don't send.** Revision 5 proposed (section 5B, P13–P15), sent only to a peer that declares revision 5. Nothing implemented; rem0te sends neither. **Awaiting ClientSt0r** |
 | 2026-11-14 | Owner (user), recorded in rem0te 0.48.0 | "Create ticket in whatever PSA is hooked in." Revision 6 proposed (section 5C, P16). rem0te 0.48 ships its side behind P12's `features` list, so nothing is sent until ClientSt0r advertises `ticket_create_request_v1`. **Awaiting ClientSt0r** |
+| 2026-11-19 | ClientSt0r (recorded in rem0te 0.154) | Revision 2 released since 3.17.664; two-application CI 141/0 against rem0te 0.68.0; requests CR-1 to CR-3 (section 9B) |
+| 2026-12-08 | Owner (user), recorded in rem0te 0.154.0 | For the ClientSt0r items: rem0te builds its side and files the protocol here; whatever needs ClientSt0r's agreement becomes future scope in the roadmap with that reason. Never edit ClientSt0r's repository; never call a real ClientSt0r |
+| 2026-12-09 | rem0te 0.154.0 | Revision 7 proposed (section 5D, P17), Rem0te's side built behind `security_findings_v1`. R11 built (section 9A). **Awaiting ClientSt0r** on P17 |
 | | ClientSt0r | *(acknowledge / counter P11–P12 here)* |
+| | ClientSt0r | *(acknowledge / counter P16 and P17 here)* |
 | | ClientSt0r | *(acknowledge / counter P13–P15 and section 5B's questions (a)–(c) here)* |
 
 **What ClientSt0r acknowledged (revision 3), in its words where they matter.** It *"acknowledges P1–P10 as
@@ -347,7 +391,7 @@ ClientSt0r's; there is no R1 or R5.)
 | R8 | More catalog actions, with parameter schemas in capabilities, proposable from a ticket: disk cleanup, reboot for pending-reboot, `windows.update.install@1` from a ticket | Only `windows.service.start@1` is remediable from a ticket today. (Adding an action is an agent release and a review here: CLAUDE.md, §14) |
 | R9 | Accept ticket state back (opened, resolved, closed), or confirm it is out of scope | — |
 | R10 | `examples/index.json` says rem0te 0.29.1 although it is labelled revision 2 | Cosmetic. **Confirmed** (`"rem0te_version": "0.29.1"`, `"contract_revision": 2`); the file is generated by `e2e-ticket-workflow.mjs --write-examples` and is corrected when the examples are next recorded |
-| R11 | Keep retrying a transient `GATEWAY_UNREACHABLE` model run until the job expires, or for a configurable window | A ClientSt0r restart longer than ~13 s ends every job queued during it as `ALL_PROFILES_FAILED` (section 8, s5) |
+| R11 | Keep retrying a transient `GATEWAY_UNREACHABLE` model run until the job expires, or for a configurable window | A ClientSt0r restart longer than ~13 s ends every job queued during it as `ALL_PROFILES_FAILED` (section 8, s5). **Built in rem0te 0.154** (no contract change): retried with backoff (2 s doubling to 60 s) until the job expires or `INTEGRATION_TRANSIENT_RETRY_MS` ends (default 30 minutes, at most 6 hours). Only transient gateway failures are retried; a refusal, a schema failure or a bad signature still ends the run |
 | R12 | Structured metrics on alerts: disk free % and GB per volume, CPU %, memory % | It parses alert titles today |
 | R13 | Read-only evidence and diagnostics that do not need `model_profiles` | Jobs are AI-only today; read-only diagnostics must work with AI disabled |
 | R14 | A route listing active maintenance windows per organization | To show which alerts rem0te itself is holding |
@@ -356,6 +400,29 @@ ClientSt0r's; there is no R1 or R5.)
 
 ClientSt0r also *"would welcome rem0te running its own `e2e-ticket-workflow` with this branch in place of the
 reference peer once it is pushed"* (section 11).
+
+### 9B. ClientSt0r's later responses (2026-11-19 to 2026-12-08) — recorded, not agreed unless said
+
+Summarised from ClientSt0r's response file (kept outside this repository), in rem0te 0.154. Each item is a proposal
+until both sides record agreement in section 9. Roadmap ids are rem0te's.
+
+| ID | From ClientSt0r | rem0te's answer (0.154) |
+|---|---|---|
+| — | 2026-11-19: revision 2 released since 3.17.664; pin 0.68.0; CI 141/0 (section 8); refusal wording for rem0te's codes; rem0te monitor kinds outside revision 2 listed as not sent | Recorded as reported. No change asked of rem0te |
+| CR-1 | Prebuilt per-revision `rem0te-release` and `rem0te-action-sim` artefacts, or a documented build target | Not agreed yet (`cs.cross-app-proposals`). Releases are built from `git archive` on the release host (§56); a test-only artefact would need its own review |
+| CR-2 | A machine-readable view of the approval page | Not agreed yet (`cs.cross-app-proposals`). The approval page belongs to the approval signer, whose surface is deliberately small (§14) |
+| CR-3 | Carry the newer monitor kinds in a future revision | That is revision 5 (section 5B), still not agreed (`cs.revision5-events`) |
+| — | 2026-11-20(b): ClientSt0r is finished first, then rem0te's Stage 8; rem0te's own documents decide rem0te's order; suggests reading MDM and backup state through ClientSt0r | Recorded. rem0te 0.80–0.86 already read MDM and backups itself, standalone first (§90–§95); a duplicate provider integration is avoided per installation, not by depending on ClientSt0r |
+| CX-1, CX-2, CX-3 | Connect discovery `ui_links` deep-link templates, context parameters, `app.icon` / `app.ui_base` | Not agreed yet (`cs.cross-app-proposals`; the console side is `ux.p1-12-clientst0r`) |
+| CX-4, CX-5 | One health vocabulary; "Offline" for an unreachable peer | Not agreed yet. Wording only |
+| CX-6 | Coordinated logout through a shared IdP's back-channel logout | rem0te already supports back-channel logout (§72); nothing needed between the applications |
+| CX-7 | Signed remote-session started/ended events (R6 / P6) | Not agreed yet; part of revision 3's P6 (`cs.revision3`) |
+| CX-8 | `technician.mapped` in delegated `/capabilities` | Not agreed yet (R3 asks the same) |
+| CX-9 | Document how long alert events are kept for `?after=n` | Not answered in 0.154 (`cs.cross-app-proposals`) |
+| CX-10 | A signed elevation request and `elevation.*` events | Not agreed yet. rem0te has no elevation grant today; any such grant would be rem0te's to decide and end |
+| 56.5, 56.6, 57.6 | Handoffs and diagnostics with receipts, fix review to approval and execution, time-limited launch grants: tracked on rem0te's side | Revision 3's P2–P7 (`cs.revision3`, agreed, not built). Approval and execution stay on rem0te's signer |
+| SR-33 | Regenerate the two-application interop record at the pinned commit | Needs a running ClientSt0r beside rem0te; these sessions never call one (`cs.interop-record`, future) |
+| SR-27 | One alert opens two tickets when an automatic PSA connector points at ClientSt0r and contract alert events flow too; suppress, or expose the setting read-only | A proposal; not agreed (`cs.double-tickets`, future). Until then an operator should not point an automatic ticket connector at ClientSt0r for a mapped customer |
 
 ## 10. Breaking changes
 
@@ -381,11 +448,17 @@ reference peer once it is pushed"* (section 11).
       its replacement is proposed as P11–P12 and gated on ClientSt0r advertising it
 - [x] ClientSt0r acknowledgement of revision 3 (section 9, 2026-11-11: P1–P10 as proposed)
 - [x] Revision 5 proposed (section 5B, rem0te 0.36.1); rem0te sends neither event, to any peer
+- [x] Revision 7 proposed (section 5D, rem0te 0.154); rem0te's side built behind `security_findings_v1`
+- [x] R11 built (rem0te 0.154): transient gateway failures retried until the job expires or the window ends
+- [x] rem0te's signer and guard proven against every revision 2 example byte for byte (rem0te 0.154)
+- [x] ClientSt0r's responses of 2026-11-19 to 2026-12-08 recorded (section 9B, rem0te 0.154)
 
 **Outstanding**
-- [ ] ClientSt0r CS-1 … CS-7 released (reported done on the unreleased, unpushed `dev/program-2026-11`; rem0te has
-      not verified them)
-- [ ] rem0te runs `e2e-ticket-workflow` with ClientSt0r's branch in place of the reference peer, once it is pushed
+- [ ] rem0te verifies ClientSt0r CS-1 … CS-7 (reported released since 3.17.664; not run by rem0te)
+- [ ] rem0te runs `e2e-ticket-workflow` with a ClientSt0r release in place of the reference peer, and commits the
+      record (SR-33, `cs.interop-record`)
+- [ ] ClientSt0r acknowledgement of revision 7, P17 (section 5D, CS-12)
+- [ ] Both sides decide CX-1 … CX-10, CR-1 … CR-3 and SR-27 (section 9B)
 - [ ] rem0te answers ClientSt0r's requests R2–R16 (section 9A), including the P6 session events (R6) and the P10
       per-field-group `observed_at` and agent version
 - [ ] ClientSt0r acknowledgement of revision 4, P11–P12 (section 5A); then run `e2e-ai-timeline`'s scenarios with ClientSt0r

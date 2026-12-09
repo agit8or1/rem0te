@@ -25,10 +25,11 @@ import { infer, GatewayError } from './gateway.client';
 import { appendEvent, EVENT_FOR_STATUS } from './job-view';
 import { signedPost } from './signer';
 import type { JobRequest } from './contract';
+import { transientRetry, transientWindowMs } from './transient-retry';
 
 const LEASE_MS = Number(process.env.INTEGRATION_LEASE_MS ?? 3 * 60_000);
-const MAX_JOB_ATTEMPTS = 5;
-const MAX_RUN_ATTEMPTS = 3;
+/** 0.154 (R11): a transient gateway failure is retried until the job expires or the window ends (transient-retry.ts). */
+const TRANSIENT_WINDOW_MS = transientWindowMs(process.env);
 const EVENT_GIVE_UP_MS = 7 * 24 * 3600_000;
 
 @Injectable()
@@ -140,6 +141,8 @@ export class IntegrationWorkerService implements OnModuleDestroy {
     const refs = segments.map((s) => s.ref);
     const flags = injectionFlags(segments.filter((s) => s.author_role !== 'rem0te'));
 
+    // 0.154 (R11): one decision for this claim, shared by every run that fails transiently in it.
+    const again = transientRetry({ attempts: job.attempts, createdAt: job.createdAt.getTime(), expiresAt: job.expiresAt.getTime(), now: Date.now(), windowMs: TRANSIENT_WINDOW_MS });
     let transientPending = false;
     for (const profile of job.modelProfiles) {
       const run = job.runs.find((r) => r.modelProfile === profile);
@@ -166,7 +169,7 @@ export class IntegrationWorkerService implements OnModuleDestroy {
       } catch (e) {
         const ge = e instanceof GatewayError ? e : new GatewayError('INTERNAL', 'unexpected error', true);
         const attempts = run.attempts + 1;
-        const giveUp = !ge.transient || attempts >= MAX_RUN_ATTEMPTS;
+        const giveUp = !ge.transient || !again.retry;
         await this.prisma.integrationJobRun.update({
           where: { id: run.id },
           data: { attempts, status: giveUp ? 'FAILED' : 'PENDING', errorCode: ge.code, errorMessage: ge.message.slice(0, 300) },
@@ -176,11 +179,10 @@ export class IntegrationWorkerService implements OnModuleDestroy {
       }
     }
 
-    if (transientPending && job.attempts < MAX_JOB_ATTEMPTS) {
-      const delay = Math.min(60_000, 2000 * 2 ** job.attempts);
+    if (transientPending && again.retry) {
       await this.prisma.integrationJob.updateMany({
         where: { id: jobId, leaseOwner: this.id },
-        data: { status: 'QUEUED', leaseOwner: null, leaseExpiresAt: null, nextAttemptAt: new Date(Date.now() + delay) },
+        data: { status: 'QUEUED', leaseOwner: null, leaseExpiresAt: null, nextAttemptAt: new Date(again.at) },
       });
       return;
     }

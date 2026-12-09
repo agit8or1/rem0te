@@ -90,6 +90,7 @@ import { QuickConnectModule } from './quick-connect/quick-connect.module';
 import { DownloadsModule } from './downloads/downloads.module';
 import { TechniciansModule } from './technicians/technicians.module';
 import { IntegrationModule } from './integration/integration.module';
+import { SecurityShareModule } from './integration/security-share.module';
 import { TrayModule } from './tray/tray.module';
 
 @Module({
@@ -186,6 +187,7 @@ import { TrayModule } from './tray/tray.module';
     DownloadsModule,
     TechniciansModule,
     IntegrationModule,
+    SecurityShareModule,
   ],
   providers: [
     {

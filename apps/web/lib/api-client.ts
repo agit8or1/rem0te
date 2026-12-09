@@ -264,6 +264,8 @@ export const endpointsApi = {
   // Security (0.120 findings, 0.122 scores): read-only; the scores are computed live, with 90 daily rows.
   securityFindings: (id: string) => api.get(`/endpoints/${id}/security-findings`),
   securityScore: (id: string) => api.get(`/endpoints/${id}/security-score`),
+  securityShare: (id: string) => api.get(`/endpoints/${id}/security-share`),
+  shareSecurity: (id: string) => api.post(`/endpoints/${id}/security-share`),
   // 0.136 (§128): the score band changes, newest first (computers:view, scoped as the score).
   securityScoreBands: (id: string) => api.get(`/endpoints/${id}/security-score/band-changes`),
   // 0.125 (§118): CVEs named by the device's pending updates (computers:view, as the two above).
@@ -1366,6 +1368,8 @@ export const warrantyApi = {
 export type PsaKind = 'email' | 'webhook' | 'clientst0r';
 export interface PsaConnectorView {
   id: string; scopeKey: string; kind: PsaKind; kindLabel: string; enabled: boolean; label: string | null; updatedAt: string;
+  /** 0.154 (ux.p1-12): the one host tickets may be opened on; null keeps ticket URLs as text. */
+  ticketLinkHost?: string | null;
   emailRecipientId?: string | null; address?: string | null; confirmed?: boolean;
   webhookHost?: string | null; webhookUrlSet?: boolean; signed?: boolean; integrationConfigured?: boolean;
 }
@@ -1373,7 +1377,9 @@ export interface PsaScopeView {
   scopeKey: string; businessId: string | null; name: string; connector: PsaConnectorView | null;
   platformDefault: { kind: PsaKind; kindLabel: string; enabled: boolean } | null; kinds: { kind: PsaKind; label: string }[];
 }
-export interface PsaTicketRow { id: string; sourceRef: string; fingerprint: string; connectorKind: PsaKind; ref: string | null; url: string | null; createdAt: string }
+export interface PsaTicketRow { id: string; sourceRef: string; fingerprint: string; connectorKind: PsaKind; ref: string | null; url: string | null; createdAt: string;
+  /** 0.154 (ux.p1-12): the server's decision; a link only when https to the connector's ticket link host, else null. */
+  link?: string | null }
 export interface PsaTicketStatus {
   available: boolean; reason: string | null; canCreate: boolean; requires: string[];
   connector: { kind: PsaKind; kindLabel: string; label: string | null; scope: 'business' | 'global' } | null; tickets: PsaTicketRow[];
@@ -1381,7 +1387,7 @@ export interface PsaTicketStatus {
 export interface PsaTicketResult { id: string; ref: string | null; url: string | null; connectorKind: PsaKind; kindLabel: string; status: string; sourceRef: string; aiIncluded: boolean; createdAt: string }
 export const psaApi = {
   connector: (scope: 'global' | 'business', businessId?: string | null) => api.get('/psa/connectors', { params: { scope, ...(businessId ? { businessId } : {}) } }),
-  saveConnector: (data: { scope: 'global' | 'business'; businessId?: string; kind: PsaKind; enabled: boolean; label?: string | null; emailRecipientId?: string; webhookUrl?: string; webhookSecret?: string | null }) =>
+  saveConnector: (data: { scope: 'global' | 'business'; businessId?: string; kind: PsaKind; enabled: boolean; label?: string | null; emailRecipientId?: string; webhookUrl?: string; webhookSecret?: string | null; ticketLinkHost?: string | null }) =>
     api.put('/psa/connectors', data),
   removeConnector: (scope: 'global' | 'business', businessId?: string | null) => api.delete('/psa/connectors', { params: { scope, ...(businessId ? { businessId } : {}) } }),
   ticketStatus: (endpointId: string) => api.get(`/endpoints/${endpointId}/tickets`),

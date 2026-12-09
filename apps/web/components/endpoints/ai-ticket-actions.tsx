@@ -2,7 +2,7 @@
 
 import { Fragment, useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Copy, Loader2, Sparkles, Ticket } from 'lucide-react';
+import { Copy, ExternalLink, Loader2, Sparkles, Ticket } from 'lucide-react';
 import { aiApi, psaApi, type AiAnswer, type AiStatus, type EntrySource, type PsaTicketResult, type PsaTicketStatus } from '@/lib/api-client';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -194,7 +194,11 @@ export function TicketBadge({ endpointId, source }: { endpointId: string; source
   const { data } = useTicketStatus(endpointId);
   const t = data?.tickets.find((x) => x.sourceRef === sourceRefOf(source));
   if (!t) return null;
-  return <Badge variant="secondary" className="text-xs" title={t.url ?? undefined}>Ticket created{t.ref ? ` · ${t.ref}` : ''}</Badge>;
+  const badge = <Badge variant="secondary" className="text-xs" title={t.link ? undefined : t.url ?? undefined}>Ticket created{t.ref ? ` · ${t.ref}` : ''}</Badge>;
+  // 0.154 (ux.p1-12): a link only when the server decided one (https to the connector's ticket link host).
+  return t.link
+    ? <a href={t.link} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-xs" data-testid="ticket-open-link" aria-label={`Open ticket${t.ref ? ` ${t.ref}` : ''} in the PSA`}>{badge}<ExternalLink className="h-3 w-3" aria-hidden /></a>
+    : badge;
 }
 
 /** Both buttons and the badge, for one row. */

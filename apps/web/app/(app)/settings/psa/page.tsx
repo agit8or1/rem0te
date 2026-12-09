@@ -28,7 +28,7 @@ const KIND_HELP: Record<PsaKind, string> = {
   clientst0r: 'A signed ticket request to ClientSt0r, for customers mapped to a ClientSt0r organization. It is offered only once ClientSt0r’s signed capabilities advertise ticket_create_request_v1, which today’s ClientSt0r does not: until then the button says so and nothing is sent.',
 };
 
-type Form = { kind: PsaKind; enabled: boolean; label: string; emailRecipientId: string; webhookUrl: string; webhookSecret: string; clearSecret: boolean };
+type Form = { kind: PsaKind; enabled: boolean; label: string; emailRecipientId: string; webhookUrl: string; webhookSecret: string; clearSecret: boolean; ticketLinkHost: string };
 
 function ScopeCard({ scope, businessId, ok, fail }: { scope: 'global' | 'business'; businessId: string | null; ok: (t: string) => void; fail: (e: unknown) => void }) {
   const qc = useQueryClient();
@@ -40,7 +40,7 @@ function ScopeCard({ scope, businessId, ok, fail }: { scope: 'global' | 'busines
   useEffect(() => {
     if (data && !f) {
       const c = data.connector;
-      setF({ kind: c?.kind ?? 'email', enabled: c?.enabled ?? true, label: c?.label ?? '', emailRecipientId: c?.emailRecipientId ?? '', webhookUrl: '', webhookSecret: '', clearSecret: false });
+      setF({ kind: c?.kind ?? 'email', enabled: c?.enabled ?? true, label: c?.label ?? '', emailRecipientId: c?.emailRecipientId ?? '', webhookUrl: '', webhookSecret: '', clearSecret: false, ticketLinkHost: c?.ticketLinkHost ?? '' });
     }
   }, [data, f]);
   const set = (p: Partial<Form>) => setF((x) => (x ? { ...x, ...p } : x));
@@ -48,6 +48,7 @@ function ScopeCard({ scope, businessId, ok, fail }: { scope: 'global' | 'busines
   const save = useMutation({
     mutationFn: () => psaApi.saveConnector({
       scope, ...(scope === 'business' && businessId ? { businessId } : {}), kind: f!.kind, enabled: f!.enabled, label: f!.label.trim() || null,
+      ticketLinkHost: f!.ticketLinkHost.trim() || null,
       ...(f!.kind === 'email' ? { emailRecipientId: f!.emailRecipientId } : {}),
       ...(f!.kind === 'webhook' ? { webhookUrl: f!.webhookUrl.trim(), ...(f!.webhookSecret ? { webhookSecret: f!.webhookSecret } : f!.clearSecret ? { webhookSecret: null } : {}) } : {}),
     }).then((r) => r.data.data as PsaScopeView),
@@ -129,6 +130,12 @@ function ScopeCard({ scope, businessId, ok, fail }: { scope: 'global' | 'busines
                   </div>
                 </div>
               )}
+              <div className="space-y-1">
+                <Label htmlFor={`psa-link-host-${scope}`}>Ticket link host (optional)</Label>
+                <Input id={`psa-link-host-${scope}`} className="font-mono" placeholder="psa.example.com" maxLength={253} autoComplete="off" value={f.ticketLinkHost}
+                  data-testid={`psa-link-host-${scope}`} onChange={(e) => set({ ticketLinkHost: e.target.value })} />
+                <p className="text-xs text-muted-foreground">Where your tickets live. A ticket’s address becomes an “Open in the PSA” link only when it is HTTPS to exactly this host; anything else stays as text. Leave empty to never show a link.</p>
+              </div>
               <label className="flex items-center gap-2"><input type="checkbox" checked={f.enabled} onChange={(e) => set({ enabled: e.target.checked })} />Send tickets through this connector</label>
               <div className="flex flex-wrap gap-2">
                 <Button disabled={save.isPending || !canSave} onClick={() => save.mutate()}>{`Save${reauthSuffix(askSave)}`}</Button>

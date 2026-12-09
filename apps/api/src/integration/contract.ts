@@ -607,6 +607,92 @@ export const TicketCreateRequestResponse = z.object({
 }).strict();
 export type TicketCreateRequestResponse = z.infer<typeof TicketCreateRequestResponse>;
 
+
+// ── PROPOSED, revision 7 (0.154): NOT AGREED BY CLIENTST0R ───────────────────
+//
+// INTEGRATION_COORDINATION.md §5D, item P17 (roadmap cs.security). A device's
+// security findings and scores, sent to ClientSt0r when a person asks, so the
+// ticket's device panel can show them. rem0te sends it only to a peer whose
+// signed capabilities document (P12) lists the feature `security_findings_v1`;
+// until then nothing is offered and nothing is sent. Signed as data under
+// `rem0te-security-event-v1\n`. Ids and closed values only: no evidence, no
+// basis or fingerprint, no exception reason, no name, hostname, business,
+// site or person. The lists below are the Security & Compliance Center's own
+// (controls.ts, scores.ts, rollups.ts), written out here so this file imports
+// nothing new; unit-cs-security.mjs asserts they are the same, in order.
+
+export const SECURITY_SNAPSHOT_FEATURE = 'security_findings_v1' as const;
+export const SNAPSHOT_STATUSES = ['pass', 'fail', 'unknown', 'not_applicable'] as const;
+export const SNAPSHOT_SEVERITIES = ['low', 'medium', 'high', 'critical'] as const;
+export const SNAPSHOT_CATEGORIES = ['identity', 'endpoint_protection', 'patching', 'network', 'encryption', 'hardening', 'logging', 'application', 'configuration'] as const;
+export const SNAPSHOT_BANDS = ['excellent', 'good', 'needs_attention', 'poor', 'critical'] as const;
+export const SNAPSHOT_SCORE_STATES = ['scored', 'not_enough_evidence', 'no_snapshot', 'not_applicable'] as const;
+export const SNAPSHOT_CONFIDENCES = ['high', 'medium', 'low'] as const;
+export const SNAPSHOT_PLATFORMS = ['windows', 'macos', 'linux', 'other'] as const;
+/** At most this many findings in one snapshot; the rest are counted and `truncated` says so. */
+export const SNAPSHOT_MAX_FINDINGS = 200;
+
+const SnapshotScore = z.object({
+  state: z.enum(SNAPSHOT_SCORE_STATES),
+  /** Only when `state` is `scored`; never a number below 50% coverage. */
+  score: z.number().int().min(0).max(100).nullable(),
+  band: z.enum(SNAPSHOT_BANDS).nullable(),
+  coverage_percent: z.number().int().min(0).max(100).nullable(),
+  confidence: z.enum(SNAPSHOT_CONFIDENCES).nullable(),
+}).strict();
+
+const SnapshotCount = z.number().int().min(0).max(100_000);
+
+/** P17 — rem0te → ClientSt0r, `POST {eventsUrl}`, body `{ security_snapshot, signature }`. */
+export const SecuritySnapshotEvent = z.object({
+  contract: z.literal(CONTRACT),
+  event_id: z.string().uuid(),
+  type: z.literal('security.snapshot'),
+  occurred_at: z.string().datetime(),
+  peer_id: ExtId,
+  organization_id: ExtId,
+  device: z.object({
+    /** An immutable rem0te computer id — never a name or hostname. */
+    rem0te_endpoint_id: z.string().min(1).max(64).regex(/^[a-z0-9]+$/),
+    platform: z.enum(SNAPSHOT_PLATFORMS),
+  }).strict(),
+  /** The UTC day of the stored daily score both scores come from; null when there is none recent. */
+  snapshot_day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
+  posture: SnapshotScore,
+  health: SnapshotScore,
+  findings: z.array(z.object({
+    control_id: z.string().min(1).max(80).regex(/^[a-z0-9][a-z0-9._-]*$/),
+    /** The catalog's own title for the control: rem0te's text, never the device's. */
+    title: z.string().min(1).max(160),
+    category: z.enum(SNAPSHOT_CATEGORIES),
+    severity: z.enum(SNAPSHOT_SEVERITIES),
+    critical: z.boolean(),
+    /** As the Center reads it now: stale is unknown, never pass. */
+    status: z.enum(SNAPSHOT_STATUSES),
+    stale: z.boolean(),
+    /** An accepted risk holds on this failure. Never a pass. */
+    excepted: z.boolean(),
+    /** True only for a fresh pass with no exception. */
+    passing: z.boolean(),
+    checked_at: z.string().datetime(),
+  }).strict()).max(SNAPSHOT_MAX_FINDINGS),
+  counts: z.object({
+    pass: SnapshotCount, fail: SnapshotCount, unknown: SnapshotCount, not_applicable: SnapshotCount,
+    stale: SnapshotCount, excepted: SnapshotCount, total: SnapshotCount,
+  }).strict(),
+  truncated: z.boolean(),
+}).strict();
+export type SecuritySnapshotEvent = z.infer<typeof SecuritySnapshotEvent>;
+
+/** The peer's answer to the POST, signed over rem0te's nonce. */
+export const SecuritySnapshotResponse = z.object({
+  contract: z.literal(CONTRACT),
+  event_id: z.string().uuid(),
+  status: z.enum(['accepted', 'refused']),
+  error_code: z.string().max(64).optional(),
+}).strict();
+export type SecuritySnapshotResponse = z.infer<typeof SecuritySnapshotResponse>;
+
 export const PROPOSED_SCHEMAS = {
   'peer-capabilities': PeerCapabilities,
   'timeline-inference-request': TimelineInferenceRequest,
@@ -614,4 +700,6 @@ export const PROPOSED_SCHEMAS = {
   'timeline-summary-output': TimelineSummaryOutput,
   'ticket-create-request-event': TicketCreateRequestEvent,
   'ticket-create-request-response': TicketCreateRequestResponse,
+  'security-snapshot-event': SecuritySnapshotEvent,
+  'security-snapshot-response': SecuritySnapshotResponse,
 } as const;
