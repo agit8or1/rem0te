@@ -1,0 +1,170 @@
+name: Screen-reader lab
+
+# 0.159 (§151, ux.screen-reader-run): the console read by real screen
+# readers. GitHub's windows-latest and macos-latest runners are disposable VMs;
+# each job installs PostgreSQL, builds the API and the web app, prepares the
+# runner for screen-reader automation with Guidepup's setup (it changes the
+# operating system's settings, which is why it runs only here), then
+# apps/web/scripts/screen-reader/sr-lab.mjs starts the stack on loopback
+# ports 3511/3512 against a scratch database, seeds its own fixtures and has
+# NVDA (Windows) or VoiceOver (macOS) walk sign-in, the device list, a device
+# page, the new patch policy form, an alert with its dialog and the device's
+# Security tab. What each reader said is the evidence: a job summary and an
+# artifact per reader (steps.jsonl, phrases.txt, result.json, summary.md).
+#
+# A job fails on a clear defect (a control announced only by its role, a
+# dialog or region with no name, focus lost to the document) or a broken lab.
+# NOT a required check. Nothing here has keys or secrets, and nothing is
+# contacted but GitHub, the package registries, Homebrew (macOS) and
+# Guidepup's screen-reader assets on GitHub. JAWS is licensed and cannot run
+# on a hosted runner: ux.screen-reader-jaws (future).
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: lab-screen-reader-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  DATABASE_URL: postgresql://rem0te:rem0te-ci-only@127.0.0.1:5432/rem0te_sr_scratch
+  SR_WEB_PORT: '3511'
+  SR_API_PORT: '3512'
+  NEXT_TELEMETRY_DISABLED: '1'
+
+jobs:
+  screen-reader-lab-nvda:
+    name: screen-reader-lab (NVDA, Windows)
+    runs-on: windows-latest
+    timeout-minutes: 75
+    # bash (Git for Windows) so a failing build line fails the step; PostgreSQL is pwsh.
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          # Guidepup 0.41 asks for Node 24.
+          node-version: 24
+          cache: pnpm
+      # The image's PostgreSQL service is installed and stopped; superuser
+      # postgres, password root (GitHub's documented image defaults).
+      - name: PostgreSQL
+        shell: pwsh
+        run: |
+          $svc = Get-Service -Name 'postgresql*' | Select-Object -First 1
+          Set-Service -InputObject $svc -StartupType Manual
+          Start-Service -InputObject $svc
+          $env:PGPASSWORD = 'root'
+          & "$env:PGBIN\psql.exe" -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1 -c "CREATE ROLE rem0te LOGIN SUPERUSER PASSWORD 'rem0te-ci-only'"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & "$env:PGBIN\createdb.exe" -h 127.0.0.1 -U postgres -O rem0te rem0te_sr_scratch
+          exit $LASTEXITCODE
+      - name: Install
+        run: pnpm install --frozen-lockfile
+      - name: Build the API and the web app (its API is the lab's own)
+        env:
+          INTERNAL_API_URL: http://127.0.0.1:3512
+        run: |
+          pnpm db:generate
+          pnpm --filter @reboot-remote/api build
+          pnpm --filter @reboot-remote/web build
+      - name: Prepare the runner for NVDA (Guidepup)
+        working-directory: apps/web
+        run: |
+          npx --yes @guidepup/setup@0.30.0 setup --ci
+          npx --yes @guidepup/setup@0.30.0 install nvda
+          npx playwright install chromium
+      - name: NVDA walks the console
+        run: node apps/web/scripts/screen-reader/sr-lab.mjs --reader nvda --in-place --part "${{ runner.temp }}/sr-part/nvda"
+      - name: Keep the evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: sr-part-nvda
+          path: ${{ runner.temp }}/sr-part/
+          if-no-files-found: warn
+          retention-days: 90
+
+  screen-reader-lab-voiceover:
+    name: screen-reader-lab (VoiceOver, macOS)
+    runs-on: macos-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - name: PostgreSQL
+        run: |
+          brew install postgresql@16
+          PG="$(brew --prefix postgresql@16)/bin"
+          brew services start postgresql@16
+          for i in $(seq 1 60); do "$PG/pg_isready" -h 127.0.0.1 && break; sleep 1; done
+          "$PG/psql" -h 127.0.0.1 -d postgres -v ON_ERROR_STOP=1 -c "CREATE ROLE rem0te LOGIN SUPERUSER PASSWORD 'rem0te-ci-only'"
+          "$PG/createdb" -h 127.0.0.1 -O rem0te rem0te_sr_scratch
+      - name: Install
+        run: pnpm install --frozen-lockfile
+      - name: Build the API and the web app (its API is the lab's own)
+        env:
+          INTERNAL_API_URL: http://127.0.0.1:3512
+        run: |
+          pnpm db:generate
+          pnpm --filter @reboot-remote/api build
+          pnpm --filter @reboot-remote/web build
+      - name: Prepare the runner for VoiceOver (Guidepup)
+        working-directory: apps/web
+        run: |
+          npx --yes @guidepup/setup@0.30.0 setup --ci
+          npx --yes @guidepup/setup@0.30.0 install voiceover
+          npx playwright install chromium
+      - name: VoiceOver walks the console
+        run: node apps/web/scripts/screen-reader/sr-lab.mjs --reader voiceover --in-place --part "${{ runner.temp }}/sr-part/voiceover"
+      - name: Keep the evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: sr-part-voiceover
+          path: ${{ runner.temp }}/sr-part/
+          if-no-files-found: warn
+          retention-days: 90
+
+  # The evidence: both readers in one file, and a summary on the run.
+  screen-reader-lab:
+    needs: [screen-reader-lab-nvda, screen-reader-lab-voiceover]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: sr-part-*
+          path: parts
+      - name: Merge
+        run: |
+          node apps/web/scripts/screen-reader/sr-lab.mjs --merge parts evidence || echo "MERGE_FAILED=1" >> "$GITHUB_ENV"
+          cat evidence/summary.md >> "$GITHUB_STEP_SUMMARY" || true
+      - uses: actions/upload-artifact@v7
+        with:
+          name: sr-evidence
+          path: evidence/
+          retention-days: 90
+      - name: Verdict
+        run: |
+          echo "nvda: ${{ needs.screen-reader-lab-nvda.result }}, voiceover: ${{ needs.screen-reader-lab-voiceover.result }}, merge failed: ${MERGE_FAILED:-0}"
+          test "${{ needs.screen-reader-lab-nvda.result }}" = success
+          test "${{ needs.screen-reader-lab-voiceover.result }}" = success
+          test "${MERGE_FAILED:-0}" = 0

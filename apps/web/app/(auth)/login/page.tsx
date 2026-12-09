@@ -1,6 +1,6 @@
 'use client';
 
-import { Suspense, useState, useEffect, useSyncExternalStore, FormEvent } from 'react';
+import { Suspense, useRef, useState, useEffect, useSyncExternalStore, FormEvent } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import axios from 'axios';
@@ -58,6 +58,10 @@ function LoginForm() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [passkeyLoading, setPasskeyLoading] = useState(false);
+  // 0.159 (ux.screen-reader-run): Sign in is disabled while the request is
+  // out, and a disabled button that has focus drops it to the document. After
+  // a refusal focus comes back to the password field, which names the error.
+  const passwordRef = useRef<HTMLInputElement>(null);
   // false on the server and on the first client render, so hydration matches.
   const canPasskey = useSyncExternalStore(noSubscribe, passkeysSupported, () => false);
   const ssoError = ssoErrorMessage(params.get('sso_error'));
@@ -109,6 +113,7 @@ function LoginForm() {
       // 0.59: an account whose organization requires single sign-on.
       const msg = body?.code === 'SSO_REQUIRED' ? SSO_REQUIRED_MESSAGE : (body?.message ?? 'Invalid credentials');
       setError(msg);
+      passwordRef.current?.focus();
     } finally {
       setLoading(false);
     }
@@ -140,14 +145,18 @@ function LoginForm() {
           <Label htmlFor="password">Password</Label>
           <Input
             id="password"
+            ref={passwordRef}
             type="password"
+            aria-invalid={error ? true : undefined}
+            aria-describedby={error ? 'login-error' : undefined}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             required
             autoComplete="current-password"
           />
         </div>
-        {error && <p className="text-sm text-destructive">{error}</p>}
+        {/* 0.159: an alert, so a screen reader says why sign-in was refused. */}
+        {error && <p id="login-error" role="alert" className="text-sm text-destructive">{error}</p>}
         <Button type="submit" className="w-full" disabled={busy}>
           {loading ? 'Signing in…' : 'Sign in'}
         </Button>

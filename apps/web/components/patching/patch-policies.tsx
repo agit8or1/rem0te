@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useMutation, useQuery } from '@tanstack/react-query';
@@ -83,13 +83,21 @@ export function PoliciesCard({ businessId }: { businessId: string }) {
     queryKey: ['patch-policies', businessId],
     queryFn: () => patchingApi.policies(businessId).then((r) => r.data.data as PolicyRow[]),
   });
+  // 0.159 (ux.screen-reader-run): New policy is removed while the form is
+  // open, so focus would fall to the document both ways. The form takes focus
+  // when it opens (CreatePolicy) and gives it back to New policy when it closes.
+  const newButton = useRef<HTMLButtonElement>(null);
+  const giveBack = useRef(false);
+  useEffect(() => {
+    if (!creating && giveBack.current) { giveBack.current = false; newButton.current?.focus(); }
+  }, [creating]);
   return (
     <>
-      {creating && <CreatePolicy businessId={businessId} onDone={() => { setCreating(false); refetch(); }} />}
+      {creating && <CreatePolicy businessId={businessId} onDone={() => { giveBack.current = true; setCreating(false); refetch(); }} />}
       <Card className="mb-4">
         <CardHeader className="pb-3 flex flex-row items-center justify-between space-y-0">
           <CardTitle className="text-sm">Automatic patch policies</CardTitle>
-          {!creating && <Button size="sm" variant="outline" onClick={() => setCreating(true)}><Plus className="h-4 w-4 mr-1" />New policy</Button>}
+          {!creating && <Button ref={newButton} size="sm" variant="outline" onClick={() => setCreating(true)}><Plus className="h-4 w-4 mr-1" />New policy</Button>}
         </CardHeader>
         <CardContent className="space-y-2 text-sm">
           <p className="text-xs text-muted-foreground">
@@ -118,7 +126,18 @@ export function PoliciesCard({ businessId }: { businessId: string }) {
 
 interface Candidates { computers: { id: string; hostname: string; notReady: string | null; scannedAt: string | null; managers: string[]; isOnline: boolean }[] }
 
-function CreatePolicy({ businessId, onDone }: { businessId: string; onDone: () => void }) {
+/** The form in a named group that takes focus when it opens (0.159), loading or not. */
+function CreatePolicy(props: { businessId: string; onDone: () => void }) {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => { box.current?.focus(); }, []);
+  return (
+    <div ref={box} tabIndex={-1} role="group" aria-label="New patch policy" data-testid="pol-form" className="outline-none">
+      <CreatePolicyForm {...props} />
+    </div>
+  );
+}
+
+function CreatePolicyForm({ businessId, onDone }: { businessId: string; onDone: () => void }) {
   const { toast } = useToast();
   const router = useRouter();
   const { data: c, isLoading } = useQuery({
@@ -205,7 +224,7 @@ function CreatePolicy({ businessId, onDone }: { businessId: string; onDone: () =
               <p className="text-xs font-medium">Devices — ring 0 is the one test device; each later ring up to {MAX_PER_PLAN}. The policy names these exact devices; a re-enrolled device drops out.</p>
               {c.computers.map((x) => (
                 <div key={x.id} className="flex flex-wrap items-center gap-2 text-xs">
-                  <select className="h-8 rounded-md border border-input bg-background px-2 text-xs" value={ringOf[x.id] ?? ''} onChange={(e) => setRingOf((m) => ({ ...m, [x.id]: e.target.value === '' ? '' : Number(e.target.value) }))}>
+                  <select aria-label={`Ring for ${x.hostname}`} className="h-8 rounded-md border border-input bg-background px-2 text-xs" value={ringOf[x.id] ?? ''} onChange={(e) => setRingOf((m) => ({ ...m, [x.id]: e.target.value === '' ? '' : Number(e.target.value) }))}>
                     <option value="">not in this policy</option>
                     {[0, 1, 2, 3, 4].map((r) => <option key={r} value={r}>{r === 0 ? 'ring 0 (test device)' : `ring ${r}`}</option>)}
                   </select>
@@ -239,23 +258,25 @@ function CreatePolicy({ businessId, onDone }: { businessId: string; onDone: () =
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <div className="space-y-1">
-            <p className="text-xs font-medium">Classes it may install</p>
+          {/* 0.159 (ux.screen-reader-run): each checkbox list is a group named by its heading, so a screen reader says what a box belongs to. */}
+          <div className="space-y-1" role="group" aria-labelledby="pol-classes-label">
+            <p id="pol-classes-label" className="text-xs font-medium">Classes it may install</p>
             {Object.entries(CLASS_NAMES).map(([id, n]) => (
               <label key={id} className="flex items-center gap-2 text-xs"><input type="checkbox" checked={classes.has(id)} onChange={(e) => setClasses((s) => toggle(s, id, e.target.checked))} />{n}</label>
             ))}
             {classes.has(DRIVERS_CLASS) && <p className="text-xs text-muted-foreground" data-testid="policy-drivers-note">Drivers install as Windows Update offers them, on every device in each ring. A driver can be harder to undo than an update; {testFirst ? 'the test device is where you find out' : 'tick "Test on one device first" to find out on one device before the rest'}. Needs the 0.42 agent.</p>}
           </div>
-          <div className="space-y-1">
-            <p className="text-xs font-medium">Severities (none ticked: any)</p>
+          <div className="space-y-1" role="group" aria-labelledby="pol-severities-label">
+            <p id="pol-severities-label" className="text-xs font-medium">Severities (none ticked: any)</p>
             {SEVERITIES.map((s) => (
               <label key={s} className="flex items-center gap-2 text-xs"><input type="checkbox" checked={severities.has(s)} onChange={(e) => setSeverities((x) => toggle(x, s, e.target.checked))} />{s}</label>
             ))}
           </div>
           <div className="space-y-1">
             <Label htmlFor="pol-kbs" className="text-xs">KBs never to install</Label>
-            <Input id="pol-kbs" value={excludeKbs} onChange={(e) => setExcludeKbs(e.target.value)} placeholder="KB5044284, KB5044099" />
-            {!kbsOk && <p className="text-xs text-destructive">Each must look like KB1234567.</p>}
+            <Input id="pol-kbs" value={excludeKbs} onChange={(e) => setExcludeKbs(e.target.value)} placeholder="KB5044284, KB5044099"
+              aria-invalid={kbsOk ? undefined : true} aria-describedby={kbsOk ? undefined : 'pol-kbs-error'} />
+            {!kbsOk && <p id="pol-kbs-error" className="text-xs text-destructive">Each must look like KB1234567.</p>}
           </div>
         </div>
 
@@ -263,8 +284,9 @@ function CreatePolicy({ businessId, onDone }: { businessId: string; onDone: () =
 
         {testFirst && (
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 max-w-2xl">
-            <div className="space-y-1"><Label className="text-xs">Soak between rings (hours)</Label><Input type="number" min={0} max={168} value={soakHours} onChange={(e) => setSoakHours(Number(e.target.value))} /></div>
-            <div className="space-y-1"><Label className="text-xs">Failed devices allowed per ring</Label><Input type="number" min={0} max={25} value={failureThreshold} onChange={(e) => setFailureThreshold(Number(e.target.value))} /></div>
+            {/* 0.159: these labels named no field, so both read as a bare "spin button". */}
+            <div className="space-y-1"><Label htmlFor="pol-soak" className="text-xs">Soak between rings (hours)</Label><Input id="pol-soak" type="number" min={0} max={168} value={soakHours} onChange={(e) => setSoakHours(Number(e.target.value))} /></div>
+            <div className="space-y-1"><Label htmlFor="pol-failures" className="text-xs">Failed devices allowed per ring</Label><Input id="pol-failures" type="number" min={0} max={25} value={failureThreshold} onChange={(e) => setFailureThreshold(Number(e.target.value))} /></div>
           </div>
         )}
 

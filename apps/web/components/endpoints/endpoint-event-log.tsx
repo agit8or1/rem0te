@@ -240,9 +240,9 @@ export function EndpointEventLog({
         <CardContent className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div className="space-y-1.5">
-              <Label className="text-xs">Log</Label>
+              <Label htmlFor="evlog-log" className="text-xs">Log</Label>
               <Select value={logName} onValueChange={setLogName}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectTrigger id="evlog-log"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   {LOGS.map((l) => (
                     <SelectItem key={l} value={l}>{l}</SelectItem>
@@ -251,12 +251,12 @@ export function EndpointEventLog({
               </Select>
             </div>
             <div className="space-y-1.5">
-              <Label className="text-xs">Time range</Label>
+              <Label htmlFor="evlog-range" className="text-xs">Time range</Label>
               <Select
                 value={String(sinceHours)}
                 onValueChange={(v) => setSinceHours(Number(v))}
               >
-                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectTrigger id="evlog-range"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   {RANGES.map((r) => (
                     <SelectItem key={r.value} value={String(r.value)}>{r.label}</SelectItem>
@@ -265,12 +265,12 @@ export function EndpointEventLog({
               </Select>
             </div>
             <div className="space-y-1.5">
-              <Label className="text-xs">Most recent</Label>
+              <Label htmlFor="evlog-count" className="text-xs">Most recent</Label>
               <Select
                 value={String(maxEvents)}
                 onValueChange={(v) => setMaxEvents(Number(v))}
               >
-                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectTrigger id="evlog-count"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   {COUNTS.map((c) => (
                     <SelectItem key={c} value={String(c)}>{c} events</SelectItem>
@@ -281,11 +281,14 @@ export function EndpointEventLog({
           </div>
 
           <div className="space-y-1.5">
-            <Label className="text-xs">Levels</Label>
-            <div className="flex flex-wrap gap-2">
+            <p id="evlog-levels" className="text-xs font-medium leading-none">Levels</p>
+            <div className="flex flex-wrap gap-2" role="group" aria-labelledby="evlog-levels">
               {LEVELS.map((l) => (
                 <button
                   key={l.label}
+                  type="button"
+                  // 0.159 (ux.screen-reader-run): selected was shown only by colour.
+                  aria-pressed={l.values.every((v) => levels.includes(v))}
                   onClick={() => toggleLevel(l.values)}
                   className={`rounded-full border px-3 py-1 text-xs transition-colors ${
                     l.values.every((v) => levels.includes(v))
@@ -311,10 +314,11 @@ export function EndpointEventLog({
           </div>
 
           <div className="space-y-1.5">
-            <Label className="text-xs">Source (optional)</Label>
+            <Label htmlFor="evlog-source" className="text-xs">Source (optional)</Label>
             <Input
               value={provider}
               onChange={(e) => setProvider(e.target.value)}
+              id="evlog-source"
               placeholder="e.g. Microsoft-Windows-WindowsUpdateClient"
               className="font-mono text-xs"
             />

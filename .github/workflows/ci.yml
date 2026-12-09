@@ -480,6 +480,16 @@ jobs:
           node --experimental-strip-types --no-warnings tools/lab/windows/security-lab.mjs --dry-run
           node --experimental-strip-types --no-warnings tools/lab/posix/security-lab.mjs --dry-run
 
+      # The screen-reader lab off its runners (0.159, §151,
+      # ux.screen-reader-run): the refusals (production ports, a database not
+      # named test or scratch, a real reader anywhere but a hosted runner),
+      # every scenario against the console's routes and the spec, the judge
+      # against recorded NVDA and VoiceOver phrasing (each defect kind found,
+      # named controls and usage hints passed) and the workflow's wiring.
+      # Plumbing only; lab-screen-reader.yml runs NVDA and VoiceOver for real.
+      - name: Screen-reader lab (dry run)
+        run: node apps/web/scripts/screen-reader/sr-lab.mjs --dry-run
+
       # Security Posture and Endpoint Health scores (0.122, §115): the
       # weights, unknown / stale / excepted never passing or failing, the
       # critical cap at 49, no score under 50% coverage, the bands at their

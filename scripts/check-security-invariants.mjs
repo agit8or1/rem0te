@@ -14266,6 +14266,75 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   console.log('\n§150 Contract revision 3 (0.158): requests only, through the console\'s own paths as the technician, after the integration pause; results redacted and bounded; signed events, held under a pause; no view-only link');
 }
 
+// ── §151 (0.159): the screen-reader lab never touches production
+//     ux.screen-reader-run (docs/lab-testing.md): NVDA and VoiceOver read the
+//     real console on GitHub's hosted runners through Guidepup.
+//       - guards.mjs is pure and refuses ports 3000/3001/443/4000/4001 and a
+//         database not named test or scratch, before Prisma connects;
+//       - the real run only on a GitHub-hosted runner;
+//       - a build is served only when its /api destination is the lab's API;
+//       - its API runs with every off switch the API reads set to off;
+//       - Guidepup is a web devDependency only; @guidepup/setup is in no
+//         manifest;
+//       - nothing typed is recorded; the fixture file goes and passwords are
+//         redacted;
+//       - the workflow is read-only, secret-free, on scratch and its own ports;
+//         CI runs the dry run; CLAUDE.md says no run is recorded.
+{
+  const D = 'apps/web/scripts/screen-reader';
+  const code = (s) => s.replace(/\/\*[\s\S]*?\*\/|(?<!:)\/\/.*$/gm, '');
+  const imports = (f) => [...f.matchAll(/^import\b[^;]*from '([^']+)';/gm)].map((m) => m[1]);
+  const guards = read(`${D}/guards.mjs`), lab = read(`${D}/sr-lab.mjs`), spec = read(`${D}/sr.spec.mjs`), judge = read(`${D}/judge.mjs`), scen = read(`${D}/scenarios.mjs`);
+  check('§151: guards.mjs, judge.mjs and scenarios.mjs import nothing; guards refuses the production and docs ports and a database not named test or scratch',
+    imports(guards).length === 0 && imports(judge).length === 0 && imports(scen).length === 0
+      && /export const FORBIDDEN_PORTS = Object\.freeze\(\[3000, 3001, 443, 4000, 4001\]\);/.test(guards)
+      && /if \(!\/test\|scratch\/\.test\(name\)\) return/.test(guards) && !/Date\.now|new Date\(|process\./.test(code(guards)),
+    `${D}/guards.mjs`);
+  const ref = lab.indexOf('const why = refusal({ webPort: WEB_PORT, apiPort: API_PORT, databaseUrl: DB })');
+  check('§151: sr-lab.mjs refuses before Prisma connects or anything starts, and the real run only on a GitHub-hosted runner',
+    ref > 0 && ref < lab.indexOf('new PrismaClient(') && ref < lab.indexOf('function start(')
+      && /\?\? \(STACK_CHECK \? null : realRunRefusal\(process\.env\)\)/.test(lab)
+      && /env\.GITHUB_ACTIONS !== 'true' \|\| env\.RUNNER_ENVIRONMENT !== 'github-hosted'/.test(guards),
+    `${D}/sr-lab.mjs`);
+  const prep = lab.slice(lab.indexOf('function prepareWeb()'), lab.indexOf('async function startWeb('));
+  check('§151: a build is served in place only when its /api destination is the lab\'s API, a copy is patched as e2e-ui.mjs patches its copy, and nothing else is served',
+    /if \(destOf\(standalone\) !== API_ORIGIN\) throw new Error\(`Refusing --in-place/.test(prep)
+      && /if \(after\.includes\(`\$\{origin\}\/api\/`\) \|\| !after\.includes\(`\$\{API_ORIGIN\}\/api\/`\)\) throw new Error/.test(prep)
+      && /if \(destOf\(dir\) !== API_ORIGIN\) throw new Error\(`Refusing to serve/.test(prep)
+      && /dir = mkdtempSync\(/.test(prep) && /cpSync\(standalone, dir,/.test(prep),
+    `${D}/sr-lab.mjs prepareWeb`);
+  check('§151: the lab\'s API runs with every *_SWEEP / *_SEALER the API reads off (§44\'s pattern), auto-update and MSA grants off, a fixture GeoIP and host',
+    lab.includes(String.raw`/\b([A-Z][A-Z_]*(?:SWEEP|SEALER))\s*[!=]==\s*'off'/g`) && /\.\.\.offSwitches\(\), AGENT_AUTO_UPDATE: 'off', MSA_GRANTS: 'off',/.test(lab)
+      && /GEOIP_DB_PATH: GEOIP, SECURITY_HOST_FIXTURE: /.test(lab) && /delete env\.INTEGRATION_PEERS_FILE;/.test(lab),
+    `${D}/sr-lab.mjs startApi`);
+  const webPkg = JSON.parse(read('apps/web/package.json'));
+  const manifests = ['package.json', 'apps/api/package.json', 'apps/web/package.json'].map(read).join('\n');
+  check('§151: Guidepup is a web devDependency only; @guidepup/setup is in no manifest (run pinned with npx)',
+    !!webPkg.devDependencies?.['@guidepup/guidepup'] && !!webPkg.devDependencies?.['@guidepup/playwright']
+      && !/@guidepup/.test(JSON.stringify(webPkg.dependencies ?? {})) && !/@guidepup/.test(JSON.stringify(JSON.parse(read('apps/api/package.json'))))
+      && !/@guidepup\/setup/.test(manifests),
+    'package.json files');
+  const typeBranch = spec.slice(spec.indexOf("} else if (s.kind === 'type') {"), spec.indexOf("} else if (s.kind === 'select') {"));
+  check('§151: nothing typed is recorded: the spec types through the page outside any record; the lab deletes its fixture file and redacts both passwords',
+    typeBranch.length > 0 && !/record\(|appendFileSync/.test(typeBranch) && /page\.keyboard\.type\(fixtureValue\(s\.value, FX\)/.test(typeBranch)
+      && /rmSync\(fxFile, \{ force: true \}\);/.test(lab) && /split\(PW\)\.join\('\[password\]'\)\.split\(WRONG\)\.join\('\[wrong password\]'\)/.test(lab),
+    `${D}/sr.spec.mjs / sr-lab.mjs`);
+  const wf = read('.github/workflows/lab-screen-reader.yml'), ci = read('.github/workflows/ci.yml');
+  check('§151: lab-screen-reader.yml is read-only and secret-free, on a scratch database and the lab\'s ports, builds against the lab\'s API, runs in place; CI runs the dry run',
+    /^permissions:\s*\n\s+contents: read\s*$/m.test(wf) && !/secrets\.|write-all|: write\b/.test(wf)
+      && /DATABASE_URL: postgresql:\/\/rem0te:rem0te-ci-only@127\.0\.0\.1:5432\/rem0te_sr_scratch/.test(wf)
+      && /SR_WEB_PORT: '3511'/.test(wf) && /SR_API_PORT: '3512'/.test(wf) && (wf.match(/INTERNAL_API_URL: http:\/\/127\.0\.0\.1:3512/g) ?? []).length === 2
+      && /sr-lab\.mjs --reader nvda --in-place/.test(wf) && /sr-lab\.mjs --reader voiceover --in-place/.test(wf)
+      && /node apps\/web\/scripts\/screen-reader\/sr-lab\.mjs --dry-run/.test(ci),
+    '.github/workflows/lab-screen-reader.yml / ci.yml');
+  const md = read('CLAUDE.md');
+  const p = md.indexOf('§151 (0.159)');
+  check('§151: CLAUDE.md has the paragraph, and it says no run of the lab is recorded',
+    p > 0 && md.slice(p, p + 5000).includes('**No run of the screen-reader lab has been recorded yet.**'),
+    'CLAUDE.md');
+  console.log('\n§151 Screen-reader lab (0.159): the e2e-ui.mjs refusals, a disposable runner only, its own API only, every sweep off, dev dependencies only, nothing typed recorded');
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);
