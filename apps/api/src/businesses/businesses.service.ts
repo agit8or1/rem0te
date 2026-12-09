@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -17,6 +18,11 @@ import {
   DEFAULT_BUSINESS_USER_CAPABILITIES,
   sanitizeCapabilities,
 } from '../rbac/capabilities';
+import { refuseMachine } from '../common/machine-context';
+import { EmailService } from '../email/email.service';
+import { apiKeyInviteMail } from '../email/mail-content';
+import { PublicUrlService } from '../platform/public-url.service';
+import { apiKeyInviteCapabilities } from './apikey-invite';
 
 export interface CreateBusinessDto {
   name: string;
@@ -51,6 +57,8 @@ export class BusinessesService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly acl: AccessControlService,
+    private readonly email: EmailService,
+    private readonly urls: PublicUrlService,
   ) {}
 
   /** The platform container every business hangs off. */
@@ -317,6 +325,8 @@ export class BusinessesService {
       capabilities?: string[];
     },
   ) {
+    // 0.161 (§152): a key adds people only through inviteForApiKey.
+    if (actor.machine) refuseMachine('an owner-only check');
     const business = await this.acl.assertBusinessInScope(actor, businessId);
 
     if (dto.level === 'BUSINESS_OWNER' && !actor.isPlatformAdmin) {
@@ -326,8 +336,83 @@ export class BusinessesService {
       this.acl.assertBusinessOwner(actor);
     }
 
-    const email = dto.email.toLowerCase().trim();
     const roleType = dto.level === 'BUSINESS_OWNER' ? RoleType.BUSINESS_OWNER : RoleType.BUSINESS_USER;
+    const capabilities =
+      roleType === RoleType.BUSINESS_OWNER
+        ? []
+        : dto.capabilities
+          ? sanitizeCapabilities(dto.capabilities)
+          : DEFAULT_BUSINESS_USER_CAPABILITIES;
+    const { membership, inviteToken, email } = await this.createMember(business, businessId, roleType, capabilities, dto, actor.userId);
+
+    await this.audit.log({
+      tenantId: business.tenantId, customerId: businessId,
+      actorId: actor.userId, actorIp: actor.ip,
+      action: 'USER_INVITED', resource: 'membership', resourceId: membership.id,
+      meta: { email, level: roleType },
+    });
+
+    return { membership, inviteToken };
+  }
+
+  /**
+   * An integration adds a person (0.161, §152; the owner's decision of
+   * 2026-12-09). Only for an API key holding `users:write`:
+   *
+   *   - a Business User only, never a Business Owner;
+   *   - with the Business User defaults, or fewer: anything more is refused,
+   *     never trimmed;
+   *   - only when outbound mail is on, because the invitation goes by email
+   *     to the person and nowhere else: no invite token is returned to the key;
+   *   - audited as the key (`USER_INVITED`, `via: 'api-key'`, the key id and,
+   *     apart, its creator) with logOrFail before the invitation leaves.
+   */
+  async inviteForApiKey(
+    actor: ActorContext,
+    dto: { email: string; firstName?: string; lastName?: string; level: 'BUSINESS_OWNER' | 'BUSINESS_USER'; capabilities?: string[] },
+  ) {
+    const m = actor.machine;
+    if (!m || !m.scopes.includes('users:write')) throw new ForbiddenException('Only an API key with users:write invites through this route');
+    const businessId = this.acl.requireScope(actor, null);
+    const business = await this.acl.assertBusinessInScope(actor, businessId);
+    if (dto.level !== 'BUSINESS_USER') {
+      throw new BadRequestException({ code: 'API_KEY_OWNER_REFUSED', message: 'Only a Platform Admin can create a Business Owner. An API key adds Business Users only.' });
+    }
+    const caps = apiKeyInviteCapabilities(dto.capabilities, DEFAULT_BUSINESS_USER_CAPABILITIES);
+    if (!caps.ok) {
+      throw new BadRequestException({ code: 'API_KEY_CAPABILITIES_REFUSED', message: `An API key may give a new person only the Business User defaults (${DEFAULT_BUSINESS_USER_CAPABILITIES.join(', ')}), or fewer. Refused: ${caps.refused.join(', ')}.` });
+    }
+    if (!(await this.email.status()).enabled) {
+      throw new ConflictException({ code: 'EMAIL_NOT_CONFIGURED', message: 'Outbound email is off, and an invitation made with an API key goes only by email. Turn email on, or add the person in the console.' });
+    }
+
+    const { membership, inviteToken, email } = await this.createMember(business, businessId, RoleType.BUSINESS_USER, caps.capabilities, dto, m.createdById, true);
+
+    await this.audit.logOrFail({
+      tenantId: business.tenantId, customerId: businessId,
+      actorId: actor.userId, actorIp: actor.ip,
+      action: 'USER_INVITED', resource: 'membership', resourceId: membership.id,
+      meta: { email, level: RoleType.BUSINESS_USER, capabilities: caps.capabilities, via: 'api-key', apiKeyId: m.keyId },
+    });
+
+    const [sent] = await this.email.send([email], apiKeyInviteMail(business.name, `${this.urls.web()}/accept-invite?token=${inviteToken}`), { customerId: businessId });
+    return {
+      membership,
+      invitation: { delivery: 'email', sent: sent?.ok === true, status: sent?.status ?? 'error' },
+    };
+  }
+
+  /** The person, their membership and an invitation, for addUser and inviteForApiKey. */
+  private async createMember(
+    business: { tenantId: string },
+    businessId: string,
+    roleType: RoleType,
+    capabilities: string[],
+    dto: { email: string; firstName?: string; lastName?: string },
+    invitedById: string,
+    newPersonOnly = false,
+  ) {
+    const email = dto.email.toLowerCase().trim();
 
     const role = await this.prisma.role.findFirst({
       where: { tenantId: business.tenantId, type: roleType },
@@ -336,6 +421,9 @@ export class BusinessesService {
     if (!role) throw new BadRequestException(`System role ${roleType} is missing — re-run the seed`);
 
     let user = await this.prisma.user.findUnique({ where: { email } });
+    // 0.161 (§152): a key only ever creates a new person. An existing account
+    // (a Platform Admin with no membership included) is never attached by one.
+    if (user && newPersonOnly) throw new ConflictException({ code: 'ACCOUNT_EXISTS', message: 'That email already has a rem0te account. Add the person in the console.' });
     if (user) {
       const clash = await this.prisma.membership.findFirst({ where: { userId: user.id } });
       if (clash) {
@@ -347,7 +435,8 @@ export class BusinessesService {
       }
     } else {
       // Placeholder credential — the invitation token is what actually lets
-      // them in, and it is returned to the caller, never emailed from here.
+      // them in. addUser returns it to the person who asked; inviteForApiKey
+      // (0.161) emails it to the invitee and never returns it.
       const passwordHash = await argon2.hash(randomBytes(32).toString('hex'), { type: argon2.argon2id });
       user = await this.prisma.user.create({
         data: {
@@ -359,13 +448,6 @@ export class BusinessesService {
         },
       });
     }
-
-    const capabilities =
-      roleType === RoleType.BUSINESS_OWNER
-        ? []
-        : dto.capabilities
-          ? sanitizeCapabilities(dto.capabilities)
-          : DEFAULT_BUSINESS_USER_CAPABILITIES;
 
     const membership = await this.prisma.membership.create({
       data: {
@@ -386,7 +468,7 @@ export class BusinessesService {
     await this.prisma.invitation.create({
       data: {
         tenantId: business.tenantId,
-        invitedById: actor.userId,
+        invitedById,
         email,
         roleId: role.id,
         token: inviteToken,
@@ -394,14 +476,7 @@ export class BusinessesService {
       },
     });
 
-    await this.audit.log({
-      tenantId: business.tenantId, customerId: businessId,
-      actorId: actor.userId, actorIp: actor.ip,
-      action: 'USER_INVITED', resource: 'membership', resourceId: membership.id,
-      meta: { email, level: roleType },
-    });
-
-    return { membership, inviteToken };
+    return { membership, inviteToken, email };
   }
 
   /** Set exactly which capabilities a Business User holds. */

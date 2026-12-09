@@ -53,6 +53,8 @@ const { API_SCOPES } = require(path.join(dist, 'apikeys/apikeys.service.js'));
 const { API_SCOPES_KEY } = require(path.join(dist, 'apikeys/apikey-auth.guard.js'));
 const { ApiKeyAuthGuard } = require(path.join(dist, 'apikeys/apikey-auth.guard.js'));
 const T = require(path.join(dist, 'common/throttling.js'));
+// 0.161 (§152): every route declares scopes or the reviewed identity-only marker.
+const RP = require(path.join(dist, 'apikeys/route-policy.js'));
 
 const problems = [];
 const meta = (key, target, prop) => (prop === undefined ? Reflect.getMetadata(key, target) : Reflect.getMetadata(key, target, prop));
@@ -154,6 +156,9 @@ for (const h of handlers) {
   const success = String(meta(HTTP_CODE_METADATA, fn) ?? (verb === 'post' ? 201 : 200));
   const scopes = meta(API_SCOPES_KEY, fn) ?? meta(API_SCOPES_KEY, ctrl) ?? [];
   for (const sc of scopes) if (!API_SCOPES.includes(sc)) problems.push(`${h}: scope ${sc} is not in API_SCOPES`);
+  const access = RP.routeAccess({ controller: ctrl.name, handler: h, scopes: meta(API_SCOPES_KEY, fn) ?? meta(API_SCOPES_KEY, ctrl), identityOnly: meta(RP.API_IDENTITY_ONLY_KEY, fn) }, API_SCOPES);
+  if (access.kind === 'undeclared') problems.push(`${h}: ${access.why} (§152: deny by default)`);
+  const identityOnly = access.kind === 'identity';
   const argTypes = Object.entries(meta(ROUTE_ARGS_METADATA, ctrl, h) ?? {}).map(([k, v]) => ({ type: Number(k.split(':')[0]), ...v }));
   const paramTypes = meta('design:paramtypes', proto, h) ?? [];
 
@@ -213,6 +218,7 @@ for (const h of handlers) {
       tags: [rp.split('/')[0] === 'companies' ? 'businesses' : rp.split('/')[0]],
       security: [{ apiKey: [...scopes] }],
       'x-required-scopes': [...scopes],
+      ...(identityOnly ? { 'x-identity-only': RP.IDENTITY_ONLY_ROUTES[`${ctrl.name}.${h}`] } : {}),
       'x-rate-limit': { tracker: byKey ? 'api-key' : 'address', burst: b, main: m },
       ...(parameters.length ? { parameters } : {}),
       ...(requestBody ? { requestBody } : {}),

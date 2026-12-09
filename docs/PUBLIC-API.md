@@ -26,9 +26,11 @@ server-side we store only a SHA-256 hash. Keys support:
 5. Existing keys: prefix, scopes, last use, expiry, and **Revoke**.
 
 - **name** — human label
-- **businessId** — the business the key belongs to. **Required.** A key acts as a
-  Business Owner *within that business and nowhere else*; it is never a Platform
-  Admin. Keys created before v0.8.0 had no business and were revoked by migration
+- **businessId** — the business the key belongs to. **Required.** A key acts
+  *within that business and nowhere else*, as itself: from 0.161 it is a machine
+  principal, never its creator, never a Business Owner and never a Platform
+  Admin, and it can do only what its scopes allow (see
+  [Compatibility and migration for existing keys](#compatibility-and-migration-for-existing-keys)). Keys created before v0.8.0 had no business and were revoked by migration
   `0009` — re-issue them per business.
 - **scopes** — one or more of `companies:read`, `companies:write`, `users:read`,
   `users:write`, `computers:read`, `enrollment:write`, `security:read` (0.130,
@@ -100,7 +102,11 @@ the documented fields and leave objects open: a new field is not a break.
 
 ### System
 
-- `GET /pub/v1/whoami` → `{ businessId, apiKeyId, scopes, timestamp }`
+- `GET /pub/v1/whoami` → `{ kind: "apikey", businessId, apiKeyId, scopes, timestamp }`.
+  The one route that needs no scope: it is the reviewed *identity-only* route
+  (`x-identity-only` in the OpenAPI document). Every other route names its
+  scopes, and a route that declares neither is refused (403
+  `ROUTE_NOT_DECLARED`); the API will not start with one.
 
 ### Businesses
 
@@ -112,8 +118,9 @@ built against v0.6/v0.7.
 - `GET  /pub/v1/businesses/:id` — scope `companies:read`
   Another business's id returns 404.
 - `POST /pub/v1/businesses` — scope `companies:write`
-  **Always 403.** Creating a business is a platform-operator action and an API key
-  is never a Platform Admin. Use the web UI.
+  **Always 403** (`MACHINE_CREDENTIAL_REFUSED` from 0.161). Creating a business is
+  a platform-operator action and an API key is never a Platform Admin. Use the web
+  UI.
 
 ### Users
 
@@ -129,13 +136,26 @@ built against v0.6/v0.7.
     "capabilities": ["computers:view", "computers:connect"]
   }
   ```
-  `level` is `BUSINESS_USER` or `BUSINESS_OWNER`. Creating a **Business Owner**
-  requires Platform Admin, so an API key gets 400 (`Only a Platform Admin can create
-  a Business Owner`) — it can only add Business Users. An email that already belongs
-  to a member of this or another business is a 409.
-  Omitting `capabilities` applies the defaults (`computers:view`,
-  `computers:connect`). See [access-control.md](access-control.md) for the full
-  capability vocabulary.
+  From 0.161 (the owner's decision of 2026-12-09) a key adds **Business Users
+  only**, and the person is invited **by email**:
+
+  - `level` must be `BUSINESS_USER`; `BUSINESS_OWNER` is 400
+    `API_KEY_OWNER_REFUSED`.
+  - `capabilities` may be the Business User defaults (`computers:view`,
+    `computers:connect`) or fewer; omitting it applies the defaults. Anything
+    else is 400 `API_KEY_CAPABILITIES_REFUSED`, naming what was refused. It is
+    never trimmed.
+  - Outbound email must be on (Settings → Email), or the call is 409
+    `EMAIL_NOT_CONFIGURED` and nothing is written.
+  - An email that already has an account is 409 `ACCOUNT_EXISTS`; one that is
+    already a member is 409.
+  - The answer is `{ membership, invitation: { delivery: "email", sent, status } }`.
+    **No invite token is ever returned to the key**: the link goes only to the
+    person's mailbox.
+  - At most 10 a minute per key. Each invite is audited as `USER_INVITED`
+    with the key as the actor.
+
+  See [access-control.md](access-control.md) for the capability vocabulary.
 
 ### Computers
 
@@ -334,7 +354,9 @@ device or through the tool that manages it.
 ### Managed enrollment (one-command installers)
 
 - `POST /pub/v1/enrollment/tokens` — scope `enrollment:write`. No step-up: an API key
-  cannot do one. The scope itself is the gate: only a key with `enrollment:write` may
+  can never satisfy one (0.161 refuses every fresh-authentication check for a key
+  with `MACHINE_CREDENTIAL_REFUSED`, whatever the policy says), so this route asks
+  for none. The scope itself is the gate: only a key with `enrollment:write` may
   mint without a fresh sign-in, *creating* that key asks you to confirm it is you when
   Settings → Confirm it is you says so (off by default from 0.64), and every token a
   key mints is audited with `mintedVia: "api-key"` and the key's id. See [sign-in.md](sign-in.md#install-links-and-api-keys).
@@ -413,6 +435,7 @@ Only `computers` is paginated, and only it nests its array under a key. Treat
 ```json
 {
   "success": true,
+  "kind": "apikey",
   "businessId": "cmtaiwkcv000rza3semyybks5",
   "apiKeyId": "cmtaj6l5g0007rjrpd756sliz",
   "scopes": ["companies:read", "computers:read", "users:read", "enrollment:write"],
@@ -549,7 +572,9 @@ Errors share one envelope:
 | No or malformed `Authorization` header | 401 | `Missing or malformed API key` |
 | Revoked, expired or unknown key | 401 | `API key invalid, revoked, or expired` |
 | Key lacks the route's scope | **401** | `Missing required scopes: <list>` |
-| Action needs Platform Admin | 403 | varies |
+| Action needs Platform Admin, an owner, a fresh sign-in, a step-up or an approval | 403 | `MACHINE_CREDENTIAL_REFUSED` (0.161) |
+| Route declares no scope (never expected; the API refuses to start with one) | 403 | `ROUTE_NOT_DECLARED` |
+| An API key sent to a console (session-only) route | 401 | `API_KEY_NOT_ACCEPTED` |
 | Id belongs to another business | 404 | `Not found` |
 | Over 20 a second or 300 a minute on a route, per key | 429 | rate limit; `Retry-After-burst` / `Retry-After-main` |
 
@@ -610,6 +635,39 @@ limit on any fleet of size.
 - Rate limits are per key (see [Rate limits](#rate-limits)); the counter holds
   the key's record id, never the key.
 - All key issuance and revocation is audited (`API_KEY_CREATED`, `API_KEY_REVOKED`).
+- From 0.161 a key is a machine principal: no role, never MFA-verified, never
+  fresh, never an owner or a Platform Admin. Every audit row written during a
+  key's request names the key and its business (`principal`) and keeps the
+  person who created it apart (`apiKeyCreatedById`); `actorId` is empty.
+
+## Compatibility and migration for existing keys
+
+0.161 changes **who a key is**, not the key. Nothing needs re-issuing.
+
+**Unchanged:** the keys themselves, their hashes, scopes, business, expiry and
+revocation; every route and path (the `companies` aliases too); the creator
+must still be an active owner of the key's business, or the key stops working;
+per-key rate limits; minting enrollment tokens with `enrollment:write`; the
+security read and request routes.
+
+**Changed:**
+
+| Before 0.161 | From 0.161 |
+| --- | --- |
+| The key acted as its creator, a Business Owner, with `mfaVerified: true` | The key acts as itself (`kind: "apikey"` in `whoami`): no role, not MFA-verified |
+| An owner's capabilities, whatever the scopes | Only what its scopes give: `users:read` → `users:view`, `computers:read` → `computers:view`, `enrollment:write` → `computers:add`, the `security:*` scopes → `security:view`. So `GET /businesses/:id` lists the business's computers only for a key with `computers:read` |
+| `POST /users/invite` returned the membership and the invite token, and allowed any capability | Business Users with the defaults or fewer, by email only, no token in the answer; needs outbound email on; an existing account is 409 `ACCOUNT_EXISTS`; 10 a minute |
+| Audit rows named the creator as `actorId` | `actorId` empty; `metadata.principal` names the key and business, `metadata.apiKeyCreatedById` the creator. Rows written before 0.161 are sealed and unchanged |
+| `POST /businesses` was 403 with a generic message | 403 `MACHINE_CREDENTIAL_REFUSED` |
+| A key sent to a console route was a generic 401 | 401 `API_KEY_NOT_ACCEPTED` |
+| A route without `@RequireScopes` admitted any valid key | Refused (403 `ROUTE_NOT_DECLARED`); the API checks every route at start |
+
+**What to do:** an integration that invites people must expect the invitation
+in the person's mailbox, not in the answer, and must turn outbound email on
+first. One that read computers through `GET /businesses/:id` needs
+`computers:read` (create a new key with it; keys cannot be edited). One that
+filtered the audit log by the creator's id for key activity should read
+`metadata.principal.apiKeyId` instead.
 
 ## Regression test
 
@@ -623,6 +681,13 @@ from two addresses shares a budget, unknown and revoked keys count by address �
 and calls every read operation in the OpenAPI document against the running API.
 `apps/api/scripts/unit-public-api-limits.mjs` runs the throttler with no
 database. Both run in CI.
+
+`apps/api/scripts/e2e-apikey-identity.mjs` (0.161, its own API on port 4631)
+proves the machine principal: missing scopes, another business on every route
+family, expired, revoked and suspended-creator keys, every privileged and
+session-only route refusing a key, the invite returning no token and creating
+no owner, and the audit attribution. `apps/api/scripts/unit-apikey-identity.mjs`
+(in CI) proves the route inventory catches an undeclared route in a fixture.
 
 `apps/api/scripts/e2e-security-public-api.mjs` (0.130, port 4231) proves the
 security routes: a key without `security:read` is refused on all ten, another

@@ -164,6 +164,7 @@ jobs:
           node apps/api/scripts/unit-security-public-api.mjs
           node apps/api/scripts/unit-security-requests.mjs
           node apps/api/scripts/unit-remediation-act.mjs
+          node apps/api/scripts/unit-apikey-identity.mjs
 
       # 0.156 (§148): the remediation.closed webhook event and its close
       # history, the Security & Compliance PDF's third-party section (byte
