@@ -234,6 +234,92 @@ function defenderPref(field: string, hint: string, pass: (v: number) => boolean,
 }
 const MODE: Record<number, string> = { 0: 'off', 1: 'on (block)', 2: 'audit only' };
 
+// ── Machine certificates (0.140, sec.certificates, §132) ────────────────────
+//
+// The Personal (My) store's certificates as security_baseline reports them
+// (catalog.ts CERT_FIELDS). The evidence time is passed in: an expiry is
+// judged against the moment the store was read, never a clock. Unknown is
+// never pass: an agent before 0.140 (nothing reported), an unread store, a
+// list cut short, an unreadable expiry or an issuer that could not be traced
+// is unknown unless a certificate already fails. A certificate replaced by a
+// later one for the same subject and issuer (`renewed`) is not counted.
+
+/** A certificate expiring within this many days fails win.certs.expiring. */
+export const CERT_EXPIRING_DAYS = 30;
+interface CertRow { thumbprint: string; notAfter: string | null; issuer: string | null; chain: string | null; renewed: boolean }
+type CertRead = { ok: false; judgement: Judgement } | { ok: true; rows: CertRow[]; count: number; complete: boolean; anchorsRead: boolean; at: number };
+function certsRead(result: unknown, evidenceAt: string | null, field: string): CertRead {
+  const no = (evidence: string, basis: R): CertRead => ({ ok: false, judgement: judged('unknown', evidence, { field, ...basis }) });
+  if (tooLarge(result)) return no('The result was too large to keep.', { certificates: null });
+  const c = sub(result, 'certificates');
+  if (c.reported !== true) return no('Not reported: the computer\'s agent is older than 0.140, which added the certificate read.', { reported: false });
+  if (c.read !== true) return no('The computer\'s Personal certificate store could not be read.', { reported: true, read: false });
+  if (typeof c.count !== 'number') return no('The number of certificates was not reported.', { reported: true, read: true, count: null });
+  const at = evidenceAt ? Date.parse(evidenceAt) : NaN;
+  if (!Number.isFinite(at)) return no('No time was recorded for the reading.', { reported: true, read: true, at: null });
+  const rows = (Array.isArray(c.items) ? c.items : []).map(obj).filter((x) => typeof x.thumbprint === 'string').map((x): CertRow => ({
+    thumbprint: x.thumbprint as string, notAfter: typeof x.notAfter === 'string' ? x.notAfter : null, issuer: typeof x.issuer === 'string' ? x.issuer : null,
+    chain: typeof x.chain === 'string' ? x.chain : null, renewed: x.renewed === true,
+  }));
+  return { ok: true, rows, count: c.count, complete: rows.length >= c.count, anchorsRead: c.anchorsRead === true, at };
+}
+/** "Contoso Issuing CA (thumbprint 1A2B3C4D…, expires 2027-01-02)": the issuer's common name where it has one. */
+function certWords(r: CertRow, verb: string): string {
+  // A self-signed certificate's issuer is its subject, which the agent never sends.
+  const cn = r.issuer ? (/(?:^|,\s*)CN=([^,]+)/.exec(r.issuer)?.[1] ?? r.issuer).trim() : r.chain === 'self_signed' ? 'Self-signed' : 'An unnamed issuer';
+  return `${cn} (thumbprint ${r.thumbprint.slice(0, 8)}…${r.notAfter ? `, ${verb} ${r.notAfter.slice(0, 10)}` : ''})`;
+}
+const listed = (rs: CertRow[], verb: string) => `${rs.slice(0, 3).map((r) => certWords(r, verb)).join('; ')}${rs.length > 3 ? `; and ${rs.length - 3} more` : ''}`;
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+const certBasis = (rs: CertRow[]) => rs.map((r) => ({ thumbprint: r.thumbprint, notAfter: r.notAfter }));
+
+/** Expired (`expired`) or expiring within CERT_EXPIRING_DAYS (`expiring`), among the certificates not renewed. */
+function certExpiryJudge(which: 'expired' | 'expiring') {
+  return (result: unknown, evidenceAt: string | null): Judgement => {
+    const r = certsRead(result, evidenceAt, which);
+    if (!r.ok) return r.judgement;
+    const live = r.rows.filter((x) => !x.renewed);
+    const t = (x: CertRow) => (x.notAfter ? Date.parse(x.notAfter) : NaN);
+    const horizon = r.at + CERT_EXPIRING_DAYS * 86_400_000;
+    const bad = live.filter((x) => Number.isFinite(t(x)) && (which === 'expired' ? t(x) <= r.at : t(x) > r.at && t(x) <= horizon));
+    if (bad.length) {
+      return judged('fail', which === 'expired'
+        ? `${plural(bad.length, 'machine certificate has', 'machine certificates have')} expired and not been renewed: ${listed(bad, 'expired')}.`
+        : `${plural(bad.length, 'machine certificate expires', 'machine certificates expire')} within ${CERT_EXPIRING_DAYS} days: ${listed(bad, 'expires')}.`,
+      { field: which, count: r.count, certificates: certBasis(bad) });
+    }
+    if (!r.complete) return judged('unknown', `Only ${r.rows.length} of the ${r.count} certificates were reported, and none of those ${which === 'expired' ? 'has expired' : 'expires soon'}.`, { field: which, count: r.count, reported: r.rows.length });
+    const undated = live.filter((x) => !Number.isFinite(t(x)));
+    if (undated.length) return judged('unknown', `The expiry of ${plural(undated.length, 'certificate')} could not be read.`, { field: which, count: r.count, undated: undated.map((x) => x.thumbprint) });
+    if (r.count === 0) return judged('pass', 'There are no certificates in the computer\'s Personal store.', { field: which, count: 0 });
+    const renewed = r.rows.length - live.length;
+    return judged('pass', `${which === 'expired' ? `None of the ${plural(live.length, 'current machine certificate')} has expired` : `None of the ${plural(live.length, 'current machine certificate')} expires within ${CERT_EXPIRING_DAYS} days`}${renewed ? ` (${renewed} replaced by a renewal not counted)` : ''}.`,
+      { field: which, count: r.count });
+  };
+}
+
+/** Every unexpired, unrenewed certificate traces by name to a trusted root on the device. */
+function certTrustJudge(result: unknown, evidenceAt: string | null): Judgement {
+  const r = certsRead(result, evidenceAt, 'trust');
+  if (!r.ok) return r.judgement;
+  if (!r.anchorsRead) return judged('unknown', 'The computer\'s trusted root and intermediate stores could not be read, so no issuer could be traced.', { field: 'trust', count: r.count, anchorsRead: false });
+  const live = r.rows.filter((x) => !x.renewed && !(x.notAfter && Date.parse(x.notAfter) <= r.at));
+  const bad = live.filter((x) => x.chain === 'self_signed' || x.chain === 'untrusted_root');
+  if (bad.length) {
+    const self = bad.filter((x) => x.chain === 'self_signed').length;
+    return judged('fail', `${plural(bad.length, 'machine certificate does', 'machine certificates do')} not trace to a trusted root (${self} self-signed, ${bad.length - self} from an untrusted root): ${listed(bad, 'expires')}.`,
+      { field: 'trust', count: r.count, certificates: bad.map((x) => ({ thumbprint: x.thumbprint, chain: x.chain })) });
+  }
+  if (!r.complete) return judged('unknown', `Only ${r.rows.length} of the ${r.count} certificates were reported, and none of those fails to trace to a trusted root.`, { field: 'trust', count: r.count, reported: r.rows.length });
+  const untraced = live.filter((x) => x.chain !== 'root');
+  if (untraced.length) {
+    return judged('unknown', `The issuer of ${plural(untraced.length, 'certificate')} could not be traced to a root on this computer (Windows may still fetch a missing issuer when the certificate is used): ${listed(untraced, 'expires')}.`,
+      { field: 'trust', count: r.count, untraced: untraced.map((x) => ({ thumbprint: x.thumbprint, chain: x.chain })) });
+  }
+  if (r.count === 0) return judged('pass', 'There are no certificates in the computer\'s Personal store.', { field: 'trust', count: 0 });
+  return judged('pass', `Every current machine certificate (${live.length}) traces by name to a trusted root on this computer; signatures and revocation are not checked.`, { field: 'trust', count: r.count });
+}
+
 // ── macOS and Linux (0.126): the facts of the agent's inventory pass ────────
 //
 // `result` is posix-facts.ts parsePosixFacts' object: a string per fact the
@@ -582,6 +668,17 @@ const WINDOWS_CONTROLS: readonly Omit<Control, 'platform'>[] = [
       const total = (n as number[]).reduce((a, b) => a + b, 0);
       return judged(total === 0 ? 'pass' : 'fail', total === 0 ? 'No exclusions.' : `${total} exclusion${total === 1 ? '' : 's'} (${c.path} path, ${c.extension} extension, ${c.process} process).`, { read: true, counts: n });
     } },
+  // ── 0.140: the computer's own certificates (sec.certificates, §132) ──
+  // Observations, not settings: no policy may name them (no `desired`), and no authority is read for them.
+  { id: 'win.certs.expiring', category: 'configuration', severity: 'medium', critical: false, title: 'No machine certificate expiring within 30 days',
+    why: 'When a machine certificate expires, whatever uses it (Wi-Fi or VPN sign-in, a web or remote-desktop service, device authentication) stops working, often all at once.', fix: 'Renew the certificate, or check that auto-enrolment or the service that issued it renews it, before it expires.',
+    key: 'security_baseline', path: 'certificates.items', method: B, freshnessMs: F, judge: certExpiryJudge('expiring') },
+  { id: 'win.certs.expired', category: 'configuration', severity: 'low', critical: false, title: 'No expired machine certificates',
+    why: 'An expired certificate that was never replaced is either still in use and failing, or left over and worth removing.', fix: 'Renew the certificate if something still uses it; otherwise remove it from the computer\'s Personal store.',
+    key: 'security_baseline', path: 'certificates.items', method: B, freshnessMs: F, judge: certExpiryJudge('expired') },
+  { id: 'win.certs.untrusted', category: 'configuration', severity: 'medium', critical: false, title: 'Machine certificates trace to a trusted root',
+    why: 'A self-signed certificate, or one from a root the computer does not trust, cannot prove the computer\'s identity to anyone else, and is a common sign of a test or interception certificate left behind.', fix: 'Replace it with a certificate from the organisation\'s certificate authority, or remove it if nothing uses it.',
+    key: 'security_baseline', path: 'certificates.items', method: B, freshnessMs: F, judge: certTrustJudge },
 ];
 
 /** Every control: Windows' (0.120) and, from 0.126, macOS's and Linux's. */

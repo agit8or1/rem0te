@@ -201,6 +201,18 @@ pointed by policy at a WSUS on 127.0.0.1:8530 that does not exist before anythin
 worst finding per check and caller. It proves the palette on Windows Server only, never on a desktop or the
 fleet. `--dry-run` parses and runs the harness under pwsh off Windows, which proves the plumbing, not Windows.
 
+From 0.140 (`sec.baseline-lab`) the same job also runs `security_baseline`, with its certificate read, under both
+callers. Its result goes through the portal's sanitizer and then every security control's judge (`controls.ts`,
+loaded the same way), and each control is recorded as its own line (`diagnostics/<caller>/security_baseline/<control>`)
+with the status the portal would store. The run fails if a control is judged outside the closed statuses, if a
+certificate control passes without the stores it needs having been read, if the certificate stores could not be
+read at all (the administrator and SYSTEM can both read them), or if any Personal certificate's subject appears in
+the post. A control that *fails* is a finding about the runner, not a broken lab. The fingerprint also covers the
+registry values the baseline reads and the thumbprints in the LocalMachine Personal and Intermediate stores;
+Trusted Root and Third-Party Root are reported but not compared, because Windows adds roots itself when it builds a
+chain. CI runs the lab's `--dry-run` on every push, which proves the plumbing (every file parses, every control is
+judged), not Windows. **No lab run of the baseline has been recorded yet**: it was written by reading the existing job.
+
 ## Reading the evidence
 
 Every run uploads one artifact, **`lab-evidence-windows`**:

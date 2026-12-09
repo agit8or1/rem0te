@@ -431,6 +431,25 @@ jobs:
       - name: Security findings tests
         run: node apps/api/scripts/unit-security-findings.mjs
 
+      # Machine certificates (0.140, §132): the closed store, field and chain
+      # lists agreeing between the catalog and the agent's guard, the
+      # sanitizer against hostile input, every certificate judge's unknown
+      # (an older agent, an unread store, a cut list, an undated expiry, an
+      # untraced issuer), the 30-day edge, renewals, the palette guard
+      # refusing a user's store, a fifth store, a private key or an export —
+      # and, with the runner's pwsh, the agent's Get-Rem0tePalCerts against a
+      # stub certificate provider with no subject or private key leaving it.
+      - name: Security certificate tests
+        run: node apps/api/scripts/unit-security-certificates.mjs
+
+      # The Windows lab harness, off Windows (0.140, sec.baseline-lab): the
+      # diagnostics lab's own --dry-run under the runner's pwsh. It proves the
+      # plumbing the Windows job relies on (every file parses, every run
+      # posts, security_baseline is sanitized and every control judged into a
+      # closed status), not Windows: that is lab-windows.yml's job.
+      - name: Windows lab harness (dry run)
+        run: node --experimental-strip-types --no-warnings tools/lab/windows/diagnostics-lab.mjs --dry-run
+
       # Security Posture and Endpoint Health scores (0.122, §115): the
       # weights, unknown / stale / excepted never passing or failing, the
       # critical cap at 49, no score under 50% coverage, the bands at their

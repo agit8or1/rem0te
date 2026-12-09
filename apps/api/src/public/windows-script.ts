@@ -154,12 +154,14 @@ export function assertSnapshotBlockSafe(script: string): string {
 // provider's name ('Microsoft-Windows-Kernel-Power') is not a command.
 export const PALETTE_BLOCK_START = '# ---- Read-only palette (0.76): security, networking, maintenance';
 const PALETTE_ALLOWED_COMMANDS = /^(Get-[A-Za-z0-9]+|Test-Path|Join-Path|Select-Object|Sort-Object|Confirm-SecureBootUEFI|New-Object|Test-Rem0tePal[A-Za-z]+)$/;
-const PALETTE_FORBIDDEN = /Invoke-|\biex\b|\[scriptblock\]|\.Invoke\(|Add-Type|\b(Set|Enable|Disable|Remove|Start|Stop|Restart|Suspend|Resume|Clear|Register|Unregister|Update|Install|Uninstall|Backup|Unlock|Lock|Out|Export|Write|Rename|Move|Copy|Grant|Revoke|Initialize|Repair|Reset)-[A-Za-z]|DownloadString|DownloadFile|WebClient|\$env:|RecoveryPassword|KeyProtectorId|\.(PartialProductKey|ProductKey|OA3xOriginalProductKey)\b|\.Actions\b|CommandLine|ExecutablePath|\{\s*param\b/m;
+const PALETTE_FORBIDDEN = /Invoke-|\biex\b|\[scriptblock\]|\.Invoke\(|Add-Type|\b(Set|Enable|Disable|Remove|Start|Stop|Restart|Suspend|Resume|Clear|Register|Unregister|Update|Install|Uninstall|Backup|Unlock|Lock|Out|Export|Write|Rename|Move|Copy|Grant|Revoke|Initialize|Repair|Reset)-[A-Za-z]|DownloadString|DownloadFile|WebClient|\$env:|RecoveryPassword|KeyProtectorId|\.(PartialProductKey|ProductKey|OA3xOriginalProductKey)\b|\.Actions\b|CommandLine|ExecutablePath|\{\s*param\b|\.PrivateKey\b|PrivateKey\(|\.Export\(|CurrentUser/m;
 const PALETTE_STATIC_CALLS = ['[Diagnostics.Stopwatch]::StartNew', '[Environment]::SystemDirectory', '[Globalization.CultureInfo]::CurrentCulture', '[System.Net.Dns]::BeginGetHostAddresses', '[System.Net.Dns]::EndGetHostAddresses', '[datetime]::Parse'];
 const PALETTE_METHODS = ['AddDays', 'BeginConnect', 'Close', 'ContainsKey', 'EndConnect', 'IndexOf', 'Replace', 'Substring', 'ToString', 'ToUniversalTime', 'ToUpper', 'Trim', 'WaitOne'];
 /** The host-name rule for dns_lookup and tcp_port: catalog.ts HOSTNAME_RE_SOURCE and migration 0092, character for character (§86). */
 export const PALETTE_HOSTNAME_RE = '^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$';
 /** The one process the palette runs, on the one line allowed to. */
+/** 0.140 (§132): the LocalMachine certificate stores the palette may read, the same list as catalog.ts CERT_STORES (§132 checks they agree). */
+export const PALETTE_CERT_STORES = ['My', 'Root', 'AuthRoot', 'CA'] as const;
 export const PALETTE_EXEC_LINE = "$lines = @(& $w32tm '/query' '/status' | Select-Object -First 40)";
 
 export function assertPaletteBlockSafe(script: string): string {
@@ -184,6 +186,10 @@ export function assertPaletteBlockSafe(script: string): string {
   if ([...bare.matchAll(/&\s*[$'"({]/g)].length !== 1 || !code.includes(PALETTE_EXEC_LINE)) fail('the call operator is allowed once, on the fixed w32tm line');
   if (!code.includes("$w32tm = Join-Path ([Environment]::SystemDirectory) 'w32tm.exe'")) fail('w32tm.exe must be System32\'s, by absolute path');
   if (!code.includes(`return ($v -cmatch '${PALETTE_HOSTNAME_RE}')`)) fail('Test-Rem0tePalHost must check the portal\'s host-name rule');
+  // 0.140 (§132): certificates only from the four LocalMachine stores, each by its fixed path, each read once.
+  const certPaths = [...code.matchAll(/Cert:[^'"\s]*/gi)].map((m) => m[0]);
+  const allowed = PALETTE_CERT_STORES.map((st) => `Cert:\\LocalMachine\\${st}`);
+  if (certPaths.length !== allowed.length || !allowed.every((p) => certPaths.includes(p))) fail(`certificate stores must be exactly ${allowed.join(', ')}, each once (found ${certPaths.join(', ') || 'none'})`);
   return script;
 }
 
@@ -2245,6 +2251,77 @@ function Get-Rem0tePalPresent([string]\$path, [string]\$name) {
     if (\$null -eq \$p.PSObject.Properties[\$name]) { return 'absent' }
     return 'set'
 }
+# 0.140 (sec.certificates, §132): the computer's own certificates. Only the
+# LocalMachine stores, by fixed path, never a current user's. Personal (My)
+# is reported: per certificate its thumbprint, expiry and issuer, whether a
+# private key is attached (a flag: the key is never opened), how its issuer
+# chain ends, and whether a later certificate for the same subject and issuer
+# replaces it. Trusted Root, Third-Party Root and Intermediate are read only
+# to trace issuers by name, and only their counts leave the device. A
+# subject is compared here and never sent (nor a self-signed certificate's
+# issuer, which is its subject). No signature, revocation list or
+# download is checked: a missing issuer is issuer_not_found, never trusted.
+function Get-Rem0tePalCerts {
+    \$out = @{ read = \$false; anchorsRead = \$false; count = \$null; items = @(); anchors = @{ root = \$null; authRoot = \$null; ca = \$null }; error = \$null }
+    \$rootTp = @{}
+    \$rootSubj = @{}
+    \$caIssuer = @{}
+    try {
+        \$n = 0
+        foreach (\$c in @(Get-ChildItem -LiteralPath 'Cert:\\LocalMachine\\Root' -ErrorAction Stop)) { \$rootTp[[string]\$c.Thumbprint] = \$true; \$rootSubj[[string]\$c.Subject] = \$true; \$n++ }
+        \$out.anchors['root'] = \$n
+        \$n = 0
+        foreach (\$c in @(Get-ChildItem -LiteralPath 'Cert:\\LocalMachine\\AuthRoot' -ErrorAction Stop)) { \$rootTp[[string]\$c.Thumbprint] = \$true; \$rootSubj[[string]\$c.Subject] = \$true; \$n++ }
+        \$out.anchors['authRoot'] = \$n
+        \$n = 0
+        foreach (\$c in @(Get-ChildItem -LiteralPath 'Cert:\\LocalMachine\\CA' -ErrorAction Stop)) { \$s = [string]\$c.Subject; if (\$s -and -not \$caIssuer.ContainsKey(\$s)) { \$caIssuer[\$s] = [string]\$c.Issuer }; \$n++ }
+        \$out.anchors['ca'] = \$n
+        \$out['anchorsRead'] = \$true
+    }
+    catch { \$out['error'] = Get-Rem0teDiagErrText \$_ }
+    \$mine = @()
+    try { \$mine = @(Get-ChildItem -LiteralPath 'Cert:\\LocalMachine\\My' -ErrorAction Stop) }
+    catch { \$out['error'] = Get-Rem0teDiagErrText \$_; return \$out }
+    \$out['read'] = \$true
+    \$out['count'] = [int]\$mine.Count
+    # The latest expiry per subject and issuer: an earlier one has been renewed.
+    \$latest = @{}
+    foreach (\$c in \$mine) {
+        \$k = [string]\$c.Subject + '|' + [string]\$c.Issuer
+        if (-not \$latest.ContainsKey(\$k) -or \$latest[\$k] -lt \$c.NotAfter) { \$latest[\$k] = \$c.NotAfter }
+    }
+    \$rows = @()
+    foreach (\$c in \$mine) {
+        \$subj = [string]\$c.Subject
+        \$iss = [string]\$c.Issuer
+        \$chain = \$null
+        if (\$out['anchorsRead']) {
+            if (\$rootTp.ContainsKey([string]\$c.Thumbprint)) { \$chain = 'root' }
+            elseif (\$subj -eq \$iss) { \$chain = 'self_signed' }
+            else {
+                \$chain = 'too_deep'
+                \$at = \$iss
+                for (\$d = 0; \$d -lt 8; \$d++) {
+                    if (\$rootSubj.ContainsKey(\$at)) { \$chain = 'root'; break }
+                    if (-not \$caIssuer.ContainsKey(\$at)) { \$chain = 'issuer_not_found'; break }
+                    \$nx = \$caIssuer[\$at]
+                    if (\$nx -eq \$at) { \$chain = 'untrusted_root'; break }
+                    \$at = \$nx
+                }
+            }
+        }
+        \$renewed = [bool](\$latest[\$subj + '|' + \$iss] -gt \$c.NotAfter)
+        \$rank = '1'
+        if (\$renewed) { \$rank = '2' } elseif (\$chain -eq 'self_signed' -or \$chain -eq 'untrusted_root') { \$rank = '0' }
+        \$na = Get-Rem0tePalIso \$c.NotAfter
+        # A self-signed certificate's issuer is its subject, which never leaves the device.
+        \$issOut = \$null
+        if (\$subj -ne \$iss) { \$issOut = Get-Rem0tePalText \$iss 160 }
+        \$rows += [pscustomobject]@{ order = (\$rank + '|' + [string]\$na); thumbprint = (Get-Rem0tePalMatch \$c.Thumbprint '^[0-9A-Fa-f]{40}\$' 40); notAfter = \$na; issuer = \$issOut; hasPrivateKey = (Get-Rem0tePalBool \$c.HasPrivateKey); chain = \$chain; renewed = \$renewed }
+    }
+    \$out['items'] = @(\$rows | Sort-Object -Property order | Select-Object -First 50 | Select-Object -Property thumbprint, notAfter, issuer, hasPrivateKey, chain, renewed)
+    return \$out
+}
 function Get-Rem0tePalBaseline {
     \$mdmRoot = 'HKLM:\\SOFTWARE\\Microsoft\\PolicyManager\\current\\device'
     # id, path, value, Group Policy path, Group Policy value, MDM area, MDM value
@@ -2373,7 +2450,7 @@ function Get-Rem0tePalBaseline {
         try { \$tps = Get-Rem0tePalMatch (Get-MpComputerStatus -ErrorAction Stop).TamperProtectionSource '^[A-Za-z0-9 ]{1,32}\$' 32 }
         catch {}
     }
-    return @{ authority = @{ read = \$true; hints = \$au; tamperSource = \$tps }; registry = \$reg; smb1Server = \$smb; deviceGuard = \$dg; guest = \$guest; defender = \$def; listeners = \$ls }
+    return @{ authority = @{ read = \$true; hints = \$au; tamperSource = \$tps }; registry = \$reg; smb1Server = \$smb; deviceGuard = \$dg; guest = \$guest; defender = \$def; listeners = \$ls; certificates = (Get-Rem0tePalCerts) }
 }
 # ---- Snapshots (0.33): processes, services, network adapters --------------
 # Three more catalog keys, each a full list for the device workspace's

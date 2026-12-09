@@ -11974,6 +11974,113 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   console.log('\n§131 Security history retention (0.139): a fixed 400 days, pruned only by the retention sweep (finding history, daily scores but each computer\'s newest, final deliveries and their resends under a transaction-local flag 0128 alone accepts), never re-sent');
 }
 
+// ── §132 (0.140): Windows machine certificate checks, and the baseline in the lab ─
+//     sec.certificates, sec.assessment-windows, sec.baseline-lab;
+//     docs/security-findings.md, docs/lab-testing.md.
+//       - the read is part of security_baseline (no new catalog key, so §50's
+//         nine automatic keys and 0113's CHECKs are unchanged), inside §86's
+//         guarded palette block: Get-Rem0tePalCerts reads exactly the four
+//         LocalMachine stores (My, Root, AuthRoot, CA), each once, by fixed
+//         path, never a current user's, never a private key or an export;
+//         the guard refuses anything else (PALETTE_CERT_STORES,
+//         PALETTE_FORBIDDEN);
+//       - a certificate leaves the device as exactly CERT_FIELDS: thumbprint,
+//         expiry, issuer (none for a self-signed one, whose issuer is its
+//         subject), a private-key flag, how its chain ends and whether it was
+//         renewed. No subject. The sanitizer keeps exactly those fields, a
+//         40-hex thumbprint, a closed chain list, at most 50 rows;
+//       - the three controls are observations (no desired state, no
+//         authority), never critical, judged against the evidence time, never
+//         a clock; an agent before 0.140, an unread store, a cut list, an
+//         unreadable expiry and an untraced issuer are unknown, never pass;
+//       - security_baseline is still `simulated_only` until a lab run is
+//         recorded; the Windows lab runs it and judges every control, and CI
+//         runs the lab's dry run and the unit and e2e suites.
+{
+  const code = (s) => s.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const SRC = 'apps/api/src';
+  const cat = code(read(`${SRC}/diagnostics-catalog/catalog.ts`));
+  const ws = read(`${SRC}/public/windows-script.ts`);
+  const ctl = code(read(`${SRC}/security-center/controls.ts`));
+  const J = JSON.stringify;
+
+  check('§132: the closed lists: four LocalMachine stores, six fields, five chain ends, fifty certificates, the same stores in the guard',
+    /export const CERT_STORES = \['My', 'Root', 'AuthRoot', 'CA'\] as const;/.test(cat)
+      && /export const CERT_FIELDS = \['thumbprint', 'notAfter', 'issuer', 'hasPrivateKey', 'chain', 'renewed'\] as const;/.test(cat)
+      && /export const CERT_CHAINS = \['root', 'self_signed', 'untrusted_root', 'issuer_not_found', 'too_deep'\] as const;/.test(cat)
+      && /export const MAX_CERTS = 50;/.test(cat) && /export const CERT_THUMBPRINT_RE = \/\^\[0-9A-F\]\{40\}\$\/;/.test(cat)
+      && /export const PALETTE_CERT_STORES = \['My', 'Root', 'AuthRoot', 'CA'\] as const;/.test(ws),
+    'catalog.ts / windows-script.ts');
+
+  const san = (cat.match(/function sanitizeCertificates\(v: unknown\) \{[\s\S]*?\n\}\n/) ?? [''])[0];
+  const row = (san.match(/return \{\s*(thumbprint:[\s\S]*?)\};\s*\}\)\.filter/) ?? ['', ''])[1];
+  const keys = [...row.matchAll(/^\s*([A-Za-z]+):/gm)].map((m) => m[1]);
+  check('§132: the sanitizer keeps exactly the six fields per certificate, a 40-hex thumbprint (else the row is dropped), a chain only from the closed list and only when the trust stores were read, at most MAX_CERTS rows',
+    J(keys) === J(['thumbprint', 'notAfter', 'issuer', 'hasPrivateKey', 'chain', 'renewed'])
+      && /thumbprint: CERT_THUMBPRINT_RE\.test\(tp\) \? tp : null,/.test(row) && /chain: anchorsRead \? oneOfOrNull\(i\.chain, CERT_CHAINS\) : null,/.test(row)
+      && /list\(x\.items, MAX_CERTS\)/.test(san) && /\.filter\(\(i\) => i\.thumbprint !== null\)/.test(san) && !/subject/i.test(san)
+      && /certificates: sanitizeCertificates\(r\.certificates\),/.test(cat),
+    `sanitizeCertificates row keys: ${keys.join(', ')}`);
+
+  const palAt = ws.indexOf('\n# ---- Read-only palette (0.76)');
+  const pal = ws.slice(palAt, ws.indexOf('\n# ---- Snapshots (0.33)', palAt));
+  const fnStart = pal.indexOf('function Get-Rem0tePalCerts {');
+  const fn = pal.slice(fnStart, pal.indexOf('function Get-Rem0tePalBaseline {'));
+  const stores = [...fn.matchAll(/'Cert:\\\\LocalMachine\\\\([A-Za-z]+)'/g)].map((m) => m[1]).sort();
+  const fnCode = fn.split('\n').filter((l) => !/^\s*#/.test(l)).join('\n');
+  check('§132: Get-Rem0tePalCerts is inside the palette block, before the baseline, called once by it; it reads exactly the four LocalMachine stores, each once, with -LiteralPath, and nothing else names Cert: in the palette',
+    fnStart > 0 && fn.length > 0 && J(stores) === J(['AuthRoot', 'CA', 'My', 'Root']) && (pal.match(/Cert:/g) ?? []).length === 4
+      && (fn.match(/Get-ChildItem -LiteralPath 'Cert:/g) ?? []).length === 4 && (ws.match(/Get-Rem0tePalCerts\b/g) ?? []).length === 2
+      && /certificates = \(Get-Rem0tePalCerts\) \}/.test(pal),
+    `stores: ${stores.join(', ')}`);
+  check('§132: it reports exactly the catalog fields, at most fifty, sends no subject (and no issuer for a self-signed certificate), and never touches a private key, an export or a current user\'s store',
+    /Select-Object -First 50 \| Select-Object -Property thumbprint, notAfter, issuer, hasPrivateKey, chain, renewed\)/.test(fnCode)
+      && /if \(\\\$subj -ne \\\$iss\) \{ \\\$issOut = Get-Rem0tePalText \\\$iss 160 \}/.test(fnCode) && /issuer = \\\$issOut;/.test(fnCode)
+      && !/subject\s*=|\.PrivateKey\b|PrivateKey\(|\.Export\(|CurrentUser|RawData|FriendlyName|DnsNameList|SubjectName/i.test(fnCode.replace(/\\\$subj\b/g, '')),
+    'Get-Rem0tePalCerts');
+  const forb = ws.slice(ws.indexOf('const PALETTE_FORBIDDEN'), ws.indexOf('const PALETTE_STATIC_CALLS'));
+  check('§132: the palette guard refuses a private key, an export and a current user\'s store, and checks the certificate stores exactly',
+    forb.includes('\\.PrivateKey\\b') && forb.includes('PrivateKey\\(') && forb.includes('\\.Export\\(') && forb.includes('CurrentUser')
+      && ws.includes('const allowed = PALETTE_CERT_STORES.map((st) => `Cert:\\\\LocalMachine\\\\${st}`);')
+      && /if \(certPaths\.length !== allowed\.length \|\| !allowed\.every\(\(p\) => certPaths\.includes\(p\)\)\) fail\(/.test(ws),
+    'windows-script.ts assertPaletteBlockSafe');
+
+  const ids = ['win.certs.expiring', 'win.certs.expired', 'win.certs.untrusted'];
+  const decl = ids.map((id) => (ctl.match(new RegExp(`\\{ id: '${id.replace(/\./g, '\\.')}',[\\s\\S]*?judge: [^}]*\\},`)) ?? [''])[0]);
+  check('§132: three certificate controls on security_baseline\'s certificates, category configuration, never critical, with no desired state and no authority',
+    decl.every((d) => d && /category: 'configuration'/.test(d) && /critical: false/.test(d) && /key: 'security_baseline', path: 'certificates\.items', method: B, freshnessMs: F/.test(d) && !/desired:|authority:/.test(d)),
+    decl.map((d, i) => `${ids[i]}: ${d ? 'found' : 'missing'}`).join('; '));
+  const reader = (ctl.match(/function certsRead\([\s\S]*?\n\}\n/) ?? [''])[0];
+  check('§132: unknown is never pass: nothing reported (an agent before 0.140), an unread store, no count and no evidence time are unknown; a cut list, an undated expiry and an untraced issuer are unknown unless something already fails; judged against the evidence time',
+    /if \(c\.reported !== true\) return no\(/.test(reader) && /if \(c\.read !== true\) return no\(/.test(reader) && /if \(typeof c\.count !== 'number'\) return no\(/.test(reader)
+      && /const at = evidenceAt \? Date\.parse\(evidenceAt\) : NaN;\s*if \(!Number\.isFinite\(at\)\) return no\(/.test(reader)
+      && /if \(!r\.complete\) return judged\('unknown'/.test(ctl) && /if \(undated\.length\) return judged\('unknown'/.test(ctl)
+      && /const untraced = live\.filter\(\(x\) => x\.chain !== 'root'\);\s*if \(untraced\.length\) \{\s*return judged\('unknown'/.test(ctl)
+      && /if \(!r\.anchorsRead\) return judged\('unknown'/.test(ctl)
+      && !/Date\.now\(|new Date\(/.test(ctl.slice(ctl.indexOf('export const CERT_EXPIRING_DAYS'), ctl.indexOf('function certTrustJudge') + 3000)),
+    'controls.ts certsRead / judges');
+
+  check('§132: security_baseline stays simulated_only until a lab run is recorded',
+    /key: 'security_baseline',[\s\S]{0,4000}?evidence: 'simulated_only'/.test(cat), 'catalog.ts security_baseline entry');
+  const lab = read('tools/lab/windows/diagnostics-lab.mjs');
+  const ci = read('.github/workflows/ci.yml');
+  check('§132: the Windows lab runs security_baseline, judges it with the portal\'s controls and records every control; lab-windows.yml runs it; CI runs its dry run, unit-security-certificates.mjs and e2e-security-certificates',
+    /const KEYS = \[\.\.\.PALETTE, 'security_baseline'\];/.test(lab) && /ctl\.baselineInterpretation\(capped\.result, nowIso\(\)\)/.test(lab)
+      && /for \(const x of ctl\.controlsForKey\('security_baseline'\)\)/.test(lab) && /certificate subject\(s\) in the post/.test(lab)
+      && /diagnostics-lab\.mjs --part/.test(read('.github/workflows/lab-windows.yml'))
+      && /tools\/lab\/windows\/diagnostics-lab\.mjs --dry-run/.test(ci) && /node apps\/api\/scripts\/unit-security-certificates\.mjs/.test(ci)
+      && /\ssecurity-certificates\b[^\n]*; do run\b/.test(read('scripts/run-e2e.sh')),
+    'diagnostics-lab.mjs / lab-windows.yml / ci.yml / run-e2e.sh');
+  check('§132: the docs describe the certificate checks and say what is not checked',
+    /certificate/i.test(read('docs/security-findings.md')) && /never (sent|leaves)/i.test(read('docs/security-findings.md')) && /revocation/i.test(read('docs/security-findings.md')),
+    'docs/security-findings.md');
+  const md = read('CLAUDE.md');
+  const p = md.indexOf('§132 (0.140)');
+  check('§132: CLAUDE.md has the paragraph, and it says the certificate read has never run on real Windows',
+    p > 0 && md.slice(p, p + 6000).includes('**The certificate read has never run on real Windows.**'), 'CLAUDE.md');
+  console.log('\n§132 Windows machine certificates (0.140): four LocalMachine stores by fixed path inside the guarded palette, six fields and no subject or key leaving the device, three observation controls where unknown is never pass, and the baseline judged in the Windows lab');
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);

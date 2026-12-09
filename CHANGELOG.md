@@ -5,6 +5,121 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.140.0] — 2026-12-08 · *Keystone*
+
+Windows machine certificate checks, and the security baseline in the Windows
+lab (§132):
+
+- **Machine certificates.** 0.120's security checks named certificates in
+  their scope but never read one, so a machine certificate that a Wi-Fi, VPN
+  or web service relied on could expire with nothing in the console saying
+  so. `security_baseline` now reads the computer's own certificates and feeds
+  three new controls on the device's Security tab: `win.certs.expiring`
+  (within 30 days), `win.certs.expired` and `win.certs.untrusted`.
+- **The baseline in the Windows lab.** The collector had only ever run
+  against stub cmdlets. The existing `agent-lab-windows (diagnostics palette)`
+  job now runs `security_baseline` too, as the administrator and as SYSTEM,
+  and judges the result with the portal's own controls.
+
+### What is read, and what leaves the computer
+
+- **Four LocalMachine stores, by fixed path**: Personal (`My`), whose
+  certificates are judged, and Trusted Root, Third-Party Root and
+  Intermediate, read only to trace issuers by name. Never a signed-in user's
+  store. `Get-Rem0tePalCerts` sits inside §86's guarded palette block, and
+  `assertPaletteBlockSafe` now refuses any other `Cert:` path, a store read
+  twice, `.PrivateKey`, a `PrivateKey(` call, `.Export(` and `CurrentUser`.
+- **Per Personal certificate, six fields** (`CERT_FIELDS`): thumbprint,
+  expiry, issuer, a private-key flag (the key is never opened), how the chain
+  ends (`CERT_CHAINS`) and whether a later certificate for the same subject
+  and issuer renews it. At most 50, the untrusted first. **The subject never
+  leaves the computer**, and neither does a self-signed certificate's issuer
+  (it is the subject). Of the trust stores only counts leave. The sanitizer
+  keeps exactly those fields, drops a row without a 40-hex thumbprint, and
+  keeps a chain only when the trust stores were read.
+- **No new catalog key and no migration.** The read is part of
+  `security_baseline`, so §50's nine automatic keys, 0113's CHECKs and the
+  daily schedule are unchanged. The catalog still marks the check
+  `simulated_only`.
+
+### How it is judged
+
+- An expiry is judged against the time the store was read, never the
+  server's clock. A certificate replaced by a renewal is not counted, and an
+  expired certificate is the expired control's, not the trust control's.
+- **Unknown is never pass**: an agent before 0.140 (nothing reported), an
+  unread Personal store, no count, no evidence time, unread trust stores (for
+  trust only), an issuer not on the computer (`issuer_not_found`) or a chain
+  longer than eight (`too_deep`). A cut list and an unreadable expiry are
+  unknown unless a reported certificate already fails.
+- These are observations, not settings: category `configuration`, never
+  critical, no `desired` (no security policy can require them) and no
+  authority.
+- Chains are traced by name only. No signature, revocation list, OCSP or
+  download is checked, and a pass says so. Doing that is
+  `sec.certificates-chain-verify` (future: it needs the owner's decision on
+  outbound fetches from the device).
+
+### Found while finishing it
+
+The expiry judges said renewed certificates were not counted, but read every
+row, so an old certificate already replaced by its renewal still failed
+`win.certs.expired` (and `expiring`). `certExpiryJudge` now drops renewed rows
+first, which is what the trust judge already did and what
+`unit-security-certificates.mjs`'s renewal case asserts.
+
+### The Windows lab
+
+`tools/lab/windows/diagnostics-lab.mjs` runs `security_baseline` under both
+callers, passes the result through the portal's sanitizer and every security
+control's judge, and records one evidence line per control. It fails on a
+status outside the closed list, a certificate pass without its stores read,
+unread certificate stores, or a Personal certificate's subject in the post.
+The fingerprint adds the baseline's registry values and the My and CA
+thumbprints. CI runs the lab's `--dry-run` under pwsh, which proves the
+plumbing, not Windows. **No lab run of it has been recorded**: it was written
+by reading the existing job.
+
+### Found by the first lab run
+
+The pull request's own `agent-lab-windows (diagnostics palette)` job was
+the first real Windows run of it, and it failed as designed on the
+administrator's run: every certificate control was *Unknown*, with "Cannot
+find drive. A drive with the name 'Cert' does not exist." The SYSTEM run on
+the same machine read all four stores (four current machine certificates,
+two expired self-signed ones, two that trace to no root). The difference is
+the harness, not the agent: the runner's shell is PowerShell 7, and the
+Windows PowerShell 5.1 it started inherited PowerShell 7's `PSModulePath`,
+from which `Microsoft.PowerShell.Security` (the certificate provider's
+module) does not load. The SYSTEM run is a scheduled task with a clean
+environment, as a heartbeat is. `diagnostics-lab.mjs` now starts 5.1 without
+the variable, so it rebuilds its own default. The agent is unchanged, and
+the lab still fails on unread certificate stores. The lint job's other
+failure was a literal byte-order mark in `unit-security-certificates.mjs`'s
+regular expression, now written `\uFEFF`.
+
+### Deploy
+
+No migration, no production dependency, no signer change and no new
+switch. The certificate read is in the heartbeat script: signed agents get
+it at the next `rem0te-signed-publish`, and an older agent's certificate
+controls read as unknown.
+
+### Not built
+
+- Cryptographic chain verification, revocation and the Remote Desktop store
+  (`sec.certificates-chain-verify`, future scope).
+- **The certificate read has never run on real Windows.**
+
+Tests: `unit-security-certificates.mjs` (in CI; with `PWSH`, the agent's
+function against a stub certificate provider) and
+`e2e-security-certificates.mjs` (port 4401, 4402–4409 reserved, in
+`run-e2e.sh`). `unit-security-findings.mjs`, `unit-security-policies.mjs`,
+`unit-security-posix.mjs` and `e2e-security-findings.mjs` were amended for
+the new section and controls.
+
+Roadmap: `sec.certificates` (moved: not started → complete, automated tests), `sec.assessment-windows` (moved: substantial → complete), `sec.baseline-lab` (moved: not started → complete, automated tests: CI runs the lab dry run), `sec.certificates-chain-verify` (new, future)
+
 ## [0.139.0] — 2026-12-08 · *Archive*
 
 400-day retention for the Security & Compliance Center's history (§131). The

@@ -1549,34 +1549,55 @@
       "area": "security",
       "title": "Windows security collectors and stored findings with evidence and freshness",
       "docs": "docs/security-findings.md",
-      "implementation": "substantial",
+      "implementation": "complete",
       "testing": "automated",
       "readiness": "none",
-      "note": "Phase S1, 0.120. Built: the security_baseline collector (UAC, SMB 1.0, NTLM, RDP and NLA, LSA protection, Credential Guard and VBS, PowerShell logging, AutoRun, Guest, anonymous enumeration, Defender preferences with exclusions counted only, listening ports with process names, Group Policy and MDM hints); 33 controls in security-center/controls.ts; EndpointSecurityFinding and SecurityFindingEvent (migration 0113), judged when a result arrives, stale after four days; GET /endpoints/:id/security-findings; the six security keys daily per computer with no requester (owner decision D1, §50 widened). Not built: certificate checks (sec.certificates) and a console view of the findings (the Diagnostics tab shows the baseline check's controls). Tested by unit-security-findings.mjs (CI, stub cmdlets under pwsh) and e2e-security-findings.mjs (run-e2e.sh). Never run on real Windows (sec.baseline-lab), so readiness none.",
+      "note": "Phase S1, 0.120. Built: the security_baseline collector (UAC, SMB 1.0, NTLM, RDP and NLA, LSA protection, Credential Guard and VBS, PowerShell logging, AutoRun, Guest, anonymous enumeration, Defender preferences with exclusions counted only, listening ports with process names, Group Policy and MDM hints, and from 0.140 the machine's certificates, sec.certificates); 36 Windows controls in security-center/controls.ts; EndpointSecurityFinding and SecurityFindingEvent (migration 0113), judged when a result arrives, stale after four days; GET /endpoints/:id/security-findings; the six security keys daily per computer with no requester (owner decision D1, §50 widened). 0.140 closed the two gaps this note listed: certificate checks are built (sec.certificates, §132), and the console view has existed since 0.122 as the device's Security tab (apps/web/components/endpoints/workspace/security-tab.tsx: findings by category with evidence, freshness and coverage, opened with axe by e2e-ui.mjs), so complete. Tested by unit-security-findings.mjs and unit-security-certificates.mjs (CI, stub cmdlets under pwsh) and e2e-security-findings.mjs and e2e-security-certificates.mjs (run-e2e.sh). Never run on real Windows: the Windows lab job now runs the collector (sec.baseline-lab) but no run is recorded, so readiness none.",
       "tests": [
         "apps/api/scripts/unit-security-findings.mjs",
-        "apps/api/scripts/e2e-security-findings.mjs"
+        "apps/api/scripts/unit-security-certificates.mjs",
+        "apps/api/scripts/e2e-security-findings.mjs",
+        "apps/api/scripts/e2e-security-certificates.mjs"
       ]
     },
     {
       "id": "sec.baseline-lab",
       "area": "security",
       "title": "Run the security_baseline collector in the Windows lab",
-      "docs": "docs/security-findings.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "docs": "docs/lab-testing.md",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.120: the collector has run only against stub cmdlets. Add it to tools/lab/windows (as the administrator and as SYSTEM, with a before/after configuration fingerprint), as the 0.76 palette was, before any finding is trusted."
+      "note": "Found in 0.120: the collector had run only against stub cmdlets. 0.140 (§132): tools/lab/windows/diagnostics-lab.mjs, which the existing agent-lab-windows (diagnostics palette) job in .github/workflows/lab-windows.yml runs on GitHub's Windows Server runner, now runs security_baseline with its certificate read as the administrator and as SYSTEM, puts the result through the portal's sanitizer and every security control's judge (controls.ts), records one evidence line per control, and fails on a status outside the closed list, a certificate pass without the stores read, unread stores or a certificate subject in the post; the before/after fingerprint adds the baseline's registry values and the My and CA certificate thumbprints. Built (the job exists and is wired) but written by reading the existing job: it cannot run on this host and no run has been recorded. Testing automated means only that CI (ci.yml) runs the lab's --dry-run under pwsh on Linux, which proves the plumbing (every file parses, every control is judged) and not Windows; validated needs a recorded lab run. Readiness none until that run is recorded and security_baseline's catalog evidence moves off simulated_only.",
+      "tests": [
+        "tools/lab/windows/diagnostics-lab.mjs"
+      ]
     },
     {
       "id": "sec.certificates",
       "area": "security",
       "title": "Windows certificate store checks (expiring and untrusted machine certificates)",
-      "docs": "docs/security-center-design.md",
+      "docs": "docs/security-findings.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Found in 0.120; built in 0.140 (§132). Read-only, inside security_baseline and §86's guarded palette block (no new catalog key, no migration): the four LocalMachine stores My, Root, AuthRoot and CA by fixed path, never a user's store. Per Personal certificate the agent sends thumbprint, expiry and issuer (as this note allowed), plus a private-key flag (the key is never opened or exported), how its chain ends by name and whether a later certificate renews it; at most 50; never a subject, and no issuer for a self-signed certificate. Root, AuthRoot and CA are read only to trace issuers, and only their counts leave. Three controls (win.certs.expiring at 30 days, win.certs.expired, win.certs.untrusted; configuration, observations with no desired state): an older agent, an unread store, a cut list, an unreadable expiry and an untraced issuer are unknown, never pass; expiry is judged against the evidence time. Not checked: signatures, revocation and the Remote Desktop store (sec.certificates-chain-verify). Tested by unit-security-certificates.mjs (CI; the agent's function under pwsh against a stub certificate provider in four worlds, the guard refusing a user's store, a fifth store, a private key and an export) and e2e-security-certificates.mjs (run-e2e.sh). Never run on real Windows (sec.baseline-lab), so readiness none.",
+      "tests": [
+        "apps/api/scripts/unit-security-certificates.mjs",
+        "apps/api/scripts/e2e-security-certificates.mjs"
+      ]
+    },
+    {
+      "id": "sec.certificates-chain-verify",
+      "area": "security",
+      "title": "Verify machine certificate chains cryptographically, with revocation, and read the Remote Desktop store",
+      "docs": "docs/security-findings.md",
+      "scope": "future",
+      "scopeReason": "An optional enhancement: 0.140's name-only tracing reports an untraced issuer as unknown, never trusted, so nothing is overstated meanwhile; real verification (X509Chain with revocation) fetches CRLs and OCSP from the device and needs the owner's decision on outbound fetches.",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found in 0.120: named in sec.assessment-windows's scope but not built. Read-only: LocalMachine My and Root, thumbprint, expiry and issuer only, never a private key."
+      "note": "Found in 0.140 (sec.certificates): chains are traced by issuer name through the device's own stores only; no signature, revocation list, OCSP or download is checked, and the Remote Desktop certificate store is not read."
     },
     {
       "id": "sec.finding-history-retention",

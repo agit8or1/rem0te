@@ -58,6 +58,36 @@
 export type RegState = 'set' | 'absent' | 'nokey' | 'unreadable';
 export const REG_STATES: readonly RegState[] = ['set', 'absent', 'nokey', 'unreadable'];
 
+/**
+ * 0.140 (sec.certificates, §132): the computer's own certificates, read by
+ * security_baseline. Only the LocalMachine stores in CERT_STORES, by fixed
+ * path; never a current user's store, never a private key. Personal (My) is
+ * what is reported, one row per certificate with exactly CERT_FIELDS: its
+ * thumbprint, expiry and issuer, whether a private key is attached (a flag,
+ * the key is never opened), how its issuer chain ends (CERT_CHAINS) and
+ * whether a later certificate for the same subject and issuer replaces it.
+ * The subject is compared on the device and never sent. Trusted Root,
+ * Third-Party Root and Intermediate are read only to trace issuers by name,
+ * and only their counts leave the device.
+ *
+ * The chain is traced by name only: no signature, revocation list or
+ * download is checked, so a certificate whose issuer is not on the device
+ * is `issuer_not_found` (Windows may still fetch it when the certificate is
+ * used), which the controls treat as unknown, never as trusted.
+ */
+export const CERT_STORES = ['My', 'Root', 'AuthRoot', 'CA'] as const;
+export const CERT_FIELDS = ['thumbprint', 'notAfter', 'issuer', 'hasPrivateKey', 'chain', 'renewed'] as const;
+export const CERT_CHAINS = ['root', 'self_signed', 'untrusted_root', 'issuer_not_found', 'too_deep'] as const;
+export type CertChain = (typeof CERT_CHAINS)[number];
+/** At most this many Personal certificates are reported: the untrusted first, then the soonest to expire, renewed ones last. */
+export const MAX_CERTS = 50;
+/** A certificate's issuer is kept to this many characters. */
+export const CERT_ISSUER_MAX = 160;
+/** A SHA-1 thumbprint, as Windows shows it. */
+export const CERT_THUMBPRINT_RE = /^[0-9A-F]{40}$/;
+/** The heartbeat release that added the certificate read: an older one sends none, and its certificate controls are unknown. */
+export const CERTS_MIN_AGENT = '0.140.0';
+
 export interface RegValueSpec {
   /** Stable id, the key in the result. */
   id: string;
@@ -405,8 +435,8 @@ export const CATALOG: readonly CatalogEntry[] = [
   // ── 0.120: the Windows security baseline (sec.assessment-windows) ──
   {
     key: 'security_baseline', label: 'Security settings', ...RO, minAgent: BASELINE_MIN_AGENT, evidence: 'simulated_only', group: 'security', capability: VIEW, duration: 'seconds',
-    description: 'User Account Control, SMB 1.0, NTLM level, Remote Desktop and its Network Level Authentication, LSA protection, Credential Guard and virtualization-based security, PowerShell logging, AutoRun, the Guest account, anonymous enumeration, Defender preferences (attack surface reduction rules, PUA, cloud protection, network protection, Controlled Folder Access, how many exclusions) and the listening TCP ports with their process names, each with whether Group Policy or an MDM sets it. Reads only. Exclusions are counted on the computer and their paths never leave it; command lines are never read.',
-    capabilityReason: 'Settings and their states, port numbers and process names: what the Services and Processes tabs already show. No exclusion path, command line, account or secret is collected.',
+    description: 'User Account Control, SMB 1.0, NTLM level, Remote Desktop and its Network Level Authentication, LSA protection, Credential Guard and virtualization-based security, PowerShell logging, AutoRun, the Guest account, anonymous enumeration, Defender preferences (attack surface reduction rules, PUA, cloud protection, network protection, Controlled Folder Access, how many exclusions), the listening TCP ports with their process names, each with whether Group Policy or an MDM sets it, and (0.140) the computer’s own certificates in its Personal store: thumbprint, expiry, issuer and whether each traces to a trusted root. Reads only. Exclusions are counted on the computer and their paths never leave it; command lines are never read; a certificate’s private key is never opened and its subject never leaves the computer.',
+    capabilityReason: 'Settings and their states, port numbers and process names: what the Services and Processes tabs already show, and the computer’s certificate thumbprints, expiry dates and issuers. No exclusion path, command line, account, private key, user certificate or secret is collected.',
   },
 ];
 
@@ -645,6 +675,48 @@ function regReading(v: unknown, withPolicy: boolean, withMdm: boolean) {
 }
 const intList = (v: unknown, min: number, max: number, cap: number) =>
   [...new Set((Array.isArray(v) ? v : []).map((n) => int(n, min, max)).filter((n): n is number => n !== null))].slice(0, cap).sort((a, b) => a - b);
+
+// 0.140 security_baseline certificates (sec.certificates, §132). A date up to
+// the year 9999 is kept (a certificate may outlive iso()'s 2100); anything
+// else is null, which the controls read as unknown.
+function certDate(v: unknown): string | null {
+  if (typeof v !== 'string') return null;
+  const d = new Date(v);
+  if (Number.isNaN(d.getTime())) return null;
+  const y = d.getUTCFullYear();
+  return y < 1950 || y > 9999 ? null : d.toISOString();
+}
+/**
+ * The certificate section: exactly CERT_FIELDS per row, a thumbprint only when
+ * it is one, a chain only from CERT_CHAINS and only when the trust stores
+ * were read. An agent before 0.140 sends none: `reported` is false.
+ */
+function sanitizeCertificates(v: unknown) {
+  const reported = !!v && typeof v === 'object' && !Array.isArray(v);
+  const x = (reported ? v : {}) as Record<string, unknown>;
+  const read = reported && bool(x.read) === true;
+  const anchorsRead = read && bool(x.anchorsRead) === true;
+  const an = (x.anchors && typeof x.anchors === 'object' && !Array.isArray(x.anchors) ? x.anchors : {}) as Record<string, unknown>;
+  return {
+    reported,
+    read,
+    anchorsRead,
+    count: read ? int(x.count, 0, 1_000_000) : null,
+    items: read ? list(x.items, MAX_CERTS).map((i) => {
+      const tp = typeof i.thumbprint === 'string' ? i.thumbprint.toUpperCase() : '';
+      return {
+        thumbprint: CERT_THUMBPRINT_RE.test(tp) ? tp : null,
+        notAfter: certDate(i.notAfter),
+        issuer: str(i.issuer, CERT_ISSUER_MAX),
+        hasPrivateKey: bool(i.hasPrivateKey),
+        chain: anchorsRead ? oneOfOrNull(i.chain, CERT_CHAINS) : null,
+        renewed: bool(i.renewed) === true,
+      };
+    }).filter((i) => i.thumbprint !== null) : [],
+    anchors: { root: anchorsRead ? int(an.root, 0, 100_000) : null, authRoot: anchorsRead ? int(an.authRoot, 0, 100_000) : null, ca: anchorsRead ? int(an.ca, 0, 100_000) : null },
+    error: str(x.error, 200),
+  };
+}
 
 const procRow = (p: Record<string, unknown>) => {
   // Process names, not paths: anything after a separator is dropped.
@@ -1061,6 +1133,8 @@ export function sanitizeResult(key: string, raw: unknown): Record<string, unknow
           }).filter((x) => x.port !== null) : [],
           error: str(l.error, 200),
         },
+        // 0.140 (sec.certificates, §132).
+        certificates: sanitizeCertificates(r.certificates),
       };
     }
     default:

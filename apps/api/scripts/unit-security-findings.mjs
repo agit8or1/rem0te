@@ -204,7 +204,7 @@ const base = (over = {}, extra = {}) => S({ registry: reg(over), smb1Server: { r
   check('sanitiser: no exclusion path survives; counts only, and missing counts are no count', !/secret-exclusion|exclusionPaths|ExclusionPath/.test(t) && hostile.defender.exclusionCounts.path === 2 && hostile.defender.exclusionCounts.extension === null);
   check('sanitiser: Defender hints are the closed list with closed states', JSON.stringify(Object.keys(hostile.defender.hints)) === JSON.stringify(b.DEFENDER_HINT_IDS) && hostile.defender.hints.asr.policyState === 'unreadable' && hostile.defender.hints.asr.mdmState === 'set');
   check('sanitiser: listeners keep an address, a port and a process name — no command line, no path', !/secret\.exe|hunter2|commandLine|C:\\\\x/.test(t) && hostile.listeners.ports.length === 2 && hostile.listeners.ports[0].process === 'System' && hostile.listeners.ports[1].address === '::', t);
-  check('sanitiser: nothing outside the shape survives (0.128 adds the authority readings, §121)', !('shares' in hostile) && JSON.stringify(Object.keys(hostile)) === '["authority","registry","smb1Server","deviceGuard","guest","defender","listeners"]');
+  check('sanitiser: nothing outside the shape survives (0.128 adds the authority readings, §121; 0.140 the certificates, §132)', !('shares' in hostile) && JSON.stringify(Object.keys(hostile)) === '["authority","registry","smb1Server","deviceGuard","guest","defender","listeners","certificates"]');
   const many = S({ listeners: { read: true, count: 500, ports: Array.from({ length: 500 }, (_, i) => ({ address: '0.0.0.0', port: i + 1, process: 'svc' })) }, defender: { read: true, supported: true, asrRules: Array.from({ length: 80 }, () => ({ id: '56a863a9-875e-4185-98a7-b882c64b5ce5', action: 1 })) } });
   check('sanitiser: at most 100 listeners and 32 ASR rules, and the result fits the cap', many.listeners.ports.length === b.MAX_LISTENERS && many.defender.asrRules.length === b.MAX_ASR_RULES && c.capResult(many, c.resultCapFor('security_baseline')).truncated === false);
   check('the process-name rule is the same text in the portal and the agent', b.PROCESS_NAME_PS === b.PROCESS_NAME_RE.source && w.buildSignedWindowsScript('0.120.0').includes(`'${b.PROCESS_NAME_PS}'`));
@@ -310,12 +310,20 @@ exit $bad`);
   put(weakReg, 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Terminal Server', 'fDenyTSConnections', 0);
   put(weakReg, 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Terminal Server\\WinStations\\RDP-Tcp', 'UserAuthentication', 0);
   const worlds = {
-    hardened: { reg: hardenedReg, smb: '$false', dg: '[pscustomobject]@{ VirtualizationBasedSecurityStatus = 2; SecurityServicesRunning = @(1, 2); SecurityServicesConfigured = @(1, 2) }', guestEnabled: '$false', mp: { asr: "@('56A863A9-875E-4185-98A7-B882C64B5CE5', 'D4F940AB-401B-4EFC-AADC-AD5F3C50688A')", acts: '@(1, 6)', pua: 1, maps: 2, np: 1, cfa: 1, exPath: '$null', exExt: '$null', exProc: '$null' }, tcp: true },
-    weak: { reg: weakReg, smb: '$true', dg: 'throw "Invalid namespace"', guestEnabled: '$true', mp: { asr: "@('56A863A9-875E-4185-98A7-B882C64B5CE5')", acts: '@(2)', pua: 0, maps: 0, np: 0, cfa: 0, exPath: "@('C:\\secret-exclusion', 'D:\\another-secret')", exExt: "@('.secretext')", exProc: "@('secretproc.exe')" }, tcp: true },
-    server: { reg: {}, smb: 'THROW', dg: '[pscustomobject]@{ VirtualizationBasedSecurityStatus = 0; SecurityServicesRunning = @(0); SecurityServicesConfigured = @() }', guestEnabled: null, mp: null, tcp: false },
+    hardened: { reg: hardenedReg, smb: '$false', dg: '[pscustomobject]@{ VirtualizationBasedSecurityStatus = 2; SecurityServicesRunning = @(1, 2); SecurityServicesConfigured = @(1, 2) }', guestEnabled: '$false', mp: { asr: "@('56A863A9-875E-4185-98A7-B882C64B5CE5', 'D4F940AB-401B-4EFC-AADC-AD5F3C50688A')", acts: '@(1, 6)', pua: 1, maps: 2, np: 1, cfa: 1, exPath: '$null', exExt: '$null', exProc: '$null' }, tcp: true, certs: 'good' },
+    weak: { reg: weakReg, smb: '$true', dg: 'throw "Invalid namespace"', guestEnabled: '$true', mp: { asr: "@('56A863A9-875E-4185-98A7-B882C64B5CE5')", acts: '@(2)', pua: 0, maps: 0, np: 0, cfa: 0, exPath: "@('C:\\secret-exclusion', 'D:\\another-secret')", exExt: "@('.secretext')", exProc: "@('secretproc.exe')" }, tcp: true, certs: 'bad' },
+    server: { reg: {}, smb: 'THROW', dg: '[pscustomobject]@{ VirtualizationBasedSecurityStatus = 0; SecurityServicesRunning = @(0); SecurityServicesConfigured = @() }', guestEnabled: null, mp: null, tcp: false, certs: 'THROW' },
   };
   const posts = join(dir, 'posts.txt');
   const blk = diagOf(hbOf(signed));
+  // 0.140 (§132): the LocalMachine certificate stores, dated from AT (the judges' evidence time).
+  const certStub = (kind) => {
+    if (kind === 'THROW') return "throw 'Access is denied.'";
+    const at = `[datetime]::Parse('${AT}').ToUniversalTime()`;
+    const cert = (t, subj, iss, days) => `[pscustomobject]@{ Thumbprint = '${t.repeat(40)}'; Subject = '${subj}'; Issuer = '${iss}'; NotAfter = (${at}).AddDays(${days}); HasPrivateKey = $true }`;
+    const my = kind === 'good' ? [cert('A', 'CN=SECRET-SUBJECT-pc', 'CN=Lab Root', 400)] : [cert('B', 'CN=SECRET-SUBJECT-self', 'CN=SECRET-SUBJECT-self', 5), cert('C', 'CN=SECRET-SUBJECT-old', 'CN=Lab Root', -3)];
+    return `switch -Exact ([string]$LiteralPath) { 'Cert:\\LocalMachine\\Root' { @(${cert('1', 'CN=Lab Root', 'CN=Lab Root', 4000)}) } 'Cert:\\LocalMachine\\My' { @(${my.join(', ')}) } default { @() } }`;
+  };
   const stubs = (name) => {
     const x = worlds[name];
     writeFileSync(join(dir, `reg-${name}.json`), JSON.stringify(x.reg));
@@ -344,6 +352,7 @@ function Get-NetTCPConnection { param($State, $ErrorAction) ${x.tcp ? `@(
   [pscustomobject]@{ LocalAddress = '0.0.0.0'; LocalPort = 445; OwningProcess = 4 },
   [pscustomobject]@{ LocalAddress = '0.0.0.0'; LocalPort = 3389; OwningProcess = 1200 },
   [pscustomobject]@{ LocalAddress = '127.0.0.1'; LocalPort = 9999; OwningProcess = 3000 })` : "throw 'Get-NetTCPConnection: access denied'"} }
+function Get-ChildItem { param($LiteralPath, $ErrorAction) ${certStub(x.certs)} }
 ${blk}
 `;
   };
@@ -383,6 +392,8 @@ ${blk}
   check('pwsh weak: UAC, admin prompt, SMB1 server and client, RDP NLA, guest, logging, AutoRun, ASR, PUA, cloud, network protection, CFA and exclusions fail',
     ['win.uac.enabled', 'win.uac.admin_prompt', 'win.smb1.server_disabled', 'win.smb1.client_disabled', 'win.rdp.nla', 'win.guest.disabled', 'win.powershell.script_block_logging', 'win.powershell.module_logging', 'win.autorun.disabled', 'win.defender.asr', 'win.defender.pua', 'win.defender.cloud', 'win.defender.network_protection', 'win.defender.controlled_folders', 'win.defender.exclusions'].every((id) => weak[id] === 'fail'), JSON.stringify(weak));
   check('pwsh weak: the unreadable Lsa key and Device Guard are unknown, never a default', ['win.ntlm.lm_compat', 'win.lsa.protection', 'win.anonymous.sam', 'win.anonymous.shares', 'win.credential_guard.running', 'win.vbs.running'].every((id) => weak[id] === 'unknown'), JSON.stringify(weak));
+  check('pwsh weak: a self-signed certificate expiring in five days and an expired one fail all three certificate controls (0.140, §132)', ['win.certs.expiring', 'win.certs.expired', 'win.certs.untrusted'].every((id) => weak[id] === 'fail'), JSON.stringify(weak));
+  check('pwsh: no certificate subject in any post (0.140, §132)', !/SECRET-SUBJECT/.test(allText));
   const ws = S(raw('weak'));
   check('pwsh weak: exclusions arrive as counts (2 paths, 1 extension, 1 process)', ws.defender.exclusionCounts.path === 2 && ws.defender.exclusionCounts.extension === 1 && ws.defender.exclusionCounts.process === 1);
   const serv = J('server');

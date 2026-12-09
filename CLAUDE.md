@@ -3755,6 +3755,56 @@ with every seen-mark gone queues a fresh event and nothing older. Unit:
 `unit-retention.mjs` (in CI). Browser: `e2e-ui.mjs` (`retentionCard`).
 **No security history has been pruned on a real server yet.**
 
+§132 (0.140) is Windows machine certificate checks and the security baseline
+in the Windows lab (`docs/security-findings.md`, `docs/lab-testing.md`;
+roadmap `sec.certificates`, `sec.assessment-windows`, `sec.baseline-lab`).
+Read-only: nothing about a certificate is changed, fetched or exported.
+
+- **No new key.** The read is part of `security_baseline`, so §50's nine
+  automatic keys, 0113's CHECKs and the schedule are unchanged, and no
+  migration was needed. The catalog still says `simulated_only`.
+- **Four stores, by fixed path.** `Get-Rem0tePalCerts`, inside §86's guarded
+  palette block and called once by `Get-Rem0tePalBaseline`, reads
+  `Cert:\LocalMachine\My`, `Root`, `AuthRoot` and `CA`, each once, with
+  `-LiteralPath`. `assertPaletteBlockSafe` refuses any other `Cert:` path
+  and any repeat (`PALETTE_CERT_STORES`), and `PALETTE_FORBIDDEN` refuses
+  `.PrivateKey`, a `PrivateKey(` method, `.Export(` and `CurrentUser`.
+- **What leaves the device** is `CERT_FIELDS`, in order: thumbprint, expiry,
+  issuer, a private-key flag, how the chain ends (`CERT_CHAINS`) and
+  whether a later certificate for the same subject and issuer renews it; at
+  most `MAX_CERTS` (50), untrusted first. Of the trust stores, only counts.
+  **No subject**, and no issuer for a self-signed certificate (it is the
+  subject). `sanitizeCertificates` keeps exactly those fields, a 40-hex
+  thumbprint (else the row is dropped) and a chain only when the trust
+  stores were read.
+- **Three observations.** `win.certs.expiring` (30 days), `.expired` and
+  `.untrusted`: category `configuration`, never critical, no `desired`
+  (no policy can require them), no `authority`. They are judged against the
+  evidence time, never a clock. A renewed certificate is not counted.
+- **Unknown is never pass.** These are unknown: nothing reported (an agent
+  before 0.140), an unread store, no count, no evidence time, unread trust
+  stores (for trust), and `issuer_not_found` / `too_deep`. A cut list and an
+  unreadable expiry are unknown unless something already fails. Chains are
+  traced by name only: no signature, revocation or download.
+- **The lab.** `diagnostics-lab.mjs` runs `security_baseline` as the
+  administrator and as SYSTEM on GitHub's Windows Server runner
+  (`lab-windows.yml`). It judges the result with the portal's own
+  `controls.ts` and records one line per control. It fails on:
+  - a status outside the closed list;
+  - a certificate pass without its stores read;
+  - stores unread;
+  - a Personal subject in the post.
+
+  The fingerprint adds the baseline's registry values and the My and CA
+  thumbprints. CI runs its `--dry-run` (plumbing, not Windows).
+
+Behavioural proof: `e2e-security-certificates.mjs` (port 4401, 4402–4409
+reserved, in `run-e2e.sh`). Unit: `unit-security-certificates.mjs` (in CI;
+with `PWSH`, the agent's function against a stub certificate provider).
+Lab: `agent-lab-windows (diagnostics palette)`, written by reading the job;
+no run of it has been recorded.
+**The certificate read has never run on real Windows.**
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
 
 ## Docs
