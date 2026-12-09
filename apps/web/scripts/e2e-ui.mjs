@@ -331,12 +331,20 @@ function prepareWeb() {
   cpSync(standalone, COPY, { recursive: true, verbatimSymlinks: true });
   cpSync(path.join(next, 'static'), path.join(COPY, 'apps/web/.next/static'), { recursive: true });
   cpSync(path.join(WEB_DIR, 'public'), path.join(COPY, 'apps/web/public'), { recursive: true });
-  const files = ['apps/web/server.js', 'apps/web/.next/routes-manifest.json', 'apps/web/.next/required-server-files.json'].map((f) => path.join(COPY, f));
-  const manifest = JSON.parse(readFileSync(files[1], 'utf8'));
+  const routesManifest = path.join(COPY, 'apps/web/.next/routes-manifest.json');
+  const manifest = JSON.parse(readFileSync(routesManifest, 'utf8'));
   const rewrites = [manifest.rewrites].flat().concat(Object.values(manifest.rewrites ?? {}).flat()).filter((r) => r && r.source === '/api/:path*');
   const dest = rewrites[0]?.destination;
   const origin = dest?.replace(/\/api\/:path\*$/, '');
   if (!origin || !/^https?:\/\/[^/]+$/.test(origin)) throw new Error(`no /api rewrite found in the build's routes-manifest.json (${dest})`);
+  // 0.168: Next 16.5 no longer copies the rewrites into server.js's inlined
+  // config or required-server-files.json; routes-manifest.json is the one
+  // place a 16.5 build carries the destination. Every one of the three that
+  // carries it is patched and checked; routes-manifest.json always does (the
+  // destination was read from it). A file that never carried it has nothing to
+  // patch, and requiring the new origin there would fail a correct copy.
+  const files = ['apps/web/server.js', 'apps/web/.next/routes-manifest.json', 'apps/web/.next/required-server-files.json'].map((f) => path.join(COPY, f))
+    .filter((f) => f === routesManifest || readFileSync(f, 'utf8').includes(`${origin}/api/`));
   for (const f of files) {
     const before = readFileSync(f, 'utf8');
     writeFileSync(f, before.split(`${origin}/api/`).join(`${API_ORIGIN}/api/`));

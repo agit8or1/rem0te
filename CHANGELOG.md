@@ -5,6 +5,172 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.168.0] — 2026-12-09 · *Freshet*
+
+Dependency release: Dependabot's production group (#278), the development
+group (#276), and the Windows agent's two Go module updates, go-tuf 2.6.0
+(#245) and sigstore 1.11.4 (#246). No product behaviour changes. One test
+harness change was needed: Next 16.5 moved where a standalone build keeps its
+API destination, and the browser suite stopped before it started (below).
+
+The four pull requests were made against an older `main`, so their manifest
+changes were applied here and `pnpm-lock.yaml` was regenerated on this branch
+(pnpm 11.27) rather than taken from them. The 0.159 `@guidepup/*`
+devDependencies stay. A regenerated lockfile resolves each range to its newest
+release old enough for pnpm's `minimumReleaseAge`, so a few packages land a
+patch or two past Dependabot's number; both are listed.
+
+### Upgrade notes
+
+- **This is a production dependency release. The target manifest must be
+  regenerated.** Run `pnpm deploy:manifest -o /tmp/prod-package.json`. Check
+  that `npm install --omit=dev --package-lock-only` exits 0 against it. Copy
+  it to `/opt/reboot-remote/api/package.json` and run `npm install --omit=dev`
+  in `/opt/reboot-remote/api` *before* restarting the API (CLAUDE.md, "Things
+  that will bite you"). For this set npm resolved the generated manifest
+  (exit 0): ioredis 6.1.1, maxmind 5.1.1 (mmdb-lib 3.0.5), nodemailer 10.6.4.
+  Rsyncing `dist` alone puts code built against these versions onto the old
+  libraries, and that shows only at the next restart.
+- **The web build moves to Next 16.5.0.** Deploy it as usual: the standalone
+  output, `static/` added and never deleted, and `public/`.
+- **Republish the signed agent** (`sudo rem0te-signed-publish`) for the Go
+  updates. go-tuf is the agent's update-trust client and the release tool's
+  TUF writer. Agents already installed keep their go-tuf 2.4.2 build until
+  they update.
+
+### Dependencies
+
+Production group (#278):
+
+- **API:** `ioredis` 6.1.0 → 6.1.1, `maxmind` 5.1.0 → 5.1.1 (and its
+  `mmdb-lib` 3.0.3 → 3.0.5), `nodemailer` 10.6.1 → 10.6.4 (still pinned
+  exactly).
+  - nodemailer 10.6.2–10.6.4 are bug fixes. 10.6.3 stops one message's
+    attachments from appearing in later messages on the same transporter.
+    The email suite (§42) passed against its loopback SMTP server, as did the
+    security reports, security alerts and report exports suites, which send
+    mail to a sink. No real relay was called.
+  - maxmind: the built `GeoipService` opened a fixture City database
+    (`scripts/lib/mmdb-fixture.mjs`, RFC 5737 networks) and placed two
+    addresses. It refused a documentation address it does not hold and a
+    private one.
+  - ioredis 6.1.1 is bug fixes only. **Nothing in the API imports ioredis.**
+    No suite can exercise it, and it is recorded as `ops.unused-ioredis`.
+- **Web:** `next` 16.4.6 → 16.5.0. `axios` 1.21.1 → 1.22.0. `@tanstack/react-query` ^5.108.6
+  (5.108.4 → 5.108.7 resolved). `lucide-react` ^1.88.0 (1.82.0 → 1.89.0
+  resolved). `tailwind-merge` 3.7.1 → 3.7.3. The Radix packages move by
+  Dependabot's ranges and resolve as follows:
+  - `react-dialog` ^1.3.2 → 1.3.4;
+  - `react-dropdown-menu` ^2.2.2 → 2.2.4;
+  - `react-label` ^2.1.18 → 2.1.20;
+  - `react-progress` ^1.2.2 → 1.2.4;
+  - `react-select` ^2.4.2 → 2.4.4;
+  - `react-separator` ^1.2.1 → 1.2.3;
+  - `react-slot` ^1.5.1 → 1.5.3;
+  - `react-tabs` ^1.2.2 → 1.2.4;
+  - `react-toast` ^1.3.2 → 1.3.4.
+- **Launcher:** `@tauri-apps/api` 2.12.5 → 2.13.0.
+
+Development group (#276), which cannot reach production:
+
+- `@tauri-apps/cli` 2.12.6 → 2.13.0;
+- `@vitejs/plugin-react` 6.3.0 → 6.3.1;
+- `vite` ^8.4.1 (8.4.0 → 8.4.2 resolved);
+- `@playwright/test` and `playwright` 1.65.1 → 1.65.2;
+- `autoprefixer` 10.7.0 → 10.7.1;
+- `marked` ^18.4.0 (18.3.0 → 18.4.1 resolved).
+
+Windows agent (`tools/windows-installer`), taken as Dependabot wrote them:
+
+- `github.com/theupdateframework/go-tuf/v2` 2.4.2 → 2.6.0 (#245);
+- `github.com/sigstore/sigstore` 1.11.3 → 1.11.4 (#246), which brings
+  `golang.org/x/crypto` 0.55.0 → 0.59.0, `golang.org/x/term` 0.45.0 → 0.48.0
+  and a new indirect `filippo.io/edwards25519` 1.2.0.
+
+### What the release notes change for us
+
+- **Next 16.5.0.**
+  - **The standalone build keeps the rewrites only in
+    `routes-manifest.json`.** They are no longer in `server.js`'s inlined
+    config or `required-server-files.json`. Production is unaffected: the
+    rewrite is still read at runtime, and the build still bakes in
+    `INTERNAL_API_URL`.
+  - The test stacks patch a copy of the build to point it at their own API.
+    `e2e-ui.mjs` required all three files to name the suite's API after the
+    patch, so the browser suite stopped with "the build's rewrite … is still
+    there". Both it and the screen-reader lab (`sr-lab.mjs`) now patch and
+    check every file that carries the old destination. `routes-manifest.json`
+    is always one of them. The stop is unchanged: a file still naming the old
+    destination ends the run. In a 16.5 standalone build, `localhost:3001`
+    appears only in `routes-manifest.json` and in documentation text. §44's
+    checks are unchanged and pass.
+  - The release also changes:
+    - exact pathnames are preferred after rewrites;
+    - image cache ages are capped;
+    - `optimizeImage` moved under `next/experimental`;
+    - `experimental.lockDistDir` and `--no-lint` were removed;
+    - `next build` refuses `NODE_ENV=development`.
+
+    We use none of these. The new `@next/safe-image-optimization` package
+    is used only under `experimental.imgOptSafeMode`, which we do not set.
+  - `next build` warns that the `middleware` file convention is deprecated
+    in favour of `proxy`. `apps/web/middleware.ts` still works. The move is
+    recorded as `ops.next-middleware-proxy`.
+- **axios 1.22.0** drops `proxy-from-env` for its own copy of the lookup. It
+  now rejects a null or undefined URL (`ERR_INVALID_URL`), turns a negative
+  timeout into a timeout error, and corrects a return type. The console
+  always passes a URL, and tsc passes.
+- **go-tuf 2.5 and 2.6.**
+  - 2.5 needs Go 1.27, which `go.mod` already says. It also:
+    - derives an ECDSA key's scheme from its curve;
+    - refuses RSA PKCS#1 v1.5 signers;
+    - verifies every signature `Sign` makes;
+    - parses metadata more strictly (`spec_version` 1.x, `version` ≥ 1, every
+      top-level role in a root).
+  - Our keys are ed25519 only (`internal/release`), and our metadata already
+    meets those rules.
+  - Security fixes: delegated targets are verified against each parent and
+    JSON field names are matched case-sensitively (2.5); empty and top-level
+    delegated role names are refused (2.6).
+  - The API we call is unchanged in 2.6.0's source. That covers
+    `config.New`, the `UpdaterConfig` fields (`LocalMetadataDir`,
+    `LocalTargetsDir`, `RemoteTargetsURL`, `PrefixTargetsWithHash`),
+    `SetDefaultFetcherHTTPClient`, `updater.New`, `UnsafeSetRefTime`,
+    `Refresh`, `GetTargetInfo`, `DownloadTarget`, the `metadata` constructors,
+    `FromBytes`, `FromFile`, `Sign`, `VerifyDelegate` and `KeyFromPublicKey`.
+    Only context variants and a pluggable metadata store were added.
+- **sigstore 1.11.4** validates Ed25519 public keys and signature R points.
+  It has no API change.
+- **ioredis, maxmind, tailwind-merge, Radix, react-query, lucide** are patch
+  or minor releases with no breaking change listed.
+
+### Verified on this host
+
+- `pnpm install --frozen-lockfile` on the regenerated lockfile passed.
+- `nest build` and `next build` (Turbopack, in a scratch copy with a real
+  install) passed, as did tsc for the API and the web and eslint for both.
+- All 19 web unit tests in `ci.yml` passed, including `unit-a11y` and
+  `unit-nav-model`.
+- The API suites email (92), security-reports (60), security-alerts (54) and
+  report-exports (151) passed on a throwaway `_test` database.
+- The browser suite's desktop/light combination ran against the 16.5 build
+  (1,189 passed, 3 failed). axe found 0 violations on 98 page views, and the
+  search palette suite passed (24). None of the three failures comes from a
+  dependency:
+  - one is the marker every partial `UI_COMBOS` run records;
+  - one is the signed-release state, which needs `RELEASE_BIN` (CI builds it);
+  - one is the 0.165 check that every Work on next row names an owner and
+    its evidence. The Offline rows have neither. `groupWork` builds those
+    rows from the dashboard's attention list, not the API's queue items, so
+    they carry no owner or evidence. No dashboard source changed in 0.168.
+    It is recorded as `ux.queue-offline-row-fields`; 0.167, stacked before
+    this release, had already fixed it, so the item is graded complete here.
+- **Not run here:** the Go build and tests. This host has no Go toolchain
+  that can build `go.mod`'s 1.27, so CI's agent jobs are the check for #245
+  and #246.
+
+Roadmap: `ops.deps-2026-12-09` (new, complete, automated), `ops.next-standalone-rewrite-165` (new, complete, automated), `ops.unused-ioredis` (new, not started), `ops.next-middleware-proxy` (new, not started), `ux.queue-offline-row-fields` (new, complete, automated; fixed in 0.167)
+
 ## [0.167.0] — 2026-12-09 · *Hearth*
 
 The dashboard becomes a home a technician can work from: *My devices* and
