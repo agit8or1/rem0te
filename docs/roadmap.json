@@ -1884,44 +1884,65 @@
       "area": "security",
       "title": "Vulnerability management: CVE, CVSS, CISA KEV and EPSS",
       "docs": "docs/vulnerabilities.md",
-      "implementation": "substantial",
+      "implementation": "complete",
       "testing": "automated",
       "readiness": "none",
-      "note": "Built in 0.125: security-center/vulnerabilities.ts (pure: a Windows computer is exposed to a CVE when a fresh scan, under 36 hours, from an agent of 0.118 or later lists a pending update naming it; otherwise Unknown with its reason (no agent version, agent before 0.118, no scan, stale scan), never counted as not exposed; a stale scan's CVEs are unconfirmed; non-Windows is not assessed; ranking KEV, EPSS, computers exposed), the CISA KEV and FIRST EPSS feeds through one safe-https client (feeds/client.ts, fixed hosts, bounded, strict parsing that drops and counts bad rows), off by default (owner decision D2; migration 0116) and switched only by a Platform Admin, on with assertFresh security.feeds, off never asking, both audited (VULN_FEED_CHANGED); a daily sweep (VULN_FEED_SWEEP) that skips under a global integration pause; GET /security/compliance/vulnerabilities (list, devices, cve/:cve, two audited exports) under security:view and the Center's scope; GET /endpoints/:id/security-vulnerabilities under computers:view; the Vulnerabilities page, the device Security tab card and Settings -> Vulnerability feeds. Not built: CVSS / NVD (sec.vuln-cvss), MSRC build matching (sec.vuln-msrc-builds), vulnerability exceptions (sec.vuln-exceptions), third-party application CVEs (sec.vuln-third-party), a vulnerability score (sec.vuln-score). Tested by unit-vulnerabilities.mjs (CI), e2e-vulnerabilities.mjs (run-e2e.sh, a loopback stand-in for both feeds) and e2e-ui.mjs. No real feed has been called and no real Windows scan has reported a CVE, so readiness none.",
+      "note": "Built in 0.125: security-center/vulnerabilities.ts (pure: a Windows computer is exposed to a CVE when a fresh scan, under 36 hours, from an agent of 0.118 or later lists a pending update naming it; otherwise Unknown with its reason (no agent version, agent before 0.118, no scan, stale scan), never counted as not exposed; a stale scan's CVEs are unconfirmed; non-Windows is not assessed; ranking KEV, EPSS, computers exposed), the CISA KEV and FIRST EPSS feeds through one safe-https client (feeds/client.ts, fixed hosts, bounded, strict parsing that drops and counts bad rows), off by default (owner decision D2; migration 0116) and switched only by a Platform Admin, on with assertFresh security.feeds, off never asking, both audited (VULN_FEED_CHANGED); a daily sweep (VULN_FEED_SWEEP) that skips under a global integration pause; GET /security/compliance/vulnerabilities (list, devices, cve/:cve, two audited exports) under security:view and the Center's scope; GET /endpoints/:id/security-vulnerabilities under computers:view; the Vulnerabilities page, the device Security tab card and Settings -> Vulnerability feeds. Not built: CVSS / NVD (sec.vuln-cvss), MSRC build matching (sec.vuln-msrc-builds), vulnerability exceptions (sec.vuln-exceptions), third-party application CVEs (sec.vuln-third-party), a vulnerability score (sec.vuln-score). Tested by unit-vulnerabilities.mjs (CI), e2e-vulnerabilities.mjs (run-e2e.sh, a loopback stand-in for both feeds) and e2e-ui.mjs. No real feed has been called and no real Windows scan has reported a CVE, so readiness none. Completed in 0.143 (Sentry, §135): CVSS from the NVD (sec.vuln-cvss), Windows build matches against the Security Update Guide (sec.vuln-msrc-builds), vulnerability exceptions (sec.vuln-exceptions) and KEV changes across devices (sec.kev-exposure-center-view); the page, exports and public API carry them. Third-party application CVEs (sec.vuln-third-party) and the score effect (sec.vuln-score) remain separate items. Still no real feed or real Windows scan, so readiness none.",
       "tests": [
         "apps/api/scripts/unit-vulnerabilities.mjs",
-        "apps/api/scripts/e2e-vulnerabilities.mjs"
-      ]
+        "apps/api/scripts/e2e-vulnerabilities.mjs",
+        "apps/api/scripts/unit-vuln-sentry.mjs",
+        "apps/api/scripts/e2e-vuln-sentry.mjs"
+      ],
+      "release": "0.143"
     },
     {
       "id": "sec.vuln-cvss",
       "area": "security",
       "title": "CVSS scores for reported CVEs (NVD)",
       "docs": "docs/vulnerabilities.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.125: the Vulnerabilities page ranks by KEV and EPSS only; the cvss field is reserved and always null because NVD is not fetched. NVD needs an API key for a usable rate, pages of at most 2,000 CVEs and its own off-by-default setting under D2."
+      "note": "Found in 0.125: the Vulnerabilities page ranks by KEV and EPSS only; the cvss field is reserved and always null because NVD is not fetched. NVD needs an API key for a usable rate, pages of at most 2,000 CVEs and its own off-by-default setting under D2. Built in 0.143 (Sentry, §135): a third feed, nvd, made off by migration 0132 and switched like the others (security.feeds). feeds/client.ts asks services.nvd.nist.gov through one bounded safeGet, one CVE id that passed CVE_RE per request (the NVD's cveId lookup; no API key, so paced 6.5 s apart under the public rate, at most 100 requests a pass, PARTIAL with the rest an hour later; nvdDue asks unknown ids first, then the oldest). vuln-cvss.ts (pure) parses strictly: an answer about another id is refused whole, only CVSS 4.0 / 3.1 / 3.0 primary metrics are read (never 2.0), a vector or severity that disagrees with the score is dropped. VulnCvss rows fill the reserved CVSS slot in the ranking (KEV, EPSS, CVSS, computers), the list, CVE detail, device card, exports and the public security API (Cvss schema). Stale data shows its age on the feed card as the other feeds do. Tested by unit-vuln-sentry.mjs (CI), e2e-vuln-sentry.mjs (run-e2e.sh, a loopback NVD stand-in: off by default, on with the step-up, pacing off in tests, strict parsing, the bound) and e2e-ui.mjs (four feeds Off). No NVD request has been made from this server, so readiness none. An API key for a faster rate is split out (sec.vuln-nvd-api-key).",
+      "release": "0.143",
+      "tests": [
+        "apps/api/scripts/unit-vuln-sentry.mjs",
+        "apps/api/scripts/e2e-vuln-sentry.mjs",
+        "apps/web/scripts/e2e-ui.mjs"
+      ]
     },
     {
       "id": "sec.vuln-msrc-builds",
       "area": "security",
       "title": "Matching Windows builds against the Microsoft Security Update Guide",
       "docs": "docs/vulnerabilities.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.125: exposure is read only from the CVE ids on updates Windows Update still offers. A computer that Windows Update offers nothing (a paused or managed-elsewhere update service, a superseded cumulative update) is not matched against the build's known CVEs. Needs MSRC's CVRF data per product and build."
+      "note": "Found in 0.125: exposure is read only from the CVE ids on updates Windows Update still offers. A computer that Windows Update offers nothing (a paused or managed-elsewhere update service, a superseded cumulative update) is not matched against the build's known CVEs. Needs MSRC's CVRF data per product and build. Built in 0.143 (Sentry, §135): a fourth feed, msrc, off by 0132, fetching api.msrc.microsoft.com's CVRF updates list and the newest six monthly documents (month ids only through MSRC_DOC_RE, bounded). vuln-msrc.ts (pure) keeps only Windows products' fixed builds (VulnMsrcDoc / VulnMsrcFix) and decides buildExposure: matched, no_match, unknown (feed off or not fresh, agent before 0.143.0, no build or revision, inventory older than 36 hours, a build the stored months do not list) or not_applicable, every Unknown before no_match. The Windows inventory script reads the UBR registry value (osRevision, 0-999999, CHECKed by 0132). A build match is labelled as one, tallied only as buildMatched and never changes deviceExposure or the exposed count, so it never overrides a decided Windows Update scan. Tested by unit-vuln-sentry.mjs (CI), e2e-vuln-sentry.mjs (run-e2e.sh, a loopback CVRF stand-in) and e2e-ui.mjs. No real guide request has been made and the UBR read has not run on real Windows (sec.vuln-ubr-lab), so readiness none.",
+      "release": "0.143",
+      "tests": [
+        "apps/api/scripts/unit-vuln-sentry.mjs",
+        "apps/api/scripts/e2e-vuln-sentry.mjs",
+        "apps/web/scripts/e2e-ui.mjs"
+      ]
     },
     {
       "id": "sec.vuln-exceptions",
       "area": "security",
       "title": "Vulnerability exceptions (accepted risk on a CVE)",
       "docs": "docs/vulnerabilities.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.125: security exceptions (0.124) apply to security controls only; there is no way to record an accepted risk on one CVE for a device, group or customer. Should reuse the exception rules: never shown as not exposed, never on a KEV entry without a second look, expiry."
+      "note": "Found in 0.125: security exceptions (0.124) apply to security controls only; there is no way to record an accepted risk on one CVE for a device, group or customer. Should reuse the exception rules: never shown as not exposed, never on a KEV entry without a second look, expiry. Built in 0.143 (Sentry, §135): VulnException (0132) for one CVE and source (windows_update or build_match) on a computer, a device group or a customer. VulnExceptionsService.create, in order: security:configure, the computer through endpointVisibilityWhere AND a grant carrying it (group or customer needs whole-customer reach), reason 3-500 and expiry 1-365 days (default 90), the current evidence (NOT_EXPOSED_NOW), an explicit KEV acknowledgement unless the CVE is known not listed (KEV_ACK_REQUIRED), assertFresh naming vulnerability.exception (new §62 key, default off), logOrFail VULN_EXCEPTION_GRANTED (ids, CVE, scope, expiry, KEV state, hasReason; never the reason), the one insert. Revoke never asks. Ends by a conditional updateMany audited (VULN_EXCEPTION_ENDED) in one transaction: revoked, expired, evidence_changed (one computer, decided evidence), kev_listed (unacknowledged grant, CVE entered KEV), on the vulnerability sweep's cadence. Never shown as not exposed: every count stays Windows Update's, the exposure shows Accepted risk until. 0132 CHECKs and triggers keep it in its business and allow only ending. Tested by unit-vuln-sentry.mjs (CI), e2e-vuln-sentry.mjs (run-e2e.sh: order, step-up, audit meta, scope, KEV ack, every end) and e2e-ui.mjs (the dialog opened and cancelled, the Accepted risks view). Never used on a real fleet, so readiness none.",
+      "release": "0.143",
+      "tests": [
+        "apps/api/scripts/unit-vuln-sentry.mjs",
+        "apps/api/scripts/e2e-vuln-sentry.mjs",
+        "apps/web/scripts/e2e-ui.mjs"
+      ]
     },
     {
       "id": "sec.vuln-third-party",
@@ -1932,6 +1953,26 @@
       "testing": "none",
       "readiness": "none",
       "note": "Found in 0.125: only Windows Update CVEs are seen. Installed software (0.119 inventory, winget) is not matched against CPE or vendor advisories, so a vulnerable browser or runtime is invisible on the page."
+    },
+    {
+      "id": "sec.vuln-ubr-lab",
+      "area": "security",
+      "title": "Prove the Windows revision (UBR) read and build matching on real Windows",
+      "docs": "docs/vulnerabilities.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.143: the inventory script's UBR read (osRevision) and the build-match decision were tested only against stub data and a loopback CVRF stand-in; no Windows lab run has reported a revision or been matched against a real Security Update Guide month."
+    },
+    {
+      "id": "sec.vuln-nvd-api-key",
+      "area": "security",
+      "title": "An optional NVD API key for a faster CVSS refresh",
+      "docs": "docs/vulnerabilities.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.143: the NVD feed is asked at the public rate (one CVE every 6.5 s, at most 100 a pass), so a fleet with thousands of distinct CVEs takes days to score at first. An API key (sealed, Platform Admin, never shown) would allow about ten times the rate."
     },
     {
       "id": "sec.vuln-score",
@@ -2173,10 +2214,15 @@
       "area": "security",
       "title": "Show KEV exposure changes across devices on the Security Center's Vulnerabilities page",
       "docs": "docs/vulnerabilities.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.137: the KEV exposure history is shown per device (computers:view, sec.kev-exposure-history-view), but the Center's Vulnerabilities page (security:view, the Center's scope()) has no list of recent KEV exposure changes across a customer's devices. It would need the Center's scope, a bound and the same held-in-words rule (a customer whose feed is off or whose devices are unknown is never 'no new exposure')."
+      "note": "Found in 0.137: the KEV exposure history is shown per device (computers:view, sec.kev-exposure-history-view), but the Center's Vulnerabilities page (security:view, the Center's scope()) has no list of recent KEV exposure changes across a customer's devices. It would need the Center's scope, a bound and the same held-in-words rule (a customer whose feed is off or whose devices are unknown is never 'no new exposure'). Built in 0.143 (Sentry, §135): GET /security/compliance/vulnerabilities/kev-changes under security:view, starting in the Center's scope(), reads SecurityKevExposureChange for the visible computers over 7, 30 or 90 days (default 30), newest first, at most 100 with `more`; says when recording is held (KEV feed off or not fresh) and how many devices are Unknown or not assessed, so an empty list never reads as no new exposure; writes nothing. The page's KEV changes view shows it. Tested by e2e-vuln-sentry.mjs (run-e2e.sh: scope, the bound, held, another business) and e2e-ui.mjs (held in words, axe). Never used on a real fleet, so readiness none.",
+      "release": "0.143",
+      "tests": [
+        "apps/api/scripts/e2e-vuln-sentry.mjs",
+        "apps/web/scripts/e2e-ui.mjs"
+      ]
     },
     {
       "id": "sec.kev-exposure-retention",

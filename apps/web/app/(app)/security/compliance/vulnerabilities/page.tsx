@@ -12,10 +12,17 @@
  * KEV and EPSS feeds are off until a Platform Admin switches one on (D2):
  * with both off the page works from Windows Update alone and says so in one
  * line. The route checks security:view and the visibility rule itself.
+ *
+ * 0.143 (§135): CVSS from the NVD and build matches against the Microsoft
+ * Security Update Guide (each its own feed, off by default; a build match is
+ * labelled as one and counted apart, never as exposed), accepted risks
+ * (shown beside an exposure, never removing it from a count; granted only
+ * where the server says canExcept) and the KEV exposure changes across
+ * devices.
  */
 import * as React from 'react';
 import Link from 'next/link';
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api-client';
 import { usePermissions, CAP } from '@/lib/auth';
 import { PageHeader } from '@/components/common/page-header';
@@ -27,9 +34,11 @@ import { cn } from '@/lib/utils';
 import type { Child } from '@/lib/security-compliance';
 import { cveLinks } from '@/lib/patch-references';
 import {
-  FEED_TONE, STATE_LABEL, STATE_TONE, epssText, feedAge, feedsLine,
-  type CveDetail, type DeviceState, type DevicesPage, type VulnList,
+  BUILD_TONE, FEED_TONE, STATE_LABEL, STATE_TONE, cvssText, epssText, feedAge, feedsLine, heldText,
+  type CveDetail, type CveDevice, type DeviceState, type DevicesPage, type VulnList,
 } from '@/lib/vulnerabilities';
+import { VulnAcceptDialog, type ExceptableExposure } from '@/components/security/vuln-accept-dialog';
+import { AcceptedRisksView, KevChangesView } from '@/components/security/vuln-views';
 
 const selectClass = 'h-9 rounded-md border border-input bg-background px-2 text-sm';
 const retry = (n: number, e: unknown) => ![400, 403, 404].includes((e as { response?: { status?: number } })?.response?.status ?? 0) && n < 2;
@@ -38,7 +47,9 @@ const STATES: DeviceState[] = ['exposed', 'unknown', 'none_reported', 'not_appli
 export default function VulnerabilitiesPage() {
   const { can, isPlatformAdmin } = usePermissions();
   const allowed = can(CAP.SECURITY_VIEW);
-  const [view, setView] = React.useState<'cves' | 'devices'>('cves');
+  const [view, setView] = React.useState<'cves' | 'devices' | 'kev' | 'risks'>('cves');
+  const [accepting, setAccepting] = React.useState<ExceptableExposure | null>(null);
+  const qc = useQueryClient();
   const [customerId, setCustomerId] = React.useState('');
   const [kevOnly, setKevOnly] = React.useState(false);
   const [state, setState] = React.useState<DeviceState | ''>('');
@@ -70,6 +81,18 @@ export default function VulnerabilitiesPage() {
   });
   const d = list.data;
   const kevOn = !!d?.feeds.find((f) => f.feed === 'kev')?.enabled;
+  const nvdOn = !!d?.feeds.find((f) => f.feed === 'nvd')?.enabled;
+  const msrcOn = !!d?.feeds.find((f) => f.feed === 'msrc')?.enabled;
+  const acceptButton = (x: CveDevice) => (x.exception
+    ? <StatusBadge key="a" tone="info" label={heldText(x.exception)} data-testid="vulnerability-accepted" />
+    : x.canExcept && x.source && detail.data
+      ? (
+        <Button key="a" size="sm" variant="outline" className="h-7 px-2 text-xs" data-testid="vulnerability-accept"
+          onClick={() => setAccepting({ endpointId: x.device.id, device: x.device.name, cve: detail.data!.cve, source: x.source!, kev: detail.data!.kevStatus, canWiden: x.canWiden })}>
+          Accept risk
+        </Button>
+      )
+      : <span key="a" />);
   const reset = () => { setPage(1); setSelected(null); };
 
   return (
@@ -96,7 +119,7 @@ export default function VulnerabilitiesPage() {
           )}
           <div className="flex flex-wrap items-end gap-3" data-testid="vulnerabilities-filters">
             <div role="group" aria-label="Show" className="flex gap-1">
-              {([['cves', 'By CVE'], ['devices', 'By device']] as const).map(([k, l]) => (
+              {([['cves', 'By CVE'], ['devices', 'By device'], ['kev', 'KEV changes'], ['risks', 'Accepted risks']] as const).map(([k, l]) => (
                 <button key={k} type="button" aria-pressed={view === k} onClick={() => { setView(k); reset(); }}
                   className={cn('h-9 rounded-md border px-3 text-sm', view === k ? 'border-primary bg-primary/10' : 'bg-background hover:bg-muted')}>{l}</button>
               ))}
@@ -125,7 +148,7 @@ export default function VulnerabilitiesPage() {
               </label>
             )}
             <div className="sm:ml-auto">
-              {view === 'cves'
+              {view === 'kev' || view === 'risks' ? null : view === 'cves'
                 ? <ExportButtons path="/security/compliance/vulnerabilities/export" params={cveParams} disabled={!d?.total} testId="vulnerabilities-export" />
                 : <ExportButtons path="/security/compliance/vulnerabilities/devices/export" params={devParams} disabled={!devices.data?.total} testId="vulnerable-devices-export" />}
             </div>
@@ -152,6 +175,12 @@ export default function VulnerabilitiesPage() {
                   {' '}{d.summary.unknownBy.agent_too_old} with an agent older than 0.118, {d.summary.unknownBy.agent_version_unknown} with no agent version.
                   A stale scan&apos;s CVEs are listed as unconfirmed, never as exposed. Not assessed is every device that is not Windows.
                 </p>
+                <p data-testid="vulnerabilities-builds">
+                  {msrcOn
+                    ? <>Build matches (the Microsoft Security Update Guide): {d.builds.matched} device{d.builds.matched === 1 ? '' : 's'} on a Windows build missing a fix, {d.builds.noMatch} with no missing fix found, {d.builds.unknown} unknown (an agent older than 0.143, no recent inventory, or a build the stored months do not list). A build match is counted apart, never as exposed by Windows Update.</>
+                    : 'Windows builds are not matched against the Microsoft Security Update Guide: that feed is off, so every build is Unknown, never "no match".'}
+                  {d.excepted > 0 && <> {d.excepted} exposure{d.excepted === 1 ? ' is' : 's are'} an accepted risk and still counted as exposed.</>}
+                </p>
               </Definition>
             </>
           )}
@@ -163,15 +192,17 @@ export default function VulnerabilitiesPage() {
               <>
                 <Pager page={d.page} pageSize={d.pageSize} total={d.total} onPage={(p) => { setPage(p); setSelected(null); }} label="CVEs" />
                 <Table
-                  head={['CVE', 'Exposed', 'Unconfirmed', 'Known exploited', 'EPSS', 'Updates']}
+                  head={['CVE', 'Exposed', 'Unconfirmed', 'Build matches', 'Known exploited', 'EPSS', 'CVSS', 'Updates']}
                   empty="No CVEs."
                   rows={d.cves.map((c) => [
                     <button key="c" type="button" className="font-mono font-medium underline-offset-2 hover:underline" data-testid="vulnerability-cve" aria-expanded={selected === c.cve}
                       onClick={() => setSelected(selected === c.cve ? null : c.cve)}>{c.cve}</button>,
-                    <span key="e" data-testid="vulnerability-exposed">{c.exposed}</span>,
+                    <span key="e" data-testid="vulnerability-exposed">{c.exposed}{c.excepted ? <span className="block text-xs text-muted-foreground">{c.excepted} accepted</span> : null}</span>,
                     c.unconfirmed,
+                    <span key="b" data-testid="vulnerability-build-matched">{msrcOn ? c.buildMatched : '—'}</span>,
                     c.kev ? <StatusBadge key="k" tone="critical" label={`KEV${c.kev.ransomware ? ', ransomware' : ''}`} data-testid="vulnerability-kev" /> : <span key="k" className="text-muted-foreground">{kevOn ? 'No' : '—'}</span>,
                     epssText(c.epss),
+                    <span key="v" data-testid="vulnerability-cvss">{nvdOn ? cvssText(c.cvss) : '—'}</span>,
                     <span key="u" className="font-mono text-xs">{c.kbs.join(' ') || '—'}</span>,
                   ])}
                 />
@@ -188,11 +219,13 @@ export default function VulnerabilitiesPage() {
                   <p className="text-sm text-muted-foreground">
                     {detail.data.kev ? `In the CISA KEV catalogue since ${detail.data.kev.dateAdded}${detail.data.kev.dueDate ? ` (federal due date ${detail.data.kev.dueDate})` : ''}${detail.data.kev.ransomware ? '; known to be used in ransomware campaigns' : ''}. ` : ''}
                     {detail.data.epss ? `EPSS ${epssText(detail.data.epss)}${detail.data.epss.scoreDate ? ` on ${detail.data.epss.scoreDate}` : ''}. ` : ''}
+                    {detail.data.cvss ? `CVSS ${cvssText(detail.data.cvss)} from the NVD. ` : ''}
                     {detail.data.exposedTotal} device{detail.data.exposedTotal === 1 ? '' : 's'} exposed; {detail.data.unconfirmedTotal} unconfirmed; {detail.data.unknown} unknown (not covered).
+                    {msrcOn ? ` ${detail.data.buildMatchedTotal} build match${detail.data.buildMatchedTotal === 1 ? '' : 'es'}; ${detail.data.buildUnknown} build${detail.data.buildUnknown === 1 ? '' : 's'} unknown.` : ''}
                     {cveLinks(detail.data.cve).map((l) => <React.Fragment key={l.href}>{' '}<a href={l.href} target="_blank" rel="noopener noreferrer" className="underline">{l.label}</a></React.Fragment>)}
                   </p>
                   <Table
-                    head={['Device', 'Customer · site', 'Exposure', 'Updates that fix it', 'Last scan']}
+                    head={['Device', 'Customer · site', 'Exposure', 'Updates that fix it', 'Last scan', 'Accepted risk']}
                     empty="No device you can see reports this CVE."
                     rows={[...detail.data.exposed, ...detail.data.unconfirmed].map((x) => [
                       <Link key="d" href={`/endpoints/${x.device.id}?tab=security`} className="font-medium hover:underline">{x.device.name}</Link>,
@@ -200,12 +233,34 @@ export default function VulnerabilitiesPage() {
                       <StatusBadge key="s" tone={x.state === 'exposed' ? 'critical' : 'unknown'} label={x.state === 'exposed' ? 'Exposed' : 'Unconfirmed (stale scan)'} />,
                       <span key="u" className="block text-left text-xs">{x.updates.map((u) => u.kb ?? u.title).join(', ')}</span>,
                       x.scannedAt ? ago(x.scannedAt) : 'never',
+                      acceptButton(x),
                     ])}
                   />
+                  {detail.data.buildMatchedTotal > 0 && (
+                    <>
+                      <h3 className="pt-2 text-sm font-semibold">Build matches</h3>
+                      <p className="text-xs text-muted-foreground">These devices run a Windows build below the one the Microsoft Security Update Guide says fixes this CVE. That is a build match, not a Windows Update report; it never changes the exposure above.</p>
+                      <Table
+                        head={['Device', 'Customer · site', 'Build', 'Fixed in', 'Accepted risk']}
+                        empty="None."
+                        rows={detail.data.buildMatched.map((x) => [
+                          <Link key="d" href={`/endpoints/${x.device.id}?tab=security`} className="font-medium hover:underline">{x.device.name}</Link>,
+                          [x.customer?.name, x.site?.name ?? 'No site'].filter(Boolean).join(' · '),
+                          <span key="b" className="font-mono text-xs" data-testid="vulnerability-build">{x.build.build}.{x.build.revision}</span>,
+                          <span key="f" className="font-mono text-xs">{x.fix ? `${x.build.build}.${x.fix.fixedRevision}${x.fix.kb ? ` (${x.fix.kb})` : ''}` : '—'}</span>,
+                          acceptButton(x),
+                        ])}
+                      />
+                    </>
+                  )}
                 </>
               )}
             </section>
           )}
+          {view === 'kev' && <KevChangesView base={base} />}
+          {view === 'risks' && <AcceptedRisksView base={base} />}
+          <VulnAcceptDialog exposure={accepting} onClose={() => setAccepting(null)}
+            onDone={() => { setAccepting(null); qc.invalidateQueries({ queryKey: ['vulnerabilities'] }); qc.invalidateQueries({ queryKey: ['vuln-exceptions'] }); }} />
 
           {view === 'devices' && (
             devices.error ? <Refused error={devices.error} />
@@ -214,7 +269,7 @@ export default function VulnerabilitiesPage() {
                   <>
                     <Pager page={devices.data.page} pageSize={devices.data.pageSize} total={devices.data.total} onPage={setPage} label="devices" />
                     <Table
-                      head={['Device', 'Customer · site', 'Exposure', 'CVEs', 'Known exploited', 'Highest EPSS', 'Last scan']}
+                      head={['Device', 'Customer · site', 'Exposure', 'CVEs', 'Known exploited', 'Highest EPSS', 'Highest CVSS', 'Build', 'Last scan']}
                       empty="No devices."
                       rows={devices.data.devices.map((r) => [
                         <Link key="d" href={`/endpoints/${r.device.id}?tab=security`} className="font-medium hover:underline">{r.device.name}</Link>,
@@ -226,6 +281,11 @@ export default function VulnerabilitiesPage() {
                         r.state === 'exposed' ? r.cves : r.unconfirmed ? `${r.unconfirmed} unconfirmed` : '—',
                         r.state === 'exposed' ? r.kev : '—',
                         r.topEpss === null ? '—' : r.topEpss.toFixed(2),
+                        r.topCvss === null ? '—' : r.topCvss.toFixed(1),
+                        <span key="b" data-testid="vulnerable-device-build" data-state={r.build.state}>
+                          <StatusBadge tone={BUILD_TONE[r.build.state]} label={r.build.state === 'matched' ? `Build match (${r.buildCves})` : r.build.stateLabel} />
+                          {r.build.reasonLabel && r.build.reason !== 'feed_off' && <span className="block whitespace-normal text-xs text-muted-foreground">{r.build.reasonLabel}</span>}
+                        </span>,
                         r.scannedAt ? ago(r.scannedAt) : 'never',
                       ])}
                     />

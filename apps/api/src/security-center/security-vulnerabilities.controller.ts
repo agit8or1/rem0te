@@ -10,7 +10,7 @@ import type { ActorContext } from '../rbac/access-control.service';
 import { CAP } from '../rbac/capabilities';
 import { StepUpService } from '../auth/step-up.service';
 import { parseCenterQuery, parseFormat } from './security-compliance.service';
-import { SecurityVulnerabilitiesService, parseVulnQuery, type VulnReport } from './security-vulnerabilities.service';
+import { SecurityVulnerabilitiesService, parseKevChangesQuery, parseVulnQuery, type VulnReport } from './security-vulnerabilities.service';
 import { VulnFeedService } from './feeds/vuln-feed.service';
 
 /**
@@ -45,6 +45,13 @@ export class SecurityVulnerabilitiesController {
   @RequireCapability(CAP.SECURITY_VIEW)
   async cve(@Actor() actor: ActorContext, @Param('cve') cve: string, @Query() q: Record<string, unknown>) {
     return { success: true, data: await this.svc.cve(actor, cve, parseCenterQuery(q)) };
+  }
+
+  /** 0.143 (sec.kev-exposure-center-view): recorded KEV exposure changes across the visible devices, newest first, bounded, with what is held. */
+  @Get('kev-changes')
+  @RequireCapability(CAP.SECURITY_VIEW)
+  async kevChanges(@Actor() actor: ActorContext, @Query() q: Record<string, unknown>) {
+    return { success: true, data: await this.svc.kevChanges(actor, parseKevChangesQuery(q)) };
   }
 
   /** The ranked CVE list as CSV or JSON, audited before it leaves. */

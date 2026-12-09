@@ -3045,7 +3045,9 @@ a feed is on. **The feeds are off until a Platform Admin switches one on**
   leave.
 - **Not in 0.125:** scores are unchanged, there are no vulnerability
   exceptions, no NVD or CVSS, no MSRC build matching and no third-party
-  application CVEs (each a roadmap item).
+  application CVEs (each a roadmap item). 0.143 (§135) adds the NVD, the
+  Security Update Guide's build matches and exceptions; the hosts are four,
+  each still only in `feeds/client.ts`.
 
 Behavioural proof: `e2e-vulnerabilities.mjs` (port 4191, a loopback KEV and
 EPSS stand-in on 4192, 4193–4194 reserved, `VULN_FEED_SWEEP` on every 2 s,
@@ -3929,6 +3931,68 @@ schedule sweep off then on, in `run-e2e.sh`). Unit:
 `unit-security-policy-lifecycle.mjs` (in CI). Browser: `e2e-ui.mjs`
 (`securityPoliciesUi`, `monitoringDriftKindUi`).
 **No schedule, grouped alert or management signal has been used on a real fleet.**
+
+§135 (0.143) is vulnerability management (`docs/vulnerabilities.md`; roadmap
+`sec.vuln-cvss`, `sec.vuln-msrc-builds`, `sec.vuln-exceptions`,
+`sec.kev-exposure-center-view`, `sec.vulnerabilities`). §118 widens to four
+feeds (its host, route and FEEDS checks with it); nothing changes on a
+device, and nothing touches scores, policies or retention.
+
+- **Two more feeds, off.** 0132 makes `nvd` and `msrc` rows `enabled: false`.
+  Switching either on is §118's `setEnabled` (`security.feeds`). The hosts
+  (`services.nvd.nist.gov`, `api.msrc.microsoft.com`) appear only in
+  `feeds/client.ts`, through one `safeGet`, bounded, with §118's loopback
+  stand-in.
+- **The NVD** is asked one CVE id that passed `CVE_RE` per request, paced at
+  least `NVD_PACE_MS` apart under its public rate, at most
+  `NVD_MAX_REQUESTS` (100) a pass, `PARTIAL` when more are due. An answer
+  about another id is refused whole; only CVSS 3.x/4.0 is read, and a vector
+  or band that disagrees with the score is dropped. It fills §118's reserved
+  CVSS slot in the ranking.
+- **The Security Update Guide** is asked only month ids that pass
+  `MSRC_DOC_RE`, the newest six. Only Windows products' fixed builds are
+  kept. `vuln-cvss.ts` and `vuln-msrc.ts` import only `./vulnerabilities`
+  and read no clock.
+- **A build match is its own dimension.** `buildExposure` decides every
+  Unknown (feed off or not fresh, an agent before `MIN_REVISION_AGENT`
+  0.143.0, no build or revision, an inventory older than 36 hours, a build
+  the stored months do not list) before `no_match`. It is labelled as a
+  build match and tallied only as `buildMatched`, never into Windows
+  Update's exposed count, and never overrides a decided scan. The revision
+  is one registry value (`UBR`) the inventory script reads, sanitised to
+  0–999999 and CHECKed by 0132: publish the 0.143 agent for it.
+- **Exceptions** (`VulnException`) follow §117's rules for a CVE on one
+  computer, a group or the customer. `VulnExceptionsService.create`, in
+  order: `security:configure`; the computer through
+  `endpointVisibilityWhere` AND a grant carrying it (a group or customer
+  needs whole-customer reach); the reason (3–500) and expiry (1–365 days);
+  the current evidence (`NOT_EXPOSED_NOW`); the KEV acknowledgement
+  (`KEV_ACK_REQUIRED` unless the CVE is known not listed); `assertFresh`
+  naming `vulnerability.exception` (§62, default `off`); `logOrFail`
+  (`VULN_EXCEPTION_GRANTED`: ids, CVE, scope, expiry, KEV state and
+  `hasReason`, never the reason); the one insert. Revoking never asks.
+  Every end is a conditional `updateMany` with `VULN_EXCEPTION_ENDED` in
+  one transaction: `revoked`, `expired`, `evidence_changed` (one computer,
+  decided evidence only) and `kev_listed` (an unacknowledged grant whose CVE
+  entered the catalogue). The ending sweep runs on `VULN_FEED_SWEEP`'s
+  cadence; `=off` stops it. Only that service writes the table, and nothing
+  deletes a row.
+- **An accepted risk is never "not exposed".** Every summary is Windows
+  Update's exposure alone; accepted risks are counted beside it and shown as
+  *Accepted risk until …*.
+- **KEV changes across devices.** `GET
+  security/compliance/vulnerabilities/kev-changes` is `security:view`,
+  starts in the Center's `scope()`, reads §129's history over 7, 30 or 90
+  days, at most 100 newest with `more`, says when recording is held and how
+  many devices are Unknown, and writes nothing.
+- **0132** CHECKs the closed lists, the acknowledgement, the reason, the
+  365-day expiry, all-or-nothing ending and one open exception per target;
+  its triggers keep a row in its business and allow only ending.
+
+Behavioural proof: `e2e-vuln-sentry.mjs` (port 4431, a loopback NVD, guide
+and KEV stand-in on 4432, 4433–4439 reserved, in `run-e2e.sh`). Unit:
+`unit-vuln-sentry.mjs` (in CI). Browser: `e2e-ui.mjs` (`vulnerabilitiesUi`).
+**No real NVD or Security Update Guide request has been made from this server.**
 
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
 

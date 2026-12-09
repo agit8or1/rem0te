@@ -141,7 +141,7 @@ const dbName = DB.split('/').pop()?.split('?')[0] ?? '';
 if (!/test|scratch/.test(dbName)) throw new Error(`Refusing to run: database "${dbName}" is not a test or scratch database`);
 
 const apiRequire = createRequire(path.join(API_DIR, 'package.json'));
-const { PrismaClient } = apiRequire('@prisma/client');
+const { PrismaClient, Prisma } = apiRequire('@prisma/client');
 const argon2 = apiRequire('argon2');
 
 const OUT_DIR = process.env.OUT_DIR ?? await mkdtemp(path.join(tmpdir(), 'rem0te-ui-'));
@@ -5149,8 +5149,21 @@ async function securityPoliciesUi(page, f, vp, label) {
  * writes nothing; the device's Security tab has its Vulnerabilities card;
  * the feed settings show both feeds Off with a Switch on button, and opening
  * the page switches nothing on.
+ *
+ * 0.143 (§135): four feeds, all Off; the page says builds are not matched
+ * while the guide is off; the KEV changes view says recording is held with
+ * the KEV feed off; the Accepted risks view; and, for a CVE on the main
+ * device (its scan and agent version set for this block, then put back),
+ * the Accept risk dialog asks for the KEV acknowledgement (the KEV status
+ * is unknown with the feed off) and is cancelled: nothing is written.
  */
 async function vulnerabilitiesUi(page, f, vp, label) {
+  const savedEp = await prisma.endpoint.findUnique({ where: { id: f.main.id }, select: { agentVersion: true } });
+  const savedInv = await prisma.endpointInventory.findUnique({ where: { endpointId: f.main.id }, select: { pendingUpdates: true, pendingUpdateCount: true, updatesCheckedAt: true } });
+  const UI_CVE = 'CVE-2026-71001';
+  await prisma.endpoint.update({ where: { id: f.main.id }, data: { agentVersion: '0.143.0' } });
+  await prisma.endpointInventory.update({ where: { endpointId: f.main.id }, data: { pendingUpdates: [{ title: 'Cumulative update KB5071001', kb: 'KB5071001', severity: 'Critical', sizeBytes: 1, cves: [UI_CVE] }], pendingUpdateCount: 1, updatesCheckedAt: new Date() } }).catch(() => {});
+  try {
   const writes = [];
   const onReq = (r) => { if (r.method() !== 'GET' && /\/api\/v1\//.test(r.url()) && !/\/api\/v1\/me\/navigation\//.test(new URL(r.url()).pathname)) writes.push(`${r.method()} ${new URL(r.url()).pathname}`); };
   page.on('request', onReq);
@@ -5160,14 +5173,39 @@ async function vulnerabilitiesUi(page, f, vp, label) {
   const states = await sum.locator('[data-state]').evaluateAll((els) => els.map((e) => [e.getAttribute('data-state'), e.querySelector('[data-tone]')?.textContent ?? '']));
   check(states.length === 4 && states.every(([, w]) => w.length > 0) && states.some(([s, w]) => s === 'unknown' && w === 'Unknown'), `${label}: Vulnerabilities counts computers in four states, each in words, Unknown apart`, JSON.stringify(states));
   const line = await page.locator('[data-testid="vulnerability-feeds-line"]').innerText().catch(() => '');
-  check(/feeds \(CISA KEV and FIRST EPSS\) are off/.test(line), `${label}: with both feeds off the page says so in one line`, line);
+  check(/feeds \(CISA KEV, FIRST EPSS, NVD and the Microsoft Security Update Guide\) are off/.test(line), `${label}: with every feed off the page says so in one line`, line);
   check(await page.locator('[data-testid="vulnerabilities-export"] button').count() === 2, `${label}: CSV and JSON exports are offered`);
+  const builds = await page.locator('[data-testid="vulnerabilities-builds"]').innerText().catch(() => '');
+  check(/never "no match"/.test(builds), `${label}: with the guide off, builds are said to be Unknown, never "no match"`, builds);
+  const cveBtn = page.locator('[data-testid="vulnerability-cve"]', { hasText: UI_CVE });
+  if (await cveBtn.count()) {
+    await cveBtn.first().click();
+    const accept = page.locator('[data-testid="vulnerability-detail"] [data-testid="vulnerability-accept"]').first();
+    await accept.waitFor({ timeout: 15_000 }).catch(() => {});
+    check(await accept.count() > 0, `${label}: an exposed device in a CVE's detail offers Accept risk`);
+    await accept.click().catch(() => {});
+    const dlg = page.locator('[data-testid="vuln-accept-dialog"]');
+    await dlg.waitFor({ timeout: 10_000 }).catch(() => {});
+    check(await dlg.locator('[data-testid="vuln-accept-kev"]').count() === 1, `${label}: with the KEV feed off the dialog asks to acknowledge the CVE may be exploited`);
+    await page.locator('[data-testid="vuln-accept-reason"]').fill('Testing the dialog').catch(() => {});
+    check(await page.locator('[data-testid="vuln-accept-confirm"]').isDisabled().catch(() => false), `${label}: Accept risk stays disabled until the acknowledgement is ticked`);
+    await cleanCheck(page, `${label} vulnerability accept dialog`);
+    await dlg.getByRole('button', { name: 'Cancel' }).click().catch(() => {});
+  } else check(false, `${label}: the main device's CVE is listed`, UI_CVE);
   if (vp === 'phone') await noSideScroll(page, `${label} vulnerabilities`);
   await cleanCheck(page, `${label} vulnerabilities`);
   await page.getByRole('button', { name: 'By device' }).click().catch(() => {});
   await page.locator('[data-testid="vulnerable-device-state"]').first().waitFor({ timeout: 20_000 }).catch(() => {});
   check(await page.locator('[data-testid="vulnerable-device-state"]').count() > 0, `${label}: the By device view lists devices with their exposure`);
   await cleanCheck(page, `${label} vulnerabilities by computer`);
+  await page.getByRole('button', { name: 'KEV changes' }).click().catch(() => {});
+  await page.locator('[data-testid="kev-changes-held"]').waitFor({ timeout: 20_000 }).catch(() => {});
+  check(/KEV feed is off/.test(await page.locator('[data-testid="kev-changes-held"]').innerText().catch(() => '')), `${label}: KEV changes say recording is held while the KEV feed is off`);
+  await cleanCheck(page, `${label} vulnerabilities KEV changes`);
+  await page.getByRole('button', { name: 'Accepted risks' }).click().catch(() => {});
+  await page.locator('[data-testid="vuln-exceptions"]').waitFor({ timeout: 20_000 }).catch(() => {});
+  check(await page.locator('[data-testid="vuln-exceptions"]').isVisible().catch(() => false), `${label}: the Accepted risks view opens`);
+  await cleanCheck(page, `${label} vulnerabilities accepted risks`);
   await go(page, `/endpoints/${f.main.id}?tab=security`);
   const card = page.locator('[data-testid="device-vulnerabilities-state"]');
   await card.waitFor({ timeout: 20_000 }).catch(() => {});
@@ -5175,12 +5213,18 @@ async function vulnerabilitiesUi(page, f, vp, label) {
   await go(page, '/settings/security/vulnerability-feeds');
   const kev = page.locator('[data-testid="vulnerability-feed-kev-state"]');
   await kev.waitFor({ timeout: 20_000 }).catch(() => {});
-  check(await kev.innerText().catch(() => '') === 'Off' && await page.locator('[data-testid="vulnerability-feed-epss-state"]').innerText().catch(() => '') === 'Off', `${label}: both feeds are Off by default`);
-  check(await page.getByRole('button', { name: /^Switch on/ }).count() === 2, `${label}: each feed offers Switch on`);
+  const offs = [];
+  for (const fd of ['kev', 'epss', 'nvd', 'msrc']) offs.push(await page.locator(`[data-testid="vulnerability-feed-${fd}-state"]`).innerText().catch(() => ''));
+  check(offs.every((x) => x === 'Off'), `${label}: all four feeds are Off by default`, offs.join(','));
+  check(await page.getByRole('button', { name: /^Switch on/ }).count() === 4, `${label}: each feed offers Switch on`);
   if (vp === 'phone') await noSideScroll(page, `${label} vulnerability feeds`);
   await cleanCheck(page, `${label} vulnerability feeds`);
   page.off('request', onReq);
   check(writes.length === 0, `${label}: the pages write nothing and switch nothing on`, writes.join(', '));
+  } finally {
+    await prisma.endpoint.update({ where: { id: f.main.id }, data: { agentVersion: savedEp?.agentVersion ?? null } }).catch(() => {});
+    if (savedInv) await prisma.endpointInventory.update({ where: { endpointId: f.main.id }, data: { pendingUpdates: savedInv.pendingUpdates ?? Prisma.DbNull, pendingUpdateCount: savedInv.pendingUpdateCount, updatesCheckedAt: savedInv.updatesCheckedAt } }).catch(() => {});
+  }
 }
 
 /**

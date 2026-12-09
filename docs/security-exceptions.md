@@ -145,3 +145,4 @@ Refusals: `CONTROL_NOT_EXCEPTABLE`, `FINDING_NOT_FAILING`, `BAD_REASON`, `BAD_EX
 
 - No approval by a second person.
 - Exceptions on Linux and macOS findings wait for those checks (S3).
+- Exceptions for a vulnerability (a CVE) are separate, with the same rules: see [Accepted risk](vulnerabilities.md#accepted-risk-vulnerability-exceptions-0143) (0.143).

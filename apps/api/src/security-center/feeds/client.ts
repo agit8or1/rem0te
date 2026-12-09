@@ -21,26 +21,45 @@
  *         nothing, is served through a redirect, and this client refuses
  *         redirects.)
  *
- * VULN_FEED_TEST_BASE_URL replaces both fixed hosts only when NODE_ENV is
+ *   nvd   (0.143, sec.vuln-cvss) the NIST NVD CVE API 2.0, asked one CVE id
+ *         at a time (`?cveId=` with an id that passed CVE_RE; the API takes
+ *         no list), paced under its public rate (vuln-cvss.ts NVD_PACE_MS).
+ *         The ids are the only thing sent, as for EPSS.
+ *   msrc  (0.143, sec.vuln-msrc-builds) the Microsoft Security Update Guide
+ *         CVRF API: the list of monthly documents, then each document by an
+ *         id that passed MSRC_DOC_RE (the URL is built here, never taken
+ *         from the answer). Nothing about this server or its computers is
+ *         sent.
+ *
+ * VULN_FEED_TEST_BASE_URL replaces every fixed host only when NODE_ENV is
  * `test` and it is http://127.0.0.1:<port> (testLoopbackAllowed): that is the
  * e2e suite's stand-in. Nothing in the portal can set it.
  *
- * NEITHER FEED HAS BEEN CALLED FROM THIS SERVER: both paths have run only
- * against the e2e suite's loopback stand-in, which follows the published
- * formats.
+ * NO FEED HAS BEEN CALLED FROM THIS SERVER: every path has run only
+ * against the e2e suites' loopback stand-ins, which follow the published
+ * formats (NVD CVE API 2.0, the MSRC CVRF v3.0 JSON).
  */
 import { OutboundError, safeGet, testLoopbackAllowed } from '../../common/safe-https';
 import { CVE_RE, EPSS_BATCH, type Feed } from '../vulnerabilities';
+import { MSRC_DOC_RE } from '../vuln-msrc';
+import { NVD_PACE_MS } from '../vuln-cvss';
 
 export const KEV_URL = 'https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json';
 export const EPSS_URL = 'https://api.first.org/data/v1/epss';
-/** Every host a feed may reach. §118 checks every https URL in this file is one of them, and that they appear nowhere else. */
-export const FEED_HOSTS = ['www.cisa.gov', 'api.first.org'] as const;
+export const NVD_URL = 'https://services.nvd.nist.gov/rest/json/cves/2.0';
+export const MSRC_UPDATES_URL = 'https://api.msrc.microsoft.com/cvrf/v3.0/updates';
+export const MSRC_DOC_URL = 'https://api.msrc.microsoft.com/cvrf/v3.0/cvrf';
+/** Every host a feed may reach. §118 and §135 check every https URL in this file is one of them, and that they appear nowhere else. */
+export const FEED_HOSTS = ['www.cisa.gov', 'api.first.org', 'services.nvd.nist.gov', 'api.msrc.microsoft.com'] as const;
 
 export const FEED_TIMEOUT_MS = 30_000;
 /** The KEV JSON is about 1.5 MB; EPSS for EPSS_BATCH ids a few KB. */
 export const KEV_MAX_BYTES = 8 * 1024 * 1024;
 export const EPSS_MAX_BYTES = 256 * 1024;
+/** One NVD CVE record is tens of KB; the guide's list of months is small; one monthly CVRF document is tens of MB. */
+export const NVD_MAX_BYTES = 1024 * 1024;
+export const MSRC_UPDATES_MAX_BYTES = 1024 * 1024;
+export const MSRC_DOC_MAX_BYTES = 64 * 1024 * 1024;
 
 function testBase(): string | null {
   const v = process.env.VULN_FEED_TEST_BASE_URL;
@@ -72,4 +91,31 @@ export function fetchEpss(ids: readonly string[]): Promise<FeedFetch> {
   return getJson(`${t ? `${t}/epss` : EPSS_URL}?cve=${encodeURIComponent(ids.join(','))}`, EPSS_MAX_BYTES);
 }
 
-export const FEED_HOST_OF: Readonly<Record<Feed, (typeof FEED_HOSTS)[number]>> = { kev: 'www.cisa.gov', epss: 'api.first.org' };
+/** The NVD record of one CVE id, which must pass CVE_RE (anything else is refused before a request). */
+export function fetchNvd(id: string): Promise<FeedFetch> {
+  if (typeof id !== 'string' || !CVE_RE.test(id)) return Promise.resolve({ ok: false, code: 'BAD_BATCH' });
+  const t = testBase();
+  return getJson(`${t ? `${t}/nvd` : NVD_URL}?cveId=${encodeURIComponent(id)}`, NVD_MAX_BYTES);
+}
+
+/** The pause between two NVD requests: NVD_PACE_MS (under the NVD's public rate), or none against the loopback stand-in. */
+export function nvdPaceMs(): number {
+  return testBase() ? 0 : NVD_PACE_MS;
+}
+
+/** The Security Update Guide's list of monthly documents. */
+export function fetchMsrcUpdates(): Promise<FeedFetch> {
+  const t = testBase();
+  return getJson(t ? `${t}/msrc/updates` : MSRC_UPDATES_URL, MSRC_UPDATES_MAX_BYTES);
+}
+
+/** One monthly CVRF document, by an id that passed MSRC_DOC_RE (anything else is refused before a request). */
+export function fetchMsrcDoc(id: string): Promise<FeedFetch> {
+  if (typeof id !== 'string' || !MSRC_DOC_RE.test(id)) return Promise.resolve({ ok: false, code: 'BAD_BATCH' });
+  const t = testBase();
+  return getJson(`${t ? `${t}/msrc/cvrf` : MSRC_DOC_URL}/${id}`, MSRC_DOC_MAX_BYTES);
+}
+
+export const FEED_HOST_OF: Readonly<Record<Feed, (typeof FEED_HOSTS)[number]>> = {
+  kev: 'www.cisa.gov', epss: 'api.first.org', nvd: 'services.nvd.nist.gov', msrc: 'api.msrc.microsoft.com',
+};

@@ -5,6 +5,116 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.143.0] — 2026-12-08 · *Sentry*
+
+Vulnerability management, finished apart from third-party application CVEs
+and the score effect (§135). Two more feeds, both off until a Platform Admin
+switches them on: CVSS from the NVD, and Windows build matches against
+Microsoft's Security Update Guide. Also accepted risk on a CVE, and the
+KEV exposure changes across devices on the Center's Vulnerabilities page.
+Nothing on a device changes, and scores, policies and retention are
+untouched.
+
+### Added
+
+- **CVSS from the NVD** (`sec.vuln-cvss`). A third feed, `nvd`, is made off
+  by migration 0132 and switched like the others (*Settings → Vulnerability
+  feeds*, `security.feeds`).
+  - `feeds/client.ts` asks `services.nvd.nist.gov` for one CVE id per
+    request, and only an id that passed `CVE_RE`. Requests go through one
+    bounded `safeGet` (1 MB), 6.5 s apart under the NVD's public rate, at
+    most 100 a pass. The rest are asked an hour later, and the feed records
+    `PARTIAL` (*fetched in part*).
+  - The answer is parsed strictly (`vuln-cvss.ts`, pure). An answer about
+    another id is refused whole. Only the CVSS 4.0 / 3.1 / 3.0 primary
+    metric is read, never 2.0. A vector or severity that disagrees with the
+    score is dropped.
+  - The score fills §118's reserved CVSS slot in the ranking (KEV, EPSS,
+    CVSS, computers). It is shown on the list, the CVE detail, the device
+    card, the exports and the public security API (a `Cvss` schema).
+- **Windows build matches** (`sec.vuln-msrc-builds`). A fourth feed, `msrc`,
+  also off by 0132, reads `api.msrc.microsoft.com`'s CVRF updates list and
+  the newest six monthly documents. It asks only month ids that pass
+  `MSRC_DOC_RE`, and keeps only Windows products' fixed builds.
+  - The Windows inventory script now reads the `UBR` registry value
+    (`osRevision`, 0–999999, CHECKed by 0132).
+  - `buildExposure` decides, in order: not Windows; feed off or not fresh;
+    an agent before 0.143.0; no build or revision; an inventory older than
+    36 hours; a build the stored months do not list. Each of those is
+    *Unknown* with its reason. Only then does it decide *Build match* or
+    *No match*.
+  - A build match is labelled as one and counted only in its own column. It
+    never changes Windows Update's exposure or the exposed count, so it
+    never overrides a decided scan.
+- **Accepted risk on a CVE** (`sec.vuln-exceptions`). `VulnException`
+  covers one CVE and its source (Windows Update or a build match) on a
+  computer, a device group or a customer.
+  - Granting needs *Configure security* and checks, in order:
+    1. the scope;
+    2. the reason (3–500) and the expiry (1–365 days, default 90);
+    3. that the exposure exists now (`NOT_EXPOSED_NOW`);
+    4. an explicit acknowledgement when the CVE is in KEV or Rem0te cannot
+       tell (`KEV_ACK_REQUIRED`);
+    5. *Confirm it is you* under a new key, **Vulnerability exceptions**
+       (`vulnerability.exception`, off by default);
+    6. `VULN_EXCEPTION_GRANTED`, whose meta carries ids, the CVE, the scope,
+       the expiry, the KEV state and `hasReason`, never the reason.
+  - Ending early never asks to confirm it is you.
+  - An exception also ends when it expires, when the evidence it was granted
+    on changes on that computer, and (unless acknowledged) when its CVE
+    enters KEV. Every end is audited (`VULN_EXCEPTION_ENDED`) in the same
+    transaction as its conditional write. Nothing is deleted.
+  - An accepted risk is never shown as not exposed. Counts stay Windows
+    Update's, and the exposure says *Accepted risk until …*.
+- **KEV changes across devices** (`sec.kev-exposure-center-view`). `GET
+  /security/compliance/vulnerabilities/kev-changes` (`security:view`, the
+  Center's `scope()`) lists the recorded KEV exposure changes for 7, 30 or
+  90 days, newest first, at most 100 with `more`.
+  - It says when recording is held and how many devices are Unknown, so an
+    empty list never reads as "nothing changed".
+  - It writes nothing.
+  - The page's **KEV changes** and **Accepted risks** views show the changes
+    and the exceptions.
+
+`sec.vulnerabilities` is now complete. Third-party application CVEs
+(`sec.vuln-third-party`) and the score effect (`sec.vuln-score`) stay
+separate items.
+
+### Changed
+
+- §118 widens to four feeds, four hosts and five URLs, all still only in
+  `feeds/client.ts`. The Center's vulnerability routes are six.
+  `unit-vulnerabilities.mjs` and `e2e-vulnerabilities.mjs` expect the four
+  feeds.
+- The feed sweep runs KEV, EPSS, then the guide, then the NVD, so CVEs the
+  guide names are scored in the same pass.
+
+### Deploy
+
+- Apply migration 0132 (`prisma migrate deploy`), copy `prisma/` to the
+  target and run `prisma generate` there. The migration adds new tables, a
+  column and two `ActivityAction` values.
+- **Publish the 0.143 agent** (`rem0te-signed-publish`) for `osRevision`.
+  Until it reports, every build is *Unknown (agent older than 0.143)*.
+- No new environment switch: the exception sweep runs on
+  `VULN_FEED_SWEEP`'s cadence. No production dependency and no signer
+  change.
+
+### Not built
+
+- An NVD API key for a faster rate (`sec.vuln-nvd-api-key`).
+- A real Windows run of the UBR read and the build match
+  (`sec.vuln-ubr-lab`).
+- **No real NVD or Security Update Guide request has been made from this
+  server.**
+
+Tests: `unit-vuln-sentry.mjs` (73 checks, in CI) and `e2e-vuln-sentry.mjs`
+(68 checks; ports 4431–4439, in `run-e2e.sh`; about 15 seconds). Also
+`e2e-ui.mjs` (`vulnerabilitiesUi`: four feeds Off, the builds line, the
+dialog opened and cancelled, KEV changes held, Accepted risks).
+
+Roadmap: `sec.vuln-cvss` (moved: not started → complete, automated tests), `sec.vuln-msrc-builds` (moved: not started → complete, automated tests), `sec.vuln-exceptions` (moved: not started → complete, automated tests), `sec.kev-exposure-center-view` (moved: not started → complete, automated tests), `sec.vulnerabilities` (moved: substantial → complete), `sec.vuln-nvd-api-key` (new, planned), `sec.vuln-ubr-lab` (new, planned)
+
 ## [0.142.0] — 2026-12-08 · *Charter*
 
 Security policies, still audit mode: assignments that start and end on a

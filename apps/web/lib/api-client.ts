@@ -1517,6 +1517,17 @@ export const securityExceptionsApi = {
   revoke: (id: string) => api.post(`/security/exceptions/${encodeURIComponent(id)}/revoke`),
 };
 
+// 0.143 (§135, sec.vuln-exceptions): vulnerability exceptions. Listing needs
+// security:view; granting and ending need security:configure. Granting may ask
+// to confirm it is you (vulnerability.exception) and, for a CVE that is or may
+// be known exploited, an explicit acknowledgement; ending never asks.
+export const vulnExceptionsApi = {
+  list: (params: Record<string, string | number>) => api.get('/security/vulnerability-exceptions', { params }),
+  create: (body: { endpointId: string; cve: string; source: 'windows_update' | 'build_match'; scope: 'endpoint' | 'group' | 'customer'; groupId?: string; reason: string; expiresInDays: number; acknowledgeKev?: boolean }) =>
+    api.post('/security/vulnerability-exceptions', body),
+  revoke: (id: string) => api.post(`/security/vulnerability-exceptions/${encodeURIComponent(id)}/revoke`),
+};
+
 // 0.132 (§124): security event webhooks. Every route needs security:configure.
 // Creating and changing may answer 403 STEP_UP_REQUIRED (security.webhook);
 // switching off, deleting and Send test never do. Nothing returns a URL or a secret.

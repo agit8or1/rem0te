@@ -5190,7 +5190,7 @@
       "get": {
         "operationId": "securityVulnerabilities",
         "summary": "CVEs the key's devices are exposed to, per CVE",
-        "description": "Ordered by CVE id. `exposed` counts devices whose fresh scan names it; `unconfirmed` devices whose stale scan did, never counted as exposed or as not. KEV and EPSS appear only when that feed is on.",
+        "description": "Ordered by CVE id. `exposed` counts devices whose fresh scan names it; `unconfirmed` devices whose stale scan did, never counted as exposed or as not. KEV, EPSS and CVSS (from the NVD, 0.143) appear only when that feed is on.",
         "tags": [
           "security"
         ],
@@ -5371,7 +5371,32 @@
                                 "description": "Only when the EPSS feed is on"
                               },
                               "cvss": {
-                                "type": "null"
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "score": {
+                                        "type": "number"
+                                      },
+                                      "version": {
+                                        "type": "string"
+                                      },
+                                      "severity": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "score",
+                                      "version",
+                                      "severity"
+                                    ],
+                                    "additionalProperties": {}
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ],
+                                "description": "Only when the NVD feed is on (0.143)"
                               }
                             },
                             "required": [
@@ -5421,7 +5446,9 @@
                                 "type": "string",
                                 "enum": [
                                   "kev",
-                                  "epss"
+                                  "epss",
+                                  "nvd",
+                                  "msrc"
                                 ]
                               },
                               "enabled": {

@@ -115,8 +115,8 @@ const dev = (o = {}) => ({ platform: 'windows', agentVersion: '0.125.0', scanned
     row('CVE-2026-0004', { epss: ep(0.9) }),
     row('CVE-2026-0005', { kev, epss: ep(0.01) }),
     row('CVE-2026-0006', { kev, epss: ep(0.5) }),
-    row('CVE-2026-0007', { cvss: 9.8 }),
-    row('CVE-2026-0008', { cvss: 5 , exposed: 200 }),
+    row('CVE-2026-0007', { cvss: { score: 9.8, version: '3.1', severity: 'CRITICAL' } }),
+    row('CVE-2026-0008', { cvss: { score: 5, version: '3.1', severity: 'MEDIUM' }, exposed: 200 }),
   ]).map((x) => x.cve);
   check('KEV first (by EPSS within), then EPSS, then CVSS, then computers', j(r) === j(['CVE-2026-0006', 'CVE-2026-0005', 'CVE-2026-0003', 'CVE-2026-0004', 'CVE-2026-0002', 'CVE-2026-0007', 'CVE-2026-0008', 'CVE-2026-0001']), j(r));
   const plain = V.rankCves([row('CVE-2026-0001', { exposed: 2 }), row('CVE-2026-0002', { exposed: 7 }), row('CVE-2026-0003', { exposed: 7, unconfirmed: 3 })]).map((x) => x.cve);
@@ -186,10 +186,12 @@ const dev = (o = {}) => ({ platform: 'windows', agentVersion: '0.125.0', scanned
   check('the statement says what exposed means and that unknown is never not exposed', /names that CVE/.test(V.STATEMENT) && /never counted as not exposed/.test(V.STATEMENT) && /not a vulnerability scan/.test(V.STATEMENT));
   const cl = readFileSync(join(here, '..', 'src', 'security-center', 'feeds', 'client.ts'), 'utf8');
   const urls = [...cl.matchAll(/'(https:\/\/[^']+)'/g)].map((m) => new URL(m[1]).hostname);
-  check('the client\'s fixed URLs are on its two hosts only', urls.length === 2 && urls.every((h) => ['www.cisa.gov', 'api.first.org'].includes(h)), j(urls));
+  // 0.143 (§135) added the NVD and the Security Update Guide (two URLs on one host): five fixed URLs on four hosts.
+  check('the client\'s fixed URLs are on its four hosts only', urls.length === 5 && urls.every((h) => ['www.cisa.gov', 'api.first.org', 'services.nvd.nist.gov', 'api.msrc.microsoft.com'].includes(h)), j(urls));
   const sql = readFileSync(join(here, '..', 'prisma', 'migrations', '0116_vulnerability_feeds', 'migration.sql'), 'utf8');
   const list = (re) => [...(re.exec(sql)?.[1] ?? '').matchAll(/'([a-z_]+)'/g)].map((m) => m[1]);
-  check('0116: the feeds agree with FEEDS, in order', j(list(/"VulnFeedSetting_feed_check" CHECK \("feed" IN \(([^)]*)\)\)/)) === j(V.FEEDS));
+  // 0116 made the first two; 0132 (0.143) re-makes the CHECK with all four (unit-vuln-sentry.mjs).
+  check('0116: the feeds agree with FEEDS\' first two, in order', j(list(/"VulnFeedSetting_feed_check" CHECK \("feed" IN \(([^)]*)\)\)/)) === j(V.FEEDS.slice(0, 2)));
   check('0116: both feeds are made off', /INSERT INTO "VulnFeedSetting" \("feed", "enabled"\) VALUES \('kev', false\), \('epss', false\);/.test(sql) && /"enabled" BOOLEAN NOT NULL DEFAULT false/.test(sql));
   const cveChecks = [...sql.matchAll(/"cveId" ~ '([^']+)'/g)].map((m) => m[1]);
   check('0116: every CVE column CHECKs CVE_RE\'s pattern', cveChecks.length === 2 && cveChecks.every((p) => p === V.CVE_RE.source), j(cveChecks));
