@@ -1,4 +1,4 @@
-import { ForbiddenException, Injectable } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
 import { Prisma, type ActionTargetStatus, type ActivityAction, type SessionStatus } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { withBusinessAndSite } from '../common/related';
@@ -12,7 +12,11 @@ import { catalogEntry } from '../actions/catalog';
 import { restartPendingSentence } from '../common/platform';
 import { warrantyGap } from '../warranty/vendors';
 import { connectivityOf, HEARTBEAT_STALE_MS, type Connectivity } from '../common/connectivity';
-import { age, evidenceOf, recordedAt, rankQueue, scopedHref, UNASSIGNED, type NextAction, type Owner, type QueueItem } from './queue';
+import {
+  age, DASHBOARD_VIEWS, evidenceOf, narrowParams, narrowQueue, recordedAt, rankQueue, scopedHref, UNASSIGNED,
+  type DashboardView, type NextAction, type Owner, type QueueItem,
+} from './queue';
+import { myDeviceIds } from '../navigation/my-device-items';
 import { QueueCausesService } from './queue-causes.service';
 import type { Ref } from '../common/related';
 
@@ -109,18 +113,35 @@ export class DashboardOverviewService {
     }
   }
 
-  async overview(actor: ActorContext, businessId?: string) {
+  async overview(actor: ActorContext, businessId?: string, opts: { siteId?: string; view?: string } = {}) {
     // 403 for a business the caller may not address, before anything is read.
     const scope = this.acl.resolveScope(actor, businessId);
+    // 0.167 (§158, ux.home-views): a site and a view are checked before anything is read, and only narrow.
+    const siteId = opts.siteId?.trim() || null;
+    if (siteId && !/^[A-Za-z0-9_-]{8,64}$/.test(siteId)) throw new BadRequestException({ code: 'INVALID_REQUEST', message: 'siteId is not an id' });
+    const view: DashboardView = (opts.view?.trim() || 'all') as DashboardView;
+    if (!(DASHBOARD_VIEWS as readonly string[]).includes(view)) throw new BadRequestException({ code: 'INVALID_REQUEST', message: `view is one of ${DASHBOARD_VIEWS.join(', ')}` });
     const now = new Date();
     const bizWhere = scope ? { customerId: scope } : {};
 
     const canDevices = this.acl.can(actor, CAP.COMPUTERS_VIEW);
-    const visible: Prisma.EndpointWhereInput | null = canDevices
+    // Everything this person may see in the scope, before the site or view: the
+    // site list, sessions and recent devices are read through this one.
+    const baseVisible: Prisma.EndpointWhereInput | null = canDevices
       ? { AND: [this.acl.endpointVisibilityWhere(actor, scope), { status: 'ACTIVE' }] }
       : null;
+    // My devices: the caller's own favourites (one bounded read of their own rows), AND-ed with visibility.
+    const mineIds = view === 'mine' && baseVisible ? await myDeviceIds(this.prisma, actor, 'favorite') : null;
+    const visible: Prisma.EndpointWhereInput | null = baseVisible
+      ? { AND: [baseVisible, ...(siteId ? [{ siteId }] : []), ...(mineIds ? [{ id: { in: mineIds } }] : [])] }
+      : null;
+    const narrowed = !!siteId || view === 'mine';
+    const nar = narrowParams({ siteId, view });
     // alertWhere throws Forbidden for someone without monitoring:alerts: no section.
-    const alertWhere = this.alertScope(actor, scope);
+    const alertBase = this.alertScope(actor, scope);
+    const alertWhere: Prisma.MonitorAlertWhereInput | null = alertBase && narrowed
+      ? { AND: [alertBase, ...(siteId ? [{ OR: [{ siteId }, { endpoint: { siteId } }] }] : []), ...(view === 'mine' ? [{ endpointId: { in: mineIds ?? [] } }] : [])] }
+      : alertBase;
     const canSessions = this.acl.can(actor, CAP.SESSIONS_VIEW);
     const canAudit = this.acl.can(actor, CAP.AUDIT_VIEW);
     const owner = this.acl.isBusinessOwner(actor);
@@ -295,7 +316,8 @@ export class DashboardOverviewService {
             bizWhere,
             seeOthers ? {} : { technicianId: actor.userId },
             // Not an owner: other people's sessions only on computers this person can see.
-            owner ? {} : { OR: [{ technicianId: actor.userId }, ...(visible ? [{ endpoint: visible }] : [])] },
+            // 0.167: live sessions are the customer's, never narrowed by a site or a view (the sessions page cannot be).
+            owner ? {} : { OR: [{ technicianId: actor.userId }, ...(baseVisible ? [{ endpoint: baseVisible }] : [])] },
           ],
         }
       : null;
@@ -520,7 +542,16 @@ export class DashboardOverviewService {
     // The 0.165 causes and every approval queue, each through its own rule and only for someone who can act.
     const ctx = { actor, scope, now };
     items.push(...await this.causes.all(ctx, await this.causes.securityWhere(ctx), visibleDeployments));
-    const queue = rankQueue(items, QUEUE_LIMIT);
+    // 0.167 (§158): a site or My devices narrows the queue to the devices left in `visible` (queue.ts narrowQueue).
+    const queue = rankQueue(narrowQueue(items, { siteId, deviceIds: narrowed ? seen : null }), QUEUE_LIMIT);
+    // The sites this person can see in the scope, for the site filter: named only through baseVisible.
+    const siteRows = baseVisible
+      ? await this.prisma.endpoint.findMany({ where: { AND: [baseVisible, { siteId: { not: null } }] }, select: { siteId: true, customerId: true }, distinct: ['siteId'], take: 500 })
+      : [];
+    const sites = (await withBusinessAndSite(this.prisma, siteRows))
+      .filter((r) => r.site)
+      .map((r) => ({ id: r.site!.id, name: r.site!.name, business: r.customer }))
+      .sort((a, b) => (a.business?.name ?? '').localeCompare(b.business?.name ?? '') || a.name.localeCompare(b.name));
 
     const sessionView = (s: (typeof liveSessions)[number]) => ({
       id: s.id, status: s.status, connected: s.status === 'SESSION_STARTED', isAdHoc: s.isAdHoc,
@@ -615,20 +646,33 @@ export class DashboardOverviewService {
       // 0.165 (ux.queue-links): every KPI and "View all" target as a URL that keeps this
       // scope. Each target page reads businessId and passes it to its own API, which
       // applies its own permissions (resolveScope), so a link never widens anything.
+      //
+      // 0.167 (§158, ux.home-links-narrowed): a narrowed view (a site, My devices)
+      // carries `nar` to every target that reads it: the device list (siteId,
+      // mine), alerts (siteId) and tasks (siteId, mine). Where a target cannot
+      // express My devices (alerts) the link is the device list with the same
+      // filter; where it cannot express a site or My devices at all (the patch
+      // compliance and warranty reports) it is the device list filtered the
+      // way the figure counts. Sessions and activity are never narrowed, so
+      // their links keep only the customer.
       links: {
-        devices: scopedHref('/endpoints', scope),
-        criticalAlerts: active ? scopedHref('/alerts', scope, { state: 'open', severity: 'critical' }) : null,
-        alerts: active ? scopedHref('/alerts', scope) : null,
-        restartPending: visible ? scopedHref('/endpoints', scope, { restartPending: 'true' }) : null,
-        patchCompliance: visible ? scopedHref('/reports/patch-compliance', scope) : null,
-        warranty: visible ? scopedHref('/reports/warranty', scope) : null,
-        failedActions: jobVisible ? scopedHref('/automation/tasks', scope, { state: 'problem' }) : null,
-        approvals: jobVisible ? scopedHref('/automation/tasks', scope, { state: 'approval' }) : null,
-        inProgress: jobVisible ? scopedHref('/automation/tasks', scope, { state: 'in_flight' }) : null,
+        devices: scopedHref('/endpoints', scope, { ...nar }),
+        criticalAlerts: active ? (view === 'mine'
+          ? scopedHref('/endpoints', scope, { ...nar, alerts: 'critical' })
+          : scopedHref('/alerts', scope, { ...nar, state: 'open', severity: 'critical' })) : null,
+        alerts: active ? (view === 'mine' ? scopedHref('/endpoints', scope, { ...nar, alerts: 'any' }) : scopedHref('/alerts', scope, { ...nar })) : null,
+        restartPending: visible ? scopedHref('/endpoints', scope, { ...nar, restartPending: 'true' }) : null,
+        patchCompliance: visible ? (narrowed ? scopedHref('/endpoints', scope, { ...nar, patches: 'pending' }) : scopedHref('/reports/patch-compliance', scope)) : null,
+        warranty: visible ? (narrowed ? scopedHref('/endpoints', scope, { ...nar, warranty: 'd30' }) : scopedHref('/reports/warranty', scope)) : null,
+        failedActions: jobVisible ? scopedHref('/automation/tasks', scope, { ...nar, state: 'problem' }) : null,
+        approvals: jobVisible ? scopedHref('/automation/tasks', scope, { ...nar, state: 'approval' }) : null,
+        inProgress: jobVisible ? scopedHref('/automation/tasks', scope, { ...nar, state: 'in_flight' }) : null,
         sessions: sessionWhere ? scopedHref('/sessions', scope) : null,
         activity: activity ? scopedHref('/audit', scope) : null,
-        queueAll: visible ? scopedHref('/endpoints', scope, { sort: 'health', dir: 'desc' }) : null,
+        queueAll: visible ? scopedHref('/endpoints', scope, { ...nar, sort: 'health', dir: 'desc' }) : null,
       },
+      // 0.167 (§158): what narrowed this answer, and the sites a site filter may name.
+      filters: { view, siteId, sites: baseVisible ? sites : null },
     };
   }
 }

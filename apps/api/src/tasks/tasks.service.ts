@@ -8,6 +8,7 @@ import { ActionsService } from '../actions/actions.service';
 import { catalogEntry as actionEntry } from '../actions/catalog';
 import { catalogEntry as diagnosticEntry, isSnapshotKey } from '../diagnostics-catalog/catalog';
 import { migrationState } from '../update-trust/agent-migration';
+import { myDeviceIds } from '../navigation/my-device-items';
 import {
   POLL_FAST_MS, POLL_SLOW_MS, STATE_FILTERS, TASK_TYPES, actionTask, commandTask, diagnosticTask, matchesState, migrationTask, nodeTasks, patchScanTask, sortTasks,
   type EndpointRow, type StateFilter, type TaskType, type TaskView,
@@ -174,14 +175,21 @@ export class TasksService {
   }
 
   /** Every computer this person can see (the Tasks page). */
-  async list(actor: ActorContext, q: { state?: string; type?: string; businessId?: string; endpointId?: string }, now = new Date()) {
+  async list(actor: ActorContext, q: { state?: string; type?: string; businessId?: string; endpointId?: string; siteId?: string; mine?: string }, now = new Date()) {
     this.assertView(actor);
     const state = (q.state ?? 'all') as StateFilter;
     if (!STATE_FILTERS.includes(state)) throw new BadRequestException({ code: 'INVALID_REQUEST', message: `state is one of ${STATE_FILTERS.join(', ')}` });
     if (q.type && !(TASK_TYPES as readonly string[]).includes(q.type)) throw new BadRequestException({ code: 'INVALID_REQUEST', message: `type is one of ${TASK_TYPES.join(', ')}` });
     if (q.businessId && !/^[A-Za-z0-9_-]{8,64}$/.test(q.businessId)) throw new BadRequestException({ code: 'INVALID_REQUEST', message: 'businessId is not an id' });
+    // 0.167 (§158): a site, or the caller's own favourites (mine=favorite), AND-ed with visibility: they only narrow.
+    if (q.siteId && !/^[A-Za-z0-9_-]{8,64}$/.test(q.siteId)) throw new BadRequestException({ code: 'INVALID_REQUEST', message: 'siteId is not an id' });
+    if (q.mine && q.mine !== 'favorite' && q.mine !== 'recent') throw new BadRequestException({ code: 'INVALID_REQUEST', message: 'mine is one of favorite, recent' });
+    const mineIds = q.mine ? await myDeviceIds(this.prisma, actor, q.mine as 'favorite' | 'recent') : null;
     const where = this.acl.endpointVisibilityWhere(actor, q.businessId ?? null);
-    const all = await this.build(await this.rowsFor(where, now, { take: MAX_ROWS }), now);
+    const narrowed: Prisma.EndpointWhereInput = q.siteId || mineIds
+      ? { AND: [where, ...(q.siteId ? [{ siteId: q.siteId }] : []), ...(mineIds ? [{ id: { in: mineIds } }] : [])] }
+      : where;
+    const all = await this.build(await this.rowsFor(narrowed, now, { take: MAX_ROWS }), now);
     const tasks = all.filter((t) => matchesState(t, state) && (!q.type || t.type === (q.type as TaskType)));
     return { ...this.summary(all, now), total: tasks.length, tasks: tasks.slice(0, MAX_ROWS), filters: { states: STATE_FILTERS, types: TASK_TYPES } };
   }

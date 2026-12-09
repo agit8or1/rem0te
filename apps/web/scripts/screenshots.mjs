@@ -262,18 +262,6 @@ const CALLOUT_PAGES = [
   },
   // ── 0.31–0.33: the workbench ────────────────────────────────────────────
   {
-    name: 'guide/dashboard',
-    height: 1000,
-    path: '/dashboard',
-    before: async (page) => { await page.waitForSelector('text=Work on next', { timeout: 15_000 }); await page.waitForTimeout(2500); },
-    callouts: [
-      { find: { text: 'Site outage:', tag: 'div' } },
-      { find: { text: 'Devices', tag: 'a' }, within: 'main' },
-      { find: { text: 'Work on next', tag: 'div' }, card: true },
-      { find: { text: 'Customers affected', tag: 'div' }, card: true },
-    ],
-  },
-  {
     // From 0.35 the map is in the dashboard's grid; scrollIntoView is a no-op
     // at this height and kept for narrower runs.
     name: 'guide/dashboard-map',
@@ -1233,6 +1221,54 @@ const CALLOUT_PAGES = [
     ],
   },
 ];
+/**
+ * 0.167 (ux.dashboard-images): the technician home, as three people see it,
+ * at 1366 × 768 and mostly in the application's own dark theme (the owner
+ * asked for dark; one light for comparison). `as` is who is signed in: the
+ * throwaway Platform Admin, a throwaway Business Owner of Harbor Logistics,
+ * or a throwaway technician restricted to three of its computers. Written as
+ * guide/home-<who>[-dark].png; technician-guide.md numbers the callouts.
+ */
+const HOME_VIEWPORT = { width: 1366, height: 768 };
+const homeReady = async (page) => {
+  await page.waitForSelector('[data-list="queue"]', { timeout: 20_000 });
+  await page.waitForTimeout(2500);
+};
+const HOME_PAGES = [
+  { name: 'guide/home-admin', as: 'admin', themes: ['dark', 'light'], path: '/dashboard', before: homeReady,
+    callouts: [
+      { find: '[data-testid="dashboard-scope"]' },
+      { find: '[data-testid="dashboard-view"]' },
+      { find: '[data-testid="dashboard-site"]' },
+      { find: '[data-testid="dashboard-tiles"]' },
+      { find: '[data-list="queue"] [data-work-row]' },
+      { find: '[data-list="queue"] [data-next]' },
+      { find: '[data-testid="dashboard-bottom"]' },
+    ] },
+  { name: 'guide/home-preview', as: 'admin', themes: ['dark'], path: '/dashboard',
+    before: async (page) => {
+      await homeReady(page);
+      await page.locator('[data-list="queue"] [data-testid="queue-preview-toggle"]').first().click();
+      await page.waitForSelector('[data-testid="dashboard-preview"]', { timeout: 10_000 });
+      await page.waitForTimeout(500);
+    },
+    callouts: [
+      { find: '[data-testid="queue-preview-toggle"][aria-expanded="true"]' },
+      { find: '[data-testid="dashboard-preview"]' },
+    ] },
+  { name: 'guide/home-owner', as: 'owner', themes: ['dark'], path: '/dashboard', before: homeReady,
+    callouts: [
+      { find: '[data-testid="dashboard-scope-label"]' },
+      { find: '[data-list="queue"]' },
+    ] },
+  { name: 'guide/home-technician', as: 'technician', themes: ['dark'], path: '/dashboard', before: homeReady,
+    callouts: [
+      { find: '[data-testid="dashboard-scope-label"]' },
+      { find: '[data-testid="tile-devices"]' },
+      { find: '[data-list="queue"]' },
+    ] },
+];
+
 // The throwaway admin's password, for the one capture that has to confirm a
 // step-up (making an install link). Set in main(); never a real credential.
 let CAPTURE_PASSWORD = '';
@@ -1442,6 +1478,13 @@ async function main() {
     },
   });
   console.log(`Seeded ${email}`);
+  // 0.167: the dashboard's other two people, throwaway and removed below.
+  const homeUsers = [];
+  const persona = async (tag, first, last) => {
+    const u = await prisma.user.create({ data: { email: `screenshots-${tag}-${suffix}@test.invalid`, passwordHash: await argon2.hash(password, { type: argon2.argon2id }), firstName: first, lastName: last, status: 'ACTIVE' } });
+    homeUsers.push(u.id);
+    return u;
+  };
 
   // ── Demo data ────────────────────────────────────────────────────────────
   const tenant = await prisma.tenant.findFirst({ where: { isActive: true }, orderBy: { createdAt: 'asc' } });
@@ -1471,6 +1514,18 @@ async function main() {
 
   const ownerRole = await prisma.role.findFirst({ where: { tenantId: tenant.id, type: 'BUSINESS_OWNER' } });
   const userRole  = await prisma.role.findFirst({ where: { tenantId: tenant.id, type: 'BUSINESS_USER' } });
+  const harbor = await prisma.customer.findFirst({ where: { name: 'Harbor Logistics' }, select: { id: true } })
+    ?? await prisma.customer.findFirst({ orderBy: { name: 'asc' }, select: { id: true } });
+  const homeAs = { admin: email };
+  if (harbor && ownerRole) {
+    const o = await persona('owner', 'Dana', 'Whitfield');
+    await prisma.membership.create({ data: { userId: o.id, tenantId: tenant.id, customerId: harbor.id, roleId: ownerRole.id, isActive: true } });
+    homeAs.owner = o.email;
+    const t = await persona('tech', 'Sam', 'Okoye');
+    const three = await prisma.endpoint.findMany({ where: { customerId: harbor.id, status: 'ACTIVE' }, orderBy: { name: 'asc' }, take: 3, select: { id: true } });
+    await prisma.technicianAssignment.create({ data: { tenantId: tenant.id, customerId: harbor.id, userId: t.id, capabilities: ['computers:view', 'computers:connect', 'monitoring:alerts'], endpointIds: three.map((e) => e.id) } });
+    homeAs.technician = t.email;
+  }
   const demoPeople = [
     ['dana.owner',  'Dana',  'Whitfield', 0, ownerRole, []],
     ['sam.tech',    'Sam',   'Okoye',     0, userRole,  ['computers:view', 'computers:connect', 'support:quick_connect']],
@@ -1664,6 +1719,31 @@ async function main() {
       await anon.close();
     }
 
+    // ── 0.167: the technician home, one fresh context per person and theme ──
+    for (const spec of HOME_PAGES) {
+      if (ONLY.length && !ONLY.includes(spec.name)) continue;
+      const who = homeAs[spec.as];
+      if (!who) { calloutMisses.push(`${spec.name} (no ${spec.as})`); continue; }
+      for (const theme of spec.themes) {
+        const ctx = await browser.newContext({ viewport: HOME_VIEWPORT, colorScheme: theme, ignoreHTTPSErrors: true, timezoneId: 'America/Los_Angeles' });
+        // The application's own theme store, before any of its scripts run: never a CSS filter.
+        await ctx.addInitScript((t) => { try { localStorage.setItem('theme', t); } catch { /* */ } }, theme);
+        const hp = await ctx.newPage();
+        try {
+          await hp.goto(`${WEB}/login`);
+          await hp.fill('input[type=email]', who);
+          await hp.fill('input[type=password]', password);
+          await Promise.all([hp.waitForURL((u) => !u.pathname.startsWith('/login'), { timeout: 15_000 }), hp.click('button[type=submit]')]);
+          const ok = await captureWithCallouts(hp, spec, OUT_DIR, theme);
+          if (!ok) calloutMisses.push(`${spec.name}/${theme}`);
+        } catch (e) {
+          console.log(`  ✗ ${spec.name}/${theme} — ${e.message.split('\n')[0]}`);
+          calloutMisses.push(`${spec.name}/${theme}`);
+        }
+        await ctx.close();
+      }
+    }
+
     await browser.close();
     if (calloutMisses.length) {
       // Loud rather than fatal: a moved selector should be obvious, but it
@@ -1691,7 +1771,9 @@ async function main() {
           },
         });
       }
-      const allUsers = [admin.id, ...demoUserIds];
+      await prisma.technicianAssignment.deleteMany({ where: { userId: { in: homeUsers } } });
+      await prisma.userNavItem.deleteMany({ where: { userId: { in: [admin.id, ...homeUsers] } } });
+      const allUsers = [admin.id, ...demoUserIds, ...homeUsers];
       await prisma.computerAccess.deleteMany({ where: { userId: { in: allUsers } } });
       await prisma.connectionGrant.deleteMany({ where: { userId: { in: allUsers } } });
       await prisma.supportSession.deleteMany({ where: { technicianId: { in: allUsers } } });

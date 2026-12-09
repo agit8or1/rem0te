@@ -216,7 +216,8 @@ export class MonitoringAdminService {
         st === 'all' ? {} : st === 'active' ? { state: { in: ['OPEN', 'ACKNOWLEDGED'] } } : { state: st.toUpperCase() as 'OPEN' },
         q.data.severity ? { severity: q.data.severity.toUpperCase() as 'INFO' } : {},
         q.data.endpointId ? { endpointId: q.data.endpointId } : {},
-        q.data.siteId ? { siteId: q.data.siteId } : {},
+        // 0.167 (§158): a site's alerts are the alerts naming it and those on its devices, as the dashboard counts them.
+        q.data.siteId ? { OR: [{ siteId: q.data.siteId }, { endpoint: { siteId: q.data.siteId } }] } : {},
         q.data.kind ? { kind: q.data.kind } : {},
         q.data.fingerprint ? { fingerprint: q.data.fingerprint } : {},
         q.data.before ? { lastSeenAt: { lt: new Date(q.data.before) } } : {},

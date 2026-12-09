@@ -175,9 +175,33 @@ check('overview: links keep the scope', /links: \{/.test(ov) && (ov.match(/scope
 // ── The web's copy of the row fields ────────────────────────────────────────
 check('web: the row facts are optional fields of the queue input', /export interface RowFacts \{/.test(layout) && /export interface QueueInput extends RowFacts/.test(layout));
 for (const f of ['site?', 'affected?', 'priority?', 'evidence?', 'owner?', 'next?']) check(`web: RowFacts has ${f}`, layout.includes(`  ${f}:`));
+// ── 0.167 (§158, ux.home-views): narrowing by site and by My devices ─────────
+{
+  const d1 = item({ device: { id: 'd1', name: 'A' } }), d2 = item({ device: { id: 'd2', name: 'B' }, site: { id: 'site-2', name: 'Branch' } });
+  const appr = item({ kind: 'approval_waiting', device: null, site: null });
+  const grpHere = item({ kind: 'reboot_overdue', device: null, site: { id: 'site-1', name: 'HQ' }, affected: 2 });
+  const grpThere = item({ kind: 'reboot_overdue', device: null, site: { id: 'site-2', name: 'Branch' }, affected: 2 });
+  const wide = item({ kind: 'exception_expiring', device: null, site: null, affected: 0 });
+  const all = [d1, d2, appr, grpHere, grpThere, wide];
+  check('narrowQueue: no filter keeps every row, in order', j(Q.narrowQueue(all, { siteId: null, deviceIds: null }).map((i) => i.key)) === j(all.map((i) => i.key)));
+  const site = Q.narrowQueue(all, { siteId: 'site-1', deviceIds: new Set(['d1']) }).map((i) => i.key);
+  check('narrowQueue by site: its devices, its device-less rows and approvals; nothing of another site or customer-wide', j(site) === j([d1.key, appr.key, grpHere.key]), j(site));
+  const mine = Q.narrowQueue(all, { siteId: null, deviceIds: new Set(['d2']) }).map((i) => i.key);
+  check('narrowQueue by My devices: the favourites\' rows and approvals only', j(mine) === j([d2.key, appr.key]), j(mine));
+  check('narrowQueue never adds: an empty favourite set leaves only approvals', j(Q.narrowQueue(all, { siteId: null, deviceIds: new Set() }).map((i) => i.kind)) === j(['approval_waiting']));
+  check('narrowParams: the site and the view, and nothing when neither', j(Q.narrowParams({ siteId: 's1', view: 'mine' })) === j({ siteId: 's1', mine: 'favorite' }) && j(Q.narrowParams({ siteId: null, view: 'all' })) === '{}');
+  check('DASHBOARD_VIEWS is exactly all and mine', j(Q.DASHBOARD_VIEWS) === j(['all', 'mine']));
+  const ov = src('dashboard', 'overview.service.ts');
+  check('overview: My devices is read only through myDeviceIds and AND-ed with visibility', /myDeviceIds\(this\.prisma, actor, 'favorite'\)/.test(ov) && /baseVisible/.test(ov));
+  check('overview: siteId and view are checked before anything is read', ov.indexOf("throw new BadRequestException") < ov.indexOf('this.prisma.'));
+  const ts = src('tasks', 'tasks.service.ts');
+  check('tasks: siteId and mine narrow inside endpointVisibilityWhere', /endpointVisibilityWhere\(actor, q\.businessId \?\? null\)/.test(ts) && /\{ AND: \[where, /.test(ts) && /myDeviceIds\(this\.prisma, actor, q\.mine as/.test(ts));
+}
+
 const page = web('app', '(app)', 'dashboard', 'page.tsx');
-check('web: a next step is drawn only when the server sent one', /\{i\.next && \(/.test(page));
-check('web: evidence in words (Current, Stale, Unknown)', /'Current' : top\.evidence\.state === 'stale' \? 'Stale' : 'Unknown'/.test(page));
+// 0.167: the row is redrawn (rowFacts); a next step is still only one the server sent.
+check('web: a next step is drawn only when the server sent one', /const next = r\.issues\.find\(\(i\) => i\.next\)\?\.next \?\? null;/.test(page) && /\{f\.next\s*\n?\s*\? <Link href=\{f\.next\.href\}/.test(page) && /\{i\.next && <Link href=\{i\.next\.href\}/.test(page));
+check('web: evidence in words (Current, Stale, Unknown)', /const EVIDENCE_WORD = \{ fresh: 'Current', stale: 'Stale', unknown: 'Unknown' \} as const;/.test(page));
 const sp = web('lib', 'scope-param.ts');
 check('web: scope-param is pure', !/^\s*import\s/m.test(sp));
 

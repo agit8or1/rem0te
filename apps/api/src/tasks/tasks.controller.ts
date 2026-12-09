@@ -15,8 +15,10 @@ export class TasksController {
   constructor(private readonly tasks: TasksService) {}
 
   @Get('tasks')
-  async list(@Actor() actor: ActorContext, @Query('state') state?: string, @Query('type') type?: string, @Query('businessId') businessId?: string) {
-    return { success: true, data: await this.tasks.list(actor, { state, type, businessId }) };
+  async list(@Actor() actor: ActorContext, @Query('state') state?: string, @Query('type') type?: string, @Query('businessId') businessId?: string,
+    @Query('siteId') siteId?: string, @Query('mine') mine?: string) {
+    // 0.167 (§158): siteId and mine (the dashboard's narrowed views) only narrow the visible set.
+    return { success: true, data: await this.tasks.list(actor, { state, type, businessId, siteId, mine }) };
   }
 
   /** The toast poll: what I started that finished since `since`. */
