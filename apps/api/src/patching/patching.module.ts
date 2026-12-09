@@ -8,6 +8,7 @@ import { PatchSeriesService } from './series.service';
   controllers: [PatchingController],
   providers: [PatchingService, PatchPolicyService, PatchSeriesService],
   // 0.87: global search reads policies through PatchPolicyService.findVisibleByName (scoped()).
-  exports: [PatchPolicyService],
+  // 0.165: the dashboard's work queue reads blocked pilot rings through PatchingService.blockedRings (read-only, §156).
+  exports: [PatchPolicyService, PatchingService],
 })
 export class PatchingModule {}

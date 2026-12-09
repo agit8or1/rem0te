@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.164.0",
+  "version": "0.165.0",
   "asOf": "2026-12-09",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 192,
+    "items": 204,
     "development": 91,
     "testing": 56,
-    "readiness": 22
+    "readiness": 20
   },
-  "tracked": 225,
+  "tracked": 237,
   "futureItems": 33,
-  "grades": 206,
+  "grades": 218,
   "levels": {
     "implementation": {
-      "complete": 189,
+      "complete": 200,
       "substantial": 1,
       "partial": 0,
       "early": 1,
-      "not_started": 15
+      "not_started": 16
     },
     "testing": {
       "validated": 51,
-      "automated": 135,
-      "none": 20
+      "automated": 146,
+      "none": 21
     },
     "readiness": {
       "production": 44,
       "lab": 7,
-      "none": 155
+      "none": 167
     }
   },
   "builtUntested": [
@@ -91,6 +91,17 @@
     "ux.screen-reader-run",
     "ux.p1-18",
     "ux.dashboard-work-queue",
+    "ux.queue-kev",
+    "ux.queue-drift",
+    "ux.queue-exceptions",
+    "ux.queue-rotation",
+    "ux.queue-reboot-overdue",
+    "ux.queue-coverage",
+    "ux.queue-ring-blocked",
+    "ux.queue-approvals-all",
+    "ux.queue-row-fields",
+    "ux.queue-grouping",
+    "ux.queue-links",
     "sec.center-design",
     "sec.assessment-windows",
     "sec.baseline-lab",
@@ -176,6 +187,7 @@
   "incomplete": [
     "ra.remote-access-real-endpoint",
     "ux.security-center-refusal-flash",
+    "ux.queue-ring-gate-e2e",
     "sec.vuln-third-party-lab",
     "sec.vuln-distro-lab",
     "in.invite-accept-flow",
@@ -476,10 +488,10 @@
     {
       "id": "console",
       "title": "Console and UX",
-      "items": 38,
-      "development": 97,
-      "testing": 76,
-      "readiness": 60
+      "items": 50,
+      "development": 96,
+      "testing": 69,
+      "readiness": 46
     },
     {
       "id": "releases",
@@ -1303,6 +1315,102 @@
     },
     {
       "id": "ux.dashboard-work-queue",
+      "area": "console",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "ux.queue-kev",
+      "area": "console",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "ux.queue-drift",
+      "area": "console",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "ux.queue-exceptions",
+      "area": "console",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "ux.queue-rotation",
+      "area": "console",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "ux.queue-reboot-overdue",
+      "area": "console",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "ux.queue-coverage",
+      "area": "console",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "ux.queue-ring-blocked",
+      "area": "console",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "ux.queue-ring-gate-e2e",
+      "area": "console",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "ux.queue-approvals-all",
+      "area": "console",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "ux.queue-row-fields",
+      "area": "console",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "ux.queue-grouping",
+      "area": "console",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "ux.queue-links",
       "area": "console",
       "scope": "current",
       "development": 100,

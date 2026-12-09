@@ -98,6 +98,8 @@ export const InstallDto = z.object({
 export type DeploymentUpdate = { updateId: string; revision: number; kb: string | null; title: string; className: string | null; severity: string | null };
 type Ring = { endpointIds: string[] };
 type Job = ActionJob & { targets: ActionTarget[] };
+/** 0.165: gate reasons that waiting will not clear (evaluateRingGate). `soaking`, `in_progress` and `not_requested` are not blocks. */
+export const BLOCKING_GATES: readonly string[] = ['too_many_failures', 'canary_not_effective', 'canary_proved_nothing', 'unreconciled', 'ring_not_run'];
 export type { Gate };
 
 /** Built by the patch-policy sweep (0.32); never from a request body. */
@@ -566,6 +568,45 @@ export class PatchingService {
       ring, canary: stagingOfDeployment(d) === 'canary', jobStatus: j?.status ?? null, targets: (j?.targets ?? []).map((t) => this.gateTarget(t, postures.get(t.endpointId) ?? null)),
       updates: d.updates as unknown as DeploymentUpdate[], failureThreshold: d.failureThreshold, soakHours: d.soakHours,
     }, now);
+  }
+
+  /**
+   * 0.165 (§156, ux.queue-ring-blocked): which of these deployments is held
+   * at a pilot ring, for the dashboard's work queue. **Read-only**: it runs
+   * the same gate as detail() (evaluateRingGate, shared with the signer) but
+   * never applies detail()'s lazy pause or completion, so reading the queue
+   * changes nothing. A deployment is blocked when it is PAUSED, or when, under
+   * canary staging, the newest ring that ran has a gate that will not open by
+   * waiting (BLOCKING_GATES: not soaking and not in progress) and the ring
+   * after it has not been requested. `scannedAt` is the newest scan among that
+   * ring's computers: the evidence the gate read. The caller chooses the
+   * deployments (its own visibility rule); this widens nothing.
+   */
+  async blockedRings(ds: PatchDeployment[], now = new Date()): Promise<Map<string, { ring: number; reason: string; detail: string; scannedAt: Date | null; since: Date }>> {
+    const out = new Map<string, { ring: number; reason: string; detail: string; scannedAt: Date | null; since: Date }>();
+    for (const d of ds) {
+      const rings = d.rings as unknown as Ring[];
+      if (d.status === 'PAUSED') {
+        out.set(d.id, { ring: -1, reason: 'paused', detail: d.pausedReason ?? 'The deployment is paused.', scannedAt: null, since: d.updatedAt });
+        continue;
+      }
+      if (d.status !== 'ACTIVE' || stagingOfDeployment(d) !== 'canary') continue;
+      // Read directly, never through the ring-jobs helper: ActionsService.load refreshes (and may write) a plan's state.
+      const jobs = new Map<number, Job>();
+      for (const j of await this.prisma.actionJob.findMany({ where: { deploymentId: d.id }, include: { targets: true }, orderBy: { createdAt: 'asc' } })) {
+        if (j.ring !== null) jobs.set(j.ring, j); // the latest plan for each ring wins
+      }
+      let last = -1;
+      for (let i = 0; i < rings.length; i++) if (jobs.has(i)) last = i;
+      if (last < 0 || last >= rings.length - 1 || jobs.has(last + 1)) continue;
+      const j = jobs.get(last)!;
+      const postures = await this.postures(j.targets.map((t) => t.endpointId));
+      const g = this.gate(d, last, j, postures, now);
+      if (!BLOCKING_GATES.includes(g.reason)) continue;
+      const scans = [...postures.values()].map((p) => Date.parse(p.scannedAt)).filter(Number.isFinite);
+      out.set(d.id, { ring: last, reason: g.reason, detail: g.detail, scannedAt: scans.length ? new Date(Math.max(...scans)) : null, since: j.updatedAt });
+    }
+    return out;
   }
 
   /** What the signer is told about ring `ring` before it signs the next one under a policy. */

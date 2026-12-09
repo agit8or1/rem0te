@@ -143,14 +143,45 @@ will be recaptured.* From 0.129 (*Lookout*) the page reads top to bottom as:
 | **Activity** tab | Alert, action, patch, session, device and support-request events from the audit log, last 7 days. Needs *View customer audit log* |
 
 **How "Work on next" is ordered.** A fixed ladder, then oldest first: site
-outages, critical alerts, actions with an unknown outcome, failed actions,
-warning alerts, offline devices, failed client rollouts (Platform Admins),
-approval requests, agent-silent devices, restarts pending from a fresh scan,
-then info alerts. A device's row takes the place of its most urgent issue,
+outages, critical alerts, actions with an unknown outcome, known-exploited
+vulnerabilities, failed actions, blocked or paused patch rings, warning
+alerts, offline devices, security policy drift, overdue password rotations,
+failed client rollouts (Platform Admins), security exceptions about to
+expire, approval requests, agent-silent devices, overdue reboots, stale
+critical security checks, restarts pending from a fresh scan, then info
+alerts. Each step has a priority in words: *Urgent*, *High*, *Normal* or
+*Low*. A device's row takes the place of its most urgent issue,
 its worst severity and its oldest age. Acknowledged alerts are
 not in it (someone has them), nor are alerts in a maintenance window or offline
 alerts grouped under a site outage. Nothing is ranked by anything the dashboard
 cannot see, such as a customer's contract.
+
+**What a row says (0.165).** Every row names the customer and site, the device
+or how many devices it covers, its priority, the reason in plain words, who
+owns it (*Unassigned* when nobody does), how old it is, and how current the
+evidence is: *Current*, *Stale* or *Unknown*, never a guess. Its next step is
+a link only when you may take it; otherwise the row has none. Several items of
+one cause at one site are one row with a count — thirty restarts at one site
+are one row, not thirty.
+
+**What is in it, and for whom.** Each cause reads through the rule of its own
+page, and appears only to someone who can act on it:
+
+| Cause | Shown when | Who sees it |
+|---|---|---|
+| Known-exploited vulnerability | The KEV feed is on and current, and the device's latest update scan still offers a fix for a CVE on CISA's list. A device whose exposure cannot be decided now (a stale scan, an old agent) is not a row — that is unknown, never "not exposed" | *View security* over the device, and may request an approved action on it |
+| Security policy drift | Not compliant, or two assignments in conflict, past the 24-hour grace period, from a current score visit | *Configure security* over the device |
+| Exception expiring | An accepted risk ends within 14 days | *Configure security* over its device, or the whole customer for a wider one |
+| Password rotation overdue | A staged RustDesk password the device has not acknowledged for a day | *Edit computers* over the device |
+| Reboot overdue | A restart pending from a current scan, and the device last started over 7 days ago (an unknown start is never overdue) | Anyone who sees the device; *Schedule a restart* only with the right to request one |
+| Critical security checks unknown | A critical control of the device's platform has no result newer than four days | *View security* over the device |
+| Patch ring blocked | A deployment paused, or a ring whose gate refuses to open | Its creator, the customer's Business Owner, a Platform Admin |
+| Approval waiting | Every approval queue: approved actions, patch policies, schedules, scripts, technician access | Someone who can decide it here, or for signer-approved work its requester, the Business Owner or a Platform Admin |
+
+The figures and *View all* links carry the customer you are looking at, and
+the page they open (alerts, tasks, sessions, the audit log, exceptions,
+policies, offboarding) shows that one customer, with a way back to every
+customer you can see. The target page still applies its own permissions.
 
 Every item and figure links to where you act on it — the device's Monitoring,
 Patches or Actions tab, the patch deployment, the alerts list. The page polls

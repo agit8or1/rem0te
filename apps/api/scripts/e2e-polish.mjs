@@ -165,9 +165,12 @@ async function all() {
 
   // R: one computer per platform, each with a fresh basic scan that says a restart is pending.
   const scan = { updatesCheckedAt: new Date(now - 3600_000), pendingUpdates: [], pendingUpdateCount: 0, rebootRequired: true };
-  const rWin = await mkEp(R, `${TAG}-R-WIN`);
-  const rLin = await mkEp(R, `${TAG}-R-LINUX`, { platform: 'linux', osVersion: 'Ubuntu 24.04' });
-  const rNone = await mkEp(R, `${TAG}-R-UNKNOWN`, { platform: null, osVersion: null });
+  // 0.165 (§156): the queue makes one row of a cause at one site, so each computer has a site of its own
+  // and keeps its own row (and its own wording).
+  const rSite = (n) => prisma.site.create({ data: { tenantId: tenant.id, customerId: R.id, name: `${TAG}-R-${n}` } });
+  const rWin = await mkEp(R, `${TAG}-R-WIN`, { siteId: (await rSite('win')).id });
+  const rLin = await mkEp(R, `${TAG}-R-LINUX`, { platform: 'linux', osVersion: 'Ubuntu 24.04', siteId: (await rSite('linux')).id });
+  const rNone = await mkEp(R, `${TAG}-R-UNKNOWN`, { platform: null, osVersion: null, siteId: (await rSite('none')).id });
   for (const e of [rWin, rLin, rNone]) await prisma.endpointInventory.create({ data: { endpointId: e.id, ...scan } });
   check(true, `created A (6 computers, 1 archived, 2 agent-silent), B (2, 1 agent-silent), R (3); ${TAG}`);
 

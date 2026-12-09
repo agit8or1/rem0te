@@ -11,6 +11,7 @@ import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { formatDate } from '@/lib/utils';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { scopeParam } from '@/lib/scope-param';
 
 const ACTION_COLORS: Record<string, string> = {
   LOGIN_SUCCESS: 'bg-status-success-soft text-status-success',
@@ -73,12 +74,14 @@ function AuditLog() {
   const sp = useSearchParams();
   const resourceId = sp.get('resourceId') ?? '';
   const action = sp.get('action') ?? '';
+  // 0.165 (ux.queue-links): ?businessId=… from a dashboard link; GET /audit applies resolveScope to it.
+  const businessId = scopeParam(`?${sp.toString()}`);
   const [page, setPage] = useState(1);
   const [actorId, setActorId] = useState('');
   const [resource, setResource] = useState(sp.get('resource') ?? '');
 
   const { data, isLoading, error } = useQuery({
-    queryKey: ['audit', page, actorId, resource, resourceId, action],
+    queryKey: ['audit', page, actorId, resource, resourceId, action, businessId],
     queryFn: () =>
       auditApi
         .list({
@@ -88,6 +91,7 @@ function AuditLog() {
           ...(resource && { resource }),
           ...(resourceId && { resourceId }),
           ...(action && { action }),
+          ...(businessId && { businessId }),
         })
         .then((r) => r.data?.data),
     placeholderData: (prev: unknown) => prev,

@@ -10,5 +10,7 @@ import { PendingApprovalsService } from './pending-approvals.service';
   imports: [RbacModule, PatchingModule, AutomationModule, TechniciansModule],
   controllers: [PendingApprovalsController],
   providers: [PendingApprovalsService],
+  // 0.165: the dashboard's work queue reads every approval queue through it (§156).
+  exports: [PendingApprovalsService],
 })
 export class PendingApprovalsModule {}

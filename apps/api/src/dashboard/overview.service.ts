@@ -12,7 +12,9 @@ import { catalogEntry } from '../actions/catalog';
 import { restartPendingSentence } from '../common/platform';
 import { warrantyGap } from '../warranty/vendors';
 import { connectivityOf, HEARTBEAT_STALE_MS, type Connectivity } from '../common/connectivity';
-import { age, rankQueue, type QueueItem } from './queue';
+import { age, evidenceOf, recordedAt, rankQueue, scopedHref, UNASSIGNED, type NextAction, type Owner, type QueueItem } from './queue';
+import { QueueCausesService } from './queue-causes.service';
+import type { Ref } from '../common/related';
 
 /** Reachable but not reporting: the sweep's own window (0.35: one constant, common/connectivity.ts). */
 export const AGENT_SILENT_MS = HEARTBEAT_STALE_MS;
@@ -26,6 +28,12 @@ export const RECENT_MS = 7 * 24 * 3_600_000;
  * groups them by device, so every record it counts is one it can reach.
  */
 export const QUEUE_LIMIT = 100;
+/**
+ * 0.165 (ux.queue-reboot-overdue): a pending restart becomes overdue when the
+ * device has not booted for this long. A restart pending on a device whose
+ * last boot is unknown stays merely pending: an unknown boot is never overdue.
+ */
+export const REBOOT_OVERDUE_DAYS = 7;
 
 /** A serial cleanSerial accepts: warrantyGap reads only whether there is one (0.150, fleet-sql.ts warrantyGapGroups). */
 const USABLE_SERIAL = 'R150USABLE';
@@ -91,6 +99,7 @@ export class DashboardOverviewService {
     private readonly prisma: PrismaService,
     private readonly acl: AccessControlService,
     private readonly monitoring: MonitoringAdminService,
+    private readonly causes: QueueCausesService,
   ) {}
 
   private alertScope(actor: ActorContext, scope: string | null): Prisma.MonitorAlertWhereInput | null {
@@ -149,7 +158,7 @@ export class DashboardOverviewService {
     };
 
     const patch = counts?.patch ?? { total: 0, fresh: 0, upToDate: 0, needsUpdates: 0, stale: 0, noScan: 0, newestScanAt: null as Date | null, oldestFreshScanAt: null as Date | null };
-    const restart: { device: { id: string; name: string }; business: Biz | null; source: 'scan' | 'alert'; evidenceAt: string | null; stale: boolean }[] = [];
+    const restart: { device: { id: string; name: string }; business: Biz | null; site?: Ref | null; source: 'scan' | 'alert'; evidenceAt: string | null; stale: boolean }[] = [];
     const online = counts?.online ?? 0, agentSilent = counts?.agentSilent ?? 0, total = counts?.total ?? 0;
     const offline: { id: string; name: string; business: Biz | null; lastSeenAt: string | null }[] = [];
 
@@ -169,7 +178,7 @@ export class DashboardOverviewService {
       const at = e.scanAt;
       if (e.rebootRequired) {
         const stale = e.freshness !== 'fresh';
-        restart.push({ device: { id: e.id, name: label(e) }, business: e.customer, source: 'scan', evidenceAt: iso(at), stale });
+        restart.push({ device: { id: e.id, name: label(e) }, business: e.customer, site: e.site, source: 'scan', evidenceAt: iso(at), stale });
         flag(e.id, 1, `Restart pending (update scan ${at ? `${age(at, now)} old` : 'of unknown age'}${stale ? ', stale' : ''})`);
       }
     }
@@ -262,11 +271,12 @@ export class DashboardOverviewService {
             },
             select: {
               id: true, status: true, statusReason: true, updatedAt: true, resultAt: true, endpointId: true,
-              job: { select: { id: true, actionId: true, actionVersion: true, deploymentId: true, customer: { select: { id: true, name: true } } } },
+              job: { select: { id: true, actionId: true, actionVersion: true, deploymentId: true, requestedById: true, customerId: true, customer: { select: { id: true, name: true } } } },
             },
             orderBy: { updatedAt: 'asc' }, take: 50,
           })),
-      when(visible, () => this.prisma.patchDeployment.findMany({ where: { ...bizWhere, status: { in: ['ACTIVE', 'PAUSED'] } }, select: { id: true, name: true, status: true, pausedReason: true, rings: true, createdAt: true, customer: { select: { id: true, name: true } } }, orderBy: { createdAt: 'desc' }, take: 20 })),
+      // 0.165: whole rows, so the work queue can ask PatchingService.blockedRings (read-only) about them.
+      when(visible, () => this.prisma.patchDeployment.findMany({ where: { ...bizWhere, status: { in: ['ACTIVE', 'PAUSED'] } }, include: { customer: { select: { id: true, name: true } } }, orderBy: { createdAt: 'desc' }, take: 20 })),
       // Client (RustDesk / agent) rollouts are a Platform Admin's: the
       // rollouts API is admin-only, so their failures are too.
       actor.isPlatformAdmin
@@ -311,7 +321,7 @@ export class DashboardOverviewService {
     // 0.150 (§142): the few visible computers a flag, an alert, an action or a
     // session names, read once by id inside `visible` (never widened), with
     // the flagged ones already read above.
-    const epById = new Map<string, { id: string; name: string; hostname: string | null; isOnline: boolean; lastSeenAt: Date | null; platform: string | null; customer: Biz | null }>(
+    const epById = new Map<string, { id: string; name: string; hostname: string | null; isOnline: boolean; lastSeenAt: Date | null; platform: string | null; customer: Biz | null; site: Ref | null }>(
       flagged.map((e) => [e.id, e]),
     );
     const need = [...new Set([
@@ -337,7 +347,7 @@ export class DashboardOverviewService {
       rebootAlertIds.add(r.endpointId);
       const e = epById.get(r.endpointId);
       if (e && !restartIds.has(e.id)) {
-        restart.push({ device: { id: e.id, name: label(e) }, business: e.customer, source: 'alert', evidenceAt: iso(r.firstSeenAt), stale: false });
+        restart.push({ device: { id: e.id, name: label(e) }, business: e.customer, site: e.site, source: 'alert', evidenceAt: iso(r.firstSeenAt), stale: false });
         restartIds.add(e.id);
       }
     }
@@ -384,14 +394,30 @@ export class DashboardOverviewService {
       b.outages - a.outages || b.critical - a.critical || b.failedActions - a.failedActions || b.warning - a.warning || b.offline - a.offline || a.business.name.localeCompare(b.business.name));
 
     // ── Work on next ────────────────────────────────────────────────────────
+    // 0.165 (§156): every row carries its site, the devices it covers, its
+    // evidence's freshness, who is expected to act and the next step this
+    // person may take (null when they may not). The new causes come from
+    // QueueCausesService, each through its own page's rule and only for
+    // someone who can act; queue.ts (pure) groups and ranks them.
     const items: QueueItem[] = [];
     const dev = (e: { id: string; name: string; hostname: string | null } | null) => (e ? { id: e.id, name: e.hostname || e.name } : null);
+    const siteOf = (id: string | null | undefined) => (id ? epById.get(id)?.site ?? null : null);
+    const nowMs = now.getTime();
+    // An alert's fact is the agent's report: current while the device checks in (alert-questions.ts, §97).
+    const alertEvidence = (endpointId: string | null, lastSeenAt: Date) => {
+      const e = endpointId ? epById.get(endpointId) : undefined;
+      return evidenceOf(e ? e.lastSeenAt : lastSeenAt, HEARTBEAT_STALE_MS, now);
+    };
+    const ack: NextAction = { label: 'Acknowledge', href: '/alerts' };
     for (const o of outages) {
       if (o.state !== 'OPEN' || o.suppressed) continue;
       items.push({
         key: `alert:${o.id}`, kind: 'site_outage', severity: 'critical', title: o.title,
         reason: `${o._count.children} device${o._count.children === 1 ? '' : 's'} at ${o.site?.name ?? 'one site'} stopped reporting together ${age(o.firstSeenAt, now)} ago: one site problem, so it comes first and its devices are not listed separately.`,
-        business: o.customer, device: null, since: o.firstSeenAt.toISOString(), href: '/alerts',
+        business: o.customer, site: o.site, device: null, affected: o._count.children, since: o.firstSeenAt.toISOString(),
+        // The outage's fact is the devices' silence: last observed when the alert was last seen.
+        evidence: evidenceOf(o.lastSeenAt, HEARTBEAT_STALE_MS, now), owner: UNASSIGNED,
+        next: { ...ack, href: `/alerts?alert=${encodeURIComponent(o.id)}` }, href: `/alerts?alert=${encodeURIComponent(o.id)}`,
       });
     }
     for (const a of openAlerts) {
@@ -399,60 +425,101 @@ export class DashboardOverviewService {
       items.push({
         key: `alert:${a.id}`, kind: 'alert', severity: sev, title: a.title,
         reason: `${a.severity === 'CRITICAL' ? 'Critical' : a.severity === 'WARNING' ? 'Warning' : 'Info'} alert, open ${age(a.firstSeenAt, now)} and not acknowledged${a.occurrences > 1 ? `; seen ${a.occurrences} times` : ''}.`,
-        business: a.customer, device: dev(a.endpoint), since: a.firstSeenAt.toISOString(),
-        href: a.endpoint ? `/endpoints/${a.endpoint.id}?tab=monitoring` : '/alerts',
+        business: a.customer, site: a.site ?? siteOf(a.endpointId), device: dev(a.endpoint), affected: a.endpoint ? 1 : 0, since: a.firstSeenAt.toISOString(),
+        evidence: alertEvidence(a.endpointId, a.lastSeenAt), owner: UNASSIGNED,
+        // Anyone who sees an alert may acknowledge it (MonitoringAdminService.acknowledge: alertFor only).
+        next: { ...ack, href: `/alerts?alert=${encodeURIComponent(a.id)}` },
+        href: a.endpoint ? `/endpoints/${a.endpoint.id}?tab=monitoring` : `/alerts?alert=${encodeURIComponent(a.id)}`,
       });
     }
+    // Who asked for each failed plan: the owner of its follow-up.
+    const requesters = new Map((await (async () => {
+      const ids = [...new Set(badTargets.map((t) => t.job.requestedById).filter((x): x is string => !!x))];
+      return ids.length ? this.prisma.user.findMany({ where: { id: { in: ids } }, select: { id: true, firstName: true, lastName: true, email: true } }) : [];
+    })()).map((u) => [u.id, u]));
+    const ownerOf = (id: string | null): Owner => {
+      const u = id ? requesters.get(id) : undefined;
+      return u ? { kind: 'person', name: person(u)! } : UNASSIGNED;
+    };
+    // ActionsService.mayManage: the requester, the customer's Business Owner or a Platform Admin reconcile and re-request.
+    const managesJob = (j: { requestedById: string | null; customerId: string }) => actor.isPlatformAdmin || j.requestedById === actor.userId
+      || (!actor.technician && !actor.machine && actor.businessId === j.customerId && owner);
     for (const t of badTargets) {
       const e = epById.get(t.endpointId);
       const what = actionTitle(t.job.actionId, t.job.actionVersion);
       const when = t.resultAt ?? t.updatedAt;
+      const href = t.job.deploymentId ? `/patching/${t.job.deploymentId}` : `/endpoints/${t.endpointId}?tab=actions`;
+      const mine = managesJob(t.job);
+      const base = {
+        business: t.job.customer, site: siteOf(t.endpointId), device: e ? { id: e.id, name: label(e) } : null, affected: 1, since: when.toISOString(),
+        evidence: recordedAt(when, now), owner: ownerOf(t.job.requestedById),
+        group: `job:${t.job.id}:${t.status === 'UNKNOWN' ? 'unknown' : 'failed'}`,
+        groupHref: t.job.deploymentId ? `/patching/${t.job.deploymentId}` : scopedHref('/automation/tasks', scope, { state: 'problem' }),
+      };
       items.push(t.status === 'UNKNOWN'
         ? {
-            key: `target:${t.id}`, kind: 'action_uncertain', severity: 'warning', title: `${what}: outcome unknown`,
+            ...base, key: `target:${t.id}`, kind: 'action_uncertain', severity: 'warning', title: `${what}: outcome unknown`,
             reason: `The device has not said whether it ran (${age(when, now)}). New requests for this action on it are blocked until someone records what they found.`,
-            business: t.job.customer, device: e ? { id: e.id, name: label(e) } : null, since: when.toISOString(),
             href: `/endpoints/${t.endpointId}?tab=actions`,
+            next: mine ? { label: 'Record what happened', href: `/endpoints/${t.endpointId}?tab=actions` } : null,
+            groupNext: mine ? { label: 'Record what happened', href: base.groupHref } : null,
           }
         : {
-            key: `target:${t.id}`, kind: 'action_failed', severity: 'warning', title: `${what}: ${t.status === 'FAILED' ? 'failed' : t.status === 'REFUSED_BY_ENDPOINT' ? 'refused by the device' : 'did not run'}`,
+            ...base, key: `target:${t.id}`, kind: 'action_failed', severity: 'warning', title: `${what}: ${t.status === 'FAILED' ? 'failed' : t.status === 'REFUSED_BY_ENDPOINT' ? 'refused by the device' : 'did not run'}`,
             reason: `Approved, sent, and not done ${age(when, now)} ago${t.statusReason ? `: ${clip(t.statusReason, 120)}` : ''}.`,
-            business: t.job.customer, device: e ? { id: e.id, name: label(e) } : null, since: when.toISOString(),
-            href: t.job.deploymentId ? `/patching/${t.job.deploymentId}` : `/endpoints/${t.endpointId}?tab=actions`,
+            href,
+            next: mine ? { label: 'Open the action', href } : null,
+            groupNext: mine ? { label: 'Open the action', href: base.groupHref } : null,
           });
     }
     if (rollFails) {
-      const byRollout = new Map<string, { name: string; status: string; n: number; since: Date }>();
+      const byRollout = new Map<string, { name: string; status: string; n: number; since: Date; last: Date }>();
       for (const j of rollFails) {
-        const r = byRollout.get(j.rolloutId) ?? { name: j.rollout.name, status: j.rollout.status, n: 0, since: j.updatedAt };
-        r.n++; if (j.updatedAt < r.since) r.since = j.updatedAt;
+        const r = byRollout.get(j.rolloutId) ?? { name: j.rollout.name, status: j.rollout.status, n: 0, since: j.updatedAt, last: j.updatedAt };
+        r.n++; if (j.updatedAt < r.since) r.since = j.updatedAt; if (j.updatedAt > r.last) r.last = j.updatedAt;
         byRollout.set(j.rolloutId, r);
       }
       for (const [id, r] of byRollout) {
         items.push({
           key: `rollout:${id}`, kind: 'rollout_failed', severity: 'warning', title: `Client rollout "${r.name}": ${r.n} failed`,
           reason: `${r.n} device${r.n === 1 ? '' : 's'} failed to install the client update in the last 7 days${r.status === 'PAUSED' ? '; the rollout is paused' : ''}.`,
-          business: null, device: null, since: r.since.toISOString(), href: `/admin/rollouts/${id}`,
+          business: null, site: null, device: null, affected: r.n, since: r.since.toISOString(),
+          evidence: recordedAt(r.last, now), owner: { kind: 'role', name: 'Platform Admin' },
+          // Rollouts are a Platform Admin's, and so is this row (rollFails is read only for one).
+          next: { label: 'Open the rollout', href: `/admin/rollouts/${id}` }, href: `/admin/rollouts/${id}`,
         });
       }
     }
-    for (const j of awaiting) {
-      items.push({
-        key: `job:${j.id}`, kind: 'approval_waiting', severity: 'info', title: `${actionTitle(j.actionId, j.actionVersion)}: pending approval`,
-        reason: `Requested ${age(j.createdAt, now)} ago, needs ${j.approvalsRequired} approver${j.approvalsRequired === 1 ? '' : 's'} on the approval roster; expires in ${age(now, j.notAfter)}. Nothing runs until then.`,
-        business: j.customer, device: j._count.targets === 1 ? dev(j.endpoint) : null, since: j.createdAt.toISOString(),
-        href: j.deploymentId ? `/patching/${j.deploymentId}` : `/endpoints/${j.endpoint.id}?tab=actions`,
-      });
-    }
-    for (const r of restart) {
+    // 0.165 (ux.queue-reboot-overdue): the last boot of each device with a pending restart, to tell overdue from pending.
+    const restartScan = restart.filter((r) => r.source === 'scan' && !r.stale && !rebootAlertIds.has(r.device.id));
+    const boots = new Map(restartScan.length
+      ? (await this.prisma.endpointInventory.findMany({ where: { endpointId: { in: restartScan.map((r) => r.device.id) } }, select: { endpointId: true, lastBootAt: true } })).map((b) => [b.endpointId, b.lastBootAt])
+      : []);
+    const canRestart = await this.causes.requestable(actor, restartScan.map((r) => r.device.id));
+    for (const r of restartScan) {
       // A REBOOT_PENDING alert is already an item; stale evidence is not a reason to act.
-      if (r.source !== 'scan' || r.stale || rebootAlertIds.has(r.device.id)) continue;
+      const boot = boots.get(r.device.id) ?? null;
+      const overdue = !!boot && nowMs - boot.getTime() > REBOOT_OVERDUE_DAYS * 86_400_000;
+      const may = canRestart.has(r.device.id);
+      const listHref = scopedHref('/endpoints', null, { restartPending: 'true', businessId: r.business?.id, siteId: r.site?.id });
       items.push({
-        key: `restart:${r.device.id}`, kind: 'restart_pending', severity: 'info', title: `${r.device.name}: restart pending`,
-        reason: `The last update scan (${r.evidenceAt ? `${age(r.evidenceAt, now)} old` : 'age unknown'}) says ${restartPendingSentence(epById.get(r.device.id)?.platform)}; updates do not finish until it happens.`,
-        business: r.business, device: r.device, since: r.evidenceAt ?? now.toISOString(), href: `/endpoints/${r.device.id}?tab=patches`,
+        key: `restart:${r.device.id}`, kind: overdue ? 'reboot_overdue' : 'restart_pending', severity: overdue ? 'warning' : 'info',
+        title: `${r.device.name}: restart ${overdue ? 'overdue' : 'pending'}`,
+        reason: overdue
+          ? `The last update scan (${r.evidenceAt ? `${age(r.evidenceAt, now)} old` : 'age unknown'}) says ${restartPendingSentence(epById.get(r.device.id)?.platform)}, and the device last started ${age(boot!, now)} ago (more than ${REBOOT_OVERDUE_DAYS} days); updates do not finish until it restarts.`
+          : `The last update scan (${r.evidenceAt ? `${age(r.evidenceAt, now)} old` : 'age unknown'}) says ${restartPendingSentence(epById.get(r.device.id)?.platform)}; updates do not finish until it happens.`,
+        business: r.business, site: r.site ?? null, device: r.device, affected: 1, since: (overdue ? boot!.toISOString() : r.evidenceAt) ?? now.toISOString(),
+        evidence: evidenceOf(r.evidenceAt, STALE_AFTER_MS, now), owner: UNASSIGNED,
+        // Scheduling a restart is an approved action (windows.reboot.schedule): the access policy's actions:request rule.
+        next: may ? { label: 'Schedule a restart', href: `/endpoints/${r.device.id}?tab=actions` } : null,
+        href: `/endpoints/${r.device.id}?tab=patches`,
+        group: `${overdue ? 'reboot' : 'restart'}:${r.business?.id ?? '-'}:${r.site?.id ?? '-'}`, groupHref: listHref,
+        groupNext: { label: 'Open the devices', href: listHref },
       });
     }
+    // The 0.165 causes and every approval queue, each through its own rule and only for someone who can act.
+    const ctx = { actor, scope, now };
+    items.push(...await this.causes.all(ctx, await this.causes.securityWhere(ctx), visibleDeployments));
     const queue = rankQueue(items, QUEUE_LIMIT);
 
     const sessionView = (s: (typeof liveSessions)[number]) => ({
@@ -545,6 +612,23 @@ export class DashboardOverviewService {
           }))
         : null,
       queue: { items: queue.items, total: queue.total },
+      // 0.165 (ux.queue-links): every KPI and "View all" target as a URL that keeps this
+      // scope. Each target page reads businessId and passes it to its own API, which
+      // applies its own permissions (resolveScope), so a link never widens anything.
+      links: {
+        devices: scopedHref('/endpoints', scope),
+        criticalAlerts: active ? scopedHref('/alerts', scope, { state: 'open', severity: 'critical' }) : null,
+        alerts: active ? scopedHref('/alerts', scope) : null,
+        restartPending: visible ? scopedHref('/endpoints', scope, { restartPending: 'true' }) : null,
+        patchCompliance: visible ? scopedHref('/reports/patch-compliance', scope) : null,
+        warranty: visible ? scopedHref('/reports/warranty', scope) : null,
+        failedActions: jobVisible ? scopedHref('/automation/tasks', scope, { state: 'problem' }) : null,
+        approvals: jobVisible ? scopedHref('/automation/tasks', scope, { state: 'approval' }) : null,
+        inProgress: jobVisible ? scopedHref('/automation/tasks', scope, { state: 'in_flight' }) : null,
+        sessions: sessionWhere ? scopedHref('/sessions', scope) : null,
+        activity: activity ? scopedHref('/audit', scope) : null,
+        queueAll: visible ? scopedHref('/endpoints', scope, { sort: 'health', dir: 'desc' }) : null,
+      },
     };
   }
 }

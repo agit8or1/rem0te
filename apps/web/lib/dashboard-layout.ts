@@ -20,8 +20,20 @@
 
 export type Severity = 'critical' | 'warning' | 'info';
 
+/** 0.165 (§156): a row's extra facts, as the server sent them. Optional, so an older answer still groups. */
+export interface RowFacts {
+  site?: { id: string; name: string } | null;
+  /** Devices the item covers (a grouped row, an outage); 1 for one device; 0 when it is not about devices. */
+  affected?: number;
+  /** The rank in words: Urgent, High, Normal, Low. */
+  priority?: string;
+  evidence?: { at: string | null; state: 'fresh' | 'stale' | 'unknown'; text: string };
+  owner?: { kind: 'person' | 'role' | 'unassigned'; name: string };
+  /** Only when this person may take it; never drawn otherwise. */
+  next?: { label: string; href: string } | null;
+}
 /** The fields of a GET /dashboard/overview queue item this module reads. */
-export interface QueueInput {
+export interface QueueInput extends RowFacts {
   key: string; kind: string; severity: Severity; title: string; reason: string;
   business: { id: string; name: string } | null; device: { id: string; name: string } | null;
   since: string; href: string; rank: number;
@@ -32,7 +44,7 @@ export interface AttentionInput {
   reasons: string[]; connectivity?: string; isOnline?: boolean; lastSeenAt: string | null;
 }
 
-export interface Issue {
+export interface Issue extends RowFacts {
   key: string; kind: string; severity: Severity; title: string; reason: string; href: string; since: string; rank: number;
 }
 export interface WorkRow {
@@ -40,6 +52,10 @@ export interface WorkRow {
   key: string;
   device: { id: string; name: string } | null;
   business: { id: string; name: string } | null;
+  /** 0.165: the first site any issue names (a device has one). */
+  site?: { id: string; name: string } | null;
+  /** 0.165: devices the row covers: the most any one issue covers (a device row is 1). */
+  affected?: number;
   /** Most urgent first; every one keeps its own details and link. */
   issues: Issue[];
   severity: Severity;
@@ -86,13 +102,18 @@ export function groupWork(queue: readonly QueueInput[], attention: readonly Atte
   const rows = new Map<string, WorkRow>();
   const add = (rowKey: string, device: WorkRow['device'], business: WorkRow['business'], issue: Issue) => {
     let r = rows.get(rowKey);
-    if (!r) { r = { key: rowKey, device, business, issues: [], severity: issue.severity, rank: issue.rank, since: issue.since }; rows.set(rowKey, r); }
+    if (!r) { r = { key: rowKey, device, business, site: issue.site ?? null, affected: issue.affected ?? (device ? 1 : 0), issues: [], severity: issue.severity, rank: issue.rank, since: issue.since }; rows.set(rowKey, r); }
     if (r.issues.some((i) => i.key === issue.key)) return;
     r.issues.push(issue);
     if (!r.business && business) r.business = business;
+    if (!r.site && issue.site) r.site = issue.site;
+    if ((issue.affected ?? 0) > (r.affected ?? 0)) r.affected = issue.affected;
   };
   for (const q of queue) {
-    const issue: Issue = { key: q.key, kind: q.kind, severity: q.severity, title: issueTitle(q.title, q.device?.name), reason: q.reason, href: q.href, since: q.since, rank: q.rank };
+    const issue: Issue = {
+      key: q.key, kind: q.kind, severity: q.severity, title: issueTitle(q.title, q.device?.name), reason: q.reason, href: q.href, since: q.since, rank: q.rank,
+      site: q.site, affected: q.affected, priority: q.priority, evidence: q.evidence, owner: q.owner, next: q.next ?? null,
+    };
     add(q.device ? `device:${q.device.id}` : q.key, q.device, q.business, issue);
   }
   for (const a of attention) {

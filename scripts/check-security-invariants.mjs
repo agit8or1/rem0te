@@ -10000,7 +10000,8 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
       // 0.141 (§133): the score weights' controller reads under security:view.
       // 0.143 (§135): vulnerability exceptions are listed under security:view.
       // 0.154 (§146): a device's security summary for ClientSt0r is read and sent under security:view.
-      && naming.every((f) => /rbac\/capabilities\.ts$|integration\/security-share\.(service|controller)\.ts$|security-center\/security-(compliance|exceptions)\.(service|controller)\.ts$|security-center\/security-score-weights\.controller\.ts$|security-center\/security-vulnerabilities\.controller\.ts$|security-center\/security-policies\.controller\.ts$|security-center\/security-reports\.controller\.ts$|reports\/report-schedules\.service\.ts$|security-center\/vuln-exceptions\.(service|controller)\.ts$|security-center\/vuln-apps\.controller\.ts$|apikeys\/machine-principal\.ts$/.test(f))
+      // 0.165 (§156): the work queue's security causes are read only for someone holding security:view.
+      && naming.every((f) => /rbac\/capabilities\.ts$|dashboard\/queue-causes\.service\.ts$|integration\/security-share\.(service|controller)\.ts$|security-center\/security-(compliance|exceptions)\.(service|controller)\.ts$|security-center\/security-score-weights\.controller\.ts$|security-center\/security-vulnerabilities\.controller\.ts$|security-center\/security-policies\.controller\.ts$|security-center\/security-reports\.controller\.ts$|reports\/report-schedules\.service\.ts$|security-center\/vuln-exceptions\.(service|controller)\.ts$|security-center\/vuln-apps\.controller\.ts$|apikeys\/machine-principal\.ts$/.test(f))
       // 0.161 (§152): an API key's security scopes give it security:view, and nothing else names it.
       && /SECURITY_VIEW: 'security:view'/.test(read('apps/web/lib/auth.ts')),
     `named in: ${naming.join(', ')}`);
@@ -10137,7 +10138,8 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
       // 0.141 (§133): a customer's score weights are changed under security:configure.
       // 0.143 (§135): vulnerability exceptions are granted and ended under security:configure, and the vulnerability reads say who may.
       // 0.149 (§141): remediation requests are read and dismissed under security:configure.
-      && naming.every((f) => /rbac\/capabilities\.ts$|security-center\/security-(exceptions|findings|compliance|policies|score-weights|remediation-requests)\.(service|controller)\.ts$|security-webhooks\/security-webhooks\.(service|controller)\.ts$|security-center\/vuln-exceptions\.(service|controller)\.ts$|security-center\/security-vulnerabilities\.service\.ts$/.test(f))
+      // 0.165 (§156): the work queue shows drift and expiring exceptions only to someone holding security:configure.
+      && naming.every((f) => /rbac\/capabilities\.ts$|dashboard\/queue-causes\.service\.ts$|security-center\/security-(exceptions|findings|compliance|policies|score-weights|remediation-requests)\.(service|controller)\.ts$|security-webhooks\/security-webhooks\.(service|controller)\.ts$|security-center\/vuln-exceptions\.(service|controller)\.ts$|security-center\/security-vulnerabilities\.service\.ts$/.test(f))
       && /SECURITY_CONFIGURE: 'security:configure'/.test(read('apps/web/lib/auth.ts')),
     `named in: ${naming.join(', ')}`);
   const sql = read('apps/api/prisma/migrations/0115_security_exceptions/migration.sql');
@@ -14859,6 +14861,64 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     p > 0 && md.slice(p, p + 5000).includes('**No real endpoint has verified consent, session termination or the rotation of disclosed passwords.**'),
     'CLAUDE.md');
   console.log(`\n§155 Historical findings (0.164): ${rows.length} rows, ${counts.automated} with automated evidence, ${counts.none} none, ${counts.na} n/a; every Legacy credential release withheld on audit failure`);
+}
+
+// ── §156 (0.165): the work queue's causes ─────────────────────────────────
+//     GET /dashboard/overview's Work on next (roadmap ux.queue-*):
+//       - dashboard/queue.ts (ranking, grouping, priority, evidence, links)
+//         is pure: no import, no clock, no environment, no database;
+//       - queue-causes.service.ts reads only (no create, update, upsert,
+//         delete, raw SQL, audit or log);
+//       - each cause reads through its own page's rule and is gated on the
+//         viewer's ability to act (KEV: the Center's scope, a fresh feed,
+//         kevHold, requestable; drift: security:configure, §125's verdict,
+//         configurable; exceptions: configurable / mayWiden; rotation:
+//         Offboarding's read, computers:edit; rings: mayManage's rule and a
+//         read-only blockedRings; approvals: forQueue's mayAct, the scope);
+//       - pending() never hands out who asked; the link block keeps the scope;
+//       - the unit test runs in CI and e2e-work-queue in run-e2e.sh.
+{
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+  const q = read('apps/api/src/dashboard/queue.ts');
+  const qc = strip(q);
+  check('§156: dashboard/queue.ts is pure (no import or require, no clock, environment or database)',
+    !/^\s*import\s/m.test(q) && !/require\(/.test(qc) && !/Date\.now\(|new Date\(\)|process\.env|prisma|fetch\(/i.test(qc), 'dashboard/queue.ts');
+  const cs = read('apps/api/src/dashboard/queue-causes.service.ts');
+  const cc = strip(cs);
+  check('§156: the queue causes only read (no create, update, upsert, delete, raw SQL, audit or log)',
+    !/\.(create|createMany|update|updateMany|upsert|delete|deleteMany)\(|\$executeRaw|\$queryRaw|\$transaction|audit|logOrFail|Logger|console\./.test(cc), 'queue-causes.service.ts');
+  const gates = [
+    ['KEV: the Center\'s scope, a fresh feed, a hold is not a row, requestable', /if \(feed !== 'fresh'\) return \[\];/.test(cc) && /kevHold\(feed, exposure\) !== null\) continue;/.test(cc) && /const can = await this\.requestable\(c\.actor, rows\.map/.test(cc) && /if \(!can\.has\(e\.id\)\) continue;/.test(cc)],
+    ['the security causes start in the Center\'s scope()', /this\.center\.scope\(c\.actor, \{ customerId: c\.scope, siteId: null \}\)/.test(cc) && /if \(!this\.acl\.can\(c\.actor, CAP\.SECURITY_VIEW\)\) return null;/.test(cc)],
+    ['drift: security:configure, §125\'s verdict (breach only), configurable', /driftAlertVerdict\(/.test(cc) && /if \(v\.verdict !== 'breach'\) continue;/.test(cc) && /this\.exceptions\.configurable\(c\.actor, ids\)/.test(cc)],
+    ['exceptions: security:configure, configurable for a computer, mayWiden for wider', (cc.match(/if \(!this\.acl\.can\(c\.actor, CAP\.SECURITY_CONFIGURE\)\) return \[\];/g) ?? []).length === 2 && /this\.exceptions\.mayWiden\(c\.actor, r\.customerId\)/.test(cc)],
+    ['rotation: Offboarding\'s read (overdue), then computers:edit on the computer', /this\.offboarding\.unresolvedRotations\(c\.actor, c\.scope \?\? undefined, \{ overdue: true \}\)/.test(cc) && /this\.editable\(c\.actor, ids\)/.test(cc) && /endpointRestrictionWhere\(actor, CAP\.COMPUTERS_EDIT\)/.test(cc)],
+    ['requestable: actions:request through a grant, or the business\'s own owner', /endpointRestrictionWhere\(actor, CAP\.ACTIONS_REQUEST\)/.test(cc) && /endpointVisibilityWhere\(actor\)/.test(cc)],
+    ['rings: mayManage\'s rule over visible deployments, read-only blockedRings', /d\.createdById === c\.actor\.userId/.test(cc) && /this\.patching\.blockedRings\(manageable, c\.now\)/.test(cc)],
+    ['approvals: forQueue, mayAct, inside the scope', /this\.approvals\.forQueue\(c\.actor, c\.now\)/.test(cc) && /if \(!mayAct\) continue;/.test(cc) && /if \(c\.scope && item\.business\?\.id !== c\.scope\) continue;/.test(cc)],
+  ].filter(([, ok]) => !ok).map(([n]) => n);
+  check('§156: every cause reads through its own rule and only for someone who can act', gates.length === 0, gates.join('; '));
+  const pt = read('apps/api/src/patching/patching.service.ts');
+  const i = pt.indexOf('async blockedRings('), j = pt.indexOf('\n  }\n', i);
+  const br = i < 0 ? '' : pt.slice(i, j);
+  check('§156: blockedRings writes nothing (no lazy pause or completion, no ActionsService refresh)',
+    br.length > 100 && !/\.update\(|updateMany|audit\.|ringJobs\(|actions\.load\(/.test(br), 'patching.service.ts blockedRings');
+  const pa = read('apps/api/src/pending-approvals/pending-approvals.service.ts');
+  check('§156: the pending-approvals indicator never hands out who asked',
+    /\.map\(\(\{ by: _by, \.\.\.i \}\) => i\)/.test(pa), 'pending-approvals.service.ts pending()');
+  const ov = read('apps/api/src/dashboard/overview.service.ts');
+  check('§156: the overview adds the causes once, after resolving its scope, and every link keeps the scope',
+    (ov.match(/this\.causes\.all\(/g) ?? []).length === 1 && /links: \{/.test(ov) && (ov.match(/scopedHref\('\/[a-z/-]+', scope/g) ?? []).length >= 10 && !/kind: 'approval_waiting'/.test(ov), 'overview.service.ts');
+  const ci = read('.github/workflows/ci.yml');
+  const e2e = read('scripts/run-e2e.sh');
+  check('§156: CI runs unit-dashboard-queue.mjs; run-e2e.sh runs e2e-work-queue (port 4661)',
+    /run: node apps\/api\/scripts\/unit-dashboard-queue\.mjs/.test(ci) && e2e.split('\n').some((l) => /^for t in /.test(l.trim()) && l.split(/[\s;]+/).includes('work-queue'))
+      && /const PORT = Number\(process\.env\.QUEUE_API_PORT \?\? 4661\);/.test(read('apps/api/scripts/e2e-work-queue.mjs')), 'ci.yml / run-e2e.sh');
+  const md = read('CLAUDE.md');
+  const p = md.indexOf('§156 (0.165)');
+  check('§156: CLAUDE.md has the paragraph, and it says no real fleet has used the queue',
+    p > 0 && md.slice(p, p + 5000).includes('**No real fleet has worked from these causes yet.**'), 'CLAUDE.md');
+  console.log('\n§156 Work queue causes (0.165): pure ranking and grouping, read-only causes, each scoped and gated on acting');
 }
 
 if (failures.length > 0) {

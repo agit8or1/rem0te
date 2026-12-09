@@ -8,7 +8,10 @@ import { PatchPolicyService } from '../patching/policies.service';
 import { AutomationService } from '../automation/automation.service';
 import { TechniciansService } from '../technicians/technicians.service';
 import { hasBusinessCap, platformReviewer, viewOf } from '../script-library/access';
-import { PENDING_KINDS, PENDING_ITEM_CAP, PENDING_COUNT_CAP, type PendingGroup, type PendingItem, type PendingKind } from './model';
+import { PENDING_KINDS, PENDING_ITEM_CAP, PENDING_COUNT_CAP, PENDING_DECIDED_ON, type PendingGroup, type PendingItem, type PendingKind } from './model';
+
+/** An item as read, with who asked for it (0.165: the work queue's can-act rule); `by` never leaves this service through pending(). */
+type Read = PendingItem & { by: string | null };
 
 /**
  * The header's pending-approvals indicator (0.112, UX P0-4): what is waiting
@@ -49,8 +52,43 @@ export class PendingApprovalsService {
   ) {}
 
   async pending(actor: ActorContext, now = new Date()): Promise<{ total: number; more: boolean; groups: PendingGroup[] }> {
+    const results = await this.readAll(actor, now);
+    const groups: PendingGroup[] = [];
+    for (const { kind, r } of results) {
+      if (!r || r.items.length === 0) continue;
+      groups.push({ kind, count: r.items.length, more: r.more, items: r.items.slice(0, PENDING_ITEM_CAP).map(({ by: _by, ...i }) => i) });
+    }
+    return { total: groups.reduce((n, g) => n + g.count, 0), more: groups.some((g) => g.more), groups };
+  }
+
+  /**
+   * 0.165 (§156, the work queue): every pending approval this person may see,
+   * each read through the same rule as pending(), and marked with whether
+   * this person can act on it. A signer-decided request (actions, patch
+   * policies, schedules, a script enable) is approved on the signer by its
+   * roster, which the portal does not know; in the console the step is to
+   * follow it up or withdraw it, which is the requester's, the customer's
+   * Business Owner's or a Platform Admin's (ActionsService, PatchingService
+   * and AutomationService mayManage). A console-decided one (script review,
+   * technician access) is already read only for someone who may decide it.
+   */
+  async forQueue(actor: ActorContext, now = new Date()): Promise<{ kind: PendingKind; decidedOn: 'signer' | 'console'; item: PendingItem; mayAct: boolean }[]> {
+    const results = await this.readAll(actor, now);
+    const manages = (i: Read) => actor.isPlatformAdmin || (!!i.by && i.by === actor.userId)
+      || (!actor.technician && !actor.machine && this.acl.isBusinessOwner(actor) && !!i.business && i.business.id === actor.businessId);
+    const out: { kind: PendingKind; decidedOn: 'signer' | 'console'; item: PendingItem; mayAct: boolean }[] = [];
+    for (const { kind, r } of results) {
+      for (const { by: _by, ...item } of r?.items ?? []) {
+        const mayAct = PENDING_DECIDED_ON[kind] === 'console' ? true : manages({ ...item, by: _by });
+        out.push({ kind, decidedOn: PENDING_DECIDED_ON[kind], item, mayAct });
+      }
+    }
+    return out;
+  }
+
+  private async readAll(actor: ActorContext, now: Date) {
     const canDevices = this.acl.can(actor, CAP.COMPUTERS_VIEW);
-    const reads: Record<PendingKind, () => Promise<{ items: PendingItem[]; more: boolean } | null>> = {
+    const reads: Record<PendingKind, () => Promise<{ items: Read[]; more: boolean } | null>> = {
       actions: () => (canDevices ? this.actions(actor, now) : Promise.resolve(null)),
       patch_policies: () => (canDevices ? this.policies(actor) : Promise.resolve(null)),
       schedules: () => (canDevices ? this.schedules(actor) : Promise.resolve(null)),
@@ -58,13 +96,7 @@ export class PendingApprovalsService {
       script_review: () => this.scriptReview(actor),
       technician_access: () => this.technicianAccess(actor),
     };
-    const results = await Promise.all(PENDING_KINDS.map(async (kind) => ({ kind, r: await reads[kind]() })));
-    const groups: PendingGroup[] = [];
-    for (const { kind, r } of results) {
-      if (!r || r.items.length === 0) continue;
-      groups.push({ kind, count: r.items.length, more: r.more, items: r.items.slice(0, PENDING_ITEM_CAP) });
-    }
-    return { total: groups.reduce((n, g) => n + g.count, 0), more: groups.some((g) => g.more), groups };
+    return Promise.all(PENDING_KINDS.map(async (kind) => ({ kind, r: await reads[kind]() })));
   }
 
   private capped<T>(rows: T[]): { rows: T[]; more: boolean } {
@@ -76,7 +108,7 @@ export class PendingApprovalsService {
     const rows = await this.prisma.actionJob.findMany({
       where: { AND: [{ targets: { some: {} } }, { targets: { every: { endpoint: visible } } }, { status: 'AWAITING_APPROVAL', notAfter: { gt: now } }] },
       select: {
-        id: true, actionId: true, actionVersion: true, createdAt: true, deploymentId: true, endpointId: true,
+        id: true, actionId: true, actionVersion: true, createdAt: true, deploymentId: true, endpointId: true, requestedById: true,
         customer: { select: { id: true, name: true } }, _count: { select: { targets: true } },
       },
       orderBy: { createdAt: 'asc' }, take: PENDING_COUNT_CAP + 1,
@@ -91,6 +123,7 @@ export class PendingApprovalsService {
         business: j.customer,
         since: j.createdAt.toISOString(),
         href: j.deploymentId ? `/patching/${j.deploymentId}` : `/endpoints/${j.endpointId}?tab=actions`,
+        by: j.requestedById,
       })),
     };
   }
@@ -102,7 +135,7 @@ export class PendingApprovalsService {
       more: c.more,
       items: c.rows.map((p) => ({
         id: p.id, title: p.name, detail: null, business: { id: p.businessId, name: p.businessName }, since: p.createdAt.toISOString(),
-        href: `/patching/policies/${p.id}`,
+        href: `/patching/policies/${p.id}`, by: p.createdById,
       })),
     };
   }
@@ -114,7 +147,7 @@ export class PendingApprovalsService {
       more: c.more,
       items: c.rows.map((p) => ({
         id: p.id, title: p.name, detail: null, business: { id: p.businessId, name: p.businessName }, since: p.createdAt.toISOString(),
-        href: `/automation/schedules/${p.id}`,
+        href: `/automation/schedules/${p.id}`, by: p.createdById,
       })),
     };
   }
@@ -141,7 +174,7 @@ export class PendingApprovalsService {
         const s = r.scriptVersion.script;
         return {
           id: r.id, title: s.name, detail: `version ${r.scriptVersion.version}${s.scope === 'GLOBAL' ? ' · master catalog' : ''}`, business: s.customer ?? null, since: r.createdAt.toISOString(),
-          href: `/automation/scripts/${s.id}`,
+          href: `/automation/scripts/${s.id}`, by: null,
         };
       }),
     };
@@ -168,7 +201,7 @@ export class PendingApprovalsService {
       more: c.more,
       items: c.rows.map((v) => ({
         id: v.id, title: v.script.name, detail: `version ${v.version}${v.script.scope === 'GLOBAL' ? ' · master catalog' : ''}`, business: v.script.customer ?? null,
-        since: (v.submittedAt ?? v.createdAt).toISOString(), href: `/automation/scripts/${v.script.id}`,
+        since: (v.submittedAt ?? v.createdAt).toISOString(), href: `/automation/scripts/${v.script.id}`, by: null,
       })),
     };
   }
@@ -180,7 +213,7 @@ export class PendingApprovalsService {
       more: c.more,
       items: c.rows.map((a) => {
         const who = a.user ? ([a.user.firstName, a.user.lastName].filter(Boolean).join(' ') || a.user.email) : a.group ? `group ${a.group.name}` : 'a technician';
-        return { id: a.id, title: who, detail: null, business: a.customer, since: a.createdAt.toISOString(), href: '/technician-approvals' };
+        return { id: a.id, title: who, detail: null, business: a.customer, since: a.createdAt.toISOString(), href: '/technician-approvals', by: null };
       }),
     };
   }
