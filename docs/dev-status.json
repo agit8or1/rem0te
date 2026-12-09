@@ -1,6 +1,6 @@
 {
   "schema": 2,
-  "version": "0.158.0",
+  "version": "0.159.0",
   "asOf": "2026-12-09",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
@@ -10,16 +10,16 @@
     "testing": 62,
     "readiness": 26
   },
-  "tracked": 195,
-  "futureItems": 31,
+  "tracked": 196,
+  "futureItems": 32,
   "grades": 178,
   "levels": {
     "implementation": {
-      "complete": 174,
+      "complete": 175,
       "substantial": 1,
       "partial": 0,
       "early": 0,
-      "not_started": 3
+      "not_started": 2
     },
     "testing": {
       "validated": 51,
@@ -83,6 +83,7 @@
     "ux.health-report-alert-counts",
     "monitoring.quality-rule-expiry-test-race",
     "ux.p1-17",
+    "ux.screen-reader-run",
     "ux.p1-18",
     "ux.dashboard-work-queue",
     "sec.center-design",
@@ -159,7 +160,6 @@
     "sec.reports-schedule-tenant-level"
   ],
   "incomplete": [
-    "ux.screen-reader-run",
     "ux.p1-18",
     "sec.vuln-third-party-lab",
     "sec.vuln-distro-lab"
@@ -248,6 +248,10 @@
     {
       "id": "ux.p1-12-clientst0r",
       "reason": "Contract revision 3 is built on Rem0te's side (cs.revision3, 0.158); this still needs ClientSt0r's CX-1/CX-2 deep links agreed to start diagnostics, fixes and launch from a ticket and return to it."
+    },
+    {
+      "id": "ux.screen-reader-jaws",
+      "reason": "JAWS is licensed commercial software: it cannot be installed or run on a GitHub-hosted runner, Guidepup does not drive it, and this host cannot run Windows. It needs a licensed Windows machine and a person, or a licensed automation service."
     },
     {
       "id": "ux.p2",
@@ -441,7 +445,7 @@
       "id": "console",
       "title": "Console and UX",
       "items": 37,
-      "development": 96,
+      "development": 99,
       "testing": 78,
       "readiness": 62
     }
@@ -1184,9 +1188,14 @@
       "id": "ux.screen-reader-run",
       "area": "console",
       "scope": "current",
-      "development": 0,
+      "development": 100,
       "testing": 0,
       "readiness": 0
+    },
+    {
+      "id": "ux.screen-reader-jaws",
+      "area": "console",
+      "scope": "future"
     },
     {
       "id": "ux.p1-18",

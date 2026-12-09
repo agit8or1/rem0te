@@ -4794,6 +4794,46 @@ keys. ClientSt0r's remote-session events (R6, CX-7) are not part of revision
 3 (`cs.remote-session-events`, future).
 **No real ClientSt0r has called a revision 3 route.**
 
+§151 (0.159) is the screen-reader lab (`docs/lab-testing.md`, roadmap
+`ux.screen-reader-run`): NVDA on `windows-latest` and VoiceOver on
+`macos-latest` read the real console through Guidepup, and what they said is
+the evidence. Nothing in the product changes for it, and it is a test stack:
+**it never touches production**.
+
+- **The same refusals as `e2e-ui.mjs`.** `screen-reader/guards.mjs` is pure.
+  `refusal` refuses ports 3000, 3001, 443, 4000 and 4001 and a database whose
+  name lacks `test` or `scratch`, and `sr-lab.mjs` calls it before Prisma
+  connects or anything starts. Its origins are loopback http (3511/3512).
+- **Only on a disposable runner.** The real run calls `realRunRefusal`
+  (`GITHUB_ACTIONS=true`, `RUNNER_ENVIRONMENT=github-hosted`, §147's rule),
+  and refuses a reader on another operating system. Guidepup's setup changes
+  the OS's settings, and the workflow alone runs it.
+- **Its own API, never another.** A build is served `--in-place` only when
+  its baked-in `/api` destination is the lab's own API. Otherwise a temporary
+  copy is patched as `e2e-ui.mjs` patches its copy, and the build is never
+  written. Either way it refuses to serve a build whose destination is not
+  the lab's API. Its API runs with every `*_SWEEP` / `*_SEALER` the API reads
+  set to `off` (found from the source, §44's pattern), `AGENT_AUTO_UPDATE`
+  and `MSA_GRANTS` off, a fixture GeoIP database and the fixture host.
+- **Dev dependencies only.** `@guidepup/guidepup` and `@guidepup/playwright`
+  are web devDependencies. `@guidepup/setup` is run pinned through `npx`
+  and is in no manifest, because its `ffmpeg-static` has a build script
+  `allowBuilds` does not permit.
+- **Nothing typed is recorded.** The spec types through the page. The lab
+  deletes its fixture file after the run and redacts both passwords from the
+  evidence.
+- **The judge** (`judge.mjs`, pure) fails only on a clear defect: a control
+  announced only by its role and states, a dialog or region with no name, a
+  focused control with no name, focus lost to the document. Hints are never
+  judged, and expected phrases are observations.
+- **The workflow** has `contents: read`, no secret, and is not a required
+  check. CI runs `sr-lab.mjs --dry-run`.
+
+Proof: `sr-lab.mjs --dry-run` (in CI) and `--stack-check` (a scratch
+database, headless Chromium, no reader). JAWS is `ux.screen-reader-jaws`
+(future: licensed, cannot run on a hosted runner).
+**No run of the screen-reader lab has been recorded yet.**
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
 
 ## Docs

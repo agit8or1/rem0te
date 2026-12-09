@@ -227,8 +227,8 @@ function CreateSeries({ businessId, scope, computers, onDone }: { businessId: st
         <WindowEditor id="ser" value={win} onChange={setWin} />
         {testFirst && (
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 max-w-2xl">
-            <div className="space-y-1"><Label className="text-xs">Soak between rings (hours)</Label><Input type="number" min={0} max={168} value={soakHours} onChange={(e) => setSoakHours(Number(e.target.value))} /></div>
-            <div className="space-y-1"><Label className="text-xs">Failed devices allowed per ring</Label><Input type="number" min={0} max={25} value={failureThreshold} onChange={(e) => setFailureThreshold(Number(e.target.value))} /></div>
+            <div className="space-y-1"><Label htmlFor="cp-soak" className="text-xs">Soak between rings (hours)</Label><Input id="cp-soak" type="number" min={0} max={168} value={soakHours} onChange={(e) => setSoakHours(Number(e.target.value))} /></div>
+            <div className="space-y-1"><Label htmlFor="cp-failures" className="text-xs">Failed devices allowed per ring</Label><Input id="cp-failures" type="number" min={0} max={25} value={failureThreshold} onChange={(e) => setFailureThreshold(Number(e.target.value))} /></div>
           </div>
         )}
         <div className="max-w-xl"><RebootChoice id="ser-reboot" value={reboot} onChange={setReboot} scope="policy" /></div>

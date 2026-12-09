@@ -5,6 +5,95 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.159.0] — 2026-12-09 · *Earshot*
+
+A screen-reader lab (§151, `ux.screen-reader-run`). Until now the console's
+accessibility was proved by axe and a keyboard walk in `e2e-ui.mjs`: names,
+roles, focus and contrast, never what a person using a screen reader actually
+hears. This host cannot run a Windows or macOS desktop, so the item had sat at
+*not started* since 0.153. Now NVDA on `windows-latest` and VoiceOver on
+`macos-latest` read the real console on every pull request, and what they said
+is kept as evidence.
+
+### Added
+
+- **`.github/workflows/lab-screen-reader.yml`** (not a required check,
+  `contents: read`, no secret). Each job installs PostgreSQL on the runner,
+  builds the API and the web app with the lab's own API baked in
+  (`INTERNAL_API_URL=http://127.0.0.1:3512`), prepares the runner with
+  Guidepup's setup (`npx @guidepup/setup@0.30.0`, pinned; it changes the
+  operating system's settings, so it runs only on a disposable runner), and
+  runs `apps/web/scripts/screen-reader/sr-lab.mjs --reader nvda|voiceover`.
+  A last job merges both readers into the `sr-evidence` artifact.
+- **`sr-lab.mjs`** starts the API from `dist` (every background sweep off) and
+  the standalone web build on 127.0.0.1:3511/3512 against a scratch database,
+  seeds its own customer, Platform Admin, two Windows devices, an event alert
+  and security findings, and runs `sr.spec.mjs` under Playwright with
+  `@guidepup/playwright` (Chromium, headed). The walk: sign-in (a refused
+  password, then the right one), the device list, a device page, the new patch
+  policy form, an alert with its false-positive dialog, and the device's
+  Security tab. Every step records the reader's phrases and the page's state
+  (`steps.jsonl`, `phrases.txt`, `result.json`, a job summary).
+- **`judge.mjs`** fails a job only on a clear defect: a phrase that is nothing
+  but a control's role and states ("button", "edit, blank", "edit text"), a
+  dialog or region with no name, a focused control with no name, or focus lost
+  to the document after a keyboard step. Usage hints are never judged, and an
+  expected phrase that was not heard is an observation, never a failure,
+  because wording differs between readers and versions.
+- **`--dry-run`** (in CI's `check` job) proves the refusals, every scenario
+  against the console's routes, the judge on recorded NVDA and VoiceOver
+  phrasing and the workflow's wiring. **`--stack-check`** runs the same stack
+  with headless Chromium and no reader, walking every scenario's pages and
+  keyboard steps under the page half of the judge.
+- `@guidepup/guidepup` 0.41.0 and `@guidepup/playwright` 0.21.0 as web
+  devDependencies. `@guidepup/setup` is in no manifest: its `ffmpeg-static`
+  has an install script `allowBuilds` does not permit.
+
+### Fixed
+
+Found statically while writing the walk, and by `--stack-check`:
+
+- **Sign-in and MFA.** A refused password or code was shown but not
+  announced, and the submit button disabling itself dropped focus to the
+  document. The error is now `role="alert"`, the field is `aria-invalid` and
+  described by it, and focus goes back to the field.
+- **New patch policy.** *New policy* removed itself when the form opened, so
+  focus fell to the document both ways. The form now takes focus (a named
+  group) and *New policy* gets it back when the form closes. The ring
+  selects are named per computer, the soak and failure fields have labels,
+  the classification and severity checkboxes are named groups, and a KB
+  error is linked to its field. The same soak/failure labels were missing on
+  the deployment form and the company-wide policy form.
+- **Event log tab.** Its selects named no field, its level buttons showed
+  their state only by colour (now `aria-pressed`, in a named group), and its
+  source field had only a placeholder.
+- **Report false positive.** Escape or Cancel left focus on the document; it
+  now returns to the button.
+
+### Tests
+
+`sr-lab.mjs --dry-run`: 62 checks, in CI. `--stack-check` passed 10/10 on
+this host against a scratch database (98 keyboard steps, no defect after the
+fixes; before them it found the false-positive dialog's lost focus).
+§151 in `check-security-invariants.mjs`: the lab refuses ports 3000, 3001,
+443, 4000 and 4001 and a database not named `test` or `scratch` before
+anything starts, runs a real reader only on a GitHub-hosted runner, serves
+only a build whose API is its own, records nothing typed, and the workflow is
+read-only and secret-free.
+
+### Not built
+
+- **JAWS** is licensed and cannot run on a hosted runner, and Guidepup does
+  not drive it (`ux.screen-reader-jaws`, future).
+- The walk covers six flows, not every page, and nobody has listened.
+- **No run of the screen-reader lab has been recorded yet.** The first is
+  this release's pull request CI run; testing stays *none* until it is graded
+  from that evidence.
+
+Roadmap: `ux.screen-reader-run` (moved: not started → complete; testing and readiness unchanged, none: no run recorded yet), `ux.screen-reader-jaws` (new, future)
+
+---
+
 ## [0.158.0] — 2026-12-09 · *Parley*
 
 Rem0te's side of contract ticket-rmm-v1 **revision 3**, the ten items

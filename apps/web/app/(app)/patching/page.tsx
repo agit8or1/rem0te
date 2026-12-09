@@ -235,9 +235,9 @@ function CreateDeployment({ businessId, onDone }: { businessId: string; onDone: 
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 max-w-2xl">
-          {testFirst && <div className="space-y-1"><Label className="text-xs">Soak between rings (hours)</Label><Input type="number" min={0} max={168} value={soakHours} onChange={(e) => setSoakHours(Number(e.target.value))} /></div>}
-          {testFirst && <div className="space-y-1"><Label className="text-xs">Failed devices allowed per ring</Label><Input type="number" min={0} max={25} value={failureThreshold} onChange={(e) => setFailureThreshold(Number(e.target.value))} /></div>}
-          <div className="space-y-1"><Label className="text-xs">{testFirst ? 'Window each ring may run in (hours)' : 'Window it may run in (hours)'}</Label><Input type="number" min={1} max={24} value={windowHours} onChange={(e) => setWindowHours(Number(e.target.value))} /></div>
+          {testFirst && <div className="space-y-1"><Label htmlFor="dep-soak" className="text-xs">Soak between rings (hours)</Label><Input id="dep-soak" type="number" min={0} max={168} value={soakHours} onChange={(e) => setSoakHours(Number(e.target.value))} /></div>}
+          {testFirst && <div className="space-y-1"><Label htmlFor="dep-failures" className="text-xs">Failed devices allowed per ring</Label><Input id="dep-failures" type="number" min={0} max={25} value={failureThreshold} onChange={(e) => setFailureThreshold(Number(e.target.value))} /></div>}
+          <div className="space-y-1"><Label htmlFor="dep-window-hours" className="text-xs">{testFirst ? 'Window each ring may run in (hours)' : 'Window it may run in (hours)'}</Label><Input id="dep-window-hours" type="number" min={1} max={24} value={windowHours} onChange={(e) => setWindowHours(Number(e.target.value))} /></div>
         </div>
 
         <div className="max-w-xl">

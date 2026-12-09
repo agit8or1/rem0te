@@ -17,6 +17,10 @@ export default function MfaPage() {
 
   async function handleVerify(e: FormEvent) {
     e.preventDefault();
+    // 0.159 (ux.screen-reader-run): Verify is disabled while the request is
+    // out, which drops its focus to the document; a refusal puts focus back
+    // in this form's field, and the message below is an alert.
+    const field = (e.currentTarget as HTMLFormElement).querySelector('input');
     setError('');
     setLoading(true);
     try {
@@ -24,6 +28,7 @@ export default function MfaPage() {
       router.push('/dashboard');
     } catch {
       setError('Invalid code. Try again.');
+      field?.focus();
     } finally {
       setLoading(false);
     }
@@ -59,7 +64,7 @@ export default function MfaPage() {
                     required
                   />
                 </div>
-                {error && <p className="text-sm text-destructive">{error}</p>}
+                {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
                 <Button type="submit" className="w-full" disabled={loading || code.length !== 6}>
                   {loading ? 'Verifying…' : 'Verify'}
                 </Button>
@@ -78,7 +83,7 @@ export default function MfaPage() {
                     required
                   />
                 </div>
-                {error && <p className="text-sm text-destructive">{error}</p>}
+                {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
                 <Button type="submit" className="w-full" disabled={loading}>
                   {loading ? 'Verifying…' : 'Use recovery code'}
                 </Button>
