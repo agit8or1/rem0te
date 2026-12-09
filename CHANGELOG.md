@@ -5,6 +5,94 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.145.0] — 2026-12-08 · *Lantern*
+
+Administrators, antivirus age and management authority on macOS and Linux
+(§137). The read-only agents report three more kinds of fact with the
+six-hourly inventory and still change nothing on the computer. There is no
+migration: no CHECK names a new value, and no new authority exists.
+
+### Added
+
+- **Administrator counts** (`sec.posix-admin-group`). Linux asks `getent
+  group sudo wheel` (through `sec_bounded`, cut off after ten seconds), and
+  macOS asks `dscl . -read /Groups/admin GroupMembership`.
+  - Both print only `adminCount`, the number of members besides root, as
+    `0`–`10` or `more`. `posix-facts.ts` keeps only those values, so an
+    account name cannot pass the parser, even from a caller holding the
+    device secret.
+  - `linux.admins.count` and `mac.admins.count` are observations (medium,
+    no desired state, no authority). They fail above Windows' own threshold,
+    `THRESHOLDS.adminUsersWarn` (3).
+  - When no group can be read, the control is *unknown*, never "no
+    administrators".
+  - Not counted: an account whose primary group is sudo or wheel, a
+    `sudoers` line naming another user or group, and a group nested in the
+    macOS admin group. These are tracked as `sec.posix-admin-sudoers`
+    (future).
+- **Antivirus age** (`sec.posix-antivirus`).
+  - XProtect's age is read with `find -mtime` on the newer of its two
+    `Info.plist` copies: the system bundle, and the copy macOS 15 updates
+    under `/var/protected/xprotect`. `mac.xprotect.current` passes up to 60
+    days.
+  - ClamAV is looked up with `command -v freshclam` (never run), or found by
+    its folder. The age of `daily.cld` or `daily.cvd` decides
+    `linux.antivirus.clamav`, which passes within a week.
+  - **ClamAV not installed is sent as `clamav=absent` and judged *not
+    applicable***, as `sshd=absent` is. The brief said a missing scanner
+    should be "omitted, never false". Omitting it would have left the
+    control *unknown* for ever on every Linux host without ClamAV, which is
+    most of them. *Not applicable* is not a pass and not "off": it lowers
+    coverage and nothing else.
+  - An age that cannot be read is not sent, so the control is *unknown*.
+  - The XProtect version is not sent, because it would need an open value
+    list in a closed-list parser. Vendor agents are not read either. Both
+    are tracked as `sec.posix-av-vendors` (future).
+- **Who manages a setting on macOS and Linux** (`sec.posix-authority`).
+  These are presence facts only, fed into the 0.128 authority machinery.
+  - macOS runs `profiles status -type enrollment` and `profiles list`. Their
+    output is matched in the shell and never sent: no profile name or
+    identifier leaves the Mac. The agent also checks whether `/Library/Managed
+    Preferences` holds the firewall's, Gatekeeper's or Software Update's
+    plist.
+  - A per-setting managed preference names *MDM*. Enrollment or any
+    installed profile without that setting's plist is *not known*, because
+    a profile can manage it in a way the folder does not show. Not enrolled
+    with no profile is *none*.
+  - Linux tests a closed list of Puppet, Chef, Salt, `ansible-pull` and
+    Landscape files under `SEC_ROOT` with `sec_any`, and never reads them.
+    A trace only makes every setting *not known*, never names an authority
+    (the 0.142 signal rule). No trace at all is *none*.
+  - `detectAuthority` gains `profile` and `trace` sources. Every source
+    that was read and found absent gives *none*; anything unread gives
+    *unknown*. `AUTHORITIES` and 0119's CHECK are unchanged.
+  - Every settable macOS and Linux control declares its detection.
+    `assessInventory` hands the parsed facts to the one `store` as the
+    authority evidence.
+
+### Changed
+
+- **A macOS or Linux report is never empty now.** The authority facts are
+  always readable, so a host that could read nothing else still sends them.
+  Its findings are judged again as *unknown* instead of keeping their last
+  status until they go stale. Either way they were never "off".
+- Linux now sends at most 21 keys and macOS 16, still under `SEC_MAX` and
+  `MAX_FACTS` (24).
+- §119's exact command lists include `getent`, `freshclam` (looked up
+  only), `find` (`-mtime` on one file, no `-exec` or `-delete`), `dscl` (the
+  admin group read) and `profiles` (two read forms). `profiles` left the
+  macOS forbidden list. The macOS e2e stub marks any other use of it.
+
+Tested by `unit-security-posix.mjs` (415 checks, including the generated
+blocks under sh against stubs), `unit-security-authority.mjs`,
+`unit-security-policies.mjs`, and `e2e-linux-agent.mjs` (119) and
+`e2e-macos-agent.mjs` (137) against a scratch API and database.
+**None of it has run on a real Mac or a real Linux host** (`sec.posix-lab`).
+
+Roadmap: `sec.posix-admin-group` (moved: not started → complete, automated tests), `sec.posix-antivirus` (moved: not started → complete, automated tests), `sec.posix-authority` (moved: not started → complete, automated tests), `sec.posix-admin-sudoers` (new, future), `sec.posix-av-vendors` (new, future)
+
+---
+
 ## [0.144.0] — 2026-12-08 · *Compost*
 
 400-day retention for the three chained security histories (§136): the KEV

@@ -37,6 +37,14 @@ export const POSIX_FACTS = {
     suAutoDownload: ['0', '1'],
     suAutoInstallOs: ['0', '1'],
     suManaged: ['yes'],
+    // 0.145 (sec.posix-admin-group, sec.posix-antivirus, sec.posix-authority, §137).
+    adminCount: ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'more'],
+    xprotectAge: ['month', 'twomonths', 'older'],
+    mdmEnrolled: ['yes', 'no'],
+    profilesInstalled: ['yes', 'no'],
+    mpFirewall: ['yes', 'no'],
+    mpGatekeeper: ['yes', 'no'],
+    mpSoftwareUpdate: ['yes', 'no'],
   },
   linux: {
     ufw: ['active', 'inactive'],
@@ -52,12 +60,29 @@ export const POSIX_FACTS = {
     sshPasswordAuth: ['yes', 'no', 'default'],
     selinux: ['enforcing', 'permissive', 'off'],
     apparmor: ['enforcing', 'complain', 'off'],
+    // 0.145 (sec.posix-admin-group, sec.posix-antivirus, sec.posix-authority, §137).
+    adminCount: ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'more'],
+    clamav: ['present', 'absent'],
+    clamDb: ['week', 'month', 'older'],
+    cmPuppet: ['yes', 'no'],
+    cmChef: ['yes', 'no'],
+    cmSalt: ['yes', 'no'],
+    cmAnsible: ['yes', 'no'],
+    cmLandscape: ['yes', 'no'],
   },
 } as const satisfies Record<PosixPlatform, Record<string, readonly string[]>>;
 
 export type PosixFacts = Readonly<Record<string, string>>;
 
-/** At most this many facts are read from one report (the agent sends at most 24). */
+/**
+ * 0.145 (sec.posix-admin-group, §137): how many accounts besides root are in
+ * the macOS admin group, or the Linux sudo and wheel groups. A count only:
+ * the agents never send a name. Above ten it is "more". The same list on
+ * both platforms.
+ */
+export const ADMIN_COUNTS = POSIX_FACTS.linux.adminCount;
+
+/** At most this many facts are read from one report (the agent sends at most 24; Linux lists 21 keys, macOS 16). */
 export const MAX_FACTS = 24;
 
 /**
@@ -67,6 +92,8 @@ export const MAX_FACTS = 24;
  */
 function normalise(key: string, v: string): string {
   if (key === 'aptUnattended' && /^[0-9]{1,4}$/.test(v)) return Number(v) > 0 ? '1' : '0';
+  // 0.145: a count above ten is "more"; a leading zero is not a different count.
+  if (key === 'adminCount' && /^[0-9]{1,6}$/.test(v)) return Number(v) > 10 ? 'more' : String(Number(v));
   return v;
 }
 

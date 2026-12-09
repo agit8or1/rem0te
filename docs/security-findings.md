@@ -101,6 +101,12 @@ seconds where `timeout` exists; macOS has no `timeout`, and its five reads are l
 | | `/etc/systemd/system/timers.target.wants/`, `/etc/dnf/automatic.conf` | Which dnf-automatic timer is enabled, and `apply_updates` |
 | | `/etc/ssh/sshd_config` and the files it `Include`s | `PermitRootLogin` and `PasswordAuthentication`, the first value as sshd reads them |
 | | `/sys/kernel/security/lsm`, `/sys/fs/selinux/enforce`, AppArmor's `profiles` | SELinux enforcing, AppArmor enforcing a profile |
+| macOS (0.145) | `dscl . -read /Groups/admin GroupMembership` | How many accounts besides root are in the admin group: a number, never a name |
+| | The modification time (`find -mtime`) of XProtect's `Info.plist`, the system copy and the one macOS 15 updates in `/var/protected/xprotect` | XProtect's definitions under 30, 31–60 or over 60 days old (the newer copy counts) |
+| | `profiles status -type enrollment`, `profiles list`, and whether `/Library/Managed Preferences` holds the firewall's, Gatekeeper's and Software Update's file | Enrolled in an MDM, any configuration profile installed, a profile managing that setting (presence only: no profile name or identifier leaves the Mac) |
+| Linux (0.145) | `getent group sudo wheel` | How many accounts besides root are in the sudo and wheel groups: a number, never a name |
+| | Is `freshclam` installed, or `/var/lib/clamav` there; the modification time of `daily.cld` (or `daily.cvd`) | ClamAV installed or not; its daily signatures under 8, 8–30 or over 30 days old |
+| | Whether these files are there (never read): Puppet's `puppet.conf` or `/opt/puppetlabs/bin/puppet`, Chef's `client.rb` or `chef-client`, Salt's `minion` or `minion.d`, an `ansible-pull` cron file or timer, Landscape's `client.conf` | Configuration management on the computer |
 
 **What cannot be read stays unknown.** A fact the agent cannot read is not sent at all — never "off". Where a tool
 is not installed, refuses (it needs more than the agent has), is cut off, or answers with words
@@ -116,6 +122,11 @@ are missing; the same script run by hand as another user reads most of it as *un
 - An unreadable AppArmor profile list (it is root's) is *unknown*, not "no profiles".
 - On macOS, Software Update keeps no value until one is changed: with neither recorded, the updates control is
   *unknown*, not the macOS default.
+- (0.145) No `GroupMembership` in the admin group, or no sudo or wheel group, is *unknown*, never "no
+  administrators". Nested macOS groups are not followed; on Linux an account whose primary group is sudo or
+  wheel, and a `sudoers` line naming another user or group, are not counted.
+- (0.145) An XProtect or ClamAV database whose age cannot be read is *unknown*. ClamAV not installed is *not
+  applicable*, never a failure; other Linux antivirus agents are not read.
 
 **Defaults are said out loud.** Not set is read as the documented default only when every file was read: OpenSSH's
 `PermitRootLogin` default is `prohibit-password` (keys only, from 7.0), so not set passes; its
@@ -135,6 +146,14 @@ dnf-automatic's `apply_updates` default is `no`. The evidence says *Not set; …
 | `linux.ssh.root_login` | high | `no`, keys only, or not set | `yes` (*not applicable* with no sshd) |
 | `linux.ssh.password_auth` | medium | `no` | `yes` or not set (*not applicable* with no sshd) |
 | `linux.mac.enforcing` | medium | SELinux enforcing, or AppArmor enforcing a profile | Both read, neither enforcing |
+| `mac.admins.count` (0.145) | medium | At most three accounts besides root in the admin group | More than three |
+| `mac.xprotect.current` (0.145) | medium | Definitions updated within 60 days (Apple ships them every few weeks) | Over 60 days old |
+| `linux.admins.count` (0.145) | medium | At most three accounts besides root in sudo and wheel | More than three |
+| `linux.antivirus.clamav` (0.145) | medium | Daily signatures updated within a week | Older (*not applicable* without ClamAV) |
+
+The four 0.145 controls are observations, as Windows' administrators and signatures are: a security policy
+cannot require them and no authority is read for them. The threshold of three is Windows' own
+(`THRESHOLDS.adminUsersWarn`).
 
 The two critical controls are BitLocker's counterparts: like it, they cap the posture score at 49 when they fail
 and **can never be excepted**. A Software Update value set by a configuration profile is shown as *managed by an
@@ -198,8 +217,24 @@ Authority is not part of the judgement or its fingerprint: a finding Group Polic
 fails on what the computer has, and no exception re-opens because the authority was read. A finding
 written before any baseline result is *not known* until one arrives; when it does, the other checks'
 findings take its reading, each only over an older one. What a policy does with it is in
-[Security policies](security-policies.md#another-authority-0128). macOS and Linux are not read for this
-yet (`sec.posix-authority`).
+[Security policies](security-policies.md#another-authority-0128).
+
+**macOS and Linux (0.145).** The agents report presence facts with the other security facts, and the
+same rule applies: a value present names its authority, every place read and empty is none, anything
+unread is *not known*.
+
+- **macOS.** A configuration profile's managed preference for the setting (the firewall's
+  `com.apple.security.firewall`, Gatekeeper's `com.apple.systempolicy.control`, Software Update's
+  `com.apple.SoftwareUpdate` in `/Library/Managed Preferences`) names *an MDM*, whether an MDM or a person
+  installed the profile, as a Windows PolicyManager value does. Without one, a Mac enrolled in an MDM, or
+  with any configuration profile installed, is *not known* for that setting: a profile can manage it in
+  a way the folder does not show. Not enrolled and no profile is none. FileVault and System Integrity
+  Protection have no managed preference to look for, so they are none or *not known* by the same two
+  facts.
+- **Linux.** There is no per-setting location. A Puppet, Chef or Salt agent, a scheduled `ansible-pull` or
+  Landscape's client makes every setting *not known* (the trace says the computer is managed, not that this
+  setting is), never names an authority; none of them is none. Ansible run from another computer leaves
+  nothing on the host and is not seen.
 
 ## Freshness
 
@@ -260,9 +295,10 @@ still works, and every finding then goes stale after four days. It is meant for 
 | Daily scheduling, judging, history, scoping | — | — | Real API and database with a simulated heartbeat (`e2e-security-findings.mjs`) |
 | Who manages a setting (0.128) | **No** | The collector under pwsh against stub cmdlets: a Group Policy value, an MDM value, an unreadable key, Intune's tamper source, and no Defender; every declaration and `detectAuthority` case (`unit-security-authority.mjs`) | Through the device's own result route on a real API and database (`e2e-security-authority.mjs`) |
 | The certificate read (0.140) | **No** (the Windows lab job runs it on GitHub's Windows Server runner; no run recorded yet) | `Get-Rem0tePalCerts` under pwsh against a stub certificate provider: a domain computer, unreadable trust stores, an unreadable Personal store, sixty certificates; no subject, private key or export (`unit-security-certificates.mjs`) | Results posted through the device's result route on a real API and database (`e2e-security-certificates.mjs`) |
-| The macOS and Linux reads (0.126) | **No** (no real Mac or Linux host) | The generated blocks run under sh against stub commands in a hardened, a weak, an unreadable and an empty world; every judge, and the parser against hostile input (`unit-security-posix.mjs`) | The real generated agents against a real API and database, with stubs and a scratch filesystem (`e2e-linux-agent.mjs`, `e2e-macos-agent.mjs`); the Linux run also reads this host's own files as an unprivileged user |
+| The macOS and Linux reads (0.126; 0.145's counts, ages and presence facts) | **No** (no real Mac or Linux host) | The generated blocks run under sh against stub commands in a hardened, a weak, an unreadable and an empty world; every judge, and the parser against hostile input (`unit-security-posix.mjs`) | The real generated agents against a real API and database, with stubs and a scratch filesystem (`e2e-linux-agent.mjs`, `e2e-macos-agent.mjs`); the Linux run also reads this host's own files as an unprivileged user |
 
 `check-security-invariants.mjs` §114 checks the rules on this page, §50 the widening of what may run with no
 requester, §119 the macOS and Linux reads (the exact commands, nothing omitted reported as false, the parser),
-§121 who manages a setting (presence only, not known never none), and §132 the certificate read (four
-LocalMachine stores by fixed path, six fields, no subject or key, unknown never pass).
+§121 who manages a setting (presence only, not known never none), §132 the certificate read (four
+LocalMachine stores by fixed path, six fields, no subject or key, unknown never pass), and §137 the 0.145
+macOS and Linux counts, ages and presence facts (no name, a trace never names an authority).

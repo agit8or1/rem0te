@@ -32,6 +32,7 @@ import argon2 from 'argon2';
 import { spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import path from 'node:path';
+import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -45,6 +46,7 @@ for (const p of [PORT, PORT_OFF]) if ([3000, 3001, 4000, 4001, 443].includes(p))
 const prisma = new PrismaClient();
 const sfx = randomBytes(3).toString('hex');
 const PW = 'secfind-e2e-password-123';
+const MAC_CONTROLS = createRequire(import.meta.url)(path.join(dist, 'security-center', 'controls.js')).CONTROLS.filter((c) => c.platform === 'macos').length;
 const SIX = ['defender_status', 'firewall_status', 'bitlocker_status', 'secure_boot_tpm', 'local_admins', 'security_baseline'];
 
 let pass = 0, fail = 0;
@@ -239,9 +241,9 @@ async function all() {
   check(r.status === 401, 'no session is a 401', msg(r));
   r = await req('GET', `/endpoints/${mac.id}/security-findings`, { s: S.owen });
   // 0.126 (sec.assessment-posix): a Mac is judged on its five macOS controls, from its agent's inventory; none reported yet is unknown.
-  check(r.status === 200 && r.data?.supported === true && r.data.platform === 'macos' && r.data.source === 'inventory' && r.data.findings.length === 5
+  check(r.status === 200 && r.data?.supported === true && r.data.platform === 'macos' && r.data.source === 'inventory' && r.data.findings.length === MAC_CONTROLS
     && r.data.findings.every((f) => f.controlId.startsWith('mac.') && f.status === 'unknown' && f.reason === 'not_checked'),
-    'a Mac: its five macOS controls, all unknown until its agent reports (no Windows control)', msg(r));
+    `a Mac: its ${MAC_CONTROLS} macOS controls, all unknown until its agent reports (no Windows control)`, msg(r));
   r = await req('GET', `/endpoints/${otherPc.id}/security-findings`, { s: S.owen });
   check(r.status === 404, 'and the owner cannot read the other business\'s computer', msg(r));
 

@@ -28,6 +28,10 @@
  *     fail, events recorded, the critical one refused an exception) and
  *     unreadable (not sent, so unknown over the earlier fail); and a caller
  *     with the secret sending facts the server must drop.
+ *   - 0.145 (§137): the sudo and wheel member count (getent, never a name),
+ *     ClamAV's signature age (not installed is not applicable) and the
+ *     configuration management traces the authority is read from: none with
+ *     no trace, unknown with a Puppet agent, never an authority named.
  *
  *   cd apps/api && npx nest build
  *   DATABASE_URL=postgresql://…/<name containing scratch or test> node scripts/e2e-linux-agent.mjs
@@ -123,7 +127,7 @@ const encryptPassword = (text) => {
 // ── The sandbox ─────────────────────────────────────────────────────────────
 // Tools the agent uses. A "minimal" PATH holds links to these only, so the
 // absence of a package manager is real rather than simulated by a flag.
-const TOOLS = ['sh', 'curl', 'sed', 'grep', 'awk', 'tr', 'cut', 'head', 'cat', 'wc', 'stat', 'id', 'mktemp', 'rm', 'sleep', 'date', 'uname', 'df', 'readlink', 'nproc', 'hostname', 'sort'];
+const TOOLS = ['sh', 'curl', 'sed', 'grep', 'awk', 'tr', 'cut', 'head', 'cat', 'wc', 'stat', 'id', 'mktemp', 'rm', 'sleep', 'date', 'uname', 'df', 'readlink', 'nproc', 'hostname', 'sort', 'find'];
 const which = (t) => { try { return execFileSync('sh', ['-c', `command -v ${t}`], { encoding: 'utf8' }).trim(); } catch { return ''; } };
 const MARK_CMDS = ['rustdesk', 'systemctl', 'apt-get', 'reboot', 'shutdown', 'dpkg', 'yum', 'rpm-ostree', 'bash', 'python3', 'wget'];
 
@@ -508,15 +512,16 @@ async function all() {
   section('Security checks (0.126): read-only facts with the inventory; pass, fail, unreadable and missing tools judged; omitted is unknown');
   // The first run used this host's real tools: whatever it could read as this
   // user (never through sudo) became findings for the six Linux controls only.
-  const LIN_IDS = ['linux.disk.root_encrypted', 'linux.firewall.active', 'linux.updates.automatic', 'linux.ssh.root_login', 'linux.ssh.password_auth', 'linux.mac.enforcing'];
+  const LIN_IDS = ['linux.disk.root_encrypted', 'linux.firewall.active', 'linux.updates.automatic', 'linux.ssh.root_login', 'linux.ssh.password_auth', 'linux.mac.enforcing', 'linux.admins.count', 'linux.antivirus.clamav'];
+  const SETTABLE = LIN_IDS.slice(0, 6);
   const findingsOf = async (id) => (await prisma.endpointSecurityFinding.findMany({ where: { endpointId: id }, orderBy: { controlId: 'asc' } }));
   const statusOf = async (id) => Object.fromEntries((await findingsOf(id)).map((f) => [f.controlId, f.status]));
   // The facts a finding was judged on are its basis (the command's stored result keeps no inventory).
   const factsSeen = (fs_) => Object.assign({}, ...fs_.map((f) => Object.fromEntries(Object.entries(f.basis ?? {}).filter(([k, v]) => k !== 'v' && v !== null))));
   const fa = await findingsOf(A.id);
   const invCmdA = (await cmds(A.id)).filter((x) => x.type === 'INVENTORY_REFRESH' && x.status === 'SUCCEEDED').at(-1);
-  check(fa.length === 6 && fa.every((f) => LIN_IDS.includes(f.controlId) && f.method === 'inventory_v1' && f.runId === invCmdA?.id && f.customerId === acme.id),
-    `this host's runs: six Linux findings, method inventory_v1, tied to the latest inventory command (${fa.map((f) => `${f.controlId}=${f.status}`).join(', ')})`, JSON.stringify(factsSeen(fa)));
+  check(fa.length === 8 && fa.every((f) => LIN_IDS.includes(f.controlId) && f.method === 'inventory_v1' && f.runId === invCmdA?.id && f.customerId === acme.id),
+    `this host's runs: eight Linux findings, method inventory_v1, tied to the latest inventory command (${fa.map((f) => `${f.controlId}=${f.status}`).join(', ')})`, JSON.stringify(factsSeen(fa)));
   check(!markers(sbA), 'the real security reads ran nothing on the marker list (no systemctl, no sudo-able writes)', markers(sbA));
 
   const D = { rid: rid(), secret: randomBytes(32).toString('base64url') };
@@ -533,15 +538,18 @@ async function all() {
     return runAgent(agentPath, sbD, { mode: 'minimal', env: { REM0TE_SEC_ROOT: root } });
   };
   const lastSent = async () => factsSeen(await findingsOf(D.id));
+  const authOf = async (id) => Object.fromEntries((await findingsOf(id)).map((f) => [f.controlId, f.authority]));
 
   // Missing: no firewall tool, no findmnt or lsblk, no apt or dnf, no sshd, no lsm file.
   const empty = secRoot('empty');
   await runD(empty);
   let sd = await statusOf(D.id);
-  check(Object.keys(sd).length === 6 && sd['linux.ssh.root_login'] === 'not_applicable' && sd['linux.ssh.password_auth'] === 'not_applicable'
-    && LIN_IDS.filter((x) => !x.startsWith('linux.ssh.')).every((x) => sd[x] === 'unknown'),
-    'every tool missing: SSH not applicable (no sshd), everything else unknown, nothing "off"', JSON.stringify(sd));
-  check(JSON.stringify(await lastSent()) === JSON.stringify({ sshd: 'absent' }), 'the findings were judged on only what it read: no sshd', JSON.stringify(await lastSent()));
+  check(Object.keys(sd).length === 8 && sd['linux.ssh.root_login'] === 'not_applicable' && sd['linux.ssh.password_auth'] === 'not_applicable' && sd['linux.antivirus.clamav'] === 'not_applicable'
+    && LIN_IDS.filter((x) => !x.startsWith('linux.ssh.') && x !== 'linux.antivirus.clamav').every((x) => sd[x] === 'unknown'),
+    'every tool missing: SSH and ClamAV not applicable (neither installed), everything else unknown, nothing "off"', JSON.stringify(sd));
+  check(JSON.stringify(await lastSent()) === JSON.stringify({ clamav: 'absent', sshd: 'absent' }), 'the findings were judged on only what it read: no sshd, no ClamAV', JSON.stringify(await lastSent()));
+  let la = await authOf(D.id);
+  check(SETTABLE.every((x) => la[x] === 'none') && la['linux.admins.count'] === 'unknown', '0.145: no configuration management trace: every setting\'s authority is none (observations read none: unknown)', JSON.stringify(la));
 
   // Pass: ufw active, a LUKS root, unattended-upgrades on, sshd hardened through an Include, AppArmor enforcing.
   const hard = secRoot('hard');
@@ -549,6 +557,10 @@ async function all() {
   put(hard, 'etc/ssh/sshd_config.d/50-local.conf', 'PermitRootLogin prohibit-password\nPasswordAuthentication no\n');
   put(hard, 'sys/kernel/security/lsm', 'lockdown,capability,landlock,yama,apparmor\n');
   put(hard, 'sys/kernel/security/apparmor/profiles', '/usr/sbin/cupsd (enforce)\n');
+  // 0.145: two accounts besides root, and ClamAV's daily database from yesterday.
+  put(hard, 'var/lib/clamav/daily.cld', 'x'); { const t = Date.now() / 1000 - 86400; fs.utimesSync(path.join(hard, 'var/lib/clamav/daily.cld'), t, t); }
+  minStub('getent', `[ "$*" = 'group sudo wheel' ] && { printf 'sudo:x:27:alice,root,bob\\nwheel:x:10:bob\\n'; exit 0; }; echo "getent $*" >> '${sbD.markers}'; exit 1`);
+  minStub('freshclam', `echo "freshclam $*" >> '${sbD.markers}'; exit 1`);
   minStub('ufw', `[ "$*" = status ] && { echo 'Status: active'; exit 0; }; echo "ufw $*" >> '${sbD.markers}'; exit 1`);
   minStub('findmnt', `[ "$*" = '-nvro SOURCE /' ] && { echo /dev/mapper/vg-root; exit 0; }; exit 1`);
   minStub('lsblk', `[ "$1 $2 $3" = '-nrso TYPE /dev/mapper/vg-root' ] && { printf 'lvm\\ncrypt\\npart\\ndisk\\n'; exit 0; }; exit 1`);
@@ -557,11 +569,15 @@ async function all() {
   const t0 = new Date();
   run = await runD(hard);
   sd = await statusOf(D.id);
-  check(LIN_IDS.every((x) => sd[x] === 'pass'), 'hardened: all six Linux controls pass', `${JSON.stringify(sd)} ${run.out.slice(-300)}`);
+  check(LIN_IDS.every((x) => sd[x] === 'pass'), 'hardened: all eight Linux controls pass', `${JSON.stringify(sd)} ${run.out.slice(-300)}`);
+  check((await findingsOf(D.id)).find((f) => f.controlId === 'linux.admins.count')?.basis?.adminCount === '2' && !/alice|bob/.test(JSON.stringify(await findingsOf(D.id))),
+    '0.145: two accounts besides root are counted, and no name is kept', JSON.stringify(await lastSent()));
+  la = await authOf(D.id);
+  check(SETTABLE.every((x) => la[x] === 'none'), '0.145: hardened, no configuration management trace: authority none', JSON.stringify(la));
   r = await req('GET', `/endpoints/${D.id}/security-findings`, { s: S.owen });
   const fv = r.data;
-  check(r.status === 200 && fv?.supported === true && fv.platform === 'linux' && fv.source === 'inventory' && fv.findings.length === 6 && fv.findings.every((f) => f.controlId.startsWith('linux.') && f.status === 'pass'),
-    'the device Security tab lists the six Linux findings (no Windows control, no "not assessed")', msg(r));
+  check(r.status === 200 && fv?.supported === true && fv.platform === 'linux' && fv.source === 'inventory' && fv.findings.length === 8 && fv.findings.every((f) => f.controlId.startsWith('linux.') && f.status === 'pass'),
+    'the device Security tab lists the eight Linux findings (no Windows control, no "not assessed")', msg(r));
   r = await req('GET', `/endpoints/${D.id}/security-score`, { s: S.owen });
   check(r.status === 200 && r.data?.supported === true && r.data.posture.score === 100, `the posture score counts them: ${r.data?.posture?.score} (coverage ${r.data?.posture?.coverage})`, msg(r));
   r = await req('GET', `/endpoints/${D.id}/security-findings`, { s: S.bea });
@@ -572,13 +588,21 @@ async function all() {
   put(weak, 'etc/ssh/sshd_config', 'PermitRootLogin yes\nMatch User backup\n  PasswordAuthentication no\n');
   put(weak, 'sys/kernel/security/lsm', 'capability,selinux\n');
   put(weak, 'sys/fs/selinux/enforce', '0');
+  // 0.145: five accounts besides root, a 45-day-old ClamAV database, and a Puppet agent.
+  put(weak, 'var/lib/clamav/daily.cvd', 'x'); { const t = Date.now() / 1000 - 45 * 86400; fs.utimesSync(path.join(weak, 'var/lib/clamav/daily.cvd'), t, t); }
+  put(weak, 'etc/puppetlabs/puppet/puppet.conf', '[agent]\nserver = puppet.example.com\n');
+  unstub('getent');
+  minStub('getent', `printf 'sudo:x:27:a1,a2,a3\\nwheel:x:10:a4,a5,root\\n'; exit 2`);
   unstub('ufw', 'lsblk', 'apt-config', 'unattended-upgrade');
   minStub('ufw', `[ "$*" = status ] && { echo 'Status: inactive'; exit 0; }; echo "ufw $*" >> '${sbD.markers}'; exit 1`);
   minStub('lsblk', `printf 'part\\ndisk\\n'`);
   minStub('apt-config', `printf 'APT::Periodic::Update-Package-Lists "1";\\n'`);
   await runD(weak);
   sd = await statusOf(D.id);
-  check(LIN_IDS.every((x) => sd[x] === 'fail'), 'weak: all six fail (APT\'s and OpenSSH\'s documented defaults, a value under Match not global)', JSON.stringify(sd));
+  check(LIN_IDS.every((x) => sd[x] === 'fail'), 'weak: all eight fail (APT\'s and OpenSSH\'s documented defaults, a value under Match not global, five sudo or wheel members, old ClamAV signatures)', JSON.stringify(sd));
+  la = await authOf(D.id);
+  check(SETTABLE.every((x) => la[x] === 'unknown'), '0.145: a Puppet agent makes every setting\'s authority unknown, never none and never named', JSON.stringify(la));
+  check(!JSON.stringify(await findingsOf(D.id)).includes('puppet.example'), '0.145: the Puppet configuration is never read, only its presence');
   const evs = await prisma.securityFindingEvent.findMany({ where: { endpointId: D.id, checkedAt: { gte: t0 } } });
   check(LIN_IDS.every((x) => evs.some((e) => e.controlId === x && e.fromStatus === 'pass' && e.toStatus === 'fail')), 'each change is recorded as a pass → fail event');
   const crypt = (await findingsOf(D.id)).find((f) => f.controlId === 'linux.disk.root_encrypted');
@@ -595,11 +619,15 @@ async function all() {
   minStub('nft', `echo 'netlink: Error: cache initialization failed: Operation not permitted' >&2; exit 1`);
   minStub('findmnt', `echo rpool/ROOT/ubuntu`);
   minStub('apt-config', `exit 100`);
+  // 0.145: getent refuses, and ClamAV's folder has no daily database.
+  unstub('getent'); minStub('getent', 'exit 2');
+  put(unread, 'var/lib/clamav/main.cvd', 'x');
   await runD(unread);
   sd = await statusOf(D.id);
   const sent = await lastSent();
   const isRoot = process.getuid?.() === 0;
-  check(!('ufw' in (sent ?? {})) && !('nftInputDrop' in (sent ?? {})) && !('rootCrypt' in (sent ?? {})) && !('aptUnattended' in (sent ?? {})) && (isRoot || !('sshPasswordAuth' in (sent ?? {}))),
+  check(!('ufw' in (sent ?? {})) && !('nftInputDrop' in (sent ?? {})) && !('rootCrypt' in (sent ?? {})) && !('aptUnattended' in (sent ?? {})) && (isRoot || !('sshPasswordAuth' in (sent ?? {})))
+    && !('adminCount' in (sent ?? {})) && !('clamDb' in (sent ?? {})) && sent?.clamav === 'present' && sd['linux.admins.count'] === 'unknown' && sd['linux.antivirus.clamav'] === 'unknown',
     'unreadable facts are not judged on at all (never "inactive", "no" or "unset")', JSON.stringify(sent));
   check(sd['linux.firewall.active'] === 'unknown' && sd['linux.disk.root_encrypted'] === 'unknown' && sd['linux.updates.automatic'] === 'unknown' && (isRoot || sd['linux.ssh.password_auth'] === 'unknown') && sd['linux.mac.enforcing'] === 'fail',
     'unreadable: firewall, encryption, updates and SSH become unknown over the earlier fail; the readable LSM list still decides', JSON.stringify(sd));
@@ -609,19 +637,27 @@ async function all() {
   const nothing = secRoot('nothing');
   put(nothing, 'etc/ssh/sshd_config', 'PermitRootLogin no\n', isRoot ? 0o644 : 0o000);
   await runD(nothing);
-  if (!isRoot) check((await findingsOf(D.id)).map((f) => f.checkedAt.getTime()).join() === before119, 'nothing readable: no security object is sent and no finding is rewritten (they age into unknown instead)');
+  // 0.145: the configuration management traces and ClamAV's presence are always readable, so the findings are judged again: unknown, never "off".
+  if (!isRoot) {
+    const fn = await findingsOf(D.id);
+    check(fn.map((f) => f.checkedAt.getTime()).join() !== before119 && fn.every((f) => f.status === 'unknown') && SETTABLE.every((x) => fn.find((f) => f.controlId === x)?.authority === 'none'),
+      'nothing readable but the presence facts: every finding judged again as unknown (never "off"), the authority none (no trace)', JSON.stringify(fn.map((f) => [f.controlId, f.status, f.authority])));
+  }
   check(!markers(sbD), 'no ufw, firewall or unattended-upgrade call other than the reads ran', markers(sbD));
 
   section('The server keeps only the reporting platform\'s listed facts, for a caller holding the secret but not using the agent');
   await req('POST', `/endpoints/${D.id}/inventory/refresh`, { s: S.owen });
   const open = (await cmds(D.id)).filter((x) => x.type === 'INVENTORY_REFRESH' && x.status !== 'SUCCEEDED' && x.status !== 'FAILED').at(-1);
   r = await req('POST', '/enrollment/command-result', { body: { rustdeskId: D.rid, agentSecret: D.secret, commandId: open?.id, ok: true, inventory: {
-    hostname: 'acme-sec', security: { fileVault: 'on', ufw: 'ACTIVE', firewalld: 'running', rootCrypt: true, sshd: 'present', sshRootLogin: 'no; rm -rf /', evil: 'x', selinux: 'enforcing', apparmor: 'off' },
+    hostname: 'acme-sec', security: { fileVault: 'on', ufw: 'ACTIVE', firewalld: 'running', rootCrypt: true, sshd: 'present', sshRootLogin: 'no; rm -rf /', evil: 'x', selinux: 'enforcing', apparmor: 'off', adminCount: 'alice', clamav: 'present', clamDb: 'today', mpFirewall: 'yes', cmPuppet: 'Yes' },
   } } });
   sd = await statusOf(D.id);
   check(r.status === 200 || r.status === 201, 'the result is accepted', msg(r));
-  check(sd['linux.firewall.active'] === 'pass' && sd['linux.mac.enforcing'] === 'pass' && sd['linux.disk.root_encrypted'] === 'unknown' && sd['linux.ssh.root_login'] === 'unknown' && !Object.keys(sd).some((x) => x.startsWith('mac.')),
-    'a listed fact counts; a macOS key, the wrong case, a boolean, an unlisted value and an unknown key are dropped (unknown), and no macOS control is written', JSON.stringify(sd));
+  check(sd['linux.firewall.active'] === 'pass' && sd['linux.mac.enforcing'] === 'pass' && sd['linux.disk.root_encrypted'] === 'unknown' && sd['linux.ssh.root_login'] === 'unknown' && !Object.keys(sd).some((x) => x.startsWith('mac.'))
+    && sd['linux.admins.count'] === 'unknown' && sd['linux.antivirus.clamav'] === 'unknown',
+    'a listed fact counts; a macOS key, the wrong case, a boolean, an unlisted value, a name for a count and an unknown key are dropped (unknown), and no macOS control is written', JSON.stringify(sd));
+  la = await authOf(D.id);
+  check(SETTABLE.every((x) => la[x] === 'unknown'), '0.145: no trace reported (a macOS managed preference and "Yes" dropped): every authority unknown, never none or mdm', JSON.stringify(la));
   r = await req('POST', '/enrollment/command-result', { body: { rustdeskId: D.rid, agentSecret: 'wrong-' + D.secret, commandId: open?.id, ok: true, inventory: { security: { rootCrypt: 'yes' } } } });
   check(r.status === 401 && (await statusOf(D.id))['linux.disk.root_encrypted'] === 'unknown', 'a wrong secret writes no finding', msg(r));
 }

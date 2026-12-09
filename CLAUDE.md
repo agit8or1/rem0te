@@ -3166,8 +3166,8 @@ flagged; **nothing changes a device and nothing fights another authority**.
   Defender portal); anything unread, an agent before 0.128, a control whose
   Group Policy is indistinguishable from a local change (`undetectable`) or
   with no source is `unknown`. A stale reading is `unknown`. Every settable
-  Windows control declares its detection; macOS and Linux have none
-  (`sec.posix-authority`).
+  Windows control declares its detection; from 0.145 every settable macOS
+  and Linux control does too, from presence facts only (§137).
 - **The finding** carries `authority` and `authorityCheckedAt`, written only
   by `SecurityFindingsService` (§114) with the judgement, and refreshed on
   other keys' findings when a baseline arrives, each by a conditional
@@ -4046,6 +4046,62 @@ the kept rows, and the webhook sweep with every seen-mark gone queues only
 the three fresh events. Unit: `unit-retention.mjs` (in CI). Browser:
 `e2e-ui.mjs` (`retentionCard`).
 **No chained security history has been pruned on a real server yet.**
+
+§137 (0.145) is administrators, antivirus age and management authority on
+macOS and Linux (`docs/security-findings.md`; roadmap
+`sec.posix-admin-group`, `sec.posix-antivirus`, `sec.posix-authority`;
+§136 is 0.144's). The read-only agents (§24, §32, §119) report three more
+kinds of fact with the six-hourly inventory, and still change nothing.
+§119's exact command lists widen with it.
+
+- **Counts, never names.** Linux asks `sec_bounded getent group sudo
+  wheel` into `$TMPD`; macOS pipes `dscl . -read /Groups/admin
+  GroupMembership` into awk. Both print only `adminCount=`, the number of
+  members besides root, capped to `more` above ten. `posix-facts.ts` keeps
+  only `0`–`10` or `more` (`ADMIN_COUNTS`, the same on both platforms), so a
+  name cannot pass the parser. No group read is not sent: unknown, never "no
+  administrators". `mac.admins.count` and `linux.admins.count` fail above
+  Windows' own threshold (`THRESHOLDS.adminUsersWarn`, 3).
+- **An age, not a version.** XProtect's age is `find -mtime` on the newer of
+  its two `Info.plist` copies (the system bundle, and macOS 15's
+  `/var/protected/xprotect`), bucketed into 30 days, 60 days or older; up to
+  60 days passes. ClamAV is looked up (`command -v freshclam`, never run) or
+  its folder seen; its `daily.cld` or `daily.cvd` age passes within a week.
+  ClamAV not installed is `clamav=absent`, judged *not applicable*, never a
+  failure. An age that cannot be read is not sent. `find` only ever gets one
+  file and `-mtime`; no `-exec` or `-delete`.
+- **Authority from presence only.** `AuthoritySource` gains `profile` and
+  `trace`, read from the parsed facts by `detectAuthority`:
+  - `profile` (a macOS managed preference for the setting, in
+    `/Library/Managed Preferences`) `yes` names `mdm`;
+  - `trace` (`mdmEnrolled`, `profilesInstalled`, and Linux's `cmPuppet`,
+    `cmChef`, `cmSalt`, `cmAnsible`, `cmLandscape`) `yes` only makes it
+    `unknown`, never names an authority (the 0.142 signal rule);
+  - `no` is read and absent; anything else is unread, so `unknown`. Every
+    source read and absent is `none`.
+
+  `profiles` runs only as `status -type enrollment` and `list`; its output
+  is matched in the shell and never sent. The Linux traces are a closed list
+  of files tested by `sec_any` under `$SEC_ROOT`, never read. No authority is
+  added: `AUTHORITIES` and 0119's CHECK are unchanged, and there is no
+  migration.
+- **Who declares it.** Every settable macOS and Linux control declares its
+  authority from those facts (`macAuthority(...)`, `LINUX_AUTHORITY`). The
+  four new controls are observations: no desired state, no authority, not
+  critical. `assessInventory` hands the parsed facts to the one `store` as
+  the authority evidence; a Windows baseline still refreshes Windows
+  findings only.
+- Linux sends at most 21 of its keys and macOS 16, under `SEC_MAX` and
+  `MAX_FACTS` (24). The presence facts are always readable, so a Linux or
+  macOS report is no longer empty when nothing else could be read: the
+  findings are judged again as unknown, never "off".
+
+Behavioural proof: `e2e-linux-agent.mjs` and `e2e-macos-agent.mjs` (both
+in `run-e2e.sh`; `profiles` is a stub that marks any other use). Unit:
+`unit-security-posix.mjs` (in CI; the generated blocks run under sh against
+stubs in hardened, weak, unreadable and empty worlds, and every authority
+case) and `unit-security-authority.mjs`.
+**None of it has run on a real Mac or a real Linux host.**
 
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
 

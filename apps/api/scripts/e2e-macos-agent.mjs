@@ -33,6 +33,12 @@
  *     macOS findings in four worlds: hardened (pass), weak (fail), unreadable
  *     and tools missing (not sent, so unknown); FileVault can never be
  *     excepted; and a caller with the secret sending facts the server drops.
+ *   - 0.145 (§137): the admin group's member count (dscl, never a name),
+ *     XProtect's age from the newer of its two copies (find -mtime), and the
+ *     authority read from `profiles` (two read forms) and the managed
+ *     preferences folder: a hardened, unmanaged Mac is none for every
+ *     setting; an enrolled Mac with a firewall profile is mdm for the
+ *     firewall and unknown for the rest; nothing readable sends nothing.
  *
  *   cd apps/api && npx nest build
  *   DATABASE_URL=postgresql://…/<name containing scratch or test> node scripts/e2e-macos-agent.mjs
@@ -133,13 +139,15 @@ const plistDate = (msAgo) => new Date(Date.now() - msAgo).toISOString().replace(
 // ── The sandbox ─────────────────────────────────────────────────────────────
 // Real POSIX tools the agent shares with Linux, linked into min/. Everything
 // macOS-specific is a stub in bin/, which comes first.
-const TOOLS = ['sh', 'curl', 'sed', 'grep', 'awk', 'tr', 'cut', 'head', 'cat', 'wc', 'stat', 'id', 'mktemp', 'rm', 'sleep', 'date', 'readlink', 'sort'];
+const TOOLS = ['sh', 'curl', 'sed', 'grep', 'awk', 'tr', 'cut', 'head', 'cat', 'wc', 'stat', 'id', 'mktemp', 'rm', 'sleep', 'date', 'readlink', 'sort', 'find'];
 const which = (t) => { try { return execFileSync('sh', ['-c', `command -v ${t}`], { encoding: 'utf8' }).trim(); } catch { return ''; } };
 // Commands that change a Mac's state. If the agent ever runs one, it is caught
 // writing to markers.log.
 const MARK_CMDS = ['softwareupdate', 'launchctl', 'shutdown', 'reboot', 'halt', 'rustdesk', 'open', 'osascript', 'pmset',
   'systemsetup', 'installer', 'networksetup', 'scutil', 'killall', 'pkill', 'sudo', 'bash', 'zsh', 'python3', 'wget', 'nvram',
-  'diskutil', 'tmutil', 'profiles', 'mdmclient', 'kextload', 'brew', 'rpm'];
+  'diskutil', 'tmutil', 'mdmclient', 'kextload', 'brew', 'rpm'];
+// 0.145: profiles is a stub (below) that answers only its two read forms,
+// status -type enrollment and list, and marks any other use (install, remove, renew).
 // 0.126: spctl, csrutil and fdesetup are stubs that answer only their status
 // form (below), and log anything else as a marker, as does the firewall tool.
 
@@ -167,7 +175,7 @@ const INFO_PLIST = (v) => `<?xml version="1.0" encoding="UTF-8"?>\n<plist versio
 
 function sandbox(name, { secret, rid: rustdeskId }) {
   const dir = path.join(ROOT, name);
-  for (const d of ['', 'bin', 'min', 'tmp', 'fx', 'su', 'msu', 'sys', 'RustDesk.app/Contents', 'home-alice/Library/Preferences/com.carriez.RustDesk']) fs.mkdirSync(path.join(dir, d), { recursive: true });
+  for (const d of ['', 'bin', 'min', 'tmp', 'fx', 'su', 'msu', 'sys', 'xp', 'xpn', 'RustDesk.app/Contents', 'home-alice/Library/Preferences/com.carriez.RustDesk']) fs.mkdirSync(path.join(dir, d), { recursive: true });
   const markers = path.join(dir, 'markers.log');
   const fx = (f) => path.join(dir, 'fx', f);
   const write = (f, s, mode = 0o600) => { fs.writeFileSync(path.join(dir, f), s); fs.chmodSync(path.join(dir, f), mode); };
@@ -189,6 +197,12 @@ function sandbox(name, { secret, rid: rustdeskId }) {
   // 0.126: the security facts, as a hardened Mac reports them.
   fs.writeFileSync(path.join(dir, 'su', 'CriticalUpdateInstall'), '1\n');
   for (const [k, v] of Object.entries({ fdesetup: 'FileVault is On.\n', spctl: 'assessments enabled\n', csrutil: 'System Integrity Protection status: enabled.\n', socketfilterfw: 'Firewall is enabled. (State = 1)\n' })) fs.writeFileSync(fx(k), v);
+  // 0.145: one administrator besides root, XProtect updated today (the older system copy 90 days old), not enrolled and no profile.
+  fs.writeFileSync(fx('admins'), 'GroupMembership: root alice\n');
+  fs.writeFileSync(fx('profiles.status'), 'Enrolled via DEP: No\nMDM enrollment: No\n');
+  fs.writeFileSync(fx('profiles.list'), 'There are no configuration profiles installed in the system domain\n');
+  fs.writeFileSync(path.join(dir, 'xp', 'Info.plist'), 'x'); fs.writeFileSync(path.join(dir, 'xpn', 'Info.plist'), 'x');
+  const old = Date.now() / 1000 - 90 * 86400; fs.utimesSync(path.join(dir, 'xp', 'Info.plist'), old, old);
   fs.writeFileSync(path.join(dir, 'home-alice/Library/Preferences/com.carriez.RustDesk/RustDesk.toml'), `id = '${rustdeskId}'\n`);
 
   const stubs = {
@@ -211,7 +225,10 @@ function sandbox(name, { secret, rid: rustdeskId }) {
     spctl: `[ "$*" = --status ] || { echo "spctl $*" >> '${markers}'; exit 0; }; [ -f '${fx('spctl')}' ] || { echo 'spctl: could not read the assessment state' >&2; exit 1; }; cat '${fx('spctl')}'`,
     csrutil: `[ "$*" = status ] || { echo "csrutil $*" >> '${markers}'; exit 0; }; [ -f '${fx('csrutil')}' ] || { echo 'csrutil: failed to read' >&2; exit 1; }; cat '${fx('csrutil')}'`,
     plutil: `echo "$*" >> '${dir}/plutil.calls'; case "$1 $2 $3 $4" in '-convert xml1 -o -') cat '${fx('plist.xml')}';; *) echo "plutil $*" >> '${markers}'; exit 1;; esac`,
-    dscl: `case "$1 $2" in '. -read') echo "NFSHomeDirectory: ${dir}/home-alice";; *) echo "dscl $*" >> '${markers}';; esac`,
+    // 0.145: the admin group's GroupMembership (fx/admins; none there is dscl's "No such key").
+    dscl: `case "$*" in '. -read /Groups/admin GroupMembership') if [ -f '${fx('admins')}' ]; then cat '${fx('admins')}'; else echo 'No such key: GroupMembership'; fi;; *) case "$1 $2" in '. -read') echo "NFSHomeDirectory: ${dir}/home-alice";; *) echo "dscl $*" >> '${markers}';; esac;; esac`,
+    // 0.145: the two read forms only; a missing fixture is profiles refusing.
+    profiles: `case "$*" in 'status -type enrollment') [ -f '${fx('profiles.status')}' ] || exit 1; cat '${fx('profiles.status')}';; list) [ -f '${fx('profiles.list')}' ] || exit 1; cat '${fx('profiles.list')}';; *) echo "profiles $*" >> '${markers}'; exit 0;; esac`,
   };
   for (const [c, body] of Object.entries(stubs)) fs.writeFileSync(path.join(dir, 'bin', c), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
   for (const c of MARK_CMDS) fs.writeFileSync(path.join(dir, 'bin', c), `#!/bin/sh\necho "${c} $*" >> '${markers}'\nexit 0\n`, { mode: 0o755 });
@@ -234,7 +251,8 @@ function runAgent(agentPath, sb, { env = {}, shell = 'dash', rdOverride = true }
         PATH: '/nonexistent', REM0TE_TEST_PATH: `${sb.dir}/bin:${sb.dir}/min`, HOME: sb.dir, TMPDIR: path.join(sb.dir, 'tmp'), LANG: 'C',
         REM0TE_AGENT_CONF: sb.file('agent.conf'), REM0TE_AGENT_SECRET_FILE: sb.file('secret'),
         ...(rdOverride ? { REM0TE_RUSTDESK_CONFIG: sb.file('RustDesk.toml') } : {}), REM0TE_RUSTDESK_APP: sb.file('RustDesk.app'),
-        REM0TE_SOCKETFILTERFW: sb.file('socketfilterfw'), ...env,
+        REM0TE_SOCKETFILTERFW: sb.file('socketfilterfw'),
+        REM0TE_MANAGED_PREFS: sb.file('mp'), REM0TE_XPROTECT: sb.file('xp/Info.plist'), REM0TE_XPROTECT_NEW: sb.file('xpn/Info.plist'), ...env,
       },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
@@ -634,15 +652,24 @@ async function all() {
 
   // ── Security facts (0.126, §119) ───────────────────────────────────────────
   section('Security checks (0.126): status reads only; pass, fail, unreadable and missing tools judged; omitted is unknown');
-  const MAC_IDS = ['mac.filevault.enabled', 'mac.gatekeeper.enabled', 'mac.sip.enabled', 'mac.firewall.enabled', 'mac.updates.automatic'];
+  const MAC_IDS = ['mac.filevault.enabled', 'mac.gatekeeper.enabled', 'mac.sip.enabled', 'mac.firewall.enabled', 'mac.updates.automatic', 'mac.admins.count', 'mac.xprotect.current'];
+  const SETTABLE = MAC_IDS.slice(0, 5);
+  const authOf = async (id) => Object.fromEntries((await findingsOf(id)).map((f) => [f.controlId, f.authority]));
   const findingsOf = (id) => prisma.endpointSecurityFinding.findMany({ where: { endpointId: id }, orderBy: { controlId: 'asc' } });
   const statusOf = async (id) => Object.fromEntries((await findingsOf(id)).map((f) => [f.controlId, f.status]));
   const factsSeen = (fs_) => Object.assign({}, ...fs_.map((f) => Object.fromEntries(Object.entries(f.basis ?? {}).filter(([k, v]) => k !== 'v' && v !== null))));
   let sa = await statusOf(A.id);
-  check(MAC_IDS.every((x) => sa[x] === 'pass') && Object.keys(sa).length === 5, 'the hardened Mac fixture: all five macOS controls pass (and no Windows or Linux control is written)', JSON.stringify(sa));
+  check(MAC_IDS.every((x) => sa[x] === 'pass') && Object.keys(sa).length === 7, 'the hardened Mac fixture: all seven macOS controls pass (and no Windows or Linux control is written)', JSON.stringify(sa));
+  let aa = await authOf(A.id);
+  check(SETTABLE.every((x) => aa[x] === 'none') && aa['mac.admins.count'] === 'unknown' && aa['mac.xprotect.current'] === 'unknown',
+    '0.145: not enrolled, no profile, no managed preferences: every setting\'s authority is none (the two observations read none: unknown)', JSON.stringify(aa));
+  const fa = await findingsOf(A.id);
+  check(fa.find((f) => f.controlId === 'mac.admins.count')?.basis?.adminCount === '1' && !JSON.stringify(fa).includes('alice') && fa.find((f) => f.controlId === 'mac.xprotect.current')?.basis?.xprotectAge === 'month',
+    '0.145: a count of one administrator besides root (no name kept), and XProtect\'s age from the newer copy', JSON.stringify(factsSeen(fa)));
   r = await req('GET', `/endpoints/${A.id}/security-findings`, { s: S.owen });
-  check(r.status === 200 && r.data?.supported === true && r.data.platform === 'macos' && r.data.source === 'inventory' && r.data.findings.length === 5 && r.data.findings.every((f) => f.controlId.startsWith('mac.')),
-    'the device Security tab lists the five macOS findings', msg(r));
+  check(r.status === 200 && r.data?.supported === true && r.data.platform === 'macos' && r.data.source === 'inventory' && r.data.findings.length === 7 && r.data.findings.every((f) => f.controlId.startsWith('mac.'))
+    && r.data.findings.filter((f) => SETTABLE.includes(f.controlId)).every((f) => f.authority === 'none'),
+    'the device Security tab lists the seven macOS findings, with the authority read', msg(r));
   r = await req('GET', `/endpoints/${A.id}/security-score`, { s: S.owen });
   check(r.status === 200 && r.data?.supported === true && r.data.posture.score === 100, `the posture score counts them: ${r.data?.posture?.score}`, msg(r));
 
@@ -660,9 +687,19 @@ async function all() {
   fxw('fdesetup', 'FileVault is Off.\n'); fxw('spctl', 'assessments disabled\n');
   fxw('csrutil', 'System Integrity Protection status: unknown (Custom Configuration).\n\nConfiguration:\n\tFilesystem Protections: disabled\n');
   fxw('socketfilterfw', 'Firewall is disabled. (State = 0)\n'); suw('su', 'AutomaticCheckEnabled', 0);
+  // 0.145: five administrators on dscl's wrapped lines, both XProtect copies 90 days old, enrolled with a firewall profile.
+  fxw('admins', 'GroupMembership:\n root ann ben cat dan\n eve\nRecordName: admin\n');
+  const old90 = Date.now() / 1000 - 90 * 86400; fs.utimesSync(sbD.file('xpn/Info.plist'), old90, old90);
+  fxw('profiles.status', 'Enrolled via DEP: Yes\nMDM enrollment: Yes (User Approved)\n');
+  fxw('profiles.list', '_computerlevel[1] attribute: profileIdentifier: com.example.firewall\nThere are 1 configuration profiles installed\n');
+  fs.mkdirSync(sbD.file('mp'), { recursive: true }); fs.writeFileSync(sbD.file('mp/com.apple.security.firewall.plist'), 'x');
   await runD();
   let sd = await statusOf(D.id);
-  check(MAC_IDS.every((x) => sd[x] === 'fail'), 'weak: all five fail (SIP\'s custom configuration is a failure, not unknown)', JSON.stringify(sd));
+  check(MAC_IDS.every((x) => sd[x] === 'fail'), 'weak: all seven fail (SIP\'s custom configuration is a failure, not unknown; five administrators; definitions over 60 days old)', JSON.stringify(sd));
+  const ad = await authOf(D.id);
+  check(ad['mac.firewall.enabled'] === 'mdm' && SETTABLE.filter((x) => x !== 'mac.firewall.enabled').every((x) => ad[x] === 'unknown'),
+    '0.145: an enrolled Mac with a firewall profile: the firewall is mdm, every other setting unknown (never none)', JSON.stringify(ad));
+  check(!JSON.stringify(await findingsOf(D.id)).includes('com.example') && !/ann|ben|eve/.test(JSON.stringify(factsSeen(await findingsOf(D.id)))), '0.145: no profile identifier and no account name is kept');
   const evs = await prisma.securityFindingEvent.findMany({ where: { endpointId: D.id, checkedAt: { gte: t0 } } });
   check(MAC_IDS.every((x) => evs.some((e) => e.controlId === x && e.fromStatus === 'pass' && e.toStatus === 'fail')), 'each change is recorded as a pass → fail event');
   const fv = (await findingsOf(D.id)).find((f) => f.controlId === 'mac.filevault.enabled');
@@ -686,16 +723,26 @@ async function all() {
   fxw('socketfilterfw', 'Error: could not get the global state\n');
   for (const k of ['AutomaticCheckEnabled', 'CriticalUpdateInstall']) { suw('su', k, null); suw('msu', k, null); }
   suw('su', 'AutomaticDownload', 'maybe');
+  // 0.145: no member list, no XProtect copy, profiles refusing, and a managed preferences folder that cannot be searched.
+  for (const k of ['admins', 'profiles.status', 'profiles.list']) fxw(k, null);
+  for (const f of ['xp/Info.plist', 'xpn/Info.plist']) fs.rmSync(sbD.file(f), { force: true });
+  fs.rmSync(sbD.file('mp/com.apple.security.firewall.plist'), { force: true });
+  const isRoot = process.getuid?.() === 0;
+  fs.chmodSync(sbD.file('mp'), 0o000);
   const before = (await findingsOf(D.id)).map((f) => f.checkedAt.getTime()).join();
   await runD();
-  check((await findingsOf(D.id)).map((f) => f.checkedAt.getTime()).join() === before, 'nothing readable: nothing is sent and no finding is rewritten (they age into unknown instead)');
+  if (!isRoot) check((await findingsOf(D.id)).map((f) => f.checkedAt.getTime()).join() === before, 'nothing readable: nothing is sent and no finding is rewritten (they age into unknown instead)');
   // One readable fact: the rest are judged unknown over the earlier results, never "off".
   fxw('spctl', 'assessments enabled\n');
   await runD();
   sd = await statusOf(D.id);
-  check(sd['mac.gatekeeper.enabled'] === 'pass' && ['mac.filevault.enabled', 'mac.sip.enabled', 'mac.firewall.enabled', 'mac.updates.automatic'].every((x) => sd[x] === 'unknown'),
-    'unreadable: FileVault, SIP, the firewall and Software Update become unknown; the one readable fact decides its control', JSON.stringify(sd));
-  check(JSON.stringify(factsSeen(await findingsOf(D.id))) === JSON.stringify({ gatekeeper: 'enabled' }), 'the findings were judged on only what it read', JSON.stringify(factsSeen(await findingsOf(D.id))));
+  check(sd['mac.gatekeeper.enabled'] === 'pass' && ['mac.filevault.enabled', 'mac.sip.enabled', 'mac.firewall.enabled', 'mac.updates.automatic', 'mac.admins.count', 'mac.xprotect.current'].every((x) => sd[x] === 'unknown'),
+    'unreadable: FileVault, SIP, the firewall, Software Update, the administrators and XProtect become unknown; the one readable fact decides its control', JSON.stringify(sd));
+  if (!isRoot) {
+    check(JSON.stringify(factsSeen(await findingsOf(D.id))) === JSON.stringify({ gatekeeper: 'enabled' }), 'the findings were judged on only what it read', JSON.stringify(factsSeen(await findingsOf(D.id))));
+    check(Object.values(await authOf(D.id)).every((a) => a === 'unknown'), '0.145: enrollment, profiles and managed preferences unread: every authority unknown, never none', JSON.stringify(await authOf(D.id)));
+  }
+  fs.chmodSync(sbD.file('mp'), 0o755);
 
   // Missing: the tools are not there at all (an older or stripped-down macOS, or a test host).
   for (const k of ['fdesetup', 'spctl', 'csrutil']) fs.rmSync(sbD.file(`bin/${k}`), { force: true });
@@ -708,12 +755,15 @@ async function all() {
   await req('POST', `/endpoints/${D.id}/inventory/refresh`, { s: S.owen });
   const open = (await cmds(D.id)).filter((x) => x.type === 'INVENTORY_REFRESH' && x.status !== 'SUCCEEDED' && x.status !== 'FAILED').at(-1);
   r = await req('POST', '/enrollment/command-result', { body: { rustdeskId: D.rid, agentSecret: D.secret, commandId: open?.id, ok: true, inventory: {
-    security: { fileVault: 'On', gatekeeper: 'enabled', sip: true, firewall: 'block_all', rootCrypt: 'yes', ufw: 'active', suAutoCheck: '2', extra: 'x'.repeat(40) },
+    security: { fileVault: 'On', gatekeeper: 'enabled', sip: true, firewall: 'block_all', rootCrypt: 'yes', ufw: 'active', suAutoCheck: '2', extra: 'x'.repeat(40), adminCount: 'ann,ben', xprotectAge: 'today', mpFirewall: 'yes', cmPuppet: 'no' },
   } } });
   sd = await statusOf(D.id);
   check(r.status === 200 || r.status === 201, 'the result is accepted', msg(r));
-  check(sd['mac.gatekeeper.enabled'] === 'pass' && sd['mac.firewall.enabled'] === 'pass' && sd['mac.filevault.enabled'] === 'unknown' && sd['mac.sip.enabled'] === 'unknown' && sd['mac.updates.automatic'] === 'unknown' && !Object.keys(sd).some((x) => x.startsWith('linux.')),
-    'listed facts count; the wrong case, a boolean, an unlisted value, Linux keys and an unknown key are dropped (unknown), and no Linux control is written', JSON.stringify(sd));
+  check(sd['mac.gatekeeper.enabled'] === 'pass' && sd['mac.firewall.enabled'] === 'pass' && sd['mac.filevault.enabled'] === 'unknown' && sd['mac.sip.enabled'] === 'unknown' && sd['mac.updates.automatic'] === 'unknown' && !Object.keys(sd).some((x) => x.startsWith('linux.'))
+    && sd['mac.admins.count'] === 'unknown' && sd['mac.xprotect.current'] === 'unknown',
+    'listed facts count; the wrong case, a boolean, an unlisted value, names for a count, Linux keys and an unknown key are dropped (unknown), and no Linux control is written', JSON.stringify(sd));
+  const af = await authOf(D.id);
+  check(af['mac.firewall.enabled'] === 'mdm' && af['mac.gatekeeper.enabled'] === 'unknown', '0.145: a listed managed preference names mdm; with enrollment and profiles not reported the rest stay unknown', JSON.stringify(af));
 }
 
 let crashed = null;

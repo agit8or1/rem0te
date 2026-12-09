@@ -1549,7 +1549,9 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   check('the macOS agent runs no expression, shell, download or state-changing command',
     code.length > 8000
       && !/\beval\b|^\s*\.\s|\bsource\b|\b(sh|bash|dash|zsh) -c\b|\|\s*(sh|bash|dash|zsh)\b|\bwget\b|\bpython3?\b|\bperl\b|\bosascript\b/m.test(code)
-      && !/\bsoftwareupdate\b|\blaunchctl\b|(^|[\s;&|(])(reboot|shutdown|halt|pmset|systemsetup|nvram|diskutil|scutil|open|killall|pkill|networksetup|profiles)(\s|;|$)|\binstaller -|\brustdesk\s+--|\bdefaults (write|delete|import|rename)\b/m.test(code)
+      && !/\bsoftwareupdate\b|\blaunchctl\b|(^|[\s;&|(])(reboot|shutdown|halt|pmset|systemsetup|nvram|diskutil|scutil|open|killall|pkill|networksetup)(\s|;|$)|\binstaller -|\brustdesk\s+--|\bdefaults (write|delete|import|rename)\b/m.test(code)
+      // 0.145 (§137): `profiles` only in its two read forms (enrollment status and the list), never install, remove or renew.
+      && (code.replace(/'[^'\n]*'/g, "''").match(/(^|[\s;&|(])profiles(\s|;|$)[^\n]*/gm) ?? []).every((l) => /profiles (status -type enrollment|list) 2>\/dev\/null( \||\))/.test(l))
       && (code.match(/\bplutil\b[^\n]*/g) ?? []).every((l) => /plutil -convert xml1 -o - "\$plist"/.test(l))
       && (code.match(/\bdefaults [a-z]+/g) ?? []).every((l) => l === 'defaults read')
       && (code.match(/\bcurl -/g) ?? []).length === 1,
@@ -10326,6 +10328,9 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
 //         read only their facts; every critical control of the catalog is
 //         in NEVER_EXCEPTABLE (also §117), and the two new ones are there;
 //       - CLAUDE.md says it has never run on a real Mac or Linux host.
+//     0.145 (§137) widens the exact lists: getent (through sec_bounded),
+//     freshclam (looked up only), find (an age only) and sec_any on Linux;
+//     dscl, find and profiles (two read forms) on macOS.
 {
   const SRC = 'apps/api/src';
   const linuxCode = shellCode(`${SRC}/public/linux-agent.ts`);
@@ -10341,7 +10346,9 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   const LEAD = new Set(['if', 'elif', 'then', 'else', 'do', 'while', 'until', '!', '{']);
   const commandsIn = (body) => {
     const out = new Set();
-    const flat = body.replace(/"\$SFW"/g, 'SFW').replace(/'[^']*'/g, "''").replace(/"(?:[^"$]|\$(?!\())*"/g, '""')
+    // 0.145: a quoted command substitution ("$(…)") is unquoted first, so the
+    // quoted strings around it pair up and nothing between two of them is lost.
+    const flat = body.replace(/"\$SFW"/g, 'SFW').replace(/'[^']*'/g, "''").replace(/"\$\(/g, '$(').replace(/\)"/g, ')').replace(/"(?:[^"$]|\$(?!\())*"/g, '""')
       .replace(/(^|\s)[A-Za-z0-9_*.,!/[\]'-]+(\|[A-Za-z0-9_*.,!/[\]'-]+)*\)(?=\s|;|$)/gm, '$1');
     for (const raw of flat.split(/\n|\|\||&&|\||;|\$\(|\bthen\b|\belse\b|\bdo\b/)) {
       const words = raw.trim().replace(/^[A-Za-z_][A-Za-z0-9_]*\(\) \{\s*/, '').replace(/^\(\s*/, '').split(/\s+/).filter(Boolean);
@@ -10358,32 +10365,43 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
 
   // ── Linux ──
   const linSec = between(linuxCode, '\nsec_bounded() {', '\nsoftware_list() {');
-  const linFns = ['sec_bounded', 'sec_present', 'ssh_lines', 'ssh_walk', 'security_list'];
-  check('Linux security block: exactly sec_bounded, sec_present, ssh_lines, ssh_walk and security_list, in that order, before software_list',
+  const linFns = ['sec_bounded', 'sec_present', 'sec_any', 'ssh_lines', 'ssh_walk', 'security_list'];
+  check('Linux security block: exactly sec_bounded, sec_present, sec_any (0.145), ssh_lines, ssh_walk and security_list, in that order, before software_list',
     linSec.length > 2000 && JSON.stringify([...linSec.matchAll(/^([a-z_]+)\(\) \{/gm)].map((m) => m[1])) === JSON.stringify(linFns), 'linux-agent.ts security block');
   // Each tool: looked up once with command -v, and run only in its one read form.
   const LIN_TOOLS = [
     ['ufw', 'sec_bounded ufw status 2>/dev/null'], ['firewall-cmd', 'sec_bounded firewall-cmd --state 2>&1'], ['nft', 'sec_bounded nft list chains > "$TMPD/nft" 2>/dev/null'],
     ['findmnt', 'findmnt -nvro SOURCE / 2>/dev/null'], ['lsblk', 'lsblk -nrso TYPE "$rootdev" > "$TMPD/blk" 2>/dev/null'], ['apt-config', 'sec_bounded apt-config dump > "$TMPD/apt" 2>/dev/null'],
     ['unattended-upgrade', null], ['dnf', null], ['timeout', 'timeout 10 "$@"'],
+    // 0.145 (§137): the sudo and wheel groups in one bounded read, and ClamAV only looked up.
+    ['getent', 'sec_bounded getent group sudo wheel > "$TMPD/grp" 2>/dev/null'], ['freshclam', null],
   ];
   const tok = (t) => new RegExp(String.raw`(?<![\w/$.=-])${esc(t)}(?![\w=-])`, 'g');
   const linToolsOk = LIN_TOOLS.map(([t, inv]) => [t, count(linSec, tok(t)) === 1 + (inv ? 1 : 0) && count(linSec, new RegExp(esc(`command -v ${t} >/dev/null 2>&1`), 'g')) === 1 && (!inv || count(linSec, new RegExp(esc(inv), 'g')) === 1)]);
   check('Linux security block: each tool is looked up once (command -v) and run once, in its one read form',
     linToolsOk.every(([, ok]) => ok), linToolsOk.filter(([, ok]) => !ok).map(([t]) => t).join(', '));
-  const LIN_RUNS = ['awk', 'findmnt', 'grep', 'head', 'isnum', 'lsblk', 'sec_bounded', 'sec_present', 'sed', 'ssh_lines', 'ssh_walk', 'timeout', 'tr'];
-  check('Linux security block: the commands it runs are exactly these (ufw, firewall-cmd, nft and apt-config only through sec_bounded), nothing else',
-    JSON.stringify(commandsIn(linSec)) === JSON.stringify(LIN_RUNS) && count(linSec, /\bsec_bounded [a-z]/g) === 4, commandsIn(linSec).join(', '));
+  const LIN_RUNS = ['awk', 'find', 'findmnt', 'grep', 'head', 'isnum', 'lsblk', 'sec_any', 'sec_bounded', 'sec_present', 'sed', 'ssh_lines', 'ssh_walk', 'timeout', 'tr'];
+  check('Linux security block: the commands it runs are exactly these (ufw, firewall-cmd, nft, apt-config and getent only through sec_bounded), nothing else',
+    JSON.stringify(commandsIn(linSec)) === JSON.stringify(LIN_RUNS) && count(linSec, /\bsec_bounded [a-z]/g) === 5, commandsIn(linSec).join(', '));
+  // 0.145: find only asks a file's age (-mtime), never -delete, -exec or a write; the group read keeps the names in $TMPD and prints a count.
+  check('Linux security block (0.145): find asks only one file\'s age, the member count prints no name, and the configuration management traces are a closed list read by presence only',
+    (linSec.match(/\bfind [^\n|]*/g) ?? []).length === 3 && (linSec.match(/\bfind [^\n|]*/g) ?? []).every((l) => /^find "\$db" -mtime [-+][0-9]+ 2>\/dev\/null $/.test(l))
+      && /print "adminCount=" \(c > 10 \? "more" : c\)/.test(linSec) && !/print "adminCount=" [^(]|print \$4|print a\[/.test(linSec)
+      && (linSec.match(/\bsec_any "/g) ?? []).length === 5
+      && (linSec.match(/\bsec_any ([^;\n]*);/g) ?? []).flatMap((l) => l.slice(8, -1).trim().split(/\s+/)).every((x) => /^"\$SEC_ROOT\/(etc|opt)\/[a-z./-]+"$/.test(x))
+      && (linSec.match(/\bsec_any ([^;\n]*);/g) ?? []).flatMap((l) => l.slice(8, -1).trim().split(/\s+/)).length === 11
+      && !/\b(puppet|chef-client|salt-call|ansible-pull|landscape-config) /.test(linSec.replace(/"[^"\n]*"/g, '""')),
+    'linux-agent.ts security block');
   check('Linux security block: no sudo, su, doas or pkexec; no systemctl, setenforce, cryptsetup or any write verb of ufw, firewall-cmd, nft or dnf',
-    !/\b(sudo|doas|pkexec|su|systemctl|service|setenforce|aa-enforce|aa-complain|apparmor_parser|cryptsetup)\b(?![=_])/.test(linSec)
-      && !/\bufw (?!status)[a-z]|firewall-cmd --(?!state)|\bnft (?!list chains|>)|--permanent|\bdnf [a-z-]/.test(linSec),
+    !/\b(sudo|doas|pkexec|su|systemctl|service|setenforce|aa-enforce|aa-complain|apparmor_parser|cryptsetup)\b(?![=_])/.test(linSec.replace(/getent group sudo wheel/g, ''))
+      && !/\bufw (?!status)[a-z]|firewall-cmd --(?!state)|\bnft (?!list chains|>)|--permanent|\bdnf [a-z-]|\bfreshclam [a-z-]|-delete\b|-exec\b/.test(linSec),
     'linux-agent.ts security block');
   const redirects = (body) => [...body.replace(/'[^']*'/g, "''").matchAll(/(?<![0-9&<>])>\s*("?[^\s;)"]+"?)/g)].map((m) => m[1]);
   check('Linux security block: it writes only to $TMPD and /dev/null',
     redirects(linSec).length >= 5 && redirects(linSec).every((r) => /^"\$TMPD\/[a-z.]+"$|^\/dev\/null$/.test(r)), redirects(linSec).join(', '));
   check('Linux: SEC_ROOT is empty unless the test sets REM0TE_SEC_ROOT, and every file read in the block is under it',
     /\nSEC_ROOT=''\nif \[ -n "\$REM0TE_SEC_ROOT" \]; then SEC_ROOT=\$REM0TE_SEC_ROOT; fi\n/.test(linuxCode)
-      && count(linSec, /"\/(etc|sys|usr|proc)\//g) === 0 && count(linSec, /\$SEC_ROOT\/(etc|sys|usr)\//g) >= 6,
+      && count(linSec, /"\/(etc|sys|usr|proc|var|opt)\//g) === 0 && count(linSec, /\$SEC_ROOT\/(etc|sys|usr|var|opt)\//g) >= 19,
     'linux-agent.ts SEC_ROOT');
 
   // ── macOS ──
@@ -10393,15 +10411,28 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     ['fdesetup', 'spctl', 'csrutil'].every((t) => count(macCode, tok(t)) === 1) && MAC_INVOCATIONS.every((inv) => count(macSec, new RegExp(esc(inv), 'g')) === 1)
       && count(macCode, /"\$SFW" --/g) === 1 && count(macCode, /"\$SFW"/g) === 2 && /if \[ -x "\$SFW" \]; then/.test(macSec),
     'macos-agent.ts security_list');
+  check('macOS (0.145): the managed preferences folder and both XProtect copies are fixed system paths (test overrides only)',
+    /\nMP_DIR='\/Library\/Managed Preferences'\n/.test(macCode) && /\nXP_PLIST=\/Library\/Apple\/System\/Library\/CoreServices\/XProtect\.bundle\/Contents\/Info\.plist\n/.test(macCode)
+      && /\nXP_PLIST_NEW=\/var\/protected\/xprotect\/XProtect\.bundle\/Contents\/Info\.plist\n/.test(macCode)
+      && ['MP_DIR', 'XP_PLIST', 'XP_PLIST_NEW'].every((v) => count(macCode, new RegExp(`\\n${v}=`, 'g')) === 1)
+      && /if \[ -n "\$REM0TE_MANAGED_PREFS" \]; then MP_DIR=\$REM0TE_MANAGED_PREFS; fi/.test(macCode) && /if \[ -n "\$REM0TE_XPROTECT" \]; then XP_PLIST=\$REM0TE_XPROTECT; fi/.test(macCode),
+    'macos-agent.ts head');
   check('macOS: the firewall tool is the fixed system path (a test override only), and the profile domain is the managed preferences',
     /\nSFW=\/usr\/libexec\/ApplicationFirewall\/socketfilterfw\n/.test(macCode) && /\nSU_MANAGED='\/Library\/Managed Preferences\/com\.apple\.SoftwareUpdate'\n/.test(macCode)
       && count(macCode, /\nSFW=/g) === 1 && /if \[ -n "\$REM0TE_SOCKETFILTERFW" \]; then SFW=\$REM0TE_SOCKETFILTERFW; fi/.test(macCode),
     'macos-agent.ts head');
-  const MAC_RUNS = ['SFW', 'csrutil', 'defaults', 'fdesetup', 'head', 'sed', 'spctl', 'su_fact', 'su_read'];
+  const MAC_RUNS = ['SFW', 'awk', 'csrutil', 'defaults', 'dscl', 'fdesetup', 'find', 'grep', 'head', 'profiles', 'sed', 'spctl', 'su_fact', 'su_read'];
+  // 0.145 (§137): dscl reads one attribute of one group; profiles only its enrollment status and its list; find only an age.
+  check('macOS security block (0.145): dscl, profiles and find run only in their read forms, once each where they are named, and the member count prints no name',
+    count(macSec, /\bdscl /g) === 1 && /dscl \. -read \/Groups\/admin GroupMembership 2>\/dev\/null \| awk '/.test(macSec)
+      && count(macSec.replace(/'[^'\n]*'/g, "''"), /\bprofiles /g) === 2 && /profiles status -type enrollment 2>\/dev\/null \|/.test(macSec) && /"\$\(profiles list 2>\/dev\/null\)"/.test(macSec)
+      && (macSec.match(/\bfind [^\n|]*/g) ?? []).length === 3 && (macSec.match(/\bfind [^\n|]*/g) ?? []).every((l) => /^find "\$f" -mtime [-+][0-9]+ 2>\/dev\/null $/.test(l))
+      && /print "adminCount=" \(c > 10 \? "more" : c\)/.test(macSec) && !/-delete\b|-exec\b|profiles (install|remove|renew|sync)|dscl [^\n]*-(create|append|delete|change|passwd)/.test(macSec.replace(/'[^'\n]*'/g, "''")),
+    'macos-agent.ts security_list');
   check('macOS security block: the commands it runs are exactly these, nothing else',
     JSON.stringify(commandsIn(macSec)) === JSON.stringify(MAC_RUNS), commandsIn(macSec).join(', '));
   check('macOS security block: no sudo, no setting changed (fdesetup, spctl, csrutil, the firewall and defaults only report)',
-    !/\b(sudo|su|launchctl|profiles|systemsetup|pmset|nvram|tmutil|softwareupdate)\b(?![=_])/.test(macSec)
+    !/\b(sudo|su|launchctl|systemsetup|pmset|nvram|tmutil|softwareupdate)\b(?![=_])/.test(macSec)
       && !/fdesetup (?!status)|spctl (?!--status)|csrutil (?!status)|"\$SFW" (?!--getglobalstate|\])|--set|defaults (?!read)/.test(macSec)
       && redirects(macSec).every((r) => r === '/dev/null'),
     'macos-agent.ts security block');
@@ -10427,6 +10458,9 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   check('omitted, never false: a fact echoed from a variable is echoed only inside a case arm that matched its listed values',
     /case "\$au" in ''\) echo aptUnattended=unset;; \*\[!0-9\]\*\) ;; \*\) echo "aptUnattended=\$au";; esac/.test(linSec)
       && /0\|1\) echo "\$1=\$sv"; echo suManaged=yes; return;;/.test(macSec) && /case "\$sv" in 0\|1\) echo "\$1=\$sv";; esac/.test(macSec)
+      // 0.145: the member count is printed only when the group was read (got), and capped to the closed list.
+      && /END \{ if \(got\) \{ c = 0; for \(k in m\) c\+\+; print "adminCount=" \(c > 10 \? "more" : c\) \} \}/.test(macSec)
+      && /if \[ -s "\$TMPD\/grp" \]; then/.test(linSec) && /END \{ c = 0; for \(k in m\) c\+\+; print "adminCount=" \(c > 10 \? "more" : c\) \}/.test(linSec)
       && /if \("permitrootlogin" in val\) print "sshRootLogin=" val\["permitrootlogin"\]; else if \(!u\) print "sshRootLogin=default"/.test(linSec)
       && /if \("passwordauthentication" in val\) print "sshPasswordAuth=" val\["passwordauthentication"\]; else if \(!u\) print "sshPasswordAuth=default"/.test(linSec),
     'the variable facts');
@@ -10461,8 +10495,8 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   const posixBlock = between(ctl, 'const POSIX_CONTROLS: readonly Control[] = [', '\n];');
   const posixIds = [...posixBlock.matchAll(/\{ id: '([a-z0-9_.]+)', platform: '(macos|linux)'/g)].map((m) => [m[1], m[2]]);
   check('the macOS and Linux controls are in controls.ts, each with its platform, the inventory key and inventory_v1, and their judges read the parsed facts only',
-    posixIds.length === 11 && posixIds.every(([id, p]) => id.startsWith(p === 'macos' ? 'mac.' : 'linux.'))
-      && (posixBlock.match(/key: INVENTORY_KEY, path: 'security\.[A-Za-z]+', method: I,/g) ?? []).length === 11
+    posixIds.length === 15 && posixIds.every(([id, p]) => id.startsWith(p === 'macos' ? 'mac.' : 'linux.'))
+      && (posixBlock.match(/key: INVENTORY_KEY, path: 'security\.[A-Za-z]+', method: I,/g) ?? []).length === 15
       && !/\bprocess\.|require\(|Date\.now|new Date/.test(between(ctl, '// ── macOS and Linux (0.126)', '// ── The catalog')),
     posixIds.map(([id]) => id).join(', '));
   const ex = read(`${SRC}/security-center/exceptions.ts`);
@@ -12544,6 +12578,99 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   check('§135: CLAUDE.md has the paragraph, and it says no NVD or Security Update Guide request has been made',
     p > 0 && md.slice(p, p + 7000).includes('**No real NVD or Security Update Guide request has been made from this server.**'), 'CLAUDE.md');
   console.log('\n§135 Vulnerability management (0.143): two more feeds off by default, one id per NVD request under its rate, strict parsing, build matches counted apart with every Unknown before "no match", and exceptions granted in order and never removing an exposure');
+}
+
+// ── §137 (0.145): macOS and Linux administrators, antivirus age and authority ──
+//     sec.posix-admin-group, sec.posix-antivirus, sec.posix-authority,
+//     docs/security-findings.md. The read-only agents (§24, §32, §119) report
+//     three more kinds of fact, and still change nothing:
+//       - a count of the admin (macOS) or sudo and wheel (Linux) members
+//         besides root, never a name: a closed list 0–10 or "more" in
+//         posix-facts.ts, the same on both platforms, judged against the
+//         Windows administrators threshold (interpret.ts THRESHOLDS);
+//       - XProtect's (macOS) and ClamAV's (Linux) signature age as a closed
+//         bucket; ClamAV not installed is not applicable, never a failure,
+//         and an age that cannot be read is not sent;
+//       - presence facts for management authority: a macOS managed
+//         preference for a setting names mdm; MDM enrollment, any
+//         configuration profile and the Linux configuration management
+//         traces can only make a setting unknown (a trace never names an
+//         authority, the 0.142 signal rule); every one read and absent is
+//         none. No authority is added (AUTHORITIES and 0119's CHECK are
+//         unchanged), and no migration;
+//       - the four new controls are observations (no desired state, no
+//         authority, not critical); every settable macOS and Linux control
+//         declares its authority from those facts only, and assessInventory
+//         hands the parsed facts to the one store;
+//       - CLAUDE.md says none of it has run on a real Mac or Linux host.
+{
+  const SRC = 'apps/api/src';
+  const PF = read(`${SRC}/security-center/posix-facts.ts`);
+  const ctl = read(`${SRC}/security-center/controls.ts`);
+  const fsvc = read(`${SRC}/security-center/security-findings.service.ts`);
+  const listOf = (platform, key) => {
+    const at = PF.indexOf(`${platform}: {`);
+    const body = PF.slice(at, PF.indexOf('\n  },', at));
+    const m = new RegExp(`^\\s+${key}: \\[([^\\]]*)\\]`, 'm').exec(body);
+    return m ? [...m[1].matchAll(/'([^']+)'/g)].map((x) => x[1]) : null;
+  };
+  const COUNTS = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'more'];
+  const YN = ['yes', 'no'];
+  const MAC_NEW = { adminCount: COUNTS, xprotectAge: ['month', 'twomonths', 'older'], mdmEnrolled: YN, profilesInstalled: YN, mpFirewall: YN, mpGatekeeper: YN, mpSoftwareUpdate: YN };
+  const LIN_NEW = { adminCount: COUNTS, clamav: ['present', 'absent'], clamDb: ['week', 'month', 'older'], cmPuppet: YN, cmChef: YN, cmSalt: YN, cmAnsible: YN, cmLandscape: YN };
+  const listsOk = Object.entries(MAC_NEW).every(([k, v]) => JSON.stringify(listOf('macos', k)) === JSON.stringify(v))
+    && Object.entries(LIN_NEW).every(([k, v]) => JSON.stringify(listOf('linux', k)) === JSON.stringify(v));
+  check('§137: the new facts are closed lists in posix-facts.ts; the member count is 0–10 or "more" on both platforms, so no name can pass the parser',
+    listsOk && /if \(key === 'adminCount' && \/\^\[0-9\]\{1,6\}\$\/\.test\(v\)\) return Number\(v\) > 10 \? 'more' : String\(Number\(v\)\);/.test(PF)
+      && /export const ADMIN_COUNTS = POSIX_FACTS\.linux\.adminCount;/.test(PF) && /export const MAX_FACTS = 24;/.test(PF),
+    'posix-facts.ts POSIX_FACTS');
+  const detect = /export function detectAuthority\([\s\S]*?\n\}/.exec(ctl)?.[0] ?? '';
+  const branch = /\} else if \('profile' in s \|\| 'trace' in s\) \{([\s\S]*?)\} else \{/.exec(detect)?.[1] ?? '';
+  check('§137: a profile names mdm only on "yes"; a trace never names an authority, only makes it unknown; anything but "no" is unread',
+    /const v = 'profile' in s \? r\[s\.profile\] : r\[s\.trace\];/.test(branch) && /if \(v === 'yes' && 'profile' in s\) found\.add\('mdm'\);/.test(branch)
+      && /else if \(v !== 'no'\) unread = true;/.test(branch) && (branch.match(/found\.add\(/g) ?? []).length === 1
+      && /export type AuthoritySource = \{ reg: string \} \| \{ defender: string \} \| \{ hint: string \} \| \{ tamper: true \} \| \{ profile: string \} \| \{ trace: string \};/.test(ctl),
+    'controls.ts detectAuthority');
+  const auths = /export const AUTHORITIES = \[([^\]]*)\] as const;/.exec(ctl)?.[1] ?? '';
+  const migs = readdirSync(join(ROOT, 'apps/api/prisma/migrations')).filter((d) => /^\d{4}_/.test(d));
+  check('§137: no authority is added and no CHECK is re-made: AUTHORITIES is 0.128\'s six, and no migration after 0119 names the authority CHECK',
+    auths === "'none', 'group_policy', 'mdm', 'configmgr', 'defender_portal', 'unknown'"
+      && migs.filter((d) => d.slice(0, 4) > '0119').every((d) => !existsSync(join(ROOT, 'apps/api/prisma/migrations', d, 'migration.sql')) || !/EndpointSecurityFinding_authority_check/.test(read(`apps/api/prisma/migrations/${d}/migration.sql`))),
+    auths);
+  const macTraces = /const MAC_TRACES: readonly AuthoritySource\[\] = \[([^\]]*)\];/.exec(ctl)?.[1] ?? '';
+  const linAuth = /const LINUX_AUTHORITY: AuthorityDetection = \{ sources: \[([^\]]*)\] \};/.exec(ctl)?.[1] ?? '';
+  const posixBlock = ctl.slice(ctl.indexOf('const POSIX_CONTROLS: readonly Control[] = ['), ctl.indexOf('\n];', ctl.indexOf('const POSIX_CONTROLS: readonly Control[] = [')));
+  const rows = posixBlock.split(/\n(?=  \{ id: ')/).filter((r) => r.startsWith('  { id: '));
+  const settable = rows.filter((r) => /desired: 'state'/.test(r));
+  const observations = rows.filter((r) => !/desired: 'state'/.test(r)).map((r) => /id: '([a-z0-9_.]+)'/.exec(r)[1]);
+  check('§137: every settable macOS and Linux control reads its authority from presence facts only (macOS: its managed preference, enrollment, profiles; Linux: the five traces)',
+    settable.length === 11 && settable.every((r) => /platform: 'macos'/.test(r) ? /authority: macAuthority\((|'mp[A-Z][A-Za-z]+')\), /.test(r) : /authority: LINUX_AUTHORITY, /.test(r))
+      && macTraces === "{ trace: 'mdmEnrolled' }, { trace: 'profilesInstalled' }"
+      && linAuth === "{ trace: 'cmPuppet' }, { trace: 'cmChef' }, { trace: 'cmSalt' }, { trace: 'cmAnsible' }, { trace: 'cmLandscape' }"
+      && /const macAuthority = \(profile\?: string\): AuthorityDetection => \(\{ sources: \[\.\.\.\(profile \? \[\{ profile \}\] : \[\]\), \.\.\.MAC_TRACES\] \}\);/.test(ctl),
+    `${settable.length} settable`);
+  check('§137: the four new controls are observations: no desired state, no authority, not critical',
+    JSON.stringify(observations) === JSON.stringify(['mac.admins.count', 'mac.xprotect.current', 'linux.admins.count', 'linux.antivirus.clamav'])
+      && rows.filter((r) => observations.some((id) => r.includes(`id: '${id}'`))).every((r) => !/authority:|critical: true/.test(r)),
+    observations.join(', '));
+  check('§137: ClamAV not installed is not applicable, never a failure; a count outside the list is unknown; the threshold is Windows\'',
+    /if \(f\.clamav === 'absent'\) return judged\('not_applicable'/.test(ctl) && /if \(f\.clamav !== 'present'\) return judged\('unknown'/.test(ctl)
+      && /if \(v === null \|\| !\/\^\(\[0-9\]\|10\|more\)\$\/\.test\(v\)\) return judged\('unknown'/.test(ctl) && /if \(n > THRESHOLDS\.adminUsersWarn\) return judged\('fail'/.test(ctl),
+    'controls.ts judges');
+  check('§137: assessInventory hands the parsed facts to the one store as the authority evidence; a baseline still refreshes Windows findings only',
+    /return await this\.store\(run, controlsForPlatform\(platform\), \{ tenantId: ep\.tenantId, customerId: ep\.customerId \}, \{ result: facts, at: completedAt \}\);/.test(fsvc)
+      && /if \(!c\.authority \|\| c\.platform !== 'windows' \|\| c\.key === AUTHORITY_KEY\) continue;/.test(fsvc),
+    'security-findings.service.ts');
+  check('§137: CI runs unit-security-posix.mjs and unit-security-authority.mjs; run-e2e.sh runs the Linux and macOS agent suites, which send the new facts',
+    /run: node apps\/api\/scripts\/unit-security-posix\.mjs/.test(read('.github/workflows/ci.yml')) && /run: node apps\/api\/scripts\/unit-security-authority\.mjs/.test(read('.github/workflows/ci.yml'))
+      && /\blinux-agent\b/.test(read('scripts/run-e2e.sh')) && /\bmacos-agent\b/.test(read('scripts/run-e2e.sh'))
+      && /linux\.antivirus\.clamav/.test(read('apps/api/scripts/e2e-linux-agent.mjs')) && /mac\.xprotect\.current/.test(read('apps/api/scripts/e2e-macos-agent.mjs')),
+    'ci.yml / run-e2e.sh / e2e suites');
+  const md = read('CLAUDE.md');
+  const p = md.indexOf('§137 (0.145)');
+  check('§137: CLAUDE.md has the paragraph, and it says none of it has run on a real Mac or Linux host',
+    p > 0 && md.slice(p, p + 6000).includes('**None of it has run on a real Mac or a real Linux host.**'), 'CLAUDE.md');
+  console.log('\n§137 macOS and Linux administrators, antivirus age and authority (0.145): counts never names, an age bucket, presence facts that name mdm only from a profile and otherwise only make unknown');
 }
 
 
