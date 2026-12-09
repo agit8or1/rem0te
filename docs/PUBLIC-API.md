@@ -315,8 +315,10 @@ curl -s -H "Authorization: Bearer $KEY" "$HOST/api/v1/pub/v1/security/remediatio
   and is not audited. A resolution is audited
   (`SECURITY_REMEDIATION_RESOLVED`, with no actor: ids and the reading's time).
 - When the control fails again, ask again: a new request.
-- Nothing is sent to you when a request closes: poll this route. A webhook
-  event for it is planned (`sec.webhooks-remediation-events`).
+- To be told when a request closes, subscribe a
+  [security webhook](security-webhooks.md) to `remediation.closed` (0.156):
+  the request id, device, control, state and times, never the note. Or
+  poll this route.
 
 **Acting on a request in the console** (0.153). Each open request on the
 device's Security tab links to the flows that can fix its control: for a

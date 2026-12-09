@@ -23,6 +23,14 @@ press **Download PDF**, or the customer and site a schedule names.
 - **By customer** (or by site): the same figures one level down.
 - **Devices.** Every device in the view with both scores, coverage, its count of failing controls and the day of its
   latest snapshot. Long lists continue over pages with the header repeated.
+- **Third-party applications: possible matches (0.156).** Only while the [third-party application feed](vulnerabilities.md)
+  is on. The devices by state (possible matches, no possible match found, Unknown, not assessed), each Unknown reason
+  in words with its count, then one row per possible match: the program names, the guessed product and version, how
+  many devices and how many CVEs (a "+" when the NVD listed more than it returned). **Every row says "possible" in
+  its first column**: a possible match is a lead to check, never counted as exposed and never added to the counts
+  above, and Unknown is never "not vulnerable". It is read through the same scope as the rest of the report. A view
+  with more than 500 possible matches is refused, never cut: pick a customer or site, or use the third-party export.
+  With the feed off there is no section at all, and the file is exactly what 0.155 produced.
 - **The statement.** Findings are Rem0te's judgement of the evidence each device reported. Where a control is mapped
   to a framework it is *aligned with* that framework's guidance. The report is not a certification or an audit opinion.
 - Every page has its number and the level in the footer.
@@ -225,6 +233,7 @@ you. Everything above holds, and:
 | The PDF writer, the logo rule and the report layout | — | Every rule (`unit-security-reports.mjs`, in CI), the file read back by a small reader with no PDF library | — |
 | The embedded font (0.151): Cyrillic, Greek and other non-Latin names, a missing letter as U+FFFD, Latin-only reports unchanged | **No** | The font reader and subsetter, the text read back through the font's map (`unit-pdf-unicode.mjs`, in CI) | Real API and database, a site named in Cyrillic, Greek and Chinese (`e2e-security-reports.mjs`) |
 | The route, the permission, scoping, branding, the audit, a scheduled delivery with the PDF attached, the pause and an owner who lost access | **No** | — | Real API and database, a loopback mail server (`e2e-security-reports.mjs`) |
+| The third-party section (0.156): "possible" on every row, Unknown in words, the same bytes with no section, the 500-row refusal; the download with the feed on and off and its audit flag and count | **No** | The layout and the bound (`unit-third-party-pdf.mjs`, in CI) | Real API and database, a loopback NVD stand-in (`e2e-vuln-apps.mjs`) |
 | The button and the branding card | **No** | — | The browser suite (`e2e-ui.mjs`), with an accessibility check |
 | Scheduled CSV and JSON exports (formats, filters, the 10,000-row refusal, the audit) and branding per customer (who may set it, the logo rule, which branding a report uses) | **No** | Formats, precedence and the PDF read back (`unit-report-exports.mjs`, in CI) | Real API and database, a loopback mail server (`e2e-report-exports.mjs`) |
 | The customer branding card and the export choices in the schedule form | **No** | — | The browser suite (`e2e-ui.mjs`), with an accessibility check |
@@ -235,4 +244,4 @@ you. Everything above holds, and:
 The PDFs were also opened in Chromium's PDF viewer during development, including (0.151) one with Cyrillic, Greek
 and Chinese names. **No PDF report has been sent to a real
 customer, and no scheduled export or customer-branded report either.** `check-security-invariants.mjs` §123, §127,
-§130, §138 and §143 check the rules on this page.
+§130, §138, §143 and §148 check the rules on this page.

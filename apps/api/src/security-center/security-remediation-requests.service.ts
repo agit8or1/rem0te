@@ -6,7 +6,7 @@ import { AuditService } from '../audit/audit.service';
 import { AccessControlService, type ActorContext } from '../rbac/access-control.service';
 import { CAP } from '../rbac/capabilities';
 import { controlById, effectiveStatus } from './controls';
-import { REQUEST_STATES, checkExternalRef, checkNote, closedAt, dismissable, resolvesOn, type RequestState } from './remediation-request';
+import { REQUEST_STATES, checkExternalRef, checkNote, closedAt, dismissable, resolvesOn, type ClosedState, type RequestState } from './remediation-request';
 
 const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 export const REQUEST_LIST_MAX = 100;
@@ -44,6 +44,12 @@ export interface RequestedFinding {
  *   read     0.153: the public API reads one request back, with its state
  *            (open, dismissed or resolved) and when it closed, never the
  *            note or who dismissed it.
+ *   close    0.156 (sec.webhooks-remediation-events, §148): dismiss and
+ *            resolve each also insert one SecurityRemediationClose row
+ *            (closeRow) inside the transaction of their conditional close,
+ *            so the security webhook sweep, which reads only insert-only
+ *            history, can send `remediation.closed`. This service is that
+ *            table's only writer.
  *
  * **A request is a record.** Nothing here creates a plan, asks the approval
  * signer, queues a diagnostic or changes anything on a device. A person acts
@@ -94,6 +100,21 @@ export class SecurityRemediationRequestsService {
   // ── Resolve on a fresh pass (0.153, §145) ─────────────────────────────────
 
   /**
+   * 0.156 (sec.webhooks-remediation-events, §148): one close, as the
+   * insert-only row the security webhook sweep reads. Ids, the control, the
+   * closed state and three times only: never the note, the PSA's reference
+   * or who dismissed it. 0143's trigger accepts it only when the request is
+   * already closed exactly so. Written only by dismiss and resolvePassed,
+   * each inside the transaction of its conditional close.
+   */
+  private closeRow(r: { id: string; tenantId: string; customerId: string; endpointId: string; controlId: string; requestedAt: Date }, state: ClosedState, at: Date, evidenceAt: Date | null) {
+    return {
+      requestId: r.id, tenantId: r.tenantId, customerId: r.customerId, endpointId: r.endpointId, controlId: r.controlId,
+      state, requestedAt: r.requestedAt, at, evidenceAt,
+    };
+  }
+
+  /**
    * Close every open request of one computer whose finding now reads a fresh
    * pass taken after the request. Called once, from SecurityFindingsService
    * after it stored a judgement. Each close is one conditional write (open
@@ -118,6 +139,8 @@ export class SecurityRemediationRequestsService {
       const done = await this.prisma.$transaction(async (tx) => {
         const u = await tx.securityRemediationRequest.updateMany({ where: { id: r.id, state: 'open' }, data: { state: 'resolved', resolvedAt: at, resolvedEvidenceAt: f.checkedAt } });
         if (!u.count) return false;
+        // 0.156 (§148): the insert-only close the webhook sweep reads (remediation.closed), in the same transaction.
+        await tx.securityRemediationClose.create({ data: this.closeRow(r, 'resolved', at, f.checkedAt) });
         await tx.activityLog.create({
           data: this.audit.entry({
             action: 'SECURITY_REMEDIATION_RESOLVED', tenantId: r.tenantId, customerId: r.customerId,
@@ -210,6 +233,8 @@ export class SecurityRemediationRequestsService {
     const done = await this.prisma.$transaction(async (tx) => {
       const u = await tx.securityRemediationRequest.updateMany({ where: { id, state: 'open' }, data: { state: 'dismissed', dismissedAt: at, dismissedById: actor.userId } });
       if (!u.count) return false;
+      // 0.156 (§148): the insert-only close the webhook sweep reads (remediation.closed), in the same transaction. Never who dismissed it.
+      await tx.securityRemediationClose.create({ data: this.closeRow(r, 'dismissed', at, null) });
       await tx.activityLog.create({
         data: this.audit.entry({
           action: 'SECURITY_REMEDIATION_DISMISSED', actorId: actor.userId, actorIp: actor.ip, tenantId: r.tenantId, customerId: r.customerId,

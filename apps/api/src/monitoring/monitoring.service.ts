@@ -887,7 +887,7 @@ export const VIEW_INCLUDE = {
   site: { select: { id: true, name: true } },
   customer: { select: { id: true, name: true } },
   // 0.55: the automatic PSA ticket, if one was made or tried.
-  autoTicket: { select: { status: true, attempts: true, lastStatus: true, connectorKind: true, ref: true, url: true, lastAttemptAt: true, nextAttemptAt: true } },
+  autoTicket: { select: { status: true, attempts: true, lastStatus: true, connectorKind: true, connectorScope: true, ref: true, url: true, lastAttemptAt: true, nextAttemptAt: true } },
 } as const;
 export type AlertView = Prisma.MonitorAlertGetPayload<{ include: typeof VIEW_INCLUDE }>;
 

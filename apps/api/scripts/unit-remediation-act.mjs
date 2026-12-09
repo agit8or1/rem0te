@@ -97,6 +97,8 @@ section('resolvePassed: one conditional write and its audit row per request a fr
     const tx = {
       securityRemediationRequest: { updateMany: async (q) => { log.push(['updateMany', q]); return { count: lose ? 0 : 1 }; } },
       activityLog: { create: async (q) => { log.push(['activityLog', q]); return q.data; } },
+      // 0.156 (§148): each close also inserts its insert-only close row (unit-remediation-webhooks.mjs checks it).
+      securityRemediationClose: { create: async (q) => { log.push(['close', q]); return q.data; } },
     };
     const prisma = {
       securityRemediationRequest: { findMany: async (q) => { log.push(['findMany', q]); return open; } },

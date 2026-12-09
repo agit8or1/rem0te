@@ -1402,10 +1402,15 @@
       "area": "console",
       "title": "Alert pages link a PSA ticket only to the connector's host",
       "docs": "docs/ai-and-tickets.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.154: the alerts list and detail draw a ticket's https URL (from the PSA's reply) as a link without the ticket link host check the device page now uses (psa/ticket-link.ts). It should use the server-decided link."
+      "note": "Found in 0.154: the alerts list and detail draw a ticket's https URL (from the PSA's reply) as a link without the ticket link host check the device page now uses (psa/ticket-link.ts). It should use the server-decided link. Built in 0.156 (Tidings, §148): MonitoringAdminService.ticketLinks decides each alert's `link` for the alerts list, the alert detail and the device's Monitoring tab (three calls). An automatic ticket's comes from PsaService.linksForAlertTickets: one connector read over the rows' scope keys, the connector that sent the ticket (its scope and kind), then ticketLink (https to exactly its ticket link host, no port or credentials). A ClientSt0r ticket links only to its peer's own events host and only when that host passes parseTicketLinkHost (never an address, .local or loopback); an unknown peer or an unreadable peers file is text. alerts.tsx draws an anchor only from `link` (target _blank, noopener noreferrer) and otherwise the reference and URL as text. Tested by unit-alert-ticket-links.mjs (CI, 23 checks: hosts, ports, credentials, the wrong kind, the global connector, one read, peer hosts, the console's anchors) and e2e-alert-tickets.mjs (run-e2e.sh: null without a host, the link on the list, detail and device tab once the connector names it, text again for another host, a port or a longer host, a ClientSt0r ticket from an unknown peer as text, another business never sees it). Not opened on a real PSA, so readiness none.",
+      "release": "0.156",
+      "tests": [
+        "apps/api/scripts/unit-alert-ticket-links.mjs",
+        "apps/api/scripts/e2e-alert-tickets.mjs"
+      ]
     },
     {
       "id": "ux.p1-13",
@@ -2111,10 +2116,16 @@
       "area": "security",
       "title": "Third-party possible matches in the Security & Compliance PDF",
       "docs": "docs/security-reports.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.152 (sec.vuln-third-party-exports): the third-party possible matches now export as CSV or JSON and can be scheduled, but the Security & Compliance PDF (0.131) has no section for them, so a customer reading only the PDF does not see them. A section would need the same \"possible\" labelling and the Unknown counts with their reasons, never a total read as \"not vulnerable\"."
+      "note": "Found in 0.152 (sec.vuln-third-party-exports): the third-party possible matches now export as CSV or JSON and can be scheduled, but the Security & Compliance PDF (0.131) has no section for them, so a customer reading only the PDF does not see them. A section would need the same \"possible\" labelling and the Unknown counts with their reasons, never a total read as \"not vulnerable\". Built in 0.156 (Tidings, §148): while the third-party application feed is on, the Security & Compliance PDF (downloaded or scheduled) has a section \"Third-party applications: possible matches\": the statement, the feed's state and last fetch, the devices by state (possible, no possible match found, Unknown, not assessed) with each Unknown reason printed in full as words, and one row per possible match whose first cell is \"possible\" (a \"+\" on a truncated CVE count). Nothing is called exposed, confirmed or \"not vulnerable\", and the main counts are untouched. VulnAppsService.reportSection returns null with the feed off (before the scope is read) and otherwise reads through the Center's scope(), refusing (EXPORT_TOO_LARGE), never cutting, above 2,000 devices or 500 possible-match rows. REPORT_EXPORTED gains only thirdParty (a flag) and thirdPartyRows (a count). Choice: with the feed off there is no section and the file is byte-identical to 0.155's, MSP or customer branded (checked against the 0.155 layout source during development; the unit test checks absent, null and undefined give the same bytes and no third-party text). Tested by unit-third-party-pdf.mjs (CI, 29 checks, the PDF read back with scripts/lib/pdf-read.mjs) and e2e-vuln-apps.mjs (run-e2e.sh: the section with the feed on, scope 404, 403 without security:view, the audit flag and count, no section and thirdParty false with it off), with e2e-security-reports.mjs checking the flag on a feed-off database. No PDF with the section has reached a real customer, so readiness none.",
+      "release": "0.156",
+      "tests": [
+        "apps/api/scripts/unit-third-party-pdf.mjs",
+        "apps/api/scripts/e2e-vuln-apps.mjs",
+        "apps/api/scripts/e2e-security-reports.mjs"
+      ]
     },
     {
       "id": "sec.vuln-ubr-lab",
@@ -2587,10 +2598,16 @@
       "area": "integrations",
       "title": "Security webhooks: an event when a remediation request is closed",
       "docs": "docs/security-webhooks.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Split from sec.remediation-request-act in 0.153. A PSA learns that its fix request was resolved or dismissed only by reading it back (GET pub/v1/security/remediation-requests/:id). A webhook event needs an insert-only history of closes for the webhook sweep to read (it reads only history tables through findMany, §124), a closed payload (request id, device id, control id, state, times; never the note or who dismissed it) and 0121's event and source CHECKs re-made with it."
+      "note": "Split from sec.remediation-request-act in 0.153. A PSA learns that its fix request was resolved or dismissed only by reading it back (GET pub/v1/security/remediation-requests/:id). A webhook event needs an insert-only history of closes for the webhook sweep to read (it reads only history tables through findMany, §124), a closed payload (request id, device id, control id, state, times; never the note or who dismissed it) and 0121's event and source CHECKs re-made with it. Built in 0.156 (Tidings, §148): migration 0143 adds SecurityRemediationClose, an insert-only history written only by SecurityRemediationRequestsService in the same transaction as each close (dismiss, resolvePassed), after the conditional write and before the audit row; ids, the control, the state and three times, no note, reference, person or key. Its triggers keep it in the computer's business, require it to match the request's stored close, and refuse every UPDATE; it cascades with its request. The webhook sweep reads it (findMany) as source remediation_closed and sends `remediation.closed` (the eighth event): request_id, device_id, control_id, category, severity, critical, state, requested_at, closed_at, pass_checked_at (null on a dismissal), built key by key; 0143 re-makes 0121's event, delivery and source CHECKs with the eight, and the console's picker offers it. Tested by unit-remediation-webhooks.mjs (CI, 41 checks: the lists against 0143, the event's keys and refusals, the close row inside each transaction, a lost race writes none) and e2e-remediation-webhooks.mjs (run-e2e.sh, 32 checks: a console dismissal and a resolution through the ordinary heartbeat path each deliver one signed event with exact keys and no note or reference, business isolation, a non-subscribed webhook gets none, the database refusals), with e2e-ui.mjs checking the picker. Not sent to a real PSA, so readiness none.",
+      "release": "0.156",
+      "tests": [
+        "apps/api/scripts/unit-remediation-webhooks.mjs",
+        "apps/api/scripts/e2e-remediation-webhooks.mjs",
+        "apps/web/scripts/e2e-ui.mjs"
+      ]
     },
     {
       "id": "in.enrollment-token-list",

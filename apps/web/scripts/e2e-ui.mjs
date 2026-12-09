@@ -5599,7 +5599,7 @@ async function securityWebhooksUi(page, f, vp, label) {
   const form = page.locator('[data-testid="security-webhook-form"]');
   await form.waitFor({ timeout: 10_000 }).catch(() => {});
   const ticked = await form.locator('input[type="checkbox"]').evaluateAll((els) => els.map((e) => e.checked)).catch(() => []);
-  check(ticked.length === 7 && ticked.every(Boolean), `${label}: the form offers the seven events, all ticked`, JSON.stringify(ticked));
+  check(ticked.length === 8 && ticked.every(Boolean), `${label}: the form offers the eight events, all ticked`, JSON.stringify(ticked));
   // 0.134 (§126): the two events added in Relay are in the picker, by their ids.
   check(await form.locator('[data-testid="security-webhook-event-exception.expiring"]').count() === 1 && await form.locator('[data-testid="security-webhook-event-score.band_changed"]').count() === 1
     && /Exception expiring soon/.test(await form.innerText().catch(() => '')) && /Score band changes/.test(await form.innerText().catch(() => '')),
@@ -5607,6 +5607,9 @@ async function securityWebhooksUi(page, f, vp, label) {
   // 0.136 (§128): the KEV exposure event is in the picker, by its id.
   check(await form.locator('[data-testid="security-webhook-event-kev.exposure_changed"]').count() === 1 && /Known-exploited CVE exposure changes/.test(await form.innerText().catch(() => '')),
     `${label}: the picker offers kev.exposure_changed`);
+  // 0.156 (§148, sec.webhooks-remediation-events): a remediation request's close is in the picker, by its id.
+  check(await form.locator('[data-testid="security-webhook-event-remediation.closed"]').count() === 1 && /Remediation request closed/.test(await form.innerText().catch(() => '')),
+    `${label}: the picker offers remediation.closed`);
   check(await form.locator('[data-testid="security-webhook-save"]').isDisabled().catch(() => false), `${label}: Add webhook is disabled until there is a URL and a secret`);
   await form.locator('[data-testid="security-webhook-generate"]').click().catch(() => {});
   const secret = await form.locator('[data-testid="security-webhook-secret"]').inputValue().catch(() => '');

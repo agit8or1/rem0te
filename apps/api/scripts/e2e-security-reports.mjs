@@ -272,10 +272,12 @@ async function all() {
   check(a0?.resource === 'report' && a0.customerId === A.id && a0.actorId === ownerA.id && a0.metadata?.format === 'pdf' && a0.metadata.rows === 3 && a0.metadata.branded === false
     && a0.metadata.filters?.customerId === null, 'the first: report, format pdf, three devices, not branded, the filters', J(a0?.metadata));
   check(audits[1]?.metadata?.filters?.siteId === siteN.id && audits[2]?.metadata?.viaTechnicianAssignment === true, 'the site filter is an id; the technician\'s is marked as through an assignment', J(audits.map((x) => x.metadata)));
-  const allowed = new Set(['report', 'format', 'rows', 'filters', 'branded', 'viaTechnicianAssignment']);
+  // 0.156 (§148): a flag and a count for the third-party section, which this suite's feed-off database never prints.
+  const allowed = new Set(['report', 'format', 'rows', 'filters', 'branded', 'thirdParty', 'thirdPartyRows', 'viaTechnicianAssignment']);
   const metaText = J(audits.map((x) => x.metadata));
   check(audits.every((x) => Object.keys(x.metadata ?? {}).every((k) => allowed.has(k))) && !metaText.includes('SR-') && !metaText.includes('fixture') && !/"score"|Acme|Bravo/.test(metaText),
     'no device or business name, no score, no evidence in the audit meta', metaText.slice(0, 300));
+  check(audits.every((x) => x.metadata?.thirdParty === false && x.metadata?.thirdPartyRows === 0), 'the third-party feed off: no section, thirdParty false and no rows (0.156)', metaText.slice(0, 300));
 
   section('Report branding: a Platform Admin\'s, a PNG or JPEG by its bytes, never served');
   const logo = png();

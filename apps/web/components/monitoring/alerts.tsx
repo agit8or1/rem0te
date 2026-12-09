@@ -22,9 +22,10 @@ export type AlertRow = {
   business: { id: string; name: string } | null; site: { id: string; name: string } | null; computer: { id: string; name: string | null; hostname?: string | null } | null;
   firstSeenAt: string; lastSeenAt: string; occurrences: number; notifyFrom: string; escalationLevel: number; lastNotifiedAt: string | null;
   suppressed: boolean; parentId: string | null; acknowledgedAt: string | null; resolvedAt: string | null; resolvedBy: 'person' | 'monitor' | null; resolveNote: string | null;
-  ticket: { id: string; url: string | null; peer: string | null; linkedAt: string } | null;
+  /** 0.156 (ux.alert-ticket-links): `link` is the server's decision (https to the peer's own host); otherwise the reference is text. */
+  ticket: { id: string; url: string | null; link?: string | null; peer: string | null; linkedAt: string } | null;
   /** 0.55: the automatic PSA ticket (Monitoring → Monitoring policies → Automatic tickets). */
-  autoTicket?: { status: 'sending' | 'sent' | 'failed' | 'gave_up'; attempts: number; lastStatus: string | null; connectorKind: string | null; ref: string | null; url: string | null; lastAttemptAt: string; nextAttemptAt: string | null } | null;
+  autoTicket?: { status: 'sending' | 'sent' | 'failed' | 'gave_up'; attempts: number; lastStatus: string | null; connectorKind: string | null; ref: string | null; url: string | null; link?: string | null; lastAttemptAt: string; nextAttemptAt: string | null } | null;
   /** 0.66: the classifier's verdict (null on alerts raised before 0.66). */
   classification?: { class: AlertClass; basis: string; matched: string | null; version: number | null } | null;
   fingerprint?: string | null;
@@ -90,14 +91,18 @@ const EVENT_LABEL: Record<string, string> = {
   false_positive_reported: 'Reported as a false positive',
 };
 
-/** 0.55: the automatic PSA ticket as a short badge — its reference (a link when the PSA gave one), or what went wrong. */
+/**
+ * 0.55: the automatic PSA ticket as a short badge — its reference, or what went wrong.
+ * 0.156 (ux.alert-ticket-links): a link only when the server decided one (`link`: https to the
+ * connector's ticket link host, psa/ticket-link.ts), exactly as the device page; the URL alone is text.
+ */
 export function AutoTicketBadge({ t }: { t: AlertRow['autoTicket'] }) {
   if (!t) return null;
   if (t.status === 'sent') {
     const label = `ticket ${t.ref ?? '(no reference)'}`;
-    return t.url
-      ? <a href={t.url} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} data-testid="auto-ticket"><Badge variant="outline">{label}<ExternalLink className="ml-1 h-3 w-3" /></Badge></a>
-      : <Badge variant="outline" data-testid="auto-ticket">{label}</Badge>;
+    return t.link
+      ? <a href={t.link} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} data-testid="auto-ticket" aria-label={`Open ${label} in the PSA`}><Badge variant="outline">{label}<ExternalLink className="ml-1 h-3 w-3" aria-hidden /></Badge></a>
+      : <Badge variant="outline" data-testid="auto-ticket" title={t.url ?? undefined}>{label}</Badge>;
   }
   if (t.status === 'sending') return <StatusBadge tone="pending" data-testid="auto-ticket" label="ticket sending…" />;
   return <StatusBadge tone="critical" data-testid="auto-ticket" title={t.lastStatus ?? undefined} label={t.status === 'failed' ? 'ticket failed, will retry' : 'ticket not sent'} />;
@@ -202,15 +207,17 @@ export function AlertDetail({ id, onChanged }: { id: string; onChanged: () => vo
         {data.computer && <div><div className="text-xs text-muted-foreground">Device</div><Link className="text-primary hover:underline" href={`/endpoints/${data.computer.id}?tab=monitoring`}>{data.computer.name ?? data.computer.hostname ?? data.computer.id}</Link></div>}
         {data.ticket && (
           <div><div className="text-xs text-muted-foreground">Ticket</div>
-            {data.ticket.url ? <a className="inline-flex items-center text-primary hover:underline" href={data.ticket.url} target="_blank" rel="noopener noreferrer">{data.ticket.id}<ExternalLink className="ml-1 h-3 w-3" /></a> : data.ticket.id}
+            {data.ticket.link
+              ? <a className="inline-flex items-center text-primary hover:underline" href={data.ticket.link} target="_blank" rel="noopener noreferrer" data-testid="alert-ticket-link">{data.ticket.id}<ExternalLink className="ml-1 h-3 w-3" aria-hidden /></a>
+              : <span data-testid="alert-ticket-text">{data.ticket.id}{data.ticket.url && <span className="block break-all text-xs text-muted-foreground">{data.ticket.url}</span>}</span>}
           </div>
         )}
         {data.autoTicket && (
           <div><div className="text-xs text-muted-foreground">PSA ticket (automatic)</div>
             {data.autoTicket.status === 'sent'
-              ? (data.autoTicket.url
-                ? <a className="inline-flex items-center text-primary hover:underline" href={data.autoTicket.url} target="_blank" rel="noopener noreferrer">{data.autoTicket.ref ?? 'open'}<ExternalLink className="ml-1 h-3 w-3" /></a>
-                : (data.autoTicket.ref ?? 'sent (the PSA gave no reference)'))
+              ? (data.autoTicket.link
+                ? <a className="inline-flex items-center text-primary hover:underline" href={data.autoTicket.link} target="_blank" rel="noopener noreferrer" data-testid="auto-ticket-link">{data.autoTicket.ref ?? 'open'}<ExternalLink className="ml-1 h-3 w-3" aria-hidden /></a>
+                : <span data-testid="auto-ticket-text">{data.autoTicket.ref ?? 'sent (the PSA gave no reference)'}{data.autoTicket.url && <span className="block break-all text-xs text-muted-foreground">{data.autoTicket.url}</span>}</span>)
               : data.autoTicket.status === 'failed'
                 ? `not sent yet (${data.autoTicket.lastStatus ?? 'error'}); try ${data.autoTicket.attempts + 1} at ${fmt(data.autoTicket.nextAttemptAt)}`
                 : data.autoTicket.status === 'sending' ? 'sending…' : `not sent (${data.autoTicket.lastStatus ?? 'gave up'}) after ${data.autoTicket.attempts} tr${data.autoTicket.attempts === 1 ? 'y' : 'ies'}`}

@@ -37,8 +37,8 @@ export function webhookSweepConfig(env: Record<string, string | undefined>) {
  * **Queue.** It reads the security history the Center already keeps —
  * SecurityFindingEvent, SecurityException (granted, ended and, from 0.134,
  * the moments an open one reaches 14, 3 and 1 days before it expires),
- * SecurityPolicyDrift, (0.134) SecurityScoreBandChange and (0.136)
- * SecurityKevExposureChange — for rows not yet seen in the last SCAN_WINDOW_MS,
+ * SecurityPolicyDrift, (0.134) SecurityScoreBandChange, (0.136)
+ * SecurityKevExposureChange and (0.156) SecurityRemediationClose — for rows not yet seen in the last SCAN_WINDOW_MS,
  * of businesses with a webhook switched on. No writer of those tables
  * changes, so a webhook can never slow or fail local work. Each row is
  * marked seen and fanned out in one transaction, to the enabled webhooks of
@@ -174,6 +174,13 @@ export class SecurityWebhookSweepService implements OnModuleInit, OnModuleDestro
       select: { id: true, at: true, customerId: true, endpointId: true, cveId: true, exposed: true, cause: true, scannedAt: true, kevDateAdded: true, kevDueDate: true, ransomware: true },
       orderBy: [{ at: 'asc' }, { id: 'asc' }], take: SCAN_BATCH, ...pg,
     }));
+    // 0.156 (remediation.closed, §148): written in the same transaction as each close of a PSA's fix request; ids, a state and times only.
+    const closes = await collect('remediation_closed:', (pg) => this.prisma.securityRemediationClose.findMany({
+      where: { customerId: biz, at: { gte: since } },
+      select: { requestId: true, at: true, customerId: true, endpointId: true, controlId: true, state: true, requestedAt: true, evidenceAt: true },
+      // Its key is the request id, so a page continues from that.
+      orderBy: [{ at: 'asc' }, { requestId: 'asc' }], take: SCAN_BATCH, ...(pg.cursor ? { cursor: { requestId: pg.cursor.id }, skip: pg.skip } : {}),
+    }).then((rows) => rows.map((r) => ({ ...r, id: r.requestId }))), (r) => r.requestId);
     const granted = grantedRows.map((e) => ({ ...e, at: e.createdAt }));
     const ended = endedRows.filter((e) => e.endedAt).map((e) => ({ ...e, at: e.endedAt! }));
     const out: SourceRow[] = [];
@@ -221,6 +228,12 @@ export class SecurityWebhookSweepService implements OnModuleInit, OnModuleDestro
           endpointId: k.endpointId, cveId: k.cveId, exposed: k.exposed, cause: k.cause, scannedAt: k.scannedAt,
           kevDateAdded: ymd(k.kevDateAdded), kevDueDate: ymd(k.kevDueDate), ransomware: k.ransomware, at: k.at,
         }),
+      });
+    }
+    for (const r of closes) {
+      out.push({
+        source: 'remediation_closed', id: r.requestId, at: r.at, customerId: r.customerId, endpointId: r.endpointId,
+        data: eventData('remediation.closed', { requestId: r.requestId, endpointId: r.endpointId, controlId: r.controlId, state: r.state, requestedAt: r.requestedAt, closedAt: r.at, passCheckedAt: r.evidenceAt }),
       });
     }
     return out.sort((a, b) => a.at.getTime() - b.at.getTime() || (a.id < b.id ? -1 : 1));

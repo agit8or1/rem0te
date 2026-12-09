@@ -73,7 +73,7 @@ export default function SecurityWebhooksPage() {
     <div className="p-6 space-y-6" data-testid="security-webhooks-page">
       <PageHeader
         title="Security webhooks"
-        description="Send signed security events (a control that starts failing, an exception granted, expiring or ended, a policy that drifts, a score that changes band) to your PSA or another tool."
+        description="Send signed security events (a control that starts failing, an exception granted, expiring or ended, a policy that drifts, a score that changes band, a remediation request that closes) to your PSA or another tool."
         actions={allowed && !adding ? <Button size="sm" className="h-9" disabled={!mayAdd} onClick={() => setAdding(true)} data-testid="security-webhook-add">Add webhook</Button> : undefined}
       />
       {!allowed ? (
