@@ -213,6 +213,63 @@ Trusted Root and Third-Party Root are reported but not compared, because Windows
 chain. CI runs the lab's `--dry-run` on every push, which proves the plumbing (every file parses, every control is
 judged), not Windows. **No lab run of the baseline has been recorded yet**: it was written by reading the existing job.
 
+### The Windows revision and the MDM enrolment read (0.155, `agent-lab-windows (revision and enrolment)`)
+
+`tools/lab/windows/security-lab.mjs` (§147) cuts two pieces of the served heartbeat out of
+`buildSignedWindowsScript()` and runs them under Windows PowerShell 5.1, as the administrator and as SYSTEM from a
+one-off scheduled task:
+
+- **The Windows revision** (`sec.vuln-ubr-lab`). `Get-Rem0teInventory` and the uninstall-kind helpers it calls. The
+  whole inventory is serialised as the agent posts it (`ConvertTo-Json -Depth 8`), `osRevision` is kept through the
+  server's own bounds (0–999999), and it must equal the UBR `reg.exe` reads and the fourth number `ver` prints;
+  `osBuild` must equal the third. Neither comparison source is PowerShell.
+- **The build match.** `vuln-msrc.ts` decides the runner's build, family and revision against a **recorded** Security
+  Update Guide month, `apps/api/scripts/fixtures/msrc-cvrf-2026-Nov.json.gz`: the November 2026 CVRF document,
+  fetched once by hand on 2026-12-09 and reduced to the fields `parseMsrcDoc` reads. Its source, the full document's
+  SHA-256 and the digest of the rows it parses to are in `msrc-cvrf-2026-Nov.source.json`, and the lab checks all
+  three before using it. **Nothing is fetched**, in the lab or in CI. The decision must be *Build match* or *No
+  missing fix found*, never *Unknown*, and must agree with a count the lab makes from the rows itself. The month's
+  rows show Windows Server 2025 fixed at revisions 26100.33222–33822 and Windows 11 24H2 at 26100.9106–9974, so
+  the server and client families are kept apart for a reason.
+- **The MDM enrolment read** (`sec.authority-enrolment-lab`). `Get-Rem0tePalEnrolment` and the presence read it
+  calls. On the runner, which no MDM has enrolled, it must say `absent` or `nokey` (*not enrolled* once the portal
+  has sanitised and judged it). The lab then writes a synthetic enrolment, a new GUID-named key under
+  `HKLM\SOFTWARE\Microsoft\Enrollments` with a `DiscoveryServiceFullURL` on `lab.invalid`, and both callers must
+  read `set`. The same key without the value, and a key not named by a GUID that has it, must read `absent`. The
+  keys are removed in a `finally` block and the read must return to what it was. The lab refuses to write anything
+  unless it runs on a GitHub-hosted runner, and writes nothing over a computer that already reads as enrolled.
+
+`--dry-run` (CI, every push) parses and runs the PowerShell under pwsh and decides every build of the recorded
+month both ways; it proves the plumbing, not Windows. A real Intune, Entra-joined or co-managed device is
+`sec.authority-enrolment-real-mdm` (future). **No lab run of it has been recorded yet.**
+
+## The macOS and Linux lab (0.155, `POSIX lab`)
+
+The `POSIX lab` workflow (`.github/workflows/lab-posix.yml`) runs `tools/lab/posix/security-lab.mjs` (§147,
+`sec.posix-lab`) on GitHub's `ubuntu-latest` and `macos-latest` runners, on every pull request and push to `main`.
+Like the Windows lab it is not a required check. It cuts the read-only agents' own `security_list` and
+`security_fields` (with the helpers and variables they read) out of `buildLinuxAgentScript()` and
+`buildMacosAgentScript()`, stubs nothing, and runs them three times:
+
+| Caller | Linux | macOS |
+|---|---|---|
+| `user` | the runner's account | the runner's account |
+| `root` | `sudo -n sh` | `sudo -n sh`, with the agent's PATH |
+| service | `systemd`: a transient service (`systemd-run --wait --pipe`) with the agent unit's eight hardening lines (`ProtectSystem=full`, `ProtectHome=read-only`, `PrivateTmp`, `NoNewPrivileges`, …) | `launchd`: a LaunchDaemon in the system domain with the agent plist's PATH, umask and working directory, booted out and deleted afterwards |
+
+Each output is judged by the portal's own `posix-facts.ts` and `controls.ts`: every line printed must be a key and
+value the platform's lists name, nothing `security_fields` sends may be dropped by `parsePosixFacts`, and every
+control is recorded with the status the portal would store. Root must read at least what the user read, and the
+service at least what `sudo`'s root read. A fingerprint of the files the block reads (mode, size, modification
+time) must be unchanged; macOS's Software Update preferences are reported, not compared, because macOS rewrites
+them itself. No API is started (macOS runners have no service containers): the path from heartbeat to stored
+finding is `e2e-linux-agent.mjs`'s and `e2e-macos-agent.mjs`'s. The run's summary tabulates every control per caller
+and the facts each runner reported, and the artifact `lab-evidence-posix-<os>` keeps the evidence for 90 days.
+
+It cannot show Fedora or RHEL (firewalld, dnf-automatic, SELinux), a LUKS or ZFS root, FileVault turned on, a custom
+SIP configuration or a configuration profile: GitHub has no such runners, and FileVault and SIP need a reboot into
+recovery. Those are `sec.posix-lab-variants` (future). **No lab run of it has been recorded yet.**
+
 ## Reading the evidence
 
 Every run uploads one artifact, **`lab-evidence-windows`**:

@@ -61,6 +61,16 @@ build is a **build match** for that CVE.
   is older than 0.143 or did not report a revision, the inventory is older than 36 hours, or the stored months do not
   list that build. *No match* means only that the stored months list no fix this build is missing.
 
+**How far it has been tested (0.155).** The parser and the decision run in CI against a **recorded real month**,
+`apps/api/scripts/fixtures/msrc-cvrf-2026-Nov.json.gz`: the November 2026 CVRF document, fetched once by hand and
+reduced to the fields the parser reads (its source and digests are in the `.source.json` beside it). It parses to
+8,046 rows for 733 CVEs, the same as the full document. It also shows why client and server are kept apart: in that
+month Windows Server 2025's fixes are revisions 26100.33222–33822 and Windows 11 24H2's are 26100.9106–9974, on the
+same build number. The [Windows lab](lab-testing.md) runs the agent's inventory on GitHub's Windows Server runner,
+compares the revision it reports with `reg.exe` and `ver`, and decides that build against the recorded month; no
+run of it has been recorded yet. Neither the lab nor CI contacts the guide, and **the server itself has still never
+fetched a month.**
+
 ## Accepted risk (vulnerability exceptions, 0.143)
 
 A person with **Configure security** (`security:configure`) can accept the risk of one CVE on one computer, a device

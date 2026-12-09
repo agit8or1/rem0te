@@ -456,6 +456,19 @@ jobs:
       - name: Windows lab harness (dry run)
         run: node --experimental-strip-types --no-warnings tools/lab/windows/diagnostics-lab.mjs --dry-run
 
+      # The 0.155 labs off their hosts (§147, sec.vuln-ubr-lab,
+      # sec.authority-enrolment-lab, sec.posix-lab). The Windows security lab:
+      # its PowerShell parses and runs under pwsh, the recorded Security
+      # Update Guide month is the committed one and parses to its recorded
+      # rows, and every build in it is decided. The POSIX lab: the agents'
+      # own security blocks run on this runner as its user, every line is on
+      # posix-facts.ts's lists, nothing is dropped and every control judged.
+      # Plumbing only; lab-windows.yml and lab-posix.yml run them for real.
+      - name: Windows security lab and POSIX lab (dry run)
+        run: |
+          node --experimental-strip-types --no-warnings tools/lab/windows/security-lab.mjs --dry-run
+          node --experimental-strip-types --no-warnings tools/lab/posix/security-lab.mjs --dry-run
+
       # Security Posture and Endpoint Health scores (0.122, §115): the
       # weights, unknown / stale / excepted never passing or failing, the
       # critical cap at 49, no score under 50% coverage, the bands at their

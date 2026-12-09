@@ -1,0 +1,127 @@
+{
+  "$comment": "A recorded Microsoft Security Update Guide CVRF month (0.155, sec.vuln-ubr-lab). Fetched once by hand from the URL below on the date below, never in CI or a test. The committed .json.gz keeps only what parseMsrcDoc reads (the product tree's ProductID and Value, each vulnerability's CVE and its Vendor Fix (Type 2) remediations' ProductID, FixedBuild and Description) plus the title and release dates; parseMsrcDoc gives the same rows from it as from the full document (parseRowsSha256). Nothing in it is edited.",
+  "id": "2026-Nov",
+  "url": "https://api.msrc.microsoft.com/cvrf/v3.0/cvrf/2026-Nov",
+  "fetchedAt": "2026-12-09T00:31:00Z",
+  "title": "November 2026 Security Updates",
+  "currentReleaseDate": "2026-12-08T01:39:03",
+  "initialReleaseDate": "2026-11-10T08:00:00",
+  "fullBytes": 22378758,
+  "fullSha256": "9ab623da1be995b442a46195c63c4dcc0128cb8c86ed86590081c0ba167afa03",
+  "reducedBytes": 1655043,
+  "reducedSha256": "7103537ddd9fb191527e17d7f58734bb710b8dceb6a6b83c7a51ae13fcd97f6f",
+  "gzipSha256": "9cc6a1446ac467ebb649fa6d36c70d12883ad06dd483072f00480c382a574f1c",
+  "parse": {
+    "rows": 8046,
+    "cves": 733,
+    "dropped": 0
+  },
+  "parseRowsSha256": "de54fbec79f40222fcbbcffb55feac30f9afd374a9067f2ed05bd36c43dee845",
+  "builds": [
+    {
+      "build": "14393",
+      "family": "client",
+      "rows": 473,
+      "minFixedRevision": 9512,
+      "maxFixedRevision": 9688
+    },
+    {
+      "build": "14393",
+      "family": "server",
+      "rows": 522,
+      "minFixedRevision": 9512,
+      "maxFixedRevision": 9688
+    },
+    {
+      "build": "17763",
+      "family": "client",
+      "rows": 580,
+      "minFixedRevision": 9245,
+      "maxFixedRevision": 9487
+    },
+    {
+      "build": "17763",
+      "family": "server",
+      "rows": 618,
+      "minFixedRevision": 9245,
+      "maxFixedRevision": 9487
+    },
+    {
+      "build": "19044",
+      "family": "client",
+      "rows": 604,
+      "minFixedRevision": 7725,
+      "maxFixedRevision": 7846
+    },
+    {
+      "build": "19045",
+      "family": "client",
+      "rows": 604,
+      "minFixedRevision": 7725,
+      "maxFixedRevision": 7846
+    },
+    {
+      "build": "20348",
+      "family": "server",
+      "rows": 651,
+      "minFixedRevision": 5622,
+      "maxFixedRevision": 5870
+    },
+    {
+      "build": "22631",
+      "family": "client",
+      "rows": 633,
+      "minFixedRevision": 7582,
+      "maxFixedRevision": 7711
+    },
+    {
+      "build": "26100",
+      "family": "client",
+      "rows": 661,
+      "minFixedRevision": 9106,
+      "maxFixedRevision": 9968
+    },
+    {
+      "build": "26100",
+      "family": "server",
+      "rows": 690,
+      "minFixedRevision": 33222,
+      "maxFixedRevision": 33822
+    },
+    {
+      "build": "26200",
+      "family": "client",
+      "rows": 661,
+      "minFixedRevision": 9106,
+      "maxFixedRevision": 9968
+    },
+    {
+      "build": "26300",
+      "family": "client",
+      "rows": 656,
+      "minFixedRevision": 9711,
+      "maxFixedRevision": 9968
+    },
+    {
+      "build": "28000",
+      "family": "client",
+      "rows": 659,
+      "minFixedRevision": 2704,
+      "maxFixedRevision": 3501
+    },
+    {
+      "build": "9200",
+      "family": "server",
+      "rows": 17,
+      "minFixedRevision": 26434,
+      "maxFixedRevision": 26434
+    },
+    {
+      "build": "9600",
+      "family": "server",
+      "rows": 17,
+      "minFixedRevision": 23470,
+      "maxFixedRevision": 23470
+    }
+  ]
+}
