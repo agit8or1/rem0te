@@ -153,6 +153,10 @@ const prisma = new PrismaClient();
 // dialog, so it asks for them all before its API reads the policy.
 const { confirmEverythingAsks } = await import(path.join(API_DIR, 'scripts/lib/confirm-asks.mjs'));
 await confirmEverythingAsks(prisma);
+// 0.162 (§153): the permanent-password fallback is off without a policy; the
+// Connect flows here use it, so it is allowed server-wide on this test database.
+const { allowPasswordFallback } = await import(path.join(API_DIR, 'scripts/lib/password-fallback.mjs'));
+await allowPasswordFallback(prisma);
 
 // 0.36: a GeoIP database of three documentation networks, one per connectivity
 // state, written here and handed to the API as GEOIP_DB_PATH. Without it the
@@ -2597,6 +2601,7 @@ async function combo(browser, f, vp, theme) {
     await backupSettingsUi(page, f, vp, theme, label);
     await mdmSettingsUi(page, f, vp, theme, label);
     await integrationsUi(page, f, vp, theme, label);
+    await remoteAccessUi(page, f, vp, theme, label);
     if (theme === 'light') await mainPagesSweep(page, f, vp, label);
     if (theme === 'light' && vp === 'desktop') await requestsOnce(page, f, label);
   } finally { await ctx.close(); }
@@ -6136,6 +6141,28 @@ async function integrationsUi(page, f, vp, theme, label) {
   }
   await noSideScroll(page, `${label} Integrations`);
   await cleanCheck(page, `${label} Integrations`);
+}
+
+/**
+ * 0.162 (§153): Settings → Security → Remote access. The server-wide policy
+ * this suite allowed (lib/password-fallback.mjs), Managed Secure Access said
+ * to be off, and the per-mode table: Legacy ends no session, MSA only once
+ * the agent polls. Opening it changes nothing.
+ */
+async function remoteAccessUi(page, f, vp, theme, label) {
+  await go(page, '/settings/security/remote-access');
+  await page.getByTestId('session-mode-table').waitFor({ timeout: 15_000 }).catch(() => {});
+  const state = await page.getByTestId('remote-access-global-state').innerText().catch(() => '');
+  check(/Permanent password allowed/.test(state), `${label}: Remote access shows the server-wide policy (allowed on this test database)`, state);
+  const msa = await page.getByTestId('remote-access-msa-line').innerText().catch(() => '');
+  check(/Managed Secure Access is off on this server/.test(msa), `${label}: and says Managed Secure Access is off, so the policy decides`, msa.slice(0, 160));
+  const cell = (m, c) => page.locator(`[data-testid="session-mode-table"] tr[data-mode="${m}"] td[data-column="${c}"]`).getAttribute('data-answer').catch(() => null);
+  check(await page.locator('[data-testid="session-mode-table"] tbody tr').count() === 3
+      && await cell('legacy_password', 'endCurrent') === 'no' && await cell('legacy_password', 'blockNew') === 'partial'
+      && await cell('msa_one_time', 'endCurrent') === 'when_online',
+    `${label}: the table says Legacy ends no session and blocks new ones partly; MSA ends one once the agent polls`);
+  await noSideScroll(page, `${label} Remote access`);
+  await cleanCheck(page, `${label} Remote access`);
 }
 
 async function mdmSettingsUi(page, f, vp, theme, label) {

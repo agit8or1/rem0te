@@ -160,6 +160,9 @@ export SECURITY_POLICY_SWEEP=off
 # 0.154: e2e-cs-security-share (port 4521, a loopback reference ClientSt0r
 # peer on 4522, 4523 reserved) starts its own API with the score sweep off
 # and writes its own findings, scores and connector rows.
+# 0.162: e2e-remote-access (port 4641, 4642–4643 reserved) starts its own
+# API, removes the global remote access policy while it proves the default
+# (off) and puts it back, and simulates the device for the offline rotation.
 # 0.158: e2e-integration-r3 (port 4621, a loopback ClientSt0r events receiver
 # on 4622 and an approval-signer stand-in answering only the policy read on
 # 4623, 4624–4625 reserved) starts its own API with the integration worker
@@ -182,6 +185,12 @@ RUSTDESK_PUBLIC_KEY="${RUSTDESK_PUBLIC_KEY:-$(openssl rand -base64 32)}" \
 # catalog key). Suites that start their own API also write these rows
 # themselves; the scratch-API suites below rely on this line.
 node scripts/lib/confirm-asks.mjs > "$OUT/confirm-asks.log" 2>&1 || { cat "$OUT/confirm-asks.log"; exit 1; }
+# 0.162 (§153): the permanent RustDesk password is handed out only where a
+# remote access policy allows it, and no policy means off. This database was
+# migrated empty, so 0147 allowed it for no business: the suites that connect
+# the Legacy way need it allowed server-wide (one global row).
+# e2e-remote-access proves the default by removing the row, and puts it back.
+node scripts/lib/password-fallback.mjs > "$OUT/password-fallback.log" 2>&1 || { cat "$OUT/password-fallback.log"; exit 1; }
 
 failed=(); skipped=()
 summary() { grep -aE '[0-9]+ passed|ALL PASSED|PROOF PASSED|All security regression checks passed|[0-9]+ FAILED' "$1" | tail -1 | sed 's/\x1b\[[0-9;]*m//g' | cut -c1-120; }
@@ -194,7 +203,7 @@ run() { # name, command...
 }
 
 echo "── self-starting suites"
-for t in credentials vuln-apps vuln-distro security-features presets monitoring integration integration-r3 dashboard diagnostics-catalog diagnostics-palette system-inventory device-list endpoint-visibility device-views dynamic-groups add-device auto-updates group-policies reports script-library linux-agent macos-agent enrol-stepup search metric-history retention presence-cache ai-timeline ai-psa email chat tray chat-attachments polish auto-snapshots agent-health agent-auto-update dual-agent software-browse confirm-policy sso-identity alert-tickets alert-quality alert-quality-rules warranty warranty-vendors backups backup-setup adoption msa-grants msa-readiness msa-managed msa-sessions host-security mdm mdm-setup mdm-android nav-prefs onboarding patch-references security-findings security-scores security-center security-exceptions vulnerabilities security-policies security-authority public-api-limits security-public-api security-reports security-webhooks security-alerts security-webhook-events report-exports security-kev-events kev-exposure-prompt security-retention security-chain-retention security-certificates security-score-weights security-policy-lifecycle vuln-sentry security-requests fleet-aggregates remediation-retention remediation-act cs-security-share remediation-webhooks apikey-identity; do run "$t" node "scripts/e2e-$t.mjs"; done
+for t in credentials vuln-apps vuln-distro security-features presets monitoring integration integration-r3 dashboard diagnostics-catalog diagnostics-palette system-inventory device-list endpoint-visibility device-views dynamic-groups add-device auto-updates group-policies reports script-library linux-agent macos-agent enrol-stepup search metric-history retention presence-cache ai-timeline ai-psa email chat tray chat-attachments polish auto-snapshots agent-health agent-auto-update dual-agent software-browse confirm-policy sso-identity alert-tickets alert-quality alert-quality-rules warranty warranty-vendors backups backup-setup adoption msa-grants msa-readiness msa-managed msa-sessions remote-access host-security mdm mdm-setup mdm-android nav-prefs onboarding patch-references security-findings security-scores security-center security-exceptions vulnerabilities security-policies security-authority public-api-limits security-public-api security-reports security-webhooks security-alerts security-webhook-events report-exports security-kev-events kev-exposure-prompt security-retention security-chain-retention security-certificates security-score-weights security-policy-lifecycle vuln-sentry security-requests fleet-aggregates remediation-retention remediation-act cs-security-share remediation-webhooks apikey-identity; do run "$t" node "scripts/e2e-$t.mjs"; done
 for t in blackouts containment approved-action staged-patching maintenance-actions patch-policies patch-assignment software-deploy software-catalog signed-updates ticket-workflow agent-upgrade auto-migration service-process task-progress restart-windows action-retry; do
   if [[ -n "${RELEASE_BIN:-}" && -n "${ACTION_SIM:-}" ]]; then run "$t" node "scripts/e2e-$t.mjs"
   else printf '%-22s SKIPPED (RELEASE_BIN / ACTION_SIM not set)\n' "$t"; skipped+=("$t"); fi

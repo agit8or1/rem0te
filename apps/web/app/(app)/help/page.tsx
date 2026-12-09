@@ -128,6 +128,41 @@ const SECTIONS: Section[] = [
     ),
   },
   {
+    id: 'remote-access-policy',
+    title: 'Remote access policy: the permanent password as a fallback (0.162)',
+    content: (
+      <div className="space-y-3 text-sm text-muted-foreground">
+        <p>
+          <strong className="text-foreground">Verified one-time access is preferred.</strong> On a device that is managed and
+          verified under Managed Secure Access, Connect uses a one-time password. Everywhere else Connect is Legacy, and a
+          device&apos;s permanent RustDesk password is a fallback, handed out only where the remote access policy allows it.
+          Managed Secure Access is off on production servers (MSA_GRANTS), so today the policy alone decides.
+        </p>
+        <p>
+          <strong className="text-foreground">Where it is set.</strong>{' '}
+          <Link href="/settings/security/remote-access" className="underline text-foreground">Security → Remote access</Link>:
+          server-wide (a Platform Admin), per customer and per site (its Business Owner or a Platform Admin). A site&apos;s
+          policy beats its customer&apos;s, which beats the server&apos;s, and no policy means the password is not handed out.
+          Every customer that existed before 0.162 was set to allow it, so nothing stopped working. The policy binds everyone,
+          Platform Admins included. Allowing the password may ask you to confirm it is you; not allowing it never does; every
+          change is audited.
+        </p>
+        <p>
+          <strong className="text-foreground">What each way of connecting enforces.</strong> Legacy blocks new sessions only,
+          and only partly (rotating stops new Connects from Rem0te, not someone who already has the password), and ends no
+          session already open. Managed Secure Access ends a live session once the device&apos;s agent polls. Neither enforces
+          consent or view-only on a Legacy device, so a view-only Connect is refused there, for everyone.
+        </p>
+        <p>
+          <strong className="text-foreground">Rotating disclosed passwords.</strong> Offboarding lists every device you can see
+          whose password was handed out since its last acknowledged rotation, and rotates them in one request. A rotation is
+          done only when the device acknowledges it: handed to the device is still pending, an offline device stays pending,
+          and one pending for more than a day is marked overdue. This has been tested against a simulated device only.
+        </p>
+      </div>
+    ),
+  },
+  {
     id: 'server-setup',
     title: 'Setting up the RustDesk server',
     content: (

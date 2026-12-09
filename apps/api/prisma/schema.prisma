@@ -256,6 +256,10 @@ enum ActivityAction {
   INTEGRATION_LAUNCH_ISSUED
   INTEGRATION_LAUNCH_OPENED
   INTEGRATION_REQUEST_REFUSED
+  // 0.162 (§153): the remote access policy and durable rotation evidence. Ids, scopes and closed values only.
+  REMOTE_ACCESS_POLICY_CHANGED
+  CREDENTIALS_BULK_ROTATION_REQUESTED
+  ENDPOINT_PASSWORD_FALLBACK_REFUSED
   PSA_TICKET_CREATED
   PSA_TICKET_FAILED
   PSA_AUTO_TICKET_REQUESTED // 0.55: written before an automatic alert ticket is sent
@@ -851,6 +855,7 @@ model Customer {
   actionJobs           ActionJob[]
   patchDeployments     PatchDeployment[]
   containmentPauses    ContainmentPause[]
+  remoteAccessPolicies RemoteAccessPolicy[]
   monitorRules         MonitorRule[]
   monitorAlerts        MonitorAlert[]
   monitorSuppressions  MonitorSuppression[]
@@ -937,6 +942,7 @@ model Site {
   monitorAlerts       MonitorAlert[]
   monitorSuppressions MonitorSuppression[]
   clientUpdatePolicy  ClientUpdatePolicy?
+  remoteAccessPolicy  RemoteAccessPolicy?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -1406,6 +1412,18 @@ model RustdeskNode {
   // endpoint confirms).
   pendingPassword   String?
   pendingPasswordAt DateTime?
+
+  // Durable rotation evidence (0.162, §153; remote-access/rotation-evidence.ts).
+  // passwordDisclosedAt: the last time the permanent password was handed out
+  // (after its audit row, before it left). rotationRequestedAt: the last time a
+  // rotation was staged (kept after it is acknowledged). rotationDeliveredAt:
+  // when a heartbeat first handed the staged password over (null at every new
+  // staging). rotationAckAt: the last acknowledgement by the device. Delivered
+  // is not done; only an acknowledgement is.
+  passwordDisclosedAt DateTime?
+  rotationRequestedAt DateTime?
+  rotationDeliveredAt DateTime?
+  rotationAckAt       DateTime?
 
   // RustDesk client update staging, same shape as the rotation protocol above.
   // The server records a request; the endpoint's next heartbeat response
@@ -6737,4 +6755,26 @@ model SecurityRemediationClose {
   evidenceAt  DateTime?
 
   @@index([customerId, at])
+}
+
+// 0.162 (§153): the remote access policy. May a Connect or a reveal hand out a
+// computer's PERMANENT RustDesk password? One row per scope: the server
+// (global), a business, or one site; the most specific wins (site > business >
+// global, remote-access/fallback.ts through group-policy/precedence.ts). No row
+// that applies means off. Migration 0147 wrote `allowed` for every business
+// that existed then. Only RemoteAccessPolicyService writes it.
+model RemoteAccessPolicy {
+  id               String    @id @default(cuid())
+  scope            String
+  tenantId         String?
+  customerId       String?
+  customer         Customer? @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  siteId           String?   @unique
+  site             Site?     @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  passwordFallback String
+  updatedById      String?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  @@index([customerId])
 }

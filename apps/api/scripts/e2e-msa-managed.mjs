@@ -58,6 +58,7 @@ const PORT = Number(process.env.MSA_MANAGED_API_PORT ?? 3961);
 if ([3000, 3001, 3201, 3202, 4000, 4001, 443].includes(PORT)) { console.error(`Refusing port ${PORT}`); process.exit(2); }
 const API = `http://127.0.0.1:${PORT}/api/v1`;
 const prisma = new PrismaClient();
+const AUDIT_TRIGGER = `e2e_msa_refuse_reveal_${process.pid}`;
 const sfx = randomBytes(3).toString('hex');
 const PW = 'msa-managed-e2e-password-123';
 const VERSION_FILE = path.resolve(here, '..', '..', '..', 'version.json');
@@ -345,6 +346,19 @@ async function all() {
   check(r.status === 403, 'reveal as a Business Owner: 403', msg(r));
   r = await req('POST', `/msa/managed/grants/${g1.grantId}/reveal`, { s: SAdmin });
   check(r.status === 403 && code(r) === 'STEP_UP_REQUIRED' && r.body?.action === 'msa.reveal', 'reveal without a fresh confirmation: STEP_UP_REQUIRED naming msa.reveal', msg(r));
+  // 0.162 (§153): audit before release. With the MSA_PASSWORD_REVEALED write
+  // refused, the reveal answers 503 AUDIT_UNAVAILABLE, shows no password and
+  // leaves the grant unclaimed, so the reveal below still works once.
+  await prisma.$executeRawUnsafe(`CREATE OR REPLACE FUNCTION ${AUDIT_TRIGGER}() RETURNS trigger AS $$ BEGIN IF NEW.action = 'MSA_PASSWORD_REVEALED' THEN RAISE EXCEPTION 'e2e: audit refused'; END IF; RETURN NEW; END $$ LANGUAGE plpgsql`);
+  await prisma.$executeRawUnsafe(`CREATE TRIGGER ${AUDIT_TRIGGER} BEFORE INSERT ON "ActivityLog" FOR EACH ROW EXECUTE FUNCTION ${AUDIT_TRIGGER}()`);
+  try {
+    r = await req('POST', `/msa/managed/grants/${g1.grantId}/reveal`, { s: SAd });
+    check(r.status === 503 && code(r) === 'AUDIT_UNAVAILABLE' && !J(r.body).includes(otp), 'reveal with its audit write refused: 503 AUDIT_UNAVAILABLE, no password', msg(r));
+    check((await prisma.msaGrant.findUnique({ where: { id: g1.grantId } })).revealedAt === null, '…and the grant is not claimed (revealedAt still null)');
+  } finally {
+    await prisma.$executeRawUnsafe(`DROP TRIGGER IF EXISTS ${AUDIT_TRIGGER} ON "ActivityLog"`);
+    await prisma.$executeRawUnsafe(`DROP FUNCTION IF EXISTS ${AUDIT_TRIGGER}()`);
+  }
   r = await req('POST', `/msa/managed/grants/${g1.grantId}/reveal`, { s: SAd });
   check(ok(r) && r.data.oneTimePassword === otp && r.data.shownOnce === true, 'reveal: the grant\'s one-time password, once', msg(r));
   r = await req('POST', `/msa/managed/grants/${g1.grantId}/reveal`, { s: SAd });
@@ -504,6 +518,8 @@ try {
   if (api?.log) console.error(api.log.slice(-2000));
 } finally {
   await stopApi();
+  await prisma.$executeRawUnsafe(`DROP TRIGGER IF EXISTS ${AUDIT_TRIGGER} ON "ActivityLog"`).catch(() => {});
+  await prisma.$executeRawUnsafe(`DROP FUNCTION IF EXISTS ${AUDIT_TRIGGER}()`).catch(() => {});
   const ids = created.endpoints;
   await prisma.msaManagedComputer.deleteMany({ where: { endpointId: { in: ids } } }).catch(() => {});
   await prisma.msaGrant.deleteMany({ where: { endpointId: { in: ids } } }).catch(() => {});

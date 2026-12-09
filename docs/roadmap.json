@@ -499,6 +499,95 @@
       }
     },
     {
+      "id": "ra.password-fallback-policy",
+      "area": "remote-access",
+      "title": "Remote access policy: the permanent RustDesk password as a fallback, per server, customer and site",
+      "docs": "docs/connecting.md",
+      "release": "0.162",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/unit-remote-access.mjs",
+        "apps/api/scripts/e2e-remote-access.mjs"
+      ],
+      "blockedBy": "Proven against a scratch API only; no real Windows endpoint has connected under it (ra.remote-access-real-endpoint).",
+      "note": "Built in 0.162 (§153), the owner's decision of 2026-12-09: verified one-time access (MSA, managed and verified) preferred, the permanent password handed out only where a RemoteAccessPolicy allows it (site > customer > server through group-policy/precedence; none is off), for everyone including Platform Admins. Off: reveal refused (PASSWORD_FALLBACK_OFF, audited), Connect and the Connect script carry no password, a launcher grant redeems to none. Migration 0147 allowed it for every existing customer. Allowing asks (remote.fallback, default off), tightening never does, REMOTE_ACCESS_POLICY_CHANGED with logOrFail. Settings → Security → Remote access edits it. Evidence: unit-remote-access.mjs (in CI, 60 checks); e2e-remote-access.mjs (port 4641, in run-e2e.sh) 61/61, with e2e-credentials, e2e-security-features, e2e-msa-* and e2e-full passing under the server-wide allowed row the test helper writes."
+    },
+    {
+      "id": "ra.session-mode-table",
+      "area": "remote-access",
+      "title": "What each way of connecting enforces: consent, view-only, ending a session, blocking new ones",
+      "docs": "docs/connecting.md",
+      "release": "0.162",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/unit-remote-access.mjs",
+        "apps/web/scripts/e2e-ui.mjs"
+      ],
+      "note": "Built in 0.162 (§153): remote-access/session-modes.ts, pure, with a byte-identical web copy, drawn on Settings → Security → Remote access and in a device's Remote access readiness card with the row its Connect takes (connectModeFor). Legacy blocks new sessions only partly and ends none; MSA ends a live session once the agent polls. Unit-tested in CI; e2e-ui.mjs (remoteAccessUi) opens the page with axe and reads the table's answers, passing in desktop/light, desktop/dark and phone/light on a local run."
+    },
+    {
+      "id": "ra.rotation-evidence",
+      "area": "remote-access",
+      "title": "Durable rotation evidence and rotating previously disclosed passwords in bulk",
+      "docs": "docs/offboarding.md",
+      "release": "0.162",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/e2e-remote-access.mjs",
+        "apps/api/scripts/unit-remote-access.mjs",
+        "apps/api/scripts/e2e-offboarding.mjs"
+      ],
+      "blockedBy": "The offline rotation is proved against a simulated device (heartbeat and confirm-rotation over HTTP) only.",
+      "note": "Built in 0.162 (§153): RustdeskNode.passwordDisclosedAt, rotationRequestedAt, rotationDeliveredAt and rotationAckAt (0147). Delivered is never done; only confirm-rotation, conditional on the staged password, acknowledges. Overdue past 24 hours, computed on read; GET offboarding/pending-rotations?overdue=1 is the read the 0.165 work queue's overdue cause will use (the cause itself is not added). The offboarding screen shows handed-to-device, last acknowledgement and overdue, and POST offboarding/rotate-disclosed rotates up to 50 visible disclosed devices (computers:edit, credential.rotate, CREDENTIALS_BULK_ROTATION_REQUESTED with logOrFail). e2e-remote-access.mjs proves staged, delivered (still pending), acknowledged on a simulated offline device."
+    },
+    {
+      "id": "ra.connect-scope-fixes",
+      "area": "remote-access",
+      "title": "Pending rotations scoped to visible devices, member view-only refused, truthful session-ending wording",
+      "docs": "docs/technician-access.md",
+      "release": "0.162",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/e2e-remote-access.mjs",
+        "apps/api/scripts/e2e-security-features.mjs"
+      ],
+      "note": "Three defects found in the 0.145 audit, fixed in 0.162 (§153): GET offboarding/pending-rotations was scoped by business only, so a Business User saw devices they cannot see (now endpointVisibilityWhere); a member's or Platform Admin's view-only Connect was recorded as view-only and handed the full-control password (now ENDPOINT_CANNOT_ENFORCE_VIEW_ONLY off the managed path; e2e-security-features pinned the old behaviour and now pins the refusal); msa/access-facts.ts said Legacy revocation ended a session and the password was never shown in full (now: Legacy ends no session; MSA ends one once the agent polls)."
+    },
+    {
+      "id": "ra.msa-release-audit-failure",
+      "area": "remote-access",
+      "title": "Managed Secure Access password releases proved to release nothing when the audit write fails",
+      "docs": "docs/managed-secure-access.md",
+      "release": "0.162",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/e2e-msa-managed.mjs",
+        "apps/api/scripts/e2e-msa-sessions.mjs"
+      ],
+      "note": "0.162 (§153): the behaviour (logOrFail before the single-use claim) is unchanged since 0.72/0.73; the suites now refuse the MSA_PASSWORD_REVEALED and MSA_PASSWORD_RELEASED inserts with a trigger and prove 503 AUDIT_UNAVAILABLE, no password, and the grant still unclaimed. MSA_GRANTS stays off in production."
+    },
+    {
+      "id": "ra.remote-access-real-endpoint",
+      "area": "remote-access",
+      "title": "Remote access policy, view-only refusal and offline rotation verified on real Windows endpoints",
+      "docs": "docs/connecting.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "blockedBy": "Needs disposable Windows endpoints enrolled against a scratch server; the host cannot run VMs.",
+      "note": "Recorded in 0.162. Owed: a Legacy Connect with the fallback off on a real device (what RustDesk does without the password), a real offline rotation applied and acknowledged on reconnect, and a real RustDesk read-back of the rotated password (the acknowledgement says only that the agent applied it)."
+    },
+    {
       "id": "mon.basic",
       "area": "monitoring",
       "title": "Monitors: offline, disk, CPU, memory, uptime, agent silent",

@@ -429,6 +429,20 @@ export default function SettingsPage() {
               </CardContent>
             </Card>
           )}
+          {visible.has('/settings/security/remote-access') && (
+            <Card>
+              <CardHeader><CardTitle className="text-sm">Remote access</CardTitle></CardHeader>
+              <CardContent className="flex flex-wrap items-center justify-between gap-3">
+                <p className="max-w-xl text-sm text-muted-foreground">
+                  Whether a Connect may hand out a device&apos;s permanent RustDesk password, by server, customer or site, and what each way of
+                  connecting actually enforces: consent, view-only, ending a session, blocking new ones.
+                </p>
+                <Button variant="outline" onClick={() => router.push('/settings/security/remote-access')}>
+                  <ShieldCheck className="mr-2 h-4 w-4" />Open Remote access
+                </Button>
+              </CardContent>
+            </Card>
+          )}
           {visible.has('/settings/security/technician-access') && (
             <Card>
               <CardHeader><CardTitle className="text-sm">Technician access</CardTitle></CardHeader>

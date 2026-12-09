@@ -77,7 +77,7 @@ export class SecurityFeaturesService {
     // endpoint does — the endpoint rows below are counted separately.
     out['attended-consent'] = {
       state: c.attendedConsent === 'required' ? 'Required for preset launches' : 'Not required',
-      detail: `Portal policy for ${where}. Members, custom assignments and Platform Admins are never asked: devices installed by Rem0te accept the permanent password.`,
+      detail: `Portal policy for ${where}. Members, custom assignments and Platform Admins are not asked: where the remote access policy allows the permanent password, it connects without anyone accepting; where it does not, RustDesk asks the person at the device. Only Managed Secure Access enforces consent (Settings → Security → Remote access).`,
       source: 'portal-policy',
     };
     out['unattended'] = {

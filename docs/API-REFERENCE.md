@@ -3,8 +3,8 @@
 _Generated from the controllers by `scripts/gen-api-reference.mjs`. Do not edit by hand._
 
 Every route is prefixed with `/api/v1` unless its path is shown in full (the ticket-rmm-v1
-integration, under `/api/integration/v1`). There are **820** of them across
-**138** controllers.
+integration, under `/api/integration/v1`). There are **825** of them across
+**139** controllers.
 
 For request and response shapes, worked examples and error codes, see
 [PUBLIC-API.md](PUBLIC-API.md) — this page is the complete surface, that one is the guide.
@@ -869,8 +869,10 @@ Admins and Business Owners are not confined by it; see
 | `GET` | `/api/v1/offboarding` | signed in | — |
 | `POST` | `/api/v1/offboarding` | signed in | — |
 | `GET` | `/api/v1/offboarding/:id` | signed in | — |
+| `GET` | `/api/v1/offboarding/disclosed-credentials` | signed in | `COMPUTERS_VIEW` |
 | `GET` | `/api/v1/offboarding/pending-rotations` | signed in | `COMPUTERS_VIEW` |
 | `GET` | `/api/v1/offboarding/preview` | signed in | — |
+| `POST` | `/api/v1/offboarding/rotate-disclosed` | signed in, throttled | `COMPUTERS_EDIT` |
 
 ## Onboarding
 
@@ -1041,6 +1043,16 @@ Admins and Business Owners are not confined by it; see
 |---|---|---|---|
 | `GET` | `/api/v1/public/quick-connect` | public | — |
 | `GET` | `/api/v1/public/quick-connect/download/:os` | public | — |
+
+## Remote access
+
+`apps/api/src/remote-access/remote-access.controller.ts`
+
+| Method | Path | Access | Capability |
+|---|---|---|---|
+| `GET` | `/api/v1/remote-access/policy` | signed in | — |
+| `PUT` | `/api/v1/remote-access/policy` | signed in, throttled | — |
+| `DELETE` | `/api/v1/remote-access/policy/:id` | signed in, throttled | — |
 
 ## Report branding
 
