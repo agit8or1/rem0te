@@ -1845,6 +1845,20 @@
       ]
     },
     {
+      "id": "ux.queue-offline-row-fields",
+      "area": "console",
+      "title": "Work on next: offline and agent-silent rows name an owner and their evidence in words",
+      "docs": "docs/technician-guide.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Found in 0.168 by e2e-ui.mjs's desktop/light run (the check 'every Work on next row names its owner and its evidence in words', added in 0.165): the Offline rows carry no data-owner, data-evidence or evidence word. They are not queue items from the API, which sets an owner and evidence on every item, but rows groupWork (apps/web/lib/dashboard-layout.ts) builds from the dashboard's attention list, and those issues have no owner or evidence. Not caused by 0.168's dependency moves (no dashboard source changed). Fix: give the attention-derived offline and agent-silent issues 'Unassigned' and the heartbeat evidence (lastSeenAt against HEARTBEAT_STALE_MS), or have the API send them as queue items. Fixed in 0.167, which was built in parallel and stacked before this release: offline and agent-silent rows now carry 'Unassigned', the server's priority for their rank and Stale or Unknown evidence, and e2e-ui.mjs's check that every Work on next row names its owner and evidence passes on the stacked tip's dashboard sections. Graded in 0.168, when the two were stacked.",
+      "release": "0.167",
+      "tests": [
+        "apps/web/scripts/e2e-ui.mjs"
+      ]
+    },
+    {
       "id": "ux.queue-grouping",
       "area": "console",
       "title": "Work on next grouping and ranking in a pure module",
@@ -3557,6 +3571,56 @@
       "testing": "none",
       "readiness": "none",
       "note": "Found in the 0.145 audit (Batch 1.3), recorded in 0.163: CI's audit job runs pnpm audit for the npm tree, but nothing checks the Windows agent's Go modules against the Go vulnerability database, and the 0.163 evidence bundle lists them (sbom.cdx.json) without judging them. The check needs the network, so it belongs in CI's audit job, with its output attached to the draft release, not in the offline evidence script."
+    },
+    {
+      "id": "ops.deps-2026-12-09",
+      "area": "releases",
+      "title": "Dependency release of 2026-12-09: production and development groups, go-tuf 2.6.0, sigstore 1.11.4",
+      "docs": "docs/updates.md",
+      "release": "0.168",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/e2e-email.mjs",
+        "apps/api/scripts/e2e-security-reports.mjs",
+        "apps/web/scripts/e2e-ui.mjs"
+      ],
+      "readiness": "none",
+      "note": "0.168 (Freshet) brings in Dependabot #278 (production group, 18 updates), #276 (development group, 7), #245 (go-tuf/v2 2.4.2 -> 2.6.0) and #246 (sigstore 1.11.3 -> 1.11.4) in tools/windows-installer. pnpm-lock.yaml was regenerated on the branch with pnpm 11.27 (guidepup devDependencies kept). The generated production manifest resolves under npm (npm install --omit=dev --package-lock-only exited 0). On this host: nest build, next build (Turbopack), tsc for api and web, eslint for both, the web unit tests, e2e-email, e2e-security-reports, e2e-security-alerts, e2e-report-exports passed; the desktop/light browser combination ran 1,192 checks with three failures, none from a dependency: the partial-run marker every UI_COMBOS run records, the signed-release state that needs RELEASE_BIN (CI builds it), and Work on next's offline rows without an owner or evidence (a 0.165 defect, ux.queue-offline-row-fields); GeoipService opened a fixture City database under maxmind 5.1.1. The Go build and tests were not run here (this host has no Go toolchain for go.mod's 1.27); CI runs them. Readiness none: not deployed, and the agent is not republished."
+    },
+    {
+      "id": "ops.next-standalone-rewrite-165",
+      "area": "releases",
+      "title": "Test stacks patch a Next 16.5 standalone build's API destination",
+      "docs": "docs/screenshots.md",
+      "release": "0.168",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/web/scripts/e2e-ui.mjs"
+      ],
+      "readiness": "none",
+      "note": "Found in 0.168: Next 16.5 no longer copies rewrites into the standalone server.js's inlined config or required-server-files.json; only routes-manifest.json carries the /api destination. e2e-ui.mjs (and the screen-reader lab, sr-lab.mjs) required every one of the three files to gain the suite's API after the patch, so the browser suite stopped before it started (\"the build's rewrite ... is still there\"). Both now patch and check every file that carries the old destination, and always routes-manifest.json; a file that never carried it is left alone. The safety check is unchanged: any file still naming the old destination stops the run. Grepping a 16.5 standalone build found localhost:3001 only in routes-manifest.json (and documentation text)."
+    },
+    {
+      "id": "ops.unused-ioredis",
+      "area": "releases",
+      "title": "ioredis is a production dependency that no API code imports",
+      "docs": "docs/architecture.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.168 while choosing suites for the ioredis 6.1.1 update: nothing under apps/api/src or apps/api/dist imports ioredis; REDIS_URL is parsed in config/configuration.ts and Redis appears only as a unit name in the services view. It is still installed at the target by the production manifest. Either use it or remove it from apps/api/package.json (a production dependency change, with the manifest regenerated at the target)."
+    },
+    {
+      "id": "ops.next-middleware-proxy",
+      "area": "releases",
+      "title": "Move the web middleware to Next's proxy file convention",
+      "docs": "docs/architecture.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.168: next build (16.5) warns that the \"middleware\" file convention is deprecated in favour of \"proxy\". apps/web/middleware.ts still works. Its matcher excludes api/ and assist/ (§44, §55), so a move must keep that exclusion and the invariants that read the file."
     },
     {
       "id": "sec.audit-evidence",
