@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.140.0",
+  "version": "0.141.0",
   "asOf": "2026-12-08",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 146,
-    "development": 80,
-    "testing": 56,
+    "items": 147,
+    "development": 84,
+    "testing": 57,
     "readiness": 29
   },
-  "tracked": 162,
+  "tracked": 163,
   "futureItems": 16,
-  "grades": 160,
+  "grades": 161,
   "levels": {
     "implementation": {
-      "complete": 123,
-      "substantial": 12,
+      "complete": 130,
+      "substantial": 10,
       "partial": 0,
       "early": 0,
-      "not_started": 25
+      "not_started": 21
     },
     "testing": {
       "validated": 51,
-      "automated": 81,
-      "none": 28
+      "automated": 86,
+      "none": 24
     },
     "readiness": {
       "production": 44,
       "lab": 7,
-      "none": 109
+      "none": 110
     }
   },
   "builtUntested": [
@@ -93,10 +93,15 @@
     "ux.button-hover-contrast",
     "ux.toast-close-name",
     "sec.scores",
+    "sec.score-weights",
     "sec.score-rollups",
+    "sec.score-health-permissions",
     "sec.score-history-retention",
     "sec.security-view-capability",
+    "sec.security-device-routes",
+    "sec.rollup-tenant-level",
     "sec.vulnerabilities",
+    "sec.vuln-score",
     "sec.policy-engine",
     "sec.policy-authority",
     "sec.policy-drift",
@@ -130,18 +135,12 @@
     "sec.posix-admin-group",
     "sec.posix-antivirus",
     "sec.exceptions",
-    "sec.scores",
-    "sec.score-weights",
-    "sec.score-rollups",
-    "sec.score-health-permissions",
-    "sec.security-device-routes",
-    "sec.rollup-tenant-level",
+    "sec.rollup-tenant-views",
     "sec.vulnerabilities",
     "sec.vuln-cvss",
     "sec.vuln-msrc-builds",
     "sec.vuln-exceptions",
     "sec.vuln-third-party",
-    "sec.vuln-score",
     "sec.policy-engine",
     "sec.policy-authority",
     "sec.policy-drift-grouping",
@@ -349,9 +348,9 @@
     {
       "id": "security",
       "title": "Security",
-      "items": 52,
-      "development": 58,
-      "testing": 34,
+      "items": 53,
+      "development": 67,
+      "testing": 38,
       "readiness": 9
     },
     {
@@ -1247,7 +1246,7 @@
       "id": "sec.scores",
       "area": "security",
       "scope": "current",
-      "development": 75,
+      "development": 100,
       "testing": 50,
       "readiness": 0
     },
@@ -1255,15 +1254,15 @@
       "id": "sec.score-weights",
       "area": "security",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {
       "id": "sec.score-rollups",
       "area": "security",
       "scope": "current",
-      "development": 75,
+      "development": 100,
       "testing": 50,
       "readiness": 0
     },
@@ -1271,8 +1270,8 @@
       "id": "sec.score-health-permissions",
       "area": "security",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {
@@ -1295,12 +1294,20 @@
       "id": "sec.security-device-routes",
       "area": "security",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {
       "id": "sec.rollup-tenant-level",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.rollup-tenant-views",
       "area": "security",
       "scope": "current",
       "development": 0,
@@ -1356,8 +1363,8 @@
       "id": "sec.vuln-score",
       "area": "security",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {

@@ -51,16 +51,32 @@ interface Summary {
   confidence: Confidence; confidenceReason: string; reason: string;
 }
 interface Posture extends Summary {
-  capped: boolean; criticalFailures: string[];
+  capped: boolean; criticalFailures: string[]; criticalCap?: number;
   categories: { category: string; weight: number; score: number | null; decided: number; applicable: number }[];
   counts: Record<string, number>;
 }
 interface HealthInput { input: string; label: string; weight: number; applicable: boolean; present: boolean; stale: boolean; score: number | null; at: string | null; detail: string }
-interface Health extends Summary { inputs: HealthInput[] }
-interface DailyRow { day: string; postureScore: number | null; healthScore: number | null }
+/** 0.141: `notIncluded` lists the inputs this reader may not see (backups, alerts); `readerInputs` those that counted. */
+interface Health extends Summary { inputs: (HealthInput & { reader?: boolean })[]; readerInputs?: string[]; notIncluded?: string[] }
+interface DailyRow { day: string; postureScore: number | null; healthScore: number | null; weights?: { revision: number | null; isDefault: boolean } | null }
+/** 0.141 (sec.score-weights): the weights the posture score was computed with. */
+interface WeightsUsed { source: 'default' | 'customer'; revision: number | null; isDefault: boolean; criticalCap: number }
+/** 0.141 (sec.vuln-score): the KEV exposure factor, or why it is not one. */
+interface VulnFactorView { state: 'not_a_factor' | 'pass' | 'fail' | 'unknown' | 'unsupported'; kevCves: number; detail: string }
 interface ScoreView {
   supported: boolean; computedAt: string; posture: Posture; health: Health;
+  storedHealth?: { score: number | null; label: string };
+  weights?: WeightsUsed; vulnerability?: VulnFactorView;
   history: { days: number; from: string; to: string; rows: DailyRow[] };
+}
+const READER_NEEDS: Record<string, string> = { backups: 'Backups count only for someone who may view backups', alerts: 'Open alerts count only for someone who may view alerts' };
+const VULN_TONE: Record<VulnFactorView['state'], Tone> = { not_a_factor: 'unknown', pass: 'success', fail: 'critical', unknown: 'unknown', unsupported: 'unknown' };
+const VULN_LABEL: Record<VulnFactorView['state'], string> = { not_a_factor: 'Not a factor', pass: 'None known exploited', fail: 'Known exploited', unknown: 'Unknown', unsupported: 'Not assessed' };
+
+/** Which weights a history's rows were scored with, in words: shown only when they changed inside the window. */
+function weightsChangeNote(rows: DailyRow[]): string | null {
+  const keys = new Set(rows.map((r) => (r.weights ? (r.weights.isDefault ? 'default' : `r${r.weights.revision ?? '?'}`) : 'unknown')));
+  return keys.size > 1 ? 'The score weights changed inside this window: each day keeps the score its own weights gave, and is never recomputed.' : null;
 }
 interface Finding {
   controlId: string; category: string; severity: 'low' | 'medium' | 'high' | 'critical'; critical: boolean; title: string; fix: string;
@@ -218,20 +234,50 @@ export function DeviceSecurityTab({ endpointId, deviceName, groups }: { endpoint
               title="Security posture" testId="score-posture" s={d.posture}
               about="How this device’s security controls judge, by category, weighted by severity. Unknown and stale controls count neither way."
               extra={!d.supported ? <p className="text-sm text-muted-foreground">Security controls are assessed on Windows, macOS and Linux; this platform has none yet.</p>
-                : (d.posture.counts.excepted ?? 0) > 0 ? <p className="text-sm text-muted-foreground" data-testid="score-posture-excepted">{d.posture.counts.excepted} excepted control{d.posture.counts.excepted === 1 ? '' : 's'}: counted apart, neither passed nor failed.</p> : undefined}
+                : (
+                  <div className="space-y-2 border-t pt-2 text-sm">
+                    {(d.posture.counts.excepted ?? 0) > 0 && <p className="text-muted-foreground" data-testid="score-posture-excepted">{d.posture.counts.excepted} excepted control{d.posture.counts.excepted === 1 ? '' : 's'}: counted apart, neither passed nor failed.</p>}
+                    {d.vulnerability && (
+                      <p className="flex flex-wrap items-baseline gap-x-2" data-testid="score-vuln-factor" data-state={d.vulnerability.state}>
+                        <span className="font-medium">Known exploited vulnerabilities:</span>
+                        <StatusBadge tone={VULN_TONE[d.vulnerability.state]} label={VULN_LABEL[d.vulnerability.state]} />
+                        <span className="text-muted-foreground">{d.vulnerability.detail}</span>
+                      </p>
+                    )}
+                    {d.weights && (
+                      <p className="text-muted-foreground" data-testid="score-weights-used">
+                        {d.weights.source === 'default'
+                          ? 'Scored with Rem0te’s default weights.'
+                          : `Scored with this customer’s weights (revision ${d.weights.revision}${d.weights.isDefault ? ', the defaults' : ''}); a failed critical control caps the score at ${d.weights.criticalCap}.`}
+                      </p>
+                    )}
+                  </div>
+                )}
             />
             <ScoreCard
               title="Device health" testId="score-health" s={d.health}
               about="Reporting, disk, load, agent version, watched services, restarts and crashes. A fact that is not stored lowers coverage, never the score."
               extra={(
-                <ul className="space-y-1 border-t pt-2 text-sm" aria-label="Health inputs">
-                  {d.health.inputs.filter((x) => x.applicable).map((x) => (
-                    <li key={x.input} className="flex flex-wrap items-baseline gap-x-2" data-input={x.input}>
-                      <span className="font-medium">{x.label}:</span>
-                      <span className={x.present ? '' : 'text-muted-foreground'}>{x.present ? `${x.score} / 100. ${x.detail}` : `Not counted. ${x.detail}`}</span>
-                    </li>
-                  ))}
-                </ul>
+                <div className="space-y-2 border-t pt-2 text-sm">
+                  <ul className="space-y-1" aria-label="Health inputs">
+                    {d.health.inputs.filter((x) => x.applicable).map((x) => (
+                      <li key={x.input} className="flex flex-wrap items-baseline gap-x-2" data-input={x.input}>
+                        <span className="font-medium">{x.label}:</span>
+                        <span className={x.present ? '' : 'text-muted-foreground'}>{x.present ? `${x.score} / 100. ${x.detail}` : `Not counted. ${x.detail}`}</span>
+                      </li>
+                    ))}
+                  </ul>
+                  {(d.health.notIncluded ?? []).length > 0 && (
+                    <p className="text-muted-foreground" data-testid="score-health-not-included">
+                      {(d.health.notIncluded ?? []).map((i) => READER_NEEDS[i] ?? i).join('. ')}. They are not part of the score you see.
+                    </p>
+                  )}
+                  {(d.health.readerInputs ?? []).length > 0 && d.storedHealth && (
+                    <p className="text-muted-foreground" data-testid="score-health-reader">
+                      Includes what you may see ({(d.health.readerInputs ?? []).join(' and ')}). The daily history keeps the score without them: {d.storedHealth.score === null ? d.storedHealth.label : `${d.storedHealth.score} / 100`}.
+                    </p>
+                  )}
+                </div>
               )}
             />
           </div>
@@ -249,6 +295,7 @@ export function DeviceSecurityTab({ endpointId, deviceName, groups }: { endpoint
               </Card>
             ))}
           </div>
+          {weightsChangeNote(d.history.rows) && <p className="text-sm text-muted-foreground" data-testid="trend-weights-changed">{weightsChangeNote(d.history.rows)}</p>}
           <ScoreBandHistoryCard endpointId={endpointId} />
         </>
       )}

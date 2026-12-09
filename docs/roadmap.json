@@ -1748,37 +1748,45 @@
       "area": "security",
       "title": "Security Posture and Endpoint Health scores with coverage, freshness and confidence",
       "docs": "docs/security-scores.md",
-      "implementation": "substantial",
+      "implementation": "complete",
       "testing": "automated",
       "readiness": "none",
-      "note": "Phase S2a, 0.122. Built: security-center/scores.ts (pure) with both scores, the nine default category weights, severity weights, the critical cap at 49, no score under 50% coverage, coverage, freshness and confidence with its reason in words, and the five bands; EndpointScoreDaily (migration 0114: one row per device per UTC day, today only, CHECKs on ranges and bands, same-business trigger) written by a bounded sweep (SCORE_SWEEP); GET /endpoints/:id/security-score (computers:view, scoped as the findings route). Not built: configurable weights (sec.score-weights), roll-ups per site, customer and tenant (sec.score-rollups), backups and alerts as health inputs (sec.score-health-permissions), history retention (sec.score-history-retention). Tested by unit-security-scores.mjs (CI) and e2e-security-scores.mjs (run-e2e.sh). Never computed from a real fleet, so readiness none.",
+      "note": "Phase S2a, 0.122; completed in 0.141. Built: security-center/scores.ts (pure) with both scores, the nine category weights, severity weights, the critical cap at 49, no score under 50% coverage, coverage, freshness and confidence with its reason in words, and the five bands; EndpointScoreDaily (0114) written by a bounded sweep (SCORE_SWEEP); GET /endpoints/:id/security-score (computers:view). 0.141 completed the scoring: customer weights and a lower cap (sec.score-weights), backups and alerts for a reader who may see them (sec.score-health-permissions) and the KEV factor (sec.vuln-score); SCORES_VERSION 2. History retention is sec.score-history-retention. Tested by unit-security-scores.mjs and unit-security-score-weights.mjs (CI), e2e-security-scores.mjs and e2e-security-score-weights.mjs (run-e2e.sh). Never computed from a real fleet, so readiness none.",
       "tests": [
         "apps/api/scripts/unit-security-scores.mjs",
-        "apps/api/scripts/e2e-security-scores.mjs"
+        "apps/api/scripts/e2e-security-scores.mjs",
+        "apps/api/scripts/unit-security-score-weights.mjs",
+        "apps/api/scripts/e2e-security-score-weights.mjs"
       ]
     },
     {
       "id": "sec.score-weights",
       "area": "security",
       "title": "Customer-configurable security score weights and critical cap",
-      "docs": "docs/security-center-design.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "docs": "docs/security-scores.md",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.122: design §3.4 says weights are configurable per customer (summing to 100) and the cap configurable downwards only. 0.122 uses the defaults in scores.ts CATEGORY_WEIGHTS; postureScore already takes weights as a parameter."
+      "note": "Built in 0.141 (§133): security-center/score-weights.ts (pure) holds the closed list (the nine categories, whole numbers 0–50 summing to 100, a critical cap 0–49, only lowered), the strict parse and the digest; the defaults are 0.122's. SecurityScoreWeights (0130: insert-only revisions, CHECKs on the list and bounds, the tenant trigger) is written only by SecurityScoreWeightsService: security:configure over the whole customer (SCOPE_TOO_WIDE), the parse, the revision read, assertFresh naming security.weights (default off), logOrFail SECURITY_SCORE_WEIGHTS_CHANGED with closed values, then the insert. GET/PUT /security/score-weights; the live score uses the customer's weights, each daily row stores weightsDigest (null before 0.141 = the defaults) so history is never recomputed, and the device tab, the history rows and the customer roll-up say which weights were used. The Center's customer level has the Score weights card. Tested by unit-security-score-weights.mjs (CI), e2e-security-score-weights.mjs (run-e2e.sh) and e2e-ui.mjs (scoreWeightsUi). No weights used on a real fleet, so readiness none.",
+      "tests": [
+        "apps/api/scripts/unit-security-score-weights.mjs",
+        "apps/api/scripts/e2e-security-score-weights.mjs",
+        "apps/web/scripts/e2e-ui.mjs"
+      ]
     },
     {
       "id": "sec.score-rollups",
       "area": "security",
       "title": "Security and health score roll-ups per site, customer and tenant",
       "docs": "docs/security-center-design.md",
-      "implementation": "substantial",
+      "implementation": "complete",
       "testing": "automated",
       "readiness": "none",
-      "note": "Built in 0.123: security-center/rollups.ts (pure, one import of ./scores) rolls both scores up from the stored daily rows: the mean of devices with a number, Not enough evidence / no recent snapshot / not applicable counted apart and never averaged in, coverage with an unmeasured device as 0, no figure under 50% coverage, band and confidence counts, the oldest snapshot, and a 90-day trend from the per-day aggregate of stored rows (gaps for no rows, no number or coverage under 50%). Levels: all visible devices (organisation), customer and site, through GET /security/compliance/summary and /customers. Not built: a per-tenant breakdown for a Platform Admin with several tenants (sec.rollup-tenant-level). Tested by unit-security-rollups.mjs (CI) and e2e-security-center.mjs (run-e2e.sh). Never computed from a real fleet, so readiness none.",
+      "note": "Built in 0.123, completed in 0.141: security-center/rollups.ts (pure, one import of ./scores) rolls both scores up from the stored daily rows (devices with a number only, Not enough evidence / no recent snapshot / not applicable apart, coverage with an unmeasured device as 0, no figure under 50% coverage, bands, confidence, the oldest snapshot, a 90-day trend). Levels: organisation, tenant (0.141, a Platform Admin's, sec.rollup-tenant-level), customer and site, through GET /security/compliance/summary and /customers; each level says which weights it was computed with (0.141). Tested by unit-security-rollups.mjs (CI), e2e-security-center.mjs and e2e-security-score-weights.mjs (run-e2e.sh). Never computed from a real fleet, so readiness none.",
       "tests": [
         "apps/api/scripts/unit-security-rollups.mjs",
-        "apps/api/scripts/e2e-security-center.mjs"
+        "apps/api/scripts/e2e-security-center.mjs",
+        "apps/api/scripts/e2e-security-score-weights.mjs"
       ]
     },
     {
@@ -1786,10 +1794,14 @@
       "area": "security",
       "title": "Backup verdicts and open alerts as Endpoint Health inputs, within their permissions",
       "docs": "docs/security-scores.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.122: the design lists backup verdicts as a health input, but they are readable only with backups:view and alerts only with monitoring:alerts, while the score is shown to anyone with computers:view. Left out rather than leaked; needs a per-reader score or a rule for what the aggregate may reveal."
+      "note": "Built in 0.141 (§133). Decision: backup verdicts and open alerts are health inputs only in the live score shown to a reader who may see them, asked through BackupsService.assetWhere and MonitoringAdminService.alertWhere as that reader; for anyone else they are not included (no weight, no coverage), and the tab says which permission they need. The daily row is always computed with no reader, so roll-ups, band changes, webhooks, PDFs and the public API never carry them; the tab shows the stored figure beside a live one that includes them. Documented in docs/security-scores.md. Tested by unit-security-score-weights.mjs (CI: every state of both inputs) and e2e-security-score-weights.mjs (run-e2e.sh: an alert counted for the owner, not included for a security:view reader, absent from the stored row). The backup input is proved at the API only by the unit test (assetState is backups' own); no real fleet, so readiness none.",
+      "tests": [
+        "apps/api/scripts/unit-security-score-weights.mjs",
+        "apps/api/scripts/e2e-security-score-weights.mjs"
+      ]
     },
     {
       "id": "sec.score-history-retention",
@@ -1824,20 +1836,36 @@
       "area": "security",
       "title": "Decide whether the device Security tab and its routes move under security:view",
       "docs": "docs/security-center.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.123: GET /endpoints/:id/security-findings and /security-score, and the device Security tab, stay on computers:view so that no existing route gains a restriction. Moving them under security:view would hide a device's findings from people who see them today; it needs the owner's decision and a release of its own."
+      "note": "Decided by the owner on 2026-12-08 and recorded in 0.141: the device Security tab and GET /endpoints/:id/security-findings and /security-score stay under computers:view (moving them would take the tab away from everyone who sees a device today; it shows one device they can already see). The Center's cross-device pages, roll-ups and exports need security:view; the tab's backups and alerts follow their own permissions (sec.score-health-permissions). Documented in docs/security-center.md; §116 and §133 check the routes. Tested by e2e-security-score-weights.mjs (run-e2e.sh: a computers:view-only reader reads both routes for a device they were given, not another, and not the Center). Readiness none: no real fleet.",
+      "tests": [
+        "apps/api/scripts/e2e-security-score-weights.mjs"
+      ]
     },
     {
       "id": "sec.rollup-tenant-level",
       "area": "security",
       "title": "Security roll-ups per tenant for a Platform Admin with several tenants",
       "docs": "docs/security-center.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Built in 0.141 (§133): GET /security/compliance/summary gives a Platform Admin whose devices span more than one tenant one roll-up per tenant (tenants), and tenantId opens a tenant level (its customers as children); parseSummaryQuery is the only parser of tenantId, anyone else naming one is a 404, and a customer outside the named tenant is a 404. The Center page draws By tenant and the tenant crumb. Devices, findings and reports stay per customer (sec.rollup-tenant-views). Tested by e2e-security-score-weights.mjs (run-e2e.sh, two tenants). No real multi-tenant fleet, so readiness none.",
+      "tests": [
+        "apps/api/scripts/e2e-security-score-weights.mjs"
+      ]
+    },
+    {
+      "id": "sec.rollup-tenant-views",
+      "area": "security",
+      "title": "Device list, findings and reports at the tenant level of the Security & Compliance Center",
+      "docs": "docs/security-center.md",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found in 0.123: design §3.4 names roll-ups per site, customer and tenant. 0.123 rolls up all visible devices (the organisation level), each customer and each site; a Platform Admin with several tenants sees them together, with no per-tenant row."
+      "note": "Found in 0.141: the tenant level (sec.rollup-tenant-level) is the summary only. Its devices, findings, exports and PDF are opened per customer, because those routes parse no tenant (parseCenterQuery). Adding one means a tenant filter in each read and in the export audit meta."
     },
     {
       "id": "sec.center-lists",
@@ -1910,10 +1938,14 @@
       "area": "security",
       "title": "Vulnerability exposure in the security posture score",
       "docs": "docs/security-scores.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.125: scores are unchanged by vulnerabilities. A KEV exposure on a device moves nothing in its posture score or the Center roll-ups; adding it needs a scoring revision with Unknown kept out of the number, as the controls are."
+      "note": "Built in 0.141 (§133): security-center/score-factors.ts (pure, two type imports) turns the KEV feed state and a device's exposure into one Patching input weighed as critical severity, never a named critical control (no cap, never exceptable). The feed off (the default, D2) is no input at all; on but not fresh, or an undecided or stale exposure, is unknown (coverage only, never the score); a fresh scan naming a KEV-listed CVE fails it, one naming none passes. SecurityScoresService reads the feed setting first and the catalogue only for a fresh feed and an exposed scan. EPSS does not move the score. Tested by unit-security-score-weights.mjs (CI) and e2e-security-score-weights.mjs (run-e2e.sh: off, fresh and failing, stale and unknown). No real feed called from this server, so readiness none.",
+      "tests": [
+        "apps/api/scripts/unit-security-score-weights.mjs",
+        "apps/api/scripts/e2e-security-score-weights.mjs"
+      ]
     },
     {
       "id": "sec.policy-engine",

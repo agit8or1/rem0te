@@ -45,16 +45,63 @@ their weights scaled back up to 100. A category with nothing decided is left out
 | Applications | 6 |
 | Configuration | 6 |
 
-The weights are Rem0te's defaults: the directive names the categories but not the numbers. A customer cannot change
-them yet.
+The weights are Rem0te's defaults: the directive names the categories but not the numbers. From 0.141 a customer
+can set its own (see [Score weights](#score-weights)); a customer that never did scores exactly as before.
 
-**A failed critical control caps the score at 49**, the top of the Critical band, whatever the rest says. The
+**A failed critical control caps the score at 49**, the top of the Critical band, whatever the rest says (a customer
+may lower that cap, never raise it). The
 critical controls are Defender real-time protection, the Public firewall profile, BitLocker on the Windows volume and
 User Account Control. A critical control that is stale does not cap the score, because it is not known to be failing
 now. A critical control can never be excepted (0.124).
 
 Only Windows is assessed. On a Mac or a Linux computer every control is *unsupported*, so nothing applies and there
 is no posture score. That is not a failure.
+
+### Known exploited vulnerabilities (0.141)
+
+When a Platform Admin has switched the CISA KEV feed on ([Vulnerabilities](vulnerabilities.md)), one more input
+counts in the **Patching** category: *Known exploited vulnerabilities (CISA KEV)*. It weighs as a critical-severity
+control (10), because a known exploited CVE is the one most likely to be used against a customer, but it is not one
+of the named critical controls: it never caps the score and cannot be excepted.
+
+| The feed and the device | The factor |
+|---|---|
+| The KEV feed is off (the default) | **Not a factor.** No input at all: the score, coverage and confidence are exactly what they were |
+| On, but not fetched yet or older than three days | Unknown: it lowers coverage, never the score |
+| On and fresh; no Windows Update scan in the last 36 hours, or an agent before 0.118 | Unknown |
+| On and fresh; the scan names at least one CVE the catalogue lists | **Fail** |
+| On and fresh; the scan names none the catalogue lists | Pass |
+| Not Windows | Not assessed (unsupported) |
+
+Only a fresh scan counts, and only the CVEs it names that the catalogue lists; a stale scan's CVEs are unconfirmed
+and never counted. EPSS does not move the score. The device's Security tab shows the factor and why, in words.
+
+## Score weights
+
+From 0.141 a customer can set how much each of the nine categories counts, and lower the critical cap. On
+*Security & Compliance*, open the customer: the **Score weights** card shows the weights in force, whether they are
+Rem0te's defaults, and the cap.
+
+- **A closed list.** Exactly the nine categories, each a whole number from 0 to 50, adding up to exactly 100. A missing
+  or unknown category, a fraction, or a total other than 100 is refused, never adjusted. No category may carry more
+  than 50, so at least two always count. A category weighed 0 neither raises nor lowers the score.
+- **The cap only goes down.** It is a whole number from 0 to 49; 49 is the default.
+- **Who.** Anyone with *See the Security & Compliance Center* reads them. Changing them needs *Configure security*
+  (`security:configure`) over every device of the customer (a Business Owner or a Platform Admin, or a technician
+  whose assignment reaches the whole customer), may ask you to confirm it is you (*Settings → Confirm it is you*,
+  *Security score weights*, off by default), and is recorded in the audit log as
+  `SECURITY_SCORE_WEIGHTS_CHANGED` with the revision, the digests before and after and the numbers (never a name).
+- **Revisions.** Each change is a new revision; a revision is never edited or deleted. *Use the defaults* is a
+  revision too. If someone else changed them since you opened the card, saving is refused (`WEIGHTS_CHANGED`).
+- **History is never recomputed.** Every daily row from 0.141 stores the digest of the weights it was computed with
+  (`weightsDigest`; rows from before are null, which means the defaults). A change applies from the next snapshot.
+  The Security tab notes when the weights changed inside its 90 days, and the customer's roll-up says how many
+  devices' latest snapshot was scored with other weights. The roll-up itself is unchanged: it averages each device's
+  stored score.
+
+`GET /api/v1/security/score-weights?customerId=` (security:view) and `PUT /api/v1/security/score-weights`
+(security:configure) are the routes; the body is `{ customerId?, categories, criticalCap, expectedRevision }` or
+`{ customerId?, default: true, expectedRevision }`.
 
 ## Endpoint Health Score
 
@@ -73,12 +120,27 @@ Built only from what the server already stores:
 The score is the weighted mean of the inputs that were counted. On a Mac or a Linux computer the three Windows inputs
 do not apply, so they do not lower coverage.
 
+### Backups and open alerts: only for someone who may see them (0.141)
+
+Two more inputs count, but only in the score shown to a person who may see them:
+
+| Input | Weight | Counted for | Score |
+|---|---|---|---|
+| Backups | 10 | someone with *View backups*, when a backup is linked to the device and its provider reported within two days | per linked backup: 100 backed up inside its window, 25 stale, 0 failing, at most 60 after a failed restore drill; the worst one |
+| Open alerts | 10 | someone with *View alerts*, when the device has reported within a day | 100 with none open, 90 information only, 60 a warning, 20 a critical alert |
+
+They are read through the backups and monitoring pages' own rules, as the person reading: the same backups and
+alerts that person can open. For anyone else they are **not included**: not an input, no weight, no coverage, and the
+tab says they are not included and which permission they need. A device with no linked backup has no backup input; a
+backup with no result yet lowers coverage, never the score.
+
+**They are never stored.** The score is shown to anyone with *View devices*, and the daily row feeds the roll-ups,
+the band changes, the security webhooks, the PDF reports and the public API, which reach people who may not see
+backups or alerts. So the daily row is always the score **without** them, and the Security tab, when it includes them,
+also shows the stored figure. A backup or an alert can never be read back out of history.
+
 **What is not measured yet:**
 
-- **Backups.** A backup verdict is readable only with *View backups*, and the score is shown to anyone who can see
-  the device. A score built from it would tell them about a backup they may not see, so backups are left out until
-  the score can follow that permission.
-- **Open alerts**, for the same reason (*View alerts*).
 - **Disk health (SMART), battery and temperature.** No collector reads them.
 - **Unexpected shutdowns** are counted only when someone has run the check in the last week: it is not on a schedule.
 
@@ -144,7 +206,9 @@ trend has gaps. It is meant for test stacks. *Admin → Security* flags it when 
 ## Reading them
 
 `GET /api/v1/endpoints/:id/security-score` returns both scores with their bands, coverage, freshness, confidence
-and reasons, the posture score's categories and the health score's inputs, and the last 90 daily rows. It needs
+and reasons, the posture score's categories and the health score's inputs, and the last 90 daily rows. From 0.141 it
+also returns the weights used (`weights`), the KEV factor (`vulnerability`), the health score as stored
+(`storedHealth`), the inputs this reader may not see (`health.notIncluded`), and each history row's weights. It needs
 *View devices* and sees only devices you can see; any other device is a 404, exactly as for its findings. There is
 no write route.
 
@@ -160,5 +224,6 @@ the same rule: *View devices*, only devices you can see, any other a 404, no wri
 | The Security tab | **No** | — | The browser suite opens it, with an accessibility check (`e2e-ui.mjs`) |
 | The band change list (0.136): its scope, bound and words | **No** | — | Real API and database (`e2e-security-kev-events.mjs`); the browser suite opens it (`e2e-ui.mjs`) |
 | Band changes (0.134) | **No** | Every rule (`unit-security-webhook-events.mjs`, in CI) | The real score sweep, with findings written as the API writes them (`e2e-security-webhook-events.mjs`) |
+| Score weights, the KEV factor, backups and alerts (0.141) | **No**; no weights have been used on a real fleet | Every rule (`unit-security-score-weights.mjs`, in CI) | Real API and database: weights changed and refused, the daily digest, the factor with the feed off, fresh and stale, alerts for one reader and not another (`e2e-security-score-weights.mjs`); the browser suite drives the card (`e2e-ui.mjs`) |
 
-`check-security-invariants.mjs` §115, §126 and §128 check the rules on this page.
+`check-security-invariants.mjs` §115, §126, §128 and §133 check the rules on this page.

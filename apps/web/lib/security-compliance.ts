@@ -21,13 +21,43 @@ export interface Rollup {
   confidence: Confidence; confidenceCounts: Record<Confidence, number>; confidenceReason: string; reason: string;
 }
 export interface TrendPoint { day: string; score: number | null; rows: number; scored: number; coverage: number | null; gap: 'no_rows' | 'no_score' | 'low_coverage' | null }
-export interface Child { kind: 'customer' | 'site'; ref: Ref | null; devices: number; posture: Rollup; health: Rollup }
+export interface Child { kind: 'tenant' | 'customer' | 'site'; ref: Ref | null; devices: number; posture: Rollup; health: Rollup }
+/** 0.141 (sec.score-weights): which weights a level's figures were computed with. */
+export interface WeightsAtLevel {
+  level: 'many' | 'customer'; customers: number; customised: number; otherWeights: number;
+  current: { source: 'default' | 'customer'; revision: number | null; digest: string; isDefault: boolean; categories: Record<string, number> | null; criticalCap: number | null; setAt: string | null } | null;
+}
 export interface Summary {
-  computedAt: string; level: 'organisation' | 'customer' | 'site'; customer: Ref | null; site: Ref | null; devices: number;
+  computedAt: string; level: 'organisation' | 'tenant' | 'customer' | 'site';
+  /** 0.141 (sec.rollup-tenant-level): a Platform Admin's tenant, when one was named. */
+  tenant?: Ref | null;
+  customer: Ref | null; site: Ref | null; devices: number;
   posture: Rollup; health: Rollup;
   trend: { days: number; from: string; to: string; posture: TrendPoint[]; health: TrendPoint[] };
   children: Child[];
+  /** 0.141: one roll-up per tenant, for a Platform Admin whose view spans more than one; empty otherwise. */
+  tenants?: Child[];
+  weights?: WeightsAtLevel;
   statement: string;
+}
+/** 0.141 (sec.score-weights): GET /security/score-weights. */
+export interface WeightsView {
+  customer: Ref;
+  current: { source: 'default' | 'customer'; revision: number | null; digest: string; isDefault: boolean; categories: Record<string, number>; criticalCap: number; setAt: string | null };
+  defaults: { categories: Record<string, number>; criticalCap: number };
+  rules: { categories: string[]; min: number; max: number; sum: number; capMin: number; capMax: number };
+  history: { revision: number; isDefault: boolean; criticalCap: number; setAt: string }[];
+  canConfigure: boolean;
+}
+/** The sum of a form's weights, and whether every weight is a whole number in bounds (the server decides; this only guides the form). */
+export function weightsCheck(w: Record<string, number | ''>, rules: WeightsView['rules']): { sum: number; inBounds: boolean } {
+  let sum = 0, inBounds = true;
+  for (const k of rules.categories) {
+    const v = w[k];
+    if (v === '' || v === undefined || !Number.isInteger(v) || v < rules.min || v > rules.max) inBounds = false;
+    else sum += v;
+  }
+  return { sum, inBounds };
 }
 export type DeviceState = 'scored' | 'not_enough_evidence' | 'no_snapshot' | 'not_applicable';
 export interface DeviceScore { state: DeviceState; stateLabel: string; score: number | null; coverage: number | null; confidence: Confidence | null; excepted?: number }
@@ -62,7 +92,7 @@ export const FILTER_LABEL: Readonly<Record<FindingFilter, string>> = { fail: 'Fa
 export const BAND_TONE: Readonly<Record<Band, StatusTone>> = { excellent: 'success', good: 'success', needs_attention: 'warning', poor: 'warning', critical: 'critical' };
 export const CONFIDENCE_LABEL: Readonly<Record<Confidence, string>> = { high: 'High confidence', medium: 'Medium confidence', low: 'Low confidence' };
 export const CONFIDENCE_TONE: Readonly<Record<Confidence, StatusTone>> = { high: 'success', medium: 'info', low: 'unknown' };
-export const LEVEL_LABEL: Readonly<Record<Summary['level'], string>> = { organisation: 'All customers', customer: 'Customer', site: 'Site' };
+export const LEVEL_LABEL: Readonly<Record<Summary['level'], string>> = { organisation: 'All customers', tenant: 'Tenant', customer: 'Customer', site: 'Site' };
 
 export const pct = (x: number | null | undefined) => (x === null || x === undefined ? '—' : `${Math.round(x * 100)}%`);
 

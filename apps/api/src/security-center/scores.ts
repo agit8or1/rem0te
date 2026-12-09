@@ -30,8 +30,13 @@
  */
 import type { Category, ControlStatus, Severity } from './controls';
 
-/** Bumped when a weight, a threshold or a rule here changes. Stored with every daily row. */
-export const SCORES_VERSION = 1;
+/**
+ * Bumped when a weight, a threshold or a rule here changes. Stored with every daily row.
+ * 2 (0.141): customer weights and a lower critical cap (score-weights.ts), the KEV
+ * exposure factor in the posture score (score-factors.ts) and the reader-gated
+ * health inputs (backups, alerts), which never reach a stored row.
+ */
+export const SCORES_VERSION = 2;
 
 // ── The daily snapshot sweep ────────────────────────────────────────────────
 
@@ -221,12 +226,19 @@ export interface PostureScore extends ScoreSummary {
   counts: Record<ScoredStatus, number>;
   decided: number;
   applicable: number;
-  /** Failed critical controls (effective, not stale). Any one caps the score at 49. */
+  /** Failed critical controls (effective, not stale). Any one caps the score at 49, or the customer's lower cap. */
   criticalFailures: string[];
   capped: boolean;
+  /** The cap a critical failure applies (0.141: CRITICAL_CAP, or a customer's lower one). */
+  criticalCap: number;
 }
 
-export function postureScore(inputs: readonly PostureInput[], now: number, weights: Readonly<Record<Category, number>> = CATEGORY_WEIGHTS): PostureScore {
+/**
+ * `weights` and `criticalCap` are a customer's (0.141, sec.score-weights,
+ * parsed by score-weights.ts); the defaults are 0.122's. The cap only goes
+ * down: CRITICAL_CAP applies first, and a customer's cap only when lower.
+ */
+export function postureScore(inputs: readonly PostureInput[], now: number, weights: Readonly<Record<Category, number>> = CATEGORY_WEIGHTS, criticalCap: number = CRITICAL_CAP): PostureScore {
   const counts: Record<ScoredStatus, number> = { pass: 0, fail: 0, unknown: 0, stale: 0, excepted: 0, not_applicable: 0, unsupported: 0 };
   const per = new Map<Category, CategoryScore>();
   for (const cat of Object.keys(weights) as Category[]) {
@@ -257,7 +269,8 @@ export function postureScore(inputs: readonly PostureInput[], now: number, weigh
 
   const coverage = applicable ? round3(decided / applicable) : null;
   const conf = confidenceOf(coverage, oldestAt, now);
-  const base = { version: SCORES_VERSION, categories, counts, decided, applicable, criticalFailures, coverage, oldestAt, confidence: conf.confidence, confidenceReason: conf.reason };
+  const lowerCap = Number.isInteger(criticalCap) && criticalCap >= 0 && criticalCap < CRITICAL_CAP ? criticalCap : CRITICAL_CAP;
+  const base = { version: SCORES_VERSION, categories, counts, decided, applicable, criticalFailures, criticalCap: lowerCap, coverage, oldestAt, confidence: conf.confidence, confidenceReason: conf.reason };
 
   if (coverage === null || coverage < MIN_COVERAGE) {
     return {
@@ -277,9 +290,11 @@ export function postureScore(inputs: readonly PostureInput[], now: number, weigh
   let score = Math.round(mean);
   let capped = false;
   if (criticalFailures.length && score > CRITICAL_CAP) { score = CRITICAL_CAP; capped = true; }
+  // 0.141: a customer's cap may only be lower (configurable downwards only).
+  if (criticalFailures.length && lowerCap < CRITICAL_CAP && score > lowerCap) { score = lowerCap; capped = true; }
   const band = bandOf(score);
   const reason = capped
-    ? `Capped at ${CRITICAL_CAP}: ${criticalFailures.length} critical control${criticalFailures.length === 1 ? '' : 's'} failed (${criticalFailures.join(', ')}). Without the cap it would be ${Math.round(mean)}.`
+    ? `Capped at ${score}: ${criticalFailures.length} critical control${criticalFailures.length === 1 ? '' : 's'} failed (${criticalFailures.join(', ')}). Without the cap it would be ${Math.round(mean)}.`
     : `${counts.pass} of ${decided} decided controls pass, weighted by severity within ${scored.length} categor${scored.length === 1 ? 'y' : 'ies'}${criticalFailures.length ? '' : ', and no critical control failed'}.`;
   return { ...base, score, band, label: BAND_LABEL[band], capped, reason };
 }
@@ -287,11 +302,20 @@ export function postureScore(inputs: readonly PostureInput[], now: number, weigh
 // ── Endpoint Health ─────────────────────────────────────────────────────────
 
 /**
- * The inputs, all of them facts the server already stores. Absent here, and
- * documented in docs/security-scores.md: backup verdicts (readable only with
- * backups:view, so a score built from them would leak them to a reader
- * without it; sec.score-health-backups), open alerts (monitoring:alerts,
- * likewise), and SMART, battery and thermal data (no collector yet).
+ * The inputs, all of them facts the server already stores. SMART, battery and
+ * thermal data have no collector yet, so they are absent.
+ *
+ * 0.141 (sec.score-health-permissions): backup verdicts and open alerts are
+ * health inputs too, but only for a reader who may see them
+ * (HEALTH_READER_INPUTS). Backups are readable only with backups:view and
+ * alerts only with monitoring:alerts, while the score is shown to anyone with
+ * computers:view; so the service hands them in only after asking the
+ * backups and monitoring read rules as that reader, and leaves them
+ * `undefined` otherwise. `undefined` is "not included for this reader": the
+ * input does not apply, lowers no coverage and says nothing about the device.
+ * The daily row is always computed without them (SecurityScoresService), so
+ * history, roll-ups, band changes, webhooks and the public API can never
+ * reveal a backup or an alert.
  */
 export const HEALTH_INPUTS = ['connectivity', 'disk', 'metrics', 'agent', 'services', 'restart', 'shutdowns'] as const;
 export type HealthInput = (typeof HEALTH_INPUTS)[number];
@@ -306,6 +330,18 @@ export const HEALTH_LABEL: Readonly<Record<HealthInput, string>> = {
   connectivity: 'Reporting', disk: 'System disk space', metrics: 'Processor and memory (24 h)', agent: 'Agent version',
   services: 'Watched services', restart: 'Pending restart', shutdowns: 'Unexpected shutdowns (30 days)',
 };
+
+/** 0.141: the inputs a reader sees only with their own permission, and that never reach a stored row. */
+export const HEALTH_READER_INPUTS = ['backups', 'alerts'] as const;
+export type HealthReaderInput = (typeof HEALTH_READER_INPUTS)[number];
+export const HEALTH_READER_WEIGHTS: Readonly<Record<HealthReaderInput, number>> = { backups: 10, alerts: 10 };
+/** The permission each one needs, in words. */
+export const HEALTH_READER_NEEDS: Readonly<Record<HealthReaderInput, string>> = { backups: 'View backups', alerts: 'View alerts' };
+export const HEALTH_READER_LABEL: Readonly<Record<HealthReaderInput, string>> = { backups: 'Backups', alerts: 'Open alerts' };
+/** A backup provider that has not reported for two days, or a computer silent for a day, is stale: absent, never a number. */
+export const HEALTH_READER_FRESHNESS_MS: Readonly<Record<HealthReaderInput, number>> = { backups: 2 * DAY, alerts: DAY };
+/** One linked backup's verdict, as backups/state.ts assetState decides it, and when its provider last reported. */
+export interface BackupFact { backup: 'never' | 'ok' | 'stale' | 'failing' | 'running'; drill: 'never_tested' | 'verified' | 'failed' | 'simulated_only'; syncedAt: number | null }
 
 export interface HealthFacts {
   windows: boolean;
@@ -326,10 +362,26 @@ export interface HealthFacts {
   restart: { required: boolean; at: number } | null;
   /** The newest unexpected_shutdowns check's reading (interpret.ts overall), and when it was read. */
   shutdowns: { state: 'healthy' | 'warning' | 'critical'; at: number } | null;
+  /**
+   * 0.141: the backups linked to this computer that the reader may see.
+   * `undefined`: not included for this reader (no backups:view, or the stored
+   * row, which never includes them). An empty list: none is linked, so it
+   * does not apply.
+   */
+  backups?: BackupFact[];
+  /**
+   * 0.141: the open alerts on this computer that the reader may see, by
+   * severity, and the computer's last report (the evidence that "none open"
+   * is current). `undefined`: not included for this reader; null: it has
+   * never reported.
+   */
+  alerts?: { critical: number; warning: number; info: number; at: number } | null;
 }
 
 export interface HealthInputResult {
-  input: HealthInput;
+  input: HealthInput | HealthReaderInput;
+  /** 0.141: a reader-gated input (backups, alerts); never part of a stored row. */
+  reader: boolean;
   label: string;
   weight: number;
   applicable: boolean;
@@ -345,6 +397,38 @@ export interface HealthInputResult {
 export interface HealthScore extends ScoreSummary {
   version: number;
   inputs: HealthInputResult[];
+  /** 0.141: the reader-gated inputs that counted. Empty for a stored row, always. */
+  readerInputs: HealthReaderInput[];
+  /** 0.141: the reader-gated inputs not handed in (this reader may not see them, or a stored row). Not an input: no weight, no coverage. */
+  notIncluded: HealthReaderInput[];
+}
+
+/** One reader-gated input's 0–100 and its words, or why it is absent (or does not apply). */
+function judgeReaderInput(i: HealthReaderInput, f: HealthFacts): { score: number; detail: string; at: number } | { absent: string } | { notApplicable: string } {
+  if (i === 'backups') {
+    const list = f.backups ?? [];
+    if (!list.length) return { notApplicable: 'No backup is linked to this device.' };
+    // Only a verdict whose provider has reported counts; "never" (nothing succeeded yet inside its window) is not a verdict.
+    const known = list.filter((b) => b.backup !== 'never' && b.syncedAt !== null && Number.isFinite(b.syncedAt));
+    if (!known.length) return { absent: 'No linked backup has a result yet.' };
+    const one = (b: BackupFact) => {
+      const s = b.backup === 'failing' ? 0 : b.backup === 'stale' ? 25 : 100;
+      return b.drill === 'failed' ? Math.min(s, 60) : s;
+    };
+    const score = Math.min(...known.map(one));
+    const failing = known.filter((b) => b.backup === 'failing').length, stale = known.filter((b) => b.backup === 'stale').length;
+    const drills = known.filter((b) => b.drill === 'failed').length;
+    const parts = [failing ? `${failing} failing` : '', stale ? `${stale} stale` : '', drills ? `${drills} with a failed restore drill` : ''].filter(Boolean);
+    return {
+      score, at: Math.min(...known.map((b) => b.syncedAt as number)),
+      detail: `${known.length} linked backup${known.length === 1 ? '' : 's'}${parts.length ? `: ${parts.join(', ')}` : ', each backed up inside its window'}. A successful backup is not a verified restore.`,
+    };
+  }
+  const a = f.alerts;
+  if (!a) return { absent: 'Has never reported, so no open alert is known to be current.' };
+  const score = a.critical > 0 ? 20 : a.warning > 0 ? 60 : a.info > 0 ? 90 : 100;
+  const n = a.critical + a.warning + a.info;
+  return { score, at: a.at, detail: n ? `${n} open alert${n === 1 ? '' : 's'}: ${a.critical} critical, ${a.warning} warning, ${a.info} information.` : 'No open alert.' };
 }
 
 /** Compare dotted versions numerically; -1, 0 or 1. Pure, no import. */
@@ -419,11 +503,11 @@ function judgeInput(i: HealthInput, f: HealthFacts, now: number): { score: numbe
 }
 
 export function healthScore(f: HealthFacts, now: number, weights: Readonly<Record<HealthInput, number>> = HEALTH_WEIGHTS): HealthScore {
-  const inputs: HealthInputResult[] = HEALTH_INPUTS.map((i) => {
+  const own: HealthInputResult[] = HEALTH_INPUTS.map((i) => {
     const weight = weights[i];
     // Restart, services and shutdowns are Windows facts; elsewhere they do not apply.
     const applicable = f.windows || (i !== 'restart' && i !== 'services' && i !== 'shutdowns');
-    const base = { input: i, label: HEALTH_LABEL[i], weight, applicable };
+    const base = { input: i, label: HEALTH_LABEL[i], weight, applicable, reader: false };
     if (!applicable) return { ...base, present: false, stale: false, score: null, at: null, detail: 'Does not apply to this platform.' };
     const j = judgeInput(i, f, now);
     if ('absent' in j) return { ...base, present: false, stale: false, score: null, at: null, detail: j.absent };
@@ -435,13 +519,30 @@ export function healthScore(f: HealthFacts, now: number, weights: Readonly<Recor
     }
     return { ...base, present: true, stale: false, score: j.score, at: j.at, detail: j.detail };
   });
+  // 0.141: the reader-gated inputs. Not handed in (undefined) is "not included for this reader": it does not apply.
+  // Not handed in is listed in `notIncluded` and is no input at all, so a stored row's inputs are exactly 0.122's.
+  const handedIn = (i: HealthReaderInput) => (i === 'backups' ? f.backups !== undefined : f.alerts !== undefined);
+  const notIncluded = HEALTH_READER_INPUTS.filter((i) => !handedIn(i));
+  const gated: HealthInputResult[] = HEALTH_READER_INPUTS.filter(handedIn).map((i) => {
+    const base = { input: i, label: HEALTH_READER_LABEL[i], weight: HEALTH_READER_WEIGHTS[i], reader: true };
+    const j = judgeReaderInput(i, f);
+    if ('notApplicable' in j) return { ...base, applicable: false, present: false, stale: false, score: null, at: null, detail: j.notApplicable };
+    if ('absent' in j) return { ...base, applicable: true, present: false, stale: false, score: null, at: null, detail: j.absent };
+    const limit = HEALTH_READER_FRESHNESS_MS[i];
+    if (!Number.isFinite(j.at) || now - j.at > limit) {
+      return { ...base, applicable: true, present: false, stale: true, score: null, at: Number.isFinite(j.at) ? j.at : null, detail: `Stale: last reported ${ageWords(now - j.at)} ago (limit ${ageWords(limit)}).` };
+    }
+    return { ...base, applicable: true, present: true, stale: false, score: j.score, at: j.at, detail: j.detail };
+  });
+  const inputs = [...own, ...gated];
+  const readerInputs = gated.filter((x) => x.present).map((x) => x.input as HealthReaderInput);
   const applicableWeight = inputs.filter((x) => x.applicable).reduce((a, x) => a + x.weight, 0);
   const present = inputs.filter((x) => x.present);
   const presentWeight = present.reduce((a, x) => a + x.weight, 0);
   const coverage = applicableWeight > 0 ? round3(presentWeight / applicableWeight) : null;
   const oldestAt = present.length ? Math.min(...present.map((x) => x.at as number)) : null;
   const conf = confidenceOf(coverage, oldestAt, now);
-  const base = { version: SCORES_VERSION, inputs, coverage, oldestAt, confidence: conf.confidence, confidenceReason: conf.reason };
+  const base = { version: SCORES_VERSION, inputs, readerInputs, notIncluded, coverage, oldestAt, confidence: conf.confidence, confidenceReason: conf.reason };
   if (coverage === null || coverage < MIN_COVERAGE || presentWeight <= 0) {
     const missing = inputs.filter((x) => x.applicable && !x.present).map((x) => x.label.toLowerCase());
     return {

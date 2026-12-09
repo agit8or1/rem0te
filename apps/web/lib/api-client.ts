@@ -1502,6 +1502,15 @@ export const blackoutsApi = {
 // 0.124 (§117): security finding exceptions. Listing needs security:view;
 // granting and ending need security:configure. Granting may ask to confirm it
 // is you (security.exception); ending never does.
+// 0.141 (§133): a customer's security score weights. Reading needs security:view;
+// saving needs security:configure over the whole customer and may answer
+// 403 STEP_UP_REQUIRED (security.weights). There is no delete: the defaults
+// back is a new revision.
+export const securityScoreWeightsApi = {
+  get: (customerId?: string) => api.get('/security/score-weights', { params: customerId ? { customerId } : {} }),
+  set: (body: { customerId?: string; expectedRevision: number } & ({ categories: Record<string, number>; criticalCap: number } | { default: true })) => api.put('/security/score-weights', body),
+};
+
 export const securityExceptionsApi = {
   list: (params: Record<string, string | number>) => api.get('/security/exceptions', { params }),
   create: (body: { findingId: string; scope: 'endpoint' | 'group' | 'customer'; groupId?: string; reason: string; expiresInDays: number }) => api.post('/security/exceptions', body),

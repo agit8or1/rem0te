@@ -14,5 +14,7 @@ import { BackupSyncService } from './backup-sync.service';
   // Connections before the page's controller: `backups/connections` must not be read as an asset route.
   controllers: [BackupConnectionsController, BackupPushController, BackupsController],
   providers: [BackupsService, BackupIngestService, BackupSyncService],
+  // 0.141 (sec.score-health-permissions, §133): the security scores ask assetWhere, as the reader, for a device's backup verdicts.
+  exports: [BackupsService],
 })
 export class BackupsModule {}

@@ -3805,6 +3805,54 @@ Lab: `agent-lab-windows (diagnostics palette)`, written by reading the job;
 no run of it has been recorded.
 **The certificate read has never run on real Windows.**
 
+§133 (0.141) is security score weights, reader-gated health inputs, the KEV
+factor and tenant roll-ups (`docs/security-scores.md`,
+`docs/security-center.md`; roadmap `sec.score-weights`,
+`sec.score-health-permissions`, `sec.vuln-score`, `sec.rollup-tenant-level`,
+`sec.security-device-routes`). Display only, as §115 and §116.
+
+- **A closed, bounded list.** `security-center/score-weights.ts` imports
+  `node:crypto` and `./scores` only and reads no clock. Exactly the nine
+  posture categories, whole numbers 0–50 summing to 100, and a critical cap
+  0–49: the cap is only ever lowered. Anything else is refused, never
+  repaired. The defaults are 0.122's `CATEGORY_WEIGHTS` and 49, so a customer
+  that never set any scores exactly as before. `postureScore` applies a
+  handed-in cap only below 49, after the unchanged 49 line.
+- **One writer.** Only `SecurityScoreWeightsService` writes
+  `SecurityScoreWeights`. `set()` runs, in order: `security:configure`,
+  the business (another's is a 404), whole-customer reach (`mayWiden`,
+  `SCOPE_TOO_WIDE`), `parseWeights` (or `default: true`), the revision read
+  (`WEIGHTS_CHANGED`), the same weights again (`WEIGHTS_UNCHANGED`),
+  `assertFresh` naming `security.weights` (§62, default `off`), `logOrFail`
+  (`SECURITY_SCORE_WEIGHTS_CHANGED`: ids, the revision, both digests and the
+  numbers), then the one insert. The controller is one GET under
+  `security:view` (the Center's `scope()`) and one rate-limited PUT. 0130
+  holds the list, the bounds and insert-only revisions in the customer's
+  tenant (deleted only with the customer).
+- **History is never recomputed.** Each daily row stores `weightsDigest`;
+  null is a row from before 0.141, the defaults. 0114's trigger is unchanged,
+  so nothing is back-filled.
+- **Backups and alerts only for a reader who may see them, never stored.**
+  `SecurityScoresService` asks `BackupsService.assetWhere` and
+  `MonitoringAdminService.alertWhere` as the reader; a refusal leaves the
+  input out (`notIncluded`), not an input at all. The daily row is computed
+  with no reader, so roll-ups, band changes, webhooks, PDFs and the public API
+  never carry a backup or an alert.
+- **The KEV factor.** The feed setting is read first. Off: no input at all.
+  Not fresh, or an undecided exposure: `unknown` (coverage only). The
+  catalogue is read only for a fresh feed and an exposed scan. It weighs as
+  critical severity in Patching but is never a named critical control: no
+  cap, never exceptable.
+- **Tenants.** `tenantId` is parsed only by `parseSummaryQuery`. It is a
+  Platform Admin's level; anyone else naming one is a 404. Exports and
+  reports never read one.
+- **The device routes keep `computers:view`** (owner decision, 2026-12-08).
+
+Behavioural proof: `e2e-security-score-weights.mjs` (port 4411, 4412–4413
+reserved, `SCORE_SWEEP` on, in `run-e2e.sh`). Unit:
+`unit-security-score-weights.mjs` (in CI). Browser: `e2e-ui.mjs`
+(`scoreWeightsUi`). **No score weights have been used on a real fleet.**
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
 
 ## Docs

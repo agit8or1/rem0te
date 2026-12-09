@@ -12,6 +12,10 @@
  * a number is counted on its own line and never averaged in; a day with no
  * snapshot is a gap in the trend. The routes check security:view and the
  * visibility rule themselves; this page only hides what it cannot show.
+ *
+ * 0.141: a Platform Admin whose view spans more than one tenant sees one row
+ * per tenant and can open a tenant (sec.rollup-tenant-level); a customer's
+ * level shows its score weights (sec.score-weights, ScoreWeightsCard).
  */
 import * as React from 'react';
 import Link from 'next/link';
@@ -26,27 +30,29 @@ import { Button } from '@/components/ui/button';
 import { HistoryChart } from '@/components/common/history-chart';
 import { Definition, Empty, Refused, Section, Table, ago } from '@/components/reports/report-kit';
 import { ExportButtons, LevelSummary, Pager, PdfReportButton, ScheduleExportLink } from '@/components/security/compliance-kit';
+import { ScoreWeightsCard } from '@/components/security/score-weights-card';
 import {
   BAND_TONE, LEVEL_LABEL, centerParams, deviceScoreText, pct, trendSeries,
   type Child, type DevicesPage, type Summary,
 } from '@/lib/security-compliance';
 
-interface Level { customerId: string; siteId: string }
+/** `tenantId` is a Platform Admin's tenant (0.141); only the summary reads it. */
+interface Level { tenantId: string; customerId: string; siteId: string }
 
 /** The level, kept in the address bar so a view can be bookmarked (the server scopes it for whoever opens it). */
 function useLevel() {
-  const [level, setLevel] = React.useState<Level>({ customerId: '', siteId: '' });
+  const [level, setLevel] = React.useState<Level>({ tenantId: '', customerId: '', siteId: '' });
   const [ready, setReady] = React.useState(false);
   React.useEffect(() => {
     try {
       const q = new URLSearchParams(window.location.search);
-      setLevel({ customerId: q.get('customerId') ?? '', siteId: q.get('siteId') ?? '' });
+      setLevel({ tenantId: q.get('tenantId') ?? '', customerId: q.get('customerId') ?? '', siteId: q.get('siteId') ?? '' });
     } catch { /* no URL state */ }
     setReady(true);
   }, []);
   React.useEffect(() => {
     if (!ready) return;
-    const s = new URLSearchParams(centerParams({ customerId: level.customerId, siteId: level.siteId })).toString();
+    const s = new URLSearchParams(centerParams({ tenantId: level.tenantId, customerId: level.customerId, siteId: level.siteId })).toString();
     window.history.replaceState(null, '', `${window.location.pathname}${s ? `?${s}` : ''}`);
   }, [level, ready]);
   return { level, setLevel, ready };
@@ -68,10 +74,13 @@ export default function SecurityCompliancePage() {
   const [page, setPage] = React.useState(1);
   const setLevel = (l: Level) => { setLevelOnly(l); setPage(1); };
   const params = centerParams({ customerId: level.customerId, siteId: level.siteId });
+  // The tenant goes to the summary only: devices, findings and reports are per customer or site.
+  const summaryParams = centerParams({ tenantId: level.tenantId, customerId: level.customerId, siteId: level.siteId });
+  const atTenant = !!level.tenantId && !level.customerId;
 
   const summary = useQuery({
-    queryKey: ['security-compliance', 'summary', params],
-    queryFn: () => api.get('/security/compliance/summary', { params }).then((r) => r.data?.data as Summary),
+    queryKey: ['security-compliance', 'summary', summaryParams],
+    queryFn: () => api.get('/security/compliance/summary', { params: summaryParams }).then((r) => r.data?.data as Summary),
     enabled: ready && allowed,
     placeholderData: keepPreviousData,
     retry: (n, e) => ![403, 404].includes((e as { response?: { status?: number } })?.response?.status ?? 0) && n < 2,
@@ -79,7 +88,7 @@ export default function SecurityCompliancePage() {
   const devices = useQuery({
     queryKey: ['security-compliance', 'devices', params, page],
     queryFn: () => api.get('/security/compliance/devices', { params: { ...params, page, pageSize: 50 } }).then((r) => r.data?.data as DevicesPage),
-    enabled: ready && allowed,
+    enabled: ready && allowed && !atTenant,
     placeholderData: keepPreviousData,
     retry: (n, e) => ![403, 404].includes((e as { response?: { status?: number } })?.response?.status ?? 0) && n < 2,
   });
@@ -91,13 +100,16 @@ export default function SecurityCompliancePage() {
 
   const crumbs: { label: string; go: Level | null }[] = [];
   if (d) {
-    crumbs.push({ label: LEVEL_LABEL.organisation, go: d.level === 'organisation' ? null : { customerId: '', siteId: '' } });
-    if (d.customer) crumbs.push({ label: d.customer.name, go: d.level === 'customer' ? null : { customerId: d.customer.id, siteId: '' } });
+    crumbs.push({ label: LEVEL_LABEL.organisation, go: d.level === 'organisation' ? null : { tenantId: '', customerId: '', siteId: '' } });
+    if (d.tenant) crumbs.push({ label: d.tenant.name, go: d.level === 'tenant' ? null : { tenantId: d.tenant.id, customerId: '', siteId: '' } });
+    if (d.customer) crumbs.push({ label: d.customer.name, go: d.level === 'customer' ? null : { tenantId: level.tenantId, customerId: d.customer.id, siteId: '' } });
     if (d.site) crumbs.push({ label: d.site.name, go: null });
   }
   const drill = (c: Child) => {
     if (!c.ref) return;
-    setLevel(c.kind === 'customer' ? { customerId: c.ref.id, siteId: '' } : { customerId: d?.customer?.id ?? level.customerId, siteId: c.ref.id });
+    setLevel(c.kind === 'tenant' ? { tenantId: c.ref.id, customerId: '', siteId: '' }
+      : c.kind === 'customer' ? { tenantId: level.tenantId, customerId: c.ref.id, siteId: '' }
+        : { tenantId: level.tenantId, customerId: d?.customer?.id ?? level.customerId, siteId: c.ref.id });
   };
 
   return (
@@ -110,8 +122,8 @@ export default function SecurityCompliancePage() {
             <Button asChild variant="outline" size="sm" className="h-9"><Link href={findingsHref} data-testid="security-findings-link">Security findings</Link></Button>
             <Button asChild variant="outline" size="sm" className="h-9"><Link href="/security/compliance/vulnerabilities" data-testid="vulnerabilities-link">Vulnerabilities</Link></Button>
             <Button asChild variant="outline" size="sm" className="h-9"><Link href="/security/compliance/policies" data-testid="security-policies-link">Security policies</Link></Button>
-            {allowed && ready && <PdfReportButton params={params} testId="security-report-pdf" />}
-            {allowed && <ScheduleExportLink report="security-summary" view={level0} viewLoaded={summary.isSuccess} label="Schedule this report" testId="security-report-schedule" />}
+            {allowed && ready && !atTenant && <PdfReportButton params={params} testId="security-report-pdf" />}
+            {allowed && !atTenant && <ScheduleExportLink report="security-summary" view={level0} viewLoaded={summary.isSuccess} label="Schedule this report" testId="security-report-schedule" />}
           </div>
         )}
       />
@@ -138,7 +150,7 @@ export default function SecurityCompliancePage() {
           {d && d.devices === 0 && <Empty>No active devices in this view. The Center is computed from the devices you can see.</Empty>}
           {d && d.devices > 0 && (
             <>
-              <Section title={d.site ? `Site: ${d.site.name}` : d.customer ? `Customer: ${d.customer.name}` : 'All customers'} note={`${d.devices} device${d.devices === 1 ? '' : 's'}`}>
+              <Section title={d.site ? `Site: ${d.site.name}` : d.customer ? `Customer: ${d.customer.name}` : d.tenant ? `Tenant: ${d.tenant.name}` : 'All customers'} note={`${d.devices} device${d.devices === 1 ? '' : 's'}`}>
                 <LevelSummary posture={d.posture} health={d.health} testId="security-level-summary" />
               </Section>
               <Definition>
@@ -160,10 +172,37 @@ export default function SecurityCompliancePage() {
                 ))}
               </div>
 
-              {d.children.length > 0 && (
-                <Section title={d.level === 'organisation' ? 'By customer' : 'By site'}>
+              {d.level === 'customer' && d.customer && <ScoreWeightsCard customerId={d.customer.id} atLevel={d.weights} />}
+              {d.level !== 'customer' && d.level !== 'site' && d.weights && d.weights.customised > 0 && (
+                <p className="text-sm text-muted-foreground" data-testid="score-weights-mixed">
+                  {d.weights.customised} of {d.weights.customers} customer{d.weights.customers === 1 ? '' : 's'} here set their own score weights, so their devices are scored on their own terms. Open a customer to see its weights.
+                </p>
+              )}
+
+              {(d.tenants ?? []).length > 0 && (
+                <Section title="By tenant" note="Shown to a Platform Admin whose view spans more than one tenant.">
                   <Table
-                    head={[d.level === 'organisation' ? 'Customer' : 'Site', 'Devices', 'Security posture', 'Posture coverage', 'Device health', 'Health coverage', 'Without a number']}
+                    head={['Tenant', 'Devices', 'Security posture', 'Posture coverage', 'Device health', 'Health coverage', 'Without a number']}
+                    empty="Nothing to break down."
+                    rows={(d.tenants ?? []).map((c) => [
+                      c.ref ? (
+                        <button key="n" type="button" className="font-medium text-primary underline-offset-2 hover:underline text-left" onClick={() => drill(c)} data-testid="security-drill-tenant">{c.ref.name}</button>
+                      ) : <span key="n" className="text-muted-foreground">No tenant</span>,
+                      c.devices,
+                      <ChildCell key="p" r={c.posture} />,
+                      pct(c.posture.coverage),
+                      <ChildCell key="h" r={c.health} />,
+                      pct(c.health.coverage),
+                      c.posture.notEnoughEvidence + c.posture.noSnapshot,
+                    ])}
+                  />
+                </Section>
+              )}
+
+              {d.children.length > 0 && (
+                <Section title={d.level === 'customer' ? 'By site' : 'By customer'}>
+                  <Table
+                    head={[d.level === 'customer' ? 'Site' : 'Customer', 'Devices', 'Security posture', 'Posture coverage', 'Device health', 'Health coverage', 'Without a number']}
                     empty="Nothing to break down."
                     rows={d.children.map((c) => [
                       c.ref ? (
@@ -182,8 +221,9 @@ export default function SecurityCompliancePage() {
             </>
           )}
 
-          {devices.error ? <Refused error={devices.error} /> : null}
-          {devices.data && devices.data.total > 0 && (
+          {atTenant && d && d.devices > 0 && <p className="text-sm text-muted-foreground" data-testid="security-tenant-devices-note">Open a customer for its devices, findings and reports.</p>}
+          {!atTenant && devices.error ? <Refused error={devices.error} /> : null}
+          {!atTenant && devices.data && devices.data.total > 0 && (
             <Section title="Devices" note="Open a device for its findings and evidence.">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <Pager page={devices.data.page} pageSize={devices.data.pageSize} total={devices.data.total} onPage={setPage} label="devices" />
