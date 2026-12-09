@@ -287,6 +287,8 @@ previous build's files 404s every browser that already had the app open.
   'standalone'` bakes the Next rewrite destination in at build time, so
   `INTERNAL_API_URL` at runtime is ignored; patch `server.js` and
   `routes-manifest.json` in a **copy** of the build, not the build itself.
+  From Next 16.5 (0.168) only `routes-manifest.json` carries it; patch every
+  file that does.
 - **The API sweeps `isOnline` from staleness.** A demo database seeded twenty
   minutes before a capture has already drifted: machines seeded online start
   reporting Offline and the dashboard stops agreeing with the inventory. Run

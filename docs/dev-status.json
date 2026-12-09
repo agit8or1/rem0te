@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.167.0",
+  "version": "0.168.0",
   "asOf": "2026-12-09",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 214,
-    "development": 92,
+    "items": 219,
+    "development": 91,
     "testing": 55,
-    "readiness": 20
+    "readiness": 19
   },
-  "tracked": 247,
+  "tracked": 252,
   "futureItems": 33,
-  "grades": 228,
+  "grades": 233,
   "levels": {
     "implementation": {
-      "complete": 210,
+      "complete": 213,
       "substantial": 1,
       "partial": 0,
       "early": 1,
-      "not_started": 16
+      "not_started": 18
     },
     "testing": {
       "validated": 51,
-      "automated": 155,
-      "none": 22
+      "automated": 158,
+      "none": 24
     },
     "readiness": {
       "production": 44,
       "lab": 7,
-      "none": 177
+      "none": 182
     }
   },
   "builtUntested": [
@@ -101,6 +101,7 @@
     "ux.queue-ring-blocked",
     "ux.queue-approvals-all",
     "ux.queue-row-fields",
+    "ux.queue-offline-row-fields",
     "ux.queue-grouping",
     "ux.queue-links",
     "ux.home-views",
@@ -191,6 +192,8 @@
     "ops.versions-view",
     "ops.release-evidence",
     "ops.upgrade-from-0103",
+    "ops.deps-2026-12-09",
+    "ops.next-standalone-rewrite-165",
     "sec.audit-evidence",
     "sec.credential-release-audit"
   ],
@@ -205,6 +208,8 @@
     "ops.upgrade-vm-from-0103",
     "ops.installer-prod-manifest",
     "ops.agent-govulncheck",
+    "ops.unused-ioredis",
+    "ops.next-middleware-proxy",
     "sec.credential-release-audit",
     "sec.audit-release-apikey",
     "sec.verify-endpoint-consent",
@@ -498,16 +503,16 @@
     {
       "id": "console",
       "title": "Console and UX",
-      "items": 58,
+      "items": 59,
       "development": 98,
       "testing": 66,
-      "readiness": 39
+      "readiness": 38
     },
     {
       "id": "releases",
       "title": "Releases and upgrades",
-      "items": 8,
-      "development": 53,
+      "items": 12,
+      "development": 52,
       "testing": 25,
       "readiness": 0
     }
@@ -1412,6 +1417,14 @@
       "readiness": 0
     },
     {
+      "id": "ux.queue-offline-row-fields",
+      "area": "console",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
       "id": "ux.queue-grouping",
       "area": "console",
       "scope": "current",
@@ -2307,6 +2320,38 @@
     },
     {
       "id": "ops.agent-govulncheck",
+      "area": "releases",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "ops.deps-2026-12-09",
+      "area": "releases",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "ops.next-standalone-rewrite-165",
+      "area": "releases",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "ops.unused-ioredis",
+      "area": "releases",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "ops.next-middleware-proxy",
       "area": "releases",
       "scope": "current",
       "development": 0,

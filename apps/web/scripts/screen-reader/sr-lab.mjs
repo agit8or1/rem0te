@@ -290,7 +290,11 @@ function prepareWeb() {
     const origin = destOf(dir);
     if (!origin || !/^https?:\/\/[^/]+$/.test(origin)) throw new Error(`no /api rewrite in the build (${origin})`);
     if (origin !== API_ORIGIN) {
-      const files = ['apps/web/server.js', 'apps/web/.next/routes-manifest.json', 'apps/web/.next/required-server-files.json'].map((f) => path.join(dir, f));
+      // 0.168: Next 16.5 carries the destination only in routes-manifest.json
+      // (e2e-ui.mjs's prepareWeb says why), so only the files carrying it are
+      // patched and checked; routes-manifest.json always is.
+      const files = ['apps/web/server.js', 'apps/web/.next/routes-manifest.json', 'apps/web/.next/required-server-files.json'].map((f) => path.join(dir, f))
+        .filter((f) => f.endsWith('routes-manifest.json') || readFileSync(f, 'utf8').includes(`${origin}/api/`));
       for (const f of files) writeFileSync(f, readFileSync(f, 'utf8').split(`${origin}/api/`).join(`${API_ORIGIN}/api/`));
       for (const f of files) {
         const after = readFileSync(f, 'utf8');
