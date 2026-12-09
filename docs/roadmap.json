@@ -2088,10 +2088,38 @@
       "area": "security",
       "title": "Distribution advisories for Linux packages (backported fixes)",
       "docs": "docs/vulnerabilities.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Found in 0.148: a Linux package is looked up at its upstream version with the distribution revision left out, so a fix a distribution backported without changing the upstream version still shows as a possible match. Needs the distribution's own data (OSV's Debian/Ubuntu/AlmaLinux ecosystems or the vendors' OVAL/USN feeds), its own off-by-default feed under D2, and matching on the full package version. Built in 0.157 (Errata, §149): a sixth vulnerability feed, osv, made off by migration 0144 (D2) and switched on only by a Platform Admin with assertFresh naming its own §62 key security.osvfeed (default off; off never asks; both VULN_FEED_CHANGED). security-center/vuln-distro.ts (pure; imports only ./vulnerabilities and ./vuln-apps) reads the release from the inventory's os-release name (Debian:N, Ubuntu:YY.MM[:LTS], AlmaLinux:N, Rocky Linux:N; anything else unrecognised) and asks OSV.dev's query API (api.osv.dev, one fixed constant in feeds/client.ts, one bounded safePost) about each dpkg/rpm package behind a stored NVD possible match, with its full installed version: twice per package, once across the fleet, at most 100 a pass, only with the third-party feed on (else NEEDS_APPS_FEED). The body is exactly the ecosystem, package name and (once) version, never a computer, customer or hostname. Named by an affecting advisory is affected; otherwise, only from a whole version answer, an advisory for that package naming the CVE and recording a fix is fixed; otherwise no verdict. A fixed CVE is withdrawn and shown as Fixed by the distribution with its advisory id; affected stays possible and is never exposed; no answer, a refused answer, the feed off or stale, or an unrecognised release leaves the match unchanged, and a device is none_found only when nothing is pending. Windows and macOS matches, the Windows Update list, scores and webhooks are untouched. VulnDistroQuery/VulnDistroVerdict name packages only, only VulnFeedService writes them, and 0144 CHECKs the closed forms and lets a verdict exist only for a kept answer and fixed only from a whole one. Tested by unit-vuln-distro.mjs (CI: release parsing, charsets, the exact body, the strict parser, the verdict order, applyDistro, the client against a loopback stand-in, 0144's patterns) and e2e-vuln-distro.mjs (run-e2e.sh, a loopback NVD and OSV stand-in: off asks nothing, the step-up and audit, NEEDS_APPS_FEED, bodies carrying only the package, one ask per package across the fleet, fixed withdrawn with its advisory, affected kept, a cut answer withdrawing nothing, a malformed one refused, 0144 refusing a fixed verdict from a cut answer, Fedora and Windows untouched, scoping, a 500 stopping the pass, the pause, off again restoring every match) and e2e-ui.mjs (the sixth feed, the distribution line). No real OSV.dev request has been made (sec.vuln-distro-lab), so readiness none. Other releases and the rpm epoch are sec.vuln-distro-more-releases (future).",
+      "release": "0.157",
+      "tests": [
+        "apps/api/scripts/unit-vuln-distro.mjs",
+        "apps/api/scripts/e2e-vuln-distro.mjs",
+        "apps/web/scripts/e2e-ui.mjs"
+      ]
+    },
+    {
+      "id": "sec.vuln-distro-lab",
+      "area": "security",
+      "title": "Ask the real OSV.dev about a real Linux fleet's packages",
+      "docs": "docs/vulnerabilities.md",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found in 0.148: a Linux package is looked up at its upstream version with the distribution revision left out, so a fix a distribution backported without changing the upstream version still shows as a possible match. Needs the distribution's own data (OSV's Debian/Ubuntu/AlmaLinux ecosystems or the vendors' OVAL/USN feeds), its own off-by-default feed under D2, and matching on the full package version."
+      "note": "Found in 0.157 (sec.vuln-third-party-backports): the distribution advisory feed's query body, the answer parser and the verdict rule were proven only against a loopback OSV.dev stand-in with answers shaped from OSV's schema, and synthetic inventories. No real OSV.dev request has been made, so how its real Debian, Ubuntu, AlmaLinux and Rocky Linux records (their affected ranges, fixed events and aliases) agree with the verdict rule on a real fleet is not known."
+    },
+    {
+      "id": "sec.vuln-distro-more-releases",
+      "area": "security",
+      "title": "Distribution advisories for Fedora, RHEL, SUSE and Alpine, and rpm epochs",
+      "docs": "docs/vulnerabilities.md",
+      "scope": "future",
+      "scopeReason": "OSV.dev has no Red Hat Enterprise Linux or Fedora ecosystem with fixed versions comparable to an installed package, and SUSE and Alpine packages are not reported by the 0.119 Linux agent in a form tied to their release; each needs its own source (Red Hat's or SUSE's OVAL/CSAF feeds, Alpine's secdb) and an owner decision to add another outbound host under D2.",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Split out of sec.vuln-third-party-backports in 0.157: only Debian, Ubuntu, AlmaLinux and Rocky Linux are asked; any other release's matches are shown unchanged and say why. The Linux agent reports an rpm package's VERSION-RELEASE without its epoch, so a fix OSV records at a higher epoch reads as affected (the safe direction); reporting the epoch is an agent change."
     },
     {
       "id": "sec.vuln-third-party-exports",

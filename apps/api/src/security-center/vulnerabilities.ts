@@ -53,8 +53,9 @@ export const FEED_RETRY_MS = 3_600_000;
 /**
  * 0.143 (sec.vuln-cvss, sec.vuln-msrc-builds): NVD for CVSS and the Microsoft Security Update Guide for build matching.
  * 0.148 (sec.vuln-third-party, §140): `apps`, the NVD asked about guessed third-party products (vuln-apps.ts), matches only ever possible.
+ * 0.157 (sec.vuln-third-party-backports, §149): `osv`, OSV.dev asked for the distribution's own advisories on Linux packages (vuln-distro.ts).
  */
-export const FEEDS = ['kev', 'epss', 'nvd', 'msrc', 'apps'] as const;
+export const FEEDS = ['kev', 'epss', 'nvd', 'msrc', 'apps', 'osv'] as const;
 export type Feed = (typeof FEEDS)[number];
 export const FEED_LABEL: Readonly<Record<Feed, string>> = {
   kev: 'CISA Known Exploited Vulnerabilities',
@@ -62,6 +63,7 @@ export const FEED_LABEL: Readonly<Record<Feed, string>> = {
   nvd: 'NIST National Vulnerability Database (CVSS)',
   msrc: 'Microsoft Security Update Guide (Windows builds)',
   apps: 'NIST National Vulnerability Database (third-party applications)',
+  osv: 'OSV.dev distribution advisories (Linux packages)',
 };
 
 export const DEVICE_STATES = ['exposed', 'none_reported', 'unknown', 'not_applicable'] as const;

@@ -163,7 +163,7 @@ async function all() {
   if (!tenant) throw new Error('seed the scratch database first (prisma db seed)');
   savedFeeds = await prisma.vulnFeedSetting.findMany();
   // 0.143 (0132) added the NVD and the Security Update Guide: four rows, every one off. This suite uses KEV and EPSS; e2e-vuln-sentry.mjs the other two.
-  if (savedFeeds.length !== 5) throw new Error('migrations 0116, 0132 and 0137 have not been applied (five VulnFeedSetting rows expected)');
+  if (savedFeeds.length !== 6) throw new Error('migrations 0116, 0132, 0137 and 0144 have not been applied (six VulnFeedSetting rows expected)');
   if (savedFeeds.some((f) => f.enabled)) throw new Error('a vulnerability feed is already on in this database; this suite needs both off');
   const roleOwner = await prisma.role.findFirst({ where: { type: 'BUSINESS_OWNER' } });
   const roleUser = await prisma.role.findFirst({ where: { type: 'BUSINESS_USER' } });
@@ -263,11 +263,11 @@ async function all() {
   r = await req('PUT', '/security/vulnerability-feeds/kev', { s: s.ownerA, body: { enabled: true } });
   check(r.status === 403, 'nor switch one on (403)', msg(r));
   r = await req('GET', '/security/vulnerability-feeds', { s: s.admin });
-  check(r.status === 200 && r.data?.feeds?.length === 5 && r.data.feeds.every((f) => !f.enabled && f.rows === 0), 'a Platform Admin sees every feed off', msg(r));
+  check(r.status === 200 && r.data?.feeds?.length === 6 && r.data.feeds.every((f) => !f.enabled && f.rows === 0), 'a Platform Admin sees every feed off', msg(r));
   r = await req('PUT', '/security/vulnerability-feeds/kev', { s: s.admin, body: { enabled: true } });
   check(r.status === 403 && code(r) === 'STEP_UP_REQUIRED', 'switching KEV on without a fresh sign-in: 403 STEP_UP_REQUIRED', msg(r));
   check((await feedRow('kev')).enabled === false && (await feedAudits()).length === 0, 'and nothing was written or audited');
-  r = await req('PUT', '/security/vulnerability-feeds/osv', { s: s.admin, body: { enabled: true } });
+  r = await req('PUT', '/security/vulnerability-feeds/nessus', { s: s.admin, body: { enabled: true } });
   check(r.status === 400 && code(r) === 'UNKNOWN_FEED', 'an unknown feed: 400', msg(r));
   r = await req('PUT', '/security/vulnerability-feeds/kev', { s: s.admin, body: { enabled: 'yes' } });
   check(r.status === 400, 'a non-boolean: 400', msg(r));

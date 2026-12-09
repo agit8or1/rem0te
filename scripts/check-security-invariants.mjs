@@ -4723,7 +4723,8 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     'security-center/vuln-exceptions.service.ts': ['vulnerability.exception'],
     // 0.125 (§118): switching a vulnerability feed on. Switching one off never asks.
     // 0.148 (§140): switching on the third-party application feed names its own key.
-    'security-center/feeds/vuln-feed.service.ts': ['security.appfeed', 'security.feeds'],
+    // 0.157 (§149): so does the distribution advisory feed.
+    'security-center/feeds/vuln-feed.service.ts': ['security.appfeed', 'security.feeds', 'security.osvfeed'],
     // 0.147 (§139): saving or replacing the NVD API key. Clearing it never asks.
     'security-center/feeds/nvd-key.service.ts': ['security.nvdkey'],
     // 0.127 (§120): creating, revising or assigning a security policy. Removing an assignment never asks.
@@ -10213,22 +10214,26 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     `positions: ${order.join(', ')}`);
   const files = walk(SRC);
   // 0.143 (§135): the NVD and the Security Update Guide joined the two 0.125 hosts.
-  const hostHits = files.filter((f) => f !== `${DIR}/feeds/client.ts` && /cisa\.gov|first\.org|services\.nvd\.nist\.gov|api\.msrc\.microsoft\.com|VULN_FEED_TEST_BASE_URL/.test(code(read(f))));
+  // 0.157 (§149): and OSV.dev, for the distribution advisory feed.
+  const hostHits = files.filter((f) => f !== `${DIR}/feeds/client.ts` && /cisa\.gov|first\.org|services\.nvd\.nist\.gov|api\.msrc\.microsoft\.com|osv\.dev|VULN_FEED_TEST_BASE_URL/.test(code(read(f))));
   const urls = [...code(cl).matchAll(/https?:\/\/[^\s'`"$]+/g)].map((m) => m[0]);
   const hosts = [...((cl.match(/export const FEED_HOSTS = \[([^\]]*)\] as const;/) ?? [])[1] ?? '').matchAll(/'([^']+)'/g)].map((m) => m[1]);
   check('vulnerabilities: the feed hosts appear only in feeds/client.ts, as fixed constants, and every URL there is https on them',
-    hostHits.length === 0 && JSON.stringify(hosts) === JSON.stringify(['www.cisa.gov', 'api.first.org', 'services.nvd.nist.gov', 'api.msrc.microsoft.com'])
-      && urls.length === 5 && urls.every((u) => u.startsWith('https://') && hosts.includes(u.slice(8).split('/')[0]))
+    hostHits.length === 0 && JSON.stringify(hosts) === JSON.stringify(['www.cisa.gov', 'api.first.org', 'services.nvd.nist.gov', 'api.msrc.microsoft.com', 'api.osv.dev'])
+      && urls.length === 6 && urls.every((u) => u.startsWith('https://') && hosts.includes(u.slice(8).split('/')[0]))
       && /^export const KEV_URL = 'https:\/\/www\.cisa\.gov\/[^'?]+';$/m.test(cl) && /^export const EPSS_URL = 'https:\/\/api\.first\.org\/[^'?]+';$/m.test(cl)
       && /^export const NVD_URL = 'https:\/\/services\.nvd\.nist\.gov\/[^'?]+';$/m.test(cl)
-      && /^export const MSRC_UPDATES_URL = 'https:\/\/api\.msrc\.microsoft\.com\/[^'?]+';$/m.test(cl) && /^export const MSRC_DOC_URL = 'https:\/\/api\.msrc\.microsoft\.com\/[^'?]+';$/m.test(cl),
+      && /^export const MSRC_UPDATES_URL = 'https:\/\/api\.msrc\.microsoft\.com\/[^'?]+';$/m.test(cl) && /^export const MSRC_DOC_URL = 'https:\/\/api\.msrc\.microsoft\.com\/[^'?]+';$/m.test(cl)
+      && /^export const OSV_QUERY_URL = 'https:\/\/api\.osv\.dev\/v1\/query';$/m.test(cl),
     `elsewhere: ${hostHits.join(', ')}; urls: ${urls.join(', ')}`);
   const clImports = [...cl.matchAll(/^import [^;]*? from '([^']+)';/gm)].map((m) => m[1]);
   const secFiles = walk(DIR);
   const raw = secFiles.filter((f) => /\bfetch\(|from '(node:)?(https?|http2|net|tls)'|axios|undici/.test(code(read(f))));
-  check('vulnerabilities: the client uses only safe-https — one safeGet with the 30 s bound and the caps — and nothing else in security-center/ goes outbound',
-    JSON.stringify(clImports) === JSON.stringify(['../../common/safe-https', '../vulnerabilities', '../vuln-msrc', '../vuln-cvss', '../vuln-apps']) && raw.length === 0
-      && (code(cl).match(/\bsafe(Get|Post|Patch|Delete)\(/g) ?? []).length === 1
+  // 0.157 (§149): one safePost joins the one safeGet, for OSV.dev's query API, with the same bound and its own cap.
+  check('vulnerabilities: the client uses only safe-https — one safeGet and one safePost with the 30 s bound and the caps — and nothing else in security-center/ goes outbound',
+    JSON.stringify(clImports) === JSON.stringify(['../../common/safe-https', '../vulnerabilities', '../vuln-msrc', '../vuln-cvss', '../vuln-apps', '../vuln-distro']) && raw.length === 0
+      && (code(cl).match(/\bsafe(Get|Post|Patch|Delete)\(/g) ?? []).length === 2 && (code(cl).match(/\bsafeGet\(/g) ?? []).length === 1 && (code(cl).match(/\bsafePost\(/g) ?? []).length === 1
+      && /safePost\(url, \{[^}]*\}, body, \{ timeoutMs: FEED_TIMEOUT_MS, maxBytes \}\)/.test(cl) && /export const OSV_MAX_BYTES = 8 \* 1024 \* 1024;/.test(cl)
       && /safeGet\(url, \{[^}]*\}, \{ timeoutMs: FEED_TIMEOUT_MS, maxBytes \}\)/.test(cl) && /export const FEED_TIMEOUT_MS = 30_000;/.test(cl)
       && /export const KEV_MAX_BYTES = 8 \* 1024 \* 1024;/.test(cl) && /export const EPSS_MAX_BYTES = 256 \* 1024;/.test(cl)
       && secFiles.filter((f) => /safe-https/.test(read(f))).every((f) => f === `${DIR}/feeds/client.ts`)
@@ -10257,12 +10262,13 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     at(/if \(!actor\.isPlatformAdmin\) throw new ForbiddenException/),
     at(/if \(cur\.enabled === enabled\) return/),
     // 0.148 (§140): the third-party feed asks under its own key, security.appfeed; every other feed under security.feeds.
-    at(/if \(enabled\) \{\s*(\/\/[^\n]*\n\s*)?if \(feed === 'apps'\) assertFresh\(freshMethod, \{ action: 'security\.appfeed'[^\n]*\n\s*else assertFresh\(freshMethod, \{ action: 'security\.feeds'/),
+    // 0.157 (§149): the distribution advisory feed under its own key, security.osvfeed.
+    at(/if \(enabled\) \{\s*(\/\/[^\n]*\n\s*)?if \(feed === 'apps'\) assertFresh\(freshMethod, \{ action: 'security\.appfeed'[^\n]*\n\s*(\/\/[^\n]*\n\s*)?else if \(feed === 'osv'\) assertFresh\(freshMethod, \{ action: 'security\.osvfeed'[^\n]*\n\s*else assertFresh\(freshMethod, \{ action: 'security\.feeds'/),
     at(/await this\.prisma\.\$transaction\(async \(tx\) => \{\s*const u = await tx\.vulnFeedSetting\.updateMany\(\{\s*where: \{ feed, enabled: cur\.enabled \},/),
     at(/await tx\.activityLog\.create\(\{\s*data: this\.audit\.entry\(\{\s*action: 'VULN_FEED_CHANGED'/),
   ];
   check('vulnerabilities: switching a feed on calls assertFresh(security.feeds) before the conditional write; off never asks; the change is audited in the same transaction',
-    pos.every((i) => i >= 0) && pos.every((i, k) => k === 0 || i > pos[k - 1]) && (code(fsvc).match(/assertFresh\(/g) ?? []).length === 2
+    pos.every((i) => i >= 0) && pos.every((i, k) => k === 0 || i > pos[k - 1]) && (code(fsvc).match(/assertFresh\(/g) ?? []).length === 3
       && /async put\(@Actor\(\) actor: ActorContext, @Param\('feed'\) feed: string, @Body\(\) body: unknown, @Req\(\) req: Request\) \{\s*return \{ success: true, data: await this\.feeds\.setEnabled\(actor, feed, body, this\.freshMethod\(req\)\) \};/.test(vctl)
       && /\{ key: 'security\.feeds', group: 'Security & access', label: 'Vulnerability feeds', default: 'off',/.test(read(`${SRC}/security-controls/confirm-catalog.ts`)),
     `positions: ${pos.join(', ')}`);
@@ -10313,8 +10319,8 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   check('vulnerabilities: 0116 CHECKs CVE_RE\'s pattern on both feed tables, EPSS in [0, 1], the feeds as FEEDS, and never deletes a settings row',
     cves.length === 2 && cves.every((c) => c === cveOf(vu)) && /"score" BETWEEN 0 AND 1 AND "percentile" BETWEEN 0 AND 1/.test(sql)
       // 0.143 (§135): 0132 re-makes the feed CHECK with the NVD and the Security Update Guide, in FEEDS' order.
-      // 0.148 (§140): 0137 adds apps, last.
-      && /CHECK \("feed" IN \('kev', 'epss'\)\)/.test(sql) && /export const FEEDS = \['kev', 'epss', 'nvd', 'msrc', 'apps'\] as const;/.test(vu)
+      // 0.148 (§140): 0137 adds apps, last. 0.157 (§149): 0144 adds osv, last.
+      && /CHECK \("feed" IN \('kev', 'epss'\)\)/.test(sql) && /export const FEEDS = \['kev', 'epss', 'nvd', 'msrc', 'apps', 'osv'\] as const;/.test(vu)
       && /CHECK \("feed" IN \('kev', 'epss', 'nvd', 'msrc'\)\)/.test(read('apps/api/prisma/migrations/0132_vulnerability_sentry/migration.sql'))
       && /CREATE TRIGGER vuln_feed_setting_keep BEFORE DELETE ON "VulnFeedSetting"/.test(sql)
       && /ADD VALUE IF NOT EXISTS 'VULN_FEED_CHANGED'/.test(sql),
@@ -12540,8 +12546,8 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   const sql = read('apps/api/prisma/migrations/0132_vulnerability_sentry/migration.sql');
   check('§135: the NVD and the Security Update Guide are made off by 0132, FEEDS and the CHECK agree, and nothing else creates a feed row',
     /INSERT INTO "VulnFeedSetting" \("feed", "enabled"\) VALUES \('nvd', false\), \('msrc', false\) ON CONFLICT \("feed"\) DO NOTHING;/.test(sql)
-      // 0.148 (§140): FEEDS gains apps, last; 0137 makes it off.
-      && /export const FEEDS = \['kev', 'epss', 'nvd', 'msrc', 'apps'\] as const;/.test(vu)
+      // 0.148 (§140): FEEDS gains apps, last; 0137 makes it off. 0.157 (§149): osv, last; 0144 makes it off.
+      && /export const FEEDS = \['kev', 'epss', 'nvd', 'msrc', 'apps', 'osv'\] as const;/.test(vu)
       && !files.some((f) => /\.vulnFeedSetting\.(create|createMany|upsert|delete|deleteMany)\(/.test(code(read(f)))),
     '0132 / vulnerabilities.ts');
 
@@ -13244,7 +13250,8 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     writers.length === 1 && writers[0] === `${DIR}/feeds/vuln-feed.service.ts`
       // 0.152 (§144): a scheduled third-party export reaches VulnAppsService.export, the view's own read.
       // 0.156 (§148): the Security & Compliance PDF reaches VulnAppsService.reportSection, the same read, for its third-party section.
-      && readers.every((f) => [`${DIR}/feeds/vuln-feed.service.ts`, `${DIR}/feeds/client.ts`, `${DIR}/vuln-apps.service.ts`, `${DIR}/vuln-apps.controller.ts`, `${DIR}/security-center.module.ts`, `${SRC}/reports/report-schedules.service.ts`, `${DIR}/security-reports.service.ts`].includes(f))
+      // 0.157 (§149): vuln-distro.ts (pure) imports vuln-apps for the product key and the device type.
+      && readers.every((f) => [`${DIR}/feeds/vuln-feed.service.ts`, `${DIR}/feeds/client.ts`, `${DIR}/vuln-apps.service.ts`, `${DIR}/vuln-apps.controller.ts`, `${DIR}/security-center.module.ts`, `${SRC}/reports/report-schedules.service.ts`, `${DIR}/security-reports.service.ts`, `${DIR}/vuln-distro.ts`].includes(f))
       && !/\.(create|createMany|update|updateMany|upsert|delete|deleteMany)\(/.test(code(vsvc)),
     `writers: ${writers.join(', ')}; readers: ${readers.join(', ')}`);
   const dev = (va.match(/export function deviceAppExposure\([\s\S]*?\n\}\n/) ?? [''])[0];
@@ -14058,6 +14065,101 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     p > 0 && md.slice(p, p + 7000).includes('**No remediation.closed event has been sent to a real PSA, no PDF with a third-party section has reached a real customer, and no alert ticket link has been opened on a real PSA.**'),
     'CLAUDE.md');
   console.log('\n§148 Alert ticket links, third-party matches in the PDF, remediation.closed (0.156): links only from the server\'s decision, a section only while its feed is on and labelled possible, a close history written with each close and read by the sweep');
+}
+
+// ── §149 (0.157): distribution advisories for Linux packages
+//     sec.vuln-third-party-backports (docs/vulnerabilities.md):
+//       - vuln-distro.ts is pure: it imports only ./vulnerabilities and
+//         ./vuln-apps, and reads no clock, environment or network;
+//       - api.osv.dev appears only in feeds/client.ts, as OSV_QUERY_URL; the
+//         one safePost is reached only through fetchOsv, which refuses a key
+//         that fails parseDistroKey before any request and sends exactly
+//         osvQueryBody (ecosystem, name, version: never a computer);
+//       - the feed is made off by 0144 and switching it on names
+//         security.osvfeed (§62, default off); off never asks;
+//       - the pass runs only with the third-party feed on (NEEDS_APPS_FEED),
+//         stops on a failure but a refused answer, and stores a refused
+//         answer with no verdict; only VulnFeedService writes the two tables,
+//         and the stored verdicts are read only while the feed is on;
+//       - applyDistro touches only Linux, only a recognised release and a
+//         fresh feed; it withdraws only a "fixed" verdict with a well-formed
+//         advisory, an "affected" one stays possible, and a device left with
+//         nothing is "none found" only when nothing is pending;
+//       - 0144: the verdicts, the key, the patterns, "fixed" only from a
+//         whole answer; nothing about a computer;
+//       - CI runs unit-vuln-distro, run-e2e.sh e2e-vuln-distro (port 4611);
+//         CLAUDE.md says no real OSV.dev request has been made.
+{
+  const code = (s) => s.replace(/\/\*[\s\S]*?\*\/|(?<!:)\/\/.*$/gm, '');
+  const order = (b, ...xs) => xs.every((x) => b.indexOf(x) >= 0) && xs.every((x, i) => i === 0 || b.indexOf(xs[i - 1]) < b.indexOf(x));
+  const SRC = 'apps/api/src';
+  const DIR = `${SRC}/security-center`;
+  const files = walk(SRC).filter((f) => f.endsWith('.ts'));
+  const vd = read(`${DIR}/vuln-distro.ts`), cl = read(`${DIR}/feeds/client.ts`), fsvc = read(`${DIR}/feeds/vuln-feed.service.ts`), asvc = read(`${DIR}/vuln-apps.service.ts`);
+  const imports = [...vd.matchAll(/^import [^;]*? from '([^']+)';/gm)].map((m) => m[1]);
+  check('§149: vuln-distro.ts imports only ./vulnerabilities and ./vuln-apps and reads no clock, environment or network',
+    JSON.stringify(imports) === JSON.stringify(['./vulnerabilities', './vuln-apps']) && !/Date\.now\(|new Date\b|Date\.parse\(|performance\.now|process\.|require\(|import\(|fetch\(/.test(code(vd)),
+    `imports: ${imports.join(', ')}`);
+  const osvHits = files.filter((f) => f !== `${DIR}/feeds/client.ts` && /osv\.dev/.test(code(read(f))));
+  check('§149: api.osv.dev only in feeds/client.ts as OSV_QUERY_URL; fetchOsv refuses a bad key first and sends osvQueryBody; the body is the package and the version only',
+    osvHits.length === 0 && /^export const OSV_QUERY_URL = 'https:\/\/api\.osv\.dev\/v1\/query';$/m.test(cl)
+      && /export function fetchOsv\(key: string, withVersion: boolean\): Promise<FeedFetch> \{\s*const p = parseDistroKey\(key\);\s*if \(!p\) return Promise\.resolve\(\{ ok: false, code: 'BAD_BATCH' \}\);/.test(cl)
+      && /return postJson\(t \? `\$\{t\}\/osv\/v1\/query` : OSV_QUERY_URL, osvQueryBody\(p, withVersion === true\), OSV_MAX_BYTES\);/.test(cl)
+      && (code(cl).match(/\bpostJson\(/g) ?? []).length === 2
+      && /export function osvQueryBody\(p: DistroPackage, withVersion: boolean\): string \{\s*const pkg = \{ ecosystem: p\.ecosystem, name: p\.name \};\s*return JSON\.stringify\(withVersion \? \{ package: pkg, version: p\.version \} : \{ package: pkg \}\);/.test(vd)
+      && (code(fsvc).match(/\bfetchOsv\(/g) ?? []).length === 2,
+    `elsewhere: ${osvHits.join(', ')}`);
+  const sql = read('apps/api/prisma/migrations/0144_distribution_advisories/migration.sql');
+  const confirm = read(`${SRC}/security-controls/confirm-catalog.ts`);
+  check('§149: 0144 makes the feed off; switching it on names security.osvfeed (default off); FEEDS and the CHECK agree',
+    /VALUES \('osv', false\) ON CONFLICT \("feed"\) DO NOTHING;/.test(sql) && /CHECK \("feed" IN \('kev', 'epss', 'nvd', 'msrc', 'apps', 'osv'\)\)/.test(sql)
+      && /export const FEEDS = \['kev', 'epss', 'nvd', 'msrc', 'apps', 'osv'\] as const;/.test(read(`${DIR}/vulnerabilities.ts`))
+      && /else if \(feed === 'osv'\) assertFresh\(freshMethod, \{ action: 'security\.osvfeed'/.test(fsvc)
+      && /\{ key: 'security\.osvfeed', group: 'Security & access', label: 'Distribution advisory feed', default: 'off',/.test(confirm),
+    '0144 / vuln-feed.service.ts / confirm-catalog.ts');
+  const pass = (fsvc.match(/\n  private async fetchOsvNow\([\s\S]*?\n  \}\n/) ?? [''])[0];
+  check('§149: the pass needs the third-party feed, takes only due packages, stops on a failure but a refused answer, and stores a refused answer with no verdict',
+    order(pass, "if (!appsOn) return this.record('osv', at, 'NEEDS_APPS_FEED', null);", 'const due = distroDue(', 'const affecting = await fetchOsv(key, true);',
+      "if (!affecting.ok && affecting.code !== 'RESPONSE_TOO_LARGE' && affecting.code !== 'BAD_JSON') { failed = affecting.code; break; }",
+      'const all = affecting.ok ? await fetchOsv(key, false) : affecting;', 'const kept = pa?.ok && pl?.ok ? { a: pa, l: pl } : null;',
+      'const verdicts = kept ? decideDistro(', 'await tx.vulnDistroVerdict.deleteMany({ where: { key } });', 'await tx.vulnDistroQuery.upsert(', 'if (verdicts.length) await tx.vulnDistroVerdict.createMany(')
+      && /else if \(r\.feed === 'osv'\) await this\.fetchOsvNow\(/.test(fsvc) && (code(fsvc).match(/this\.fetchOsvNow\(/g) ?? []).length === 1,
+    'vuln-feed.service.ts fetchOsvNow');
+  const writers = files.filter((f) => /\.(vulnDistroQuery|vulnDistroVerdict)\.(create|createMany|update|updateMany|upsert|delete|deleteMany)\(|"VulnDistro(Query|Verdict)"/.test(code(read(f))));
+  const readers = files.filter((f) => /vulnDistroQuery|vulnDistroVerdict|vuln-distro'/.test(code(read(f))));
+  check('§149: only VulnFeedService writes the two tables; only the feed, the client and the third-party view read them, and only while the feed is on',
+    writers.length === 1 && writers[0] === `${DIR}/feeds/vuln-feed.service.ts`
+      && readers.every((f) => [`${DIR}/feeds/vuln-feed.service.ts`, `${DIR}/feeds/client.ts`, `${DIR}/vuln-apps.service.ts`].includes(f))
+      && /if \(!ids\.length \|\| !views\.some\(\(v\) => v\.feed === 'osv' && v\.enabled\)\) return out;/.test(fsvc)
+      && !/\.(create|createMany|update|updateMany|upsert|delete|deleteMany)\(/.test(code(asvc)),
+    `writers: ${writers.join(', ')}; readers: ${readers.join(', ')}`);
+  const ap = (vd.match(/export function applyDistro\([\s\S]*?\n\}\n/) ?? [''])[0];
+  check('§149: applyDistro touches only Linux, a fresh feed and a recognised release; only a well-formed "fixed" withdraws; "affected" stays; none found only with nothing pending',
+    order(ap, "if (appPlatform(d.platform) !== 'linux') return keep('not_linux', null);", "if (feed === 'off') return keep('feed_off', null);",
+      "if (feed !== 'fresh') return keep('feed_not_fresh', null);", "if (!ecosystem) return keep('unrecognised_release', null);",
+      "if (v?.state === 'fixed' && ADVISORY_RE.test(v.advisory)) { distroFixed.push(", 'left.push(c);',
+      "if (x.pending) { state = 'unknown'; reason = 'not_yet_asked'; } else { state = 'none_found'; reason = null; }")
+      && (ap.match(/'none_found'/g) ?? []).length === 1 && !/'exposed'/.test(ap)
+      && /never counted as exposed/.test(vd) && /never "not vulnerable"/.test(vd),
+    'vuln-distro.ts applyDistro');
+  check('§149: 0144 CHECKs the verdicts, the key and the patterns, "fixed" only from a whole answer, and stores nothing about a computer',
+    /CHECK \("state" IN \('affected', 'fixed'\)\)/.test(sql) && /CHECK \("key" = "ecosystem" \|\| '\|' \|\| "name" \|\| '\|' \|\| "version"\)/.test(sql)
+      && /CREATE TRIGGER vuln_distro_verdict_ok BEFORE INSERT OR UPDATE ON "VulnDistroVerdict"/.test(sql)
+      && /NEW\."state" = 'fixed' AND NOT EXISTS \(SELECT 1 FROM "VulnDistroQuery" q WHERE q\."key" = NEW\."key" AND q\."complete"\)/.test(sql)
+      && !/endpoint|customer|hostname|tenant/i.test(sql.replace(/^--.*$/gm, '')) && !/ActivityAction|DELETE FROM/.test(sql),
+    '0144');
+  const ci = read('.github/workflows/ci.yml'), run = read('scripts/run-e2e.sh'), ui = read('apps/web/scripts/e2e-ui.mjs');
+  check('§149: CI runs unit-vuln-distro; run-e2e.sh runs e2e-vuln-distro (port 4611); e2e-ui checks the sixth feed and the distribution line',
+    /run: node apps\/api\/scripts\/unit-vuln-distro\.mjs/.test(ci) && /\svuln-distro\b/.test(run.slice(run.indexOf('for t in credentials')))
+      && /VULN_DISTRO_API_PORT \?\? 4611\)/.test(read('apps/api/scripts/e2e-vuln-distro.mjs'))
+      && ui.includes("'kev', 'epss', 'nvd', 'msrc', 'apps', 'osv'") && ui.includes('data-testid="third-party-distro"'),
+    'ci.yml / run-e2e.sh / e2e-ui.mjs');
+  const md = read('CLAUDE.md');
+  const p = md.indexOf('§149 (0.157)');
+  check('§149: CLAUDE.md has the paragraph, and it says no distribution advisory has been fetched from the real OSV.dev',
+    p > 0 && md.slice(p, p + 6000).includes('**No distribution advisory has been fetched from the real OSV.dev from this server.**'),
+    'CLAUDE.md');
+  console.log('\n§149 Distribution advisories (0.157): off by default, one POST to one fixed host with the package only, fixed withdraws with its advisory, affected stays possible, no answer unchanged');
 }
 
 if (failures.length > 0) {

@@ -16,6 +16,11 @@
  * or JSON (every row labelled "possible", audited, refused above the row
  * cap, never cut), and "Schedule this export" fills Reports → Scheduled
  * reports with it, drawn only on the server's word.
+ *
+ * 0.157 (sec.vuln-third-party-backports, §149): one line about the
+ * distribution advisory feed, and the products a Linux distribution fixed in
+ * the installed version under "Fixed by the distribution", each CVE with its
+ * advisory. They are never counted as possible on those devices.
  */
 import * as React from 'react';
 import Link from 'next/link';
@@ -26,7 +31,7 @@ import { Empty, Refused, Table } from '@/components/reports/report-kit';
 import { ExportButtons, Pager, ScheduleExportLink } from '@/components/security/compliance-kit';
 import { cn } from '@/lib/utils';
 import { feedAge } from '@/lib/vulnerabilities';
-import { APP_STATE_ORDER, APP_STATE_TONE, APP_STATE_WORD, cveCountText, productText, type AppState, type ThirdPartyList } from '@/lib/vuln-third-party';
+import { APP_STATE_ORDER, APP_STATE_TONE, APP_STATE_WORD, cveCountText, distroCvesText, distroLine, productText, type AppState, type ThirdPartyList } from '@/lib/vuln-third-party';
 
 const selectClass = 'h-9 rounded-md border border-input bg-background px-2 text-sm';
 const retry = (n: number, e: unknown) => ![400, 403, 404].includes((e as { response?: { status?: number } })?.response?.status ?? 0) && n < 2;
@@ -85,6 +90,31 @@ export function ThirdPartyView({ base, isPlatformAdmin }: { base: Record<string,
             <li><StatusBadge tone="neutral" label={`Not assessed: ${s.notAssessed}`} /></li>
           </ul>
           <p className="text-xs text-muted-foreground" data-testid="third-party-statement">{d.statement}</p>
+          {d.distro && (
+            <p className="text-sm" data-testid="third-party-distro" data-enabled={d.distro.feed.enabled ? 'yes' : 'no'}>
+              <StatusBadge tone={d.distro.feed.enabled ? (d.distro.feed.state === 'fresh' ? 'success' : 'warning') : 'neutral'} label={d.distro.feed.enabled ? `Distribution advisories on · ${feedAge(d.distro.feed)}` : 'Distribution advisories off'} />{' '}
+              {distroLine(d.distro)}
+            </p>
+          )}
+          {by === 'products' && d.withdrawn && d.withdrawn.length > 0 && (
+            <div className="space-y-2" data-testid="third-party-withdrawn">
+              <h3 className="text-sm font-medium">Fixed by the distribution</h3>
+              <p className="text-xs text-muted-foreground">The NVD lists these CVEs for the upstream version, but the Linux distribution&apos;s own advisory says the installed package is fixed (a backported fix). They are not counted as possible on these devices.</p>
+              <Table
+                head={['Program', 'Looked up as', 'Devices', 'Fixed CVEs (advisory)']}
+                empty="None."
+                rows={d.withdrawn.map((w) => [
+                  <span key="n" className="font-medium" data-testid="third-party-withdrawn-product" data-product={w.product}>{w.names.join(' · ')}</span>,
+                  <span key="l" className="text-xs text-muted-foreground">{productText(w)}</span>,
+                  w.devices,
+                  <span key="c" className="whitespace-normal">
+                    <StatusBadge tone="info" label={`Fixed by the distribution: ${w.fixedCount}`} />
+                    <span className="block font-mono text-xs">{distroCvesText(w.fixes)}{w.fixedCount > w.fixes.length ? ' …' : ''}</span>
+                  </span>,
+                ])}
+              />
+            </div>
+          )}
           {d.total === 0 ? (
             <Empty>{by === 'products'
               ? 'No possible match to show. This is not a statement that nothing is vulnerable: see the Unknown count above.'
@@ -119,7 +149,10 @@ export function ThirdPartyView({ base, isPlatformAdmin }: { base: Record<string,
                       {r.reasonLabel && <span className="block whitespace-normal text-xs text-muted-foreground">{r.reasonLabel}</span>}
                     </span>,
                     r.products,
-                    r.state === 'possible' ? r.possible : r.unconfirmed ? `${r.unconfirmed} unconfirmed` : '—',
+                    <span key="p">
+                      {r.state === 'possible' ? r.possible : r.unconfirmed ? `${r.unconfirmed} unconfirmed` : '—'}
+                      {r.fixedByDistribution ? <span className="block text-xs text-muted-foreground">{r.fixedByDistribution} fixed by the distribution</span> : null}
+                    </span>,
                   ])}
                 />
               )}

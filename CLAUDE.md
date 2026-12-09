@@ -3025,7 +3025,10 @@ a feed is on. **The feeds are off until a Platform Admin switches one on**
   read once through `testLoopbackAllowed`. EPSS is sent only batches of at
   most 35 ids that passed `CVE_RE`: CVE ids, never a computer, customer or
   count. KEV is one fixed download. Every row is parsed strictly; a bad row
-  is dropped and counted, never repaired.
+  is dropped and counted, never repaired. (0.143 added the NVD and the
+  Security Update Guide, §135; 0.157 adds `api.osv.dev` and one `safePost`,
+  §149, so the client holds five hosts, six URLs, one `safeGet` and one
+  `safePost`.)
 - **Switching.** 0116 makes both `VulnFeedSetting` rows off and refuses
   deleting one. Only `VulnFeedService.setEnabled` writes `enabled`, Platform
   Admin only: on calls `assertFresh` naming `security.feeds` (§62, default
@@ -4208,7 +4211,9 @@ opens the key once too and hands it only to `fetchNvdApps`.
   Windows or macOS programs. It is asked `virtualMatchString=cpe:2.3:a:<vendor>:<product>`
   with the version as both bounds (`including`) and a page of 100, and nothing
   else. The key goes only in the header (§139). There is one more `safeGet` call
-  shape, capped at `APPS_MAX_BYTES` (8 MB).
+  shape, capped at `APPS_MAX_BYTES` (8 MB). From 0.157 OSV.dev is asked about
+  Linux packages only, as a sixth feed, `osv` (§149), whose pure module
+  `vuln-distro.ts` is the one other reader of `vuln-apps.ts`.
 - **Pure.** `security-center/vuln-apps.ts` imports only `./vulnerabilities`
   and reads no clock or environment. A product key is `vendor:product:version`,
   each part a closed charset (`APP_NAME_RE` `[a-z0-9_.-]`, `APP_VERSION_RE`
@@ -4668,6 +4673,58 @@ and `e2e-vuln-apps.mjs`. Unit: `unit-remediation-webhooks.mjs`,
 `unit-third-party-pdf.mjs` and `unit-alert-ticket-links.mjs` (in CI);
 browser: `e2e-ui.mjs` (the picker offers `remediation.closed`).
 **No remediation.closed event has been sent to a real PSA, no PDF with a third-party section has reached a real customer, and no alert ticket link has been opened on a real PSA.**
+
+§149 (0.157) is distribution advisories for Linux packages
+(`docs/vulnerabilities.md`, roadmap `sec.vuln-third-party-backports`). A sixth
+vulnerability feed, `osv`, asks OSV.dev what Debian, Ubuntu, AlmaLinux and
+Rocky Linux say about the packages behind a third-party possible match (§140).
+**It is off until a Platform Admin switches it on** (D2), and **no answer is
+never "not vulnerable"**.
+
+- **Pure.** `security-center/vuln-distro.ts` imports only `./vulnerabilities`
+  and `./vuln-apps` and reads no clock, environment or network. The release
+  comes from the inventory's os-release name (`distroEcosystem`): `Debian:N`,
+  `Ubuntu:YY.MM[:LTS]`, `AlmaLinux:N`, `Rocky Linux:N`, nothing else. A
+  package is asked with its full installed version, `:arch` dropped, every
+  part in a closed charset (`DISTRO_NAME_RE`, `DISTRO_VERSION_RE`).
+- **One host, one POST.** `api.osv.dev` appears only in `feeds/client.ts`, as
+  `OSV_QUERY_URL`. `fetchOsv` refuses a key that fails `parseDistroKey` before
+  any request, and its body is exactly `osvQueryBody`: the ecosystem, the
+  package name and (once) the version. It is never a computer, customer,
+  hostname or count. The one `safePost` is bounded (30 s, 8 MB). The stand-in
+  is §118's `VULN_FEED_TEST_BASE_URL`.
+- **Switching.** 0144 makes the row off. Switching on calls `assertFresh`
+  naming `security.osvfeed` (§62, default `off`) and is audited
+  (`VULN_FEED_CHANGED`); off never asks.
+- **The pass** (§118's sweep, so `VULN_FEED_SWEEP=off` and a global
+  `integration` pause stop it) runs only with the third-party feed on, else
+  records `NEEDS_APPS_FEED`. It asks at most 100 due packages, each twice
+  (with the version: the advisories affecting it; without: every advisory and
+  whether it records a fix), once across the fleet. It stops on a failure
+  but a refused answer, and a refused or malformed answer is stored with no
+  verdict. Answers are kept 7 days, a refusal 1 day.
+- **The verdict** (`decideDistro`): named by an affecting advisory is
+  `affected`; otherwise, only when the version answer was whole (no page
+  token), an advisory for this ecosystem and package that names the CVE and
+  records a fix is `fixed`; otherwise none.
+- **The effect** (`applyDistro`, read only while the feed is on and fresh):
+  only Linux, only a recognised release. A `fixed` verdict with a well-formed
+  advisory withdraws the CVE, shown as *Fixed by the distribution* with its
+  advisory; a product left with none is withdrawn whole; `affected` stays
+  possible and is never exposed. A device left with nothing is *none found*
+  only when nothing is pending, else Unknown. Windows and macOS are never
+  touched, and the Windows Update list, scores and webhooks are unchanged.
+- **Writers.** Only `VulnFeedService` writes `VulnDistroQuery` and
+  `VulnDistroVerdict`. 0144 CHECKs the closed forms, the key as its parts,
+  the verdicts, the advisory pattern, and (trigger) a verdict only for a kept
+  answer and `fixed` only from a whole one. Nothing about a computer is
+  stored.
+
+Behavioural proof: `e2e-vuln-distro.mjs` (port 4611, a loopback NVD and OSV
+stand-in on 4612, 4613 reserved, in `run-e2e.sh`). Unit:
+`unit-vuln-distro.mjs` (in CI). Browser: `e2e-ui.mjs` (the sixth feed and the
+third-party view's distribution line).
+**No distribution advisory has been fetched from the real OSV.dev from this server.**
 
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
 

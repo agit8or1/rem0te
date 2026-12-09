@@ -392,7 +392,13 @@ export function tallyApps(xs: readonly AppExposure[]): AppRow[] {
     if (x.state !== 'possible') continue;
     for (const m of x.matches) {
       const r = by.get(m.key);
-      if (r) { r.devices++; for (const n of m.names) if (r.names.length < 3 && !r.names.includes(n)) r.names.push(n); } else by.set(m.key, { vendor: m.vendor, product: m.product, version: m.version, key: m.key, names: [...m.names], cves: m.cves, truncated: m.truncated, devices: 1 });
+      // 0.157 (§149): a distribution may withdraw some of a product's CVEs on one device and not another, so a row's CVEs are the union.
+      if (r) {
+        r.devices++;
+        for (const n of m.names) if (r.names.length < 3 && !r.names.includes(n)) r.names.push(n);
+        if (m.cves.some((c) => !r.cves.includes(c))) r.cves = [...new Set([...r.cves, ...m.cves])].sort((a, b) => b.localeCompare(a, 'en', { numeric: true }));
+        r.truncated = r.truncated || m.truncated;
+      } else by.set(m.key, { vendor: m.vendor, product: m.product, version: m.version, key: m.key, names: [...m.names], cves: [...m.cves], truncated: m.truncated, devices: 1 });
     }
   }
   return [...by.values()].sort((a, b) => b.devices - a.devices || b.cves.length - a.cves.length || a.key.localeCompare(b.key));

@@ -13,7 +13,11 @@ import {
 import { NVD_CANDIDATES_MAX, nvdDue, parseNvd } from '../vuln-cvss';
 import { parseMsrcDoc, parseMsrcUpdates, type Family, type MsrcRow } from '../vuln-msrc';
 import { APPS_CANDIDATE_ROWS_MAX, APPS_KEYS_MAX, appKey, appPlatform, appsDue, parseAppCves, parseAppKey, type AppAnswer } from '../vuln-apps';
-import { FEED_HOST_OF, fetchEpss, fetchKev, fetchMsrcDoc, fetchMsrcUpdates, fetchNvd, fetchNvdApps, nvdKeyedPaceMs, nvdPaceMs } from './client';
+import {
+  OSV_CANDIDATES_MAX, decideDistro, distroDue, distroEcosystem, distroPackage, parseDistroKey, parseOsv,
+  type DistroAnswer, type DistroVerdictState,
+} from '../vuln-distro';
+import { FEED_HOST_OF, fetchEpss, fetchKev, fetchMsrcDoc, fetchMsrcUpdates, fetchNvd, fetchNvdApps, fetchOsv, nvdKeyedPaceMs, nvdPaceMs } from './client';
 import { NvdKeyService } from './nvd-key.service';
 import { SecurityKevExposureService } from '../security-kev-exposure.service';
 
@@ -31,6 +35,7 @@ export const FEED_SENDS: Readonly<Record<Feed, string>> = {
   nvd: 'The CVE ids Windows Update or a build match named on this server\'s computers (no computer, customer or count), one id to a request, paced under the NVD\'s public rate, at most 100 a pass.',
   msrc: 'Nothing about this server or its devices: the list of monthly Security Update Guide documents, then the newest six documents, once a day.',
   apps: 'The vendor, product and version guessed for each third-party program your computers reported (never a computer, customer, hostname or count, and never Microsoft\'s programs), one product to a request, paced under the NVD\'s rate, at most 50 a pass (500 with an NVD API key).',
+  osv: 'For each Debian, Ubuntu, AlmaLinux or Rocky Linux package behind a third-party possible match: the distribution release, the package name and its full installed version (never a computer, customer, hostname or count), two requests a package, at most 100 packages a pass. Needs the third-party application feed on.',
 };
 
 export interface FeedView {
@@ -129,6 +134,8 @@ export class VulnFeedService implements OnModuleInit, OnModuleDestroy {
     if (enabled) {
       // 0.148 (§140): the third-party feed sends the names of the products the fleet runs, so it has its own confirmation key.
       if (feed === 'apps') assertFresh(freshMethod, { action: 'security.appfeed', message: `Switching on ${FEED_LABEL[feed]} makes this server send ${FEED_HOST_OF[feed]} the products and versions your computers run. Confirm it is you.` });
+      // 0.157 (§149): the distribution advisory feed sends Linux package names and versions, so it has its own key too.
+      else if (feed === 'osv') assertFresh(freshMethod, { action: 'security.osvfeed', message: `Switching on ${FEED_LABEL[feed]} makes this server send ${FEED_HOST_OF[feed]} the Linux packages and versions your computers run. Confirm it is you.` });
       else assertFresh(freshMethod, { action: 'security.feeds', message: `Switching on ${FEED_LABEL[feed]} makes this server fetch it from ${FEED_HOST_OF[feed]} every day. Confirm it is you.` });
     }
     const now = new Date();
@@ -205,6 +212,28 @@ export class VulnFeedService implements OnModuleInit, OnModuleDestroy {
     return out;
   }
 
+  /**
+   * 0.157 (sec.vuln-third-party-backports, §149): the stored distribution
+   * answers for these Linux packages (`ecosystem|name|version`), only when
+   * the osv feed is on (an off feed's rows are never read). Whether they are
+   * current is the caller's (vuln-distro.ts applyDistro takes the feed's state).
+   */
+  async distroAnswersFor(keys: readonly string[], views: readonly FeedView[]): Promise<Map<string, DistroAnswer>> {
+    const out = new Map<string, DistroAnswer>();
+    const ids = [...new Set(keys.filter((k) => parseDistroKey(k) !== null))];
+    if (!ids.length || !views.some((v) => v.feed === 'osv' && v.enabled)) return out;
+    for (let i = 0; i < ids.length; i += 5_000) {
+      const rows = await this.prisma.vulnDistroQuery.findMany({ where: { key: { in: ids.slice(i, i + 5_000) } }, select: { key: true, ok: true, fetchedAt: true, verdicts: { select: { cveId: true, state: true, advisory: true } } } });
+      for (const r of rows) {
+        out.set(r.key, {
+          ok: r.ok, fetchedAt: r.fetchedAt.getTime(),
+          verdicts: new Map(r.verdicts.filter((v) => CVE_RE.test(v.cveId) && (v.state === 'affected' || v.state === 'fixed')).map((v) => [v.cveId, { state: v.state as DistroVerdictState, advisory: v.advisory }])),
+        });
+      }
+    }
+    return out;
+  }
+
   /** The KEV ids, for a "KEV only" filter (only when the feed is on). */
   async kevIds(views: readonly FeedView[]): Promise<Set<string> | null> {
     if (!views.some((v) => v.feed === 'kev' && v.enabled)) return null;
@@ -230,7 +259,8 @@ export class VulnFeedService implements OnModuleInit, OnModuleDestroy {
     }
     // 0.143: the guide before the NVD, so the CVEs a newly stored month names for the fleet's builds are scored in the same pass.
     // 0.148: the third-party products last; they share the NVD's rate, so they wait for the CVSS pass.
-    const order: Record<string, number> = { kev: 0, epss: 1, msrc: 2, nvd: 3, apps: 4 };
+    // 0.157: the distribution advisories after them, so a product the NVD just answered is checked in the same pass.
+    const order: Record<string, number> = { kev: 0, epss: 1, msrc: 2, nvd: 3, apps: 4, osv: 5 };
     due.sort((a, b) => (order[a.feed] ?? 9) - (order[b.feed] ?? 9));
     for (const r of due) {
       if (r.feed === 'kev') await this.fetchKevNow(new Date(now));
@@ -238,6 +268,7 @@ export class VulnFeedService implements OnModuleInit, OnModuleDestroy {
       else if (r.feed === 'msrc') await this.fetchMsrcNow(new Date(now));
       else if (r.feed === 'nvd') await this.fetchNvdNow(new Date(now));
       else if (r.feed === 'apps') await this.fetchAppsNow(new Date(now));
+      else if (r.feed === 'osv') await this.fetchOsvNow(new Date(now));
     }
   }
 
@@ -471,5 +502,91 @@ export class VulnFeedService implements OnModuleInit, OnModuleDestroy {
     if (failed) return this.record('apps', at, failed, null);
     const left = appsDue(keys, have, at.getTime(), keyed).length;
     await this.record('apps', at, left ? 'PARTIAL' : 'OK', { rows: await this.prisma.vulnAppMatch.count(), dropped, version: null });
+  }
+
+  // ── 0.157 (sec.vuln-third-party-backports, §149): OSV.dev, one Linux package at a time ──
+
+  /**
+   * The Linux packages to ask about: for every program the active Linux
+   * computers' stored inventories list, the package as its distribution
+   * names it (vuln-distro.ts distroPackage: the release from the computer's
+   * os-release name, the package name without `:arch`, the full installed
+   * version), kept only when the NVD's stored answer for its guessed product
+   * lists a possible CVE. Once each, at most OSV_CANDIDATES_MAX. Nothing about
+   * a computer leaves this function: only the package and the product's CVEs.
+   */
+  private async osvCandidates(): Promise<{ key: string; appFetchedAt: number; cves: string[] }[]> {
+    const raw = await this.prisma.$queryRaw<{ platform: string | null; caption: string | null; name: string | null; version: string | null; publisher: string | null }[]>(Prisma.sql`
+      SELECT DISTINCT e."platform" AS platform, i."osCaption" AS caption, s->>'name' AS name, s->>'version' AS version, s->>'publisher' AS publisher
+      FROM "EndpointInventory" i
+      JOIN "Endpoint" e ON e."id" = i."endpointId" AND e."status" = 'ACTIVE'
+      CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(i."software") = 'array' THEN i."software" ELSE '[]'::jsonb END) s
+      LIMIT ${APPS_CANDIDATE_ROWS_MAX}`);
+    const pkgOf = new Map<string, string>();
+    for (const r of raw) {
+      if (appPlatform(r.platform) !== 'linux') continue;
+      const k = appKey({ name: r.name, version: r.version, publisher: r.publisher }, 'linux');
+      const d = k.ok ? distroPackage(distroEcosystem(r.caption), r.name, r.version) : null;
+      if (k.ok && d && !pkgOf.has(d.key)) pkgOf.set(d.key, k.app.key);
+      if (pkgOf.size >= OSV_CANDIDATES_MAX) break;
+    }
+    const appKeys = [...new Set(pkgOf.values())];
+    const answered = new Map<string, { fetchedAt: number; cves: string[] }>();
+    for (let i = 0; i < appKeys.length; i += 5_000) {
+      for (const q of await this.prisma.vulnAppQuery.findMany({ where: { key: { in: appKeys.slice(i, i + 5_000) }, ok: true }, select: { key: true, fetchedAt: true, matches: { select: { cveId: true } } } })) {
+        const cves = q.matches.map((m) => m.cveId).filter((c) => CVE_RE.test(c));
+        if (cves.length) answered.set(q.key, { fetchedAt: q.fetchedAt.getTime(), cves });
+      }
+    }
+    return [...pkgOf].flatMap(([key, app]) => { const a = answered.get(app); return a ? [{ key, appFetchedAt: a.fetchedAt, cves: a.cves }] : []; });
+  }
+
+  /**
+   * Ask OSV.dev about the packages that are due (vuln-distro.ts distroDue:
+   * never asked first, at most OSV_MAX_PACKAGES), each twice: with the full
+   * version (the advisories affecting it) and without (every advisory for the
+   * package). It runs only with the third-party feed on, since its packages
+   * are the ones behind that feed's possible matches. A refused request (a
+   * network failure, a 4xx or 5xx) stops the pass and keeps what was stored;
+   * a malformed or oversized answer is about that one package and is stored
+   * as refused (no verdict, asked again after a day). The verdicts are
+   * decideDistro's: affected, fixed, or none.
+   */
+  private async fetchOsvNow(at: Date) {
+    const appsOn = (await this.prisma.vulnFeedSetting.findUnique({ where: { feed: 'apps' }, select: { enabled: true } }))?.enabled === true;
+    if (!appsOn) return this.record('osv', at, 'NEEDS_APPS_FEED', null);
+    const cands = await this.osvCandidates();
+    const cvesOf = new Map(cands.map((c) => [c.key, c.cves]));
+    const have = new Map<string, { fetchedAt: number; ok: boolean }>();
+    for (let i = 0; i < cands.length; i += 5_000) {
+      for (const q of await this.prisma.vulnDistroQuery.findMany({ where: { key: { in: cands.slice(i, i + 5_000).map((c) => c.key) } }, select: { key: true, fetchedAt: true, ok: true } })) {
+        have.set(q.key, { fetchedAt: q.fetchedAt.getTime(), ok: q.ok });
+      }
+    }
+    const due = distroDue(cands, have, at.getTime());
+    let dropped = 0, failed: string | null = null;
+    for (const key of due) {
+      const p = parseDistroKey(key);
+      if (!p) continue;
+      const affecting = await fetchOsv(key, true);
+      if (!affecting.ok && affecting.code !== 'RESPONSE_TOO_LARGE' && affecting.code !== 'BAD_JSON') { failed = affecting.code; break; }
+      const all = affecting.ok ? await fetchOsv(key, false) : affecting;
+      if (!all.ok && all.code !== 'RESPONSE_TOO_LARGE' && all.code !== 'BAD_JSON') { failed = all.code; break; }
+      const pa = affecting.ok ? parseOsv(affecting.json, p) : null;
+      const pl = all.ok ? parseOsv(all.json, p) : null;
+      const kept = pa?.ok && pl?.ok ? { a: pa, l: pl } : null;
+      const verdicts = kept ? decideDistro(cvesOf.get(key) ?? [], kept.a, kept.l) : [];
+      if (kept) dropped += kept.a.dropped + kept.l.dropped; else dropped++;
+      const data = { ecosystem: p.ecosystem, name: p.name, version: p.version, ok: !!kept, complete: !!kept && kept.a.complete, fetchedAt: at };
+      await this.prisma.$transaction(async (tx) => {
+        await tx.vulnDistroVerdict.deleteMany({ where: { key } });
+        await tx.vulnDistroQuery.upsert({ where: { key }, create: { key, ...data }, update: data });
+        if (verdicts.length) await tx.vulnDistroVerdict.createMany({ data: verdicts.map((v) => ({ key, cveId: v.cveId, state: v.state, advisory: v.advisory })) });
+      });
+      have.set(key, { fetchedAt: at.getTime(), ok: !!kept });
+    }
+    if (failed) return this.record('osv', at, failed, null);
+    const left = distroDue(cands, have, at.getTime()).length;
+    await this.record('osv', at, left ? 'PARTIAL' : 'OK', { rows: await this.prisma.vulnDistroVerdict.count(), dropped, version: null });
   }
 }

@@ -7,8 +7,9 @@ import { PDF_MAX_DEVICES, ROLLUP_MAX_DEVICES, SecurityComplianceService, parseCe
 import {
   APPS_STATEMENT, APPS_VERSION, APP_REASONS, APP_REASON_LABEL, APP_STATES, APP_STATE_LABEL,
   appKeysOf, appPlatform, deviceAppExposure, summariseApps, tallyApps,
-  type AppExposure, type AppState,
+  type AppState,
 } from './vuln-apps';
+import { DISTRO_STATEMENT, DISTRO_STATE_LABEL, applyDistro, distroEcosystem, distroPackagesOf, tallyWithdrawn, type DistroExposure, type DistroMatch } from './vuln-distro';
 import { VulnFeedService, type FeedView } from './feeds/vuln-feed.service';
 import type { ReportThirdParty } from './security-report';
 
@@ -60,7 +61,8 @@ export function parseAppsQuery(q: Query): AppsQuery {
 const SELECT = {
   id: true, name: true, hostname: true, platform: true,
   customer: { select: { id: true, name: true } }, site: { select: { id: true, name: true } },
-  inventory: { select: { software: true, collectedAt: true } },
+  // 0.157 (§149): osCaption is the os-release name, read only to recognise a Linux release for the distribution's advisories.
+  inventory: { select: { software: true, collectedAt: true, osCaption: true } },
 } as const;
 
 /**
@@ -96,28 +98,57 @@ export class VulnAppsService {
       : { enabled: false, state: 'off' as const, stateLabel: 'Off', lastSuccessAt: null, ageHours: null, lastResult: null };
   }
 
-  private async assess(devices: readonly { platform: string | null; inventory: { software: unknown; collectedAt: Date | null } | null }[], views: readonly FeedView[], now: number): Promise<AppExposure[]> {
+  /** 0.157 (§149): the distribution advisory feed's state, as the page shows it. */
+  private distroFeedOf(views: readonly FeedView[]) {
+    const v = views.find((f) => f.feed === 'osv');
+    return v
+      ? { enabled: v.enabled, state: v.enabled ? v.state : 'off' as const, stateLabel: v.stateLabel, lastSuccessAt: v.lastSuccessAt, ageHours: v.ageHours, lastResult: v.lastResult }
+      : { enabled: false, state: 'off' as const, stateLabel: 'Off', lastSuccessAt: null, ageHours: null, lastResult: null };
+  }
+
+  /**
+   * Each device's possible matches (vuln-apps.ts deviceAppExposure, unchanged),
+   * then, from 0.157 (§149), the distribution's word on its Linux packages
+   * (vuln-distro.ts applyDistro): a CVE the distribution fixed in the
+   * installed version is withdrawn, one it says affects it stays possible.
+   * Windows and macOS devices pass through unchanged.
+   */
+  private async assess(devices: readonly { platform: string | null; inventory: { software: unknown; collectedAt: Date | null; osCaption: string | null } | null }[], views: readonly FeedView[], now: number): Promise<DistroExposure[]> {
     const feed = this.feedOf(views);
+    const distroFeed = this.distroFeedOf(views);
     const keys = new Set<string>();
+    const pkgKeys = new Set<string>();
     for (const d of devices) {
       const plat = appPlatform(d.platform);
       if (plat) for (const a of appKeysOf(d.inventory?.software ?? null, plat).apps) keys.add(a.key);
+      if (plat === 'linux') for (const p of distroPackagesOf(d.inventory?.software ?? null, distroEcosystem(d.inventory?.osCaption)).values()) pkgKeys.add(p.key);
     }
-    const answers = await this.feeds.appAnswersFor([...keys], views);
-    return devices.map((d) => deviceAppExposure({ platform: d.platform, software: d.inventory?.software ?? null, inventoryAt: d.inventory?.collectedAt?.getTime() ?? null }, answers, feed.state, now));
+    const [answers, distro] = await Promise.all([this.feeds.appAnswersFor([...keys], views), this.feeds.distroAnswersFor([...pkgKeys], views)]);
+    return devices.map((d) => {
+      const x = deviceAppExposure({ platform: d.platform, software: d.inventory?.software ?? null, inventoryAt: d.inventory?.collectedAt?.getTime() ?? null }, answers, feed.state, now);
+      return applyDistro(x, { platform: d.platform, software: d.inventory?.software ?? null, osCaption: d.inventory?.osCaption ?? null }, distro, distroFeed.state);
+    });
   }
 
-  private matchOut(m: AppExposure['matches'][number]) {
-    return { vendor: m.vendor, product: m.product, version: m.version, names: m.names, cveCount: m.cves.length, cves: m.cves.slice(0, APP_CVES_SHOWN), truncated: m.truncated };
+  private matchOut(m: DistroMatch) {
+    return {
+      vendor: m.vendor, product: m.product, version: m.version, names: m.names, cveCount: m.cves.length, cves: m.cves.slice(0, APP_CVES_SHOWN), truncated: m.truncated,
+      // 0.157 (§149): the distribution's word, each CVE with its advisory id. Affected stays possible; fixed is withdrawn from `cves`.
+      package: m.package, distroAnswered: m.distroAnswered,
+      distroAffected: m.distroAffected.slice(0, APP_CVES_SHOWN), distroFixed: m.distroFixed.slice(0, APP_CVES_SHOWN), distroFixedCount: m.distroFixed.length,
+    };
   }
 
-  private deviceOut(x: AppExposure) {
+  private deviceOut(x: DistroExposure) {
     return {
       state: x.state, stateLabel: APP_STATE_LABEL[x.state], reason: x.reason, reasonLabel: x.reason ? APP_REASON_LABEL[x.reason] : null,
       inventoryAt: x.inventoryAt === null ? null : new Date(x.inventoryAt).toISOString(),
       programs: x.programs, products: x.products, pending: x.pending, skipped: x.skipped,
       possible: x.state === 'possible' ? x.matches.length : 0,
       unconfirmed: x.reason === 'stale_inventory' ? x.matches.length : 0,
+      // 0.157 (§149): CVEs and products the distribution says are fixed in the installed version, and whether its word was applied.
+      fixedByDistribution: x.fixedByDistribution, withdrawnProducts: x.withdrawn.length,
+      distro: { state: x.distro.state, label: DISTRO_STATE_LABEL[x.distro.state], ecosystem: x.distro.ecosystem },
     };
   }
 
@@ -133,6 +164,11 @@ export class VulnAppsService {
       version: APPS_VERSION, computedAt: new Date(now).toISOString(), level: s.level, customer: s.customer, site: s.site,
       feed: this.feedOf(views), summary: summariseApps(xs), statement: APPS_STATEMENT, view: q.view,
       page: q.page, pageSize: q.pageSize,
+      // 0.157 (§149): the distribution advisory feed, and what it withdrew across the view.
+      distro: {
+        feed: this.distroFeedOf(views), statement: DISTRO_STATEMENT,
+        devices: xs.filter((x) => x.fixedByDistribution > 0).length, cves: xs.reduce((n, x) => n + x.fixedByDistribution, 0),
+      },
     };
     if (q.view === 'products') {
       const rows = tallyApps(xs);
@@ -141,6 +177,11 @@ export class VulnAppsService {
         products: rows.slice((q.page - 1) * q.pageSize, q.page * q.pageSize).map((r) => ({
           vendor: r.vendor, product: r.product, version: r.version, names: r.names, devices: r.devices,
           cveCount: r.cves.length, cves: r.cves.slice(0, APP_CVES_SHOWN), truncated: r.truncated,
+        })),
+        // 0.157 (§149): products the distribution fixed on some device, never counted as possible there; the first 50.
+        withdrawn: tallyWithdrawn(xs).slice(0, 50).map((r) => ({
+          vendor: r.vendor, product: r.product, version: r.version, names: r.names, devices: r.devices,
+          fixedCount: r.fixes.length, fixes: r.fixes.slice(0, APP_CVES_SHOWN),
         })),
       };
     }
@@ -166,6 +207,8 @@ export class VulnAppsService {
     return {
       version: APPS_VERSION, computedAt: new Date(now).toISOString(), feed: this.feedOf(views), statement: APPS_STATEMENT,
       ...this.deviceOut(x), matches: x.matches.map((m) => this.matchOut(m)),
+      // 0.157 (§149): products whose every possible CVE the distribution fixed in the installed version.
+      withdrawn: x.withdrawn.map((m) => this.matchOut(m)), distroFeed: this.distroFeedOf(views), distroStatement: DISTRO_STATEMENT,
     };
   }
   // ── Exports, audited (0.152, sec.vuln-third-party-exports, §144) ─────────
