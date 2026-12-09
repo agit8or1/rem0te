@@ -140,6 +140,16 @@ async function bootstrap() {
       { path: 'api/integration/v1/alerts/events', method: RequestMethod.GET },
       { path: 'api/integration/v1/alerts/:alert_id', method: RequestMethod.GET },
       { path: 'api/integration/v1/alerts/:alert_id/ticket', method: RequestMethod.POST },
+      // Revision 3 (0.158): diagnostics, fixes, remote launch, handoffs, the computer summary.
+      { path: 'api/integration/v1/diagnostics/requests', method: RequestMethod.POST },
+      { path: 'api/integration/v1/diagnostics/requests/:request_id', method: RequestMethod.GET },
+      { path: 'api/integration/v1/diagnostics/requests/:request_id/events', method: RequestMethod.GET },
+      { path: 'api/integration/v1/fixes', method: RequestMethod.POST },
+      { path: 'api/integration/v1/fixes/:request_id', method: RequestMethod.GET },
+      { path: 'api/integration/v1/fixes/:request_id/events', method: RequestMethod.GET },
+      { path: 'api/integration/v1/remote/launch', method: RequestMethod.POST },
+      { path: 'api/integration/v1/handoffs', method: RequestMethod.POST },
+      { path: 'api/integration/v1/computers/:endpoint_id/summary', method: RequestMethod.GET },
     ],
   });
 

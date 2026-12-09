@@ -39,10 +39,10 @@ t('closed lists are the Center\'s own, in order', () => {
   assert.deepEqual([...K.SNAPSHOT_CONFIDENCES], [...SC.CONFIDENCES]);
   for (const s of ['scored', 'not_enough_evidence', 'no_snapshot', 'not_applicable']) assert.ok(K.SNAPSHOT_SCORE_STATES.includes(s));
 });
-t('the snapshot is proposed, never agreed: revision 2 is unchanged', () => {
+t('the snapshot is proposed, never agreed: in no contract revision (revision 3 from 0.158 does not include it)', () => {
   assert.ok(K.PROPOSED_SCHEMAS['security-snapshot-event'] && K.PROPOSED_SCHEMAS['security-snapshot-response']);
   assert.ok(!('security-snapshot-event' in K.CONTRACT_SCHEMAS));
-  assert.equal(K.CONTRACT_REVISION, 2);
+  assert.equal(K.CONTRACT_REVISION, 3);
   assert.equal(K.SECURITY_SNAPSHOT_FEATURE, 'security_findings_v1');
 });
 

@@ -263,6 +263,7 @@ export class IntegrationWorkerService implements OnModuleDestroy {
       });
     }
     await this.deliverAlertEvents(trust);
+    await this.deliverRequestEvents(trust);
   }
 
   /**
@@ -289,6 +290,44 @@ export class IntegrationWorkerService implements OnModuleDestroy {
       } catch (e) { error = (e as Error).name || 'network error'; }
       const attempts = ev.deliveryAttempts + 1;
       await this.prisma.integrationAlertEvent.update({
+        where: { id: ev.id },
+        data: error
+          ? { deliveryAttempts: attempts, lastDeliveryError: error, nextDeliveryAt: new Date(Date.now() + Math.min(3600_000, 2000 * 2 ** attempts)) }
+          : { deliveryAttempts: attempts, ackedAt: new Date(), lastDeliveryError: null },
+      });
+    }
+  }
+
+  /**
+   * Revision 3 diagnostic and fix events (0.158, P3/P5), to the same events
+   * URL under the job events' envelope (`event`; the type says which). Held,
+   * without spending an attempt, while an `integration` pause covers the
+   * request's business: under containment nothing leaves for a peer. The
+   * peer recovers by polling …/diagnostics/requests/{id}/events or
+   * …/fixes/{id}/events.
+   */
+  private async deliverRequestEvents(trust: NonNullable<ReturnType<typeof loadTrust>>) {
+    const due = await this.prisma.integrationRequestEvent.findMany({
+      where: { ackedAt: null, nextDeliveryAt: { lte: new Date() } }, orderBy: [{ createdAt: 'asc' }, { sequence: 'asc' }], take: 20,
+    });
+    for (const ev of due) {
+      const peer: Peer | undefined = trust.peers.get(ev.peerId);
+      if (!peer) continue;
+      if (Date.now() - ev.createdAt.getTime() > EVENT_GIVE_UP_MS) {
+        await this.prisma.integrationRequestEvent.update({ where: { id: ev.id }, data: { nextDeliveryAt: new Date(8640000000000000), lastDeliveryError: 'gave up; recover by polling' } });
+        continue;
+      }
+      if (await activePause(this.prisma, 'integration', ev.customerId)) {
+        await this.prisma.integrationRequestEvent.update({ where: { id: ev.id }, data: { nextDeliveryAt: new Date(Date.now() + 60_000), lastDeliveryError: 'held: integration paused' } });
+        continue;
+      }
+      let error: string | null = null;
+      try {
+        const r = await signedPost(peer, 'events', JSON.stringify({ event: ev.body, signature: { alg: 'Ed25519', kid: ev.keyId, sig: ev.signature } }), 10_000, 16 * 1024);
+        if (r.status < 200 || r.status >= 300) error = `HTTP ${r.status}`;
+      } catch (e) { error = (e as Error).name || 'network error'; }
+      const attempts = ev.deliveryAttempts + 1;
+      await this.prisma.integrationRequestEvent.update({
         where: { id: ev.id },
         data: error
           ? { deliveryAttempts: attempts, lastDeliveryError: error, nextDeliveryAt: new Date(Date.now() + Math.min(3600_000, 2000 * 2 ** attempts)) }

@@ -249,6 +249,13 @@ enum ActivityAction {
   SECURITY_SHARE_REQUESTED
   SECURITY_SHARE_FINISHED
   SECURITY_SHARE_REFUSED
+  // 0.158 (§150): contract revision 3 (cs.revision3). Ids and closed values only, never ticket or note text.
+  INTEGRATION_DIAGNOSTIC_REQUESTED
+  INTEGRATION_FIX_RECEIVED
+  INTEGRATION_HANDOFF_RECORDED
+  INTEGRATION_LAUNCH_ISSUED
+  INTEGRATION_LAUNCH_OPENED
+  INTEGRATION_REQUEST_REFUSED
   PSA_TICKET_CREATED
   PSA_TICKET_FAILED
   PSA_AUTO_TICKET_REQUESTED // 0.55: written before an automatic alert ticket is sent
@@ -3816,6 +3823,91 @@ model IntegrationAlertEvent {
   @@unique([peerId, externalOrgId, sequence])
   @@index([ackedAt, nextDeliveryAt])
   @@index([alertId])
+}
+
+/// 0.158 (§150), contract revision 3 (cs.revision3): one request a peer made
+/// that is not an analysis job — a read-only diagnostic (P2), a fix referral
+/// (P4), a remote launch link (P6) or a handoff note (P7). It records what
+/// was asked and what Rem0te did; it authorizes nothing. A diagnostic runs as
+/// an ordinary DiagnosticRun requested by the mapped technician; a fix is an
+/// ordinary ActionJob on the approval signer, or only a note; a launch link
+/// opens Rem0te's own device page, where the person's session, the launch
+/// policy and step-up decide. Written only by IntegrationRevision3Service,
+/// the progress sweep and IntegrationLaunchService (migration 0145).
+model IntegrationRequest {
+  id                   String    @id @default(cuid())
+  peerId               String
+  kind                 String // diagnostic | fix | launch | handoff
+  requestId            String
+  idempotencyKey       String
+  payloadSha256        String
+  tenantId             String
+  customerId           String
+  actorUserId          String
+  externalOrgId        String
+  externalTechnicianId String
+  endpointId           String
+  ticketId             String
+  ticketRef            String
+  ticketRevision       Int?
+  /// diagnostic: accepted|running|completed|failed|rejected; fix: received|approved|rejected|running|succeeded|failed; launch: issued; handoff: recorded
+  state                String
+  lastEventSequence    Int       @default(0)
+  diagnosticKey        String?
+  diagnosticRunId      String?
+  maxResultBytes       Int?
+  /// Redacted and bounded by revision3.ts boundResult; never the raw run result.
+  result               Json?
+  resultBytes          Int?
+  truncated            Boolean   @default(false)
+  fixKind              String? // proposal | referral
+  actionJobId          String?
+  actionId             String?
+  actionVersion        Int?
+  statedRisk           String?
+  verification         Json?
+  noteId               String?
+  launchMode           String?
+  expiresAt            DateTime?
+  openedAt             DateTime?
+  sessionId            String?
+  errorCode            String?
+  errorMessage         String?
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+  completedAt          DateTime?
+
+  events IntegrationRequestEvent[]
+
+  @@unique([peerId, requestId])
+  @@unique([peerId, kind, idempotencyKey])
+  @@index([kind, state])
+  @@index([customerId, createdAt])
+}
+
+/// Signed, per-request sequenced outbox for diagnostic.* and fix.* events
+/// (P3, P5), signed `rem0te-event-v1`. Delivered by the integration worker to
+/// the peer's events URL, held (no attempt spent) under an `integration`
+/// pause, and readable by polling.
+model IntegrationRequestEvent {
+  id                String             @id // event_id (uuid)
+  requestRowId      String
+  request           IntegrationRequest @relation(fields: [requestRowId], references: [id], onDelete: Cascade)
+  peerId            String
+  customerId        String
+  sequence          Int
+  type              String
+  body              Json
+  signature         String
+  keyId             String
+  createdAt         DateTime           @default(now())
+  deliveryAttempts  Int                @default(0)
+  nextDeliveryAt    DateTime           @default(now())
+  ackedAt           DateTime?
+  lastDeliveryError String?
+
+  @@unique([requestRowId, sequence])
+  @@index([ackedAt, nextDeliveryAt])
 }
 
 // ─── Scheduled client updates (0.32) ──────────────────────────────────────────

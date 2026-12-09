@@ -172,7 +172,7 @@ t('peer capabilities tolerate new top-level fields but not bad task names', () =
 });
 t('proposed schemas are not part of the agreed contract', () => {
   for (const k of Object.keys(K.PROPOSED_SCHEMAS)) assert.ok(!(k in K.CONTRACT_SCHEMAS), k);
-  assert.equal(K.CONTRACT_REVISION, 2);
+  assert.equal(K.CONTRACT_REVISION, 3); // revision 3 (0.158) carries none of the proposals
 });
 
 console.log('peers file');
