@@ -429,6 +429,19 @@ try {
     check(r.status === 400, 'SVG refused', `HTTP ${r.status}`);
   }
 
+  // ── 0.164 (§155): findings that had no behavioural check ─────────────────
+  section('Headers and cookies — no X-Powered-By, HttpOnly and SameSite=Strict (0.18.22 L9, first review MEDIUM)');
+  {
+    // No new sign-in here: the suite is at the login throttle's budget.
+    const me = await fetch(`${API}/auth/me`, { headers: { cookie: cAdmin } });
+    check(me.status === 200 && !me.headers.get('x-powered-by'), 'an API answer carries no X-Powered-By', `HTTP ${me.status} x-powered-by=${me.headers.get('x-powered-by')}`);
+    const su = await req('POST', '/auth/step-up', { cookie: cAdmin, body: { password: PW } });
+    check(su.status === 200 && /step_up=[^;]+/.test(su.setCookie) && /HttpOnly/i.test(su.setCookie) && /SameSite=Strict/i.test(su.setCookie),
+      'the step-up cookie is HttpOnly and SameSite=Strict', su.setCookie.replace(/step_up=[^;]+/, 'step_up=…'));
+    const del = await req('POST', '/auth/step-up', { cookie: cAdmin, body: { password: 'not-the-password' } });
+    check(del.status !== 200 && !/step_up=/.test(del.setCookie), 'a wrong password sets no step-up cookie', `HTTP ${del.status}`);
+  }
+
   section('Sessions — a Business Owner\'s reset-access ends the user\'s sessions');
   {
     // Reset sets the user back to INVITED, which the JWT strategy does not

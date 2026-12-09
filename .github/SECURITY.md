@@ -15,7 +15,7 @@ the project privately, such as Anthropic's OSS Scanner.
 Please include, as far as you can:
 
 - what the issue is, and which component it affects (API, web, installer scripts,
-  launcher, deploy scripts);
+  the Windows agent and tray, launcher, approval signer, deploy scripts);
 - the version — see `version.json`, or **About** in the running app;
 - steps to reproduce, or a proof of concept;
 - what an attacker gains, and what access they need to start.
@@ -28,8 +28,9 @@ be told why rather than left waiting.
 
 In scope: authentication and session handling, the business isolation boundary,
 capability and permission enforcement, credential storage and release, enrollment
-and launcher tokens, the generated installer scripts, and the deploy and sudoers
-configuration in `deploy/`.
+and launcher tokens, API keys, the generated installer scripts, the signed Windows
+agent and its update chain (`tools/windows-installer`), the approval signer, and
+the deploy and sudoers configuration in `deploy/`.
 
 Out of scope: vulnerabilities in RustDesk itself (report those to the
 [RustDesk project](https://github.com/rustdesk/rustdesk)), and findings that require
@@ -37,14 +38,22 @@ an already-compromised server or physical access to it.
 
 ## Supported versions
 
-Fixes land on the latest release. This project has not yet reached 1.0, and older
-minor versions do not receive backported patches — upgrade to the current release.
+Fixes land on the latest version, the one `version.json` on `main` names. This
+project has not yet reached 1.0, and older minor versions do not receive backported
+patches — upgrade to the current version. The GitHub Releases page can lag behind
+`main`; when the two differ, `version.json` and `CHANGELOG.md` on `main` name the
+current version.
 
 ## What this project does and does not claim
 
 The review history in [`docs/SECURITY-AUDIT.md`](../docs/SECURITY-AUDIT.md) is an
 **internal review by the project**. It is **not** an independent third-party audit,
-and nothing here should be read as one.
+and nothing here should be read as one. From 0.164 it is an evidence table: each
+finding of each review names the check that covers it today, or says it has none
+and which roadmap item tracks the gap, and invariant §155 checks the table in CI.
+Some findings can be proven only on a real endpoint: endpoint consent, ending a
+live session, and rotating passwords disclosed before a fix. The page says which,
+and none of those has been verified yet.
 
 Business isolation is covered by an automated suite
 (`apps/api/scripts/e2e-business-access.mjs`) and by static invariant checks

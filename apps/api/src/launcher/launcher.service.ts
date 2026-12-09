@@ -164,7 +164,9 @@ export class LauncherService {
       },
     });
 
-    await this.audit.log({
+    // 0.164: written before the token leaves; a failed record withholds it
+    // and removes the row (logOrFail).
+    await this.audit.logOrFail({
       tenantId,
       customerId: actor.businessId ?? undefined,
       actorId: userId,
@@ -173,6 +175,9 @@ export class LauncherService {
       resource: 'launcher_token',
       resourceId: record.id,
       meta: { targetRustdeskId, targetEndpointId, mode },
+    }).catch(async (e) => {
+      await this.prisma.launcherToken.deleteMany({ where: { id: record.id } }).catch(() => undefined);
+      throw e;
     });
 
     const apiUrl = this.urls.api();

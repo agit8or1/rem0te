@@ -14655,6 +14655,212 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   console.log('\n§154 Release channels (0.163): no GET mutates, no partial deploy, versions apart, evidence without keys, an offline SBOM');
 }
 
+// ── §155 (0.164): historical findings and their evidence ───────────────────
+//     docs/SECURITY-AUDIT.md's evidence table: one row per finding of every
+//     review, each naming what checks it today or `none` with a roadmap id.
+//       - every row names evidence, n/a only for the review's own "not a
+//         security issue", or none with a roadmap id that exists;
+//       - every §n it names exists here, every test file exists and runs in
+//         CI (ci.yml, or run-e2e.sh's loops), and the CI column agrees;
+//       - the history is kept: the three passes' headings and text;
+//       - the static half of the findings that had no check (below);
+//       - every Legacy credential release writes its record with logOrFail
+//         before the credential is returned, and the two new suites run in CI.
+{
+  const doc = read('docs/SECURITY-AUDIT.md');
+  const inv = read('scripts/check-security-invariants.mjs');
+  const ci = read('.github/workflows/ci.yml');
+  const e2e = read('scripts/run-e2e.sh');
+  const roadmapIds = new Set(JSON.parse(read('docs/roadmap.json')).items.map((i) => i.id));
+  const start = doc.indexOf('| ID | Pass | Severity | Finding | Fixed in | Evidence | CI |');
+  const tableLines = [];
+  if (start >= 0) for (const l of doc.slice(start).split('\n').slice(2)) { if (!l.startsWith('|')) break; tableLines.push(l); }
+  const rows = tableLines.map((l) => l.split(/(?<!\\)\|/).slice(1, -1).map((c) => c.trim()));
+  check('§155: SECURITY-AUDIT.md has the evidence table with every pass\'s findings',
+    rows.length >= 70 && ['P1-C1', 'P1-L1', 'P2-H1', 'P2-L6', 'P3-C1', 'P3-C3', 'P3-L12', 'CR-1', 'CR-12', 'CR-13'].every((id) => rows.some((r) => r[0] === id))
+      && new Set(rows.map((r) => r[0])).size === rows.length && rows.every((r) => r.length === 7),
+    `${rows.length} rows; malformed: ${rows.filter((r) => r.length !== 7).map((r) => r[0]).join(', ')}`);
+  const sectionExists = (id) => new RegExp(`^// (?:─+ )?§?${id}(?:[.\\s:(]|$)`, 'm').test(inv);
+  const SCRIPT_DIRS = ['apps/api/scripts', 'apps/web/scripts', 'scripts'];
+  const runsInCi = (f) => {
+    if (ci.includes(f) || e2e.includes(f)) return true;
+    const m = f.match(/^e2e-(.+)\.mjs$/);
+    return !!m && e2e.split('\n').some((l) => /^for t in /.test(l.trim()) && l.split(/[\s;]+/).includes(m[1]));
+  };
+  const problems = [];
+  const counts = { automated: 0, none: 0, na: 0 };
+  for (const [id, , , , , evidence, ciCol] of rows) {
+    const toks = [...evidence.matchAll(/`([^`]+)`/g)].map((m) => m[1]);
+    const secs = toks.filter((t) => /^§\d+[a-z]?$/.test(t)).map((t) => t.slice(1));
+    const files = toks.filter((t) => /\.mjs$/.test(t));
+    const ids = toks.filter((t) => roadmapIds.has(t));
+    const auditJob = toks.includes('ci:audit');
+    const automated = secs.length + files.length + (auditJob ? 1 : 0) > 0;
+    for (const s of secs) if (!sectionExists(s)) problems.push(`${id}: §${s} is not a section of the invariants`);
+    for (const f of files) {
+      if (!SCRIPT_DIRS.some((d) => existsSync(join(ROOT, d, f)))) problems.push(`${id}: ${f} does not exist`);
+      else if (!runsInCi(f)) problems.push(`${id}: ${f} does not run in CI`);
+    }
+    if (auditJob && !/^ {2}audit:\n[\s\S]*?run: pnpm audit/m.test(ci)) problems.push(`${id}: ci:audit named but ci.yml has no audit job`);
+    for (const t of toks) {
+      if (/^[a-z]+\.[a-z0-9-]+$/.test(t) && !/\.mjs$/.test(t) && !roadmapIds.has(t)) problems.push(`${id}: roadmap id ${t} does not exist`);
+    }
+    if (/^n\/a\b/.test(evidence)) {
+      counts.na++;
+      if (!/not a security issue/.test(evidence) || ciCol !== 'n/a') problems.push(`${id}: n/a must say the review found it was not a security issue`);
+    } else if (/\bnone\b/.test(evidence) && !automated) {
+      counts.none++;
+      if (ids.length === 0) problems.push(`${id}: none without a roadmap id`);
+      if (ciCol !== 'no') problems.push(`${id}: no automated evidence, so CI is no`);
+    } else if (automated) {
+      counts.automated++;
+      if (ciCol !== 'yes') problems.push(`${id}: automated evidence that CI runs, so CI is yes`);
+      if (/\bnone\b/.test(evidence) && ids.length === 0) problems.push(`${id}: a none part needs a roadmap id`);
+    } else problems.push(`${id}: names no evidence`);
+  }
+  check('§155: every row names evidence that exists and runs in CI, or none with a roadmap id; the CI column agrees', problems.length === 0, problems.join('; '));
+  const stated = doc.match(/Counts \(§155 recomputes them\):\s+(\d+)\s+rows\.\s+(\d+)\s+name\s+automated\s+evidence[\s\S]*?(\d+)\s+is\s+not\s+a\s+security\s+finding[\s\S]*?(\d+)\s+have\s+none/);
+  check('§155: the stated counts are the table\'s',
+    !!stated && +stated[1] === rows.length && +stated[2] === counts.automated && +stated[3] === counts.na && +stated[4] === counts.none,
+    `table: ${rows.length} rows, ${counts.automated} automated, ${counts.na} n/a, ${counts.none} none; text: ${stated?.slice(1).join('/')}`);
+  check('§155: the history is kept: the three passes, their findings text and the deferred list',
+    ['## Third pass — 2026-10-22 (v0.18.22)', '## Second pass — 2026-08-31 (v0.13.0)', '## First pass — earlier August 2026', '### CRITICAL — Notes: cross-tenant comment bypass',
+      '`C:\\ProgramData\\Rem0te` could be pre-created by a standard user', 'Pre-MFA `partial` token accepted as a session token', '## Remaining / deferred', '## Verification']
+      .every((t) => doc.includes(t)) && doc.indexOf('# History: the reviews as written') > 0 && doc.indexOf('# History: the reviews as written') < doc.indexOf('## Third pass'),
+    'docs/SECURITY-AUDIT.md');
+  check('§155: the three verification cases have their own sections and roadmap items, and the stale statements are corrected',
+    ['### 1. Actual endpoint consent', '### 2. Session termination', '### 3. Previously disclosed credentials'].every((t) => doc.includes(t))
+      && ['sec.verify-endpoint-consent', 'sec.verify-session-termination', 'sec.verify-disclosed-credentials'].every((t) => doc.includes(`\`${t}\``) && roadmapIds.has(t))
+      && /Since\s+0\.64 the `credential\.reveal` step-up defaults to \*\*off\*\*/.test(doc) && /built\s+as Managed Secure Access in 0\.71–0\.73/.test(doc) && /is from August 2026\s+and describes a build of that time/.test(doc),
+    'docs/SECURITY-AUDIT.md');
+  const secPolicy = read('.github/SECURITY.md');
+  check('§155: .github/SECURITY.md points at the review and says it is internal',
+    /docs\/SECURITY-AUDIT\.md/.test(secPolicy) && /internal review by the project/.test(secPolicy), '.github/SECURITY.md');
+
+  // The static half of the findings that had no check.
+  const win = read('apps/api/src/public/windows-script.ts');
+  const lock = win.indexOf("$trusted = @('S-1-5-18', 'S-1-5-32-544')");
+  const firstWrite = win.search(/Set-Content -Path \$hbFile/);
+  check('§155 P3-C3: the installer locks ProgramData\\Rem0te to SYSTEM and Administrators by SID, removes a junction, verifies, and refuses before any write',
+    lock > 0 && /\[IO\.Directory\]::Delete\(\$STATEDIR\)/.test(win) && /& takeown\.exe \/F \$STATEDIR \/R \/A \/D Y/.test(win)
+      && /& icacls\.exe \$STATEDIR \/inheritance:r \/grant:r '\*S-1-5-18:\(OI\)\(CI\)F' '\*S-1-5-32-544:\(OI\)\(CI\)F'/.test(win)
+      && /could not be restricted to SYSTEM and Administrators\. Refusing to continue\."[^\n]*\n\s*exit 3/.test(win)
+      && firstWrite > lock,
+    'apps/api/src/public/windows-script.ts');
+  const login = read('apps/web/app/(auth)/login/page.tsx');
+  const cookies = read('apps/api/src/auth/cookies.ts');
+  check('§155 P2-M3/P3-M1/CR-15: both returnTo checks resolve the URL and refuse another origin, a protocol-relative result and control characters',
+    /const url = new URL\(requested, window\.location\.origin\);/.test(login) && /if \(url\.origin !== window\.location\.origin\) return fallback;/.test(login)
+      && login.includes('[\\u0000-\\u001f\\u007f]') && cookies.includes('[\\u0000-\\u001f\\u007f]') && /new URL\(v, 'http:\/\/same-origin\.invalid'\)/.test(cookies),
+    'login/page.tsx, auth/cookies.ts');
+  const mw = read('apps/web/middleware.ts');
+  check('§155 P2-M4: /download and /quick are exact matches, never prefixes',
+    /const PUBLIC_EXACT = \[[^\]]*'\/download'[^\]]*\];/.test(mw) && /const PUBLIC_EXACT = \[[^\]]*'\/quick'[^\]]*\];/.test(mw)
+      && !/const PUBLIC_PREFIXES = \[[^\]]*'\/(download|quick)'/.test(mw) && /PUBLIC_EXACT\.includes\(pathname\)/.test(mw),
+    'apps/web/middleware.ts');
+  const conf = read('apps/api/src/config/configuration.ts');
+  const svcKeys = ['endpoints/endpoints.service.ts', 'enrollment/enrollment.service.ts', 'mfa/mfa.service.ts'].map((f) => read(`apps/api/src/${f}`));
+  check('§155 P1-C3/P1-M4: ENCRYPTION_KEY must be 64 hex and not all zeros, placeholders are refused, the config is loaded, and no service falls back to a default key',
+    /ENCRYPTION_KEY: z\.string\(\)\s*\.regex\(HEX64/.test(conf) && /v\.toLowerCase\(\) !== ZERO_KEY/.test(conf)
+      && (conf.match(/v !== 'change_me' && !\/\^changeme\/i\.test\(v\)/g) ?? []).length === 2
+      && /load: \[configuration\]/.test(read('apps/api/src/app.module.ts'))
+      && svcKeys.every((s) => /rawKey\.toLowerCase\(\) === '0'\.repeat\(64\)/.test(s))
+      && !walk('apps/api/src').some((f) => /ENCRYPTION_KEY'\)\s*\?\?\s*'[0-9a-f]{8,}/.test(read(f))),
+    'config/configuration.ts and the services that read the key');
+  const cookieSites = walk('apps/api/src').flatMap((f) => [...read(f).matchAll(/res\.cookie\(([^;]*?)\}\);/gs)].map((m) => ({ f, body: m[1] })));
+  check('§155 P1-M2: every cookie the API sets is HttpOnly and Secure in production; the /assist cookie is always Secure',
+    cookieSites.length >= 5 && cookieSites.every(({ body }) => /httpOnly: true/.test(body) && /secure: (secure\(\)|process\.env\.NODE_ENV === 'production' \|\| process\.env\.COOKIE_SECURE === 'true')/.test(body))
+      && /const secure = \(\) => process\.env\.NODE_ENV === 'production' \|\| process\.env\.COOKIE_SECURE === 'true';/.test(cookies)
+      && /HttpOnly; Secure; SameSite=Strict`;/.test(read('apps/api/src/tray/tray-policy.ts')),
+    `${cookieSites.length} sites; failing: ${cookieSites.filter(({ body }) => !/httpOnly: true/.test(body) || !/secure:/.test(body)).map(({ f }) => f).join(', ')}`);
+  const main = read('apps/api/src/main.ts');
+  check('§155 P1-M3: trust proxy comes from TRUSTED_PROXIES, defaults to loopback, and is never true',
+    /const trustedProxies = process\.env\.TRUSTED_PROXIES \?\? 'loopback';/.test(main) && !/set\('trust proxy', true\)/.test(main),
+    'apps/api/src/main.ts');
+  const mfaC = read('apps/api/src/mfa/mfa.controller.ts'), mfaS = read('apps/api/src/mfa/mfa.service.ts');
+  check('§155 P1-M1/CR-14/P3-M2: recovery codes are rate-limited per route and locked per account only after five failures; a TOTP code is single-use by a conditional update',
+    /@Post\('recovery\/verify'\)[\s\S]{0,300}@RateLimit\(5\)/.test(mfaC) && /if \(state && state\.count >= 5 && state\.blockedUntil > now\) \{/.test(mfaS)
+      && /RECOVERY_CODE_LOCKOUT/.test(mfaS) && /OR: \[\{ lastTotpStep: null \}, \{ lastTotpStep: \{ lt: step \} \}\]/.test(mfaS),
+    'mfa.controller.ts / mfa.service.ts');
+  const pub = read('apps/api/src/public/public.controller.ts');
+  check('§155 P1-H4/P2-L5: installer values pass safeHost/safeKey/safeToken/safeVersion, the installer API base is https-only in production, and the installer binary refuses http',
+    ['safeHost', 'safeKey', 'safeToken', 'safeVersion'].every((f) => new RegExp(`function ${f}\\(`).test(pub) && (pub.match(new RegExp(`${f}\\(`, 'g')) ?? []).length >= 3)
+      && pub.includes("? /^https:\\/\\/[a-zA-Z0-9.:_-]+/")
+      && /if !strings\.HasPrefix\(u, "https:\/\/"\)/.test(read('tools/windows-installer/main.go')),
+    'public.controller.ts / tools/windows-installer/main.go');
+  const gcm = walk('apps/api/src').flatMap((f) => { const s = read(f); return [...s.matchAll(/createCipheriv\('aes-256-gcm'/g)].map((m) => ({ f, before: s.slice(Math.max(0, m.index - 200), m.index) })); });
+  check('§155 P2-L4: every AES-256-GCM cipher in the API takes a fresh 12-byte nonce',
+    gcm.length >= 5 && gcm.every(({ before }) => /randomBytes\(12\)/.test(before) && !/randomBytes\(16\)/.test(before)),
+    gcm.filter(({ before }) => !/randomBytes\(12\)/.test(before)).map(({ f }) => f).join(', '));
+  check('§155 P2-L1: launcher tokens are stored as a SHA-256',
+    /token: createHash\('sha256'\)\.update\(signedToken\)\.digest\('hex'\),/.test(read('apps/api/src/launcher/launcher.service.ts')), 'launcher.service.ts');
+  const authS = read('apps/api/src/auth/auth.service.ts'), jwtS = read('apps/api/src/auth/strategies/jwt.strategy.ts');
+  check('§155 P2-L2/P2-L3/P1-H2: a DELETED account cannot sign in; every request re-reads the user, and a tenant-less token its membership',
+    /if \(user\.status === 'DELETED'\) \{\s*throw new UnauthorizedException/.test(authS)
+      && /this\.prisma\.user\.findUnique\(\{\s*where: \{ id: payload\.sub \},\s*select: \{ id: true, status: true, isPlatformAdmin: true, sessionsValidAfter: true \}/.test(jwtS)
+      && /if \(!user \|\| user\.status === 'DELETED'\)/.test(jwtS) && /if \(!payload\.tenantId\) \{\s*const membership = await this\.prisma\.membership\.findFirst/.test(jwtS),
+    'auth.service.ts / jwt.strategy.ts');
+  const tenantsC = read('apps/api/src/tenants/tenants.controller.ts');
+  const logo = tenantsC.slice(tenantsC.indexOf("@Patch(':id/branding/logo')"), tenantsC.indexOf('async uploadLogo('));
+  check('§155 P2-M5: the logo upload\'s Platform Admin guard runs before the file interceptor',
+    logo.length > 0 && logo.indexOf('@UseGuards(PlatformAdminGuard)') > 0 && logo.indexOf('@UseGuards(PlatformAdminGuard)') < logo.indexOf('@UseInterceptors('),
+    'tenants.controller.ts');
+  const publicBodies = walk('apps/api/src').filter((f) => f.endsWith('.controller.ts')).flatMap((f) => {
+    const s = read(f);
+    return [...s.matchAll(/@Public\(\)/g)].map((m) => {
+      const a = s.indexOf('async ', m.index);
+      const sig = s.slice(a, s.indexOf(') {', a) + 1);
+      const b = sig.match(/@Body\(\)\s*\w+\??\s*:\s*(Record<[^>]*>|[^,)]+)/);
+      return { f, sig: sig.slice(0, 80), type: b ? b[1].trim() : null };
+    });
+  }).filter((x) => x.type !== null);
+  const badBodies = publicBodies.filter(({ type }) => !(/^[A-Z]\w*Dto$/.test(type) || type === 'unknown' || type === 'Record<string, unknown>'));
+  check('§155 P3-L7: every public route takes its body as a DTO class or unknown (parsed strictly), never an inline type or any',
+    publicBodies.length >= 10 && badBodies.length === 0, `${publicBodies.length} bodies; ${badBodies.map(({ f, sig, type }) => `${f} ${sig} (${type})`).join('; ')}`);
+  const install = read('deploy/scripts/install.sh');
+  check('§155 P3-L10/L11/L12: Next.js binds 127.0.0.1, the LAN address only redirects, and the installer enables ufw with inbound denied',
+    /Environment=HOSTNAME=127\.0\.0\.1/.test(read('deploy/systemd/reboot-remote-web.service')) && /^HOSTNAME=127\.0\.0\.1$/m.test(install)
+      && /http:\/\/\$\{SERVER_IP\} \{\n\s+redir https:\/\/\$\{DOMAIN\}\{uri\} permanent\n\}/.test(install)
+      && /ufw default deny incoming/.test(install) && /ufw --force enable/.test(install)
+      && /http:\/\/your-domain\.example\.com \{\n\s+header -Server\n\s+redir https:\/\/\{host\}\{uri\} permanent/.test(read('deploy/caddy/Caddyfile')),
+    'deploy/');
+
+  // Every Legacy credential release writes its record with logOrFail first.
+  const fnBody = (src, sig) => { const i = src.indexOf(sig); if (i < 0) return ''; const j = src.indexOf('\n  }\n', i); return src.slice(i, j); };
+  const releases = [
+    ['apps/api/src/endpoints/endpoints.service.ts', 'async createConnectionGrant(', 'CONNECTION_GRANT_CREATED', 'return { grantId: grant.id, token'],
+    ['apps/api/src/launcher/launcher.service.ts', 'async issueToken(', 'LAUNCHER_TOKEN_ISSUED', 'return { token: signedToken'],
+    ['apps/api/src/businesses/businesses.service.ts', 'async addUser(', 'USER_INVITED', 'return { membership, inviteToken }'],
+    ['apps/api/src/businesses/businesses.service.ts', 'async resetUserAccess(', 'MFA_RESET', 'return { inviteToken }'],
+    ['apps/api/src/mfa/mfa.service.ts', 'async confirmTotpEnrollment(', 'MFA_ENROLLED', 'generateAndStoreRecoveryCodes(userId)'],
+    ['apps/api/src/enrollment/enrollment.service.ts', 'async createClaimToken(', 'CLAIM_TOKEN_CREATED', 'return { ...record, token }'],
+    ['apps/api/src/adoption/deployment-keys.service.ts', 'async create(', 'DEPLOYMENT_KEY_CREATED', 'return { ...row, state: keyState(row, now), businessName: business.name, key }'],
+  ];
+  const relBad = releases.filter(([f, sig, action, ret]) => {
+    const b = fnBody(read(f), sig);
+    const w = b.search(new RegExp(`await this\\.audit\\.logOrFail\\(\\{[^}]*?action: '${action}'`));
+    return !(b && w > 0 && b.indexOf(ret) > w && !new RegExp(`this\\.audit\\.log\\(\\{[^}]*?action: '${action}'`).test(b));
+  }).map(([f, sig]) => `${f} ${sig}`);
+  check('§155 CR-5…CR-11: every Legacy credential release writes its record with logOrFail before the credential is returned',
+    relBad.length === 0, relBad.join('; '));
+  const conf2 = fnBody(mfaS, 'async confirmTotpEnrollment(');
+  check('§155 CR-9: the TOTP code is checked before the record, and the record is written before MFA is switched on',
+    conf2.indexOf("throw new BadRequestException('Invalid TOTP code')") > 0
+      && conf2.indexOf("throw new BadRequestException('Invalid TOTP code')") < conf2.indexOf("action: 'MFA_ENROLLED'")
+      && conf2.indexOf("action: 'MFA_ENROLLED'") < conf2.indexOf('isActive: true, lastTotpStep: step'),
+    'mfa.service.ts confirmTotpEnrollment');
+  check('§155: CI runs unit-audit-findings.mjs; run-e2e.sh runs e2e-credential-release (port 4711) and e2e-security-audit',
+    /run: node apps\/api\/scripts\/unit-audit-findings\.mjs/.test(ci) && runsInCi('e2e-credential-release.mjs') && runsInCi('e2e-security-audit.mjs')
+      && /const PORT = Number\(process\.env\.CREDENTIAL_RELEASE_API_PORT \?\? 4711\);/.test(read('apps/api/scripts/e2e-credential-release.mjs')),
+    'ci.yml / run-e2e.sh');
+  const md = read('CLAUDE.md');
+  const p = md.indexOf('§155 (0.164)');
+  check('§155: CLAUDE.md has the paragraph, and it says no real endpoint has verified consent, termination or the rotation of disclosed passwords',
+    p > 0 && md.slice(p, p + 5000).includes('**No real endpoint has verified consent, session termination or the rotation of disclosed passwords.**'),
+    'CLAUDE.md');
+  console.log(`\n§155 Historical findings (0.164): ${rows.length} rows, ${counts.automated} with automated evidence, ${counts.none} none, ${counts.na} n/a; every Legacy credential release withheld on audit failure`);
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);

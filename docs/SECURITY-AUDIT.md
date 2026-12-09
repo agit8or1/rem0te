@@ -1,3 +1,348 @@
+# Rem0te security review — findings and their evidence
+
+This page is the project's **internal** security review history. It is not an
+independent third-party audit, and nothing here should be read as one
+([`.github/SECURITY.md`](../.github/SECURITY.md) is the disclosure policy).
+
+Three full reviews were written up: the first pass (August 2026), a second
+pass on 2026-08-31 (0.13.0, *Deadbolt*) and a third on 2026-10-22 (0.18.22).
+Their text is kept unchanged under [History](#history-the-reviews-as-written),
+with a dated note where a statement is no longer true. Since 0.26 each
+security-relevant release has written its review as an invariant section in
+`scripts/check-security-invariants.mjs` and a paragraph in `CLAUDE.md`; those
+are indexed under [Later controls](#later-controls-026-onward), not re-audited
+here.
+
+**As of 0.164.0 (2026-12-09)** every historical finding has a row in the
+evidence table below. A row names what checks it today, or says `none` with
+the roadmap item that will. The table is read by invariant §155
+(`node scripts/check-security-invariants.mjs`), which CI runs on every push:
+every row must name evidence or a roadmap id, every invariant section it names
+must exist, and every test file it names must exist and run in CI
+(`.github/workflows/ci.yml` or `scripts/run-e2e.sh`).
+
+## How to read the evidence
+
+- **`§n`** is a static check in `scripts/check-security-invariants.mjs`, run by
+  CI's `check` job. A static check proves the code still has the shape of the
+  fix. It does not run it.
+- **A `.mjs` file** is a behavioural test. `unit-*.mjs` runs against the built
+  API with no database, from `ci.yml`. `e2e-*.mjs` and `security-regression.mjs`
+  run against a scratch API and database, from `scripts/run-e2e.sh` in CI's
+  `e2e` job. Each one exercises the route or function the way the finding
+  described.
+- **`ci:audit`** is CI's `audit` job (`pnpm audit`), which fails on any
+  published advisory in the dependency tree.
+- **`none`** means no automated check exists. The row names the roadmap item
+  that tracks the work, and says why (usually that only a real machine can
+  show it).
+- **CI** is `yes` when everything the row names runs in CI, `no` when nothing
+  automated exists.
+
+None of these is evidence from a real Windows endpoint or the production
+fleet. Where that is what is missing, the row says so.
+
+## Evidence table
+
+<!-- §155 reads this table. One row per finding. Columns: ID | Pass | Severity | Finding | Fixed in | Evidence | CI.
+     Evidence: backticked `§n` sections, backticked test files, `ci:audit`, or `none` followed by a backticked roadmap id.
+     n/a is allowed only for a finding the review itself said was not a security issue. -->
+
+| ID | Pass | Severity | Finding | Fixed in | Evidence | CI |
+|---|---|---|---|---|---|---|
+| P1-C1 | First | Critical | Notes: a comment could be written onto another tenant's note by id | first pass | `security-regression.mjs` | yes |
+| P1-C2 | First | Critical | Computer responses carried the RustDesk password ciphertext | first pass, 0.30.1 | `§19`, `security-regression.mjs`, `e2e-credentials.mjs` | yes |
+| P1-C3 | First | Critical | `ENCRYPTION_KEY` silently defaulted to 32 zero bytes | first pass | `§155`, `unit-audit-findings.mjs` | yes |
+| P1-C4 | First | Critical | The in-app updater checked out unsigned tags through a shell | first pass, 0.30.1 | `§19`, `unit-update-signing.mjs` | yes |
+| P1-H1 | First | High | `RustdeskNode` queries not scoped by tenant | first pass | `security-regression.mjs` | yes |
+| P1-H2 | First | High | JWTs kept stale role, Platform Admin and business claims for 8 hours | first pass | `§155`, `e2e-security-audit.mjs` | yes |
+| P1-H3 | First | High | sudoers allowed any package install and any Caddy config | first pass | `§4` | yes |
+| P1-H4 | First | High | Installer scripts interpolated tenant settings unescaped | first pass | `§155` | yes |
+| P1-H5 | First | High | Windows installer failed on PowerShell 5.1 | first pass | n/a: the review itself says it is not a security issue | n/a |
+| P1-M1 | First | Medium | Recovery codes could be brute-forced | first pass, 0.164 | `§155`, `e2e-credential-release.mjs` | yes |
+| P1-M2 | First | Medium | Auth cookies not Secure in production by default | first pass | `§155`, `unit-audit-findings.mjs`, `e2e-security-audit.mjs` | yes |
+| P1-M3 | First | Medium | Trust proxy not set: `X-Forwarded-For` spoofable | first pass | `§155` | yes |
+| P1-M4 | First | Medium | Placeholder `JWT_SECRET` / `LAUNCHER_TOKEN_SECRET` accepted | first pass | `§155`, `unit-audit-findings.mjs` | yes |
+| P1-L1 | First | Low | `PermissionsGuard` allows a route that declares no permission (deferred, still open) | open | none: `sec.permissions-guard-deny-default` | no |
+| P2-H1 | 0.13.0 | High | Pre-MFA `partial` token accepted as a session (MFA bypass) | 0.13.0 | `§2` | yes |
+| P2-H2 | 0.13.0 | High | Every per-route rate limit inert; no account lockout | 0.13.0 | `§1`, `e2e-security-audit.mjs` | yes |
+| P2-H3 | 0.13.0 | High | Heartbeat authenticated by RustDesk ID alone (plaintext rotation disclosed) | 0.13.0 | `§3`, `§3b`, `e2e-security-audit.mjs` | yes |
+| P2-H4 | 0.13.0 | High | `sudo fail2ban-client` unrestricted: API compromise to root | 0.13.0, 0.18.22 | `§4`, `§4b`, `§84` | yes |
+| P2-H5 | 0.13.0 | High | Launcher trusted `api=` from the deep link | 0.13.0 | `§5` | yes |
+| P2-M1 | 0.13.0 | Medium | rustdesk-server `.deb` installed as root without an integrity check | 0.13.0, 0.18.22 | `§4b` | yes |
+| P2-M2 | 0.13.0 | Medium | Launcher tokens and connection grants not atomically single-use | 0.13.0 | `§6`, `e2e-security-audit.mjs`, `e2e-credentials.mjs` | yes |
+| P2-M3 | 0.13.0 | Medium | Open redirect through `returnTo` after sign-in | 0.13.0, 0.18.22, 0.164 | `§155`, `unit-audit-findings.mjs` | yes |
+| P2-M4 | 0.13.0 | Medium | `/download` matched as a prefix, so `/downloads` skipped the auth gate | 0.13.0 | `§155`, `unit-audit-findings.mjs` | yes |
+| P2-M5 | 0.13.0 | Medium | Logo upload wrote the file before the Platform Admin check | 0.13.0 | `§155`, `e2e-security-audit.mjs` | yes |
+| P2-L1 | 0.13.0 | Low | Launcher tokens stored in plaintext | 0.13.0 | `§155` | yes |
+| P2-L2 | 0.13.0 | Low | A `DELETED` account could complete a sign-in | 0.13.0 | `§155` | yes |
+| P2-L3 | 0.13.0 | Low | A tenant-less token kept its frozen claims | 0.13.0 | `§155` | yes |
+| P2-L4 | 0.13.0 | Low | AES-GCM with a 16-byte nonce | 0.13.0 | `§155`, `unit-audit-findings.mjs` | yes |
+| P2-L5 | 0.13.0 | Low | The Windows installer accepted a non-https script URL | 0.13.0 | `§155` | yes |
+| P2-L6 | 0.13.0 | Low | Stale `next@14.2.18` in the dev store | 0.13.0 | `ci:audit` | yes |
+| P3-C1 | 0.18.22 | Critical | A device-reported hostname injected commands into the Connect `.cmd` | 0.18.22 | `§3d`, `e2e-security-audit.mjs` | yes |
+| P3-C2 | 0.18.22 | Critical | `sudo dpkg -i` on an API-writable path: root | 0.18.22 | `§4b` | yes |
+| P3-C3 | 0.18.22 | Critical | `C:\ProgramData\Rem0te` pre-created by a standard user: SYSTEM | 0.18.22 | `§155`; on real Windows none: `sec.programdata-acl-windows` | yes |
+| P3-H1 | 0.18.22 | High | A Business Owner could register another business's RustDesk ID | 0.18.22 | `e2e-security-audit.mjs` | yes |
+| P3-H2 | 0.18.22 | High | sudoers `*` let the fail2ban rules admit `actionban` | 0.18.22 | `§4`, `§4b` | yes |
+| P3-H3 | 0.18.22 | High | The served Windows installer predated its own source's fix | 0.18.22 | `§7` | yes |
+| P3-M1 | 0.18.22 | Medium | `returnTo` open redirect (`/%09/…`, `/..//…`) | 0.18.22, 0.164 | `§155`, `unit-audit-findings.mjs` | yes |
+| P3-M2 | 0.18.22 | Medium | TOTP: per-IP limit only, and a code could be replayed | 0.18.22 | `§155`, `e2e-security-audit.mjs` | yes |
+| P3-M3 | 0.18.22 | Medium | TOTP setup silently switched MFA off; self MFA reset without a code | 0.18.22 | `e2e-security-audit.mjs` | yes |
+| P3-M4 | 0.18.22 | Medium | `computers:edit` bypassed per-computer grants for credentials | 0.18.22 | `e2e-security-audit.mjs` | yes |
+| P3-M5 | 0.18.22 | Medium | Business detail listed computers to members with no capability | 0.18.22 | `e2e-security-audit.mjs` | yes |
+| P3-M6 | 0.18.22 | Medium | A note could be attached to another business's session | 0.18.22 | `e2e-security-audit.mjs` | yes |
+| P3-M7 | 0.18.22 | Medium | A computer could point at another business's site | 0.18.22 | `e2e-security-audit.mjs` | yes |
+| P3-M8 | 0.18.22 | Medium | Claim tokens reusable under a race; pool adoption without the secret | 0.18.22 | `§3c`, `e2e-security-audit.mjs` | yes |
+| P3-M9 | 0.18.22 | Medium | An unbound node was bound by the first heartbeat | 0.18.22 | `§3b`, `e2e-security-audit.mjs` | yes |
+| P3-L1 | 0.18.22 | Low | No session revocation | 0.18.22 | `e2e-security-audit.mjs` | yes |
+| P3-L2 | 0.18.22 | Low | Profile body unvalidated | 0.18.22 | `e2e-security-audit.mjs` | yes |
+| P3-L3 | 0.18.22 | Low | Email change without the current password | 0.18.22 | `e2e-security-audit.mjs` | yes |
+| P3-L4 | 0.18.22 | Low | API keys outlived their creator's role | 0.18.22 | `e2e-security-audit.mjs` | yes |
+| P3-L5 | 0.18.22 | Low | Launcher: `sessionId` scope, Quick Connect switches, `?token=` | 0.18.22 | `§5`, `e2e-security-audit.mjs` | yes |
+| P3-L6 | 0.18.22 | Low | The heartbeat told an unauthenticated caller which record an ID was | 0.18.22 | `e2e-security-audit.mjs` | yes |
+| P3-L7 | 0.18.22 | Low | Public routes without a DTO | 0.18.22 | `§155` | yes |
+| P3-L8 | 0.18.22 | Low | SVG uploads and name-derived extensions | 0.18.22 | `e2e-security-audit.mjs` | yes |
+| P3-L9 | 0.18.22 | Low | No console CSP; `X-Powered-By` sent | 0.18.22 | `§55`, `e2e-security-audit.mjs` | yes |
+| P3-L10 | 0.18.22 | Low | Next.js listening on `0.0.0.0` | 0.18.22 | `§155` | yes |
+| P3-L11 | 0.18.22 | Low | Cleartext console on the server's LAN address | 0.18.22 | `§155` | yes |
+| P3-L12 | 0.18.22 | Low | Host firewall off | 0.18.22 | `§155`, `§84` | yes |
+| CR-1 | 0.30.1 | High | `GET /endpoints/:id/password` released the password without a durable record | 0.30.1 | `§19`, `e2e-credentials.mjs` | yes |
+| CR-2 | 0.30.1 | High | The Connect script carried the password without a durable record | 0.30.1 | `§19`, `e2e-credentials.mjs` | yes |
+| CR-3 | 0.30.1 | High | The launcher's grant redemption released the password without a durable record | 0.30.1 | `§19`, `e2e-credentials.mjs` | yes |
+| CR-4 | 0.30.1 | High | `POST /endpoints/:id/connect` returned the password to the browser | 0.30.1 | `§19`, `e2e-credentials.mjs` | yes |
+| CR-5 | 0.164 | Medium | Minting a launcher grant withholds it when its audit entry fails (code since 0.30.1, untested until 0.164) | 0.30.1 | `§155`, `e2e-credential-release.mjs` | yes |
+| CR-6 | 0.164 | Medium | A launcher token was handed out when its audit entry failed | 0.164 | `§155`, `e2e-credential-release.mjs` | yes |
+| CR-7 | 0.164 | Medium | An invitation token was handed out when its audit entry failed | 0.164 | `§155`, `e2e-credential-release.mjs` | yes |
+| CR-8 | 0.164 | Medium | Reset access handed out its invitation token when its audit entry failed | 0.164 | `§155`, `e2e-credential-release.mjs` | yes |
+| CR-9 | 0.164 | Medium | Recovery codes were handed out when their audit entry failed | 0.164 | `§155`, `e2e-credential-release.mjs` | yes |
+| CR-10 | 0.164 | Medium | An enrolment token was handed out when its audit entry failed | 0.164 | `§155`, `e2e-credential-release.mjs` | yes |
+| CR-11 | 0.164 | Medium | A deployment key was handed out when its audit entry failed | 0.164 | `§155`, `e2e-credential-release.mjs` | yes |
+| CR-12 | 0.164 | Medium | An API key is handed out when its audit entry fails (`apikeys.service.ts`, release 0.161's area) | open | none: `sec.audit-release-apikey` | no |
+| CR-13 | 0.164 | Medium | Managed Secure Access test-session and Connect passwords under audit failure (release 0.162 adds the tests) | 0.73 (code) | none here: 0.162, `ra.msa-sessions` | no |
+| CR-14 | 0.164 | Low | A one-time recovery-code mistype locked the recovery path for 15 minutes (the lockout counted from the first failure) | 0.164 | `§155`, `e2e-credential-release.mjs` | yes |
+| CR-15 | 0.164 | Low | The API's `safeReturnTo` (SSO) admitted a tab and `/..//`, which the console's own check refuses | 0.164 | `§155`, `unit-audit-findings.mjs` | yes |
+
+Counts (§155 recomputes them): 72 rows. 68 name automated evidence that CI
+runs; one of them (P3-C3) also needs a real Windows machine. 1 is not a
+security finding (P1-H5). 3 have none: P1-L1 (open since the first pass),
+CR-12 (release 0.161's area) and CR-13 (release 0.162 adds the tests).
+
+CR-14 and CR-15 were found while writing this table. Both are fixed in 0.164.
+Neither was exploitable: CR-14 made the lockout stricter than designed, and
+CR-15's redirect is always prefixed with the console's own origin.
+
+## Credential release under audit failure
+
+Every Legacy path that hands a person a credential writes its audit entry
+first, with `AuditService.logOrFail`, and is refused with
+`503 AUDIT_UNAVAILABLE` when that write fails. A release nobody can see
+afterwards is the one outcome worse than a refused one (0.30.1).
+
+| Credential | Route | Audit action | Proof |
+|---|---|---|---|
+| RustDesk password | `GET /endpoints/:id/password` | `ENDPOINT_PASSWORD_REVEALED` | `e2e-credentials.mjs` |
+| RustDesk password | `GET /endpoints/:id/connect.cmd` | `ENDPOINT_PASSWORD_REVEALED` | `e2e-credentials.mjs` |
+| RustDesk password | `POST /endpoints/grants/redeem` (launcher) | `CONNECTION_GRANT_REDEEMED`, `ENDPOINT_PASSWORD_REVEALED` | `e2e-credentials.mjs` |
+| Launcher grant | `POST /endpoints/:id/connect` | `CONNECTION_GRANT_CREATED` | `e2e-credential-release.mjs` |
+| Launcher token | `POST /launcher/token` | `LAUNCHER_TOKEN_ISSUED` (0.164) | `e2e-credential-release.mjs` |
+| Invitation token | `POST /businesses/:id/users`, `POST /pub/v1/users/invite` | `USER_INVITED` (0.164) | `e2e-credential-release.mjs` |
+| Invitation token | `POST /businesses/:id/users/:userId/reset-access` | `MFA_RESET` (0.164) | `e2e-credential-release.mjs` |
+| Recovery codes | `POST /mfa/totp/confirm` | `MFA_ENROLLED` (0.164) | `e2e-credential-release.mjs` |
+| Enrolment token | `POST /enrollment/tokens` | `CLAIM_TOKEN_CREATED` (0.164) | `e2e-credential-release.mjs` |
+| Deployment key | `POST /adoption/deployment-keys` | `DEPLOYMENT_KEY_CREATED` (0.164) | `e2e-credential-release.mjs` |
+| API key | `POST /apikeys` | `API_KEY_CREATED`, still `log` | none: release 0.161's area, `sec.audit-release-apikey` |
+| MSA one-time password | test session reveal, Connect release | `MSA_PASSWORD_REVEALED`, `MSA_PASSWORD_RELEASED` (`logOrFail` since 0.72–0.73) | release 0.162 adds the tests |
+
+Until 0.164 the six marked (0.164) wrote their entry with `log`, which swallows
+a failure, so the credential left whatever happened to the record. Now each
+writes with `logOrFail`. A failure withholds the credential and removes what it
+would have redeemed: the invitation, the token row or the key row. Two cases
+differ:
+
+- **Recovery codes.** The entry is written before the second factor is
+  switched on. A failure leaves MFA off with no code made.
+- **Reset access.** The reset itself has already happened, so the person stays
+  signed out until it is repeated.
+
+`e2e-credential-release.mjs` (port 4711, in `run-e2e.sh`) proves each one with
+a scratch-only trigger that refuses that action's audit insert for the suite's
+own people. Then, with the log writable again, it proves the same requests
+succeed and are recorded. §155 checks statically that each of these functions
+calls `logOrFail` before it returns the credential.
+
+Credentials Rem0te's other modules hand out already wrote their entry with
+`logOrFail`, each under its own invariant: MDM enrolment links (§93), Android
+enrolment tokens (§94) and backup push tokens (§91). None of them has an
+audit-failure test.
+
+## Three verification cases
+
+The owner's directive of 2026-12-09 asks for these to be kept apart, because
+each needs different evidence and none follows from the others.
+
+### 1. Actual endpoint consent
+
+**Proven, and by what:**
+
+- Under Managed Secure Access a Connect carries the access controls' consent
+  mode (attended or unattended) in the signed grant. The signed agent applies
+  RustDesk's approve-mode settings for it and reads them back.
+  `e2e-msa-sessions.mjs` proves this against a fake agent, and
+  `TestLabRustdeskEnforce` against real RustDesk on GitHub's Windows Server
+  runner.
+- A launch that requires consent on a computer that cannot enforce it is
+  refused (`endpoint_cannot_enforce_consent`).
+
+**Not proven:**
+
+- That a person at the computer was actually asked and accepted. The agent
+  cannot see RustDesk's accept window (`msa/access-facts.ts` says so in the
+  console).
+- **Legacy** computers cannot require consent at all: RustDesk's own setting
+  applies.
+- Business members and Platform Admins are never asked: the access policy
+  applies consent to technician presets only.
+
+**Still needed:** a disposable Windows 10 or 11 desktop with RustDesk and the
+signed agent, a reachable hbbs/hbbr, and a second machine as the technician.
+On these, record an attended Connect showing the prompt, its acceptance and a
+refusal. This host cannot run virtual machines. Roadmap
+`sec.verify-endpoint-consent`, not started.
+
+### 2. Session termination
+
+**Proven, and by what:**
+
+- Under Managed Secure Access a revocation is signed (§83). The agent verifies
+  it and ends the session: `e2e-msa-sessions.mjs` against a fake agent, and
+  `TestLabRustdeskEnforce` on GitHub's Windows Server runner (revocation, then
+  session end).
+- A `remote` containment pause revokes every delivered or applied grant
+  (§83). The background terminal and file transfers end on revocation, the
+  pause and their time limits (§87, §88; `e2e-terminal.mjs` and `e2e-files.mjs`
+  against the agent's own worker code).
+
+**Not proven:**
+
+- No run has ended a session with a real technician connected through RustDesk.
+- **Legacy** computers have no way to end a session. Offboarding's password
+  rotation only stops new sessions with the old password; a session already
+  open continues until RustDesk ends it.
+
+**Still needed:** the same disposable desktop and technician machine. On
+these, a connected session is revoked and the time to disconnect is recorded,
+plus the agent offline at revocation and its time-limit end. Roadmap
+`sec.verify-session-termination`, not started.
+
+### 3. Previously disclosed credentials
+
+**What was disclosed, before each fix:**
+
+- **Before 0.13.0 (H3):** a computer's staged password rotation could be read
+  in plaintext by anyone who knew its RustDesk ID.
+- **Before 0.18.22 (H1):** a Business Owner could capture another business's
+  computer password by registering its RustDesk ID first.
+- **Before 0.30.1:** `POST /endpoints/:id/connect` returned the permanent
+  password to the browser. It reached browser memory, extensions and anything
+  logging responses, with no reveal recorded.
+- **First pass:** computer responses carried the password ciphertext.
+  Captures from that time are only as safe as `ENCRYPTION_KEY`.
+
+**Proven:** every current release path withholds and records (the section
+above). Nothing in the current code discloses a password the old ways.
+
+**Not proven:** that the passwords disclosed then were changed. A fix stops new
+disclosure and does nothing for a password already seen. The audit log covers
+only what happened after each audit action existed, so it cannot list who saw
+what before.
+
+**Still needed, from the owner:**
+
+1. Rotate the permanent RustDesk password of every Legacy computer enrolled
+   before 0.30.1 (2026-11-10), or every computer, since the date of exposure is
+   not recorded per computer. Release 0.162 adds a bulk rotate; until then it
+   is one computer at a time from its page.
+2. Keep the record that it was done: the `ENDPOINT_CREDENTIAL_ROTATED` entries
+   and their count against the fleet.
+3. Treat a computer that is offline during the rotation as still exposed
+   until its agent confirms (offboarding's pending state shows it).
+
+Roadmap `sec.verify-disclosed-credentials`, not started. It moves to done only
+on the production record.
+
+## Corrections to the history
+
+The history below is kept as written. These statements in it are no longer
+true. Each is also marked where it appears.
+
+- **Ephemeral RustDesk connection grants "not implemented".** They were
+  built as Managed Secure Access in 0.71–0.73 (§81–§83): signed one-time
+  grants, enforcement, revocation and cutover. It ships behind `MSA_GRANTS`,
+  which is off, and Legacy remains the default.
+- **The password reveal "requires MFA-verified sessions … step-up".** Since
+  0.64 the `credential.reveal` step-up defaults to **off** (§62). A Platform
+  Admin can switch it on in *Settings → Confirm it is you*. The reveal asks
+  for the authenticator only when the person has one enrolled. What has not
+  changed: it is throttled, audited first with `logOrFail`, and refused when
+  the record fails. The line reference `endpoints.service.ts:116` is stale;
+  the helper is `stripSecrets()`.
+- **"Every finding has a check" (0.18.22).** Until 0.164 about twenty findings
+  had none; the evidence table above now gives each one.
+- **The Verification block** at the end of the first pass is from August 2026
+  and describes a build of that time (`security:regression`, "6/6 pass"). It
+  is not current evidence. The suite now runs in CI as `secreg`.
+- **"Full jest+supertest suite"** was overtaken by the end-to-end suites:
+  127 of them, run by CI's `e2e` job against a scratch database since
+  0.30.1.
+- **"Signed release manifest / SBOM".** Signed releases exist since 0.37
+  (§56). Signed release evidence and an SBOM report are release 0.163's work.
+  Authenticode and Apple notarization still need certificates.
+- **Nothing after 0.18.22 was mentioned.** The 0.30.1 credential-release
+  hardening appeared only as an inline note. It now has rows CR-1 to CR-4, and
+  the later reviews are indexed below.
+
+## Deferred items, then and now
+
+| Deferred in | Item | Now |
+|---|---|---|
+| First pass | `PermissionsGuard` implicit allow | Still open: `common/guards/permissions.guard.ts` returns true when no permission is declared. Roadmap `sec.permissions-guard-deny-default`. |
+| First pass | GeoIP policy engine | Not enforced. Admin → Security reports it as such (§84). Roadmap `sec.geoip-policy`, future scope. |
+| First pass | Ephemeral RustDesk grants | Built as Managed Secure Access (0.71–0.73), off by default (`ra.msa-sessions`). |
+| First pass | Full test bootstrap | Superseded by the scripted suites in CI. |
+| First pass | Signed releases, SBOM, Authenticode, notarization | Signed releases 0.37 (§56); release evidence and SBOM are 0.163's; certificates still needed. |
+| 0.18.22 | `script-src 'unsafe-inline'` | Unchanged, for the reason given in the third pass. |
+
+## Later controls (0.26 onward)
+
+From 0.26 each review is an invariant section and a `CLAUDE.md` paragraph,
+written in the same commit as the feature. This is an index, not a
+re-audit. The full statement of each is in `CLAUDE.md`, and the checks are in
+`scripts/check-security-invariants.mjs`.
+
+| Sections | Releases | Subject |
+|---|---|---|
+| §14–§16 | 0.26–0.28 | Approved actions and the approval signer, staged patching, containment and audit sealing |
+| §17–§19 | 0.29–0.30.1 | Monitoring, capture-script refusals, credential release and the updater |
+| §20–§32 | 0.31–0.33 | Diagnostics, client updates, reports, scripts, read-only Linux and macOS agents, visibility, enrolment step-up, search, bulk actions |
+| §33–§45 | 0.34 | Retention, API keys, rule groups, hbbs snapshot, restarts, signed results, script runs, software, AI and PSA, email, agent upgrade, the browser suite, chat |
+| §46–§55 | 0.35–0.36 | Group policies, reachability, snapshots, agent health, signed revocation, self-update, the tray |
+| §56–§61 | 0.37–0.45 | Signed releases, signed-agent migration, direct mode, winget and removal, service and process control |
+| §62–§77 | 0.49–0.65 | Confirm-it-is-you policy, company-wide patching, agent identity, schedules, restart windows, alerts and tickets, warranty, adoption, automation, SSO identity, staging, non-expiring policies |
+| §78–§88 | 0.66–0.78 | Alert classification and quality, Managed Secure Access (readiness, grants, enforcement, sessions), host security, the Tools panel, the diagnostics palette, the terminal and file transfer |
+| §89–§101 | 0.79–0.97 | Rollback data, MDM (read-only, setup, Apple, Android, lost-device), backups, navigation, guided UX, setup |
+| §102–§108 | 0.102–0.111 | Standalone checks and integration fault isolation, guided UX, the script master catalog and who enables a script |
+| §109–§132 | 0.113–0.140 | Integrations overview, bounded retry, blackouts, KB/CVE references, the Security & Compliance Center (findings, scores, roll-ups, exceptions, vulnerabilities, policies, authority, API, reports, webhooks, alerts, retention, certificates) |
+| §133–§151 | 0.141–0.159 | Later Security Center, vulnerability, remediation, ClientSt0r revision 3 and screen-reader lab sections, each with its `CLAUDE.md` paragraph |
+| §155 | 0.164 | This page: the evidence table, the historical findings' checks and credential release under audit failure |
+
+---
+
+# History: the reviews as written
+
+*Kept unchanged except for dated notes in italics. The statements the notes
+correct are listed under [Corrections to the history](#corrections-to-the-history).*
+
 # Rem0te Security Audit — August 2026
 
 Scope: full-repository security review focused on multi-tenant isolation,
@@ -30,7 +375,9 @@ headers and file permissions were checked too, as were `pnpm audit`,
 
 Every finding has a check, either in `apps/api/scripts/e2e-security-audit.mjs`
 (it needs a running API against a scratch database, and refuses port 3001) or
-in `scripts/check-security-invariants.mjs`. The changelog entry for 0.18.22
+in `scripts/check-security-invariants.mjs`.
+*(Note 0.164: not every one did. The evidence table at the top of this page
+gives each finding's check today.)* The changelog entry for 0.18.22
 gives each one's symptom and the reasoning behind its fix. This is the summary.
 
 | # | Severity | Finding | Fix |
@@ -143,6 +490,9 @@ tenant-isolation, password-leak, and rustdesk-node scoping fixes. Run with
   The plaintext password is only reachable through the dedicated audited
   route `GET /endpoints/:id/password`, which now requires MFA-verified
   sessions, is throttled, and emits `ENDPOINT_PASSWORD_REVEALED`.
+  *(Note 0.164: since 0.64 the `credential.reveal` step-up defaults to off
+  (§62), and MFA is asked for only when the person has an authenticator
+  enrolled. See Corrections to the history.)*
   *(Updated 0.30.1.)* The same release also happens in the Connect script
   (`GET /endpoints/:id/connect.cmd`) and to the desktop launcher when it redeems
   a single-use grant. Both now need the same step-up and MFA check as the
@@ -276,6 +626,8 @@ tenant-isolation, password-leak, and rustdesk-node scoping fixes. Run with
   `docs/REMOTE-SESSION-SECURITY.md`. Not implemented; requires either
   RustDesk credential rotation on demand or a broker service, which is
   out of scope here.
+  *(Note 0.164: built as Managed Secure Access in 0.71–0.73, behind
+  `MSA_GRANTS`, off by default.)*
 
 - **Full jest+supertest suite** — added a standalone Prisma-level
   regression script instead. A proper Nest testing bootstrap remains to
@@ -286,6 +638,9 @@ tenant-isolation, password-leak, and rustdesk-node scoping fixes. Run with
   required.
 
 ## Verification
+
+*(Note 0.164: this block is from August 2026 and is not current evidence. The
+evidence table at the top of this page is.)*
 
 ```
 cd apps/api

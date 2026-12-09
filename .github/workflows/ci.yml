@@ -508,6 +508,13 @@ jobs:
       - name: Security score tests
         run: node apps/api/scripts/unit-security-scores.mjs
 
+      # Historical security-review findings that had no check (0.164, §155,
+      # docs/SECURITY-AUDIT.md): ENCRYPTION_KEY and placeholder secrets
+      # refused, cookies Secure in production, returnTo on both sides, /download
+      # matched exactly, and AES-GCM's 12-byte nonce.
+      - name: Security audit findings tests
+        run: node apps/api/scripts/unit-audit-findings.mjs
+
       # Security & Compliance Center roll-ups (0.123, §116): a device with no
       # number never moves a mean, an unmeasured device is 0 coverage, no
       # roll-up figure under 50% coverage, band counts, confidence in words,

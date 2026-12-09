@@ -83,13 +83,16 @@ export class MfaService {
     const step = this.matchingStep(code, secret);
     if (step === null) throw new BadRequestException('Invalid TOTP code');
 
+    // 0.164: recovery codes are credentials. The record is written first, and
+    // a failed record refuses the enrolment before anything changes
+    // (logOrFail): the second factor stays off and no code is made.
+    await this.audit.logOrFail({ action: 'MFA_ENROLLED', actorId: userId, resource: 'user', resourceId: userId });
+
     await this.prisma.userMfaMethod.update({
       where: { id: method.id }, data: { isActive: true, lastTotpStep: step },
     });
 
     const recoveryCodes = await this.generateAndStoreRecoveryCodes(userId);
-
-    await this.audit.log({ action: 'MFA_ENROLLED', actorId: userId, resource: 'user', resourceId: userId });
 
     return { recoveryCodes };
   }
@@ -156,7 +159,10 @@ export class MfaService {
   async verifyRecoveryCode(userId: string, code: string): Promise<boolean> {
     const now = Date.now();
     const state = this.recoveryAttempts.get(userId);
-    if (state && state.blockedUntil > now) {
+    // 0.164: locked only once five failures are counted. Until then
+    // blockedUntil is the end of the counting window, and testing it alone
+    // (as before) locked the path after a single mistyped code.
+    if (state && state.count >= 5 && state.blockedUntil > now) {
       await this.audit.log({ action: 'RECOVERY_CODE_BLOCKED', actorId: userId, resource: 'user', resourceId: userId });
       return false;
     }
