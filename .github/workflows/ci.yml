@@ -591,6 +591,15 @@ jobs:
       - name: Vulnerability management tests
         run: node apps/api/scripts/unit-vuln-sentry.mjs
 
+      # Third-party application vulnerabilities (0.148, §140): the product
+      # key guessed from a program (Microsoft's and versionless programs
+      # never asked), the version re-checked against every CPE range, the
+      # strict NVD answer parser, the device decision (Unknown never "not
+      # vulnerable", a stale inventory never possible), the client's one
+      # query shape and migration 0137's lists.
+      - name: Third-party application vulnerability tests
+        run: node apps/api/scripts/unit-vuln-apps.mjs
+
       # macOS and Linux security checks (0.126, §119): the closed fact
       # parser (unknown keys and values dropped, absent never filled in),
       # every mac.* and linux.* judge with unknown never pass, the critical

@@ -6263,6 +6263,37 @@ model VulnFeedKey {
   setAt   DateTime @default(now())
 }
 
+/// 0.148 (sec.vuln-third-party, §140; migration 0137): one guessed
+/// third-party product (`vendor:product:version`, vuln-apps.ts APP_KEY_RE)
+/// the NVD was asked about, and whether its answer was kept (`ok`) or refused
+/// (malformed or too large: asked again after a day). Nothing about a
+/// computer is stored here. Written only by VulnFeedService.
+model VulnAppQuery {
+  key       String         @id
+  vendor    String
+  product   String
+  version   String
+  ok        Boolean
+  total     Int
+  truncated Boolean
+  fetchedAt DateTime
+  matches   VulnAppMatch[]
+
+  @@index([fetchedAt])
+}
+
+/// 0.148 (§140): a CVE the NVD lists for a product, checked again locally
+/// against the product's version (vuln-apps.ts parseAppCves). A possible
+/// match only, never an exposure. Replaced with its query, by VulnFeedService.
+model VulnAppMatch {
+  key   String
+  cveId String
+  query VulnAppQuery @relation(fields: [key], references: [key], onDelete: Cascade)
+
+  @@id([key, cveId])
+  @@index([cveId])
+}
+
 /// 0.143 (sec.vuln-cvss, §135; migration 0132): the NVD's CVSS base score for
 /// the CVEs this server's computers reported. A row with no score is a CVE
 /// the NVD has not scored (or does not list) yet, asked again after a day.

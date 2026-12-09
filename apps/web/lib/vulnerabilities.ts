@@ -8,7 +8,8 @@
  */
 
 export type DeviceState = 'exposed' | 'none_reported' | 'unknown' | 'not_applicable';
-export type FeedName = 'kev' | 'epss' | 'nvd' | 'msrc';
+/** 0.148 (§140): `apps`, the NVD's third-party application matches (lib/vuln-third-party.ts). */
+export type FeedName = 'kev' | 'epss' | 'nvd' | 'msrc' | 'apps';
 export type FeedState = 'off' | 'empty' | 'fresh' | 'stale';
 export type Tone = 'info' | 'success' | 'warning' | 'critical' | 'pending' | 'unknown' | 'neutral';
 export interface Ref { id: string; name: string }
@@ -89,7 +90,7 @@ export const STATE_TONE: Readonly<Record<DeviceState, Tone>> = { exposed: 'criti
 export const STATE_LABEL: Readonly<Record<DeviceState, string>> = { exposed: 'Exposed', none_reported: 'None reported', unknown: 'Unknown', not_applicable: 'Not assessed' };
 export const FEED_TONE: Readonly<Record<FeedState, Tone>> = { off: 'neutral', empty: 'pending', fresh: 'success', stale: 'warning' };
 
-export const FEED_SHORT: Readonly<Record<FeedName, string>> = { kev: 'CISA KEV', epss: 'FIRST EPSS', nvd: 'NVD (CVSS)', msrc: 'Security Update Guide' };
+export const FEED_SHORT: Readonly<Record<FeedName, string>> = { kev: 'CISA KEV', epss: 'FIRST EPSS', nvd: 'NVD (CVSS)', msrc: 'Security Update Guide', apps: 'NVD (third-party apps)' };
 export const BUILD_TONE: Readonly<Record<BuildState, Tone>> = { matched: 'critical', no_match: 'success', unknown: 'unknown', not_applicable: 'neutral' };
 export const SOURCE_LABEL: Readonly<Record<VulnSource, string>> = { windows_update: 'Windows Update', build_match: 'Build match' };
 export const CAUSE_LABEL: Readonly<Record<KevChange['cause'], string>> = {
@@ -134,7 +135,7 @@ export function feedAge(f: { state: FeedState; ageHours: number | null }): strin
 
 /** The one line the page shows about the feeds: off, or each feed's state and age. */
 export function feedsLine(feeds: readonly FeedSummary[]): string {
-  if (feeds.every((f) => !f.enabled)) return 'The vulnerability feeds (CISA KEV, FIRST EPSS, NVD and the Microsoft Security Update Guide) are off, so CVEs are ranked by how many devices are exposed and builds are not matched.';
+  if (feeds.every((f) => !f.enabled)) return 'The vulnerability feeds (CISA KEV, FIRST EPSS, NVD, the Microsoft Security Update Guide and NVD third-party application matches) are off, so CVEs are ranked by how many devices are exposed, builds are not matched and third-party applications are not looked up.';
   return feeds.map((f) => `${FEED_SHORT[f.feed] ?? f.feed}: ${feedAge(f)}`).join(' · ');
 }
 
@@ -142,7 +143,7 @@ export function feedsLine(feeds: readonly FeedSummary[]): string {
 export function feedResultText(code: string | null): string {
   if (!code) return 'never fetched';
   if (code === 'OK') return 'fetched';
-  if (code === 'PARTIAL') return 'fetched in part: more CVEs are due, asked again in an hour under the NVD\'s rate limit';
+  if (code === 'PARTIAL') return 'fetched in part: more CVEs (or third-party products) are due, asked again in an hour under the NVD\'s rate limit';
   if (code === 'PAUSED') return 'skipped: an integration containment pause is in effect';
   if (code === 'BAD_FEED') return 'refused: the answer was not in the expected format';
   if (code === 'BAD_JSON') return 'refused: the answer was not JSON';

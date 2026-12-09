@@ -117,7 +117,7 @@ const RollupView = z.looseObject({
 const Kev = z.looseObject({ dateAdded: z.string(), dueDate: z.string().nullable(), ransomware: z.boolean() }).nullable().describe('Only when the KEV feed is on');
 const Epss = z.looseObject({ score: z.number(), percentile: z.number(), scoreDate: z.string().nullable() }).nullable().describe('Only when the EPSS feed is on');
 const Cvss = z.looseObject({ score: z.number(), version: z.string(), severity: z.string() }).nullable().describe('Only when the NVD feed is on (0.143)');
-const Feeds = z.array(z.looseObject({ feed: z.enum(['kev', 'epss', 'nvd', 'msrc']), enabled: z.boolean(), state: z.string(), lastSuccessAt: iso.nullable(), ageHours: z.number().nullable() }));
+const Feeds = z.array(z.looseObject({ feed: z.enum(['kev', 'epss', 'nvd', 'msrc', 'apps']), enabled: z.boolean(), state: z.string(), lastSuccessAt: iso.nullable(), ageHours: z.number().nullable() }));
 
 export interface OperationMeta {
   summary: string;

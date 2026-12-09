@@ -4705,7 +4705,8 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     // 0.143 (§135): granting a vulnerability exception.
     'security-center/vuln-exceptions.service.ts': ['vulnerability.exception'],
     // 0.125 (§118): switching a vulnerability feed on. Switching one off never asks.
-    'security-center/feeds/vuln-feed.service.ts': ['security.feeds'],
+    // 0.148 (§140): switching on the third-party application feed names its own key.
+    'security-center/feeds/vuln-feed.service.ts': ['security.appfeed', 'security.feeds'],
     // 0.147 (§139): saving or replacing the NVD API key. Clearing it never asks.
     'security-center/feeds/nvd-key.service.ts': ['security.nvdkey'],
     // 0.127 (§120): creating, revising or assigning a security policy. Removing an assignment never asks.
@@ -9969,7 +9970,7 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
       // 0.131 (§123): the PDF report's controller, and a scheduled security report's capability (REPORT_CAPABILITY).
       // 0.141 (§133): the score weights' controller reads under security:view.
       // 0.143 (§135): vulnerability exceptions are listed under security:view.
-      && naming.every((f) => /rbac\/capabilities\.ts$|security-center\/security-(compliance|exceptions)\.(service|controller)\.ts$|security-center\/security-score-weights\.controller\.ts$|security-center\/security-vulnerabilities\.controller\.ts$|security-center\/security-policies\.controller\.ts$|security-center\/security-reports\.controller\.ts$|reports\/report-schedules\.service\.ts$|security-center\/vuln-exceptions\.(service|controller)\.ts$/.test(f))
+      && naming.every((f) => /rbac\/capabilities\.ts$|security-center\/security-(compliance|exceptions)\.(service|controller)\.ts$|security-center\/security-score-weights\.controller\.ts$|security-center\/security-vulnerabilities\.controller\.ts$|security-center\/security-policies\.controller\.ts$|security-center\/security-reports\.controller\.ts$|reports\/report-schedules\.service\.ts$|security-center\/vuln-exceptions\.(service|controller)\.ts$|security-center\/vuln-apps\.controller\.ts$/.test(f))
       && /SECURITY_VIEW: 'security:view'/.test(read('apps/web/lib/auth.ts')),
     `named in: ${naming.join(', ')}`);
   check('the device routes keep computers:view in 0.123 (no new restriction on an existing route)',
@@ -10206,7 +10207,7 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   const secFiles = walk(DIR);
   const raw = secFiles.filter((f) => /\bfetch\(|from '(node:)?(https?|http2|net|tls)'|axios|undici/.test(code(read(f))));
   check('vulnerabilities: the client uses only safe-https — one safeGet with the 30 s bound and the caps — and nothing else in security-center/ goes outbound',
-    JSON.stringify(clImports) === JSON.stringify(['../../common/safe-https', '../vulnerabilities', '../vuln-msrc', '../vuln-cvss']) && raw.length === 0
+    JSON.stringify(clImports) === JSON.stringify(['../../common/safe-https', '../vulnerabilities', '../vuln-msrc', '../vuln-cvss', '../vuln-apps']) && raw.length === 0
       && (code(cl).match(/\bsafe(Get|Post|Patch|Delete)\(/g) ?? []).length === 1
       && /safeGet\(url, \{[^}]*\}, \{ timeoutMs: FEED_TIMEOUT_MS, maxBytes \}\)/.test(cl) && /export const FEED_TIMEOUT_MS = 30_000;/.test(cl)
       && /export const KEV_MAX_BYTES = 8 \* 1024 \* 1024;/.test(cl) && /export const EPSS_MAX_BYTES = 256 \* 1024;/.test(cl)
@@ -10235,12 +10236,13 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   const pos = [
     at(/if \(!actor\.isPlatformAdmin\) throw new ForbiddenException/),
     at(/if \(cur\.enabled === enabled\) return/),
-    at(/if \(enabled\) \{\s*assertFresh\(freshMethod, \{ action: 'security\.feeds'/),
+    // 0.148 (§140): the third-party feed asks under its own key, security.appfeed; every other feed under security.feeds.
+    at(/if \(enabled\) \{\s*(\/\/[^\n]*\n\s*)?if \(feed === 'apps'\) assertFresh\(freshMethod, \{ action: 'security\.appfeed'[^\n]*\n\s*else assertFresh\(freshMethod, \{ action: 'security\.feeds'/),
     at(/await this\.prisma\.\$transaction\(async \(tx\) => \{\s*const u = await tx\.vulnFeedSetting\.updateMany\(\{\s*where: \{ feed, enabled: cur\.enabled \},/),
     at(/await tx\.activityLog\.create\(\{\s*data: this\.audit\.entry\(\{\s*action: 'VULN_FEED_CHANGED'/),
   ];
   check('vulnerabilities: switching a feed on calls assertFresh(security.feeds) before the conditional write; off never asks; the change is audited in the same transaction',
-    pos.every((i) => i >= 0) && pos.every((i, k) => k === 0 || i > pos[k - 1]) && (code(fsvc).match(/assertFresh\(/g) ?? []).length === 1
+    pos.every((i) => i >= 0) && pos.every((i, k) => k === 0 || i > pos[k - 1]) && (code(fsvc).match(/assertFresh\(/g) ?? []).length === 2
       && /async put\(@Actor\(\) actor: ActorContext, @Param\('feed'\) feed: string, @Body\(\) body: unknown, @Req\(\) req: Request\) \{\s*return \{ success: true, data: await this\.feeds\.setEnabled\(actor, feed, body, this\.freshMethod\(req\)\) \};/.test(vctl)
       && /\{ key: 'security\.feeds', group: 'Security & access', label: 'Vulnerability feeds', default: 'off',/.test(read(`${SRC}/security-controls/confirm-catalog.ts`)),
     `positions: ${pos.join(', ')}`);
@@ -10291,7 +10293,8 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   check('vulnerabilities: 0116 CHECKs CVE_RE\'s pattern on both feed tables, EPSS in [0, 1], the feeds as FEEDS, and never deletes a settings row',
     cves.length === 2 && cves.every((c) => c === cveOf(vu)) && /"score" BETWEEN 0 AND 1 AND "percentile" BETWEEN 0 AND 1/.test(sql)
       // 0.143 (§135): 0132 re-makes the feed CHECK with the NVD and the Security Update Guide, in FEEDS' order.
-      && /CHECK \("feed" IN \('kev', 'epss'\)\)/.test(sql) && /export const FEEDS = \['kev', 'epss', 'nvd', 'msrc'\] as const;/.test(vu)
+      // 0.148 (§140): 0137 adds apps, last.
+      && /CHECK \("feed" IN \('kev', 'epss'\)\)/.test(sql) && /export const FEEDS = \['kev', 'epss', 'nvd', 'msrc', 'apps'\] as const;/.test(vu)
       && /CHECK \("feed" IN \('kev', 'epss', 'nvd', 'msrc'\)\)/.test(read('apps/api/prisma/migrations/0132_vulnerability_sentry/migration.sql'))
       && /CREATE TRIGGER vuln_feed_setting_keep BEFORE DELETE ON "VulnFeedSetting"/.test(sql)
       && /ADD VALUE IF NOT EXISTS 'VULN_FEED_CHANGED'/.test(sql),
@@ -12481,7 +12484,8 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   const sql = read('apps/api/prisma/migrations/0132_vulnerability_sentry/migration.sql');
   check('§135: the NVD and the Security Update Guide are made off by 0132, FEEDS and the CHECK agree, and nothing else creates a feed row',
     /INSERT INTO "VulnFeedSetting" \("feed", "enabled"\) VALUES \('nvd', false\), \('msrc', false\) ON CONFLICT \("feed"\) DO NOTHING;/.test(sql)
-      && /export const FEEDS = \['kev', 'epss', 'nvd', 'msrc'\] as const;/.test(vu)
+      // 0.148 (§140): FEEDS gains apps, last; 0137 makes it off.
+      && /export const FEEDS = \['kev', 'epss', 'nvd', 'msrc', 'apps'\] as const;/.test(vu)
       && !files.some((f) => /\.vulnFeedSetting\.(create|createMany|upsert|delete|deleteMany)\(/.test(code(read(f)))),
     '0132 / vulnerabilities.ts');
 
@@ -12977,7 +12981,8 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     `meta: ${metas.join(' | ')}`);
   const nvdFn = (fsvc.match(/\n  private async fetchNvdNow\([\s\S]*?\n  \}\n/) ?? [''])[0];
   check('§139: the key is opened once a pass, by forSweep, handed only to fetchNvd; a key that does not open stops the pass',
-    (fsvc.match(/this\.nvdKey\.forSweep\(\)/g) ?? []).length === 1 && order(nvdFn, 'const k = await this.nvdKey.forSweep();', "if (k.kind === 'unreadable') return this.record('nvd', at, 'KEY_UNREADABLE', null);", 'const ids = await this.nvdCandidates();')
+    // 0.148 (§140): the third-party pass opens it once too, at its start, handed only to fetchNvdApps.
+    (fsvc.match(/this\.nvdKey\.forSweep\(\)/g) ?? []).length === 2 && order(nvdFn, 'const k = await this.nvdKey.forSweep();', "if (k.kind === 'unreadable') return this.record('nvd', at, 'KEY_UNREADABLE', null);", 'const ids = await this.nvdCandidates();')
       && (nvdFn.match(/\bapiKey\b/g) ?? []).length === 3 && files.filter((f) => /\.forSweep\(/.test(code(read(f)))).length === 1,
     'vuln-feed.service.ts fetchNvdNow');
   check('§139: two routes, PUT and DELETE, under PlatformAdminGuard; nothing returns the key',
@@ -13029,6 +13034,107 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   check('§139: CLAUDE.md has the paragraph, and it says no key has been sent to the NVD and no enrolment read on a real device',
     p > 0 && md.slice(p, p + 6000).includes('**No NVD API key has been sent to the NVD, and no MDM enrolment has been read on a real Windows device.**'), 'CLAUDE.md');
   console.log('\n§139 The NVD API key and MDM enrolment (0.147): a sealed, write-only key sent only as a header under a bounded keyed pace, and a presence-only enrolment read that turns none into unknown and never names an authority');
+}
+
+
+// ── §140 (0.148): possible CVEs for third-party applications
+//     sec.vuln-third-party (docs/vulnerabilities.md, "Third-party
+//     applications"). §118's, §135's and §139's rules hold; this adds one
+//     feed, `apps`, the NVD asked about products guessed from the stored
+//     software inventory:
+//       - vuln-apps.ts is pure (one import, ./vulnerabilities; no clock, no
+//         environment); every key part is a closed charset, so nothing in a
+//         request needs escaping beyond the CPE's colons;
+//       - the client asks the NVD only one key that passed parseAppKey, by
+//         virtualMatchString and the version as both bounds, at the same
+//         NVD_URL (no new host or URL), with the optional key only in the
+//         header; nothing about a computer, customer or hostname reaches it;
+//       - the feed is made off by 0137 and switched on only with
+//         assertFresh naming security.appfeed (its own §62 key, default off);
+//       - the pass opens the NVD key once, waits the NVD pace before every
+//         request, and stops on any failure but a refused answer, which is
+//         stored as refused with no match (0137's trigger);
+//       - only VulnFeedService writes VulnAppQuery and VulnAppMatch; nothing
+//         in the scores, the KEV exposure history or the webhooks reads them;
+//       - a device is decided Unknown first (feed, inventory), possible only
+//         from a fresh inventory and fresh feed, and none_found only last;
+//       - two GETs: the Center's under security:view starting in scope(),
+//         the device's under computers:view with its scope; no write route;
+//       - CI, run-e2e.sh and e2e-ui run the proofs; CLAUDE.md says no real
+//         NVD third-party request has been made.
+{
+  const code = (s) => s.replace(/\/\*[\s\S]*?\*\/|(?<!:)\/\/.*$/gm, '');
+  const order = (b, ...xs) => xs.every((x) => b.indexOf(x) >= 0) && xs.every((x, i) => i === 0 || b.indexOf(xs[i - 1]) < b.indexOf(x));
+  const imports = (t) => [...t.matchAll(/^import [^;]*? from '([^']+)';/gm)].map((m) => m[1]);
+  const SRC = 'apps/api/src';
+  const DIR = `${SRC}/security-center`;
+  const files = walk(SRC).filter((f) => f.endsWith('.ts'));
+  const va = read(`${DIR}/vuln-apps.ts`), cl = read(`${DIR}/feeds/client.ts`), fsvc = code(read(`${DIR}/feeds/vuln-feed.service.ts`));
+  const vsvc = read(`${DIR}/vuln-apps.service.ts`), vctl = read(`${DIR}/vuln-apps.controller.ts`);
+  check('§140: vuln-apps.ts is pure: one import (./vulnerabilities), no clock, environment or network',
+    JSON.stringify(imports(va)) === JSON.stringify(['./vulnerabilities'])
+      && !/Date\.now\(|new Date\b|Date\.parse\(|performance\.now|process\.|require\(|import\(|fetch\(/.test(code(va)),
+    `imports: ${imports(va).join(', ')}`);
+  check('§140: every part of a product key is a closed charset: names [a-z0-9_.-], versions numeric and dotted',
+    va.includes('export const APP_NAME_RE = /^[a-z0-9][a-z0-9_.-]{0,63}$/;') && va.includes('export const APP_VERSION_RE = /^[0-9]{1,9}(\\.[0-9]{1,9}){0,5}$/;')
+      && /export function parseAppKey\(key: string\): AppKey \| null \{/.test(va),
+    'vuln-apps.ts');
+  const fn = (cl.match(/export function fetchNvdApps\([\s\S]*?\n\}\n/) ?? [''])[0];
+  check('§140: the client asks only a key that passed parseAppKey, at NVD_URL, by the CPE and the version as both bounds; the key only in the header',
+    /^export function fetchNvdApps\(key: string, apiKey: string \| null = null\): Promise<FeedFetch> \{\n  const a = parseAppKey\(key\);\n  if \(!a\) return Promise\.resolve\(\{ ok: false, code: 'BAD_BATCH' \}\);/.test(fn)
+      && fn.includes('const q = `?virtualMatchString=${encodeURIComponent(appCpe(a))}&versionStart=${v}&versionStartType=including&versionEnd=${v}&versionEndType=including&resultsPerPage=${APPS_PAGE}`;')
+      && fn.includes('return getJson(`${t ? `${t}/nvd` : NVD_URL}${q}`, APPS_MAX_BYTES, apiKey === null ? {} : { apiKey });')
+      && /export const APPS_MAX_BYTES = 8 \* 1024 \* 1024;/.test(cl) && /apps: 'services\.nvd\.nist\.gov',/.test(cl)
+      && files.filter((f) => /\bfetchNvdApps\(/.test(code(read(f)))).every((f) => f === `${DIR}/feeds/client.ts` || f === `${DIR}/feeds/vuln-feed.service.ts`)
+      && (fsvc.match(/\bfetchNvdApps\(/g) ?? []).length === 1,
+    'feeds/client.ts fetchNvdApps');
+  const apps = (fsvc.match(/\n  private async fetchAppsNow\([\s\S]*?\n  \}\n/) ?? [''])[0];
+  check('§140: the pass opens the NVD key once, waits the pace before every request, stops on a failure but a refused answer, and stores a refused answer with no match',
+    order(apps, 'const k = await this.nvdKey.forSweep();', "if (k.kind === 'unreadable') return this.record('apps', at, 'KEY_UNREADABLE', null);",
+      'const due = appsDue(', 'await new Promise((r) => setTimeout(r, keyed ? nvdKeyedPaceMs() : nvdPaceMs()));', 'const r = await fetchNvdApps(key, apiKey);',
+      "if (!r.ok && r.code !== 'RESPONSE_TOO_LARGE' && r.code !== 'BAD_JSON') { failed = r.code; break; }", 'await tx.vulnAppMatch.deleteMany({ where: { key } });',
+      'await tx.vulnAppQuery.upsert(', 'if (p.ok && p.cves.length) await tx.vulnAppMatch.createMany(')
+      && /else if \(r\.feed === 'apps'\) await this\.fetchAppsNow\(/.test(fsvc),
+    'vuln-feed.service.ts fetchAppsNow');
+  const writers = files.filter((f) => /\.(vulnAppQuery|vulnAppMatch)\.(create|createMany|update|updateMany|upsert|delete|deleteMany)\(|"VulnApp(Query|Match)"/.test(code(read(f))));
+  const readers = files.filter((f) => /vulnAppQuery|vulnAppMatch|vuln-apps'|VulnAppsService/.test(code(read(f))));
+  check('§140: only VulnFeedService writes VulnAppQuery and VulnAppMatch; nothing in the scores, the KEV exposure history or the webhooks reads them',
+    writers.length === 1 && writers[0] === `${DIR}/feeds/vuln-feed.service.ts`
+      && readers.every((f) => [`${DIR}/feeds/vuln-feed.service.ts`, `${DIR}/feeds/client.ts`, `${DIR}/vuln-apps.service.ts`, `${DIR}/vuln-apps.controller.ts`, `${DIR}/security-center.module.ts`].includes(f))
+      && !/\.(create|createMany|update|updateMany|upsert|delete|deleteMany)\(/.test(code(vsvc)),
+    `writers: ${writers.join(', ')}; readers: ${readers.join(', ')}`);
+  const dev = (va.match(/export function deviceAppExposure\([\s\S]*?\n\}\n/) ?? [''])[0];
+  check('§140: a device is decided Unknown first (the feed, the inventory), possible only after, and none_found only last; a stale inventory\'s matches are never possible',
+    order(dev, 'if (!plat) return', "if (feed === 'off') return out('unknown', 'feed_off');", "if (feed !== 'fresh') return out('unknown', 'feed_not_fresh');",
+      "return out('unknown', 'no_inventory');", "return out('unknown', 'stale_inventory');", "if (matches.length) return out('possible', null);",
+      "if (pending) return out('unknown', 'not_yet_asked');", "return out('unknown', 'nothing_recognised');", "return out('none_found', null);")
+      && /export const APPS_STATEMENT =[\s\S]{0,800}never counted as exposed and changes no score/.test(va) && /never "not vulnerable"/.test(va),
+    'vuln-apps.ts deviceAppExposure');
+  const confirm = read(`${SRC}/security-controls/confirm-catalog.ts`);
+  const sql = read('apps/api/prisma/migrations/0137_third_party_vulnerabilities/migration.sql');
+  check('§140: 0137 makes the feed off, CHECKs every key part, keeps no match for a refused answer and adds no audit action; switching on names security.appfeed (default off)',
+    /CHECK \("feed" IN \('kev', 'epss', 'nvd', 'msrc', 'apps'\)\)/.test(sql) && /VALUES \('apps', false\) ON CONFLICT \("feed"\) DO NOTHING;/.test(sql)
+      && /"VulnAppQuery_key_check" CHECK \("key" = "vendor" \|\| ':' \|\| "product" \|\| ':' \|\| "version"\)/.test(sql)
+      && /CREATE TRIGGER vuln_app_match_ok BEFORE INSERT OR UPDATE ON "VulnAppMatch"/.test(sql) && !/ActivityAction|DELETE FROM/.test(sql)
+      && /\{ key: 'security\.appfeed', group: 'Security & access', label: 'Third-party application feed', default: 'off',/.test(confirm),
+    '0137 / confirm-catalog.ts');
+  check('§140: two GETs and no write: the Center\'s under security:view starting in scope(), the device\'s under computers:view with assertEndpointInScope and endpointVisibilityWhere',
+    JSON.stringify([...vctl.matchAll(/@(Get|Post|Put|Patch|Delete)\(/g)].map((m) => m[1])) === JSON.stringify(['Get', 'Get'])
+      && /@Get\(\)\s*@RequireCapability\(CAP\.SECURITY_VIEW\)/.test(vctl) && /@Get\(\)\s*@RequireCapability\(CAP\.COMPUTERS_VIEW\)/.test(vctl)
+      && /async list\(actor: ActorContext, q: AppsQuery\)[^{]*\{\s*const s = await this\.center\.scope\(actor, q\);/.test(vsvc)
+      && /this\.acl\.assertCapability\(actor, 'computers:view'\);\s*await this\.acl\.assertEndpointInScope\(actor, endpointId, 'computers:view'\);/.test(vsvc)
+      && /AND: \[this\.acl\.endpointVisibilityWhere\(actor\), \{ id: endpointId \}\]/.test(vsvc),
+    'vuln-apps.controller.ts / vuln-apps.service.ts');
+  const ci = read('.github/workflows/ci.yml'), run = read('scripts/run-e2e.sh'), ui = read('apps/web/scripts/e2e-ui.mjs');
+  check('§140: CI runs unit-vuln-apps, run-e2e.sh runs e2e-vuln-apps, e2e-ui opens the third-party view and card',
+    /node apps\/api\/scripts\/unit-vuln-apps\.mjs/.test(ci) && /\bvuln-apps\b/.test(run)
+      && ui.includes('[data-testid="third-party-feed"]') && ui.includes('[data-testid="device-third-party-state"]'),
+    'ci.yml / run-e2e.sh / e2e-ui.mjs');
+  const md = read('CLAUDE.md');
+  const p = md.indexOf('§140 (0.148)');
+  check('§140: CLAUDE.md has the paragraph, and it says no third-party application has been looked up in the real NVD',
+    p > 0 && md.slice(p, p + 6000).includes('**No third-party application has been looked up in the real NVD from this server.**'), 'CLAUDE.md');
+  console.log('\n§140 Third-party application CVEs (0.148): a fifth feed, off by default, asking the NVD only guessed product names and versions; matches labelled possible, kept apart and never counted as exposed');
 }
 
 

@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.147.0",
+  "version": "0.148.0",
   "asOf": "2026-12-08",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 152,
-    "development": 91,
-    "testing": 60,
-    "readiness": 28
+    "items": 155,
+    "development": 90,
+    "testing": 59,
+    "readiness": 27
   },
-  "tracked": 170,
+  "tracked": 173,
   "futureItems": 18,
-  "grades": 166,
+  "grades": 169,
   "levels": {
     "implementation": {
-      "complete": 148,
+      "complete": 149,
       "substantial": 7,
       "partial": 0,
       "early": 0,
-      "not_started": 11
+      "not_started": 13
     },
     "testing": {
       "validated": 51,
-      "automated": 101,
-      "none": 14
+      "automated": 102,
+      "none": 16
     },
     "readiness": {
       "production": 44,
       "lab": 7,
-      "none": 115
+      "none": 118
     }
   },
   "builtUntested": [
@@ -107,6 +107,7 @@
     "sec.vuln-cvss",
     "sec.vuln-msrc-builds",
     "sec.vuln-exceptions",
+    "sec.vuln-third-party",
     "sec.vuln-nvd-api-key",
     "sec.vuln-score",
     "sec.policy-engine",
@@ -148,7 +149,9 @@
     "sec.assessment-posix",
     "sec.posix-lab",
     "sec.exceptions",
-    "sec.vuln-third-party",
+    "sec.vuln-third-party-lab",
+    "sec.vuln-third-party-backports",
+    "sec.vuln-third-party-exports",
     "sec.vuln-ubr-lab",
     "sec.authority-enrolment-lab",
     "sec.api-reassess",
@@ -358,9 +361,9 @@
     {
       "id": "security",
       "title": "Security",
-      "items": 58,
-      "development": 88,
-      "testing": 48,
+      "items": 61,
+      "development": 86,
+      "testing": 46,
       "readiness": 8
     },
     {
@@ -1363,6 +1366,30 @@
     },
     {
       "id": "sec.vuln-third-party",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.vuln-third-party-lab",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sec.vuln-third-party-backports",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sec.vuln-third-party-exports",
       "area": "security",
       "scope": "current",
       "development": 0,

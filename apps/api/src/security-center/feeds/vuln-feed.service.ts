@@ -12,7 +12,8 @@ import {
 } from '../vulnerabilities';
 import { NVD_CANDIDATES_MAX, nvdDue, parseNvd } from '../vuln-cvss';
 import { parseMsrcDoc, parseMsrcUpdates, type Family, type MsrcRow } from '../vuln-msrc';
-import { FEED_HOST_OF, fetchEpss, fetchKev, fetchMsrcDoc, fetchMsrcUpdates, fetchNvd, nvdKeyedPaceMs, nvdPaceMs } from './client';
+import { APPS_CANDIDATE_ROWS_MAX, APPS_KEYS_MAX, appKey, appPlatform, appsDue, parseAppCves, parseAppKey, type AppAnswer } from '../vuln-apps';
+import { FEED_HOST_OF, fetchEpss, fetchKev, fetchMsrcDoc, fetchMsrcUpdates, fetchNvd, fetchNvdApps, nvdKeyedPaceMs, nvdPaceMs } from './client';
 import { NvdKeyService } from './nvd-key.service';
 import { SecurityKevExposureService } from '../security-kev-exposure.service';
 
@@ -29,6 +30,7 @@ export const FEED_SENDS: Readonly<Record<Feed, string>> = {
   epss: 'The CVE ids Windows Update named on this server\'s computers (no computer, customer or count), at most 35 to a request, once a day.',
   nvd: 'The CVE ids Windows Update or a build match named on this server\'s computers (no computer, customer or count), one id to a request, paced under the NVD\'s public rate, at most 100 a pass.',
   msrc: 'Nothing about this server or its devices: the list of monthly Security Update Guide documents, then the newest six documents, once a day.',
+  apps: 'The vendor, product and version guessed for each third-party program your computers reported (never a computer, customer, hostname or count, and never Microsoft\'s programs), one product to a request, paced under the NVD\'s rate, at most 50 a pass (500 with an NVD API key).',
 };
 
 export interface FeedView {
@@ -125,7 +127,9 @@ export class VulnFeedService implements OnModuleInit, OnModuleDestroy {
     const enabled = d.data.enabled;
     if (cur.enabled === enabled) return this.view(cur, Date.now());
     if (enabled) {
-      assertFresh(freshMethod, { action: 'security.feeds', message: `Switching on ${FEED_LABEL[feed]} makes this server fetch it from ${FEED_HOST_OF[feed]} every day. Confirm it is you.` });
+      // 0.148 (§140): the third-party feed sends the names of the products the fleet runs, so it has its own confirmation key.
+      if (feed === 'apps') assertFresh(freshMethod, { action: 'security.appfeed', message: `Switching on ${FEED_LABEL[feed]} makes this server send ${FEED_HOST_OF[feed]} the products and versions your computers run. Confirm it is you.` });
+      else assertFresh(freshMethod, { action: 'security.feeds', message: `Switching on ${FEED_LABEL[feed]} makes this server fetch it from ${FEED_HOST_OF[feed]} every day. Confirm it is you.` });
     }
     const now = new Date();
     await this.prisma.$transaction(async (tx) => {
@@ -184,6 +188,23 @@ export class VulnFeedService implements OnModuleInit, OnModuleDestroy {
     return out;
   }
 
+  /**
+   * 0.148 (sec.vuln-third-party, §140): the stored NVD answers for these
+   * guessed products, only when the apps feed is on (an off feed's rows are
+   * never read). Whether they are current is the caller's (vuln-apps.ts
+   * deviceAppExposure takes the feed's state).
+   */
+  async appAnswersFor(keys: readonly string[], views: readonly FeedView[]): Promise<Map<string, AppAnswer>> {
+    const out = new Map<string, AppAnswer>();
+    const ids = [...new Set(keys.filter((k) => parseAppKey(k) !== null))];
+    if (!ids.length || !views.some((v) => v.feed === 'apps' && v.enabled)) return out;
+    for (let i = 0; i < ids.length; i += 5_000) {
+      const rows = await this.prisma.vulnAppQuery.findMany({ where: { key: { in: ids.slice(i, i + 5_000) } }, select: { key: true, ok: true, total: true, truncated: true, fetchedAt: true, matches: { select: { cveId: true } } } });
+      for (const r of rows) out.set(r.key, { ok: r.ok, total: r.total, truncated: r.truncated, fetchedAt: r.fetchedAt.getTime(), cves: r.matches.map((m) => m.cveId).filter((c) => CVE_RE.test(c)).sort((a, b) => b.localeCompare(a, 'en', { numeric: true })) });
+    }
+    return out;
+  }
+
   /** The KEV ids, for a "KEV only" filter (only when the feed is on). */
   async kevIds(views: readonly FeedView[]): Promise<Set<string> | null> {
     if (!views.some((v) => v.feed === 'kev' && v.enabled)) return null;
@@ -208,13 +229,15 @@ export class VulnFeedService implements OnModuleInit, OnModuleDestroy {
       return;
     }
     // 0.143: the guide before the NVD, so the CVEs a newly stored month names for the fleet's builds are scored in the same pass.
-    const order: Record<string, number> = { kev: 0, epss: 1, msrc: 2, nvd: 3 };
+    // 0.148: the third-party products last; they share the NVD's rate, so they wait for the CVSS pass.
+    const order: Record<string, number> = { kev: 0, epss: 1, msrc: 2, nvd: 3, apps: 4 };
     due.sort((a, b) => (order[a.feed] ?? 9) - (order[b.feed] ?? 9));
     for (const r of due) {
       if (r.feed === 'kev') await this.fetchKevNow(new Date(now));
       else if (r.feed === 'epss') await this.fetchEpssNow(new Date(now));
       else if (r.feed === 'msrc') await this.fetchMsrcNow(new Date(now));
       else if (r.feed === 'nvd') await this.fetchNvdNow(new Date(now));
+      else if (r.feed === 'apps') await this.fetchAppsNow(new Date(now));
     }
   }
 
@@ -375,5 +398,78 @@ export class VulnFeedService implements OnModuleInit, OnModuleDestroy {
     }
     await this.prisma.vulnMsrcDoc.deleteMany({ where: { docId: { notIn: list.docs.map((d) => d.id) } } });
     await this.record('msrc', at, 'OK', { rows: await this.prisma.vulnMsrcFix.count(), dropped, version: list.docs[0]?.id ?? null });
+  }
+
+  // ── 0.148 (sec.vuln-third-party, §140): the NVD, one guessed product to a request ──
+
+  /**
+   * The guessed products to ask about: every program the active computers'
+   * stored inventories list, turned into `vendor:product:version` by
+   * vuln-apps.ts appKey (Microsoft's skipped), once each, at most
+   * APPS_KEYS_MAX. Only the program's name, version and publisher and the
+   * platform are read; nothing about a computer leaves this function.
+   */
+  private async appCandidates(): Promise<string[]> {
+    const raw = await this.prisma.$queryRaw<{ platform: string | null; name: string | null; version: string | null; publisher: string | null }[]>(Prisma.sql`
+      SELECT DISTINCT e."platform" AS platform, s->>'name' AS name, s->>'version' AS version, s->>'publisher' AS publisher
+      FROM "EndpointInventory" i
+      JOIN "Endpoint" e ON e."id" = i."endpointId" AND e."status" = 'ACTIVE'
+      CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(i."software") = 'array' THEN i."software" ELSE '[]'::jsonb END) s
+      LIMIT ${APPS_CANDIDATE_ROWS_MAX}`);
+    const keys = new Set<string>();
+    for (const r of raw) {
+      const plat = appPlatform(r.platform);
+      if (!plat) continue;
+      const k = appKey({ name: r.name, version: r.version, publisher: r.publisher }, plat);
+      if (k.ok) keys.add(k.app.key);
+      if (keys.size >= APPS_KEYS_MAX) break;
+    }
+    return [...keys];
+  }
+
+  /**
+   * Ask the NVD about the products that are due (vuln-apps.ts appsDue: never
+   * asked first, at most APPS_MAX_REQUESTS, or APPS_KEYED_MAX_REQUESTS with
+   * an API key), one at a time, each request after the NVD's pace (the CVSS
+   * pass may just have asked). A refused request (403 or 429 when the rate
+   * is exceeded, a network failure) stops the pass and keeps what was
+   * stored. An answer that is malformed or over the cap is about that one
+   * product: it is stored as refused (asked again after a day) and the pass
+   * goes on. With more still due the result is PARTIAL.
+   */
+  private async fetchAppsNow(at: Date) {
+    const k = await this.nvdKey.forSweep();
+    if (k.kind === 'unreadable') return this.record('apps', at, 'KEY_UNREADABLE', null);
+    const apiKey = k.kind === 'key' ? k.key : null;
+    const keyed = apiKey !== null;
+    const keys = await this.appCandidates();
+    const have = new Map<string, { fetchedAt: number; ok: boolean }>();
+    for (let i = 0; i < keys.length; i += 5_000) {
+      for (const q of await this.prisma.vulnAppQuery.findMany({ where: { key: { in: keys.slice(i, i + 5_000) } }, select: { key: true, fetchedAt: true, ok: true } })) {
+        have.set(q.key, { fetchedAt: q.fetchedAt.getTime(), ok: q.ok });
+      }
+    }
+    const due = appsDue(keys, have, at.getTime(), keyed);
+    let dropped = 0, failed: string | null = null;
+    for (const key of due) {
+      await new Promise((r) => setTimeout(r, keyed ? nvdKeyedPaceMs() : nvdPaceMs()));
+      const a = parseAppKey(key);
+      if (!a) continue;
+      const r = await fetchNvdApps(key, apiKey);
+      if (!r.ok && r.code !== 'RESPONSE_TOO_LARGE' && r.code !== 'BAD_JSON') { failed = r.code; break; }
+      const p = r.ok ? parseAppCves(r.json, a) : { ok: false as const, code: r.code };
+      const base = { vendor: a.vendor, product: a.product, version: a.version, fetchedAt: at };
+      const data = p.ok ? { ...base, ok: true, total: p.total, truncated: p.truncated } : { ...base, ok: false, total: 0, truncated: false };
+      if (p.ok) dropped += p.dropped; else dropped++;
+      await this.prisma.$transaction(async (tx) => {
+        await tx.vulnAppMatch.deleteMany({ where: { key } });
+        await tx.vulnAppQuery.upsert({ where: { key }, create: { key, ...data }, update: data });
+        if (p.ok && p.cves.length) await tx.vulnAppMatch.createMany({ data: p.cves.map((cveId) => ({ key, cveId })) });
+      });
+      have.set(key, { fetchedAt: at.getTime(), ok: p.ok });
+    }
+    if (failed) return this.record('apps', at, failed, null);
+    const left = appsDue(keys, have, at.getTime(), keyed).length;
+    await this.record('apps', at, left ? 'PARTIAL' : 'OK', { rows: await this.prisma.vulnAppMatch.count(), dropped, version: null });
   }
 }
