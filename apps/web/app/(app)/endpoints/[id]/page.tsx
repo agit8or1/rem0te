@@ -46,6 +46,7 @@ import { tabFreshness } from '@/lib/device-freshness';
 import { HEARTBEAT_STALE_MS } from '@/lib/connectivity';
 import { useNavigation } from '@/lib/navigation';
 import { orderGroups } from '@/lib/workspace-modes';
+import { IntegrationLaunchBanner } from '@/components/endpoints/integration-launch-banner';
 
 /**
  * The device workspace (0.31): one page for one computer.
@@ -79,6 +80,7 @@ export default function EndpointDetailPage() {
   // same tab is opened again for something else.
   const [toolsOpen, setToolsOpen] = useState(false);
   const [focus, setFocus] = useState<{ action?: string; check?: string; log?: string; n: number }>({ n: 0 });
+  const [launchId, setLaunchId] = useState<string | null>(null);
   // ?tab= opens that tab (alert links, bookmarks and the docs screenshots use
   // it); old values from before the regrouping map to where their content went.
   useEffect(() => {
@@ -88,6 +90,9 @@ export default function EndpointDetailPage() {
     // 0.75: ?tab=actions&action=…, ?tab=diagnostics&check=…, ?tab=events&log=… (the Tools panel's deep links).
     const f = { action: q.get('action') ?? undefined, check: q.get('check') ?? undefined, log: q.get('log') ?? undefined };
     if (f.action || f.check || f.log) setFocus({ ...f, n: 1 });
+    // 0.158: ?launch= — a ClientSt0r launch link the person just opened.
+    const l = q.get('launch');
+    if (l && /^[a-z0-9]{8,40}$/.test(l)) setLaunchId(l);
   }, []);
   const setTab = useCallback((t: WorkspaceTab, f?: { action?: string; check?: string; log?: string }) => {
     setTabState(t);
@@ -141,7 +146,7 @@ export default function EndpointDetailPage() {
   // v0.23: a refusal that a temporary grant would lift opens the request form.
   const [grantRequired, setGrantRequired] = useState<string | null>(null);
   const launchMutation = useMutation({
-    mutationFn: (mode?: 'view_only') => endpointsApi.connect(id, mode),
+    mutationFn: (mode?: 'view_only') => endpointsApi.connect(id, mode, launchId ?? undefined),
     onSuccess: async (res, mode) => {
       setGrantRequired(null);
       const info = res.data?.data as {
@@ -300,6 +305,7 @@ export default function EndpointDetailPage() {
 
   return (
     <div className="p-4 sm:p-6 space-y-3">
+      {launchId && <IntegrationLaunchBanner launchId={launchId} endpointId={id} />}
       <DeviceHeader
         ep={ep}
         mon={{ data: mon.data, isError: mon.isError }}

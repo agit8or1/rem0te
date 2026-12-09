@@ -2461,7 +2461,7 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   const contract = read('apps/api/src/integration/contract.ts');
   const agreed = contract.slice(contract.indexOf('export const CONTRACT_SCHEMAS = {'), contract.indexOf('} as const;', contract.indexOf('export const CONTRACT_SCHEMAS = {')));
   check('the proposed timeline operation is not presented as agreed contract',
-    !/timeline|peer-capabilities/.test(agreed) && /export const CONTRACT_REVISION = 2 as const;/.test(contract) && /PROPOSED, revision 4/.test(contract),
+    !/timeline|peer-capabilities/.test(agreed) && /export const CONTRACT_REVISION = 3 as const;/.test(contract)  /* 0.158: revision 3 agreed and built (§150) */ && /PROPOSED, revision 4/.test(contract),
     'P11/P12 stay in PROPOSED_SCHEMAS until ClientSt0r acknowledges them (INTEGRATION_COORDINATION.md §9)');
 }
 
@@ -13855,8 +13855,8 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
 //         reads no clock; it carries ids and closed values, never evidence,
 //         basis, fingerprint, authority, an exception's reason, a name or a
 //         hostname;
-//       - it is PROPOSED, never agreed: in PROPOSED_SCHEMAS only, strict, and
-//         CONTRACT_REVISION stays 2;
+//       - it is PROPOSED, never agreed: in PROPOSED_SCHEMAS only and strict
+//         (CONTRACT_REVISION is 3 from 0.158, §150, for revision 3 only);
 //       - it is signed under its own prefix (rem0te-security-event-v1) and
 //         sent only through signer.signedPost to the peer's events URL, only
 //         when the peer's signed capabilities list security_findings_v1;
@@ -13888,7 +13888,7 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   check('§146: the snapshot is PROPOSED only, strict, and carries no evidence, basis, fingerprint, authority, reason, name or hostname field',
     /'security-snapshot-event': SecuritySnapshotEvent,/.test(contract.slice(contract.indexOf('export const PROPOSED_SCHEMAS = {')))
       && !/security-snapshot/.test(contract.slice(contract.indexOf('export const CONTRACT_SCHEMAS = {'), contract.indexOf('} as const;', contract.indexOf('export const CONTRACT_SCHEMAS = {'))))
-      && /export const CONTRACT_REVISION = 2 as const;/.test(contract) && /\}\)\.strict\(\);\s*$/.test(snap.trim() + '\n') && (snap.match(/\.strict\(\)/g) ?? []).length >= 4
+      && /export const CONTRACT_REVISION = 3 as const;/.test(contract) && /\}\)\.strict\(\);\s*$/.test(snap.trim() + '\n') && (snap.match(/\.strict\(\)/g) ?? []).length >= 4
       && !/\b(evidence|basis|fingerprint|authority|reason|hostname|name|customer|site)\s*:/.test(code(snap)),
     'contract.ts SecuritySnapshotEvent');
   check('§146: signed under its own prefix; sent only through signedPost to the events URL, under the peer\'s signed feature',
@@ -14160,6 +14160,110 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     p > 0 && md.slice(p, p + 6000).includes('**No distribution advisory has been fetched from the real OSV.dev from this server.**'),
     'CLAUDE.md');
   console.log('\n§149 Distribution advisories (0.157): off by default, one POST to one fixed host with the package only, fixed withdraws with its advisory, affected stays possible, no answer unchanged');
+}
+
+// ── §150 (0.158): contract ticket-rmm-v1 revision 3, Rem0te's side
+//     cs.revision3 (INTEGRATION_COORDINATION.md §5, agreed by ClientSt0r
+//     2026-11-11; docs/contracts/ticket-rmm-v1/README.md,
+//     docs/integration-clientst0r.md):
+//       - CONTRACT_REVISION is 3; revision3.ts is pure (the diagnostics
+//         catalog, connectivity, the contract, canonical JSON and the
+//         redaction) and reads no clock;
+//       - P1 never offers remote_view, and diagnostics are the catalog's
+//         read-only keys without parameters; both capability fields optional;
+//       - one intake: schema, the Idempotency-Key header, the delegation token
+//         with the body hash, the actor check, replay, request_id conflict,
+//         the spent token, live access, the integration pause, the computer,
+//         the token consumed; P9 also on jobs and action proposals;
+//       - a diagnostic is DiagnosticsCatalogService.request and a fix
+//         ActionsService.request via 'clientst0r', as the technician; a
+//         referral and a handoff are INTERNAL notes; nothing else acts;
+//       - results are redacted with redactForPeer before they are bounded;
+//       - events are signed by signEvent and appended only by appendEvent;
+//         the sweep moves rows by conditional updateMany; the worker checks
+//         the integration pause before each signedPost;
+//       - P6 refuses view before the remote pause; the link opens only for its
+//         own actor, by a conditional write; 0145 CHECKs a 15-minute ceiling;
+//       - audit meta carries no summary, details, subject or result;
+//       - INTEGRATION_REQUEST_SWEEP=off is exact, in run-e2e.sh, e2e-ui.mjs
+//         and OFF_SWITCHES;
+//       - CI runs unit-integration-r3; run-e2e.sh runs e2e-integration-r3
+//         (port 4621); CLAUDE.md says no real ClientSt0r has called it.
+{
+  const code = (s) => s.replace(/\/\*[\s\S]*?\*\/|(?<!:)\/\/.*$/gm, '');
+  const imports = (f) => [...f.matchAll(/^import\b[^;]*from '([^']+)';/gm)].map((m) => m[1]);
+  const I = 'apps/api/src/integration';
+  const pure = read(`${I}/revision3.ts`), svc = read(`${I}/revision3.service.ts`), ctl = read(`${I}/revision3.controller.ts`);
+  const sweep = read(`${I}/revision3-sweep.service.ts`), worker = read(`${I}/worker.service.ts`), launch = read(`${I}/launch.service.ts`);
+  const contract = read(`${I}/contract.ts`), ic = read(`${I}/integration.controller.ts`);
+  check('§150: CONTRACT_REVISION is 3; revision3.ts imports only the catalog, connectivity, the contract, canonical JSON and the redaction, and reads no clock',
+    /export const CONTRACT_REVISION = 3 as const;/.test(contract)
+      && JSON.stringify(imports(pure)) === JSON.stringify(['../diagnostics-catalog/catalog', '../common/connectivity', './crypto', './timeline', './contract'])
+      && !/Date\.now|new Date\(\)|process\.env|fetch\(/.test(code(pure)),
+    `imports: ${imports(pure).join(', ')}`);
+  check('§150: P1 never offers remote_view; diagnostics are read-only keys without parameters; both capability fields are optional',
+    !/'remote_view'/.test(code(pure.slice(pure.indexOf('export function capabilityList'), pure.indexOf('export function capabilityList') + 400)))
+      && /CATALOG\.filter\(\(e\) => !e\.params && e\.risk === 'read_only'\)/.test(pure)
+      && /capabilities: z\.array\(z\.enum\(PEER_CAPABILITIES\)\)\.optional\(\),/.test(contract) && /device_classes: z\.array\(z\.enum\(\['windows'\]\)\),\s*\}\)\.strict\(\)\)\.optional\(\),/.test(contract)
+      && /capabilities: capabilityList\(/.test(ic),
+    'revision3.ts / contract.ts / integration.controller.ts');
+  const intake = svc.slice(svc.indexOf('private async intake<'), svc.indexOf('private base('));
+  const order = ['schema.safeParse(raw)', 'idempotencyHeaderProblem(idemHeader, body.idempotency_key)', 'this.delegation.verifyToken(peer, token, SCOPE[kind], payloadSha256)', 'claims.org !== body.organization_id', 'peerId_kind_idempotencyKey', 'peerId_requestId', 'this.replay.lookup(', 'const who = await this.delegation.requireActor(peer.id, claims).catch', "activePause(this.prisma, 'integration', who.customerId)", 'this.delegation.assertEndpoint(who.actor, body.rem0te_endpoint_id)', 'this.replay.consume('].map((x) => intake.indexOf(x));
+  check('§150: one intake, in order: schema, header, token with body hash, actor, replay, request_id, spent token, access, the integration pause, the computer, the token consumed',
+    order.every((i, k) => i >= 0 && (k === 0 || i > order[k - 1])) && /throw new IntegrationError\(423, 'CONTAINED'/.test(intake)
+      && (svc.match(/await this\.intake\(peer, '(diagnostic|fix|launch|handoff)'/g) ?? []).length === 4
+      && (ic.match(/^\s+idempotencyHeader\(req\);$/gm) ?? []).length === 2,
+    'revision3.service.ts intake()');
+  check('§150: nothing a peer asks runs because it asked: catalog run and Request path as the technician, notes INTERNAL, no other writer of actions or commands',
+    (svc.match(/this\.diagnostics\.request\(who\.actor, /g) ?? []).length === 1 && (svc.match(/this\.actions\.request\(/g) ?? []).length === 1
+      && /\{ kind: body\.origin, ticketRef: body\.ticket\.ref, via: 'clientst0r' \}/.test(svc)
+      && (svc.match(/this\.notes\.create\(who\.actor, \{ endpointId: body\.rem0te_endpoint_id, content: noteFor\(/g) ?? []).length === 2 && (svc.match(/visibility: 'INTERNAL' \} as never\);/g) ?? []).length === 2 && (svc.match(/this\.notes\./g) ?? []).length === 2
+      && !/endpointCommand|actionJob\.(create|update|delete|upsert)|actionTarget\.|diagnosticRun\.(create|update)|signedPost/.test(code(svc))
+      && /if \(!entry\?\.integration \|\| !this\.actions\.catalog\(\)\.configured\)/.test(svc),
+    'revision3.service.ts');
+  check('§150: a diagnostic result is redacted (redactForPeer) before it is bounded; the bound is 1024–65536',
+    /function scrub\([\s\S]*?redactForPeer\(/.test(pure) && /let v = scrub\(/.test(pure.slice(pure.indexOf('export function boundResult')))
+      && /export const MIN_RESULT_BYTES = 1024;/.test(contract) && /export const MAX_RESULT_BYTES = 65_536;/.test(contract)
+      && /boundResult\(/.test(sweep),
+    'revision3.ts boundResult / contract.ts');
+  check('§150: events are signed by signEvent and appended only by appendEvent; the sweep moves a row only by a conditional updateMany; the worker checks the integration pause before each send',
+    /const signature = signEvent\(event\);/.test(svc) && (code(svc).match(/integrationRequestEvent\.create\(/g) ?? []).length === 1
+      && !/integrationRequestEvent\.create\(/.test(code(sweep)) && !/integrationRequest\.update\(/.test(code(sweep))
+      && /tx\.integrationRequest\.updateMany\(\{ where: \{ id: row\.id, state: from \}/.test(sweep) && /IntegrationRevision3Service\.appendEvent\(tx, row\.id/.test(sweep)
+      && /export function requestSweepEnabled\(env: NodeJS\.ProcessEnv\): boolean \{\s*return env\.INTEGRATION_REQUEST_SWEEP !== 'off';/.test(sweep)
+      && (() => { const d = worker.slice(worker.indexOf('private async deliverRequestEvents(')); const p = d.indexOf("activePause(this.prisma, 'integration', ev.customerId)"), s = d.indexOf("signedPost(peer, 'events'"); return p > 0 && s > p && /, 10_000, 16 \* 1024\)/.test(d); })(),
+    'revision3.service.ts / revision3-sweep.service.ts / worker.service.ts');
+  const lr = svc.slice(svc.indexOf('async requestLaunch('), svc.indexOf('async recordHandoff('));
+  const mig = read('apps/api/prisma/migrations/0145_integration_revision3/migration.sql');
+  check('§150: P6 refuses view before the remote pause; the link opens only for its own actor by a conditional write; 0145 CHECKs the 15-minute ceiling',
+    lr.indexOf("'VIEW_ONLY_NOT_ENFORCEABLE'") > 0 && lr.indexOf("'VIEW_ONLY_NOT_ENFORCEABLE'") < lr.indexOf("activePause(this.prisma, 'remote', who.customerId)")
+      && /row\.actorUserId !== actor\.userId/.test(launch) && /updateMany\(\{ where: \{ id, kind: 'launch', actorUserId: actor\.userId, openedAt: null, expiresAt: \{ gt: now \} \}/.test(launch)
+      && /CHECK \("kind" <> 'launch' OR "expiresAt" <= "createdAt" \+ interval '15 minutes'\)/.test(mig) && /export const LAUNCH_TTL_S = 600;/.test(contract)
+      && !/password|rustdeskId|token/i.test(code(pure.slice(pure.indexOf('export function toRemoteLaunch'), pure.indexOf('export function toRemoteLaunch') + 500))),
+    'revision3.service.ts / launch.service.ts / 0145');
+  const metas = [...svc.matchAll(/meta: \{([^}]*)\}/g)].map((m) => m[1]).join(' ');
+  check('§150: audit meta carries ids and closed values, never a summary, details, subject, note or result; 0145 adds the six audit actions',
+    metas.length > 0 && !/summary|details|subject|content|result\b|context/.test(metas)
+      && ['INTEGRATION_DIAGNOSTIC_REQUESTED', 'INTEGRATION_FIX_RECEIVED', 'INTEGRATION_HANDOFF_RECORDED', 'INTEGRATION_LAUNCH_ISSUED', 'INTEGRATION_LAUNCH_OPENED', 'INTEGRATION_REQUEST_REFUSED'].every((a) => mig.includes(`ADD VALUE IF NOT EXISTS '${a}'`) && new RegExp(`^\\s+${a}$`, 'm').test(read('apps/api/prisma/schema.prisma'))),
+    'revision3.service.ts / 0145');
+  check('§150: the revision 3 routes are signed integration routes (guard, filter, throttle), nine of them',
+    /@Controller\('api\/integration\/v1'\)\s*@Public\(\)\s*@UseGuards\(IntegrationAuthGuard\)\s*@UseFilters\(IntegrationExceptionFilter\)\s*@Throttle\(/.test(ctl)
+      && (ctl.match(/@(Get|Post)\('/g) ?? []).length === 9,
+    'revision3.controller.ts');
+  const ci = read('.github/workflows/ci.yml'), run = read('scripts/run-e2e.sh');
+  check('§150: INTEGRATION_REQUEST_SWEEP=off is exported by run-e2e.sh, set by e2e-ui.mjs and named in OFF_SWITCHES; CI runs unit-integration-r3; run-e2e.sh runs e2e-integration-r3 (port 4621)',
+    /export INTEGRATION_REQUEST_SWEEP=off/.test(run) && /INTEGRATION_REQUEST_SWEEP: 'off',/.test(read('apps/web/scripts/e2e-ui.mjs'))
+      && /name: 'INTEGRATION_REQUEST_SWEEP'/.test(read('apps/api/src/admin/host-security/posture.ts'))
+      && /node apps\/api\/scripts\/unit-integration-r3\.mjs/.test(ci) && /\sintegration-r3\b/.test(run.slice(run.indexOf('for t in credentials')))
+      && /R3_API_PORT \?\? 4621\)/.test(read('apps/api/scripts/e2e-integration-r3.mjs')),
+    'run-e2e.sh / e2e-ui.mjs / posture.ts / ci.yml');
+  const md = read('CLAUDE.md');
+  const p = md.indexOf('§150 (0.158)');
+  check('§150: CLAUDE.md has the paragraph, and it says no real ClientSt0r has called a revision 3 route',
+    p > 0 && md.slice(p, p + 6000).includes('**No real ClientSt0r has called a revision 3 route.**')
+      && /BUILT on rem0te's side in 0\.158/.test(read('INTEGRATION_COORDINATION.md')) && /\| 3 \| 0\.158 \|/.test(read('docs/contracts/ticket-rmm-v1/README.md')),
+    'CLAUDE.md / docs');
+  console.log('\n§150 Contract revision 3 (0.158): requests only, through the console\'s own paths as the technician, after the integration pause; results redacted and bounded; signed events, held under a pause; no view-only link');
 }
 
 if (failures.length > 0) {

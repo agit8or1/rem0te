@@ -11,6 +11,10 @@ import { ReplayGuardService } from './replay-guard.service';
 import { IntegrationWorkerService } from './worker.service';
 import { AiTimelineController } from './timeline.controller';
 import { AiTimelineService } from './timeline.service';
+import { NotesModule } from '../notes/notes.module';
+import { IntegrationRevision3Controller } from './revision3.controller';
+import { IntegrationRevision3Service } from './revision3.service';
+import { IntegrationRevision3SweepService } from './revision3-sweep.service';
 
 /**
  * API-side integration: intake, polling, mapping administration, and (0.34)
@@ -20,9 +24,9 @@ import { AiTimelineService } from './timeline.service';
  * in the API process instead, for a single-box lab.
  */
 @Module({
-  imports: [AuditModule],
-  controllers: [IntegrationController, IntegrationActionsController, IntegrationAlertsController, IntegrationAdminController, IntegrationStatusController, AiTimelineController],
-  providers: [IntegrationAuthGuard, IntegrationJobsService, ActionProposalsService, DelegationService, ReplayGuardService, IntegrationWorkerService, AiTimelineService],
+  imports: [AuditModule, NotesModule],
+  controllers: [IntegrationController, IntegrationActionsController, IntegrationAlertsController, IntegrationAdminController, IntegrationStatusController, AiTimelineController, IntegrationRevision3Controller],
+  providers: [IntegrationAuthGuard, IntegrationJobsService, ActionProposalsService, DelegationService, ReplayGuardService, IntegrationWorkerService, AiTimelineService, IntegrationRevision3Service, IntegrationRevision3SweepService],
 })
 export class IntegrationModule implements OnApplicationBootstrap {
   constructor(private readonly worker: IntegrationWorkerService) {}

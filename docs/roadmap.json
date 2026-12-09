@@ -1394,7 +1394,7 @@
       "testing": "none",
       "readiness": "none",
       "scope": "future",
-      "scopeReason": "Needs contract revision 3 built (agreed, cs.revision3) and ClientSt0r's CX-1/CX-2 deep links agreed: diagnostics, fixes and launch from a ticket, return to the ticket.",
+      "scopeReason": "Contract revision 3 is built on Rem0te's side (cs.revision3, 0.158); this still needs ClientSt0r's CX-1/CX-2 deep links agreed to start diagnostics, fixes and launch from a ticket and return to it.",
       "note": "Split from ux.p1-12 in 0.154; the native connectors' workflow is ux.p1-12."
     },
     {
@@ -2729,10 +2729,28 @@
       "area": "clientst0r-integration",
       "title": "Contract revision 3: diagnostics, fix referrals, launch links and the device summary for Clientst0r",
       "docs": "INTEGRATION_COORDINATION.md",
+      "release": "0.158",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/unit-integration-r3.mjs",
+        "apps/api/scripts/e2e-integration-r3.mjs"
+      ],
+      "blockedBy": "No real ClientSt0r has called a revision 3 route; proven against a loopback peer only.",
+      "note": "Built in 0.158 (§150): Rem0te's side of every agreed item of revision 3 (P1-P7, P9, P10; P8 is ClientSt0r's), and contract_revision moved to 3. P1 capabilities and diagnostics in /capabilities (never remote_view); P2/P3 diagnostic requests as ordinary catalog runs for the delegated technician, results redacted (redactForPeer) and bounded, signed events; P4/P5 fixes through the portal's own Request path to the approval signer (fix.approved only after the plan's approvals) or a staff note; P6 ten-minute launch links to Rem0te's own device page, view refused, remote pause 423; P7 one staff note; P9 Idempotency-Key on every POST with a key; P10 the computer summary with observed_at per group (ClientSt0r's note). One table, IntegrationRequest, and a signed event outbox (migration 0145), moved by INTEGRATION_REQUEST_SWEEP and delivered by the integration worker, held under an integration pause. Evidence: unit-integration-r3.mjs (in CI, 49 checks) reproduces the 13 revision 3 examples byte for byte with the TEST-ONLY keys and runs the real request guard over them; e2e-integration-r3.mjs (port 4621, a loopback events receiver and a signer stand-in, in run-e2e.sh) 65/65. Limits of the proof: the diagnostic runs and the approved plan were moved by the test in place of the agent and the approval signer; the launch's session attach is checked statically. ClientSt0r's requested remote-session events (R6, CX-7) are not part of revision 3: cs.remote-session-events."
+    },
+    {
+      "id": "cs.remote-session-events",
+      "area": "clientst0r-integration",
+      "title": "Signed remote-session started and ended events for Clientst0r (R6, CX-7)",
+      "docs": "INTEGRATION_COORDINATION.md",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Recorded in 0.154 as outstanding: P1 to P10 were acknowledged by ClientSt0r on 2026-11-11 and are not built; contract_revision stays 2. ClientSt0r's 56.5 (handoffs and diagnostics with receipts), 56.6 (fix review to approval and execution) and 57.6 (time-limited launch grants), recorded 2026-12-08, are this item's RMM side."
+      "scope": "future",
+      "scopeReason": "ClientSt0r asked for signed remote.session_started / remote.session_ended events with P6 (R6, CX-7); they are not part of revision 3 as agreed and need both sides' agreement first.",
+      "note": "Recorded in 0.158. Until then a revision 3 launch link records its session on Rem0te's side only, and ClientSt0r shows the link as issued, not confirmed."
     },
     {
       "id": "cs.cross-app-proposals",

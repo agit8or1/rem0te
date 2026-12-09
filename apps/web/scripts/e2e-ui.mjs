@@ -258,6 +258,7 @@ function startApi({ standalone = false } = {}) {
     RETENTION_SWEEP: 'off', REPORT_SCHEDULE_SWEEP: 'off', SCRIPT_OUTPUT_SWEEP: 'off', CHAT_RETENTION_SWEEP: 'off', TRAY_SWEEP: 'off', AUTO_MIGRATION_SWEEP: 'off', WINGET_INDEX_SWEEP: 'off', WARRANTY_SWEEP: 'off', BACKUP_SYNC_SWEEP: 'off', AUTOMATION_SWEEP: 'off', RESTART_WINDOW_SWEEP: 'off',
     // 0.116: the bounded-retry sweep.
     ACTION_RETRY_SWEEP: 'off',
+    INTEGRATION_REQUEST_SWEEP: 'off',
     // 0.59: the SSO session safety-net.
     SSO_SESSION_SWEEP: 'off',
     // 0.77: the terminal sweep (expiry and transcript pruning).
