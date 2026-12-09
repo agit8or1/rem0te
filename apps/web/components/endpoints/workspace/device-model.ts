@@ -281,7 +281,7 @@ export function describeMonitor(kind: string, p: Record<string, unknown>): strin
     case 'BACKUP_FAILED': return `${n('consecutive') ?? 1} failed backup job${(n('consecutive') ?? 1) === 1 ? '' : 's'} in a row`;
     case 'DRILL_FAILED': return `a restore drill failed in the last ${n('days') ?? 30} days`;
     case 'RPO_EXCEEDED': return `the newest recovery point older than the RPO target${n('fallbackHours') ? ` (or ${n('fallbackHours')} hours)` : ''}`;
-    case 'SECURITY_POLICY_DRIFT': return `out of a security policy's compliance for ${n('hours') ?? 24} hours${p.conflicts === false ? '' : ', or its assignments in conflict'}`;
+    case 'SECURITY_POLICY_DRIFT': return `out of a security policy's compliance for ${n('hours') ?? 24} hours${p.conflicts === false ? '' : ', or its assignments in conflict'}${(n('group') ?? 0) >= 2 ? `; grouped from ${n('group')} devices` : ''}`;
     case 'EVENT_MATCH': {
       const ids = Array.isArray(p.ids) && p.ids.length ? `event ID ${(p.ids as number[]).join(', ')}` : null;
       const levels = Array.isArray(p.levels) && p.levels.length ? (p.levels as number[]).map((l) => EVENT_LEVEL[l] ?? l).join(' / ') : null;

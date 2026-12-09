@@ -141,3 +141,77 @@ export function driftAlertVerdict(i: DriftAlertInput): DriftAlertVerdict {
   }
   return { verdict: 'ok', note: DRIFT_CLEAR_NOTE[i.state] };
 }
+
+// ── Grouping a mass drift (0.142, sec.policy-drift-grouping, §134) ──────────
+//
+// A policy revision or a bad baseline can put a whole customer out of
+// compliance at once, and with one alert per computer a monitor with a short
+// grace period and a notification policy would send one notification per
+// computer. Grouping folds them, as a site outage folds offline computers:
+//
+//   - **Opt-in.** A monitor groups only when its `group` parameter is set
+//     (2 to DRIFT_GROUP.max computers); absent or 0 it behaves exactly as in
+//     0.133.
+//   - **Never hiding a computer.** Each computer keeps its own alert, raised,
+//     cleared and shown exactly as before, on its own record. Grouping only
+//     decides who is *told*: the group alert is the one notification while it
+//     is open, and its computers' alerts wait under it (their parentId).
+//   - **A window.** While grouping is on, a computer's new drift alert waits
+//     `groupMinutes` (default 60) before anyone is told, so computers that
+//     drift within that window become one notification. If no group forms,
+//     each is told on its own when its wait ends.
+//   - **When.** Per monitor, customer and policy: raised when at least `group`
+//     computers are in breach at once; cleared when fewer than half of that
+//     (and never fewer than two) remain in breach or unknown. Clearing releases the computers
+//     still in breach, which are then told about on their own.
+//   - **Unknown and stale only hold.** A computer whose compliance is unknown
+//     or not re-checked counts neither for nor against a group, exactly as
+//     its own alert neither raises nor clears.
+
+/** The group parameter's bounds (engine.ts PARAMS uses them); 0 or absent is off. */
+export const DRIFT_GROUP = { min: 2, max: 1000 } as const;
+/** How long a computer's new drift alert waits before anyone is told, while grouping is on (minutes). */
+export const DRIFT_GROUP_MINUTES = { min: 0, max: 1440, def: 60 } as const;
+/** The group alert's kind: not a monitor kind (no rule names it), as SITE_OUTAGE is not. */
+export const DRIFT_GROUP_KIND = 'SECURITY_POLICY_DRIFT_GROUP';
+
+/** One group per monitor, customer and policy. Rule keys and ids have no ':'. */
+export const driftGroupKeyOf = (ruleKey: string, customerId: string, policyId: string) => `${ruleKey}:policy-group:${customerId}:${policyId}`;
+
+/** The grouping a monitor's parameters ask for: off, or the threshold and the wait. */
+export function driftGrouping(params: { group?: number; groupMinutes?: number }): { on: false } | { on: true; threshold: number; holdMs: number } {
+  const g = params.group;
+  if (typeof g !== 'number' || !Number.isInteger(g) || g < DRIFT_GROUP.min || g > DRIFT_GROUP.max) return { on: false };
+  const m = typeof params.groupMinutes === 'number' && Number.isInteger(params.groupMinutes) && params.groupMinutes >= DRIFT_GROUP_MINUTES.min && params.groupMinutes <= DRIFT_GROUP_MINUTES.max
+    ? params.groupMinutes : DRIFT_GROUP_MINUTES.def;
+  return { on: true, threshold: g, holdMs: m * 60_000 };
+}
+
+/** Below this many computers an open group clears: half its threshold, and never fewer than two. */
+export const driftGroupClearBelow = (threshold: number) => Math.max(2, Math.ceil(threshold / 2));
+
+/**
+ * Whether a group is raised, kept, cleared or not there. `breaching` counts
+ * computers whose own verdict this pass is a breach; `holding` counts those
+ * whose alert is open but whose compliance is now unknown or not re-checked.
+ * A group is raised only on breaches (unknown never raises), and an open one
+ * clears only when too few computers are breaching *or holding* (unknown
+ * never clears). `threshold` is null when the monitor no longer groups (or is
+ * gone), which clears an open group.
+ */
+export function driftGroupDecision(i: { breaching: number; holding: number; threshold: number | null; open: boolean }): 'raise' | 'hold' | 'clear' | 'none' {
+  if (i.threshold === null) return i.open ? 'clear' : 'none';
+  if (!i.open) return i.breaching >= i.threshold ? 'raise' : 'none';
+  return i.breaching + i.holding < driftGroupClearBelow(i.threshold) ? 'clear' : 'hold';
+}
+
+/** The group alert's title and detail: the policy by id only, a count, never a computer's or the policy's name. */
+export function driftGroupAlert(i: { policyId: string; breaching: number; threshold: number }): { title: string; detail: Record<string, unknown> } {
+  return {
+    title: `${i.breaching} computers not compliant with one security policy`,
+    detail: {
+      policyId: i.policyId, computers: i.breaching, threshold: i.threshold, policy: POLICY_NAMED_BY,
+      note: 'Grouped: these computers drifted from the same security policy together. Each still has its own alert, listed with this one; only the notification is shared.',
+    },
+  };
+}

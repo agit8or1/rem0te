@@ -281,6 +281,8 @@ function startApi({ standalone = false } = {}) {
     VULN_FEED_SWEEP: 'off',
     // 0.132: security webhooks; the suite adds one against no receiver and nothing is sent.
     SECURITY_WEBHOOK_SWEEP: 'off',
+    // 0.142: the security policy schedule sweep (records scheduled starts and expiries).
+    SECURITY_POLICY_SWEEP: 'off',
     AGENT_AUTO_UPDATE: 'off',
     FRONTEND_URL: WEB, PUBLIC_API_URL: WEB,
     VERSION_FILE: path.join(ROOT, 'version.json'),
@@ -5068,7 +5070,26 @@ async function securityPoliciesUi(page, f, vp, label) {
   const asg = panel.locator('[data-testid="security-policy-assignment"]');
   await asg.first().waitFor({ timeout: 20_000 }).catch(() => {});
   check(await asg.count() === 1, `${label}: the policy is assigned to the customer`);
+  check(await asg.first().getAttribute('data-phase').catch(() => '') === 'active' && /In force/.test(await panel.locator('[data-testid="security-policy-assignment-phase"]').first().innerText().catch(() => '')), `${label}: an assignment with no dates is In force, in words`);
   await cleanCheck(page, `${label} security policy panel`, stepUp403);
+
+  // 0.142 (sec.policy-schedule): one device, from two days ahead, in the browser's own time zone.
+  const form = panel.locator('[data-testid="security-policy-assign"]');
+  await form.locator('#sp-scope').selectOption('endpoint').catch(() => {});
+  await form.locator(`#sp-target option[value="${f.main.id}"]`).waitFor({ state: 'attached', timeout: 20_000 }).catch(() => {});
+  await form.locator('#sp-target').selectOption(f.main.id).catch(() => {});
+  const startsLocal = await page.evaluate(() => { const d = new Date(Date.now() + 2 * 86_400_000); const z = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}T${z(d.getHours())}:${z(d.getMinutes())}`; });
+  await form.locator('[data-testid="security-policy-starts"]').fill(startsLocal).catch(() => {});
+  await cleanCheck(page, `${label} security policy schedule fields`, stepUp403);
+  await forgetStepUp(page);
+  await form.locator('button[type="submit"]').click().catch(() => {});
+  await confirmStepUp(page, label, 'scheduling a security policy assignment');
+  const schedRow = panel.locator('[data-testid="security-policy-assignment"][data-phase="scheduled"]');
+  await schedRow.first().waitFor({ timeout: 20_000 }).catch(() => {});
+  const schedDb = pol ? await prisma.securityPolicyAssignment.findFirst({ where: { policyId: pol.id, endpointId: f.main.id } }) : null;
+  check(await schedRow.count() === 1 && !!schedDb?.startsAt && schedDb.startedAt === null && Math.abs(schedDb.startsAt.getTime() - (Date.now() + 2 * 86_400_000)) < 5 * 60_000,
+    `${label}: a device assigned from two days ahead is stored with its start and listed as Scheduled`, JSON.stringify(schedDb));
+  check(/Scheduled/.test(await schedRow.first().locator('xpath=ancestor::tr').innerText().catch(() => '')), `${label}: the schedule is shown in words`);
 
   // A recorded change, as the score sweep would write it (history only).
   if (pol) {
@@ -5085,7 +5106,9 @@ async function securityPoliciesUi(page, f, vp, label) {
   check(await page.locator(`[data-testid="security-policy-effective"] [data-control="${BL}"][data-compliance="external_ignored"]`).count() === 1
     && /Left to another authority/.test(await page.locator(`[data-testid="security-policy-effective"] [data-control="${BL}"]`).innerText().catch(() => '')), `${label}: the effective policy leaves it to Group Policy, in words`);
   check(/Changed from compliant to not compliant on/.test(await page.locator('[data-testid="security-policy-drift"]').innerText().catch(() => '')), `${label}: the effective policy shows the recorded change`);
-  await cleanCheck(page, `${label} device security policy`);
+  check(/Scheduled: .* Not in force yet\./.test(await page.locator('[data-testid="security-policy-upcoming"]').innerText().catch(() => '')), `${label}: the device's policy card lists the assignment scheduled to reach it`);
+  // The scheduled assignment's first POST is answered 403 STEP_UP_REQUIRED on purpose.
+  await cleanCheck(page, `${label} device security policy`, stepUp403);
 
   await go(page, '/security/compliance/policies');
   await pick.locator(`option[value="${f.A.id}"]`).waitFor({ state: 'attached', timeout: 20_000 }).catch(() => {});
@@ -5096,6 +5119,8 @@ async function securityPoliciesUi(page, f, vp, label) {
   await devDrift.first().waitFor({ timeout: 20_000 }).catch(() => {});
   check((await devDrift.allInnerTexts().catch(() => [])).some((t) => /Changed from compliant/.test(t)), `${label}: the policy's Devices view shows the change`);
   const writes = [];
+  // A second, scheduled assignment stays open; removing one ends exactly one (counted from here).
+  const openBefore = pol ? await prisma.securityPolicyAssignment.count({ where: { policyId: pol.id, endedAt: null } }) : -1;
   const onReq = (r) => { if (r.method() !== 'GET' && /\/api\/v1\/security\//.test(r.url())) writes.push(`${r.method()} ${new URL(r.url()).pathname}`); };
   page.on('request', onReq);
   await forgetStepUp(page);
@@ -5115,7 +5140,7 @@ async function securityPoliciesUi(page, f, vp, label) {
   page.off('request', onReq);
   check(!(await stepUpDialog(page).isVisible().catch(() => false)), `${label}: removing an assignment never asks to confirm it is you`);
   const open = pol ? await prisma.securityPolicyAssignment.count({ where: { policyId: pol.id, endedAt: null } }) : -1;
-  check(open === 0 && writes.length === 1 && /\/security\/policies\/assignments\/[^/]+\/remove$/.test(writes[0] ?? ''), `${label}: confirming removes it with one request`, writes.join(', '));
+  check(openBefore >= 1 && open === openBefore - 1 && writes.length === 1 && /\/security\/policies\/assignments\/[^/]+\/remove$/.test(writes[0] ?? ''), `${label}: confirming removes it with one request`, `${openBefore} → ${open}; ${writes.join(', ')}`);
 }
 
 /**
@@ -5189,6 +5214,11 @@ async function monitoringDriftKindUi(page, f, vp, label) {
     const conflicts = box.getByLabel('Also alert when assignments are in conflict');
     check(await hours.inputValue().catch(() => '') === '24' && await conflicts.isChecked().catch(() => false),
       `${label}: drift's fields default to 24 hours, conflicts ticked`);
+    // 0.142 (sec.policy-drift-grouping): grouping is offered, labelled, and off (empty) by default.
+    const grp = box.getByLabel('Group into one alert from this many devices on one policy (optional, 2–1000)');
+    const grpMin = box.getByLabel('While grouping, wait this many minutes before notifying for one device (optional, default 60)');
+    check(await grp.count() === 1 && await grp.inputValue().catch(() => 'x') === '' && await grpMin.inputValue().catch(() => 'x') === '',
+      `${label}: drift's grouping fields are offered, labelled and empty (off) by default`);
     const text = await box.innerText().catch(() => '');
     check(/Unknown or not recently checked compliance never raises it and never clears it/.test(text) && /names the policy by id only/.test(text),
       `${label}: the hint says unknown compliance never raises or clears it, and the policy is named by id`, text.slice(0, 300));

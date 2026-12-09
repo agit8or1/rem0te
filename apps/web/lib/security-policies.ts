@@ -42,12 +42,21 @@ export interface RevisionDoc { schema: number; settings: { control: string; valu
 export interface PolicyRow {
   id: string; name: string; mode: string; global: boolean; customer: { id: string; name: string } | null;
   revision: number; digest: string | null; updatedAt: string; settings: number; assignments: number; exclusions: number; canConfigure: boolean;
+  /** 0.142: open assignments whose start has not come yet. */
+  scheduled?: number;
 }
 export interface PolicyList { customer: { id: string; name: string } | null; canCreate: boolean; canCreateGlobal: boolean; policies: PolicyRow[] }
 export interface AssignmentRow {
   id: string; scopeKind: AssignmentScope; exclude: boolean; customerId: string | null; siteId: string | null; groupId: string | null; endpointId: string | null; value: string | null;
   target: string; createdAt: string; createdBy: string | null; endedAt: string | null; endedBy: string | null; canRemove: boolean;
+  /** 0.142 (sec.policy-schedule): the schedule, when it took effect, why it ended, and its phase as the server read it. */
+  startsAt?: string | null; endsAt?: string | null; startedAt?: string | null; endReason?: 'removed' | 'expired' | null;
+  phase?: AssignmentPhase; phaseText?: string;
 }
+export type AssignmentPhase = 'scheduled' | 'active' | 'expired' | 'removed';
+/** Management signals (0.142, sec.policy-authority): from the device's stored Windows Update scan. */
+export type ManagementSignal = 'mdm_enrolled' | 'configmgr_client';
+export interface ManagementSignals { known: boolean; signals: ManagementSignal[]; scannedAt: string | null; note: string | null }
 export interface PolicyDetail {
   id: string; name: string; mode: string; global: boolean; customer: { id: string; name: string } | null; createdAt: string; canConfigure: boolean;
   current: null | { number: number; digest: string; document: RevisionDoc; settings: { control: string; value: SettingValue; authority: AuthoritySetting; title: string; platform: string; category: string; severity: string }[] };
@@ -66,11 +75,14 @@ export interface EffectiveView {
   policies: { id: string; name: string; revision: number; digest: string; state: DeviceCompliance; lastChange?: LastChange | null }[];
   ignored?: number; authorityConflicts?: number;
   excluded: { policyId: string; policyName: string; assignmentId: string; scopeKind: AssignmentScope; scope: string }[];
+  /** 0.142: assignments that will reach this device once their start comes. */
+  upcoming?: { assignmentId: string; policyId: string; policyName: string; scopeKind: AssignmentScope; scope: string; exclude: boolean; startsAt: string; endsAt: string | null }[];
+  managementSignals?: ManagementSignals;
   settings: {
     controlId: string; title: string; platform: string; category: string; severity: string; state: 'set' | 'conflict'; value: SettingValue | null; reason: string;
     compliance: ControlCompliance;
     authoritySetting?: AuthoritySetting | null; authority?: Authority; external?: boolean; authorityConflict?: 'authority' | 'value' | null;
-    candidates: { policyId: string; policyName: string; revision: number; assignmentId: string; scopeKind: AssignmentScope; scope: string; value: SettingValue; outcome: 'won' | 'agrees' | 'more_specific' | 'conflict' }[];
+    candidates: { policyId: string; policyName: string; revision: number; assignmentId: string; scopeKind: AssignmentScope; scope: string; value: SettingValue; outcome: 'won' | 'agrees' | 'more_specific' | 'conflict'; endsAt?: string | null }[];
   }[];
 }
 
@@ -114,6 +126,26 @@ export const AUTHORITY_CONFLICT_TEXT: Readonly<Record<'authority' | 'value', str
   authority: 'Conflict: the policy names Rem0te the authority, but another authority manages this setting. Flagged only; nothing is changed on the device.',
   value: 'Conflict: another authority manages this setting and the device does not have what the policy requires. Flagged only; nothing is changed on the device.',
 };
+
+// ── Schedule and signals (0.142) ─────────────────────────────────────────────
+
+export const PHASE_TEXT: Readonly<Record<AssignmentPhase, string>> = {
+  scheduled: 'Scheduled', active: 'In force', expired: 'Expired', removed: 'Removed',
+};
+export const PHASE_TONE: Readonly<Record<AssignmentPhase, ToneName>> = {
+  scheduled: 'pending', active: 'success', expired: 'neutral', removed: 'neutral',
+};
+export const SIGNAL_TEXT: Readonly<Record<ManagementSignal, string>> = {
+  mdm_enrolled: 'Enrolled in an MDM', configmgr_client: 'Configuration Manager client',
+};
+/** The browser's IANA time zone, or UTC when it cannot say. */
+export function browserZone(): string {
+  try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'; } catch { return 'UTC'; }
+}
+/** A datetime-local value ("YYYY-MM-DDTHH:MM") as the API's schedule shape, or undefined when empty. */
+export function scheduleOf(local: string, timeZone: string): { local: string; timeZone: string } | undefined {
+  return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(local) ? { local, timeZone } : undefined;
+}
 
 // ── Drift (0.128) ────────────────────────────────────────────────────────────
 

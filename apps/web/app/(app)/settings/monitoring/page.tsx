@@ -138,8 +138,13 @@ const KIND: Record<MonitorKindId, { label: string; hint: string; fields: { k: st
   // 0.133. Security policy drift (Security & Compliance → Policies), never in “Add recommended”. One alert per device and policy.
   SECURITY_POLICY_DRIFT: {
     label: 'Security policy drift',
-    hint: 'A device has been out of a security policy’s compliance for this many hours: a setting the policy requires fails, from current evidence, with no exception. It clears when the device is compliant again (or an exception covers it, or the policy stops applying). Unknown or not recently checked compliance never raises it and never clears it. The alert names the policy by id only. Off until someone adds it; a policy change can put many devices out of compliance at once, so set the hours and a notification policy with that in mind.',
-    fields: [{ k: 'hours', label: 'Hours out of compliance before alerting', type: 'int', def: 24 }, { k: 'conflicts', label: 'Also alert when assignments are in conflict', type: 'bool', def: true }],
+    hint: 'A device has been out of a security policy’s compliance for this many hours: a setting the policy requires fails, from current evidence, with no exception. It clears when the device is compliant again (or an exception covers it, or the policy stops applying). Unknown or not recently checked compliance never raises it and never clears it. The alert names the policy by id only. Off until someone adds it; a policy change can put many devices out of compliance at once, so set the hours and a notification policy with that in mind. To be told once when many devices drift from one policy together, set a group size: the devices are then listed under one grouped alert, each still with its own.',
+    fields: [
+      { k: 'hours', label: 'Hours out of compliance before alerting', type: 'int', def: 24 }, { k: 'conflicts', label: 'Also alert when assignments are in conflict', type: 'bool', def: true },
+      // 0.142: grouping is off unless a number is given here (blank or 0). Each device keeps its own alert; only the notification is shared.
+      { k: 'group', label: 'Group into one alert from this many devices on one policy (optional, 2–1000)', type: 'int', def: '' },
+      { k: 'groupMinutes', label: 'While grouping, wait this many minutes before notifying for one device (optional, default 60)', type: 'int', def: '' },
+    ],
   },
 };
 

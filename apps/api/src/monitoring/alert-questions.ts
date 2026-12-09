@@ -53,7 +53,7 @@ export const SOURCE_OF: Record<string, EvidenceSource> = {
   OFFLINE: 'absence', AGENT_SILENT: 'absence', SITE_OUTAGE: 'absence',
   WARRANTY_EXPIRING: 'vendor',
   BACKUP_STALE: 'provider', BACKUP_FAILED: 'provider', DRILL_FAILED: 'provider', RPO_EXCEEDED: 'provider',
-  SECURITY_POLICY_DRIFT: 'history',
+  SECURITY_POLICY_DRIFT: 'history', SECURITY_POLICY_DRIFT_GROUP: 'history',
 };
 
 /** Freshness: `fresh`, `stale` (agent quiet past the heartbeat window), `absence`, `stored` (vendor or provider data), `unknown`. */
@@ -109,6 +109,7 @@ const WHY: Record<string, string> = {
   DRILL_FAILED: 'A restore test that failed means the backups may not restore when they are needed.',
   RPO_EXCEEDED: 'More data than agreed would be lost if the device failed now.',
   SECURITY_POLICY_DRIFT: 'The device no longer has a security setting its policy requires, so it is exposed to what that setting protects against until it is fixed or an exception is granted.',
+  SECURITY_POLICY_DRIFT_GROUP: 'Many devices leaving one security policy together usually means the policy, a revision or a shared change (an update, a baseline, a management tool) rather than each device on its own.',
 };
 
 function ago(at: Date | string | null | undefined, now: number): string | null {
@@ -179,7 +180,9 @@ export function answerAlert(i: QuestionInput): Answer[] {
   const where = [i.business?.name ?? 'No customer', i.site?.name ? `site ${i.site.name}` : null].filter(Boolean).join(', ');
   add('who', i.kind === 'SITE_OUTAGE'
     ? `${where}: ${i.childCount} device${i.childCount === 1 ? '' : 's'} grouped in this outage, listed below.`
-    : `${where}: ${i.device?.name ?? 'no device recorded'}.`);
+    : i.kind === 'SECURITY_POLICY_DRIFT_GROUP'
+      ? `${where}: ${i.childCount} device${i.childCount === 1 ? '' : 's'} grouped under this alert, listed below. Each keeps its own alert.`
+      : `${where}: ${i.device?.name ?? 'no device recorded'}.`);
 
   const n = i.occurrences;
   add('when', `First seen ${iso(i.firstSeenAt)}; last seen ${iso(i.lastSeenAt)}${n > 1 ? `, ${n} times` : ''}.${i.suppressed ? ' Notifications are held by a maintenance window; the alert is still shown and still counted.' : ''}`);

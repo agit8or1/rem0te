@@ -21,6 +21,11 @@
  * default), name Rem0te the authority (another one is a conflict, flagged and
  * never fought), or leave it out where another authority manages it (counted
  * apart, never compliant). The Devices view shows each device's last change.
+ *
+ * 0.142 (sec.policy-schedule, §134): an assignment may start later and end on
+ * a date. The dates go to the server as the wall-clock time in the browser's
+ * time zone; the server bounds them and decides on every read whether an
+ * assignment is in force. Expired and removed assignments stay listed.
  */
 import * as React from 'react';
 import Link from 'next/link';
@@ -42,8 +47,8 @@ import { cn } from '@/lib/utils';
 import type { Child } from '@/lib/security-compliance';
 import { shortDate } from '@/lib/security-exceptions';
 import {
-  AUTHORITY_SETTINGS, AUTHORITY_SETTING_TEXT, DEFAULT_AUTHORITY, DEVICE_STATE_TEXT, DEVICE_STATE_TONE, DEVICE_TYPE_TEXT, NAME_MAX, PLATFORM_TEXT, REASON_MAX, SCOPE_TEXT, VALUE_TEXT,
-  authoritiesFromDoc, changeText, choicesFromDoc, docFromChoices, importedDoc, nameOk, reasonOk, tallyText,
+  AUTHORITY_SETTINGS, AUTHORITY_SETTING_TEXT, DEFAULT_AUTHORITY, DEVICE_STATE_TEXT, DEVICE_STATE_TONE, DEVICE_TYPE_TEXT, NAME_MAX, PHASE_TEXT, PHASE_TONE, PLATFORM_TEXT, REASON_MAX, SCOPE_TEXT, VALUE_TEXT,
+  authoritiesFromDoc, browserZone, changeText, scheduleOf, choicesFromDoc, docFromChoices, importedDoc, nameOk, reasonOk, tallyText,
   type AssignmentScope, type AuthoritySetting, type CatalogControl, type Choice, type ComplianceView, type PolicyCatalog, type PolicyDetail, type PolicyList, type RevisionDoc,
 } from '@/lib/security-policies';
 
@@ -55,6 +60,13 @@ function apiMessage(e: unknown, fallback: string) {
   if (typeof d === 'string') return d;
   if (d && typeof d === 'object' && typeof (d as { message?: unknown }).message === 'string') return (d as { message: string }).message;
   return fallback;
+}
+
+/** "From 4 Jan 2027 until 4 Feb 2027", from the server's dates. */
+function scheduleText(a: { startsAt?: string | null; endsAt?: string | null; phase?: string }): string {
+  const from = a.startsAt ? `from ${shortDate(a.startsAt)}` : '';
+  const until = a.endsAt ? `until ${shortDate(a.endsAt)}` : 'until removed';
+  return [from, until].filter(Boolean).join(' ');
 }
 
 function download(name: string, data: unknown) {
@@ -227,6 +239,10 @@ function AssignForm({ catalog, policy, customerId, onDone }: { catalog: PolicyCa
   const [scope, setScope] = React.useState<AssignmentScope>(scopes.includes('customer') ? 'customer' : scopes[0]);
   const [target, setTarget] = React.useState('');
   const [exclude, setExclude] = React.useState(false);
+  // 0.142: optional start and end, in the browser's time zone (the server checks the bounds).
+  const [startsAt, setStartsAt] = React.useState('');
+  const [endsAt, setEndsAt] = React.useState('');
+  const zone = React.useMemo(() => browserZone(), []);
   const sites = useQuery({
     queryKey: ['sp-sites', business], enabled: !!business && scope === 'site', retry: false,
     queryFn: () => sitesApi.list(business!).then((r) => ((r.data as { data?: { id: string; name: string }[] })?.data ?? [])),
@@ -250,9 +266,12 @@ function AssignForm({ catalog, policy, customerId, onDone }: { catalog: PolicyCa
       if (scope === 'group') body.groupId = target;
       if (scope === 'endpoint') body.endpointId = target;
       if (scope === 'os' || scope === 'deviceType') body.value = target;
+      const s = scheduleOf(startsAt, zone), e = scheduleOf(endsAt, zone);
+      if (s) body.startsAt = s;
+      if (e) body.endsAt = e;
       return securityPoliciesApi.assign(policy.id, body);
     },
-    onSuccess: () => { setTarget(''); m.reset(); onDone(); },
+    onSuccess: () => { setTarget(''); setStartsAt(''); setEndsAt(''); m.reset(); onDone(); },
   });
   const valid = options === null || !!target;
   return (
@@ -272,6 +291,14 @@ function AssignForm({ catalog, policy, customerId, onDone }: { catalog: PolicyCa
           </select>
         </div>
       )}
+      <div className="flex flex-col gap-1">
+        <Label htmlFor="sp-starts" className="text-xs text-muted-foreground">Starts (optional)</Label>
+        <Input id="sp-starts" type="datetime-local" className="h-9 w-[210px]" value={startsAt} onChange={(e) => setStartsAt(e.target.value)} data-testid="security-policy-starts" />
+      </div>
+      <div className="flex flex-col gap-1">
+        <Label htmlFor="sp-ends" className="text-xs text-muted-foreground">Ends (optional)</Label>
+        <Input id="sp-ends" type="datetime-local" className="h-9 w-[210px]" value={endsAt} onChange={(e) => setEndsAt(e.target.value)} data-testid="security-policy-ends" />
+      </div>
       <label className="flex items-center gap-2 pb-2 text-sm">
         <input type="checkbox" checked={exclude} onChange={(e) => setExclude(e.target.checked)} data-testid="security-policy-exclude" />
         Exclude instead (take this policy off these devices)
@@ -279,7 +306,9 @@ function AssignForm({ catalog, policy, customerId, onDone }: { catalog: PolicyCa
       <Button type="submit" size="sm" className="h-9" disabled={!valid || m.isPending}>{m.isPending ? 'Saving…' : exclude ? 'Add exclusion' : 'Add assignment'}</Button>
       <p className="w-full text-xs text-muted-foreground">
         The most specific assignment decides each control: one device, then a device group, a device type, an operating system, a site, the customer, then every device.
-        Two assignments at the same level that disagree are a conflict, shown as one and never resolved. {confirmSentence(asks)}
+        Two assignments at the same level that disagree are a conflict, shown as one and never resolved.
+        Leave the dates empty to start now and keep it until removed; times are in {zone}. A start can be up to a year ahead and an end up to a year after the start.
+        A scheduled assignment judges nothing until it starts and stops judging when it ends; it is still audit mode, and nothing changes on any device. {confirmSentence(asks)}
       </p>
       {m.isError && <p className="w-full text-sm text-destructive" role="alert">{apiMessage(m.error, 'The assignment was refused.')}</p>}
     </form>
@@ -342,10 +371,14 @@ function PolicyPanel({ id, catalog, customerId, isPlatformAdmin, onClose }: { id
       </Section>
 
       <Section title="Assignments" note={`${open.filter((a) => !a.exclude).length} assignment${open.filter((a) => !a.exclude).length === 1 ? '' : 's'}, ${open.filter((a) => a.exclude).length} exclusion${open.filter((a) => a.exclude).length === 1 ? '' : 's'}`}>
-        <Table head={['Applies to', 'Kind', 'Added', ...(p.canConfigure ? ['Remove'] : [])]} empty="Not assigned anywhere: this policy judges no device."
+        <Table head={['Applies to', 'Kind', 'When', 'Added', ...(p.canConfigure ? ['Remove'] : [])]} empty="Not assigned anywhere: this policy judges no device."
           rows={open.map((a) => [
-            <span key="t" className="block min-w-[180px] text-left" data-testid="security-policy-assignment" data-id={a.id}>{a.target}<span className="block text-xs text-muted-foreground">{SCOPE_TEXT[a.scopeKind]}</span></span>,
+            <span key="t" className="block min-w-[180px] text-left" data-testid="security-policy-assignment" data-id={a.id} data-phase={a.phase ?? 'active'}>{a.target}<span className="block text-xs text-muted-foreground">{SCOPE_TEXT[a.scopeKind]}</span></span>,
             <StatusBadge key="k" tone={a.exclude ? 'neutral' : 'info'} label={a.exclude ? 'Exclusion' : 'Assignment'} />,
+            <span key="p" className="block min-w-[150px] whitespace-normal text-xs" data-testid="security-policy-assignment-phase">
+              <StatusBadge tone={PHASE_TONE[a.phase ?? 'active']} label={PHASE_TEXT[a.phase ?? 'active']} />
+              <span className="block text-muted-foreground">{scheduleText(a)}</span>
+            </span>,
             <span key="w" className="text-xs">{shortDate(a.createdAt)}{a.createdBy ? `, ${a.createdBy}` : ''}</span>,
             ...(p.canConfigure ? [a.canRemove
               ? <Button key="r" size="sm" variant="outline" className="h-7 px-2 text-xs" disabled={remove.isPending} data-testid="security-policy-unassign"
@@ -358,8 +391,8 @@ function PolicyPanel({ id, catalog, customerId, isPlatformAdmin, onClose }: { id
         {p.canConfigure && <AssignForm catalog={catalog} policy={p} customerId={customerId} onDone={refresh} />}
         {ended.length > 0 && (
           <details className="text-xs text-muted-foreground">
-            <summary className="cursor-pointer">{ended.length} removed</summary>
-            <ul className="mt-1 space-y-1">{ended.map((a) => <li key={a.id}>{a.exclude ? 'Exclusion' : 'Assignment'} on {a.target}: removed {shortDate(a.endedAt!)}{a.endedBy ? ` by ${a.endedBy}` : ''}</li>)}</ul>
+            <summary className="cursor-pointer">{ended.length} ended (removed or expired)</summary>
+            <ul className="mt-1 space-y-1" data-testid="security-policy-ended">{ended.map((a) => <li key={a.id} data-end-reason={a.endReason ?? 'removed'}>{a.exclude ? 'Exclusion' : 'Assignment'} on {a.target}: {a.endReason === 'expired' ? `expired ${shortDate(a.endedAt!)}` : `removed ${shortDate(a.endedAt!)}${a.endedBy ? ` by ${a.endedBy}` : ''}`}{a.startedAt ? `, in force from ${shortDate(a.startedAt)}` : ', never in force'}</li>)}</ul>
           </details>
         )}
       </Section>
@@ -471,7 +504,7 @@ export default function SecurityPoliciesPage() {
                 <span key="n" className="block min-w-[180px] text-left" data-testid="security-policy-row" data-id={p.id}>{p.name}<span className="block text-xs text-muted-foreground">{p.global ? 'Global' : p.customer?.name}</span></span>,
                 p.revision,
                 p.settings,
-                `${p.assignments}${p.exclusions ? ` (+${p.exclusions} excluded)` : ''}`,
+                `${p.assignments}${p.exclusions ? ` (+${p.exclusions} excluded)` : ''}${p.scheduled ? `, ${p.scheduled} scheduled` : ''}`,
                 <span key="t" className="block min-w-[160px] whitespace-normal text-xs">
                   {tallies.get(p.id) ? tallyText(tallies.get(p.id)!) : '—'}
                   {(apart.get(p.id)?.externalIgnored ?? 0) > 0 && <span className="block text-muted-foreground">{apart.get(p.id)!.externalIgnored} with a control left to another authority</span>}

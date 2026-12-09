@@ -5,6 +5,200 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.142.0] — 2026-12-08 · *Charter*
+
+Security policies, still audit mode: assignments that start and end on a
+schedule, one notification for a mass drift, and management signals for
+another authority (§134). Nothing here changes anything on a device;
+enforcement stays future scope (owner decision D3).
+
+- **Scheduled start and expiry** (`sec.policy-schedule`). An assignment or
+  exclusion was in force from the moment it was added until someone removed
+  it, so "audit this customer against the new baseline from the 1st" or
+  "exclude this server until the migration ends" needed someone at the
+  console on the day. An assignment may now say when it starts and when it
+  ends.
+- **Grouping a mass drift** (`sec.policy-drift-grouping`). A policy revision or
+  one bad baseline puts a whole customer out of compliance at once, and 0.133
+  raises one drift alert per device. A monitor with `hours: 0` and a
+  notification policy then sent one mail per device. The monitor can now fold
+  them into one grouped alert.
+- **Management signals** (`sec.policy-authority`). 0.128 read who manages a
+  setting from a closed list of Group Policy and MDM locations. On a device
+  enrolled in Intune or running the Configuration Manager client, a setting
+  managed through a location not on the list read as *No other authority
+  found*, a claim Rem0te could not make. It now reads as *Authority not
+  known*.
+
+### Scheduled start and expiry
+
+- **The dates.** `POST /security/policies/:id/assignments` takes optional
+  `startsAt` and `endsAt`, each `{ local: "YYYY-MM-DDTHH:MM", timeZone }`,
+  turned into an instant by `common/schedule.ts`'s new `scheduleInstant`.
+  `scheduledStart` (scheduled installs) now calls it and keeps its own
+  14-day bound.
+- **The bounds.** `security-center/policy-schedule.ts` is pure: no import and
+  no clock. Its `checkSchedule` allows:
+  - a start from now (five minutes' grace) to 365 days ahead. A start in the
+    past is refused (`400 BAD_SCHEDULE`), never moved;
+  - an end 1 hour to 365 days after the start.
+
+  0131's CHECKs say the same.
+- **Decided on every read.** `policyFacts` keeps only the assignments
+  `inForce` now, from their dates. An assignment whose end has passed judges
+  nothing even before anything has recorded its expiry. The sweep being off
+  or behind therefore never makes a policy judge a device it should not, or
+  stop judging one it should. It only delays the history.
+- **The sweep records.**
+  - `SecurityPolicyScheduleService` runs every 60 s and calls
+    `SecurityPoliciesService.applySchedule`, which writes.
+  - Each start is recorded with `startedAt = startsAt`. Each expiry ends the
+    row with `endedAt = endsAt` and `endReason: 'expired'`, by nobody.
+  - Each is one conditional `updateMany` with its audit row in the same
+    transaction (`SECURITY_POLICY_ASSIGNMENT_STARTED` / `_EXPIRED`: ids,
+    scope and the time).
+  - A start is recorded before an expiry, so an assignment that started and
+    ended while the sweep was off still shows both.
+  - `SECURITY_POLICY_SWEEP=off` is exact. It is a test switch, exported by
+    `run-e2e.sh`, set by `e2e-ui.mjs` and named in §84's `OFF_SWITCHES`.
+- **History kept.** An expired assignment stays in the policy's list with the
+  removed ones. Removing one now also records `endReason: 'removed'`. An
+  assignment whose end has passed but is not yet recorded cannot be removed
+  (`409 ASSIGNMENT_ENDED`).
+- **Migration 0131.**
+  - It adds `startsAt`, `endsAt`, `startedAt` and `endReason`.
+  - It backfills existing rows: each started when it was created, and each
+    ended one was removed.
+  - It CHECKs the reasons:
+    - *removed* names a person;
+    - *expired* names nobody and ends exactly at `endsAt`.
+  - It also CHECKs the bounds and the start record.
+  - It replaces 0118's end-only trigger with one that allows exactly three
+    changes: a start, recorded once after it comes; a removal; and an
+    expiry, after the end. The dates are never edited, and nothing is
+    deleted.
+- **The audit.** The assign row (`SECURITY_POLICY_ASSIGNED`) now carries the
+  dates. Assigning still needs `security:configure`, then the
+  `security.policy` step-up before `logOrFail`.
+- **The console.**
+  - The assign form has *Starts* and *Ends* fields, in the browser's time
+    zone.
+  - The Assignments list shows *Scheduled*, *In force*, *Expired* or
+    *Removed* with the dates.
+  - The policy list counts scheduled assignments apart.
+  - A device's Security policy card lists the assignments scheduled to reach
+    it, and when the ones in force end.
+- **Not built.** A schedule cannot be edited: remove the assignment and add it
+  again. 0118's one-open-assignment-per-target index is unchanged, so a
+  scheduled assignment occupies its target until it ends or is removed.
+
+### Grouping a mass drift
+
+- **Opt-in.** `SECURITY_POLICY_DRIFT` takes two optional parameters:
+  - `group`: 2 to 1,000. Absent or 0 is off.
+  - `groupMinutes`: 0 to 1,440, default 60.
+
+  Neither has a default, so a 0.133 monitor's parameters parse to the same
+  object and it behaves exactly as before.
+- **Pure decision.** `monitoring/drift-alerts.ts` still imports nothing.
+  `driftGroupDecision` works per monitor, customer and policy:
+  - it raises when at least `group` devices are in breach;
+  - an open group holds while half its size (and at least two) are still
+    breaching or unknown;
+  - a monitor that stops grouping, or is removed, clears it.
+
+  Unknown never raises a group and never clears one, as it never raises or
+  clears a device's own alert.
+- **The group alert.** It has the kind `SECURITY_POLICY_DRIFT_GROUP` (not a
+  monitor kind) and no endpoint, keyed `<rule>:policy-group:<customer>:<policy>`.
+  Its title is a count, *4 computers not compliant with one security policy*,
+  and it names the policy by id only. It is excluded from the per-device
+  orphan loop, like a site outage.
+- **No device's drift is hidden.** `evaluatePolicyDriftRules` decides every
+  device's own alert exactly as in 0.133 and only counts the results for
+  `groupPolicyDrift`.
+  - The group adopts its devices' open alerts as children (`parentId`, a
+    `grouped` event), so `notifyOne` tells nobody about them while it is
+    open.
+  - While grouping is on, `raise()` holds a new drift alert's `notifyFrom`
+    by `groupMinutes`, so devices that drift inside that window become one
+    notification.
+  - `resolve()` releases the children of a group, as it does a site outage's.
+  - A Business User does not see the group (it names no device) but still
+    sees the alert of each device they can see.
+  - The group is never ticketed automatically, because it has no computer.
+- **The console.** The monitor form has the two fields. The grouped devices
+  are listed on the group alert. The kind has words in the explanation, the
+  eight questions, mail and the alert-frequency report.
+
+### Management signals
+
+- **The signals.** `security-center/authority-signals.ts` is pure, with one
+  type import. It reads the stored Windows Update scan's `managers`
+  (`patching/posture.ts`), from a scan no more than four days old:
+  - `mdm_policy` means the device is enrolled in an MDM (*mdm_enrolled*);
+  - `configmgr` means the CcmExec service is present (*configmgr_client*).
+- **The rule.** `withSignals` reads `none` as `unknown` on a signalled device,
+  and keeps every other reading. A signal never names an authority for a
+  setting.
+- **Where it applies.** The findings view, the effective policy and compliance
+  apply it on read, through `management-signals.ts`. It runs one SELECT of
+  `managers` and `scannedAt` per chunk and writes nothing.
+- **The effect.** Under `external_ignore`, a pass or failure on such a device
+  is *Unknown*, never compliant (`authorityCompliance`, unchanged).
+- **The console.** The Security tab and the policy card name the signals and
+  say why.
+- **Not built.** What is stored is unchanged and no collector changed. An MDM
+  that sets no update policy is not seen as enrolled; that gap is the new
+  item `sec.authority-enrolment-read`.
+
+### Invariants
+
+- **§134 (new).** It checks:
+  - the three pure modules;
+  - the bounds and their agreement with 0131;
+  - reads deciding from dates;
+  - the one schedule writer, with its conditional writes and audit rows;
+  - the sweep switch wired everywhere;
+  - grouping being opt-in, and its parameters leaving a 0.133 monitor
+    unchanged;
+  - the group kind being kept out of the orphan loop and released on
+    resolve;
+  - adoption only of open drift alerts in breach;
+  - signals turning only `none` into `unknown`.
+- **§120 (amended).** It allows exactly two conditional `updateMany` calls on
+  assignments, `end()` and the new `transition()`, and five audit metas, none
+  with a reason or a name.
+- **§125 (amended).** It reads the drift monitor's parameter line with the two
+  optional grouping fields.
+
+### Deploy
+
+Apply migration 0131 (`prisma migrate deploy`, then `prisma generate` at the
+target). There is no new production switch to set. `SECURITY_POLICY_SWEEP`
+must stay unset in production. There is no agent, signer or collector change.
+
+Tests: `unit-security-policy-lifecycle.mjs` (CI) and
+`e2e-security-policy-lifecycle.mjs` (port 4421, an SMTP sink on 4422, in
+`run-e2e.sh`). `e2e-ui.mjs` drives the assign form's dates.
+Two older suites follow 0131:
+- `e2e-security-public-api.mjs` inserts its fixture assignment with
+  `startedAt`, as the service does. 0131's started CHECK refuses an
+  unscheduled assignment without one, so a direct insert that omits it now
+  fails.
+- `e2e-security-policies.mjs` matches the new trigger message
+  (`never edited`).
+
+`unit-alert-questions.mjs` counts the grouped drift kind as an alert kind
+that is not a monitor kind, as it does a site outage.
+
+**No schedule, grouped alert or management signal has been used on a real
+fleet.**
+
+Roadmap: `sec.policy-schedule` (moved: not started → complete, automated tests), `sec.policy-drift-grouping` (moved: not started → complete, automated tests), `sec.policy-engine` (moved: substantial → complete), `sec.policy-authority` (moved: substantial → complete), `sec.authority-enrolment-read` (new, planned)
+
+---
+
 ## [0.141.0] — 2026-12-08 · *Gauge*
 
 Security scores and roll-ups, finished (§133). Until now every customer was

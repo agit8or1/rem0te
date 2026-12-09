@@ -186,6 +186,14 @@ access), LSA protection and AutoRun, which Group Policy writes in the same place
 Secure Boot, a firmware setting; SMB 1.0 and the Guest account. There is no *Rem0te* value: Rem0te sets
 nothing on a computer.
 
+**A managed device is not "none" (0.142).** An MDM can manage a setting through a location that is not on
+the list, and Configuration Manager through its own client. So on a device whose latest Windows Update
+scan (at most four days old) shows an MDM update policy (*enrolled in an MDM*) or the CcmExec service (*the
+Configuration Manager client*), a setting none of the listed locations holds reads as *not known* when
+shown, and the Security tab says why. What is stored is unchanged, and nothing new is read on the device:
+the signals are the scan's own `managers`. A device with no recent scan keeps the stored reading. An MDM
+enrolment with no update policy is not seen (`sec.authority-enrolment-read`).
+
 Authority is not part of the judgement or its fingerprint: a finding Group Policy manages still passes or
 fails on what the computer has, and no exception re-opens because the authority was read. A finding
 written before any baseline result is *not known* until one arrives; when it does, the other checks'

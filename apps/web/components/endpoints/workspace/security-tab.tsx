@@ -14,7 +14,7 @@ import { DeviceVulnerabilitiesCard } from './vulnerabilities-card';
 import { ScoreBandHistoryCard } from './band-history-card';
 import { KevExposureHistoryCard } from './kev-history-card';
 import { DeviceSecurityPolicyCard } from './security-policy-card';
-import { AUTHORITY_TEXT, AUTHORITY_TONE, isExternal, type Authority } from '@/lib/security-policies';
+import { AUTHORITY_TEXT, AUTHORITY_TONE, SIGNAL_TEXT, isExternal, type Authority, type ManagementSignals } from '@/lib/security-policies';
 
 /**
  * Security (0.122, sec.scores; docs/security-scores.md): the device's Security
@@ -86,7 +86,7 @@ interface Finding {
   /** 0.128 (§121): who manages the setting on the device; stale or missing is unknown, never none. */
   authority?: Authority; authorityUndetectable?: string | null;
 }
-interface FindingsView { supported: boolean; source?: 'diagnostics' | 'inventory' | null; canConfigure: boolean; canWiden: boolean; excepted: number; findings: Finding[] }
+interface FindingsView { supported: boolean; source?: 'diagnostics' | 'inventory' | null; canConfigure: boolean; canWiden: boolean; excepted: number; findings: Finding[]; managementSignals?: ManagementSignals }
 
 const CATEGORY_LABEL: Record<string, string> = {
   identity: 'Identity and accounts', endpoint_protection: 'Antivirus and protection', patching: 'Patching', network: 'Network',
@@ -159,6 +159,12 @@ function FindingsList({ view, posture, onAccept }: { view: FindingsView; posture
   const cats = Object.keys(CATEGORY_LABEL).filter((c) => view.findings.some((f) => f.category === c));
   return (
     <div className="space-y-4" data-testid="security-findings">
+      {/* 0.142 (sec.policy-authority): an MDM or ConfigMgr on the device makes an unlisted setting's authority "not known", never "none". */}
+      {view.managementSignals?.note && (
+        <p className="text-xs text-muted-foreground" data-testid="security-findings-signals" data-signals={view.managementSignals.signals.join(',')}>
+          {view.managementSignals.signals.map((x) => SIGNAL_TEXT[x]).join(' and ')}: {view.managementSignals.note}
+        </p>
+      )}
       {cats.map((c) => {
         const list = view.findings.filter((f) => f.category === c);
         const cs = posture?.categories.find((x) => x.category === c);

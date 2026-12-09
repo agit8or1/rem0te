@@ -31,7 +31,7 @@ interface Data {
 const KEYS: (keyof ReportFilters)[] = ['businessId', 'siteId', 'days'];
 const KIND: Record<string, string> = {
   OFFLINE: 'Offline', DISK_FREE: 'Disk space', CPU_HIGH: 'Processor', MEMORY_HIGH: 'Memory', SERVICE_STOPPED: 'Service stopped',
-  EVENT_MATCH: 'Event log', REBOOT_PENDING: 'Restart pending', AGENT_SILENT: 'Agent silent', SITE_OUTAGE: 'Site outage',
+  EVENT_MATCH: 'Event log', REBOOT_PENDING: 'Restart pending', AGENT_SILENT: 'Agent silent', SITE_OUTAGE: 'Site outage', SECURITY_POLICY_DRIFT_GROUP: 'Policy drift (grouped)',
   DRIVE_FREE: 'Drive space', UPTIME_LONG: 'Not restarted', UPDATES_MISSING: 'Updates outstanding', UPDATE_FAILED: 'Update failed', WARRANTY_EXPIRING: 'Warranty ending',
   BACKUP_STALE: 'Backup stale', BACKUP_FAILED: 'Backup failed', DRILL_FAILED: 'Restore drill failed', RPO_EXCEEDED: 'RPO exceeded',
   SECURITY_POLICY_DRIFT: 'Security policy drift',

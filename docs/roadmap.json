@@ -1952,14 +1952,16 @@
       "area": "security",
       "title": "Security policy engine in audit mode: revisions, assignment, precedence, conflicts",
       "docs": "docs/security-center-design.md",
-      "implementation": "substantial",
+      "implementation": "complete",
       "testing": "automated",
       "readiness": "none",
-      "note": "Phase S4a, 0.127, audit mode only. Built: SecurityPolicy, immutable SecurityPolicyRevision and SecurityPolicyAssignment (migration 0118: mode CHECK audit only, revision shape and reason 3-500, one target per scope kind, same-business, no-edit and end-only triggers); security-center/policies.ts (pure: strict revision parsing of catalog controls that declare desired, a SHA-256 digest over canonical JSON, the effective policy per device with group-policy/precedence.ts widened by OS and device type (WIDE_SCOPE_RANK), exclusions, same-level disagreements kept as conflicts and never resolved, the reason in words, compliance only from a current pass, unknown/stale/unsupported/excepted never compliant); two templates in Rem0te's own words aligned with Microsoft and Apple public guidance; six security:view reads through the Center's scope() and four security:configure writes (create, revise and assign with the security.policy step-up and logOrFail before the write; removing an assignment never asks); JSON export and import; the Security policies page and the effective policy on the device Security tab. Tested by unit-security-policies.mjs (CI), e2e-security-policies.mjs (run-e2e.sh, scratch API and database) and e2e-ui.mjs. Split out: management authority (sec.policy-authority), drift (sec.policy-drift), scheduled start and expiry (sec.policy-schedule); enforcement stays sec.enforcement. Never used on a real fleet.",
+      "note": "Phase S4a, 0.127, audit mode only. Built: SecurityPolicy, immutable SecurityPolicyRevision and SecurityPolicyAssignment (migration 0118: mode CHECK audit only, revision shape and reason 3-500, one target per scope kind, same-business, no-edit and end-only triggers); security-center/policies.ts (pure: strict revision parsing of catalog controls that declare desired, a SHA-256 digest over canonical JSON, the effective policy per device with group-policy/precedence.ts widened by OS and device type (WIDE_SCOPE_RANK), exclusions, same-level disagreements kept as conflicts and never resolved, the reason in words, compliance only from a current pass, unknown/stale/unsupported/excepted never compliant); two templates in Rem0te's own words aligned with Microsoft and Apple public guidance; six security:view reads through the Center's scope() and four security:configure writes (create, revise and assign with the security.policy step-up and logOrFail before the write; removing an assignment never asks); JSON export and import; the Security policies page and the effective policy on the device Security tab. Tested by unit-security-policies.mjs (CI), e2e-security-policies.mjs (run-e2e.sh, scratch API and database) and e2e-ui.mjs. Split out: management authority (sec.policy-authority), drift (sec.policy-drift), scheduled start and expiry (sec.policy-schedule); enforcement stays sec.enforcement. 0.142 (Charter, §134): complete. Its last missing part, the design's assignment lifecycle (section 3.5: an assignment that starts and ends on a schedule), is built as sec.policy-schedule, and policyFacts now reads assignments in force by their dates; assignment phases are shown on the policy page and upcoming assignments on the device. Enforcement is future scope by owner decision D3 and is not part of this item. Tested additionally by unit-security-policy-lifecycle.mjs and e2e-security-policy-lifecycle.mjs. Never used on a real fleet.",
       "release": "0.127",
       "tests": [
         "apps/api/scripts/unit-security-policies.mjs",
-        "apps/api/scripts/e2e-security-policies.mjs"
+        "apps/api/scripts/e2e-security-policies.mjs",
+        "apps/api/scripts/unit-security-policy-lifecycle.mjs",
+        "apps/api/scripts/e2e-security-policy-lifecycle.mjs"
       ]
     },
     {
@@ -1967,15 +1969,27 @@
       "area": "security",
       "title": "Security policy management authority: Group Policy or Intune owns a control, Rem0te audits",
       "docs": "docs/security-center-design.md",
-      "implementation": "substantial",
+      "implementation": "complete",
       "testing": "automated",
       "readiness": "none",
-      "note": "Phase S4b, 0.128, audit only. Built: the security_baseline collector reads, presence only, a closed list of Group Policy (HKLM\\SOFTWARE\\Policies) and MDM (PolicyManager\\current\\device, the firewall's MDM store) locations (catalog.ts AUTHORITY_HINTS, Get-Rem0tePalPresent: nokey, unreadable, absent or set, never a value) and Defender's TamperProtectionSource as a closed word; every one of the 28 settable Windows controls in controls.ts declares how another authority is detected (registry policy and MDM locations already read, Defender's hints, the new hints, the tamper source) or why it cannot be (security options, Secure Boot, SMB 1.0, Guest); detectAuthority (pure) names Group Policy, MDM, Configuration Manager or the Defender portal from a present value, and unknown for anything unread, undetectable, sourceless or from an agent before 0.128, never none and never Rem0te (there is no rem0te value; Rem0te sets nothing); a stale reading is unknown. Each finding stores authority and authorityCheckedAt (migration 0119), written with the judgement and refreshed on other keys' findings by a conditional update when a baseline arrives, outside the fingerprint. A policy's per-control authority (rem0te, external_audit by default and never stored so every 0.127 digest holds, external_ignore); a different authority at one level is a conflict; authorityCompliance: external_ignore under another authority is left out, counted apart and never compliant, rem0te under another authority or a failure under one is a conflict, flagged and never fought. Console: authority badges on findings, the per-control authority select in the policy editor, the effective policy and the policy's Devices view. §121. Not built: MDM enrolment as a signal (no enrolment read exists, so an MDM that manages a setting through a location not on the list reads as none or unknown), Configuration Manager beyond Defender's tamper source, macOS and Linux (sec.posix-authority). Tested by unit-security-authority.mjs (CI; with pwsh the collector against stub cmdlets) and e2e-security-authority.mjs (run-e2e.sh, through the device route on a scratch API and database) and e2e-ui.mjs. Never run on a real Windows device, so readiness none.",
+      "note": "Phase S4b, 0.128, audit only. Built: the security_baseline collector reads, presence only, a closed list of Group Policy (HKLM\\SOFTWARE\\Policies) and MDM (PolicyManager\\current\\device, the firewall's MDM store) locations (catalog.ts AUTHORITY_HINTS, Get-Rem0tePalPresent: nokey, unreadable, absent or set, never a value) and Defender's TamperProtectionSource as a closed word; every one of the 28 settable Windows controls in controls.ts declares how another authority is detected (registry policy and MDM locations already read, Defender's hints, the new hints, the tamper source) or why it cannot be (security options, Secure Boot, SMB 1.0, Guest); detectAuthority (pure) names Group Policy, MDM, Configuration Manager or the Defender portal from a present value, and unknown for anything unread, undetectable, sourceless or from an agent before 0.128, never none and never Rem0te (there is no rem0te value; Rem0te sets nothing); a stale reading is unknown. Each finding stores authority and authorityCheckedAt (migration 0119), written with the judgement and refreshed on other keys' findings by a conditional update when a baseline arrives, outside the fingerprint. A policy's per-control authority (rem0te, external_audit by default and never stored so every 0.127 digest holds, external_ignore); a different authority at one level is a conflict; authorityCompliance: external_ignore under another authority is left out, counted apart and never compliant, rem0te under another authority or a failure under one is a conflict, flagged and never fought. Console: authority badges on findings, the per-control authority select in the policy editor, the effective policy and the policy's Devices view. §121. 0.142 (Charter, §134): complete. The two gaps 0.128 listed are closed from evidence the device already reports: security-center/authority-signals.ts (pure, one type import) reads the stored Windows Update scan's managers (patching/posture.ts) as management signals, mdm_enrolled (an MDM update policy under PolicyManager) and configmgr_client (the CcmExec service), when the scan is at most four days old; withSignals reads a setting stored as none as unknown on such a device (never as an authority: the signal says the device is managed, not that this setting is), and keeps every other reading. Applied on read in the findings view, the effective policy and compliance (management-signals.ts, one SELECT of managers and scannedAt per chunk), so under external_ignore a pass or failure there is unknown, never compliant; what is stored is unchanged and no collector changed. The device's Security tab and policy card name the signals. Decision: unknown is never none. Split out: reading MDM enrolment itself, so an MDM with no update policy is seen (sec.authority-enrolment-read, a collector change), and macOS and Linux (sec.posix-authority). Tested additionally by unit-security-policy-lifecycle.mjs and e2e-security-policy-lifecycle.mjs (a fresh ConfigMgr scan turns none into unknown and an external_ignore pass into unknown; a stale scan or none changes nothing). Tested by unit-security-authority.mjs (CI; with pwsh the collector against stub cmdlets) and e2e-security-authority.mjs (run-e2e.sh, through the device route on a scratch API and database) and e2e-ui.mjs. Never run on a real Windows device, so readiness none.",
       "release": "0.128",
       "tests": [
         "apps/api/scripts/unit-security-authority.mjs",
-        "apps/api/scripts/e2e-security-authority.mjs"
+        "apps/api/scripts/e2e-security-authority.mjs",
+        "apps/api/scripts/unit-security-policy-lifecycle.mjs",
+        "apps/api/scripts/e2e-security-policy-lifecycle.mjs"
       ]
+    },
+    {
+      "id": "sec.authority-enrolment-read",
+      "area": "security",
+      "title": "Read MDM enrolment directly as a security authority signal",
+      "docs": "docs/security-findings.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.142: management signals (sec.policy-authority) come from the Windows Update scan, so a device is seen as MDM-enrolled only when its MDM sets an update policy. Reading the enrolment itself (the Enrollments registry key or dsregcmd's MDM URL, presence only) is a change to the Windows collector, which this release does not touch."
     },
     {
       "id": "sec.policy-drift",
@@ -2012,10 +2026,15 @@
       "area": "security",
       "title": "Security policy drift alerts: group a mass drift into one alert",
       "docs": "docs/security-policies.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.133: a drift alert is one per device and policy, so a policy revision or a bad baseline that puts a whole customer out of compliance raises one alert per device. Opt-in and the 24-hour default grace period keep that from paging anyone by default, but a monitor with hours 0 and a notification policy would send one notification per device. A parent alert per policy and customer, as SITE_OUTAGE groups offline devices, would send one."
+      "note": "Found in 0.133; built in 0.142 (Charter, §134). The SECURITY_POLICY_DRIFT monitor takes two optional parameters, group (2–1000; absent or 0 is off, so a 0.133 monitor parses to the same object) and groupMinutes (0–1440, default 60). monitoring/drift-alerts.ts (pure) holds driftGrouping, driftGroupDecision (raise when at least group devices of one customer are in breach on one policy; an open group holds while half of it, and at least two, are breaching or unknown; a monitor that stops grouping or is gone clears it) and driftGroupAlert (a count and the policy by id, never a name). MonitoringService.groupPolicyDrift runs on the inventory cadence after evaluatePolicyDriftRules, which decides every device's own alert exactly as in 0.133 and only counts them: a group is one MonitorAlert of kind SECURITY_POLICY_DRIFT_GROUP with no endpoint, keyed <rule>:policy-group:<customer>:<policy>, excluded from the per-device orphan loop; its devices' alerts are adopted as children (parentId, a grouped event), so notifyOne tells nobody about them while it is open, and resolve() releases them (notifyFrom now) when it clears. While grouping is on, raise() holds a new per-device drift alert's notifyFrom by groupMinutes so devices drifting in that window become one notification. Decision: no device's drift is hidden: every device keeps its own alert, history and visibility (a Business User sees each device they can see, not the group, which names none); the group is never auto-ticketed (no computer). Console: the two fields on the monitor form, the grouped devices listed on the group alert, the kind in explanations, questions, mail and the alert-frequency report. Tested by unit-security-policy-lifecycle.mjs (CI) and e2e-security-policy-lifecycle.mjs (run-e2e.sh: four devices drifting together make one group and one mail, each keeps its own grouped alert, a Business User still sees a device's alert, a monitor without group raises per-device alerts told at once, clearing releases the last device and mails it). Never used on a real fleet, so readiness none.",
+      "release": "0.142",
+      "tests": [
+        "apps/api/scripts/unit-security-policy-lifecycle.mjs",
+        "apps/api/scripts/e2e-security-policy-lifecycle.mjs"
+      ]
     },
     {
       "id": "sec.posix-authority",
@@ -2032,10 +2051,15 @@
       "area": "security",
       "title": "Scheduled start and expiry of security policy assignments",
       "docs": "docs/security-policies.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.127: design section 3.15 says assignments may start and end on a schedule (PolicyWindow, common/schedule.ts). 0.127 assignments take effect when added and end only when removed."
+      "note": "Found in 0.127; built in 0.142 (Charter, §134), audit mode unchanged. An assignment may carry startsAt and endsAt ({ local, timeZone }, through common/schedule.ts scheduleInstant). security-center/policy-schedule.ts (pure, no import, no clock): checkSchedule bounds them (a start from now with five minutes' grace to 365 days ahead, refused when past and never moved; an end 1 hour to 365 days after the start), assignmentPhase and inForce decide scheduled / active / expired / removed from the dates alone, and scheduleDue says start before expire. Decision: whether an assignment counts is decided on every read (policyFacts filters by inForce), so an expired assignment judges nothing before the sweep ends it and a sweep that is off or behind only delays history. SecurityPoliciesService.applySchedule, called only by SecurityPolicyScheduleService (every 60 s; SECURITY_POLICY_SWEEP=off is exact, exported by run-e2e.sh, set by e2e-ui.mjs, in §84's OFF_SWITCHES), records each start (startedAt = startsAt) and each expiry (endedAt = endsAt, endReason expired, by nobody) by one conditional updateMany with its audit row (SECURITY_POLICY_ASSIGNMENT_STARTED / _EXPIRED, ids, scope and the time) in one transaction. The assign audit row carries the dates; assignment still needs security:configure and the security.policy step-up before logOrFail. Migration 0131 adds the four columns, backfills history (startedAt = createdAt; endReason removed), CHECKs the reasons, the bounds and the start record, and replaces 0118's end-only trigger with one allowing exactly: recording a start once after it comes, removal, and expiry after the end; the dates are never edited and nothing is deleted. Console: start and end fields on the assign form (the browser's zone), the phase and dates in the list, ended assignments listed as removed or expired, scheduled counted apart, upcoming assignments on the device card. Not built: editing a schedule (remove and add again). Tested by unit-security-policy-lifecycle.mjs (CI) and e2e-security-policy-lifecycle.mjs (run-e2e.sh: every bound refused, a scheduled assignment judging nothing and listed upcoming, an expired one counting for nothing with the sweep off and not removable, the sweep recording start then expiry with audit rows, the database refusing date edits, early expiry, early start and deletion) and e2e-ui.mjs. Never used on a real fleet, so readiness none.",
+      "release": "0.142",
+      "tests": [
+        "apps/api/scripts/unit-security-policy-lifecycle.mjs",
+        "apps/api/scripts/e2e-security-policy-lifecycle.mjs"
+      ]
     },
     {
       "id": "in.security-api",
