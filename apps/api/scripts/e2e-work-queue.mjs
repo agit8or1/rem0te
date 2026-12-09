@@ -270,6 +270,48 @@ async function all() {
   check(!r.data.queue.items.some((i) => i.kind === 'kev_exposure'), 'a device with no agent version: held, not a row');
   await prisma.endpoint.update({ where: { id: a2.id }, data: { agentVersion: '0.150.0' } });
 
+  // ── 0.167 (§158, ux.home-views): a site and My devices only narrow ──────────
+  section('0.167: the site filter and My devices narrow, and only narrow');
+  r = await get(S.ownerA, { q: `?siteId=${hq.id}` });
+  d = r.data;
+  check(r.status === 200 && d.filters?.siteId === hq.id && d.filters.view === 'all', 'the owner narrowed to HQ: the answer says so', msg(r));
+  check(d.queue.items.length >= 1 && d.queue.items.every((i) => i.kind === 'approval_waiting' || i.site?.id === hq.id || [a4.id, a5.id].includes(i.device?.id)),
+    'every row is HQ\'s (the overdue reboots at HQ) or an approval, which waits in every view', JSON.stringify(d.queue.items.map((i) => [i.key, i.site?.id])));
+  check(d.queue.items.some((i) => i.kind === 'reboot_overdue') && !d.queue.items.some((i) => i.key === `kev:${a2.id}` || i.key === `restart:${a1.id}`), 'HQ\'s overdue reboots stay; a2\'s KEV and a1\'s restart (no site) go');
+  check(d.devices.total === 2, 'the devices figure counts HQ\'s two devices', JSON.stringify(d.devices));
+  check((d.filters.sites ?? []).some((x) => x.id === hq.id && x.business?.id === A.id), 'the site list offers HQ, named with its customer', JSON.stringify(d.filters.sites));
+  check(['devices', 'restartPending', 'queueAll', 'failedActions', 'approvals', 'inProgress'].every((k) => !d.links[k] || d.links[k].includes(`siteId=${hq.id}`))
+    && /^\/alerts\?/.test(d.links.criticalAlerts ?? '') && d.links.criticalAlerts.includes(`siteId=${hq.id}`)
+    && !String(d.links.sessions).includes('siteId') && !String(d.links.activity).includes('siteId'),
+    'a narrowed view\'s links carry the site where the target reads it; sessions and activity are never narrowed', JSON.stringify(d.links));
+  r = await get(S.ownerA, { q: '?view=mine' });
+  d = r.data;
+  check(r.status === 200 && d.filters?.view === 'mine' && d.devices.total === 0 && d.queue.items.every((i) => i.kind === 'approval_waiting'),
+    'My devices with no favourites: no device, and only approvals remain', JSON.stringify(d.queue.items.map((i) => i.key)));
+  await prisma.userNavItem.create({ data: { userId: ownerA.id, list: 'favorite', kind: 'device', ref: a2.id } });
+  await prisma.userNavItem.create({ data: { userId: ownerA.id, list: 'favorite', kind: 'device', ref: b1.id } }); // another customer's: never shown
+  r = await get(S.ownerA, { q: '?view=mine' });
+  d = r.data;
+  eq(leaks(r.text, bMarkers), [], 'a favourite of another customer\'s device is never read through');
+  check(d.devices.total === 1 && d.queue.items.some((i) => i.key === `kev:${a2.id}`) && d.queue.items.every((i) => i.kind === 'approval_waiting' || i.device?.id === a2.id),
+    'My devices: the favourite\'s rows (its KEV exposure and drift) and approvals, nothing else', JSON.stringify(d.queue.items.map((i) => i.key)));
+  check(d.links.devices.includes('mine=favorite') && /^\/endpoints\?/.test(d.links.criticalAlerts ?? '') && d.links.criticalAlerts.includes('alerts=critical'),
+    'My devices links to the device list filtered to the favourites (the alerts list cannot express it)', JSON.stringify(d.links));
+  r = await get(S.tech, { business: A.id, q: `?siteId=${hq.id}` });
+  check(r.status === 200 && r.data.devices.total === 0 && r.data.queue.items.length === 0, 'the restricted technician narrowed to a site holding none of their computers sees nothing, never more', msg(r));
+  r = await get(S.ownerA, { q: '?siteId=../../x' });
+  check(r.status === 400, 'a malformed siteId is refused', msg(r));
+  r = await get(S.ownerA, { q: '?view=everything' });
+  check(r.status === 400, 'an unknown view is refused', msg(r));
+  r = await get(S.ownerA, { q: `?businessId=${B.id}&siteId=${hq.id}` });
+  check(r.status === 403 || (r.status === 200 && leaks(r.text, bMarkers).length === 0 && r.data.devices.total === 0),
+    'a site never widens the scope: another customer is refused or pinned away, and an A site under it shows nothing', msg(r));
+  const tk = await req('GET', `/tasks?siteId=${hq.id}`, { s: S.ownerA });
+  check(tk.status === 200 && (tk.data.tasks ?? []).every((t) => [a4.id, a5.id].includes(t.endpointId)), 'GET /tasks?siteId narrows to the site\'s devices', msg(tk));
+  const tm = await req('GET', '/tasks?mine=favorite', { s: S.ownerA });
+  check(tm.status === 200 && (tm.data.tasks ?? []).every((t) => t.endpointId === a2.id), 'GET /tasks?mine=favorite narrows to the favourites', msg(tm));
+  check((await req('GET', '/tasks?mine=all', { s: S.ownerA })).status === 400, 'GET /tasks refuses an unknown mine');
+
   section('Reading the queue writes nothing');
   eq(await prisma.activityLog.count(), auditBefore, 'no audit row was written by any read');
   eq((await prisma.patchDeployment.findUnique({ where: { id: dep.id } })).status, 'PAUSED', 'the deployment is untouched');
@@ -290,6 +332,7 @@ async function cleanup() {
     await prisma.site.deleteMany({ where: { customerId: { in: ids } } });
     await prisma.membership.deleteMany({ where: { customerId: { in: ids } } });
     await prisma.customer.deleteMany({ where: { id: { in: ids } } }); // policies and exceptions go with their business
+    await prisma.userNavItem.deleteMany({ where: { userId: { in: created.users } } }).catch(() => undefined);
     await prisma.activityLog.updateMany({ where: { actorId: { in: created.users } }, data: { actorId: null } }).catch(() => undefined);
     if (created.users.length) await prisma.user.deleteMany({ where: { id: { in: created.users } } });
   } catch (e) { console.error('cleanup:', e.message); }

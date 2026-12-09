@@ -1877,6 +1877,121 @@
       ]
     },
     {
+      "id": "ux.home-views",
+      "area": "console",
+      "title": "Technician home: My devices, All permitted customers and a site filter, under the same permissions",
+      "docs": "docs/technician-guide.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "release": "0.167",
+      "note": "0.167 (owner directive 2026-12-09, Batch 2 items 2 and 3). GET /dashboard/overview takes view (all, mine) and siteId, checked before any read (400 otherwise). My devices is the caller's own favourites through myDeviceIds (§96), AND-ed with visibility AND ACTIVE; the site too; alerts narrowed inside the alert scope; sessions and activity never narrowed. narrowQueue keeps device rows in the narrowed set, approvals in every view, device-less rows only for the filtered site. The header has View, the customer scope (All permitted customers for a Platform Admin) and Site, all in the URL. e2e-work-queue proves the narrowing for an owner and a restricted technician, refusals and no widening; unit-dashboard-queue (CI) the pure rules; e2e-ui drives My devices and the site filter in the browser. Readiness none: not deployed, and no real technician has worked from it.",
+      "tests": [
+        "apps/api/scripts/unit-dashboard-queue.mjs",
+        "apps/api/scripts/e2e-work-queue.mjs",
+        "apps/web/scripts/e2e-ui.mjs"
+      ]
+    },
+    {
+      "id": "ux.home-links-narrowed",
+      "area": "console",
+      "title": "Technician home: every KPI and View all link opens the matching narrowed records",
+      "docs": "docs/technician-guide.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "release": "0.167",
+      "note": "0.167 (owner directive 2026-12-09, Batch 2 items 2 and 3). Under a site or My devices the overview's links carry siteId / mine=favorite to the device list and tasks (GET /tasks now takes both, AND-ed with endpointVisibilityWhere); critical alerts link to the alerts list with the site, or to the device list filtered to critical alerts under My devices (the alert list cannot express favourites); patch and warranty figures go to the device list's own filters. The alert list's siteId now also matches alerts on a site's devices, as the dashboard counts them. Alerts and Tasks say they are narrowed and offer the way back. e2e-work-queue checks the links and /tasks narrowing; e2e-ui checks the devices figure's link under My devices and a site. Readiness none: not deployed, and no real technician has worked from it.",
+      "tests": [
+        "apps/api/scripts/e2e-work-queue.mjs",
+        "apps/web/scripts/e2e-ui.mjs"
+      ]
+    },
+    {
+      "id": "ux.home-layout-1366",
+      "area": "console",
+      "title": "Technician home at 1366 × 768: the scope and five Work on next rows without scrolling, before the tabs",
+      "docs": "docs/technician-guide.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "release": "0.167",
+      "note": "0.167 (owner directive 2026-12-09, Batch 2 items 2 and 3). planLayout takes the measured height above the grid and gives the bottom tabs only what leaves Work on next five whole rows (QUEUE_MIN_ROWS), turning them into links under 144 px; fitQueue then corrects that estimate from the queue card as drawn (its own chrome, and its height plus the bottom's), so the five rows hold whatever the card's header measures. e2e-ui seeds seven queue rows and, at 1366 × 768 in both themes, finds the scope and five or more whole rows inside the window with nothing scrolling, for an administrator, a Business Owner and a restricted technician; dashboardFit asserts at least five (or all) from 1366 × 768 up. unit-dashboard-layout (CI) checks the arithmetic. Readiness none: not deployed, and no real technician has worked from it.",
+      "tests": [
+        "apps/web/scripts/unit-dashboard-layout.mjs",
+        "apps/web/scripts/e2e-ui.mjs"
+      ]
+    },
+    {
+      "id": "ux.home-selection",
+      "area": "console",
+      "title": "Technician home: a selected row, its preview and keyboard focus survive the live refresh",
+      "docs": "docs/technician-guide.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "release": "0.167",
+      "note": "0.167 (owner directive 2026-12-09, Batch 2 items 2 and 3). Selection is a row key kept by keepSelection while the row is still in the queue (never another row in its place); filters live in the URL and panel choices in the navigation preferences (0.101), so a reload keeps both. e2e-ui selects a row with the keyboard, waits for the 30-second refresh and finds the same row selected, its preview pinned and focus on its button; Escape closes it. unit-dashboard-layout (CI) checks keepSelection. Readiness none: not deployed, and no real technician has worked from it.",
+      "tests": [
+        "apps/web/scripts/unit-dashboard-layout.mjs",
+        "apps/web/scripts/e2e-ui.mjs"
+      ]
+    },
+    {
+      "id": "ux.home-preview",
+      "area": "console",
+      "title": "Technician home: a compact preview of a row, on hover, focus or selection, with no new request",
+      "docs": "docs/technician-guide.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "release": "0.167",
+      "note": "0.167 (owner directive 2026-12-09, Batch 2 items 2 and 3). previewOf builds the preview from what GET /dashboard/overview already sent: every issue with its reason, priority word, owner, evidence and next step, and the device's connectivity in words from Devices needing attention (none when it said nothing). On a desktop it lies over the side column so no queue row is covered; it is a ScrollRegion. e2e-ui opens it and checks no row is covered; unit-dashboard-layout (CI) checks previewOf and that the component makes no request. Readiness none: not deployed, and no real technician has worked from it.",
+      "tests": [
+        "apps/web/scripts/unit-dashboard-layout.mjs",
+        "apps/web/scripts/e2e-ui.mjs"
+      ]
+    },
+    {
+      "id": "ux.home-mobile-rows",
+      "area": "console",
+      "title": "Technician home: phone rows that stack every fact instead of cutting columns",
+      "docs": "docs/technician-guide.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "release": "0.167",
+      "note": "0.167 (owner directive 2026-12-09, Batch 2 items 2 and 3). Under 640 px a Work on next row is four lines at 104 px: the device and its priority badge, the issue, the reason, and where, whose, how old and how current with the next step. e2e-ui (phone, both themes) checks every phone row carries the priority word, the reason, where and the preview button inside the screen, and that a row opens its preview without sideways scrolling. Readiness none: not deployed, and no real technician has worked from it.",
+      "tests": [
+        "apps/web/scripts/e2e-ui.mjs"
+      ]
+    },
+    {
+      "id": "ux.home-role-tests",
+      "area": "console",
+      "title": "Technician home proved in the browser for an administrator, a Business Owner and a restricted technician",
+      "docs": "docs/technician-guide.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "release": "0.167",
+      "note": "0.167 (owner directive 2026-12-09, Batch 2 items 2 and 3). e2e-ui's dashboardHome signs in as each at 1366 × 768: the administrator sees the customer selector and every customer's rows; the owner sees their customer's name, no selector and only their own rows; a technician restricted to one computer sees exactly that computer's rows and a device count of one. Each page is scanned by axe (baseline zero). Readiness none: not deployed, and no real technician has worked from it.",
+      "tests": [
+        "apps/web/scripts/e2e-ui.mjs"
+      ]
+    },
+    {
+      "id": "ux.dashboard-images",
+      "area": "console",
+      "title": "Dashboard images refreshed: the technician home in docs and the GitHub gallery, mostly dark",
+      "docs": "docs/technician-guide.md",
+      "implementation": "complete",
+      "testing": "none",
+      "readiness": "none",
+      "release": "0.167",
+      "note": "0.167 (owner directive 2026-12-09, Batch 2 items 2 and 3). Captured from the isolated docs stack (reboot_remote_docs, demo data refreshed just before, sweeps off, a patched copy of the standalone build, masking on) with the application's own dark theme and one light: the administrator's, a Business Owner's and a restricted technician's dashboards, in docs/screenshots (with numbered callouts in technician-guide.md) and docs/images/github with manifest.json. Images are documentation, not tests. Readiness none: not deployed, and no real technician has worked from it."
+    },
+    {
       "id": "ux.p2",
       "area": "console",
       "title": "P2: the remaining UX directive items",

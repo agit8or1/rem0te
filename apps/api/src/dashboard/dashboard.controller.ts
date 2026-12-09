@@ -22,8 +22,9 @@ export class DashboardController {
    * DashboardOverviewService for the rule each section uses.
    */
   @Get('overview')
-  async overview(@Actor() actor: ActorContext, @Query('businessId') businessId?: string) {
-    return { success: true, data: await this.overviewSvc.overview(actor, businessId) };
+  async overview(@Actor() actor: ActorContext, @Query('businessId') businessId?: string, @Query('siteId') siteId?: string, @Query('view') view?: string) {
+    // 0.167 (§158): a site and a view only narrow what the scope already allows.
+    return { success: true, data: await this.overviewSvc.overview(actor, businessId, { siteId, view }) };
   }
 
   /**

@@ -47,6 +47,8 @@ const STILL = `*,*::before,*::after{animation:none!important;transition:none!imp
 
 /** Narrow captures: a phone-width viewport, for the responsive layout. */
 const NARROW = { width: 390, height: 844 };
+/** 0.167: the technician home's own size, 1366 × 768 at 100% zoom. */
+const HOME = { width: 1366, height: 768 };
 
 /**
  * 0.52's toast fires when one of your tasks finishes while the console is
@@ -82,6 +84,17 @@ export const SHOTS = [
   { name: 'dashboard-narrow-light', path: '/dashboard', theme: 'light', viewport: 'narrow', wait: 'text=Work on next', settle: 3000 },
   // 0.36: the phone dashboard in dark too, now that it has its own layout (0.34–0.35).
   { name: 'dashboard-narrow-dark', path: '/dashboard', theme: 'dark', viewport: 'narrow', wait: 'text=Work on next', settle: 3000 },
+  // 0.167 (ux.dashboard-images): the technician home at 1366 × 768, as three people see it, mostly dark.
+  // `as` signs in with OWNER_EMAIL or TECH_EMAIL (PERSONA_PASSWORD) instead of EMAIL; none means EMAIL.
+  { name: 'home-1366-dark', path: '/dashboard', theme: 'dark', viewport: 'home', wait: '[data-list="queue"]', settle: 3000 },
+  { name: 'home-1366-light', path: '/dashboard', theme: 'light', viewport: 'home', wait: '[data-list="queue"]', settle: 3000 },
+  { name: 'home-preview-dark', path: '/dashboard', theme: 'dark', viewport: 'home', wait: '[data-list="queue"]', settle: 1500,
+    before: async (p) => { await p.waitForTimeout(1500); await p.locator('[data-list="queue"] [data-testid="queue-preview-toggle"]').first().click(); await p.waitForSelector('[data-testid="dashboard-preview"]', { timeout: 10000 }); } },
+  { name: 'home-mine-dark', path: '/dashboard?view=mine', theme: 'dark', viewport: 'home', wait: '[data-list="queue"]', settle: 3000 },
+  { name: 'home-owner-dark', as: 'owner', path: '/dashboard', theme: 'dark', viewport: 'home', wait: '[data-list="queue"]', settle: 3000 },
+  { name: 'home-technician-dark', as: 'technician', path: '/dashboard', theme: 'dark', viewport: 'home', wait: '[data-list="queue"]', settle: 3000 },
+  { name: 'home-narrow-dark', path: '/dashboard', theme: 'dark', viewport: 'narrow', wait: '[data-list="queue"]', settle: 2000,
+    before: async (p) => { await p.waitForTimeout(1500); await p.locator('[data-list="queue"] [data-testid="queue-preview-toggle"]').first().click().catch(() => {}); await p.waitForTimeout(600); } },
   { name: 'search-dark', path: '/dashboard', theme: 'dark', wait: 'text=Work on next', settle: 800,
     before: async (p) => {
       await p.keyboard.press('Control+k');
@@ -338,11 +351,13 @@ export const SHOTS = [
   { name: 'documentation-light', path: '/docs', theme: 'light', settle: 3500 },
 ];
 
-async function signIn(ctx) {
+async function signIn(ctx, as = null) {
   const page = await ctx.newPage();
   await page.goto(`${WEB}/login`, { waitUntil: 'networkidle' });
-  await page.fill('input[type="email"]', process.env.EMAIL);
-  await page.fill('input[type="password"]', process.env.PASSWORD);
+  const email = as === 'owner' ? process.env.OWNER_EMAIL : as === 'technician' ? process.env.TECH_EMAIL : process.env.EMAIL;
+  if (!email) throw new Error(`no sign-in for ${as ?? 'the operator'} (OWNER_EMAIL / TECH_EMAIL)`);
+  await page.fill('input[type="email"]', email);
+  await page.fill('input[type="password"]', as ? process.env.PERSONA_PASSWORD : process.env.PASSWORD);
   await page.click('button[type="submit"]');
   await page.waitForURL((u) => !u.pathname.includes('/login'), { timeout: 30000 });
   return page;
@@ -371,13 +386,15 @@ async function run() {
   const manifest = [];
   let businessId = null, endpointId = null;
 
-  for (const [theme, vpName] of [['light', 'desktop'], ['dark', 'desktop'], ['light', 'narrow'], ['dark', 'narrow']]) {
-    const themeShots = shots.filter((s) => s.theme === theme && (s.viewport ?? 'desktop') === vpName);
+  const groups = [];
+  for (const as of [null, 'owner', 'technician']) for (const [theme, vpName] of [['light', 'desktop'], ['dark', 'desktop'], ['light', 'narrow'], ['dark', 'narrow'], ['light', 'home'], ['dark', 'home']]) groups.push([as, theme, vpName]);
+  for (const [as, theme, vpName] of groups) {
+    const themeShots = shots.filter((s) => s.theme === theme && (s.viewport ?? 'desktop') === vpName && (s.as ?? null) === as);
     if (!themeShots.length) continue;
-    const vp = vpName === 'narrow' ? NARROW : VIEWPORT;
+    const vp = vpName === 'narrow' ? NARROW : vpName === 'home' ? HOME : VIEWPORT;
 
     const ctx = await makeContext(browser, theme, vp);
-    const page = await signIn(ctx);
+    const page = await signIn(ctx, as);
 
     // Resolve one business and one endpoint id for the @-placeholders.
     if (!businessId) {

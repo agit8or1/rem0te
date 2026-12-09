@@ -6,11 +6,11 @@
  * see. The filter itself is applied by the page's API under its own
  * permissions (lib/scope-param.ts).
  */
-export function ScopeFilterNote({ onClear }: { onClear: () => void }) {
+export function ScopeFilterNote({ onClear, what = 'one customer' }: { onClear: () => void; /** 0.167: "one site", "your favourite devices". */ what?: string }) {
   return (
     <p className="text-xs text-muted-foreground" data-testid="scope-filter-note">
-      Showing one customer, from a filtered link.{' '}
-      <button type="button" onClick={onClear} className="underline underline-offset-2 hover:text-foreground">Show every customer you can see</button>
+      Showing {what}, from a filtered link.{' '}
+      <button type="button" onClick={onClear} className="underline underline-offset-2 hover:text-foreground">{what === 'one customer' ? 'Show every customer you can see' : 'Show everything you can see'}</button>
     </p>
   );
 }

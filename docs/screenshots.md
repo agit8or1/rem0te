@@ -42,7 +42,7 @@ list and a device page are also shown at phone width.
 ## Overview and dashboards
 
 ### Dashboard — light
-<a href="images/github/dashboard-light.png"><img src="images/github/dashboard-light.png" alt="The Rem0te dashboard in light theme: a red site-outage strip for Harbor Logistics' Tacoma warehouse, tiles for devices, critical alerts, failed actions, awaiting approval, restart pending, patch compliance and active sessions, a ranked Work on next list with the reason for each item, and the customers affected."></a>
+<a href="images/github/dashboard-light.png"><img src="images/github/dashboard-light.png" alt="The Rem0te dashboard in light theme: the customer, view and site pickers, a red site-outage strip for Harbor Logistics' Tacoma warehouse, the summary strip of figures and counters, a ranked Work on next list whose rows give where, the issue and why, owner and evidence, priority and age and the next step, Patch status and Being worked on, and the bottom tabs."></a>
 
 What needs a person, first. A site outage is one item rather than three offline
 alerts; every tile is a count with what it is counted from; *Work on next* says why
@@ -63,6 +63,39 @@ desktop layout, so on a phone it shows its whole sentence.
 
 ### Dashboard at phone width — dark
 <a href="images/github/dashboard-narrow-dark.png"><img src="images/github/dashboard-narrow-dark.png" alt="The same phone-width dashboard in dark theme."></a>
+
+### The dashboard at 1366×768 — dark
+<a href="images/github/home-1366-dark.png"><img src="images/github/home-1366-dark.png" alt="The dashboard at 1366 by 768 in dark theme: All permitted customers, Every device and Every site pickers, the summary strip, and five whole Work on next rows above the Activity, Alerts, Recent devices and Locations tabs, without scrolling."></a>
+
+0.167 (*Hearth*): on a common laptop screen the scope and at least five Work
+on next rows fit without scrolling. The bottom tabs give up height first.
+
+### The dashboard at 1366×768 — light
+<a href="images/github/home-1366-light.png"><img src="images/github/home-1366-light.png" alt="The same 1366 by 768 dashboard in light theme."></a>
+
+### A row's compact preview — dark
+<a href="images/github/home-preview-dark.png"><img src="images/github/home-preview-dark.png" alt="The dashboard in dark theme with the Tacoma warehouse site-outage row selected: its preview over the side column lists the issue, its reason, Unassigned, Stale and an Acknowledge button."></a>
+
+Selecting a row opens its issues beside the queue, from what the page already
+loaded. The selection and the preview survive a refresh.
+
+### My devices — dark
+<a href="images/github/home-mine-dark.png"><img src="images/github/home-mine-dark.png" alt="The dashboard in dark theme with My devices chosen: the figures and Work on next narrowed to the operator's two favourite devices and the approvals they may decide."></a>
+
+*My devices* narrows the page to your favourites; the choice is in the address
+bar, and every figure's link keeps it.
+
+### A Business Owner's dashboard — dark
+<a href="images/github/home-owner-dark.png"><img src="images/github/home-owner-dark.png" alt="A Business Owner's dashboard in dark theme: Harbor Logistics by name with no customer picker, and only that customer's Work on next rows."></a>
+
+### A restricted technician's dashboard — dark
+<a href="images/github/home-technician-dark.png"><img src="images/github/home-technician-dark.png" alt="A technician restricted to three Harbor Logistics computers: Devices online 3 of 3 and two Work on next rows, nothing of any other customer."></a>
+
+The same page under the same rules: a technician sees only the computers their
+assignment names, and a row they cannot act on has no next step.
+
+### Work on next on a phone — dark
+<a href="images/github/home-narrow-dark.png"><img src="images/github/home-narrow-dark.png" alt="The dashboard at 390 pixels wide in dark theme: the three pickers stacked, the outage strip, the figures two to a row, then Work on next rows that stack the device, the priority word, the issue, the reason and where with the next step."></a>
 
 ### Search everything — dark
 <a href="images/github/search-dark.png"><img src="images/github/search-dark.png" alt="The Ctrl+K search box in dark theme with harb typed: eight Harbor Logistics devices with online or offline badges and the matched letters highlighted, then the business."></a>
