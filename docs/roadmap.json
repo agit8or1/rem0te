@@ -2229,10 +2229,15 @@
       "area": "security",
       "title": "Prune the KEV exposure history after a retention window",
       "docs": "docs/vulnerabilities.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.136, split from sec.kev-exposure-history-view in 0.137: SecurityKevExposureChange grows by one row per exposure change and nothing prunes it (the retention sweep does not name it, 0125 refuses every UPDATE and only a moved computer's rows are dropped). Pruning must keep each chain's newest row, because `record` reads the open set back from the history, and the webhook sweep's seen-marks. Waits for the owner's retention decision, with sec.score-history-retention and sec.finding-history-retention."
+      "note": "Found in 0.136, split from sec.kev-exposure-history-view in 0.137: SecurityKevExposureChange grows by one row per exposure change and nothing prunes it (the retention sweep does not name it, 0125 refuses every UPDATE and only a moved computer's rows are dropped). Pruning must keep each chain's newest row, because `record` reads the open set back from the history, and the webhook sweep's seen-marks. Waits for the owner's retention decision, with sec.score-history-retention and sec.finding-history-retention. Built in 0.144 (Compost, §136) at the owner's decision of 2026-12-08 (400 days, the same fixed SECURITY_HISTORY_RETENTION_DAYS as 0.139). The 0.34 retention sweep deletes SecurityKevExposureChange rows past 400 days only when a strictly newer row of the same (computer, CVE) chain exists, one bounded statement in a transaction that sets the prune's flag; each chain's newest row stays at any age, so record()'s open set, previousId and the device's 'open as last recorded' are unchanged. Migration 0133 adds a BEFORE DELETE guard that, only under that flag, refuses anything but that shape; without the flag deletes are as before (move, cascade), and UPDATE stays refused. The webhook sweep reads only its two-hour window, so seen-marks are irrelevant to a pruned row. Tested by unit-retention.mjs (CI: SECURITY_CHAINS, prunableChainRows) and e2e-security-chain-retention.mjs (run-e2e.sh: old rows a newer row follows go, a chain's newest at 450 days and a lone open at 900 stay, the guard refuses a newest row under the flag, the device's KEV history still lists every open exposure with its own start, new rows still follow the kept ones, the webhook sweep queues only fresh rows). Never run against a real server's history, so readiness none.",
+      "release": "0.144",
+      "tests": [
+        "apps/api/scripts/unit-retention.mjs",
+        "apps/api/scripts/e2e-security-chain-retention.mjs"
+      ]
     },
     {
       "id": "sec.webhooks-delivery-retention",
@@ -2254,10 +2259,15 @@
       "area": "security",
       "title": "Retention for score band changes and policy drift history",
       "docs": "docs/data-retention.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.139: the 400-day rule covers finding history, daily scores and the webhook delivery log only. SecurityScoreBandChange (0.134) and SecurityPolicyDrift (0.128) still grow without a prune. Both refuse UPDATE, and drift is a chain (a unique previousId, a trigger requiring each row to follow the newest), so a prune must keep each chain's newest row and is a migration and an owner decision like 0.139's. KEV exposure history is its own item."
+      "note": "Found in 0.139: the 400-day rule covers finding history, daily scores and the webhook delivery log only. SecurityScoreBandChange (0.134) and SecurityPolicyDrift (0.128) still grow without a prune. Both refuse UPDATE, and drift is a chain (a unique previousId, a trigger requiring each row to follow the newest), so a prune must keep each chain's newest row and is a migration and an owner decision like 0.139's. KEV exposure history is its own item. Built in 0.144 (Compost, §136) at the owner's decision of 2026-12-08 (400 days). The 0.34 retention sweep deletes SecurityScoreBandChange rows (chain: computer, score) and SecurityPolicyDrift rows (chain: computer, policy) past 400 days only when a strictly newer row of the same chain exists, each in one bounded statement in a transaction that sets the prune's flag; each chain's newest row stays at any age, so the drift writer's previousId, the drift alerts' grace period and 'changed from' are unchanged. Migration 0133 adds a BEFORE DELETE guard per table acting only under that flag (no UPDATE trigger touched; 0119's chain check unchanged) and the band changes' (endpointId, score, at) index. Tested by unit-retention.mjs (CI) and e2e-security-chain-retention.mjs (run-e2e.sh: rows 401+ days old with a newer row go, a chain's newest at 420/450 days and a lone 600 stay, the guards refuse a newest and a 399-day row under the flag, a new drift row still follows the kept one, a row following a pruned one is refused). Never run on a real server, so readiness none.",
+      "release": "0.144",
+      "tests": [
+        "apps/api/scripts/unit-retention.mjs",
+        "apps/api/scripts/e2e-security-chain-retention.mjs"
+      ]
     },
     {
       "id": "sec.webhooks-replay",

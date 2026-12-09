@@ -34,6 +34,9 @@ minute. The refresh button recounts.
 | Security finding history (`SecurityFindingEvent`) (0.139) | History | 400 days | Fixed: not configurable | The current finding of every control on every device (`EndpointSecurityFinding`) |
 | Daily security scores (`EndpointScoreDaily`) (0.139) | History | 400 days, by day | Fixed: not configurable | Each device's newest row, at any age |
 | Security webhook delivery log (`SecurityWebhookDelivery`, with its resend records `SecurityWebhookResend`) (0.139) | History | 400 days after its last activity, final deliveries only | Fixed: not configurable | A delivery still waiting; one finished, created or last tried within 400 days, and its resend records |
+| KEV exposure history (`SecurityKevExposureChange`) (0.144) | History | 400 days | Fixed: not configurable | The newest change of each device and CVE, at any age (an exposure still open, or the last end) |
+| Score band changes (`SecurityScoreBandChange`) (0.144) | History | 400 days | Fixed: not configurable | The newest move of each device's posture and health score, at any age |
+| Security policy drift history (`SecurityPolicyDrift`) (0.144) | History | 400 days | Fixed: not configurable | The newest change of each device and policy, at any age |
 
 A value outside its range is clamped to the nearest limit. A value that is missing or not a number takes the
 default. So `RETENTION_ALERT_DAYS=0` means 30 days, not "delete everything", and a typo cannot turn retention off.
@@ -96,7 +99,24 @@ two-hour scan window, and a delivery is made from an event inside that window, s
 delivery is 400 days outside it. Its *seen* mark has long been pruned by the sending sweep itself, and nothing needs
 it.
 
-KEV exposure history (`SecurityKevExposureChange`) is not pruned in 0.139: that follows in a later release.
+KEV exposure history (`SecurityKevExposureChange`) is not pruned in 0.139: it follows in 0.144, below.
+
+### Chained security history (0.144)
+
+The KEV exposure history, the score band changes and the security policy drift history are kept for the same 400
+days, the owner's decision of 2026-12-08. Each is a chain: every device and CVE, every device and score, every device
+and policy has a sequence of changes, and the newest one is read. The KEV exposure writer reads each chain's newest
+change as what is open now and names it as the change the next one follows; the drift writer, the drift alerts and the
+policy page's "changed from …" read the newest drift change of each policy on each device. So the retention sweep
+deletes a change only when it is older than 400 days **and** a newer change of the same chain exists. The newest
+change of every chain stays at any age: an exposure opened two years ago that is still open stays open, with its own
+start date.
+
+Migration 0133 adds a guard to each of the three tables that acts only inside the retention sweep's transaction (the
+same transaction-local `rem0te.security_prune` flag as 0128) and refuses anything but that shape. Outside it nothing
+changed: a device that moves to another customer still leaves its history behind, and deleting a device or a policy
+still takes its history with it. No change is ever edited. The sending sweep reads only its two-hour window, so no
+pruned change is sent again.
 
 ## The audit log
 
@@ -178,6 +198,13 @@ so the tables stop growing rather than shrink. To get the space back after the f
   event again.
 - `scripts/check-security-invariants.mjs` §131: the 400 days agree in the code and migration 0128, the trigger's
   exact shape, and what is never pruned.
+- `apps/api/scripts/e2e-security-chain-retention.mjs` (0.144, port 4351): KEV exposure, band change and drift rows
+  older than 400 days that a newer row of their chain follows go; each chain's newest row (450 and 900 days old) and
+  rows 399 days old stay; under the prune's flag the guards refuse a newest row and a young row, and without it a
+  delete is unchanged; the device's KEV history still lists every open exposure; new changes still follow the kept
+  rows; and the sending sweep queues only fresh changes.
+- `scripts/check-security-invariants.mjs` §136: the three statements' exact shape, the chain columns, the guards'
+  400 days, and that nothing else deletes from the three tables.
 
 ## Not done
 

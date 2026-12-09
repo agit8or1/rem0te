@@ -172,7 +172,9 @@ stale, an exception expires, an assignment or a revision changes. A change is **
 writes no audit row, and by itself raises no alert and sends nothing. From 0.132 a security webhook may
 send it (`policy.drift`, [security-webhooks.md](security-webhooks.md)), and from 0.133 an opt-in monitor
 may alert on it (below). A device moved to another business leaves its drift history behind; nothing
-edits a row.
+edits a row. The history is kept for 400 days (0.144, the owner's decision; see
+[data-retention.md](data-retention.md)): a change older than that is deleted, except the newest change of each
+policy on each device, which the drift alerts and the next change read, kept at any age.
 
 ## Drift alerts (0.133)
 

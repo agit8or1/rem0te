@@ -42,11 +42,49 @@ export const DAY_MS = 86_400_000;
  *   SecurityWebhookDelivery final deliveries (delivered, failed, expired,
  *   + SecurityWebhookResend cancelled) whose last activity is older than the
  *                           window, with their resend records; never pending.
+ *
+ * 0.144 (§136) adds the three chained histories under the same 400 days,
+ * each keeping its chains' newest rows at any age (SECURITY_CHAINS below):
+ *
+ *   SecurityKevExposureChange  record() reads each chain's newest row as the
+ *                              open set and names it as previousId;
+ *   SecurityPolicyDrift        the drift writer and drift alerts read each
+ *                              chain's newest row; a new row must follow it;
+ *   SecurityScoreBandChange    the newest move of each score is kept alike.
+ *
+ * Migration 0133's three delete guards write the same 400 days and the same
+ * chains, and act only under the prune's transaction-local flag.
  */
 export const SECURITY_HISTORY_RETENTION_DAYS = 400;
 
 /** Rows older than this (epoch ms) are past the security history window. */
 export const securityHistoryCutoff = (now: number) => now - SECURITY_HISTORY_RETENTION_DAYS * DAY_MS;
+
+/**
+ * 0.144 (§136): the chained security histories and the columns that name a
+ * chain. A row is pruned only when it is past the window AND a strictly newer
+ * row of its chain exists, so a chain's newest row is never pruned, at any
+ * age. The order is the sweep's.
+ */
+export const SECURITY_CHAINS = {
+  SecurityKevExposureChange: ['endpointId', 'cveId'],
+  SecurityScoreBandChange: ['endpointId', 'score'],
+  SecurityPolicyDrift: ['endpointId', 'policyId'],
+} as const;
+
+export interface ChainRow { id: string; at: number; chain: string }
+
+/**
+ * The rule the sweep's statements and 0133's guards both write, as a pure
+ * function (the unit test's reference): the ids of the rows the prune may
+ * delete. `chain` is the row's chain key (its SECURITY_CHAINS columns joined).
+ */
+export function prunableChainRows(rows: readonly ChainRow[], now: number): string[] {
+  const cutoff = securityHistoryCutoff(now);
+  const newest = new Map<string, number>();
+  for (const r of rows) newest.set(r.chain, Math.max(newest.get(r.chain) ?? -Infinity, r.at));
+  return rows.filter((r) => r.at < cutoff && (newest.get(r.chain) ?? -Infinity) > r.at).map((r) => r.id);
+}
 
 export interface RetentionConfig {
   /** Finished EndpointCommand rows (inventory, update scan, event-log query). */
@@ -221,6 +259,13 @@ export const RETENTION_TABLES: readonly TableEntry[] = [
     rule: 'Finished deliveries (delivered, failed, expired, cancelled) whose last activity is older than 400 days are deleted with their resend records. A waiting delivery is never touched. Fixed by the owner; not configurable.' },
   { key: 'securityWebhookResends', table: 'SecurityWebhookResend', label: 'Security webhook resend records', class: 'history', sweep: 'retention', timeColumn: 'requestedAt', fixedDays: SECURITY_HISTORY_RETENTION_DAYS,
     rule: 'Deleted only with their delivery, once it is pruned. Fixed by the owner; not configurable.' },
+  // 0.144 (§136): the chained security histories, each chain's newest row kept at any age.
+  { key: 'securityKevExposure', table: 'SecurityKevExposureChange', label: 'KEV exposure history', class: 'history', sweep: 'retention', timeColumn: 'at', fixedDays: SECURITY_HISTORY_RETENTION_DAYS,
+    rule: 'Changes older than 400 days are deleted, except the newest row of each computer and CVE at any age: an exposure still open, or the last end, stays. Fixed by the owner; not configurable.' },
+  { key: 'securityBandChanges', table: 'SecurityScoreBandChange', label: 'Score band changes', class: 'history', sweep: 'retention', timeColumn: 'at', fixedDays: SECURITY_HISTORY_RETENTION_DAYS,
+    rule: 'Band moves older than 400 days are deleted, except the newest move of each computer\'s posture and health score at any age. Fixed by the owner; not configurable.' },
+  { key: 'securityPolicyDrift', table: 'SecurityPolicyDrift', label: 'Security policy drift history', class: 'history', sweep: 'retention', timeColumn: 'at', fixedDays: SECURITY_HISTORY_RETENTION_DAYS,
+    rule: 'Drift rows older than 400 days are deleted, except the newest row of each computer and policy at any age, which the drift alerts and the next change read. Fixed by the owner; not configurable.' },
   // Transient: only meaningful until they expire.
   { key: 'launcherTokens', table: 'LauncherToken', label: 'Unused launcher tokens', class: 'transient', sweep: 'retention', timeColumn: 'createdAt', windowKey: 'tokenDays',
     rule: 'Deleted this long after expiry if never used. A used token is kept: offboarding reads it as evidence of access.' },

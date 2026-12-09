@@ -183,7 +183,8 @@ its findings. A device in the pool has no history.
 The history is kept for 400 days (0.139, the owner's decision): the [retention sweep](data-retention.md) deletes
 days older than that, except each device's newest row, which is kept at any age because the next day's band change
 and the drift alerts' freshness read it. The window is fixed in the code and cannot be changed from the console.
-Band changes are not pruned.
+Band changes are kept for the same 400 days (0.144): a move older than that is deleted, except the newest move of
+each device's posture and health score, which is kept at any age.
 
 ### Band changes (0.134)
 

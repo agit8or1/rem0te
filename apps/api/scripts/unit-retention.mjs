@@ -108,9 +108,10 @@ check(!Object.values(R.RETENTION_LIMITS).some((l) => /SECURITY/.test(l.env)) && 
 const SEC = ['SecurityFindingEvent', 'EndpointScoreDaily', 'SecurityWebhookDelivery', 'SecurityWebhookResend'];
 check(SEC.every((t) => by[t]?.sweep === 'retention' && by[t]?.class === 'history' && by[t]?.fixedDays === 400),
   'the finding history, daily scores, delivery log and resend records are history swept at 400 days', SEC.map((t) => `${t}:${by[t]?.fixedDays}`).join(' '));
-check(T.filter((t) => t.fixedDays).map((t) => t.table).sort().join() === [...SEC].sort().join(), 'nothing else has a fixed window');
+const CHAINED = ['SecurityKevExposureChange', 'SecurityScoreBandChange', 'SecurityPolicyDrift'];
+check(T.filter((t) => t.fixedDays).map((t) => t.table).sort().join() === [...SEC, ...CHAINED].sort().join(), 'nothing else has a fixed window (0.144 adds the three chained histories)');
 check(SEC.every((t) => R.SWEPT_TABLES.includes(t)), 'all four are on the swept list');
-for (const t of ['EndpointSecurityFinding', 'SecurityWebhook', 'SecurityWebhookScan', 'SecurityPolicyDrift', 'SecurityException', 'SecurityScoreBandChange', 'SecurityKevExposureChange'])
+for (const t of ['EndpointSecurityFinding', 'SecurityWebhook', 'SecurityWebhookScan', 'SecurityException', 'VulnException', 'SecurityPolicy'])
   check(!R.SWEPT_TABLES.includes(t), `${t} is not swept by retention`);
 check(/never touched/.test(by.SecurityFindingEvent.rule) && /newest row at any age/.test(by.EndpointScoreDaily.rule) && /waiting delivery is never touched/.test(by.SecurityWebhookDelivery.rule),
   'each rule says what is never pruned');
@@ -120,6 +121,28 @@ check(W.SCAN_WINDOW_MS * 2 < R.SECURITY_HISTORY_RETENTION_DAYS * DAY,
   'the webhook sweep reads history only inside its scan window (and keeps seen-marks for twice it), far inside 400 days: a pruned delivery\'s event is never read again', `${W.SCAN_WINDOW_MS} ms`);
 check(W.RESEND_WITHIN_MS < R.SECURITY_HISTORY_RETENTION_DAYS * DAY, 'no delivery old enough to prune can still be resent', `${W.RESEND_WITHIN_MS / DAY} d`);
 check(W.EXPIRY_MS < R.SECURITY_HISTORY_RETENTION_DAYS * DAY, 'a pending delivery expires long before 400 days, so pending is never old enough to matter');
+
+section('Chained security history (0.144, §136): the same 400 days, each chain\'s newest row kept');
+check(eq(Object.keys(R.SECURITY_CHAINS), CHAINED), 'three chained tables, in the sweep\'s order', Object.keys(R.SECURITY_CHAINS).join());
+check(eq(R.SECURITY_CHAINS.SecurityKevExposureChange, ['endpointId', 'cveId']) && eq(R.SECURITY_CHAINS.SecurityScoreBandChange, ['endpointId', 'score']) && eq(R.SECURITY_CHAINS.SecurityPolicyDrift, ['endpointId', 'policyId']),
+  'a chain is (computer, CVE), (computer, score) and (computer, policy)');
+check(CHAINED.every((t) => by[t]?.sweep === 'retention' && by[t]?.class === 'history' && by[t]?.fixedDays === 400 && by[t]?.timeColumn === 'at' && R.SWEPT_TABLES.includes(t)),
+  'each is history swept by retention at a fixed 400 days, timed by `at`');
+check(CHAINED.every((t) => /newest/.test(by[t].rule) && /at any age/.test(by[t].rule) && /not configurable/.test(by[t].rule)), 'each rule says the newest row stays at any age and the window is not configurable');
+const at = (d) => now - d * DAY;
+const P = (rows) => R.prunableChainRows(rows, now).sort();
+check(eq(P([{ id: 'a', at: at(500), chain: 'k' }, { id: 'b', at: at(401), chain: 'k' }, { id: 'c', at: at(10), chain: 'k' }]), ['a', 'b']), 'past 400 days with a newer row of the chain: pruned');
+check(eq(P([{ id: 'a', at: at(500), chain: 'k' }, { id: 'b', at: at(450), chain: 'k' }]), ['a']), 'a chain whose rows are all old keeps its newest (450 days)');
+check(eq(P([{ id: 'a', at: at(900), chain: 'k' }]), []), 'a lone row is never pruned, however old (an exposure open for years stays open)');
+check(eq(P([{ id: 'a', at: at(399), chain: 'k' }, { id: 'b', at: at(1), chain: 'k' }]), []), '399 days old: kept');
+check(eq(P([{ id: 'a', at: at(500), chain: 'k' }, { id: 'b', at: at(1), chain: 'other' }]), []), 'a newer row of another chain does not count');
+check(eq(P([{ id: 'a', at: at(500), chain: 'k' }, { id: 'b', at: at(500), chain: 'k' }]), []), 'a tie at the newest time keeps both: only a strictly newer row lets one go');
+check(eq(P([{ id: 'a', at: R.securityHistoryCutoff(now), chain: 'k' }, { id: 'b', at: at(1), chain: 'k' }]), []), 'exactly at the cutoff: kept (strictly older only)');
+const many = Array.from({ length: 50 }, (_, i) => ({ id: `r${i}`, at: at(1000 - i * 20), chain: `c${i % 5}` }));
+const pr = new Set(R.prunableChainRows(many, now));
+const newestOf = new Map(); for (const r of many) if (!newestOf.has(r.chain) || newestOf.get(r.chain).at < r.at) newestOf.set(r.chain, r);
+check([...newestOf.values()].every((r) => !pr.has(r.id)) && [...pr].every((id) => many.find((r) => r.id === id).at < R.securityHistoryCutoff(now)),
+  'over fifty rows in five chains: no chain loses its newest row, and nothing within 400 days goes', `${pr.size} pruned`);
 
 console.log(`\n${fail ? `\x1b[31m${fail} FAILED\x1b[0m, ` : ''}${pass} passed`);
 if (fail) { for (const f of failures) console.log(`  ✗ ${f}`); process.exit(1); }

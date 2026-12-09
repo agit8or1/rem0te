@@ -32,7 +32,12 @@ import {
  *     each computer's newest daily score row at any age, and any security
  *     webhook delivery still pending. The delivery log is deleted only inside
  *     a transaction that sets `rem0te.security_prune` locally, which 0128's
- *     triggers require along with the final state and the 400 days.
+ *     triggers require along with the final state and the 400 days;
+ *   - (0.144, §136) the newest row of every chain of the KEV exposure
+ *     history (computer, CVE), the score band changes (computer, score) and
+ *     the policy drift history (computer, policy), at any age. Those are
+ *     deleted only under the same flag, which 0133's guards require along
+ *     with the 400 days and a newer row of the same chain.
  *
  * Idempotent: each statement deletes by cutoff and state, so a second pass,
  * or a second API process, finds nothing more to do. Alert deletion locks its
@@ -48,6 +53,7 @@ export type PassCounts = {
   commands: number; diagnostics: number; changes: number; alerts: number; alertEvents: number;
   sessionEventsTrimmed: number; launcherTokens: number; connectionGrants: number; privileged: number;
   securityFindingEvents: number; securityScores: number; securityWebhookDeliveries: number; securityWebhookResends: number;
+  securityKevExposure: number; securityBandChanges: number; securityPolicyDrift: number;
 };
 
 export interface PassResult {
@@ -245,9 +251,47 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
       return tx.$executeRaw`DELETE FROM "SecurityWebhookDelivery" WHERE "state" IN ${DONE_DELIVERY} AND "id" = ANY(${ids}::text[])`;
     }));
 
+    // ── The chained security histories (0.144, §136): the same 400 days ──────
+    // Each statement deletes rows past the window that a strictly newer row of
+    // the same chain follows, so every chain's newest row stays at any age:
+    // KEV exposure's record() reads it as the open set and names it as
+    // previousId, and drift's writer and alerts read theirs. Each batch runs
+    // in a transaction that sets the prune's own flag, under which 0133's
+    // guards refuse anything else. Older rows are never what a writer
+    // follows, so no writer's lock is needed; the webhook sweep reads only
+    // its two-hour scan window.
+    const securityKevExposure = await run(() => this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT set_config('rem0te.security_prune', 'on', true)`;
+      return tx.$executeRaw`
+        DELETE FROM "SecurityKevExposureChange" WHERE "id" = ANY(ARRAY(
+          SELECT c."id" FROM "SecurityKevExposureChange" c
+          WHERE c."at" < (${sec}::timestamptz AT TIME ZONE 'UTC')
+            AND EXISTS (SELECT 1 FROM "SecurityKevExposureChange" x WHERE x."endpointId" = c."endpointId" AND x."cveId" = c."cveId" AND x."at" > c."at")
+          ORDER BY c."at" LIMIT ${n}))`;
+    }));
+    const securityBandChanges = await run(() => this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT set_config('rem0te.security_prune', 'on', true)`;
+      return tx.$executeRaw`
+        DELETE FROM "SecurityScoreBandChange" WHERE "id" = ANY(ARRAY(
+          SELECT c."id" FROM "SecurityScoreBandChange" c
+          WHERE c."at" < (${sec}::timestamptz AT TIME ZONE 'UTC')
+            AND EXISTS (SELECT 1 FROM "SecurityScoreBandChange" x WHERE x."endpointId" = c."endpointId" AND x."score" = c."score" AND x."at" > c."at")
+          ORDER BY c."at" LIMIT ${n}))`;
+    }));
+    const securityPolicyDrift = await run(() => this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT set_config('rem0te.security_prune', 'on', true)`;
+      return tx.$executeRaw`
+        DELETE FROM "SecurityPolicyDrift" WHERE "id" = ANY(ARRAY(
+          SELECT c."id" FROM "SecurityPolicyDrift" c
+          WHERE c."at" < (${sec}::timestamptz AT TIME ZONE 'UTC')
+            AND EXISTS (SELECT 1 FROM "SecurityPolicyDrift" x WHERE x."endpointId" = c."endpointId" AND x."policyId" = c."policyId" AND x."at" > c."at")
+          ORDER BY c."at" LIMIT ${n}))`;
+    }));
+
     return {
       commands, diagnostics, changes, alerts, alertEvents, sessionEventsTrimmed, launcherTokens, connectionGrants, privileged,
       securityFindingEvents, securityScores, securityWebhookDeliveries, securityWebhookResends,
+      securityKevExposure, securityBandChanges, securityPolicyDrift,
     };
   }
 
