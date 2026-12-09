@@ -5006,6 +5006,54 @@ the API again. Unit: `unit-release-channel.mjs` (in CI), and
 evidence script's own verifier. Browser: `e2e-ui.mjs` (`updatesPageUi`).
 **No full install and upgrade from v0.103.0 has run on a disposable VM.**
 
+§155 (0.164) is the security review history as evidence
+(`docs/SECURITY-AUDIT.md`, roadmap `sec.audit-evidence`,
+`sec.credential-release-audit`). Every finding of every review (the first
+pass, 0.13.0, 0.18.22, and the 0.30.1 credential release) is one row of an
+evidence table. **The history is never deleted**: the passes stay as written,
+with dated notes where a statement stopped being true.
+
+- **Every row names evidence or says none.** Evidence is a `§n` that exists
+  here, a test file that exists and runs in CI (`ci.yml`, or a `run-e2e.sh`
+  loop), or `ci:audit`. `none` needs a roadmap id that exists. `n/a` is only
+  for the review's own "not a security issue". The CI column and the stated
+  counts must agree with the table. A new finding is a new row in the same
+  commit as its fix.
+- **The static half of the old findings**, each named by its row:
+  - the installer's ProgramData lockdown, before any write;
+  - both `returnTo` checks (no other origin, no protocol-relative result, no
+    control character);
+  - `/download` matched exactly;
+  - `ENCRYPTION_KEY` and placeholder secrets refused;
+  - every API cookie HttpOnly and Secure in production;
+  - trust proxy from `TRUSTED_PROXIES`, loopback by default;
+  - recovery codes locked after five failures (not one);
+  - installer values through `safeHost` and its siblings, https only;
+  - a 12-byte GCM nonce, hashed launcher tokens, no `DELETED` sign-in, claims
+    re-read;
+  - the logo guard before the interceptor, DTO or `unknown` bodies on public
+    routes, Next on loopback, the LAN redirect and ufw.
+- **Credential release under audit failure.** Every Legacy path that hands
+  out a credential writes its record with `logOrFail` before returning it:
+  - the grant, the launcher token and the RustDesk password's three paths;
+  - the invitation and Reset access token, and recovery codes (the record
+    before MFA is switched on);
+  - the enrolment token and the deployment key.
+
+  A failed record withholds the credential and removes what it would have
+  redeemed. API keys are 0.161's area (`sec.audit-release-apikey`), and the
+  Managed Secure Access tests are 0.162's.
+- **Three verification cases stay apart**: endpoint consent, session
+  termination and previously disclosed credentials. Each has its own section
+  and its own roadmap item, not started, because only a real endpoint or the
+  owner's production record can prove it.
+
+Proof: `e2e-credential-release.mjs` (port 4711, 4712–4713 reserved, in
+`run-e2e.sh`; a scratch-only trigger refuses each action's audit insert for
+the suite's own people), `unit-audit-findings.mjs` (in CI) and
+`e2e-security-audit.mjs`'s headers section.
+**No real endpoint has verified consent, session termination or the rotation of disclosed passwords.**
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
 
 ## Docs

@@ -214,7 +214,10 @@ export class EnrollmentService {
       },
     });
 
-    await this.audit.log({
+    // 0.164: the token is a credential, so its record is written before it is
+    // handed back, and a failed record withholds it (logOrFail). The row is
+    // removed too, so nothing that never reached anyone stays redeemable.
+    await this.audit.logOrFail({
       tenantId: business.tenantId,
       customerId: businessId,
       actorId: actor.userId,
@@ -232,6 +235,9 @@ export class EnrollmentService {
         // What proved this was not just a session (0.33).
         ...(auth.via === 'session' ? { mintedVia: 'session', stepUpMethod: auth.freshMethod } : { mintedVia: 'api-key', apiKeyId: actor.machine?.keyId }),
       },
+    }).catch(async (e) => {
+      await this.prisma.deviceClaimToken.deleteMany({ where: { id: record.id } }).catch(() => undefined);
+      throw e;
     });
 
     // The raw token is returned once so the caller can build the install URL;

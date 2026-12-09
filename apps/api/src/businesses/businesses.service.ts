@@ -345,11 +345,17 @@ export class BusinessesService {
           : DEFAULT_BUSINESS_USER_CAPABILITIES;
     const { membership, inviteToken, email } = await this.createMember(business, businessId, roleType, capabilities, dto, actor.userId);
 
-    await this.audit.log({
+    // 0.164: the invitation token is a credential. Its record is written
+    // before it is handed back, and a failed record withholds it and removes
+    // the invitation (logOrFail); Reset access issues a new one later.
+    await this.audit.logOrFail({
       tenantId: business.tenantId, customerId: businessId,
       actorId: actor.userId, actorIp: actor.ip,
       action: 'USER_INVITED', resource: 'membership', resourceId: membership.id,
       meta: { email, level: roleType },
+    }).catch(async (e) => {
+      await this.prisma.invitation.deleteMany({ where: { token: inviteToken } }).catch(() => undefined);
+      throw e;
     });
 
     return { membership, inviteToken };
@@ -393,6 +399,10 @@ export class BusinessesService {
       actorId: actor.userId, actorIp: actor.ip,
       action: 'USER_INVITED', resource: 'membership', resourceId: membership.id,
       meta: { email, level: RoleType.BUSINESS_USER, capabilities: caps.capabilities, via: 'api-key', apiKeyId: m.keyId },
+    }).catch(async (e) => {
+      // 0.164: a failed record removes the invitation it would have sent.
+      await this.prisma.invitation.deleteMany({ where: { token: inviteToken } }).catch(() => undefined);
+      throw e;
     });
 
     const [sent] = await this.email.send([email], apiKeyInviteMail(business.name, `${this.urls.web()}/accept-invite?token=${inviteToken}`), { customerId: businessId });
@@ -661,11 +671,17 @@ export class BusinessesService {
       }),
     ]);
 
-    await this.audit.log({
+    // 0.164: the new invitation token is withheld, and removed, when its
+    // record cannot be written (logOrFail). The reset itself has happened:
+    // the person stays signed out until it is repeated.
+    await this.audit.logOrFail({
       tenantId: business.tenantId, customerId: businessId,
       actorId: actor.userId, actorIp: actor.ip,
       action: 'MFA_RESET', resource: 'user', resourceId: targetUserId,
       meta: { accessReset: true },
+    }).catch(async (e) => {
+      await this.prisma.invitation.deleteMany({ where: { token: inviteToken } }).catch(() => undefined);
+      throw e;
     });
 
     return { inviteToken };
