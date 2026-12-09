@@ -4562,6 +4562,54 @@ every revision 2 example byte for byte with the TEST-ONLY keys and runs the
 real request guard over them (`cs.ticket-analysis`).
 **No security summary has been sent to a real ClientSt0r, and no ticket link has been opened on a real PSA.**
 
+§147 (0.155) is the security lab proofs on real runners
+(`docs/lab-testing.md`; roadmap `sec.posix-lab`, `sec.vuln-ubr-lab`,
+`sec.authority-enrolment-lab`). Nothing in the product changes: the labs
+run the agents' own code on GitHub's disposable runners and judge it with
+the portal's own modules.
+
+- **The agents' own code.** `tools/lab/windows/security-lab.mjs` cuts
+  `Get-Rem0teInventory` (with its uninstall-kind helpers) and
+  `Get-Rem0tePalEnrolment` out of `buildSignedWindowsScript()`.
+  `tools/lab/posix/security-lab.mjs` cuts `security_list` and
+  `security_fields` out of `buildLinuxAgentScript()` and
+  `buildMacosAgentScript()`. Nothing in them is stubbed. Both load the pure
+  modules (`vuln-msrc.ts`, `catalog.ts`, `controls.ts`, `posix-facts.ts`)
+  from `apps/api/src` through `tools/lab/ts-hooks.mjs`, which only completes
+  a relative, extensionless specifier with `.ts`.
+- **Never production, never a real feed.** The three lab files import only
+  node builtins and the hook. They name no network client, database, API
+  port or secret, and nothing under `tools/lab` names the Security Update
+  Guide's, the NVD's, CISA's or FIRST's host.
+- **A recorded month, never fetched.** The build match runs against
+  `apps/api/scripts/fixtures/msrc-cvrf-2026-Nov.json.gz`, a real CVRF month
+  fetched once by hand and reduced to the fields `parseMsrcDoc` reads. Its
+  record (`.source.json`) names the guide's URL, the full document's SHA-256
+  and the digest of the rows. The lab and `unit-vuln-sentry.mjs` refuse the
+  file unless it matches the record.
+- **Only on a disposable runner.** For real, each lab refuses to run unless
+  `GITHUB_ACTIONS=true` and `RUNNER_ENVIRONMENT=github-hosted`, checked
+  before the first `sudo`, service or registry write.
+- **The synthetic enrolment** is one new GUID key and one non-GUID key under
+  `HKLM\SOFTWARE\Microsoft\Enrollments`, on `lab.invalid`. They are removed
+  in a `finally` block and never written over a computer that already reads
+  as enrolled.
+- **The service contexts** are the agent's own: the Linux unit's eight
+  hardening lines from `LINUX_AGENT_SERVICE` on a transient
+  `systemd-run --wait --pipe` service, and the plist's PATH and umask on a
+  LaunchDaemon that is booted out and deleted afterwards.
+- **The jobs.** `lab-posix.yml` (ubuntu-latest, macos-latest) and
+  `lab-windows.yml`'s fourth part, `agent-lab-windows (revision and
+  enrolment)`, which the verdict needs. Both have read-only permissions and
+  no secrets, and neither is a required check. CI runs both `--dry-run`s and
+  the recorded month's checks in `unit-vuln-sentry.mjs`.
+
+Fedora/RHEL, encrypted roots, FileVault on and a custom SIP are
+`sec.posix-lab-variants` (future). Real Intune, Entra-joined and co-managed
+devices are `sec.authority-enrolment-real-mdm` (future). The NVD is never
+called from CI (`sec.vuln-third-party-lab` stays not started).
+**No run of either lab has been recorded yet.**
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
 
 ## Docs

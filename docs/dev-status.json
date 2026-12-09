@@ -1,30 +1,30 @@
 {
   "schema": 2,
-  "version": "0.154.0",
+  "version": "0.155.0",
   "asOf": "2026-12-09",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
     "items": 163,
-    "development": 93,
-    "testing": 60,
+    "development": 95,
+    "testing": 61,
     "readiness": 26
   },
-  "tracked": 190,
-  "futureItems": 27,
+  "tracked": 192,
+  "futureItems": 29,
   "grades": 177,
   "levels": {
     "implementation": {
-      "complete": 166,
+      "complete": 169,
       "substantial": 1,
       "partial": 0,
       "early": 0,
-      "not_started": 10
+      "not_started": 7
     },
     "testing": {
       "validated": 51,
-      "automated": 113,
-      "none": 13
+      "automated": 116,
+      "none": 10
     },
     "readiness": {
       "production": 44,
@@ -90,6 +90,7 @@
     "sec.certificates",
     "sec.finding-history-retention",
     "sec.assessment-posix",
+    "sec.posix-lab",
     "sec.posix-admin-group",
     "sec.posix-antivirus",
     "sec.exceptions",
@@ -112,11 +113,13 @@
     "sec.vuln-exceptions",
     "sec.vuln-third-party",
     "sec.vuln-third-party-exports",
+    "sec.vuln-ubr-lab",
     "sec.vuln-nvd-api-key",
     "sec.vuln-score",
     "sec.policy-engine",
     "sec.policy-authority",
     "sec.authority-enrolment-read",
+    "sec.authority-enrolment-lab",
     "sec.policy-drift",
     "sec.policy-drift-alerts",
     "sec.policy-drift-grouping",
@@ -154,12 +157,9 @@
     "ux.alert-ticket-links",
     "ux.screen-reader-run",
     "ux.p1-18",
-    "sec.posix-lab",
     "sec.vuln-third-party-lab",
     "sec.vuln-third-party-backports",
     "sec.vuln-third-party-pdf",
-    "sec.vuln-ubr-lab",
-    "sec.authority-enrolment-lab",
     "sec.webhooks-remediation-events",
     "cs.revision3"
   ],
@@ -261,12 +261,20 @@
       "reason": "An optional enhancement for older distributions: Debian 10+, Ubuntu 20.10+, RHEL 8+ and Fedora 32+ run iptables on the nftables backend, whose rules nft list chains already reads (0.126). Only a host still on the legacy xtables backend needs iptables-legacy-save, which answers only to root and would be another exact command under §119."
     },
     {
+      "id": "sec.posix-lab-variants",
+      "reason": "Needs machines neither GitHub's hosted runners nor this host provide: GitHub offers only Ubuntu Linux runners (no Fedora or RHEL, no LUKS or ZFS root) and macOS runners whose FileVault and SIP cannot be changed (both need a reboot into recovery), and this host cannot run virtual machines. It needs real or self-hosted hardware, and the owner's decision on providing it."
+    },
+    {
       "id": "sec.posix-screen-lock",
       "reason": "A per-user preference: the root agent would have to read every user's home preferences, which §32 does not allow today. Revisit with configuration-profile reporting (MDM, sec.policy-engine)."
     },
     {
       "id": "sec.center-lists",
       "reason": "Design §3.12 item 3: approvals and failed deployments would list what security enforcement produces, and enforcement is future scope (sec.enforcement, owner decision D3; sec.posix-enforcement, D5). The vulnerabilities and exceptions lists were built (0.125, 0.124)."
+    },
+    {
+      "id": "sec.authority-enrolment-real-mdm",
+      "reason": "Needs Windows devices really enrolled in an MDM (Intune, Entra ID join without MDM, Configuration Manager co-management), which needs an Intune tenant and licensed devices the project does not have; a GitHub runner cannot be enrolled. It waits for the owner's decision on a tenant or a customer's agreement to read a real device."
     },
     {
       "id": "sec.posix-admin-sudoers",
@@ -400,8 +408,8 @@
       "id": "security",
       "title": "Security",
       "items": 64,
-      "development": 90,
-      "testing": 48,
+      "development": 95,
+      "testing": 50,
       "readiness": 7
     },
     {
@@ -1262,9 +1270,14 @@
       "id": "sec.posix-lab",
       "area": "security",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
+    },
+    {
+      "id": "sec.posix-lab-variants",
+      "area": "security",
+      "scope": "future"
     },
     {
       "id": "sec.posix-admin-group",
@@ -1480,8 +1493,8 @@
       "id": "sec.vuln-ubr-lab",
       "area": "security",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {
@@ -1528,9 +1541,14 @@
       "id": "sec.authority-enrolment-lab",
       "area": "security",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
+    },
+    {
+      "id": "sec.authority-enrolment-real-mdm",
+      "area": "security",
+      "scope": "future"
     },
     {
       "id": "sec.policy-drift",

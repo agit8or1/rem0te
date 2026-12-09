@@ -266,6 +266,41 @@ const NOW = Date.parse('2026-12-08T12:00:00.000Z');
   check('0136: one row, the NVD\'s', /CONSTRAINT "VulnFeedKey_feed_check" CHECK \("feed" = 'nvd'\)/.test(sql) && /ADD VALUE IF NOT EXISTS 'VULN_FEED_KEY_CHANGED'/.test(sql));
 }
 
+// ── 0.155 (sec.vuln-ubr-lab, §147): a recorded real Security Update Guide month ──
+// fixtures/msrc-cvrf-2026-Nov.json.gz is the November 2026 CVRF document,
+// fetched once by hand (never here or in CI) and reduced to the fields
+// parseMsrcDoc reads; the .source.json beside it records where it came from
+// and the digests. parseMsrcDoc must give exactly the rows recorded from the
+// full document, and every build it lists must be decided both ways.
+{
+  const { gunzipSync } = await import('node:zlib');
+  const { createHash } = await import('node:crypto');
+  const sha = (b) => createHash('sha256').update(b).digest('hex');
+  const fx = (f) => join(here, 'fixtures', f);
+  const meta = JSON.parse(readFileSync(fx('msrc-cvrf-2026-Nov.source.json'), 'utf8'));
+  const gz = readFileSync(fx('msrc-cvrf-2026-Nov.json.gz'));
+  const raw = gunzipSync(gz);
+  check('recorded month: the committed file is the recorded one', sha(gz) === meta.gzipSha256 && sha(raw) === meta.reducedSha256 && raw.length === meta.reducedBytes);
+  check('recorded month: it came from the guide\'s own document URL, by hand, and names its month', meta.url === `https://api.msrc.microsoft.com/cvrf/v3.0/cvrf/${meta.id}` && M.MSRC_DOC_RE.test(meta.id) && /^20\d\d-\d\d-\d\dT/.test(meta.fetchedAt) && /^[0-9a-f]{64}$/.test(meta.fullSha256) && meta.fullBytes > meta.reducedBytes);
+  const doc = JSON.parse(raw.toString('utf8'));
+  check('recorded month: reduced to the fields parseMsrcDoc reads, nothing else',
+    JSON.stringify(Object.keys(doc)) === JSON.stringify(['DocumentTitle', 'DocumentTracking', 'ProductTree', 'Vulnerability'])
+      && doc.Vulnerability.every((v) => Object.keys(v).join() === 'CVE,Remediations' && v.Remediations.every((r) => r.Type === 2 && Object.keys(r).every((k) => ['Type', 'ProductID', 'FixedBuild', 'Description'].includes(k)))));
+  const p = M.parseMsrcDoc(doc);
+  check('recorded month: parseMsrcDoc gives the rows recorded from the full document', p.ok && sha(JSON.stringify(p.rows)) === meta.parseRowsSha256 && p.rows.length === meta.parse.rows && p.cves === meta.parse.cves && p.dropped === meta.parse.dropped, JSON.stringify({ ok: p.ok, rows: p.rows?.length, cves: p.cves, dropped: p.dropped }));
+  check('recorded month: it covers Windows Server 2022 and 2025 and Windows 11 24H2 (what GitHub\'s runners and the fleet run)',
+    ['20348|server', '26100|server', '26100|client'].every((k) => meta.builds.some((b) => `${b.build}|${b.family}` === k)));
+  let wrong = 0;
+  for (const b of meta.builds) {
+    const cap = b.family === 'server' ? 'Microsoft Windows Server 2022 Datacenter' : 'Microsoft Windows 11 Pro';
+    const d = (rev) => M.buildExposure({ platform: 'windows', agentVersion: '0.155.0', osCaption: cap, osBuild: b.build, osRevision: rev, inventoryAt: 1 }, p.rows, 'fresh', 2).state;
+    if (d(b.minFixedRevision - 1) !== 'matched' || d(b.maxFixedRevision) !== 'no_match') wrong++;
+  }
+  check('recorded month: every build it lists is a build match one below its lowest fixed revision and no match at its highest', wrong === 0 && meta.builds.length >= 10, `${wrong} wrong of ${meta.builds.length}`);
+  const lab = readFileSync(join(here, '..', '..', '..', 'tools', 'lab', 'windows', 'security-lab.mjs'), 'utf8');
+  check('recorded month: the Windows lab reads the same file and never fetches', lab.includes('msrc-cvrf-2026-Nov.json.gz') && !/\bfetch\(|node:https|node:http\b|safeGet|https\.request/.test(lab));
+}
+
 if (failures.length) {
   console.error(`unit-vuln-sentry: ${failures.length} failed, ${passed} passed`);
   for (const f of failures) console.error(`  FAIL ${f}`);
