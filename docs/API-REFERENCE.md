@@ -3,8 +3,8 @@
 _Generated from the controllers by `scripts/gen-api-reference.mjs`. Do not edit by hand._
 
 Every route is prefixed with `/api/v1` unless its path is shown in full (the ticket-rmm-v1
-integration, under `/api/integration/v1`). There are **796** of them across
-**131** controllers.
+integration, under `/api/integration/v1`). There are **798** of them across
+**132** controllers.
 
 For request and response shapes, worked examples and error codes, see
 [PUBLIC-API.md](PUBLIC-API.md) — this page is the complete surface, that one is the guide.
@@ -840,6 +840,15 @@ Admins and Business Owners are not confined by it; see
 | `PATCH` | `/api/v1/notes/:id` | signed in | `COMPUTERS_EDIT` |
 | `DELETE` | `/api/v1/notes/:id` | signed in | `COMPUTERS_EDIT` |
 | `POST` | `/api/v1/notes/:id/comments` | signed in | `COMPUTERS_EDIT` |
+
+## Nvd key
+
+`apps/api/src/security-center/feeds/nvd-key.controller.ts`
+
+| Method | Path | Access | Capability |
+|---|---|---|---|
+| `PUT` | `/api/v1/security/vulnerability-feeds/nvd/key` | Platform Admin, throttled | — |
+| `DELETE` | `/api/v1/security/vulnerability-feeds/nvd/key` | Platform Admin, throttled | — |
 
 ## Offboarding
 

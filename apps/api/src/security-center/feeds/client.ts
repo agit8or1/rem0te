@@ -42,7 +42,7 @@
 import { OutboundError, safeGet, testLoopbackAllowed } from '../../common/safe-https';
 import { CVE_RE, EPSS_BATCH, type Feed } from '../vulnerabilities';
 import { MSRC_DOC_RE } from '../vuln-msrc';
-import { NVD_PACE_MS } from '../vuln-cvss';
+import { NVD_KEYED_PACE_MS, NVD_KEY_RE, NVD_PACE_MS } from '../vuln-cvss';
 
 export const KEV_URL = 'https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json';
 export const EPSS_URL = 'https://api.first.org/data/v1/epss';
@@ -68,9 +68,9 @@ function testBase(): string | null {
 
 export type FeedFetch = { ok: true; json: unknown } | { ok: false; code: string };
 
-async function getJson(url: string, maxBytes: number): Promise<FeedFetch> {
+async function getJson(url: string, maxBytes: number, extra: Record<string, string> = {}): Promise<FeedFetch> {
   try {
-    const r = await safeGet(url, { accept: 'application/json', 'user-agent': 'Rem0te' }, { timeoutMs: FEED_TIMEOUT_MS, maxBytes });
+    const r = await safeGet(url, { accept: 'application/json', 'user-agent': 'Rem0te', ...extra }, { timeoutMs: FEED_TIMEOUT_MS, maxBytes });
     if (r.status !== 200) return { ok: false, code: `HTTP_${r.status}` };
     try { return { ok: true, json: JSON.parse(r.body.toString('utf8')) as unknown }; } catch { return { ok: false, code: 'BAD_JSON' }; }
   } catch (e) {
@@ -91,16 +91,27 @@ export function fetchEpss(ids: readonly string[]): Promise<FeedFetch> {
   return getJson(`${t ? `${t}/epss` : EPSS_URL}?cve=${encodeURIComponent(ids.join(','))}`, EPSS_MAX_BYTES);
 }
 
-/** The NVD record of one CVE id, which must pass CVE_RE (anything else is refused before a request). */
-export function fetchNvd(id: string): Promise<FeedFetch> {
+/**
+ * The NVD record of one CVE id, which must pass CVE_RE (anything else is
+ * refused before a request). 0.147 (§139): with the optional API key, which
+ * must pass NVD_KEY_RE, it goes in the NVD's `apiKey` request header and
+ * nowhere else (never the URL, so it is in no proxy or access log).
+ */
+export function fetchNvd(id: string, apiKey: string | null = null): Promise<FeedFetch> {
   if (typeof id !== 'string' || !CVE_RE.test(id)) return Promise.resolve({ ok: false, code: 'BAD_BATCH' });
+  if (apiKey !== null && (typeof apiKey !== 'string' || !NVD_KEY_RE.test(apiKey))) return Promise.resolve({ ok: false, code: 'BAD_KEY' });
   const t = testBase();
-  return getJson(`${t ? `${t}/nvd` : NVD_URL}?cveId=${encodeURIComponent(id)}`, NVD_MAX_BYTES);
+  return getJson(`${t ? `${t}/nvd` : NVD_URL}?cveId=${encodeURIComponent(id)}`, NVD_MAX_BYTES, apiKey === null ? {} : { apiKey });
 }
 
 /** The pause between two NVD requests: NVD_PACE_MS (under the NVD's public rate), or none against the loopback stand-in. */
 export function nvdPaceMs(): number {
   return testBase() ? 0 : NVD_PACE_MS;
+}
+
+/** 0.147 (§139): the pause with an API key, NVD_KEYED_PACE_MS (under the NVD's keyed rate), or none against the stand-in. */
+export function nvdKeyedPaceMs(): number {
+  return testBase() ? 0 : NVD_KEYED_PACE_MS;
 }
 
 /** The Security Update Guide's list of monthly documents. */

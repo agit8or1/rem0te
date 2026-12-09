@@ -1988,10 +1988,16 @@
       "area": "security",
       "title": "An optional NVD API key for a faster CVSS refresh",
       "docs": "docs/vulnerabilities.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.143: the NVD feed is asked at the public rate (one CVE every 6.5 s, at most 100 a pass), so a fleet with thousands of distinct CVEs takes days to score at first. An API key (sealed, Platform Admin, never shown) would allow about ten times the rate."
+      "note": "Found in 0.143: the NVD feed is asked at the public rate (one CVE every 6.5 s, at most 100 a pass), so a fleet with thousands of distinct CVEs takes days to score at first. An API key (sealed, Platform Admin, never shown) would allow about ten times the rate. Built in 0.147 (Warden, §139): an optional key, sealed with secret-box under its own purpose (rem0te-nvd-api-key-v1) in VulnFeedKey (migration 0136, one row, the NVD's), written only by NvdKeyService. Platform Admin only; saving or replacing asks assertFresh naming security.nvdkey (§62, default off) after the key's form (NVD_KEY_RE, 16-64 letters, digits, hyphens) and before logOrFail (VULN_FEED_KEY_CHANGED: the feed and set/replaced/cleared, never the key or its last four) and the one upsert; clearing never asks and deletes the row. The view is set, last four and when; no route returns the key. The NVD pass opens it once (forSweep) and hands it only to fetchNvd, which refuses a malformed key before any request and sends it only in the apiKey header; with it the pace is 0.7 s (under the NVD's 50 in 30 s) and the bound 1,000 a pass; a key that does not open stops the pass (KEY_UNREADABLE). Settings card next to the feeds. Tested by unit-vuln-sentry.mjs (CI: the form, the keyed pace and bound, BAD_KEY before any request, the header only, the sealing purpose, 0136's CHECKs) and e2e-vuln-sentry.mjs (run-e2e.sh, a loopback NVD stand-in: 403 for an owner, STEP_UP_REQUIRED, malformed keys refused, only the last four shown, the header on every request then none after clearing, KEY_UNREADABLE, nothing in the log) and e2e-ui.mjs (the card Not set). No key has been sent to the real NVD, so readiness none.",
+      "release": "0.147",
+      "tests": [
+        "apps/api/scripts/unit-vuln-sentry.mjs",
+        "apps/api/scripts/e2e-vuln-sentry.mjs",
+        "apps/web/scripts/e2e-ui.mjs"
+      ]
     },
     {
       "id": "sec.vuln-score",
@@ -2046,10 +2052,25 @@
       "area": "security",
       "title": "Read MDM enrolment directly as a security authority signal",
       "docs": "docs/security-findings.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Found in 0.142: management signals (sec.policy-authority) come from the Windows Update scan, so a device is seen as MDM-enrolled only when its MDM sets an update policy. Reading the enrolment itself (the Enrollments registry key or dsregcmd's MDM URL, presence only) is a change to the Windows collector, which this release does not touch. Built in 0.147 (Warden, §139): the security_baseline collector's Get-Rem0tePalEnrolment, in §86's guarded palette block, looks only under HKLM\\SOFTWARE\\Microsoft\\Enrollments (catalog.ts MDM_ENROLLMENT), only at GUID-named enrolments, at most 64, and asks Get-Rem0tePalPresent whether each has DiscoveryServiceFullURL; it never reads a value (no address, UPN, provider or id) and reports one word (set, absent, nokey, unreadable), kept closed by the sanitiser; an agent before 0.147 sends none, which is unreadable. controls.ts mdmEnrolment decides enrolled / not_enrolled / unknown; detectAuthority reads a setting no listed location holds as unknown on an enrolled device (never as mdm: the enrolment says the device is managed, not that this setting is), and an unknown enrolment keeps the 0.128 reading. management-signals.ts reads the newest baseline's word in its one SELECT, and authority-signals.ts signalsOf adds mdm_enrolled from a fresh read, so the Security tab names it. Tested by unit-security-authority.mjs (CI; with pwsh the read against stub cmdlets: enrolled, enrolments with no MDM's mark and a non-GUID key, never enrolled; the address, UPN and id never in the output) and e2e-security-authority.mjs (run-e2e.sh, through the device's result route on a scratch API and database: none turned unknown and the signal shown, unreadable and an older agent unchanged, never enrolled none again). Never run on a real Windows device, so readiness none; the marker is checked on real enrolments under sec.authority-enrolment-lab.",
+      "release": "0.147",
+      "tests": [
+        "apps/api/scripts/unit-security-authority.mjs",
+        "apps/api/scripts/e2e-security-authority.mjs"
+      ]
+    },
+    {
+      "id": "sec.authority-enrolment-lab",
+      "area": "security",
+      "title": "Prove the MDM enrolment read on real enrolled Windows devices",
+      "docs": "docs/security-findings.md",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found in 0.142: management signals (sec.policy-authority) come from the Windows Update scan, so a device is seen as MDM-enrolled only when its MDM sets an update policy. Reading the enrolment itself (the Enrollments registry key or dsregcmd's MDM URL, presence only) is a change to the Windows collector, which this release does not touch."
+      "note": "Found in 0.147: the enrolment read (sec.authority-enrolment-read) takes a GUID-named key under Enrollments with DiscoveryServiceFullURL as the mark of an MDM enrolment. That is what Intune and other MDM enrolments write, but it has run only under pwsh against stub cmdlets: no Intune-enrolled, Entra-joined-only, co-managed or never-enrolled Windows device has reported it, so whether other enrolment kinds carry or lack the mark is not verified."
     },
     {
       "id": "sec.policy-drift",

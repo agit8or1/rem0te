@@ -21,7 +21,12 @@
  *   - the database refuses an edited drift row, a non-change, a second first
  *     row, another business's row and an authority outside the list, and a
  *     computer that changes business leaves its drift behind;
- *   - another business's reader gets a 404.
+ *   - another business's reader gets a 404;
+ *   - 0.147 (sec.authority-enrolment-read, §139): a baseline reporting an MDM
+ *     enrolment (presence only) turns a setting no listed location holds from
+ *     none into unknown, and the device's management signals say it is
+ *     enrolled; not enrolled keeps none; a baseline with no enrolment word
+ *     (an agent before 0.147) keeps none and adds no signal.
  *
  *   cd apps/api && npx nest build
  *   DATABASE_URL=postgresql://…/<name containing scratch or test> node scripts/e2e-security-authority.mjs
@@ -272,6 +277,39 @@ async function all() {
   check(x === true, 'a finding\'s authority outside the list (there is no "rem0te"): refused', String(x));
   await prisma.endpoint.update({ where: { id: pc2.id }, data: { customerId: B.id } });
   check((await driftOf(pc2)).length === 0, 'a device that changes business leaves its drift behind');
+
+  section('0.147: MDM enrolment read directly (presence only)');
+  const runB = (key) => prisma.diagnosticRun.create({ data: { tenantId: tenant.id, customerId: B.id, endpointId: pcB.id, key, status: 'DELIVERED', requestedById: ownerB.id, deliveredAt: new Date(), expiresAt: new Date(Date.now() + 3_600_000) } });
+  const completeB = async (result) => {
+    const run = await runB('security_baseline');
+    await req('POST', '/enrollment/diagnostic-result', { body: { rustdeskId: pcB.rid, agentSecret: pcB.secret, runId: run.id, key: 'security_baseline', state: 'running' } });
+    return req('POST', '/enrollment/diagnostic-result', { body: { rustdeskId: pcB.rid, agentSecret: pcB.secret, runId: run.id, key: 'security_baseline', state: 'completed', result } });
+  };
+  const enrolled = (word) => { const b = baseline(1); if (word !== undefined) b.authority.mdmEnrollment = word; return b; };
+  const viewB = async () => { const v = await req('GET', `/endpoints/${pcB.id}/security-findings`, { s: s.ownerB }); return { v, rdp: v.data?.findings?.find((x) => x.controlId === RDP) }; };
+  r = await completeB(enrolled(undefined));
+  let vb = await viewB();
+  check(r.status < 300 && vb.rdp?.authority === 'none' && (await finding(pcB, RDP))?.authority === 'none' && vb.v.data?.managementSignals?.signals?.length === 0,
+    'a baseline with no enrolment word (an agent before 0.147): RDP stays none, no signal', J([msg(r), vb.rdp?.authority, vb.v.data?.managementSignals]));
+  await sleep(1100);
+  r = await completeB(enrolled('set'));
+  vb = await viewB();
+  check(r.status < 300 && (await finding(pcB, RDP))?.authority === 'unknown' && vb.rdp?.authority === 'unknown',
+    'enrolled: RDP, which no listed location holds, is stored and shown as unknown, never none', J([msg(r), vb.rdp?.authority]));
+  check(vb.v.data?.findings?.find((x) => x.controlId === UAC)?.authority === 'mdm' && (await finding(pcB, UAC))?.authority === 'mdm', 'enrolled: a present location still names its own authority (UAC: MDM)', J(vb.v.data?.findings?.find((x) => x.controlId === UAC)));
+  check(vb.v.data?.managementSignals?.known === true && J(vb.v.data.managementSignals.signals) === J(['mdm_enrolled']) && /enrolled in an MDM/.test(vb.v.data.managementSignals.note ?? ''),
+    'the device\'s management signals say it is enrolled in an MDM', J(vb.v.data?.managementSignals));
+  const stored = await prisma.diagnosticRun.findFirst({ where: { endpointId: pcB.id, key: 'security_baseline', status: 'COMPLETED' }, orderBy: { completedAt: 'desc' } });
+  check(stored?.result?.authority?.mdmEnrollment === 'set', 'the stored result keeps the one closed word', J(stored?.result?.authority));
+  await sleep(1100);
+  r = await completeB(enrolled('https://enrol.example/SECRET'));
+  check((await prisma.diagnosticRun.findFirst({ where: { endpointId: pcB.id, key: 'security_baseline', status: 'COMPLETED' }, orderBy: { completedAt: 'desc' } }))?.result?.authority?.mdmEnrollment === 'unreadable'
+    && (await finding(pcB, RDP))?.authority === 'none', 'anything but a closed word is unreadable: unknown enrolment, the 0.128 reading kept', J(msg(r)));
+  await sleep(1100);
+  r = await completeB(enrolled('nokey'));
+  vb = await viewB();
+  check((await finding(pcB, RDP))?.authority === 'none' && vb.rdp?.authority === 'none' && vb.v.data?.managementSignals?.known === true && vb.v.data.managementSignals.signals.length === 0,
+    'never enrolled (nokey): RDP none again, the signals known and empty', J([vb.rdp?.authority, vb.v.data?.managementSignals]));
 }
 
 async function cleanup() {

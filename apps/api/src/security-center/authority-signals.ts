@@ -64,14 +64,34 @@ export const NO_SIGNALS: Signals = Object.freeze({ known: false, signals: [], sc
  * `scannedAt`, as stored (the posture's JSON). Anything not a list of strings
  * or not a date, a scan in the future (beyond a minute) or older than
  * SIGNAL_FRESH_MS is not known. Unlisted managers are ignored.
+ *
+ * 0.147 (sec.authority-enrolment-read, §139): and, when given, the MDM
+ * enrolment the newest security_baseline read on the device (controls.ts
+ * mdmEnrolment: `enrolled`, `not_enrolled` or `unknown`) with that run's
+ * time. A fresh `enrolled` is the `mdm_enrolled` signal whether or not the
+ * MDM sets an update policy; a fresh `not_enrolled` makes the signals known
+ * and adds none; `unknown` (an agent before 0.147, unreadable) or a stale
+ * read adds nothing, so unknown is never read as "not enrolled".
  */
-export function signalsOf(managers: unknown, scannedAt: unknown, now: number): Signals {
+export function signalsOf(managers: unknown, scannedAt: unknown, now: number, enrolment?: { state: unknown; at: unknown }): Signals {
+  const fresh = (t: number) => Number.isFinite(t) && t <= now + 60_000 && now - t <= SIGNAL_FRESH_MS;
   const at = typeof scannedAt === 'string' ? Date.parse(scannedAt) : NaN;
-  if (!Array.isArray(managers) || !managers.every((m) => typeof m === 'string') || !Number.isFinite(at)) return NO_SIGNALS;
-  if (at > now + 60_000 || now - at > SIGNAL_FRESH_MS) return { known: false, signals: [], scannedAt: at };
+  const scanOk = Array.isArray(managers) && managers.every((m) => typeof m === 'string') && Number.isFinite(at);
   const got = new Set<ManagementSignal>();
-  for (const m of managers as string[]) { const s = SIGNAL_OF_MANAGER[m]; if (s) got.add(s); }
-  return { known: true, signals: MANAGEMENT_SIGNALS.filter((s) => got.has(s)), scannedAt: at };
+  let known = false;
+  if (scanOk && fresh(at)) {
+    known = true;
+    for (const m of managers as string[]) { const s = SIGNAL_OF_MANAGER[m]; if (s) got.add(s); }
+  }
+  if (enrolment) {
+    const t = enrolment.at instanceof Date ? enrolment.at.getTime() : typeof enrolment.at === 'string' ? Date.parse(enrolment.at) : NaN;
+    if (fresh(t) && (enrolment.state === 'enrolled' || enrolment.state === 'not_enrolled')) {
+      known = true;
+      if (enrolment.state === 'enrolled') got.add('mdm_enrolled');
+    }
+  }
+  if (!known) return scanOk ? { known: false, signals: [], scannedAt: at } : NO_SIGNALS;
+  return { known: true, signals: MANAGEMENT_SIGNALS.filter((s) => got.has(s)), scannedAt: scanOk ? at : null };
 }
 
 /** A setting's authority with the device's signals applied: `none` on a signalled device is `unknown`; everything else unchanged. */
@@ -81,7 +101,7 @@ export function withSignals(authority: Authority, s: Signals): Authority {
 
 /** Words for a signal. */
 export const SIGNAL_WORDS: Readonly<Record<ManagementSignal, string>> = {
-  mdm_enrolled: 'enrolled in an MDM (it has an MDM update policy)',
+  mdm_enrolled: 'enrolled in an MDM (an MDM enrolment, or an MDM update policy)',
   configmgr_client: 'running the Configuration Manager client',
 };
 

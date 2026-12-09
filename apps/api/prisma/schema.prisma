@@ -491,6 +491,8 @@ enum ActivityAction {
   SECURITY_EXCEPTION_ENDED
   // 0.125 vulnerability feeds (§118): a Platform Admin switched a feed on or off.
   VULN_FEED_CHANGED
+  // 0.147 the NVD API key (§139): a Platform Admin set, replaced or cleared it.
+  VULN_FEED_KEY_CHANGED
   // 0.127 security policies in audit mode (§120): created, revised, assigned, unassigned.
   SECURITY_POLICY_CREATED
   SECURITY_POLICY_REVISED
@@ -6247,6 +6249,18 @@ model VulnEpss {
   fetchedAt  DateTime
 
   @@index([fetchedAt])
+}
+
+/// 0.147 (sec.vuln-nvd-api-key, §139): the NVD's optional API key, sealed
+/// (secret-box purpose rem0te-nvd-api-key-v1) with its last four characters
+/// in the clear. One row at most (`feed` is 'nvd'); clearing deletes it.
+/// Written only by NvdKeyService; never in a view, audit row or log.
+model VulnFeedKey {
+  feed    String   @id
+  sealed  String
+  last4   String
+  setById String?
+  setAt   DateTime @default(now())
 }
 
 /// 0.143 (sec.vuln-cvss, §135; migration 0132): the NVD's CVSS base score for

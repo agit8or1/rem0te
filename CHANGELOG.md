@@ -5,6 +5,95 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.147.0] — 2026-12-08 · *Warden*
+
+Two follow-ups split out of 0.143 and 0.142 (§139): an optional NVD API key,
+so CVSS scores arrive about ten times faster, and MDM enrolment read directly
+on Windows as a management-authority signal. Nothing changes on a device, and
+scores, policies, feeds' defaults and retention are untouched.
+
+### Added
+
+- **An optional NVD API key** (`sec.vuln-nvd-api-key`). Without a key the NVD
+  allows five requests in 30 seconds, so 0.143 asked one CVE every 6.5 s and
+  at most 100 a pass, and a fleet with thousands of distinct CVEs took days to
+  score at first.
+  - *Settings → Vulnerability feeds → NVD API key*, Platform Admin only
+    (`PUT` / `DELETE security/vulnerability-feeds/nvd/key`). Saving or
+    replacing a key checks its form (`NVD_KEY_RE`: 16–64 letters, digits and
+    hyphens; `BAD_NVD_KEY` otherwise), then asks to confirm it is you
+    (`security.nvdkey`, a new §62 key, default `off`), then writes
+    `VULN_FEED_KEY_CHANGED` with `logOrFail`, then the one upsert. Clearing
+    never asks and deletes the row.
+  - The key is sealed (secret-box, its own purpose `rem0te-nvd-api-key-v1`)
+    in `VulnFeedKey` (migration 0136), written only by `NvdKeyService`. Only
+    its last four characters are kept in the clear and shown; no response,
+    audit row or log line carries the key. The audit meta is the feed and
+    `set`, `replaced` or `cleared`.
+  - The NVD pass opens it once (`forSweep`) and hands it only to `fetchNvd`,
+    which refuses a malformed key (`BAD_KEY`) before any request and sends it
+    only in the `apiKey` request header, never a URL. With a key the pace is
+    0.7 s (under the NVD's 50 in 30 seconds) and the bound 1,000 a pass;
+    without one, 0.143's pace and bound are unchanged. A saved key this
+    server cannot open (`ENCRYPTION_KEY` changed) stops the pass
+    (`KEY_UNREADABLE`, worded on the card) rather than asking at the public
+    rate without saying so.
+- **MDM enrolment read directly** (`sec.authority-enrolment-read`). 0.142's
+  management signals saw an MDM only when it set an update policy.
+  - The `security_baseline` collector's `Get-Rem0tePalEnrolment`, inside
+    §86's guarded palette block, looks only under
+    `HKLM\SOFTWARE\Microsoft\Enrollments` (`catalog.ts MDM_ENROLLMENT`), only
+    at GUID-named enrolments, at most 64. It asks `Get-Rem0tePalPresent`
+    whether each has `DiscoveryServiceFullURL`. No value is read: no address,
+    UPN, provider or id leaves the device, only one word (`set`, `absent`,
+    `nokey`, `unreadable`), which the sanitiser keeps closed. An agent before
+    0.147 sends none, which is `unreadable`.
+  - `controls.ts mdmEnrolment` decides *enrolled*, *not enrolled* or
+    *unknown*. On an enrolled device `detectAuthority` stores a setting no
+    listed location holds as `unknown`, never `none`, and never as `mdm`: an
+    enrolment says the device is managed, not that this setting is. An
+    unknown enrolment keeps 0.128's reading.
+  - The management signals (`management-signals.ts`, still one SELECT per
+    chunk) read the newest baseline's word, and `signalsOf` adds
+    `mdm_enrolled` from a fresh read, so the device's Security tab names it
+    (*enrolled in an MDM*) whether or not the MDM sets an update policy.
+
+### Changed
+
+- §121's check counts four `Get-Rem0tePalPresent` names (the enrolment read
+  is the new caller), and §135's NVD checks take the key parameter and the
+  keyed pace and bound. §139 holds the rest.
+- `unit-security-authority.mjs` runs the enrolment read under pwsh in its
+  three worlds (enrolled; enrolments with no MDM's mark and a non-GUID key;
+  never enrolled).
+
+### Deploy
+
+- Apply migration 0136 (`prisma migrate deploy`), copy `prisma/` to the
+  target and run `prisma generate` there: a new table and one
+  `ActivityAction` value.
+- **Publish the 0.147 agent** (`rem0te-signed-publish`) for the enrolment
+  read; until a computer's heartbeat script is 0.147 its enrolment is
+  unknown and nothing changes for it.
+- No new environment switch, production dependency or signer change.
+
+### Not built
+
+- A real Windows run of the enrolment read on Intune-enrolled, Entra-only,
+  co-managed and never-enrolled devices (`sec.authority-enrolment-lab`).
+- **No NVD API key has been sent to the NVD, and no MDM enrolment has been
+  read on a real Windows device.**
+
+Tests: `unit-vuln-sentry.mjs` (85 checks, in CI), `unit-security-authority.mjs`
+(100 checks with pwsh, in CI), `e2e-vuln-sentry.mjs` (89 checks; ports
+4431–4439, in `run-e2e.sh`) and `e2e-security-authority.mjs` (42 checks;
+port 4211, in `run-e2e.sh`). Also `e2e-ui.mjs` (the key card Not set, a
+password field, nothing to clear).
+
+Roadmap: `sec.vuln-nvd-api-key` (moved: not started → complete, automated tests), `sec.authority-enrolment-read` (moved: not started → complete, automated tests), `sec.authority-enrolment-lab` (new, planned)
+
+---
+
 ## [0.146.0] — 2026-12-08 · *Atlas*
 
 Two Security & Compliance gaps closed (§138). A tenant's level now has

@@ -96,7 +96,7 @@ Four public feeds can rank the list or match builds. **Each is off until a Platf
 |---|---|---|
 | CISA Known Exploited Vulnerabilities | `www.cisa.gov` | Nothing about this server or its computers: one fixed download of the whole catalogue. |
 | FIRST EPSS | `api.first.org` | The CVE ids Windows Update named on this server's computers, at most 35 to a request. No computer, customer or count. |
-| NVD (CVSS, 0.143) | `services.nvd.nist.gov` | One CVE id per request, paced under the NVD's public rate limit (one every 6.5 s), at most 100 a pass; the rest are asked an hour later. No computer, customer or count. |
+| NVD (CVSS, 0.143) | `services.nvd.nist.gov` | One CVE id per request, paced under the NVD's public rate limit (one every 6.5 s), at most 100 a pass; the rest are asked an hour later. With an [API key](#an-nvd-api-key-0147), one every 0.7 s and at most 1,000 a pass. No computer, customer or count. |
 | Microsoft Security Update Guide (0.143) | `api.msrc.microsoft.com` | Nothing about this server: the list of monthly documents, then the newest six months' documents. |
 
 Sending CVE ids to FIRST or the NVD tells them which CVEs your fleet is missing patches for, in aggregate. That is the
@@ -115,6 +115,29 @@ reason every feed is off by default.
 
 The settings card shows, for each feed: on or off, the data's age, the last fetch and its result in words, how many
 rows are kept and how many were dropped at the last fetch.
+
+### An NVD API key (0.147)
+
+Without a key the NVD allows five requests in 30 seconds, so a fleet with thousands of distinct CVEs takes days to
+score at first. With a free key ([requested from the NVD](https://nvd.nist.gov/developers/request-an-api-key)) it
+allows 50, so Rem0te asks one CVE about every 0.7 s and at most 1,000 a pass. A pass is still bounded, and still asks
+only the CVE ids it would ask without a key.
+
+- **Saving.** *Settings → Vulnerability feeds → NVD API key*, Platform Admin only. Saving or replacing a key may ask
+  you to confirm it is you (*Settings → Confirm it is you*, **NVD API key**, off by default). Clearing it never asks.
+  A key is 16 to 64 letters, digits and hyphens (the NVD's are UUIDs); anything else is refused.
+- **What is kept.** The key is sealed on this server (AES-256-GCM under `ENCRYPTION_KEY`, its own purpose) and is never
+  shown again: the card shows only that a key is saved, its last four characters and when. Clearing it deletes it.
+- **What is sent.** The key goes to `services.nvd.nist.gov` in the `apiKey` request header of each CVSS request, and
+  nowhere else: never in a URL, a response, the audit log or a log line.
+- **Audit.** Each save, replacement and clearing is recorded (`VULN_FEED_KEY_CHANGED`), saying only which of the three
+  it was.
+- **When it cannot be read.** If `ENCRYPTION_KEY` changed since the key was saved, the NVD pass stops and the card says
+  so (*the saved NVD API key cannot be read*); save the key again or clear it. Rem0te does not fall back to the public
+  rate silently.
+
+No key has been sent to the real NVD from this server: the key path has run only against the test suite's loopback
+stand-in.
 
 ## Who can see it
 
@@ -187,7 +210,6 @@ says only that no change was recorded, and when recording is held, that it means
 
 - **Scores are unchanged.** The [security posture score](security-scores.md) does not count vulnerabilities.
 - **No CVEs for third-party applications.** Only what Windows Update and the Security Update Guide name.
-- **No NVD API key.** The NVD is asked at the public rate.
 
 Each is an item on the [roadmap](https://github.com/agit8or1/rem0te/blob/main/ROADMAP.md).
 

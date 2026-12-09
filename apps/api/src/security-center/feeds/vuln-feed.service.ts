@@ -12,7 +12,8 @@ import {
 } from '../vulnerabilities';
 import { NVD_CANDIDATES_MAX, nvdDue, parseNvd } from '../vuln-cvss';
 import { parseMsrcDoc, parseMsrcUpdates, type Family, type MsrcRow } from '../vuln-msrc';
-import { FEED_HOST_OF, fetchEpss, fetchKev, fetchMsrcDoc, fetchMsrcUpdates, fetchNvd, nvdPaceMs } from './client';
+import { FEED_HOST_OF, fetchEpss, fetchKev, fetchMsrcDoc, fetchMsrcUpdates, fetchNvd, nvdKeyedPaceMs, nvdPaceMs } from './client';
+import { NvdKeyService } from './nvd-key.service';
 import { SecurityKevExposureService } from '../security-kev-exposure.service';
 
 /** Distinct CVEs read from the computers' stored scans for one EPSS pass, at most. */
@@ -65,7 +66,10 @@ export class VulnFeedService implements OnModuleInit, OnModuleDestroy {
   private first: ReturnType<typeof setTimeout> | null = null;
   private busy = false;
 
-  constructor(private readonly prisma: PrismaService, private readonly audit: AuditService, private readonly kevExposure: SecurityKevExposureService) {}
+  constructor(
+    private readonly prisma: PrismaService, private readonly audit: AuditService, private readonly kevExposure: SecurityKevExposureService,
+    private readonly nvdKey: NvdKeyService,
+  ) {}
 
   onModuleInit() {
     if (!vulnFeedSweepEnabled(process.env)) return;
@@ -101,7 +105,8 @@ export class VulnFeedService implements OnModuleInit, OnModuleDestroy {
 
   async settings(actor: ActorContext) {
     if (!actor.isPlatformAdmin) throw new ForbiddenException('Platform Admin only');
-    return { feeds: await this.views(), sweep: { enabled: vulnFeedSweepEnabled(process.env) } };
+    // 0.147 (§139): whether an NVD API key is saved, and its last four characters; never the key.
+    return { feeds: await this.views(), sweep: { enabled: vulnFeedSweepEnabled(process.env) }, nvdKey: await this.nvdKey.view() };
   }
 
   /**
@@ -302,17 +307,26 @@ export class VulnFeedService implements OnModuleInit, OnModuleDestroy {
    * apart. A refusal (403 or 429 when the rate is exceeded) stops the pass
    * and keeps what was stored. With more still due the result is PARTIAL,
    * and the sweep asks again after an hour rather than a day.
+   *
+   * 0.147 (§139): with an NVD API key (NvdKeyService.forSweep, opened here
+   * and handed only to fetchNvd) the pace is NVD_KEYED_PACE_MS and the bound
+   * NVD_KEYED_MAX_REQUESTS. A saved key this server cannot open stops the
+   * pass (KEY_UNREADABLE) rather than quietly asking at the public rate.
    */
   private async fetchNvdNow(at: Date) {
+    const k = await this.nvdKey.forSweep();
+    if (k.kind === 'unreadable') return this.record('nvd', at, 'KEY_UNREADABLE', null);
+    const apiKey = k.kind === 'key' ? k.key : null;
+    const keyed = apiKey !== null;
     const ids = await this.nvdCandidates();
     const have = new Map((await this.prisma.vulnCvss.findMany({ where: { cveId: { in: ids } }, select: { cveId: true, fetchedAt: true, score: true } }))
       .map((c) => [c.cveId, { fetchedAt: c.fetchedAt.getTime(), scored: c.score !== null }]));
-    const due = nvdDue(ids, have, at.getTime());
+    const due = nvdDue(ids, have, at.getTime(), keyed);
     let dropped = 0, failed: string | null = null;
     for (let i = 0; i < due.length; i++) {
-      if (i > 0) await new Promise((r) => setTimeout(r, nvdPaceMs()));
+      if (i > 0) await new Promise((r) => setTimeout(r, keyed ? nvdKeyedPaceMs() : nvdPaceMs()));
       const id = due[i];
-      const r = await fetchNvd(id);
+      const r = await fetchNvd(id, apiKey);
       if (!r.ok) { failed = r.code; break; }
       const p = parseNvd(r.json, id);
       if (!p.ok) { failed = p.code; break; }
@@ -324,7 +338,7 @@ export class VulnFeedService implements OnModuleInit, OnModuleDestroy {
       have.set(id, { fetchedAt: at.getTime(), scored: true });
     }
     if (failed) return this.record('nvd', at, failed, null);
-    const left = nvdDue(ids, have, at.getTime()).length;
+    const left = nvdDue(ids, have, at.getTime(), keyed).length;
     await this.record('nvd', at, left ? 'PARTIAL' : 'OK', { rows: await this.prisma.vulnCvss.count({ where: { score: { not: null } } }), dropped, version: null });
   }
 

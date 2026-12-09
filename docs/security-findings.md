@@ -210,8 +210,18 @@ the list, and Configuration Manager through its own client. So on a device whose
 scan (at most four days old) shows an MDM update policy (*enrolled in an MDM*) or the CcmExec service (*the
 Configuration Manager client*), a setting none of the listed locations holds reads as *not known* when
 shown, and the Security tab says why. What is stored is unchanged, and nothing new is read on the device:
-the signals are the scan's own `managers`. A device with no recent scan keeps the stored reading. An MDM
-enrolment with no update policy is not seen (`sec.authority-enrolment-read`).
+the signals are the scan's own `managers`. A device with no recent scan keeps the stored reading.
+
+**MDM enrolment, read directly (0.147).** The `security_baseline` check also asks whether the device is
+enrolled in an MDM at all, so an MDM that sets no update policy is seen too. It looks at the enrolments
+under `HKLM\SOFTWARE\Microsoft\Enrollments` (only those named by a GUID, at most 64) and asks only
+whether one has a discovery service address (`DiscoveryServiceFullURL`), the mark of an MDM enrolment. It
+never reads that address, the UPN, the provider or any id; one word leaves the device: *enrolled*, *not
+enrolled*, *never enrolled* or *could not be read*. On an enrolled device a setting none of the listed
+locations holds is stored and shown as *not known* rather than *none*, and the Security tab names the
+signal (*enrolled in an MDM*). An enrolment never names MDM as the authority of a particular setting: it
+says the device is managed, not that this setting is. An agent older than 0.147, or an enrolment that
+could not be read, changes nothing. It has not yet run on a real Windows device.
 
 Authority is not part of the judgement or its fingerprint: a finding Group Policy manages still passes or
 fails on what the computer has, and no exception re-opens because the authority was read. A finding
@@ -294,6 +304,7 @@ still works, and every finding then goes stale after four days. It is meant for 
 | The controls, fingerprint, freshness and schedule | — | Every judge against empty, hostile and stale input; the schedule's spread over 2,000 computers (`unit-security-findings.mjs`) | — |
 | Daily scheduling, judging, history, scoping | — | — | Real API and database with a simulated heartbeat (`e2e-security-findings.mjs`) |
 | Who manages a setting (0.128) | **No** | The collector under pwsh against stub cmdlets: a Group Policy value, an MDM value, an unreadable key, Intune's tamper source, and no Defender; every declaration and `detectAuthority` case (`unit-security-authority.mjs`) | Through the device's own result route on a real API and database (`e2e-security-authority.mjs`) |
+| MDM enrolment read directly (0.147) | **No** | `Get-Rem0tePalEnrolment` under pwsh against stub cmdlets: an MDM enrolment, enrolments with no MDM's mark, never enrolled; its address, UPN and id never in the output (`unit-security-authority.mjs`) | Results posted through the device's result route on a real API and database: none turned unknown, the signal shown, an older agent unchanged (`e2e-security-authority.mjs`) |
 | The certificate read (0.140) | **No** (the Windows lab job runs it on GitHub's Windows Server runner; no run recorded yet) | `Get-Rem0tePalCerts` under pwsh against a stub certificate provider: a domain computer, unreadable trust stores, an unreadable Personal store, sixty certificates; no subject, private key or export (`unit-security-certificates.mjs`) | Results posted through the device's result route on a real API and database (`e2e-security-certificates.mjs`) |
 | The macOS and Linux reads (0.126; 0.145's counts, ages and presence facts) | **No** (no real Mac or Linux host) | The generated blocks run under sh against stub commands in a hardened, a weak, an unreadable and an empty world; every judge, and the parser against hostile input (`unit-security-posix.mjs`) | The real generated agents against a real API and database, with stubs and a scratch filesystem (`e2e-linux-agent.mjs`, `e2e-macos-agent.mjs`); the Linux run also reads this host's own files as an unprivileged user |
 

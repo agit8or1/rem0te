@@ -4142,6 +4142,54 @@ the PDF read back) and `e2e-report-exports.mjs` (port 4291, an SMTP sink on
 (`scheduleExportLinkUi`).
 **No tenant-level view or scheduled vulnerability export has been used on a real fleet.**
 
+§139 (0.147) is an optional NVD API key and MDM enrolment read directly
+(`docs/vulnerabilities.md`, `docs/security-findings.md`; roadmap
+`sec.vuln-nvd-api-key`, `sec.authority-enrolment-read`). §118's, §121's,
+§134's and §135's rules hold; nothing changes on a device.
+
+- **The key's form is closed.** `NVD_KEY_RE` (vuln-cvss.ts) is 16–64 letters,
+  digits and hyphens. The client refuses a malformed key (`BAD_KEY`) before any
+  request and sends a good one only in the NVD's `apiKey` header, never a URL.
+  With a key the pass is paced `NVD_KEYED_PACE_MS` (700 ms, under the NVD's 50
+  in 30 seconds) and bounded at `NVD_KEYED_MAX_REQUESTS` (1,000); without one,
+  §135's pace and bound are unchanged.
+- **One writer, sealed.** Only `NvdKeyService` writes `VulnFeedKey` and seals
+  or opens the key, under its own purpose (`rem0te-nvd-api-key-v1`). Saving
+  runs, in order: Platform Admin, the form, `assertFresh` naming
+  `security.nvdkey` (§62, default `off`), the seal, `logOrFail`
+  (`VULN_FEED_KEY_CHANGED`), then the one upsert. Clearing never asks and
+  deletes the row. The audit meta is the feed and what happened (`set`,
+  `replaced`, `cleared`), never the key or its last four. The view is whether a
+  key is saved, its last four and when. Nothing in the service logs.
+- **Opened once a pass.** `forSweep` is called once, by the NVD pass, and the
+  key is handed only to `fetchNvd`. A saved key that does not open stops the
+  pass (`KEY_UNREADABLE`) rather than quietly asking at the public rate.
+- **Two routes**, `PUT` and `DELETE` on `security/vulnerability-feeds/nvd/key`,
+  under `PlatformAdminGuard`. No route returns the key.
+- **0136** keeps one row, the NVD's, a sealed value in secret-box's shape and
+  four characters in the clear.
+- **The enrolment read is presence only.** `Get-Rem0tePalEnrolment`, in §86's
+  guarded block, looks only under `MDM_ENROLLMENT`'s key
+  (`HKLM:\SOFTWARE\Microsoft\Enrollments`), only at GUID-named enrolments, at
+  most 64. It asks `Get-Rem0tePalPresent` whether each has
+  `DiscoveryServiceFullURL`. It never reads a value: no address, UPN, provider
+  or id leaves the device. It reports one word (`set`, `absent`, `nokey`,
+  `unreadable`), which the sanitiser keeps closed. An agent before 0.147 sends
+  none, which is `unreadable`.
+- **An enrolment only turns none into unknown.** `mdmEnrolment` (controls.ts)
+  is `enrolled` only from a read section saying `set`. `detectAuthority` then
+  reads a setting no listed location holds as unknown, never as `mdm`: an
+  enrolment says the device is managed, not that this setting is. The
+  management signals (§134) add `mdm_enrolled` from a fresh read, through the
+  one SELECT. An unknown enrolment changes nothing.
+
+Behavioural proof: `e2e-vuln-sentry.mjs` (its key section, port 4431, the
+loopback NVD stand-in on 4432) and `e2e-security-authority.mjs` (its enrolment
+section, port 4211), both in `run-e2e.sh`. Unit: `unit-vuln-sentry.mjs` and
+`unit-security-authority.mjs` (in CI; with `PWSH`, the enrolment read against
+stub cmdlets). Browser: `e2e-ui.mjs` (the key card).
+**No NVD API key has been sent to the NVD, and no MDM enrolment has been read on a real Windows device.**
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
 
 ## Docs

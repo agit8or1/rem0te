@@ -19,6 +19,16 @@
 // never lets an ignore pass); driftChange; and migration 0119 agrees with
 // the modules. With pwsh (on PATH, or PWSH=/path/to/pwsh) the collector runs
 // against stub cmdlets in three worlds. No database.
+//
+// 0.147 (sec.authority-enrolment-read, §139): MDM enrolment read directly,
+// presence only (catalog.ts MDM_ENROLLMENT, Get-Rem0tePalEnrolment): the
+// script names only the Enrollments key and the marker, never a value; the
+// sanitiser keeps one closed word and an older agent's nothing is unreadable;
+// mdmEnrolment decides enrolled / not_enrolled / unknown; detectAuthority
+// turns none into unknown on an enrolled device and nothing else; the
+// management signals take a fresh enrolment read (authority-signals.ts
+// signalsOf). Under pwsh: enrolled, never enrolled, and enrolments with no
+// MDM's mark, with the mark's content never in the output.
 
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -58,7 +68,18 @@ const NOW = Date.parse('2026-12-04T12:00:00.000Z');
   const fn = /function Get-Rem0tePalPresent[\s\S]*?\n}\n/.exec(signed)?.[0] ?? '';
   check('Get-Rem0tePalPresent reads presence only: no value, no GetValue, four answers', fn.length > 0 && !/\.Value\b|GetValue|ToString|Write-|Out-File|Set-/.test(fn)
     && [...fn.matchAll(/return '([a-z]+)'/g)].map((m) => m[1]).join(',') === 'nokey,unreadable,absent,set', fn);
-  check('Get-Rem0tePalPresent is called only by the authority loop (two calls)', (signed.match(/Get-Rem0tePalPresent \$a\[/g) ?? []).length === 2 && (signed.match(/Get-Rem0tePalPresent\b/g) ?? []).length === 3);
+  // 0.147 (§139): and once more, by Get-Rem0tePalEnrolment, for each enrolment's marker.
+  check('Get-Rem0tePalPresent is called only by the authority loop (two calls) and the enrolment read (one)', (signed.match(/Get-Rem0tePalPresent \$a\[/g) ?? []).length === 2 && (signed.match(/Get-Rem0tePalPresent\b/g) ?? []).length === 4
+    && signed.split("Get-Rem0tePalPresent ($root + '\\' + $k.PSChildName) 'DiscoveryServiceFullURL'").length === 2);
+  // 0.147 (§139): the enrolment read.
+  const en = /function Get-Rem0tePalEnrolment \{[\s\S]*?\n}\n/.exec(signed)?.[0] ?? '';
+  const M = c.MDM_ENROLLMENT;
+  check('MDM_ENROLLMENT names the Enrollments key, the discovery marker and a bound of 64', M.path === 'HKLM:\\SOFTWARE\\Microsoft\\Enrollments' && M.marker === 'DiscoveryServiceFullURL' && M.max === 64, j(M));
+  check('Get-Rem0tePalEnrolment reads that key, only GUID-named enrolments, at most 64, and only presence', en.includes(`$root = '${M.path}'`) && en.includes(`'${M.marker}'`) && en.includes(`if ($seen -ge ${M.max}) { break }`)
+    && en.includes("-notmatch '^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$'")
+    && !/\.Value\b|GetValue|Get-ItemProperty|ToString|Write-|Out-File|Set-|UPN|ProviderID|EnrollmentType/.test(en)
+    && [...en.matchAll(/return '([a-z]+)'/g)].map((m) => m[1]).join(',') === 'nokey,unreadable,set,unreadable,absent', en);
+  check('the enrolment is reported as one word in the authority section', /authority = @\{ read = \$true; hints = \$au; tamperSource = \$tps; mdmEnrollment = \(Get-Rem0tePalEnrolment\) \}/.test(signed));
   check('the tamper source is read as a short word through Get-Rem0tePalMatch', /\$tps = Get-Rem0tePalMatch \(Get-MpComputerStatus -ErrorAction Stop\)\.TamperProtectionSource '\^\[A-Za-z0-9 \]\{1,32\}\$' 32/.test(signed));
   check('the palette guard still accepts the block', (() => { try { w.assertPaletteBlockSafe?.(signed); return true; } catch { return false; } })());
   check('TAMPER_SOURCES is closed and ends in other', c.TAMPER_SOURCES.at(-1) === 'other' && c.TAMPER_SOURCES.includes('Intune') && c.TAMPER_SOURCES.includes('ATP'));
@@ -76,6 +97,11 @@ const S = (r) => c.sanitizeResult('security_baseline', r);
   const old = S({ registry: {} });
   check('sanitiser: an agent before 0.128 sends no authority → read false', old.authority.read === false && old.authority.tamperSource === null);
   check('sanitiser: a known tamper source is kept', S({ authority: { read: true, tamperSource: 'Intune', hints: {} } }).authority.tamperSource === 'Intune');
+  // 0.147 (§139)
+  check('sanitiser: the enrolment is one closed word; anything else, or an agent before 0.147, is unreadable',
+    S({ authority: { read: true, hints: {}, mdmEnrollment: 'set' } }).authority.mdmEnrollment === 'set' && S({ authority: { read: true, hints: {}, mdmEnrollment: 'nokey' } }).authority.mdmEnrollment === 'nokey'
+      && S({ authority: { read: true, hints: {}, mdmEnrollment: 'https://SECRET.example/enroll' } }).authority.mdmEnrollment === 'unreadable'
+      && S({ authority: { read: true, hints: {} } }).authority.mdmEnrollment === 'unreadable' && old.authority.mdmEnrollment === 'unreadable');
 }
 
 // ── Declarations ────────────────────────────────────────────────────────────
@@ -204,6 +230,32 @@ const FW = 'win.firewall.profile.public', UAC = 'win.uac.enabled';
       && /BEFORE UPDATE ON "SecurityPolicyDrift"/.test(sql) && /AFTER UPDATE OF "customerId", "tenantId" ON "Endpoint"/.test(sql));
 }
 
+// ── 0.147 (§139): MDM enrolment as an authority signal ──────────────────────
+{
+  const A = dist('security-center', 'authority-signals.js');
+  const E = (st, read = true) => ({ authority: { read, hints: allHints(), tamperSource: 'UI', mdmEnrollment: st } });
+  check('mdmEnrolment: set is enrolled; absent and nokey are not enrolled; unreadable, missing, unread or too large is unknown',
+    K.mdmEnrolment(E('set')) === 'enrolled' && K.mdmEnrolment(E('absent')) === 'not_enrolled' && K.mdmEnrolment(E('nokey')) === 'not_enrolled'
+      && K.mdmEnrolment(E('unreadable')) === 'unknown' && K.mdmEnrolment(R()) === 'unknown' && K.mdmEnrolment(E('set', false)) === 'unknown'
+      && K.mdmEnrolment({ ...E('set'), tooLarge: true }) === 'unknown' && K.mdmEnrolment(null) === 'unknown' && K.mdmEnrolment({ registry: {} }) === 'unknown');
+  const D = K.detectAuthority, fw = { sources: [{ hint: 'firewallPublic' }] };
+  check('enrolled: a setting no listed location holds is unknown, never none', D(fw, E('set')) === 'unknown');
+  check('enrolled: a present location still names its authority', D(fw, { authority: { ...E('set').authority, hints: allHints({ firewallPublic: { policyState: 'set' } }) } }) === 'group_policy');
+  check('not enrolled (absent, nokey) keeps none', D(fw, E('absent')) === 'none' && D(fw, E('nokey')) === 'none');
+  check('enrolment unknown (unreadable, an agent before 0.147) keeps the 0.128 reading, never invents an authority', D(fw, E('unreadable')) === 'none' && D(fw, R()) === 'none');
+  check('an enrolment never names mdm by itself', !['mdm', 'group_policy', 'configmgr', 'defender_portal'].includes(D(fw, E('set'))));
+  const iso = (ms) => new Date(ms).toISOString();
+  const sig = (st, at) => A.signalsOf(null, null, NOW, { state: st, at });
+  check('signals: a fresh enrolled read is mdm_enrolled, with or without a scan', j(sig('enrolled', new Date(NOW - DAY))) === j({ known: true, signals: ['mdm_enrolled'], scannedAt: null })
+    && j(A.signalsOf(['configmgr'], iso(NOW - DAY), NOW, { state: 'enrolled', at: iso(NOW - DAY) }).signals) === j(['mdm_enrolled', 'configmgr_client']));
+  check('signals: a fresh not-enrolled read is known with no signal', j(sig('not_enrolled', new Date(NOW - DAY))) === j({ known: true, signals: [], scannedAt: null }));
+  check('signals: unknown, or a stale or future read, adds nothing', sig('unknown', new Date(NOW - DAY)).known === false && sig('enrolled', new Date(NOW - 10 * DAY)).known === false
+    && sig('enrolled', new Date(NOW + DAY)).known === false && sig('enrolled', 'garbage').known === false);
+  check('signals: without an enrolment the 0.142 answers are unchanged', j(A.signalsOf(['mdm_policy'], iso(NOW - DAY), NOW)) === j({ known: true, signals: ['mdm_enrolled'], scannedAt: NOW - DAY })
+    && A.signalsOf(null, null, NOW) === A.NO_SIGNALS && j(A.signalsOf([], iso(NOW - 10 * DAY), NOW)) === j({ known: false, signals: [], scannedAt: NOW - 10 * DAY }));
+  check('signals: an enrolled device\'s none reads unknown through withSignals', A.withSignals('none', sig('enrolled', new Date(NOW - DAY))) === 'unknown' && A.withSignals('mdm', sig('enrolled', new Date(NOW - DAY))) === 'mdm');
+}
+
 // ── The collector under pwsh (optional) ─────────────────────────────────────
 const pwsh = process.env.PWSH || (spawnSync('pwsh', ['-v']).status === 0 ? 'pwsh' : null);
 if (!pwsh || (process.env.PWSH && !existsSync(process.env.PWSH))) console.log('  (pwsh not found: the collector is not executed)');
@@ -220,16 +272,27 @@ else {
   put(managed, H.firewallPublic.policy.path, 'SecretOtherValue', 'SECRET-CONTENT');
   put(managed, H.defenderRealtime.mdm.path, 'AllowRealtimeMonitoring', 1);
   managed[H.bitlockerOs.policy.path] = 'THROW';
+  // 0.147 (§139): managed is enrolled (a GUID enrolment with the MDM's mark, whose content must never leave);
+  // nodefender has enrolments but none an MDM's (and a non-GUID key with the mark, which is not looked at).
+  const ENR = c.MDM_ENROLLMENT.path, G1 = '0A1B2C3D-4E5F-4A6B-8C7D-9E0F1A2B3C4D', G2 = '11111111-2222-4333-8444-555555555555';
+  managed[ENR] = {};
+  put(managed, `${ENR}\\${G1}`, 'DiscoveryServiceFullURL', 'https://SECRET-CONTENT.example/EnrollmentServer/Discovery.svc');
+  put(managed, `${ENR}\\${G1}`, 'UPN', 'SECRET-CONTENT@example.com');
+  const enrolledNoMdm = { [ENR]: {}, [`${ENR}\\Context`]: { DiscoveryServiceFullURL: 'x' } };
+  put(enrolledNoMdm, `${ENR}\\${G2}`, 'EnrollmentType', 0);
   // empty: nothing anywhere.
-  const worlds = { managed: { reg: managed, tamper: 'Intune' }, empty: { reg: {}, tamper: 'UI' }, nodefender: { reg: {}, tamper: null } };
+  const worlds = { managed: { reg: managed, tamper: 'Intune', kids: { [ENR]: ['Context', G1] } }, empty: { reg: {}, tamper: 'UI', kids: {} }, nodefender: { reg: enrolledNoMdm, tamper: null, kids: { [ENR]: ['Context', G2] } } };
   const R2 = {};
   for (const [name, x] of Object.entries(worlds)) {
     writeFileSync(join(dir, `reg-${name}.json`), JSON.stringify(x.reg));
+    writeFileSync(join(dir, `kids-${name}.json`), JSON.stringify(x.kids));
     writeFileSync(join(dir, 'run.ps1'), `
 $ErrorActionPreference = 'Continue'
 $regWorld = Get-Content -Raw '${join(dir, `reg-${name}.json`)}' | ConvertFrom-Json -AsHashtable
 function Test-Path { param($LiteralPath, $Path, $PathType) return $regWorld.ContainsKey([string]$LiteralPath) }
 function Get-ItemProperty { param($LiteralPath, $ErrorAction) $v = $regWorld[[string]$LiteralPath]; if ($v -is [string]) { throw 'Requested registry access is not allowed.' }; [pscustomobject]$v }
+$kidsWorld = Get-Content -Raw '${join(dir, `kids-${name}.json`)}' | ConvertFrom-Json -AsHashtable
+function Get-ChildItem { param($LiteralPath, $ErrorAction) @($kidsWorld[[string]$LiteralPath] | ForEach-Object { [pscustomobject]@{ PSChildName = $_ } }) }
 function Get-SmbServerConfiguration { param($ErrorAction) throw 'not here' }
 function Get-CimInstance { param($ClassName, $Namespace, $Filter, $ErrorAction) throw 'not here' }
 function Get-LocalUser { param($ErrorAction) @() }
@@ -256,6 +319,13 @@ Get-Rem0tePalBaseline | ConvertTo-Json -Depth 10 -Compress
       auth('win.firewall.profile.public', m) === 'group_policy' && auth('win.defender.realtime', m) === 'mdm' && auth('win.bitlocker.os_volume', m) === 'unknown' && auth('win.defender.tamper', m) === 'mdm');
     check('pwsh empty → server: nothing present reads as none for the hint controls', ['win.firewall.profile.public', 'win.defender.realtime', 'win.bitlocker.os_volume', 'win.vbs.running', 'win.powershell.module_logging'].every((id) => auth(id, e) === 'none') && auth('win.defender.tamper', e) === 'none');
     check('pwsh no Defender → server: tamper source unknown', n.authority.tamperSource === null && auth('win.defender.tamper', n) === 'unknown');
+    // 0.147 (§139)
+    check('pwsh: the enrolment is set when one GUID enrolment has the mark, nokey with none, absent when none has it (a non-GUID key ignored)',
+      R2.managed.authority.mdmEnrollment === 'set' && R2.empty.authority.mdmEnrollment === 'nokey' && R2.nodefender.authority.mdmEnrollment === 'absent', j([R2.managed.authority.mdmEnrollment, R2.empty.authority.mdmEnrollment, R2.nodefender.authority.mdmEnrollment]));
+    check('pwsh: neither the enrolment\'s address, its UPN nor its id leaves the device', !/SECRET-CONTENT|0A1B2C3D|11111111|Context/.test(JSON.stringify(R2.managed.authority) + JSON.stringify(R2.nodefender.authority)));
+    check('pwsh enrolled → server: a setting no listed location holds is unknown on the enrolled device, none on the others',
+      K.mdmEnrolment(m) === 'enrolled' && K.mdmEnrolment(n) === 'not_enrolled' && K.mdmEnrolment(e) === 'not_enrolled'
+        && auth('win.vbs.running', m) === 'unknown' && auth('win.vbs.running', e) === 'none' && auth('win.vbs.running', n) === 'none');
     check('pwsh: every hint has a closed state', [m, e, n].every((r) => Object.values(r.authority.hints).every((h) => ['set', 'absent', 'nokey', 'unreadable'].includes(h.policyState) && ['set', 'absent', 'nokey', 'unreadable'].includes(h.mdmState))));
   }
 }

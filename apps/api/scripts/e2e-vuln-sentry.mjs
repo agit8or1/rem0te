@@ -22,7 +22,13 @@
  *   - an exception ends when it expires, when its evidence changes, and when
  *     its CVE enters the KEV catalogue unacknowledged;
  *   - the Center's KEV exposure changes are scoped, bounded and say when
- *     recording is held.
+ *     recording is held;
+ *   - 0.147 (sec.vuln-nvd-api-key, §139): the optional NVD API key is a
+ *     Platform Admin's, saved only with a fresh sign-in, checked, sealed and
+ *     audited without itself; the settings show only its last four; the NVD
+ *     pass sends it only in the apiKey header; clearing never asks and
+ *     deletes it, and the next pass sends none; a key the server cannot open
+ *     stops the pass (KEY_UNREADABLE); it is in no response, row or log line.
  *
  *   cd apps/api && npx nest build
  *   DATABASE_URL=postgresql://…/<name containing scratch or test> node scripts/e2e-vuln-sentry.mjs
@@ -78,7 +84,7 @@ for (const p of [PORT, STUB_PORT]) if (!(await free(p))) { console.error(`port $
 // C1 is in KEV and in the guide; C2 only in a scan; C5 only in the guide (a
 // build match); C6 is fixed at pc1's own revision; C3 the NVD does not know.
 const C1 = 'CVE-2026-61001', C2 = 'CVE-2026-61002', C3 = 'CVE-2026-61003', C4 = 'CVE-2026-61004', C5 = 'CVE-2026-61005', C6 = 'CVE-2026-61006';
-const stub = { nvd: [], msrc: [], kev: 0 };
+const stub = { nvd: [], nvdKeys: [], msrc: [], kev: 0 };
 const vec31 = 'CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H';
 const NVD = {
   [C1]: { cvssMetricV31: [{ source: 'nvd@nist.gov', type: 'Primary', cvssData: { version: '3.1', baseScore: 9.8, baseSeverity: 'CRITICAL', vectorString: vec31 } }] },
@@ -113,6 +119,7 @@ const server = http.createServer((req, res) => {
   if (req.method === 'GET' && u.pathname === '/nvd') {
     const id = u.searchParams.get('cveId') ?? '';
     stub.nvd.push(u.search);
+    stub.nvdKeys.push(req.headers.apikey ?? null);
     if (!NVD[id]) return json({ resultsPerPage: 0, startIndex: 0, totalResults: 0, format: 'NVD_CVE', version: '2.0', vulnerabilities: [] });
     return json({ resultsPerPage: 1, startIndex: 0, totalResults: 1, format: 'NVD_CVE', version: '2.0', vulnerabilities: [{ cve: { id, metrics: NVD[id] } }] });
   }
@@ -184,6 +191,7 @@ async function all() {
   savedFeeds = await prisma.vulnFeedSetting.findMany();
   if (savedFeeds.length !== 4) throw new Error('migration 0132 has not been applied (four VulnFeedSetting rows expected)');
   if (savedFeeds.some((f) => f.enabled)) throw new Error('a vulnerability feed is already on in this database; this suite needs every feed off');
+  if (await prisma.vulnFeedKey.count()) throw new Error('an NVD API key is saved in this database; this suite needs none');
   const roleOwner = await prisma.role.findFirst({ where: { type: 'BUSINESS_OWNER' } });
   const roleUser = await prisma.role.findFirst({ where: { type: 'BUSINESS_USER' } });
 
@@ -384,6 +392,71 @@ async function all() {
   r = await req('GET', '/security/compliance/vulnerabilities/kev-changes');
   check(r.status === 401 || r.status === 403, 'no session: refused', msg(r));
 
+  section('0.147: the NVD API key — a Platform Admin\'s, fresh, sealed, sent only as a header, never shown');
+  const NKEY = `${randomBytes(4).toString('hex')}-0147-4000-8000-${randomBytes(6).toString('hex')}`;
+  check(stub.nvdKeys.length > 0 && stub.nvdKeys.every((k) => k === null), 'with no key saved, no apiKey header was ever sent', J(stub.nvdKeys));
+  r = await req('PUT', '/security/vulnerability-feeds/nvd/key', { s: s.ownerA, body: { apiKey: NKEY } });
+  check(r.status === 403 && !(await prisma.vulnFeedKey.count()), 'a Business Owner cannot (403)', msg(r));
+  r = await req('PUT', '/security/vulnerability-feeds/nvd/key', { s: s.admin, body: { apiKey: NKEY } });
+  check(r.status === 403 && code(r) === 'STEP_UP_REQUIRED' && !(await prisma.vulnFeedKey.count()), 'without a fresh sign-in: STEP_UP_REQUIRED and nothing written', msg(r));
+  const adm2 = await stepUp(s.admin);
+  for (const bad of ['short', `${NKEY}\r\nX-Evil: 1`, `${NKEY};x`, 'x'.repeat(80)]) {
+    r = await req('PUT', '/security/vulnerability-feeds/nvd/key', { s: adm2, body: { apiKey: bad } });
+    check(r.status === 400 && code(r) === 'BAD_NVD_KEY', `a malformed key is refused (${J(bad.slice(0, 12))}…)`, msg(r));
+  }
+  r = await req('PUT', '/security/vulnerability-feeds/nvd/key', { s: adm2, body: { apiKey: NKEY, extra: 1 } });
+  check(r.status === 400 && !(await prisma.vulnFeedKey.count()), 'an unknown field is refused, nothing written', msg(r));
+  const keySince = new Date();
+  r = await req('PUT', '/security/vulnerability-feeds/nvd/key', { s: adm2, body: { apiKey: NKEY } });
+  check(r.status === 200 && r.data?.set === true && r.data.last4 === NKEY.slice(-4) && !J(r.body).includes(NKEY.slice(0, 20)), 'saved with the fresh sign-in; the answer carries only the last four', msg(r));
+  let krow = await prisma.vulnFeedKey.findUnique({ where: { feed: 'nvd' } });
+  check(!!krow && krow.last4 === NKEY.slice(-4) && !krow.sealed.includes(NKEY) && !krow.sealed.includes(NKEY.slice(0, 8)) && krow.setById === admin.id, 'the row holds the sealed key and its last four only', J({ ...krow, sealed: `${krow?.sealed?.length} chars` }));
+  r = await req('GET', '/security/vulnerability-feeds', { s: s.admin });
+  check(r.status === 200 && r.data?.nvdKey?.set === true && r.data.nvdKey.last4 === NKEY.slice(-4) && !J(r.body).includes(NKEY.slice(0, 20)) && !J(r.body).includes(krow.sealed.slice(0, 30)), 'the settings show that a key is saved and its last four, never the key or the sealed value', J(r.data?.nvdKey));
+  // Due again: the next pass asks every CVE afresh, with the key.
+  const nvdDueAgain = async () => {
+    await prisma.vulnCvss.deleteMany({});
+    await prisma.vulnFeedSetting.update({ where: { feed: 'nvd' }, data: { lastAttemptAt: null, lastResult: null } });
+  };
+  let before = stub.nvd.length;
+  await nvdDueAgain();
+  let res = await until(async () => { const x = await feedRow('nvd'); return x.lastResult ? x : null; }, 30_000);
+  let sent = stub.nvdKeys.slice(before);
+  check(res?.lastResult === 'OK' && sent.length >= 5 && sent.every((k) => k === NKEY) && stub.nvd.slice(before).every((q) => /^\?cveId=CVE-[0-9]{4}-[0-9]{4,7}$/.test(q)),
+    'the next pass sends the key in the apiKey header of every request, and never in the URL', J({ result: res?.lastResult, sent: sent.length }));
+  r = await req('PUT', '/security/vulnerability-feeds/nvd/key', { s: adm2, body: { apiKey: `${NKEY.slice(0, -4)}beef` } });
+  check(r.status === 200 && r.data?.last4 === 'beef', 'replaced (with the fresh sign-in)', msg(r));
+  r = await req('DELETE', '/security/vulnerability-feeds/nvd/key', { s: s.ownerA });
+  check(r.status === 403 && (await prisma.vulnFeedKey.count()) === 1, 'a Business Owner cannot clear it (403)', msg(r));
+  r = await req('DELETE', '/security/vulnerability-feeds/nvd/key', { s: s.admin });
+  check(r.status === 200 && r.data?.set === false && r.data.last4 === null && (await prisma.vulnFeedKey.count()) === 0, 'cleared without a fresh sign-in: the row is gone', msg(r));
+  const keyAudit = await prisma.activityLog.findMany({ where: { action: 'VULN_FEED_KEY_CHANGED', createdAt: { gte: keySince } }, orderBy: { createdAt: 'asc' }, select: { metadata: true, resource: true, resourceId: true } });
+  check(J(keyAudit.map((a) => a.metadata?.op)) === J(['set', 'replaced', 'cleared']) && !J(keyAudit).includes(NKEY.slice(0, 20)) && !J(keyAudit).includes('beef'),
+    'audited as VULN_FEED_KEY_CHANGED (set, replaced, cleared), never with the key or its last four', J(keyAudit.map((a) => a.metadata)));
+  before = stub.nvd.length;
+  await nvdDueAgain();
+  res = await until(async () => { const x = await feedRow('nvd'); return x.lastResult ? x : null; }, 30_000);
+  sent = stub.nvdKeys.slice(before);
+  check(res?.lastResult === 'OK' && sent.length >= 5 && sent.every((k) => k === null), 'with the key cleared, the next pass sends no apiKey header', J({ result: res?.lastResult, sent }));
+  // A key this server cannot open (sealed under another ENCRYPTION_KEY): the pass stops, asking nothing.
+  await prisma.vulnFeedKey.create({ data: { feed: 'nvd', sealed: `${'a'.repeat(24)}:${'b'.repeat(32)}:${'c'.repeat(40)}`, last4: 'dead' } });
+  before = stub.nvd.length;
+  await nvdDueAgain();
+  res = await until(async () => { const x = await feedRow('nvd'); return x.lastResult ? x : null; }, 30_000);
+  check(res?.lastResult === 'KEY_UNREADABLE' && stub.nvd.length === before, 'a saved key that does not open stops the pass (KEY_UNREADABLE), and nothing is asked at the public rate instead', J({ result: res?.lastResult, asked: stub.nvd.length - before }));
+  await prisma.vulnFeedKey.deleteMany({});
+  let refusedRow = 'accepted';
+  try { await prisma.vulnFeedKey.create({ data: { feed: 'kev', sealed: `${'a'.repeat(24)}:${'b'.repeat(32)}:${'c'.repeat(40)}`, last4: 'dead' } }); } catch (e) { refusedRow = /VulnFeedKey_feed_check|check constraint/i.test(String(e.message)) ? true : String(e.message).slice(0, 200); }
+  check(refusedRow === true, '0136: a key for any feed but the NVD is refused', String(refusedRow));
+  refusedRow = 'accepted';
+  try { await prisma.vulnFeedKey.create({ data: { feed: 'nvd', sealed: NKEY, last4: 'dead' } }); } catch (e) { refusedRow = /VulnFeedKey_sealed_check|check constraint/i.test(String(e.message)) ? true : String(e.message).slice(0, 200); }
+  check(refusedRow === true, '0136: an unsealed key is refused', String(refusedRow));
+  await prisma.vulnFeedKey.deleteMany({});
+  check(!api.log.includes(NKEY.slice(0, 20)) && !api.log.includes(NKEY.slice(-12)), 'the key is in no API log line');
+  // Put the CVSS rows back for what follows.
+  await nvdDueAgain();
+  await until(async () => { const x = await feedRow('nvd'); return x.lastResult === 'OK' ? x : null; }, 30_000);
+
   section('Off again: the NVD and the guide never ask, and their rows are never read');
   r = await req('PUT', '/security/vulnerability-feeds/nvd', { s: s.admin, body: { enabled: false } });
   const r2 = await req('PUT', '/security/vulnerability-feeds/msrc', { s: s.admin, body: { enabled: false } });
@@ -410,6 +483,8 @@ async function cleanup() {
       await prisma.vulnEpss.deleteMany({});
       await prisma.vulnCvss.deleteMany({});
       await prisma.vulnMsrcDoc.deleteMany({});
+      // 0.147: the suite refuses a database with a key saved, so any key here is its own.
+      await prisma.vulnFeedKey.deleteMany({});
     }
     const ids = created.endpoints;
     await prisma.endpointGroup.deleteMany({ where: { id: { in: created.groups } } });

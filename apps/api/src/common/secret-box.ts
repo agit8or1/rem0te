@@ -28,7 +28,10 @@ export type SecretPurpose = 'rem0te-ai-key-v1' | 'rem0te-psa-webhook-secret-v1' 
   | 'rem0te-mdm-profile-sign-v1'
   // 0.132: a security webhook's signing secret (§124). Sealed and opened only in
   // security-center/security-webhooks.service.ts and security-webhook-sweep.service.ts.
-  | 'rem0te-security-webhook-secret-v1';
+  | 'rem0te-security-webhook-secret-v1'
+  // 0.147: the NVD's optional API key (§139). Sealed and opened only in
+  // security-center/feeds/nvd-key.service.ts.
+  | 'rem0te-nvd-api-key-v1';
 
 function key(hex: string | undefined): Buffer {
   const k = Buffer.from(hex ?? '', 'hex');

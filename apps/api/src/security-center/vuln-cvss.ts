@@ -28,6 +28,19 @@ export const NVD_UNSCORED_RETRY_MS = 24 * 3_600_000;
 /** Candidates read a pass, at most. */
 export const NVD_CANDIDATES_MAX = 5_000;
 
+/**
+ * 0.147 (sec.vuln-nvd-api-key, §139): with an API key the NVD allows 50
+ * requests in a rolling 30 seconds, ten times the public rate. One every
+ * 0.7 s keeps under it, and a pass is still bounded: at most
+ * NVD_KEYED_MAX_REQUESTS (about twelve minutes).
+ */
+export const NVD_KEYED_PACE_MS = 700;
+export const NVD_KEYED_MAX_REQUESTS = 1_000;
+/** An NVD API key as the NVD issues it (a UUID): letters, digits and hyphens only, so it can never break a header. */
+export const NVD_KEY_RE = /^[A-Za-z0-9-]{16,64}$/;
+/** What is shown of a saved key: its last four characters, and nothing else. */
+export const nvdKeyLast4 = (key: string): string => key.slice(-4);
+
 export const CVSS_VERSIONS = ['3.1', '3.0', '4.0'] as const;
 export type CvssVersion = (typeof CVSS_VERSIONS)[number];
 export const CVSS_SEVERITIES = ['NONE', 'LOW', 'MEDIUM', 'HIGH', 'CRITICAL'] as const;
@@ -112,9 +125,9 @@ export function parseNvd(raw: unknown, asked: string): NvdParsed {
  * The ids to ask the NVD about this pass: well formed, once each, those
  * never asked first, then the oldest; a scored one only once it is older
  * than NVD_REFRESH_MS and an unscored one after NVD_UNSCORED_RETRY_MS; at
- * most NVD_MAX_REQUESTS.
+ * most NVD_MAX_REQUESTS, or NVD_KEYED_MAX_REQUESTS with an API key (0.147).
  */
-export function nvdDue(cves: readonly string[], have: ReadonlyMap<string, { fetchedAt: number; scored: boolean }>, now: number): string[] {
+export function nvdDue(cves: readonly string[], have: ReadonlyMap<string, { fetchedAt: number; scored: boolean }>, now: number, keyed = false): string[] {
   const seen = new Set<string>();
   const due: { id: string; at: number }[] = [];
   for (const c of cves) {
@@ -124,5 +137,5 @@ export function nvdDue(cves: readonly string[], have: ReadonlyMap<string, { fetc
     if (!h) { due.push({ id: c, at: -1 }); continue; }
     if (now - h.fetchedAt >= (h.scored ? NVD_REFRESH_MS : NVD_UNSCORED_RETRY_MS)) due.push({ id: c, at: h.fetchedAt });
   }
-  return due.sort((a, b) => a.at - b.at || a.id.localeCompare(b.id)).slice(0, NVD_MAX_REQUESTS).map((d) => d.id);
+  return due.sort((a, b) => a.at - b.at || a.id.localeCompare(b.id)).slice(0, keyed ? NVD_KEYED_MAX_REQUESTS : NVD_MAX_REQUESTS).map((d) => d.id);
 }

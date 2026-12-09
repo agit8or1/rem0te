@@ -2258,6 +2258,32 @@ function Get-Rem0tePalPresent([string]\$path, [string]\$name) {
     if (\$null -eq \$p.PSObject.Properties[\$name]) { return 'absent' }
     return 'set'
 }
+# 0.147 (§139): whether the device is enrolled in an MDM, as one more
+# authority signal. Presence only: each enrolment under Enrollments whose
+# name is a GUID (at most 64) is asked, through the presence read above, whether
+# it has a discovery service address, the mark of an MDM enrolment. The
+# address, the UPN, the provider and every id are never read, and no key
+# name leaves the device: the answer is one closed word (set when one
+# enrolment has it, absent when none does, nokey, unreadable).
+function Get-Rem0tePalEnrolment {
+    \$root = 'HKLM:\\SOFTWARE\\Microsoft\\Enrollments'
+    if (-not (Test-Path -LiteralPath \$root)) { return 'nokey' }
+    \$kids = \$null
+    try { \$kids = @(Get-ChildItem -LiteralPath \$root -ErrorAction Stop) }
+    catch { return 'unreadable' }
+    \$seen = 0
+    \$unread = \$false
+    foreach (\$k in \$kids) {
+        if (\$k.PSChildName -notmatch '^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\$') { continue }
+        if (\$seen -ge 64) { break }
+        \$seen++
+        \$st = Get-Rem0tePalPresent (\$root + '\\' + \$k.PSChildName) 'DiscoveryServiceFullURL'
+        if (\$st -eq 'set') { return 'set' }
+        if (\$st -eq 'unreadable') { \$unread = \$true }
+    }
+    if (\$unread) { return 'unreadable' }
+    return 'absent'
+}
 # 0.140 (sec.certificates, §132): the computer's own certificates. Only the
 # LocalMachine stores, by fixed path, never a current user's. Personal (My)
 # is reported: per certificate its thumbprint, expiry and issuer, whether a
@@ -2457,7 +2483,7 @@ function Get-Rem0tePalBaseline {
         try { \$tps = Get-Rem0tePalMatch (Get-MpComputerStatus -ErrorAction Stop).TamperProtectionSource '^[A-Za-z0-9 ]{1,32}\$' 32 }
         catch {}
     }
-    return @{ authority = @{ read = \$true; hints = \$au; tamperSource = \$tps }; registry = \$reg; smb1Server = \$smb; deviceGuard = \$dg; guest = \$guest; defender = \$def; listeners = \$ls; certificates = (Get-Rem0tePalCerts) }
+    return @{ authority = @{ read = \$true; hints = \$au; tamperSource = \$tps; mdmEnrollment = (Get-Rem0tePalEnrolment) }; registry = \$reg; smb1Server = \$smb; deviceGuard = \$dg; guest = \$guest; defender = \$def; listeners = \$ls; certificates = (Get-Rem0tePalCerts) }
 }
 # ---- Snapshots (0.33): processes, services, network adapters --------------
 # Three more catalog keys, each a full list for the device workspace's
