@@ -769,7 +769,7 @@ export function chatAttachmentUrl(endpointId: string, conversationId: string, at
 // scheduled one is actionsApi.cancel (the existing route).
 export type ScheduleInput = { local: string; timeZone: string };
 export const tasksApi = {
-  list: (q: { state?: string; type?: string; businessId?: string } = {}) => api.get('/tasks', { params: q }),
+  list: (q: { state?: string; type?: string; businessId?: string; siteId?: string; mine?: string } = {}) => api.get('/tasks', { params: q }),
   endpoint: (endpointId: string) => api.get(`/endpoints/${encodeURIComponent(endpointId)}/tasks`),
   mine: (since?: string) => api.get('/tasks/mine', { params: since ? { since } : {} }),
 };
@@ -993,7 +993,7 @@ export type ProfilePreview = {
 
 export const monitoringApi = {
   summary: (businessId?: string | null) => api.get('/monitoring/summary', bq(businessId)),
-  alerts: (q: { state?: string; severity?: string; endpointId?: string; kind?: string; fingerprint?: string; before?: string; limit?: number; businessId?: string | null }) => {
+  alerts: (q: { state?: string; severity?: string; endpointId?: string; siteId?: string | null; kind?: string; fingerprint?: string; before?: string; limit?: number; businessId?: string | null }) => {
     const params: Record<string, string | number> = {};
     for (const [k, v] of Object.entries(q)) if (v !== undefined && v !== null && v !== '') params[k] = v as string | number;
     return api.get('/monitoring/alerts', { params });

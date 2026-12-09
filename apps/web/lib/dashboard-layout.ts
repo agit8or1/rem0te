@@ -124,6 +124,13 @@ export function groupWork(queue: readonly QueueInput[], attention: readonly Atte
       key: `${c}:${a.device.id}`, kind: c, severity: c === 'offline' ? 'warning' : 'info',
       title: c === 'offline' ? 'Offline' : 'Agent silent', reason,
       href: `/endpoints/${a.device.id}`, since: a.lastSeenAt ?? '', rank: c === 'offline' ? OFFLINE_RANK : AGENT_SILENT_RANK,
+      // 0.167: an offline or silent device's own facts are, by definition, not current: its last report is the evidence.
+      owner: { kind: 'unassigned', name: 'Unassigned' },
+      // The server's priorityOf on the same ranks: offline 55 is High, agent silent 35 Normal.
+      priority: c === 'offline' ? 'High' : 'Normal',
+      evidence: a.lastSeenAt
+        ? { at: a.lastSeenAt, state: 'stale', text: 'Stale: nothing reported since its last check-in' }
+        : { at: null, state: 'unknown', text: 'Unknown: it has never reported' },
     });
   }
   const out = [...rows.values()];
@@ -216,13 +223,113 @@ export const COMPACT_BELOW = 800;
  * space the shell leaves the dashboard (the window less the top bar, any
  * containment banner and the section tabs, measured, not assumed).
  */
-export function planLayout(width: number, height: number): LayoutPlan {
+export function planLayout(width: number, height: number, above = 0): LayoutPlan {
   if (!(width >= FIT_MIN_WIDTH) || !(height >= FIT_MIN_HEIGHT)) return { mode: 'flow', compact: false, bottom: 'tabs', bottomHeight: 300 };
   const compact = height < COMPACT_BELOW;
   if (height < BOTTOM_MIN_HEIGHT) return { mode: 'fit', compact, bottom: 'links', bottomHeight: 0 };
   // About a third of the window, between 196 (a tab row and four short rows) and 300.
-  const bottomHeight = Math.round(Math.min(300, Math.max(196, height * 0.3)));
+  let bottomHeight = Math.round(Math.min(300, Math.max(196, height * 0.3)));
+  // 0.167 (§158, ux.home-layout): the queue comes before the tabs and the map.
+  // With what sits above the grid measured (`above`: the header, any outage
+  // line and the figures), the tabs give up height until Work on next has room
+  // for QUEUE_MIN_ROWS whole rows; under BOTTOM_TABS_MIN they become links.
+  if (above > 0) {
+    const room = queueRoomBelow(height, above, compact);
+    if (room < bottomHeight) bottomHeight = Math.floor(room);
+    if (bottomHeight < BOTTOM_TABS_MIN) return { mode: 'fit', compact, bottom: 'links', bottomHeight: 0 };
+  }
   return { mode: 'fit', compact, bottom: 'tabs', bottomHeight };
+}
+
+/** 0.167: a Work on next row, in pixels (two lines), and the rows it must show at 1366 × 768 and up when there are that many. */
+export const QUEUE_ROW = 50;
+export const QUEUE_MIN_ROWS = 5;
+/** The queue card's own chrome: its title bar (33), the column headings (20), the paging footer (30), padding and border (11). */
+export const QUEUE_CHROME = 94;
+/** The least a tabbed bottom panel is drawn at: its tab row and three short rows. Under it, the tabs become links. */
+export const BOTTOM_TABS_MIN = 144;
+/** A phone's Work on next row: four short lines stacked (0.167), so nothing is cut to fit five columns. */
+export const QUEUE_ROW_MOBILE = 104;
+
+/**
+ * 0.167: the most the bottom panel may take and still leave Work on next
+ * QUEUE_MIN_ROWS whole rows: the height, less what sits above the grid, the
+ * page's bottom padding, the gap above the bottom panel, and the queue's
+ * rows and chrome. Pure arithmetic over measured numbers.
+ */
+export function queueRoomBelow(height: number, above: number, compact: boolean): number {
+  const pad = compact ? 8 : 16, gap = compact ? 8 : 12;
+  return height - above - pad - gap - QUEUE_MIN_ROWS * QUEUE_ROW - QUEUE_CHROME;
+}
+
+/** The queue list's column headings and its paging footer, in pixels (paged-list.tsx's FOOTER_H). */
+export const QUEUE_HEADER = 20;
+export const QUEUE_FOOTER = 30;
+
+/**
+ * 0.167 (§158, ux.home-layout): the plan, corrected by what the page measured.
+ * `extra` is the queue card's height plus the bottom panel's (the one gives
+ * up exactly what the other takes, so the sum does not move when the bottom
+ * is resized); `chrome` is the card's own title bar, padding and border (its
+ * height less its list's). The bottom keeps only what leaves the queue
+ * `want` whole rows (five, or every row when there are fewer, with the
+ * paging footer only when there are more), and becomes links under
+ * BOTTOM_TABS_MIN. It only ever lowers the bottom. Pure.
+ */
+export function fitQueue(plan: LayoutPlan, m: { extra: number; chrome: number } | null, rows: number): LayoutPlan {
+  if (plan.mode !== 'fit' || plan.bottom !== 'tabs' || !m || !(m.extra > 0)) return plan;
+  const want = Math.min(QUEUE_MIN_ROWS, Math.max(0, rows));
+  if (want === 0) return plan;
+  const need = m.chrome + QUEUE_HEADER + want * QUEUE_ROW + (rows > want ? QUEUE_FOOTER : 0);
+  const max = Math.floor(m.extra - need);
+  if (max >= plan.bottomHeight) return plan;
+  if (max < BOTTOM_TABS_MIN) return { ...plan, bottom: 'links', bottomHeight: 0 };
+  return { ...plan, bottomHeight: max };
+}
+
+/**
+ * 0.167 (ux.home-selection): the selected row after a refresh. The same key
+ * while the row is still in the queue; null once it has gone (dealt with, or
+ * no longer this person's), never a different row in its place.
+ */
+export function keepSelection(rows: readonly { key: string }[], selected: string | null): string | null {
+  return selected && rows.some((r) => r.key === selected) ? selected : null;
+}
+
+export interface Preview {
+  title: string;
+  /** "Customer · Site", or what the row covers when it names no device. */
+  where: string;
+  device: { id: string; name: string } | null;
+  /** Connectivity in words, from the attention list the overview already sent; null when it said nothing. */
+  connectivity: string | null;
+  affected: number;
+  issues: { key: string; title: string; reason: string; priority: string; owner: string; evidence: string | null; next: { label: string; href: string } | null; href: string }[];
+}
+
+/**
+ * 0.167 (ux.home-preview): a compact preview of one row, built only from what
+ * GET /dashboard/overview already sent (the row's issues, and the device's
+ * entry in "devices needing attention"); it asks the server nothing. A fact
+ * the overview did not send is left out, never filled in.
+ */
+export function previewOf(row: WorkRow, attention: readonly AttentionInput[]): Preview {
+  const a = row.device ? attention.find((x) => x.device.id === row.device!.id) : undefined;
+  const c = a ? (a.connectivity ?? (a.isOnline ? 'online' : 'offline')) : null;
+  const connectivity = !a ? null
+    : c === 'online' ? 'Online: the agent is checking in'
+      : c === 'agent_silent' ? 'Agent silent: reachable, but nothing it reports is current'
+        : 'Offline';
+  const count = row.affected ?? (row.device ? 1 : 0);
+  return {
+    title: row.device?.name ?? row.issues[0].title,
+    where: [row.business?.name, row.site?.name].filter(Boolean).join(' · ') || (count > 0 ? `${count} device${count === 1 ? '' : 's'}` : 'Every customer you can see'),
+    device: row.device, connectivity, affected: count,
+    issues: row.issues.map((i) => ({
+      key: i.key, title: i.title, reason: i.reason, priority: i.priority ?? (i.severity === 'critical' ? 'Urgent' : i.severity === 'warning' ? 'High' : 'Normal'),
+      owner: i.owner?.name ?? 'Unassigned', evidence: i.evidence?.text ?? null, next: i.next ?? null, href: i.href,
+    })),
+  };
 }
 
 /** The bottom panel's tabs, in order; Activity is the default on first use. */

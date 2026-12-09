@@ -6,8 +6,8 @@ import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import {
-  AlertOctagon, ArrowRight, BadgeCheck, CheckCircle2, Hourglass, LayoutGrid, MapPin, Monitor, PlayCircle,
-  RotateCcw, ShieldCheck, Siren, Wrench, XCircle,
+  AlertOctagon, ArrowRight, BadgeCheck, CheckCircle2, ChevronRight, Hourglass, LayoutGrid, MapPin, Monitor, PlayCircle,
+  RotateCcw, ShieldCheck, Siren, Wrench, X, XCircle,
 } from 'lucide-react';
 import { api, businessesApi } from '@/lib/api-client';
 import { usePermissions } from '@/lib/auth';
@@ -25,7 +25,11 @@ import {
   PANEL_DEFINITIONS, PICKER_ENTRIES, TILE_DEFINITIONS, alertsFigure, panelsFor, queueEmptyText,
   restartLine, roleLayout, togglePicker, workQueueShown, workQueueTitle, type DashboardLayout, type DefinitionEntry, type PanelId, type TileId,
 } from '@/lib/dashboard-panels';
-import { customersIn, groupWork, planLayout, type Issue, type RowFacts, type WorkRow } from '@/lib/dashboard-layout';
+import {
+  QUEUE_ROW, QUEUE_ROW_MOBILE, customersIn, fitQueue, groupWork, keepSelection, planLayout, previewOf,
+  type AttentionInput, type Issue, type Preview, type RowFacts, type WorkRow,
+} from '@/lib/dashboard-layout';
+import { ScrollRegion } from '@/components/common/scroll-region';
 
 /**
  * The technician dashboard (0.31; redesigned in 0.129, *Lookout*).
@@ -54,6 +58,18 @@ import { customersIn, groupWork, planLayout, type Issue, type RowFacts, type Wor
  * The page polls every 30 s and says how old its data is; a refresh keeps
  * the tab, each list's page and the keyboard focus, because nothing is
  * remounted for new data.
+ *
+ * 0.167 (§158, ux.home-*): the technician home. A view (All permitted
+ * customers, or My devices: the person's favourite devices) and a site filter
+ * sit beside the customer scope, kept in the URL (?view=mine&site=…), and the
+ * server narrows every figure, list and link with them; live sessions and
+ * activity stay the customer's. Work on next comes before the tabs and the
+ * map: with what sits above the grid measured, the bottom tabs give up height
+ * until the queue shows five whole rows (planLayout). Each row says where,
+ * how many, how urgent, why, whose, how old, how current and the next step;
+ * selecting one (or hovering, or focusing its preview button) shows a compact
+ * preview built from what the overview already sent. Selection, like focus,
+ * survives a refresh. On a phone every row stacks its facts in four lines.
  */
 
 type Biz = { id: string; name: string } | null;
@@ -86,6 +102,8 @@ interface Overview {
   activity: null | { id: string; action: string; label: string; at: string; actor: string | null; business: Biz; href: string | null }[];
   queue: { items: QueueItem[]; total: number };
   links?: Links;
+  /** 0.167 (§158): the view and site the server narrowed with, and the sites this person may filter by (null without devices). */
+  filters?: { view: 'all' | 'mine'; siteId: string | null; sites: { id: string; name: string; business: Biz }[] | null };
 }
 
 function ago(iso: string | null | undefined, now: number): string {
@@ -149,7 +167,70 @@ const where = (b: Biz, d: Dev) => [b?.name, d?.name].filter(Boolean).join(' · '
 const withBiz = (href: string, scope: string | null) => (scope ? `${href}${href.includes('?') ? '&' : '?'}businessId=${encodeURIComponent(scope)}` : href);
 
 /** Row heights, in pixels: every row of a list is exactly this tall, so whole rows can be counted. */
-const ROW = { queue: 50, compact: 32 } as const;
+const ROW = { queue: QUEUE_ROW, compact: 32 } as const;
+
+/** 0.167: a phone-width window (Tailwind's sm breakpoint), where a queue row stacks its facts. */
+function useNarrow() {
+  const [narrow, setNarrow] = useState(false);
+  useEffect(() => {
+    const mq = window.matchMedia('(max-width: 639px)');
+    const read = () => setNarrow(mq.matches);
+    read();
+    mq.addEventListener('change', read);
+    return () => mq.removeEventListener('change', read);
+  }, []);
+  return narrow;
+}
+
+/**
+ * 0.167: the queue card's height plus the bottom panel's, and the card's own
+ * chrome (its height less its list's), as drawn. Both stay put when the
+ * bottom is resized, so fitQueue's correction settles in one step.
+ */
+function useQueueRoom(root: React.RefObject<HTMLDivElement | null>, ready: boolean, fitted: boolean) {
+  const [m, setM] = useState<{ extra: number; chrome: number } | null>(null);
+  useLayoutEffect(() => {
+    const r = root.current;
+    if (!r || !fitted) { setM(null); return; }
+    const read = () => {
+      const panel = r.querySelector('[data-testid="dashboard-queue"]');
+      const list = panel?.querySelector('[data-list="queue"]');
+      const bottom = r.querySelector('[data-testid="dashboard-bottom"]');
+      if (!panel || !list) { setM((cur) => (cur === null ? cur : null)); return; }
+      const ph = panel.getBoundingClientRect().height, lh = list.getBoundingClientRect().height, bh = bottom ? bottom.getBoundingClientRect().height : 0;
+      const v = { extra: Math.round(ph + bh), chrome: Math.ceil(ph - lh) };
+      setM((cur) => (cur && cur.extra === v.extra && cur.chrome === v.chrome ? cur : v));
+    };
+    read();
+    const ro = new ResizeObserver(read);
+    ro.observe(r);
+    const mo = new MutationObserver(() => { ro.disconnect(); ro.observe(r); for (const el of r.querySelectorAll('[data-testid="dashboard-queue"], [data-testid="dashboard-bottom"]')) ro.observe(el); read(); });
+    mo.observe(r, { childList: true, subtree: false });
+    for (const el of r.querySelectorAll('[data-testid="dashboard-queue"], [data-testid="dashboard-bottom"]')) ro.observe(el);
+    return () => { ro.disconnect(); mo.disconnect(); };
+  }, [root, ready, fitted]);
+  return m;
+}
+
+/**
+ * 0.167: how far below the dashboard's top the grid starts (the header, any
+ * outage line and the figures, as drawn), so the plan can give Work on next
+ * its five rows before the bottom tabs take any height.
+ */
+function useAbove(root: React.RefObject<HTMLDivElement | null>, grid: React.RefObject<HTMLDivElement | null>, ready: boolean) {
+  const [above, setAbove] = useState(0);
+  useLayoutEffect(() => {
+    const r = root.current, g = grid.current;
+    if (!r || !g) return;
+    const read = () => { const v = Math.ceil(g.getBoundingClientRect().top - r.getBoundingClientRect().top); setAbove((cur) => (cur === v ? cur : v)); };
+    read();
+    const ro = new ResizeObserver(read);
+    for (const c of Array.from(r.children)) if (c !== g && !c.contains(g) && c.compareDocumentPosition(g) & Node.DOCUMENT_POSITION_FOLLOWING) ro.observe(c);
+    ro.observe(r);
+    return () => ro.disconnect();
+  }, [root, grid, ready]);
+  return above;
+}
 
 export default function DashboardPage() {
   // useSearchParams needs a Suspense boundary under the App Router.
@@ -171,7 +252,21 @@ function Dashboard() {
   // their own (or, for a technician, the one chosen in the sidebar), which
   // the server decides.
   const scope = isPlatformAdmin ? (params.get('customer') || null) : null;
-  const setScope = (id: string | null) => router.replace(id ? `${pathname}?customer=${encodeURIComponent(id)}` : pathname, { scroll: false });
+  // 0.167 (§158): the view and the site filter, kept in the URL with the scope so a reload and a shared link keep them.
+  const site = params.get('site') || null;
+  const view: 'all' | 'mine' = params.get('view') === 'mine' ? 'mine' : 'all';
+  const setFilters = (next: { customer?: string | null; site?: string | null; view?: 'all' | 'mine' }) => {
+    const q = new URLSearchParams(params.toString());
+    const put = (k: string, v: string | null | undefined) => { if (v === undefined) return; if (v) q.set(k, v); else q.delete(k); };
+    put('customer', next.customer);
+    // A different customer's sites are not this one's: changing the customer clears the site.
+    if (next.customer !== undefined) q.delete('site');
+    put('site', next.site);
+    if (next.view !== undefined) { if (next.view === 'mine') q.set('view', 'mine'); else q.delete('view'); }
+    const qs = q.toString();
+    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+  };
+  const setScope = (id: string | null) => setFilters({ customer: id });
 
   // 0.101: which panels show is the person's own stored preference.
   const { prefs, setPrefs } = useNavigation();
@@ -182,8 +277,9 @@ function Dashboard() {
   const showMap = on('map');
 
   const { data, isLoading, error, dataUpdatedAt } = useQuery<Overview>({
-    queryKey: ['dashboard-overview', scope ?? 'all'],
-    queryFn: () => api.get('/dashboard/overview', { params: scope ? { businessId: scope } : {} }).then((r) => r.data?.data as Overview),
+    queryKey: ['dashboard-overview', scope ?? 'all', site ?? '', view],
+    queryFn: () => api.get('/dashboard/overview', { params: { ...(scope ? { businessId: scope } : {}), ...(site ? { siteId: site } : {}), ...(view === 'mine' ? { view } : {}) } })
+      .then((r) => r.data?.data as Overview),
     refetchInterval: 30_000,
     placeholderData: (prev) => prev,
   });
@@ -196,12 +292,26 @@ function Dashboard() {
   });
 
   const root = useRef<HTMLDivElement>(null);
+  const gridRef = useRef<HTMLDivElement>(null);
   const space = useShellSpace(root, !!data);
-  const plan = planLayout(space?.w ?? 0, space?.h ?? 0);
-  const fit = plan.mode === 'fit';
+  const above = useAbove(root, gridRef, !!data);
+  const firstPlan = planLayout(space?.w ?? 0, space?.h ?? 0, above);
+  const queueRoom = useQueueRoom(root, !!data, firstPlan.mode === 'fit');
+  const narrow = useNarrow();
 
   const rows = useMemo(() => (data ? groupWork(data.queue.items, data.devices ? data.attention : []) : []), [data]);
+  // 0.167: the measured queue card corrects the estimate, so Work on next keeps five whole rows (fitQueue).
+  const plan = fitQueue(firstPlan, queueRoom, rows.length);
+  const fit = plan.mode === 'fit';
   const affected = useMemo(() => customersIn(rows), [rows]);
+  // 0.167 (ux.home-selection, ux.home-preview): the selected row (pinned preview) and the one hovered or focused (a peek).
+  // Both are keys, so a refresh keeps them while the row is still in the queue (keepSelection).
+  const [selectedRaw, setSelected] = useState<string | null>(null);
+  const [peek, setPeek] = useState<string | null>(null);
+  const selected = keepSelection(rows, selectedRaw);
+  const shownKey = selected ?? keepSelection(rows, peek);
+  const previewRow = shownKey ? rows.find((r) => r.key === shownKey) ?? null : null;
+  const preview = previewRow && data ? previewOf(previewRow, data.devices ? (data.attention as AttentionInput[]) : []) : null;
 
   if (isLoading && !data) return <div className="p-4 md:p-6 text-sm text-muted-foreground">Loading…</div>;
   if (error || !data) {
@@ -221,7 +331,12 @@ function Dashboard() {
   const workOn = on('in-progress');
   const scopeName = d.scope === 'business'
     ? (customers?.find((c) => c.id === (d.businessId ?? scope))?.name ?? technician?.businessName ?? businessName ?? 'This customer')
-    : 'Every customer';
+    : 'All permitted customers';
+  // 0.167: the sites of the customer in scope (every permitted customer's, named with it, when there is no scope).
+  const siteOptions = (d.filters?.sites ?? [])
+    .filter((x) => !d.businessId || x.business?.id === d.businessId)
+    .map((x) => ({ id: x.id, label: d.businessId || !x.business ? x.name : `${x.name} (${x.business.name})` }));
+  const narrowedTo = view === 'mine' ? 'your favourite devices' : site ? 'one site' : null;
 
   // The bottom tabs: a tab is drawn only when the person's set includes it and the server sent its data.
   const tabs: TabSpec[] = [];
@@ -252,17 +367,41 @@ function Dashboard() {
         <h1 className="text-xl font-semibold">Dashboard</h1>
         {isPlatformAdmin ? (
           <Select value={scope ?? 'all'} onValueChange={(v) => setScope(v === 'all' ? null : v)}>
-            <SelectTrigger className="h-8 w-56 text-sm" aria-label="Customer scope" data-testid="dashboard-scope">
+            <SelectTrigger className="h-8 w-52 text-sm" aria-label="Customer scope" data-testid="dashboard-scope">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="all">Every customer</SelectItem>
+              <SelectItem value="all">All permitted customers</SelectItem>
               {scope && !customers?.some((c) => c.id === scope) && <SelectItem value={scope}>{scopeName}</SelectItem>}
               {(customers ?? []).map((c) => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}
             </SelectContent>
           </Select>
         ) : (
           <span className="text-sm text-muted-foreground" data-testid="dashboard-scope-label">{scopeName}</span>
+        )}
+        {d.devices && (
+          <Select value={view} onValueChange={(v) => setFilters({ view: v === 'mine' ? 'mine' : 'all' })}>
+            <SelectTrigger className="h-8 w-48 text-sm" aria-label="View" data-testid="dashboard-view"
+              title="My devices: the devices on your favourites list. Live sessions and activity are never narrowed.">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all" data-testid="dashboard-view-all">{isPlatformAdmin || !technician ? 'Every device' : 'All my assignments'}</SelectItem>
+              <SelectItem value="mine" data-testid="dashboard-view-mine">My devices</SelectItem>
+            </SelectContent>
+          </Select>
+        )}
+        {d.filters?.sites && (d.filters.sites.length > 0 || site) && (
+          <Select value={site ?? 'all'} onValueChange={(v) => setFilters({ site: v === 'all' ? null : v })}>
+            <SelectTrigger className="h-8 w-44 text-sm" aria-label="Site" data-testid="dashboard-site">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Every site</SelectItem>
+              {site && !siteOptions.some((x) => x.id === site) && <SelectItem value={site}>Selected site</SelectItem>}
+              {siteOptions.map((x) => <SelectItem key={x.id} value={x.id}>{x.label}</SelectItem>)}
+            </SelectContent>
+          </Select>
         )}
         <p className="text-xs text-muted-foreground" data-testid="dashboard-refreshed">
           Data from {ago(new Date(dataUpdatedAt || Date.parse(d.generatedAt)).toISOString(), now)} · refreshes every 30 s
@@ -300,7 +439,8 @@ function Dashboard() {
 
       <SummaryStrip d={d} monitors={monitors} scope={scope} />
 
-      <div className={`grid gap-3 ${fit ? `min-h-0 flex-1 grid-rows-[minmax(0,1fr)] ${plan.compact ? 'gap-2' : ''} grid-cols-3` : 'grid-cols-1 lg:grid-cols-3'}`} data-testid="dashboard-grid">
+      <div ref={gridRef} className={`relative grid gap-3 ${fit ? `min-h-0 flex-1 grid-rows-[minmax(0,1fr)] ${plan.compact ? 'gap-2' : ''} grid-cols-3` : 'grid-cols-1 lg:grid-cols-3'}`} data-testid="dashboard-grid"
+        onKeyDown={(e) => { if (e.key === 'Escape' && selected) { setSelected(null); setPeek(null); } }}>
         {queueOn && (
           <Panel title={workQueueTitle(shown)} def={PANEL_DEFINITIONS.queue} defId="definition-queue" testId="dashboard-queue" id="work-next"
             className={`${patchOn || workOn ? 'lg:col-span-2' : 'lg:col-span-3'} ${fit ? (patchOn || workOn ? 'col-span-2' : 'col-span-3') : ''}`} fit={fit}
@@ -309,9 +449,16 @@ function Dashboard() {
                 {rows.length} row{rows.length === 1 ? '' : 's'} · {affected.length} customer{affected.length === 1 ? '' : 's'}: {affected.map((c) => `${c.name} (${c.rows})`).join(', ')}
               </span>
             )}>
-            <WorkQueue rows={rows} now={now} fit={fit} scope={scope} viewAllHref={d.links?.queueAll ?? null}
-              empty={<Empty icon={CheckCircle2}>{queueEmptyText({ alertsVisible: !!d.alerts, monitors, devices: d.devices?.total ?? null })}</Empty>} />
+            <WorkQueue rows={rows} now={now} fit={fit} narrow={narrow} scope={scope} viewAllHref={d.links?.queueAll ?? null}
+              selected={selected} onSelect={(k) => setSelected((cur) => (cur === k ? null : k))} onPeek={setPeek}
+              empty={<Empty icon={CheckCircle2}>{narrowedTo
+                ? (view === 'mine' && (d.devices?.total ?? 0) === 0 ? 'None of your favourite devices is here. Star a device on its page to add it to My devices.' : `Nothing to work on for ${narrowedTo}.`)
+                : queueEmptyText({ alertsVisible: !!d.alerts, monitors, devices: d.devices?.total ?? null })}</Empty>} />
           </Panel>
+        )}
+        {preview && (
+          <QueuePreview p={preview} pinned={!!selected} overlay={fit && !narrow} side={patchOn || workOn}
+            onClose={() => { setSelected(null); setPeek(null); }} />
         )}
         {(patchOn || workOn) && (
           <div className={`flex min-w-0 flex-col gap-3 ${plan.compact ? 'gap-2' : ''} ${fit ? `min-h-0 ${queueOn ? '' : 'col-span-3'}` : ''} ${queueOn ? '' : 'lg:col-span-3'}`} data-testid="dashboard-side">
@@ -509,76 +656,191 @@ function Counter({ id, value, icon: Icon, tone, title, href }: {
  * plainly; 0.167 redoes the layout. A next step is drawn only when the
  * server sent one: nothing here decides what a person may do.
  */
-function WorkQueue({ rows, now, fit, scope, empty, viewAllHref }: { rows: WorkRow[]; now: number; fit: boolean; scope: string | null; empty: React.ReactNode; viewAllHref?: string | null }) {
+function WorkQueue({ rows, now, fit, narrow, scope, empty, viewAllHref, selected, onSelect, onPeek }: {
+  rows: WorkRow[]; now: number; fit: boolean; narrow: boolean; scope: string | null; empty: React.ReactNode; viewAllHref?: string | null;
+  selected: string | null; onSelect: (key: string) => void; onPeek: (key: string | null) => void;
+}) {
   return (
-    <PagedList id="queue" label="Work on next" items={rows} rowHeight={ROW.queue} fit={fit} flowRows={8} rowKey={(r) => r.key}
+    <PagedList id="queue" label="Work on next" items={rows} rowHeight={narrow ? QUEUE_ROW_MOBILE : ROW.queue} fit={fit && !narrow} flowRows={8} rowKey={(r) => r.key}
       viewAll={{ href: viewAllHref ?? withBiz('/endpoints?sort=health&dir=desc', scope), total: rows.length }} empty={empty}
-      headerHeight={20}
-      header={(
-        <div className="grid h-full grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)_minmax(0,2fr)_5.5rem_5.5rem] items-end gap-2 px-1 text-xs text-muted-foreground">
-          <span>Device</span><span>Customer</span><span>Issues</span><span>Priority</span><span className="text-right">Age</span>
+      headerHeight={narrow ? 0 : 20}
+      header={narrow ? undefined : (
+        <div className={`grid h-full ${QUEUE_COLS} items-end gap-2 px-1 text-xs text-muted-foreground`}>
+          <span /><span>Device · where</span><span>Issue and why</span><span>Owner · evidence</span><span>Priority · age</span><span className="text-right">Next step</span>
         </div>
       )}
-      renderRow={(r) => <WorkRowView r={r} now={now} />} />
+      renderRow={(r) => (narrow
+        ? <MobileWorkRow r={r} now={now} selected={selected === r.key} onSelect={onSelect} />
+        : <WorkRowView r={r} now={now} selected={selected === r.key} onSelect={onSelect} onPeek={onPeek} />)} />
   );
 }
 
-const PRIORITY_TONE: Record<string, 'critical' | 'warning' | 'info' | 'neutral'> = { Urgent: 'critical', High: 'warning', Normal: 'info', Low: 'neutral' };
+/** 0.167: the queue's six columns: the preview toggle, device, issue and reason, owner and evidence, priority and age, the next step. */
+const QUEUE_COLS = 'grid-cols-[1.25rem_minmax(0,1.05fr)_minmax(0,2.1fr)_minmax(0,0.95fr)_5.5rem_minmax(0,auto)]';
 
-function WorkRowView({ r, now }: { r: WorkRow; now: number }) {
-  const lines = r.issues.length > 2 ? [r.issues[0]] : r.issues;
-  const more = r.issues.length - lines.length;
+const PRIORITY_TONE: Record<string, 'critical' | 'warning' | 'info' | 'neutral'> = { Urgent: 'critical', High: 'warning', Normal: 'info', Low: 'neutral' };
+const EVIDENCE_WORD = { fresh: 'Current', stale: 'Stale', unknown: 'Unknown' } as const;
+
+/** What a row says, whichever way it is drawn: the facts 0.165 sends, in words. */
+function rowFacts(r: WorkRow) {
   const top = r.issues[0];
   const count = r.affected ?? (r.device ? 1 : 0);
-  const sub = [r.site?.name, !r.device && count > 0 ? `${count} device${count === 1 ? '' : 's'}` : null, r.issues.length > 1 ? `${r.issues.length} issues` : null].filter(Boolean).join(' · ');
+  const name = r.device ? r.device.name : top.kind === 'site_outage' ? 'Whole site' : count > 0 ? `${count} device${count === 1 ? '' : 's'}` : 'Fleet';
+  // A site outage's name is "Whole site", so its count goes here; a grouped row's name is already its count.
+  const where = [r.business?.name, r.site?.name, top.kind === 'site_outage' && count > 0 ? `${count} device${count === 1 ? '' : 's'}` : null].filter(Boolean).join(' · ');
   const priority = top.priority ?? SEV_WORD[r.severity];
+  const next = r.issues.find((i) => i.next)?.next ?? null;
+  const more = r.issues.length - 1;
+  return { top, count, name, where: where || (r.device ? '—' : 'Every customer you can see'), priority, next, more };
+}
+
+/**
+ * Work on next's row (0.129; 0.167 redrawn): two lines in six columns. The
+ * chevron selects the row and pins its preview; hovering or focusing it peeks.
+ * Clicking anywhere on the row that is not a link selects it too. Nothing
+ * here decides what a person may do: a next step is drawn only when the
+ * server sent one.
+ */
+function WorkRowView({ r, now, selected, onSelect, onPeek }: { r: WorkRow; now: number; selected: boolean; onSelect: (key: string) => void; onPeek: (key: string | null) => void }) {
+  const f = rowFacts(r);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const clear = () => { if (timer.current) clearTimeout(timer.current); timer.current = null; };
+  useEffect(() => clear, []);
   return (
-    <div className="grid h-full grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)_minmax(0,2fr)_5.5rem_5.5rem] items-center gap-2 px-1" data-work-row={r.key}
-      data-owner={top.owner?.name} data-evidence={top.evidence?.state} data-affected={count}>
+    <div className={`grid h-full ${QUEUE_COLS} items-center gap-2 px-1 ${selected ? 'bg-muted' : ''}`} data-work-row={r.key} data-selected={selected ? 'true' : 'false'}
+      data-owner={f.top.owner?.name} data-evidence={f.top.evidence?.state} data-affected={f.count}
+      onClick={(e) => { if (!(e.target as HTMLElement).closest('a,button')) onSelect(r.key); }}
+      onMouseEnter={() => { clear(); timer.current = setTimeout(() => onPeek(r.key), 350); }}
+      onMouseLeave={() => { clear(); onPeek(null); }}>
+      <button type="button" aria-expanded={selected} aria-controls="dashboard-preview" aria-label={`Preview ${f.name}`} data-testid="queue-preview-toggle"
+        onClick={() => onSelect(r.key)} onFocus={() => onPeek(r.key)} onBlur={() => onPeek(null)}
+        className="inline-flex h-5 w-5 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+        <ChevronRight className={`h-3.5 w-3.5 transition-transform ${selected ? 'rotate-90' : ''}`} aria-hidden="true" />
+      </button>
       <span className="min-w-0">
         {r.device ? (
           <Link href={`/endpoints/${r.device.id}`} className="block truncate text-sm font-medium hover:underline">{r.device.name}</Link>
         ) : (
-          <span className="block truncate text-sm font-medium">{top.kind === 'site_outage' ? 'Whole site' : count > 0 ? `${count} device${count === 1 ? '' : 's'}` : 'Fleet'}</span>
+          <span className="block truncate text-sm font-medium">{f.name}</span>
         )}
-        <span className="block truncate text-xs text-muted-foreground" data-site>{sub || '1 issue'}</span>
+        <span className="block truncate text-xs text-muted-foreground" data-customer title={f.where}>{f.where}</span>
       </span>
-      <span className="truncate text-xs text-muted-foreground" data-customer>{r.business?.name ?? '—'}</span>
       <span className="min-w-0">
-        {lines.map((i) => <IssueLink key={i.key} i={i} />)}
-        {lines.length === 1 && (
-          <span className="block truncate text-xs leading-5 text-muted-foreground" data-reason title={top.reason}>
-            {top.owner ? `${top.owner.name}: ` : ''}{top.reason}
-          </span>
-        )}
-        {more > 0 && (
-          <Link href={r.device ? `/endpoints/${r.device.id}` : r.issues[1].href} className="block truncate text-xs leading-6 text-muted-foreground hover:underline"
-            title={r.issues.slice(1).map((i) => `${i.title}: ${i.reason}`).join('\n')}>
-            and {more} more: {r.issues.slice(1).map((i) => i.title).join(' · ')}
-          </Link>
-        )}
+        <IssueLink i={f.top} more={f.more} rest={r.issues.slice(1)} />
+        <span className="block truncate text-xs leading-5 text-muted-foreground" data-reason title={f.top.reason}>{f.top.reason}</span>
       </span>
-      <span title={`${SEV_WORD[r.severity]} severity`}><StatusBadge tone={PRIORITY_TONE[priority] ?? SEV_TONE[r.severity]} label={priority} /></span>
-      <span className="text-right text-xs tabular-nums text-muted-foreground" title={r.since ? new Date(r.since).toLocaleString() : undefined}>
-        <span className="block">{r.since ? ago(r.since, now) : '—'}</span>
-        {top.evidence && <span className="block truncate" data-evidence-text title={top.evidence.text}>{top.evidence.state === 'fresh' ? 'Current' : top.evidence.state === 'stale' ? 'Stale' : 'Unknown'}</span>}
+      <span className="min-w-0 text-xs">
+        <span className="block truncate" data-owner-text title={f.top.owner ? `Owner: ${f.top.owner.name}` : undefined}>{f.top.owner?.name ?? 'Unassigned'}</span>
+        {f.top.evidence
+          ? <span className={`block truncate ${f.top.evidence.state === 'fresh' ? 'text-muted-foreground' : TONE_TEXT.warning}`} data-evidence-text title={f.top.evidence.text}>{EVIDENCE_WORD[f.top.evidence.state]}</span>
+          : <span className="block truncate text-muted-foreground">—</span>}
+      </span>
+      <span className="min-w-0 text-xs" title={`${SEV_WORD[r.severity]} severity${r.since ? `, since ${new Date(r.since).toLocaleString()}` : ''}`}>
+        <StatusBadge tone={PRIORITY_TONE[f.priority] ?? SEV_TONE[r.severity]} label={f.priority} />
+        <span className="block truncate tabular-nums text-muted-foreground">{r.since ? ago(r.since, now) : '—'}</span>
+      </span>
+      <span className="flex min-w-0 justify-end">
+        {f.next
+          ? <Link href={f.next.href} className="truncate rounded-sm border px-1.5 text-xs leading-6 text-foreground hover:bg-muted" data-next={f.top.kind}>{f.next.label}</Link>
+          : <span className="text-xs text-muted-foreground" title="No step you may take from here; the server sent none.">—</span>}
       </span>
     </div>
   );
 }
 
-function IssueLink({ i }: { i: Issue }) {
+/** 0.167 (ux.home-mobile-rows): a phone's row: the same facts stacked in four lines, nothing cut to fit columns. */
+function MobileWorkRow({ r, now, selected, onSelect }: { r: WorkRow; now: number; selected: boolean; onSelect: (key: string) => void }) {
+  const f = rowFacts(r);
   return (
-    <span className="flex min-w-0 items-center gap-1.5 min-h-6 text-xs leading-6">
+    <div className={`flex h-full min-w-0 flex-col justify-center gap-0.5 px-1 ${selected ? 'bg-muted' : ''}`} data-work-row={r.key} data-mobile-row data-selected={selected ? 'true' : 'false'}
+      data-owner={f.top.owner?.name} data-evidence={f.top.evidence?.state} data-affected={f.count}>
+      <span className="flex min-w-0 items-center gap-2">
+        <button type="button" aria-expanded={selected} aria-controls="dashboard-preview" aria-label={`Preview ${f.name}`} data-testid="queue-preview-toggle" onClick={() => onSelect(r.key)}
+          className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          <ChevronRight className={`h-3.5 w-3.5 transition-transform ${selected ? 'rotate-90' : ''}`} aria-hidden="true" />
+        </button>
+        {r.device
+          ? <Link href={`/endpoints/${r.device.id}`} className="min-w-0 flex-1 truncate text-sm font-medium hover:underline">{r.device.name}</Link>
+          : <span className="min-w-0 flex-1 truncate text-sm font-medium">{f.name}</span>}
+        <StatusBadge tone={PRIORITY_TONE[f.priority] ?? SEV_TONE[r.severity]} label={f.priority} />
+      </span>
+      <IssueLink i={f.top} more={f.more} rest={r.issues.slice(1)} />
+      <span className="block truncate text-xs text-muted-foreground" data-reason>{f.top.reason}</span>
+      <span className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
+        <span className="min-w-0 flex-1 truncate" data-customer>
+          {f.where} · {f.top.owner?.name ?? 'Unassigned'} · {r.since ? ago(r.since, now) : '—'}
+          {f.top.evidence && <> · <span data-evidence-text title={f.top.evidence.text}>{EVIDENCE_WORD[f.top.evidence.state]}</span></>}
+        </span>
+        {f.next && <Link href={f.next.href} className="shrink-0 rounded-sm border px-1.5 leading-6 text-foreground hover:bg-muted" data-next={f.top.kind}>{f.next.label}</Link>}
+      </span>
+    </div>
+  );
+}
+
+function IssueLink({ i, more = 0, rest = [] }: { i: Issue; more?: number; rest?: Issue[] }) {
+  return (
+    <span className="flex min-h-6 min-w-0 items-center gap-1.5 text-xs leading-6">
       <Link href={i.href} className="flex min-w-0 items-center gap-1.5 hover:underline" title={i.reason} data-issue={i.kind}>
         <span className={`h-2 w-2 shrink-0 rounded-full ${TONE_FILL[SEV_TONE[i.severity]]}`} aria-hidden="true" />
-        <span className="truncate">{i.title}</span>
+        <span className="truncate font-medium">{i.title}</span>
         <span className="sr-only">: {i.reason}{i.evidence ? ` (${i.evidence.text})` : ''}</span>
       </Link>
-      {i.next && (
-        <Link href={i.next.href} className="ml-auto shrink-0 rounded-sm border px-1.5 leading-5 text-foreground hover:bg-muted" data-next={i.kind}>{i.next.label}</Link>
+      {more > 0 && (
+        <span className="shrink-0 text-muted-foreground" title={rest.map((x) => `${x.title}: ${x.reason}`).join('\n')}>+{more} more</span>
       )}
     </span>
+  );
+}
+
+/**
+ * 0.167 (ux.home-preview): the compact preview of the selected (or hovered,
+ * or focused) row. Everything in it came with the overview: the row's issues
+ * with their reasons, owners, evidence and next steps, and the device's
+ * connectivity from "devices needing attention". It makes no request. On a
+ * desktop it lies over the side column, so no queue row is covered; on a
+ * phone it follows the list.
+ */
+function QueuePreview({ p, pinned, overlay, side, onClose }: { p: Preview; pinned: boolean; overlay: boolean; side: boolean; onClose: () => void }) {
+  const place = overlay
+    ? `absolute inset-y-0 right-0 z-20 ${side ? 'w-[calc((100%-1.5rem)/3)]' : 'w-80'}`
+    : 'lg:col-span-3';
+  return (
+    <section id="dashboard-preview" aria-label={`Preview: ${p.title}`} data-testid="dashboard-preview" data-pinned={pinned ? 'true' : 'false'}
+      className={`${place} flex min-h-0 flex-col rounded-lg border bg-card text-card-foreground shadow-md`}>
+      <div className="flex shrink-0 items-start gap-2 border-b px-3 py-2">
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-sm font-semibold">{p.title}</span>
+          <span className="block truncate text-xs text-muted-foreground">{p.where}{p.affected > 1 ? ` · ${p.affected} devices` : ''}</span>
+          {p.connectivity && <span className="block truncate text-xs text-muted-foreground" data-preview-connectivity>{p.connectivity}</span>}
+        </span>
+        {pinned && (
+          <button type="button" onClick={onClose} aria-label="Close the preview" data-testid="dashboard-preview-close"
+            className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            <X className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+        )}
+      </div>
+      <ScrollRegion label={`Issues of ${p.title}`} className={`${overlay ? 'min-h-0 flex-1 overflow-y-auto' : ''} px-3 py-2`}>
+        <ul className="space-y-2">
+          {p.issues.map((i) => (
+            <li key={i.key} className="space-y-0.5 text-xs" data-preview-issue>
+              <span className="flex items-center gap-2">
+                <Link href={i.href} className="min-w-0 flex-1 truncate text-sm font-medium hover:underline">{i.title}</Link>
+                <StatusBadge tone={PRIORITY_TONE[i.priority] ?? 'neutral'} label={i.priority} />
+              </span>
+              <span className="block text-muted-foreground">{i.reason}</span>
+              <span className="block text-muted-foreground">Owner: {i.owner}{i.evidence ? ` · ${i.evidence}` : ''}</span>
+              {i.next && <Link href={i.next.href} className="inline-block rounded-sm border px-1.5 leading-6 text-foreground hover:bg-muted">{i.next.label}</Link>}
+            </li>
+          ))}
+        </ul>
+      </ScrollRegion>
+      {p.device && (
+        <div className="shrink-0 border-t px-3 py-1.5 text-xs">
+          <Link href={`/endpoints/${p.device.id}`} className="inline-flex items-center gap-1 hover:underline">Open the device <ArrowRight className="h-3 w-3" aria-hidden="true" /></Link>
+        </div>
+      )}
+    </section>
   );
 }
 

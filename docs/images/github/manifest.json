@@ -587,6 +587,48 @@
       "route": "/dashboard",
       "theme": "light",
       "viewport": "1440x1000@2x"
+    },
+    {
+      "name": "home-narrow-dark",
+      "route": "/dashboard",
+      "theme": "dark",
+      "viewport": "390x844@2x"
+    },
+    {
+      "name": "home-1366-light",
+      "route": "/dashboard",
+      "theme": "light",
+      "viewport": "1366x768@2x"
+    },
+    {
+      "name": "home-1366-dark",
+      "route": "/dashboard",
+      "theme": "dark",
+      "viewport": "1366x768@2x"
+    },
+    {
+      "name": "home-preview-dark",
+      "route": "/dashboard",
+      "theme": "dark",
+      "viewport": "1366x768@2x"
+    },
+    {
+      "name": "home-mine-dark",
+      "route": "/dashboard?view=mine",
+      "theme": "dark",
+      "viewport": "1366x768@2x"
+    },
+    {
+      "name": "home-owner-dark",
+      "route": "/dashboard",
+      "theme": "dark",
+      "viewport": "1366x768@2x"
+    },
+    {
+      "name": "home-technician-dark",
+      "route": "/dashboard",
+      "theme": "dark",
+      "viewport": "1366x768@2x"
     }
   ]
 }

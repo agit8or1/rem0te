@@ -107,7 +107,8 @@ check('a panel the server sent as null is still never drawn (devices, patch, ale
 check('every panel, tab and tile draws its definition', /<Definition d=\{\{ \.\.\.def, title \}\} testId=\{defId\} \/>/.test(page) && /<Definition d=\{def\} testId=\{`definition-\$\{id\}`\}/.test(page)
   && /<Definition d=\{t\.def\} testId=\{t\.defId\} \/>/.test(read(WEB, 'components', 'dashboard', 'bottom-tabs.tsx')));
 check('the one-screen layout is decided from the measured shell (planLayout), never a fixed breakpoint or calc height (F-6)',
-  /const plan = planLayout\(space\?\.w \?\? 0, space\?\.h \?\? 0\);/.test(page) && /const fit = plan\.mode === 'fit';/.test(page)
+  // 0.167: with what sits above the grid measured too (useAbove), so the queue keeps five rows before the tabs take height.
+  /const firstPlan = planLayout\(space\?\.w \?\? 0, space\?\.h \?\? 0, above\);/.test(page) && /const plan = fitQueue\(firstPlan, queueRoom, rows\.length\);/.test(page) && /const above = useAbove\(root, gridRef, !!data\);/.test(page) && /const fit = plan\.mode === 'fit';/.test(page)
     && !/\blg:h-\[calc/.test(page) && !/\bfit:[a-z]/.test(page) && !/\blg:overflow-y-auto/.test(page));
 check('a tile\'s line wraps instead of being cut off', !/line-clamp/.test(page));
 check('the panel choice is saved with the navigation preferences, never localStorage', /setPrefs\(\{ dashboardLayout: 'custom', dashboardPanels: togglePicker\(/.test(page) && /canonicalPanels\(/.test(lib) && !/localStorage/.test(page));
