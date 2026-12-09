@@ -13,10 +13,11 @@ import { EnrollmentService } from '../enrollment/enrollment.service';
 import { buildActorContext, type ActorContext } from '../rbac/access-control.service';
 import type { JwtPayload } from '../auth/strategies/jwt.strategy';
 import { RateLimit, ThrottleByApiKey } from '../common/throttling';
-import { ApiCreateCompanyDto, ApiInviteUserDto, ApiMintEnrollmentDto } from './dto';
+import { ApiCreateCompanyDto, ApiInviteUserDto, ApiMintEnrollmentDto, ApiRemediationRequestDto } from './dto';
 import { COMPUTERS_PAGE } from './openapi-meta';
 import { PublicUrlService } from '../platform/public-url.service';
 import { SecurityReadService } from './security-read.service';
+import { SecurityRequestsService } from './security-requests.service';
 
 // ── Public API v1 ────────────────────────────────────────────────────────────
 
@@ -36,6 +37,7 @@ export class PublicApiController {
     private readonly enrollment: EnrollmentService,
     private readonly urls: PublicUrlService,
     private readonly security: SecurityReadService,
+    private readonly securityRequests: SecurityRequestsService,
     // No direct Prisma access on purpose — every read and write goes through
     // the same services the web app uses, so the same business-isolation and
     // audit behaviour applies to API-key callers.
@@ -57,6 +59,13 @@ export class PublicApiController {
   private apiKeyMeta(req: Request) {
     const u = (req as unknown as { user?: { apiKeyId?: string; apiScopes?: string[] } }).user;
     return { apiKeyId: u?.apiKeyId, scopes: u?.apiScopes };
+  }
+
+  /** The key's record id, for a write's audit row (0.149). ApiKeyAuthGuard always sets it. */
+  private apiKeyId(req: Request): string {
+    const id = this.apiKeyMeta(req).apiKeyId;
+    if (!id) throw new UnauthorizedException('API key invalid, revoked, or expired');
+    return id;
   }
 
   // ── System ────────────────────────────────────────────────────────────────
@@ -255,5 +264,29 @@ export class PublicApiController {
   async securityCompliance(@Req() req: Request, @Query() q: Record<string, string>) {
     const p = { cursor: q.cursor, limit: q.limit, deviceId: q.deviceId };
     return { success: true, data: await this.security.compliance(this.actor(req), q, p) };
+  }
+
+  // ── Security requests (0.149, sec.api-reassess, sec.api-remediation-request, §141) ──
+  // The only two security routes that are not reads, each under its own
+  // scope and its own tight per-key budget. A PSA asks; Rem0te decides.
+  // Neither creates a plan, asks the approval signer or adds an exec path:
+  // re-checking queues the read-only security catalog keys the daily
+  // schedule already runs, and a remediation request is a record a person
+  // with security:configure may act on through the existing flows.
+
+  @Post('security/devices/:id/reassess')
+  @RequireScopes('security:reassess')
+  @HttpCode(HttpStatus.ACCEPTED)
+  @RateLimit(6)
+  async securityReassess(@Req() req: Request, @Param('id') id: string) {
+    return { success: true, data: await this.securityRequests.reassess(this.actor(req), id, this.apiKeyId(req)) };
+  }
+
+  @Post('security/findings/:id/remediation-requests')
+  @RequireScopes('security:remediation:request')
+  @HttpCode(HttpStatus.CREATED)
+  @RateLimit(30)
+  async securityRemediationRequest(@Req() req: Request, @Param('id') id: string, @Body() dto: ApiRemediationRequestDto) {
+    return { success: true, data: await this.securityRequests.requestRemediation(this.actor(req), id, dto, this.apiKeyId(req)) };
   }
 }

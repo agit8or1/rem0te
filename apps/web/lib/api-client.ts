@@ -1414,6 +1414,8 @@ export const API_KEY_SCOPES = [
   'companies:read', 'companies:write', 'users:read', 'users:write',
   'computers:read', 'computers:write', 'sessions:read', 'enrollment:write', 'audit:read',
   'security:read',
+  // 0.149 (§141): ask a device to re-check now; record a request for a fix.
+  'security:reassess', 'security:remediation:request',
 ] as const;
 export const apiKeysApi = {
   list: (businessId?: string | null) => api.get('/apikeys', bq(businessId)),
@@ -1514,6 +1516,11 @@ export const securityScoreWeightsApi = {
   set: (body: { customerId?: string; expectedRevision: number } & ({ categories: Record<string, number>; criticalCap: number } | { default: true })) => api.put('/security/score-weights', body),
 };
 
+// 0.149 (§141): fixes a PSA asked for through the public API. A record only: read and dismiss, never act.
+export const securityRemediationApi = {
+  list: (params: { endpointId?: string; state?: 'open' | 'dismissed' | 'all' }) => api.get('/security/remediation-requests', { params }),
+  dismiss: (id: string) => api.post(`/security/remediation-requests/${encodeURIComponent(id)}/dismiss`),
+};
 export const securityExceptionsApi = {
   list: (params: Record<string, string | number>) => api.get('/security/exceptions', { params }),
   create: (body: { findingId: string; scope: 'endpoint' | 'group' | 'customer'; groupId?: string; reason: string; expiresInDays: number }) => api.post('/security/exceptions', body),

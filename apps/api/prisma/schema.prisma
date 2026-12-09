@@ -493,6 +493,10 @@ enum ActivityAction {
   VULN_FEED_CHANGED
   // 0.147 the NVD API key (§139): a Platform Admin set, replaced or cleared it.
   VULN_FEED_KEY_CHANGED
+  // 0.149 the security request API (§141): a PSA asked a device to re-check, or asked for a fix; a person dismissed a request.
+  SECURITY_REASSESS_REQUESTED
+  SECURITY_REMEDIATION_REQUESTED
+  SECURITY_REMEDIATION_DISMISSED
   // 0.127 security policies in audit mode (§120): created, revised, assigned, unassigned.
   SECURITY_POLICY_CREATED
   SECURITY_POLICY_REVISED
@@ -846,6 +850,8 @@ model Customer {
   // 0.117 (§111): blackout windows set for this customer.
   patchBlackouts        PatchBlackout[]
   securityExceptions    SecurityException[]
+  /// 0.149 (§141): fixes a PSA asked for, through the public API; a record only.
+  securityRemediationRequests SecurityRemediationRequest[]
   vulnExceptions        VulnException[]
   /// 0.133 (§125): expiry reminders claimed for this customer's exceptions.
   securityExceptionReminders SecurityExceptionReminder[]
@@ -1078,6 +1084,8 @@ model Endpoint {
   // 0.134: each move of its posture or health band (sec.webhooks-score-events, §126).
   scoreBandChanges  SecurityScoreBandChange[]
   kevExposureChanges SecurityKevExposureChange[]
+  /// 0.149 (§141): fixes a PSA asked for on this computer's findings.
+  securityRemediationRequests SecurityRemediationRequest[]
   // 0.128: each policy's compliance changes on this device (sec.policy-drift, §121).
   securityPolicyDrift SecurityPolicyDrift[]
   aliases          EndpointAlias[]
@@ -6519,4 +6527,40 @@ model SecurityWebhookScan {
   scannedAt DateTime @default(now())
 
   @@index([scannedAt])
+}
+
+// Remediation requests (0.149, sec.api-remediation-request, §141; migration
+// 0138; docs/PUBLIC-API.md). A PSA, through an API key holding
+// security:remediation:request, asks for one failing finding to be fixed.
+// **A peer requests and records; Rem0te authorizes, approves and executes**:
+// a row is a record and nothing else. It creates no plan, asks no signer and
+// runs nothing; a person with security:configure sees it on the device's
+// Security tab and acts, if at all, through the existing flows, or dismisses
+// it. Written only by SecurityRemediationRequestsService: inserted open,
+// then dismissed once (0138's trigger refuses anything else). One open
+// request per computer and control (a partial unique index).
+model SecurityRemediationRequest {
+  id           String    @id
+  tenantId     String
+  customerId   String
+  customer     Customer  @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  endpointId   String
+  endpoint     Endpoint  @relation(fields: [endpointId], references: [id], onDelete: Cascade)
+  /// The finding it was asked for. No foreign key: a finding row may be re-made or pruned, the request stays.
+  findingId    String
+  controlId    String
+  /// The API key that asked. No foreign key: a revoked key's requests stay.
+  apiKeyId     String
+  /// The PSA's own reference (a ticket number), [A-Za-z0-9._:#/-]{1,64}.
+  externalRef  String?
+  /// What the PSA said, 1–500 characters, no control characters. Shown as text; never in an audit row.
+  note         String?
+  /// open | dismissed (0138 CHECK).
+  state        String    @default("open")
+  requestedAt  DateTime  @default(now())
+  dismissedAt  DateTime?
+  dismissedById String?
+
+  @@index([customerId, state])
+  @@index([endpointId, state])
 }

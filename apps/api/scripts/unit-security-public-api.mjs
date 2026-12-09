@@ -135,16 +135,18 @@ section('Filters and ids are closed; unknown parameters are refused');
   check(code(() => Q.assertKnown({ page: '2' }, ['cursor'])) === 'UNKNOWN_PARAMETER', 'page numbers are not a parameter (cursor only)');
 }
 
-section('The controller: GETs only, every one under security:read, and the document agrees');
+section('The controller: ten reads under security:read (and, from 0.149, §141\'s two requests), and the document agrees');
 {
   const proto = PublicApiController.prototype;
   const handlers = Object.getOwnPropertyNames(proto).filter((k) => k !== 'constructor' && Reflect.getMetadata(METHOD_METADATA, proto[k]) !== undefined);
-  const sec = handlers.filter((h) => [Reflect.getMetadata(PATH_METADATA, proto[h])].flat().some((p) => String(p).startsWith('security')));
-  check(sec.length === 10, `ten security routes (${sec.join(', ')})`);
-  check(sec.every((h) => Reflect.getMetadata(METHOD_METADATA, proto[h]) === RequestMethod.GET), 'every one is a GET');
-  check(sec.every((h) => JSON.stringify(Reflect.getMetadata(API_SCOPES_KEY, proto[h])) === '["security:read"]'), 'every one requires exactly security:read');
-  check(API_SCOPES.includes('security:read') && !['security:reassess', 'security:remediation:request', 'security:write'].some((s) => API_SCOPES.includes(s)), 'security:read is grantable; no reassess, remediation or write scope exists');
-  const ops = Object.entries(spec.paths).filter(([p]) => p.includes('/pub/v1/security/')).flatMap(([p, o]) => Object.entries(o).map(([v, op]) => ({ p, v, op })));
+  const all = handlers.filter((h) => [Reflect.getMetadata(PATH_METADATA, proto[h])].flat().some((p) => String(p).startsWith('security')));
+  const sec = all.filter((h) => Reflect.getMetadata(METHOD_METADATA, proto[h]) === RequestMethod.GET);
+  const writes = all.filter((h) => !sec.includes(h)).sort();
+  check(sec.length === 10, `ten security reads (${sec.join(', ')})`);
+  check(JSON.stringify(writes) === JSON.stringify(['securityReassess', 'securityRemediationRequest']), 'the only other security routes are 0.149\'s two requests (unit-security-requests.mjs holds them)', JSON.stringify(writes));
+  check(sec.every((h) => JSON.stringify(Reflect.getMetadata(API_SCOPES_KEY, proto[h])) === '["security:read"]'), 'every read requires exactly security:read');
+  check(API_SCOPES.includes('security:read') && !['security:write', 'security:configure', 'security:remediate'].some((s) => API_SCOPES.includes(s)), 'security:read is grantable; no security write or configure scope exists');
+  const ops = Object.entries(spec.paths).filter(([p]) => p.includes('/pub/v1/security/')).flatMap(([p, o]) => Object.entries(o).filter(([v]) => v === 'get').map(([v, op]) => ({ p, v, op })));
   check(ops.length === 10 && ops.every(({ v, op }) => v === 'get' && JSON.stringify(op['x-required-scopes']) === '["security:read"]' && op['x-rate-limit']?.tracker === 'api-key'),
     'the OpenAPI document: ten GETs, each under security:read and counted per key');
   const limits = ops.map(({ op }) => op.parameters.find((x) => x.name === 'limit')?.schema?.maximum);

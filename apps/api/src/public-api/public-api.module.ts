@@ -7,10 +7,12 @@ import { EndpointsModule } from '../endpoints/endpoints.module';
 import { EnrollmentModule } from '../enrollment/enrollment.module';
 import { SecurityCenterModule } from '../security-center/security-center.module';
 import { SecurityReadService } from './security-read.service';
+import { SecurityRequestsService } from './security-requests.service';
 
 @Module({
   imports: [ApiKeysModule, BusinessesModule, UsersModule, EndpointsModule, EnrollmentModule, SecurityCenterModule],
   controllers: [PublicApiController],
-  providers: [SecurityReadService],
+  // 0.149 (§141): DiagnosticsCatalogModule and ContainmentModule are global.
+  providers: [SecurityReadService, SecurityRequestsService],
 })
 export class PublicApiModule {}

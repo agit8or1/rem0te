@@ -5,6 +5,104 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.149.0] — 2026-12-08 · *Docket*
+
+The two security routes 0.130 deliberately left out of the PSA read API
+(§141): a PSA may now ask a device to re-check its security now, and ask for a
+failing finding to be fixed. **A peer requests and records; Rem0te decides and
+does.** Neither route creates an approved action, asks the approval signer or
+runs anything new on a device.
+
+### Added
+
+- **Re-check a device now** (`sec.api-reassess`). Before, a PSA that saw a
+  finding go stale, or had just fixed something, waited for the device's daily
+  security checks (0.120's minute from its id).
+  - `POST /api/v1/pub/v1/security/devices/:id/reassess` (202), under the new
+    key scope `security:reassess`, grantable only when a key is created (keys
+    stay immutable). Its own per-key budget is 6 a minute, under
+    `@ThrottleByApiKey`; the class's 300 still applies to every other route.
+  - `SecurityRequestsService.reassess`, in order: the id's form, the Center's
+    `scope()` with `KEY_SCOPE` (another business's device is a 404),
+    `assertAssigned` (the pool is never reached), the `integration`
+    containment pause of the device's business (`403 CONTAINED`), then
+    `DiagnosticsCatalogService.reassessPlan`: Windows
+    (`409 REASSESS_NOT_SUPPORTED`), a device secret (`409 AGENT_NOT_BOUND`), an
+    agent with the keys (`409 DIAGNOSTIC_NEEDS_NEWER_AGENT`; `security_baseline`
+    alone needs 0.120 and is reported in `notAvailable`). A key an open run
+    already asks for is pending, not asked again.
+  - Nothing due answers `deduplicated: true` and writes nothing. Otherwise
+    `SECURITY_REASSESS_REQUESTED` is written with `logOrFail` (the device, the
+    key's id and the keys), then `queueReassess` creates only the six read-only
+    `SECURITY_SCAN_KEYS` as ordinary requester-less runs. 0113's CHECK already
+    allows exactly those; it is §50's third requester-less create. The
+    heartbeat hands them out as it does the daily checks, and the results are
+    judged into findings by the ordinary path. No new agent code or exec path.
+- **Request a fix for a finding** (`sec.api-remediation-request`).
+  - `POST /api/v1/pub/v1/security/findings/:id/remediation-requests` (201),
+    under the new key scope `security:remediation:request`, 30 a minute per
+    key. The body is optional: `externalRef` (1–64 letters, digits and
+    `. _ : # / -`) and `note` (1–500 characters, no control characters or
+    direction overrides), refused and never trimmed (`remediation-request.ts`,
+    pure).
+  - The same scope, pool and pause order, then the one writer,
+    `SecurityRemediationRequestsService`: a current failure only
+    (`409 FINDING_NOT_FAILING` for a pass, an unknown or a stale finding), one
+    open request per computer and control (a second ask answers the first,
+    `deduplicated: true`), `SECURITY_REMEDIATION_REQUESTED` with `logOrFail`
+    (ids and flags, never the note or the reference), then the insert. No
+    answer echoes the note (`hasNote` only).
+  - It is a record and nothing else: no plan, no signer, no run.
+  - **The console**: the device's Security tab shows open requests to anyone
+    with *Configure security* (`GET security/remediation-requests`), with the
+    reference and the note, and one control, *Dismiss*, which asks first
+    (`useConfirm`) and never for a fresh sign-in (`POST …/:id/dismiss`: a
+    conditional `updateMany` and `SECURITY_REMEDIATION_DISMISSED` in one
+    transaction). With nothing open the card is not drawn.
+  - Migration 0138: `SecurityRemediationRequest` with CHECKs on the ids, the
+    control, the reference, the note and the states, one open request per
+    computer and control (a partial unique index), the 0113 same-business
+    trigger, a trigger allowing only the dismissal of an open request, and a
+    moved computer's requests dropped. Three `ActivityAction` values.
+- *Settings → API keys* offers the two scopes, each with its hint.
+  `docs/PUBLIC-API.md` documents both routes and their budgets, and the
+  OpenAPI document lists them (25 operations).
+
+### Changed
+
+- §122 now allows exactly these two POSTs under `pub/v1/security`, each with
+  its own scope, and three security scopes in `API_SCOPES`; the ten reads and
+  everything else in §122 are unchanged. §50's scheduler check counts three
+  requester-less creates. §141 holds the rest.
+- `unit-security-public-api.mjs` checks the reads as GETs plus exactly the two
+  writes; `e2e-public-api-limits.mjs` counts 25 operations.
+
+### Deploy
+
+- Apply migration 0138 (`prisma migrate deploy`), copy `prisma/` to the
+  target and run `prisma generate` there: a new table and three
+  `ActivityAction` values.
+- No agent, signer, environment switch or production dependency change. An
+  existing key gains neither scope: create a new key for a PSA that should
+  ask.
+
+### Not built
+
+- Acting on a request from its card, closing it when the finding passes, and
+  telling the PSA when it is closed (`sec.remediation-request-act`).
+- Pruning dismissed requests (`sec.remediation-request-retention`).
+- **No real PSA has asked for a re-check or a fix, and no re-check has run on
+  a real Windows device.**
+
+Tests: `unit-security-requests.mjs` (57 checks, in CI) and
+`e2e-security-requests.mjs` (54 checks; port 4411, 4412–4413 reserved, in
+`run-e2e.sh`). Also `e2e-ui.mjs` (`remediationRequestsUi`: the card, axe,
+Dismiss asks first, one request).
+
+Roadmap: `sec.api-reassess` (moved: not started → complete, automated tests), `sec.api-remediation-request` (moved: not started → complete, automated tests), `sec.remediation-request-retention` (new, planned), `sec.remediation-request-act` (new, planned)
+
+---
+
 ## [0.148.0] — 2026-12-08 · *Inkling*
 
 Possible CVEs for third-party applications (§140). Until now the

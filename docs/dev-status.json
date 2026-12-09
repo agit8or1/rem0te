@@ -1,21 +1,21 @@
 {
   "schema": 2,
-  "version": "0.148.0",
+  "version": "0.149.0",
   "asOf": "2026-12-08",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 155,
+    "items": 157,
     "development": 90,
     "testing": 59,
     "readiness": 27
   },
-  "tracked": 173,
+  "tracked": 175,
   "futureItems": 18,
-  "grades": 169,
+  "grades": 171,
   "levels": {
     "implementation": {
-      "complete": 149,
+      "complete": 151,
       "substantial": 7,
       "partial": 0,
       "early": 0,
@@ -23,13 +23,13 @@
     },
     "testing": {
       "validated": 51,
-      "automated": 102,
+      "automated": 104,
       "none": 16
     },
     "readiness": {
       "production": 44,
       "lab": 7,
-      "none": 118
+      "none": 120
     }
   },
   "builtUntested": [
@@ -130,6 +130,8 @@
     "sec.webhooks-delivery-retention",
     "sec.band-drift-history-retention",
     "sec.webhooks-replay",
+    "sec.api-reassess",
+    "sec.api-remediation-request",
     "in.enrollment-token-list",
     "ux.security-center",
     "sec.reports",
@@ -154,8 +156,8 @@
     "sec.vuln-third-party-exports",
     "sec.vuln-ubr-lab",
     "sec.authority-enrolment-lab",
-    "sec.api-reassess",
-    "sec.api-remediation-request",
+    "sec.remediation-request-retention",
+    "sec.remediation-request-act",
     "cs.security",
     "ux.security-center",
     "sec.reports-unicode",
@@ -361,17 +363,17 @@
     {
       "id": "security",
       "title": "Security",
-      "items": 61,
-      "development": 86,
-      "testing": 46,
-      "readiness": 8
+      "items": 63,
+      "development": 83,
+      "testing": 45,
+      "readiness": 7
     },
     {
       "id": "integrations",
       "title": "Integrations",
       "items": 14,
-      "development": 85,
-      "testing": 39,
+      "development": 100,
+      "testing": 46,
       "readiness": 0
     },
     {
@@ -1602,13 +1604,29 @@
       "id": "sec.api-reassess",
       "area": "integrations",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {
       "id": "sec.api-remediation-request",
       "area": "integrations",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.remediation-request-retention",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sec.remediation-request-act",
+      "area": "security",
       "scope": "current",
       "development": 0,
       "testing": 0,

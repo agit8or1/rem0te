@@ -3342,6 +3342,210 @@
         }
       }
     },
+    "/api/v1/pub/v1/security/devices/{id}/reassess": {
+      "post": {
+        "operationId": "securityReassess",
+        "summary": "Ask one device to re-run its security checks now",
+        "description": "Queues the read-only security checks the device already runs once a day (Defender, firewall, BitLocker, Secure Boot and TPM, local administrators, the security baseline) for its next check-in. Nothing else changes on the device, nothing already pending is asked again, and nothing is approved or signed: the findings arrive through the ordinary path and the read routes show them. Windows devices only. Audited. Its own budget: 6 a minute per key.",
+        "tags": [
+          "security"
+        ],
+        "security": [
+          {
+            "apiKey": [
+              "security:reassess"
+            ]
+          }
+        ],
+        "x-required-scopes": [
+          "security:reassess"
+        ],
+        "x-rate-limit": {
+          "tracker": "api-key",
+          "burst": {
+            "limit": 20,
+            "ttl": 1000
+          },
+          "main": {
+            "limit": 6,
+            "ttl": 60000
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Record id"
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Success",
+            "headers": {
+              "X-RateLimit-Limit-burst": {
+                "$ref": "#/components/headers/X-RateLimit-Limit-burst"
+              },
+              "X-RateLimit-Remaining-burst": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining-burst"
+              },
+              "X-RateLimit-Reset-burst": {
+                "$ref": "#/components/headers/X-RateLimit-Reset-burst"
+              },
+              "X-RateLimit-Limit-main": {
+                "$ref": "#/components/headers/X-RateLimit-Limit-main"
+              },
+              "X-RateLimit-Remaining-main": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining-main"
+              },
+              "X-RateLimit-Reset-main": {
+                "$ref": "#/components/headers/X-RateLimit-Reset-main"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "deviceId": {
+                          "type": "string",
+                          "description": "Record id (cuid)"
+                        },
+                        "queued": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "Security checks asked for now"
+                        },
+                        "alreadyPending": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "Already waiting for the device: not asked again"
+                        },
+                        "notAvailable": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "Checks the device's agent is too old for"
+                        },
+                        "deduplicated": {
+                          "type": "boolean",
+                          "description": "True when nothing new was asked"
+                        },
+                        "expiresAt": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "description": "ISO 8601 date-time"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "Queued checks the device has not picked up by then expire"
+                        }
+                      },
+                      "required": [
+                        "deviceId",
+                        "queued",
+                        "alreadyPending",
+                        "notAvailable",
+                        "deduplicated",
+                        "expiresAt"
+                      ],
+                      "additionalProperties": {}
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "data"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, a malformed, unknown, revoked or expired key, or the key lacks the route's scope (`Missing required scopes: …`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A containment pause on integrations for the business (CONTAINED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "A device id that is not in the key's business",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Not a Windows device (REASSESS_NOT_SUPPORTED), a device that never authenticated (AGENT_NOT_BOUND), or an agent too old for every check (DIAGNOSTIC_NEEDS_NEWER_AGENT)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over 20 requests a second or 6 a minute on this route, counted per key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After-burst": {
+                "description": "Seconds until the burst window lets requests through",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After-main": {
+                "description": "Seconds until the per-minute window lets requests through",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/pub/v1/security/devices/{id}/scores": {
       "get": {
         "operationId": "securityScoreHistory",
@@ -4424,6 +4628,239 @@
           },
           "429": {
             "description": "Over 20 requests a second or 300 a minute on this route, counted per key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After-burst": {
+                "description": "Seconds until the burst window lets requests through",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After-main": {
+                "description": "Seconds until the per-minute window lets requests through",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/pub/v1/security/findings/{id}/remediation-requests": {
+      "post": {
+        "operationId": "securityRemediationRequest",
+        "summary": "Request a fix for one failing finding",
+        "description": "Records the request for a person with security:configure to see on the device. A PSA requests; Rem0te decides: nothing is fixed, approved, signed or run by this call, and a person acts on it, if at all, through the existing flows. One open request per device and control: asking again returns the open one (`deduplicated: true`). Only a current failing finding. The note is never echoed back or audited. Its own budget: 30 a minute per key.",
+        "tags": [
+          "security"
+        ],
+        "security": [
+          {
+            "apiKey": [
+              "security:remediation:request"
+            ]
+          }
+        ],
+        "x-required-scopes": [
+          "security:remediation:request"
+        ],
+        "x-rate-limit": {
+          "tracker": "api-key",
+          "burst": {
+            "limit": 20,
+            "ttl": 1000
+          },
+          "main": {
+            "limit": 30,
+            "ttl": 60000
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Record id"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApiRemediationRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Success",
+            "headers": {
+              "X-RateLimit-Limit-burst": {
+                "$ref": "#/components/headers/X-RateLimit-Limit-burst"
+              },
+              "X-RateLimit-Remaining-burst": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining-burst"
+              },
+              "X-RateLimit-Reset-burst": {
+                "$ref": "#/components/headers/X-RateLimit-Reset-burst"
+              },
+              "X-RateLimit-Limit-main": {
+                "$ref": "#/components/headers/X-RateLimit-Limit-main"
+              },
+              "X-RateLimit-Remaining-main": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining-main"
+              },
+              "X-RateLimit-Reset-main": {
+                "$ref": "#/components/headers/X-RateLimit-Reset-main"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "request": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "findingId": {
+                              "type": "string",
+                              "description": "Record id (cuid)"
+                            },
+                            "deviceId": {
+                              "type": "string",
+                              "description": "Record id (cuid)"
+                            },
+                            "controlId": {
+                              "type": "string"
+                            },
+                            "externalRef": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "hasNote": {
+                              "type": "boolean",
+                              "description": "The note itself is never returned"
+                            },
+                            "state": {
+                              "type": "string",
+                              "enum": [
+                                "open",
+                                "dismissed"
+                              ]
+                            },
+                            "requestedAt": {
+                              "type": "string",
+                              "description": "ISO 8601 date-time"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "findingId",
+                            "deviceId",
+                            "controlId",
+                            "externalRef",
+                            "hasNote",
+                            "state",
+                            "requestedAt"
+                          ],
+                          "additionalProperties": {}
+                        },
+                        "deduplicated": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "request",
+                        "deduplicated"
+                      ],
+                      "additionalProperties": {}
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "data"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation, or a reference or note outside the rules (BAD_EXTERNAL_REF, BAD_NOTE)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, a malformed, unknown, revoked or expired key, or the key lacks the route's scope (`Missing required scopes: …`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A containment pause on integrations for the business (CONTAINED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "A finding id that is not in the key's business",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The finding is not a current failure (FINDING_NOT_FAILING), or its control left the catalog (CONTROL_UNKNOWN)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over 20 requests a second or 30 a minute on this route, counted per key",
             "content": {
               "application/json": {
                 "schema": {
@@ -6589,6 +7026,22 @@
           }
         },
         "additionalProperties": false
+      },
+      "ApiRemediationRequestDto": {
+        "type": "object",
+        "properties": {
+          "externalRef": {
+            "minLength": 1,
+            "maxLength": 64,
+            "type": "string"
+          },
+          "note": {
+            "minLength": 1,
+            "maxLength": 500,
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
       }
     }
   },
@@ -6603,7 +7056,9 @@
       "sessions:read",
       "enrollment:write",
       "audit:read",
-      "security:read"
+      "security:read",
+      "security:reassess",
+      "security:remediation:request"
     ],
     "reserved": [
       "computers:write",

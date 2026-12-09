@@ -529,6 +529,64 @@ export class DiagnosticsCatalogService {
   }
 
   /**
+   * 0.149 (sec.api-reassess, §141): what asking this computer to re-run its
+   * security checks now would stage, read only. The caller (the public API's
+   * SecurityRequestsService) has already put the computer inside the Center's
+   * scope, refused the pool and checked the `integration` pause. A refusal
+   * is a code; otherwise the security keys not already open (by anyone) and
+   * known to the agent, the ones open, and the ones the agent is too old for.
+   */
+  async reassessPlan(endpointId: string): Promise<{ refusal: 'not_windows' | 'agent_not_bound' | 'agent_too_old' | null; due: SecurityScanKey[]; pending: SecurityScanKey[]; tooOld: SecurityScanKey[] }> {
+    const [ep, node, open] = await Promise.all([
+      this.prisma.endpoint.findUnique({ where: { id: endpointId }, select: { platform: true, agentVersion: true } }),
+      this.prisma.rustdeskNode.findUnique({ where: { endpointId }, select: { agentSecretHash: true } }),
+      this.prisma.diagnosticRun.findMany({ where: { endpointId, key: { in: [...SECURITY_SCAN_KEYS] }, status: { in: [...OPEN] }, expiresAt: { gt: new Date() } }, select: { key: true } }),
+    ]);
+    const none = { due: [], pending: [], tooOld: [] };
+    if (!isWindows(ep?.platform)) return { refusal: 'not_windows', ...none };
+    if (!node?.agentSecretHash) return { refusal: 'agent_not_bound', ...none };
+    const tooOld = SECURITY_SCAN_KEYS.filter((k) => agentTooOld(catalogEntry(k)!, ep?.agentVersion));
+    if (tooOld.length === SECURITY_SCAN_KEYS.length) return { refusal: 'agent_too_old', ...none, tooOld: [...tooOld] };
+    const openKeys = new Set(open.map((r) => r.key));
+    const pending = SECURITY_SCAN_KEYS.filter((k) => !tooOld.includes(k) && openKeys.has(k));
+    const due = SECURITY_SCAN_KEYS.filter((k) => !tooOld.includes(k) && !openKeys.has(k));
+    return { refusal: null, due, pending, tooOld: [...tooOld] };
+  }
+
+  /**
+   * 0.149 (sec.api-reassess, §141): stage the security checks a PSA asked
+   * for, as the ordinary requester-less runs the daily schedule makes
+   * (0113's CHECK allows exactly these keys without a requester; the
+   * heartbeat hands them out through isAutomaticKey). Only security keys,
+   * only for an assigned computer; the caller wrote the audit row first.
+   * Returns the keys staged; one another path staged first is not.
+   */
+  async queueReassess(endpointId: string, keys: readonly SecurityScanKey[]): Promise<SecurityScanKey[]> {
+    const ep = await this.prisma.endpoint.findUnique({ where: { id: endpointId }, select: { tenantId: true, customerId: true } });
+    if (!ep?.tenantId || !ep.customerId) return [];
+    const now = Date.now();
+    const staged: SecurityScanKey[] = [];
+    for (const key of SECURITY_SCAN_KEYS.filter((k) => keys.includes(k))) {
+      await this.pruneAutomatic(endpointId, key, null);
+      try {
+        await this.prisma.diagnosticRun.create({
+          data: {
+            endpointId, tenantId: ep.tenantId, customerId: ep.customerId, key,
+            requestedById: null, expiresAt: new Date(now + minutes(PICKUP_TTL_MINUTES)),
+          },
+        });
+        staged.push(key);
+      } catch (e) {
+        // The partial unique index: the heartbeat's schedule staged it first.
+        if ((e as { code?: string })?.code !== 'P2002') throw e;
+      }
+    }
+    // The computer's next heartbeat looks at its security schedule again.
+    this.securityQuiet.delete(endpointId);
+    return staged;
+  }
+
+  /**
    * Automatic runs are housekeeping: only the newest completed one of a key
    * is worth keeping (older ones would pile up at 5,000 computers × 4 a day
    * of up to 128 KB). Removes this computer's finished automatic runs of

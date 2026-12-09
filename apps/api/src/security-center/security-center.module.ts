@@ -33,6 +33,8 @@ import { ReportBrandingModule } from '../reports/branding/report-branding.module
 import { BackupsModule } from '../backups/backups.module';
 import { SecurityScoreWeightsController } from './security-score-weights.controller';
 import { SecurityScoreWeightsService } from './security-score-weights.service';
+import { SecurityRemediationRequestsController } from './security-remediation-requests.controller';
+import { SecurityRemediationRequestsService } from './security-remediation-requests.service';
 
 /**
  * The Endpoint Security & Compliance Center (0.120 onwards; design:
@@ -72,6 +74,8 @@ import { SecurityScoreWeightsService } from './security-score-weights.service';
  * the Center's KEV exposure changes.
  * 0.147 (§139): the NVD's optional API key (feeds/nvd-key.*).
  * 0.148 (§140): possible CVEs for third-party applications (vuln-apps.*), a fifth feed, off by default.
+ * 0.149 (§141): remediation requests a PSA made through the public API
+ * (remediation-request.ts, security-remediation-requests.*), a record only.
  */
 @Module({
   imports: [ReportBrandingModule, BackupsModule],
@@ -80,12 +84,13 @@ import { SecurityScoreWeightsService } from './security-score-weights.service';
     SecurityVulnerabilitiesController, DeviceVulnerabilitiesController, VulnFeedSettingsController, SecurityPoliciesController,
     SecurityReportsController, SecurityScoreBandsController, SecurityKevHistoryController, SecurityScoreWeightsController, VulnExceptionsController,
     VulnAppsController, DeviceVulnAppsController,
-    NvdKeyController,
+    NvdKeyController, SecurityRemediationRequestsController,
   ],
-  providers: [SecurityFindingsService, SecurityScoresService, SecurityComplianceService, SecurityExceptionsService, SecurityVulnerabilitiesService, VulnFeedService, SecurityPoliciesService, SecurityPolicyDriftService, SecurityPolicyScheduleService, SecurityReportsService, SecurityExceptionRemindersService, SecurityKevExposureService, SecurityScoreBandsService, SecurityKevHistoryService, SecurityScoreWeightsService, VulnAssessService, VulnExceptionsService, NvdKeyService, VulnAppsService],
+  providers: [SecurityFindingsService, SecurityScoresService, SecurityComplianceService, SecurityExceptionsService, SecurityVulnerabilitiesService, VulnFeedService, SecurityPoliciesService, SecurityPolicyDriftService, SecurityPolicyScheduleService, SecurityReportsService, SecurityExceptionRemindersService, SecurityKevExposureService, SecurityScoreBandsService, SecurityKevHistoryService, SecurityScoreWeightsService, VulnAssessService, VulnExceptionsService, NvdKeyService, VulnAppsService, SecurityRemediationRequestsService],
   // 0.130 (in.security-api): the public API's security reads go through the Center's own services and scope().
   // 0.137 (sec.kev-exposure-on-scan, §129): EndpointInventoryService asks the KEV exposure history after a stored scan.
   // 0.146: SecurityVulnerabilitiesService for a scheduled vulnerability export (ReportSchedulesService.deliver).
-  exports: [SecurityFindingsService, SecurityComplianceService, SecurityExceptionsService, SecurityPoliciesService, VulnFeedService, SecurityReportsService, SecurityKevExposureService, SecurityVulnerabilitiesService],
+  // 0.149 (§141): the public API's remediation request reaches the one writer, SecurityRemediationRequestsService.
+  exports: [SecurityFindingsService, SecurityComplianceService, SecurityExceptionsService, SecurityPoliciesService, VulnFeedService, SecurityReportsService, SecurityKevExposureService, SecurityVulnerabilitiesService, SecurityRemediationRequestsService],
 })
 export class SecurityCenterModule {}

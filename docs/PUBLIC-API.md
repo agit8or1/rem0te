@@ -32,7 +32,9 @@ server-side we store only a SHA-256 hash. Keys support:
   `0009` — re-issue them per business.
 - **scopes** — one or more of `companies:read`, `companies:write`, `users:read`,
   `users:write`, `computers:read`, `enrollment:write`, `security:read` (0.130,
-  the [security read routes](#security-read-only-for-psa-tools)), and the three
+  the [security read routes](#security-read-only-for-psa-tools)),
+  `security:reassess` and `security:remediation:request` (0.149, the
+  [security request routes](#security-requests-re-check-and-request-a-fix)), and the three
   reserved scopes below. **Creating a key asks you to confirm it is you only when
   Settings → Confirm it is you says so** for *API keys* (`apikey.create`). From
   0.64 that is off by default, like every other function there, so a fresh
@@ -73,7 +75,9 @@ budgets are the server's global ones, per route:
 
 "Per route" means each path has its own budget for a key (`/computers` and
 `/users` do not draw on each other; `/businesses` and its `/companies` alias
-share one). Over a limit the answer is `429 TOO_MANY_REQUESTS` with
+share one). Two routes have a tighter budget of their own (0.149): asking for a
+security re-check is 6 a minute per key, and requesting a fix 30 a minute per
+key; the per-second budget is unchanged. Over a limit the answer is `429 TOO_MANY_REQUESTS` with
 `Retry-After-burst` or `Retry-After-main` in seconds.
 
 A request with no key, or with a key the server does not know (malformed,
@@ -146,12 +150,12 @@ built against v0.6/v0.7.
 0.130. Ten GET routes under `/pub/v1/security`, each needing the scope
 `security:read`, for a PSA or reporting tool to read what the
 [Security & Compliance Center](security-center.md) knows about the key's
-devices. **Read only**: there is no write route (a POST, PUT, PATCH or DELETE
-is a 404), nothing is sent to a device, and like every other public read
-nothing is audited. `security:read` is granted only when a key is created with
-it; keys are immutable, so no existing key gains it. *Re-check now* and
-*request a fix* are not built (roadmap `sec.api-reassess`,
-`sec.api-remediation-request`). From 0.132 a PSA need not poll for changes:
+devices. **Read only**: these ten write nothing, nothing is sent to a device,
+and like every other public read nothing is audited. `security:read` is granted
+only when a key is created with it; keys are immutable, so no existing key
+gains it. Asking for a re-check or a fix is two other routes with scopes of
+their own ([below](#security-requests-re-check-and-request-a-fix), 0.149);
+`security:read` grants neither. From 0.132 a PSA need not poll for changes:
 [security webhooks](security-webhooks.md) send it signed events carrying the ids
 these routes look up.
 
@@ -219,6 +223,69 @@ while :; do
   cursor=$(echo "$body" | jq -r '.data.nextCursor // empty')
   [ -z "$cursor" ] && break
 done
+```
+
+### Security requests: re-check and request a fix
+
+0.149. Two POST routes, the only security routes that are not reads, each with
+its own scope. **A PSA asks; Rem0te decides and does.** Neither route creates
+an approved action, asks the approval signer or runs anything new on a device.
+
+| Route | Scope | Budget per key | Answer |
+|---|---|---|---|
+| `POST /pub/v1/security/devices/:id/reassess` | `security:reassess` | 6 a minute | `202` |
+| `POST /pub/v1/security/findings/:id/remediation-requests` | `security:remediation:request` | 30 a minute | `201` |
+
+Both scopes are granted only when a key is created (keys are immutable), and
+neither implies `security:read`. Both read through the same scope as the read
+routes: another business's device or finding is a 404. A computer still in the
+unassigned pool is never reached. **An `integration` containment pause** on the
+business (or everywhere) refuses both with `403 CONTAINED`, before anything is
+written.
+
+**Re-check a device** asks the device to run its read-only security checks now
+(Defender, firewall, BitLocker, Secure Boot and TPM, local administrators and
+the security settings) instead of at its daily time. They are the same checks
+as the daily ones, delivered the same way at the device's next check-in, and the results
+update the findings as usual.
+The answer says what was queued, what was already waiting, and which checks the
+device's agent is too old to run:
+
+```json
+{ "success": true, "data": { "deviceId": "…", "queued": ["defender_status", "…"], "alreadyPending": [],
+  "notAvailable": [], "deduplicated": false, "expiresAt": "2026-12-09T10:00:00.000Z" } }
+```
+
+Asking again while the checks are waiting queues nothing (`deduplicated: true`)
+and records nothing. Each ask that queues something is audited
+(`SECURITY_REASSESS_REQUESTED`: the device, the key and the checks). Refused:
+a device that is not Windows (`409 REASSESS_NOT_SUPPORTED`), one whose agent
+never authenticated (`409 AGENT_NOT_BOUND`) and an agent too old for any check
+(`409 DIAGNOSTIC_NEEDS_NEWER_AGENT`). A re-check never makes an offline device
+answer: the runs expire unanswered.
+
+**Request a fix** records that the PSA wants one failing finding fixed. The body
+is optional: `externalRef` (your ticket reference: 1–64 letters, digits and
+`. _ : # / -`) and `note` (1–500 characters, no control characters or direction
+overrides). Anything else in the body, or a value outside those rules, is a 400:
+nothing is trimmed or repaired.
+
+- Only a **current failure** can be asked about: a pass, an unknown or a stale
+  finding is `409 FINDING_NOT_FAILING` (re-check it first).
+- There is **one open request per device and control**: asking again answers
+  the open one with `deduplicated: true`.
+- The answer never echoes the note (only `hasNote`), and the audit row
+  (`SECURITY_REMEDIATION_REQUESTED`) carries ids and flags, never the note or the
+  reference.
+- People with *Configure security* see open requests on the device's Security
+  tab and may dismiss one (audited, `SECURITY_REMEDIATION_DISMISSED`). The fix
+  itself goes through Rem0te's own tools (approved actions, scripts, policies),
+  with their approvals. After a dismissal the PSA may ask again.
+
+```bash
+curl -s -X POST -H "Authorization: Bearer $KEY" -H 'content-type: application/json' \
+  -d '{"externalRef":"CW-4711","note":"Customer asked for BitLocker on this laptop"}' \
+  "$HOST/api/v1/pub/v1/security/findings/$FINDING/remediation-requests"
 ```
 
 ### Managed enrollment (one-command installers)
@@ -522,3 +589,11 @@ response carries a fingerprint, basis or reason, and the routes are throttled
 per key. `apps/api/scripts/unit-security-public-api.mjs` tests the cursor and
 the strict parsing with no database. The first runs in `scripts/run-e2e.sh`,
 the second in CI.
+
+`apps/api/scripts/e2e-security-requests.mjs` (0.149, port 4411) proves the two
+request routes: each needs its own scope, another business and the pool are
+404s, the `integration` pause refuses both, a re-check queues the six security
+checks once and is audited first, its own budget refuses the seventh in a
+minute, a fix request is one open record with the note never echoed, and only
+*Configure security* lists or dismisses one. `unit-security-requests.mjs` runs
+the order, the audit and the one writer with no database; it runs in CI.

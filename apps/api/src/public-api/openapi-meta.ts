@@ -319,4 +319,39 @@ export const OPERATIONS: Record<string, OperationMeta> = {
     })),
     errors: securityErrors,
   },
+  // ── Security requests (0.149, §141): the two security routes that are not reads ──
+  securityReassess: {
+    summary: 'Ask one device to re-run its security checks now',
+    description: 'Queues the read-only security checks the device already runs once a day (Defender, firewall, BitLocker, Secure Boot and TPM, local administrators, the security baseline) for its next check-in. Nothing else changes on the device, nothing already pending is asked again, and nothing is approved or signed: the findings arrive through the ordinary path and the read routes show them. Windows devices only. Audited. Its own budget: 6 a minute per key.',
+    response: ok(z.looseObject({
+      deviceId: id,
+      queued: z.array(z.string()).describe('Security checks asked for now'),
+      alreadyPending: z.array(z.string()).describe('Already waiting for the device: not asked again'),
+      notAvailable: z.array(z.string()).describe('Checks the device\'s agent is too old for'),
+      deduplicated: z.boolean().describe('True when nothing new was asked'),
+      expiresAt: iso.nullable().describe('Queued checks the device has not picked up by then expire'),
+    })),
+    errors: {
+      403: 'A containment pause on integrations for the business (CONTAINED)',
+      404: 'A device id that is not in the key\'s business',
+      409: 'Not a Windows device (REASSESS_NOT_SUPPORTED), a device that never authenticated (AGENT_NOT_BOUND), or an agent too old for every check (DIAGNOSTIC_NEEDS_NEWER_AGENT)',
+    },
+  },
+  securityRemediationRequest: {
+    summary: 'Request a fix for one failing finding',
+    description: 'Records the request for a person with security:configure to see on the device. A PSA requests; Rem0te decides: nothing is fixed, approved, signed or run by this call, and a person acts on it, if at all, through the existing flows. One open request per device and control: asking again returns the open one (`deduplicated: true`). Only a current failing finding. The note is never echoed back or audited. Its own budget: 30 a minute per key.',
+    response: ok(z.looseObject({
+      request: z.looseObject({
+        id: z.string(), findingId: id, deviceId: id, controlId: z.string(), externalRef: z.string().nullable(),
+        hasNote: z.boolean().describe('The note itself is never returned'), state: z.enum(['open', 'dismissed']), requestedAt: iso,
+      }),
+      deduplicated: z.boolean(),
+    })),
+    errors: {
+      400: 'Validation, or a reference or note outside the rules (BAD_EXTERNAL_REF, BAD_NOTE)',
+      403: 'A containment pause on integrations for the business (CONTAINED)',
+      404: 'A finding id that is not in the key\'s business',
+      409: 'The finding is not a current failure (FINDING_NOT_FAILING), or its control left the catalog (CONTROL_UNKNOWN)',
+    },
+  },
 };
