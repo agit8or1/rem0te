@@ -1968,10 +1968,46 @@
       "area": "security",
       "title": "CVEs for third-party applications",
       "docs": "docs/vulnerabilities.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Found in 0.125: only Windows Update CVEs are seen. Installed software (0.119 inventory, winget) is not matched against CPE or vendor advisories, so a vulnerable browser or runtime is invisible on the page. Built in 0.148 (Inkling, §140): a fifth vulnerability feed, apps, made off by migration 0137 (D2) and switched on only by a Platform Admin with assertFresh naming its own §62 key security.appfeed (default off; off never asks; both VULN_FEED_CHANGED). security-center/vuln-apps.ts (pure, one import) guesses a CPE product from each stored program (0.119 inventory: Windows programs, Linux dpkg/rpm, macOS bundles): vendor:product:version, every part a closed charset; Microsoft's programs (Windows Update's) and versionless ones are skipped; Linux drops the epoch and distribution revision. The source is the NVD CVE API 2.0 at the existing NVD_URL (no new host), asked once per distinct product across the fleet by virtualMatchString with the version as both bounds, under the NVD pace and key (at most 50 a pass, 500 keyed; answers kept 7 days, refused ones retried after a day); OSV.dev was not chosen because it has no Windows or macOS ecosystem. Only a product name and version leave, never a computer, customer or hostname. Every returned CVE is re-checked against the version (cpeMatchCovers); a malformed answer is stored refused with no match (0137 trigger). VulnAppQuery/VulnAppMatch name products only and only VulnFeedService writes them. deviceAppExposure decides Unknown first (feed off or not fresh, no or stale inventory), then possible, then unknown not_yet_asked or nothing_recognised, and none_found only last; a match is labelled possible, shown apart from Windows Update's CVEs and never counted as exposed, scored, put in the KEV history or sent by a webhook. Two GETs: security/compliance/third-party-vulnerabilities (security:view, the Center's scope()) and endpoints/:id/security-vulnerabilities/third-party (computers:view, its scope); the Vulnerabilities page's Third-party (possible) view and a card on the device Security tab. Tested by unit-vuln-apps.mjs (CI: keys, the version re-check, the strict parser, the device order, the client's query shape, 0137) and e2e-vuln-apps.mjs (run-e2e.sh, a loopback NVD stand-in: off asks nothing, the step-up and audit, one request per product carrying only the CPE and version, no hostname or customer, out-of-range and other-product CVEs dropped, a malformed answer refused, a 429 stopping the pass, the pause, scoping, the Windows Update list unchanged) and e2e-ui.mjs. No real NVD request for a third-party product has been made (sec.vuln-third-party-lab), so readiness none. Not built: Linux backport awareness (sec.vuln-third-party-backports) and exports (sec.vuln-third-party-exports).",
+      "tests": [
+        "apps/api/scripts/unit-vuln-apps.mjs",
+        "apps/api/scripts/e2e-vuln-apps.mjs",
+        "apps/web/scripts/e2e-ui.mjs"
+      ],
+      "release": "0.148"
+    },
+    {
+      "id": "sec.vuln-third-party-lab",
+      "area": "security",
+      "title": "Look up third-party applications in the real NVD",
+      "docs": "docs/vulnerabilities.md",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found in 0.125: only Windows Update CVEs are seen. Installed software (0.119 inventory, winget) is not matched against CPE or vendor advisories, so a vulnerable browser or runtime is invisible on the page."
+      "note": "Found in 0.148: the third-party feed's product guesses, its query shape and the answer parser were proven only against a loopback NVD stand-in and synthetic inventories. No real NVD request has been made, so how often a guessed vendor and product agree with the NVD's CPE names on a real fleet is not known."
+    },
+    {
+      "id": "sec.vuln-third-party-backports",
+      "area": "security",
+      "title": "Distribution advisories for Linux packages (backported fixes)",
+      "docs": "docs/vulnerabilities.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.148: a Linux package is looked up at its upstream version with the distribution revision left out, so a fix a distribution backported without changing the upstream version still shows as a possible match. Needs the distribution's own data (OSV's Debian/Ubuntu/AlmaLinux ecosystems or the vendors' OVAL/USN feeds), its own off-by-default feed under D2, and matching on the full package version."
+    },
+    {
+      "id": "sec.vuln-third-party-exports",
+      "area": "security",
+      "title": "Export and schedule third-party possible matches",
+      "docs": "docs/vulnerabilities.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.148: the Third-party (possible) view is on screen only. It has no CSV/JSON export, no PDF section and no scheduled report, unlike the Windows Update lists (0.125, 0.146)."
     },
     {
       "id": "sec.vuln-ubr-lab",

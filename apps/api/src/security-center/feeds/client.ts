@@ -30,6 +30,14 @@
  *         id that passed MSRC_DOC_RE (the URL is built here, never taken
  *         from the answer). Nothing about this server or its computers is
  *         sent.
+ *   apps  (0.148, sec.vuln-third-party, §140) the same NVD CVE API 2.0 URL,
+ *         asked about one guessed third-party product at a time: a
+ *         `virtualMatchString` of `cpe:2.3:a:<vendor>:<product>` and the
+ *         version as both range bounds, every part of which passed
+ *         vuln-apps.ts APP_KEY_RE (letters, digits, `_`, `.`, `-`; nothing
+ *         to escape). The vendor, product and version are the only thing
+ *         sent: never a computer, customer, hostname, count or the program's
+ *         own name. Paced and keyed as the NVD feed is.
  *
  * VULN_FEED_TEST_BASE_URL replaces every fixed host only when NODE_ENV is
  * `test` and it is http://127.0.0.1:<port> (testLoopbackAllowed): that is the
@@ -43,6 +51,7 @@ import { OutboundError, safeGet, testLoopbackAllowed } from '../../common/safe-h
 import { CVE_RE, EPSS_BATCH, type Feed } from '../vulnerabilities';
 import { MSRC_DOC_RE } from '../vuln-msrc';
 import { NVD_KEYED_PACE_MS, NVD_KEY_RE, NVD_PACE_MS } from '../vuln-cvss';
+import { APPS_PAGE, appCpe, parseAppKey } from '../vuln-apps';
 
 export const KEV_URL = 'https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json';
 export const EPSS_URL = 'https://api.first.org/data/v1/epss';
@@ -60,6 +69,8 @@ export const EPSS_MAX_BYTES = 256 * 1024;
 export const NVD_MAX_BYTES = 1024 * 1024;
 export const MSRC_UPDATES_MAX_BYTES = 1024 * 1024;
 export const MSRC_DOC_MAX_BYTES = 64 * 1024 * 1024;
+/** 0.148: one page of APPS_PAGE CVE records with their configurations. */
+export const APPS_MAX_BYTES = 8 * 1024 * 1024;
 
 function testBase(): string | null {
   const v = process.env.VULN_FEED_TEST_BASE_URL;
@@ -114,6 +125,23 @@ export function nvdKeyedPaceMs(): number {
   return testBase() ? 0 : NVD_KEYED_PACE_MS;
 }
 
+/**
+ * 0.148 (sec.vuln-third-party, §140): the CVEs the NVD lists for one guessed
+ * product at one version, by a key that passed APP_KEY_RE (anything else is
+ * refused before a request). The NVD URL is the CVSS one; only the query
+ * differs. The optional API key goes only in the `apiKey` header, as for
+ * fetchNvd.
+ */
+export function fetchNvdApps(key: string, apiKey: string | null = null): Promise<FeedFetch> {
+  const a = parseAppKey(key);
+  if (!a) return Promise.resolve({ ok: false, code: 'BAD_BATCH' });
+  if (apiKey !== null && (typeof apiKey !== 'string' || !NVD_KEY_RE.test(apiKey))) return Promise.resolve({ ok: false, code: 'BAD_KEY' });
+  const t = testBase();
+  const v = encodeURIComponent(a.version);
+  const q = `?virtualMatchString=${encodeURIComponent(appCpe(a))}&versionStart=${v}&versionStartType=including&versionEnd=${v}&versionEndType=including&resultsPerPage=${APPS_PAGE}`;
+  return getJson(`${t ? `${t}/nvd` : NVD_URL}${q}`, APPS_MAX_BYTES, apiKey === null ? {} : { apiKey });
+}
+
 /** The Security Update Guide's list of monthly documents. */
 export function fetchMsrcUpdates(): Promise<FeedFetch> {
   const t = testBase();
@@ -128,5 +156,5 @@ export function fetchMsrcDoc(id: string): Promise<FeedFetch> {
 }
 
 export const FEED_HOST_OF: Readonly<Record<Feed, (typeof FEED_HOSTS)[number]>> = {
-  kev: 'www.cisa.gov', epss: 'api.first.org', nvd: 'services.nvd.nist.gov', msrc: 'api.msrc.microsoft.com',
+  kev: 'www.cisa.gov', epss: 'api.first.org', nvd: 'services.nvd.nist.gov', msrc: 'api.msrc.microsoft.com', apps: 'services.nvd.nist.gov',
 };

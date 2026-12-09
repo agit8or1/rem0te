@@ -5448,7 +5448,8 @@
                                   "kev",
                                   "epss",
                                   "nvd",
-                                  "msrc"
+                                  "msrc",
+                                  "apps"
                                 ]
                               },
                               "enabled": {

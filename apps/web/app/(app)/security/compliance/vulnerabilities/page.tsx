@@ -27,6 +27,11 @@
  * person may create the schedule. The page reads its customer, KEV filter and
  * exposure state from the address bar once, so a scheduled mail's link opens
  * the same view.
+ *
+ * 0.148 (§140, sec.vuln-third-party): a "Third-party (possible)" view of
+ * possible CVEs for third-party applications, from its own feed (off by
+ * default). Labelled possible and kept apart: nothing in it is added to the
+ * exposed counts above.
  */
 import * as React from 'react';
 import Link from 'next/link';
@@ -47,6 +52,7 @@ import {
 } from '@/lib/vulnerabilities';
 import { VulnAcceptDialog, type ExceptableExposure } from '@/components/security/vuln-accept-dialog';
 import { AcceptedRisksView, KevChangesView } from '@/components/security/vuln-views';
+import { ThirdPartyView } from '@/components/security/vuln-third-party';
 
 const selectClass = 'h-9 rounded-md border border-input bg-background px-2 text-sm';
 const retry = (n: number, e: unknown) => ![400, 403, 404].includes((e as { response?: { status?: number } })?.response?.status ?? 0) && n < 2;
@@ -55,7 +61,7 @@ const STATES: DeviceState[] = ['exposed', 'unknown', 'none_reported', 'not_appli
 export default function VulnerabilitiesPage() {
   const { can, isPlatformAdmin } = usePermissions();
   const allowed = can(CAP.SECURITY_VIEW);
-  const [view, setView] = React.useState<'cves' | 'devices' | 'kev' | 'risks'>('cves');
+  const [view, setView] = React.useState<'cves' | 'devices' | 'kev' | 'risks' | 'apps'>('cves');
   const [accepting, setAccepting] = React.useState<ExceptableExposure | null>(null);
   const qc = useQueryClient();
   const [customerId, setCustomerId] = React.useState('');
@@ -137,8 +143,8 @@ export default function VulnerabilitiesPage() {
             </p>
           )}
           <div className="flex flex-wrap items-end gap-3" data-testid="vulnerabilities-filters">
-            <div role="group" aria-label="Show" className="flex gap-1">
-              {([['cves', 'By CVE'], ['devices', 'By device'], ['kev', 'KEV changes'], ['risks', 'Accepted risks']] as const).map(([k, l]) => (
+            <div role="group" aria-label="Show" className="flex flex-wrap gap-1">
+              {([['cves', 'By CVE'], ['devices', 'By device'], ['kev', 'KEV changes'], ['risks', 'Accepted risks'], ['apps', 'Third-party (possible)']] as const).map(([k, l]) => (
                 <button key={k} type="button" aria-pressed={view === k} onClick={() => { setView(k); reset(); }}
                   className={cn('h-9 rounded-md border px-3 text-sm', view === k ? 'border-primary bg-primary/10' : 'bg-background hover:bg-muted')}>{l}</button>
               ))}
@@ -167,7 +173,7 @@ export default function VulnerabilitiesPage() {
               </label>
             )}
             <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
-              {view === 'kev' || view === 'risks' ? null : view === 'cves'
+              {view === 'kev' || view === 'risks' || view === 'apps' ? null : view === 'cves'
                 ? <ExportButtons path="/security/compliance/vulnerabilities/export" params={cveParams} disabled={!d?.total} testId="vulnerabilities-export" />
                 : <ExportButtons path="/security/compliance/vulnerabilities/devices/export" params={devParams} disabled={!devices.data?.total} testId="vulnerable-devices-export" />}
               {/* 0.146 (§138): the schedule form, filled with this view; drawn only on the server's word. */}
@@ -281,6 +287,7 @@ export default function VulnerabilitiesPage() {
           )}
           {view === 'kev' && <KevChangesView base={base} />}
           {view === 'risks' && <AcceptedRisksView base={base} />}
+          {view === 'apps' && <ThirdPartyView base={base} isPlatformAdmin={isPlatformAdmin} />}
           <VulnAcceptDialog exposure={accepting} onClose={() => setAccepting(null)}
             onDone={() => { setAccepting(null); qc.invalidateQueries({ queryKey: ['vulnerabilities'] }); qc.invalidateQueries({ queryKey: ['vuln-exceptions'] }); }} />
 

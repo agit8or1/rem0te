@@ -5,6 +5,133 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.148.0] — 2026-12-08 · *Inkling*
+
+Possible CVEs for third-party applications (§140). Until now the
+Vulnerabilities page saw only what Windows Update and the Security Update
+Guide name, so a vulnerable browser, runtime or Linux library was invisible.
+A fifth feed, off by default, now asks the NVD about the products the stored
+software inventory lists. Every match is labelled **possible**, shown apart,
+and never counted as exposed. Nothing changes on a device, and scores, the
+KEV exposure history and the webhooks are untouched.
+
+### Added
+
+- **The third-party application feed** (`sec.vuln-third-party`).
+  - **Why the NVD.** The source is the NVD CVE API 2.0, at 0.143's `NVD_URL`,
+    so there is no new host, URL constant or outbound destination to review.
+    It is the one public source whose CPE product names cover Windows
+    programs, macOS bundles and Linux packages alike, and it already has the
+    optional API key and pace (0.147). OSV.dev was considered and not chosen:
+    it has no ecosystem for Windows or macOS programs, so it would leave the
+    largest part of the inventory unanswered. It is the better source for a
+    Linux distribution's backported fixes, which is planned separately
+    (`sec.vuln-third-party-backports`).
+  - **What is asked.** `security-center/vuln-apps.ts` (pure, one import)
+    turns each program of the 0.119 inventory into a guessed
+    `vendor:product:version`.
+    - Windows: the vendor is the publisher's first word that is not a company
+      word.
+    - Linux and macOS: the vendor is the package or bundle name.
+    - On Linux the epoch and distribution revision are left out.
+    - Programs published by Microsoft (Windows Update's) and programs with no
+      numeric version are not asked about, and are counted on the device
+      card.
+
+    Every part is a closed charset, so a request carries no free text. The
+    NVD is asked once per distinct product across the fleet:
+    `virtualMatchString=cpe:2.3:a:<vendor>:<product>`, the version as both
+    ends of the range, a page of 100. **No computer, customer, tenant,
+    hostname or program display name is ever sent.**
+  - **The pass**, inside `VULN_FEED_SWEEP` after the global `integration`
+    pause check. It opens the NVD key once (`KEY_UNREADABLE` stops it) and
+    waits the NVD pace before every request. It asks at most 50 products a
+    pass (500 with a key). It keeps an answer 7 days and retries a refused
+    one after a day. It stops on any failure but a refused answer, so a 429
+    keeps what was stored.
+  - **Strict and re-checked.** `parseAppCves` refuses a malformed answer
+    whole. `cpeMatchCovers` checks every CVE again against the version and
+    product, and keeps only those whose range covers it. When the NVD says
+    it has more than a page, the row says "at least".
+  - **Stored about products only.** `VulnAppQuery` and `VulnAppMatch`
+    (migration 0137) hold the product asked, when, whether the answer was
+    kept, and the kept CVE ids. Only `VulnFeedService` writes them. 0137
+    CHECKs every part and ties the key to its parts. Its trigger refuses a
+    match for a refused answer.
+  - **Off by default (D2).** 0137 makes the row off. Switching it on is a
+    Platform Admin's with `assertFresh` naming **`security.appfeed`**, a new
+    §62 key (default `off`). It is a separate key from `security.feeds`
+    because this feed tells the NVD what the fleet runs. Off never asks, and
+    both directions are `VULN_FEED_CHANGED`.
+- **Possible, never exposed.** `deviceAppExposure` decides Unknown first: the
+  feed off or not current, no inventory, or an inventory older than 36 hours
+  (its matches are shown only as unconfirmed). Then it decides *Possible
+  matches*, then Unknown while products are not looked up yet or none could
+  be named. *No possible match found* comes only last, worded as not a
+  statement that nothing is vulnerable.
+- **Where it shows.**
+  - The Vulnerabilities page's new **Third-party (possible)** view, by
+    product or by device, from `GET
+    /security/compliance/third-party-vulnerabilities` (`security:view`,
+    starting in the Center's `scope()`).
+  - A **Third-party applications: possible CVEs** card on the device's
+    Security tab, from `GET
+    /endpoints/:id/security-vulnerabilities/third-party` (`computers:view`
+    and its scope).
+  - Settings → Vulnerability feeds lists the fifth feed with what it sends.
+
+  The Windows Update list, its Exposed count and its exports are unchanged.
+
+### Changed
+
+- §118's checks name `../vuln-apps` among the client's imports and two
+  `assertFresh` sites (`security.appfeed` for this feed, `security.feeds` for
+  the rest). §118's and §135's `FEEDS` checks expect `apps` last. §139's
+  `forSweep` count is two, one per NVD pass, each handed to its own fetch.
+  §62's `SITE_KEYS` names both keys for `vuln-feed.service.ts`, and the
+  `security:view` list names the new controller. §140 holds the rest.
+- `e2e-vulnerabilities.mjs`, `e2e-vuln-sentry.mjs`, `unit-vuln-sentry.mjs`
+  and `e2e-ui.mjs` expect five feed rows.
+- The Vulnerabilities page's five view buttons wrap onto a second line on a phone. With the fifth button the row was wider than the screen and the whole page scrolled sideways, which the browser suite's phone pass reports.
+
+### Deploy
+
+- Apply migration 0137 (`prisma migrate deploy`), copy `prisma/` to the
+  target and run `prisma generate` there: two new tables, a fifth
+  `VulnFeedSetting` row (off) and a trigger. No `ActivityAction` value.
+- No agent, signer, environment switch or production dependency change. The
+  inventory the feed reads is 0.119's.
+
+### Not built
+
+- A run against the real NVD (`sec.vuln-third-party-lab`): how often a
+  guessed vendor and product match the NVD's CPE names on a real fleet is not
+  known.
+- Linux distribution advisories, so a backported fix is not seen
+  (`sec.vuln-third-party-backports`).
+- Exports, PDF and scheduled reports of third-party matches
+  (`sec.vuln-third-party-exports`).
+- **No third-party application has been looked up in the real NVD from this
+  server.**
+
+Tests: `unit-vuln-apps.mjs` (54 checks, in CI), `e2e-vuln-apps.mjs` (44
+checks; port 4481, a loopback NVD stand-in on 4482, 4483 reserved, in
+`run-e2e.sh`), and `e2e-ui.mjs` (the third-party view and device card with
+the feed off, five feeds Off). Also `unit-vulnerabilities.mjs`,
+`unit-vuln-sentry.mjs`, `e2e-vulnerabilities.mjs` and `e2e-vuln-sentry.mjs`,
+re-run with the fifth feed.
+
+`e2e-vuln-apps` runs right after `credentials` in `run-e2e.sh`, before any
+suite that leaves a computer's installed software behind. The sweep asks
+about every product on every active computer in the database, and in CI's
+first run the Linux package lists earlier suites left took the pass past
+`APPS_MAX_REQUESTS` (50): it ended `PARTIAL` and asked about none of the
+suite's own products, failing 13 checks. Nothing in the API changed.
+
+Roadmap: `sec.vuln-third-party` (moved: not started → complete, automated tests), `sec.vuln-third-party-lab` (new, planned), `sec.vuln-third-party-backports` (new, planned), `sec.vuln-third-party-exports` (new, planned)
+
+---
+
 ## [0.147.0] — 2026-12-08 · *Warden*
 
 Two follow-ups split out of 0.143 and 0.142 (§139): an optional NVD API key,

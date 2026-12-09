@@ -40,7 +40,7 @@ export function DeviceVulnerabilitiesCard({ endpointId, deviceName, groups }: { 
           Vulnerabilities
           {d && <StatusBadge tone={STATE_TONE[d.state]} label={d.stateLabel} data-testid="device-vulnerabilities-state" data-state={d.state} />}
         </CardTitle>
-        <p className="text-xs text-muted-foreground">CVEs named by updates Windows Update still offers this device. Not a vulnerability scan: other CVEs and third-party software are not seen.</p>
+        <p className="text-xs text-muted-foreground">CVEs named by updates Windows Update still offers this device. Not a vulnerability scan: other CVEs are not seen, and third-party software is looked up apart, below.</p>
       </CardHeader>
       <CardContent className="space-y-3">
         {q.isError && <p className="text-sm text-destructive">Could not load the vulnerabilities for this device.</p>}

@@ -4190,6 +4190,73 @@ section, port 4211), both in `run-e2e.sh`. Unit: `unit-vuln-sentry.mjs` and
 stub cmdlets). Browser: `e2e-ui.mjs` (the key card).
 **No NVD API key has been sent to the NVD, and no MDM enrolment has been read on a real Windows device.**
 
+§140 (0.148) is possible CVEs for third-party applications
+(`docs/vulnerabilities.md`, "Third-party applications"; roadmap
+`sec.vuln-third-party`). A fifth vulnerability feed, `apps`, asks the NVD
+which CVEs list a product guessed from the stored software inventory (§113's
+Windows programs, Linux packages and macOS bundles). §118's, §135's and
+§139's rules hold; nothing changes on a device. §139's "`forSweep` is called
+once, by the NVD pass" now reads once per pass of each NVD feed: this pass
+opens the key once too and hands it only to `fetchNvdApps`.
+
+- **The source.** The NVD CVE API 2.0, at §135's `NVD_URL`: no new host and
+  no new URL constant. OSV.dev was not chosen, because it has no ecosystem for
+  Windows or macOS programs. It is asked `virtualMatchString=cpe:2.3:a:<vendor>:<product>`
+  with the version as both bounds (`including`) and a page of 100, and nothing
+  else. The key goes only in the header (§139). There is one more `safeGet` call
+  shape, capped at `APPS_MAX_BYTES` (8 MB).
+- **Pure.** `security-center/vuln-apps.ts` imports only `./vulnerabilities`
+  and reads no clock or environment. A product key is `vendor:product:version`,
+  each part a closed charset (`APP_NAME_RE` `[a-z0-9_.-]`, `APP_VERSION_RE`
+  numeric and dotted), so a request carries no free text. A Windows vendor is
+  the publisher's first non-corporate word. Microsoft's programs are skipped
+  (Windows Update's), and so is a program with no numeric version. On Linux
+  the epoch and the distribution revision are left out, which is one reason a
+  match is only possible.
+- **Only products leave.** A request names a guessed product and a version,
+  never a computer, customer, tenant, hostname or a program's own display
+  name. One request per distinct product across the fleet.
+- **Off by default (D2).** 0137 makes the row off. Switching it on is a
+  Platform Admin's, with `assertFresh` naming `security.appfeed` (§62, its own
+  key, default `off`, because it sends what the fleet runs). Off never asks.
+  Both are `VULN_FEED_CHANGED`, as for every feed.
+- **The pass.** It runs only inside `VULN_FEED_SWEEP`, after §118's
+  `integration` pause check, and in this order:
+  1. it opens the NVD key once (`KEY_UNREADABLE` stops it);
+  2. it picks the products due (`appsDue`: never asked first, an answer kept
+     for 7 days, a refused one retried after a day, at most 50 a pass, 500
+     with a key);
+  3. it waits the NVD pace before every request;
+  4. it stops on any failure but a refused answer.
+
+  A refused answer is stored `ok: false` with no match. Every CVE the NVD
+  returns is checked again against the version (`cpeMatchCovers`); a CVE
+  whose range does not cover it is not kept.
+- **One writer.** Only `VulnFeedService` writes `VulnAppQuery` and
+  `VulnAppMatch`, which name products only. 0137 CHECKs every part, ties the
+  key to its parts and refuses a match for a refused answer (a trigger).
+- **Possible, never exposed.** `deviceAppExposure` decides Unknown first: the
+  feed off or not fresh, no inventory, an inventory older than 36 hours. Only
+  then is a device `possible`. It is `unknown` (`not_yet_asked`) while
+  products are unanswered, and `none_found` only last, worded as not a
+  statement that nothing is vulnerable. A stale inventory's matches are
+  shown only as unconfirmed. Nothing in the scores, the KEV exposure history
+  or the webhooks reads a match, and the Windows Update list and its exposed
+  counts are unchanged.
+- **Reads.** Two GETs, no write route:
+  - `security/compliance/third-party-vulnerabilities` is `security:view` and
+    starts in the Center's `scope()` (§116);
+  - `endpoints/:id/security-vulnerabilities/third-party` is `computers:view`,
+    `assertEndpointInScope`, then `endpointVisibilityWhere` AND the id.
+
+  No export in 0.148.
+
+Behavioural proof: `e2e-vuln-apps.mjs` (port 4481, a loopback NVD stand-in on
+4482, 4483 reserved, `VULN_FEED_SWEEP` on every 2 s, in `run-e2e.sh`). Unit:
+`unit-vuln-apps.mjs` (in CI). Browser: `e2e-ui.mjs` (the third-party view and
+the device card).
+**No third-party application has been looked up in the real NVD from this server.**
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
 
 ## Docs

@@ -87,9 +87,45 @@ view, newest first, over 7, 30 or 90 days, at most 100 (with a note when there a
 held (the KEV feed off or not fresh) and how many devices are Unknown, so an empty list never reads as "nothing
 changed".
 
+## Third-party applications (0.148)
+
+The page's **Third-party (possible)** view, and a card on each device's Security tab, list **possible** CVEs for the
+third-party programs a device's inventory reports: Windows programs, Linux packages and macOS application bundles (see
+[Inventory](inventory.md)). It comes from its own feed, the NVD's *third-party applications* feed, which is **off by
+default** like every other feed (see below).
+
+How a match is found:
+
+1. Each program is turned into a guessed product: a vendor, a product and a numeric version (`mozilla:firefox:115.0.2`).
+   On Windows the vendor is the publisher's first word that is not a company word ("Inc", "LLC" and so on). On Linux
+   and macOS the vendor is the product's own name. Programs published by **Microsoft** are left out (Windows Update
+   covers them), and so is a program with no numeric version. On Linux the package's epoch and the distribution's
+   revision are left out (`3.0.2-0ubuntu1.15` is asked as `3.0.2`).
+2. The NVD is asked, once per product across the whole fleet, which CVEs list that CPE product at that version
+   (`virtualMatchString`, with the version as both ends of the range).
+3. Every CVE in the answer is checked again here against the version, and only those whose range covers it are kept.
+
+A match is **possible**, not confirmed. The product name is a guess, and the NVD's names do not always agree with a
+program's. A Linux distribution often fixes a CVE without changing the upstream version (a backport), which this cannot
+see. Treat a match as a lead to check against the vendor or the distribution's advisory.
+
+| State | Meaning |
+|---|---|
+| **Possible matches** | A fresh inventory (under 36 hours) and a fresh feed, and at least one product has a CVE whose range covers its version. |
+| **Unknown** | Rem0te cannot say, and says why: the feed is off or not current, no software inventory, an inventory older than 36 hours (its matches are shown only as unconfirmed), products not looked up yet, or no program could be named as a product. |
+| **No possible match found** | Every named product was looked up and none matched. This is **not** a statement that the device has no vulnerable software. |
+| **Not assessed** | Not a Windows, Linux or macOS device. |
+
+**A possible match is never counted as exposed.** It is shown apart from Windows Update's CVEs, is not in the page's
+Exposed count, the exports, the [security scores](security-scores.md), the KEV exposure history or the security
+webhooks. When the NVD says it has more than 100 CVEs for a product, the row says "at least".
+
+The view reads under `security:view`, as the rest of the page. The device card needs only View computers, as the
+device's Vulnerabilities card does. There is no export of third-party matches yet.
+
 ## The feeds (off by default)
 
-Four public feeds can rank the list or match builds. **Each is off until a Platform Admin switches it on** in
+Five public feeds can rank the list, match builds or look up third-party applications. **Each is off until a Platform Admin switches it on** in
 *Settings → Vulnerability feeds* (`/settings/security/vulnerability-feeds`). The page works without them.
 
 | Feed | Fetched from | What this server sends |
@@ -98,12 +134,13 @@ Four public feeds can rank the list or match builds. **Each is off until a Platf
 | FIRST EPSS | `api.first.org` | The CVE ids Windows Update named on this server's computers, at most 35 to a request. No computer, customer or count. |
 | NVD (CVSS, 0.143) | `services.nvd.nist.gov` | One CVE id per request, paced under the NVD's public rate limit (one every 6.5 s), at most 100 a pass; the rest are asked an hour later. With an [API key](#an-nvd-api-key-0147), one every 0.7 s and at most 1,000 a pass. No computer, customer or count. |
 | Microsoft Security Update Guide (0.143) | `api.msrc.microsoft.com` | Nothing about this server: the list of monthly documents, then the newest six months' documents. |
+| NVD (third-party applications, 0.148) | `services.nvd.nist.gov` | One guessed product name and version per request (`cpe:2.3:a:mozilla:firefox`, `115.0.2`), once per product across the fleet, paced as the CVSS feed, at most 50 a pass (500 with an API key). Never a computer, customer, hostname or count, and never a program's own display name. An answer is kept 7 days; a refused one is asked again after a day. |
 
 Sending CVE ids to FIRST or the NVD tells them which CVEs your fleet is missing patches for, in aggregate. That is the
-reason every feed is off by default.
+reason every feed is off by default. The third-party feed tells the NVD which products and versions your fleet runs.
 
 - **Switching one on** may ask you to confirm it is you (*Settings → Confirm it is you*, **Vulnerability feeds**,
-  off by default). Switching one off never asks. Both are recorded in the audit log (`VULN_FEED_CHANGED`).
+  off by default; the third-party feed has its own, **Third-party application feed**). Switching one off never asks. Both are recorded in the audit log (`VULN_FEED_CHANGED`).
 - **When.** A feed that is on is fetched at the next sweep, then once a day, and an hour after a failure. Data older
   than three days is shown as **stale**, with its age. A feed switched off keeps its stored rows but they are not used.
 - **Containment.** A global *integration* pause (Settings → Containment) stops both feeds: the card says the fetch was
@@ -209,7 +246,8 @@ says only that no change was recorded, and when recording is held, that it means
 ## What it does not do (yet)
 
 - **Scores are unchanged.** The [security posture score](security-scores.md) does not count vulnerabilities.
-- **No CVEs for third-party applications.** Only what Windows Update and the Security Update Guide name.
+- **Third-party matches are only possible.** They come from a guessed product name (0.148), are not checked against a
+  distribution's backported fixes, cannot be exported and never count as exposed.
 
 Each is an item on the [roadmap](https://github.com/agit8or1/rem0te/blob/main/ROADMAP.md).
 

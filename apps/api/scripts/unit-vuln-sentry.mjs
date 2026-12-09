@@ -221,7 +221,7 @@ const NOW = Date.parse('2026-12-08T12:00:00.000Z');
   check('client: exactly the four fixed hosts', j(hosts) === j(['api.first.org', 'api.msrc.microsoft.com', 'services.nvd.nist.gov', 'www.cisa.gov']), j(hosts));
   const sql = readFileSync(join(here, '..', 'prisma', 'migrations', '0132_vulnerability_sentry', 'migration.sql'), 'utf8');
   const list = (re) => { const m = re.exec(sql); return m ? m[1].split(',').map((x) => x.trim().replace(/'/g, '')) : null; };
-  check('0132: the feeds agree with FEEDS, in order', j(list(/"VulnFeedSetting_feed_check" CHECK \("feed" IN \(([^)]*)\)\)/)) === j(V.FEEDS) && j(V.FEEDS) === j(['kev', 'epss', 'nvd', 'msrc']));
+  check('0132: the feeds agree with FEEDS, in order', j(list(/"VulnFeedSetting_feed_check" CHECK \("feed" IN \(([^)]*)\)\)/)) === j(V.FEEDS.slice(0, 4)) && j(V.FEEDS.slice(0, 4)) === j(['kev', 'epss', 'nvd', 'msrc']));
   check('0132: both new feeds are made off', /VALUES \('nvd', false\), \('msrc', false\)/.test(sql));
   check('0132: sources, end reasons and KEV statuses agree, in order', j(list(/"VulnException_source_check" CHECK \("source" IN \(([^)]*)\)\)/)) === j(X.VULN_SOURCES)
     && j(list(/"endReason" IN \(([^)]*)\)/)) === j(X.VULN_END_REASONS) && j(list(/"kevAtGrant" IN \(([^)]*)\)/)) === j(X.KEV_STATUSES));

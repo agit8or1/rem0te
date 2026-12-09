@@ -5173,7 +5173,7 @@ async function vulnerabilitiesUi(page, f, vp, label) {
   const states = await sum.locator('[data-state]').evaluateAll((els) => els.map((e) => [e.getAttribute('data-state'), e.querySelector('[data-tone]')?.textContent ?? '']));
   check(states.length === 4 && states.every(([, w]) => w.length > 0) && states.some(([s, w]) => s === 'unknown' && w === 'Unknown'), `${label}: Vulnerabilities counts computers in four states, each in words, Unknown apart`, JSON.stringify(states));
   const line = await page.locator('[data-testid="vulnerability-feeds-line"]').innerText().catch(() => '');
-  check(/feeds \(CISA KEV, FIRST EPSS, NVD and the Microsoft Security Update Guide\) are off/.test(line), `${label}: with every feed off the page says so in one line`, line);
+  check(/feeds \(CISA KEV, FIRST EPSS, NVD, the Microsoft Security Update Guide and NVD third-party application matches\) are off/.test(line), `${label}: with every feed off the page says so in one line`, line);
   check(await page.locator('[data-testid="vulnerabilities-export"] button').count() === 2, `${label}: CSV and JSON exports are offered`);
   const builds = await page.locator('[data-testid="vulnerabilities-builds"]').innerText().catch(() => '');
   check(/never "no match"/.test(builds), `${label}: with the guide off, builds are said to be Unknown, never "no match"`, builds);
@@ -5206,17 +5206,26 @@ async function vulnerabilitiesUi(page, f, vp, label) {
   await page.locator('[data-testid="vuln-exceptions"]').waitFor({ timeout: 20_000 }).catch(() => {});
   check(await page.locator('[data-testid="vuln-exceptions"]').isVisible().catch(() => false), `${label}: the Accepted risks view opens`);
   await cleanCheck(page, `${label} vulnerabilities accepted risks`);
+  // 0.148 (§140): the third-party view, off by default: the feed says so and no device is "no possible match found".
+  await page.getByRole('button', { name: 'Third-party (possible)' }).click().catch(() => {});
+  await page.locator('[data-testid="third-party-feed"]').waitFor({ timeout: 20_000 }).catch(() => {});
+  check(/Feed off/.test(await page.locator('[data-testid="third-party-feed"]').innerText().catch(() => '')) && /No possible match found: 0/.test(await page.locator('[data-testid="third-party-summary"]').innerText().catch(() => '')),
+    `${label}: the Third-party (possible) view says its feed is off and counts nothing as "no possible match"`);
+  await cleanCheck(page, `${label} vulnerabilities third-party`);
   await go(page, `/endpoints/${f.main.id}?tab=security`);
   const card = page.locator('[data-testid="device-vulnerabilities-state"]');
   await card.waitFor({ timeout: 20_000 }).catch(() => {});
   check(['exposed', 'none_reported', 'unknown', 'not_applicable'].includes(await card.getAttribute('data-state').catch(() => '')), `${label}: the device's Security tab has its Vulnerabilities card`);
+  const tp = page.locator('[data-testid="device-third-party-state"]');
+  await tp.waitFor({ timeout: 20_000 }).catch(() => {});
+  check(await tp.getAttribute('data-reason').catch(() => '') === 'feed_off', `${label}: the device's third-party card is Unknown while its feed is off`);
   await go(page, '/settings/security/vulnerability-feeds');
   const kev = page.locator('[data-testid="vulnerability-feed-kev-state"]');
   await kev.waitFor({ timeout: 20_000 }).catch(() => {});
   const offs = [];
-  for (const fd of ['kev', 'epss', 'nvd', 'msrc']) offs.push(await page.locator(`[data-testid="vulnerability-feed-${fd}-state"]`).innerText().catch(() => ''));
-  check(offs.every((x) => x === 'Off'), `${label}: all four feeds are Off by default`, offs.join(','));
-  check(await page.getByRole('button', { name: /^Switch on/ }).count() === 4, `${label}: each feed offers Switch on`);
+  for (const fd of ['kev', 'epss', 'nvd', 'msrc', 'apps']) offs.push(await page.locator(`[data-testid="vulnerability-feed-${fd}-state"]`).innerText().catch(() => ''));
+  check(offs.every((x) => x === 'Off'), `${label}: all five feeds are Off by default (0.148: apps)`, offs.join(','));
+  check(await page.getByRole('button', { name: /^Switch on/ }).count() === 5, `${label}: each feed offers Switch on`);
   // 0.147 (§139): the NVD API key card, write-only: Not set, an empty password field, Save disabled until typed, no Clear.
   const nvdKey = await page.locator('[data-testid="nvd-key-state"]').innerText().catch(() => '');
   check(nvdKey === 'Not set' && (await page.locator('#nvd-key-input').getAttribute('type').catch(() => '')) === 'password' && (await page.locator('#nvd-key-input').inputValue().catch(() => 'x')) === ''
