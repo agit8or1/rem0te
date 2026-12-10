@@ -4,7 +4,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { AccessControlService, type ActorContext } from '../rbac/access-control.service';
 import { isWindows } from '../diagnostics-catalog/snapshot-schedule';
 import {
-  ASSESSED_KEYS, CONTROLS, CONTROLS_VERSION, INVENTORY_KEY, controlsForKey, controlsForPlatform, coverageOf, detectAuthority, effectiveAuthority, effectiveStatus,
+  ANTIVIRUS_PROVIDERS, ASSESSED_KEYS, CONTROLS, CONTROLS_VERSION, INVENTORY_KEY, controlsForKey, controlsForPlatform, coverageOf, detectAuthority, effectiveAuthority, effectiveStatus,
   fingerprintOf, isStale, type Authority, type Control, type ControlStatus,
 } from './controls';
 import { assessedPlatform, parsePosixFacts } from './posix-facts';
@@ -259,6 +259,10 @@ export class SecurityFindingsService {
         authorityCheckedAt: row?.authorityCheckedAt ?? null,
         authorityUndetectable: c.authority?.undetectable ?? null,
         stale,
+        // 0.170 (§160): when a stored finding stops counting (its control's freshness limit), the antivirus product it reads, and a partial count in words.
+        staleAt: row ? new Date(row.checkedAt.getTime() + c.freshnessMs) : null,
+        provider: c.provider ? ANTIVIRUS_PROVIDERS[c.provider] : null,
+        partial: c.partial ?? null,
         reason: !row ? 'not_checked' : stale ? 'stale' : null,
       };
     });

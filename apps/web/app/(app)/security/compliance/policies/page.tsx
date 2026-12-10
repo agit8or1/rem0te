@@ -26,6 +26,15 @@
  * a date. The dates go to the server as the wall-clock time in the browser's
  * time zone; the server bounds them and decides on every read whether an
  * assignment is in force. Expired and removed assignments stay listed.
+ *
+ * 0.170 (sec.policy-rollout, §160): a revision or an assignment can instead
+ * be previewed (which devices would become not compliant, compliant or
+ * unknown; nothing saved) and proposed as a rollout. One wider than one
+ * device waits for a second person; an assignment may go to a pilot group
+ * first and be widened later; once applied, the rollout shows predicted
+ * against observed, and can be rolled back. Still audit mode: the page says
+ * that enforcement is not available and goes through the signed approval
+ * path when it is built.
  */
 import * as React from 'react';
 import Link from 'next/link';
@@ -48,6 +57,7 @@ import { cn } from '@/lib/utils';
 import type { Child } from '@/lib/security-compliance';
 import { shortDate } from '@/lib/security-exceptions';
 import { scopeParam, SCOPE_ID } from '@/lib/scope-param';
+import { EnforcementNote, RolloutComposer, RolloutsList } from '@/components/security/policy-rollouts';
 import {
   AUTHORITY_SETTINGS, AUTHORITY_SETTING_TEXT, DEFAULT_AUTHORITY, DEVICE_STATE_TEXT, DEVICE_STATE_TONE, DEVICE_TYPE_TEXT, NAME_MAX, PHASE_TEXT, PHASE_TONE, PLATFORM_TEXT, REASON_MAX, SCOPE_TEXT, VALUE_TEXT,
   authoritiesFromDoc, browserZone, changeText, scheduleOf, choicesFromDoc, docFromChoices, importedDoc, nameOk, reasonOk, tallyText,
@@ -227,6 +237,12 @@ function Editor({ catalog, policy, customer, isPlatformAdmin, onDone, onCancel }
             <Button type="submit" disabled={!valid || m.isPending} data-testid="security-policy-save">{m.isPending ? 'Saving…' : policy ? 'Save revision' : 'Create policy'}</Button>
             <Button type="button" variant="outline" onClick={onCancel}>Cancel</Button>
           </div>
+          {policy && (
+            <>
+              <p className="text-xs text-muted-foreground">Or review it first: preview which devices would change, then propose it as a rollout. One that reaches more than one device waits for a second person to approve it.</p>
+              <RolloutComposer policyId={policy.id} change={{ kind: 'revision', document: doc }} ready={doc.settings.length > 0} label="this revision" onProposed={() => onDone(policy.id)} />
+            </>
+          )}
         </form>
       </CardContent>
     </Card>
@@ -244,13 +260,16 @@ function AssignForm({ catalog, policy, customerId, onDone }: { catalog: PolicyCa
   // 0.142: optional start and end, in the browser's time zone (the server checks the bounds).
   const [startsAt, setStartsAt] = React.useState('');
   const [endsAt, setEndsAt] = React.useState('');
+  // 0.170 (§160): a rollout to a customer, site, OS or device type may go to one of the customer's groups first.
+  const [pilot, setPilot] = React.useState('');
+  const stageable = !!business && !exclude && ['customer', 'site', 'os', 'deviceType'].includes(scope);
   const zone = React.useMemo(() => browserZone(), []);
   const sites = useQuery({
     queryKey: ['sp-sites', business], enabled: !!business && scope === 'site', retry: false,
     queryFn: () => sitesApi.list(business!).then((r) => ((r.data as { data?: { id: string; name: string }[] })?.data ?? [])),
   });
   const groups = useQuery({
-    queryKey: ['sp-groups', business], enabled: !!business && scope === 'group', retry: false,
+    queryKey: ['sp-groups', business], enabled: !!business && (scope === 'group' || stageable), retry: false,
     queryFn: () => automationApi.groups(business!).then((r) => ((r.data.data as { groups: { id: string; name: string; business?: { id: string } | null }[] }).groups ?? []).filter((g) => g.business?.id === business)),
   });
   const devices = useQuery({
@@ -261,18 +280,21 @@ function AssignForm({ catalog, policy, customerId, onDone }: { catalog: PolicyCa
     scope === 'site' ? (sites.data ?? []) : scope === 'group' ? (groups.data ?? []) : scope === 'endpoint' ? (devices.data ?? []).map((d) => ({ id: d.id, name: d.hostname || d.name }))
       : scope === 'os' ? catalog.osValues.map((v) => ({ id: v, name: PLATFORM_TEXT[v] ?? v }))
         : scope === 'deviceType' ? catalog.deviceTypes.map((v) => ({ id: v, name: DEVICE_TYPE_TEXT[v] ?? v })) : null;
+  const bodyOf = (staged: boolean): SecurityPolicyAssignInput => {
+    const body: SecurityPolicyAssignInput = { scope, exclude, ...(business && scope !== 'global' ? { customerId: business } : {}) };
+    if (scope === 'site') body.siteId = target;
+    if (scope === 'group') body.groupId = target;
+    if (scope === 'endpoint') body.endpointId = target;
+    if (scope === 'os' || scope === 'deviceType') body.value = target;
+    if (staged) return body; // a staged rollout starts with its pilot and widens later, so it takes no dates
+    const s = scheduleOf(startsAt, zone), e = scheduleOf(endsAt, zone);
+    if (s) body.startsAt = s;
+    if (e) body.endsAt = e;
+    return body;
+  };
+  const staged = stageable && !!pilot;
   const m = useMutation({
-    mutationFn: () => {
-      const body: SecurityPolicyAssignInput = { scope, exclude, ...(business && scope !== 'global' ? { customerId: business } : {}) };
-      if (scope === 'site') body.siteId = target;
-      if (scope === 'group') body.groupId = target;
-      if (scope === 'endpoint') body.endpointId = target;
-      if (scope === 'os' || scope === 'deviceType') body.value = target;
-      const s = scheduleOf(startsAt, zone), e = scheduleOf(endsAt, zone);
-      if (s) body.startsAt = s;
-      if (e) body.endsAt = e;
-      return securityPoliciesApi.assign(policy.id, body);
-    },
+    mutationFn: () => securityPoliciesApi.assign(policy.id, bodyOf(false)),
     onSuccess: () => { setTarget(''); setStartsAt(''); setEndsAt(''); m.reset(); onDone(); },
   });
   const valid = options === null || !!target;
@@ -305,7 +327,16 @@ function AssignForm({ catalog, policy, customerId, onDone }: { catalog: PolicyCa
         <input type="checkbox" checked={exclude} onChange={(e) => setExclude(e.target.checked)} data-testid="security-policy-exclude" />
         Exclude instead (take this policy off these devices)
       </label>
-      <Button type="submit" size="sm" className="h-9" disabled={!valid || m.isPending}>{m.isPending ? 'Saving…' : exclude ? 'Add exclusion' : 'Add assignment'}</Button>
+      {stageable && (
+        <div className="flex flex-col gap-1">
+          <Label htmlFor="sp-pilot" className="text-xs text-muted-foreground">Pilot group first (rollout only)</Label>
+          <select id="sp-pilot" className={cn(selectClass, 'w-[220px]')} value={pilot} onChange={(e) => setPilot(e.target.value)} data-testid="security-policy-pilot">
+            <option value="">No pilot</option>
+            {(groups.data ?? []).map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
+          </select>
+        </div>
+      )}
+      <Button type="submit" size="sm" className="h-9" disabled={!valid || m.isPending || staged} title={staged ? 'A pilot is a rollout: preview and propose it below.' : undefined}>{m.isPending ? 'Saving…' : exclude ? 'Add exclusion' : 'Add assignment'}</Button>
       <p className="w-full text-xs text-muted-foreground">
         The most specific assignment decides each control: one device, then a device group, a device type, an operating system, a site, the customer, then every device.
         Two assignments at the same level that disagree are a conflict, shown as one and never resolved.
@@ -313,6 +344,9 @@ function AssignForm({ catalog, policy, customerId, onDone }: { catalog: PolicyCa
         A scheduled assignment judges nothing until it starts and stops judging when it ends; it is still audit mode, and nothing changes on any device. {confirmSentence(asks)}
       </p>
       {m.isError && <p className="w-full text-sm text-destructive" role="alert">{apiMessage(m.error, 'The assignment was refused.')}</p>}
+      <RolloutComposer policyId={policy.id} change={{ kind: 'assignment', ...bodyOf(staged), ...(staged ? { pilotGroupId: pilot } : {}) }} ready={valid}
+        label={staged ? 'this staged assignment' : exclude ? 'this exclusion' : 'this assignment'}
+        onProposed={() => { setTarget(''); setPilot(''); setStartsAt(''); setEndsAt(''); onDone(); }} />
     </form>
   );
 }
@@ -360,7 +394,13 @@ function PolicyPanel({ id, catalog, customerId, isPlatformAdmin, onClose }: { id
         </div>
       </div>
 
+      <EnforcementNote />
+
       {revising && <Editor catalog={catalog} policy={p} customer={null} isPlatformAdmin={isPlatformAdmin} onCancel={() => setRevising(false)} onDone={() => { setRevising(false); refresh(); }} />}
+
+      <Section title="Rollouts" note="Reviewed changes: previewed, approved by a second person when wider than one device, verified, and rolled back">
+        <RolloutsList policyId={p.id} scopeText={(k) => SCOPE_TEXT[k as AssignmentScope] ?? k} onChanged={refresh} />
+      </Section>
 
       <Section title="Settings" note={`${p.current?.settings.length ?? 0} control${p.current?.settings.length === 1 ? '' : 's'}`}>
         <Table head={['Control', 'Platform', 'Value', 'Another authority']} empty="This policy has no revision yet."
@@ -419,6 +459,12 @@ function PolicyPanel({ id, catalog, customerId, isPlatformAdmin, onClose }: { id
             <li key={r.number} className="rounded-md border px-3 py-2">
               <span className="font-medium">Revision {r.number}</span> <span className="text-xs text-muted-foreground">{shortDate(r.createdAt)}{r.createdBy ? `, ${r.createdBy}` : ''} · <span className="font-mono">{r.digest.slice(0, 12)}</span></span>
               <span className="block break-words text-xs text-muted-foreground">{r.reason}</span>
+              {p.canConfigure && p.current && r.number !== p.current.number && (
+                <details className="mt-1 text-xs" data-testid="security-policy-revision-back">
+                  <summary className="cursor-pointer text-muted-foreground">Go back to these settings…</summary>
+                  <RolloutComposer policyId={p.id} change={{ kind: 'revision', toRevision: r.number }} ready label={`going back to revision ${r.number}`} onProposed={refresh} />
+                </details>
+              )}
             </li>
           ))}
         </ul>

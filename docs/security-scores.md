@@ -1,7 +1,7 @@
 # Security and health scores
 
 From 0.122 every device has two scores out of 100, shown on its **Security** tab: the **Security Posture Score** (how
-its security controls judge) and the **Endpoint Health Score**, called *Device health* in the console (whether it is
+its security controls judge) and the **Endpoint Health Score**, named *Endpoint Health* in the console from 0.170, *Device health* before it (whether it is
 reporting, has disk, is not overloaded, runs a current agent and has not been crashing). They are independent and
 are never added together. This is the first part of phase S2 of the Security & Compliance Center
 ([design](https://github.com/agit8or1/rem0te/blob/main/docs/security-center-design.md)). From 0.123 the

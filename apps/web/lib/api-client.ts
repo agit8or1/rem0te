@@ -1605,6 +1605,21 @@ export const securityPoliciesApi = {
   unassign: (assignmentId: string) => api.post(`/security/policies/assignments/${encodeURIComponent(assignmentId)}/remove`),
 };
 
+// 0.170 (§160): security policy rollouts, audit mode. A preview writes nothing; a change wider than one device waits for a second person.
+export type SecurityPolicyChange =
+  | { kind: 'revision'; document?: SecurityPolicyDoc; toRevision?: number; rollbackOf?: string }
+  | ({ kind: 'assignment'; pilotGroupId?: string } & SecurityPolicyAssignInput);
+export const securityPolicyRolloutsApi = {
+  list: (policyId: string) => api.get('/security/policy-rollouts', { params: { policyId } }),
+  get: (id: string) => api.get(`/security/policy-rollouts/${encodeURIComponent(id)}`),
+  preview: (policyId: string, change: SecurityPolicyChange) => api.post('/security/policy-rollouts/preview', { policyId, change }),
+  propose: (policyId: string, change: SecurityPolicyChange, reason: string) => api.post('/security/policy-rollouts', { policyId, change, reason }),
+  approve: (id: string) => api.post(`/security/policy-rollouts/${encodeURIComponent(id)}/approve`, {}),
+  decline: (id: string) => api.post(`/security/policy-rollouts/${encodeURIComponent(id)}/decline`, {}),
+  widen: (id: string, body: { startsAt?: { local: string; timeZone: string }; endsAt?: { local: string; timeZone: string } } = {}) => api.post(`/security/policy-rollouts/${encodeURIComponent(id)}/widen`, body),
+  rollback: (id: string) => api.post(`/security/policy-rollouts/${encodeURIComponent(id)}/rollback`, {}),
+};
+
 export const restartWindowsApi = {
   business: (businessId: string) => api.get(`/restart-windows/businesses/${encodeURIComponent(businessId)}`),
   setBusiness: (businessId: string, body: RestartWindowBody) => api.put(`/restart-windows/businesses/${encodeURIComponent(businessId)}`, body),

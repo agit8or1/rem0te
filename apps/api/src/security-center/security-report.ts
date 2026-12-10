@@ -59,6 +59,14 @@ export interface ReportRollup {
   notApplicable: number;
   excepted: number;
 }
+/**
+ * 0.170 (§160): the two scores' names, the console's (apps/web/lib/score-names.ts).
+ * Security Posture and Endpoint Health are separate figures, never combined,
+ * and the Endpoint Health score is not the Device health report.
+ */
+export const SCORE_NAMES = { posture: 'Security Posture', health: 'Endpoint Health' } as const;
+export const SCORES_APART = 'Security Posture and Endpoint Health are separate scores, each with its own coverage. They are never added together or averaged into one figure.';
+
 export interface ReportChild { name: string | null; kind: 'customer' | 'site'; devices: number; posture: ReportRollup; health: ReportRollup }
 export interface ReportFailingControl { title: string; controlId: string; severity: string; critical: boolean; devices: number; excepted: number }
 export interface ReportDevice {
@@ -257,9 +265,10 @@ export function renderSecurityReport(r: SecurityReportInput, fonts: PdfFonts | n
   L.table([
     { head: 'Score', width: 90 }, { head: 'Figure', width: 120 }, { head: 'Coverage', width: 52, align: 'right' }, { head: 'Confidence', width: 60 },
     { head: 'With a score', width: 60, align: 'right' }, { head: 'Not enough evidence', width: 62, align: 'right' }, { head: 'No recent snapshot', width: 62, align: 'right' }, { head: 'Excepted controls', width: 60, align: 'right' },
-  ], [sumRow('Security posture', r.posture, true), sumRow('Device health', r.health, false)]);
+  ], [sumRow(SCORE_NAMES.posture, r.posture, true), sumRow(SCORE_NAMES.health, r.health, false)]);
+  L.para(SCORES_APART, { size: 8, color: MUTED });
   L.para('A level\'s figure is the mean of its devices that have a number. Devices with Not enough evidence or no recent snapshot are counted apart and never averaged in as 0, and below 50% coverage the level has no number at all.', { size: 8, color: MUTED });
-  if (r.posture.notApplicable) L.para(`${plural(r.posture.notApplicable, 'device')} not assessed for security posture (security controls are checked on Windows, macOS and Linux).`, { size: 8, color: MUTED });
+  if (r.posture.notApplicable) L.para(`${plural(r.posture.notApplicable, 'device')} not assessed for Security Posture (security controls are checked on Windows, macOS and Linux).`, { size: 8, color: MUTED });
 
   // ── Findings by status ─────────────────────────────────────────────────────
   L.heading('Findings by status');
@@ -286,8 +295,8 @@ export function renderSecurityReport(r: SecurityReportInput, fonts: PdfFonts | n
     const kind = r.children[0].kind;
     L.heading(kind === 'customer' ? 'By customer' : 'By site');
     L.table([
-      { head: kind === 'customer' ? 'Customer' : 'Site', width: 150 }, { head: 'Devices', width: 45, align: 'right' }, { head: 'Security posture', width: 110 },
-      { head: 'Coverage', width: 50, align: 'right' }, { head: 'Device health', width: 110 }, { head: 'Coverage', width: 50, align: 'right' },
+      { head: kind === 'customer' ? 'Customer' : 'Site', width: 150 }, { head: 'Devices', width: 45, align: 'right' }, { head: SCORE_NAMES.posture, width: 110 },
+      { head: 'Coverage', width: 50, align: 'right' }, { head: SCORE_NAMES.health, width: 110 }, { head: 'Coverage', width: 50, align: 'right' },
     ], r.children.map((ch) => [ch.name ?? (kind === 'site' ? 'No site' : 'No customer'), String(ch.devices), figureText(ch.posture), pct(ch.posture.coverage), figureText(ch.health), pct(ch.health.coverage)]));
   }
 
@@ -299,7 +308,7 @@ export function renderSecurityReport(r: SecurityReportInput, fonts: PdfFonts | n
     L.table([
       // Wide enough that "Not enough evidence" and "No recent snapshot" are never cut.
       { head: 'Device', width: 105 }, ...(showWhere ? [{ head: r.level === 'organisation' || r.level === 'tenant' ? 'Customer · site' : 'Site', width: 90 }] : []),
-      { head: 'Platform', width: 75 }, { head: 'Security posture', width: 100 }, { head: 'Device health', width: 100 }, { head: 'Coverage', width: 55, align: 'right' as const },
+      { head: 'Platform', width: 75 }, { head: SCORE_NAMES.posture, width: 100 }, { head: SCORE_NAMES.health, width: 100 }, { head: 'Coverage', width: 55, align: 'right' as const },
       { head: 'Failing', width: 38, align: 'right' as const }, { head: 'Snapshot', width: 55 },
     ], r.devices.map((d) => [
       d.name, ...(showWhere ? [r.level === 'organisation' || r.level === 'tenant' ? [d.customer, d.site ?? 'No site'].filter(Boolean).join(' · ') : (d.site ?? 'No site')] : []),

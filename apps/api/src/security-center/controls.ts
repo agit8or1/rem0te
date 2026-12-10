@@ -60,6 +60,26 @@ export type DesiredKind = (typeof DESIRED_KINDS)[number];
 /** The collector key of the macOS and Linux controls: the security facts of the agent's inventory pass. */
 export const INVENTORY_KEY = 'agent_inventory';
 
+/**
+ * 0.170 (§160): the antivirus products the catalog reads, by name. Windows'
+ * Defender controls read Microsoft Defender Antivirus (Get-MpComputerStatus,
+ * Get-MpPreference); macOS reads XProtect, Apple's built-in scanner; Linux
+ * reads ClamAV. Other vendors' agents are not read (sec.posix-av-vendors).
+ */
+export const ANTIVIRUS_PROVIDERS = { defender: 'Microsoft Defender Antivirus', xprotect: 'XProtect', clamav: 'ClamAV' } as const;
+export type AntivirusProvider = keyof typeof ANTIVIRUS_PROVIDERS;
+/** What the macOS and Linux administrator counts leave out (sec.posix-admin-group-complete). */
+export const PARTIAL_ADMIN_COUNT = {
+  macos: 'Partial count: only direct members of the admin group are counted. Members of nested groups (a directory group inside admin) are not.',
+  linux: 'Partial count: only members listed in the sudo and wheel groups are counted. Accounts whose primary group is sudo or wheel, sudoers lines (/etc/sudoers and /etc/sudoers.d) and nested groups are not.',
+} as const;
+
+/** 0.170 (§160): a control's title with its antivirus product and a partial count named, for reports that print one line per control. */
+export function labelledTitle(c: Pick<Control, 'title' | 'provider' | 'partial'>): string {
+  const p = c.provider ? ANTIVIRUS_PROVIDERS[c.provider] : null;
+  return `${c.title}${p && !c.title.includes(p) ? ` (${p})` : ''}${c.partial ? ' (partial count)' : ''}`;
+}
+
 /** Bumped when a judge or a threshold changes. Part of every basis, so a changed rule is a changed fingerprint. */
 export const CONTROLS_VERSION = 1;
 /** Every control's freshness limit: four days, so a device off over a weekend is not stale on Monday. */
@@ -148,6 +168,18 @@ export interface Control {
    * unknown.
    */
   authority?: AuthorityDetection;
+  /**
+   * 0.170 (§160): the antivirus product this control reads, named in the
+   * findings, their evidence and the Center (ANTIVIRUS_PROVIDERS). Absent
+   * for a control that reads no antivirus product.
+   */
+  provider?: AntivirusProvider;
+  /**
+   * 0.170 (§160, sec.posix-admin-group-complete): set on a count that leaves
+   * members out, in words: what is not counted. The status is still the
+   * judge's, and the console labels it "Partial count" beside it.
+   */
+  partial?: string;
   title: string;
   why: string;
   fix: string;
@@ -433,7 +465,7 @@ function linuxMacJudge(result: unknown): Judgement {
 // in the admin group (macOS) or the sudo and wheel groups (Linux), never a
 // name. More than THRESHOLDS.adminUsersWarn fails, as Windows' local
 // administrators check warns.
-function adminCountJudge(group: string) {
+function adminCountJudge(group: string, partial: string) {
   return (result: unknown): Judgement => {
     const f = facts(result, ['adminCount']);
     const v = f.adminCount as string | null;
@@ -441,8 +473,9 @@ function adminCountJudge(group: string) {
     if (v === null || !/^([0-9]|10|more)$/.test(v)) return judged('unknown', `The ${group} could not be read.`, f);
     const n = v === 'more' ? Infinity : Number(v);
     const said = v === 'more' ? 'More than ten accounts' : n === 1 ? 'One account' : `${n === 0 ? 'No' : n} accounts`;
-    if (n > THRESHOLDS.adminUsersWarn) return judged('fail', `${said} besides root ${n === 1 ? 'is' : 'are'} in the ${group} (more than ${THRESHOLDS.adminUsersWarn}).`, f);
-    return judged('pass', `${said} besides root ${n === 1 ? 'is' : 'are'} in the ${group}.`, f);
+    // 0.170 (§160): the evidence says the count is partial. The basis (and so the fingerprint) is the count alone, unchanged.
+    if (n > THRESHOLDS.adminUsersWarn) return judged('fail', `${said} besides root ${n === 1 ? 'is' : 'are'} in the ${group} (more than ${THRESHOLDS.adminUsersWarn}). ${partial}`, f);
+    return judged('pass', `${said} besides root ${n === 1 ? 'is' : 'are'} in the ${group}. ${partial}`, f);
   };
 }
 
@@ -509,10 +542,10 @@ const POSIX_CONTROLS: readonly Control[] = [
     why: 'Security responses and system data files (XProtect among them) fix actively exploited problems between macOS releases.', fix: 'Turn on automatic checking and "Install Security Responses and system files" in System Settings → General → Software Update, or with a configuration profile.',
     key: INVENTORY_KEY, path: 'security.suAutoCheck', method: I, freshnessMs: DEFAULT_FRESHNESS_MS, judge: macUpdatesJudge },
   // 0.145: observations, not settings (no `desired`), as Windows' administrators and signatures.
-  { id: 'mac.admins.count', platform: 'macos', category: 'identity', severity: 'medium', critical: false, title: 'Few administrators on the Mac',
+  { id: 'mac.admins.count', platform: 'macos', category: 'identity', severity: 'medium', critical: false, partial: PARTIAL_ADMIN_COUNT.macos, title: 'Few administrators on the Mac',
     why: 'Every administrator account can install software, turn off protections and read every other account\'s files.', fix: 'Make the accounts that do not need to administer the Mac standard users (System Settings → Users & Groups).',
-    key: INVENTORY_KEY, path: 'security.adminCount', method: I, freshnessMs: DEFAULT_FRESHNESS_MS, judge: adminCountJudge('admin group') },
-  { id: 'mac.xprotect.current', platform: 'macos', category: 'endpoint_protection', severity: 'medium', critical: false, title: 'XProtect definitions current',
+    key: INVENTORY_KEY, path: 'security.adminCount', method: I, freshnessMs: DEFAULT_FRESHNESS_MS, judge: adminCountJudge('admin group', PARTIAL_ADMIN_COUNT.macos) },
+  { id: 'mac.xprotect.current', platform: 'macos', category: 'endpoint_protection', provider: 'xprotect', severity: 'medium', critical: false, title: 'XProtect definitions current',
     why: 'XProtect is macOS\'s built-in malware scanner; with old definitions it misses recent malware.', fix: 'Turn on "Install Security Responses and system files" in Software Update, and check the Mac reaches Apple\'s update servers.',
     key: INVENTORY_KEY, path: 'security.xprotectAge', method: I, freshnessMs: DEFAULT_FRESHNESS_MS, judge: macXprotectJudge },
 
@@ -538,10 +571,10 @@ const POSIX_CONTROLS: readonly Control[] = [
     why: 'Mandatory access control confines a compromised service to what its policy allows.', fix: 'Set SELinux to enforcing (/etc/selinux/config) or load and enforce the distribution\'s AppArmor profiles.',
     key: INVENTORY_KEY, path: 'security.selinux', method: I, freshnessMs: DEFAULT_FRESHNESS_MS, judge: linuxMacJudge },
   // 0.145: observations, not settings (no `desired`).
-  { id: 'linux.admins.count', platform: 'linux', category: 'identity', severity: 'medium', critical: false, title: 'Few sudo or wheel members',
+  { id: 'linux.admins.count', platform: 'linux', category: 'identity', severity: 'medium', critical: false, partial: PARTIAL_ADMIN_COUNT.linux, title: 'Few sudo or wheel members',
     why: 'Every member of the sudo or wheel group can become root.', fix: 'Remove the accounts that do not need root from the sudo or wheel group (gpasswd -d user group).',
-    key: INVENTORY_KEY, path: 'security.adminCount', method: I, freshnessMs: DEFAULT_FRESHNESS_MS, judge: adminCountJudge('sudo and wheel groups') },
-  { id: 'linux.antivirus.clamav', platform: 'linux', category: 'endpoint_protection', severity: 'medium', critical: false, title: 'ClamAV signatures current',
+    key: INVENTORY_KEY, path: 'security.adminCount', method: I, freshnessMs: DEFAULT_FRESHNESS_MS, judge: adminCountJudge('sudo and wheel groups', PARTIAL_ADMIN_COUNT.linux) },
+  { id: 'linux.antivirus.clamav', platform: 'linux', category: 'endpoint_protection', provider: 'clamav', severity: 'medium', critical: false, title: 'ClamAV signatures current',
     why: 'An antivirus scanner with old signatures misses recent malware.', fix: 'Run the freshclam service (or its timer) so the signature database updates daily, and check the computer reaches the ClamAV mirrors.',
     key: INVENTORY_KEY, path: 'security.clamDb', method: I, freshnessMs: DEFAULT_FRESHNESS_MS, judge: linuxClamavJudge },
 ];
@@ -556,16 +589,16 @@ const SECURE_BOOT_UNSEEN = 'Secure Boot is a firmware setting; firmware manageme
 
 const WINDOWS_CONTROLS: readonly Omit<Control, 'platform'>[] = [
   // Endpoint protection: Defender status (interpret.ts)
-  { id: 'win.defender.realtime', category: 'endpoint_protection', severity: 'critical', critical: true, desired: 'state', authority: { sources: [{ hint: 'defenderRealtime' }] }, title: 'Antivirus real-time protection',
+  { id: 'win.defender.realtime', category: 'endpoint_protection', provider: 'defender', severity: 'critical', critical: true, desired: 'state', authority: { sources: [{ hint: 'defenderRealtime' }] }, title: 'Antivirus real-time protection',
     why: 'Without real-time protection, malware runs before anything looks at it.', fix: 'Turn real-time protection on in Windows Security, or check that the device\'s other antivirus is running.',
     key: 'defender_status', path: 'realTimeProtectionEnabled', method: P, freshnessMs: F, judge: viaInterpret('defender_status', (f) => f.id === 'antivirus') },
-  { id: 'win.defender.tamper', category: 'endpoint_protection', severity: 'medium', critical: false, desired: 'state', authority: { sources: [{ tamper: true }] }, title: 'Defender tamper protection',
+  { id: 'win.defender.tamper', category: 'endpoint_protection', provider: 'defender', severity: 'medium', critical: false, desired: 'state', authority: { sources: [{ tamper: true }] }, title: 'Defender tamper protection',
     why: 'Tamper protection stops malware with administrator rights from turning Defender off.', fix: 'Turn on tamper protection in Windows Security, or through Intune or Defender for Endpoint.',
     key: 'defender_status', path: 'isTamperProtected', method: P, freshnessMs: F, judge: viaInterpret('defender_status', (f) => f.id === 'tamper') },
-  { id: 'win.defender.signatures', category: 'endpoint_protection', severity: 'high', critical: false, title: 'Antivirus signatures up to date',
+  { id: 'win.defender.signatures', category: 'endpoint_protection', provider: 'defender', severity: 'high', critical: false, title: 'Antivirus signatures up to date',
     why: 'Old signatures miss recent malware.', fix: 'Check that the device reaches Windows Update or its update source, and update the signatures.',
     key: 'defender_status', path: 'signatureLastUpdated', method: P, freshnessMs: F, judge: viaInterpret('defender_status', (f) => f.id === 'signatures') },
-  { id: 'win.defender.scan', category: 'endpoint_protection', severity: 'low', critical: false, title: 'A recent antivirus scan',
+  { id: 'win.defender.scan', category: 'endpoint_protection', provider: 'defender', severity: 'low', critical: false, title: 'A recent antivirus scan',
     why: 'A scheduled scan finds what real-time protection missed.', fix: 'Check that Defender\'s scheduled scan runs, or start a quick scan on the device.',
     key: 'defender_status', path: 'quickScanEndAt', method: P, freshnessMs: F, judge: viaInterpret('defender_status', (f) => f.id === 'scan') },
   // Network: firewall (interpret.ts)
@@ -699,7 +732,7 @@ const WINDOWS_CONTROLS: readonly Omit<Control, 'platform'>[] = [
     why: 'Anonymous enumeration of shares tells an attacker where the data is.', fix: 'Enable "Network access: Do not allow anonymous enumeration of SAM accounts and shares" (RestrictAnonymous = 1).',
     key: 'security_baseline', path: 'registry.restrictAnonymous', method: B, freshnessMs: F,
     judge: regJudge({ id: 'restrictAnonymous', defaultValue: 0, pass: (v) => v >= 1, says: (v) => (v >= 1 ? 'Anonymous listing of shares is refused.' : 'Anonymous listing of shares is allowed.') }) },
-  { id: 'win.defender.asr', category: 'endpoint_protection', severity: 'medium', critical: false, desired: 'state', authority: { sources: [{ defender: 'asr' }] }, title: 'Attack surface reduction rules in block mode',
+  { id: 'win.defender.asr', category: 'endpoint_protection', provider: 'defender', severity: 'medium', critical: false, desired: 'state', authority: { sources: [{ defender: 'asr' }] }, title: 'Attack surface reduction rules in block mode',
     why: 'Attack surface reduction rules stop common malware behaviour, such as Office starting scripts.', fix: 'Turn on attack surface reduction rules in block mode, through Intune, Group Policy or Defender for Endpoint.',
     key: 'security_baseline', path: 'defender.asrRules', method: B, freshnessMs: F,
     judge: (result) => {
@@ -714,23 +747,23 @@ const WINDOWS_CONTROLS: readonly Omit<Control, 'platform'>[] = [
       const audit = rules.filter((r) => r.action === 2).length;
       return judged(blocking > 0 ? 'pass' : 'fail', blocking > 0 ? `${blocking} rule${blocking === 1 ? '' : 's'} in block or warn mode${audit ? `, ${audit} in audit` : ''}.` : rules.length ? `No rule in block mode (${audit} in audit).` : 'No attack surface reduction rule is set.', { read: true, blocking, audit, total: rules.length }, by);
     } },
-  { id: 'win.defender.pua', category: 'endpoint_protection', severity: 'low', critical: false, desired: 'state', authority: { sources: [{ defender: 'pua' }] }, title: 'Potentially unwanted apps blocked',
+  { id: 'win.defender.pua', category: 'endpoint_protection', provider: 'defender', severity: 'low', critical: false, desired: 'state', authority: { sources: [{ defender: 'pua' }] }, title: 'Potentially unwanted apps blocked',
     why: 'Bundled adware and unwanted installers are a common first step.', fix: 'Turn on potentially unwanted app blocking (PUAProtection = 1).',
     key: 'security_baseline', path: 'defender.puaProtection', method: B, freshnessMs: F,
     judge: defenderPref('puaProtection', 'pua', (v) => v === 1, (v) => `PUA protection is ${MODE[v] ?? `set to ${v}`}.`) },
-  { id: 'win.defender.cloud', category: 'endpoint_protection', severity: 'medium', critical: false, desired: 'state', authority: { sources: [{ defender: 'cloud' }] }, title: 'Cloud-delivered protection',
+  { id: 'win.defender.cloud', category: 'endpoint_protection', provider: 'defender', severity: 'medium', critical: false, desired: 'state', authority: { sources: [{ defender: 'cloud' }] }, title: 'Cloud-delivered protection',
     why: 'Cloud protection catches new malware within minutes instead of at the next signature update.', fix: 'Turn on cloud-delivered protection (MAPS reporting basic or advanced).',
     key: 'security_baseline', path: 'defender.mapsReporting', method: B, freshnessMs: F,
     judge: defenderPref('mapsReporting', 'cloud', (v) => v >= 1, (v) => (v >= 1 ? `Cloud-delivered protection is on (${v === 2 ? 'advanced' : 'basic'}).` : 'Cloud-delivered protection is off.')) },
-  { id: 'win.defender.network_protection', category: 'network', severity: 'low', critical: false, desired: 'state', authority: { sources: [{ defender: 'networkProtection' }] }, title: 'Defender network protection',
+  { id: 'win.defender.network_protection', category: 'network', provider: 'defender', severity: 'low', critical: false, desired: 'state', authority: { sources: [{ defender: 'networkProtection' }] }, title: 'Defender network protection',
     why: 'Network protection blocks connections to known malicious sites from any program.', fix: 'Turn on network protection in block mode (EnableNetworkProtection = 1).',
     key: 'security_baseline', path: 'defender.networkProtection', method: B, freshnessMs: F,
     judge: defenderPref('networkProtection', 'networkProtection', (v) => v === 1, (v) => `Network protection is ${MODE[v] ?? `set to ${v}`}.`) },
-  { id: 'win.defender.controlled_folders', category: 'endpoint_protection', severity: 'low', critical: false, desired: 'state', authority: { sources: [{ defender: 'controlledFolderAccess' }] }, title: 'Controlled Folder Access',
+  { id: 'win.defender.controlled_folders', category: 'endpoint_protection', provider: 'defender', severity: 'low', critical: false, desired: 'state', authority: { sources: [{ defender: 'controlledFolderAccess' }] }, title: 'Controlled Folder Access',
     why: 'Controlled Folder Access stops unknown programs from changing documents, which is what ransomware does.', fix: 'Turn on Controlled Folder Access in block mode, and allow the programs the customer needs.',
     key: 'security_baseline', path: 'defender.controlledFolderAccess', method: B, freshnessMs: F,
     judge: defenderPref('controlledFolderAccess', 'controlledFolderAccess', (v) => v === 1, (v) => `Controlled Folder Access is ${MODE[v] ?? `set to ${v}`}.`) },
-  { id: 'win.defender.exclusions', category: 'endpoint_protection', severity: 'low', critical: false, title: 'No Defender exclusions',
+  { id: 'win.defender.exclusions', category: 'endpoint_protection', provider: 'defender', severity: 'low', critical: false, title: 'No Defender exclusions',
     why: 'Malware hides in excluded folders, and an exclusion is easy to forget.', fix: 'Review Defender\'s exclusions on the device and remove the ones that are not needed.',
     key: 'security_baseline', path: 'defender.exclusionCounts', method: B, freshnessMs: F,
     judge: (result) => {

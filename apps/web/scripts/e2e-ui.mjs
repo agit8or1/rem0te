@@ -5463,8 +5463,29 @@ async function securityPoliciesUi(page, f, vp, label) {
   check(await asg.first().getAttribute('data-phase').catch(() => '') === 'active' && /In force/.test(await panel.locator('[data-testid="security-policy-assignment-phase"]').first().innerText().catch(() => '')), `${label}: an assignment with no dates is In force, in words`);
   await cleanCheck(page, `${label} security policy panel`, stepUp403);
 
-  // 0.142 (sec.policy-schedule): one device, from two days ahead, in the browser's own time zone.
+  // 0.170 (sec.policy-rollout, §160): the panel says enforcement is not available, lists rollouts, and the
+  // assign form previews a change without saving anything (an exclusion for one device: no second person needed).
   const form = panel.locator('[data-testid="security-policy-assign"]');
+  check(/Enforcement is not available\..*signed approval path/.test(await panel.locator('[data-testid="policy-enforcement-note"]').first().innerText().catch(() => '')),
+    `${label}: the policy says enforcement is not available and goes through the signed approval path`);
+  await panel.locator('[data-testid="policy-rollouts"]').waitFor({ timeout: 20_000 }).catch(() => {});
+  check(await panel.locator('[data-testid="policy-rollouts"]').count() === 1, `${label}: the policy lists its rollouts`);
+  await form.locator('#sp-scope').selectOption('endpoint').catch(() => {});
+  await form.locator(`#sp-target option[value="${f.main.id}"]`).waitFor({ state: 'attached', timeout: 20_000 }).catch(() => {});
+  await form.locator('#sp-target').selectOption(f.main.id).catch(() => {});
+  await form.locator('[data-testid="security-policy-exclude"]').check().catch(() => {});
+  const rolloutsBefore = pol ? await prisma.securityPolicyRollout.count({ where: { policyId: pol.id } }) : -1;
+  await form.locator('[data-testid="policy-rollout-preview"]').click().catch(() => {});
+  const pvRes = form.locator('[data-testid="policy-rollout-preview-result"]');
+  await pvRes.waitFor({ timeout: 20_000 }).catch(() => {});
+  check(await pvRes.getAttribute('data-approval').catch(() => '') === 'not_needed' && /at most one device/.test(await form.locator('[data-testid="policy-rollout-approval"]').innerText().catch(() => ''))
+      && await form.locator('[data-testid="policy-rollout-diff"]').count() === 1,
+    `${label}: previewing an exclusion for one device shows its effect, and that no second person is needed`);
+  check(pol && await prisma.securityPolicyRollout.count({ where: { policyId: pol.id } }) === rolloutsBefore, `${label}: the preview saved nothing`);
+  await cleanCheck(page, `${label} security policy rollout preview`, stepUp403);
+  await form.locator('[data-testid="security-policy-exclude"]').uncheck().catch(() => {});
+
+  // 0.142 (sec.policy-schedule): one device, from two days ahead, in the browser's own time zone.
   await form.locator('#sp-scope').selectOption('endpoint').catch(() => {});
   await form.locator(`#sp-target option[value="${f.main.id}"]`).waitFor({ state: 'attached', timeout: 20_000 }).catch(() => {});
   await form.locator('#sp-target').selectOption(f.main.id).catch(() => {});

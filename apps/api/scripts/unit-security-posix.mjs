@@ -187,7 +187,7 @@ const judgeAll = (platform, facts) => Object.fromEntries(K.controlsForPlatform(p
   t('mac.admins.count', { adminCount: '1' }, 'pass', 'one account besides root');
   t('mac.admins.count', { adminCount: '3' }, 'pass', 'three (the threshold)');
   const m4 = t('mac.admins.count', { adminCount: '4' }, 'fail', 'four');
-  check('mac.admins.count: the evidence is a count and the threshold', /^4 accounts besides root are in the admin group \(more than 3\)\.$/.test(m4.evidence), m4.evidence);
+  check('mac.admins.count: the evidence is a count and the threshold, and says it is partial (0.170)', /^4 accounts besides root are in the admin group \(more than 3\)\. Partial count: only direct members of the admin group are counted\./.test(m4.evidence), m4.evidence);
   t('mac.admins.count', { adminCount: 'more' }, 'fail', 'more than ten');
   t('mac.admins.count', { adminCount: '0' }, 'pass', 'none besides root');
   t('mac.admins.count', {}, 'unknown', 'unread (never "no administrators")');

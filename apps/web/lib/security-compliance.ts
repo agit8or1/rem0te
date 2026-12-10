@@ -74,6 +74,12 @@ export interface FindingRow {
   /** 0.124: the exception that holds (the status above is still the real one), and what this person may do. */
   exception: { id: string; scopeKind: 'endpoint' | 'group' | 'customer'; expiresAt: string } | null;
   exceptable: boolean; canExcept?: boolean; canWiden?: boolean;
+  /** 0.170 (§160): when it stops counting, who manages the setting and when that was read, the antivirus product, and a partial count. */
+  staleAt?: string | null;
+  authority?: 'none' | 'group_policy' | 'mdm' | 'configmgr' | 'defender_portal' | 'unknown';
+  authorityCheckedAt?: string | null;
+  provider?: string | null;
+  partial?: string | null;
 }
 export interface FindingsPage {
   total: number; page: number; pageSize: number;

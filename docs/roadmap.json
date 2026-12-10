@@ -2879,6 +2879,112 @@
       ]
     },
     {
+      "id": "sec.policy-rollout",
+      "area": "security",
+      "title": "Security policy rollouts: preview, second-person approval, pilot, verification and rollback (audit mode)",
+      "docs": "docs/security-policies.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Built in 0.170 (§160), audit mode only: a rollout changes what devices are judged against and nothing on a device; the console and every rollout answer say enforcement is not available and goes through the signed approval path when it is built (sec.enforcement, owner decision D3). security-center/policy-rollout.ts (pure, one import from ./policies, no clock) holds the closed lists, the diff (each device's overall compliance now against after, named by where it ends up, worst first, every one counted, at most 200 listed), the stored prediction, approvalNeeded (decided from scopes, never a device count: an assignment wider than one device, any pilot, and a revision of a policy that reaches more than one device need a second person), approveProblem (the proposer never approves; a proposal expires after 7 days; one made against an older revision is refused) and the verification verdicts. SecurityPolicyRolloutsService: preview (writes nothing), propose (security:configure, whole-customer reach, a reason, the prediction stored, assertFresh security.policy, then the row and SECURITY_POLICY_ROLLOUT_PROPOSED in one transaction; at most one device applies at once), approve (another person, assertFresh, then the same revision or assignment insert and audit row as the policy's own routes, in the same transaction), decline (rejected, or cancelled by the proposer; never asks), widen (a staged rollout's pilot group assignment ends and the full one starts; assertFresh), rollback (an assignment rollout's assignments end; a revision is rolled back by a new revision proposal with the earlier settings), and get (predicted against observed for the devices the reader can see: a device not assessed since the change is never as predicted, nothing is verified while one waits; devices out of view are counted, never listed). Staging uses a pilot device group of the customer for a customer, site, OS or device-type assignment. Migration 0151: the table, the five ActivityAction values, CHECKs (closed lists, the reason, the 7 days, a second person, what an applied rollout wrote) and triggers (a rollout starts pending in its policy's business; only the listed moves; what was proposed never changes; no delete while the policy and customer exist). Console: Preview and Propose on the revision editor and the assign form (with an optional pilot group), a Rollouts section per policy with approve, decline, widen and roll back, Go back to these settings on each earlier revision. Tested by unit-security-policy-rollout.mjs (CI) and e2e-security-policy-rollout.mjs (run-e2e.sh, port 4691: preview writes nothing, who may, the proposer refused, approval applies, verification against new findings, rollback, pilot then widen, one device applied at once, revision approve and roll back, stale refused, decline and withdraw, 0151 refusing edits, deletes and a self-approval, nothing created for a device). Not built: a browser walk of the rollout UI (e2e-ui.mjs does not drive it). Never used on a real fleet, so readiness none.",
+      "release": "0.170",
+      "tests": [
+        "apps/api/scripts/unit-security-policy-rollout.mjs",
+        "apps/api/scripts/e2e-security-policy-rollout.mjs"
+      ]
+    },
+    {
+      "id": "sec.policy-rollout-required",
+      "area": "security",
+      "title": "Make reviewed rollouts the only way to change a security policy wider than one device",
+      "docs": "docs/security-policies.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.170 (sec.policy-rollout): the 0.127 routes (POST /security/policies/:id/revisions and /assignments) still revise and assign directly, without a preview or a second person, because the public API, the console's quick actions and every existing suite use them. Requiring a rollout for anything wider than one device changes who can do what and needs the owner's decision; until then the console offers both, and the rollout is the reviewed path.",
+      "scope": "future",
+      "scopeReason": "Awaits an owner decision: requiring a reviewed rollout removes the direct revise and assign routes that the public API, the console and existing tools use, which changes who can do what."
+    },
+    {
+      "id": "sec.score-names-distinct",
+      "area": "security",
+      "title": "Security Posture and Endpoint Health named apart on every Center, device and report screen",
+      "docs": "docs/security-center.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Found in 0.170: the Endpoint Health score was labelled \"Device health\" on the Center, the device's Security tab, the band history and the PDF, the same words as the alert-based Device health report (/reports/endpoint-health), which is a state per device and not a score. Built in 0.170 (§160): apps/web/lib/score-names.ts (pure) names Security Posture and Endpoint Health and says once wherever both are shown that they are separate scores, never combined; the PDF's SCORE_NAMES and SCORES_APART are the same words; the Device health report says it is not the Endpoint Health score. JSON keys and CSV headers are unchanged. Tested by unit-finding-kinds.mjs and unit-security-reports.mjs (CI: the PDF read back). Never shown to a real customer, so readiness none.",
+      "release": "0.170",
+      "tests": [
+        "apps/web/scripts/unit-finding-kinds.mjs",
+        "apps/api/scripts/unit-security-reports.mjs"
+      ]
+    },
+    {
+      "id": "sec.finding-kinds-words",
+      "area": "security",
+      "title": "Every findings view says stale, unknown, excepted, externally managed and partial in words with times",
+      "docs": "docs/security-findings.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Built in 0.170 (§160): apps/web/lib/finding-kinds.ts (pure) turns a finding into lines: never checked, stale (when checked, since when it stopped counting, what it said), unknown (when read), excepted (until when, its scope, its real status kept), managed by another authority (who, when that was read; Rem0te changes nothing), a partial count (what it leaves out) and the antivirus product. The device's Security tab and the Center's Security findings draw them; the Center's findings now carry staleAt, the authority (with the management signals, so unread is unknown, never none) and when it was read, the provider and the partial note (the CSV columns are unchanged). Tested by unit-finding-kinds.mjs (CI). Not built: a browser check of the lines. Never used on a real fleet, so readiness none.",
+      "release": "0.170",
+      "tests": [
+        "apps/web/scripts/unit-finding-kinds.mjs"
+      ]
+    },
+    {
+      "id": "sec.posix-admin-group-partial",
+      "area": "security",
+      "title": "Label the macOS and Linux administrator counts as partial",
+      "docs": "docs/security-findings.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Built in 0.170 (§160): mac.admins.count and linux.admins.count carry a partial note (controls.ts PARTIAL_ADMIN_COUNT) saying what they leave out (Linux primary-group members, sudoers lines and nested groups; nested macOS admin groups), shown as Partial count beside the status on the device and in the Center, and in the evidence. The basis and fingerprint are unchanged, so no exception reopens. Stays until sec.posix-admin-group-complete counts every administrator. Tested by unit-security-posix.mjs and unit-security-policy-rollout.mjs (CI). Never run on a real Mac or Linux host, so readiness none.",
+      "release": "0.170",
+      "tests": [
+        "apps/api/scripts/unit-security-posix.mjs",
+        "apps/api/scripts/unit-security-policy-rollout.mjs"
+      ]
+    },
+    {
+      "id": "sec.posix-admin-group-complete",
+      "area": "security",
+      "title": "Count every macOS and Linux administrator: primary groups, sudoers and nested groups",
+      "docs": "docs/security-findings.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.145 and named in 0.170: the counts are partial (sec.posix-admin-group-partial) until a Linux account whose primary group is sudo or wheel, sudoers lines in /etc/sudoers and /etc/sudoers.d (root-only, their own grammar) and groups nested in the macOS admin group are counted, still as a count and never a name. This is the work sec.posix-admin-sudoers (future, 0.145) described, now asked for; that item stays listed as found. Then the partial label goes."
+    },
+    {
+      "id": "sec.posix-av-providers",
+      "area": "security",
+      "title": "Name XProtect, ClamAV and Microsoft Defender Antivirus in findings, evidence and the Center",
+      "docs": "docs/security-findings.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Built in 0.170 (§160): controls.ts ANTIVIRUS_PROVIDERS names the product each antivirus control reads (mac.xprotect.current: XProtect; linux.antivirus.clamav: ClamAV; every win.defender.* control: Microsoft Defender Antivirus); the device's findings and the Center's findings show it, and the PDF's failing-controls lines carry it (labelledTitle). Other vendors are not read (sec.posix-av-vendors, future). Tested by unit-security-policy-rollout.mjs and unit-finding-kinds.mjs (CI). Never run on a real Mac or Linux host, so readiness none.",
+      "release": "0.170",
+      "tests": [
+        "apps/api/scripts/unit-security-policy-rollout.mjs",
+        "apps/web/scripts/unit-finding-kinds.mjs"
+      ]
+    },
+    {
+      "id": "sec.posix-managed-hosts-lab",
+      "area": "security",
+      "title": "Validate the macOS and Linux security collectors on real managed hosts",
+      "docs": "docs/security-findings.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.170: the POSIX collectors have run only against stubs and, by design, on GitHub's unmanaged runners (sec.posix-lab, never recorded). Nothing has read a Mac enrolled in an MDM with configuration profiles, FileVault and XProtect in use, or a Linux fleet host under Puppet, Chef, Salt, Ansible or Landscape with ClamAV, LUKS and a sudoers-managed admin set. Run the agents' blocks as the agent on such hosts, compare each finding (including the partial admin count and the providers) with the host's real state, and record the evidence before any POSIX finding or authority is trusted."
+    },
+    {
       "id": "in.security-api",
       "area": "integrations",
       "title": "Security PSA read API: OpenAPI, cursor sync and per-key limits",

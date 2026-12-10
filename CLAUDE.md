@@ -5258,6 +5258,56 @@ Behavioural proof: `e2e-kb-holds.mjs` (port 4681, 4682–4689 reserved,
 started).
 **No KB hold, effective policy or device state has been used against real Windows.**
 
+§160 (0.170) is security policy rollouts in audit mode, the scores named
+apart and findings in words (`docs/security-policies.md`,
+`docs/security-center.md`; roadmap `sec.policy-rollout`,
+`sec.score-names-distinct`, `sec.finding-kinds-words`,
+`sec.posix-admin-group-partial`, `sec.posix-av-providers`). **A rollout
+changes only what devices are judged against**: nothing reaches a device,
+and enforcement stays `sec.enforcement` (owner decision D3). The console and
+every rollout answer say enforcement is not available and goes through the
+signed approval path when it is built.
+
+- **Pure.** `security-center/policy-rollout.ts` imports only `./policies`
+  and reads no clock: the closed lists (0151 CHECKs them in order), the
+  diff, the stored prediction, `approvalNeeded`, `approveProblem` and the
+  verification verdicts.
+- **Nothing outbound.** The service and controller import no action,
+  signer, diagnostic, command, remote, mail, webhook or HTTP module, and
+  create no command, run or job. There is no mode but audit.
+- **Order.** Preview writes nothing. Propose, approve and widen ask
+  `security.policy` (§62) after their checks and before the transaction;
+  decline and rollback never ask.
+- **A second person.** Anything wider than one device (an assignment, any
+  pilot, a revision of a widely assigned policy) waits, decided from scopes,
+  never a device count. The proposer never approves (`same_person`; 0151's
+  decision CHECK), a proposal expires after seven days, and one against an
+  older revision is refused.
+- **One transaction per move.** Each move's audit row (`SECURITY_POLICY_ROLLOUT_*`,
+  plus the ordinary revised, assigned and unassigned rows) is written in the
+  same transaction as the write: ids, counts and scopes, never the reason
+  or a name. §120's writer check now admits this service, through the same
+  inserts and the same conditional end of an assignment.
+- **One writer.** Only `SecurityPolicyRolloutsService` writes
+  `SecurityPolicyRollout`. 0151's triggers allow only the listed moves, keep
+  what was proposed, and refuse a delete while the policy exists.
+- **Verification** lists only the devices the reader can see; the rest are
+  counted. Nothing is verified while a device waits to be assessed again.
+- **Names.** `apps/web/lib/score-names.ts` and the PDF's `SCORE_NAMES` say
+  Security Posture and Endpoint Health, never "Device health", which is the
+  alert-based report, and that report says it is not the score.
+- **Findings in words.** `apps/web/lib/finding-kinds.ts` (pure) draws never
+  checked, stale, unknown, excepted, externally managed and partial results
+  with their times on the device tab and the Center's findings. The POSIX
+  admin counts carry `PARTIAL_ADMIN_COUNT`; `ANTIVIRUS_PROVIDERS` names
+  XProtect, ClamAV and Microsoft Defender Antivirus. Neither moves a
+  fingerprint.
+
+Behavioural proof: `e2e-security-policy-rollout.mjs` (port 4691, 4692–4699
+reserved, in `run-e2e.sh`). Unit: `unit-security-policy-rollout.mjs` and
+`apps/web/scripts/unit-finding-kinds.mjs` (in CI).
+**No policy rollout has been approved or verified on a real fleet.**
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
 
 ## Docs

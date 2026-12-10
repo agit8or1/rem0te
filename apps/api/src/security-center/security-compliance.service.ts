@@ -6,7 +6,9 @@ import { AccessControlService, type ActorContext } from '../rbac/access-control.
 import { CAP } from '../rbac/capabilities';
 import { assessedPlatform } from './posix-facts';
 import { csvCell, EXPORT_MAX_ROWS } from '../endpoints/endpoint-list.service';
-import { CATEGORIES, CONTROLS, SEVERITIES, controlById, effectiveStatus, isStale } from './controls';
+import { ANTIVIRUS_PROVIDERS, CATEGORIES, CONTROLS, SEVERITIES, controlById, effectiveAuthority, effectiveStatus, isStale, labelledTitle } from './controls';
+import { NO_SIGNALS, withSignals, type Signals } from './authority-signals';
+import { readManagementSignals } from './management-signals';
 import { SCORES_VERSION, utcDay, type Confidence } from './scores';
 import { DEFAULT_WEIGHTS_DIGEST, storedWeights } from './score-weights';
 import { notExceptableWhy } from './exceptions';
@@ -450,11 +452,11 @@ export class SecurityComplianceService {
   }
 
   private findingSelect = {
-    id: true, controlId: true, category: true, severity: true, status: true, evidence: true, managedBy: true, checkedAt: true, statusSince: true,
+    id: true, controlId: true, category: true, severity: true, status: true, evidence: true, managedBy: true, checkedAt: true, statusSince: true, authority: true, authorityCheckedAt: true,
     endpoint: { select: { id: true, name: true, hostname: true, platform: true, customer: { select: { id: true, name: true } }, site: { select: { id: true, name: true } } } },
   } satisfies Prisma.EndpointSecurityFindingSelect;
 
-  private findingView(r: Prisma.EndpointSecurityFindingGetPayload<{ select: SecurityComplianceService['findingSelect'] }>, now: number, excepted: ReadonlyMap<string, HeldException>, configurable?: ReadonlySet<string>, widenable?: ReadonlySet<string>) {
+  private findingView(r: Prisma.EndpointSecurityFindingGetPayload<{ select: SecurityComplianceService['findingSelect'] }>, now: number, excepted: ReadonlyMap<string, HeldException>, configurable?: ReadonlySet<string>, widenable?: ReadonlySet<string>, signals?: ReadonlyMap<string, Signals>) {
     const c = controlById(r.controlId);
     const stale = c ? isStale(c, r.checkedAt, now) : true;
     return {
@@ -470,6 +472,13 @@ export class SecurityComplianceService {
       stale,
       evidence: r.evidence,
       managedBy: r.managedBy,
+      // 0.170 (§160): when it stops counting, who manages the setting (stale or unread is unknown, never none, as on the device's tab), when that was read,
+      // the antivirus product it reads and a partial count, each in words in the console.
+      staleAt: c ? new Date(r.checkedAt.getTime() + c.freshnessMs).toISOString() : null,
+      authority: c ? withSignals(effectiveAuthority(c, r.authority, r.authorityCheckedAt, now), signals?.get(r.endpoint.id) ?? NO_SIGNALS) : 'unknown',
+      authorityCheckedAt: r.authorityCheckedAt ? r.authorityCheckedAt.toISOString() : null,
+      provider: c?.provider ? ANTIVIRUS_PROVIDERS[c.provider] : null,
+      partial: c?.partial ?? null,
       // 0.124: the exception that holds (its real status is kept above), whether one could be granted, and by this person.
       exception: excepted.get(r.id) ?? null,
       exceptable: notExceptableWhy(r.controlId) === null,
@@ -500,12 +509,14 @@ export class SecurityComplianceService {
     ]);
     const configurable = await this.exceptions.configurable(actor, rows.map((r) => r.endpoint.id));
     const widenable = new Set(rows.map((r) => r.endpoint.customer?.id).filter((c): c is string => !!c && this.exceptions.mayWiden(actor, c)));
+    // 0.170 (§160): an MDM or ConfigMgr on a device makes an unlisted setting's authority unknown, never none (as on the device's tab).
+    const signals = await readManagementSignals(this.prisma, [...new Set(rows.map((r) => r.endpoint.id))], now);
     return {
       level: s.level, tenant: s.tenant, customer: s.customer, site: s.site,
       page: q.page, pageSize: q.pageSize, total,
       counts: Object.fromEntries(FINDING_FILTERS.map((f, i) => [f, counts[i]])) as Record<FindingFilter, number>,
       canConfigure: configurable.size > 0,
-      findings: rows.map((r) => this.findingView(r, now, excepted, configurable, widenable)),
+      findings: rows.map((r) => this.findingView(r, now, excepted, configurable, widenable, signals)),
       facets: {
         controls: CONTROLS.map((c) => ({ id: c.id, title: c.title, category: c.category })),
         severities: SEVERITIES, categories: CATEGORIES, statuses: FINDING_FILTERS,
@@ -540,9 +551,11 @@ export class SecurityComplianceService {
       const where = this.findingsWhere(s, q, now, excepted);
       const n = await this.prisma.endpointSecurityFinding.count({ where });
       if (n > EXPORT_MAX_ROWS) throw this.tooLarge();
-      const rows = (await this.prisma.endpointSecurityFinding.findMany({
+      const raw = await this.prisma.endpointSecurityFinding.findMany({
         where, select: this.findingSelect, orderBy: [{ status: 'asc' }, { severity: 'asc' }, { controlId: 'asc' }, { endpointId: 'asc' }],
-      })).map((r) => this.findingView(r, now, excepted));
+      });
+      const signals = await readManagementSignals(this.prisma, [...new Set(raw.map((r) => r.endpoint.id))], now);
+      const rows = raw.map((r) => this.findingView(r, now, excepted, undefined, undefined, signals));
       records = rows;
       header = ['Customer', 'Site', 'Device', 'Control', 'Control id', 'Category', 'Severity', 'Critical control', 'Status', 'Stored status', 'Stale', 'Excepted until (UTC)', 'Evidence', 'Checked (UTC)', 'Status since (UTC)', 'Set by'];
       lines = rows.map((r) => [
@@ -631,7 +644,7 @@ export class SecurityComplianceService {
     const sevRank = (sv: string) => SEVERITIES.indexOf(sv as (typeof SEVERITIES)[number]);
     const failingControls = [...byControl.entries()].map(([id, x]) => {
       const c = controlById(id);
-      return { controlId: id, title: c?.title ?? id, severity: c?.severity ?? 'low', critical: c?.critical ?? false, devices: x.devices.size, excepted: x.excepted };
+      return { controlId: id, title: c ? labelledTitle(c) : id, severity: c?.severity ?? 'low', critical: c?.critical ?? false, devices: x.devices.size, excepted: x.excepted };
     }).sort((a, b) => sevRank(b.severity) - sevRank(a.severity) || b.devices - a.devices || a.title.localeCompare(b.title));
     return {
       version: { scores: SCORES_VERSION, rollups: ROLLUPS_VERSION },
