@@ -6,6 +6,7 @@ import { Actor } from '../common/decorators/actor.decorator';
 import { RateLimit } from '../common/throttling';
 import type { ActorContext } from '../rbac/access-control.service';
 import { ScriptRunService } from './script-run.service';
+import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
 
 /**
  * Running approved library scripts (0.34). Four routes, and deliberately no
@@ -19,6 +20,7 @@ import { ScriptRunService } from './script-run.service';
  *   POST /script-runs                                      request a run — library visibility and actions:request (higher risk) on every computer
  */
 @Controller('script-runs')
+@AuthorizedInHandler('service')
 @UseGuards(JwtAuthGuard)
 export class ScriptRunController {
   constructor(private readonly svc: ScriptRunService, private readonly stepUp: StepUpService) {}

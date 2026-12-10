@@ -5,6 +5,7 @@ import { RateLimit } from '../common/throttling';
 import type { ActorContext } from '../rbac/access-control.service';
 import { AutomationService } from './automation.service';
 import { TemplatePreviewService } from './template-preview.service';
+import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
 
 /**
  * 0.172 (§162): previews, never requests. Its own controller, so §71's exact
@@ -13,6 +14,7 @@ import { TemplatePreviewService } from './template-preview.service';
  * preview is a read.
  */
 @Controller()
+@AuthorizedInHandler('service')
 @UseGuards(JwtAuthGuard)
 export class TemplatePreviewController {
   constructor(private readonly templates: TemplatePreviewService, private readonly automation: AutomationService) {}

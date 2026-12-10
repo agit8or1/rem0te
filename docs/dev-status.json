@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.175.0",
+  "version": "0.176.0",
   "asOf": "2026-12-10",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 260,
+    "items": 262,
     "development": 87,
     "testing": 51,
     "readiness": 16
   },
-  "tracked": 297,
+  "tracked": 299,
   "futureItems": 37,
-  "grades": 274,
+  "grades": 276,
   "levels": {
     "implementation": {
-      "complete": 239,
-      "substantial": 2,
+      "complete": 243,
+      "substantial": 1,
       "partial": 0,
       "early": 1,
-      "not_started": 32
+      "not_started": 31
     },
     "testing": {
       "validated": 51,
-      "automated": 183,
-      "none": 40
+      "automated": 186,
+      "none": 39
     },
     "readiness": {
       "production": 44,
       "lab": 7,
-      "none": 223
+      "none": 225
     }
   },
   "builtUntested": [
@@ -212,6 +212,9 @@
     "ops.next-standalone-rewrite-165",
     "sec.audit-evidence",
     "sec.credential-release-audit",
+    "sec.audit-release-apikey",
+    "sec.permissions-guard-deny-default",
+    "sec.route-inventory",
     "auto.template-preview",
     "auto.per-device-outcomes",
     "rbac.effective-permissions",
@@ -243,13 +246,11 @@
     "ops.agent-govulncheck",
     "ops.unused-ioredis",
     "ops.next-middleware-proxy",
-    "sec.credential-release-audit",
-    "sec.audit-release-apikey",
     "sec.verify-endpoint-consent",
     "sec.verify-session-termination",
     "sec.verify-disclosed-credentials",
     "sec.programdata-acl-windows",
-    "sec.permissions-guard-deny-default",
+    "sec.route-inventory-declared-controls",
     "sec.disclosure-timelines",
     "rbac.connect-without-view-grant",
     "ai.install-detection-windows",
@@ -537,8 +538,8 @@
     {
       "id": "security",
       "title": "Security",
-      "items": 86,
-      "development": 83,
+      "items": 88,
+      "development": 85,
       "testing": 44,
       "readiness": 5
     },
@@ -2624,7 +2625,7 @@
       "id": "sec.credential-release-audit",
       "area": "security",
       "scope": "current",
-      "development": 75,
+      "development": 100,
       "testing": 50,
       "readiness": 0
     },
@@ -2632,8 +2633,8 @@
       "id": "sec.audit-release-apikey",
       "area": "security",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {
@@ -2670,6 +2671,22 @@
     },
     {
       "id": "sec.permissions-guard-deny-default",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.route-inventory",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.route-inventory-declared-controls",
       "area": "security",
       "scope": "current",
       "development": 0,

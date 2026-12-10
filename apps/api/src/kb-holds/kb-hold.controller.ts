@@ -6,6 +6,7 @@ import { RateLimit } from '../common/throttling';
 import type { ActorContext } from '../rbac/access-control.service';
 import { StepUpService } from '../auth/step-up.service';
 import { KbHoldService } from './kb-hold.service';
+import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
 
 /**
  * KB holds (0.169, §159). Reading needs the customer in scope; who may set or
@@ -13,6 +14,7 @@ import { KbHoldService } from './kb-hold.service';
  * and may be ended early, never changed.
  */
 @Controller('patching/kb-holds')
+@AuthorizedInHandler('service')
 @UseGuards(JwtAuthGuard)
 export class KbHoldController {
   constructor(private readonly svc: KbHoldService, private readonly stepUp: StepUpService) {}

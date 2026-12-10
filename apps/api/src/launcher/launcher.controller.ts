@@ -13,8 +13,10 @@ import { Actor } from '../common/decorators/actor.decorator';
 import type { ActorContext } from '../rbac/access-control.service';
 import { CAP } from '../rbac/capabilities';
 import { RateLimit } from '../common/throttling';
+import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
 
 @Controller('launcher')
+@AuthorizedInHandler('service')
 export class LauncherController {
   constructor(private readonly launcher: LauncherService) {}
 

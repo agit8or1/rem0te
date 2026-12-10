@@ -3,6 +3,7 @@ import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { Actor } from '../common/decorators/actor.decorator';
 import type { ActorContext } from '../rbac/access-control.service';
 import { AuditChainService } from './audit-chain.service';
+import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
 
 /**
  * Audit chain integrity (v0.28): platform-level, so Platform Admins and
@@ -11,6 +12,7 @@ import { AuditChainService } from './audit-chain.service';
  * The proof is `audit verify --export` against the copy held off the host.
  */
 @Controller('audit/integrity')
+@AuthorizedInHandler('service')
 @UseGuards(JwtAuthGuard)
 export class AuditChainController {
   constructor(private readonly chain: AuditChainService) {}

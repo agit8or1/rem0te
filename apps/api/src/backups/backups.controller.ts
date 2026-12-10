@@ -15,6 +15,7 @@ import { CONTRACT_VERSION, parseFeed } from './model';
 import { AuditService } from '../audit/audit.service';
 import { PUSH_PER_MINUTE } from './setup';
 import { parsePushAuth, secretMatches } from './push-token';
+import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
 
 const biz = (q: Record<string, unknown>) => (typeof q.businessId === 'string' && q.businessId ? q.businessId : undefined);
 
@@ -24,6 +25,7 @@ const biz = (q: Record<string, unknown>) => (typeof q.businessId === 'string' &&
  * backup, a restore, a drill or a failover.
  */
 @Controller('backups')
+@AuthorizedInHandler('service')
 @UseGuards(JwtAuthGuard)
 export class BackupsController {
   constructor(private readonly svc: BackupsService) {}

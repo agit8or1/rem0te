@@ -8,6 +8,7 @@ import type { ActorContext } from '../rbac/access-control.service';
 import { StepUpService } from '../auth/step-up.service';
 import { assertFresh } from '../security-controls/review';
 import { EmailService } from './email.service';
+import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
 
 function fresh(stepUp: StepUpService, req: Request, action: 'email.relay' | 'email.recipients') {
   const u = req.user as { sub?: string; iat?: number } | undefined;
@@ -47,10 +48,12 @@ export class SmtpSettingsController {
  * MSP — checked in the service); every change needs fresh authentication.
  */
 @Controller('email')
+@AuthorizedInHandler('service')
 export class EmailRecipientsController {
   constructor(private readonly email: EmailService, private readonly stepUp: StepUpService) {}
 
   /** Whether outbound email is on. Says nothing about the relay. */
+  @AuthorizedInHandler('signed-in')
   @Get('status')
   async status() { return { success: true, data: await this.email.status() }; }
 

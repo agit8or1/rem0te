@@ -6,6 +6,7 @@ import { RateLimit } from '../common/throttling';
 import type { ActorContext } from '../rbac/access-control.service';
 import { StepUpService } from '../auth/step-up.service';
 import { RemoteAccessPolicyService } from './remote-access-policy.service';
+import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
 
 /**
  * Settings → Security → Remote access (0.162, §153). Reading: Platform Admins
@@ -16,6 +17,7 @@ import { RemoteAccessPolicyService } from './remote-access-policy.service';
  * (remote.fallback); tightening never does.
  */
 @Controller('remote-access/policy')
+@AuthorizedInHandler('service')
 @UseGuards(JwtAuthGuard)
 export class RemoteAccessController {
   constructor(private readonly svc: RemoteAccessPolicyService, private readonly stepUp: StepUpService) {}

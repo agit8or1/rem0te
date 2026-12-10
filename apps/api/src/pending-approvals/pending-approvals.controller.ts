@@ -4,6 +4,7 @@ import { Actor } from '../common/decorators/actor.decorator';
 import { RateLimit } from '../common/throttling';
 import type { ActorContext } from '../rbac/access-control.service';
 import { PendingApprovalsService } from './pending-approvals.service';
+import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
 
 /**
  * GET /approvals/pending (0.112, UX P0-4): the header indicator's one route.
@@ -12,6 +13,7 @@ import { PendingApprovalsService } from './pending-approvals.service';
  * person with none of them gets an empty list. There is no write route here.
  */
 @Controller('approvals')
+@AuthorizedInHandler('service')
 @UseGuards(JwtAuthGuard)
 export class PendingApprovalsController {
   constructor(private readonly svc: PendingApprovalsService) {}

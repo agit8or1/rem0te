@@ -378,6 +378,39 @@ the inventory and connecting).
 
 ---
 
+## Every route declares how it is authorized (0.176)
+
+Until 0.176 the server's permission check allowed any route that did not
+name a permission, and relied on each route checking for itself. Now every
+route must declare how it is authorized, or the server refuses it (`403
+ROUTE_ACCESS_UNDECLARED`) and, at start-up, refuses to start at all. A route
+is authorized in exactly one of five ways:
+
+| Declared as | Who decides |
+|---|---|
+| a permission (`@RequirePermissions`) | the permission check, on every request |
+| a capability (`@RequireCapability`) | the capability check, on every request |
+| Platform Admin only (`PlatformAdminGuard`) | the Platform Admin guard |
+| public (`@Public`) | the route authenticates itself: an API key (with its scopes), a paired peer's signature, a computer's device secret, a one-time token, a verified signature, a sign-in step, or nothing at all for what is public by design (health, installers, the relay's public key, signed update metadata) |
+| authorized in its handler (`@AuthorizedInHandler`) | the route's own service: the caller's scope, Platform Admin, the caller's own account, or any signed-in person for a route that reads nothing about a customer |
+
+The last two are the only declarations a developer could add without the
+server checking anything, so both are reviewed: a public route counts only
+under the API-key or peer guard, or on a reviewed list with how it
+authenticates itself, and an in-handler route only on a reviewed list with
+its kind. A route that gains either marker without its list entry is refused.
+
+The whole table is generated from the running code as
+[`route-inventory.json`](https://github.com/agit8or1/rem0te/blob/main/docs/route-inventory.json):
+for each of the API's routes, its guards, who may call it (a signed-in
+person, an API key, a peer, a computer, a token holder), how it is
+authorized, the API-key scopes, where the customer boundary is decided, and
+the step-up and signed approval found in its handler. CI fails when it is
+out of date or names an undeclared route. Nobody lost access in 0.176: every
+route that answered before answers the same.
+
+---
+
 ## Access review and offboarding (v0.20)
 
 Each device lists who can reach it and why; offboarding removes a person's

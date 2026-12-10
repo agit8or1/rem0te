@@ -118,12 +118,18 @@ export class ApiKeysService {
       select: { id: true, name: true, keyPrefix: true, scopes: true, expiresAt: true, createdAt: true },
     });
 
-    await this.audit.log({
+    // 0.176 (sec.audit-release-apikey, §155): written before the key leaves.
+    // A failed record withholds the key and removes its row (logOrFail), as
+    // for every other credential release since 0.164.
+    await this.audit.logOrFail({
       tenantId: business.tenantId, customerId: businessId,
       actorId: actor.userId, actorIp: actor.ip,
       action: 'API_KEY_CREATED',
       resource: 'api_key', resourceId: record.id,
       meta: { name: record.name, scopes: validScopes, expiresAt: record.expiresAt, stepUpMethod: freshMethod },
+    }).catch(async (e) => {
+      await this.prisma.apiKey.deleteMany({ where: { id: record.id } }).catch(() => undefined);
+      throw e;
     });
 
     // raw key returned ONCE — operator must save it

@@ -6,6 +6,7 @@ import type { ActorContext } from '../rbac/access-control.service';
 import { StepUpService } from '../auth/step-up.service';
 import { assertFresh } from '../security-controls/review';
 import { ReportSchedulesService } from './report-schedules.service';
+import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
 
 /**
  * Scheduled reports (0.34). Who may set one up is decided in the service: a
@@ -15,6 +16,7 @@ import { ReportSchedulesService } from './report-schedules.service';
  * authentication; deleting one only stops mail and does not.
  */
 @Controller('reports/schedules')
+@AuthorizedInHandler('service')
 export class ReportSchedulesController {
   constructor(private readonly svc: ReportSchedulesService, private readonly stepUp: StepUpService) {}
 

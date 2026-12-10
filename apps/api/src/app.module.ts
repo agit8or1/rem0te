@@ -21,8 +21,9 @@ import { HealthModule } from './health/health.module';
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { ThrottlerModule } from '@nestjs/throttler';
-import { APP_GUARD, APP_FILTER } from '@nestjs/core';
+import { APP_GUARD, APP_FILTER, DiscoveryModule } from '@nestjs/core';
 import { PermissionsGuard } from './common/guards/permissions.guard';
+import { RouteAccessInventory } from './common/route-access-inventory';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { CapabilitiesGuard } from './common/guards/capabilities.guard';
 import { BURST_DEFAULT, MAIN_DEFAULT, THROTTLER_BURST, THROTTLER_MAIN } from './common/throttling';
@@ -100,6 +101,9 @@ import { TrayModule } from './tray/tray.module';
 
 @Module({
   imports: [
+    // 0.176 (§166): for the route access inventory, which refuses to start the
+    // API when a route declares no access.
+    DiscoveryModule,
     ConfigModule.forRoot({
       isGlobal: true,
       load: [configuration],
@@ -200,6 +204,7 @@ import { TrayModule } from './tray/tray.module';
     SecurityShareModule,
   ],
   providers: [
+    RouteAccessInventory,
     {
       provide: APP_GUARD,
       // 0.121: the throttler, counting a controller marked

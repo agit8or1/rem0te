@@ -3998,13 +3998,15 @@
       "area": "security",
       "title": "Every credential release withheld when its audit record cannot be written",
       "docs": "docs/SECURITY-AUDIT.md",
-      "implementation": "substantial",
+      "implementation": "complete",
       "testing": "automated",
       "readiness": "none",
-      "note": "0.164. The RustDesk password's three paths have used logOrFail since 0.30.1 (e2e-credentials.mjs). 0.164 moves the launcher token, invitation and Reset access token, recovery codes, enrolment token and deployment key to logOrFail, removing what the withheld credential would have redeemed; minting a launcher grant already used it. e2e-credential-release.mjs (run-e2e.sh, port 4711) refuses each action's audit insert with a scratch-only trigger and proves 503 AUDIT_UNAVAILABLE with nothing released, then success once the log is writable. Substantial, not complete: API key creation (apikeys.service.ts) still writes with log, release 0.161's area (sec.audit-release-apikey); the Managed Secure Access password paths use logOrFail and release 0.162 adds their tests. Readiness none: not deployed.",
+      "note": "0.164. The RustDesk password's three paths have used logOrFail since 0.30.1 (e2e-credentials.mjs). 0.164 moves the launcher token, invitation and Reset access token, recovery codes, enrolment token and deployment key to logOrFail, removing what the withheld credential would have redeemed; minting a launcher grant already used it. e2e-credential-release.mjs (run-e2e.sh, port 4711) refuses each action's audit insert with a scratch-only trigger and proves 503 AUDIT_UNAVAILABLE with nothing released, then success once the log is writable. Complete from 0.176: API key creation now uses logOrFail too (sec.audit-release-apikey, e2e-credential-release.mjs), and the Managed Secure Access password paths, which have used logOrFail since 0.72–0.73, have refused-audit tests since 0.162 (e2e-msa-managed.mjs, e2e-msa-sessions.mjs), so every credential release in docs/SECURITY-AUDIT.md's table names automated evidence. Readiness none: not deployed.",
       "tests": [
         "apps/api/scripts/e2e-credential-release.mjs",
-        "apps/api/scripts/e2e-credentials.mjs"
+        "apps/api/scripts/e2e-credentials.mjs",
+        "apps/api/scripts/e2e-msa-managed.mjs",
+        "apps/api/scripts/e2e-msa-sessions.mjs"
       ]
     },
     {
@@ -4012,10 +4014,14 @@
       "area": "security",
       "title": "API key withheld when its audit record cannot be written",
       "docs": "docs/SECURITY-AUDIT.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.164 (CR-12): POST /apikeys returns the raw key after an audit write with log, which swallows a failure. apikeys.service.ts is release 0.161's area (machine identity for API keys), so 0.164 did not change it; the fix is logOrFail before the key is returned, deleting the row on failure, and a case in e2e-credential-release.mjs."
+      "note": "Fixed in 0.176 (CR-12): POST /apikeys writes API_KEY_CREATED with logOrFail before the raw key leaves; a failed record withholds the key (503 AUDIT_UNAVAILABLE) and deletes its row, so nothing would accept it. §155's release check names the API key with the other seven. Evidence: e2e-credential-release.mjs (run-e2e.sh, port 4711) 30/30, with the API-key case refusing the audit insert by a scratch-only trigger (no rk_ key in the answer, the row gone) and, once the log is writable, issuing a key that /pub/v1/whoami accepts and recording API_KEY_CREATED. Readiness none: not deployed.",
+      "release": "0.176",
+      "tests": [
+        "apps/api/scripts/e2e-credential-release.mjs"
+      ]
     },
     {
       "id": "sec.verify-endpoint-consent",
@@ -4062,10 +4068,40 @@
       "area": "security",
       "title": "PermissionsGuard denies a route that declares no permission",
       "docs": "docs/SECURITY-AUDIT.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Built in 0.176 (§166), closing P1-L1 of the first review. PermissionsGuard now judges every route first (common/route-access.ts, pure) and refuses one that declares no access with 403 ROUTE_ACCESS_UNDECLARED, even for a Platform Admin. A route declares one of five forms: @RequirePermissions naming one, @Public, @RequireCapability naming one, PlatformAdminGuard (by identity), or @AuthorizedInHandler(kind). The two declarations that check nothing themselves are reviewed: @AuthorizedInHandler counts only on IN_HANDLER_ROUTES under the same kind (354 routes in 60 controllers, a reason per controller, kinds service / platform-admin / own-account / signed-in), and @Public only under the real ApiKeyAuthGuard or IntegrationAuthGuard or on PUBLIC_ROUTES with how it authenticates itself (device, token, signature, sign-in, anonymous; 74 routes in 24 controllers). RouteAccessInventory walks Nest's controller table at bootstrap and the API refuses to start with an undeclared route or a stale list entry. No route lost access: the markers change no behaviour. Evidence: unit-route-access.mjs (CI) 67/67 (every form, forged and lookalike markers, the guard, the bootstrap refusal, all 833 routes of the build declared); e2e-route-access.mjs (run-e2e.sh, port 4771) 31/31: the real API starts with every route declared, one route of each form answers as before for a Platform Admin, a Business Owner, a Business User and nobody, 354 GET routes swept as all three and anonymously with no ROUTE_ACCESS_UNDECLARED and every session route 401 to nobody, and patched builds (a marker removed, a wrong kind, an unreviewed @Public) exit before listening. Readiness none: not deployed.",
+      "release": "0.176",
+      "tests": [
+        "apps/api/scripts/unit-route-access.mjs",
+        "apps/api/scripts/e2e-route-access.mjs"
+      ]
+    },
+    {
+      "id": "sec.route-inventory",
+      "area": "security",
+      "title": "An authorization inventory of every route, generated from the code and checked in CI",
+      "docs": "docs/access-control.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "release": "0.176",
+      "note": "Built in 0.176 (§166, owner directive 2026-12-10 R02–R04). scripts/gen-route-inventory.mjs writes docs/route-inventory.json from the compiled code: one line per route (833) with its method and paths, guards, principal (session, machine, peer, device, token, signature, sign-in, anonymous), access form with its permissions, capabilities, in-handler kind or public kind, API-key scopes and identity-only (§152), the tenant boundary and where object-level authorization happens (derived from the declaration), and the step-up keys and signed approval found statically two calls deep (141 and 11 routes). It refuses to write with an undeclared route, a stale reviewed entry, an API-key route without a scope, or a controller count that disagrees with the source; --check (CI) also fails when the committed file differs. The machine side keeps 0.161's rule: every API-key route declares scopes or the reviewed identity-only marker. Evidence: the CI step runs --check and unit-route-access.mjs; e2e-route-access.mjs reads the inventory and sweeps its GET routes. The static step-up and approval columns are not exhaustive (sec.route-inventory-declared-controls). Readiness none: not deployed.",
+      "tests": [
+        "apps/api/scripts/unit-route-access.mjs",
+        "apps/api/scripts/e2e-route-access.mjs"
+      ]
+    },
+    {
+      "id": "sec.route-inventory-declared-controls",
+      "area": "security",
+      "title": "Each route declares its step-up, signed approval and object-level check as metadata the code is checked against",
+      "docs": "docs/access-control.md",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Deferred in the first review (P1-L1) and still open in 0.164: common/guards/permissions.guard.ts returns true when a route declares no @RequirePermissions. Not a live exposure while every controller declares its own check (capabilities, PlatformAdminGuard, the service's scope), but deny by default needs an inventory of every route first."
+      "note": "Found while building sec.route-inventory (0.176). The inventory reads guard, principal, capability, API scope and tenant boundary from metadata, but step-up keys and signed approval only statically, two calls deep, so a deeper step-up is not listed, and object-level authorization is derived from the declaration rather than declared. Directive R02–R04 asks for all three per route. Doing it means a per-route declaration (for example @StepUp('key'), @SignedApproval(), @ObjectScope('endpoint')) checked at bootstrap against the code's own assertFresh, createPlan and scope calls, across 833 routes. Not started."
     },
     {
       "id": "sec.disclosure-timelines",

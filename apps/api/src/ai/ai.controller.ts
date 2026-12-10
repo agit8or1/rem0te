@@ -8,6 +8,7 @@ import { StepUpService } from '../auth/step-up.service';
 import { assertFresh } from '../security-controls/review';
 import { AiSettingsService } from './ai-settings.service';
 import { AiService } from './ai.service';
+import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
 
 /**
  * Administration → AI (0.48). Platform Admin only (the guard, before anything is
@@ -39,10 +40,12 @@ export class AiSettingsController {
 
 /** Ask AI (0.48): availability for everyone signed in, and asking about one entry on one computer. */
 @Controller()
+@AuthorizedInHandler('service')
 export class AiController {
   constructor(private readonly ai: AiService, private readonly settings: AiSettingsService) {}
 
   /** Whether Ask AI is available, and the provider and model. Never the key or the base URL. */
+  @AuthorizedInHandler('signed-in')
   @Get('ai/status')
   async status() { return { success: true, data: await this.settings.status() }; }
 

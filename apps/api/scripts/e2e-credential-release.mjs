@@ -13,15 +13,16 @@
  *   - an invitation token (POST /businesses/:id/users) and Reset access;
  *   - recovery codes (POST /mfa/totp/confirm);
  *   - an enrolment token (POST /enrollment/tokens);
- *   - a deployment key (POST /adoption/deployment-keys).
+ *   - a deployment key (POST /adoption/deployment-keys);
+ *   - (0.176) an API key (POST /apikeys).
  *
  * For each: with a scratch-only trigger refusing that action's audit insert
  * for this suite's own people, the route answers 503 AUDIT_UNAVAILABLE, the
  * body carries no credential, and nothing redeemable is left behind. With the
  * audit log writable again the same request succeeds and is recorded.
  *
- * API keys (POST /apikeys) are release 0.161's area and the Managed Secure
- * Access password paths are 0.162's; docs/SECURITY-AUDIT.md lists both.
+ * The Managed Secure Access password paths are 0.162's (e2e-msa-*.mjs);
+ * docs/SECURITY-AUDIT.md lists them.
  *
  * Self-contained: starts dist/main.js on a scratch port (4711; 4712–4713
  * reserved) against a database whose name contains "scratch" or "test".
@@ -132,7 +133,7 @@ async function allowAudit() {
   await prisma.$executeRawUnsafe(`DROP TRIGGER IF EXISTS ${FN} ON "ActivityLog"`);
   await prisma.$executeRawUnsafe(`DROP FUNCTION IF EXISTS ${FN}()`);
 }
-const ALL = ['CONNECTION_GRANT_CREATED', 'LAUNCHER_TOKEN_ISSUED', 'USER_INVITED', 'MFA_RESET', 'MFA_ENROLLED', 'CLAIM_TOKEN_CREATED', 'DEPLOYMENT_KEY_CREATED'];
+const ALL = ['CONNECTION_GRANT_CREATED', 'LAUNCHER_TOKEN_ISSUED', 'USER_INVITED', 'MFA_RESET', 'MFA_ENROLLED', 'CLAIM_TOKEN_CREATED', 'DEPLOYMENT_KEY_CREATED', 'API_KEY_CREATED'];
 
 async function main() {
   const tenant = await prisma.tenant.findFirst({ orderBy: { createdAt: 'asc' } });
@@ -220,6 +221,13 @@ async function main() {
       check(refused(r) && !carriesSecret(r), 'deployment key (POST /adoption/deployment-keys) → 503 AUDIT_UNAVAILABLE, no key', msg(r));
       check(await prisma.deploymentKey.count({ where: { customerId: biz.id } }) === before, '…and its row is gone');
     }
+    {
+      // 0.176 (sec.audit-release-apikey): the API key is withheld too, and its row removed.
+      const before = await prisma.apiKey.count({ where: { customerId: biz.id } });
+      const r = await req('POST', '/apikeys', { s: ownerUp, body: { businessId: biz.id, name: `crel ${sfx}`, scopes: ['computers:read'] } });
+      check(refused(r) && !carriesSecret(r) && !/rk_/.test(r.text), 'API key (POST /apikeys) → 503 AUDIT_UNAVAILABLE, no key', msg(r));
+      check(await prisma.apiKey.count({ where: { customerId: biz.id } }) === before, '…and its row is gone, so nothing would accept the key');
+    }
   } finally {
     await allowAudit();
   }
@@ -244,9 +252,15 @@ async function main() {
     check([200, 201].includes(ct.status) && /^[0-9a-f]{64}$/.test(ct.body?.data?.token ?? ''), 'enrolment token issued', msg(ct));
     const dk = await req('POST', '/adoption/deployment-keys', { s: adminUp, body: { businessId: biz.id, name: `crel ok ${sfx}`, maxUses: 5, expiresInDays: 1 } });
     check([200, 201].includes(dk.status) && /^[0-9a-f]{96}$/.test(dk.body?.data?.key ?? ''), 'deployment key issued', msg(dk));
+    const ak = await req('POST', '/apikeys', { s: ownerUp, body: { businessId: biz.id, name: `crel ok ${sfx}`, scopes: ['computers:read'] } });
+    check([200, 201].includes(ak.status) && /^rk_/.test(ak.body?.data?.key ?? ''), 'API key issued', msg(ak));
+    if (ak.body?.data?.key) {
+      const who = await fetch(`${API}/pub/v1/whoami`, { headers: { authorization: `Bearer ${ak.body.data.key}`, 'x-forwarded-for': ip() } });
+      check(who.status === 200, '…and the key it returned works', `HTTP ${who.status}`);
+    }
     const rows = await prisma.activityLog.findMany({ where: { actorId: { in: actorIds }, action: { in: ALL }, createdAt: { gte: since } }, select: { action: true } });
     const seen = new Set(rows.map((r) => r.action));
-    const want = ['CONNECTION_GRANT_CREATED', 'LAUNCHER_TOKEN_ISSUED', 'USER_INVITED', 'MFA_ENROLLED', 'CLAIM_TOKEN_CREATED', 'DEPLOYMENT_KEY_CREATED'];
+    const want = ['CONNECTION_GRANT_CREATED', 'LAUNCHER_TOKEN_ISSUED', 'USER_INVITED', 'MFA_ENROLLED', 'CLAIM_TOKEN_CREATED', 'DEPLOYMENT_KEY_CREATED', 'API_KEY_CREATED'];
     check(want.every((a) => seen.has(a)), 'each one wrote its audit entry', `missing: ${want.filter((a) => !seen.has(a)).join(', ')}`);
   }
 
@@ -285,6 +299,7 @@ try {
     await prisma.supportSession.deleteMany({ where: { endpointId: { in: ids } } }).catch(() => {});
     await prisma.deviceClaimToken.deleteMany({ where: { customerId: { in: created.businesses } } }).catch(() => {});
     await prisma.deploymentKey.deleteMany({ where: { customerId: { in: created.businesses } } }).catch(() => {});
+    await prisma.apiKey.deleteMany({ where: { customerId: { in: created.businesses } } }).catch(() => {});
     await prisma.invitation.deleteMany({ where: { email: { in: created.emails } } }).catch(() => {});
     await prisma.rustdeskNode.deleteMany({ where: { endpointId: { in: ids } } });
     await prisma.endpoint.deleteMany({ where: { id: { in: ids } } }).catch((e) => console.error('cleanup endpoints:', e.message));

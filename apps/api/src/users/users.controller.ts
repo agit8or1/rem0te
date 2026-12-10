@@ -33,6 +33,7 @@ import { CurrentUser } from '../common/decorators/current-user.decorator';
 import type { ActorContext } from '../rbac/access-control.service';
 import { CAP } from '../rbac/capabilities';
 import type { JwtPayload } from '../auth/strategies/jwt.strategy';
+import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
 
 class UpdateProfileDto {
   @IsOptional() @IsString() @Length(1, 64)  firstName?: string;
@@ -78,6 +79,7 @@ class SetPlatformAdminDto {
  * yields nothing.
  */
 @Controller('users')
+@AuthorizedInHandler('service')
 @UseGuards(JwtAuthGuard, CapabilitiesGuard)
 export class UsersController {
   constructor(
@@ -88,6 +90,7 @@ export class UsersController {
   // ── Self ──────────────────────────────────────────────────────────────────
   // Declared before ':userId' routes so they are not swallowed by the param.
 
+  @AuthorizedInHandler('own-account')
   @Get('me/mfa-status')
   async myMfaStatus(@CurrentUser() u: JwtPayload) {
     return { success: true, data: await this.usersService.getMfaStatus(u.sub) };

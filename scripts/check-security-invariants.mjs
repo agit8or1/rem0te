@@ -925,7 +925,7 @@ check(
   const code = (s) => s.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
   // 0.34: the pure parameter/hash rules live in actions/script-run (zod and
   // node:crypto only, also loaded by the signer); the library takes them from there.
-  const ALLOWED = /^(node:crypto|zod|express|@nestjs\/common|@prisma\/client|\.\/(definition|static-checks|access|starter-catalog|script-library\.(service|controller))|\.\.\/(prisma\/prisma\.service|audit\/audit\.(service|module)|rbac\/(access-control\.service|capabilities|platform-permissions)|security-controls\/review|common\/guards\/jwt-auth\.guard|common\/decorators\/actor\.decorator|common\/throttling|auth\/step-up\.service|actions\/script-run|actions\/approval-mode))$/;
+  const ALLOWED = /^(node:crypto|zod|express|@nestjs\/common|@prisma\/client|\.\/(definition|static-checks|access|starter-catalog|script-library\.(service|controller))|\.\.\/(prisma\/prisma\.service|audit\/audit\.(service|module)|rbac\/(access-control\.service|capabilities|platform-permissions)|security-controls\/review|common\/guards\/jwt-auth\.guard|common\/decorators\/actor\.decorator|common\/decorators\/authorized-in-handler\.decorator|common\/throttling|auth\/step-up\.service|actions\/script-run|actions\/approval-mode))$/;
   const importsOf = (s) => [...s.matchAll(/^\s*(?:import|export)\b[^;]*?\bfrom\s*['"]([^'"]+)['"]|\b(?:require|import)\(\s*['"]([^'"]+)['"]/gm)].map((m) => m[1] ?? m[2]);
   const badImports = files.flatMap((f) => importsOf(src[f]).filter((i) => !ALLOWED.test(i)).map((i) => `${f} imports ${i}`));
   const touches = files.flatMap((f) => [...code(src[f]).matchAll(/\b(actionJob|actionTarget|ActionsService|SignerClient|createPlan|endpointCommand|diagnosticRun|rustdeskNode|EnrollmentService|DiagnosticsCatalogService|PatchingService|heartbeat|forHeartbeat|envelope)\b|\.endpoint\./gi)].map((m) => `${f}: ${m[0]}`));
@@ -9348,7 +9348,8 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   check('one capabilities cache, and nothing but it calls fetchPeerCapabilities',
     (code(read('apps/api/src/integration/timeline.client.ts')).match(/new CapabilityCache\(/g) || []).length === 1 && !/fetchPeerCapabilities\(/.test(all) && /peerCapabilities\.get\(peer\)/.test(integ),
     'timeline.client.ts: peerCapabilities');
-  const ctl = code(read('apps/api/src/integration/integration-status.controller.ts'));
+  // 0.176 (§166): its route-access marker names the kind 'signed-in', which is not a signature.
+  const ctl = code(read('apps/api/src/integration/integration-status.controller.ts')).replace("@AuthorizedInHandler('signed-in')", '');
   check('the integration status is any signed-in person\'s, names no peer and contacts nothing',
     /@UseGuards\(JwtAuthGuard\)/.test(ctl) && /@Get\('status'\)/.test(ctl) && !/peer\.id|\.host|kid|Key|fetch|prisma|peerCapabilities|signed/.test(ctl), 'integration-status.controller.ts');
   const psa = code(read('apps/api/src/psa/psa.service.ts'));
@@ -14861,13 +14862,15 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     ['apps/api/src/mfa/mfa.service.ts', 'async confirmTotpEnrollment(', 'MFA_ENROLLED', 'generateAndStoreRecoveryCodes(userId)'],
     ['apps/api/src/enrollment/enrollment.service.ts', 'async createClaimToken(', 'CLAIM_TOKEN_CREATED', 'return { ...record, token }'],
     ['apps/api/src/adoption/deployment-keys.service.ts', 'async create(', 'DEPLOYMENT_KEY_CREATED', 'return { ...row, state: keyState(row, now), businessName: business.name, key }'],
+    // 0.176 (CR-12, sec.audit-release-apikey): the API key too.
+    ['apps/api/src/apikeys/apikeys.service.ts', 'async create(', 'API_KEY_CREATED', 'return { ...record, key: raw }'],
   ];
   const relBad = releases.filter(([f, sig, action, ret]) => {
     const b = fnBody(read(f), sig);
     const w = b.search(new RegExp(`await this\\.audit\\.logOrFail\\(\\{[^}]*?action: '${action}'`));
     return !(b && w > 0 && b.indexOf(ret) > w && !new RegExp(`this\\.audit\\.log\\(\\{[^}]*?action: '${action}'`).test(b));
   }).map(([f, sig]) => `${f} ${sig}`);
-  check('§155 CR-5…CR-11: every Legacy credential release writes its record with logOrFail before the credential is returned',
+  check('§155 CR-5…CR-12: every Legacy credential release writes its record with logOrFail before the credential is returned',
     relBad.length === 0, relBad.join('; '));
   const conf2 = fnBody(mfaS, 'async confirmTotpEnrollment(');
   check('§155 CR-9: the TOTP code is checked before the record, and the record is written before MFA is switched on',
@@ -15719,6 +15722,97 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   const p = md.indexOf('§165 (0.175)');
   check('§165: CLAUDE.md has the paragraph', p > 0 && md.slice(p, p + 4000).includes('**No technician with split grants has used this on a real fleet.**'), 'CLAUDE.md');
   console.log('\n§165 Device reads (0.175): every display read of one device asks for View devices through the grant on it, as the list does');
+}
+
+// §166 (0.176): every route declares how it is authorized, deny by default
+// (sec.permissions-guard-deny-default, sec.route-inventory). PermissionsGuard
+// refuses a route that declares nothing; @Public and @AuthorizedInHandler
+// count only on the reviewed lists (or, for @Public, under the real
+// ApiKeyAuthGuard or IntegrationAuthGuard); the API refuses to start with
+// an undeclared route; the generated inventory is current.
+{
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const ra = read('apps/api/src/common/route-access.ts');
+  const facts = strip(read('apps/api/src/common/route-access-facts.ts'));
+  const guard = strip(read('apps/api/src/common/guards/permissions.guard.ts'));
+  const can = guard.slice(guard.indexOf('canActivate('));
+  check('§166: PermissionsGuard judges the route first and refuses an undeclared one (ROUTE_ACCESS_UNDECLARED); no empty-list allow remains',
+    /const access = routeAccess\(routeAccessFacts\(context\.getClass\(\), context\.getHandler\(\)\)\);\s*if \(access\.form === 'undeclared'\) \{\s*throw new ForbiddenException\(\{\s*code: 'ROUTE_ACCESS_UNDECLARED'/.test(can)
+      && /if \(access\.form !== 'permissions'\) return true;/.test(can)
+      && !/required\.length === 0\) return true/.test(can) && can.indexOf('routeAccess(') < can.indexOf('getAllAndOverride'), 'permissions.guard.ts');
+  check('§166: the rule is pure (no import) and both reviewed lists are frozen',
+    !/^import /m.test(ra) && /export const IN_HANDLER_ROUTES: [^=]*= Object\.freeze\(\{/.test(ra) && /export const PUBLIC_ROUTES: [^=]*= Object\.freeze\(\{/.test(ra), 'route-access.ts');
+  check('§166: the closed lists: four in-handler kinds, seven public kinds, and only the two guards give api-key and peer-signature',
+    /export const IN_HANDLER_KINDS = \['service', 'platform-admin', 'own-account', 'signed-in'\] as const;/.test(ra)
+      && /export const PUBLIC_AUTH_KINDS = \['api-key', 'peer-signature', 'device', 'token', 'signature', 'sign-in', 'anonymous'\] as const;/.test(ra)
+      && /export const GUARDED_PUBLIC_KINDS: [^=]*= Object\.freeze\(\['api-key', 'peer-signature'\]/.test(ra), 'route-access.ts');
+  check('§166: guards are recognised by identity, never by name',
+    /guardsOf\(fn\)\.includes\(PlatformAdminGuard\) \|\| guardsOf\(cls\)\.includes\(PlatformAdminGuard\)/.test(facts)
+      && /all\.includes\(ApiKeyAuthGuard\)\) return 'api-key'/.test(facts) && /all\.includes\(IntegrationAuthGuard\)\) return 'peer-signature'/.test(facts)
+      && !/\.name ===/.test(facts), 'route-access-facts.ts');
+  const app = strip(read('apps/api/src/app.module.ts'));
+  check('§166: PermissionsGuard is a global guard and RouteAccessInventory a provider (the API refuses to start with an undeclared route)',
+    /provide: APP_GUARD,\s*useClass: PermissionsGuard/.test(app) && /providers: \[\s*RouteAccessInventory,/.test(app)
+      && /throw new Error\(`Route access inventory \(§166\) refused/.test(read('apps/api/src/common/route-access-inventory.ts')), 'app.module.ts');
+  // Nothing outside the decorators writes either marker key.
+  const srcFiles = [];
+  const walkTs = (d) => { for (const n of readdirSync(join(ROOT, d))) { const q = `${d}/${n}`; if (statSync(join(ROOT, q)).isDirectory()) walkTs(q); else if (n.endsWith('.ts')) srcFiles.push(q); } };
+  walkTs('apps/api/src');
+  const writers = srcFiles.filter((f) => {
+    const t = strip(read(f));
+    return /SetMetadata\(\s*(?:IS_PUBLIC_KEY|AUTHORIZED_IN_HANDLER_KEY|'isPublic'|'route:authorized-in-handler')/.test(t) || /defineMetadata\(\s*(?:IS_PUBLIC_KEY|AUTHORIZED_IN_HANDLER_KEY|'isPublic'|'route:authorized-in-handler')/.test(t);
+  });
+  check('§166: only @Public and @AuthorizedInHandler set their metadata',
+    writers.length === 2 && writers.includes('apps/api/src/common/decorators/public.decorator.ts') && writers.includes('apps/api/src/common/decorators/authorized-in-handler.decorator.ts'), writers.join(', '));
+  // The static half: every @Public route handler in the source is guarded or reviewed.
+  const listOf = (name) => {
+    const body = ra.slice(ra.indexOf(`export const ${name}`));
+    const end = body.indexOf('\n});');
+    const out = {};
+    for (const m of body.slice(0, end).matchAll(/^ {2}(\w+): \{\n {4}why: [^\n]+\n {4}routes: \{([\s\S]*?)\},?\n {2}\},/gm)) {
+      out[m[1]] = Object.fromEntries([...m[2].matchAll(/(\w+): '([\w-]+)'/g)].map((x) => [x[1], x[2]]));
+    }
+    return out;
+  };
+  const PUB = listOf('PUBLIC_ROUTES');
+  const INH = listOf('IN_HANDLER_ROUTES');
+  const unreviewed = [];
+  const seenPublic = new Set();
+  for (const f of srcFiles.filter((x) => x.endsWith('.controller.ts'))) {
+    const chunks = read(f).split(/(?=^export class )/m);
+    for (let i = 1; i < chunks.length; i++) {
+      const part = chunks[i];
+      if (!/@(Get|Post|Put|Patch|Delete|All)\(/.test(part)) continue;
+      const cls = part.match(/^export class (\w+)/)?.[1];
+      // The class's decorators: what follows the previous class's (or import's) last line.
+      const prev = chunks[i - 1];
+      const head = prev.slice(Math.max(prev.lastIndexOf('\n}\n'), prev.lastIndexOf(';\n')) + 1);
+      const guarded = /@UseGuards\([^)]*\b(?:ApiKeyAuthGuard|IntegrationAuthGuard)\b/.test(head);
+      const classPublic = /@Public\(\)/.test(head);
+      for (const h of routeHandlers(part)) {
+        if (!(classPublic || h.decorators.includes('@Public()'))) continue;
+        if (guarded) continue;
+        if (PUB[cls]?.[h.handler]) seenPublic.add(`${cls}.${h.handler}`); else unreviewed.push(`${cls}.${h.handler}`);
+      }
+    }
+  }
+  const stalePub = Object.entries(PUB).flatMap(([c, r]) => Object.keys(r).map((h) => `${c}.${h}`)).filter((k) => !seenPublic.has(k));
+  check('§166: every @Public route outside ApiKeyAuthGuard and IntegrationAuthGuard is on the reviewed public list, and every entry is a @Public route',
+    Object.keys(PUB).length >= 20 && unreviewed.length === 0 && stalePub.length === 0, `unreviewed: ${unreviewed.join(', ')}; stale: ${stalePub.join(', ')}`);
+  check('§166: the reviewed in-handler list names controllers that exist',
+    Object.keys(INH).length >= 50 && Object.keys(INH).every((c) => srcFiles.some((f) => f.endsWith('.controller.ts') && new RegExp(`export class ${c}\\b`).test(read(f)))),
+    Object.keys(INH).filter((c) => !srcFiles.some((f) => new RegExp(`export class ${c}\\b`).test(read(f)))).join(', '));
+  check('§166: the inventory generator refuses an undeclared route and the committed inventory exists',
+    /routeAccessProblems\(facts\)/.test(read('scripts/gen-route-inventory.mjs')) && /apiKeyInventoryProblems\(controllers\)/.test(read('scripts/gen-route-inventory.mjs'))
+      && /"inventory": \[/.test(read('docs/route-inventory.json')) && !/"access":"undeclared"/.test(read('docs/route-inventory.json')), 'gen-route-inventory.mjs / docs/route-inventory.json');
+  const ci = read('.github/workflows/ci.yml');
+  const loop = read('scripts/run-e2e.sh').match(/for t in credentials[^;]*/)?.[0] ?? '';
+  check('§166: CI runs the unit test and the inventory check, and run-e2e.sh the suite',
+    /unit-route-access\.mjs/.test(ci) && /gen-route-inventory\.mjs --check/.test(ci) && /\broute-access\b/.test(loop), 'ci.yml / run-e2e.sh');
+  const md = read('CLAUDE.md');
+  const p = md.indexOf('§166 (0.176)');
+  check('§166: CLAUDE.md has the paragraph', p > 0 && md.slice(p, p + 5000).includes('**No route has been refused for want of a declaration on a real server.**'), 'CLAUDE.md');
+  console.log('\n§166 Route access (0.176): every route declares how it is authorized; @Public and in-handler only as reviewed; the API refuses to start otherwise');
 }
 
 if (failures.length > 0) {

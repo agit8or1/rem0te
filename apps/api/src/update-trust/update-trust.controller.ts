@@ -9,6 +9,7 @@ import { AccessControlService } from '../rbac/access-control.service';
 import { StepUpService } from '../auth/step-up.service';
 import { assertFresh } from '../security-controls/review';
 import { UPDATE_TRUST_MODES, UpdateTrustService, type UpdateTrustMode } from './update-trust.service';
+import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
 
 class ModeDto {
   @IsIn(UPDATE_TRUST_MODES) mode!: UpdateTrustMode;
@@ -52,6 +53,7 @@ export class UpdateMirrorController {
 }
 
 @Controller('admin/update-trust')
+@AuthorizedInHandler('platform-admin')
 @UseGuards(JwtAuthGuard)
 export class UpdateTrustController {
   constructor(

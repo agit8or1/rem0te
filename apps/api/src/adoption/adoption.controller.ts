@@ -7,6 +7,7 @@ import type { ActorContext } from '../rbac/access-control.service';
 import { StepUpService } from '../auth/step-up.service';
 import { AdoptionService } from './adoption.service';
 import { DeploymentKeysService } from './deployment-keys.service';
+import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
 
 /**
  * Discovery and adoption (0.57). Every route is a Platform Admin's: the
@@ -15,6 +16,7 @@ import { DeploymentKeysService } from './deployment-keys.service';
  * adoption.mappings).
  */
 @Controller('adoption')
+@AuthorizedInHandler('platform-admin')
 @UseGuards(JwtAuthGuard)
 export class AdoptionController {
   constructor(

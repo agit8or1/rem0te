@@ -5,8 +5,10 @@ import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { CapabilitiesGuard } from '../common/guards/capabilities.guard';
 import { Actor } from '../common/decorators/actor.decorator';
 import type { ActorContext } from '../rbac/access-control.service';
+import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
 
 @Controller('dashboard')
+@AuthorizedInHandler('service')
 @UseGuards(JwtAuthGuard, CapabilitiesGuard)
 export class DashboardController {
   constructor(

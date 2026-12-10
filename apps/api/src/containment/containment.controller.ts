@@ -6,6 +6,7 @@ import type { ActorContext } from '../rbac/access-control.service';
 import { StepUpService } from '../auth/step-up.service';
 import { assertFresh } from '../security-controls/review';
 import { ContainmentService } from './containment.service';
+import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
 
 /**
  * Containment (v0.28). Setting a pause needs no fresh authentication —
@@ -14,6 +15,7 @@ import { ContainmentService } from './containment.service';
  * their own operators.
  */
 @Controller('containment')
+@AuthorizedInHandler('service')
 @UseGuards(JwtAuthGuard)
 export class ContainmentController {
   constructor(private readonly svc: ContainmentService, private readonly stepUp: StepUpService) {}

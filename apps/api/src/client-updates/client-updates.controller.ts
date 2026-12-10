@@ -6,6 +6,7 @@ import { Actor } from '../common/decorators/actor.decorator';
 import type { ActorContext } from '../rbac/access-control.service';
 import { StepUpService } from '../auth/step-up.service';
 import { ClientUpdatesService, FreshAuthNeeded, type Fresh } from './client-updates.service';
+import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
 
 const biz = (q: Record<string, unknown>) => (typeof q.businessId === 'string' && q.businessId ? q.businessId : undefined);
 
@@ -15,6 +16,7 @@ const biz = (q: Record<string, unknown>) => (typeof q.businessId === 'string' &&
  * does not.
  */
 @Controller('client-updates')
+@AuthorizedInHandler('service')
 @UseGuards(JwtAuthGuard)
 export class ClientUpdatesController {
   constructor(private readonly svc: ClientUpdatesService, private readonly stepUp: StepUpService) {}

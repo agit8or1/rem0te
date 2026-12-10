@@ -1,0 +1,970 @@
+/**
+ * Every console route declares how it is authorized (0.176, §166,
+ * sec.permissions-guard-deny-default). Pure: no import, no clock, no I/O.
+ *
+ * Until 0.176 PermissionsGuard allowed any route that declared no
+ * `@RequirePermissions`. Now a route must declare exactly how it is
+ * authorized, in one of five forms, or it is refused:
+ *
+ *   - `permissions`: `@RequirePermissions(...)`, evaluated by PermissionsGuard;
+ *   - `public`: `@Public()`, and only for a route that authenticates itself
+ *     under a known guard (ApiKeyAuthGuard: an API key; IntegrationAuthGuard:
+ *     a paired peer's signature) or that is on the reviewed public list
+ *     below, under the kind it was reviewed as (a device secret, a one-time
+ *     token, a signature, sign-in, or nothing at all). `@Public()` is the one
+ *     decorator that takes the session guard away, so it is reviewed too;
+ *   - `capability`: `@RequireCapability(...)` with at least one capability,
+ *     evaluated by CapabilitiesGuard;
+ *   - `platform-admin-guard`: PlatformAdminGuard in `@UseGuards` on the
+ *     handler or the class;
+ *   - `in-handler`: `@AuthorizedInHandler(kind)` on the handler or the class,
+ *     and only for a route on the reviewed list below, under the same kind.
+ *
+ * The marker is read only when no other form is declared, so a route that
+ * gains a capability leaves the list (the inventory then reports the stale
+ * entry). PermissionsGuard refuses an undeclared route on every request
+ * (`403 ROUTE_ACCESS_UNDECLARED`); RouteAccessInventory refuses to start the
+ * API with one; unit-route-access.mjs and §166 check both halves.
+ *
+ * A new route that is authorized in its handler or service is added to
+ * IN_HANDLER_ROUTES by hand, under its controller and with its kind, in the
+ * same commit: that line is the review. A new public route is added to
+ * PUBLIC_ROUTES the same way.
+ */
+
+/** Metadata key of `@AuthorizedInHandler(kind)`. */
+export const AUTHORIZED_IN_HANDLER_KEY = 'route:authorized-in-handler';
+
+/**
+ * What an in-handler route's own check is:
+ *   - `service`: the handler or its service decides who may, and on which
+ *     records (resolveScope, endpointVisibilityWhere, a capability check);
+ *   - `platform-admin`: the handler or its service asserts Platform Admin
+ *     before anything is read or written;
+ *   - `own-account`: the route acts only on the signed-in person's own
+ *     account (profile, second factor, passkeys, navigation);
+ *   - `signed-in`: any signed-in person; it reads nothing scoped to a
+ *     customer (a vocabulary, a version, a configured flag, a download).
+ */
+export const IN_HANDLER_KINDS = ['service', 'platform-admin', 'own-account', 'signed-in'] as const;
+export type InHandlerKind = (typeof IN_HANDLER_KINDS)[number];
+
+/**
+ * How a public route authenticates itself:
+ *   - `api-key`: ApiKeyAuthGuard guards it (an API key with its scopes, §152);
+ *   - `peer-signature`: IntegrationAuthGuard guards it (a paired peer's
+ *     signed request, §5);
+ *   - `device`: the computer's device secret or tray key, checked first;
+ *   - `token`: a one-time or bearer secret the route checks by hash (an
+ *     invitation, a launcher or grant token, a link, a session cookie on
+ *     `/assist`, a push token);
+ *   - `signature`: a signature the route verifies (a provider's JWT, a
+ *     device's CMS signature);
+ *   - `sign-in`: a sign-in step (password, second factor, passkey, SSO);
+ *   - `anonymous`: no credential; it serves only what is public by design
+ *     (health, the relay's public key, installers, signed metadata).
+ */
+export const PUBLIC_AUTH_KINDS = ['api-key', 'peer-signature', 'device', 'token', 'signature', 'sign-in', 'anonymous'] as const;
+export type PublicAuthKind = (typeof PUBLIC_AUTH_KINDS)[number];
+/** The kinds only a guard can give; the reviewed list never names them. */
+export const GUARDED_PUBLIC_KINDS: readonly PublicAuthKind[] = Object.freeze(['api-key', 'peer-signature'] as PublicAuthKind[]);
+
+export const ROUTE_ACCESS_FORMS = ['permissions', 'public', 'capability', 'platform-admin-guard', 'in-handler'] as const;
+export type RouteAccessForm = (typeof ROUTE_ACCESS_FORMS)[number];
+
+export interface RouteAccessFacts {
+  controller: string;
+  handler: string;
+  /** `@RequirePermissions`, handler over class. */
+  permissions: unknown;
+  /** `@Public()`, handler over class. */
+  isPublic: unknown;
+  /** `@RequireCapability`, handler over class. */
+  capabilities: unknown;
+  /** PlatformAdminGuard in `@UseGuards` on the handler or the class. */
+  platformAdminGuard: boolean;
+  /**
+   * The self-authenticating guard on the handler or the class, by identity:
+   * `api-key` for ApiKeyAuthGuard, `peer-signature` for IntegrationAuthGuard,
+   * undefined for neither.
+   */
+  authGuard?: PublicAuthKind;
+  /** `@AuthorizedInHandler`, handler over class; undefined when absent. */
+  inHandler: unknown;
+}
+
+export type RouteAccess =
+  | { form: Exclude<RouteAccessForm, 'in-handler' | 'public'> }
+  | { form: 'public'; auth: PublicAuthKind }
+  | { form: 'in-handler'; kind: InHandlerKind }
+  | { form: 'undeclared'; why: string };
+
+const nonEmptyStrings = (v: unknown): boolean => Array.isArray(v) && v.length > 0 && v.every((x) => typeof x === 'string' && x.length > 0);
+
+/** How a route is authorized, or why it is not declared. The first form present wins, in ROUTE_ACCESS_FORMS' order. */
+export function routeAccess(f: RouteAccessFacts): RouteAccess {
+  const name = `${f.controller}.${f.handler}`;
+  if (f.permissions !== undefined) {
+    return nonEmptyStrings(f.permissions) ? { form: 'permissions' } : { form: 'undeclared', why: `${name}: @RequirePermissions names no permission` };
+  }
+  if (f.isPublic === true) return publicAccess(f, name);
+  if (f.capabilities !== undefined) {
+    return nonEmptyStrings(f.capabilities) ? { form: 'capability' } : { form: 'undeclared', why: `${name}: @RequireCapability names no capability` };
+  }
+  if (f.platformAdminGuard === true) return { form: 'platform-admin-guard' };
+  if (f.inHandler === undefined) return { form: 'undeclared', why: `${name} declares no access (no permission, @Public, capability, PlatformAdminGuard or reviewed @AuthorizedInHandler)` };
+  if (typeof f.inHandler !== 'string' || !(IN_HANDLER_KINDS as readonly string[]).includes(f.inHandler)) {
+    return { form: 'undeclared', why: `${name}: @AuthorizedInHandler names an unknown kind` };
+  }
+  const listed = listedIn(IN_HANDLER_ROUTES, f.controller, f.handler);
+  if (listed === undefined) return { form: 'undeclared', why: `${name} is @AuthorizedInHandler but not on the reviewed list` };
+  if (listed !== f.inHandler) return { form: 'undeclared', why: `${name} is @AuthorizedInHandler('${String(f.inHandler)}') but reviewed as '${listed}'` };
+  return { form: 'in-handler', kind: listed };
+}
+
+const listedIn = <K extends string>(list: Readonly<Record<string, { routes: Readonly<Record<string, K>> }>>, ctrl: string, handler: string): K | undefined =>
+  Object.prototype.hasOwnProperty.call(list, ctrl) && Object.prototype.hasOwnProperty.call(list[ctrl].routes, handler)
+    ? list[ctrl].routes[handler] : undefined;
+
+/** A `@Public()` route: a known authenticating guard, else the reviewed public list. */
+function publicAccess(f: RouteAccessFacts, name: string): RouteAccess {
+  if (f.authGuard !== undefined) {
+    return GUARDED_PUBLIC_KINDS.includes(f.authGuard) ? { form: 'public', auth: f.authGuard } : { form: 'undeclared', why: `${name}: an unknown authenticating guard` };
+  }
+  const listed = listedIn(PUBLIC_ROUTES, f.controller, f.handler);
+  if (listed === undefined) return { form: 'undeclared', why: `${name} is @Public but neither guarded by ApiKeyAuthGuard or IntegrationAuthGuard nor on the reviewed public list` };
+  if (GUARDED_PUBLIC_KINDS.includes(listed)) return { form: 'undeclared', why: `${name} is reviewed as '${listed}', which only its guard can give` };
+  return { form: 'public', auth: listed };
+}
+
+/** Every problem with an inventory of routes: undeclared routes, and reviewed entries that no route relies on. */
+export function routeAccessProblems(routes: readonly RouteAccessFacts[]): string[] {
+  const out: string[] = [];
+  const used = new Set<string>();
+  const usedPublic = new Set<string>();
+  for (const r of routes) {
+    const a = routeAccess(r);
+    if (a.form === 'undeclared') out.push(a.why);
+    else if (a.form === 'in-handler') used.add(`${r.controller}.${r.handler}`);
+    else if (a.form === 'public' && r.authGuard === undefined) usedPublic.add(`${r.controller}.${r.handler}`);
+  }
+  for (const [ctrl, entry] of Object.entries(PUBLIC_ROUTES)) {
+    if (typeof entry.why !== 'string' || entry.why.trim().length < 20) out.push(`${ctrl}: the reviewed public entry needs its reason`);
+    for (const h of Object.keys(entry.routes)) {
+      if (!usedPublic.has(`${ctrl}.${h}`)) out.push(`${ctrl}.${h} is on the reviewed public list but no public route relies on it (gone, renamed, guarded, or no longer @Public)`);
+    }
+  }
+  for (const [ctrl, entry] of Object.entries(IN_HANDLER_ROUTES)) {
+    if (typeof entry.why !== 'string' || entry.why.trim().length < 20) out.push(`${ctrl}: the reviewed entry needs its reason`);
+    for (const h of Object.keys(entry.routes)) {
+      if (!used.has(`${ctrl}.${h}`)) out.push(`${ctrl}.${h} is on the reviewed list but no route relies on it (gone, renamed, or declared another way)`);
+    }
+  }
+  return [...new Set(out)];
+}
+
+/** Counts by form, for the start-up log and the tests. */
+export function routeAccessTally(routes: readonly RouteAccessFacts[]): Record<RouteAccessForm | 'undeclared', number> {
+  const t = { permissions: 0, public: 0, capability: 0, 'platform-admin-guard': 0, 'in-handler': 0, undeclared: 0 };
+  for (const r of routes) t[routeAccess(r).form]++;
+  return t;
+}
+
+/**
+ * The reviewed in-handler routes (0.176): every console route whose
+ * authorization is its handler's or its service's own check, by controller,
+ * with why, and each handler's kind. Built from an inventory of every route
+ * in 0.175, each one read; nothing on this list lost or gained access.
+ */
+export const IN_HANDLER_ROUTES: Readonly<Record<string, { why: string; routes: Readonly<Record<string, InHandlerKind>> }>> = Object.freeze({
+  ActionsController: {
+    why: 'ActionsService checks the computer\'s scope and the action\'s capability before reading or planning anything (§14).',
+    routes: {
+      catalog: 'service',
+      list: 'service',
+      request: 'service',
+      get: 'service',
+      cancel: 'service',
+      reconcile: 'service',
+    },
+  },
+  AdminController: {
+    why: 'Each handler asserts Platform Admin before reading or writing platform settings.',
+    routes: {
+      getStatus: 'platform-admin',
+      getPlatformSettings: 'platform-admin',
+      updatePlatformSettings: 'platform-admin',
+      listUnassigned: 'platform-admin',
+    },
+  },
+  AdoptionController: {
+    why: 'AdoptionService and DeploymentKeysService assert Platform Admin on every method (§70).',
+    routes: {
+      list: 'platform-admin',
+      assign: 'platform-admin',
+      forget: 'platform-admin',
+      mappings: 'platform-admin',
+      createMapping: 'platform-admin',
+      deleteMapping: 'platform-admin',
+      listKeys: 'platform-admin',
+      createKey: 'platform-admin',
+      revokeKey: 'platform-admin',
+    },
+  },
+  AiController: {
+    why: 'status says only whether AI is configured; explain and preview check scope and the entry\'s capability before reading it (§41).',
+    routes: {
+      status: 'signed-in',
+      explain: 'service',
+      preview: 'service',
+    },
+  },
+  AlertQualityController: {
+    why: 'FalsePositiveService and QualityRulesService check monitoring scope and capability, and approval rules, on every call (§79).',
+    routes: {
+      fpContext: 'service',
+      fpReport: 'service',
+      summary: 'service',
+      reports: 'service',
+      recommendations: 'service',
+      dismiss: 'service',
+      preview: 'service',
+      checks: 'service',
+      list: 'service',
+      create: 'service',
+      get: 'service',
+      edit: 'service',
+      simulate: 'service',
+      approve: 'service',
+      reject: 'service',
+      rollback: 'service',
+    },
+  },
+  AuditChainController: {
+    why: 'The handler admits only a Platform Admin or a staff member holding technicians:manage before the chain is read.',
+    routes: {
+      status: 'service',
+      verify: 'service',
+    },
+  },
+  AuthController: {
+    why: 'The caller\'s own session and profile: every handler acts on the signed-in person and nobody else.',
+    routes: {
+      me: 'own-account',
+      profile: 'own-account',
+      updateProfile: 'own-account',
+      changePassword: 'own-account',
+      logout: 'own-account',
+      stepUpVerify: 'own-account',
+      stepUpStatus: 'own-account',
+    },
+  },
+  AutomationController: {
+    why: 'AutomationService checks scope and capability on every call (§71); preview only renders recurrence words from the request.',
+    routes: {
+      list: 'service',
+      create: 'service',
+      preview: 'signed-in',
+      detail: 'service',
+      pause: 'service',
+      resume: 'service',
+      revoke: 'service',
+    },
+  },
+  BackupsController: {
+    why: 'BackupsService.assetWhere scopes every read and the target writes check monitoring:configure (§91).',
+    routes: {
+      overview: 'service',
+      asset: 'service',
+      objective: 'service',
+      link: 'service',
+    },
+  },
+  BlackoutController: {
+    why: 'BlackoutService checks Platform Admin for every customer\'s blackout and editRefusal for a customer\'s own (§111).',
+    routes: {
+      list: 'service',
+      create: 'service',
+      end: 'service',
+    },
+  },
+  BusinessesController: {
+    why: 'BusinessesService scopes every business to the caller\'s own (resolveScope); the capability catalog is the vocabulary only.',
+    routes: {
+      capabilityCatalog: 'signed-in',
+      list: 'service',
+      get: 'service',
+      create: 'service',
+      update: 'service',
+      archive: 'service',
+      remove: 'service',
+    },
+  },
+  ChatRecordingController: {
+    why: 'Owner or Platform Admin, checked in the service (§55); the platform setting asserts Platform Admin first.',
+    routes: {
+      get: 'service',
+      put: 'service',
+      putPlatform: 'platform-admin',
+    },
+  },
+  ClientUpdatesController: {
+    why: 'ClientUpdatesService checks scope and the business\'s edit rule on every call (§53).',
+    routes: {
+      policy: 'service',
+      putPolicy: 'service',
+      putAgentMode: 'service',
+      deleteOverride: 'service',
+      computers: 'service',
+      deleteGroupPolicy: 'service',
+      endpointPolicy: 'service',
+    },
+  },
+  ConfirmPolicyController: {
+    why: 'ConfirmPolicyService: reading names the caller\'s own view, and a change is a Platform Admin\'s (§62).',
+    routes: {
+      get: 'service',
+      put: 'service',
+    },
+  },
+  ContainmentController: {
+    why: 'ContainmentService checks scope and who may pause or lift before any write (§16).',
+    routes: {
+      state: 'service',
+      banner: 'service',
+      set: 'service',
+      clear: 'service',
+    },
+  },
+  CustomerReportBrandingController: {
+    why: 'CustomerReportBrandingGuard and mayBrandCustomer admit only a Platform Admin or that customer\'s own Business Owner (§127).',
+    routes: {
+      get: 'service',
+      name: 'service',
+      logo: 'service',
+      removeLogo: 'service',
+    },
+  },
+  DashboardController: {
+    why: 'DashboardService reads only through endpointVisibilityWhere for the caller; the platform figures check Platform Admin.',
+    routes: {
+      overview: 'service',
+      getStats: 'service',
+      getMap: 'service',
+      getPlatformStats: 'service',
+    },
+  },
+  DownloadsController: {
+    why: 'The RustDesk client downloads for any signed-in person: public installers and setup text with no customer data.',
+    routes: {
+      manifest: 'signed-in',
+      plain: 'signed-in',
+      configured: 'signed-in',
+      setupCmd: 'signed-in',
+    },
+  },
+  EffectivePermissionsController: {
+    why: 'EffectivePermissionsService admits only who may manage people in that scope before it explains anyone\'s access.',
+    routes: {
+      people: 'service',
+      matrix: 'service',
+      explain: 'service',
+    },
+  },
+  EmailRecipientsController: {
+    why: 'EmailService checks the recipient list\'s scope on every call (§42); status says only whether mail is configured.',
+    routes: {
+      status: 'signed-in',
+      list: 'service',
+      add: 'service',
+      resend: 'service',
+      remove: 'service',
+    },
+  },
+  EndpointsController: {
+    why: 'EndpointsService and authorizeConnect decide the computer and the connection for the caller (§70, §83).',
+    routes: {
+      mine: 'service',
+      connect: 'service',
+      connectScript: 'service',
+    },
+  },
+  InstallDetectController: {
+    why: 'InstallDetectService reads a computer only through assertEndpointInScope and its capability.',
+    routes: {
+      device: 'service',
+    },
+  },
+  IntegrationLaunchController: {
+    why: 'IntegrationLaunchService reads a launch only as its own requester, scoped, and connects to nothing.',
+    routes: {
+      get: 'service',
+      open: 'service',
+    },
+  },
+  IntegrationStatusController: {
+    why: 'Says only whether a ClientSt0r peer file is configured: no peer, key or customer data.',
+    routes: {
+      status: 'signed-in',
+    },
+  },
+  KbHoldController: {
+    why: 'KbHoldService checks scope, capability and the step-up on every call.',
+    routes: {
+      list: 'service',
+      affected: 'service',
+      create: 'service',
+      end: 'service',
+    },
+  },
+  LauncherController: {
+    why: 'LauncherService authorizes the connection (authorizeConnect) before a token is issued (§155).',
+    routes: {
+      issueToken: 'service',
+    },
+  },
+  MfaController: {
+    why: 'The caller\'s own second factor: every handler acts on the signed-in person only.',
+    routes: {
+      status: 'own-account',
+      setupTotp: 'own-account',
+      confirmTotp: 'own-account',
+      verifyRecovery: 'own-account',
+      disableTotp: 'own-account',
+    },
+  },
+  MonitoringController: {
+    why: 'MonitoringAdminService checks scope and the monitoring capabilities (alertWhere, assertConfigure) on every call (§17).',
+    routes: {
+      summary: 'service',
+      alerts: 'service',
+      alert: 'service',
+      ack: 'service',
+      resolve: 'service',
+      clear: 'service',
+      rules: 'service',
+      createRule: 'service',
+      recommended: 'service',
+      template: 'service',
+      previewProfile: 'service',
+      addProfile: 'service',
+      updateRule: 'service',
+      deleteRule: 'service',
+      suppressions: 'service',
+      suppress: 'service',
+      revoke: 'service',
+      policy: 'service',
+      putPolicy: 'service',
+      ticketPolicy: 'service',
+      putTicketPolicy: 'service',
+      removeTicketPolicy: 'service',
+      endpoint: 'service',
+    },
+  },
+  NavigationController: {
+    why: 'The caller\'s own navigation rows only, named by actor.userId on every call (§96).',
+    routes: {
+      view: 'own-account',
+      preferences: 'own-account',
+      addFavorite: 'own-account',
+      removeFavorite: 'own-account',
+      recent: 'own-account',
+    },
+  },
+  OffboardingController: {
+    why: 'OffboardingService checks who may manage the person (Platform Admin, the business\'s owner, technicians:manage) before any read or write.',
+    routes: {
+      preview: 'service',
+      list: 'service',
+      get: 'service',
+      execute: 'service',
+    },
+  },
+  OnboardingController: {
+    why: 'OnboardingService checks scope on every call; skip, dismiss and reset write only that business\'s own progress.',
+    routes: {
+      list: 'service',
+      status: 'service',
+      skip: 'service',
+      dismiss: 'service',
+      reset: 'service',
+    },
+  },
+  PasskeysController: {
+    why: 'The caller\'s own passkeys and step-up: every handler acts on the signed-in person only.',
+    routes: {
+      list: 'own-account',
+      registerOptions: 'own-account',
+      register: 'own-account',
+      remove: 'own-account',
+      stepUpOptions: 'own-account',
+      stepUpVerify: 'own-account',
+    },
+  },
+  PatchingController: {
+    why: 'PatchingService, PatchPolicyService and PatchSeriesService check scope and capability on every call (§15, §63); windowPreview only renders the window it is sent.',
+    routes: {
+      endpoint: 'service',
+      install: 'service',
+      preflight: 'service',
+      listPolicies: 'service',
+      createPolicy: 'service',
+      windowPreview: 'signed-in',
+      getPolicy: 'service',
+      revokePolicy: 'service',
+      endpointPolicy: 'service',
+      setEndpointPolicy: 'service',
+      listSeries: 'service',
+      createSeries: 'service',
+      retireSeries: 'service',
+      references: 'service',
+      candidates: 'service',
+      list: 'service',
+      create: 'service',
+      get: 'service',
+      requestRing: 'service',
+      pause: 'service',
+      resume: 'service',
+      cancel: 'service',
+    },
+  },
+  PendingApprovalsController: {
+    why: 'Counts only what the caller may already read, through each record\'s own rule (§96).',
+    routes: {
+      pending: 'service',
+    },
+  },
+  PsaConnectorsController: {
+    why: 'PsaService checks scope and who may configure a connector, and the step-up, on every call (§41).',
+    routes: {
+      get: 'service',
+      put: 'service',
+      remove: 'service',
+    },
+  },
+  PsaTicketsController: {
+    why: 'PsaService checks scope, tickets:create and the entry\'s own capability before reading or sending (§41).',
+    routes: {
+      status: 'service',
+      draft: 'service',
+      create: 'service',
+    },
+  },
+  PublicAddressController: {
+    why: 'Each handler asserts Platform Admin first (§84).',
+    routes: {
+      get: 'platform-admin',
+      check: 'platform-admin',
+      set: 'platform-admin',
+    },
+  },
+  QuickConnectController: {
+    why: 'QuickConnectService decides from the caller\'s own access; nothing is read for anyone else.',
+    routes: {
+      status: 'service',
+    },
+  },
+  RemoteAccessController: {
+    why: 'RemoteAccessPolicyService checks scope and who may manage remote access on every call.',
+    routes: {
+      overview: 'service',
+      set: 'service',
+      remove: 'service',
+    },
+  },
+  ReportSchedulesController: {
+    why: 'ReportSchedulesService checks the report\'s capability and the schedule\'s scope on every call (§42, §127).',
+    routes: {
+      list: 'service',
+      deliveries: 'service',
+      create: 'service',
+      update: 'service',
+      remove: 'service',
+    },
+  },
+  RestartWindowsController: {
+    why: 'RestartWindowsService checks scope and editRefusal on every call (§73).',
+    routes: {
+      business: 'service',
+      setBusiness: 'service',
+      clearBusiness: 'service',
+      setGroup: 'service',
+      clearGroup: 'service',
+      computer: 'service',
+      setComputer: 'service',
+      clearComputer: 'service',
+      bulk: 'service',
+    },
+  },
+  RetentionController: {
+    why: 'The handler asserts Platform Admin first (§33).',
+    routes: {
+      status: 'platform-admin',
+    },
+  },
+  SavedFiltersController: {
+    why: 'SavedFiltersService checks the report\'s capability and the customer scope on every call (§164).',
+    routes: {
+      list: 'service',
+      create: 'service',
+      remove: 'service',
+    },
+  },
+  ScriptLibraryController: {
+    why: 'The library\'s access rules (libraryWhere, viewOf, the review rules) are checked on every call (§39).',
+    routes: {
+      list: 'service',
+      create: 'service',
+      get: 'service',
+      diff: 'service',
+      newVersion: 'service',
+      version: 'service',
+      submit: 'service',
+      withdraw: 'service',
+      review: 'service',
+    },
+  },
+  ScriptRunController: {
+    why: 'ScriptRunService checks scope and the run capability before proposing or reading (§39).',
+    routes: {
+      readiness: 'service',
+      propose: 'service',
+      revoke: 'service',
+      run: 'service',
+    },
+  },
+  SearchController: {
+    why: 'Every group is read through its record\'s own rule for the caller (§96).',
+    routes: {
+      search: 'service',
+    },
+  },
+  SecurityController: {
+    why: 'Each handler asserts Platform Admin first (§84).',
+    routes: {
+      posture: 'platform-admin',
+      acceptances: 'platform-admin',
+      acceptFinding: 'platform-admin',
+      unacceptFinding: 'platform-admin',
+      getConfig: 'platform-admin',
+      updateConfig: 'platform-admin',
+      getFail2ban: 'platform-admin',
+      banIp: 'platform-admin',
+      unbanIp: 'platform-admin',
+      getIgnoreList: 'platform-admin',
+      addIgnoreIp: 'platform-admin',
+      removeIgnoreIp: 'platform-admin',
+      getJailConfig: 'platform-admin',
+      updateJailConfig: 'platform-admin',
+      installFail2ban: 'platform-admin',
+      getOsUpdates: 'platform-admin',
+      runOsUpdate: 'platform-admin',
+      getOsUpdateStatus: 'platform-admin',
+      dependencyAudit: 'platform-admin',
+      getTls: 'platform-admin',
+    },
+  },
+  SecurityControlsController: {
+    why: 'SecurityControls services check scope, the manage rules and the step-up on every call.',
+    routes: {
+      catalog: 'service',
+      presets: 'service',
+      clone: 'service',
+      preview: 'service',
+      updatePreset: 'service',
+      reset: 'service',
+      deletePreset: 'service',
+      getPolicy: 'service',
+      setPolicy: 'service',
+      setBusinessPolicy: 'service',
+      inspect: 'service',
+      upgradePreview: 'service',
+      trustChanges: 'service',
+      decideTrust: 'service',
+      requestTemporary: 'service',
+      listTemporary: 'service',
+      decideTemporary: 'service',
+      activate: 'service',
+      revokeTemporary: 'service',
+      deviceClass: 'service',
+      managed: 'service',
+      pauses: 'service',
+      clearPause: 'service',
+      exceptions: 'service',
+      requestException: 'service',
+      decideException: 'service',
+      revokeException: 'service',
+      alerts: 'service',
+      suppress: 'service',
+      unsuppress: 'service',
+    },
+  },
+  SsoAdminController: {
+    why: 'SsoService asserts Platform Admin (listProviders) before every change (§72).',
+    routes: {
+      list: 'service',
+      create: 'service',
+      update: 'service',
+      remove: 'service',
+      clientKey: 'service',
+      test: 'service',
+      addMapping: 'service',
+      removeMapping: 'service',
+    },
+  },
+  SsoAuthController: {
+    why: 'The caller\'s own SSO links and step-up only (§72).',
+    routes: {
+      link: 'own-account',
+      stepUpOptions: 'own-account',
+      stepUpStart: 'own-account',
+      mode: 'own-account',
+      identities: 'own-account',
+      unlink: 'own-account',
+    },
+  },
+  SsoIdentityController: {
+    why: 'SsoIdentityService asserts Platform Admin before every read and change (§72).',
+    routes: {
+      suggestions: 'service',
+      confirm: 'service',
+      dismiss: 'service',
+      enforcement: 'service',
+      setMode: 'service',
+      breakGlass: 'service',
+    },
+  },
+  SupportRequestsController: {
+    why: 'SupportRequestsService checks scope and who may set the intake on every call (§55).',
+    routes: {
+      getIntake: 'service',
+      setIntake: 'service',
+      submit: 'service',
+    },
+  },
+  TasksController: {
+    why: 'TasksService reads only through endpointVisibilityWhere for the caller (§65).',
+    routes: {
+      list: 'service',
+      mine: 'service',
+      endpoint: 'service',
+    },
+  },
+  TechniciansController: {
+    why: 'TechniciansService checks technicians:manage or the person\'s own access on every call; vocabulary is the capability list only.',
+    routes: {
+      vocabulary: 'signed-in',
+      mine: 'service',
+      overview: 'service',
+      requestAccess: 'service',
+      approvals: 'service',
+      decide: 'service',
+      setApprovalRequired: 'service',
+      people: 'service',
+      effective: 'service',
+      setPlatformPermissions: 'service',
+      listAssignments: 'service',
+      createAssignment: 'service',
+      revokeAssignment: 'service',
+      groups: 'service',
+      createGroup: 'service',
+      updateGroup: 'service',
+      deleteGroup: 'service',
+      addMember: 'service',
+      removeMember: 'service',
+    },
+  },
+  TemplatePreviewController: {
+    why: 'TemplatePreviewService and AutomationService.previewRun read only within the caller\'s own scope and capabilities.',
+    routes: {
+      template: 'service',
+      schedule: 'service',
+    },
+  },
+  TenantsController: {
+    why: 'Each handler asserts Platform Admin first.',
+    routes: {
+      findAll: 'platform-admin',
+      findOne: 'platform-admin',
+      update: 'platform-admin',
+      updateBranding: 'platform-admin',
+      updateSettings: 'platform-admin',
+    },
+  },
+  TicketSubjectLinksController: {
+    why: 'TicketSubjectLinksService checks scope, tickets:create and the ticket before a link (§163).',
+    routes: {
+      list: 'service',
+      link: 'service',
+      unlink: 'service',
+    },
+  },
+  UpdateController: {
+    why: 'Each handler asserts Platform Admin first; app-version is the version banner, and progress only answers 410.',
+    routes: {
+      appVersion: 'signed-in',
+      getVersion: 'platform-admin',
+      checkUpdate: 'platform-admin',
+      versions: 'platform-admin',
+      getChangelog: 'platform-admin',
+      panelUpdateRemoved: 'signed-in',
+      rustdeskServerStatus: 'platform-admin',
+      updateRustdeskServer: 'platform-admin',
+      rustdeskStatus: 'platform-admin',
+      requestRustdeskUpdate: 'platform-admin',
+      cancelRustdeskUpdate: 'platform-admin',
+    },
+  },
+  UpdateTrustController: {
+    why: 'Each handler asserts Platform Admin first (§43).',
+    routes: {
+      get: 'platform-admin',
+      setMode: 'platform-admin',
+    },
+  },
+  UsersController: {
+    why: 'UsersService scopes people to the caller\'s business and checks Platform Admin for platform roles; me/mfa-status is the caller\'s own.',
+    routes: {
+      myMfaStatus: 'own-account',
+      listPlatformAdmins: 'service',
+      find: 'service',
+      setPlatformAdmin: 'service',
+    },
+  },
+});
+
+/**
+ * The reviewed public routes (0.176): every `@Public()` route that no
+ * authenticating guard covers, by controller, with why, and how each handler
+ * authenticates itself. PublicApiController (ApiKeyAuthGuard, §152) and the
+ * ClientSt0r controllers (IntegrationAuthGuard) are judged by their guard and
+ * are not listed. Built from every `@Public()` in 0.175, each one read.
+ */
+export const PUBLIC_ROUTES: Readonly<Record<string, { why: string; routes: Readonly<Record<string, PublicAuthKind>> }>> = Object.freeze({
+  AddressProbeController: {
+    why: 'Answers only whether a random nonce this server issued a moment ago came back (§84); it reads nothing else.',
+    routes: { probe: 'anonymous' },
+  },
+  AndroidSignupCallbackController: {
+    why: 'Google\'s redirect: the sign-up state is claimed by one conditional update on its SHA-256 before anything is read (§94).',
+    routes: { callback: 'token' },
+  },
+  AppleDeviceController: {
+    why: 'Check-in and the command channel verify the device\'s CMS signature first (§93); enrol claims a one-time link by its SHA-256.',
+    routes: { checkin: 'signature', server: 'signature', enroll: 'token' },
+  },
+  AssistController: {
+    why: 'The /assist chat page: open consumes the tray\'s one-time code; the page and its two files are static; every other route needs the HttpOnly cookie on /assist (§55).',
+    routes: {
+      open: 'token',
+      page: 'anonymous',
+      script: 'anonymous',
+      style: 'anonymous',
+      state: 'token',
+      start: 'token',
+      send: 'token',
+      upload: 'token',
+      attachment: 'token',
+      receipts: 'token',
+      end: 'token',
+    },
+  },
+  AuthController: {
+    why: 'Sign-in: the password, then the second factor on the pre-MFA token (§2).',
+    routes: { login: 'sign-in', verifyMfa: 'sign-in' },
+  },
+  BackupPushController: {
+    why: 'The St0r push: the connection\'s token is compared by SHA-256 with timingSafeEqual, and the business is the token\'s (§91).',
+    routes: { push: 'token' },
+  },
+  DiagnosticsController: {
+    why: 'The technician helper\'s report carries the one-time token the console issued; an unknown token is refused.',
+    routes: { submit: 'token' },
+  },
+  EmailRecipientsController: {
+    why: 'A recipient confirms a mailbox with the single-use token mailed to it, consumed conditionally (§42).',
+    routes: { verify: 'token' },
+  },
+  EndpointsController: {
+    why: 'A connection grant is redeemed by its token, hashed and single-use.',
+    routes: { redeemGrant: 'token' },
+  },
+  EnrollmentController: {
+    why: 'Agents: the claim takes an enrolment token or deployment key by hash; every other route checks the device secret first (§3, §64).',
+    routes: {
+      claimEndpoint: 'token',
+      heartbeat: 'device',
+      commandResult: 'device',
+      monitorReport: 'device',
+      diagnosticResult: 'device',
+      confirmRotation: 'device',
+      chatPoll: 'device',
+      chatReply: 'device',
+    },
+  },
+  HealthController: {
+    why: 'Up or down for an outside monitor; detail only with HEALTH_TOKEN, compared in constant time.',
+    routes: { health: 'anonymous' },
+  },
+  InviteAcceptController: {
+    why: 'Accepting an invitation: every step names the invitation\'s single-use token, checked by hash.',
+    routes: { accept: 'token', setup: 'token', confirm: 'token' },
+  },
+  LauncherController: {
+    why: 'The launcher redeems its token: hashed, short-lived, consumed atomically (§155).',
+    routes: { validateToken: 'token' },
+  },
+  MsaAgentController: {
+    why: 'The Managed Secure Access poll and report call authenticateDevice before reading anything (§81, §82).',
+    routes: { poll: 'device', report: 'device' },
+  },
+  PasskeysController: {
+    why: 'Passkey sign-in: the options carry a single-use challenge, and the assertion is verified against it.',
+    routes: { loginOptions: 'sign-in', login: 'sign-in' },
+  },
+  PublicController: {
+    why: 'What a computer with no session needs to install: the relay\'s host and public key, the installers and the tray build. An enrolment token, when given, is checked by hash and only then written into a script; a nonce changes only what one dispatch was handed.',
+    routes: {
+      getRustdeskConfig: 'anonymous',
+      getWindowsInstallScript: 'anonymous',
+      getLinuxInstallScript: 'anonymous',
+      getMacInstallScript: 'anonymous',
+      windowsParams: 'anonymous',
+      trayDownload: 'anonymous',
+      windowsMsi: 'anonymous',
+      getInstallScript: 'anonymous',
+    },
+  },
+  PublicSupportController: {
+    why: 'A business\'s public support intake (rate-limited) and a request\'s status and cancel by its own token (§55).',
+    routes: { intake: 'anonymous', submit: 'anonymous', status: 'token', cancel: 'token' },
+  },
+  QuickConnectPublicController: {
+    why: 'Quick Connect\'s public page: the branding and the downloads, only when a Platform Admin switched it on.',
+    routes: { info: 'anonymous', download: 'anonymous' },
+  },
+  RemoteAgentController: {
+    why: 'The terminal and file worker checks the device secret first on every route (§87, §88).',
+    routes: { poll: 'device', output: 'device', filePull: 'device', fileBegin: 'device', filePush: 'device', fileFinish: 'device' },
+  },
+  RevocationRelayController: {
+    why: 'Relays the approval signer\'s signed revocation statement, which the agent verifies itself (§52).',
+    routes: { revocations: 'anonymous' },
+  },
+  SessionsController: {
+    why: 'The Connect script\'s telemetry carries the session\'s own token; an unknown token records nothing.',
+    routes: { telemetry: 'token' },
+  },
+  SsoAuthController: {
+    why: 'SSO sign-in: the providers list and the JWKS are public, start and callback are the sign-in (state, nonce, PKCE), and back-channel logout verifies the provider\'s signature first (§72).',
+    routes: { providers: 'anonymous', start: 'sign-in', callback: 'sign-in', backchannel: 'signature', jwks: 'anonymous' },
+  },
+  TrayDeviceController: {
+    why: 'The tray: pairing needs the device secret, every other route the tray key (§55).',
+    routes: { pair: 'device', status: 'device', chatCode: 'device', supportRequest: 'device', selfHelpBegin: 'device', selfHelpResult: 'device' },
+  },
+  UpdateMirrorController: {
+    why: 'The signed update repository\'s metadata and targets, which the agent verifies against its pinned root (§43, §56).',
+    routes: { metadata: 'anonymous', target: 'anonymous' },
+  },
+});

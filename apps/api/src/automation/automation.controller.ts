@@ -7,6 +7,7 @@ import type { ActorContext } from '../rbac/access-control.service';
 import { StepUpService } from '../auth/step-up.service';
 import { assertFresh } from '../security-controls/review';
 import { AutomationService } from './automation.service';
+import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
 
 /**
  * Automation schedules (0.58). Proposing, reading, pausing, resuming and
@@ -16,6 +17,7 @@ import { AutomationService } from './automation.service';
  * automation.policy); pausing never does, because it only narrows.
  */
 @Controller()
+@AuthorizedInHandler('service')
 @UseGuards(JwtAuthGuard)
 export class AutomationController {
   constructor(private readonly svc: AutomationService, private readonly stepUp: StepUpService) {}
@@ -43,6 +45,7 @@ export class AutomationController {
   }
 
   /** A schedule's description and next runs, by the signer's own functions. Pure: reads and writes nothing. */
+  @AuthorizedInHandler('signed-in')
   @Post('automation/schedules/preview')
   @HttpCode(HttpStatus.OK)
   @RateLimit(60)

@@ -5,8 +5,10 @@ import { PANEL_UPDATE_REFUSED } from './release-channel';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import type { JwtPayload } from '../auth/strategies/jwt.strategy';
+import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
 
 @Controller('admin/update')
+@AuthorizedInHandler('platform-admin')
 @UseGuards(JwtAuthGuard)
 export class UpdateController {
   constructor(private readonly updateService: UpdateService) {}
@@ -20,6 +22,7 @@ export class UpdateController {
    * a Business Owner a permanent "..." where the version should be, and the
    * sidebar could not show one at all. This carries no operator detail.
    */
+  @AuthorizedInHandler('signed-in')
   @Get('app-version')
   async appVersion() {
     return { success: true, data: this.updateService.getVersionInfo() };
@@ -77,6 +80,7 @@ export class UpdateController {
    * row. The panel never upgrades itself now: anything that still asks gets
    * 410 with the documented path, and nothing runs or is written.
    */
+  @AuthorizedInHandler('signed-in')
   @Get('progress')
   panelUpdateRemoved(): never {
     throw new GoneException(PANEL_UPDATE_REFUSED);

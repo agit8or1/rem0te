@@ -8,6 +8,7 @@ import { RateLimit } from '../common/throttling';
 import { AccessControlService, type ActorContext } from '../rbac/access-control.service';
 import { StepUpService } from '../auth/step-up.service';
 import { assertFresh } from '../security-controls/review';
+import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
 
 class LockoutDto {
   // 0 turns the lockout off (auth.service.ts recordLoginFailure).
@@ -45,6 +46,7 @@ class JailConfigDto {
  * nothing changed, so the button never renewed anything).
  */
 @Controller('admin/security')
+@AuthorizedInHandler('platform-admin')
 @UseGuards(JwtAuthGuard)
 export class SecurityController {
   constructor(
