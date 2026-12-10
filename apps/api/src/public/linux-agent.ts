@@ -38,7 +38,8 @@ import { assemblePosixAgent, POSIX_AGENT_HEREDOC, POSIX_COMMANDS, POSIX_HEARTBEA
  * DMI, apt/dnf/zypper, and from 0.119 the installed-package list from dpkg
  * or rpm, and from 0.126 the security facts: security_list below, §119;
  * 0.145 added the sudo and wheel member count, ClamAV's signature age and the
- * configuration management traces, §137). The
+ * configuration management traces, §137; 0.180 counts primary-group members
+ * and sudoers grants too, §170). The
  * fragments are String.raw so shell backslashes
  * survive untouched, which is why the script never uses the `${…}`
  * parameter-expansion form: in a template literal that would be an
@@ -304,6 +305,21 @@ ssh_walk() {
     set +f
   done < "$TMPD/ssh.main"
 }
+# 0.180 (§170): one sudoers file's logical lines, for the administrator count.
+# A backslash at a line's end joins the next; a comment is dropped (a # before
+# a digit is a uid, #include is a directive); runs of blanks become one space,
+# and an include directive comes out as "@include path" or "@includedir dir".
+# The lines stay in $TMPD; only a count leaves the computer.
+sudoers_lines() {
+  awk '
+    { if (sub(/\\$/, "")) { buf = buf $0 " "; next } s = buf $0; buf = ""
+      gsub(/[ \t]+/, " ", s); sub(/^ /, "", s)
+      if (s ~ /^[#@]include(dir)? /) { sub(/^#/, "@", s); sub(/ $/, "", s); print s; next }
+      if (match(s, /#[^0-9]|#$/)) s = substr(s, 1, RSTART - 1)
+      sub(/ $/, "", s)
+      if (s != "") print s }
+    END { if (buf != "") print buf }' "$1" 2>/dev/null
+}
 security_list() {
   # Firewall. ufw and firewalld say whether they are on (ufw only to root:
   # its error is no answer); nftables, whether an input chain drops what no
@@ -398,16 +414,116 @@ security_list() {
     fi
   fi
 
-  # 0.145: how many accounts besides root the sudo and wheel groups name, a
-  # count and never a name (the names stay in $TMPD). Accounts whose primary
-  # group is sudo or wheel, and sudoers lines naming other users or groups,
-  # are not counted. Neither group there: not sent.
+  # 0.180 (§170): every administrator besides root, as a count and never a
+  # name (the names stay in $TMPD): the sudo and wheel groups' members,
+  # accounts whose primary group is one of them, and whoever a sudoers line
+  # (/etc/sudoers, /etc/sudoers.d, and a file they include) lets run ALL:
+  # a user, a %group (its members and primary members), #uid, %#gid and
+  # User_Alias, each counted once. adminSources says whether everything was
+  # read: "unreadable" when a sudoers file or folder could not be read (this
+  # account is not root), "partial" when something named could not be
+  # followed (a netgroup, a non-Unix group, a quoted name, a nested include,
+  # the account list). The count is then a floor, never zero for unread.
   if command -v getent >/dev/null 2>&1; then
-    sec_bounded getent group sudo wheel > "$TMPD/grp" 2>/dev/null
-    if [ -s "$TMPD/grp" ]; then
-      awk -F ':' '
-        { n = split($4, a, ","); for (i = 1; i <= n; i++) if (a[i] != "" && a[i] != "root") m[a[i]] = 1 }
-        END { c = 0; for (k in m) c++; print "adminCount=" (c > 10 ? "more" : c) }' "$TMPD/grp"
+    sd="$SEC_ROOT/etc/sudoers"
+    sst=all
+    printf '' > "$TMPD/sdr.in"
+    printf '' > "$TMPD/sdr.more"
+    if sec_present "$sd" || sec_present "$sd.d"; then
+      sn=0
+      for f in "$sd" "$sd.d"/*; do
+        case "$f" in "$sd.d/*"|*~|"$sd.d"/*.*) continue;; esac
+        sec_present "$f" || continue
+        sn=$((sn + 1)); if [ "$sn" -gt 64 ]; then sst=partial; break; fi
+        if [ -r "$f" ]; then sudoers_lines "$f"; else sst=unreadable; fi
+      done > "$TMPD/sdr.in"
+      if [ -d "$sd.d" ] && { [ ! -r "$sd.d" ] || [ ! -x "$sd.d" ]; }; then sst=unreadable; fi
+      # The files the main file and sudoers.d include, one level (at most 16).
+      # An include inside one of those, a relative or unusual path, or any
+      # other included folder, is not followed: partial.
+      sn=0
+      while read -r kw p; do
+        case "$kw" in @include|@includedir) ;; *) continue;; esac
+        if [ "$kw" = @includedir ]; then [ "$p" = /etc/sudoers.d ] || sst=partial; continue; fi
+        case "$p" in /etc/sudoers|/etc/sudoers.d/*) continue;; *[!A-Za-z0-9._/-]*) sst=partial; continue;; /*) ;; *) sst=partial; continue;; esac
+        sn=$((sn + 1)); if [ "$sn" -gt 16 ]; then sst=partial; break; fi
+        if [ -r "$SEC_ROOT$p" ]; then sudoers_lines "$SEC_ROOT$p"; elif sec_present "$SEC_ROOT$p"; then sst=unreadable; fi
+      done < "$TMPD/sdr.in" > "$TMPD/sdr.more"
+      if grep -q '^@include' "$TMPD/sdr.more"; then sst=partial; fi
+    fi
+    # Who the sudoers lines let run ALL: "u name", "g group", "G gid", "i uid",
+    # "x" (every user) or "p" (named but not followed). Aliases first.
+    awk '
+      function grants(c,   n, it, i, k, t, w, m) {
+        gsub(/\([^)]*\)/, "", c)
+        while (match(c, / ?: [A-Za-z0-9_.!*-]+ ?= ?/)) c = substr(c, 1, RSTART - 1) "," substr(c, RSTART + RLENGTH)
+        n = split(c, it, ",")
+        for (i = 1; i <= n; i++) {
+          m = split(it[i], t, " ")
+          for (k = 1; k <= m; k++) {
+            w = t[k]
+            if (w ~ /^[A-Z_]+:$/ || w ~ /^[A-Z_]+=/ || w ~ /^sha(224|256|384|512):/) continue
+            while (w ~ /^[A-Z_]+:./) sub(/^[A-Z_]+:/, "", w)
+            if (w == "ALL" || (w in CA)) return 1
+            break
+          }
+        }
+        return 0
+      }
+      function who(x, d,   n, a, i) {
+        if (x == "" || x ~ /^!/) return
+        if (x == "ALL") { print "x"; return }
+        if (x ~ /^%#[0-9]+$/) { print "G " substr(x, 3); return }
+        if (x ~ /^%[A-Za-z0-9._-]+$/) { if (++gn <= 32) print "g " substr(x, 2); else print "p"; return }
+        if (x ~ /^#[0-9]+$/) { print "i " substr(x, 2); return }
+        if ((x in UA) && d < 8) { n = split(UA[x], a, ","); for (i = 1; i <= n; i++) who(a[i], d + 1); return }
+        if (x ~ /^[A-Za-z0-9._][A-Za-z0-9._@$-]*$/) { print "u " x; return }
+        print "p"
+      }
+      function alias(kind, s,   nm, v, n, a, i) {
+        nm = s; sub(/ ?=.*/, "", nm); v = s; sub(/^[^=]*= ?/, "", v)
+        if (kind == "User_Alias") UA[nm] = v
+        else { n = split(v, a, ","); for (i = 1; i <= n; i++) if (a[i] ~ /^([A-Z_]+: ?)*ALL$/) CA[nm] = 1 }
+      }
+      { s = $0; sub(/ ?= ?/, " = ", s); gsub(/ ?, ?/, ",", s); L[++nl] = s }
+      END {
+        for (i = 1; i <= nl; i++) {
+          s = L[i]
+          if (s !~ /^(User_Alias|Cmnd_Alias|Cmd_Alias) /) continue
+          kind = s; sub(/ .*/, "", kind); sub(/^[A-Za-z_]+ /, "", s)
+          while (match(s, / ?: ?[A-Z][A-Z0-9_]* ?= ?/)) { alias(kind, substr(s, 1, RSTART - 1)); s = substr(s, RSTART); sub(/^ ?: ?/, "", s) }
+          alias(kind, s)
+        }
+        for (i = 1; i <= nl; i++) {
+          s = L[i]
+          if (s ~ /^(Defaults|Host_Alias|Runas_Alias|User_Alias|Cmnd_Alias|Cmd_Alias)|^@/) continue
+          k = index(s, " = "); if (!k) continue
+          u = substr(s, 1, k - 1); sub(/ .*/, "", u)
+          if (!grants(substr(s, k + 3))) continue
+          if (u ~ /["\\]/) { print "p"; continue }
+          n = split(u, a, ","); for (j = 1; j <= n; j++) who(a[j], 0)
+        }
+      }' "$TMPD/sdr.in" "$TMPD/sdr.more" > "$TMPD/sdr.who" 2>/dev/null
+    gq=$(awk '($1 == "g" && $2 != "sudo" && $2 != "wheel") || $1 == "G" { printf " %s", $2 }' "$TMPD/sdr.who")
+    sec_bounded getent group sudo wheel $gq > "$TMPD/grp" 2>/dev/null
+    sec_bounded getent passwd > "$TMPD/pw" 2>/dev/null
+    if [ -s "$TMPD/grp" ] || [ -s "$TMPD/sdr.who" ]; then
+      awk -F ':' -v st="$sst" '
+        FILENAME == ARGV[1] { split($0, w, " ")
+          if (w[1] == "u") U[w[2]] = 1; else if (w[1] == "g") GN[w[2]] = 1; else if (w[1] == "G") GG[w[2]] = 1
+          else if (w[1] == "i") UI[w[2]] = 1; else if (w[1] == "x") every = 1; else if (w[1] == "p") part = 1
+          next }
+        FILENAME == ARGV[2] { if ($1 == "sudo" || $1 == "wheel" || ($1 in GN) || ($3 in GG)) { AG[$3] = 1; n = split($4, a, ","); for (i = 1; i <= n; i++) if (a[i] != "") m[a[i]] = 1 }; next }
+        FILENAME == ARGV[3] { pw = 1; if ($3 == "0") z[$1] = 1; id[$3] = $1; pg[$1] = $4; next }
+        END {
+          for (k in pg) if (pg[k] in AG) m[k] = 1
+          for (k in U) m[k] = 1
+          for (k in UI) if (k in id) m[id[k]] = 1; else if (k != "0") m["#" k] = 1
+          c = 0; for (k in m) if (k != "root" && !(k in z)) c++
+          if (every) c = 11
+          print "adminCount=" (c > 10 ? "more" : c)
+          print "adminSources=" (st == "unreadable" ? "unreadable" : (st == "partial" || part || !pw) ? "partial" : "all")
+        }' "$TMPD/sdr.who" "$TMPD/grp" "$TMPD/pw"
     fi
   fi
 

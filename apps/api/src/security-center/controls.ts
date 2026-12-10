@@ -68,16 +68,44 @@ export const INVENTORY_KEY = 'agent_inventory';
  */
 export const ANTIVIRUS_PROVIDERS = { defender: 'Microsoft Defender Antivirus', xprotect: 'XProtect', clamav: 'ClamAV' } as const;
 export type AntivirusProvider = keyof typeof ANTIVIRUS_PROVIDERS;
-/** What the macOS and Linux administrator counts leave out (sec.posix-admin-group-complete). */
+/**
+ * What an administrator count from an agent before 0.180 leaves out: it sends
+ * no `adminSources` (0.170, §160). From 0.180 (sec.posix-admin-group-complete,
+ * §170) the agents count every source, and a count is partial only when one
+ * could not be read or followed (ADMIN_SOURCES_PARTIAL).
+ */
 export const PARTIAL_ADMIN_COUNT = {
-  macos: 'Partial count: only direct members of the admin group are counted. Members of nested groups (a directory group inside admin) are not.',
-  linux: 'Partial count: only members listed in the sudo and wheel groups are counted. Accounts whose primary group is sudo or wheel, sudoers lines (/etc/sudoers and /etc/sudoers.d) and nested groups are not.',
+  macos: 'Partial count: an agent before 0.180 counts only direct members of the admin group. Members of nested groups (a directory group inside admin) and accounts whose primary group is admin are not.',
+  linux: 'Partial count: an agent before 0.180 counts only members listed in the sudo and wheel groups. Accounts whose primary group is sudo or wheel, sudoers lines (/etc/sudoers and /etc/sudoers.d) and nested groups are not.',
+} as const;
+/** 0.180 (§170): what a count whose `adminSources` is not `all` could not read. The count is then a floor. */
+export const ADMIN_SOURCES_PARTIAL = {
+  partial: 'Partial count: something that names administrators could not be followed (a netgroup, a non-Unix or quoted group, a nested include, a directory group that was not found, or the account list), so there may be more.',
+  unreadable: 'Partial count: the sudoers files could not be read (the agent is not running as root), so there may be more.',
 } as const;
 
-/** 0.170 (§160): a control's title with its antivirus product and a partial count named, for reports that print one line per control. */
-export function labelledTitle(c: Pick<Control, 'title' | 'provider' | 'partial'>): string {
+/**
+ * 0.180 (§170): the partial note of one reading of a counting control, from
+ * the basis it was judged on: none when every source was read, the reason
+ * when one was not, and the pre-0.180 note when the agent sent no sources.
+ */
+export function partialNote(c: Pick<Control, 'partial'>, basis: unknown): string | null {
+  if (!c.partial) return null;
+  const s = basis && typeof basis === 'object' ? (basis as Record<string, unknown>).adminSources : undefined;
+  if (s === 'all') return null;
+  if (s === 'partial' || s === 'unreadable') return ADMIN_SOURCES_PARTIAL[s];
+  return c.partial;
+}
+
+/**
+ * 0.170 (§160): a control's title with its antivirus product named, for
+ * reports that print one line per control. From 0.180 (§170) a count is
+ * partial per reading, not per control, so the title no longer says so; the
+ * device's finding does (partialNote).
+ */
+export function labelledTitle(c: Pick<Control, 'title' | 'provider'>): string {
   const p = c.provider ? ANTIVIRUS_PROVIDERS[c.provider] : null;
-  return `${c.title}${p && !c.title.includes(p) ? ` (${p})` : ''}${c.partial ? ' (partial count)' : ''}`;
+  return `${c.title}${p && !c.title.includes(p) ? ` (${p})` : ''}`;
 }
 
 /** Bumped when a judge or a threshold changes. Part of every basis, so a changed rule is a changed fingerprint. */
@@ -175,9 +203,10 @@ export interface Control {
    */
   provider?: AntivirusProvider;
   /**
-   * 0.170 (§160, sec.posix-admin-group-complete): set on a count that leaves
-   * members out, in words: what is not counted. The status is still the
-   * judge's, and the console labels it "Partial count" beside it.
+   * 0.170 (§160): set on a count that may leave members out, in words: what
+   * an agent before 0.180 does not count. From 0.180 (§170) whether one
+   * reading is partial is decided from its basis (partialNote), and the
+   * console labels only that reading "Partial count".
    */
   partial?: string;
   title: string;
@@ -465,17 +494,33 @@ function linuxMacJudge(result: unknown): Judgement {
 // in the admin group (macOS) or the sudo and wheel groups (Linux), never a
 // name. More than THRESHOLDS.adminUsersWarn fails, as Windows' local
 // administrators check warns.
-function adminCountJudge(group: string, partial: string) {
+//
+// 0.180 (sec.posix-admin-group-complete, §170): the agents count every
+// administrator (primary-group members, sudoers grants of ALL, nested macOS
+// groups) and say in `adminSources` whether every source was read. A count
+// is a floor unless it is `all`: over the threshold it still fails, but at or
+// under it is unknown, never a pass. A report with no `adminSources` (an
+// agent before 0.180) counted only direct members and is a floor too. The
+// basis carries `adminSources` only when it was sent, so a pre-0.180
+// failure's fingerprint is unchanged.
+function adminCountJudge(can: string, unread: string, partial: string) {
   return (result: unknown): Judgement => {
     const f = facts(result, ['adminCount']);
+    const src = fact(result, 'adminSources');
+    const basis: R = src === null ? f : { ...f, adminSources: src };
     const v = f.adminCount as string | null;
-    // Only posix-facts.ts' list (0–10 or "more"); anything else is unread.
-    if (v === null || !/^([0-9]|10|more)$/.test(v)) return judged('unknown', `The ${group} could not be read.`, f);
+    // Only posix-facts.ts' lists (0–10 or "more"; all, partial, unreadable); anything else is unread.
+    if (v === null || !/^([0-9]|10|more)$/.test(v)) return judged('unknown', unread, basis);
+    if (src !== null && src !== 'all' && src !== 'partial' && src !== 'unreadable') return judged('unknown', 'Whether every administrator was counted could not be read.', basis);
     const n = v === 'more' ? Infinity : Number(v);
     const said = v === 'more' ? 'More than ten accounts' : n === 1 ? 'One account' : `${n === 0 ? 'No' : n} accounts`;
-    // 0.170 (§160): the evidence says the count is partial. The basis (and so the fingerprint) is the count alone, unchanged.
-    if (n > THRESHOLDS.adminUsersWarn) return judged('fail', `${said} besides root ${n === 1 ? 'is' : 'are'} in the ${group} (more than ${THRESHOLDS.adminUsersWarn}). ${partial}`, f);
-    return judged('pass', `${said} besides root ${n === 1 ? 'is' : 'are'} in the ${group}. ${partial}`, f);
+    const note = src === 'all' ? '' : ` ${src === null ? partial : ADMIN_SOURCES_PARTIAL[src as 'partial' | 'unreadable']}`;
+    // A floor says so: "at least", or "no account … was found" for none.
+    const head = src === 'all' || v === 'more' ? `${said} besides root ${can}`
+      : n === 0 ? `No account besides root was found that ${can}` : `At least ${said.toLowerCase()} besides root ${can}`;
+    if (n > THRESHOLDS.adminUsersWarn) return judged('fail', `${head} (more than ${THRESHOLDS.adminUsersWarn}).${note}`, basis);
+    if (src !== 'all') return judged('unknown', `${head}; not every source could be read, so this is not a pass.${note}`, basis);
+    return judged('pass', `${said} besides root ${can} (every source was read).`, basis);
   };
 }
 
@@ -543,8 +588,8 @@ const POSIX_CONTROLS: readonly Control[] = [
     key: INVENTORY_KEY, path: 'security.suAutoCheck', method: I, freshnessMs: DEFAULT_FRESHNESS_MS, judge: macUpdatesJudge },
   // 0.145: observations, not settings (no `desired`), as Windows' administrators and signatures.
   { id: 'mac.admins.count', platform: 'macos', category: 'identity', severity: 'medium', critical: false, partial: PARTIAL_ADMIN_COUNT.macos, title: 'Few administrators on the Mac',
-    why: 'Every administrator account can install software, turn off protections and read every other account\'s files.', fix: 'Make the accounts that do not need to administer the Mac standard users (System Settings → Users & Groups).',
-    key: INVENTORY_KEY, path: 'security.adminCount', method: I, freshnessMs: DEFAULT_FRESHNESS_MS, judge: adminCountJudge('admin group', PARTIAL_ADMIN_COUNT.macos) },
+    why: 'Every administrator account can install software, turn off protections and read every other account\'s files.', fix: 'Make the accounts that do not need to administer the Mac standard users (System Settings → Users & Groups), and take groups that do not need it out of the admin group.',
+    key: INVENTORY_KEY, path: 'security.adminCount', method: I, freshnessMs: DEFAULT_FRESHNESS_MS, judge: adminCountJudge('can administer the Mac', 'The admin group could not be read.', PARTIAL_ADMIN_COUNT.macos) },
   { id: 'mac.xprotect.current', platform: 'macos', category: 'endpoint_protection', provider: 'xprotect', severity: 'medium', critical: false, title: 'XProtect definitions current',
     why: 'XProtect is macOS\'s built-in malware scanner; with old definitions it misses recent malware.', fix: 'Turn on "Install Security Responses and system files" in Software Update, and check the Mac reaches Apple\'s update servers.',
     key: INVENTORY_KEY, path: 'security.xprotectAge', method: I, freshnessMs: DEFAULT_FRESHNESS_MS, judge: macXprotectJudge },
@@ -571,9 +616,9 @@ const POSIX_CONTROLS: readonly Control[] = [
     why: 'Mandatory access control confines a compromised service to what its policy allows.', fix: 'Set SELinux to enforcing (/etc/selinux/config) or load and enforce the distribution\'s AppArmor profiles.',
     key: INVENTORY_KEY, path: 'security.selinux', method: I, freshnessMs: DEFAULT_FRESHNESS_MS, judge: linuxMacJudge },
   // 0.145: observations, not settings (no `desired`).
-  { id: 'linux.admins.count', platform: 'linux', category: 'identity', severity: 'medium', critical: false, partial: PARTIAL_ADMIN_COUNT.linux, title: 'Few sudo or wheel members',
-    why: 'Every member of the sudo or wheel group can become root.', fix: 'Remove the accounts that do not need root from the sudo or wheel group (gpasswd -d user group).',
-    key: INVENTORY_KEY, path: 'security.adminCount', method: I, freshnessMs: DEFAULT_FRESHNESS_MS, judge: adminCountJudge('sudo and wheel groups', PARTIAL_ADMIN_COUNT.linux) },
+  { id: 'linux.admins.count', platform: 'linux', category: 'identity', severity: 'medium', critical: false, partial: PARTIAL_ADMIN_COUNT.linux, title: 'Few accounts can become root through sudo',
+    why: 'Every member of the sudo or wheel group, and everyone a sudoers line lets run any command, can become root.', fix: 'Remove the accounts that do not need root from the sudo or wheel group (gpasswd -d user group), and their lines from /etc/sudoers and /etc/sudoers.d (visudo).',
+    key: INVENTORY_KEY, path: 'security.adminCount', method: I, freshnessMs: DEFAULT_FRESHNESS_MS, judge: adminCountJudge('can become root through sudo', 'The sudo and wheel groups and the sudoers files could not be read.', PARTIAL_ADMIN_COUNT.linux) },
   { id: 'linux.antivirus.clamav', platform: 'linux', category: 'endpoint_protection', provider: 'clamav', severity: 'medium', critical: false, title: 'ClamAV signatures current',
     why: 'An antivirus scanner with old signatures misses recent malware.', fix: 'Run the freshclam service (or its timer) so the signature database updates daily, and check the computer reaches the ClamAV mirrors.',
     key: INVENTORY_KEY, path: 'security.clamDb', method: I, freshnessMs: DEFAULT_FRESHNESS_MS, judge: linuxClamavJudge },

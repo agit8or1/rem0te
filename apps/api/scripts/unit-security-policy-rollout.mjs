@@ -118,16 +118,18 @@ const now = Date.UTC(2026, 11, 10, 12, 0, 0);
 // ── Partial counts and antivirus products ───────────────────────────────────
 {
   const mac = K.controlById('mac.admins.count'), lin = K.controlById('linux.admins.count');
-  check('the POSIX admin counts are marked partial, saying what they leave out',
+  check('the POSIX admin counts carry what an agent before 0.180 leaves out (0.170, §160)',
     mac.partial === K.PARTIAL_ADMIN_COUNT.macos && /nested groups/.test(mac.partial) && lin.partial === K.PARTIAL_ADMIN_COUNT.linux && /primary group/.test(lin.partial) && /sudoers/.test(lin.partial));
-  const j1 = mac.judge({ adminCount: '1' }, null), j4 = mac.judge({ adminCount: '4' }, null);
-  check('the evidence says partial; the status is the judge\'s', /Partial count/.test(j1.evidence) && j1.status === 'pass' && j4.status === 'fail' && /Partial count/.test(j4.evidence), `${j1.evidence} / ${j4.evidence}`);
-  check('the basis (and so the fingerprint) carries no wording', !J(j1.basis).includes('Partial'));
+  // 0.180 (§170): partial per reading. An agent before 0.180 (no adminSources) is partial and never a pass; a complete count is not partial.
+  const j1 = mac.judge({ adminCount: '1' }, null), j4 = mac.judge({ adminCount: '4' }, null), jAll = mac.judge({ adminCount: '1', adminSources: 'all' }, null);
+  check('the evidence says partial for an older agent, which is never a pass; a complete count passes with no note', /Partial count/.test(j1.evidence) && j1.status === 'unknown' && j4.status === 'fail' && /Partial count/.test(j4.evidence)
+    && jAll.status === 'pass' && !/Partial/.test(jAll.evidence) && K.partialNote(mac, jAll.basis) === null && K.partialNote(mac, j1.basis) === K.PARTIAL_ADMIN_COUNT.macos, `${j1.evidence} / ${j4.evidence} / ${jAll.evidence}`);
+  check('the basis (and so the fingerprint) carries no wording', !J(j1.basis).includes('Partial') && !J(jAll.basis).includes('Partial'));
   check('XProtect, ClamAV and Microsoft Defender Antivirus are named on their controls',
     K.controlById('mac.xprotect.current').provider === 'xprotect' && K.controlById('linux.antivirus.clamav').provider === 'clamav'
       && K.CONTROLS.filter((c) => c.id.startsWith('win.defender.')).every((c) => c.provider === 'defender')
       && K.CONTROLS.filter((c) => c.provider).every((c) => /^(win\.defender\.|mac\.xprotect\.|linux\.antivirus\.)/.test(c.id)));
-  check('a report line names the product and the partial count', K.labelledTitle(K.controlById('linux.antivirus.clamav')).includes('ClamAV') && K.labelledTitle(lin).endsWith('(partial count)'));
+  check('a report line names the product; from 0.180 a count is partial per device, so its title no longer says so', K.labelledTitle(K.controlById('linux.antivirus.clamav')).includes('ClamAV') && K.labelledTitle(lin) === lin.title);
 }
 
 // ── The scores' names ───────────────────────────────────────────────────────

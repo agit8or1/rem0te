@@ -122,9 +122,20 @@ are missing; the same script run by hand as another user reads most of it as *un
 - An unreadable AppArmor profile list (it is root's) is *unknown*, not "no profiles".
 - On macOS, Software Update keeps no value until one is changed: with neither recorded, the updates control is
   *unknown*, not the macOS default.
-- (0.145) No `GroupMembership` in the admin group, or no sudo or wheel group, is *unknown*, never "no
-  administrators". Nested macOS groups are not followed; on Linux an account whose primary group is sudo or
-  wheel, and a `sudoers` line naming another user or group, are not counted.
+- (0.145) No `GroupMembership` in the admin group, or no sudo or wheel group (and, from 0.180, no sudoers
+  grant), is *unknown*, never "no administrators".
+- (0.180) The administrator counts take in every source, still as a count and never a name. On Linux: the sudo
+  and wheel groups' members, accounts whose primary group is one of them (`getent passwd`), and everyone a
+  sudoers line lets run `ALL` (`/etc/sudoers`, `/etc/sudoers.d`, and the files they `@include`, one level): a
+  user, a `%group` (its members and primary members), `#uid`, `%#gid` and a `User_Alias`, each counted once;
+  `ALL` as the user is everyone (*more than ten*). On macOS: the admin group's direct members, local accounts
+  whose primary group is admin's, and the members of every group nested in admin, followed by GUID through the
+  directory search path (at most four levels and 32 groups). With every source read the agent says so
+  (`adminSources=all`). When a sudoers file cannot be read (the agent is not root) it says `unreadable`; when
+  something named could not be followed (a netgroup, a non-Unix or quoted group, a nested include, a directory
+  group not found or listed only by GUID, the account list) it says `partial`. Such a count is a floor: above
+  three it still fails, at or under three it is *unknown* with the reason, never a pass. A report from an agent
+  before 0.180 sends no `adminSources`, counted only direct members, and is read the same way.
 - (0.145) An XProtect or ClamAV database whose age cannot be read is *unknown*. ClamAV not installed is *not
   applicable*, never a failure; other Linux antivirus agents are not read.
 
@@ -146,14 +157,16 @@ dnf-automatic's `apply_updates` default is `no`. The evidence says *Not set; …
 | `linux.ssh.root_login` | high | `no`, keys only, or not set | `yes` (*not applicable* with no sshd) |
 | `linux.ssh.password_auth` | medium | `no` | `yes` or not set (*not applicable* with no sshd) |
 | `linux.mac.enforcing` | medium | SELinux enforcing, or AppArmor enforcing a profile | Both read, neither enforcing |
-| `mac.admins.count` (0.145) | medium | At most three accounts besides root in the admin group | More than three |
+| `mac.admins.count` (0.145) | medium | At most three accounts besides root can administer the Mac, every source read (0.180) | More than three |
 | `mac.xprotect.current` (0.145) | medium | Definitions updated within 60 days (Apple ships them every few weeks) | Over 60 days old |
-| `linux.admins.count` (0.145) | medium | At most three accounts besides root in sudo and wheel | More than three |
+| `linux.admins.count` (0.145) | medium | At most three accounts besides root can become root through sudo, every source read (0.180) | More than three |
 | `linux.antivirus.clamav` (0.145) | medium | Daily signatures updated within a week | Older (*not applicable* without ClamAV) |
 
-From 0.170 the two administrator counts are labelled **Partial count** wherever they are shown, with what they leave
-out, until every administrator is counted (`sec.posix-admin-group-complete`); the status is still the judge's and
-the fingerprint is unchanged. The antivirus controls name their product: **XProtect** (`mac.xprotect.current`),
+From 0.170 the two administrator counts were labelled **Partial count** wherever they were shown, with what they
+leave out. From 0.180 (`sec.posix-admin-group-complete`) the label is per reading: a count with every source read
+carries none, and one that is a floor (an older agent, an unreadable sudoers file, something not followed) carries
+the reason, on the device and in the Center. The basis carries `adminSources` only when the agent sent it, so an
+older agent's fingerprint is unchanged. The antivirus controls name their product: **XProtect** (`mac.xprotect.current`),
 **ClamAV** (`linux.antivirus.clamav`) and **Microsoft Defender Antivirus** (every `win.defender.*` control). None of
 it has been read on a real managed Mac or Linux host (`sec.posix-managed-hosts-lab`).
 
@@ -323,10 +336,11 @@ still works, and every finding then goes stale after four days. It is meant for 
 | Who manages a setting (0.128) | **No** | The collector under pwsh against stub cmdlets: a Group Policy value, an MDM value, an unreadable key, Intune's tamper source, and no Defender; every declaration and `detectAuthority` case (`unit-security-authority.mjs`) | Through the device's own result route on a real API and database (`e2e-security-authority.mjs`) |
 | MDM enrolment read directly (0.147) | **No** (from 0.155 the Windows lab runs it on GitHub's never-enrolled Windows Server runner, then against a synthetic `Enrollments\<GUID>` key, as the administrator and as SYSTEM; no run recorded yet; no real Intune, Entra-joined or co-managed device) | `Get-Rem0tePalEnrolment` under pwsh against stub cmdlets: an MDM enrolment, enrolments with no MDM's mark, never enrolled; its address, UPN and id never in the output (`unit-security-authority.mjs`) | Results posted through the device's result route on a real API and database: none turned unknown, the signal shown, an older agent unchanged (`e2e-security-authority.mjs`) |
 | The certificate read (0.140) | **No** (the Windows lab job runs it on GitHub's Windows Server runner; no run recorded yet) | `Get-Rem0tePalCerts` under pwsh against a stub certificate provider: a domain computer, unreadable trust stores, an unreadable Personal store, sixty certificates; no subject, private key or export (`unit-security-certificates.mjs`) | Results posted through the device's result route on a real API and database (`e2e-security-certificates.mjs`) |
-| The macOS and Linux reads (0.126; 0.145's counts, ages and presence facts) | **No** (from 0.155 the POSIX lab runs them on GitHub's macOS and Ubuntu runners as the user, as root and in the agent's own launchd or systemd context, [lab testing](lab-testing.md); no run recorded yet; no Fedora/RHEL, encrypted root, FileVault on or custom SIP) | The generated blocks run under sh against stub commands in a hardened, a weak, an unreadable and an empty world; every judge, and the parser against hostile input (`unit-security-posix.mjs`) | The real generated agents against a real API and database, with stubs and a scratch filesystem (`e2e-linux-agent.mjs`, `e2e-macos-agent.mjs`); the Linux run also reads this host's own files as an unprivileged user |
+| The macOS and Linux reads (0.126; 0.145's counts, ages and presence facts; 0.180's complete administrator counts) | **No** (from 0.155 the POSIX lab runs them on GitHub's macOS and Ubuntu runners as the user, as root and in the agent's own launchd or systemd context, [lab testing](lab-testing.md); no run recorded yet; no Fedora/RHEL, encrypted root, FileVault on or custom SIP) | The generated blocks run under sh against stub commands in a hardened, a weak, an unreadable and an empty world; every judge, and the parser against hostile input (`unit-security-posix.mjs`) | The real generated agents against a real API and database, with stubs and a scratch filesystem (`e2e-linux-agent.mjs`, `e2e-macos-agent.mjs`); the Linux run also reads this host's own files as an unprivileged user |
 
 `check-security-invariants.mjs` §114 checks the rules on this page, §50 the widening of what may run with no
 requester, §119 the macOS and Linux reads (the exact commands, nothing omitted reported as false, the parser),
 §121 who manages a setting (presence only, not known never none), §132 the certificate read (four
 LocalMachine stores by fixed path, six fields, no subject or key, unknown never pass), and §137 the 0.145
-macOS and Linux counts, ages and presence facts (no name, a trace never names an authority).
+macOS and Linux counts, ages and presence facts (no name, a trace never names an authority), and §170 the 0.180
+complete administrator counts (the exact reads, counts never names, a floor never a pass).

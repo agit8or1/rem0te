@@ -39,6 +39,8 @@ export const POSIX_FACTS = {
     suManaged: ['yes'],
     // 0.145 (sec.posix-admin-group, sec.posix-antivirus, sec.posix-authority, §137).
     adminCount: ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'more'],
+    // 0.180 (sec.posix-admin-group-complete, §170): whether the count read every source.
+    adminSources: ['all', 'partial', 'unreadable'],
     xprotectAge: ['month', 'twomonths', 'older'],
     mdmEnrolled: ['yes', 'no'],
     profilesInstalled: ['yes', 'no'],
@@ -62,6 +64,8 @@ export const POSIX_FACTS = {
     apparmor: ['enforcing', 'complain', 'off'],
     // 0.145 (sec.posix-admin-group, sec.posix-antivirus, sec.posix-authority, §137).
     adminCount: ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'more'],
+    // 0.180 (sec.posix-admin-group-complete, §170): whether the count read every source.
+    adminSources: ['all', 'partial', 'unreadable'],
     clamav: ['present', 'absent'],
     clamDb: ['week', 'month', 'older'],
     cmPuppet: ['yes', 'no'],
@@ -78,11 +82,15 @@ export type PosixFacts = Readonly<Record<string, string>>;
  * 0.145 (sec.posix-admin-group, §137): how many accounts besides root are in
  * the macOS admin group, or the Linux sudo and wheel groups. A count only:
  * the agents never send a name. Above ten it is "more". The same list on
- * both platforms.
+ * both platforms. From 0.180 (§170) the count also takes in primary-group
+ * members, sudoers grants (Linux) and nested groups (macOS), and
+ * `adminSources` says whether every source was read (ADMIN_SOURCES).
  */
 export const ADMIN_COUNTS = POSIX_FACTS.linux.adminCount;
+/** 0.180 (§170): `all` when every source was read; otherwise the count is a floor. The same on both platforms. */
+export const ADMIN_SOURCES = POSIX_FACTS.linux.adminSources;
 
-/** At most this many facts are read from one report (the agent sends at most 24; Linux lists 21 keys, macOS 16). */
+/** At most this many facts are read from one report (the agent sends at most 24; Linux lists 22 keys, macOS 17). */
 export const MAX_FACTS = 24;
 
 /**

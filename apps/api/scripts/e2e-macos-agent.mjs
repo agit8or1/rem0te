@@ -198,7 +198,9 @@ function sandbox(name, { secret, rid: rustdeskId }) {
   fs.writeFileSync(path.join(dir, 'su', 'CriticalUpdateInstall'), '1\n');
   for (const [k, v] of Object.entries({ fdesetup: 'FileVault is On.\n', spctl: 'assessments enabled\n', csrutil: 'System Integrity Protection status: enabled.\n', socketfilterfw: 'Firewall is enabled. (State = 1)\n' })) fs.writeFileSync(fx(k), v);
   // 0.145: one administrator besides root, XProtect updated today (the older system copy 90 days old), not enrolled and no profile.
-  fs.writeFileSync(fx('admins'), 'GroupMembership: root alice\n');
+  // 0.180 (§170): the admin record also names its PrimaryGroupID, and the account list is read for primary members (none here).
+  fs.writeFileSync(fx('admins'), 'GroupMembership: root alice\nPrimaryGroupID: 80\n');
+  fs.writeFileSync(fx('users'), 'root                    0\nalice                   20\n');
   fs.writeFileSync(fx('profiles.status'), 'Enrolled via DEP: No\nMDM enrollment: No\n');
   fs.writeFileSync(fx('profiles.list'), 'There are no configuration profiles installed in the system domain\n');
   fs.writeFileSync(path.join(dir, 'xp', 'Info.plist'), 'x'); fs.writeFileSync(path.join(dir, 'xpn', 'Info.plist'), 'x');
@@ -226,7 +228,9 @@ function sandbox(name, { secret, rid: rustdeskId }) {
     csrutil: `[ "$*" = status ] || { echo "csrutil $*" >> '${markers}'; exit 0; }; [ -f '${fx('csrutil')}' ] || { echo 'csrutil: failed to read' >&2; exit 1; }; cat '${fx('csrutil')}'`,
     plutil: `echo "$*" >> '${dir}/plutil.calls'; case "$1 $2 $3 $4" in '-convert xml1 -o -') cat '${fx('plist.xml')}';; *) echo "plutil $*" >> '${markers}'; exit 1;; esac`,
     // 0.145: the admin group's GroupMembership (fx/admins; none there is dscl's "No such key").
-    dscl: `case "$*" in '. -read /Groups/admin GroupMembership') if [ -f '${fx('admins')}' ]; then cat '${fx('admins')}'; else echo 'No such key: GroupMembership'; fi;; *) case "$1 $2" in '. -read') echo "NFSHomeDirectory: ${dir}/home-alice";; *) echo "dscl $*" >> '${markers}';; esac;; esac`,
+    // 0.180 (§170): with its NestedGroups and PrimaryGroupID; the account list (fx/users); a nested group by GUID
+    // (fx/guid.<GUID>, its name) and its record (fx/group.<name>), through the search path. Nothing else is answered.
+    dscl: `case "$*" in '. -read /Groups/admin GroupMembership NestedGroups PrimaryGroupID') if [ -f '${fx('admins')}' ]; then cat '${fx('admins')}'; else echo 'No such key: GroupMembership'; fi;; '. -list /Users PrimaryGroupID') [ -f '${fx('users')}' ] && cat '${fx('users')}';; '/Search -search /Groups GeneratedUID '*) [ -f '${fx('guid.')}'"$5" ] && printf '%s\\t\\tGeneratedUID = (\\n    "%s"\\n)\\n' "$(cat '${fx('guid.')}'"$5")" "$5";; '/Search -read /Groups/'*' GroupMembership GroupMembers NestedGroups') g=$3; g=\${g#/Groups/}; [ -f '${fx('group.')}'"$g" ] && cat '${fx('group.')}'"$g";; *) case "$1 $2" in '. -read') echo "NFSHomeDirectory: ${dir}/home-alice";; *) echo "dscl $*" >> '${markers}';; esac;; esac`,
     // 0.145: the two read forms only; a missing fixture is profiles refusing.
     profiles: `case "$*" in 'status -type enrollment') [ -f '${fx('profiles.status')}' ] || exit 1; cat '${fx('profiles.status')}';; list) [ -f '${fx('profiles.list')}' ] || exit 1; cat '${fx('profiles.list')}';; *) echo "profiles $*" >> '${markers}'; exit 0;; esac`,
   };
@@ -688,7 +692,9 @@ async function all() {
   fxw('csrutil', 'System Integrity Protection status: unknown (Custom Configuration).\n\nConfiguration:\n\tFilesystem Protections: disabled\n');
   fxw('socketfilterfw', 'Firewall is disabled. (State = 0)\n'); suw('su', 'AutomaticCheckEnabled', 0);
   // 0.145: five administrators on dscl's wrapped lines, both XProtect copies 90 days old, enrolled with a firewall profile.
-  fxw('admins', 'GroupMembership:\n root ann ben cat dan\n eve\nRecordName: admin\n');
+  // 0.180 (§170): two of them through a nested directory group, one by primary group.
+  fxw('admins', 'GroupMembership:\n root ann ben\nNestedGroups: AAAA-0001\nPrimaryGroupID: 80\nRecordName: admin\n');
+  fxw('guid.AAAA-0001', 'mac-admins'); fxw('group.mac-admins', 'GroupMembership: cat dan ann\n'); fxw('users', 'eve 80\nzed 20\n');
   const old90 = Date.now() / 1000 - 90 * 86400; fs.utimesSync(sbD.file('xpn/Info.plist'), old90, old90);
   fxw('profiles.status', 'Enrolled via DEP: Yes\nMDM enrollment: Yes (User Approved)\n');
   fxw('profiles.list', '_computerlevel[1] attribute: profileIdentifier: com.example.firewall\nThere are 1 configuration profiles installed\n');
@@ -699,7 +705,9 @@ async function all() {
   const ad = await authOf(D.id);
   check(ad['mac.firewall.enabled'] === 'mdm' && SETTABLE.filter((x) => x !== 'mac.firewall.enabled').every((x) => ad[x] === 'unknown'),
     '0.145: an enrolled Mac with a firewall profile: the firewall is mdm, every other setting unknown (never none)', JSON.stringify(ad));
-  check(!JSON.stringify(await findingsOf(D.id)).includes('com.example') && !/ann|ben|eve/.test(JSON.stringify(factsSeen(await findingsOf(D.id)))), '0.145: no profile identifier and no account name is kept');
+  check(!JSON.stringify(await findingsOf(D.id)).includes('com.example') && !/ann|ben|eve|mac-admins|AAAA/.test(JSON.stringify(factsSeen(await findingsOf(D.id)))), '0.145: no profile identifier and no account or group name is kept');
+  const adm = (await findingsOf(D.id)).find((f) => f.controlId === 'mac.admins.count');
+  check(adm?.basis?.adminCount === '5' && adm?.basis?.adminSources === 'all', '0.180: five administrators: two direct, two through a nested group (one also direct), one by primary group; every source read', JSON.stringify(adm?.basis));
   const evs = await prisma.securityFindingEvent.findMany({ where: { endpointId: D.id, checkedAt: { gte: t0 } } });
   check(MAC_IDS.every((x) => evs.some((e) => e.controlId === x && e.fromStatus === 'pass' && e.toStatus === 'fail')), 'each change is recorded as a pass → fail event');
   const fv = (await findingsOf(D.id)).find((f) => f.controlId === 'mac.filevault.enabled');
@@ -724,7 +732,7 @@ async function all() {
   for (const k of ['AutomaticCheckEnabled', 'CriticalUpdateInstall']) { suw('su', k, null); suw('msu', k, null); }
   suw('su', 'AutomaticDownload', 'maybe');
   // 0.145: no member list, no XProtect copy, profiles refusing, and a managed preferences folder that cannot be searched.
-  for (const k of ['admins', 'profiles.status', 'profiles.list']) fxw(k, null);
+  for (const k of ['admins', 'users', 'profiles.status', 'profiles.list']) fxw(k, null);
   for (const f of ['xp/Info.plist', 'xpn/Info.plist']) fs.rmSync(sbD.file(f), { force: true });
   fs.rmSync(sbD.file('mp/com.apple.security.firewall.plist'), { force: true });
   const isRoot = process.getuid?.() === 0;

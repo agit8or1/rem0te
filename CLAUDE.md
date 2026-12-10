@@ -5759,6 +5759,47 @@ reference). Unit: `unit-fleet-large.mjs` (in CI). Benchmark:
 `bench-console.mjs` at 25,000 devices, every answer snapshotted and compared
 (`BENCH_SNAPSHOT`). **None of it has been measured on a real fleet.**
 
+§170 (0.180) is every macOS and Linux administrator, counted
+(`docs/security-findings.md`; roadmap `sec.posix-admin-group-complete`).
+§137's counts take in every source, still as a count and never a name, and
+the read-only agents still change nothing (§24, §32, §119). §119's exact
+command lists widen with it.
+
+- **Linux.** The count is the sudo and wheel groups' members, accounts whose
+  primary group is one of them, and everyone a sudoers line lets run `ALL`:
+  a user, a `%group`, `#uid`, `%#gid` and a `User_Alias`, each once; `ALL`
+  as the user is more than ten. The sudoers files are `/etc/sudoers`,
+  `/etc/sudoers.d` (sudo's own name rule) and what they `@include`, one
+  level. All are under `$SEC_ROOT`, at most 64 files and 16 includes, read
+  only by `sudoers_lines` (one awk). getent runs in exactly two forms, both
+  through `sec_bounded`: the groups (sudo, wheel and those a grant names,
+  by a closed charset), and `passwd`. Every name stays in `$TMPD`.
+- **macOS.** The count is the admin group's direct members, local accounts
+  whose primary group is admin's, and the members of every nested group.
+  Nested groups are followed by GUID through the search path, at most four
+  levels and 32 groups, with filename expansion off while the list is
+  split. dscl runs in exactly four read forms.
+- **Whether every source was read.** Each agent prints exactly
+  `adminCount` and `adminSources` (`all`, `partial`, `unreadable`: a closed
+  list in `posix-facts.ts`, the same on both platforms). `unreadable` is a
+  sudoers file the agent could not read. `partial` is something named that
+  could not be followed: a netgroup, a non-Unix or quoted group, a nested
+  include, a directory group not found or listed only by GUID, the account
+  list.
+- **A floor is never a pass.** A count whose `adminSources` is not `all`,
+  or is absent (an agent before 0.180), fails above the threshold and is
+  otherwise unknown. The basis carries `adminSources` only when it was
+  sent, so an older agent's fingerprint is unchanged.
+- **The label is per reading.** `partialNote` reads the stored basis: none
+  for `all`, else the reason. The basis is in no view or export, and a
+  report line's title no longer says "partial count".
+
+Behavioural proof: `e2e-linux-agent.mjs` and `e2e-macos-agent.mjs` (both
+in `run-e2e.sh`). Unit: `unit-security-posix.mjs` (in CI; the generated
+blocks run under sh against stub `getent`, `dscl` and sudoers trees) and
+`unit-security-policy-rollout.mjs`.
+**None of it has run on a real Mac or a real Linux host.**
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
 
 ## Docs
