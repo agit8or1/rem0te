@@ -50,8 +50,8 @@ That `GET` now answers `410 PANEL_UPDATE_REFUSED`, names this section, and
 runs and writes nothing. `ALLOW_IN_APP_UPDATE`, `SOURCE_DIR`,
 `UPDATE_SIGNING_KEY_FINGERPRINT` and `UPDATE_GNUPGHOME` are no longer read,
 and the installer no longer grants the API user `sudo systemctl restart` of
-its own units (a server installed earlier keeps that sudoers line until the
-installer's sudoers section is re-run; it is safe to delete by hand).
+its own units. From 0.185 it grants the API user no sudo at all and removes
+`/etc/sudoers.d/reboot-remote` (see [Server security](server-security.md)).
 
 ### What the Updates page shows
 
@@ -703,8 +703,13 @@ page can do it without shell access.
    two binaries on different versions
 3. Restarts `rustdesk-hbbs` and `rustdesk-hbbr`
 
-Privileges come from two fixed-path rules in `/etc/sudoers.d/reboot-remote` —
-no wildcards, so `dpkg` cannot be steered at any other package.
+Root comes from the host helper (`rem0te-hostd`, 0.185): its
+`rustdesk-server.upgrade` operation runs only the root-owned
+`/usr/local/sbin/rem0te-rustdesk-server-upgrade` with a checked version,
+architecture and the two published SHA-256 digests, and
+`rustdesk-server.restart` runs only `systemctl restart rustdesk-hbbs
+rustdesk-hbbr`. `dpkg` cannot be steered at any other package. (Until 0.185
+these were two sudoers rules.)
 
 The systemd drop-ins that pass `-k _` are **not** disturbed. They are drop-ins
 precisely because the `rustdesk-server` package owns those unit files and an

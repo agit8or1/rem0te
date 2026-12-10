@@ -3,38 +3,74 @@ import { spawn } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as http from 'node:http';
 import * as https from 'node:https';
+import * as net from 'node:net';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import * as tls from 'node:tls';
 import { validAddress, validJail } from './parsers';
 
 /**
- * Everything Security → Server security does to this host, in one closed list (0.74,
- * §84). Nothing else in the security module spawns a process, and nothing
- * here builds a command from a string: each command is a fixed argument
- * array, and the few that take a value (a jail, an address, a unit) check it
- * against the same shape the root-owned wrapper does before it is passed.
+ * Everything the API does to this host, in one closed list (0.74, §84; 0.185,
+ * §175). Nothing else in the admin module spawns a process or opens the host
+ * helper's socket, and nothing here builds a command from a string: each
+ * command is a fixed argument array or a fixed helper request, and the few
+ * that take a value (a jail, an address, a unit, a version, a digest) check it
+ * against the same shape the root side does before it is sent.
  *
- * The privileged ones go through `sudo -n` and only name what the installer's
- * sudoers grants (deploy/scripts/install.sh): the rem0te-f2b wrapper, the
- * fail2ban install and enable/start, and the apt-get update / upgrade pair.
- * `-n` makes a missing grant fail at once instead of waiting on a password
- * prompt nobody can answer.
+ * Unprivileged reads (`systemctl is-active`, `systemctl show`, `apt list`,
+ * `ss`, `npm audit`) run here, as the API's own user, inside its sandbox.
+ *
+ * Everything that needs root goes to rem0te-hostd (deploy/sbin/rem0te-hostd)
+ * over the unix socket HOSTD_SOCKET, never `sudo`. Until 0.185 these were
+ * `sudo -n` from this process, which needs a process allowed to gain
+ * privileges: the API's systemd sandbox (NoNewPrivileges, ProtectSystem=strict)
+ * and these features could not both work, and production ran with the sandbox
+ * switched off. The helper's closed list (HOSTD_OPS) is the same, in order,
+ * as its own OPS, and every op is exactly a line the 0.184 sudoers granted.
  *
  * Tests: with NODE_ENV=test and SECURITY_HOST_FIXTURE naming a JSON file, every
- * command, file, certificate and header probe is answered from the fixture
- * and nothing touches the host. Under NODE_ENV=test with no fixture, the
+ * command, helper request, file, certificate and header probe is answered from
+ * the fixture and nothing touches the host (a helper request's fixture key is
+ * `hostd <op> <args…>`). Under NODE_ENV=test with no fixture, the
  * host-changing commands refuse (`changes: false`), so a scratch API on a
- * developer's machine can never ban, upgrade or install anything.
+ * developer's machine can never ban, upgrade or install anything. The socket
+ * path can be moved only under NODE_ENV=test (REM0TE_HOSTD_SOCKET), for the
+ * IPC unit test against a helper that runs nothing.
  */
 
 export const F2B_WRAPPER = '/usr/local/sbin/rem0te-f2b';
-const APT_GET = '/usr/bin/apt-get';
+/** The host helper's socket (deploy/systemd/rem0te-hostd.socket: root:reboot 0660). */
+export const HOSTD_SOCKET = '/run/rem0te-hostd.sock';
 const SYSTEMCTL = '/usr/bin/systemctl';
 
+/** The helper's closed list, in its own order (deploy/sbin/rem0te-hostd OPS). */
+export const HOSTD_OPS = [
+  'f2b', 'fail2ban.install', 'fail2ban.enable', 'fail2ban.start', 'apt.update', 'apt.upgrade',
+  'rustdesk-server.upgrade', 'rustdesk-server.restart',
+] as const;
+export type HostdOp = (typeof HOSTD_OPS)[number];
+export interface HostdRequest { op: HostdOp; args: string[] }
+
 /** Units whose state the page reads. */
-export const UNITS = ['fail2ban', 'caddy', 'ufw', 'nftables', 'unattended-upgrades', 'ssh'] as const;
+export const UNITS = ['fail2ban', 'caddy', 'ufw', 'nftables', 'unattended-upgrades', 'ssh', 'rem0te-hostd.socket'] as const;
 export type Unit = (typeof UNITS)[number];
+
+/** The API's own unit, whose sandbox the page compares with the shipped one (0.185, §175). */
+export const API_UNIT = 'reboot-remote-api.service';
+/**
+ * The sandbox deploy/systemd/reboot-remote-api.service ships, as
+ * `systemctl show` reports each property. §175 checks this against the unit
+ * file, line by line.
+ */
+export const API_UNIT_SANDBOX: ReadonlyArray<readonly [string, string]> = [
+  ['NoNewPrivileges', 'yes'],
+  ['PrivateTmp', 'yes'],
+  ['ProtectSystem', 'strict'],
+  ['ProtectHome', 'yes'],
+  ['ReadWritePaths', '/opt/reboot-remote'],
+  ['CapabilityBoundingSet', ''],
+  ['AmbientCapabilities', ''],
+];
 
 /** Files the page reads (read-only). Paths are fixed; nothing a request names is opened. */
 export const FILES = {
@@ -61,6 +97,7 @@ export type F2bArgs =
 /** The read-only commands. */
 export type ReadCommand =
   | { id: 'unit.active'; unit: Unit }
+  | { id: 'unit.sandbox' }
   | { id: 'f2b'; args: F2bArgs }
   | { id: 'apt.upgradable' }
   | { id: 'ss.listening' }
@@ -70,7 +107,9 @@ export type ReadCommand =
 export type ChangeCommand =
   | { id: 'f2b.change'; args: F2bArgs }
   | { id: 'f2b.install' } | { id: 'f2b.enable' } | { id: 'f2b.start' }
-  | { id: 'apt.update' } | { id: 'apt.upgrade' };
+  | { id: 'apt.update' } | { id: 'apt.upgrade' }
+  | { id: 'rustdesk.upgrade'; version: string; arch: string; hbbsSha256: string; hbbrSha256: string }
+  | { id: 'rustdesk.restart' };
 
 export interface RunResult { stdout: string; stderr: string; status: number; refused?: string }
 
@@ -78,7 +117,7 @@ const F2B_READ_GETS = new Set(['ignoreip', 'bantime', 'findtime', 'maxretry']);
 const F2B_ADDR_SETS = new Set(['banip', 'unbanip', 'addignoreip', 'delignoreip']);
 const F2B_NUM_SETS = new Set(['bantime', 'findtime', 'maxretry']);
 
-/** The same shapes rem0te-f2b accepts, checked before sudo is asked. */
+/** The same shapes rem0te-f2b accepts, checked before the helper is asked. */
 export function f2bArgsOk(a: readonly string[], change: boolean): boolean {
   if (!change) {
     if (a.length === 1) return a[0] === 'status';
@@ -92,25 +131,60 @@ export function f2bArgsOk(a: readonly string[], change: boolean): boolean {
   return false;
 }
 
-/** The argv for a command, or null when its arguments are not one of the closed shapes. */
+/** The RustDesk server upgrade's arguments, as rem0te-rustdesk-server-upgrade checks them. */
+export function rustdeskUpgradeArgsOk(version: string, arch: string, hbbs: string, hbbr: string): boolean {
+  return /^[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}$/.test(version) && /^(amd64|arm64)$/.test(arch)
+    && /^[0-9a-f]{64}$/.test(hbbs) && /^[0-9a-f]{64}$/.test(hbbr);
+}
+
+/** The local argv for an unprivileged command, or null (a helper request, or arguments outside the closed shapes). */
 export function argvFor(c: ReadCommand | ChangeCommand, npmCache: string): string[] | null {
   switch (c.id) {
     case 'unit.active': return (UNITS as readonly string[]).includes(c.unit) ? [SYSTEMCTL, 'is-active', c.unit] : null;
-    case 'f2b': return f2bArgsOk(c.args, false) ? ['sudo', '-n', F2B_WRAPPER, ...c.args] : null;
-    case 'f2b.change': return f2bArgsOk(c.args, true) ? ['sudo', '-n', F2B_WRAPPER, ...c.args] : null;
+    // `systemctl show` reads the running unit's properties as any user; it changes nothing.
+    case 'unit.sandbox': return [SYSTEMCTL, 'show', API_UNIT, `--property=${API_UNIT_SANDBOX.map(([k]) => k).join(',')}`];
     case 'apt.upgradable': return ['apt', 'list', '--upgradable'];
     // -p names the owner only of this user's own sockets; it never needs root.
     case 'ss.listening': return ['ss', '-Htlnup'];
     case 'npm.audit': return ['npm', 'audit', '--omit=dev', '--json', '--cache', npmCache];
-    case 'f2b.install': return ['sudo', '-n', APT_GET, 'install', '-y', 'fail2ban'];
-    case 'f2b.enable': return ['sudo', '-n', SYSTEMCTL, 'enable', 'fail2ban'];
-    case 'f2b.start': return ['sudo', '-n', SYSTEMCTL, 'start', 'fail2ban'];
-    case 'apt.update': return ['sudo', '-n', APT_GET, 'update'];
-    case 'apt.upgrade': return ['sudo', '-n', APT_GET, 'upgrade', '-y', '--allow-downgrades', '-o', 'Dpkg::Options::=--force-confold'];
+    default: return null;
   }
 }
 
-export const CHANGE_IDS: ReadonlySet<string> = new Set(['f2b.change', 'f2b.install', 'f2b.enable', 'f2b.start', 'apt.update', 'apt.upgrade']);
+/** The helper request for a privileged command, or null (a local command, or arguments outside the closed shapes). */
+export function hostdRequestFor(c: ReadCommand | ChangeCommand): HostdRequest | null {
+  switch (c.id) {
+    case 'f2b': return f2bArgsOk(c.args, false) ? { op: 'f2b', args: [...c.args] } : null;
+    case 'f2b.change': return f2bArgsOk(c.args, true) ? { op: 'f2b', args: [...c.args] } : null;
+    case 'f2b.install': return { op: 'fail2ban.install', args: [] };
+    case 'f2b.enable': return { op: 'fail2ban.enable', args: [] };
+    case 'f2b.start': return { op: 'fail2ban.start', args: [] };
+    case 'apt.update': return { op: 'apt.update', args: [] };
+    case 'apt.upgrade': return { op: 'apt.upgrade', args: [] };
+    case 'rustdesk.upgrade': return rustdeskUpgradeArgsOk(c.version, c.arch, c.hbbsSha256, c.hbbrSha256)
+      ? { op: 'rustdesk-server.upgrade', args: [c.version, c.arch, c.hbbsSha256, c.hbbrSha256] } : null;
+    case 'rustdesk.restart': return { op: 'rustdesk-server.restart', args: [] };
+    default: return null;
+  }
+}
+
+export const CHANGE_IDS: ReadonlySet<string> = new Set(['f2b.change', 'f2b.install', 'f2b.enable', 'f2b.start', 'apt.update', 'apt.upgrade', 'rustdesk.upgrade', 'rustdesk.restart']);
+/** Commands that go to the helper. Every other command is a local argv. */
+const HOSTD_IDS: ReadonlySet<string> = new Set(['f2b', ...CHANGE_IDS]);
+
+/**
+ * `systemctl show` output → which shipped sandbox properties the running unit
+ * does not have. null when the output names none of them (no answer).
+ */
+export function sandboxDrift(stdout: string): Array<{ property: string; expected: string; actual: string | null }> | null {
+  const got = new Map<string, string>();
+  for (const line of stdout.split('\n')) {
+    const m = /^([A-Za-z]+)=(.*)$/.exec(line.trim());
+    if (m) got.set(m[1], m[2].trim());
+  }
+  if (!API_UNIT_SANDBOX.some(([k]) => got.has(k))) return null;
+  return API_UNIT_SANDBOX.filter(([k, v]) => got.get(k) !== v).map(([k, v]) => ({ property: k, expected: v, actual: got.get(k) ?? null }));
+}
 
 export interface PeerCert { validTo: string | null; issuer: string | null; authorized: boolean; nameMatches: boolean; error?: string }
 export interface HeaderProbe { status: number; headers: Record<string, string>; location?: string | null; error?: string }
@@ -169,15 +243,16 @@ export class HostRunner {
   }
 
   private exec(c: ReadCommand | ChangeCommand, timeoutMs: number, onLine?: (line: string) => void): Promise<RunResult> {
-    const argv = argvFor(c, this.npmCache());
-    if (!argv) return Promise.resolve({ stdout: '', stderr: 'refused: arguments outside the closed list', status: -1, refused: 'BAD_ARGUMENTS' });
-    if (this.fixture) {
-      if (CHANGE_IDS.has(c.id)) this.fixtureChanges.push(key(argv));
-      const r = this.fixture.commands?.[key(argv)] ?? this.fixture.commands?.[`${c.id}:*`];
-      const out = r ?? { stdout: '', stderr: 'no fixture for this command', status: CHANGE_IDS.has(c.id) ? 0 : 127 };
-      if (onLine) for (const l of `${out.stdout}\n${out.stderr}`.split('\n')) if (l.trim()) onLine(l);
-      return Promise.resolve(out);
+    const refusedArgs: RunResult = { stdout: '', stderr: 'refused: arguments outside the closed list', status: -1, refused: 'BAD_ARGUMENTS' };
+    if (HOSTD_IDS.has(c.id)) {
+      const hr = hostdRequestFor(c);
+      if (!hr) return Promise.resolve(refusedArgs);
+      if (this.fixture) return Promise.resolve(this.fromFixture(c.id, `hostd ${[hr.op, ...hr.args].join(' ')}`, onLine));
+      return this.hostd(hr, timeoutMs, onLine);
     }
+    const argv = argvFor(c, this.npmCache());
+    if (!argv) return Promise.resolve(refusedArgs);
+    if (this.fixture) return Promise.resolve(this.fromFixture(c.id, key(argv), onLine));
     const cwd = c.id === 'npm.audit' ? this.apiDir() ?? undefined : undefined;
     return new Promise((resolve) => {
       let proc: ReturnType<typeof spawn>;
@@ -198,6 +273,55 @@ export class HostRunner {
       const t = setTimeout(() => { proc.kill('SIGTERM'); finish(-1); }, timeoutMs);
       proc.on('close', (code) => finish(code ?? -1));
       proc.on('error', (e) => { stderr += e.message; finish(-1); });
+    });
+  }
+
+  private fromFixture(id: string, k: string, onLine?: (line: string) => void): RunResult {
+    if (CHANGE_IDS.has(id)) this.fixtureChanges.push(k);
+    const r = this.fixture?.commands?.[k] ?? this.fixture?.commands?.[`${id}:*`];
+    const out = r ?? { stdout: '', stderr: 'no fixture for this command', status: CHANGE_IDS.has(id) ? 0 : 127 };
+    if (onLine) for (const l of `${out.stdout}\n${out.stderr}`.split('\n')) if (l.trim()) onLine(l);
+    return out;
+  }
+
+  /** The socket: HOSTD_SOCKET, or (NODE_ENV=test only) REM0TE_HOSTD_SOCKET for the IPC unit test. */
+  private hostdSocket(): string {
+    const t = process.env.REM0TE_HOSTD_SOCKET;
+    return process.env.NODE_ENV === 'test' && t ? t : HOSTD_SOCKET;
+  }
+
+  /**
+   * One request to rem0te-hostd: one JSON line out, JSON lines back
+   * ({out}/{err} while it runs, then {exit} or {refused}). A helper that is
+   * not installed, refuses, or answers anything else is a failure, never a
+   * success.
+   */
+  private hostd(r: HostdRequest, timeoutMs: number, onLine?: (line: string) => void): Promise<RunResult> {
+    return new Promise((resolve) => {
+      let stdout = '', stderr = '', buf = '', done = false;
+      const cap = (s: string, l: string) => (s.length < 4_000_000 ? `${s}${l}\n` : s);
+      const sock = net.createConnection(this.hostdSocket());
+      const finish = (res: RunResult) => { if (done) return; done = true; clearTimeout(t); sock.destroy(); resolve(res); };
+      const t = setTimeout(() => finish({ stdout, stderr: `${stderr}the host helper did not answer in time\n`, status: -1 }), timeoutMs);
+      sock.setEncoding('utf8');
+      sock.on('connect', () => sock.write(`${JSON.stringify({ op: r.op, args: r.args })}\n`));
+      sock.on('data', (d: string) => {
+        buf += d;
+        if (buf.length > 8_000_000) { finish({ stdout, stderr: `${stderr}the host helper's answer was too long\n`, status: -1 }); return; }
+        const ls = buf.split('\n'); buf = ls.pop() ?? '';
+        for (const l of ls) {
+          if (!l.trim()) continue;
+          let m: { out?: unknown; err?: unknown; exit?: unknown; refused?: unknown };
+          try { m = JSON.parse(l) as typeof m; } catch { finish({ stdout, stderr: `${stderr}the host helper answered something it should not\n`, status: -1 }); return; }
+          if (typeof m.out === 'string') { stdout = cap(stdout, m.out); onLine?.(m.out); }
+          else if (typeof m.err === 'string') { stderr = cap(stderr, m.err); onLine?.(m.err); }
+          else if (typeof m.exit === 'number' && Number.isInteger(m.exit)) { finish({ stdout, stderr, status: m.exit }); return; }
+          else if (typeof m.refused === 'string') { finish({ stdout, stderr: `${stderr}the host helper refused: ${m.refused.slice(0, 40)}\n`, status: -1, refused: 'HOSTD_REFUSED' }); return; }
+          else { finish({ stdout, stderr: `${stderr}the host helper answered something it should not\n`, status: -1 }); return; }
+        }
+      });
+      sock.on('error', (e) => finish({ stdout, stderr: `${stderr}the host helper is not reachable (${(e as NodeJS.ErrnoException).code ?? e.message}): install rem0te-hostd (deploy/scripts/install.sh)\n`, status: -1 }));
+      sock.on('close', () => finish({ stdout, stderr: `${stderr}the host helper closed the connection without an answer\n`, status: -1 }));
     });
   }
 

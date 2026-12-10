@@ -13,6 +13,7 @@ import {
   COMMAND_TTL_MS, commandEnvelope, INVENTORY_TYPES, inventoryFrom, isInventoryType, isLostType, isRequestType, LOST_TYPES, platformOf, readCheckin, readReport,
   type InventoryType, type LockText, type LostType,
 } from './protocol';
+import { attestedIdMismatch, permanentIdentifiers } from './attested-id';
 
 /** The lowest OS Rem0te enrolls (docs/own-mdm.md decision 24). */
 export const MIN_OS_MAJOR = 16;
@@ -70,6 +71,9 @@ export type LostQueueOutcome = { ok: true } | { ok: false; code: 'not_enrolled' 
  * and phone number a person gave, which 0103's trigger clears when the
  * command is final.
  */
+/** A refused Authenticate, thrown inside the transaction so it rolls back (0.185). */
+class EnrollRefused extends Error {}
+
 @Injectable()
 export class AppleMdmService implements AppleReader {
   private readonly logger = new Logger('AppleMdm');
@@ -82,7 +86,7 @@ export class AppleMdmService implements AppleReader {
   ) {}
 
   /** Mdm-Signature, verified before anything is parsed. Returns the signer's certificate SHA-256, or null. */
-  private async verified(raw: Buffer | undefined, header: string | string[] | undefined, now: Date): Promise<{ sha256: string; notAfter: Date; digest: string } | null> {
+  private async verified(raw: Buffer | undefined, header: string | string[] | undefined, now: Date): Promise<{ sha256: string; notAfter: Date; digest: string; attested: string[] | null } | null> {
     if (!Buffer.isBuffer(raw) || !raw.length) return null;
     if (typeof header !== 'string' || !header.length || header.length > MAX_SIGNATURE_HEADER) return null;
     const compact = header.replace(/\s+/g, '');
@@ -91,7 +95,7 @@ export class AppleMdmService implements AppleReader {
     if (!trust) return null;
     const v = verifyDetachedCms(Buffer.from(compact, 'base64'), raw, trust, now);
     if (!v.ok) return null;
-    return { sha256: v.signerSha256, notAfter: new Date(v.signer.validTo), digest: v.digest };
+    return { sha256: v.signerSha256, notAfter: new Date(v.signer.validTo), digest: v.digest, attested: permanentIdentifiers(v.signer.raw) };
   }
 
   private parse(raw: Buffer): PlistDict | null {
@@ -118,16 +122,23 @@ export class AppleMdmService implements AppleReader {
       const platform = platformOf(m.facts.productName);
       const major = Number((m.facts.osVersion ?? '').split('.')[0]);
       if (!platform || !Number.isInteger(major) || major < MIN_OS_MAJOR) return refuse(403);
+      // 0.185 (§175): the UDID or serial must be what the certificate attests, when it attests one.
+      if (attestedIdMismatch(signer.attested, m.udid, m.facts.serialNumber)) return refuse();
+      // 0.185 (§175): every refusal inside throws, so the transaction rolls
+      // back and the link is not spent by a request that enrolled nothing.
       const out = await this.prisma.$transaction(async (tx) => {
         const link = await this.enrollment.consume(tx, enroll, now);
-        if (!link) return null;
-        // Enrolling again supersedes the device's previous enrollment, wherever it was.
-        const old = await tx.appleDevice.findMany({ where: { udid: m.udid, state: { not: 'checked_out' } }, select: { id: true } });
-        if (old.length) {
-          await tx.appleCommand.updateMany({ where: { appleDeviceId: { in: old.map((o) => o.id) }, state: { in: ['queued', 'sent'] } }, data: { state: 'cancelled' } });
-          await tx.appleDevice.updateMany({ where: { id: { in: old.map((o) => o.id) } }, data: { state: 'checked_out', checkedOutAt: now, checkoutReason: 'superseded', pushToken: null, pushMagic: null } });
+        if (!link) throw new EnrollRefused();
+        // Enrolling again supersedes the device's previous enrollment — only
+        // in the link's own business. A live enrollment of this UDID in
+        // another business is never checked out by this one's link.
+        const live = await tx.appleDevice.findMany({ where: { udid: m.udid, state: { not: 'checked_out' } }, select: { id: true, customerId: true } });
+        if (live.some((o) => o.customerId !== link.customerId)) throw new EnrollRefused();
+        if (live.length) {
+          await tx.appleCommand.updateMany({ where: { appleDeviceId: { in: live.map((o) => o.id) }, state: { in: ['queued', 'sent'] } }, data: { state: 'cancelled' } });
+          await tx.appleDevice.updateMany({ where: { id: { in: live.map((o) => o.id) }, customerId: link.customerId }, data: { state: 'checked_out', checkedOutAt: now, checkoutReason: 'superseded', pushToken: null, pushMagic: null } });
         }
-        if (await tx.appleDevice.findUnique({ where: { certSha256: signer.sha256 }, select: { id: true } })) return null;
+        if (await tx.appleDevice.findUnique({ where: { certSha256: signer.sha256 }, select: { id: true } })) throw new EnrollRefused();
         return tx.appleDevice.create({
           data: {
             tenantId: link.tenantId, customerId: link.customerId, linkId: enroll, udid: m.udid, certSha256: signer.sha256, certNotAfter: signer.notAfter, signatureDigest: signer.digest,

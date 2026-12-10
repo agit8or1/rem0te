@@ -85,13 +85,27 @@ func runStandard() int {
 		return 0
 	}
 	var tf trayFile
-	// The heartbeat pairs the tray within a beat or two of installing it.
+	// The heartbeat pairs this account within a beat or two of it signing in
+	// (0.185, §175: a key per Windows account, readable only by it). The old
+	// per-computer file is read only while an older heartbeat script still
+	// writes it; the portal opens no chat with that key.
+	own := userTrayFile(currentSID())
 	for {
-		raw, err := os.ReadFile(filepath.Join(trayDir, "tray.json"))
-		if err == nil {
-			if tf, err = parseTrayFile(raw); err == nil {
+		for _, name := range []string{own, "tray.json"} {
+			if name == "" {
+				continue
+			}
+			raw, err := os.ReadFile(filepath.Join(trayDir, name))
+			if err != nil {
+				continue
+			}
+			if t, err := parseTrayFile(raw); err == nil {
+				tf = t
 				break
 			}
+		}
+		if tf.TrayKey != "" {
+			break
 		}
 		time.Sleep(time.Minute)
 	}
@@ -557,4 +571,13 @@ func (a *app) runTool(t tray.ToolState) {
 			msgBox(a.hwnd, resultText(r), t.Title, mbOK|icon)
 		})
 	}()
+}
+
+// currentSID is this process's account SID, "" if it cannot be read.
+func currentSID() string {
+	u, err := windows.GetCurrentProcessToken().GetTokenUser()
+	if err != nil {
+		return ""
+	}
+	return u.User.Sid.String()
 }

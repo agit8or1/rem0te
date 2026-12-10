@@ -489,58 +489,36 @@ chown -R reboot:reboot "${INSTALL_DIR}" "${LOG_DIR}"
 # ─── systemd units ───────────────────────────────────────────────────────────
 step "Installing systemd units…"
 cp "${REPO_DIR}/deploy/systemd/"*.service /etc/systemd/system/
+# The host helper's socket (0.185, §175). Its service is a template
+# (rem0te-hostd@.service, one instance per connection) and was copied above.
+cp "${REPO_DIR}/deploy/systemd/rem0te-hostd.socket" /etc/systemd/system/
 systemctl daemon-reload
 systemctl enable reboot-remote-api reboot-remote-web caddy
 
-# ─── sudoers ─────────────────────────────────────────────────────────────────
-# Principle: every rule below is the EXACT command line the API runs. No
-# wildcards on install, no wildcards on caddy config paths, no wildcards on
-# reload/restart targets. A compromise of the Node process must not translate
-# to arbitrary package installation or arbitrary systemd control.
-step "Configuring sudoers for service management…"
-cat > /etc/sudoers.d/reboot-remote << 'EOF'
-# Reboot Remote — narrowly-scoped sudo grants
-# fail2ban management goes through a root-owned wrapper that checks the whole
-# argument list, anchored, one shape per operation. Per-subcommand rules here
-# were not enough: in sudoers `*` also matches spaces, so a pattern like
-# `set [a-zA-Z0-9_-]* banip …*` also matched `set <jail> action <a> actionban
-# '<cmd>' banip 1` — and actionban runs its command as root. See
-# deploy/sbin/rem0te-f2b.
-reboot ALL=(root) NOPASSWD: /usr/local/sbin/rem0te-f2b
-# One-time initial install of fail2ban only
-reboot ALL=(root) NOPASSWD: /usr/bin/apt-get install -y fail2ban
-# OS update workflow (admin-triggered)
-reboot ALL=(root) NOPASSWD: /usr/bin/apt-get update
-reboot ALL=(root) NOPASSWD: /usr/bin/apt-get upgrade -y --allow-downgrades -o Dpkg\:\:Options\:\:=--force-confold
-# Service management. (0.163: no grant to restart the API and web units: the
-# in-app panel updater that used it was removed, §154. An operator restarts
-# them in the documented upgrade, as root.)
-reboot ALL=(root) NOPASSWD: /usr/bin/systemctl enable fail2ban
-reboot ALL=(root) NOPASSWD: /usr/bin/systemctl start fail2ban
-reboot ALL=(root) NOPASSWD: /usr/bin/systemctl reload caddy
-# RustDesk server upgrades from the Updates page, through a root-owned wrapper
-# that downloads the official packages itself into a directory only root can
-# write and checks their digests before dpkg sees them. The API user is never
-# allowed to hand dpkg a file: a package's postinst runs as root.
-reboot ALL=(root) NOPASSWD: /usr/local/sbin/rem0te-rustdesk-server-upgrade
-reboot ALL=(root) NOPASSWD: /usr/bin/systemctl restart rustdesk-hbbs rustdesk-hbbr
-# Deny writing to sudoers via the reboot user under any circumstance
-reboot ALL=(root) NOPASSWD: !/usr/sbin/visudo, !/usr/bin/tee /etc/sudoers*
-EOF
-chmod 440 /etc/sudoers.d/reboot-remote
-
-# The two sudo wrappers. Root-owned and not writable by the API user — the
-# whole point is that the argument checks run in a file it cannot edit.
+# ─── The host helper (0.185, §175) ───────────────────────────────────────────
+# The API runs inside its systemd sandbox (NoNewPrivileges, ProtectSystem=strict,
+# PrivateTmp, no capabilities) and has no sudo at all. The few things it may ask
+# root to do — fail2ban through rem0te-f2b, installing and starting fail2ban,
+# apt-get update/upgrade, the RustDesk server upgrade and restart — it asks
+# rem0te-hostd over /run/rem0te-hostd.sock (root:reboot 0660). The helper
+# accepts exactly those, checks every argument whole and anchored, and logs
+# each request to the journal (`journalctl -t rem0te-hostd`).
+#
+# Before 0.185 these were sudoers grants, and sudo cannot gain root under
+# NoNewPrivileges, so a working install had to run the API with its sandbox
+# switched off. The grants are removed here; an upgrade removes the old file.
+step "Installing the host helper (rem0te-hostd)…"
+# Root-owned and not writable by the API user — the whole point is that the
+# argument checks run in files it cannot edit.
+install -m 0755 -o root -g root "${REPO_DIR}/deploy/sbin/rem0te-hostd" /usr/local/sbin/rem0te-hostd
 install -m 0755 -o root -g root "${REPO_DIR}/deploy/sbin/rem0te-f2b" /usr/local/sbin/rem0te-f2b
 install -m 0755 -o root -g root "${REPO_DIR}/deploy/sbin/rem0te-rustdesk-server-upgrade" /usr/local/sbin/rem0te-rustdesk-server-upgrade
 # The old API-writable staging directory, from installs before 0.18.22.
 rm -rf /var/lib/reboot-remote/rustdesk-server
-# Validate before deploying so a bad edit cannot lock the server out of sudo
-if ! visudo -c -q -f /etc/sudoers.d/reboot-remote; then
-  echo "sudoers file failed syntax check — refusing to leave it in place" >&2
-  rm -f /etc/sudoers.d/reboot-remote
-  exit 1
-fi
+# No sudo for the API user any more (0.185): every line it held is now a
+# request to the helper. `reload caddy` was granted and never used.
+rm -f /etc/sudoers.d/reboot-remote
+systemctl enable --now rem0te-hostd.socket
 
 # ─── Database migrations & seed ───────────────────────────────────────────────
 step "Running database migrations…"

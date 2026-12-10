@@ -81,17 +81,22 @@ check(
 );
 
 // 4b. …and the two grants that were root shells are gone (0.18.22). Root-side
-//     argument checking lives in the wrappers under deploy/sbin; the sudoers
-//     file may name only those, never the binaries behind them.
-check(
-  'fail2ban-client and dpkg are reached only through the root-owned wrappers',
-  !/NOPASSWD: \/usr\/bin\/fail2ban-client/.test(sudoers) &&
-    !/NOPASSWD: \/usr\/bin\/dpkg/.test(sudoers) &&
-    /NOPASSWD: \/usr\/local\/sbin\/rem0te-f2b$/m.test(sudoers) &&
-    /NOPASSWD: \/usr\/local\/sbin\/rem0te-rustdesk-server-upgrade$/m.test(sudoers),
-  'a sudoers `*` matches spaces, so per-subcommand fail2ban rules admitted actionban; ' +
-  'dpkg -i on an API-writable path installs any package the API user drops there',
-);
+//     argument checking lives in the wrappers under deploy/sbin. 0.185 (§175):
+//     the installer grants the API user no sudo at all and removes the old
+//     file; root is reached only through the host helper (rem0te-hostd), which
+//     runs those same wrappers and never the binaries behind them.
+{
+  const hostdSrc = read('deploy/sbin/rem0te-hostd');
+  check(
+    'fail2ban-client and dpkg are reached only through the root-owned wrappers',
+    !/NOPASSWD/.test(sudoers) && /^rm -f \/etc\/sudoers\.d\/reboot-remote$/m.test(sudoers) &&
+      !/fail2ban-client|\/usr\/bin\/dpkg|'dpkg'/.test(hostdSrc.replace(/^\s*(\/\/|\*|#).*$/gm, '')) &&
+      /const F2B_WRAPPER = '\/usr\/local\/sbin\/rem0te-f2b';/.test(hostdSrc) &&
+      /const RUSTDESK_UPGRADER = '\/usr\/local\/sbin\/rem0te-rustdesk-server-upgrade';/.test(hostdSrc),
+    'a sudoers `*` matches spaces, so per-subcommand fail2ban rules admitted actionban; ' +
+    'dpkg -i on an API-writable path installs any package the API user drops there',
+  );
+}
 
 // 3b. A node with no stored secret is never bound by a heartbeat. First-sight
 //     binding made the secret worthless for exactly the nodes that lacked one.
@@ -7396,22 +7401,24 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   check('server security: one exec site (host-runner.ts), shell:false, nothing else in the module imports child_process',
     (strip(runner).match(/\bspawn\(/g) ?? []).length === 1 && /shell: false/.test(runner) && !/shell: true|execSync|execFile/.test(runner)
       && mod.every((s) => !/child_process/.test(s)));
+  // 0.185 (§175): no sudo. Everything that needs root is a request to the
+  // host helper, whose operations are the runner's, in order, and run exactly
+  // what the 0.74–0.184 sudoers lines granted (unit-host-security.mjs runs
+  // each one through the helper's own parser). §175 holds the helper itself.
   const install = read('deploy/scripts/install.sh');
-  const granted = [...install.matchAll(/^reboot ALL=\(root\) NOPASSWD: (\/\S+(?: [^\n!]+)?)$/gm)].map((m) => m[1].replace(/\\:/g, ':').replace(/\\=/g, '='));
-  const sudoLines = [...runner.matchAll(/\['sudo', '-n', ([^\]]+)\]/g)].map((m) => m[1].split(', ').map((t) => {
-    if (t === 'APT_GET') return '/usr/bin/apt-get';
-    if (t === 'SYSTEMCTL') return '/usr/bin/systemctl';
-    if (t === 'F2B_WRAPPER') return '/usr/local/sbin/rem0te-f2b';
-    if (t.startsWith('...')) return '*';
-    return t.replace(/^'|'$/g, '');
-  }).join(' '));
-  const notGranted = sudoLines.filter((l) => (l.endsWith(' *') ? !granted.some((g) => g.startsWith(l.slice(0, -2))) : !granted.includes(l)));
+  const hostdSrc = read('deploy/sbin/rem0te-hostd');
+  const opsOf = (src, re) => [...((src.match(re) ?? ['', ''])[1]).matchAll(/'([^']+)'/g)].map((m) => m[1]);
+  const runnerOps = opsOf(runner, /export const HOSTD_OPS = \[([^\]]*)\] as const;/);
+  const hostdOps = [...hostdSrc.matchAll(/^  \['([a-z0-9.-]+)', \{/gm)].map((m) => m[1]);
   check('server security: every sudo command the runner builds is a NOPASSWD line the installer grants, word for word',
-    sudoLines.length === 7 && notGranted.length === 0 && !/'sudo', (?!'-n')/.test(runner) && !/fail2ban-client/.test(strip(runner)),
-    `${sudoLines.length} sudo commands; not granted: ${JSON.stringify(notGranted)}`);
+    !/'sudo'|sudo -n/.test(strip(runner)) && !/NOPASSWD/.test(install) && !/fail2ban-client/.test(strip(runner))
+      && runnerOps.length === 8 && JSON.stringify(runnerOps) === JSON.stringify(hostdOps)
+      && /export const HOSTD_SOCKET = '\/run\/rem0te-hostd\.sock';/.test(runner),
+    `runner ${JSON.stringify(runnerOps)}; helper ${JSON.stringify(hostdOps)}`);
   check('server security: argvFor is a closed switch and fail2ban changes pass f2bArgsOk',
     /export function argvFor\(/.test(runner) && /switch \(c\.id\)/.test(runner) && /f2bArgsOk\(/.test(runner)
-      && /CHANGE_IDS: ReadonlySet<string> = new Set\(\['f2b\.change', 'f2b\.install', 'f2b\.enable', 'f2b\.start', 'apt\.update', 'apt\.upgrade'\]\)/.test(runner));
+      && /export function hostdRequestFor\(/.test(runner)
+      && /CHANGE_IDS: ReadonlySet<string> = new Set\(\['f2b\.change', 'f2b\.install', 'f2b\.enable', 'f2b\.start', 'apt\.update', 'apt\.upgrade', 'rustdesk\.upgrade', 'rustdesk\.restart'\]\)/.test(runner));
   // Every mutating route: assertPlatformAdmin, then assertFresh naming its key, before (or, for the lockout, inside) the service call.
   const routes = [...ctl.matchAll(/@(Post|Patch|Delete)\('([^']+)'\)[\s\S]*?\n  async (\w+)\(.*\) \{([\s\S]*?)\n  \}/g)];
   // 0.75.1: re-opening an accepted finding only shows a warning again, so it is the one mutating route that never asks.
@@ -8658,7 +8665,8 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     'apple.controller.ts / middleware');
   check('verified first: Authenticate needs iOS/iPadOS 16 or later, and consumes a claimed link inside its transaction',
     /if \(!platform \|\| !Number\.isInteger\(major\) \|\| major < MIN_OS_MAJOR\) return refuse\(403\);/.test(ci) && /export const MIN_OS_MAJOR = 16;/.test(mdm)
-      && /const link = await this\.enrollment\.consume\(tx, enroll, now\);\s*\n\s*if \(!link\) return null;/.test(ci), 'checkin');
+      // 0.185 (§175): a refusal inside throws, so the transaction rolls back and the link is not spent.
+      && /const link = await this\.enrollment\.consume\(tx, enroll, now\);\s*\n\s*if \(!link\) throw new EnrollRefused\(\);/.test(ci), 'checkin');
 
   // Links.
   const lw = all.filter((f) => /appleEnrollmentLink\.(create|createMany|update|updateMany|upsert|delete|deleteMany)\(/.test(read(f)));
@@ -8694,7 +8702,7 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   const dgSql = (sql.match(/CONSTRAINT "AppleDevice_signatureDigest_check" CHECK \("signatureDigest" IN \(([^)]*)\)\)/) ?? ['', ''])[1];
   check('digest: every verified message records its digest (signer.digest, from verifyDetachedCms); SIGNATURE_DIGESTS is 0101\'s CHECK',
     JSON.stringify([...dgSql.matchAll(/'([^']+)'/g)].map((x) => x[1])) === JSON.stringify(tsList('SIGNATURE_DIGESTS'))
-      && /digest: v\.digest \};/.test(vf) && (code(mdm).match(/signatureDigest: signer\.digest/g) ?? []).length === 4, 'apple-mdm.service.ts / 0101');
+      && /digest: v\.digest(, attested: permanentIdentifiers\(v\.signer\.raw\))? \};/.test(vf) && (code(mdm).match(/signatureDigest: signer\.digest/g) ?? []).length === 4, 'apple-mdm.service.ts / 0101');
   check('kept: no push token or magic in an audit row, a log line or the admin view',
     ![...code(mdm).matchAll(/this\.audit\.log(?:OrFail)?\(\{[\s\S]*?\}\);/g)].some((m) => /pushToken|pushMagic|PushMagic/.test(m[0]))
       && !/this\.logger\.\w+\([^)]*push(Token|Magic)/.test(code(mdm)) && !/pushToken|pushMagic/.test((mdm.match(/async adminList[\s\S]*?\n  \}\n/) ?? [''])[0]), 'apple-mdm.service.ts');
@@ -14864,7 +14872,9 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   const pub = read('apps/api/src/public/public.controller.ts');
   check('§155 P1-H4/P2-L5: installer values pass safeHost/safeKey/safeToken/safeVersion, the installer API base is https-only in production, and the installer binary refuses http',
     ['safeHost', 'safeKey', 'safeToken', 'safeVersion'].every((f) => new RegExp(`function ${f}\\(`).test(pub) && (pub.match(new RegExp(`${f}\\(`, 'g')) ?? []).length >= 3)
-      && pub.includes("? /^https:\\/\\/[a-zA-Z0-9.:_-]+/")
+      // 0.185 (§175): matched whole, in installer-base.ts, never by prefix.
+      && /return installerBase\(this\.urls\.apiConfigured\(\), req\.headers as [^,]+, process\.env\.NODE_ENV === 'production'\);/.test(pub)
+      && read('apps/api/src/public/installer-base.ts').includes("export const CONFIGURED_BASE_RE = new RegExp(`^https://${HOST}${PORT}(?:/[A-Za-z0-9._~/-]*)?$`);")
       && /if !strings\.HasPrefix\(u, "https:\/\/"\)/.test(read('tools/windows-installer/main.go')),
     'public.controller.ts / tools/windows-installer/main.go');
   const gcm = walk('apps/api/src').flatMap((f) => { const s = read(f); return [...s.matchAll(/createCipheriv\('aes-256-gcm'/g)].map((m) => ({ f, before: s.slice(Math.max(0, m.index - 200), m.index) })); });
@@ -16451,6 +16461,161 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   const p = md.indexOf('§174 (0.184)');
   check('§174: CLAUDE.md has the paragraph', p > 0 && md.slice(p, p + 5000).includes('**None of it has run on real Windows.**'), 'CLAUDE.md');
   console.log('\n§174 Windows agent fixes (0.184): locked state directories, a verified local root, held upload folders, installs from the verified manifest, protected uninstallers');
+}
+
+// §175 (0.185): portal and host-deployment security fixes
+// (docs/SECURITY-AUDIT.md "0.185", docs/server-security.md).
+//   M   — the API runs in its systemd sandbox and has no sudo: everything that
+//         needs root is one request to the root-owned host helper
+//         (rem0te-hostd) over a root:reboot 0660 socket, whose operations are
+//         a closed list that runs exactly the old sudoers lines; the posture
+//         reports a running unit whose sandbox differs from the shipped one;
+//   M1  — a standard tray's per-computer key never opens a chat; per-user keys
+//         are bound to their Windows account, and the account a request
+//         names in its body is ignored for them; tray.json grants no one but
+//         SYSTEM and Administrators; a chat with no known account binds none;
+//   L1  — the token-less pool is capped under one lock, the reply names
+//         nothing about hbbs, and refused authentications are aggregated;
+//   L3  — an intake request's computer is matched in its own business;
+//   L4  — Quick Connect's platform is a closed list compared by value;
+//   L5  — the client certificate header counts only with the mTLS site's
+//         marker, and the shipped site strips both;
+//   L6  — Authenticate checks the attested identifier, supersedes only in its
+//         link's business, and every refusal inside the transaction throws;
+//   Info — installer base matched whole; bidi and zero-width characters
+//         removed from device text; CSV cells neutralised after leading
+//         whitespace.
+{
+  const R = (f) => read(`apps/api/src/${f}`);
+  const strip = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+  const hostdSrc = read('deploy/sbin/rem0te-hostd');
+  const hostdCode = hostdSrc.replace(/^\s*(\/\/|\*|\/\*).*$/gm, '');
+  const runner = R('admin/host-security/host-runner.ts');
+  const install = read('deploy/scripts/install.sh');
+  const apiUnit = read('deploy/systemd/reboot-remote-api.service');
+  const sockUnit = read('deploy/systemd/rem0te-hostd.socket');
+  const svcUnit = read('deploy/systemd/rem0te-hostd@.service');
+
+  // M: the helper.
+  check('§175 M: the helper takes one JSON request, looks its operation up in a closed Map, and spawns argv with no shell and a fixed environment',
+    /const BY_OP = new Map\(OPS\);/.test(hostdSrc) && /if \(typeof j\.op !== 'string' \|\| !BY_OP\.has\(j\.op\)\) return \{ refused: 'UNKNOWN_OP' \};/.test(hostdSrc)
+      && /keys\.length !== 2 \|\| keys\[0\] !== 'args' \|\| keys\[1\] !== 'op'/.test(hostdSrc)
+      && (hostdCode.match(/\brun\(req\.argv\[0\], req\.argv\.slice\(1\), \{ stdio: \['ignore', 'pipe', 'pipe'\], shell: false, env: ENV \}\)/g) ?? []).length === 1
+      && !/shell: true|execSync|exec\(|execFile|eval\(|new Function/.test(hostdCode), 'deploy/sbin/rem0te-hostd');
+  check('§175 M: the helper logs every request and its outcome, and refuses to run as anyone but root',
+    /log\(`run op=\$\{req\.op\} args=\$\{JSON\.stringify\(req\.args\)\}`\);/.test(hostdSrc) && /log\(`refused \$\{req\.refused\}`\);/.test(hostdSrc)
+      && /log\(`op=\$\{req\.op\} exit=\$\{code\}`\);/.test(hostdSrc) && /process\.getuid\(\) !== 0/.test(hostdSrc), 'deploy/sbin/rem0te-hostd');
+  check('§175 M: the helper never runs caddy, dpkg or fail2ban-client itself, only the root-owned wrappers',
+    !/caddy|dpkg|fail2ban-client/.test(hostdCode.replace(/'fail2ban'|fail2ban\.(install|enable|start)/g, '')), 'deploy/sbin/rem0te-hostd');
+  check('§175 M: the socket is root:reboot 0660 with one helper per connection; the helper is the installed root-owned file',
+    /^ListenStream=\/run\/rem0te-hostd\.sock$/m.test(sockUnit) && /^SocketUser=root$/m.test(sockUnit) && /^SocketGroup=reboot$/m.test(sockUnit)
+      && /^SocketMode=0660$/m.test(sockUnit) && /^Accept=yes$/m.test(sockUnit) && /^ExecStart=\/usr\/bin\/node \/usr\/local\/sbin\/rem0te-hostd$/m.test(svcUnit)
+      && /^StandardInput=socket$/m.test(svcUnit) && /^StandardOutput=socket$/m.test(svcUnit), 'deploy/systemd/rem0te-hostd.*');
+  check('§175 M: the installer installs the helper root-owned, enables its socket, grants no sudo and removes the old grants',
+    /install -m 0755 -o root -g root "\$\{REPO_DIR\}\/deploy\/sbin\/rem0te-hostd" \/usr\/local\/sbin\/rem0te-hostd/.test(install)
+      && /cp "\$\{REPO_DIR\}\/deploy\/systemd\/rem0te-hostd\.socket" \/etc\/systemd\/system\//.test(install)
+      && /^systemctl enable --now rem0te-hostd\.socket$/m.test(install) && /^rm -f \/etc\/sudoers\.d\/reboot-remote$/m.test(install)
+      && !/NOPASSWD|visudo/.test(install), 'deploy/scripts/install.sh');
+  // The shipped sandbox, and the posture's copy of it, agree property by property.
+  const sandbox = [...((runner.match(/export const API_UNIT_SANDBOX[^=]*= \[([\s\S]*?)\];/) ?? ['', ''])[1]).matchAll(/\['(\w+)', '([^']*)'\]/g)].map((m) => [m[1], m[2]]);
+  const inUnit = (k) => (new RegExp(`^${k}=(.*)$`, 'm').exec(apiUnit) ?? [null, null])[1];
+  const disagree = sandbox.filter(([k, v]) => !(inUnit(k) === v || (v === 'yes' && inUnit(k) === 'true')));
+  check('§175 M: the API unit keeps its sandbox, and the posture checks exactly what it ships',
+    sandbox.length === 7 && disagree.length === 0 && ['NoNewPrivileges', 'PrivateTmp', 'ProtectSystem', 'ProtectHome', 'ReadWritePaths', 'CapabilityBoundingSet', 'AmbientCapabilities'].every((k) => sandbox.some(([x]) => x === k))
+      && /^SystemCallFilter=@system-service$/m.test(apiUnit) && !/@setuid|@setgid/.test(apiUnit) && /^Wants=.*rem0te-hostd\.socket/m.test(apiUnit),
+    `${sandbox.length} properties; disagree: ${JSON.stringify(disagree)}`);
+  const sec = R('admin/security.service.ts');
+  check('§175 M: the posture reports host.api_sandbox from systemctl show: drift fails, no answer is unknown, never a pass',
+    /id: 'host\.api_sandbox', area: 'host', title, checkedAt: sandbox\.v\.checkedAt, status: d\.length \? 'fail' : 'pass'/.test(sec)
+      && /if \(!sandbox\.ok\) unknown\('host\.api_sandbox'/.test(sec) && /else if \(!sandbox\.v\.drift\) unknown\('host\.api_sandbox'/.test(sec)
+      && /if \(!API_UNIT_SANDBOX\.some\(\(\[k\]\) => got\.has\(k\)\)\) return null;/.test(runner)
+      && !/'host\.api_sandbox'/.test(R('admin/host-security/acceptance.ts')), 'security.service.ts / host-runner.ts / acceptance.ts');
+  const upd = R('admin/update.service.ts');
+  check('§175 M: the RustDesk server upgrade and restart go through the helper; nothing in the API names sudo',
+    /this\.host\.change\(\{ id: 'rustdesk\.upgrade', version: latest, arch, hbbsSha256: debs\[0\]\.sha256, hbbrSha256: debs\[1\]\.sha256 \}, 900_000\)/.test(upd)
+      && /this\.host\.change\(\{ id: 'rustdesk\.restart' \}, 120_000\)/.test(upd)
+      // Integration (0.180 + 0.185): the Linux agent's security block compares group names with the word "sudo" inside
+      // two awk tests (0.180, §170, which exempts exactly these two forms itself); they are data the agent reads, not a
+      // command, so exactly those two forms in that one file are taken out first. Any other quoted "sudo" still fails.
+      && walk('apps/api/src').every((f) => !/['"`]sudo['"`]|\bsudo -n\b/.test((f.endsWith('public/linux-agent.ts') ? (x) => x.replace(/\$1 == "sudo" \|\||\$2 != "sudo" &&/g, '') : (x) => x)(strip(read(f))))), 'apps/api/src');
+  check('§175 M: the runner talks to the helper only through its socket (HOSTD_SOCKET, or a test socket under NODE_ENV=test)',
+    (strip(runner).match(/net\.createConnection\(/g) ?? []).length === 1 && /return process\.env\.NODE_ENV === 'test' && t \? t : HOSTD_SOCKET;/.test(runner), 'host-runner.ts');
+
+  // M1: per-user tray keys.
+  const tray = R('tray/tray.service.ts');
+  const chat = R('chat/chat.service.ts');
+  const assist = R('tray/assist.service.ts');
+  const ws = R('public/windows-script.ts');
+  check('§175 M1: a per-user key names its account; the per-computer key names nobody; the body\'s account is read only for the signed tray host',
+    /return dev\.via === 'signed' \? deviceName\(raw\) : dev\.boundUser \?\? null;/.test(tray) && /const boundUser = uk \? uk\.localUser : null;/.test(tray)
+      && (tray.match(/deviceName\(body\.localUser\)/g) ?? []).length === 1
+      && tray.indexOf('deviceName(body.localUser)') > tray.indexOf('async pair(') && tray.indexOf('deviceName(body.localUser)') < tray.indexOf('private userOf('), 'tray.service.ts');
+  check('§175 M1: no account, no chat code; a status shows a chat only to its own account',
+    /if \(!localUser\) \{\s*\n\s*throw new ForbiddenException\(\{ code: 'TRAY_USER_KEY_REQUIRED'/.test(tray)
+      && /const otherUser = !!c && \(!localUser \|\| \(!!c\.deviceUser && c\.deviceUser !== localUser\)\);/.test(tray), 'tray.service.ts');
+  check('§175 M1: a chat with no known account binds none (chat and /assist), and a claim is conditional and read back',
+    /if \(!localUser\) \{\s*\n\s*throw new ConflictException\(\{ code: 'CHAT_USER_UNKNOWN'/.test(chat) && /where: \{ id: c\.id, deviceUser: null \}, data: \{ deviceUser: localUser \}/.test(chat)
+      && /if \(!s\.localUser\) return null;/.test(assist) && /if \(!s\.localUser\) throw new ConflictException\(\{ code: 'CHAT_USER_UNKNOWN'/.test(assist)
+      && /where: \{ id: conversationId, deviceUser: null \}, data: \{ deviceUser: localUser \}/.test(assist), 'chat.service.ts / assist.service.ts');
+  check('§175 M1: the standard installer grants no local user read of a tray key, and writes each account\'s key for that account alone',
+    !/S-1-5-32-545:\(R\)/.test(ws) && /\('\*' \+ \$tsid \+ ':\(R\)'\)/.test(ws) && /Remove-Item -LiteralPath \$TRAY_JSON -Force/.test(ws)
+      && /icacls \$TRAY_USERS \/inheritance:r \/grant:r '\*S-1-5-18:\(OI\)\(CI\)\(F\)' '\*S-1-5-32-544:\(OI\)\(CI\)\(F\)' \*>\$null/.test(ws), 'windows-script.ts');
+  const mig = read('apps/api/prisma/migrations/0163_tray_user_keys/migration.sql');
+  check('§175 M1: 0163 keys a per-user tray key by computer and account, cascades with the computer, and CHECKs its shapes',
+    /"TrayUserKey_endpointId_fkey" FOREIGN KEY \("endpointId"\) REFERENCES "Endpoint"\("id"\) ON DELETE CASCADE/.test(mig)
+      && /CREATE UNIQUE INDEX "TrayUserKey_endpointId_localUser_key"/.test(mig) && /"TrayUserKey_keyHash_check" CHECK \("keyHash" ~ '\^\[0-9a-f\]\{64\}\$'\)/.test(mig)
+      && walk('apps/api/src').filter((f) => /trayUserKey\.(create|update|upsert|delete|deleteMany|updateMany|createMany)\(/.test(read(f))).every((f) => f.endsWith('tray/tray.service.ts')), '0156 / writers');
+  check('§175 M1: the Go standard tray reads its own account\'s key file first',
+    /own := userTrayFile\(currentSID\(\)\)/.test(read('tools/windows-installer/cmd/rem0te-tray/main_windows.go'))
+      && /var userSIDRE = regexp\.MustCompile\(`\^S-1-5-21\(-\[0-9\]\{1,10\}\)\{4\}\$`\)/.test(read('tools/windows-installer/cmd/rem0te-tray/args.go')), 'cmd/rem0te-tray');
+
+  // L1.
+  const enr = R('enrollment/enrollment.service.ts');
+  const pool = enr.slice(enr.indexOf('    if (!node) {\n      // Auto-create'), enr.indexOf('    // Which agent this computer runs'));
+  check('§175 L1: the token-less pool is counted and inserted under one advisory lock, capped, and the reply names nothing about hbbs',
+    /pg_advisory_xact_lock\(hashtext\('rem0te-pool-create'\)\)/.test(pool) && /const refused = poolRefusal\(all, fromHere\);/.test(pool)
+      && !/rustdeskRegistered/.test(strip(pool)) && /export const POOL_MAX_PENDING = 1000;/.test(R('common/pool-limits.ts')), 'enrollment.service.ts / pool-limits.ts');
+  const rejectSites = walk('apps/api/src').filter((f) => /action: 'ENDPOINT_HEARTBEAT_REJECTED'/.test(read(f)));
+  check('§175 L1: every refused device or tray authentication is recorded through the aggregating gate (the retired tray key keeps its daily row)',
+    (enr.match(/action: 'ENDPOINT_HEARTBEAT_REJECTED'/g) ?? []).length === 1 && /const v = this\.rejections\.admit\(RejectionGate\.keyOf\(endpointId, reason\), Date\.now\(\)\);\s*\n\s*if \(!v\.write\) return;/.test(enr)
+      && (tray.match(/action: 'ENDPOINT_HEARTBEAT_REJECTED', resource:/g) ?? []).length === 1 && /meta: \{ reason: 'tray_key_retired' \}/.test(tray)
+      && rejectSites.every((f) => /enrollment\.service\.ts$|tray\.service\.ts$/.test(f)), rejectSites.join(', '));
+
+  // L3, L4, L5, L6.
+  const sr = R('support-requests/support-requests.service.ts');
+  check('§175 L3: an intake request\'s computer is matched only in its own business',
+    /\{ customerId: \{ in: customers \} \},/.test(sr) && (sr.match(/computer: computerFor\(match, r\),/g) ?? []).length === 2 && !/match\.get\(`(ep|rd):/.test(sr), 'support-requests.service.ts');
+  const qc = R('quick-connect/quick-connect-public.controller.ts');
+  check('§175 L4: Quick Connect names a platform only from the closed list, compared by value',
+    /const platform = quickConnectPlatform\(os, settings\);/.test(qc) && !/ in enabled|enabled\[os\]/.test(qc)
+      && /const p = QUICK_CONNECT_PLATFORMS\.find\(\(x\) => x === os\);/.test(R('quick-connect/platform.ts')), 'quick-connect');
+  const guard = R('integration/integration-auth.guard.ts');
+  const cc = R('integration/client-cert.ts');
+  const caddy = read('deploy/caddy/Caddyfile');
+  check('§175 L5: the fingerprint counts only from loopback with the mTLS site\'s marker (fail closed without one), and the shipped site strips both headers',
+    /const fp = forwardedClientCert\(req\.headers, req\.socket\.remoteAddress, process\.env\);/.test(guard) && !/x-client-cert-sha256/i.test(strip(guard))
+      && /if \(marker\.length < MIN_MARKER_LENGTH\) return null;/.test(cc) && /!sameSecret\(presented, marker\)/.test(cc)
+      && /\n    request_header -X-Client-Cert-Sha256\n    request_header -X-Rem0te-Mtls-Site\n/.test(caddy.slice(caddy.indexOf('\nyour-domain.example.com {'))), 'client-cert.ts / Caddyfile');
+  const am = R('mdm/apple/apple-mdm.service.ts');
+  const authTx = am.slice(am.indexOf('const out = await this.prisma.$transaction(async (tx) => {'), am.indexOf('}).catch(() => null);'));
+  check('§175 L6: Authenticate checks the attested identifier first, supersedes only in its link\'s business, and throws (never returns) inside its transaction',
+    /if \(attestedIdMismatch\(signer\.attested, m\.udid, m\.facts\.serialNumber\)\) return refuse\(\);/.test(am)
+      && am.indexOf('attestedIdMismatch(signer.attested') < am.indexOf('const out = await this.prisma.$transaction(async (tx) => {')
+      && !/return null;/.test(authTx) && /if \(live\.some\(\(o\) => o\.customerId !== link\.customerId\)\) throw new EnrollRefused\(\);/.test(authTx)
+      && /export const PERMANENT_IDENTIFIER_OID = '1\.3\.6\.1\.5\.5\.7\.8\.3';/.test(R('mdm/apple/attested-id.ts')), 'apple-mdm.service.ts');
+
+  // Info.
+  check('§175 Info: device text removes bidi controls and zero-width characters; CSV cells are neutralised after leading whitespace',
+    /const INVISIBLE = \/\[\\u061c\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u2064\\u2066-\\u2069\\ufeff\]\/g;/.test(R('enrollment/device-text.ts'))
+      && /export const CSV_FORMULA_RE = \/\^\[\\t\\r\\n \]\*\[=\+\\-@\]\|\^\[\\t\\r\\n\]\/;/.test(R('endpoints/endpoint-list.service.ts')), 'device-text.ts / endpoint-list.service.ts');
+
+  const ci = read('.github/workflows/ci.yml');
+  const loop = read('scripts/run-e2e.sh').match(/for t in credentials[^;]*/)?.[0] ?? '';
+  check('§175: CI runs the unit test and run-e2e.sh the suite', /unit-security-audit-0185\.mjs/.test(ci) && /\bsecurity-audit-0185\b/.test(loop), 'ci.yml / run-e2e.sh');
+  const md = read('CLAUDE.md');
+  const p = md.indexOf('§175 (0.185)');
+  check('§175: CLAUDE.md has the paragraph', p > 0 && md.slice(p, p + 6000).includes('**None of it has run on a real host, Windows computer, Apple device or ClientSt0r mTLS site.**'), 'CLAUDE.md');
+  console.log('\n§175 Portal and host-deployment security fixes (0.185): no sudo, a sandboxed API, per-user tray keys, a bounded pool, scoped matches');
 }
 
 if (failures.length > 0) {

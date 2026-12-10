@@ -3,7 +3,8 @@
 **Security → Server security** is a Platform Admin's view of the server Rem0te runs on and of
 Rem0te's own safeguards. It reads this server as the API's service user (`reboot`),
 reports what it found, and makes a small number of audited changes through the
-commands the installer's sudoers already grants. Nobody else can open it: every
+root-owned host helper the installer sets up (0.185; before, sudoers lines).
+Nobody else can open it: every
 route answers 403 to anyone who is not a Platform Admin.
 
 It was rewritten in 0.74. The page before it showed failures as healthy, so if you
@@ -230,16 +231,54 @@ from ever being banned, change a jail's ban time, find time and retry count, and
 install, enable and start fail2ban when it is missing or stopped.
 
 - Every change goes through the root-owned `rem0te-f2b` wrapper (or, for the
-  install, the `apt-get install -y fail2ban` and `systemctl enable|start fail2ban`
-  lines the installer grants), may ask you to confirm it is you (*Server security
+  install, `apt-get install -y fail2ban` and `systemctl enable|start fail2ban`),
+  each run by the host helper, may ask you to confirm it is you (*Server security
   changes*), and is audited as `HOST_SECURITY_CHANGED` with its outcome. A command
   that fails is reported as an error, with its message, never as success.
 - You cannot ban the address you are connected from.
 - Changes apply to the **running** fail2ban and last until it restarts. To keep
   one, put it in `/etc/fail2ban/jail.local` as well.
-- If the page says fail2ban is **Unknown**, the wrapper is missing or sudo refused
-  it; the reason is shown. Install the wrapper with the installer
+- If the page says fail2ban is **Unknown**, the wrapper or the host helper is
+  missing or refused it; the reason is shown. Install both with the installer
   (`deploy/scripts/install.sh`).
+
+## The host helper (0.185)
+
+The API runs inside its systemd sandbox — `NoNewPrivileges`,
+`ProtectSystem=strict`, `PrivateTmp`, `ProtectHome` and no capabilities
+(`deploy/systemd/reboot-remote-api.service`) — and has **no sudo**. Under
+`NoNewPrivileges` sudo cannot gain root at all, which is why every host
+change on this page failed with the shipped unit until 0.185, and why this
+server's own unit had been edited to run with the sandbox off.
+
+Anything that needs root is one request to **rem0te-hostd**, a small
+root-owned helper (`/usr/local/sbin/rem0te-hostd`), over
+`/run/rem0te-hostd.sock`. systemd owns the socket (`rem0te-hostd.socket`,
+`root:reboot`, mode 0660, so only the API's user can connect) and starts one
+helper per connection (`rem0te-hostd@.service`). The helper:
+
+- reads one JSON request and accepts exactly eight operations: `f2b` (the
+  `rem0te-f2b` wrapper, with the wrapper's own argument shapes),
+  `fail2ban.install`, `fail2ban.enable`, `fail2ban.start`, `apt.update`,
+  `apt.upgrade`, `rustdesk-server.upgrade` (the `rem0te-rustdesk-server-upgrade`
+  wrapper with a checked version, architecture and two SHA-256 digests) and
+  `rustdesk-server.restart`. Each runs exactly the command line the 0.74–0.184
+  sudoers file granted, with no shell and a fixed environment;
+- checks every argument whole and anchored, and refuses anything else
+  (an unknown operation, an extra key, an option-looking argument);
+- logs every request and its outcome to the journal:
+  `journalctl -t rem0te-hostd`.
+
+The installer installs it, enables the socket and deletes
+`/etc/sudoers.d/reboot-remote`. `systemctl reload caddy` was granted before
+and never used, so it is not an operation.
+
+**The sandbox is checked.** *The API runs in the shipped systemd sandbox*
+(`host.api_sandbox`, high) compares the running unit's properties
+(`systemctl show reboot-remote-api.service`) with the shipped ones. Any
+difference fails, property by property; no answer is Unknown, never a pass.
+It cannot be accepted as a risk. Upgrading a server installed earlier:
+[Setup](setup.md), *Upgrading to 0.185*.
 
 ## Certificates
 
@@ -283,10 +322,10 @@ proves it. See [Technician access](technician-access.md).
   `0093_security_risk_acceptance` (0.75.1) the accepted-risks table and two more;
   apply them and regenerate the Prisma client at the target (`CLAUDE.md`, *A
   schema change needs two more steps*).
-- **Nothing in sudoers changed.** The page uses only the lines the installer
-  already grants.
+- **No sudo (0.185).** The page reaches root only through the host helper
+  (below), whose operations are exactly the lines the installer used to grant.
 - **Tests**: `apps/api/scripts/unit-host-security.mjs` (every parser, the command
-  list against the sudoers lines, the score) and
+  list against the helper's operations, the shipped sandbox, the score) and
   `apps/api/scripts/e2e-host-security.mjs` (scratch API on 3991–3994, the host a
   fixture; 3994 is the same host after its evidence changed, for re-opening). Under `NODE_ENV=test` a fixture (`SECURITY_HOST_FIXTURE`) stands in
   for the host, and without one no change is made. The browser suite opens every

@@ -448,10 +448,20 @@ jobs:
 
       # Admin → Security (0.74): every host parser (sshd config with includes,
       # ufw, ss, apt, fail2ban, Caddyfile, certificate dates, headers, npm
-      # audit) against fixtures, the closed command list against the sudoers
-      # lines the installer grants, the score and the off-switch list.
+      # audit) against fixtures, the closed command list against the host
+      # helper's operations (0.185: each one the old sudoers line, word for
+      # word), the shipped API sandbox, the score and the off-switch list.
       - name: Server security tests
         run: node apps/api/scripts/unit-host-security.mjs
+
+      # The 0.185 portal and host-deployment fixes (§175): the host helper's
+      # parser and serve() with the runner over a real unix socket, the pool
+      # caps and refusal aggregation, Quick Connect's closed platform list,
+      # the mTLS marker, the attested Apple identifier, the installer base,
+      # device text, CSV cells, intake matching, and (with pwsh) the standard
+      # installer's per-user tray keys parsed.
+      - name: 0.185 security fixes
+        run: node apps/api/scripts/unit-security-audit-0185.mjs
 
       # Diagnostics catalog (0.31): the closed catalog, result sanitising,
       # redaction and the size cap against the compiled module, the agent's

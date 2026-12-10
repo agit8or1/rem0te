@@ -52,7 +52,17 @@ export interface TrayDevice {
   tenantId: string | null;
   customerId: string | null;
   via: TrayVia;
+  /**
+   * 0.185 (§175): the Windows account a standard tray's key belongs to. A
+   * per-user key names it; the per-computer key is null (anyone at the
+   * computer). Undefined for the signed tray host, which names the session's
+   * account itself over the pipes it checked.
+   */
+  boundUser?: string | null;
 }
+
+/** At most this many per-user tray keys per computer (an RDS host); the oldest goes first. */
+export const MAX_TRAY_USER_KEYS = 200;
 
 const SWEEP_MS = 3600_000;
 /** At most one `tray_key_retired` rejection audit row per computer per this long. */
@@ -93,14 +103,21 @@ export class TrayService implements OnModuleInit, OnModuleDestroy {
   async identify(body: { trayKey?: string; rustdeskId?: string; agentSecret?: string }): Promise<TrayDevice> {
     if (body.trayKey !== undefined) {
       const k = parseTrayKey(body.trayKey);
-      const ep = k ? await this.prisma.endpoint.findUnique({ where: { trayKeyId: k.keyId }, select: { id: true, tenantId: true, customerId: true, trayKeyHash: true, updateChannel: true, signedSeenAt: true, status: true } }) : null;
+      const sel = { id: true, tenantId: true, customerId: true, updateChannel: true, signedSeenAt: true, status: true } as const;
+      // 0.185 (§175): a per-user key first. It names its Windows account, and
+      // the request is that account whatever its body says.
+      const uk = k ? await this.prisma.trayUserKey.findUnique({ where: { keyId: k.keyId }, select: { keyHash: true, localUser: true, endpoint: { select: sel } } }) : null;
+      const shared = k && !uk ? await this.prisma.endpoint.findUnique({ where: { trayKeyId: k.keyId }, select: { ...sel, trayKeyHash: true } }) : null;
+      const ep = uk?.endpoint ?? shared ?? null;
+      const keyHash = uk ? uk.keyHash : shared?.trayKeyHash ?? null;
+      const boundUser = uk ? uk.localUser : null;
       // 0.65.1: the right key from a computer that has since moved to the
       // signed agent is the old standard tray still running in a Windows
       // session (it polls every minute until that session ends, and cannot be
       // told to stop). Still refused, but audited at most once a day per
       // computer — DEWEY-WKS2022 wrote 1,440 rejections a day and buried
       // everything else in Recent activity. A wrong key is audited every time.
-      if (k && ep && hashMatches(ep.trayKeyHash, k.secret) && runsSignedAgent(ep) && ep.status !== 'ARCHIVED') {
+      if (k && ep && hashMatches(keyHash, k.secret) && runsSignedAgent(ep) && ep.status !== 'ARCHIVED') {
         const recent = await this.prisma.activityLog.findFirst({
           where: { action: 'ENDPOINT_HEARTBEAT_REJECTED', resourceId: ep.id, createdAt: { gte: new Date(Date.now() - RETIRED_TRAY_AUDIT_EVERY_MS) }, metadata: { path: ['reason'], equals: 'tray_key_retired' } },
           select: { id: true },
@@ -113,14 +130,12 @@ export class TrayService implements OnModuleInit, OnModuleDestroy {
         }
         throw new UnauthorizedException({ code: 'TRAY_KEY_RETIRED', message: 'This computer runs the signed agent; the standard tray is retired. Sign out of Windows to close it.' });
       }
-      if (!k || !ep || !hashMatches(ep.trayKeyHash, k.secret) || runsSignedAgent(ep) || ep.status === 'ARCHIVED') {
-        await this.audit.log({
-          tenantId: ep?.tenantId ?? undefined, action: 'ENDPOINT_HEARTBEAT_REJECTED', resource: 'endpoint', resourceId: ep?.id,
-          meta: { reason: 'tray_key_unauthenticated' },
-        });
+      if (!k || !ep || !hashMatches(keyHash, k.secret) || runsSignedAgent(ep) || ep.status === 'ARCHIVED') {
+        // 0.185: aggregated (rejection-audit.ts), so a caller cannot grow the sealed log one row per guess.
+        await this.enrollment.auditRejected(ep?.tenantId ?? null, ep?.id ?? null, null, 'tray_key_unauthenticated');
         throw new UnauthorizedException('This tray is not recognised');
       }
-      return { endpointId: ep.id, tenantId: ep.tenantId, customerId: ep.customerId, via: 'tray_key' };
+      return { endpointId: ep.id, tenantId: ep.tenantId, customerId: ep.customerId, via: 'tray_key', boundUser };
     }
     const dev = await this.enrollment.authenticateDevice(String(body.rustdeskId ?? ''), body.agentSecret, 'tray_unauthenticated');
     const ep = await this.prisma.endpoint.findUnique({ where: { id: dev.endpointId }, select: { id: true, tenantId: true, customerId: true, updateChannel: true, signedSeenAt: true, status: true } });
@@ -142,7 +157,7 @@ export class TrayService implements OnModuleInit, OnModuleDestroy {
    * old one stops working at once). Only for a standard computer: the signed
    * agent's tray has no key — its SYSTEM host speaks for it.
    */
-  async pair(body: { rustdeskId: string; agentSecret: string }) {
+  async pair(body: { rustdeskId: string; agentSecret: string; localUser?: string }) {
     const dev = await this.enrollment.authenticateDevice(body.rustdeskId, body.agentSecret, 'tray_pair_unauthenticated');
     const ep = await this.prisma.endpoint.findUnique({ where: { id: dev.endpointId }, select: { id: true, tenantId: true, customerId: true, updateChannel: true, signedSeenAt: true, trayKeyId: true, status: true } });
     if (!ep || ep.status === 'ARCHIVED') throw new NotFoundException('This device is not attached to a computer');
@@ -150,12 +165,48 @@ export class TrayService implements OnModuleInit, OnModuleDestroy {
     // 0.57 (§70): no tray key for a computer in the unassigned pool.
     assertAssigned(ep);
     const k = newTrayKey();
+    if (body.localUser !== undefined) {
+      // 0.185 (§175): one key per Windows account. The SYSTEM heartbeat names
+      // the account (it reads the session's owner, not anything the account
+      // said) and writes the key where only that account can read it.
+      const localUser = deviceName(body.localUser);
+      if (!localUser) throw new BadRequestException({ code: 'TRAY_USER_INVALID', message: 'Name the Windows account the key is for.' });
+      const replaced = await this.prisma.$transaction(async (tx) => {
+        const had = await tx.trayUserKey.findUnique({ where: { endpointId_localUser: { endpointId: ep.id, localUser } }, select: { id: true } });
+        if (had) {
+          await tx.trayUserKey.update({ where: { id: had.id }, data: { keyId: k.keyId, keyHash: k.hash, createdAt: new Date() } });
+          return true;
+        }
+        const n = await tx.trayUserKey.count({ where: { endpointId: ep.id } });
+        if (n >= MAX_TRAY_USER_KEYS) {
+          const oldest = await tx.trayUserKey.findMany({ where: { endpointId: ep.id }, orderBy: { createdAt: 'asc' }, take: n - MAX_TRAY_USER_KEYS + 1, select: { id: true } });
+          await tx.trayUserKey.deleteMany({ where: { id: { in: oldest.map((o) => o.id) } } });
+        }
+        await tx.trayUserKey.create({ data: { endpointId: ep.id, localUser, keyId: k.keyId, keyHash: k.hash } });
+        return false;
+      });
+      await this.audit.log({
+        tenantId: ep.tenantId ?? undefined, customerId: ep.customerId ?? undefined, action: 'TRAY_PAIRED', resource: 'endpoint', resourceId: ep.id,
+        meta: { keyId: k.keyId, perUser: true, replaced },
+      });
+      return { trayKey: k.token, keyId: k.keyId };
+    }
     await this.prisma.endpoint.update({ where: { id: ep.id }, data: { trayKeyId: k.keyId, trayKeyHash: k.hash, trayPairedAt: new Date() } });
     await this.audit.log({
       tenantId: ep.tenantId ?? undefined, customerId: ep.customerId ?? undefined, action: 'TRAY_PAIRED', resource: 'endpoint', resourceId: ep.id,
       meta: { keyId: k.keyId, replaced: !!ep.trayKeyId },
     });
     return { trayKey: k.token, keyId: k.keyId };
+  }
+
+  /**
+   * 0.185 (§175): the Windows account a tray request is from. The signed tray
+   * host names it (it checked the pipe's client); a standard tray's per-user
+   * key is bound to one; the per-computer key is nobody in particular (null),
+   * and what its body says is ignored.
+   */
+  private userOf(dev: TrayDevice, raw: unknown): string | null {
+    return dev.via === 'signed' ? deviceName(raw) : dev.boundUser ?? null;
   }
 
   private async context(dev: TrayDevice) {
@@ -202,7 +253,7 @@ export class TrayService implements OnModuleInit, OnModuleDestroy {
   // ── POST /tray/status ─────────────────────────────────────────────────────
 
   async status(dev: TrayDevice, body: { delivered?: unknown; localUser?: unknown }) {
-    const localUser = deviceName(body.localUser);
+    const localUser = this.userOf(dev, body.localUser);
     const ep = await this.context(dev);
     const [chat, contained, recordNew, supportRequests] = await Promise.all([
       this.chat.forTray(dev.endpointId, body.delivered),
@@ -211,7 +262,9 @@ export class TrayService implements OnModuleInit, OnModuleDestroy {
       this.psa.trayOffered(dev.customerId),
     ]);
     const c = chat?.conversation;
-    const otherUser = !!(c?.deviceUser && localUser && c.deviceUser !== localUser);
+    // 0.185 (§175): a chat is shown only to a known account, and only to its
+    // own: no account (the per-computer key) is never the chat's account.
+    const otherUser = !!c && (!localUser || (!!c.deviceUser && c.deviceUser !== localUser));
     return {
       ...this.brand(ep),
       agent: dev.via === 'signed' ? 'signed' : 'standard',
@@ -253,7 +306,13 @@ export class TrayService implements OnModuleInit, OnModuleDestroy {
    * against: the response carries the code, never a URL.
    */
   async chatCode(dev: TrayDevice, body: { localUser?: unknown }) {
-    const localUser = deviceName(body.localUser);
+    const localUser = this.userOf(dev, body.localUser);
+    // 0.185 (§175): a chat window is always one Windows account's. The
+    // per-computer key, which every local user of a standard computer could
+    // read, never opens one.
+    if (!localUser) {
+      throw new ForbiddenException({ code: 'TRAY_USER_KEY_REQUIRED', message: 'Chat needs this Windows account\'s own tray key. It is set up at the agent\'s next check-in; try again in a few minutes.' });
+    }
     const recent = await this.prisma.assistCode.count({ where: { endpointId: dev.endpointId, createdAt: { gt: new Date(Date.now() - 10 * 60_000) } } });
     if (recent >= MAX_CODES_PER_10_MIN) {
       throw new HttpException({ code: 'CHAT_CODE_RATE_LIMITED', message: 'Too many chat windows opened. Wait a few minutes.' }, HttpStatus.TOO_MANY_REQUESTS);
@@ -286,7 +345,7 @@ export class TrayService implements OnModuleInit, OnModuleDestroy {
     // 0.57 (§70): an unassigned computer has no business to send a ticket for.
     assertAssigned(dev);
     const eff = await this.psa.trayPrecheck({ id: dev.endpointId, customerId: dev.customerId });
-    const localUser = deviceName(body.localUser);
+    const localUser = this.userOf(dev, body.localUser);
     const r = await this.support.agentSubmit({ id: dev.endpointId, tenantId: dev.tenantId, customerId: dev.customerId }, {
       description: body.description, localUser, usage: body.usage, screenshot: body.screenshot, via: dev.via,
     });
@@ -330,7 +389,7 @@ export class TrayService implements OnModuleInit, OnModuleDestroy {
     if (t.elevated && dev.via !== 'signed') {
       throw new ForbiddenException({ code: 'SELF_HELP_SIGNED_ONLY', message: 'This tool needs the signed agent: it runs as the system, and the standard agent\'s tray cannot ask for that.' });
     }
-    const localUser = deviceName(body.localUser);
+    const localUser = this.userOf(dev, body.localUser);
     const base = { tenantId: dev.tenantId, customerId: dev.customerId, endpointId: dev.endpointId, tool: t.id, localUser, via: dev.via };
     for (const kind of t.blockedBy) {
       const p = await this.containment.blocking(kind, dev.customerId);
@@ -382,7 +441,7 @@ export class TrayService implements OnModuleInit, OnModuleDestroy {
     const today = await this.prisma.traySelfHelpRun.count({ where: { endpointId: dev.endpointId, offline: true, finishedAt: { gt: new Date(now - 86_400_000) } } });
     if (today >= 20) throw new HttpException({ code: 'SELF_HELP_RATE_LIMITED', message: 'Too many offline reports today.' }, HttpStatus.TOO_MANY_REQUESTS);
     const run = await this.prisma.traySelfHelpRun.create({
-      data: { tenantId: dev.tenantId, customerId: dev.customerId, endpointId: dev.endpointId, tool: t.id, localUser: deviceName(body.localUser), via: dev.via, offline: true, startedAt: ranAt, ...result },
+      data: { tenantId: dev.tenantId, customerId: dev.customerId, endpointId: dev.endpointId, tool: t.id, localUser: this.userOf(dev, body.localUser), via: dev.via, offline: true, startedAt: ranAt, ...result },
       select: { id: true },
     });
     await this.auditRun(dev, run.id, t.id, outcome, true);

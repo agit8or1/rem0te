@@ -98,17 +98,31 @@ account cannot add a peer, swap a key or redirect the worker.
 
 ### 2. Optional mTLS
 
-To pin ClientSt0r's client certificate in addition to request signatures, terminate mTLS in Caddy and
-forward the fingerprint (the API honours the header only from the loopback proxy):
+To pin ClientSt0r's client certificate in addition to request signatures, terminate mTLS in Caddy on a
+site of its own and forward the fingerprint together with that site's marker. The API honours the
+fingerprint only from the loopback proxy **and** only when the request carries
+`X-Rem0te-Mtls-Site` equal to `INTEGRATION_MTLS_MARKER` (0.185). Generate the marker once
+(`openssl rand -hex 32`), put `INTEGRATION_MTLS_MARKER=<it>` in `/etc/reboot-remote/api.env` and the
+same value in the mTLS site below:
 
 ```caddy
-remote.example.com {
+integration.example.com {
     tls { client_auth { mode require_and_verify; trusted_ca_cert_file /etc/caddy/clientst0r-ca.pem } }
     handle /api/integration/* {
-        reverse_proxy localhost:3001 { header_up X-Client-Cert-Sha256 {http.request.tls.client.fingerprint} }
+        reverse_proxy localhost:3001 {
+            header_up X-Client-Cert-Sha256 {http.request.tls.client.fingerprint}
+            header_up X-Rem0te-Mtls-Site <the marker>
+        }
     }
+    handle { respond 404 }
 }
 ```
+
+Every other site must strip both headers — the shipped `deploy/caddy/Caddyfile` does, with
+`request_header -X-Client-Cert-Sha256` and `request_header -X-Rem0te-Mtls-Site`. Before 0.185 the
+fingerprint was taken from any proxied request, so on the ordinary site a client could send the pinned
+value itself and skip the certificate. A peer with pins and no marker configured is refused, never
+let through.
 
 and list the SHA-256 fingerprint(s) in `clientCertSha256`.
 

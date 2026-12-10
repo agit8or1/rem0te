@@ -270,6 +270,34 @@ After a schema change, regenerate the deployed Prisma client too:
 sudo -u reboot bash -c 'cd /opt/reboot-remote/api && ./node_modules/.bin/prisma generate'
 ```
 
+### Upgrading to 0.185: the host helper and the API sandbox
+
+0.185 takes sudo away from the API and puts its systemd sandbox back
+([Server security](server-security.md#the-host-helper-0185)). A server
+installed earlier keeps its sudoers file and, if its API unit was edited to
+make sudo work, an API with no sandbox, until these steps are run as root
+from a checkout at 0.185 or later (re-running `deploy/scripts/install.sh`
+does the same):
+
+```bash
+cd /path/to/rem0te
+# 1. The helper and its two units.
+sudo install -m 0755 -o root -g root deploy/sbin/rem0te-hostd /usr/local/sbin/rem0te-hostd
+sudo install -m 0755 -o root -g root deploy/sbin/rem0te-f2b /usr/local/sbin/rem0te-f2b
+sudo install -m 0755 -o root -g root deploy/sbin/rem0te-rustdesk-server-upgrade /usr/local/sbin/rem0te-rustdesk-server-upgrade
+sudo cp deploy/systemd/rem0te-hostd.socket deploy/systemd/rem0te-hostd@.service /etc/systemd/system/
+# 2. The shipped API unit (its sandbox), replacing any hand-edited copy and drop-in.
+sudo cp deploy/systemd/reboot-remote-api.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now rem0te-hostd.socket
+# 3. No sudo for the API user.
+sudo rm -f /etc/sudoers.d/reboot-remote
+sudo systemctl restart reboot-remote-api
+# 4. Check: Security → Server security shows "The API runs in the shipped
+#    systemd sandbox" as passing, and fail2ban is readable again.
+journalctl -t rem0te-hostd -n 20
+```
+
 ### Upgrading a server installed before 0.18.22
 
 0.18.22 changed three things the installer owns, so a server set up earlier
@@ -279,14 +307,10 @@ that release's security review ([SECURITY-AUDIT.md](SECURITY-AUDIT.md)).
 ```bash
 cd /path/to/rem0te          # the checkout, at 0.18.22 or later
 
-# 1. The sudo wrappers, and a sudoers file that names only them. The old file
-#    let the API user reach root through fail2ban-client and `dpkg -i`.
+# 1. The root-owned wrappers. (From 0.185 no sudoers file at all: see
+#    "Upgrading to 0.185" below, which installs the host helper.)
 sudo install -m 0755 -o root -g root deploy/sbin/rem0te-f2b /usr/local/sbin/
 sudo install -m 0755 -o root -g root deploy/sbin/rem0te-rustdesk-server-upgrade /usr/local/sbin/
-sudo sed -n '/^cat > \/etc\/sudoers.d\/reboot-remote/,/^EOF$/p' deploy/scripts/install.sh \
-  | sed '1d;$d' > /tmp/reboot-remote.sudoers
-sudo visudo -c -f /tmp/reboot-remote.sudoers && \
-  sudo install -m 0440 -o root -g root /tmp/reboot-remote.sudoers /etc/sudoers.d/reboot-remote
 sudo rm -rf /var/lib/reboot-remote/rustdesk-server
 
 # 2. Next.js on loopback only.

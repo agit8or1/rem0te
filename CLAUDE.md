@@ -916,7 +916,9 @@ their ink on the accent from `inkOn()`, never a fixed `text-white`.
 user's hands: the signed tray holds nothing and asks the SYSTEM tray host over
 the pipes; the standard tray holds a tray key that opens only `/tray/*`,
 paired by the SYSTEM heartbeat with the device secret, replaced on every
-pairing, never able to run or report an elevated tool, while a standard
+pairing (from 0.185 one key per signed-in Windows account, readable only by
+that account, and the account is the key's, never the caller's: §175),
+never able to run or report an elevated tool, while a standard
 computer's device secret is refused there; and the chat page holds an
 `HttpOnly; Secure; SameSite=Strict` cookie on `Path=/assist`, the only
 credential the page accepts. The link the tray opens carries a one-time code
@@ -5939,6 +5941,67 @@ Unit: the Go tests in CI (`internal/fsguard`, `internal/trust`,
 `TestLabSecureDir`, `TestLabUninstallerGuard` and `TestLabFilesHeldFolder`,
 written for `lab-windows.yml`; no run of them has been recorded.
 **None of it has run on real Windows.**
+
+§175 (0.185) is the portal and host-deployment review of 2026-12-10
+(`docs/server-security.md`, `docs/SECURITY-AUDIT.md`; roadmap
+`sec.host-helper-sandbox`, `ra.tray-user-keys`, `dm.pool-limits`,
+`ra.support-intake-business-match`, `ra.quick-connect-platform-list`,
+`in.mtls-site-marker`, `dm.apple-attested-identity`,
+`sec.input-hardening-0185`). It reverses §4b and §84's "sudoers lines":
+
+- **No sudo; the API keeps its sandbox.** `NoNewPrivileges` stops sudo
+  gaining root, so the shipped unit made every host feature fail and a
+  working install ran unsandboxed. Root work is now one request to
+  `deploy/sbin/rem0te-hostd` over `/run/rem0te-hostd.sock`
+  (`rem0te-hostd.socket`, `root:reboot` 0660, `Accept=yes`, one root
+  instance per connection). The helper takes one JSON line, exactly
+  `{op, args}`, looks the operation up in a closed `Map` of eight (`f2b`,
+  `fail2ban.install|enable|start`, `apt.update|upgrade`,
+  `rustdesk-server.upgrade|restart`), checks every argument whole, spawns
+  argv with no shell and a fixed environment, journals every request and
+  refuses to run as anyone but root. Each operation is the old sudoers line
+  word for word; `HOSTD_OPS` in `host-runner.ts` is the same list in order.
+  `host-runner.ts` is still the one exec and IPC site; nothing in
+  `apps/api/src` names sudo. `install.sh` installs the helper root-owned,
+  enables the socket and deletes `/etc/sudoers.d/reboot-remote`.
+- **The sandbox is checked.** `API_UNIT_SANDBOX` is the shipped unit's seven
+  sandbox properties. `host.api_sandbox` (high, never acceptable) fails on any
+  difference from `systemctl show` and is unknown with no answer, never a pass.
+- **Per-user tray keys.** `TrayUserKey` (0163: account 1–64 characters, key
+  id and SHA-256 only, unique per computer and account, cascading) is minted
+  only by `/tray/pair` with a `localUser`, at most 200 a computer. A per-user
+  key's account is the key's; the body's `localUser` is read only for the
+  signed tray host. The per-computer key opens no chat
+  (`TRAY_USER_KEY_REQUIRED`), a chat with no known account binds none, and a
+  status shows a chat only to its own account. The standard script pairs per
+  `explorer.exe` owner SID and writes `tray\users\<SID>.json` for that
+  account alone (SYSTEM and Administrators besides), removing `tray.json`;
+  its heartbeat reports `agentTray = 2` and is never asked to pair the
+  per-computer key. The Go tray reads its own SID's file first.
+- **The pool.** Token-less arrivals are counted and created under one
+  advisory lock: at most `POOL_MAX_PENDING` (1,000) and
+  `POOL_MAX_PENDING_PER_SOURCE` (50), else `429 POOL_FULL`. The
+  `found: false` reply carries no hbbs answer. Refused device and tray
+  authentications go through `auditRejected`: one row a minute per computer
+  and reason (per reason alone for an unknown ID), with a `suppressed` count.
+- **Intake** matches a typed RustDesk ID only within the request's business.
+  **Quick Connect** names a platform only from `QUICK_CONNECT_PLATFORMS`,
+  switched on with `=== true`.
+- **mTLS.** `forwardedClientCert` trusts the fingerprint only from loopback
+  with `INTEGRATION_MTLS_MARKER` (at least 32 characters, constant-time); the
+  shipped Caddyfile strips both headers on the ordinary site.
+- **Apple.** A PermanentIdentifier in the signer certificate must name the
+  UDID or serial; another business's live enrollment refuses; supersede stays
+  in the link's business; every refusal inside the transaction throws
+  (`EnrollRefused`).
+- **Input.** `installerBase` matches whole; `deviceText` strips bidi and
+  zero-width characters; `CSV_FORMULA_RE` catches a formula after leading
+  whitespace and a leading line feed.
+
+Behavioural proof: `e2e-security-audit-0185.mjs` (port 4781, 4782–4789
+reserved, in `run-e2e.sh`). Unit: `unit-security-audit-0185.mjs` and
+`unit-host-security.mjs` (in CI), the Go `TestUserTrayFile`.
+**None of it has run on a real host, Windows computer, Apple device or ClientSt0r mTLS site.**
 
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
 

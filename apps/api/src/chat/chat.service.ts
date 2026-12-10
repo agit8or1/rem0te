@@ -716,15 +716,29 @@ export class ChatService implements OnModuleInit, OnModuleDestroy {
    * chat is with one Windows account. The first account to open it claims
    * it; another account on the same computer is told so (409), and never
    * sees the transcript.
+   *
+   * 0.185 (§175): an unknown account is never the chat's account. Before, a
+   * caller that named no account skipped the check and was bound to whoever's
+   * chat was open (a standard tray's key was readable by every local user and
+   * `localUser` was what the caller said). Now no account binds nothing, and
+   * the caller's account comes from its credential, not its body (TrayService).
    */
   async bindForUser(endpointId: string, localUser: string | null) {
     const c = await this.prisma.chatConversation.findFirst({ where: { endpointId, status: 'OPEN' } });
     if (!c) return null;
-    if (c.deviceUser && localUser && c.deviceUser !== localUser) {
+    if (!localUser) {
+      throw new ConflictException({ code: 'CHAT_USER_UNKNOWN', message: 'A chat is with one Windows account, and this one could not be identified.' });
+    }
+    if (c.deviceUser && c.deviceUser !== localUser) {
       throw new ConflictException({ code: 'CHAT_OTHER_USER', message: 'This chat is with someone else signed in on this device.' });
     }
-    if (!c.deviceUser && localUser) {
-      await this.prisma.chatConversation.updateMany({ where: { id: c.id, deviceUser: null }, data: { deviceUser: localUser } });
+    if (!c.deviceUser) {
+      const claimed = await this.prisma.chatConversation.updateMany({ where: { id: c.id, deviceUser: null }, data: { deviceUser: localUser } });
+      if (claimed.count !== 1) {
+        // Another account claimed it between the read and the write.
+        const again = await this.prisma.chatConversation.findUnique({ where: { id: c.id }, select: { deviceUser: true } });
+        if (again?.deviceUser !== localUser) throw new ConflictException({ code: 'CHAT_OTHER_USER', message: 'This chat is with someone else signed in on this device.' });
+      }
     }
     await this.prisma.chatConversation.update({ where: { id: c.id }, data: { deviceSeenAt: new Date(), ...(c.deviceState ? {} : { deviceState: 'connecting', deviceStateAt: new Date() }) } });
     return c.id;

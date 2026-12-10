@@ -16,10 +16,17 @@
  */
 // eslint-disable-next-line no-control-regex
 const CONTROL = /[\x00-\x1f\x7f-\x9f\u2028\u2029]/g;
+/**
+ * 0.185 (§175): bidirectional overrides and isolates, and zero-width
+ * characters, are removed (not spaced). A hostname carrying U+202E displays
+ * reversed in the console and a ticket ("exe.txt" for "txt.exe"), and a
+ * zero-width joiner makes two names that look the same compare different.
+ */
+const INVISIBLE = /[\u061c\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/g;
 
 export function deviceText(v: string | undefined, max: number): string | undefined {
   if (typeof v !== 'string') return undefined;
-  const clean = v.replace(CONTROL, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
+  const clean = v.replace(INVISIBLE, '').replace(CONTROL, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
   return clean || undefined;
 }
 

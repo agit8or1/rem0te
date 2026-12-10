@@ -458,6 +458,31 @@ re-audit. The full statement of each is in `CLAUDE.md`, and the checks are in
 | §133–§151 | 0.141–0.159 | Later Security Center, vulnerability, remediation, ClientSt0r revision 3 and screen-reader lab sections, each with its `CLAUDE.md` paragraph |
 | §155 | 0.164 | This page: the evidence table, the historical findings' checks and credential release under audit failure |
 | §174 | 0.184 | Windows agent: locked state directories, a verified local TUF root, uploads placed by handle, installs from the verified manifest, protected uninstallers |
+| §175 | 0.185 | The 2026-12-10 portal and host-deployment review: the host helper and the API sandbox, per-user tray keys, the pool caps, intake matching, Quick Connect's platform list, the mTLS marker, the attested Apple identifier and input hardening (below) |
+
+## Portal and host-deployment review — 2026-12-10 (0.185)
+
+Found in the owner's review of 2026-12-10 and fixed in 0.185 (*Bulkhead*).
+Each fix is checked by invariant §175 and by
+`apps/api/scripts/unit-security-audit-0185.mjs` (CI) and
+`apps/api/scripts/e2e-security-audit-0185.mjs` (`run-e2e.sh`). Severity and
+confidence are the review's.
+
+| ID | Severity | Confidence | Root cause | Fix | Evidence | Not shown here |
+|---|---|---|---|---|---|---|
+| M | Medium | High | The shipped API unit's sandbox (`NoNewPrivileges`, `ProtectSystem=strict`, no capabilities) makes `sudo` unable to gain root, so every host feature failed and this server's unit was edited with the sandbox off. | The API has no sudo. `deploy/sbin/rem0te-hostd`, a socket-activated root helper (`/run/rem0te-hostd.sock`, `root:reboot` 0660), runs eight closed operations, each the old sudoers line, arguments checked whole, every request journaled. `install.sh` installs it and deletes `/etc/sudoers.d/reboot-remote`. The posture's `host.api_sandbox` fails when the running unit differs from the shipped one. Files: `host-runner.ts`, `update.service.ts`, `security.service.ts`, `deploy/systemd/*`, `install.sh`. | unit-host-security, unit-security-audit-0185 (runner and helper over a real socket), e2e (posture on the fixture host) | Never installed on a real host; the production unit is still the edited one (`sec.host-helper-production-verify`). |
+| M1 | Medium | High | A standard computer's tray key was one per computer, in `tray.json` readable by every local user, and the local account was whatever the caller said, so one user could take over another's support chat. | Per-account keys (`TrayUserKey`, migration 0163) paired by the SYSTEM heartbeat for each `explorer.exe` owner SID, written to `tray\users\<SID>.json` readable only by that account; the server takes the account from the key; the per-computer key opens no chat; a chat with no known account binds none. Files: `tray.service.ts`, `assist.service.ts`, `chat.service.ts`, `windows-script.ts`, the Go tray. | e2e (Bob refused Alice's chat, the body's account ignored), unit (ACLs, pwsh parse), Go `TestUserTrayFile` | Never run on Windows (`ra.tray-user-keys-windows`). |
+| L1 | Low | High | The token-less pool took any unknown ID with a self-chosen secret, bounded only by the rate limit; its reply said whether hbbs knew the ID; every refusal was a sealed audit row. | At most 1,000 pending token-less arrivals, 50 per source address, under one advisory lock (`429 POOL_FULL`); no hbbs answer; refusals aggregated to one row a minute per computer and reason. Files: `enrollment.service.ts`, `common/pool-limits.ts`, `common/rejection-audit.ts`. | e2e, unit | — |
+| L3 | Low | High | A public support request's typed ID was matched against every computer the technician could see. | Matched only within the request's business. File: `support-requests.service.ts`. | e2e, unit | — |
+| L4 | Low | High | `os in enabled` read the prototype: `download/toString` served the Linux launcher. | A closed platform list compared by value (`quick-connect/platform.ts`). | e2e, unit | — |
+| L5 | Low | Medium | Caddy forwards request headers, so on the ordinary site a peer could send the pinned client-certificate fingerprint itself. | The fingerprint counts only from loopback with the mTLS site's marker (`INTEGRATION_MTLS_MARKER`, at least 32 characters, constant-time); the shipped Caddyfile strips both headers. Files: `integration/client-cert.ts`, the guard, `Caddyfile`. | unit | No real mTLS site or peer (`in.mtls-site-marker-real`). |
+| L6 | Low | Medium | Apple `Authenticate` trusted the body's UDID, superseded its live enrollment in any business, and returned inside its transaction, so a refusal committed and spent the link. | When the signer certificate carries a PermanentIdentifier, the UDID or serial must match; another business's live enrollment refuses; supersede is limited to the link's business; refusals throw so the transaction rolls back. Files: `mdm/apple/attested-id.ts`, `apple-mdm.service.ts`. | unit (the DER reader and the transaction's shape) | `e2e-mdm-apple.mjs` was not run for this release; no real device (`dm.apple-attested-identity-real`). |
+| Info | Info | High | The installer base was matched by prefix; device text kept bidi and zero-width characters; `csvCell` missed a formula after leading spaces or a cell starting with a line feed. | Whole-string matches (`public/installer-base.ts`); `deviceText` strips them; `CSV_FORMULA_RE`. | e2e, unit | — |
+
+Compatibility: an older standard tray that only knows `tray.json` keeps its
+status, self-help and support requests (the per-computer key still pairs)
+but cannot open a chat until its computer runs the 0.185 heartbeat script,
+which pairs per-account keys and removes `tray.json`.
 
 ---
 

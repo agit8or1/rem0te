@@ -4502,6 +4502,182 @@
       "release": "0.179"
     },
     {
+      "id": "sec.host-helper-sandbox",
+      "area": "security",
+      "title": "The API keeps its systemd sandbox; root work goes through a root-owned host helper (rem0te-hostd)",
+      "docs": "docs/server-security.md",
+      "release": "0.185",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/unit-security-audit-0185.mjs",
+        "apps/api/scripts/e2e-security-audit-0185.mjs",
+        "apps/api/scripts/unit-host-security.mjs",
+        "apps/api/scripts/e2e-host-security.mjs"
+      ],
+      "note": "Finding M of the 2026-12-10 review: the shipped API unit sets NoNewPrivileges, ProtectSystem=strict, PrivateTmp and empty capabilities, under which sudo cannot gain root, so every sudo -n host feature (fail2ban, apt, the RustDesk server upgrade) failed and this host's unit was hand-edited with the sandbox off. 0.185 (§175): the API has no sudo; a socket-activated root helper (deploy/sbin/rem0te-hostd, /run/rem0te-hostd.sock root:reboot 0660, one instance per connection) accepts eight closed operations that run exactly the old sudoers lines, checks every argument whole, and logs each request to the journal; host-runner.ts stays the one exec/IPC site; install.sh installs it and removes /etc/sudoers.d/reboot-remote; the posture's host.api_sandbox fails when the running unit differs from the shipped sandbox. Evidence: unit-security-audit-0185.mjs (the runner talking to the helper's serve() over a real unix socket, stub spawn), unit-host-security.mjs (every op equal to the old sudoers line), e2e-security-audit-0185.mjs (the posture against the fixture host). Readiness none: not installed on any host; the production unit is still the hand-edited one."
+    },
+    {
+      "id": "sec.host-helper-production-verify",
+      "area": "security",
+      "title": "Install the host helper and sandboxed API unit on the production host and verify every host feature",
+      "docs": "docs/server-security.md",
+      "release": "0.185",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Follow-up of sec.host-helper-sandbox. Needs the real host (owner-approved deploy): install rem0te-hostd and its two units, install the repo's API unit, remove the sudoers file, restart, then confirm host.api_sandbox passes and that fail2ban reads and changes, apt update/upgrade, the RustDesk server upgrade, the hbbs peer snapshot (sqlite3 read of /var/lib/rustdesk-server), GeoIP, npm audit and the panel updater all still work with ProtectSystem=strict and NoNewPrivileges. None of that can be shown on a scratch stack."
+    },
+    {
+      "id": "ra.tray-user-keys",
+      "area": "remote-access",
+      "title": "Standard tray keys per Windows account: one local user cannot open or read another's support chat",
+      "docs": "docs/chat.md",
+      "release": "0.185",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/unit-security-audit-0185.mjs",
+        "apps/api/scripts/e2e-security-audit-0185.mjs",
+        "apps/api/scripts/e2e-tray.mjs"
+      ],
+      "note": "Finding M1 of the 2026-12-10 review: a standard computer's tray held one per-computer key in tray.json with read access for BUILTIN\\Users, and localUser was what the caller said, so any local user could take over another's chat. 0.185 (§175, migration 0163 TrayUserKey): the SYSTEM heartbeat pairs a key per signed-in account (explorer.exe owner SID) and writes it under ProgramData\\Rem0te\\tray\\users\\<SID>.json readable only by that account; the server binds the account to the key and ignores the body's; the per-computer key opens no chat; a chat with no known account binds none; tray.json is removed. Evidence: e2e-security-audit-0185.mjs (per-user keys, Bob refused Alice's chat, body account ignored, protocol-2 heartbeat not asked to pair, cascade), unit-security-audit-0185.mjs (the generated PowerShell's ACLs and a pwsh parse), Go TestUserTrayFile. Readiness none: never run on Windows."
+    },
+    {
+      "id": "ra.tray-user-keys-windows",
+      "area": "remote-access",
+      "title": "Prove per-user tray keys on real Windows with two signed-in accounts",
+      "docs": "docs/chat.md",
+      "release": "0.185",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Follow-up of ra.tray-user-keys: needs a real multi-session Windows computer on the standard agent. Check that each users\\<SID>.json is readable by its own account only (bypass traverse into the SYSTEM-only folder), that a second account cannot read the first's, that the moved file keeps its explicit ACL, that an older standard tray (tray.json) keeps status and support requests but not chat, and that RDS hosts with many sessions pair within a few beats."
+    },
+    {
+      "id": "dm.pool-limits",
+      "area": "device-management",
+      "title": "Bound the token-less unassigned pool and aggregate refused device authentications",
+      "docs": "docs/readiness.md",
+      "release": "0.185",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/unit-security-audit-0185.mjs",
+        "apps/api/scripts/e2e-security-audit-0185.mjs"
+      ],
+      "note": "Finding L1 of the 2026-12-10 review: a heartbeat from an unknown RustDesk ID with any self-chosen secret created a pending computer, bounded only by the request rate, and the reply said whether that ID was registered with hbbs; every refused authentication wrote a sealed audit row. 0.185 (§175): at most 1,000 pending token-less arrivals and 50 per source address, counted and inserted under one advisory lock (429 POOL_FULL), no hbbs answer in the found:false reply, and refused authentications written at most once a minute per computer and reason (per reason alone for an unknown ID) with a suppressed count. Evidence: e2e-security-audit-0185.mjs (50 admitted, the 51st refused, six refusals one row), unit-security-audit-0185.mjs. Readiness none: not deployed."
+    },
+    {
+      "id": "ra.support-intake-business-match",
+      "area": "remote-access",
+      "title": "A support request's typed RustDesk ID matches only its own business's computer",
+      "docs": "docs/connecting.md",
+      "release": "0.185",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/unit-security-audit-0185.mjs",
+        "apps/api/scripts/e2e-security-audit-0185.mjs"
+      ],
+      "note": "Finding L3 of the 2026-12-10 review: matchComputers matched a public request's typed ID against every computer the technician could see, so one who sees several businesses was shown another business's computer. 0.185 (§175): the query and the match key carry the request's business. Evidence: e2e-security-audit-0185.mjs, unit-security-audit-0185.mjs."
+    },
+    {
+      "id": "ra.quick-connect-platform-list",
+      "area": "remote-access",
+      "title": "Quick Connect downloads name only a platform from a closed list",
+      "docs": "docs/connecting.md",
+      "release": "0.185",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/unit-security-audit-0185.mjs",
+        "apps/api/scripts/e2e-security-audit-0185.mjs"
+      ],
+      "note": "Finding L4 of the 2026-12-10 review: `os in enabled` read the prototype, so download/toString passed and was served the Linux launcher with Linux off. 0.185 (§175): quick-connect/platform.ts, a closed list compared by value. Evidence: e2e-security-audit-0185.mjs (toString, constructor, __proto__, hasOwnProperty 404; a switched-off platform 404), unit-security-audit-0185.mjs."
+    },
+    {
+      "id": "in.mtls-site-marker",
+      "area": "integrations",
+      "title": "The ClientSt0r client certificate fingerprint counts only from the mTLS site",
+      "docs": "docs/integration-clientst0r.md",
+      "release": "0.185",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/unit-security-audit-0185.mjs"
+      ],
+      "note": "Finding L5 of the 2026-12-10 review: Caddy passes request headers through, so on the ordinary site a peer could send the pinned X-Client-Cert-Sha256 itself. 0.185 (§175): the header counts only from loopback with the mTLS site's marker (INTEGRATION_MTLS_MARKER, at least 32 characters, compared in constant time; fail closed without one), and the shipped Caddyfile strips both headers. Evidence: unit-security-audit-0185.mjs. Not exercised through the guard end to end; no mTLS site exists here."
+    },
+    {
+      "id": "in.mtls-site-marker-real",
+      "area": "integrations",
+      "title": "Prove the mTLS marker with a real ClientSt0r peer behind a Caddy mTLS site",
+      "docs": "docs/integration-clientst0r.md",
+      "release": "0.185",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Follow-up of in.mtls-site-marker: needs a real Caddy mTLS site and a ClientSt0r peer with clientCertSha256 pins. Check that the marker reaches the API, that the ordinary site's stripped headers fail closed, and that a pinned peer without the marker configured is refused."
+    },
+    {
+      "id": "dm.apple-attested-identity",
+      "area": "device-management",
+      "title": "Apple MDM Authenticate checks the attested identifier and supersedes only in its link's business",
+      "docs": "docs/own-mdm.md",
+      "release": "0.185",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/unit-security-audit-0185.mjs"
+      ],
+      "note": "Finding L6 of the 2026-12-10 review: Authenticate took the UDID from the message body, superseded any live enrollment of it in any business, and returned null inside its transaction, which committed and spent the link. 0.185 (§175): when the signer certificate carries a PermanentIdentifier (RFC 4043, step-ca device-attest-01), the UDID or serial must be one; another business's live enrollment refuses; supersede is scoped to the link's business; every refusal throws so the transaction rolls back. Evidence: unit-security-audit-0185.mjs (the DER reader, the comparison, the transaction's shape). e2e-mdm-apple.mjs (mdmb, SCEP identity without a PermanentIdentifier) was not run for this release."
+    },
+    {
+      "id": "dm.apple-attested-identity-real",
+      "area": "device-management",
+      "title": "Prove the attested-identifier check with a real iPhone or iPad enrolling through ACME device-attest-01",
+      "docs": "docs/own-mdm.md",
+      "release": "0.185",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Follow-up of dm.apple-attested-identity: what step-ca puts in the PermanentIdentifier for Apple attestation (serial or UDID, and its case) has been read from documentation, not from a real certificate. Needs a real device and the device CA."
+    },
+    {
+      "id": "sec.input-hardening-0185",
+      "area": "security",
+      "title": "Installer base matched whole, invisible characters stripped, CSV formulas neutralised after whitespace",
+      "docs": "docs/SECURITY-AUDIT.md",
+      "release": "0.185",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/unit-security-audit-0185.mjs",
+        "apps/api/scripts/e2e-security-audit-0185.mjs"
+      ],
+      "note": "Informational findings of the 2026-12-10 review. 0.185 (§175): installer-base.ts matches the configured address and the Host header whole (it was a prefix, and the Host check stopped at the first colon); deviceText removes bidi overrides and isolates and zero-width characters; csvCell neutralises a formula after leading spaces or line breaks and a cell that starts with a line feed. Evidence: unit-security-audit-0185.mjs, e2e-security-audit-0185.mjs (a hostname with U+202E stored stripped; ' =HYPERLINK' neutralised in the device CSV)."
+    },
+    {
+      "id": "dm.adoption-password-refusal-code",
+      "area": "device-management",
+      "title": "A pooled computer's password reveal answers PASSWORD_FALLBACK_OFF, not the ENDPOINT_UNASSIGNED e2e-adoption expects",
+      "docs": "docs/readiness.md",
+      "release": "0.185",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found while running e2e-adoption.mjs for 0.185 (177/178): since 0.162 (§153) GET /endpoints/:id/password asks the remote access policy before admitWrite, so a pooled computer (no customer, so no policy allowing the fallback) is refused with 403 PASSWORD_FALLBACK_OFF rather than ENDPOINT_UNASSIGNED. The reveal is still refused; only the code differs from what the suite asserts. Not caused by 0.185 (no file on that path changed). Closing it means deciding which refusal comes first and making the suite agree."
+    },
+    {
       "id": "agent.state-dir-ownership",
       "area": "security",
       "title": "Agent state directories taken back from a non-administrator before anything in them is trusted",

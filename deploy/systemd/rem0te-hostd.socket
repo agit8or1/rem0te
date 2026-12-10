@@ -1,0 +1,21 @@
+# The Rem0te host helper's socket (0.185, §175). The API asks root for the few
+# things it may ask (fail2ban through rem0te-f2b, installing fail2ban, the OS
+# update pair, the RustDesk server upgrade and restart) over this socket
+# instead of `sudo`, so its own unit keeps its sandbox on.
+#
+# Only root and the API's user can connect: the socket is root:reboot 0660.
+# Each connection starts one rem0te-hostd@.service instance for one request.
+[Unit]
+Description=Rem0te host helper socket
+
+[Socket]
+ListenStream=/run/rem0te-hostd.sock
+SocketUser=root
+SocketGroup=reboot
+SocketMode=0660
+Accept=yes
+MaxConnections=4
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

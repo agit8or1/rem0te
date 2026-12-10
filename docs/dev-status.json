@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.184.0",
+  "version": "0.185.0",
   "asOf": "2026-12-11",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 285,
-    "development": 91,
-    "testing": 52,
-    "readiness": 15
+    "items": 298,
+    "development": 89,
+    "testing": 51,
+    "readiness": 14
   },
-  "tracked": 322,
+  "tracked": 335,
   "futureItems": 37,
-  "grades": 299,
+  "grades": 312,
   "levels": {
     "implementation": {
-      "complete": 272,
+      "complete": 280,
       "substantial": 1,
       "partial": 1,
       "early": 1,
-      "not_started": 24
+      "not_started": 29
     },
     "testing": {
       "validated": 51,
-      "automated": 216,
-      "none": 32
+      "automated": 224,
+      "none": 37
     },
     "readiness": {
       "production": 44,
       "lab": 7,
-      "none": 248
+      "none": 261
     }
   },
   "builtUntested": [
@@ -239,6 +239,14 @@
     "perf.fleet-list-large",
     "perf.reports-large",
     "perf.refusal-cost",
+    "sec.host-helper-sandbox",
+    "ra.tray-user-keys",
+    "dm.pool-limits",
+    "ra.support-intake-business-match",
+    "ra.quick-connect-platform-list",
+    "in.mtls-site-marker",
+    "dm.apple-attested-identity",
+    "sec.input-hardening-0185",
     "agent.state-dir-ownership",
     "agent.tuf-local-root",
     "agent.files-handle-placement",
@@ -283,6 +291,11 @@
     "auto.template-preview-signer",
     "perf.dashboard-large",
     "perf.reports-large",
+    "sec.host-helper-production-verify",
+    "ra.tray-user-keys-windows",
+    "in.mtls-site-marker-real",
+    "dm.apple-attested-identity-real",
+    "dm.adoption-password-refusal-code",
     "agent.windows-fixes-lab"
   ],
   "future": [
@@ -513,18 +526,18 @@
     {
       "id": "device-management",
       "title": "Device management",
-      "items": 12,
-      "development": 100,
-      "testing": 72,
-      "readiness": 40
+      "items": 16,
+      "development": 87,
+      "testing": 60,
+      "readiness": 30
     },
     {
       "id": "remote-access",
       "title": "Remote access",
-      "items": 22,
-      "development": 81,
-      "testing": 53,
-      "readiness": 17
+      "items": 26,
+      "development": 80,
+      "testing": 50,
+      "readiness": 14
     },
     {
       "id": "monitoring",
@@ -561,17 +574,17 @@
     {
       "id": "security",
       "title": "Security",
-      "items": 103,
-      "development": 87,
+      "items": 106,
+      "development": 86,
       "testing": 45,
       "readiness": 4
     },
     {
       "id": "integrations",
       "title": "Integrations",
-      "items": 19,
-      "development": 100,
-      "testing": 47,
+      "items": 21,
+      "development": 95,
+      "testing": 45,
       "readiness": 0
     },
     {
@@ -2927,6 +2940,110 @@
       "scope": "current",
       "development": 100,
       "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.host-helper-sandbox",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.host-helper-production-verify",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "ra.tray-user-keys",
+      "area": "remote-access",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "ra.tray-user-keys-windows",
+      "area": "remote-access",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "dm.pool-limits",
+      "area": "device-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "ra.support-intake-business-match",
+      "area": "remote-access",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "ra.quick-connect-platform-list",
+      "area": "remote-access",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "in.mtls-site-marker",
+      "area": "integrations",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "in.mtls-site-marker-real",
+      "area": "integrations",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "dm.apple-attested-identity",
+      "area": "device-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "dm.apple-attested-identity-real",
+      "area": "device-management",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sec.input-hardening-0185",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "dm.adoption-password-refusal-code",
+      "area": "device-management",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
       "readiness": 0
     },
     {

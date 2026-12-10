@@ -32,12 +32,18 @@ class TrayAuthDto {
   @IsOptional() @IsString() @Matches(/^[0-9]{6,15}$/) rustdeskId?: string;
   @IsOptional() @IsString() @Length(16, 128) agentSecret?: string;
   @IsOptional() @IsString() @Length(10, 120) trayKey?: string;
-  /** The Windows account in the session, as the agent (signed) or the tray (standard) reads it. */
+  /**
+   * The Windows account in the session, as the signed agent's tray host reads
+   * it. 0.185 (§175): ignored for a standard tray's key, which is bound to its
+   * account when paired (or, for the per-computer key, to nobody).
+   */
   @IsOptional() @IsString() @Length(0, 128) localUser?: string;
 }
 export class TrayPairDto {
   @IsString() @Matches(/^[0-9]{6,15}$/) rustdeskId!: string;
   @IsString() @Length(16, 128) agentSecret!: string;
+  /** 0.185 (§175): the Windows account a per-user key is for, as the SYSTEM heartbeat read it. Absent: the per-computer key. */
+  @IsOptional() @IsString() @Length(1, 128) localUser?: string;
 }
 export class TrayStatusDto extends TrayAuthDto {
   @IsOptional() @IsArray() @ArrayMaxSize(100) @IsString({ each: true }) delivered?: string[];
