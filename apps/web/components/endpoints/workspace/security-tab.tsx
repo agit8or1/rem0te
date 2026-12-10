@@ -18,6 +18,8 @@ import { RemediationRequestsCard } from './remediation-requests-card';
 import { DeviceSecurityPolicyCard } from './security-policy-card';
 import { SecurityShareCard } from './security-share-card';
 import { AUTHORITY_TEXT, AUTHORITY_TONE, SIGNAL_TEXT, isExternal, type Authority, type ManagementSignals } from '@/lib/security-policies';
+import { FindingKindLines } from '@/components/security/finding-kind-lines';
+import { SCORE_ABOUT, SCORE_NAMES, SCORES_APART } from '@/lib/score-names';
 
 /**
  * Security (0.122, sec.scores; docs/security-scores.md): the device's Security
@@ -93,6 +95,8 @@ interface Finding {
   exceptable: boolean; notExceptableWhy: string | null; exception: HeldException | null;
   /** 0.128 (§121): who manages the setting on the device; stale or missing is unknown, never none. */
   authority?: Authority; authorityUndetectable?: string | null;
+  /** 0.170 (§160): when that reading was made, when the finding stops counting, the antivirus product and a partial count. */
+  authorityCheckedAt?: string | null; staleAt?: string | null; provider?: string | null; partial?: string | null;
 }
 interface FindingsView { supported: boolean; source?: 'diagnostics' | 'inventory' | null; canConfigure: boolean; canWiden: boolean; excepted: number; findings: Finding[]; managementSignals?: ManagementSignals }
 
@@ -194,6 +198,8 @@ function FindingsList({ view, posture, onAccept }: { view: FindingsView; posture
                     {f.stale && <StatusBadge tone="unknown" label="Stale" data-testid="finding-stale" />}
                     {isExternal(f.authority) && <StatusBadge tone={AUTHORITY_TONE[f.authority!]} label={AUTHORITY_TEXT[f.authority!]} data-testid="finding-authority" data-authority={f.authority} />}
                     {f.exception && <StatusBadge tone="info" label={exceptedLabel(f.exception)} data-testid="finding-excepted" />}
+                    {f.partial && <StatusBadge tone="info" label="Partial count" data-testid="finding-partial" />}
+                    {f.provider && <StatusBadge tone="neutral" label={f.provider} data-testid="finding-provider" />}
                     {view.canConfigure && f.status === 'fail' && f.exceptable && !f.exception && f.stored && (
                       <Button size="sm" variant="outline" className="ml-auto h-7 px-2 text-xs" onClick={() => onAccept(f)} data-testid={`accept-risk-${f.controlId}`}>Accept risk…</Button>
                     )}
@@ -209,8 +215,9 @@ function FindingsList({ view, posture, onAccept }: { view: FindingsView; posture
                       ? 'Not reported yet. The agent sends these with its inventory every six hours (agent 0.126.0 or later).'
                       : 'Not checked yet. Run all security checks from the Diagnostics tab.'}</p>
                   )}
+                  <FindingKindLines ago={ago} f={{ status: f.status, stale: f.stale, stored: f.stored ? { status: f.stored.status, checkedAt: f.stored.checkedAt } : null, staleAt: f.staleAt ?? null, exception: f.exception, authority: f.authority ?? null, authorityCheckedAt: f.authorityCheckedAt ?? null, partial: f.partial ?? null }} />
                   {f.status === 'fail' && <p className="text-sm">{f.fix}</p>}
-                  {f.exception && <p className="text-xs text-muted-foreground">An exception holds ({f.exception.scopeKind === 'endpoint' ? 'this device' : f.exception.scopeKind === 'group' ? 'a device group' : 'the whole customer'}): this failure is not counted against the posture score, and not as passing either.</p>}
+                  {f.exception && <p className="text-xs text-muted-foreground">An exception holds ({f.exception.scopeKind === 'endpoint' ? 'this device' : f.exception.scopeKind === 'group' ? 'a device group' : 'the whole customer'}): this failure is not counted against the Security Posture score, and not as passing either.</p>}
                   {view.canConfigure && f.status === 'fail' && !f.exceptable && f.notExceptableWhy && (
                     <p className="text-xs text-muted-foreground" data-testid={`not-exceptable-${f.controlId}`}><span className="font-medium">Cannot be excepted:</span> {f.notExceptableWhy}</p>
                   )}
@@ -243,10 +250,11 @@ export function DeviceSecurityTab({ endpointId, deviceName, groups }: { endpoint
       {!d && !score.isError && <p className="text-sm text-muted-foreground">Loading…</p>}
       {d && (
         <>
+          <p className="text-xs text-muted-foreground" data-testid="scores-apart">{SCORES_APART}</p>
           <div className="grid gap-4 lg:grid-cols-2">
             <ScoreCard
-              title="Security posture" testId="score-posture" s={d.posture}
-              about="How this device’s security controls judge, by category, weighted by severity. Unknown and stale controls count neither way."
+              title={SCORE_NAMES.posture} testId="score-posture" s={d.posture}
+              about={SCORE_ABOUT.posture}
               extra={!d.supported ? <p className="text-sm text-muted-foreground">Security controls are assessed on Windows, macOS and Linux; this platform has none yet.</p>
                 : (
                   <div className="space-y-2 border-t pt-2 text-sm">
@@ -269,8 +277,8 @@ export function DeviceSecurityTab({ endpointId, deviceName, groups }: { endpoint
                 )}
             />
             <ScoreCard
-              title="Device health" testId="score-health" s={d.health}
-              about="Reporting, disk, load, agent version, watched services, restarts and crashes. A fact that is not stored lowers coverage, never the score."
+              title={SCORE_NAMES.health} testId="score-health" s={d.health}
+              about={SCORE_ABOUT.health}
               extra={(
                 <div className="space-y-2 border-t pt-2 text-sm">
                   <ul className="space-y-1" aria-label="Health inputs">
@@ -297,7 +305,7 @@ export function DeviceSecurityTab({ endpointId, deviceName, groups }: { endpoint
           </div>
 
           <div className="grid gap-4 lg:grid-cols-2">
-            {([['Security posture, 90 days', 'trend-posture', (r: DailyRow) => r.postureScore], ['Device health, 90 days', 'trend-health', (r: DailyRow) => r.healthScore]] as const).map(([t, id, pick]) => (
+            {([[`${SCORE_NAMES.posture}, 90 days`, 'trend-posture', (r: DailyRow) => r.postureScore], [`${SCORE_NAMES.health}, 90 days`, 'trend-health', (r: DailyRow) => r.healthScore]] as const).map(([t, id, pick]) => (
               <Card key={id} data-testid={id}>
                 <CardHeader className="pb-2">
                   <CardTitle className="text-sm">{t}</CardTitle>

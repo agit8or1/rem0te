@@ -153,7 +153,7 @@ const input = (o = {}) => ({
   check('a valid PDF', r.ok && r.pages >= 1, j(r.why));
   check('the title, the scope and the generation time', text.includes(R.REPORT_TITLE) && text.includes('Customer: Acme Ltd') && text.includes('Generated 2026-12-05 09:30 UTC'));
   check('the statement says "aligned with", and nothing says "compliant with"', text.includes('aligned with') && !/compliant\s+with/i.test(text));
-  check('a level without a number prints its words, never a number', text.includes('Not enough evidence') && !/Device health\n\d/.test(text));
+  check('a level without a number prints its words, never a number', text.includes('Not enough evidence') && !/Endpoint Health\n\d/.test(text));
   check('a figure with a number prints it with its band', text.includes('78 (Good)'));
   check('unknown and stale are counted on their own rows, apart from pass', /Unknown\n4\n/.test(text) && /Stale\n5\n/.test(text) && /Pass\n120\n/.test(text) && text.includes('Unknown is never a pass.') && text.includes('never as what it said'));
   check('excepted failures are counted under fail and never as passing', /Excepted \(of the failures\)\n2\n/.test(text) && text.includes('Never counted as passing.'));
@@ -174,7 +174,7 @@ const input = (o = {}) => ({
   const many = Array.from({ length: 150 }, (_, i) => ({ ...input().devices[0], name: `PC-${i}` }));
   const rm = readPdf(R.renderSecurityReport(input({ level: 'organisation', customer: null, devices: many })));
   const tm = rm.text.join('\n');
-  check('a long device list continues over pages, every device printed, header repeated', rm.ok && rm.pages >= 3 && many.every((d) => tm.includes(`${d.name}\n`)) && (tm.match(/Security posture/g) ?? []).length >= rm.pages, `${rm.pages} pages`);
+  check('a long device list continues over pages, every device printed, header repeated', rm.ok && rm.pages >= 3 && many.every((d) => tm.includes(`${d.name}\n`)) && (tm.match(/Security Posture/g) ?? []).length >= rm.pages, `${rm.pages} pages`);
   check('every page has its number and the scope', rm.text.every((t, i) => t.includes(`Page ${i + 1} of ${rm.pages}`) && t.includes('All customers')));
   check('a site report names the site and its customer', R.scopeLine({ level: 'site', customer: 'Acme', site: 'North' }) === 'Site: North (customer: Acme)');
   check('figureText: a number with its band, or the words alone', R.figureText({ score: 61, label: 'Needs attention' }) === '61 (Needs attention)' && R.figureText({ score: null, label: 'Not enough evidence' }) === 'Not enough evidence');

@@ -652,6 +652,19 @@ jobs:
       - name: Security policy lifecycle tests
         run: node apps/api/scripts/unit-security-policy-lifecycle.mjs
 
+      # Security policy rollouts (0.170, §160): audit-mode rollouts (the
+      # diff, the stored prediction, a second person for anything wider than
+      # one device, verification never "verified" while a device waits),
+      # partial POSIX admin counts and named antivirus products.
+      - name: Security policy rollout tests
+        run: node apps/api/scripts/unit-security-policy-rollout.mjs
+
+      # Findings in words (0.170, §160): stale, unknown, excepted, externally
+      # managed and partial findings with their times; the two scores named
+      # apart, as the PDF names them.
+      - name: Finding kinds and score names tests
+        run: node apps/web/scripts/unit-finding-kinds.mjs
+
       # Security webhook events (0.134, §126): resending a final delivery
       # (final states only, at most three, same id and body), the
       # exception.expiring moment (agrees with the mail reminders' rule),

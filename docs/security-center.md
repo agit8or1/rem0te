@@ -84,7 +84,7 @@ says how many customers set their own.
 
 Each level shows:
 
-- **One summary row per score**, Security posture and Device health: the figure and its band in words, coverage,
+- **One summary row per score**, Security Posture and Endpoint Health: the figure and its band in words, coverage,
   confidence, how many devices have a score, how many have *Not enough evidence*, how many have no recent snapshot,
   and the oldest snapshot. Each row says why, in words.
 - **A 90-day trend** for each score, on the same hand-drawn chart as the device's tab.
@@ -98,6 +98,36 @@ Every stored finding across the devices you can see, 50 a page, filtered by stat
 (for a Platform Admin) customer, with a count per status. A **stale** finding (older than its control's freshness
 limit, four days) is shown as *Stale* and counts as unknown. What it said is kept beside it in words; it is never
 shown, filtered or exported as a pass or a fail. The list exports as JSON or CSV with the same filters.
+
+### Two scores, never one (0.170)
+
+The **Security Posture** score (how a device's security controls judge) and the **Endpoint Health** score (whether
+it is running well: reporting, disk, load, agent, services, restarts, crashes) are separate figures with their own
+coverage and confidence, and are never added together or averaged. Before 0.170 the console and the PDF called the
+second *Device health*, the same words as the alert-based **Device health** report under Reports, which gives one
+state per device and is not a score. Every Center, device and report screen now uses the scores' own names, and the
+Device health report says it is not the Endpoint Health score. The JSON fields (`posture`, `health`) and CSV
+columns are unchanged.
+
+### What kind of finding it is, in words (0.170)
+
+Every findings view (the device's Security tab and Security findings here) says in words what kind of result each
+finding is, with its times:
+
+- **Not checked**: the device has never reported it. Unknown, never passing.
+- **Stale**: when it was checked, since when it has been too old to count (its control's freshness limit, four days),
+  and what it said then. It counts as unknown.
+- **Unknown**: the evidence could not decide it, and when it was read.
+- **Excepted until** a date: someone accepted the risk of this failure for one device, a group or the customer. It
+  keeps its real status (Fail) and is counted apart, never as passing.
+- **Managed by** Group Policy, an MDM, Configuration Manager or the Microsoft Defender portal, and when that was read.
+  Rem0te reports it and changes nothing. An MDM or ConfigMgr on the device makes an unlisted setting *Authority not
+  known*, never "none", here as on the device.
+- **Partial count**: the macOS and Linux administrator counts leave members out. On macOS only direct members of the
+  admin group are counted, not nested groups; on Linux only the sudo and wheel member lists, not accounts whose
+  primary group is sudo or wheel, sudoers lines or nested groups (`sec.posix-admin-group-complete`).
+- The **antivirus product** a control reads: XProtect on macOS, ClamAV on Linux, Microsoft Defender Antivirus on
+  Windows. Other products are not read.
 
 ## How a roll-up is computed
 

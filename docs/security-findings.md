@@ -151,6 +151,12 @@ dnf-automatic's `apply_updates` default is `no`. The evidence says *Not set; …
 | `linux.admins.count` (0.145) | medium | At most three accounts besides root in sudo and wheel | More than three |
 | `linux.antivirus.clamav` (0.145) | medium | Daily signatures updated within a week | Older (*not applicable* without ClamAV) |
 
+From 0.170 the two administrator counts are labelled **Partial count** wherever they are shown, with what they leave
+out, until every administrator is counted (`sec.posix-admin-group-complete`); the status is still the judge's and
+the fingerprint is unchanged. The antivirus controls name their product: **XProtect** (`mac.xprotect.current`),
+**ClamAV** (`linux.antivirus.clamav`) and **Microsoft Defender Antivirus** (every `win.defender.*` control). None of
+it has been read on a real managed Mac or Linux host (`sec.posix-managed-hosts-lab`).
+
 The four 0.145 controls are observations, as Windows' administrators and signatures are: a security policy
 cannot require them and no authority is read for them. The threshold of three is Windows' own
 (`THRESHOLDS.adminUsersWarn`).

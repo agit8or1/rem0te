@@ -70,7 +70,7 @@ export default function SecurityExceptionsPage() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['security-exceptions'] });
       qc.invalidateQueries({ queryKey: ['security-compliance'] });
-      toast({ title: 'Exception ended', description: 'The finding counts against the posture score again. Recorded in the audit log.' });
+      toast({ title: 'Exception ended', description: 'The finding counts against the Security Posture score again. Recorded in the audit log.' });
     },
     onError: (e) => toast({ title: 'Not ended', description: apiMessage(e, 'The exception could not be ended.'), variant: 'destructive' }),
   });
@@ -79,7 +79,7 @@ export default function SecurityExceptionsPage() {
   async function endEarly(e: ExceptionRow) {
     const ok = await confirmAsk({
       title: `End the exception for “${e.title}”?`,
-      description: `${e.target.name}: the finding counts against the posture score again from now. An exception is never edited; grant another from the finding if you need one.`,
+      description: `${e.target.name}: the finding counts against the Security Posture score again from now. An exception is never edited; grant another from the finding if you need one.`,
       confirmLabel: 'End it', destructive: true,
     });
     if (ok) revoke.mutate(e.id);
@@ -114,7 +114,7 @@ export default function SecurityExceptionsPage() {
             </label>
           </div>
           <Definition>
-            <p>An exception accepts the risk of one failing security control until a date, at most a year away. The finding keeps its real status (Fail) and is shown as excepted; it is left out of the posture score, never counted as passing. It holds on a device only while that device&apos;s evidence is the evidence it was accepted on, and it ends on its own when it expires or, for a single device, when the evidence changes.</p>
+            <p>An exception accepts the risk of one failing security control until a date, at most a year away. The finding keeps its real status (Fail) and is shown as excepted; it is left out of the Security Posture score, never counted as passing. It holds on a device only while that device&apos;s evidence is the evidence it was accepted on, and it ends on its own when it expires or, for a single device, when the evidence changes.</p>
             <p>Critical controls (antivirus real-time protection, the Public firewall profile, BitLocker on the Windows volume, User Account Control, FileVault on a Mac, an encrypted Linux root filesystem) can never be excepted. Grant an exception with Accept risk… on a failing finding.</p>
           </Definition>
           {list.error ? <Refused error={list.error} /> : null}

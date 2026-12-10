@@ -17,6 +17,7 @@ export const BAND_WORD: Readonly<Record<BandWord, string>> = {
   excellent: 'Excellent', good: 'Good', needs_attention: 'Needs attention', poor: 'Poor', critical: 'Critical',
   not_enough_evidence: 'Not enough evidence',
 };
-export const SCORE_WORD: Readonly<Record<ScoreKind, string>> = { posture: 'Security posture', health: 'Device health' };
+/** 0.170 (§160): the scores' own names, the same as lib/score-names.ts (this file imports nothing). */
+export const SCORE_WORD: Readonly<Record<ScoreKind, string>> = { posture: 'Security Posture', health: 'Endpoint Health' };
 export const DIRECTION_WORD: Readonly<Record<BandDirection, string>> = { better: 'Better', worse: 'Worse', unknown: 'Direction unknown' };
 export const DIRECTION_TONE: Readonly<Record<BandDirection, 'success' | 'warning' | 'unknown'>> = { better: 'success', worse: 'warning', unknown: 'unknown' };

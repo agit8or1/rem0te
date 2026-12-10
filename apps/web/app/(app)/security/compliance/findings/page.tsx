@@ -35,6 +35,7 @@ import { permissionGate } from '@/lib/permission-gate';
 import { ExportButtons, Pager, ScheduleExportLink } from '@/components/security/compliance-kit';
 import { AcceptRiskDialog, type ExceptableFinding } from '@/components/security/accept-risk-dialog';
 import { exceptedLabel } from '@/lib/security-exceptions';
+import { FindingKindLines } from '@/components/security/finding-kind-lines';
 import { cn } from '@/lib/utils';
 import {
   CATEGORY_LABEL, FILTER_LABEL, SEVERITY_LABEL, centerParams, findingBadge,
@@ -172,6 +173,7 @@ export default function SecurityFindingsPage() {
               <Definition>
                 <p>{d.statement}</p>
                 <p>Counts follow the other filters. A finding older than its control&apos;s freshness limit (four days) is Stale and counts as unknown. An excepted finding is a failure someone accepted the risk of until a date: it is still counted under Fail and never as Pass.</p>
+                <p>Each finding says in words what kind of result it is, with its times: stale (and since when), unknown, excepted (and until when), managed by another authority (and when that was read), and a partial count (what it leaves out). Rem0te reports and changes nothing on a device.</p>
               </Definition>
               {d.total === 0 ? (
                 <Empty>No findings match. Findings come from the security checks Windows devices run daily, and from the inventory macOS and Linux agents send every six hours.</Empty>
@@ -186,14 +188,18 @@ export default function SecurityFindingsPage() {
                       return [
                         <Link key="d" href={`/endpoints/${r.device.id}?tab=security`} className="font-medium hover:underline">{r.device.name}</Link>,
                         <span key="w" className="whitespace-nowrap">{[r.customer?.name, r.site?.name ?? 'No site'].filter(Boolean).join(' · ')}</span>,
-                        <span key="c" className="block text-left min-w-[180px]">{r.title}<span className="block text-xs text-muted-foreground">{CATEGORY_LABEL[r.category] ?? r.category}</span></span>,
+                        <span key="c" className="block text-left min-w-[180px]">{r.title}<span className="block text-xs text-muted-foreground">{CATEGORY_LABEL[r.category] ?? r.category}{r.provider ? ` · ${r.provider}` : ''}</span>
+                          {r.partial && <span className="mt-1 block"><StatusBadge tone="info" label="Partial count" data-testid="security-finding-partial" /></span>}</span>,
                         <span key="s" data-testid="security-finding-status" data-status={r.status} data-stale={r.stale ? 'true' : 'false'}>
                           <StatusBadge tone={b.tone} label={b.label} />
                           {r.stale && <span className="block text-xs text-muted-foreground">said {FILTER_LABEL[r.stored as FindingFilter] ?? r.stored}; too old to count</span>}
                           {r.exception && <span className="mt-1 block"><StatusBadge tone="info" label={exceptedLabel(r.exception)} data-testid="security-finding-excepted" /></span>}
                         </span>,
                         <StatusBadge key="v" tone="neutral" label={`${SEVERITY_LABEL[r.severity] ?? r.severity}${r.critical ? ', critical control' : ''}`} />,
-                        <span key="e" className="block text-left text-xs text-muted-foreground min-w-[220px] whitespace-normal">{r.evidence}</span>,
+                        <span key="e" className="block text-left text-xs text-muted-foreground min-w-[220px] whitespace-normal space-y-1">
+                          <span className="block">{r.evidence}</span>
+                          <FindingKindLines ago={ago} f={{ status: r.status, stale: r.stale, stored: { status: r.stored, checkedAt: r.checkedAt }, staleAt: r.staleAt ?? null, exception: r.exception, authority: r.authority ?? null, authorityCheckedAt: r.authorityCheckedAt ?? null, partial: r.partial ?? null }} />
+                        </span>,
                         ago(r.checkedAt),
                         ...(!d.canConfigure ? [] : [r.canExcept && r.status === 'fail' && !r.exception ? (
                           <Button key="x" size="sm" variant="outline" className="h-7 px-2 text-xs whitespace-nowrap" data-testid="security-finding-accept"

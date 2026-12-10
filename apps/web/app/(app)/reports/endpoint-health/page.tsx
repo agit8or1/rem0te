@@ -9,6 +9,7 @@ import {
   useReport, useReportFilters, type Facets, type Ref, type ReportFilters,
 } from '@/components/reports/report-kit';
 import { permissionGate } from '@/lib/permission-gate';
+import { HEALTH_REPORT_NOTE } from '@/lib/score-names';
 
 /**
  * Endpoint health (0.106, UX P1-15; benchmark B10): one state per device,
@@ -57,6 +58,7 @@ export default function EndpointHealthPage() {
   return (
     <div className="p-6 space-y-6">
       <PageHeader title="Device health" description="One state per device: reporting, agent, updates, disk space and open alerts." />
+      <p className="text-xs text-muted-foreground" data-testid="device-health-not-score">{HEALTH_REPORT_NOTE}</p>
       {gate !== 'allowed' ? gate === 'checking' ? <PermissionChecking /> : <Refused error={{ response: { status: 403, data: { message: 'Device health needs the View devices permission.' } } }} /> : (
         <>
           <FilterBar facets={data?.facets} filters={filters} set={set} silent report="endpoint-health" params={params} disabled={!t?.total} />

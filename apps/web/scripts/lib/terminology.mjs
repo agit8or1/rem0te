@@ -29,6 +29,9 @@ export const KEEP_PHRASES = [
   // approval signer's page, the docs and check-security-invariants.mjs: a
   // physical Windows machine, not a record in Rem0te.
   { re: /\breal Windows computers?\b/g, why: 'evidence statement (§15, §37, §61)' },
+  // The name of one of the two security scores (0.122, §115), shown beside
+  // Security Posture everywhere so the two are never confused.
+  { re: /\bEndpoint Health\b/g, why: 'the score\'s name (§115)' },
   // The technician's own workstation, where RustDesk opens: not a device
   // Rem0te manages.
   { re: /\byour own computer\b/g, why: "the technician's own machine" },
