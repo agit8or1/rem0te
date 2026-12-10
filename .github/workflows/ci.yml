@@ -1522,6 +1522,13 @@ jobs:
       # local rate limits, the one-time chat link and the window's navigation
       # rule, the device secret never reaching the tray, a tray key never
       # running an elevated tool, offline runs, and the signed tray install.
+      # And the 0.184 agent fixes (§174): who may have written a state
+      # directory or an uninstaller (internal/fsguard/fsguard_test.go), a
+      # planted local root.json never trusted (internal/trust/chain_test.go),
+      # an upload's folder held by handle (internal/remote/files_held_test.go,
+      # a simulation of NTFS), installs from the verified manifest only
+      # (internal/action/software_test.go) and an exposed uninstaller refused
+      # (internal/action/remove_test.go).
       - name: Signed update chain and approved-action tests
         working-directory: tools/windows-installer
         run: go test ./...

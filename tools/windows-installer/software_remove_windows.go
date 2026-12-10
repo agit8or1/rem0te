@@ -31,6 +31,7 @@ import (
 	"golang.org/x/sys/windows/registry"
 
 	"github.com/agit8or1/rem0te/windows-installer/internal/action"
+	"github.com/agit8or1/rem0te/windows-installer/internal/fsguard"
 )
 
 type winPrograms struct{}
@@ -96,6 +97,29 @@ func (winPrograms) FileHead(path string, max int) ([]byte, error) {
 	return b[:n], nil
 }
 
+// Exposure (0.184) reads the owner and DACL of the uninstaller, the folder
+// that holds it and every folder above it, and asks fsguard.Exposed whether
+// anyone but SYSTEM, Administrators or TrustedInstaller could have replaced
+// it or put a file beside it. Anything it cannot read is exposed. Read-only.
+func (winPrograms) Exposure(path string) string {
+	if _, err := action.ParseQuietUninstall(`"` + path + `"`); err != nil {
+		return "it is not an uninstaller this agent runs"
+	}
+	paths := append([]string{path}, fsguard.Ancestors(path)...)
+	chain := make([]fsguard.Object, 0, len(paths))
+	for _, p := range paths {
+		if reparse(p) {
+			return p + " is a reparse point"
+		}
+		o, err := fsguard.Read(p)
+		if err != nil {
+			return "the permissions of " + p + " could not be read"
+		}
+		chain = append(chain, o)
+	}
+	return fsguard.Exposed(chain)
+}
+
 type cappedOut struct{ bytes.Buffer }
 
 func (c *cappedOut) Write(p []byte) (int, error) {
@@ -138,6 +162,10 @@ func (winPrograms) Remove(c action.RemovalCommand, timeout time.Duration) (int, 
 		st, err := os.Lstat(c.Exe)
 		if err != nil || !st.Mode().IsRegular() || reparse(c.Exe) || reparse(filepath.Dir(c.Exe)) {
 			return -1, nil, fmt.Errorf("%s is not a regular file", c.Exe)
+		}
+		// 0.184: decided in the precheck and again here, just before it runs.
+		if why := (winPrograms{}).Exposure(c.Exe); why != "" {
+			return -1, nil, fmt.Errorf("the uninstaller is not protected: %s", why)
 		}
 		path, cmdLine = c.Exe, strings.TrimSpace(`"`+c.Exe+`" `+c.Args)
 	default:

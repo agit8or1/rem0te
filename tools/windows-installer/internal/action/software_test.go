@@ -104,7 +104,9 @@ const swEntry = "entry-7zip-0001"
 
 const install, uninstall = "windows.software.install", "windows.software.uninstall"
 
-var banned = []string{"--ignore-security-hash", "--force", "--override", "--custom", "--location", "--manifest", "-h", "--header", "--rainbow"}
+// --manifest is allowed in exactly one place since 0.184: install, naming the
+// verified manifest in the job's directory (checked in the test below).
+var banned = []string{"--ignore-security-hash", "--force", "--override", "--custom", "--location", "-h", "--header", "--rainbow", "--ignore-local-archive-malware-scan"}
 
 func TestSoftwareInstallSucceeds(t *testing.T) {
 	s := newSW(t, &stub.State{Version: "v1.9.25200"})
@@ -128,10 +130,17 @@ func TestSoftwareInstallSucceeds(t *testing.T) {
 	dir := filepath.Join(s.dir, "actions", "software", job)
 	wantDL := []string{"download", "--id", "7zip.7zip", "--version", "24.08", "--exact", "--source", "winget", "--scope", "machine", "--skip-dependencies",
 		"--download-directory", dir, "--accept-package-agreements", "--accept-source-agreements", "--disable-interactivity"}
-	wantIn := []string{"install", "--id", "7zip.7zip", "--version", "24.08", "--exact", "--source", "winget", "--silent", "--scope", "machine", "--skip-dependencies",
-		"--accept-package-agreements", "--accept-source-agreements", "--disable-interactivity"}
+	wantIn := []string{"install", "--manifest", filepath.Join(dir, "7zip_7zip_24.08.yaml"), "--silent", "--scope", "machine", "--skip-dependencies",
+		"--accept-package-agreements", "--disable-interactivity"}
 	if !reflect.DeepEqual(dl, wantDL) || !reflect.DeepEqual(in, wantIn) {
 		t.Fatalf("argv:\n download %q\n install  %q", dl, in)
+	}
+	// The setting --manifest needs was off: on for the install, then off.
+	if got := s.calls(); !reflect.DeepEqual(got, []string{"--version", "--version", "download", "settings", "settings", "install", "settings"}) {
+		t.Fatalf("calls %v", got)
+	}
+	if st, _ := stub.Load(s.state); st.LocalManifestFiles || o["localManifests"] != "restored" || len(o["manifestSha256"]) != 64 {
+		t.Fatalf("LocalManifestFiles left on, or not recorded: %+v", o)
 	}
 	for _, c := range calls {
 		for _, a := range c {
@@ -248,8 +257,82 @@ func TestSoftwareNotEffectiveAndRestartRequired(t *testing.T) {
 	s3 := newSW(t, &stub.State{Version: "v1.9.25200", Packages: map[string]*stub.Package{"7zip.7zip@24.08": {Installer: installerBytes, ExitCode: stub.InstallFailed}}})
 	r3 := s3.runSW(s3.envelope(swPlan(install, swParams(nil)), nil), 0)
 	expect(t, r3, "failed", "install_failed")
-	if r3.Observed["exitCode"] != "0x8A150011" {
+	if r3.Observed["exitCode"] != "0x8A150006" {
 		t.Fatalf("observed %+v", r3.Observed)
+	}
+}
+
+// 0.184 (M2): winget-pkgs edits a version's manifest in place. Until 0.184
+// the install looked the package up again and installed whatever the source
+// served then. Now it installs from the manifest the agent verified, and
+// winget refuses an installer whose hash is not the one that manifest pins:
+// nothing runs.
+func TestSoftwareInstallsOnlyTheVerifiedBytes(t *testing.T) {
+	s := newSW(t, &stub.State{Version: "v1.9.25200", Packages: map[string]*stub.Package{"7zip.7zip@24.08": {
+		Installer: installerBytes, ServedAtInstall: "MZ something else entirely", DisplayName: "7-Zip 24.08 (x64)", DisplayVersion: "24.08"}}})
+	r := s.runSW(s.envelope(swPlan(install, swParams(nil)), nil), 0)
+	expect(t, r, "refused", "hash_mismatch")
+	st, _ := stub.Load(s.state)
+	if len(st.Installed) != 0 || st.LocalManifestFiles {
+		t.Fatalf("installed %+v, LocalManifestFiles %v", st.Installed, st.LocalManifestFiles)
+	}
+	if !strings.Contains(r.Detail, "nothing was run") {
+		t.Fatalf("detail %q", r.Detail)
+	}
+}
+
+func TestSoftwareLocalManifestSetting(t *testing.T) {
+	// Already on (an administrator's choice): used, never switched.
+	s := newSW(t, &stub.State{Version: "v1.9.25200", LocalManifestFiles: true})
+	r := s.runSW(s.envelope(swPlan(install, swParams(nil)), nil), 0)
+	expect(t, r, "succeeded", "")
+	if got := s.calls(); !reflect.DeepEqual(got, []string{"--version", "--version", "download", "settings", "install"}) {
+		t.Fatalf("calls %v", got)
+	}
+	if st, _ := stub.Load(s.state); !st.LocalManifestFiles || r.Observed["localManifests"] != "" {
+		t.Fatalf("the setting was changed: %+v", r.Observed)
+	}
+	// Forbidden by a policy: nothing is installed, and the source is never
+	// asked to install by id instead.
+	s2 := newSW(t, &stub.State{Version: "v1.9.25200", LocalManifestsForbidden: true})
+	r2 := s2.runSW(s2.envelope(swPlan(install, swParams(nil)), nil), 0)
+	expect(t, r2, "failed", "install_failed")
+	for _, c := range stub.Calls(s2.state) {
+		if c[0] == "install" {
+			t.Fatalf("installed anyway: %q", c)
+		}
+	}
+	if !strings.Contains(r2.Detail, "LocalManifestFiles") {
+		t.Fatalf("detail %q", r2.Detail)
+	}
+}
+
+func TestSoftwareManifestHelpers(t *testing.T) {
+	pin := sha(installerBytes)
+	dir := t.TempDir()
+	one := filepath.Join(dir, "a.yaml")
+	os.WriteFile(one, []byte("PackageIdentifier: X.Y\nInstallers:\n- InstallerSha256: "+strings.ToUpper(pin)+"\n"), 0o600)
+	two := filepath.Join(dir, "b.yaml")
+	os.WriteFile(two, []byte("PackageIdentifier: X.Y\n"), 0o600)
+	if m, sum, err := manifestFile([]string{one}, pin); err != nil || m != one || len(sum) != 64 {
+		t.Fatalf("%s %s %v", m, sum, err)
+	}
+	if _, _, err := manifestFile([]string{one, two}, pin); err == nil {
+		t.Fatal("two manifests: which one would install?")
+	}
+	if _, _, err := manifestFile([]string{two}, pin); err == nil {
+		t.Fatal("a manifest without the pin was accepted")
+	}
+	for in, want := range map[string]bool{
+		`{"adminSettings":{"LocalManifestFiles":true}}`:   true,
+		`{"adminSettings":{"LocalManifestFiles":false}}`:  false,
+		`{"adminSettings":{"LocalManifestFiles":"true"}}`: false,
+		`garbage`: false,
+		"\ufeff" + `{"adminSettings":{"LocalManifestFiles":true}}`: true,
+	} {
+		if localManifestsOn([]byte(in)) != want {
+			t.Errorf("%q", in)
+		}
 	}
 }
 

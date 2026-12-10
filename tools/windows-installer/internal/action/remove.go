@@ -29,6 +29,14 @@ package action
 //     someone to click.
 //   - RustDesk and Rem0te itself are never removed (protected_program):
 //     removing RustDesk is how a computer is cut off from remote help.
+//   - (0.184) an uninstaller (anything but System32's msiexec) that a
+//     standard user could have replaced is never run as SYSTEM: its file,
+//     its folder and every folder above it must be owned by SYSTEM,
+//     Administrators or TrustedInstaller and grant nobody else a right that
+//     changes, replaces or adds to them (uninstaller_not_protected). A
+//     per-machine program installed into a user-writable folder (C:\Apps,
+//     a user's profile, some ProgramData folders) is removed at the
+//     computer instead.
 // Afterwards the key must be gone for the result to be "succeeded".
 //
 // This package starts no process: ProgramRegistry.Remove does, on Windows
@@ -53,6 +61,13 @@ type ProgramRegistry interface {
 	// FileHead reads at most max bytes from the start of a regular file
 	// (0.42: the NSIS header check). It only reads.
 	FileHead(path string, max int) ([]byte, error)
+	// Exposure (0.184) says why the uninstaller at path could have been
+	// replaced, or had a file put beside it, by someone other than SYSTEM,
+	// Administrators or TrustedInstaller ("" when it could not). On Windows
+	// it reads the owner and DACL of the file, its folder and every folder
+	// above it, and asks fsguard.Exposed; what cannot be read is exposed. It
+	// only reads.
+	Exposure(path string) string
 }
 
 // Program is what one uninstall key says.
@@ -243,8 +258,34 @@ func ParseQuietUninstall(s string) (RemovalCommand, error) {
 	return RemovalCommand{Kind: "quiet", Exe: exe, Args: rest}, nil
 }
 
-// removalFor: what would remove this program, or the refusal.
+// removalFor: what would remove this program, or the refusal. Every form but
+// msiexec names an uninstaller file, which must be one only administrators
+// control (guardUninstaller).
 func removalFor(key string, pr Program, o Options) (RemovalCommand, *Result) {
+	c, refused := removalForm(key, pr, o)
+	if refused != nil {
+		return c, refused
+	}
+	if why := guardUninstaller(c, o.Programs); why != "" {
+		return RemovalCommand{}, &Result{Outcome: "refused", Reason: "uninstaller_not_protected",
+			Detail: "the uninstaller is not run as SYSTEM: " + trim(why) + ". Remove the program at the computer"}
+	}
+	return c, nil
+}
+
+// guardUninstaller: "" for msiexec (System32's own), otherwise why the
+// uninstaller's file or folders are not protected ("" when they are).
+func guardUninstaller(c RemovalCommand, files ProgramRegistry) string {
+	if c.Kind == "msi" {
+		return ""
+	}
+	if files == nil || c.Exe == "" {
+		return "its permissions could not be read"
+	}
+	return files.Exposure(c.Exe)
+}
+
+func removalForm(key string, pr Program, o Options) (RemovalCommand, *Result) {
 	if ProtectedProgram(key, pr.DisplayName) {
 		return RemovalCommand{}, &Result{Outcome: "refused", Reason: "protected_program",
 			Detail: "RustDesk and Rem0te are never removed from here: removing them cuts this computer off from remote help. Remove them at the computer"}

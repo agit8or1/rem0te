@@ -31,6 +31,10 @@ type Program struct {
 	RemoveExitCode int  `json:"removeExitCode,omitempty"`
 	NoEffect       bool `json:"noEffect,omitempty"`
 	Hang           bool `json:"hang,omitempty"`
+	// Exposed (0.184): the uninstaller its command names is one a standard
+	// user could replace (what fsguard.Exposed answers on Windows); the
+	// text is the reason.
+	Exposed string `json:"exposed,omitempty"`
 }
 
 // Removal is one removal the stub was asked to run.
@@ -130,6 +134,21 @@ func (r Registry) FileHead(path string, max int) ([]byte, error) {
 		}
 	}
 	return nil, errors.New("The system cannot find the file specified.")
+}
+
+// Exposure answers for an uninstaller some program's command names: that
+// program's Exposed. A file no program names could not be read: exposed.
+func (r Registry) Exposure(path string) string {
+	s, err := Load(r.State)
+	if err != nil {
+		return "the state could not be read"
+	}
+	for _, p := range s.Programs {
+		if path != "" && (strings.Contains(p.QuietUninstallString, path) || strings.Contains(p.UninstallString, path)) {
+			return p.Exposed
+		}
+	}
+	return "its permissions could not be read"
 }
 
 type timeoutErr struct{}

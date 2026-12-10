@@ -138,8 +138,12 @@ fleet. Where that is what is missing, the row says so.
 | R183-O1 | 0.183 | Low | Monitoring and security alert webhooks were a plain fetch after a syntax check, not resolved and judged on each send | 0.183 | `§173`, `unit-security-audit-0183.mjs` | yes |
 | R183-O2 | 0.183 | Low | The address judge treated 6to4, Teredo, site-local, discard-only, SIIT and the 6to4 relay range as public | 0.183 | `§173`, `unit-security-audit-0183.mjs` | yes |
 | R183-O3 | 0.183 | Low | The JWKS read and the public-address check read the whole response before checking its size | 0.183 | `§173`, `unit-security-audit-0183.mjs` | yes |
+| W-H1 | 0.184 | High | The agent kept a standard user as owner of a pre-created `C:\ProgramData\Rem0te`, and trusted a local TUF `root.json` without verifying it from the embedded root | 0.184 | `§174` | yes |
+| W-H2 | 0.184 | High | A file upload's temporary file and final move went by path, so a user who could rename the folder could redirect SYSTEM's write | 0.184 | `§174` | yes |
+| W-M2 | 0.184 | Medium | A software install ran `winget install --id`, which could install bytes other than the ones the agent hashed | 0.184 | `§174`, `e2e-software-deploy.mjs` | yes |
+| W-L2 | 0.184 | Low | Program removal ran an uninstaller a standard user could replace, as SYSTEM | 0.184 | `§174` | yes |
 
-Counts (§155 recomputes them): 88 rows. 87 name automated evidence that CI
+Counts (§155 recomputes them): 92 rows. 91 name automated evidence that CI
 runs; one of them (P3-C3) also needs a real Windows machine. 1 is not a
 security finding (P1-H5). 0 have none. P1-L1 (open since the first pass)
 and CR-12 were closed in 0.176, and CR-13's tests, which 0.162 added
@@ -148,6 +152,64 @@ and CR-12 were closed in 0.176, and CR-13's tests, which 0.162 added
 CR-14 and CR-15 were found while writing this table. Both are fixed in 0.164.
 Neither was exploitable: CR-14 made the lockout stricter than designed, and
 CR-15's redirect is always prefixed with the console's own origin.
+
+## Windows agent review — 2026-12-10 (v0.184.0)
+
+Four findings in the Windows agent (Go), fixed in 0.184 (*Barbican*, §174).
+The portal is unchanged. **None of the fixes has run on real Windows**: the
+evidence is Go tests in CI (simulations where Windows is needed), `go vet`
+for `GOOS=windows`, and lab tests written for `lab-windows.yml` with no
+recorded run (`agent.windows-fixes-lab`). The agent must be published
+(`sudo rem0te-signed-publish`) before any computer has them.
+
+- **W-H1 (High): state directory ownership and the local TUF root.**
+  `SecureDir` replaced the DACL of `C:\ProgramData\Rem0te` but kept its
+  owner. A standard user who created the folder before the first install
+  stayed its owner, and an owner may always rewrite the DACL, so they could
+  later replace what SYSTEM reads or runs from it: the staged agent exe,
+  `agent-pin.json`, `heartbeat.dat`, the action journal and
+  `patch\run\wua-*.ps1`. Separately, `chooseRoot` used
+  `tuf\metadata\root.json` whenever its version was at least the embedded
+  root's; go-tuf checks a starting root only against its own keys, so a
+  planted self-signed root became the trust anchor for agent updates.
+  *Fix:* `SecureDir` now leaves an already-locked directory alone and
+  otherwise takes it back (owner Administrators, SYSTEM + Administrators
+  only, set by handle on every entry opened as itself, never through a
+  junction), removing anything a non-administrator owned — everything, when
+  the directory was theirs. The local root is trusted only when it verifies
+  forward from the embedded root by go-tuf's root-update rule. *Cost:* a
+  computer whose state directory a non-administrator owned enrols again.
+  *Tests:* `internal/fsguard/fsguard_test.go`, `internal/trust/chain_test.go`
+  (both new root tests fail against the 0.183 client); lab `TestLabSecureDir`.
+- **W-H2 (High): file upload placement.** The temporary file was created by
+  path, inheriting the folder's permissions and shareable, and moved with
+  `MoveFileEx` by path, as SYSTEM, up to an hour later. A user who could
+  rename the folder could swap it for a mount point to `\RPC Control` with
+  object-manager links and have SYSTEM put the bytes anywhere, or rewrite
+  the file after it was hashed. *Fix:* the folder is held by handle without
+  `FILE_SHARE_DELETE`; the temporary file is `NtCreateFile` relative to it,
+  `FILE_CREATE`, share mode 0, SYSTEM + Administrators only; the deciding
+  SHA-256 is read back through its handle; it is renamed by handle into the
+  held folder, replacing only on overwrite. *Tests:*
+  `internal/remote/files_held_test.go` (an `os.Root` simulation); lab
+  `TestLabFilesHeldFolder`.
+- **W-M2 (Medium): software installs.** The agent downloaded and hashed the
+  installer, then ran `winget install --id`, which looked the package up
+  again. winget-pkgs edits a version's manifest in place, so a manifest
+  changed between the two steps installed bytes nobody approved. *Fix:*
+  `winget install --manifest` of the manifest the agent verified (hashed again
+  just before), so winget refuses any installer that is not the pinned hash.
+  The agent turns `LocalManifestFiles` on for the install only when it was
+  off, and back off afterwards; it never falls back to `--id`. *Tests:*
+  `internal/action/software_test.go`, `e2e-software-deploy.mjs` (an installer
+  swapped upstream is refused).
+- **W-L2 (Low): uninstallers.** Removal ran a registered uninstaller as SYSTEM
+  wherever it was, including a folder every user may write to. *Fix:* any
+  uninstaller other than msiexec whose file or folder up to the drive root
+  is owned by, or writable by, anyone but SYSTEM, Administrators or
+  TrustedInstaller is refused `uninstaller_not_protected`, in the precheck
+  and again just before it runs. *Tests:* `internal/action/remove_test.go`;
+  lab `TestLabUninstallerGuard`.
 
 ## Fourth review — 2026-12-10 (v0.183.0)
 
@@ -395,6 +457,7 @@ re-audit. The full statement of each is in `CLAUDE.md`, and the checks are in
 | §109–§132 | 0.113–0.140 | Integrations overview, bounded retry, blackouts, KB/CVE references, the Security & Compliance Center (findings, scores, roll-ups, exceptions, vulnerabilities, policies, authority, API, reports, webhooks, alerts, retention, certificates) |
 | §133–§151 | 0.141–0.159 | Later Security Center, vulnerability, remediation, ClientSt0r revision 3 and screen-reader lab sections, each with its `CLAUDE.md` paragraph |
 | §155 | 0.164 | This page: the evidence table, the historical findings' checks and credential release under audit failure |
+| §174 | 0.184 | Windows agent: locked state directories, a verified local TUF root, uploads placed by handle, installs from the verified manifest, protected uninstallers |
 
 ---
 

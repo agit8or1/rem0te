@@ -25,6 +25,9 @@ type memFilePortal struct {
 	WaitFirst int
 	// Corrupt: serve chunk n with a wrong hash.
 	Corrupt int
+	// OnPull (0.184): called (unlocked) before chunk seq is served, so a
+	// test can change the folder mid-transfer as a user at the computer could.
+	OnPull func(seq int)
 }
 
 // tid is a transfer id for the tests.
@@ -35,6 +38,9 @@ func newMemFilePortal() *memFilePortal { return &memFilePortal{Finished: make(ch
 func hexSHA(b []byte) string { s := sha256.Sum256(b); return hex.EncodeToString(s[:]) }
 
 func (m *memFilePortal) FilePull(_ context.Context, _ string, seq int) (FileReply, error) {
+	if m.OnPull != nil {
+		m.OnPull(seq)
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.Ended {

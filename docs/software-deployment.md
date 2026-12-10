@@ -335,6 +335,7 @@ each program that can be removed without someone at the device:
 | A `QuietUninstallString` | That program with the arguments the installer registered, as one process with no shell. It must be an absolute path to an `.exe`, with no environment variables or shell characters, and not an interpreter or system tool (`cmd`, PowerShell, `mshta`, `rundll32`, `msiexec` other than `/x` of this key's own product…): otherwise refused, `uninstall_command_refused` |
 | Only an interactive `UninstallString`, of a form the agent recognises (0.42) | The silent form that installer type defines, decided on the device from the key's own `UninstallString`, which goes through the same checks as a `QuietUninstallString` first. **msiexec `/I` or `/X` of this key's own product code** → the MSI row above. **Inno Setup** (a key ending `_is1`, `unins###.exe`, no arguments registered) → `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART`. **NSIS** (an uninstaller named `*unins*` or Mozilla's `uninstall\helper.exe`, at most `/allusers` or `/currentuser` registered, **and** whose file carries the NSIS header — the agent reads the first megabyte) → `/S`. **Chromium** (`…\Installer\setup.exe --uninstall … --system-level`) → the same arguments plus `--force-uninstall` |
 | Any other interactive `UninstallString` | Nothing: refused, `no_silent_uninstall`. It would wait for someone to click. That includes Microsoft 365 / Office Click-to-Run (remove it in Settings → Apps or with Microsoft's tool) and driver packages (`Windows Driver Package - …`, keys of 40 hex characters; use Device Manager) |
+| An uninstaller (any row but msiexec) whose file, or any folder above it up to the drive root, is owned by or writable by anyone but SYSTEM, Administrators or TrustedInstaller (0.184) | Nothing: refused, `uninstaller_not_protected`. A standard user could have replaced it, and it would run as SYSTEM. Typical: a program installed under `C:\` outside Program Files, or in a user profile. Remove it at the computer. Checked in the precheck and again just before it runs; anything whose permissions cannot be read counts as exposed. **Not yet run on real Windows** |
 | **RustDesk** or **Rem0te** (0.42) | Nothing, whatever the key registers: refused, `protected_program`. Removing RustDesk is how a device is cut off from remote help. The portal refuses first (`PROTECTED_PROGRAM`) and never offers it |
 
   The result is **succeeded only if the key is gone afterwards** (an NSIS uninstaller returns at once, so the agent
@@ -385,8 +386,20 @@ checks every parameter against the same charsets again, before using any of them
    - if the downloaded manifest doesn't list the pinned hash, the outcome is **refused, `manifest_hash_mismatch`**.
 
    Nothing has been installed at this point.
-6. **Install:**
-   `winget install --id <id> --version <v> --exact --source winget --silent --scope machine --skip-dependencies --accept-package-agreements --accept-source-agreements --disable-interactivity`.
+6. **Install, from the verified manifest (0.184):**
+   `winget install --manifest <dir>\<manifest>.yaml --silent --scope machine --skip-dependencies --accept-package-agreements --disable-interactivity`.
+   The download must hold exactly one manifest, and it is hashed when it is verified and again just before the
+   install (a change is **refused, `manifest_changed`**). winget downloads the installer that manifest names and
+   refuses it unless its SHA-256 is the pinned one the manifest declares: **refused, `hash_mismatch`**, nothing run.
+   Before 0.184 the install was `winget install --id … --version … --exact --source winget`, which looked the
+   version up in the source again; winget-pkgs edits manifests in place, so a manifest changed between the download
+   and the install would have installed bytes nobody approved (`docs/SECURITY-AUDIT.md`, W-M2).
+
+   Installing from a local manifest needs winget's `LocalManifestFiles` admin setting. The agent reads it
+   (`winget settings export`); when it is off, the agent turns it on for this install only
+   (`winget settings --enable LocalManifestFiles`) and back off afterwards (observed as `localManifests`). If it
+   cannot be turned on (a policy forbids it), the outcome is **failed, `install_failed`** and nothing is installed:
+   the agent never falls back to installing by id. **Not yet run against a real winget.**
 7. **Detect after.** Installed means **`succeeded`**, `effective: true`. Not installed means **failed, `not_effective`**.
    If winget asked for a restart (`0x8A150109` / `0x8A15010A`), the outcome is **`restart_required`** instead. A
    later inventory that finds it then confirms it for the ring gate. The plan never restarts the device.
@@ -508,7 +521,7 @@ Agent outcomes:
 | refused | `revoked` | The entry was archived after the install was signed (0.36). Nothing installed |
 | refused | `software_entry_missing` | The plan names no catalog entry (0.36) |
 | waiting | `revocations_stale` | No revocation statement as new as the plan yet (0.36); retried on the next delivery, not reported |
-| refused | `hash_mismatch`, `manifest_hash_mismatch` | The installer is not the pinned one. Nothing installed |
+| refused | `hash_mismatch`, `manifest_hash_mismatch`, `manifest_changed` | The installer (or the manifest the install reads) is not the pinned one. Nothing installed |
 | not executed | `winget_unavailable`, `winget_too_old`, `detection_failed` | Nothing ran |
 | no change | — | Already installed (install) or already absent (uninstall). Only `winget --version` ran |
 | failed | `download_failed`, `installer_not_found`, `install_failed`, `uninstall_failed` | winget's exit code is in `exitCode` |
@@ -518,7 +531,7 @@ Agent outcomes:
 | succeeded | — | Installed (or removed) and confirmed by the rule |
 
 `windows.software.remove@1` (0.41) outcomes: `no_change` (the key was not there), refused `program_changed`,
-`no_silent_uninstall`, `uninstall_command_refused` or `managed_elsewhere`, not executed `registry_unreadable`,
+`no_silent_uninstall`, `uninstall_command_refused`, `uninstaller_not_protected` (0.184) or `managed_elsewhere`, not executed `registry_unreadable`,
 failed `uninstall_failed` or `not_effective`, `restart_required`, uncertain `timeout`, and succeeded (the key is
 gone). Its observed fields: `key`, `view`, `presentBefore`, `versionBefore`, `method` (`msi` or `quiet`),
 `program` (the uninstaller's file name), `exitCode`, `presentAfter`, `effective`, `rebootRequired`, `displayNameNow`.

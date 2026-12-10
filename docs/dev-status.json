@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.183.0",
+  "version": "0.184.0",
   "asOf": "2026-12-11",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 279,
+    "items": 285,
     "development": 91,
     "testing": 52,
     "readiness": 15
   },
-  "tracked": 316,
+  "tracked": 322,
   "futureItems": 37,
-  "grades": 293,
+  "grades": 299,
   "levels": {
     "implementation": {
-      "complete": 267,
+      "complete": 272,
       "substantial": 1,
       "partial": 1,
       "early": 1,
-      "not_started": 23
+      "not_started": 24
     },
     "testing": {
       "validated": 51,
-      "automated": 211,
-      "none": 31
+      "automated": 216,
+      "none": 32
     },
     "readiness": {
       "production": 44,
       "lab": 7,
-      "none": 242
+      "none": 248
     }
   },
   "builtUntested": [
@@ -239,6 +239,11 @@
     "perf.fleet-list-large",
     "perf.reports-large",
     "perf.refusal-cost",
+    "agent.state-dir-ownership",
+    "agent.tuf-local-root",
+    "agent.files-handle-placement",
+    "agent.software-verified-bytes",
+    "agent.remove-uninstaller-guard",
     "sec.audit-0151-account-takeover",
     "sec.audit-0183-account-takeover",
     "sec.audit-0183-offboarding",
@@ -277,7 +282,8 @@
     "ai.install-detection-real-products",
     "auto.template-preview-signer",
     "perf.dashboard-large",
-    "perf.reports-large"
+    "perf.reports-large",
+    "agent.windows-fixes-lab"
   ],
   "future": [
     {
@@ -515,10 +521,10 @@
     {
       "id": "remote-access",
       "title": "Remote access",
-      "items": 21,
-      "development": 80,
+      "items": 22,
+      "development": 81,
       "testing": 53,
-      "readiness": 18
+      "readiness": 17
     },
     {
       "id": "monitoring",
@@ -531,10 +537,10 @@
     {
       "id": "patch-management",
       "title": "Patch management",
-      "items": 12,
-      "development": 91,
-      "testing": 55,
-      "readiness": 15
+      "items": 14,
+      "development": 92,
+      "testing": 54,
+      "readiness": 13
     },
     {
       "id": "scripting",
@@ -555,10 +561,10 @@
     {
       "id": "security",
       "title": "Security",
-      "items": 100,
-      "development": 88,
-      "testing": 46,
-      "readiness": 5
+      "items": 103,
+      "development": 87,
+      "testing": 45,
+      "readiness": 4
     },
     {
       "id": "integrations",
@@ -2921,6 +2927,54 @@
       "scope": "current",
       "development": 100,
       "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "agent.state-dir-ownership",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "agent.tuf-local-root",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "agent.files-handle-placement",
+      "area": "remote-access",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "agent.software-verified-bytes",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "agent.remove-uninstaller-guard",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "agent.windows-fixes-lab",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
       "readiness": 0
     },
     {
