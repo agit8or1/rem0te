@@ -355,7 +355,7 @@ function startWeb(copy) {
 const sfx = randomBytes(3).toString('hex');
 const TAG = `UI${sfx}`;
 const PW = `ui-e2e-${randomBytes(9).toString('hex')}`;
-const created = { businesses: [], users: [] };
+const created = { businesses: [], users: [], rollouts: [] };
 
 async function seed() {
   const tenant = await prisma.tenant.findFirst({ orderBy: { createdAt: 'asc' } });
@@ -482,6 +482,10 @@ async function cleanup() {
     ['scripts', () => prisma.script.deleteMany({ where: { customerId: { in: ids } } })],
     ['branding', restoreBranding],
     ['record-page fixtures', async () => {
+      // 0.153: the signed-document pages' records (seedSignedRecords).
+      await prisma.automationPolicy.deleteMany({ where: { customerId: { in: ids } } });
+      await prisma.patchPolicy.deleteMany({ where: { customerId: { in: ids } } });
+      if (created.rollouts.length) await prisma.updateRollout.deleteMany({ where: { id: { in: created.rollouts } } });
       await prisma.softwareDeployment.deleteMany({ where: { customerId: { in: ids } } });
       await prisma.patchDeployment.deleteMany({ where: { customerId: { in: ids } } });
       await prisma.softwareCatalogEntry.deleteMany({ where: { customerId: { in: ids } } });
@@ -4813,15 +4817,14 @@ async function scoreWeightsUi(page, f, vp, label) {
   await card.locator('[data-testid="score-weights-edit"]').click().catch(() => {});
   const form = card.locator('[data-testid="score-weights-form"]');
   await form.waitFor({ timeout: 10_000 }).catch(() => {});
-  // Start from what the form shows (the effective weights, whichever level they come from), never a guessed default.
+  // 0.153: start from what the form shows (the effective weights, whichever level they come from), never a guessed default.
   const shown = async (k) => Number(await form.locator(`[data-testid="score-weight-${k}"]`).inputValue().catch(() => 'NaN'));
   const enc0 = await shown('encryption'), pat0 = await shown('patching');
   await form.locator('[data-testid="score-weight-patching"]').fill('99').catch(() => {});
   check(await form.locator('[data-testid="score-weights-save"]').isDisabled().catch(() => false) && /Total \d+ of 100/.test(await form.locator('[data-testid="score-weights-sum"]').innerText().catch(() => '')),
     `${label}: weights out of bounds: Save is disabled, the total is shown`);
-  // encryption 20 → 25 and patching back to 10 (the defaults' 20 → 15): still 100.
-  const cur = before ? before.categories : null;
-  const enc = Number(cur?.encryption ?? 12), pat = Number(cur?.patching ?? 15); // with no saved row, the defaults (CATEGORY_WEIGHTS: encryption 12, patching 15)
+  // Up to five points from patching to encryption: still 100.
+  const enc = enc0, pat = pat0;
   const move = Math.min(5, pat, 50 - enc);
   await form.locator('[data-testid="score-weight-encryption"]').fill(String(enc + move)).catch(() => {});
   await form.locator('[data-testid="score-weight-patching"]').fill(String(pat - move)).catch(() => {});
@@ -4967,7 +4970,9 @@ async function remediationRequestsUi(page, f, vp, label) {
     findingId: 'uifixturefinding', controlId: CONTROL, apiKeyId: 'uifixturekey', externalRef: 'UI-4711', note: `UI fixture ${vp}: the customer asked for this`,
   } });
   const writes = [];
-  const onReq = (r) => { if (r.method() !== 'GET' && /\/api\/v1\//.test(r.url()) && !/\/api\/v1\/me\/navigation\//.test(new URL(r.url()).pathname)) writes.push(`${r.method()} ${new URL(r.url()).pathname}`); };
+  // 0.153: the new-schedule form the link opens computes its previews by POST; both routes are pure (store nothing).
+  const PURE = /^\/api\/v1\/(me\/navigation\/|patching\/window-preview$|automation\/schedules\/preview$)/;
+  const onReq = (r) => { if (r.method() !== 'GET' && /\/api\/v1\//.test(r.url()) && !PURE.test(new URL(r.url()).pathname)) writes.push(`${r.method()} ${new URL(r.url()).pathname}`); };
   page.on('request', onReq);
   try {
     await go(page, `/endpoints/${f.main.id}?tab=security`);
@@ -4978,8 +4983,19 @@ async function remediationRequestsUi(page, f, vp, label) {
     const text = await card.innerText().catch(() => '');
     check(/Reference UI-4711/.test(text) && /the customer asked for this/.test(text) && /Nothing has been fixed, approved or run/.test(text), `${label}: with its reference and note, and says nothing was fixed`, text.slice(0, 300));
     check(await card.getByRole('button').count() === 1, `${label}: the only control is Dismiss`);
+    // 0.153 (sec.remediation-request-act, §145): links to the existing flows, pre-filled only where those pages read a prefill.
+    const hrefs = {};
+    for (const k of ['updates', 'script', 'schedule', 'policy']) hrefs[k] = await card.locator(`[data-testid="remediation-fix-${k}"]`).getAttribute('href').catch(() => null);
+    check(hrefs.updates === null && hrefs.script === '/automation/scripts' && hrefs.schedule === `/automation/schedules/new?business=${f.A.id}` && hrefs.policy === '/security/compliance/policies',
+      `${label}: the request links to a script, a schedule for its customer and a security policy (no updates link for this control)`, JSON.stringify(hrefs));
     if (vp === 'phone') await noSideScroll(page, `${label} fix requests`);
     await cleanCheck(page, `${label} fix requests`);
+    await card.locator('[data-testid="remediation-fix-schedule"]').click().catch(() => {});
+    await page.waitForURL(/\/automation\/schedules\/new\?business=/, { timeout: 15_000 }).catch(() => {});
+    await settled(page);
+    check(/\/automation\/schedules\/new\?business=/.test(page.url()) && writes.length === 0, `${label}: following the schedule link opens the new-schedule form and sends nothing`, `${page.url()} ${writes.join(', ')}`);
+    await go(page, `/endpoints/${f.main.id}?tab=security`);
+    await card.waitFor({ timeout: 20_000 }).catch(() => {});
     const dismiss = card.locator(`[data-testid="remediation-dismiss-${CONTROL}"]`);
     await dismiss.click().catch(() => {});
     const ask = page.getByRole('alertdialog').or(page.getByRole('dialog')).first();
@@ -5157,7 +5173,7 @@ async function securityPoliciesUi(page, f, vp, label) {
     && /Left to another authority/.test(await page.locator(`[data-testid="security-policy-effective"] [data-control="${BL}"]`).innerText().catch(() => '')), `${label}: the effective policy leaves it to Group Policy, in words`);
   check(/Changed from compliant to not compliant on/.test(await page.locator('[data-testid="security-policy-drift"]').innerText().catch(() => '')), `${label}: the effective policy shows the recorded change`);
   check(/Scheduled: .* Not in force yet\./.test(await page.locator('[data-testid="security-policy-upcoming"]').innerText().catch(() => '')), `${label}: the device's policy card lists the assignment scheduled to reach it`);
-  // The scheduled assignment's first POST is answered 403 STEP_UP_REQUIRED on purpose.
+  // The scheduled assignment's first POST was answered 403 STEP_UP_REQUIRED on purpose (0.142; allowed here from 0.153).
   await cleanCheck(page, `${label} device security policy`, stepUp403);
 
   await go(page, '/security/compliance/policies');
@@ -5169,7 +5185,7 @@ async function securityPoliciesUi(page, f, vp, label) {
   await devDrift.first().waitFor({ timeout: 20_000 }).catch(() => {});
   check((await devDrift.allInnerTexts().catch(() => [])).some((t) => /Changed from compliant/.test(t)), `${label}: the policy's Devices view shows the change`);
   const writes = [];
-  // A second, scheduled assignment stays open; removing one ends exactly one (counted from here).
+  // 0.142 left a second, scheduled assignment open; removing one ends exactly one (counted from here, 0.153).
   const openBefore = pol ? await prisma.securityPolicyAssignment.count({ where: { policyId: pol.id, endedAt: null } }) : -1;
   const onReq = (r) => { if (r.method() !== 'GET' && /\/api\/v1\/security\//.test(r.url())) writes.push(`${r.method()} ${new URL(r.url()).pathname}`); };
   page.on('request', onReq);
@@ -5223,6 +5239,7 @@ async function vulnerabilitiesUi(page, f, vp, label) {
   const states = await sum.locator('[data-state]').evaluateAll((els) => els.map((e) => [e.getAttribute('data-state'), e.querySelector('[data-tone]')?.textContent ?? '']));
   check(states.length === 4 && states.every(([, w]) => w.length > 0) && states.some(([s, w]) => s === 'unknown' && w === 'Unknown'), `${label}: Vulnerabilities counts computers in four states, each in words, Unknown apart`, JSON.stringify(states));
   const line = await page.locator('[data-testid="vulnerability-feeds-line"]').innerText().catch(() => '');
+  // 0.148 added the NVD third-party matches to the list (fixed in 0.153).
   check(/feeds \(CISA KEV, FIRST EPSS, NVD, the Microsoft Security Update Guide and NVD third-party application matches\) are off/.test(line), `${label}: with every feed off the page says so in one line`, line);
   check(await page.locator('[data-testid="vulnerabilities-export"] button').count() === 2, `${label}: CSV and JSON exports are offered`);
   const builds = await page.locator('[data-testid="vulnerabilities-builds"]').innerText().catch(() => '');
@@ -5555,7 +5572,8 @@ async function scheduleExportLinkUi(page, f, vp, label) {
     await sleep(300);
     const reports = await form.locator('#sf-report option').evaluateAll((els) => els.map((e) => e.value)).catch(() => []);
     const tf = { picked: await page.locator('#sched-business').inputValue().catch(() => null), report: await val('#sf-report'), format: await val('[data-testid="schedule-format"]') };
-    check(JSON.stringify(tf) === JSON.stringify({ picked: `t:${f.tenant.id}`, report: 'security-summary', format: null }) // PDF only: the form draws no format choice
+    // The summary is PDF only, and the form draws no format choice for a report with one format (fixed in 0.153).
+    check(JSON.stringify(tf) === JSON.stringify({ picked: `t:${f.tenant.id}`, report: 'security-summary', format: null })
       && JSON.stringify([...reports].sort()) === JSON.stringify(['security-devices', 'security-findings', 'security-summary']),
       `${label}: opening it picks the tenant and offers only the three tenant-level reports`, `${JSON.stringify(tf)} ${reports.join(',')}`);
     await cleanCheck(page, `${label} tenant schedule form`);
@@ -6348,9 +6366,10 @@ function a11yGroups(f) {
  * Record pages beyond one device and one customer (0.120, UX P1-17): the
  * rest of a Windows device's tabs, a Linux device, the second customer, a
  * script, a catalog entry, a patch deployment, an offboarding case and two
- * mobile devices. Each is a real record seeded by this suite. Policies,
- * schedules, software deployments and agent rollouts are not here: their
- * pages read signer documents or plans this suite cannot make honestly.
+ * mobile devices. Each is a real record seeded by this suite. 0.153: and
+ * a patch policy, an automation schedule, a software deployment and an
+ * agent rollout (signedRecordGroups), from documents the API's own
+ * validators accept, awaiting an approval no signer here will give.
  */
 function recordGroups(f) {
   const tab = (t) => `/endpoints/${f.main.id}?tab=${t}`;
@@ -6359,7 +6378,80 @@ function recordGroups(f) {
     `/endpoints/${f.linux.id}`, `/businesses/${f.B.id}`, `/automation/scripts/${f.script.id}`,
     `/automation/software/${f.records.entry}`, `/patching/${f.records.deployment}`, `/offboarding/${f.records.offboarding}`,
     `/mobile-devices/${f.mobile.pixel.id}`, `/mobile-devices/${f.mobile.iphone.id}`,
+    ...(f.records.signed ? signedRecordGroups(f) : []),
   ];
+}
+/**
+ * 0.153 (ux.p1-17): the pages that read a signed document or a rollout, which
+ * 0.120 left out. A patch policy, an automation schedule, a software
+ * deployment and an agent rollout, and the two lists. See seedSignedRecords.
+ */
+function signedRecordGroups(f) {
+  const s = f.records.signed;
+  return [
+    `/patching/policies/${s.policy}`, '/automation/schedules', `/automation/schedules/${s.schedule}`,
+    `/automation/software/deployments/${s.deployment}`, '/admin/rollouts', `/admin/rollouts/${s.rollout}`,
+  ];
+}
+/**
+ * 0.153 (ux.p1-17): honest fixtures for the signed-document pages. No signer
+ * runs in this suite, so nothing here is approved or signed: the patch
+ * policy and the schedule are documents the API's own builders and
+ * validators accept (validatePolicyDoc, validateAutomationDoc, their digest
+ * functions), stored as AWAITING_APPROVAL with the signer unreachable, which
+ * is what the pages say. The software deployment is CANCELED and the
+ * rollout a DRAFT with no jobs, so opening either moves nothing. The
+ * computer they name is the suite's own, with a synthetic device secret.
+ */
+async function seedSignedRecords(f) {
+  const pp = apiRequire(path.join(API_DIR, 'dist/actions/patch-policy.js'));
+  const ap = apiRequire(path.join(API_DIR, 'dist/actions/automation-policy.js'));
+  const { paramsOf } = apiRequire(path.join(API_DIR, 'dist/software/definition.js'));
+  const now = new Date();
+  const ep = await prisma.endpoint.create({ data: {
+    tenantId: f.tenant.id, customerId: f.A.id, name: `${TAG}-WS-POL`, hostname: `${TAG.toLowerCase()}-ws-pol.corp.example.com`, platform: 'Windows', osVersion: 'Windows 11 Pro',
+    status: 'ACTIVE', isOnline: true, isManaged: true, accessMode: 'COMPANY_WIDE', lastSeenAt: new Date(now.getTime() - 60_000), deviceClass: 'WORKSTATION', agentVersion: '0.153.0', updateChannel: 'signed',
+  } });
+  const node = await prisma.rustdeskNode.create({ data: { tenantId: f.tenant.id, endpointId: ep.id, rustdeskId: String(100000000 + ((Math.random() * 899999999) | 0)), agentSecretHash: sha256(randomBytes(24).toString('hex')) } });
+  const computer = { endpointId: ep.id, hostname: ep.hostname.slice(0, 64), rustdeskId: node.rustdeskId, deviceSecretSha256: node.agentSecretHash };
+  const by = { userId: f.admin.id, name: 'UI Admin' };
+  const window = { days: ['tue', 'thu'], start: '20:00', end: '23:30', timezone: 'Europe/London' };
+  const doc = {
+    schema: pp.POLICY_SCHEMA, policyId: randomBytes(16).toString('hex'), name: `${TAG} monthly security updates`, businessId: f.A.id, businessName: f.A.name,
+    rings: [[computer]], staging: 'none', allow: { classifications: ['0fa1201d-4330-4fa8-8ae9-b877473b6441', 'e6cf1350-c01b-414d-a61f-263d14d133b4'], severities: ['Critical', 'Important'] },
+    soakHours: 0, failureThreshold: 0, window, reboot: 'never', createdAt: now.toISOString(), expiry: 'never', createdBy: by, reason: `${TAG}: keyboard walk of a policy page`,
+  };
+  const parsed = pp.PolicyDoc.parse(doc);
+  const v = pp.validatePolicyDoc(parsed, now);
+  if (!v.ok) throw new Error(`seedSignedRecords: the patch policy document is refused: ${v.reason}`);
+  const policy = await prisma.patchPolicy.create({ data: {
+    id: doc.policyId, tenantId: f.tenant.id, customerId: f.A.id, name: doc.name, document: parsed, digest: pp.policyDigest(parsed),
+    status: 'AWAITING_APPROVAL', approvalUrl: `https://approve.example.com/p/${doc.policyId}`, expiresAt: null, createdById: f.admin.id,
+  } });
+  const entry = await prisma.softwareCatalogEntry.findUnique({ where: { id: f.records.entry } });
+  const display = { name: entry.name, publisher: entry.publisher, hashSource: 'admin_pasted', manifestSha256: entry.manifestSha256 ?? null, entryId: entry.id, entryRevision: entry.revision };
+  const params = paramsOf(entry);
+  const adoc = {
+    schema: ap.AUTOMATION_SCHEMA, policyId: randomBytes(16).toString('hex'), name: `${TAG} keep 7-Zip installed`, businessId: f.A.id, businessName: f.A.name,
+    task: { kind: 'software', operation: 'install', params, display }, targets: { kind: 'computers', computers: [computer] },
+    recurrence: window, offline: { mode: 'run_when_online' }, maxRunsPerOccurrence: 1, createdAt: now.toISOString(), expiry: 'never', createdBy: by, reason: `${TAG}: keyboard walk of a schedule page`,
+  };
+  const aparsed = ap.AutomationDoc.parse(adoc);
+  const av = ap.validateAutomationDoc(aparsed, now);
+  if (!av.ok) throw new Error(`seedSignedRecords: the schedule document is refused: ${av.reason}`);
+  const schedule = await prisma.automationPolicy.create({ data: {
+    id: adoc.policyId, tenantId: f.tenant.id, customerId: f.A.id, name: adoc.name, taskKind: 'software', document: aparsed, digest: ap.automationDigest(aparsed),
+    status: 'AWAITING_APPROVAL', approvalUrl: `https://approve.example.com/a/${adoc.policyId}`, expiresAt: null, createdById: f.admin.id,
+  } });
+  const deployment = await prisma.softwareDeployment.create({ data: {
+    tenantId: f.tenant.id, customerId: f.A.id, entryId: entry.id, entryRevision: entry.revision, operation: 'install', params, display, name: `${TAG} 7-Zip to the front desk`,
+    rings: [{ endpointIds: [ep.id] }], soakHours: 0, failureThreshold: 0, windowHours: 8, status: 'CANCELED', createdById: f.admin.id,
+  } });
+  const rollout = await prisma.updateRollout.create({ data: {
+    name: `${TAG} agent 0.153.0`, component: 'AGENT', targetVersion: '0.153.0', status: 'DRAFT', batchSize: 10, failureThreshold: 1, createdById: f.admin.id,
+  } });
+  created.rollouts.push(rollout.id);
+  return { endpoint: ep.id, policy: policy.id, schedule: schedule.id, deployment: deployment.id, rollout: rollout.id };
 }
 /** The records recordGroups walks that no other section makes: plain rows, nothing signed. */
 async function seedRecordPages(f) {
@@ -6399,6 +6491,7 @@ const focusInfo = (page) => page.evaluate(() => {
 async function keyboardPass(browser, f) {
   section('Keyboard, focus and width (0.110, UX P1-17; record pages 0.120)');
   f.records = await seedRecordPages(f);
+  f.records.signed = await seedSignedRecords(f);
   const ctx = await newContext(browser, 'desktop', 'light');
   const page = await signIn(ctx, f.admin.email, 'keyboard', 'light');
   try {

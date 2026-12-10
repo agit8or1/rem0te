@@ -1519,7 +1519,7 @@ export const securityScoreWeightsApi = {
 
 // 0.149 (§141): fixes a PSA asked for through the public API. A record only: read and dismiss, never act.
 export const securityRemediationApi = {
-  list: (params: { endpointId?: string; state?: 'open' | 'dismissed' | 'all' }) => api.get('/security/remediation-requests', { params }),
+  list: (params: { endpointId?: string; state?: 'open' | 'dismissed' | 'resolved' | 'all' }) => api.get('/security/remediation-requests', { params }),
   dismiss: (id: string) => api.post(`/security/remediation-requests/${encodeURIComponent(id)}/dismiss`),
 };
 export const securityExceptionsApi = {

@@ -333,7 +333,7 @@ async function all() {
     check(d.length === 1 && d[0].actorId === ownerA.id && !J(d[0]).includes('Customer ticket'), 'one dismissal audit row, without the note', J(d));
     let edit = null;
     try { await prisma.securityRemediationRequest.update({ where: { id: item.id }, data: { state: 'open', dismissedAt: null, dismissedById: null } }); } catch (e) { edit = e.message; }
-    check(edit && /only dismissed/.test(edit), 'the database refuses re-opening a dismissed request (0138)', String(edit));
+    check(edit && /only closed/.test(edit), 'the database refuses re-opening a dismissed request (0138, 0141)', String(edit));
     r = await pub(`/security/findings/${fFail}/remediation-requests`, REM.raw, { externalRef: 'CW-4712' });
     check(r.status === 201 && r.data?.deduplicated === false && r.data.request.id !== item.id, 'after a dismissal the PSA may ask again: a new open request', msg(r));
     r = await ui('GET', `/security/remediation-requests?endpointId=${win.id}&state=all`, sA);

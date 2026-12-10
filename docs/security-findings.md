@@ -284,6 +284,17 @@ other computer is a 404, exactly as for its diagnostics. There is no write route
 run the security checks from the Diagnostics tab; a Mac or Linux computer is assessed with its next inventory
 (*Refresh* on the device).
 
+## Fix requests from a PSA (0.149, 0.153)
+
+A PSA may ask, through the public API, for one failing finding to be fixed
+([PUBLIC-API.md](PUBLIC-API.md#security-requests-re-check-and-request-a-fix)). People with *Configure security*
+see the open request on the device's Security tab, with links to the flows that can fix its control (an approved
+script, a schedule for the customer, a security policy and, for antivirus signatures, the Patches tab). The links
+only open those pages, which ask for every approval and confirmation they always ask for. When the finding next
+reads a fresh pass taken after the request, Rem0te closes the request itself (*resolved*, audited as
+`SECURITY_REMEDIATION_RESOLVED`); an unknown, stale or excepted reading never closes one. The PSA reads the
+outcome back by the request's id.
+
 ## Scores
 
 The posture score is built from these findings and never from anything else. Unknown and stale findings count

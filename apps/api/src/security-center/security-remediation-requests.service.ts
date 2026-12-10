@@ -6,11 +6,12 @@ import { AuditService } from '../audit/audit.service';
 import { AccessControlService, type ActorContext } from '../rbac/access-control.service';
 import { CAP } from '../rbac/capabilities';
 import { controlById, effectiveStatus } from './controls';
-import { REQUEST_STATES, checkExternalRef, checkNote, dismissable, type RequestState } from './remediation-request';
+import { REQUEST_STATES, checkExternalRef, checkNote, closedAt, dismissable, resolvesOn, type RequestState } from './remediation-request';
 
 const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 export const REQUEST_LIST_MAX = 100;
 const LIST_STATES = [...REQUEST_STATES, 'all'] as const;
+const iso = (ms: number | null) => (ms === null ? null : new Date(ms).toISOString());
 
 /** The finding a request is for, as the public API's scope read it. */
 export interface RequestedFinding {
@@ -33,9 +34,22 @@ export interface RequestedFinding {
  *            confirmation; one conditional write and its audit row in one
  *            transaction (SECURITY_REMEDIATION_DISMISSED).
  *
+ *   resolve  0.153 (sec.remediation-request-act, §145): Rem0te closes an
+ *            open request itself when its finding next reads a fresh pass
+ *            taken after the request (remediation-request.ts resolvesOn).
+ *            Called once, from SecurityFindingsService.store after a
+ *            finding was written; one conditional write and its audit row
+ *            (SECURITY_REMEDIATION_RESOLVED, no actor: ids and the
+ *            evidence time) in one transaction.
+ *   read     0.153: the public API reads one request back, with its state
+ *            (open, dismissed or resolved) and when it closed, never the
+ *            note or who dismissed it.
+ *
  * **A request is a record.** Nothing here creates a plan, asks the approval
  * signer, queues a diagnostic or changes anything on a device. A person acts
- * on one, if at all, through the flows that already exist.
+ * on one, if at all, through the flows that already exist: the console's
+ * card links to them (apps/web/lib/remediation-routes.ts) and they ask for
+ * every approval and confirmation they always ask for.
  */
 @Injectable()
 export class SecurityRemediationRequestsService {
@@ -51,6 +65,8 @@ export class SecurityRemediationRequestsService {
       title: controlById(r.controlId)?.title ?? r.controlId,
       externalRef: r.externalRef, note: r.note, state: r.state as RequestState,
       requestedAt: r.requestedAt.toISOString(), dismissedAt: r.dismissedAt ? r.dismissedAt.toISOString() : null,
+      // 0.153 (§145): the business, for the card's links into the existing flows, and when Rem0te closed it.
+      customerId: r.customerId, resolvedAt: r.resolvedAt ? r.resolvedAt.toISOString() : null,
     };
   }
 
@@ -59,7 +75,61 @@ export class SecurityRemediationRequestsService {
     return {
       id: r.id, findingId: r.findingId, deviceId: r.endpointId, controlId: r.controlId,
       externalRef: r.externalRef, hasNote: r.note !== null, state: r.state as RequestState, requestedAt: r.requestedAt.toISOString(),
+      // 0.153 (§145): when it closed (dismissed by a person or resolved by a fresh pass), and the pass's reading time.
+      closedAt: iso(closedAt({ state: r.state, dismissedAt: r.dismissedAt?.getTime() ?? null, resolvedAt: r.resolvedAt?.getTime() ?? null })),
+      resolvedEvidenceAt: r.resolvedEvidenceAt ? r.resolvedEvidenceAt.toISOString() : null,
     };
+  }
+
+  // ── Read one (the public API, 0.153) ──────────────────────────────────────
+
+  /** One request, by id, inside the caller's already-scoped device where (SecurityRequestsService). A 404 otherwise. */
+  async readForApi(id: string, devices: Prisma.EndpointWhereInput) {
+    if (!/^[0-9a-f]{32}$/.test(id)) throw new NotFoundException('Request not found');
+    const r = await this.prisma.securityRemediationRequest.findFirst({ where: { id, endpoint: devices } });
+    if (!r) throw new NotFoundException('Request not found');
+    return this.apiView(r);
+  }
+
+  // ── Resolve on a fresh pass (0.153, §145) ─────────────────────────────────
+
+  /**
+   * Close every open request of one computer whose finding now reads a fresh
+   * pass taken after the request. Called once, from SecurityFindingsService
+   * after it stored a judgement. Each close is one conditional write (open
+   * only) with its audit row in the same transaction; a request dismissed or
+   * resolved meanwhile is left alone. Returns how many it closed.
+   */
+  async resolvePassed(endpointId: string, now = Date.now()): Promise<number> {
+    const open = await this.prisma.securityRemediationRequest.findMany({ where: { endpointId, state: 'open' }, take: REQUEST_LIST_MAX });
+    if (!open.length) return 0;
+    const findings = await this.prisma.endpointSecurityFinding.findMany({
+      where: { endpointId, controlId: { in: open.map((r) => r.controlId) } },
+      select: { id: true, controlId: true, status: true, checkedAt: true },
+    });
+    const by = new Map(findings.map((f) => [f.controlId, f]));
+    let n = 0;
+    for (const r of open) {
+      const f = by.get(r.controlId);
+      const c = controlById(r.controlId);
+      const reading = f && c ? { effective: effectiveStatus(c, f.status, f.checkedAt, now), checkedAt: f.checkedAt.getTime() } : null;
+      if (!f || !resolvesOn({ state: r.state, requestedAt: r.requestedAt.getTime() }, reading)) continue;
+      const at = new Date(now);
+      const done = await this.prisma.$transaction(async (tx) => {
+        const u = await tx.securityRemediationRequest.updateMany({ where: { id: r.id, state: 'open' }, data: { state: 'resolved', resolvedAt: at, resolvedEvidenceAt: f.checkedAt } });
+        if (!u.count) return false;
+        await tx.activityLog.create({
+          data: this.audit.entry({
+            action: 'SECURITY_REMEDIATION_RESOLVED', tenantId: r.tenantId, customerId: r.customerId,
+            resource: 'security_remediation_request', resourceId: r.id,
+            meta: { requestId: r.id, findingId: f.id, endpointId: r.endpointId, controlId: r.controlId, via: 'finding_pass', evidenceAt: f.checkedAt.toISOString() },
+          }),
+        });
+        return true;
+      });
+      if (done) n++;
+    }
+    return n;
   }
 
   // ── Create (the public API) ───────────────────────────────────────────────
@@ -134,6 +204,7 @@ export class SecurityRemediationRequestsService {
     if (!/^[0-9a-f]{32}$/.test(id)) throw new NotFoundException('Request not found');
     const r = await this.prisma.securityRemediationRequest.findFirst({ where: { id, endpoint: this.reach(actor) } });
     if (!r) throw new NotFoundException('Request not found');
+    if (r.state === 'resolved') throw new ConflictException({ code: 'REQUEST_RESOLVED', message: 'This request was closed when its finding passed.' });
     if (!dismissable(r.state)) throw new ConflictException({ code: 'REQUEST_DISMISSED', message: 'This request has already been dismissed.' });
     const at = new Date();
     const done = await this.prisma.$transaction(async (tx) => {
@@ -148,7 +219,7 @@ export class SecurityRemediationRequestsService {
       });
       return true;
     });
-    if (!done) throw new ConflictException({ code: 'REQUEST_DISMISSED', message: 'This request was dismissed by someone else.' });
+    if (!done) throw new ConflictException({ code: 'REQUEST_DISMISSED', message: 'This request was closed meanwhile: dismissed by someone else, or resolved when its finding passed.' });
     const row = await this.prisma.securityRemediationRequest.findUnique({ where: { id } });
     return { ...this.view(row!), canDismiss: false };
   }

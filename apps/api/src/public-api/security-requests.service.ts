@@ -39,6 +39,10 @@ const REFUSAL: Record<'not_windows' | 'agent_not_bound' | 'agent_too_old', { cod
  *                (SecurityRemediationRequestsService.create). It creates no
  *                plan, asks no signer and runs nothing.
  *
+ *   read         0.153 (§145): security:remediation:request reads one
+ *                request back with its state (open, dismissed, resolved),
+ *                in the same scope; nothing is written.
+ *
  * Neither reads or returns a fingerprint, a basis or anyone's name.
  */
 @Injectable()
@@ -90,5 +94,16 @@ export class SecurityRequestsService {
     await this.containment.assertOpen('integration', finding.customerId);
     const { endpoint: _e, ...row } = finding;
     return this.remediation.create(actor, row, apiKeyId, raw);
+  }
+
+  /**
+   * 0.153 (§145): one request read back, inside the Center's scope() for the
+   * key's business, through the one writer's own public view (no note, no
+   * person). A read: no pause, no write, no audit row.
+   */
+  async readRemediation(actor: ActorContext, id: string) {
+    if (!/^[0-9a-f]{32}$/.test(id)) throw new NotFoundException('Request not found');
+    const s = await this.center.scope(actor, KEY_SCOPE);
+    return this.remediation.readForApi(id, s.where);
   }
 }

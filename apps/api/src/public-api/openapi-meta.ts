@@ -343,7 +343,8 @@ export const OPERATIONS: Record<string, OperationMeta> = {
     response: ok(z.looseObject({
       request: z.looseObject({
         id: z.string(), findingId: id, deviceId: id, controlId: z.string(), externalRef: z.string().nullable(),
-        hasNote: z.boolean().describe('The note itself is never returned'), state: z.enum(['open', 'dismissed']), requestedAt: iso,
+        hasNote: z.boolean().describe('The note itself is never returned'), state: z.enum(['open', 'dismissed', 'resolved']), requestedAt: iso,
+        closedAt: iso.nullable(), resolvedEvidenceAt: iso.nullable(),
       }),
       deduplicated: z.boolean(),
     })),
@@ -352,6 +353,20 @@ export const OPERATIONS: Record<string, OperationMeta> = {
       403: 'A containment pause on integrations for the business (CONTAINED)',
       404: 'A finding id that is not in the key\'s business',
       409: 'The finding is not a current failure (FINDING_NOT_FAILING), or its control left the catalog (CONTROL_UNKNOWN)',
+    },
+  },
+  // 0.153 (sec.remediation-request-act, §145): what became of a request.
+  securityRemediationRequestRead: {
+    summary: 'Read one fix request back, with what became of it',
+    description: 'The request\'s state: `open`; `dismissed` by a person in Rem0te; or `resolved` by Rem0te itself when the finding next read a fresh pass taken after the request (`resolvedEvidenceAt` is when that pass was read). `closedAt` is when it left `open`. Never the note, and never who dismissed it. Only a request on a device of the key\'s business. A read: it changes nothing and is not audited.',
+    response: ok(z.looseObject({
+      id: z.string(), findingId: id, deviceId: id, controlId: z.string(), externalRef: z.string().nullable(),
+      hasNote: z.boolean().describe('The note itself is never returned'), state: z.enum(['open', 'dismissed', 'resolved']), requestedAt: iso,
+      closedAt: iso.nullable().describe('When it was dismissed or resolved; null while open'),
+      resolvedEvidenceAt: iso.nullable().describe('When the passing reading that resolved it was taken'),
+    })),
+    errors: {
+      404: 'A request id that is not on a device of the key\'s business',
     },
   },
 };

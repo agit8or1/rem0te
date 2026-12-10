@@ -289,4 +289,13 @@ export class PublicApiController {
   async securityRemediationRequest(@Req() req: Request, @Param('id') id: string, @Body() dto: ApiRemediationRequestDto) {
     return { success: true, data: await this.securityRequests.requestRemediation(this.actor(req), id, dto, this.apiKeyId(req)) };
   }
+
+  // 0.153 (sec.remediation-request-act, §145): the key that may ask for a fix
+  // reads one back, with what became of it (open, dismissed, resolved). A
+  // read under the class's per-key budget: it changes nothing.
+  @Get('security/remediation-requests/:id')
+  @RequireScopes('security:remediation:request')
+  async securityRemediationRequestRead(@Req() req: Request, @Param('id') id: string) {
+    return { success: true, data: await this.securityRequests.readRemediation(this.actor(req), id) };
+  }
 }

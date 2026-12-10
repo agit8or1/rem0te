@@ -136,7 +136,7 @@ async function all() {
   check(await attempt((tx) => tx.securityRemediationRequest.delete({ where: { id: R.late.id } }), GUARD, { flag: true }) === true, 'under the flag, one asked 900 days ago but dismissed 10 days ago is refused (the dismissal counts)');
   check(await attempt((tx) => tx.securityRemediationRequest.delete({ where: { id: R.d500.id } }), GUARD, { flag: true }) === 'allowed', 'under the flag, one dismissed 500 days ago may go');
   check(await attempt((tx) => tx.securityRemediationRequest.delete({ where: { id: R.open.id } }), GUARD) === 'allowed', 'without the flag a delete is what it was before (cascades, a computer\'s move), rolled back here');
-  check(await attempt((tx) => tx.securityRemediationRequest.update({ where: { id: R.d500.id }, data: { dismissedAt: ago(1) } }), /only dismissed, once/) === true, 'a dismissal still never changes (0138), so nothing can move a row into or out of the window');
+  check(await attempt((tx) => tx.securityRemediationRequest.update({ where: { id: R.d500.id }, data: { dismissedAt: ago(1) } }), /only (dismissed|closed \(dismissed or resolved\)), once, never edited/) === true, 'a dismissal still never changes (0138, 0141), so nothing can move a row into or out of the window');
 
   section('GET /admin/retention: listed at a fixed 400 days');
   startApi({ RETENTION_SWEEP: 'off' });

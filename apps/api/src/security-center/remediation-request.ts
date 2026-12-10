@@ -10,8 +10,12 @@
  * 0138's CHECKs, word for word: refused, never trimmed or repaired.
  */
 
-/** A request's states, in order (0138's CHECK). */
-export const REQUEST_STATES = ['open', 'dismissed'] as const;
+/**
+ * A request's states, in order (0141's CHECK, which re-makes 0138's). 0.153
+ * (sec.remediation-request-act, §145) adds `resolved`: closed by Rem0te
+ * itself when the finding next reads a fresh pass (`resolvesOn`).
+ */
+export const REQUEST_STATES = ['open', 'dismissed', 'resolved'] as const;
 export type RequestState = (typeof REQUEST_STATES)[number];
 
 /** The PSA's own reference, a ticket number or the like. */
@@ -46,4 +50,23 @@ export function checkNote(v: unknown): TextCheck<string | null> {
 /** Whether a stored request may still be dismissed. */
 export function dismissable(state: string): boolean {
   return state === 'open';
+}
+
+/**
+ * 0.153 (§145): whether an open request is resolved by its finding as read
+ * now. Only a fresh pass closes it: `effective` is the control's status with
+ * staleness applied (controls.ts effectiveStatus), so unknown, stale,
+ * unsupported and a failure never do, and only a reading taken after the
+ * request was made (a pass from before it was asked proves nothing new). An
+ * excepted failure is still a failure, never a pass.
+ */
+export function resolvesOn(request: { state: string; requestedAt: number }, finding: { effective: string; checkedAt: number } | null): boolean {
+  return request.state === 'open' && finding !== null && finding.effective === 'pass' && finding.checkedAt > request.requestedAt;
+}
+
+/** 0.153 (§145): when a request was closed, by either end, or null while it is open. */
+export function closedAt(r: { state: string; dismissedAt: number | null; resolvedAt: number | null }): number | null {
+  if (r.state === 'dismissed') return r.dismissedAt;
+  if (r.state === 'resolved') return r.resolvedAt;
+  return null;
 }
