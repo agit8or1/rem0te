@@ -117,7 +117,7 @@ export class DiagnosticsService {
   ) {}
 
   async run(actor: ActorContext, endpointId: string) {
-    const ep = await this.acl.assertEndpointInScope(actor, endpointId);
+    const ep = await this.acl.assertEndpointInScope(actor, endpointId, 'computers:view');
     const now = new Date();
     const endpoint = await this.prisma.endpoint.findUnique({
       where: { id: endpointId },

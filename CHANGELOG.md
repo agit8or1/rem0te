@@ -5,6 +5,122 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.175.0] — 2026-12-10 · *Lintel*
+
+A device now opens by id exactly where the device list shows it, and the
+owner's decisions of 2026-12-10 ("accept all recommendations") are recorded.
+
+### Fixed
+
+- **A device page opened through a grant that does not carry View devices**
+  (`rbac.split-grant-device-read`, found by 0.172's effective-permissions
+  tests). `GET /endpoints/:id` asked `assertEndpointInScope` with no
+  capability, which for a technician means "any grant reaches this
+  computer". So a technician whose only grant on a computer carried
+  *Remote connect* (with *View devices* on another computer) could open its
+  page, and its tabs, by typing the address, while the device list hid it.
+  The symptom was a device that appeared nowhere in the console for that
+  technician but answered 200 by id, and Effective permissions reporting it
+  as *Partly*. Now the device page and every display read of one device by
+  id that asked with no capability ask for `computers:view` through the
+  grant on that device, exactly as the list's `endpointRestrictionWhere`
+  does:
+  - `GET /endpoints/:id` (also the public API's `GET /pub/v1/computers/:id`,
+    which a key reaches as before: keys carry no technician grants);
+  - `GET /endpoints/:id/patches`, `/patch-policy`, `/software/catalog`,
+    `/actions`, `/install-observations`, `/access-review`, `/diagnostics`
+    (and its report), `/device-control`;
+  - `GET /actions/catalog?endpointId=`, `GET /notes?endpointId=` and
+    `GET /restart-windows/computers/:id`.
+
+  The restart window and patch policy reads are also returned by their own
+  writes; those writes pass the `computers:edit` they already asked for, so
+  no write changed. Every other per-device read (inventory, metrics, agent,
+  tasks, warranty, remote health, tickets and ticket links, security
+  findings, score, band history, vulnerabilities, KEV history, third-party,
+  monitoring, client updates, Managed Secure Access readiness) already asked
+  for `computers:view`; the new suite checks all 29.
+- **Connect is unchanged, and was never reachable through a connect-only
+  grant.** `authorizeConnect` reaches a technician's computer through a
+  grant carrying `computers:view` (`canReachEndpoint`) and then the launch
+  policy, so the connect-only technician's Connect was refused before 0.175
+  and still is. The console reaches Connect from the device page, the device
+  list, *My devices* and a claimed support request; none of those widen
+  anything. To let a technician connect, give one assignment both
+  permissions on the computer.
+- **Effective permissions answered "Yes" for a Connect the route refuses.**
+  It now answers the device page by the rule above and a technician's
+  *Remote connect* by Connect's own (a view grant on the computer too). A
+  permission allowed on a computer whose page does not open (an edit-only
+  grant, which can still rename it) reads *Yes* with a note and the path
+  `assignment_no_view`. A technician's customer and site counts now agree
+  with the per-device answers. *Partly* remains for its real case: the page
+  opens, but this permission is refused there.
+
+### Recorded (owner decisions, 2026-12-10; no behaviour change)
+
+- **No permanent RustDesk password for a new customer** until a remote
+  access policy allows it: confirmed as the default (0.162,
+  `ra.password-fallback-policy`, `docs/connecting.md`).
+- **Security policy changes keep both paths** (`sec.policy-rollout-required`):
+  the reviewed rollout (0.170) stays the recommended path in the console;
+  the direct 0.127 revise and assign routes stay for the public API and
+  single changes. Still future scope, now with the decision as its reason.
+- **ClientSt0r revision 8 and the live-peer verification stay future**
+  (`cs.ticket-links-peer`, `cs.contract-live-peer`) until a ClientSt0r
+  checkout exists and ClientSt0r agrees revision 8 through
+  `INTEGRATION_COORDINATION.md`. Revision 8 was already filed as section 5E
+  (P18, CS-13) in 0.173; section 9 now records the decision.
+- **Approver counts need the approval signer from 0.172**
+  (`auto.template-preview-signer`): a deploy step, noted in
+  `docs/approved-actions.md`.
+
+### Security
+
+- §165 in `check-security-invariants.mjs`: each display read named above
+  asks for `computers:view` through the grant; the restart window and patch
+  policy reads default to it and only their writes pass `computers:edit`;
+  the Services and Processes requests pass nothing, as before; Effective
+  permissions uses the device page's and Connect's rules; Connect still
+  reaches a technician's computer through a View devices grant.
+
+### Tests
+
+- `e2e-device-read.mjs` (new, port 4751, 4752–4753 reserved, in
+  `run-e2e.sh` after `automation-permissions`): 122/122 on a scratch
+  database. The connect-only technician gets 404 from all 29 display reads
+  of that device and not from the device a view grant names; a
+  whole-customer technician opens the same 29; for six roles (Platform
+  Admin, Business Owner, a Business User with and without a device grant, a
+  whole-customer and a split technician) and four devices the page answers
+  200 exactly when `GET /endpoints/list` and `GET /endpoints` show the
+  computer; `PATCH /endpoints/:id` through the same grant's edit still
+  succeeds; Connect passes authorization for the whole-customer technician
+  and is refused for the connect-only one; Effective permissions says why.
+- `unit-effective-permissions.mjs` (CI): a third technician (connect and
+  edit on one device, view on another); addressable compared with the
+  device page's rule and with the device list's where; Connect compared
+  with its own rule. 2,497 checks.
+- `e2e-automation-permissions.mjs`: the split check now expects *No* for
+  both view and connect on the connect-only device. 76/76.
+
+### Upgrade / Deploy
+
+- **No migration**, no schema change, no new environment variable. Build and
+  deploy as usual (API and web).
+- No agent publish. The approval signer is unchanged by this release; to
+  see approver counts in a preview it must be from 0.172 or later (reinstall
+  with `build-approval-signer.mjs` if it is older).
+- After the deploy, a technician whose grants split *View devices* and
+  another permission no longer opens, by id, a device the list does not show
+  them. Effective permissions shows who is affected
+  (`assignment_no_view`); give that assignment *View devices* where they
+  should see the device.
+
+Roadmap: `rbac.split-grant-device-read` (complete, automated), `rbac.effective-permissions` (note: connect and the device page answered by the routes' rules), `rbac.connect-without-view-grant` (new, not started), `ra.password-fallback-policy` (note: owner confirmed the default), `sec.policy-rollout-required` (future, owner decision recorded), `cs.contract-live-peer` (future, owner decision recorded), `cs.ticket-links-peer` (future, owner decision recorded), `auto.template-preview-signer` (note: signer reinstall is a deploy step)
+
+---
+
 ## [0.174.0] — 2026-12-10 · *Sounding*
 
 Batch 3.6, reporting, onboarding and scale: saved report filters, report figures

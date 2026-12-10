@@ -47,7 +47,7 @@ export class NotesService {
   };
 
   async findByEndpoint(actor: ActorContext, endpointId: string, page = 1, limit = 20) {
-    await this.acl.assertEndpointInScope(actor, endpointId);
+    await this.acl.assertEndpointInScope(actor, endpointId, 'computers:view');
     const skip = (page - 1) * limit;
     const [data, total] = await this.prisma.$transaction([
       this.prisma.note.findMany({

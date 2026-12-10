@@ -101,7 +101,7 @@ export class PatchingController {
   @RateLimit(20)
   async setEndpointPolicy(@Actor() actor: ActorContext, @Param('id') id: string, @Body() body: unknown, @Req() req: Request) {
     const out = await this.series.setOverride(actor, id, body, this.freshMethod(req));
-    return { success: true, data: { ...out, ...(await this.series.effective(actor, id)) } };
+    return { success: true, data: { ...out, ...(await this.series.effective(actor, id, 'computers:edit')) } };
   }
 
   @Get('patching/series')

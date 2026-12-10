@@ -7,7 +7,7 @@ import { AccessControlService, type ActorContext } from '../rbac/access-control.
 import { ActorResolverService } from '../rbac/actor-resolver.service';
 import { AccessPolicyService } from '../security-controls/access-policy.service';
 import { assertFresh } from '../security-controls/review';
-import { CAP } from '../rbac/capabilities';
+import { CAP, type Capability } from '../rbac/capabilities';
 import { ActionsService } from '../actions/actions.service';
 import { SignerClient } from '../actions/signer.client';
 import { REBOOT_SCHEDULE, RESTART_FLAGS_MIN_AGENT, UPDATE_INSTALL } from '../actions/catalog';
@@ -454,9 +454,12 @@ export class RestartWindowsService implements OnModuleInit, OnModuleDestroy {
    * comes from, the next window, and what happened lately. What the Patches
    * tab's card and its "restart required" banner say.
    */
-  async forComputer(actor: ActorContext, endpointId: string, now = new Date()) {
+  async forComputer(actor: ActorContext, endpointId: string, now = new Date(), capability: Capability = CAP.COMPUTERS_VIEW) {
     if (!Id.safeParse(endpointId).success) throw new NotFoundException('Computer not found');
-    await this.acl.assertEndpointInScope(actor, endpointId);
+    // 0.175: the read asks for View devices through the grant on this
+    // computer, as the device list does; the two writes that answer with it
+    // pass the capability they already asked for (computerRefusal).
+    await this.acl.assertEndpointInScope(actor, endpointId, capability);
     const ep = await this.prisma.endpoint.findUnique({ where: { id: endpointId }, select: { id: true, name: true, hostname: true, customerId: true, isOnline: true, lastSeenAt: true, updateChannel: true, agentVersion: true, platform: true, customer: { select: { name: true } }, site: { select: { timezone: true } } } });
     if (!ep) throw new NotFoundException('Computer not found');
     const pending = await this.restartRequired(endpointId);
@@ -722,7 +725,7 @@ export class RestartWindowsService implements OnModuleInit, OnModuleDestroy {
       if (!ep?.customerId) throw new NotFoundException('Computer not found');
       await this.write(actor, freshMethod, raw, { scope: 'computer', customerId: ep.customerId, endpointId, label: ep.hostname ?? ep.name }, now);
     }
-    return this.forComputer(actor, endpointId, now);
+    return this.forComputer(actor, endpointId, now, CAP.COMPUTERS_EDIT);
   }
 
   async clearComputer(actor: ActorContext, endpointId: string, raw: unknown, freshMethod: string | null, now = new Date()) {
@@ -732,7 +735,7 @@ export class RestartWindowsService implements OnModuleInit, OnModuleDestroy {
     const ep = await this.prisma.endpoint.findUnique({ where: { id: endpointId }, select: { customerId: true } });
     if (!ep?.customerId) throw new NotFoundException('Computer not found');
     await this.clear(actor, freshMethod, raw, { endpointId }, 'computer', ep.customerId);
-    return this.forComputer(actor, endpointId, now);
+    return this.forComputer(actor, endpointId, now, CAP.COMPUTERS_EDIT);
   }
 
   /**

@@ -451,7 +451,7 @@ export class ActionsService {
    * or it does not answer. Only for a computer the reader can see.
    */
   async approvalModeFor(actor: ActorContext, endpointId: string): Promise<'direct' | 'signed' | null> {
-    await this.acl.assertEndpointInScope(actor, endpointId);
+    await this.acl.assertEndpointInScope(actor, endpointId, 'computers:view');
     const ep = await this.prisma.endpoint.findUnique({ where: { id: endpointId }, select: { customerId: true } });
     if (!ep?.customerId || !this.signer.configured()) return null;
     const p = await this.signer.policy(ep.customerId).catch(() => null);
@@ -817,7 +817,7 @@ export class ActionsService {
   async get(actor: ActorContext, id: string) { await this.scoped(actor, id); return this.view(await this.load(id), actor); }
 
   async list(actor: ActorContext, endpointId: string) {
-    await this.acl.assertEndpointInScope(actor, endpointId);
+    await this.acl.assertEndpointInScope(actor, endpointId, 'computers:view');
     const rows = await this.prisma.actionJob.findMany({ where: { targets: { some: { endpointId } } }, orderBy: { createdAt: 'desc' }, take: 20, select: { id: true } });
     const out = [];
     for (const r of rows) {

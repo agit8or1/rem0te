@@ -857,7 +857,9 @@ Before anyone asks for an action, **Preview** on a device's Actions tab (and
   the customer must sign off and how many approvers the signer's roster holds
   for that customer. The signer answers with numbers only
   (`GET /internal/v1/approvers/:businessId`, an approval signer from 0.172);
-  an older signer gives the mode and no counts.
+  an older signer gives the mode and no counts. Seeing the counts is a deploy
+  step: reinstall the approval signer from 0.172 or later
+  (`build-approval-signer.mjs`); nothing else depends on it.
 - Whether a patch blackout would hold it.
 
 **A preview requests nothing.** It creates no task, asks the signer to sign

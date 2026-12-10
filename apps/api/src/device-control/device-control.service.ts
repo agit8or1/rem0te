@@ -90,8 +90,11 @@ export class DeviceControlService {
     return { possible: true, reason: null, fix: null };
   }
 
-  private async endpoint(actor: ActorContext, endpointId: string): Promise<Ep> {
-    await this.acl.assertEndpointInScope(actor, endpointId);
+  // 0.175: the tabs' overview (a display read) asks for View devices through
+  // the grant on this computer, as the device list does; the two requests
+  // keep their own checks (createPlan's) and pass nothing here.
+  private async endpoint(actor: ActorContext, endpointId: string, capability: 'computers:view' | null = null): Promise<Ep> {
+    await this.acl.assertEndpointInScope(actor, endpointId, capability);
     const ep = await this.actions.endpointFor(endpointId);
     // 0.57 (§70): no service or process change on an unassigned computer.
     if (ep) assertAssigned(ep);
@@ -105,7 +108,7 @@ export class DeviceControlService {
 
   /** What the two tabs need to offer their buttons: availability, the approval mode, the protected lists and recent requests. */
   async overview(actor: ActorContext, endpointId: string) {
-    const ep = await this.endpoint(actor, endpointId);
+    const ep = await this.endpoint(actor, endpointId, 'computers:view');
     const [service, process, approval, recent] = await Promise.all([
       this.availability(actor, ep, SERVICE_CONTROL),
       this.availability(actor, ep, PROCESS_STOP),

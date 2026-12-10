@@ -158,7 +158,7 @@ export class PatchingService {
   // ── One computer ──────────────────────────────────────────────────────────
 
   async endpointPatches(actor: ActorContext, endpointId: string) {
-    await this.acl.assertEndpointInScope(actor, endpointId);
+    await this.acl.assertEndpointInScope(actor, endpointId, CAP.COMPUTERS_VIEW);
     const [inv, ep] = await Promise.all([
       this.prisma.endpointInventory.findUnique({ where: { endpointId }, select: { patchPosture: true, patchScannedAt: true, pendingUpdates: true, rebootRequired: true, updatesCheckedAt: true } }),
       this.prisma.endpoint.findUnique({ where: { id: endpointId }, select: { id: true, name: true, hostname: true, customerId: true, lastSeenAt: true, updateChannel: true, agentActions: true, patchScanRequestedAt: true, site: { select: { timezone: true } } } }),

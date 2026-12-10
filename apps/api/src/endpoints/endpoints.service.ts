@@ -236,7 +236,7 @@ export class EndpointsService {
   }
 
   async findOne(actor: ActorContext, id: string) {
-    await this.acl.assertEndpointInScope(actor, id);
+    await this.acl.assertEndpointInScope(actor, id, CAP.COMPUTERS_VIEW);
 
     const endpoint = await this.prisma.endpoint.findUnique({
       where: { id },
