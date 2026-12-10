@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.173.0",
+  "version": "0.174.0",
   "asOf": "2026-12-10",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 248,
-    "development": 88,
-    "testing": 52,
-    "readiness": 17
+    "items": 259,
+    "development": 87,
+    "testing": 51,
+    "readiness": 16
   },
-  "tracked": 285,
+  "tracked": 296,
   "futureItems": 37,
-  "grades": 262,
+  "grades": 273,
   "levels": {
     "implementation": {
-      "complete": 233,
-      "substantial": 1,
+      "complete": 238,
+      "substantial": 2,
       "partial": 0,
       "early": 1,
-      "not_started": 27
+      "not_started": 32
     },
     "testing": {
       "validated": 51,
-      "automated": 178,
-      "none": 33
+      "automated": 182,
+      "none": 40
     },
     "readiness": {
       "production": 44,
       "lab": 7,
-      "none": 211
+      "none": 222
     }
   },
   "builtUntested": [
@@ -215,7 +215,13 @@
     "auto.template-preview",
     "auto.per-device-outcomes",
     "rbac.effective-permissions",
-    "ai.install-detection"
+    "ai.install-detection",
+    "rep.saved-filters",
+    "rep.drilldowns",
+    "rep.delivery-diagnostics",
+    "onb.first-customer",
+    "perf.scale-10k",
+    "perf.scale-25k"
   ],
   "incomplete": [
     "ra.remote-access-real-endpoint",
@@ -246,7 +252,13 @@
     "sec.disclosure-timelines",
     "rbac.split-grant-device-read",
     "ai.install-detection-windows",
-    "auto.template-preview-signer"
+    "auto.template-preview-signer",
+    "rep.drilldowns",
+    "rep.drilldowns-health",
+    "perf.fleet-list-large",
+    "perf.dashboard-large",
+    "perf.reports-large",
+    "perf.refusal-cost"
   ],
   "future": [
     {
@@ -548,10 +560,10 @@
     {
       "id": "console",
       "title": "Console and UX",
-      "items": 59,
-      "development": 98,
-      "testing": 66,
-      "readiness": 38
+      "items": 70,
+      "development": 91,
+      "testing": 58,
+      "readiness": 32
     },
     {
       "id": "releases",
@@ -2727,6 +2739,94 @@
     {
       "id": "auto.template-preview-signer",
       "area": "automation",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "rep.saved-filters",
+      "area": "console",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "rep.drilldowns",
+      "area": "console",
+      "scope": "current",
+      "development": 75,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "rep.drilldowns-health",
+      "area": "console",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "rep.delivery-diagnostics",
+      "area": "console",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "onb.first-customer",
+      "area": "console",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "perf.scale-10k",
+      "area": "console",
+      "scope": "current",
+      "development": 100,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "perf.scale-25k",
+      "area": "console",
+      "scope": "current",
+      "development": 100,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "perf.fleet-list-large",
+      "area": "console",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "perf.dashboard-large",
+      "area": "console",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "perf.reports-large",
+      "area": "console",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "perf.refusal-cost",
+      "area": "console",
       "scope": "current",
       "development": 0,
       "testing": 0,

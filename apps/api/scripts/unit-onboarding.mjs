@@ -20,22 +20,24 @@ let passed = 0; const failures = [];
 const check = (name, ok, detail = '') => { if (ok) passed++; else failures.push(`${name}${detail ? ` — ${detail}` : ''}`); };
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
-const base = { sites: 0, groups: 0, deploymentKeys: 0, usableKeys: 0, devices: 0, inventoried: 0, skipped: [] };
+const base = { sites: 0, groups: 0, deploymentKeys: 0, usableKeys: 0, devices: 0, inventoried: 0, enrolmentTokens: 0, signed: 0, monitors: { applying: 0, recommended: 0, recommendedTotal: 4 }, alertsRaised: 0, patch: { active: 0, awaiting: 0, series: 0 }, skipped: [] };
+// 0.174: what the first customer needs beyond the 0.104 steps, all at once.
+const started = { sites: 1, deploymentKeys: 1, devices: 1, inventoried: 1, signed: 1, monitors: { applying: 4, recommended: 4, recommendedTotal: 4 }, patch: { active: 1, awaiting: 0, series: 0 } };
 const st = (f) => Object.fromEntries(O.onboardingSteps({ ...base, ...f }).map((s) => [s.id, s.state]));
 
 // ── The catalog ─────────────────────────────────────────────────────────────
-check('six steps, in the directive\'s order', same([...O.ONBOARDING_STEP_IDS], ['customer', 'site', 'groups', 'way_in', 'first_device', 'first_inventory']));
-check('only site and groups are optional', same([...O.OPTIONAL_ONBOARDING_STEPS], ['site', 'groups']) && O.onboardingSteps(base).filter((s) => s.optional).map((s) => s.id).join() === 'site,groups');
-check('isOptionalOnboardingStep: exactly the optional ones', O.isOptionalOnboardingStep('site') && O.isOptionalOnboardingStep('groups') && !O.isOptionalOnboardingStep('way_in') && !O.isOptionalOnboardingStep('customer') && !O.isOptionalOnboardingStep('__proto__'));
-const sql = read('prisma', 'migrations', '0109_customer_onboarding', 'migration.sql');
+check('nine steps, in the directive\'s order (0.174: signed agent, first alert, pilot patch)', same([...O.ONBOARDING_STEP_IDS], ['customer', 'site', 'groups', 'way_in', 'first_device', 'signed_agent', 'first_inventory', 'first_alert', 'pilot_patch']));
+check('only site, groups and the pilot patch policy are optional', same([...O.OPTIONAL_ONBOARDING_STEPS], ['site', 'groups', 'pilot_patch']) && O.onboardingSteps(base).filter((s) => s.optional).map((s) => s.id).join() === 'site,groups,pilot_patch');
+check('isOptionalOnboardingStep: exactly the optional ones', O.isOptionalOnboardingStep('site') && O.isOptionalOnboardingStep('groups') && O.isOptionalOnboardingStep('pilot_patch') && !O.isOptionalOnboardingStep('way_in') && !O.isOptionalOnboardingStep('signed_agent') && !O.isOptionalOnboardingStep('first_alert') && !O.isOptionalOnboardingStep('customer') && !O.isOptionalOnboardingStep('__proto__'));
+const sql = read('prisma', 'migrations', '0155_saved_report_filters', 'migration.sql');
 const sqlList = [...((sql.match(/<@ ARRAY\[([^\]]*)\]/) ?? ['', ''])[1]).matchAll(/'([^']+)'/g)].map((m) => m[1]);
-check('0109\'s CHECK names the optional steps, in order, at most two', same(sqlList, [...O.OPTIONAL_ONBOARDING_STEPS]) && /cardinality\("onboardingSkipped"\) <= 2/.test(sql));
+check('0155 re-makes 0109\'s CHECK with the optional steps, in order, at most three', same(sqlList, [...O.OPTIONAL_ONBOARDING_STEPS]) && /cardinality\("onboardingSkipped"\) <= 3/.test(sql) && /DROP CONSTRAINT "Customer_onboardingSkipped_check"/.test(sql));
 for (const s of O.onboardingSteps(base)) {
   check(`${s.id}: a title, a reason and a console link`, s.title.length > 3 && s.why.length > 20 && /^\/[a-z]/.test(s.link) && !/:\/\//.test(s.link) && !!s.linkLabel);
 }
 
 // ── Done only from a fact ───────────────────────────────────────────────────
-check('a new customer: only the customer is done', same(st({}), { customer: 'done', site: 'todo', groups: 'todo', way_in: 'todo', first_device: 'todo', first_inventory: 'todo' }));
+check('a new customer: only the customer is done', same(st({}), { customer: 'done', site: 'todo', groups: 'todo', way_in: 'todo', first_device: 'todo', signed_agent: 'todo', first_inventory: 'todo', first_alert: 'todo', pilot_patch: 'todo' }));
 check('a site, a group: done', st({ sites: 1 }).site === 'done' && st({ groups: 2 }).groups === 'done');
 check('any deployment key ever made is the way in, even one used up or expired', st({ deploymentKeys: 1, usableKeys: 0 }).way_in === 'done');
 check('devices that joined without a key are also a way in', st({ devices: 3 }).way_in === 'done');
@@ -44,6 +46,21 @@ check('no device: the inventory is to do, not waiting', st({}).first_inventory =
 check('one inventoried device makes it done', st({ devices: 2, inventoried: 1 }).first_inventory === 'done');
 const hidden = st({ devices: null, inventoried: null });
 check('devices not visible: the device steps are unknown, never done or to do', hidden.first_device === 'unknown' && hidden.first_inventory === 'unknown' && hidden.way_in === 'unknown');
+check('devices not visible: the signed agent is unknown too', st({ devices: null, inventoried: null, signed: null }).signed_agent === 'unknown');
+
+// ── 0.174 (onb.first-customer): signed enrolment, first alert, pilot patch ──
+check('an enrolment token is a way in, as a deployment key is', st({ enrolmentTokens: 1 }).way_in === 'done' && /enrolment token/.test(O.onboardingSteps({ ...base, enrolmentTokens: 2 }).find((s) => s.id === 'way_in').detail));
+check('signed agent: done only from a signed device', st({ devices: 3, signed: 1 }).signed_agent === 'done' && st({ devices: 3, signed: 0 }).signed_agent === 'todo' && st({ devices: 0, signed: 0 }).signed_agent === 'todo');
+check('first alert: done when a monitor applies, whether or not one has fired', st({ monitors: { applying: 1, recommended: 0, recommendedTotal: 4 }, alertsRaised: 0 }).first_alert === 'done' && st({}).first_alert === 'todo');
+check('first alert: monitoring not visible is unknown, never done', st({ monitors: null }).first_alert === 'unknown');
+check('first alert: the detail says when no alert was raised yet, and when alerts are not counted for the reader',
+  /No alert raised yet/.test(O.onboardingSteps({ ...base, monitors: { applying: 2, recommended: 2, recommendedTotal: 4 }, alertsRaised: 0 }).find((s) => s.id === 'first_alert').detail)
+  && /not counted for you/.test(O.onboardingSteps({ ...base, monitors: { applying: 2, recommended: 2, recommendedTotal: 4 }, alertsRaised: null }).find((s) => s.id === 'first_alert').detail));
+check('pilot patch: a policy in force or a company-wide policy is done', st({ patch: { active: 1, awaiting: 0, series: 0 } }).pilot_patch === 'done' && st({ patch: { active: 0, awaiting: 0, series: 1 } }).pilot_patch === 'done');
+check('pilot patch: one awaiting approval is waiting, never done', st({ patch: { active: 0, awaiting: 2, series: 0 } }).pilot_patch === 'waiting');
+check('pilot patch: not visible is unknown, and skippable', st({ patch: null }).pilot_patch === 'unknown' && st({ skipped: ['pilot_patch'] }).pilot_patch === 'skipped');
+check('pilot patch links to the policy form for this customer', O.onboardingSteps(base).find((s) => s.id === 'pilot_patch').link === '/patching?businessId={id}');
+check('signed agent and first alert link to the existing flows', O.onboardingSteps(base).find((s) => s.id === 'signed_agent').link === '/endpoints/full-agent' && O.onboardingSteps(base).find((s) => s.id === 'first_alert').link === '/settings/monitoring');
 check('devices not visible but a key exists: the way in is still done (a key is not a device)', st({ devices: null, inventoried: null, deploymentKeys: 1 }).way_in === 'done');
 
 // ── Skipping ────────────────────────────────────────────────────────────────
@@ -53,9 +70,12 @@ check('a required step in the skipped list is ignored', st({ skipped: ['way_in',
 
 // ── Summary ─────────────────────────────────────────────────────────────────
 const sum = (f) => O.onboardingSummary(O.onboardingSteps({ ...base, ...f }));
-check('summary: done over the steps not skipped, and the next one', same(sum({}), { done: 1, total: 6, complete: false, next: 'site' }) && same(sum({ skipped: ['site'] }), { done: 1, total: 5, complete: false, next: 'groups' }));
-check('complete: every step done or skipped', sum({ sites: 1, skipped: ['groups'], deploymentKeys: 1, devices: 1, inventoried: 1 }).complete === true && sum({ sites: 1, skipped: ['groups'], deploymentKeys: 1, devices: 1, inventoried: 1 }).next === null);
-check('waiting is not complete', sum({ sites: 1, groups: 1, devices: 1, inventoried: 0 }).complete === false && sum({ sites: 1, groups: 1, devices: 1, inventoried: 0 }).next === 'first_inventory');
+check('summary: done over the steps not skipped, and the next one', same(sum({}), { done: 1, total: 9, complete: false, next: 'site' }) && same(sum({ skipped: ['site'] }), { done: 1, total: 8, complete: false, next: 'groups' }));
+check('complete: every step done or skipped', sum({ ...started, skipped: ['groups'] }).complete === true && sum({ ...started, skipped: ['groups'] }).next === null);
+check('complete with the pilot patch skipped', sum({ ...started, patch: { active: 0, awaiting: 0, series: 0 }, skipped: ['groups', 'pilot_patch'] }).complete === true);
+check('a pilot policy awaiting approval is not complete', sum({ ...started, patch: { active: 0, awaiting: 1, series: 0 }, skipped: ['groups'] }).complete === false);
+check('no signed agent is not complete', sum({ ...started, signed: 0, skipped: ['groups'] }).next === 'signed_agent');
+check('waiting is not complete', sum({ ...started, groups: 1, inventoried: 0 }).complete === false && sum({ ...started, groups: 1, inventoried: 0 }).next === 'first_inventory');
 check('unknown is not complete', sum({ sites: 1, groups: 1, deploymentKeys: 1, devices: null, inventoried: null }).complete === false);
 
 // ── Source rules ────────────────────────────────────────────────────────────

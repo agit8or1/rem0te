@@ -37,6 +37,7 @@ import { AcceptRiskDialog, type ExceptableFinding } from '@/components/security/
 import { exceptedLabel } from '@/lib/security-exceptions';
 import { FindingKindLines } from '@/components/security/finding-kind-lines';
 import { cn } from '@/lib/utils';
+import { SavedFilters } from '@/components/reports/saved-filters';
 import {
   CATEGORY_LABEL, FILTER_LABEL, SEVERITY_LABEL, centerParams, findingBadge,
   type FindingFilter, type FindingsPage, type Child,
@@ -147,6 +148,12 @@ export default function SecurityFindingsPage() {
                 {controls.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}
               </select>
             </label>
+            {/* 0.174 (rep.saved-filters): a saved filter only fills these filters; never at a tenant's level (a filter has no tenant). */}
+            {!f.tenantId && (
+              <SavedFilters report="security-findings" businessId={f.customerId}
+                current={{ siteId: f.siteId, status: f.status, severity: f.severity, category: f.category, controlId: f.controlId }}
+                apply={(businessId, saved) => { setF({ ...EMPTY, customerId: businessId ?? f.customerId, ...Object.fromEntries(['siteId', 'status', 'severity', 'category', 'controlId'].filter((k) => typeof saved[k] === 'string').map((k) => [k, saved[k]])) }); setPage(1); }} />
+            )}
             {Object.values(f).some(Boolean) && <Button variant="ghost" size="sm" className="h-9" onClick={() => { setF(EMPTY); setPage(1); }}>Clear filters</Button>}
             <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
               <ExportButtons path="/security/compliance/findings/export" params={params} disabled={!d?.total} testId="security-findings-export" />

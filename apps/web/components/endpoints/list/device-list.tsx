@@ -29,6 +29,7 @@ import { EMPTY_FILTERS, RULE_KEYS, type BulkResponse, type Density, type DeviceF
 import { ScrollRegion } from '@/components/common/scroll-region';
 import { FormTemplatePicker } from '@/components/common/form-template-picker';
 import { GROUP_TEMPLATES, groupPreview } from '@/lib/form-templates';
+import { drillTakesDays, drillText, isDrill, isDrillDays, type Drill } from '@/lib/report-drilldowns';
 
 const PAGE_SIZES = [25, 50, 100, 200];
 const ALL = '__all__'; // Radix Select cannot carry an empty value.
@@ -61,6 +62,9 @@ function readUrl(): { filters: DeviceFilters; sort: SortKey; dir: 'asc' | 'desc'
         warranty: pick('warranty', ['', 'expired', 'd30', 'd60', 'd90', 'active', 'unknown'] as const, ''),
         windowsRole: pick('windowsRole', ['', 'server', 'workstation'] as const, ''),
         mine: pick('mine', ['', 'favorite', 'recent'] as const, ''),
+        // 0.174: a report figure's link (lib/report-drilldowns.ts); an unknown value is dropped, never repaired.
+        drill: isDrill(q.get('drill')) ? (q.get('drill') as string) : '',
+        drillDays: isDrill(q.get('drill')) && drillTakesDays(q.get('drill') as Drill) && isDrillDays(Number(q.get('drillDays'))) ? String(Number(q.get('drillDays'))) : '',
       },
       sort, dir: pick('dir', ['asc', 'desc'] as const, DEFAULT_DIR[sort] ?? 'desc'),
       page: Math.max(1, parseInt(q.get('page') ?? '1', 10) || 1),
@@ -564,6 +568,18 @@ export function DeviceList() {
           <span className="font-medium text-foreground">{builtin.label}.</span> {builtin.description}
           {filters.mine && !nav.ready ? ' Loading your list…' : ''}
         </p>
+      )}
+
+      {isDrill(filters.drill) && (
+        <div className="flex flex-wrap items-center gap-2 rounded-md border bg-muted/40 px-3 py-2 text-sm" data-testid="drill-banner">
+          <span>
+            <span className="font-medium">From a report:</span> {drillText(filters.drill as Drill, filters.drillDays ? Number(filters.drillDays) : null)}
+            {' '}<span className="text-muted-foreground">The same rule the report counts with; other filters narrow it further.</span>
+          </span>
+          <Button variant="link" size="sm" className="h-auto p-0" onClick={() => { setFilters((f) => ({ ...f, drill: '', drillDays: '' })); setPage(1); }} data-testid="drill-clear">
+            Show every device
+          </Button>
+        </div>
       )}
 
       {selected.size > 0 ? (

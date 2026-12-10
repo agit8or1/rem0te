@@ -494,3 +494,41 @@ export async function agentListIds(prisma: PrismaService, ids: string[], now: Da
     ORDER BY "createdAt", id`);
   return rows.map((x) => x.id);
 }
+
+/**
+ * 0.174 (rep.drilldowns, §164): the ids among `ids` in one report figure's
+ * class, by the same classification the figures are counted with. The drill
+ * is one bound text value compared inside a fixed CASE: it chooses a branch,
+ * it never becomes SQL. Each branch is the exact predicate its figure counts:
+ *   patch.*            patchGroups' state / fresh AND reboot;
+ *   agent.signed …     agentGroups' type;
+ *   agent.no_device_secret, .silent, .non_windows_no_inventory   agentListIds';
+ *   warranty.*         the warranty report's states (within_60 and within_90
+ *                      are cumulative, as its figures are).
+ * An unknown drill matches nothing (the ELSE), never everything.
+ */
+export async function drillIds(prisma: PrismaService, ids: string[], now: Date, drill: string, silentBeforeMs: number): Promise<string[]> {
+  if (!ids.length) return [];
+  const rows = await prisma.$queryRaw<{ id: string }[]>(Prisma.sql`${classified(ids, now.getTime())}
+    SELECT id FROM k WHERE (CASE ${drill}::text
+      WHEN 'patch.up_to_date' THEN state = 'up_to_date'
+      WHEN 'patch.needs_updates' THEN state = 'needs_updates'
+      WHEN 'patch.coverage_gap' THEN state IN ('stale_scan', 'no_scan')
+      WHEN 'patch.stale_scan' THEN state = 'stale_scan'
+      WHEN 'patch.no_scan' THEN state = 'no_scan'
+      WHEN 'patch.restart_pending' THEN fresh = 'fresh' AND reboot IS TRUE
+      WHEN 'agent.signed' THEN agent = 'signed'
+      WHEN 'agent.standard' THEN agent = 'standard'
+      WHEN 'agent.none' THEN agent = 'none'
+      WHEN 'agent.no_device_secret' THEN NOT secret_bound
+      WHEN 'agent.silent' THEN seen_ms IS NULL OR seen_ms < ${silentBeforeMs}::float8
+      WHEN 'agent.non_windows_no_inventory' THEN NOT windows AND "collectedAt" IS NULL
+      WHEN 'warranty.expired' THEN warranty = 'expired'
+      WHEN 'warranty.within_30' THEN warranty = 'expiring_30'
+      WHEN 'warranty.within_60' THEN warranty IN ('expiring_30', 'expiring_60')
+      WHEN 'warranty.within_90' THEN warranty IN ('expiring_30', 'expiring_60', 'expiring_90')
+      WHEN 'warranty.active' THEN warranty = 'active'
+      WHEN 'warranty.unknown' THEN warranty = 'unknown'
+      ELSE false END) IS TRUE`);
+  return rows.map((x) => x.id);
+}

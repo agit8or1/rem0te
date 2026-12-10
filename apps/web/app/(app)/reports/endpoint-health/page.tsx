@@ -49,7 +49,7 @@ const REASON: Record<string, string> = {
 
 export default function EndpointHealthPage() {
   const { can, isLoading: permsLoading } = usePermissions();
-  const { filters, set, params, ready } = useReportFilters(KEYS);
+  const { filters, set, params, ready, applySaved } = useReportFilters(KEYS);
   const allowed = can(CAP.COMPUTERS_VIEW);
   const gate = permissionGate(permsLoading, allowed);
   const { data, error, isLoading } = useReport<Data>('endpoint-health', params, ready && allowed);
@@ -61,7 +61,7 @@ export default function EndpointHealthPage() {
       <p className="text-xs text-muted-foreground" data-testid="device-health-not-score">{HEALTH_REPORT_NOTE}</p>
       {gate !== 'allowed' ? gate === 'checking' ? <PermissionChecking /> : <Refused error={{ response: { status: 403, data: { message: 'Device health needs the View devices permission.' } } }} /> : (
         <>
-          <FilterBar facets={data?.facets} filters={filters} set={set} silent report="endpoint-health" params={params} disabled={!t?.total} />
+          <FilterBar facets={data?.facets} filters={filters} set={set} applySaved={applySaved} silent report="endpoint-health" params={params} disabled={!t?.total} />
           {error ? <Refused error={error} /> : null}
           {isLoading && <p className="text-sm text-muted-foreground">Loading…</p>}
           {t && t.total === 0 && <Empty>No active devices in this view. Device health is computed from the devices you can see.</Empty>}
@@ -77,6 +77,7 @@ export default function EndpointHealthPage() {
                 <p>{data.definition}</p>
                 {!data.alertsVisible && <p>Alerts are not visible to you (they need the monitoring:alerts permission), so no device here can be Healthy.</p>}
                 <p>Read from each device&apos;s current record. <Generated at={data.generatedAt} />.</p>
+                <p>These figures do not link to the device list: they count open alerts under your own alert permissions, which the list cannot apply yet.</p>
               </Definition>
               <Section title="Why devices are not healthy">
                 <Table head={['Reason', 'Level', 'Devices']} empty="Every device in this view is healthy."

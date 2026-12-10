@@ -183,6 +183,13 @@ same CSV export (same row cap, same `REPORT_EXPORTED` audit row, naming the sche
 schedule owner's access when it is sent, and fails closed if they have lost it. See
 [Email and scheduled reports](email.md).
 
+**Deliveries (0.174).** Each schedule has **Deliveries**: its last 20 runs, each as one outcome in words (sent,
+partly sent, held by a pause, too large to export, no confirmed recipient, outbound mail off, the mail server
+refused, the owner lost access, interrupted, missed), with the export's own code where there is one, and whether
+the current and next periods are already claimed. It only reads. A Platform Admin or someone who may set the
+schedule up sees which (masked) addresses each outcome was for and the recipient list; anyone else in the
+customer who can read the report sees the outcomes and counts, with no address.
+
 From 0.35 each schedulable report (patch compliance, agent coverage, alert frequency, offline time) has
 **Schedule this report** beside *Export CSV*. It opens *Reports → Scheduled reports* with the form prefilled:
 the report, its customer (a site implies its customer), its site, and *silent days* for agent coverage. A
@@ -190,6 +197,33 @@ schedule covers the last 7 days (weekly) or 30 days (monthly), so a report open 
 picks the nearer. The link is shown only to those who may own a schedule — a Platform Admin, or a Customer
 Owner in their own right — the same rule the API applies; software compliance cannot be scheduled and has no
 link.
+
+## Saved filters (0.174)
+
+Each report's filter bar (and the Security & Compliance Center's findings page) has **Saved filters**: pick one to
+fill the filters, or **Save filter** to keep the current ones under a name.
+
+- **Yours, or the customer's.** A filter is yours unless you share it with the customer. Sharing is for a
+  Platform Admin or that customer's Business Owner; a shared filter is offered to everyone in the customer who can
+  read the report, and only its owner, the Business Owner or a Platform Admin can delete it.
+- **Only the report's own filters.** A filter keeps the keys its report takes (site, period, silent days; for
+  findings the status, severity, category and control), each checked by the report's own rules when it is saved.
+  A site must be the filter's own customer's. A filter is never a permission: opening one runs the report as you,
+  with your access.
+- **Limits.** 50 filters per person, 100 shared per customer, one name per report. Saving and deleting are in the
+  audit log as `SAVED_REPORT_FILTER_CHANGED` (the report, the keys and who; never the name). The schedule form can
+  fill its filters from one.
+
+## From a figure to the devices (0.174)
+
+On Patch compliance, Agent coverage and Warranty, a figure links to **Devices** with exactly the computers it
+counts: the same customer and site, the report's own rule (worked out by the same database query that counted
+it), and your own access. The device list says *From a report: …* and offers **Show every device**; any other
+filter only narrows it further. A drill-down is a link, never a saved view or a group rule.
+
+Endpoint health, alert frequency, offline time and software compliance have no such links yet: endpoint health
+counts alerts under your alert permissions, which the device list cannot apply, so its links would disagree
+with its figures (roadmap `rep.drilldowns-health`).
 
 ## Not done
 
@@ -202,3 +236,7 @@ link.
 `GET /api/v1/reports/{endpoint-health|patch-compliance|agent-coverage|alert-frequency|offline-time|software-compliance}` and the same path with
 `/export.csv`, taking `businessId`, `siteId`, `days` (1, 7, 30, 90, 365) and `silentDays` (1, 3, 7, 14, 30,
 90). Other values are a 400. See the [API reference](API-REFERENCE.md).
+
+0.174: `GET/POST /api/v1/reports/saved-filters`, `DELETE /api/v1/reports/saved-filters/{id}`,
+`GET /api/v1/reports/schedules/{id}/deliveries`, and `drill` (with `drillDays` for silent agents) on
+`GET /api/v1/endpoints/list`.

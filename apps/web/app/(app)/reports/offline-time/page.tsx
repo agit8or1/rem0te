@@ -32,7 +32,7 @@ const KEYS: (keyof ReportFilters)[] = ['businessId', 'siteId', 'days'];
 
 export default function OfflineTimePage() {
   const { can, isLoading: permsLoading } = usePermissions();
-  const { filters, set, params, ready } = useReportFilters(KEYS);
+  const { filters, set, params, ready, applySaved } = useReportFilters(KEYS);
   const allowed = can(CAP.ALERTS_VIEW);
   const gate = permissionGate(permsLoading, allowed);
   const { data, error, isLoading } = useReport<Data>('offline-time', params, ready && allowed);
@@ -44,7 +44,7 @@ export default function OfflineTimePage() {
       <PageHeader title="Offline time" description="How long devices were unreachable, from the offline episodes the Offline monitor recorded." />
       {gate !== 'allowed' ? gate === 'checking' ? <PermissionChecking /> : <Refused error={{ response: { status: 403, data: { message: 'Alert reports need the monitoring:alerts permission.' } } }} /> : (
         <>
-          <FilterBar facets={data?.facets} filters={filters} set={set} period report="offline-time" params={params} disabled={!t?.computers} />
+          <FilterBar facets={data?.facets} filters={filters} set={set} applySaved={applySaved} period report="offline-time" params={params} disabled={!t?.computers} />
           {error ? <Refused error={error} /> : null}
           {data && <RetentionNote r={data.retention} />}
           {data && (

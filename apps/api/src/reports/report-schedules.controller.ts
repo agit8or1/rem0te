@@ -28,6 +28,13 @@ export class ReportSchedulesController {
     return { success: true, data: await this.svc.list(a, typeof q.businessId === 'string' && q.businessId ? q.businessId : null, typeof q.tenantId === 'string' && q.tenantId ? q.tenantId : null) };
   }
 
+  /** 0.174 (rep.delivery-diagnostics, §164): the last runs of one schedule, read-only; addresses only for those who may set it up. */
+  @Get(':id/deliveries')
+  @RateLimit(60)
+  async deliveries(@Actor() a: ActorContext, @Param('id') id: string) {
+    return { success: true, data: await this.svc.diagnostics(a, id) };
+  }
+
   @Post()
   @RateLimit(20)
   async create(@Actor() a: ActorContext, @Body() body: unknown, @Req() req: Request) {

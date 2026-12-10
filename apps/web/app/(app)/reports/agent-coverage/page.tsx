@@ -9,6 +9,7 @@ import {
   useReport, useReportFilters, type Facets, type Ref, type ReportFilters,
 } from '@/components/reports/report-kit';
 import { permissionGate } from '@/lib/permission-gate';
+import { drillHref } from '@/lib/report-drilldowns';
 
 /**
  * Agent coverage (0.32): which agent each device runs and at what version,
@@ -47,7 +48,7 @@ function DeviceTable({ list, empty, extra }: { list: List; empty: string; extra:
 
 export default function AgentCoveragePage() {
   const { can, isLoading: permsLoading } = usePermissions();
-  const { filters, set, params, ready } = useReportFilters(KEYS);
+  const { filters, set, params, ready, applySaved } = useReportFilters(KEYS);
   const allowed = can(CAP.COMPUTERS_VIEW);
   const gate = permissionGate(permsLoading, allowed);
   const { data, error, isLoading } = useReport<Data>('agent-coverage', params, ready && allowed);
@@ -58,7 +59,7 @@ export default function AgentCoveragePage() {
       <PageHeader title="Agent coverage" description="Which agent each device runs, and the devices whose agent cannot be relied on." />
       {gate !== 'allowed' ? gate === 'checking' ? <PermissionChecking /> : <Refused error={{ response: { status: 403, data: { message: 'Agent coverage needs the View devices permission.' } } }} /> : (
         <>
-          <FilterBar facets={data?.facets} filters={filters} set={set} silent report="agent-coverage" params={params} disabled={!t?.total} />
+          <FilterBar facets={data?.facets} filters={filters} set={set} applySaved={applySaved} silent report="agent-coverage" params={params} disabled={!t?.total} />
           {error ? <Refused error={error} /> : null}
           {isLoading && <p className="text-sm text-muted-foreground">Loading…</p>}
           {t && t.total === 0 && <Empty>No active devices in this view. Agent coverage is computed from the devices you can see.</Empty>}
@@ -66,9 +67,9 @@ export default function AgentCoveragePage() {
             <>
               <div className="grid gap-3 grid-cols-2 lg:grid-cols-4">
                 <Figure label="Devices" value={t.total} hint={`${t.signed} signed · ${t.standard} standard · ${t.none} no agent report`} />
-                <Figure label="No device secret" value={t.noDeviceSecret} tone={t.noDeviceSecret ? 'warn' : 'good'} hint="Heartbeats accepted as online; nothing they report is written" />
-                <Figure label={`Not heard from in ${data.silentDays} d`} value={t.silent} tone={t.silent ? 'warn' : 'good'} hint="Includes devices that never checked in" />
-                <Figure label="Non-Windows, no inventory" value={t.nonWindowsNoInventory} hint="Installed before the Linux or macOS agent existed" />
+                <Figure label="No device secret" value={t.noDeviceSecret} href={drillHref('agent.no_device_secret', filters)} tone={t.noDeviceSecret ? 'warn' : 'good'} hint="Heartbeats accepted as online; nothing they report is written" />
+                <Figure label={`Not heard from in ${data.silentDays} d`} value={t.silent} href={drillHref('agent.silent', { ...filters, silentDays: String(data.silentDays) })} tone={t.silent ? 'warn' : 'good'} hint="Includes devices that never checked in" />
+                <Figure label="Non-Windows, no inventory" value={t.nonWindowsNoInventory} href={drillHref('agent.non_windows_no_inventory', filters)} hint="Installed before the Linux or macOS agent existed" />
               </div>
               <Definition>
                 <p>{data.definitions.agent}</p>

@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useMutation, useQuery } from '@tanstack/react-query';
@@ -58,6 +58,14 @@ function apiMessage(e: unknown, fallback: string) {
 export default function PatchingPage() {
   const { isPlatformAdmin, businessId: own, technician } = usePermissions();
   const [picked, setPicked] = useState('');
+  // 0.174 (onb.first-customer): the onboarding checklist's link names the customer; a Platform Admin arrives on it.
+  // Only an id's shape is read; the server scopes every read and write as before.
+  useEffect(() => {
+    try {
+      const b = new URLSearchParams(window.location.search).get('businessId') ?? '';
+      if (isPlatformAdmin && /^[A-Za-z0-9_-]{8,64}$/.test(b)) setPicked(b);
+    } catch { /* no URL state */ }
+  }, [isPlatformAdmin]);
   const { data: businesses = [] } = useQuery({
     queryKey: ['businesses', ''],
     enabled: isPlatformAdmin,
