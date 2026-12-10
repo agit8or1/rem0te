@@ -7,6 +7,13 @@ http://your-domain.example.com {
 }
 
 your-domain.example.com {
+    # 0.185 (§175): this site does not verify client certificates, so a client
+    # must never be able to send what the mTLS site forwards. Strip both here,
+    # before anything is proxied (docs/integration-clientst0r.md, "Optional
+    # mTLS"). Keep these two lines on every site but the mTLS one.
+    request_header -X-Client-Cert-Sha256
+    request_header -X-Rem0te-Mtls-Site
+
     # Uploaded branding. Served as inert files: a logo has no business running
     # script, and these are same-origin with the console.
     handle /uploads/* {

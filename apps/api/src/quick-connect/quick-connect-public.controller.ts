@@ -1,6 +1,7 @@
 import {
   Controller, Get, Logger, NotFoundException, Param, Res, ServiceUnavailableException,
 } from '@nestjs/common';
+import { quickConnectPlatform } from './platform';
 import { Response } from 'express';
 import * as fs from 'fs';
 import { PrismaService } from '../prisma/prisma.service';
@@ -94,18 +95,15 @@ export class QuickConnectPublicController {
       throw new NotFoundException('Quick Connect is not available');
     }
 
-    const enabled: Record<string, boolean> = {
-      windows: settings.quickConnectWindows,
-      macos: settings.quickConnectMacos,
-      linux: settings.quickConnectLinux,
-    };
-    if (!(os in enabled)) throw new NotFoundException('Unknown platform');
-    if (!enabled[os]) throw new NotFoundException(`The ${os} Quick Connect client is not enabled`);
+    // 0.185 (§175): a closed list compared by value; `os in {...}` was true for `toString`.
+    const platform = quickConnectPlatform(os, settings);
+    if (platform === 'unknown') throw new NotFoundException('Unknown platform');
+    if (platform === 'disabled') throw new NotFoundException(`The ${os} Quick Connect client is not enabled`);
 
     const config = await this.rustdeskConfig();
     const version = await this.rustdesk.pinnedOrLatestVersion();
 
-    if (os === 'windows') {
+    if (platform === 'windows') {
       // Windows gets the real binary, preconfigured through its filename.
       const exePath = await this.rustdesk.cachedWindowsClient(version);
       const filename = RustdeskService.configuredExeName(config.host, config.key);
@@ -122,11 +120,11 @@ export class QuickConnectPublicController {
     // macOS and Linux get a launcher script instead of a binary: RustDesk's
     // config-in-filename trick is specific to the Windows setup executable,
     // and repackaging their signed .app would break its signature.
-    const script = os === 'macos'
+    const script = platform === 'macos'
       ? this.buildMacosQuickConnect(config, version)
       : this.buildLinuxQuickConnect(config, version);
 
-    const filename = os === 'macos'
+    const filename = platform === 'macos'
       ? 'Rem0te Quick Connect.command'
       : 'rem0te-quick-connect.sh';
 

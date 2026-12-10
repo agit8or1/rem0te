@@ -299,26 +299,51 @@ if ($TRAY_SHA256) {
 } else {
     Log "  This portal has no tray build (rem0te-tray.exe) to install; skipped." 'WARN'
 }`,
-    trayReport: `# The tray (0.36): installed, and the key id it was paired under.
+    trayReport: `# The tray (0.36): installed. 0.185 (§175): protocol 2, keys per Windows
+# account (below); the per-computer key id is no longer reported or paired.
 if (Test-Path -LiteralPath $TRAY_EXE) {
-    $body['agentTray'] = 1
-    try {
-        $tj = Get-Content -Raw -LiteralPath $TRAY_JSON -ErrorAction Stop | ConvertFrom-Json
-        if ([string]$tj.keyId -cmatch '^[a-z0-9]{24}$') { $body['trayKeyId'] = [string]$tj.keyId }
-    } catch {}
+    $body['agentTray'] = 2
 }`,
-    // Pairing: the SYSTEM heartbeat asks for the tray key with the device
-    // secret, and writes it where the tray (running as the signed-in user) can
-    // read it. That key does what the person at the computer can do through
-    // the tray, and nothing a heartbeat does.
+    // Pairing (0.185, §175): one key per signed-in Windows account. The SYSTEM
+    // heartbeat finds each account with a desktop (the owner of explorer.exe,
+    // a local or domain user SID), asks for that account's key with the device
+    // secret, and writes it where ONLY that account (and SYSTEM and
+    // Administrators) can read it. The portal binds the key to the account, so
+    // one user cannot speak as another. Before 0.185 one key per computer sat
+    // in tray.json with read access for every local user, and the account was
+    // whatever the caller said; that file is removed. A key is renewed weekly.
     trayHook: `try {
-    if ($state.agentSecret -and (Test-Path -LiteralPath $TRAY_EXE) -and ((-not (Test-Path -LiteralPath $TRAY_JSON)) -or ($resp.data.tray -and $resp.data.tray.pair -eq $true))) {
-        $pb = @{ rustdeskId = $id; agentSecret = $state.agentSecret } | ConvertTo-Json -Compress
-        $pr = Invoke-RestMethod -Uri ('https://' + $state.host + '/api/v1/tray/pair') -Method Post -Body $pb -ContentType 'application/json' -UseBasicParsing -TimeoutSec 15 -ErrorAction Stop
-        $tk = [string]$pr.data.trayKey
-        if ($tk -cmatch '^tk_[a-z0-9]{24}[.][A-Za-z0-9_-]{43}$') {
-            (@{ portal = [string]$state.host; trayKey = $tk; keyId = [string]$pr.data.keyId } | ConvertTo-Json -Compress) | Set-Content -LiteralPath $TRAY_JSON -Encoding ASCII
-            icacls $TRAY_JSON /inheritance:r /grant:r '*S-1-5-18:(F)' '*S-1-5-32-544:(F)' '*S-1-5-32-545:(R)' *>$null
+    if ($state.agentSecret -and (Test-Path -LiteralPath $TRAY_EXE)) {
+        $TRAY_USERS = 'C:\\ProgramData\\Rem0te\\tray\\users'
+        New-Item -ItemType Directory -Force -Path $TRAY_USERS | Out-Null
+        icacls $TRAY_USERS /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)(F)' '*S-1-5-32-544:(OI)(CI)(F)' *>$null
+        Remove-Item -LiteralPath $TRAY_JSON -Force -ErrorAction SilentlyContinue
+        $traySids = @{}
+        foreach ($tp in @(Get-CimInstance Win32_Process -Filter "Name='explorer.exe'" -ErrorAction SilentlyContinue)) {
+            try {
+                $to = Invoke-CimMethod -InputObject $tp -MethodName GetOwnerSid -ErrorAction Stop
+                if ([string]$to.Sid -cmatch '^S-1-5-21(-[0-9]{1,10}){4}$') { $traySids[[string]$to.Sid] = $true }
+            } catch {}
+        }
+        $trayWeek = (Get-Date).ToUniversalTime().AddDays(-7)
+        foreach ($tsid in @($traySids.Keys | Sort-Object | Select-Object -First 20)) {
+            $uf = $TRAY_USERS + '\\' + $tsid + '.json'
+            if ((Test-Path -LiteralPath $uf) -and ((Get-Item -LiteralPath $uf).LastWriteTimeUtc -gt $trayWeek)) { continue }
+            try {
+                $tacct = ([System.Security.Principal.SecurityIdentifier]$tsid).Translate([System.Security.Principal.NTAccount]).Value
+                $pb = @{ rustdeskId = $id; agentSecret = $state.agentSecret; localUser = [string]$tacct } | ConvertTo-Json -Compress
+                $pr = Invoke-RestMethod -Uri ('https://' + $state.host + '/api/v1/tray/pair') -Method Post -Body $pb -ContentType 'application/json' -UseBasicParsing -TimeoutSec 15 -ErrorAction Stop
+                $tk = [string]$pr.data.trayKey
+                if ($tk -cmatch '^tk_[a-z0-9]{24}[.][A-Za-z0-9_-]{43}$') {
+                    # Written beside it under the folder's SYSTEM-only ACL, given
+                    # its owner's read access, then moved into place.
+                    $tmp = $uf + '.new'
+                    (@{ portal = [string]$state.host; trayKey = $tk; keyId = [string]$pr.data.keyId } | ConvertTo-Json -Compress) | Set-Content -LiteralPath $tmp -Encoding ASCII
+                    icacls $tmp /inheritance:r /grant:r '*S-1-5-18:(F)' '*S-1-5-32-544:(F)' ('*' + $tsid + ':(R)') *>$null
+                    if ($LASTEXITCODE -eq 0) { Move-Item -LiteralPath $tmp -Destination $uf -Force -ErrorAction Stop }
+                    else { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue }
+                }
+            } catch {}
         }
     }
 } catch {}`,
@@ -2759,8 +2784,9 @@ Log "  Heartbeat task installed: 'Rem0teHeartbeat' (every 3 minutes, persistent)
 # ── The tray (0.36) ─────────────────────────────────────────────────────────
 # A tray icon in each signed-in session: chat, a support request, self-help.
 # Its state directory: SYSTEM and Administrators write, signed-in users read
-# (the tray runs as them; it reads the chat signal and, on the standard agent,
-# its tray key). The tray program has its own directory, which signed-in
+# (the tray runs as them; it reads the chat signal). On the standard agent each
+# account's own tray key is in its users\\ subfolder, readable by that
+# account only (0.185). The tray program has its own directory, which signed-in
 # users may read and run but not write: the agent's own directory is SYSTEM
 # and Administrators only (the signed agent's SecureDir), and a program the
 # user's session starts must be readable by that user.

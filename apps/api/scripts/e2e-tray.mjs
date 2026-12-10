@@ -282,7 +282,7 @@ async function all() {
     check(rr.status === 401 && code(rr) === 'TRAY_KEY_RETIRED', 'a standard tray key on a computer now running the signed agent: still refused (TRAY_KEY_RETIRED)', msg(rr));
     check(await retiredRows() === 1, 'three refusals, one audit row a day (tray_key_retired), not one a minute', String(await retiredRows()));
     rr = await req('POST', '/tray/status', { body: { trayKey: `${oldKey.split('.')[0]}.${'B'.repeat(43)}` } });
-    check(rr.status === 401 && code(rr) !== 'TRAY_KEY_RETIRED', 'that key id with the wrong secret is an ordinary refusal, audited every time', msg(rr));
+    check(rr.status === 401 && code(rr) !== 'TRAY_KEY_RETIRED', 'that key id with the wrong secret is an ordinary refusal (audited, at most once a minute from 0.185)', msg(rr));
   }
   const paired = await prisma.activityLog.findMany({ where: { action: 'TRAY_PAIRED', resourceId: std.id }, orderBy: { seq: 'asc' } });
   check(paired.length === 2 && paired[1].metadata.replaced === true && paired.every((a) => !JSON.stringify(a.metadata).includes(key2.split('.')[1])), 'TRAY_PAIRED twice (the second "replaced"), never with the secret', JSON.stringify(paired.map((a) => a.metadata)));

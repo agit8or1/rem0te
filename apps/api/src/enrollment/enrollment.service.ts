@@ -9,7 +9,7 @@ import {
   NotFoundException,
   BadRequestException,
   ForbiddenException,
-  Logger, UnauthorizedException } from '@nestjs/common';
+  Logger, UnauthorizedException, HttpException, HttpStatus } from '@nestjs/common';
 import { randomBytes, createCipheriv, createDecipheriv, createHash, timingSafeEqual } from 'crypto';
 import { execFile } from 'child_process';
 import { readFileSync } from 'fs';
@@ -40,6 +40,8 @@ import { ChatService } from '../chat/chat.service';
 import { AgentAutoUpdateService } from '../agent-auto-update/agent-auto-update.service';
 import { keyState } from '../adoption/deployment-key';
 import { isUnassigned } from '../common/unassigned';
+import { RejectionGate } from '../common/rejection-audit';
+import { POOL_MAX_PENDING, POOL_MAX_PENDING_PER_SOURCE, poolRefusal } from '../common/pool-limits';
 import { remoteWorkWanted } from '../remote-ops/presence';
 
 const execFileAsync = promisify(execFile);
@@ -62,6 +64,8 @@ export type TokenMintAuth =
 @Injectable()
 export class EnrollmentService {
   private readonly logger = new Logger(EnrollmentService.name);
+  /** 0.185 (§175): refused authentications are recorded at most once a minute per computer and reason. */
+  private readonly rejections = new RejectionGate();
   private readonly tokenTtlHours = 24;
   private readonly encKey: Buffer;
 
@@ -779,12 +783,7 @@ export class EnrollmentService {
       if (node.agentSecretHash) {
         if (!dto.agentSecret || !this.secretMatches(node.agentSecretHash, dto.agentSecret)) {
           if (dto.agentSecret) await this.recordCandidateSecret(node.id, node, dto.agentSecret, remoteIp, dto.password);
-          await this.audit.log({
-            tenantId: node.tenantId ?? undefined,
-            action: 'ENDPOINT_HEARTBEAT_REJECTED',
-            resource: 'endpoint', resourceId: node.endpointId,
-            meta: { rustdeskId: dto.rustdeskId, reason: dto.agentSecret ? 'secret_mismatch' : 'secret_missing' },
-          });
+          await this.auditRejected(node.tenantId ?? null, node.endpointId ?? null, dto.rustdeskId, dto.agentSecret ? 'secret_mismatch' : 'secret_missing');
           throw new UnauthorizedException('This device is not recognised');
         }
         authenticated = true;
@@ -814,45 +813,69 @@ export class EnrollmentService {
 
     if (!node) {
       // Auto-create an unassigned endpoint + node in the pending pool.
-      // Requires the device secret: without it this is an unauthenticated row
-      // factory, and every installer this server hands out sends one.
+      //
+      // 0.185 (§175): the device secret here is one the caller chose, so it
+      // proves nothing about who is asking — it only binds the row to whoever
+      // sent it. Anyone can create a pool entry this way, which is how a
+      // token-less installer arrives; what keeps it from being a row factory
+      // is the cap below, globally and per source address, counted and
+      // inserted under one advisory lock so parallel requests cannot pass it.
       if (!dto.agentSecret) {
         throw new UnauthorizedException('This device is not recognised');
       }
-      const endpoint = await this.prisma.endpoint.create({
-        data: {
-          tenantId: null,
-          name: dto.hostname ?? dto.rustdeskId,
-          hostname: dto.hostname ?? null,
-          platform: dto.platform ?? null,
-          osVersion: dto.osVersion ?? null,
-          agentVersion: dto.agentVersion ?? null,
-          ipAddress: dto.ipAddress ?? null,
-          lastSeenAt: new Date(),
-          isOnline: true,
-          status: 'PENDING_ENROLLMENT',
-          // 0.57: how it arrived, and from where, for the Unassigned page.
-          arrivedVia: isInstallerCheckIn(dto) ? 'install_script' : 'heartbeat',
-          sourceIp: remoteIp ?? null,
-        },
+      const agentSecret = dto.agentSecret;
+      const created = await this.prisma.$transaction(async (tx) => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('rem0te-pool-create'))`;
+        const pending = { tenantId: null, status: 'PENDING_ENROLLMENT' as const, arrivedVia: { in: ['heartbeat', 'install_script'] } };
+        const [all, fromHere] = await Promise.all([
+          tx.endpoint.count({ where: pending }),
+          remoteIp ? tx.endpoint.count({ where: { ...pending, sourceIp: remoteIp } }) : Promise.resolve(0),
+        ]);
+        const refused = poolRefusal(all, fromHere);
+        if (refused) return { refused };
+        const endpoint = await tx.endpoint.create({
+          data: {
+            tenantId: null,
+            name: dto.hostname ?? dto.rustdeskId,
+            hostname: dto.hostname ?? null,
+            platform: dto.platform ?? null,
+            osVersion: dto.osVersion ?? null,
+            agentVersion: dto.agentVersion ?? null,
+            ipAddress: dto.ipAddress ?? null,
+            lastSeenAt: new Date(),
+            isOnline: true,
+            status: 'PENDING_ENROLLMENT',
+            // 0.57: how it arrived, and from where, for the Unassigned page.
+            arrivedVia: isInstallerCheckIn(dto) ? 'install_script' : 'heartbeat',
+            sourceIp: remoteIp ?? null,
+          },
+        });
+        await tx.rustdeskNode.create({
+          data: {
+            tenantId: null,
+            endpointId: endpoint.id,
+            rustdeskId: dto.rustdeskId,
+            hostname: dto.hostname ?? null,
+            platform: dto.platform ?? null,
+            lastSeenAt: new Date(),
+            agentSecretHash: this.hashSecret(agentSecret),
+            agentSecretSetAt: new Date(),
+            ...(encryptedPassword ? { permanentPassword: encryptedPassword } : {}),
+          },
+        });
+        return { refused: null };
       });
-      await this.prisma.rustdeskNode.create({
-        data: {
-          tenantId: null,
-          endpointId: endpoint.id,
-          rustdeskId: dto.rustdeskId,
-          hostname: dto.hostname ?? null,
-          platform: dto.platform ?? null,
-          lastSeenAt: new Date(),
-          agentSecretHash: this.hashSecret(dto.agentSecret),
-          agentSecretSetAt: new Date(),
-          ...(encryptedPassword ? { permanentPassword: encryptedPassword } : {}),
-        },
-      });
+      if (created.refused) {
+        // Counted, not audited one by one (that would be the same row factory).
+        this.logger.warn(`unassigned pool full (${created.refused}): a new computer was not added (limits ${POOL_MAX_PENDING} pending, ${POOL_MAX_PENDING_PER_SOURCE} per address)`);
+        throw new HttpException({ code: 'POOL_FULL', reason: created.refused, message: 'This server is not accepting new unassigned computers right now. Install with an enrollment token or deployment key.' }, HttpStatus.TOO_MANY_REQUESTS);
+      }
+      // 0.185: nothing about hbbs. `rustdeskRegistered` told an anonymous
+      // caller whether any RustDesk ID it chose was registered with this
+      // server's hbbs; a computer just created learns it at its next heartbeat.
       return {
         found: false,
         authenticated: true,
-        rustdeskRegistered: await this.peerRegisteredWithHbbs(dto.rustdeskId),
       };
     }
 
@@ -925,6 +948,10 @@ export class EnrollmentService {
     let trayPair = false;
     if (authenticated && mayAct && node.endpointId && (dto.agentTray ?? 0) >= 1) {
       if (dto.updateChannel === 'signed') {
+        trayProtocol = dto.agentTray!;
+      } else if (dto.agentTray! >= 2) {
+        // 0.185 (§175): keys per Windows account, which the heartbeat script
+        // pairs itself (TrayUserKey). No per-computer key is asked for.
         trayProtocol = dto.agentTray!;
       } else {
         const cur = await this.prisma.endpoint.findUnique({ where: { id: node.endpointId }, select: { trayKeyId: true } });
@@ -1410,18 +1437,31 @@ export class EnrollmentService {
    * and the one offered must match it. A failure is audited exactly as the
    * other device routes audit theirs, and is the same 401.
    */
+  /**
+   * A refused device or tray authentication, recorded as one sealed
+   * ENDPOINT_HEARTBEAT_REJECTED row at most once a minute per computer and
+   * reason (per reason alone for an unknown ID), with how many were not
+   * written (0.185, §175; common/rejection-audit.ts). The refusal itself is
+   * never skipped: only its row.
+   */
+  async auditRejected(tenantId: string | null, endpointId: string | null, rustdeskId: string | null, reason: string): Promise<void> {
+    const v = this.rejections.admit(RejectionGate.keyOf(endpointId, reason), Date.now());
+    if (!v.write) return;
+    await this.audit.log({
+      tenantId: tenantId ?? undefined,
+      action: 'ENDPOINT_HEARTBEAT_REJECTED',
+      resource: 'endpoint', resourceId: endpointId ?? undefined,
+      meta: { ...(rustdeskId ? { rustdeskId } : {}), reason, ...(v.suppressed ? { suppressed: v.suppressed } : {}) },
+    });
+  }
+
   async authenticateDevice(rustdeskId: string, agentSecret: string | undefined, reason: string) {
     const node = await this.prisma.rustdeskNode.findUnique({
       where: { rustdeskId },
       select: { id: true, tenantId: true, endpointId: true, agentSecretHash: true },
     });
     if (!node?.agentSecretHash || !agentSecret || !this.secretMatches(node.agentSecretHash, agentSecret)) {
-      await this.audit.log({
-        tenantId: node?.tenantId ?? undefined,
-        action: 'ENDPOINT_HEARTBEAT_REJECTED',
-        resource: 'endpoint', resourceId: node?.endpointId,
-        meta: { rustdeskId, reason },
-      });
+      await this.auditRejected(node?.tenantId ?? null, node?.endpointId ?? null, rustdeskId, reason);
       throw new UnauthorizedException('This device is not recognised');
     }
     // A node not (or no longer) attached to a computer has no chat to serve.
@@ -1440,12 +1480,7 @@ export class EnrollmentService {
       select: { id: true, tenantId: true, endpointId: true, agentSecretHash: true },
     });
     if (!node?.agentSecretHash || !this.secretMatches(node.agentSecretHash, dto.agentSecret)) {
-      await this.audit.log({
-        tenantId: node?.tenantId ?? undefined,
-        action: 'ENDPOINT_HEARTBEAT_REJECTED',
-        resource: 'endpoint', resourceId: node?.endpointId,
-        meta: { rustdeskId: dto.rustdeskId, reason: 'monitor_report_unauthenticated' },
-      });
+      await this.auditRejected(node?.tenantId ?? null, node?.endpointId ?? null, dto.rustdeskId, 'monitor_report_unauthenticated');
       throw new UnauthorizedException('This device is not recognised');
     }
     return this.monitoring.ingestReport(node.endpointId, { services: dto.services, events: dto.events });
@@ -1462,12 +1497,7 @@ export class EnrollmentService {
       select: { id: true, tenantId: true, endpointId: true, agentSecretHash: true },
     });
     if (!node?.agentSecretHash || !this.secretMatches(node.agentSecretHash, dto.agentSecret)) {
-      await this.audit.log({
-        tenantId: node?.tenantId ?? undefined,
-        action: 'ENDPOINT_HEARTBEAT_REJECTED',
-        resource: 'endpoint', resourceId: node?.endpointId,
-        meta: { rustdeskId: dto.rustdeskId, reason: 'diagnostic_result_unauthenticated' },
-      });
+      await this.auditRejected(node?.tenantId ?? null, node?.endpointId ?? null, dto.rustdeskId, 'diagnostic_result_unauthenticated');
       throw new UnauthorizedException('This device is not recognised');
     }
     return this.diagnostics.report(node.endpointId, dto);
@@ -1492,12 +1522,7 @@ export class EnrollmentService {
       select: { id: true, tenantId: true, endpointId: true, agentSecretHash: true },
     });
     if (!node?.agentSecretHash || !this.secretMatches(node.agentSecretHash, dto.agentSecret)) {
-      await this.audit.log({
-        tenantId: node?.tenantId ?? undefined,
-        action: 'ENDPOINT_HEARTBEAT_REJECTED',
-        resource: 'endpoint', resourceId: node?.endpointId,
-        meta: { rustdeskId: dto.rustdeskId, reason: 'command_result_unauthenticated' },
-      });
+      await this.auditRejected(node?.tenantId ?? null, node?.endpointId ?? null, dto.rustdeskId, 'command_result_unauthenticated');
       throw new UnauthorizedException('This device is not recognised');
     }
 

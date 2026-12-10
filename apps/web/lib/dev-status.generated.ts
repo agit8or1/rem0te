@@ -4,33 +4,33 @@
 export const DEV_INDICATORS = [["development","Development completion"],["testing","Testing and validation"],["readiness","Production readiness"]] as const;
 export type DevIndicator = (typeof DEV_INDICATORS)[number][0];
 export const DEV_STATUS = {
-  "version": "0.184.0",
+  "version": "0.185.0",
   "asOf": "2026-12-11",
   "overall": {
-    "items": 285,
-    "development": 91,
-    "testing": 52,
-    "readiness": 15
+    "items": 298,
+    "development": 89,
+    "testing": 51,
+    "readiness": 14
   },
   "futureItems": 37,
-  "grades": 299,
+  "grades": 312,
   "levels": {
     "implementation": {
-      "complete": 272,
+      "complete": 280,
       "substantial": 1,
       "partial": 1,
       "early": 1,
-      "not_started": 24
+      "not_started": 29
     },
     "testing": {
       "validated": 51,
-      "automated": 216,
-      "none": 32
+      "automated": 224,
+      "none": 37
     },
     "readiness": {
       "production": 44,
       "lab": 7,
-      "none": 248
+      "none": 261
     }
   },
   "platforms": [
@@ -63,18 +63,18 @@ export const DEV_STATUS = {
     {
       "id": "device-management",
       "title": "Device management",
-      "items": 12,
-      "development": 100,
-      "testing": 72,
-      "readiness": 40
+      "items": 16,
+      "development": 87,
+      "testing": 60,
+      "readiness": 30
     },
     {
       "id": "remote-access",
       "title": "Remote access",
-      "items": 22,
-      "development": 81,
-      "testing": 53,
-      "readiness": 17
+      "items": 26,
+      "development": 80,
+      "testing": 50,
+      "readiness": 14
     },
     {
       "id": "monitoring",
@@ -111,17 +111,17 @@ export const DEV_STATUS = {
     {
       "id": "security",
       "title": "Security",
-      "items": 103,
-      "development": 87,
+      "items": 106,
+      "development": 86,
       "testing": 45,
       "readiness": 4
     },
     {
       "id": "integrations",
       "title": "Integrations",
-      "items": 19,
-      "development": 100,
-      "testing": 47,
+      "items": 21,
+      "development": 95,
+      "testing": 45,
       "readiness": 0
     },
     {

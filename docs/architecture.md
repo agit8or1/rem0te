@@ -319,16 +319,23 @@ thing.
 /var/log/rustdesk-server/
   hbbs.log, hbbr.log              Note: nothing is logged for a failed connect
 
-/etc/sudoers.d/reboot-remote      Fixed-command grants for the API user
+/usr/local/sbin/rem0te-hostd      Root host helper (0.185): the only way the API reaches root
+/run/rem0te-hostd.sock            Its socket, root:reboot 0660 (rem0te-hostd.socket)
 ```
 
 ---
 
 ## Deliberate constraints
 
-- **No wildcards in sudoers.** Every rule is the exact command line the API
-  runs. A compromise of the Node process must not become arbitrary package
-  installation or arbitrary systemd control.
+- **No sudo, and a sandboxed API (0.185).** The API runs under its systemd
+  sandbox (`NoNewPrivileges`, `ProtectSystem=strict`, `PrivateTmp`, no
+  capabilities) and has no sudo grant. The few things it may ask root to do
+  are eight closed operations of the root-owned host helper
+  (`deploy/sbin/rem0te-hostd`), each the exact command line the old sudoers
+  rules granted, with every argument checked whole. A compromise of the Node
+  process must not become arbitrary package installation or arbitrary systemd
+  control. Before 0.185 these were sudoers rules, and sudo cannot gain root
+  under `NoNewPrivileges`, so a working install ran with the sandbox off.
 - **The deploy target is not a git checkout.** Builds happen in `SOURCE_DIR`
   and are rsynced across.
 - **Client chunks are added, never deleted, on deploy.** Deleting them breaks

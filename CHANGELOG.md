@@ -5,6 +5,159 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.185.0] — 2026-12-11 · *Bulkhead*
+
+The portal and host-deployment fixes from the owner's review of 2026-12-10:
+the API gets its systemd sandbox back and no longer uses sudo, a standard
+computer's support chat is bound to the Windows account that opened it, and
+six smaller findings are closed. Invariant §175; `docs/SECURITY-AUDIT.md`
+has the finding table.
+
+### Security
+
+- **The API ran without its sandbox, because sudo cannot work inside it
+  (M).** The shipped `reboot-remote-api.service` sets `NoNewPrivileges`,
+  `ProtectSystem=strict`, `PrivateTmp` and an empty capability set. Under
+  `NoNewPrivileges` sudo cannot gain root, so on a server running the shipped
+  unit every host feature failed: *Server security* showed fail2ban as
+  Unknown ("sudo refused"), and the apt and RustDesk server upgrades failed.
+  This server's own unit had been edited to switch the sandbox off so they
+  would work. 0.185 removes sudo from the API entirely. Root work is one
+  request to **rem0te-hostd** (`deploy/sbin/rem0te-hostd`), a root-owned,
+  socket-activated helper on `/run/rem0te-hostd.sock` (`root:reboot` 0660,
+  one root process per connection). It accepts exactly eight operations, each
+  the command line the old sudoers file granted (fail2ban through
+  `rem0te-f2b`, fail2ban install/enable/start, `apt-get update`/`upgrade`,
+  the RustDesk server upgrade wrapper with a checked version, architecture
+  and two SHA-256 digests, and the hbbs/hbbr restart). It checks every
+  argument whole, runs no shell, and logs every request
+  (`journalctl -t rem0te-hostd`). The RustDesk server upgrade in
+  `update.service.ts` now goes through it too, so `apps/api/src` names sudo
+  nowhere. A new posture check, *The API runs in the shipped systemd sandbox*
+  (`host.api_sandbox`, high, cannot be accepted as a risk), compares the
+  running unit (`systemctl show`) with the shipped sandbox property by
+  property, so a hand-edited unit is visible. `install.sh` installs the
+  helper, enables its socket and deletes `/etc/sudoers.d/reboot-remote`.
+- **One local Windows user could take over another's support chat (M1).** A
+  standard computer's tray key was one per computer, stored in `tray.json`
+  with read access for every local user, and the server believed whatever
+  account the caller named. Now the SYSTEM heartbeat pairs a key for each
+  signed-in account (the `explorer.exe` owner's SID) and writes it to
+  `C:\ProgramData\Rem0te\tray\users\<SID>.json`, readable only by that
+  account (and SYSTEM and Administrators); `tray.json` is removed. The server
+  stores only the key id, its SHA-256 and the account (`TrayUserKey`,
+  migration 0163), takes the account from the key and ignores the body's, and
+  refuses a chat to the per-computer key (`403 TRAY_USER_KEY_REQUIRED`). A
+  chat with no known account binds no account, and a second account neither
+  sees nor joins the first's (`409 CHAT_OTHER_USER`). The Go tray reads its
+  own SID's file first. Compatibility: an older standard tray still pairs and
+  keeps status, self-help and support requests, but cannot open a chat until
+  its computer runs the 0.185 heartbeat script (a few minutes after the API
+  is deployed, as the script is served by it).
+- **The unassigned pool was unbounded and talked about hbbs (L1).** A
+  heartbeat from an unknown RustDesk ID with a self-chosen secret created a
+  pending computer, limited only by the request rate, and its `found: false`
+  reply said whether hbbs knew the ID. Now at most 1,000 token-less arrivals
+  may wait, and 50 per source address, counted and created under one
+  advisory lock (`429 POOL_FULL`; the log names which cap), and the
+  reply carries no hbbs answer. Refused device and tray authentications wrote
+  one sealed audit row each, which a scripted client could turn into
+  thousands; they are now one row a minute per computer and reason (per
+  reason alone for an unknown ID), carrying how many were not written.
+- **Support requests matched another business's computer (L3).** A public
+  request's typed RustDesk ID was matched against every computer the viewer
+  could see, so a technician over several businesses was shown another
+  business's computer on the request. Matching is now within the request's
+  business.
+- **Quick Connect read the prototype (L4).** `GET
+  /public/quick-connect/download/toString` passed the `os in enabled` test and
+  served the Linux launcher with Linux switched off. The platform is now
+  taken from a closed list and a switch counts only when it is `true`.
+- **The ClientSt0r client-certificate header could be sent by the peer
+  (L5).** Caddy forwards request headers, so on the ordinary site a peer
+  could send the pinned `X-Client-Cert-Sha256` itself. The header now counts
+  only with the mTLS site's marker (`INTEGRATION_MTLS_MARKER`, at least 32
+  characters, compared in constant time; without one, pins fail closed), and
+  the shipped Caddyfile strips both headers on the ordinary site
+  (`docs/integration-clientst0r.md`).
+- **Apple MDM Authenticate trusted the UDID it was sent (L6).** When the
+  signer certificate carries a PermanentIdentifier (ACME device attestation),
+  the UDID or serial must match it; another business's live enrollment of the
+  UDID refuses rather than being superseded; superseding stays within the
+  link's business; and a refusal inside the transaction now throws, so it
+  rolls back and the enrollment link is not spent.
+- **Smaller (Info).** The installer's API address is matched whole, not by
+  prefix; reported device text drops bidi overrides and zero-width
+  characters; and CSV cells neutralise a formula behind leading spaces or line
+  breaks and a cell that starts with a line feed.
+
+### Deploying 0.185 on an existing host
+
+The ordinary deploy (CLAUDE.md, *Deploying*), plus the host steps, as root,
+from the checkout at 0.185. Do them in this order so the API is never left
+with neither sudo nor the helper:
+
+```bash
+# 1. Migration 0163 and the client at the target.
+cd apps/api && DATABASE_URL=... npx prisma migrate deploy
+sudo rsync -a apps/api/prisma/ /opt/reboot-remote/api/prisma/
+cd /opt/reboot-remote/api && sudo npx prisma generate
+# 2. The helper, its wrappers and its two units.
+sudo install -m 0755 -o root -g root deploy/sbin/rem0te-hostd /usr/local/sbin/rem0te-hostd
+sudo install -m 0755 -o root -g root deploy/sbin/rem0te-f2b /usr/local/sbin/rem0te-f2b
+sudo install -m 0755 -o root -g root deploy/sbin/rem0te-rustdesk-server-upgrade /usr/local/sbin/rem0te-rustdesk-server-upgrade
+sudo cp deploy/systemd/rem0te-hostd.socket deploy/systemd/rem0te-hostd@.service /etc/systemd/system/
+# 3. The shipped API unit, replacing the hand-edited one (check for drop-ins
+#    under /etc/systemd/system/reboot-remote-api.service.d/ that relax it).
+sudo cp deploy/systemd/reboot-remote-api.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now rem0te-hostd.socket
+# 4. No sudo for the API user, then the new API.
+sudo rm -f /etc/sudoers.d/reboot-remote
+sudo systemctl restart reboot-remote-api
+# 5. Verify.
+systemctl show reboot-remote-api -p NoNewPrivileges -p ProtectSystem -p PrivateTmp
+journalctl -t rem0te-hostd -n 20
+```
+
+Then on *Server security*: `host.api_sandbox` passes, fail2ban reads, and a
+fail2ban change succeeds. The sandbox has not run on this host before, so
+check the features that touch the file system outside
+`/opt/reboot-remote`: the hbbs peer snapshot (it reads
+`/var/lib/rustdesk-server/db_v2.sqlite3`, which `ProtectSystem=strict`
+leaves readable), GeoIP, the npm audit read and the RustDesk server upgrade.
+If one fails, the unit's `ReadWritePaths` is the place to look, never
+switching the sandbox off. For a ClientSt0r mTLS site, set
+`INTEGRATION_MTLS_MARKER` in `api.env` and the same value as
+`header_up X-Rem0te-Mtls-Site` on that site, or pinned peers are refused.
+
+### Tests
+
+- `apps/api/scripts/unit-security-audit-0185.mjs` (new, in CI): 80 checks,
+  including the runner talking to the helper's `serve()` over a real unix
+  socket with a stub spawn, and (with pwsh) a parse of the generated
+  standard installer and heartbeat.
+- `apps/api/scripts/e2e-security-audit-0185.mjs` (new, port 4781, in
+  `run-e2e.sh`): the posture against the fixture host, per-user tray keys and
+  the chat takeover refused, the pool caps, aggregated refusals, intake
+  matching, Quick Connect's list, device text and the device CSV.
+- `unit-host-security.mjs` now checks each helper operation against the old
+  sudoers line, and the shipped sandbox; the Go `TestUserTrayFile`.
+
+- Integration (2026-12-11): this release's migration was built as
+  `0156_tray_user_keys`, the number 0.183's `0156_mfa_lockout` also took, so
+  it is `0163_tray_user_keys` (the next number above 0.179's 0162); the two
+  touch different tables. `e2e-security-audit-0185.mjs` moved from 4601–4609,
+  which `e2e-remediation-webhooks.mjs` already uses, to 4781–4789.
+  §175's "nothing in the API names sudo" now takes out exactly the two awk
+  group-name tests in `linux-agent.ts` that 0.180 (§170) added and exempts
+  itself (`$1 == "sudo" ||`, `$2 != "sudo" &&`): data the agent reads,
+  not a command. Any other quoted `sudo` in `apps/api/src` still fails.
+
+Roadmap: `sec.host-helper-sandbox` (new, complete), `sec.host-helper-production-verify` (new, not started), `ra.tray-user-keys` (new, complete), `ra.tray-user-keys-windows` (new, not started), `dm.pool-limits` (new, complete), `ra.support-intake-business-match` (new, complete), `ra.quick-connect-platform-list` (new, complete), `in.mtls-site-marker` (new, complete), `in.mtls-site-marker-real` (new, not started), `dm.apple-attested-identity` (new, complete), `dm.apple-attested-identity-real` (new, not started), `sec.input-hardening-0185` (new, complete), `dm.adoption-password-refusal-code` (new, not started)
+
+---
+
 ## [0.184.0] — 2026-12-11 · *Barbican*
 
 Four security fixes in the Windows agent, from the 2026-12-10 review: a

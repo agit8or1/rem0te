@@ -85,6 +85,16 @@ export interface PublicSubmission {
   elapsedMs?: number;
 }
 
+/** 0.185 (§175): a matched computer is keyed by its business as well as its id or RustDesk ID. */
+export function computerKey(customerId: string, kind: 'ep' | 'rd', id: string): string {
+  return `${customerId}:${kind}:${id}`;
+}
+/** The request's computer: its own business's, by the computer the agent named, else by the RustDesk ID typed in. */
+export function computerFor<T>(match: Map<string, T>, r: { customerId: string | null; endpointId: string | null; reportedRustdeskId: string | null }): T | null {
+  if (!r.customerId) return null;
+  return (r.endpointId && match.get(computerKey(r.customerId, 'ep', r.endpointId))) || (r.reportedRustdeskId && match.get(computerKey(r.customerId, 'rd', r.reportedRustdeskId))) || null;
+}
+
 @Injectable()
 export class SupportRequestsService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(SupportRequestsService.name);
@@ -398,15 +408,24 @@ export class SupportRequestsService implements OnModuleInit, OnModuleDestroy {
     return { ...base, OR: [{ endpointId: null }, { endpointId: { in: seen.map((e) => e.id) } }] };
   }
 
-  /** Match a typed-in RustDesk ID to a computer — only one this caller can reach. */
-  private async matchComputers(actor: ActorContext, rows: { reportedRustdeskId: string | null; endpointId: string | null }[]) {
+  /**
+   * Match a typed-in RustDesk ID to a computer — only one this caller can
+   * reach, and only one of the request's own business. 0.185 (§175): the ID
+   * on a public intake form is whatever the person typed, so it was matched
+   * against every computer the technician could see; one who sees several
+   * businesses was shown another business's computer as "the computer" on an
+   * anonymous request. The match key now carries the business.
+   */
+  private async matchComputers(actor: ActorContext, rows: { customerId: string | null; reportedRustdeskId: string | null; endpointId: string | null }[]) {
     const ids = [...new Set(rows.map((r) => r.reportedRustdeskId).filter((x): x is string => !!x))];
     const epIds = [...new Set(rows.map((r) => r.endpointId).filter((x): x is string => !!x))];
-    if (!ids.length && !epIds.length) return new Map<string, { id: string; name: string }>();
+    const customers = [...new Set(rows.map((r) => r.customerId).filter((x): x is string => !!x))];
+    if ((!ids.length && !epIds.length) || !customers.length) return new Map<string, { id: string; name: string }>();
     const eps = await this.prisma.endpoint.findMany({
       where: {
         AND: [
           this.acl.endpointVisibilityWhere(actor),
+          { customerId: { in: customers } },
           { OR: [{ id: { in: epIds } }, { rustdeskNode: { rustdeskId: { in: ids } } }] },
         ],
       },
@@ -414,9 +433,9 @@ export class SupportRequestsService implements OnModuleInit, OnModuleDestroy {
     });
     const m = new Map<string, { id: string; name: string }>();
     for (const e of eps) {
-      if (!(await this.acl.canReachEndpoint(actor, e))) continue;
-      m.set(`ep:${e.id}`, { id: e.id, name: e.name });
-      if (e.rustdeskNode?.rustdeskId) m.set(`rd:${e.rustdeskNode.rustdeskId}`, { id: e.id, name: e.name });
+      if (!e.customerId || !(await this.acl.canReachEndpoint(actor, e))) continue;
+      m.set(computerKey(e.customerId, 'ep', e.id), { id: e.id, name: e.name });
+      if (e.rustdeskNode?.rustdeskId) m.set(computerKey(e.customerId, 'rd', e.rustdeskNode.rustdeskId), { id: e.id, name: e.name });
     }
     return m;
   }
@@ -443,7 +462,7 @@ export class SupportRequestsService implements OnModuleInit, OnModuleDestroy {
     const match = await this.matchComputers(actor, rows);
     return rows.map((r) => ({
       ...r,
-      computer: (r.endpointId && match.get(`ep:${r.endpointId}`)) || (r.reportedRustdeskId && match.get(`rd:${r.reportedRustdeskId}`)) || null,
+      computer: computerFor(match, r),
       claimedByMe: r.claimedBy?.id === actor.userId,
     }));
   }
@@ -485,7 +504,7 @@ export class SupportRequestsService implements OnModuleInit, OnModuleDestroy {
       ...safe,
       attachments: atts.map((a) => (a.kind === 'usage' ? a : { ...a, data: undefined })),
       attachmentsHidden: visible ? 0 : await this.prisma.supportRequestAttachment.count({ where: { requestId: id } }),
-      computer: (r.endpointId && match.get(`ep:${r.endpointId}`)) || (r.reportedRustdeskId && match.get(`rd:${r.reportedRustdeskId}`)) || null,
+      computer: computerFor(match, r),
     };
   }
 

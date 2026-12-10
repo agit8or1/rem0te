@@ -1088,6 +1088,9 @@ model Endpoint {
   trayKeyId            String?   @unique
   trayKeyHash          String?
   trayPairedAt         DateTime?
+  /// 0.185 (§175): the standard tray's per-Windows-account keys. The
+  /// per-computer key above never opens a chat.
+  trayUserKeys         TrayUserKey[]
 
   isManaged  Boolean   @default(false)
   isOnline   Boolean   @default(false)
@@ -6963,4 +6966,20 @@ model RemoteAccessPolicy {
   updatedAt        DateTime  @updatedAt
 
   @@index([customerId])
+}
+
+/// 0.185 (§175, migration 0163): a standard computer's tray key for one
+/// Windows account, paired by the SYSTEM heartbeat over the device secret and
+/// readable on the computer only by that account. A request with it is that
+/// account: its body's localUser is ignored. Written only by TrayService.pair.
+model TrayUserKey {
+  id         String   @id @default(cuid())
+  endpointId String
+  endpoint   Endpoint @relation(fields: [endpointId], references: [id], onDelete: Cascade)
+  localUser  String
+  keyId      String   @unique
+  keyHash    String
+  createdAt  DateTime @default(now())
+
+  @@unique([endpointId, localUser])
 }

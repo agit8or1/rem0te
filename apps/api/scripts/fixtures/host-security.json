@@ -1,5 +1,5 @@
 {
- "_comment": "Server security fixture (0.74): what an Ubuntu 24.04 host showed its service user on 2026-11-20, addresses moved to documentation ranges. Used by unit-host-security.mjs, and by e2e-host-security.mjs and e2e-ui.mjs as SECURITY_HOST_FIXTURE (NODE_ENV=test only) so no test touches the real host. 0.75.1: ss runs as `ss -Htlnup`; the reboot user's own sockets carry their owner, root's (hbbs on udp/33344) do not. udp/5353 and tcp/8080 were added so the listener check still has real offenders once the ephemeral range (/proc/sys/net/ipv4/ip_local_port_range, fixtured) excuses udp/33344.",
+ "_comment": "Server security fixture (0.74): what an Ubuntu 24.04 host showed its service user on 2026-11-20, addresses moved to documentation ranges. Used by unit-host-security.mjs, and by e2e-host-security.mjs and e2e-ui.mjs as SECURITY_HOST_FIXTURE (NODE_ENV=test only) so no test touches the real host. 0.75.1: ss runs as `ss -Htlnup`; the reboot user's own sockets carry their owner, root's (hbbs on udp/33344) do not. udp/5353 and tcp/8080 were added so the listener check still has real offenders once the ephemeral range (/proc/sys/net/ipv4/ip_local_port_range, fixtured) excuses udp/33344. 0.185 (§175): the f2b reads go through the host helper (`hostd f2b …`), and `systemctl show reboot-remote-api.service` reports the hand-edited unit this host ran before 0.185 (sandbox off), with the helper's socket not yet installed.",
  "commands": {
   "/usr/bin/systemctl is-active fail2ban": {
    "stdout": "active\n",
@@ -31,62 +31,62 @@
    "stderr": "",
    "status": 0
   },
-  "sudo -n /usr/local/sbin/rem0te-f2b status": {
+  "hostd f2b status": {
    "stdout": "Status\n|- Number of jail:\t2\n`- Jail list:\tsshd, www\n",
    "stderr": "",
    "status": 0
   },
-  "sudo -n /usr/local/sbin/rem0te-f2b status sshd": {
+  "hostd f2b status sshd": {
    "stdout": "Status for the jail: sshd\n|- Filter\n|  |- Currently failed:\t3\n|  |- Total failed:\t118\n|  `- Journal matches:\t_SYSTEMD_UNIT=sshd.service + _COMM=sshd\n`- Actions\n   |- Currently banned:\t2\n   |- Total banned:\t41\n   `- Banned IP list:\t198.51.100.7 203.0.113.9\n",
    "stderr": "",
    "status": 0
   },
-  "sudo -n /usr/local/sbin/rem0te-f2b status www": {
+  "hostd f2b status www": {
    "stdout": "Status for the jail: www\n|- Filter\n|  |- Currently failed:\t0\n|  |- Total failed:\t12\n|  `- File list:\t/var/log/caddy/reboot-remote.log\n`- Actions\n   |- Currently banned:\t0\n   |- Total banned:\t1\n   `- Banned IP list:\t\n",
    "stderr": "",
    "status": 0
   },
-  "sudo -n /usr/local/sbin/rem0te-f2b get sshd ignoreip": {
+  "hostd f2b get sshd ignoreip": {
    "stdout": "These IP addresses/networks are ignored:\n|- 127.0.0.0/8\n`- ::1\n",
    "stderr": "",
    "status": 0
   },
-  "sudo -n /usr/local/sbin/rem0te-f2b get www ignoreip": {
+  "hostd f2b get www ignoreip": {
    "stdout": "These IP addresses/networks are ignored:\n`- 127.0.0.0/8\n",
    "stderr": "",
    "status": 0
   },
-  "sudo -n /usr/local/sbin/rem0te-f2b get sshd bantime": {
+  "hostd f2b get sshd bantime": {
    "stdout": "600\n",
    "stderr": "",
    "status": 0
   },
-  "sudo -n /usr/local/sbin/rem0te-f2b get sshd findtime": {
+  "hostd f2b get sshd findtime": {
    "stdout": "600\n",
    "stderr": "",
    "status": 0
   },
-  "sudo -n /usr/local/sbin/rem0te-f2b get sshd maxretry": {
+  "hostd f2b get sshd maxretry": {
    "stdout": "5\n",
    "stderr": "",
    "status": 0
   },
-  "sudo -n /usr/local/sbin/rem0te-f2b get www bantime": {
+  "hostd f2b get www bantime": {
    "stdout": "3600\n",
    "stderr": "",
    "status": 0
   },
-  "sudo -n /usr/local/sbin/rem0te-f2b get www findtime": {
+  "hostd f2b get www findtime": {
    "stdout": "300\n",
    "stderr": "",
    "status": 0
   },
-  "sudo -n /usr/local/sbin/rem0te-f2b get www maxretry": {
+  "hostd f2b get www maxretry": {
    "stdout": "5\n",
    "stderr": "",
    "status": 0
   },
-  "sudo -n /usr/local/sbin/rem0te-f2b set sshd banip 192.0.2.66": {
+  "hostd f2b set sshd banip 192.0.2.66": {
    "stdout": "",
    "stderr": "rem0te-f2b: refused\n",
    "status": 64
@@ -105,6 +105,16 @@
    "stdout": "udp UNCONN 0      0              127.0.0.54:53    0.0.0.0:*\nudp UNCONN 0      0           127.0.0.53%lo:53    0.0.0.0:*\nudp UNCONN 0      0      192.0.2.10%eth0:68    0.0.0.0:*\nudp UNCONN 0      0                       *:443         *:*\nudp UNCONN 0      0                       *:33344       *:*\nudp UNCONN 0      0                       *:21116       *:*\nudp UNCONN 0      0                 0.0.0.0:5353   0.0.0.0:*\ntcp LISTEN 0      511             127.0.0.1:6379  0.0.0.0:*\ntcp LISTEN 0      511             127.0.0.1:3000  0.0.0.0:* users:((\"next-server\",pid=1188,fd=21))\ntcp LISTEN 0      511             127.0.0.1:3001  0.0.0.0:* users:((\"node\",pid=1201,fd=23))\ntcp LISTEN 0      4096              0.0.0.0:22    0.0.0.0:*\ntcp LISTEN 0      511             127.0.0.1:3201  0.0.0.0:*\ntcp LISTEN 0      511             127.0.0.1:3202  0.0.0.0:*\ntcp LISTEN 0      200             127.0.0.1:5432  0.0.0.0:*\ntcp LISTEN 0      4096           127.0.0.54:53    0.0.0.0:*\ntcp LISTEN 0      4096        127.0.0.53%lo:53    0.0.0.0:*\ntcp LISTEN 0      4096            127.0.0.1:2019  0.0.0.0:*\ntcp LISTEN 0      511                 [::1]:6379     [::]:*\ntcp LISTEN 0      128                     *:21115       *:*\ntcp LISTEN 0      128                     *:21118       *:*\ntcp LISTEN 0      128                     *:21119       *:*\ntcp LISTEN 0      128                     *:21116       *:*\ntcp LISTEN 0      128                     *:21117       *:*\ntcp LISTEN 0      4096                    *:443         *:*\ntcp LISTEN 0      4096                    *:80          *:*\ntcp LISTEN 0      4096                 [::]:22       [::]:*\ntcp LISTEN 0      511                0.0.0.0:8080   0.0.0.0:* users:((\"node\",pid=1302,fd=19))\n",
    "stderr": "",
    "status": 0
+  },
+  "/usr/bin/systemctl show reboot-remote-api.service --property=NoNewPrivileges,PrivateTmp,ProtectSystem,ProtectHome,ReadWritePaths,CapabilityBoundingSet,AmbientCapabilities": {
+   "stdout": "NoNewPrivileges=no\nPrivateTmp=no\nProtectSystem=no\nProtectHome=yes\nReadWritePaths=/opt/reboot-remote\nCapabilityBoundingSet=cap_chown cap_dac_override cap_dac_read_search cap_fowner cap_fsetid cap_kill cap_setgid cap_setuid\nAmbientCapabilities=\n",
+   "stderr": "",
+   "status": 0
+  },
+  "/usr/bin/systemctl is-active rem0te-hostd.socket": {
+   "stdout": "inactive\n",
+   "stderr": "",
+   "status": 3
   }
  },
  "files": {

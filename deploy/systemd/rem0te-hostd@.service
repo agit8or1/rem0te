@@ -1,0 +1,27 @@
+# One request to the Rem0te host helper (0.185, §175), started by
+# rem0te-hostd.socket for each connection. It runs /usr/local/sbin/rem0te-hostd
+# as root, which accepts one closed-list request, runs it with a fixed
+# argument vector and a fixed environment, and logs it to the journal
+# (identifier rem0te-hostd).
+#
+# It is root on purpose: it runs apt-get, dpkg (through the RustDesk server
+# wrapper) and systemctl, which write /usr, /etc and /var. So it has no
+# ProtectSystem and no NoNewPrivileges (package maintainer scripts may need
+# AppArmor profile transitions, which NoNewPrivileges blocks). What contains
+# it is the closed list and the socket's owner and mode.
+[Unit]
+Description=Rem0te host helper (one request)
+CollectMode=inactive-or-failed
+
+[Service]
+Type=simple
+User=root
+ExecStart=/usr/bin/node /usr/local/sbin/rem0te-hostd
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+SyslogIdentifier=rem0te-hostd
+RuntimeMaxSec=3600
+PrivateTmp=true
+ProtectHome=true
+UMask=0022

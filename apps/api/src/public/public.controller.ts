@@ -38,6 +38,7 @@ import { buildMigrationScript, buildSignedInstallScript, validPortalHost } from 
 import { keyState } from '../adoption/deployment-key';
 import { RateLimit } from '../common/throttling';
 import { buildWindowsMsi, MSI_CONTENT_TYPE, MSI_FILENAME, MSI_TOKEN_RE, MsiError } from './windows-msi';
+import { installerBase } from './installer-base';
 
 const INSTALLER_MAGIC = Buffer.from('REM0TE_INST_URL:');
 const INSTALLER_SLOT_SIZE = 256;
@@ -470,17 +471,8 @@ export class PublicController {
    * request host outside the hostname charset.
    */
   private installerApiBase(req: Request): string | null {
-    const configuredBase = this.urls.apiConfigured() ?? undefined;
-    const schemeOk = process.env.NODE_ENV === 'production'
-      ? /^https:\/\/[a-zA-Z0-9.:_-]+/
-      : /^https?:\/\/[a-zA-Z0-9.:_-]+/;
-    if (configuredBase && schemeOk.test(configuredBase)) return configuredBase;
-    const proto = process.env.NODE_ENV === 'production'
-      ? 'https'
-      : ((req.headers['x-forwarded-proto'] as string | undefined) ?? 'https');
-    const reqHost = (req.headers['x-forwarded-host'] as string | undefined) ?? req.headers.host ?? 'localhost';
-    if (!HOSTNAME_RE.test(String(reqHost).replace(/:.*$/, ''))) return null;
-    return `${proto}://${reqHost}`;
+    // 0.185 (§175): both matched whole (installer-base.ts), never by prefix.
+    return installerBase(this.urls.apiConfigured(), req.headers as Parameters<typeof installerBase>[1], process.env.NODE_ENV === 'production');
   }
 
   // ── Script templates ──────────────────────────────────────────────────────

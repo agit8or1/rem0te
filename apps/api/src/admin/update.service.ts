@@ -1,4 +1,4 @@
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException, BadGatewayException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import * as https from 'https';
@@ -6,6 +6,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { spawn } from 'child_process';
 import { UpdateTrustService } from '../update-trust/update-trust.service';
+import { HostRunner } from './host-security/host-runner';
 import { cleanVersion, parseInstallRecord, releaseChannel, type ChannelView, type InstallRecord } from './release-channel';
 import { latestRustdeskVersion } from '../common/rustdesk-release';
 import { compareVersions } from '../common/agent-contract';
@@ -13,7 +14,6 @@ import { readOnlyAgentOs } from '../common/platform';
 import { connectivityOf } from '../common/connectivity';
 
 /** Root-owned; see deploy/sbin/rem0te-rustdesk-server-upgrade. */
-const RUSTDESK_SERVER_UPGRADER = '/usr/local/sbin/rem0te-rustdesk-server-upgrade';
 
 interface RustdeskServerAsset { name: string; url: string; sha256: string }
 interface RustdeskServerRelease { version: string; assets: RustdeskServerAsset[] }
@@ -37,6 +37,7 @@ export class UpdateService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly trust: UpdateTrustService,
+    private readonly host: HostRunner,
   ) {}
 
   private readonly logger = new Logger(UpdateService.name);
@@ -281,43 +282,6 @@ export class UpdateService {
     });
   }
 
-  private runProc(
-    cmd: string,
-    args: string[],
-    emit: (step: string, msg: string, pct: number) => void,
-    step: string,
-    startPct: number,
-    endPct: number,
-  ): Promise<void> {
-    return new Promise((resolve, reject) => {
-      // shell:false — arguments never touch a shell interpreter so no globbing,
-      // no interpolation, no command chaining.
-      const proc = spawn(cmd, args, { cwd: this.projectRoot, shell: false });
-      const lines: string[] = [];
-      let pct = startPct;
-      const range = endPct - startPct;
-
-      proc.stdout.on('data', (data: Buffer) => {
-        const line = data.toString().trim();
-        if (line) {
-          lines.push(line);
-          pct = Math.min(endPct, startPct + (lines.length / Math.max(lines.length + 5, 10)) * range);
-          emit(step, line.slice(0, 120), Math.round(pct));
-        }
-      });
-      proc.stderr.on('data', (data: Buffer) => {
-        const line = data.toString().trim();
-        if (line) emit(step, line.slice(0, 120), Math.round(pct));
-      });
-      proc.on('close', (code) => {
-        if (code === 0) resolve();
-        else reject(new Error(`Command failed (exit ${code}): ${cmd} ${args.join(' ')}`));
-      });
-      proc.on('error', (err) => reject(err));
-    });
-  }
-
-
   // ── RustDesk server (hbbs / hbbr) ─────────────────────────────────────────
   //
   // Distinct from both updates above: this is the rendezvous and relay pair
@@ -470,21 +434,23 @@ export class UpdateService {
     // version and the digests GitHub published. It used to download into a
     // directory it owned and have sudo dpkg install whatever was there, which
     // let anything running as this user install a package of its choosing —
-    // and a package's postinst runs as root.
-    if (!fs.existsSync(RUSTDESK_SERVER_UPGRADER)) {
-      throw new NotFoundException(
-        `${RUSTDESK_SERVER_UPGRADER} is not installed. Re-run the sudoers section of deploy/scripts/install.sh ` +
-        '(it installs the wrapper and the matching sudo rule), then try again.',
-      );
+    // and a package's postinst runs as root. 0.185 (§175): and it no longer
+    // runs sudo at all. The root-owned host helper (rem0te-hostd) runs the
+    // wrapper and the restart, so the API's own sandbox stays on.
+    const up = await this.host.change({ id: 'rustdesk.upgrade', version: latest, arch, hbbsSha256: debs[0].sha256, hbbrSha256: debs[1].sha256 }, 900_000);
+    if (up.status !== 0) {
+      throw new BadGatewayException({
+        code: 'HOST_COMMAND_FAILED',
+        message: `The RustDesk server upgrade did not complete (${up.refused ?? `exit ${up.status}`}). ${(up.stderr.trim().split('\n').pop() ?? '').slice(0, 300)}`,
+      });
     }
-    const noop = () => { /* no progress stream on this path */ };
-    await this.runProc('sudo', [
-      '-n', RUSTDESK_SERVER_UPGRADER, latest, arch, debs[0].sha256, debs[1].sha256,
-    ], noop, 'install', 0, 0);
-
-    await this.runProc('sudo', [
-      '-n', '/usr/bin/systemctl', 'restart', 'rustdesk-hbbs', 'rustdesk-hbbr',
-    ], noop, 'restart', 0, 0);
+    const rs = await this.host.change({ id: 'rustdesk.restart' }, 120_000);
+    if (rs.status !== 0) {
+      throw new BadGatewayException({
+        code: 'HOST_COMMAND_FAILED',
+        message: `rustdesk-server ${latest} was installed but hbbs and hbbr did not restart (${rs.refused ?? `exit ${rs.status}`}).`,
+      });
+    }
 
     await this.audit.log({
       actorId: actor.userId, actorIp: actor.ip,

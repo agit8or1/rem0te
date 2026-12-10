@@ -15,6 +15,8 @@ import (
 	"errors"
 	"flag"
 	"io"
+	"path/filepath"
+	"regexp"
 	"strings"
 	"unicode/utf16"
 
@@ -70,8 +72,25 @@ func parseArgs(args []string) (options, error) {
 	return options{}, errUsage
 }
 
-// trayFile is C:\ProgramData\Rem0te\tray\tray.json, written by the standard
-// agent's SYSTEM heartbeat after it paired the tray (POST /tray/pair).
+// userSIDRE is a local or domain account's SID, the only kind a per-user tray
+// key is written for (0.185).
+var userSIDRE = regexp.MustCompile(`^S-1-5-21(-[0-9]{1,10}){4}$`)
+
+// userTrayFile is the per-user key file's name for one account (0.185, §175):
+// C:\ProgramData\Rem0te\tray\users\<SID>.json, written by the standard
+// agent's SYSTEM heartbeat and readable only by that account (and SYSTEM and
+// Administrators). "" for anything that is not a user SID.
+func userTrayFile(sid string) string {
+	if !userSIDRE.MatchString(sid) {
+		return ""
+	}
+	return filepath.Join("users", sid+".json")
+}
+
+// trayFile is the standard tray's key file. From 0.185 one per Windows
+// account (userTrayFile); before, C:\ProgramData\Rem0te\tray\tray.json, one
+// per computer and readable by every local user, which the portal no longer
+// accepts for chat.
 type trayFile struct {
 	Portal  string `json:"portal"`
 	TrayKey string `json:"trayKey"`

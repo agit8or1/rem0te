@@ -128,11 +128,11 @@ const J = JSON.stringify;
 
 // ── fail2ban ────────────────────────────────────────────────────────────────
 {
-  const st = FX.commands['sudo -n /usr/local/sbin/rem0te-f2b status'].stdout;
+  const st = FX.commands['hostd f2b status'].stdout;
   check('f2b: the jail list', J(P.parseF2bStatus(st)) === J(['sshd', 'www']));
-  check('f2b: sudo refusing is unknown, not "no jails"', P.parseF2bStatus('sudo: a password is required\n') === null && P.parseF2bStatus('') === null);
+  check('f2b: a refusal is unknown, not "no jails"', P.parseF2bStatus('sudo: a password is required\n') === null && P.parseF2bStatus('') === null);
   check('f2b: no jails is an empty list', J(P.parseF2bStatus('Status\n|- Number of jail:\t0\n`- Jail list:\t\n')) === '[]');
-  const j = P.parseF2bJail(FX.commands['sudo -n /usr/local/sbin/rem0te-f2b status sshd'].stdout);
+  const j = P.parseF2bJail(FX.commands['hostd f2b status sshd'].stdout);
   check('f2b jail: counts and banned addresses', j && j.currentBanned === 2 && j.totalBanned === 41 && j.currentFailed === 3 && J(j.bannedIps) === J(['198.51.100.7', '203.0.113.9']), J(j));
   check('f2b jail: the journal match is kept', j.journalMatches === '_SYSTEMD_UNIT=sshd.service + _COMM=sshd' && j.fileList === null);
   check('f2b jail: a journal match on sshd.service on a host running ssh.service is noticed', P.jailWatchesOtherUnit(j.journalMatches, 'ssh.service') === 'sshd.service');
@@ -146,22 +146,61 @@ const J = JSON.stringify;
   check('jail names', P.validJail('sshd') && P.validJail('reboot-remote') && !P.validJail('a b') && !P.validJail('') && !P.validJail('x'.repeat(65)));
 }
 
-// ── The closed command list (host-runner.ts), as the rem0te-f2b wrapper checks ──
+// ── The closed command list (host-runner.ts) and the host helper (0.185, §175) ──
 {
-  check('argv: f2b status goes through sudo -n and the wrapper', J(R.argvFor({ id: 'f2b', args: ['status'] }, '/c')) === J(['sudo', '-n', '/usr/local/sbin/rem0te-f2b', 'status']));
-  check('argv: a read cannot be a set', R.argvFor({ id: 'f2b', args: ['set', 'sshd', 'banip', '192.0.2.1'] }, '/c') === null);
-  check('argv: a change cannot be a read', R.argvFor({ id: 'f2b.change', args: ['status'] }, '/c') === null);
-  check('argv: the actionban root shell shape is refused', R.argvFor({ id: 'f2b.change', args: ['set', 'sshd', 'action', 'x'] }, '/c') === null
-    && R.argvFor({ id: 'f2b.change', args: ['set', 'sshd', 'banip', "1 actionban 'id'"] }, '/c') === null);
-  check('argv: numbers only for bantime', R.argvFor({ id: 'f2b.change', args: ['set', 'sshd', 'bantime', '-1'] }, '/c') === null && R.argvFor({ id: 'f2b.change', args: ['set', 'sshd', 'bantime', '3600'] }, '/c') !== null);
+  const hostd = require(join(here, '..', '..', '..', 'deploy', 'sbin', 'rem0te-hostd'));
+  check('hostd: f2b status is a request to the helper, never a local command', J(R.hostdRequestFor({ id: 'f2b', args: ['status'] })) === J({ op: 'f2b', args: ['status'] }) && R.argvFor({ id: 'f2b', args: ['status'] }, '/c') === null);
+  check('hostd: a read cannot be a set', R.hostdRequestFor({ id: 'f2b', args: ['set', 'sshd', 'banip', '192.0.2.1'] }) === null);
+  check('hostd: a change cannot be a read', R.hostdRequestFor({ id: 'f2b.change', args: ['status'] }) === null);
+  check('hostd: the actionban root shell shape is refused', R.hostdRequestFor({ id: 'f2b.change', args: ['set', 'sshd', 'action', 'x'] }) === null
+    && R.hostdRequestFor({ id: 'f2b.change', args: ['set', 'sshd', 'banip', "1 actionban 'id'"] }) === null);
+  check('hostd: numbers only for bantime', R.hostdRequestFor({ id: 'f2b.change', args: ['set', 'sshd', 'bantime', '-1'] }) === null && R.hostdRequestFor({ id: 'f2b.change', args: ['set', 'sshd', 'bantime', '3600'] }) !== null);
   check('argv: units are a closed list', R.argvFor({ id: 'unit.active', unit: 'sshd; reboot' }, '/c') === null && R.argvFor({ id: 'unit.active', unit: 'caddy' }, '/c')[2] === 'caddy');
-  check('argv: apt upgrade is exactly the sudoers line', J(R.argvFor({ id: 'apt.upgrade' }, '/c')) === J(['sudo', '-n', '/usr/bin/apt-get', 'upgrade', '-y', '--allow-downgrades', '-o', 'Dpkg::Options::=--force-confold']));
-  const sudoers = readFileSync(join(here, '..', '..', '..', 'deploy', 'scripts', 'install.sh'), 'utf8');
-  const granted = [...sudoers.matchAll(/^reboot ALL=\(root\) NOPASSWD: (\/\S+(?: [^\n!]+)?)$/gm)].map((m) => m[1].replace(/\\:/g, ':').replace(/\\=/g, '='));
-  const sudoCmds = ['f2b.install', 'f2b.enable', 'f2b.start', 'apt.update', 'apt.upgrade'].map((id) => R.argvFor({ id }, '/c').slice(2).join(' '));
-  const missing = sudoCmds.filter((c) => !granted.includes(c));
-  check('argv: every sudo command is a line the installer grants, word for word', missing.length === 0, `not granted: ${J(missing)}`);
+  check('argv: nothing the runner runs itself names sudo', ['unit.active', 'unit.sandbox', 'apt.upgradable', 'ss.listening', 'npm.audit'].every((id) => { const a = R.argvFor({ id, unit: 'caddy' }, '/c'); return a && !a.includes('sudo'); }));
+  check('the runner and the helper name the same operations, in order', J(R.HOSTD_OPS) === J(hostd.OPS), `${J(R.HOSTD_OPS)} vs ${J(hostd.OPS)}`);
+  // Every change the runner asks for, the helper accepts and runs exactly as the 0.74–0.184 sudoers lines did.
+  const was = {
+    'f2b.install': '/usr/bin/apt-get install -y fail2ban',
+    'f2b.enable': '/usr/bin/systemctl enable fail2ban',
+    'f2b.start': '/usr/bin/systemctl start fail2ban',
+    'apt.update': '/usr/bin/apt-get update',
+    'apt.upgrade': '/usr/bin/apt-get upgrade -y --allow-downgrades -o Dpkg::Options::=--force-confold',
+    'rustdesk.restart': '/usr/bin/systemctl restart rustdesk-hbbs rustdesk-hbbr',
+  };
+  for (const [id, line] of Object.entries(was)) {
+    const q = hostd.parseRequest(JSON.stringify(R.hostdRequestFor({ id })));
+    check(`hostd: ${id} runs exactly the old sudoers line`, q.argv && q.argv.join(' ') === line, J(q));
+  }
+  const sha = 'a'.repeat(64);
+  const up = hostd.parseRequest(JSON.stringify(R.hostdRequestFor({ id: 'rustdesk.upgrade', version: '1.1.14', arch: 'amd64', hbbsSha256: sha, hbbrSha256: sha })));
+  check('hostd: the RustDesk server upgrade runs only the root-owned wrapper', J(up.argv) === J(['/usr/local/sbin/rem0te-rustdesk-server-upgrade', '1.1.14', 'amd64', sha, sha]), J(up));
+  check('hostd: the upgrade refuses a bad version, arch or digest', [['1.1', 'amd64', sha, sha], ['1.1.14', 'mips', sha, sha], ['1.1.14', 'amd64', 'x', sha], ['1.1.14;id', 'amd64', sha, sha]].every((a) => hostd.parseRequest(JSON.stringify({ op: 'rustdesk-server.upgrade', args: a })).refused === 'BAD_ARGUMENTS'));
+  const f2b = hostd.parseRequest(JSON.stringify({ op: 'f2b', args: ['set', 'sshd', 'banip', '192.0.2.1'] }));
+  check('hostd: f2b runs only the root-owned wrapper', J(f2b.argv) === J(['/usr/local/sbin/rem0te-f2b', 'set', 'sshd', 'banip', '192.0.2.1']));
+  check('hostd: an unknown operation, a prototype name or an extra key is refused',
+    hostd.parseRequest('{"op":"reload-caddy","args":[]}').refused === 'UNKNOWN_OP' && hostd.parseRequest('{"op":"toString","args":[]}').refused === 'UNKNOWN_OP'
+      && hostd.parseRequest('{"op":"apt.update","args":[],"x":1}').refused === 'BAD_REQUEST' && hostd.parseRequest('not json').refused === 'BAD_REQUEST'
+      && hostd.parseRequest('{"op":"apt.update","args":["-o","APT::Update::Pre-Invoke::=id"]}').refused === 'BAD_ARGUMENTS');
+  check('the installer grants no sudo and removes the old grants', (() => {
+    const inst = readFileSync(join(here, '..', '..', '..', 'deploy', 'scripts', 'install.sh'), 'utf8');
+    return !/NOPASSWD/.test(inst) && /rm -f \/etc\/sudoers\.d\/reboot-remote/.test(inst) && /systemctl enable --now rem0te-hostd\.socket/.test(inst);
+  })());
   check('argv: npm audit is production-only JSON', J(R.argvFor({ id: 'npm.audit' }, '/c')) === J(['npm', 'audit', '--omit=dev', '--json', '--cache', '/c']));
+}
+
+// ── The API's own sandbox (0.185, §175) ─────────────────────────────────────
+{
+  const unit = readFileSync(join(here, '..', '..', '..', 'deploy', 'systemd', 'reboot-remote-api.service'), 'utf8');
+  // systemctl show says yes where the unit file says true.
+  const inFile = (k) => (new RegExp(`^${k}=(.*)$`, 'm').exec(unit) ?? [null, null])[1];
+  for (const [k, v] of R.API_UNIT_SANDBOX) check(`the shipped API unit sets ${k}=${v || '(empty)'}`, inFile(k) !== null && (inFile(k) === v || (v === 'yes' && inFile(k) === 'true')), `${k}=${inFile(k)}`);
+  const shown = FX.commands['/usr/bin/systemctl show reboot-remote-api.service --property=NoNewPrivileges,PrivateTmp,ProtectSystem,ProtectHome,ReadWritePaths,CapabilityBoundingSet,AmbientCapabilities'].stdout;
+  const d = R.sandboxDrift(shown);
+  check('sandbox: the pre-0.185 hand-edited unit is drift, property by property', J(d.map((x) => x.property).sort()) === J(['CapabilityBoundingSet', 'NoNewPrivileges', 'PrivateTmp', 'ProtectSystem']), J(d));
+  const good = 'NoNewPrivileges=yes\nPrivateTmp=yes\nProtectSystem=strict\nProtectHome=yes\nReadWritePaths=/opt/reboot-remote\nCapabilityBoundingSet=\nAmbientCapabilities=\n';
+  check('sandbox: the shipped unit is no drift', J(R.sandboxDrift(good)) === '[]');
+  check('sandbox: a property not reported is drift, never a pass', R.sandboxDrift(good.replace('ProtectSystem=strict\n', '')).some((x) => x.property === 'ProtectSystem' && x.actual === null));
+  check('sandbox: nothing parsable is unknown (null)', R.sandboxDrift('') === null && R.sandboxDrift('Failed to connect to bus') === null);
 }
 
 // ── Caddy, certificates, headers ────────────────────────────────────────────
