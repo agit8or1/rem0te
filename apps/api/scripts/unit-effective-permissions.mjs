@@ -73,9 +73,9 @@ person('u-owner-a1'); member('u-owner-a1', A, 'BUSINESS_OWNER');
 person('u-bu-stored'); member('u-bu-stored', A, 'BUSINESS_USER', ['computers:view', 'computers:connect']);
 person('u-bu-legacy'); member('u-bu-legacy', A, 'READ_ONLY', []);
 person('u-bu-expire'); member('u-bu-expire', A, 'BUSINESS_USER', ['computers:view']);
-person('u-tech-whole'); person('u-tech-split');
+person('u-tech-whole'); person('u-tech-split'); person('u-tech-conn');
 person('u-owner-b1'); member('u-owner-b1', B, 'BUSINESS_OWNER');
-db.technicianAssignment.push({ userId: 'u-tech-whole', customerId: A, revokedAt: null, group: null }, { userId: 'u-tech-split', customerId: A, revokedAt: null, group: null });
+db.technicianAssignment.push({ userId: 'u-tech-whole', customerId: A, revokedAt: null, group: null }, { userId: 'u-tech-split', customerId: A, revokedAt: null, group: null }, { userId: 'u-tech-conn', customerId: A, revokedAt: null, group: null });
 const src = (id, caps, endpointIds, extra = {}) => ({ assignmentId: id, via: 'DIRECT', groupName: null, capabilities: caps, endpointIds, presetId: null, presetTier: null, presetPolicy: null, expiresAt: null, schedule: null, ...extra });
 const tech = (sources) => ({
   businessId: A, businessName: 'Alpha',
@@ -89,6 +89,8 @@ const ctxOf = (userId) => {
   const m = own(userId);
   const technician = userId === 'u-tech-whole' ? tech([src('asg-whole-1', ['computers:view', 'computers:connect'], null, { presetTier: 'L1' })])
     : userId === 'u-tech-split' ? tech([src('asg-split-1', ['computers:view', 'computers:connect'], ['ep-grant-02']), src('asg-split-2', ['computers:view'], ['ep-other-03'])])
+    // 0.175 (rbac.split-grant-device-read): connect only on one device, view only on another.
+    : userId === 'u-tech-conn' ? tech([src('asg-conn-1', ['computers:connect', 'computers:edit'], ['ep-grant-02']), src('asg-conn-2', ['computers:view'], ['ep-other-03'])])
     : null;
   const roleType = m?.role.type ?? null;
   const capabilities = technician ? technician.capabilities : effectiveCapabilities({ isPlatformAdmin: u.isPlatformAdmin, roleType, capabilities: m?.capabilities ?? [] });
@@ -156,12 +158,15 @@ const guardHolds = (ctx, cap) => {
   const context = { getHandler: () => null, getClass: () => null, switchToHttp: () => ({ getRequest: () => ({ user: payload }) }) };
   try { return guard.canActivate(context) === true; } catch { return false; }
 };
-const perIdAllows = async (ctx, cap, id) => guardHolds(ctx, cap) && !(await thrown(() => acl.assertEndpointInScope(ctx, id, ctx.technician ? cap : null)));
+const perIdAllows = async (ctx, cap, id) => guardHolds(ctx, cap) && !(await thrown(() => acl.assertEndpointInScope(ctx, id, ctx.technician ? cap : null)))
+  // Connect (authorizeConnect) also reaches a technician's computer through a
+  // View devices grant (canReachEndpoint with computers:view).
+  && (!(ctx.technician && cap === 'computers:connect') || !(await thrown(() => acl.assertEndpointInScope(ctx, id, 'computers:view'))));
 
 const PA = ctxOf('u-admin-pa');
-const PEOPLE_A = ['u-admin-pa', 'u-owner-a1', 'u-bu-stored', 'u-bu-legacy', 'u-bu-expire', 'u-tech-whole', 'u-tech-split'];
+const PEOPLE_A = ['u-admin-pa', 'u-owner-a1', 'u-bu-stored', 'u-bu-legacy', 'u-bu-expire', 'u-tech-whole', 'u-tech-split', 'u-tech-conn'];
 const DEVICES_A = ['ep-wide-001', 'ep-grant-02', 'ep-other-03'];
-const CAPS = ['computers:view', 'computers:connect', 'users:manage'].filter((c) => E.EVERY_CAPABILITY.includes(c));
+const CAPS = ['computers:view', 'computers:connect', 'computers:edit', 'users:manage'].filter((c) => E.EVERY_CAPABILITY.includes(c));
 
 // ── 1. Every answer is the real guards' answer ─────────────────────────────
 for (const uid of PEOPLE_A) {
@@ -173,8 +178,14 @@ for (const uid of PEOPLE_A) {
       check(`${uid} ${row.capability}: held on the customer is the route guard's answer`, row.customer.held === held, `${row.customer.held} vs ${held}`);
       const allowed = await perIdAllows(ctx, row.capability, dev);
       check(`${uid} ${row.capability} on ${dev}: allowed is the :id rule's answer`, row.device.allowed === allowed, `${row.device.allowed} vs ${allowed}`);
-      const addressable = held && !(await thrown(() => acl.assertEndpointInScope(ctx, dev, null)));
-      check(`${uid} ${row.capability} on ${dev}: addressable is the plain :id rule's answer`, row.device.addressable === addressable, `${row.device.addressable} vs ${addressable}`);
+      // 0.175: the device page (GET /endpoints/:id) asks for computers:view
+      // through the grant on the device, so addressable is that rule's answer.
+      const addressable = held && !(await thrown(() => acl.assertEndpointInScope(ctx, dev, 'computers:view')));
+      check(`${uid} ${row.capability} on ${dev}: addressable is the device page's rule's answer`, row.device.addressable === addressable, `${row.device.addressable} vs ${addressable}`);
+      if (row.capability === 'computers:view') {
+        const listed = db.endpoint.some((e) => e.id === dev && match(e, { AND: [acl.endpointVisibilityWhere(ctx, A), acl.endpointRestrictionWhere(ctx, 'computers:view')] }, 'endpoint'));
+        check(`${uid} on ${dev}: the device page opens exactly when the device list shows it`, row.device.addressable === (guardHolds(ctx, 'computers:view') && listed), `${row.device.addressable} vs listed ${listed}`);
+      }
       if (row.device.allowed) check(`${uid} ${row.capability} on ${dev}: reachable now only if allowed and canReachEndpoint says so`,
         row.device.reachableNow === await acl.canReachEndpoint(ctx, db.endpoint.find((e) => e.id === dev), NOW, ctx.technician ? row.capability : null));
     }
@@ -206,13 +217,25 @@ const TRUTH = [
   ['u-tech-split', 'ep-other-03', 'computers:view', true],
   ['u-tech-split', 'ep-other-03', 'computers:connect', false], // capability and computer from different grants
   ['u-tech-split', 'ep-wide-001', 'computers:view', false],
+  ['u-tech-conn', 'ep-grant-02', 'computers:connect', false], // connect needs a view grant on it too (authorizeConnect)
+  ['u-tech-conn', 'ep-grant-02', 'computers:edit', true], // edit through its own grant
+  ['u-tech-conn', 'ep-grant-02', 'computers:view', false], // no grant carries view on it
+  ['u-tech-conn', 'ep-other-03', 'computers:view', true],
 ];
 for (const [uid, dev, cap, want] of TRUTH) check(`truth: ${uid} ${cap} on ${dev} is ${want}`, (await on(uid, dev, cap)).allowed === want);
-// A plain :id read (GET /endpoints/:id) asks only that some grant reach the
-// computer and that the capability be held: split grants make the two differ.
+// The device page (GET /endpoints/:id) asks, from 0.175, for computers:view
+// through the grant on the computer; split grants still make it differ from
+// another capability's answer, both ways.
 const ADDRESSABLE = [
   ['u-tech-split', 'ep-other-03', 'computers:connect', true, 'split_assignment'],
   ['u-tech-split', 'ep-wide-001', 'computers:connect', false, null],
+  // 0.175: connect-only on ep-grant-02 no longer opens its device page (the
+  // list hides it), and the view says why; view on ep-other-03 opens it.
+  ['u-tech-conn', 'ep-grant-02', 'computers:edit', false, 'assignment_no_view'],
+  ['u-tech-conn', 'ep-grant-02', 'computers:connect', false, null],
+  ['u-tech-conn', 'ep-grant-02', 'computers:view', false, null],
+  ['u-tech-conn', 'ep-other-03', 'computers:connect', true, 'split_assignment'],
+  ['u-tech-conn', 'ep-other-03', 'computers:view', true, 'assignment'],
   ['u-bu-stored', 'ep-other-03', 'computers:view', false, null],
   ['u-bu-stored', 'ep-grant-02', 'computers:view', true, 'device_grant'],
 ];
@@ -257,7 +280,7 @@ check('the capability list is the vocabulary, business then platform-only', JSON
   check('… but not the technicians or Platform Admins', (await svc.people(BO, { businessId: A })).people.every((p) => p.level !== 'technician' && p.level !== 'platform_admin'));
   const paList = (await svc.people(PA, { businessId: A })).people;
   check('a Platform Admin\'s list adds the technicians and Platform Admins',
-    ['u-tech-whole', 'u-tech-split', 'u-admin-pa'].every((u) => paList.some((p) => p.userId === u)));
+    ['u-tech-whole', 'u-tech-split', 'u-tech-conn', 'u-admin-pa'].every((u) => paList.some((p) => p.userId === u)));
   check('a Business Owner asking about a technician: 404', statusOf(await thrown(() => svc.explain(BO, { userId: 'u-tech-split', businessId: A }, NOW))) === 404);
   check('a Business Owner asking about a Platform Admin: 404', statusOf(await thrown(() => svc.explain(BO, { userId: 'u-admin-pa', businessId: A }, NOW))) === 404);
   check('a Business Owner naming another customer: refused', [403, 404].includes(statusOf(await thrown(() => svc.people(BO, { businessId: B })))));

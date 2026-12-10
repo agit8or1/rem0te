@@ -88,7 +88,7 @@ export class InstallDetectService {
   /** One device's observations: computers:view and the per-id scope check first; nothing more is read while it is off. */
   async forDevice(actor: ActorContext, endpointId: string, now = new Date()) {
     this.acl.assertCapability(actor, CAP.COMPUTERS_VIEW);
-    await this.acl.assertEndpointInScope(actor, endpointId);
+    await this.acl.assertEndpointInScope(actor, endpointId, CAP.COMPUTERS_VIEW);
     const s = await this.row();
     if (!s.enabled) return { enabled: false as const, signaturesVersion: SIGNATURES_VERSION, observations: [] };
     const run = await this.prisma.diagnosticRun.findFirst({

@@ -184,8 +184,14 @@ async function all() {
   let r = await req('GET', `/admin/effective-permissions?userId=${techSplit.id}&businessId=${A.id}&endpointId=${pcOther.id}`, { s: s.admin });
   const split = r.data?.capabilities ?? [];
   const sv = split.find((c) => c.capability === 'computers:view')?.device;
-  check(split.find((c) => c.capability === 'computers:connect')?.device.allowed === true && sv?.allowed === false && sv?.addressable === true && sv?.path === 'split_assignment',
-    'split grants: connect comes from its own grant; view is held through another grant, so the computer opens by id but the list hides it, and the view says so', msg(r));
+  const sc = split.find((c) => c.capability === 'computers:connect')?.device;
+  // 0.175 (rbac.split-grant-device-read): the device page asks for view
+  // through the grant on the computer, as the list does, so it no longer
+  // opens by id here, and the view says why.
+  // Connect itself reaches a technician's computer through a View devices
+  // grant (authorizeConnect), so a connect-only grant is "No" there too.
+  check(sc?.allowed === false && sc?.addressable === false && sc?.path === null && sv?.allowed === false && sv?.addressable === false && sv?.path === null,
+    'split grants: connect is granted only on a computer no view grant reaches, so neither the list, the device page nor Connect reaches it, and the view says No for both', msg(r));
   check(split.find((c) => c.capability === 'computers:view')?.customer.sources?.length === 1, 'the why names the one assignment that carries computers:view', J(split.find((c) => c.capability === 'computers:view')?.customer));
   r = await req('GET', `/admin/effective-permissions/people?businessId=${A.id}`, { s: s.ownerA });
   check(r.status === 200 && r.data.people.every((p) => ['business_owner', 'business_user'].includes(p.level)) && r.data.people.some((p) => p.userId === userGrant.id), 'a Business Owner lists their own customer\'s people, no technician or Platform Admin', msg(r));

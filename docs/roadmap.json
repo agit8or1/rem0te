@@ -516,7 +516,7 @@
         "apps/api/scripts/e2e-remote-access.mjs"
       ],
       "blockedBy": "Proven against a scratch API only; no real Windows endpoint has connected under it (ra.remote-access-real-endpoint).",
-      "note": "Built in 0.162 (§153), the owner's decision of 2026-12-09: verified one-time access (MSA, managed and verified) preferred, the permanent password handed out only where a RemoteAccessPolicy allows it (site > customer > server through group-policy/precedence; none is off), for everyone including Platform Admins. Off: reveal refused (PASSWORD_FALLBACK_OFF, audited), Connect and the Connect script carry no password, a launcher grant redeems to none. Migration 0147 allowed it for every existing customer. Allowing asks (remote.fallback, default off), tightening never does, REMOTE_ACCESS_POLICY_CHANGED with logOrFail. Settings → Security → Remote access edits it. Evidence: unit-remote-access.mjs (in CI, 60 checks); e2e-remote-access.mjs (port 4641, in run-e2e.sh) 61/61, with e2e-credentials, e2e-security-features, e2e-msa-* and e2e-full passing under the server-wide allowed row the test helper writes."
+      "note": "Built in 0.162 (§153), the owner's decision of 2026-12-09: verified one-time access (MSA, managed and verified) preferred, the permanent password handed out only where a RemoteAccessPolicy allows it (site > customer > server through group-policy/precedence; none is off), for everyone including Platform Admins. Off: reveal refused (PASSWORD_FALLBACK_OFF, audited), Connect and the Connect script carry no password, a launcher grant redeems to none. Migration 0147 allowed it for every existing customer. Allowing asks (remote.fallback, default off), tightening never does, REMOTE_ACCESS_POLICY_CHANGED with logOrFail. Settings → Security → Remote access edits it. Evidence: unit-remote-access.mjs (in CI, 60 checks); e2e-remote-access.mjs (port 4641, in run-e2e.sh) 61/61, with e2e-credentials, e2e-security-features, e2e-msa-* and e2e-full passing under the server-wide allowed row the test helper writes. Owner decision 2026-12-10 (recorded in 0.175, no behaviour change): the default is confirmed — a customer added after 0.162 gets no permanent RustDesk password until a remote access policy allows it (docs/connecting.md)."
     },
     {
       "id": "ra.session-mode-table",
@@ -2998,9 +2998,9 @@
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found in 0.170 (sec.policy-rollout): the 0.127 routes (POST /security/policies/:id/revisions and /assignments) still revise and assign directly, without a preview or a second person, because the public API, the console's quick actions and every existing suite use them. Requiring a rollout for anything wider than one device changes who can do what and needs the owner's decision; until then the console offers both, and the rollout is the reviewed path.",
+      "note": "Found in 0.170 (sec.policy-rollout): the 0.127 routes (POST /security/policies/:id/revisions and /assignments) still revise and assign directly, without a preview or a second person, because the public API, the console's quick actions and every existing suite use them. The owner accepted the recommendation on 2026-12-10: both paths stay (docs/security-policies.md).",
       "scope": "future",
-      "scopeReason": "Awaits an owner decision: requiring a reviewed rollout removes the direct revise and assign routes that the public API, the console and existing tools use, which changes who can do what."
+      "scopeReason": "Owner decision 2026-12-10 (recommendation accepted, recorded in 0.175): keep both paths. The reviewed rollout (0.170) stays the recommended path in the console; the direct 0.127 revise and assign routes stay for the public API and single changes. Making a rollout the only way would be a later change of its own, not a pending decision."
     },
     {
       "id": "sec.score-names-distinct",
@@ -3548,7 +3548,7 @@
       "title": "ClientSt0r receives ticket links for findings and device state (contract revision 8, P18)",
       "docs": "INTEGRATION_COORDINATION.md",
       "scope": "future",
-      "scopeReason": "Proposed in 0.173 (INTEGRATION_COORDINATION.md §5E, P18) and not agreed by ClientSt0r; nothing is sent until it is (owner decision 2026-12-08).",
+      "scopeReason": "Owner decision 2026-12-10 (recommendation accepted, recorded in 0.175): stays future until ClientSt0r agrees revision 8 through INTEGRATION_COORDINATION.md (§5E, P18, CS-13) and a ClientSt0r checkout exists to verify it; nothing is sent until then (owner decision 2026-12-08).",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
@@ -3575,7 +3575,7 @@
       "title": "The contract verification run against a real ClientSt0r on a scratch stack",
       "docs": "INTEGRATION_COORDINATION.md",
       "scope": "future",
-      "scopeReason": "Needs a ClientSt0r checkout and its database running beside Rem0te on a scratch stack, its pairing keys and mappings for test organizations, and the owner's consent: these sessions never call a real ClientSt0r (owner decision 2026-12-08), and no ClientSt0r checkout exists on this host.",
+      "scopeReason": "Owner decision 2026-12-10 (recommendation accepted, recorded in 0.175): stays future until a ClientSt0r checkout exists on a scratch stack beside Rem0te, with its database, test pairing keys and mappings. These sessions never call a real ClientSt0r (owner decision 2026-12-08), and no ClientSt0r checkout exists on this host.",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
@@ -4127,11 +4127,12 @@
       "testing": "automated",
       "readiness": "none",
       "release": "0.172",
-      "note": "0.172 (Batch 3.4 item 2). Administration → Effective permissions and GET admin/effective-permissions (/people, /matrix; GETs only). A Platform Admin sees anyone, a Business Owner their own customer's people, others 403, a machine refused. The person is rebuilt with actors.contextFor and the real rules are asked as them: acl.can, assertEndpointInScope (with the capability for a technician), canReachEndpoint, endpointVisibilityWhere AND endpointRestrictionWhere; sources are named (platform admin, owner, membership, legacy role, each assignment and preset) and grants that do not count now are listed with their reason. unit-effective-permissions.mjs (CI) compares the view with CapabilitiesGuard and assertEndpointInScope for a matrix of actors (2,170 checks); e2e-automation-permissions.mjs compares allowed with the device list and addressable with GET /endpoints/:id for every actor; e2e-ui opens the page with axe. Readiness none: not deployed.",
+      "note": "0.172 (Batch 3.4 item 2). Administration → Effective permissions and GET admin/effective-permissions (/people, /matrix; GETs only). A Platform Admin sees anyone, a Business Owner their own customer's people, others 403, a machine refused. The person is rebuilt with actors.contextFor and the real rules are asked as them: acl.can, assertEndpointInScope (with the capability for a technician), canReachEndpoint, endpointVisibilityWhere AND endpointRestrictionWhere; sources are named (platform admin, owner, membership, legacy role, each assignment and preset) and grants that do not count now are listed with their reason. unit-effective-permissions.mjs (CI) compares the view with CapabilitiesGuard and assertEndpointInScope for a matrix of actors (2,170 checks); e2e-automation-permissions.mjs compares allowed with the device list and addressable with GET /endpoints/:id for every actor; e2e-ui opens the page with axe. Readiness none: not deployed. 0.175 (rbac.split-grant-device-read): addressable is the device page's rule (computers:view through the grant on the device); a technician's Remote connect is allowed only where Connect itself would reach the computer (a View devices grant too), so a connect-only grant reads No rather than Yes; a capability allowed where the page does not open is the path assignment_no_view; a technician's customer and site counts agree with the per-device answers. unit-effective-permissions.mjs 2,497 checks, e2e-automation-permissions.mjs 76/76, e2e-device-read.mjs 122/122.",
       "tests": [
         "apps/api/scripts/unit-effective-permissions.mjs",
         "apps/api/scripts/e2e-automation-permissions.mjs",
-        "apps/web/scripts/e2e-ui.mjs"
+        "apps/web/scripts/e2e-ui.mjs",
+        "apps/api/scripts/e2e-device-read.mjs"
       ]
     },
     {
@@ -4153,13 +4154,29 @@
     {
       "id": "rbac.split-grant-device-read",
       "area": "security",
-      "title": "A device page opens through a technician grant that does not carry View devices",
+      "title": "A device page opens only through a grant that carries View devices, as the device list does",
+      "docs": "docs/access-control.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "release": "0.175",
+      "note": "Deficiency found by 0.172's effective-permissions tests: GET /endpoints/:id asked assertEndpointInScope with no capability, so a technician whose only grant on a device carried computers:connect (computers:view on another grant) got the device page while the device list hid it. Fixed in 0.175 (§165): the device page and every display read of one device by id that asked with no capability now ask for computers:view through the grant on that device (findOne, endpointPatches, endpointSoftware, the Actions tab list and approvalModeFor, install-detect forDevice, the access review, diagnostics run, notes by device, the Services and Processes overview, restart-windows forComputer and series.effective, the last two defaulting to view with their writes passing the computers:edit they already asked for). Write routes unchanged. Connect unchanged: authorizeConnect has always reached a technician's computer through a View devices grant, so a connect-only grant never connected. Effective permissions now answers the device page by the same rule and Remote connect by Connect's (assignment_no_view for a capability allowed where the page does not open). Evidence: e2e-device-read.mjs (port 4751, in run-e2e.sh) 122/122 — 29 display reads 404 on the connect-only device and open on the view device, six roles by four devices with the page opening exactly when both lists show the computer, the edit write still 200; unit-effective-permissions.mjs (CI) 2,497 checks; e2e-automation-permissions.mjs 76/76. Readiness none: not deployed.",
+      "tests": [
+        "apps/api/scripts/e2e-device-read.mjs",
+        "apps/api/scripts/unit-effective-permissions.mjs",
+        "apps/api/scripts/e2e-automation-permissions.mjs"
+      ]
+    },
+    {
+      "id": "rbac.connect-without-view-grant",
+      "area": "security",
+      "title": "A technician assignment can carry Remote connect without View devices, which never connects",
       "docs": "docs/access-control.md",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "release": "0.172",
-      "note": "Deficiency found by 0.172's effective-permissions tests. GET /endpoints/:id asks assertEndpointInScope with no capability, so a technician whose only grant on a device carries computers:connect (and whose computers:view is on another grant) gets the device page, while the device list (endpointRestrictionWhere with computers:view) hides it. No write path is affected (they each ask with their capability). The view reports this as Partly (addressable, not allowed). Fixing it means the detail read asking with computers:view, and checking every page that reads a device by id for the same."
+      "release": "0.175",
+      "note": "Found in 0.175 (rbac.split-grant-device-read): Connect (authorizeConnect) reaches a technician's computer through a grant carrying computers:view, so a custom assignment that carries computers:connect on a computer no view grant names is refused, and from 0.175 its device page does not open either. The technician form accepts such an assignment without a word; Effective permissions now answers No for it. Closing it means the assignment form warning (or refusing) connect without view on the same computers, and the technician API saying the same."
     },
     {
       "id": "ai.install-detection-windows",
@@ -4181,7 +4198,7 @@
       "testing": "none",
       "readiness": "none",
       "release": "0.172",
-      "note": "0.172 adds GET /internal/v1/approvers/:businessId to the approval signer (counts only). The unit test drives approverCounts and the e2e runs without a signer (not_configured). Proving it needs the signer reinstalled from 0.172 on a lab host with a roster, a preview showing its counts, and an automation schedule made through it so GET automation/schedules/:id/preview runs end to end."
+      "note": "0.172 adds GET /internal/v1/approvers/:businessId to the approval signer (counts only). The unit test drives approverCounts and the e2e runs without a signer (not_configured). Proving it needs the signer reinstalled from 0.172 on a lab host with a roster, a preview showing its counts, and an automation schedule made through it so GET automation/schedules/:id/preview runs end to end. A deploy step, not a code change (owner decision 2026-12-10, recorded in 0.175): reinstall the approval signer from 0.172 or later (build-approval-signer.mjs) to see approver counts; docs/approved-actions.md says so."
     },
     {
       "id": "rep.saved-filters",

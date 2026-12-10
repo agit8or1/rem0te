@@ -47,15 +47,23 @@ export const PATH_WORDS: Record<string, string> = {
   device_grant: 'Their own access to this device.',
   assignment: 'A technician assignment that carries this permission and this device.',
   split_assignment: 'One assignment reaches the device and another carries the permission, never both in one.',
+  assignment_no_view: 'A technician assignment carries this permission and this device, but none carries View devices on it, so the device page does not open for them.',
 };
 
 /**
- * A device verdict: yes (from one grant), "opens, not for this" (a plain
+ * A device verdict: yes (from one grant; from 0.175 noting when the device
+ * page does not open because no grant carries View devices on it), "opens, not for this" (a plain
  * read reaches the device, but no one grant carries the permission and the
  * device, so a connection, credential or command is refused), or no.
  */
 export function deviceVerdict(d: DeviceAnswer): { tone: 'success' | 'warning' | 'neutral'; label: string; note: string | null } {
-  if (d.allowed) return { tone: 'success', label: 'Yes', note: d.reachableNow ? null : 'Not right now: outside its weekly schedule or dates.' };
+  if (d.allowed) {
+    // 0.175: allowed through its own grant, but the device page (and the
+    // list) need View devices on it, which no grant of theirs carries.
+    const noPage = d.addressable ? null : 'The device page does not open for them (no View devices on it), so the console does not show it; the permission itself is allowed.';
+    const notNow = d.reachableNow ? null : 'Not right now: outside its weekly schedule or dates.';
+    return { tone: 'success', label: 'Yes', note: [notNow, noPage].filter(Boolean).join(' ') || null };
+  }
   if (d.addressable) return { tone: 'warning', label: 'Partly', note: 'They can open the device page, but anything that needs this permission on this device is refused.' };
   return { tone: 'neutral', label: 'No', note: null };
 }

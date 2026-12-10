@@ -3025,10 +3025,10 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   const ls = strip(read('apps/api/src/endpoints/endpoint-list.service.ts'));
   const findOne = es.slice(es.indexOf('async findOne('), es.indexOf('async findOne(') + 2400);
   check('the device page’s groups come from the device list’s own evaluation, after the scope check',
-    /^\s*async findOne\(actor: ActorContext, id: string\) \{\s*await this\.acl\.assertEndpointInScope\(actor, id\);/m.test(findOne)
+    /^\s*async findOne\(actor: ActorContext, id: string\) \{\s*await this\.acl\.assertEndpointInScope\(actor, id, CAP\.COMPUTERS_VIEW\);/m.test(findOne) /* 0.175 (§165): view through the grant */
       && /const groups = await this\.deviceList\.groupsOfComputer\(actor, \{ id: endpoint\.id, customerId: endpoint\.customerId \}, groupMemberships\.map\(\(m\) => m\.group\)\);/.test(findOne)
       && !/endpointGroup\.findMany|kind: 'RULE'/.test(findOne),
-    'findOne: assertEndpointInScope first; groups = this.deviceList.groupsOfComputer(actor, {id, customerId}, static); no RULE-group query of its own');
+    'findOne: assertEndpointInScope (computers:view, 0.175) first; groups = this.deviceList.groupsOfComputer(actor, {id, customerId}, static); no RULE-group query of its own');
   const fn = ls.slice(ls.indexOf('async groupsOfComputer('), ls.indexOf('private rowView('));
   check('a rule group is evaluated as the caller, only in the computer’s own business, and dropped when the caller may not evaluate it',
     /const groups = e\.customerId \? await this\.ruleGroupsOf\(\[e\.customerId\]\) : \[\];/.test(fn)
@@ -4505,7 +4505,7 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
       && /rows\.find\(\(r\) => r\?\.pid === d\.pid && r\?\.name === d\.name && r\?\.startedAt === d\.startedAt\)/.test(sp) && sp.indexOf("'PROCESS_NOT_IN_SNAPSHOT'") < sp.indexOf('createPlan(')
       && (dsv.match(/this\.actions\.createPlan\(actor, \{/g) ?? []).length === 2
       && /action: SERVICE_CONTROL, endpointIds: \[endpointId\], params,[\s\S]{0,200}freshMethod,\s*\}\);/.test(cs) && /action: PROCESS_STOP, endpointIds: \[endpointId\], params,[\s\S]{0,200}freshMethod,\s*\}\);/.test(sp)
-      && /const ep = await this\.endpoint\(actor, endpointId\);/.test(cs) && /await this\.acl\.assertEndpointInScope\(actor, endpointId\);/.test(fn(dsv, 'private async endpoint(', 300))
+      && /const ep = await this\.endpoint\(actor, endpointId\);/.test(cs) && /private async endpoint\(actor: ActorContext, endpointId: string, capability: 'computers:view' \| null = null\): Promise<Ep> \{\s*await this\.acl\.assertEndpointInScope\(actor, endpointId, capability\);/.test(fn(dsv, 'private async endpoint(', 300)) /* 0.175 (§165): only the overview passes view */
       && (dct.match(/this\.fresh\(req\)/g) ?? []).length === 2 && !/actionJob\.(create|update|upsert)|actionTarget\.(create|update|upsert)|signer\.submit|\/internal\/v1\/plans/.test(dsv),
     'DeviceControlService.controlService / stopProcess');
   const routes = [...dct.matchAll(/@(Get|Post|Put|Patch|Delete)\('([^']*)'\)\s*(?:@HttpCode\([^)]*\)\s*)?@RequireCapability\(CAP\.([A-Z_]+)\)/g)].map((m) => `${m[1]} ${m[2]} ${m[3]}`);
@@ -15666,6 +15666,59 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   check('§164: CLAUDE.md has the paragraph, and it says no real customer has used these yet',
     p > 0 && md.slice(p, p + 6000).includes('**No saved filter, drill-down or delivery diagnosis has been used by a real customer yet.**'), 'CLAUDE.md');
   console.log('\n§164 Report workflows (0.174): a filter only fills, a drill is the report\'s own rule, diagnostics read only; the first customer judged from facts');
+}
+
+// §165 (0.175): a device's display reads ask for View devices through the grant
+// on that device, as the device list does (rbac.split-grant-device-read).
+{
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const R = (f) => strip(read(`apps/api/src/${f}`));
+  const VIEW = String.raw`(?:CAP\.COMPUTERS_VIEW|'computers:view')`;
+  const fnBody = (src, name) => { const i = src.indexOf(`async ${name}(`); return i < 0 ? '' : src.slice(i, i + 900); };
+  // [file, function, the assertEndpointInScope call it must make first]
+  const READS = [
+    ['endpoints/endpoints.service.ts', 'findOne', `assertEndpointInScope\\(actor, id, ${VIEW}\\)`],
+    ['patching/patching.service.ts', 'endpointPatches', `assertEndpointInScope\\(actor, endpointId, ${VIEW}\\)`],
+    ['software/software.service.ts', 'endpointSoftware', `assertEndpointInScope\\(actor, endpointId, ${VIEW}\\)`],
+    ['actions/actions.service.ts', 'list', `assertEndpointInScope\\(actor, endpointId, ${VIEW}\\)`],
+    ['actions/actions.service.ts', 'approvalModeFor', `assertEndpointInScope\\(actor, endpointId, ${VIEW}\\)`],
+    ['install-detect/install-detect.service.ts', 'forDevice', `assertEndpointInScope\\(actor, endpointId, ${VIEW}\\)`],
+    ['offboarding/access-review.service.ts', 'review', `assertEndpointInScope\\(actor, endpointId, ${VIEW}\\)`],
+    ['diagnostics/diagnostics.service.ts', 'run', `assertEndpointInScope\\(actor, endpointId, ${VIEW}\\)`],
+    ['notes/notes.service.ts', 'findByEndpoint', `assertEndpointInScope\\(actor, endpointId, ${VIEW}\\)`],
+  ];
+  for (const [f, fn, re] of READS) check(`§165: ${fn} (${f}) asks for computers:view through the grant on the device`, new RegExp(re).test(fnBody(R(f), fn)), f);
+  const rw = R('restart-windows/restart-windows.service.ts');
+  check('§165: the restart window read defaults to computers:view; only its two writes pass computers:edit, which they already asked for',
+    /async forComputer\(actor: ActorContext, endpointId: string, now = new Date\(\), capability: Capability = CAP\.COMPUTERS_VIEW\)/.test(rw)
+      && /assertEndpointInScope\(actor, endpointId, capability\)/.test(fnBody(rw, 'forComputer'))
+      && (rw.match(/this\.forComputer\(actor, endpointId, now, CAP\.COMPUTERS_EDIT\)/g) ?? []).length === 2
+      && (rw.match(/this\.forComputer\(/g) ?? []).length === 2, 'restart-windows.service.ts');
+  const se = R('patching/series.service.ts');
+  const pc = R('patching/patching.controller.ts');
+  check('§165: the patch policy read defaults to computers:view; only the setting\'s write passes computers:edit',
+    /async effective\(actor: ActorContext, endpointId: string, capability: Capability = CAP\.COMPUTERS_VIEW\)/.test(se)
+      && /assertEndpointInScope\(actor, endpointId, capability\)/.test(fnBody(se, 'effective'))
+      && (pc.match(/this\.series\.effective\(actor, id, 'computers:edit'\)/g) ?? []).length === 1
+      && (pc.match(/this\.series\.effective\(actor, id\)\)?;/g) ?? []).length === 1, 'series.service.ts / patching.controller.ts');
+  const dc = R('device-control/device-control.service.ts');
+  check('§165: the Services and Processes overview asks for computers:view; the two requests pass none, as before',
+    /const ep = await this\.endpoint\(actor, endpointId, 'computers:view'\);/.test(fnBody(dc, 'overview'))
+      && (dc.match(/await this\.endpoint\(actor, endpointId\);/g) ?? []).length === 2, 'device-control.service.ts');
+  const ep = R('effective-permissions/effective-permissions.service.ts');
+  check('§165: Effective permissions answers the device page by computers:view and Remote connect by Connect\'s own rule',
+    /asks\(CAP\.COMPUTERS_VIEW\)/.test(ep) && /const connectNeedsView = !!live\?\.technician && cap === CAP\.COMPUTERS_CONNECT;/.test(ep)
+      && /'assignment_no_view'/.test(ep), 'effective-permissions.service.ts');
+  const conn = R('endpoints/endpoints.service.ts');
+  check('§165: Connect still reaches a technician\'s computer through a View devices grant (unchanged)',
+    /const reachCap = actor\.technician \? CAP\.COMPUTERS_VIEW : CAP\.COMPUTERS_CONNECT;/.test(conn), 'endpoints.service.ts authorizeConnect');
+  const ci = read('.github/workflows/ci.yml');
+  const loop = read('scripts/run-e2e.sh').match(/for t in credentials[^;]*/)?.[0] ?? '';
+  check('§165: CI runs the unit test and run-e2e.sh the suite', /unit-effective-permissions\.mjs/.test(ci) && /\bdevice-read\b/.test(loop), 'ci.yml / run-e2e.sh');
+  const md = read('CLAUDE.md');
+  const p = md.indexOf('§165 (0.175)');
+  check('§165: CLAUDE.md has the paragraph', p > 0 && md.slice(p, p + 4000).includes('**No technician with split grants has used this on a real fleet.**'), 'CLAUDE.md');
+  console.log('\n§165 Device reads (0.175): every display read of one device asks for View devices through the grant on it, as the list does');
 }
 
 if (failures.length > 0) {

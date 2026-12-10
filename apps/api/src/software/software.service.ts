@@ -333,7 +333,7 @@ export class SoftwareService {
   // ── One computer's Software tab ───────────────────────────────────────────
 
   async endpointSoftware(actor: ActorContext, endpointId: string) {
-    await this.acl.assertEndpointInScope(actor, endpointId);
+    await this.acl.assertEndpointInScope(actor, endpointId, CAP.COMPUTERS_VIEW);
     const ep = await this.actions.endpointFor(endpointId);
     if (!ep || !ep.customerId) throw new NotFoundException('Computer not found');
     const now = new Date();

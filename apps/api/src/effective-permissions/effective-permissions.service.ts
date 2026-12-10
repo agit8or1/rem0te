@@ -4,7 +4,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { AccessControlService, type ActorContext } from '../rbac/access-control.service';
 import { ActorResolverService } from '../rbac/actor-resolver.service';
 import { TechnicianAccessService } from '../rbac/technician-access.service';
-import { accessLevelLabel, isOwnerRole, sanitizeCapabilities, type Capability } from '../rbac/capabilities';
+import { CAP, accessLevelLabel, isOwnerRole, sanitizeCapabilities, type Capability } from '../rbac/capabilities';
 import { refuseMachine } from '../common/machine-context';
 import { EVERY_CAPABILITY, capabilityLabel, levelOf, sourceWords, type CapabilitySource, type Level } from './explain';
 
@@ -202,8 +202,14 @@ export class EffectivePermissionsService {
         } else if (isOwnerRole(live.roleType)) sources.push({ kind: 'business_owner' });
         else sources.push(stored.length ? { kind: 'membership' } : { kind: 'legacy_role', role: live.roleType ?? 'none' });
       }
+      // A technician's visibility rule is their View devices grants. A count
+      // for another capability asks that capability's grants, and for Remote
+      // connect the view grants too, so it agrees with the per-device answer
+      // below (0.175: an edit-only grant counts for edit although the device
+      // list hides the computer; a connect-only grant never connected).
+      const techView = live?.technician && cap === CAP.COMPUTERS_CONNECT ? this.acl.endpointRestrictionWhere(live, CAP.COMPUTERS_VIEW) : {};
       const count = async (extra: object) => (held && live
-        ? this.prisma.endpoint.count({ where: { AND: [{ customerId: business.id, status: { not: 'ARCHIVED' } }, extra, this.acl.endpointVisibilityWhere(live, business.id), this.acl.endpointRestrictionWhere(live, cap)] } })
+        ? this.prisma.endpoint.count({ where: { AND: [{ customerId: business.id, status: { not: 'ARCHIVED' } }, extra, live.technician ? techView : this.acl.endpointVisibilityWhere(live, business.id), this.acl.endpointRestrictionWhere(live, cap)] } })
         : 0);
       const row: Record<string, unknown> = {
         capability: cap, label: capabilityLabel(cap),
@@ -215,18 +221,33 @@ export class EffectivePermissionsService {
         // allowed: the capability and the computer from one grant
         // (assertEndpointInScope with the capability), what connecting,
         // credentials and every capability-specific route use; addressable:
-        // the capability held and the computer reachable by any grant
-        // (assertEndpointInScope with none), what a plain :id read such as
-        // GET /endpoints/:id uses. They differ only for a technician whose
-        // grants split a capability and a computer, and the view says so.
+        // the capability held and the device page open to them. From 0.175
+        // (rbac.split-grant-device-read) GET /endpoints/:id and every display
+        // read of one device ask for View devices through the grant on that
+        // computer, exactly as the device list does, so the page opens only
+        // where the list shows the computer. For a technician whose grants
+        // split a capability and a computer the two still differ, both ways,
+        // and the view says so: the page opens but this permission is refused
+        // (split_assignment), or this permission is allowed but no grant
+        // carries View devices on the computer, so the page does not open
+        // (assignment_no_view).
         const asks = async (c: Capability | null) => (held && live ? this.acl.assertEndpointInScope(live, endpoint.id, c).then(() => true, () => false) : false);
-        const inScope = await asks(live?.technician ? cap : null);
-        const addressable = live?.technician ? await asks(null) : inScope;
-        const reachableNow = inScope && live ? await this.acl.canReachEndpoint(live, endpoint, at, live.technician ? cap : null) : false;
+        const perId = await asks(live?.technician ? cap : null);
+        const addressable = live?.technician ? (cap === CAP.COMPUTERS_VIEW ? perId : await asks(CAP.COMPUTERS_VIEW)) : perId;
+        // Connect (authorizeConnect) decides a technician by canReachEndpoint
+        // with computers:view, then the launch policy: a grant that carries
+        // connect but not view on the computer has never connected. Said so
+        // here rather than answering "Yes" for a Connect the route refuses.
+        const connectNeedsView = !!live?.technician && cap === CAP.COMPUTERS_CONNECT;
+        const inScope = perId && (!connectNeedsView || addressable);
+        const reachableNow = inScope && live
+          ? await this.acl.canReachEndpoint(live, endpoint, at, live.technician ? cap : null)
+            && (!connectNeedsView || await this.acl.canReachEndpoint(live, endpoint, at, CAP.COMPUTERS_VIEW))
+          : false;
         row.device = {
           allowed: inScope, addressable, reachableNow,
-          path: !addressable ? null : live!.isPlatformAdmin || (!live!.technician && isOwnerRole(live!.roleType)) ? 'whole_customer'
-            : live!.technician ? (inScope ? 'assignment' : 'split_assignment') : endpoint.accessMode === 'COMPANY_WIDE' ? 'company_wide' : 'device_grant',
+          path: !addressable && !inScope ? null : live!.isPlatformAdmin || (!live!.technician && isOwnerRole(live!.roleType)) ? 'whole_customer'
+            : live!.technician ? (inScope ? (addressable ? 'assignment' : 'assignment_no_view') : 'split_assignment') : endpoint.accessMode === 'COMPANY_WIDE' ? 'company_wide' : 'device_grant',
         };
       }
       capabilities.push(row as { capability: Capability; label: string; customer: { held: boolean; sources: CapabilitySource[]; why: string; devices: number; of: number }; site?: { allowed: number; of: number | null }; device?: { allowed: boolean; addressable: boolean; reachableNow: boolean; path: string | null } });

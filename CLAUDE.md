@@ -5551,6 +5551,37 @@ onboarding steps). Scale: `bench-console.mjs` at 10,000 and 25,000 devices,
 in `docs/server-sizing.md`.
 **No saved filter, drill-down or delivery diagnosis has been used by a real customer yet.**
 
+§165 (0.175) is the device read rule (`docs/access-control.md`; roadmap
+`rbac.split-grant-device-read`). **A device opens by id exactly where the
+device list shows it.** Before 0.175, `GET /endpoints/:id` asked
+`assertEndpointInScope` with no capability, so a technician whose only grant
+on a computer carried `computers:connect` (with `computers:view` on another
+grant) got the device page while the list hid it. Writes are unchanged.
+
+- **Display reads ask for View devices through the grant on the device**:
+  `findOne`, `endpointPatches`, `endpointSoftware`, the Actions tab's `list`
+  and `approvalModeFor`, `install-detect.forDevice`, the access review,
+  `diagnostics.run`, notes by device, the Services and Processes overview,
+  the restart window read (`forComputer`) and the patch policy read
+  (`series.effective`). The last two default to `computers:view`; the writes
+  that answer with them pass `computers:edit`, which they already asked for.
+  Every other per-device read already asked for `computers:view`.
+- **Connect is unchanged.** `authorizeConnect` has always reached a
+  technician's computer through a View devices grant (`canReachEndpoint`
+  with `computers:view`, then the launch policy), so a connect-only grant
+  never connected, and still does not.
+- **Effective permissions** answers the device page by the same rule and
+  Remote connect by Connect's: a capability allowed on a computer the page
+  does not open for is `assignment_no_view`, and a technician's counts agree
+  with the per-device answers.
+
+Proof: `e2e-device-read.mjs` (port 4751, 4752–4753 reserved, in
+`run-e2e.sh`: 29 display reads 404 on the connect-only device and open on the
+view one; for six roles and four devices the page opens exactly when both
+lists show the computer; the edit write still succeeds). Unit:
+`unit-effective-permissions.mjs` (in CI) and `e2e-automation-permissions.mjs`.
+**No technician with split grants has used this on a real fleet.**
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
 
 ## Docs

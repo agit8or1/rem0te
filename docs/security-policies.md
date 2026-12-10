@@ -283,8 +283,10 @@ written): ids, counts and scopes, never the reason or a device name. Proposing, 
 0151 refuses changing what was proposed, any move but the listed ones, and any delete while the policy exists.
 
 The direct routes stay, without a preview or a second person, because the public API and existing tools use them.
-Making a rollout the only way to change a policy more widely than one device is an owner decision
-(`sec.policy-rollout-required`). **No rollout has been approved or verified on a real fleet.**
+**The owner decided on 2026-12-10 to keep both paths** (`sec.policy-rollout-required`): the reviewed rollout is the
+recommended path in the console, and the direct revise and assign routes stay for the public API and single changes.
+Making a rollout the only way remains a possible later change of its own. **No rollout has been approved or verified
+on a real fleet.**
 
 ## Who can do what
 

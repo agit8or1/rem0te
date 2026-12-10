@@ -138,7 +138,9 @@ not (*Settings → Security → Remote access*).
 - **What existed was not changed.** The 0.162 migration allowed the fallback
   for every customer that existed, so Connect works there as before. A
   customer added later has no policy of its own and follows the server-wide
-  one; with none, its devices do not hand out the password.
+  one; with none, its devices do not hand out the password. **This is the
+  owner's confirmed default** (2026-12-10): a new customer gets no permanent
+  RustDesk password until a remote access policy allows it.
 - **What off does.** Reveal is refused (`PASSWORD_FALLBACK_OFF`, audited).
   Connect still opens RustDesk, without the password, and says so. A device
   installed by Rem0te accepts only its permanent password, so in practice a

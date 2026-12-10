@@ -420,6 +420,7 @@ both running applications pass `e2e-ticket-workflow`'s scenarios with ClientSt0r
 | 2026-12-09 | rem0te 0.154.0 | Revision 7 proposed (section 5D, P17), Rem0te's side built behind `security_findings_v1`. R11 built (section 9A). **Awaiting ClientSt0r** on P17 |
 | 2026-12-09 | rem0te 0.158.0 | Revision 3 built on rem0te's side (section 5) and `contract_revision` moved to 3. P10 takes ClientSt0r's `observed_at` and agent-version note. P6's session events (R6, CX-7) are not built |
 | 2026-12-10 | rem0te 0.173.0 | CX-4 and CX-5 adopted on rem0te's side as **wording only**, with no protocol change: one health badge per connection on *Administration → Integrations* (Connected, Degraded, Offline, Action needed, Security Blocked, *Status unknown* with the time it was read), and an unreachable peer is *Offline*, never *Disconnected*. Revision 8 proposed (section 5E, P18). Section 12 lists every pending change. **Awaiting ClientSt0r** on P18 |
+| 2026-12-10 | Owner (user), recorded in rem0te 0.175.0 | Recommendation accepted: revision 8 (section 5E, P18, `cs.ticket-links-peer`) and the contract verification against a real ClientSt0r (`cs.contract-live-peer`) **stay future** until a ClientSt0r checkout exists on a scratch stack and ClientSt0r agrees revision 8 here (CS-13). Nothing of P18 is sent meanwhile; the proposal in section 5E is unchanged |
 | | ClientSt0r | *(acknowledge / counter P11–P12 here)* |
 | | ClientSt0r | *(acknowledge / counter P16 and P17 here)* |
 | | ClientSt0r | *(acknowledge / counter P13–P15 and section 5B's questions (a)–(c) here)* |
