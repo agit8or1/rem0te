@@ -3051,10 +3051,27 @@
       "area": "security",
       "title": "Count every macOS and Linux administrator: primary groups, sudoers and nested groups",
       "docs": "docs/security-findings.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Found in 0.145 and named in 0.170. Built in 0.180 (Muster, §170): Linux counts the sudo and wheel members, accounts whose primary group is one of them (sec_bounded getent passwd), and everyone a sudoers line lets run ALL (/etc/sudoers, /etc/sudoers.d by sudo's name rule, and one level of @include, under $SEC_ROOT, at most 64 files and 16 includes, read only by sudoers_lines): a user, a %group (its members and primary members, through sec_bounded getent group), #uid, %#gid and User_Alias, each once, and ALL as the user is 'more'. macOS counts the admin group's direct members, local accounts whose primary group is admin's (dscl . -list /Users PrimaryGroupID), and the members of groups nested in admin, followed by GUID through /Search (at most four levels, 32 groups). Still a count, never a name. Each agent also sends adminSources (all, partial, unreadable; a closed list in posix-facts.ts): unreadable when a sudoers file cannot be read, partial when a netgroup, a non-Unix or quoted group, a nested include, a directory group not found or listed only by GUID, or the account list could not be followed. A count that is not all (or an older agent's, with none) is a floor: it fails above three and is otherwise unknown, never a pass; the basis carries adminSources only when sent, so an older agent's fingerprint is unchanged. The Partial count label is now per reading (partialNote), so a complete count carries none. Tested by unit-security-posix.mjs (CI: the generated blocks run under sh against stub getent, dscl and sudoers trees, including aliases, includes, unreadable files, netgroups, nested and GUID-only groups, and every judge case), unit-security-policy-rollout.mjs (CI: partialNote and the titles) and e2e-linux-agent.mjs / e2e-macos-agent.mjs (run-e2e.sh: the real generated agents against a real API and database, no name kept). Never run on a real Mac or Linux host (sec.posix-admin-count-real-hosts), so readiness none.",
+      "release": "0.180",
+      "tests": [
+        "apps/api/scripts/unit-security-posix.mjs",
+        "apps/api/scripts/unit-security-policy-rollout.mjs",
+        "apps/api/scripts/e2e-linux-agent.mjs",
+        "apps/api/scripts/e2e-macos-agent.mjs"
+      ]
+    },
+    {
+      "id": "sec.posix-admin-count-real-hosts",
+      "area": "security",
+      "title": "Validate the complete macOS and Linux administrator counts on real hosts",
+      "docs": "docs/security-findings.md",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found in 0.145 and named in 0.170: the counts are partial (sec.posix-admin-group-partial) until a Linux account whose primary group is sudo or wheel, sudoers lines in /etc/sudoers and /etc/sudoers.d (root-only, their own grammar) and groups nested in the macOS admin group are counted, still as a count and never a name. This is the work sec.posix-admin-sudoers (future, 0.145) described, now asked for; that item stays listed as found. Then the partial label goes."
+      "note": "Found in 0.180 (sec.posix-admin-group-complete): the sudoers reader, the primary-group count and the nested-group walk have run only under sh against stub getent, dscl and sudoers trees on this host. Proving them needs a real Linux host as root with sudo or wheel primary-group accounts, /etc/sudoers.d grants (User_Alias, %group, #uid, Cmnd_Alias of ALL, @include), and SSSD or LDAP groups and a netgroup; and a real Mac bound to a directory with a group nested in admin (one with GroupMembership, one listing only GUIDs) and a local account whose primary group is admin. Compare each adminCount and adminSources with the host's real administrators (sudo -l -U, dseditgroup -o checkmember) and record the evidence."
     },
     {
       "id": "sec.posix-av-providers",

@@ -559,7 +559,11 @@ async function all() {
   put(hard, 'sys/kernel/security/apparmor/profiles', '/usr/sbin/cupsd (enforce)\n');
   // 0.145: two accounts besides root, and ClamAV's daily database from yesterday.
   put(hard, 'var/lib/clamav/daily.cld', 'x'); { const t = Date.now() / 1000 - 86400; fs.utimesSync(path.join(hard, 'var/lib/clamav/daily.cld'), t, t); }
-  minStub('getent', `[ "$*" = 'group sudo wheel' ] && { printf 'sudo:x:27:alice,root,bob\\nwheel:x:10:bob\\n'; exit 0; }; echo "getent $*" >> '${sbD.markers}'; exit 1`);
+  // 0.180 (§170): and the account list (nobody's primary group is sudo or wheel), and one sudoers.d grant of ALL to carol.
+  minStub('getent', `case "$*" in 'group sudo wheel') printf 'sudo:x:27:alice,root,bob\\nwheel:x:10:bob\\n'; exit 0;; passwd) printf 'root:x:0:0::/root:/bin/sh\\nalice:x:1000:1000::/home/alice:/bin/sh\\n'; exit 0;; esac; echo "getent $*" >> '${sbD.markers}'; exit 1`);
+  put(hard, 'etc/sudoers', 'Defaults env_reset\nroot ALL=(ALL:ALL) ALL\n%sudo ALL=(ALL:ALL) ALL\n#includedir /etc/sudoers.d\n');
+  put(hard, 'etc/sudoers.d/10-carol', 'carol ALL=(ALL) NOPASSWD: ALL\n');
+  put(hard, 'etc/sudoers.d/20-backup', 'backup ALL = /usr/bin/rsync\n');
   minStub('freshclam', `echo "freshclam $*" >> '${sbD.markers}'; exit 1`);
   minStub('ufw', `[ "$*" = status ] && { echo 'Status: active'; exit 0; }; echo "ufw $*" >> '${sbD.markers}'; exit 1`);
   minStub('findmnt', `[ "$*" = '-nvro SOURCE /' ] && { echo /dev/mapper/vg-root; exit 0; }; exit 1`);
@@ -570,14 +574,32 @@ async function all() {
   run = await runD(hard);
   sd = await statusOf(D.id);
   check(LIN_IDS.every((x) => sd[x] === 'pass'), 'hardened: all eight Linux controls pass', `${JSON.stringify(sd)} ${run.out.slice(-300)}`);
-  check((await findingsOf(D.id)).find((f) => f.controlId === 'linux.admins.count')?.basis?.adminCount === '2' && !/alice|bob/.test(JSON.stringify(await findingsOf(D.id))),
-    '0.145: two accounts besides root are counted, and no name is kept', JSON.stringify(await lastSent()));
+  check((await findingsOf(D.id)).find((f) => f.controlId === 'linux.admins.count')?.basis?.adminCount === '3' && (await findingsOf(D.id)).find((f) => f.controlId === 'linux.admins.count')?.basis?.adminSources === 'all'
+    && !/alice|bob|carol|backup/.test(JSON.stringify(await findingsOf(D.id))),
+    '0.145, 0.180: three accounts besides root (two group members, one sudoers grant; backup\'s rsync is not ALL), every source read, and no name is kept', JSON.stringify(await lastSent()));
   la = await authOf(D.id);
   check(SETTABLE.every((x) => la[x] === 'none'), '0.145: hardened, no configuration management trace: authority none', JSON.stringify(la));
   r = await req('GET', `/endpoints/${D.id}/security-findings`, { s: S.owen });
   const fv = r.data;
   check(r.status === 200 && fv?.supported === true && fv.platform === 'linux' && fv.source === 'inventory' && fv.findings.length === 8 && fv.findings.every((f) => f.controlId.startsWith('linux.') && f.status === 'pass'),
     'the device Security tab lists the eight Linux findings (no Windows control, no "not assessed")', msg(r));
+  check(fv?.findings?.find((f) => f.controlId === 'linux.admins.count')?.partial === null, '0.180: a count from every source is not labelled partial', JSON.stringify(fv?.findings?.find((f) => f.controlId === 'linux.admins.count')));
+  // 0.180 (§170): a sudoers file the agent may not read: the count is a floor, never a pass, and the console says why.
+  if (process.getuid?.() !== 0) {
+    put(hard, 'etc/sudoers.d/30-locked', 'dave ALL=(ALL) ALL\n', 0o000);
+    await runD(hard);
+    r = await req('GET', `/endpoints/${D.id}/security-findings`, { s: S.owen });
+    const lk = r.data?.findings?.find((f) => f.controlId === 'linux.admins.count');
+    check(lk?.status === 'unknown' && /^At least 3 accounts/.test(lk?.stored?.evidence ?? '') && /the sudoers files could not be read/.test(lk?.partial ?? ''),
+      '0.180: an unreadable sudoers file: at least three, unknown rather than a pass, labelled partial with the reason', JSON.stringify(lk));
+    r = await req('GET', '/security/compliance/findings?controlId=linux.admins.count', { s: S.owen });
+    const ck = r.data?.items?.find((f) => f.device?.id === D.id) ?? r.data?.findings?.find((f) => f.device?.id === D.id);
+    check(r.status === 200 && /the sudoers files could not be read/.test(ck?.partial ?? ''), '0.180: the Center\'s findings say the same', msg(r));
+    fs.rmSync(path.join(hard, 'etc/sudoers.d/30-locked'), { force: true });
+    // Readable again: every source is read and the count passes again, so the weak run below is a pass → fail change.
+    await runD(hard);
+    check((await statusOf(D.id))['linux.admins.count'] === 'pass', '0.180: with the sudoers file readable again, the complete count passes again');
+  }
   r = await req('GET', `/endpoints/${D.id}/security-score`, { s: S.owen });
   check(r.status === 200 && r.data?.supported === true && r.data.posture.score === 100, `the posture score counts them: ${r.data?.posture?.score} (coverage ${r.data?.posture?.coverage})`, msg(r));
   r = await req('GET', `/endpoints/${D.id}/security-findings`, { s: S.bea });
@@ -592,7 +614,7 @@ async function all() {
   put(weak, 'var/lib/clamav/daily.cvd', 'x'); { const t = Date.now() / 1000 - 45 * 86400; fs.utimesSync(path.join(weak, 'var/lib/clamav/daily.cvd'), t, t); }
   put(weak, 'etc/puppetlabs/puppet/puppet.conf', '[agent]\nserver = puppet.example.com\n');
   unstub('getent');
-  minStub('getent', `printf 'sudo:x:27:a1,a2,a3\\nwheel:x:10:a4,a5,root\\n'; exit 2`);
+  minStub('getent', `case "$1" in group) printf 'sudo:x:27:a1,a2,a3\\nwheel:x:10:a4,a5,root\\n'; exit 2;; passwd) printf 'a1:x:1001:27::/h:/bin/sh\\n';; esac`);
   unstub('ufw', 'lsblk', 'apt-config', 'unattended-upgrade');
   minStub('ufw', `[ "$*" = status ] && { echo 'Status: inactive'; exit 0; }; echo "ufw $*" >> '${sbD.markers}'; exit 1`);
   minStub('lsblk', `printf 'part\\ndisk\\n'`);

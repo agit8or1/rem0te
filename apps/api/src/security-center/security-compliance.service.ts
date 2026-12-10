@@ -6,7 +6,7 @@ import { AccessControlService, type ActorContext } from '../rbac/access-control.
 import { CAP } from '../rbac/capabilities';
 import { assessedPlatform } from './posix-facts';
 import { csvCell, EXPORT_MAX_ROWS } from '../endpoints/endpoint-list.service';
-import { ANTIVIRUS_PROVIDERS, CATEGORIES, CONTROLS, SEVERITIES, controlById, effectiveAuthority, effectiveStatus, isStale, labelledTitle } from './controls';
+import { ANTIVIRUS_PROVIDERS, CATEGORIES, CONTROLS, SEVERITIES, controlById, effectiveAuthority, effectiveStatus, isStale, labelledTitle, partialNote } from './controls';
 import { NO_SIGNALS, withSignals, type Signals } from './authority-signals';
 import { readManagementSignals } from './management-signals';
 import { SCORES_VERSION, utcDay, type Confidence } from './scores';
@@ -453,6 +453,8 @@ export class SecurityComplianceService {
 
   private findingSelect = {
     id: true, controlId: true, category: true, severity: true, status: true, evidence: true, managedBy: true, checkedAt: true, statusSince: true, authority: true, authorityCheckedAt: true,
+    // 0.180 (§170): read only to say whether an administrator count is partial (partialNote); never in a view or an export.
+    basis: true,
     endpoint: { select: { id: true, name: true, hostname: true, platform: true, customer: { select: { id: true, name: true } }, site: { select: { id: true, name: true } } } },
   } satisfies Prisma.EndpointSecurityFindingSelect;
 
@@ -478,7 +480,7 @@ export class SecurityComplianceService {
       authority: c ? withSignals(effectiveAuthority(c, r.authority, r.authorityCheckedAt, now), signals?.get(r.endpoint.id) ?? NO_SIGNALS) : 'unknown',
       authorityCheckedAt: r.authorityCheckedAt ? r.authorityCheckedAt.toISOString() : null,
       provider: c?.provider ? ANTIVIRUS_PROVIDERS[c.provider] : null,
-      partial: c?.partial ?? null,
+      partial: c ? partialNote(c, r.basis) : null,
       // 0.124: the exception that holds (its real status is kept above), whether one could be granted, and by this person.
       exception: excepted.get(r.id) ?? null,
       exceptable: notExceptableWhy(r.controlId) === null,
