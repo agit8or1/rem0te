@@ -536,6 +536,14 @@ jobs:
       - name: Schedule this export (unit)
         run: node apps/web/scripts/unit-schedule-export-link.mjs
 
+      # The dashboard and the device reports counted in the database, and a
+      # schedule at a tenant's level (0.150, §142): the SQL serial rule against
+      # cleanSerial, endpointHealth's reasons, levels and order, Math.round's
+      # rounding, fleet-sql reading only one bound array, and the tenant-level
+      # reports agreeing with 0139's CHECK.
+      - name: Fleet aggregates (unit)
+        run: node apps/api/scripts/unit-fleet-aggregates.mjs
+
       # Security event webhooks (0.132, §124): the closed event list against
       # migration 0121, what an event may carry (ids and listed values only),
       # the signature and its replay window, retry timing, the off switch and

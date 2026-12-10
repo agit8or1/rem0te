@@ -5,6 +5,126 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.150.0] — 2026-12-08 · *Tallyman*
+
+The dashboard and the device reports now count in the database. A Platform
+Admin can also schedule a tenant's Security & Compliance report (§142).
+Visibility is unchanged, and nothing changes on a device.
+
+### Added
+
+- **The dashboard overview, patch compliance, endpoint health and agent
+  coverage count in PostgreSQL** (`ux.large-fleet-aggregates`).
+  - **The problem.** Until now each of them read every visible computer into
+    the API, with its patch inventory (two JSON columns of up to 100 updates
+    and 50 history entries), and counted there. The cost grew with every row
+    read. At 5,000 devices the dashboard took 1.3 s and agent coverage 2.1 s.
+  - **The new module.** `apps/api/src/reports/fleet-sql.ts` classifies and
+    counts in SQL. Only figures, groups and the rows a list shows leave the
+    database.
+  - **The rules are the shared ones**, written once more in SQL:
+    - connectivity is `connectivityOf`'s, so §49 holds: online only with a
+      heartbeat inside `HEARTBEAT_STALE_MS`, and agent silent otherwise;
+    - the patch state is `deviceCompliance`'s through `buildPatchSummary`
+      (`STALE_AFTER_MS`, the signed posture first);
+    - `warrantyState`, and `cleanSerial`'s pattern for "why is there no date";
+    - `endpointHealth`'s reasons and state;
+    - the agent rules (`SIGNED_STICKY_MS`).
+
+    Each window is imported, never written again. The rows a list shows are
+    still judged by `endpointHealth` and `agentVersionOf` themselves.
+  - **Visibility does not move.** The overview's own `where`
+    (`endpointVisibilityWhere` AND ACTIVE) and the reports' `devicesWhere`
+    select the ids, exactly as before. Every query reads only those ids, as
+    one bound `text[]`. A named computer (an alert, a restart, a task target)
+    is read inside the same where. No fragment of input is spliced into the
+    SQL, and nothing is written.
+- **A report schedule for one tenant** (`sec.reports-schedule-tenant-level`).
+  - **What it covers.** The Center's tenant level (0.146) had its devices,
+    findings, exports and PDF, but a schedule belonged to one customer or to
+    every customer. Now a Platform Admin can schedule the Security &
+    Compliance PDF, the findings export or the device-score export for one
+    tenant.
+  - **How it is stored.** `ReportSchedule.reportTenantId` (migration 0139)
+    has a CHECK, `ReportSchedule_tenant_level`: no customer, no site,
+    `tenantId` that tenant, and only those three reports. 0139 touches no
+    existing row.
+  - **What is refused.** Anyone else naming a tenant gets a 404 before any
+    read, whether listing or creating. A tenant together with a customer or
+    site is refused, and so is any other report (`REPORT_NOT_AT_TENANT`). A
+    schedule never moves between a tenant and a customer.
+  - **Delivery.** The schedule goes through the same `ownerRefusal`, so an
+    owner who is no longer a Platform Admin sends nothing and the schedule
+    switches off. The file is the Center's own export or PDF at that tenant's
+    level, and its `REPORT_EXPORTED` filters carry `tenantId`. Recipients are
+    the platform-wide confirmed list. The schedule's own audit shape carries
+    `reportTenantId`.
+  - **In the console.** On a tenant's level, the Center now draws *Schedule
+    this report* and *Schedule this export*. Each is drawn only when the
+    server's `may.create` says yes, and the link carries the tenant, never a
+    business (`TENANT_LINK_REPORTS`). The schedule form offers *One tenant*
+    from the server's list, and only the three reports for it.
+
+### Benchmark
+
+Measured with `FLEET_BENCH=5000 node scripts/e2e-fleet-aggregates.mjs` on a
+scratch database on the shared host. The run used 5,000 devices (4,948
+active), timed as the owner of their business. Each figure is the median of
+five runs, through the API against the 0.149 read-and-judge path. Every
+figure agreed.
+
+| Read | 0.149 path | 0.150 |
+|---|---|---|
+| Dashboard overview | 1,306 ms | 592 ms |
+| Patch compliance | 1,291 ms | 509 ms |
+| Endpoint health | 1,445 ms | 1,366 ms |
+| Agent coverage | 2,062 ms | 762 ms |
+
+The API's peak resident memory was 473 MB. Endpoint health barely moved,
+because its time goes on the unchanged open-alert read
+(`ux.health-report-alert-counts`, new). `docs/server-sizing.md` has the
+method.
+
+### Changed
+
+- §49 now checks the SQL `conn` expression and the overview's use of it in
+  place of the in-memory loop.
+- Four sections amended to the tenant schedule:
+  - §123: the PDF is exported with the schedule's tenant;
+  - §130: the link's eighth parameter and `ScheduleExportLink`'s tenant;
+  - §133: a schedule carries only its own stored tenant;
+  - §138: the links are drawn at a tenant's level.
+
+  §142 holds the rest.
+- `patching/compliance.ts` exports `tallyCounts`, which `tally` and the
+  database path share.
+- `unit-schedule-export-link.mjs` covers the tenant link: its reports
+  against the API's and 0139's, the link, the readback and the pages.
+
+### Deploy
+
+- Apply migration 0139 (`prisma migrate deploy`). Then copy `prisma/` to
+  the target and run `prisma generate` there: there is a new column and a
+  read-only function, `rem0te_try_timestamptz`.
+- No agent, signer, environment switch or production dependency change.
+
+### Not built
+
+- Counting open alerts in the database for endpoint health
+  (`ux.health-report-alert-counts`).
+- **No figure has been counted in the database from a real fleet, and no
+  tenant-level schedule has been sent to a real customer.**
+
+Tests: `unit-fleet-aggregates.mjs` (31 checks, in CI),
+`unit-schedule-export-link.mjs` (86 checks, in CI) and
+`e2e-fleet-aggregates.mjs`. The e2e has 80 checks, runs on ports 4441–4443
+and is in `run-e2e.sh`. It covers three actors and the tenant schedules. Also
+`e2e-ui.mjs`: the tenant-level links and the filled tenant form.
+
+Roadmap: `ux.large-fleet-aggregates` (moved: not started → complete, automated tests), `sec.reports-schedule-tenant-level` (moved: not started → complete, automated tests), `ux.health-report-alert-counts` (new, planned)
+
+---
+
 ## [0.149.0] — 2026-12-08 · *Docket*
 
 The two security routes 0.130 deliberately left out of the PSA read API

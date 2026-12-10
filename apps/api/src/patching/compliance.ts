@@ -59,6 +59,14 @@ export function tally(list: DeviceCompliance[]) {
     else if (d.state === 'stale_scan') t.stale++;
     else { t.fresh++; if (d.state === 'up_to_date') t.upToDate++; else t.needsUpdates++; }
   }
+  return tallyCounts(t);
+}
+
+/**
+ * The two percentages over counted totals: tally's, and (0.150, §142) the
+ * reports' when the counting is done in the database (reports/fleet-sql.ts).
+ */
+export function tallyCounts(t: { total: number; fresh: number; upToDate: number; needsUpdates: number; stale: number; noScan: number }) {
   return {
     ...t,
     compliancePercent: t.fresh ? Math.round((t.upToDate / t.fresh) * 100) : null,

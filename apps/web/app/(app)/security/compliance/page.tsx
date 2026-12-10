@@ -19,9 +19,11 @@
  *
  * 0.146 (sec.rollup-tenant-views, §138): a tenant's level is a whole level:
  * its devices, the findings link, both exports and Download PDF carry the
- * tenant, and the server scopes each read to it. Schedule this report and
- * Schedule this export stay absent there: a schedule is set for one customer
- * or for every customer, and has no tenant (sec.reports-schedule-tenant-level).
+ * tenant, and the server scopes each read to it. From 0.150
+ * (sec.reports-schedule-tenant-level, §142) Schedule this report and Schedule
+ * this export are drawn there too: level0 carries the tenant, and
+ * ScheduleExportLink asks the server whether this person may create a
+ * schedule for that tenant (a Platform Admin's only).
  */
 import * as React from 'react';
 import Link from 'next/link';
@@ -81,8 +83,8 @@ export default function SecurityCompliancePage() {
   const setLevel = (l: Level) => { setLevelOnly(l); setPage(1); };
   // 0.146: the tenant goes to every read of the level (summary, devices, findings, exports, PDF).
   const params = centerParams({ tenantId: level.tenantId, customerId: level.customerId, siteId: level.siteId });
-  // A schedule has no tenant, so at a tenant's level the schedule links stay absent.
-  const atTenant = !!level.tenantId && !level.customerId;
+  // 0.150 (§142): a schedule may name a tenant (a Platform Admin's), so the links are drawn at a
+  // tenant's level too, with the tenant, when the server says this person may create one there.
 
   const summary = useQuery({
     queryKey: ['security-compliance', 'summary', params],
@@ -102,7 +104,7 @@ export default function SecurityCompliancePage() {
   const findingsHref = `/security/compliance/findings${Object.keys(params).length ? `?${new URLSearchParams(params)}` : ''}`;
   // 0.131: Reports → Scheduled reports, prefilled with this level. 0.138 (§130): through
   // ScheduleExportLink, drawn only when the server says this person may create the schedule.
-  const level0 = { customerId: d?.customer?.id ?? null, siteId: d?.site?.id ?? null };
+  const level0 = { tenantId: d?.level === 'tenant' ? d?.tenant?.id ?? null : null, customerId: d?.customer?.id ?? null, siteId: d?.site?.id ?? null };
 
   const crumbs: { label: string; go: Level | null }[] = [];
   if (d) {
@@ -129,7 +131,7 @@ export default function SecurityCompliancePage() {
             <Button asChild variant="outline" size="sm" className="h-9"><Link href="/security/compliance/vulnerabilities" data-testid="vulnerabilities-link">Vulnerabilities</Link></Button>
             <Button asChild variant="outline" size="sm" className="h-9"><Link href="/security/compliance/policies" data-testid="security-policies-link">Security policies</Link></Button>
             {allowed && ready && <PdfReportButton params={params} testId="security-report-pdf" />}
-            {allowed && !atTenant && <ScheduleExportLink report="security-summary" view={level0} viewLoaded={summary.isSuccess} label="Schedule this report" testId="security-report-schedule" />}
+            {allowed && <ScheduleExportLink report="security-summary" view={level0} viewLoaded={summary.isSuccess} label="Schedule this report" testId="security-report-schedule" />}
           </div>
         )}
       />
@@ -234,7 +236,7 @@ export default function SecurityCompliancePage() {
                 <Pager page={devices.data.page} pageSize={devices.data.pageSize} total={devices.data.total} onPage={setPage} label="devices" />
                 <div className="flex flex-wrap items-center gap-2">
                   <ExportButtons path="/security/compliance/devices/export" params={params} testId="security-devices-export" />
-                  {!atTenant && <ScheduleExportLink report="security-devices" view={level0} viewLoaded={devices.isSuccess} testId="security-devices-schedule" />}
+                  <ScheduleExportLink report="security-devices" view={level0} viewLoaded={devices.isSuccess} testId="security-devices-schedule" />
                 </div>
               </div>
               <Table

@@ -25,7 +25,7 @@ export class ReportSchedulesController {
 
   @Get()
   async list(@Actor() a: ActorContext, @Query() q: Record<string, unknown>) {
-    return { success: true, data: await this.svc.list(a, typeof q.businessId === 'string' && q.businessId ? q.businessId : null) };
+    return { success: true, data: await this.svc.list(a, typeof q.businessId === 'string' && q.businessId ? q.businessId : null, typeof q.tenantId === 'string' && q.tenantId ? q.tenantId : null) };
   }
 
   @Post()

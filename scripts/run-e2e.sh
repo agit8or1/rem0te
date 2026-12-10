@@ -141,6 +141,9 @@ export SECURITY_POLICY_SWEEP=off
 # 0.149: e2e-security-requests (port 4411, 4412–4413 reserved) needs no sweep:
 # a PSA's re-check queues ordinary requester-less runs that its own
 # heartbeats hand out, and a fix request is only a record.
+# 0.150: e2e-fleet-aggregates (port 4441, an SMTP sink on 4442) starts its own
+# API with every sweep off but the scheduled reports', seeds a varied fleet in
+# its own customers and removes them afterwards.
 export ENCRYPTION_KEY="${ENCRYPTION_KEY:-$(openssl rand -hex 32)}"
 export SEED_ADMIN_EMAIL="${SEED_ADMIN_EMAIL:-e2e-admin@example.com}"
 export SEED_ADMIN_PASSWORD="${SEED_ADMIN_PASSWORD:-$(openssl rand -base64 18)}"
@@ -171,7 +174,7 @@ run() { # name, command...
 }
 
 echo "── self-starting suites"
-for t in credentials vuln-apps security-features presets monitoring integration dashboard diagnostics-catalog diagnostics-palette system-inventory device-list endpoint-visibility device-views dynamic-groups add-device auto-updates group-policies reports script-library linux-agent macos-agent enrol-stepup search metric-history retention presence-cache ai-timeline ai-psa email chat tray chat-attachments polish auto-snapshots agent-health agent-auto-update dual-agent software-browse confirm-policy sso-identity alert-tickets alert-quality alert-quality-rules warranty warranty-vendors backups backup-setup adoption msa-grants msa-readiness msa-managed msa-sessions host-security mdm mdm-setup mdm-android nav-prefs onboarding patch-references security-findings security-scores security-center security-exceptions vulnerabilities security-policies security-authority public-api-limits security-public-api security-reports security-webhooks security-alerts security-webhook-events report-exports security-kev-events kev-exposure-prompt security-retention security-chain-retention security-certificates security-score-weights security-policy-lifecycle vuln-sentry security-requests; do run "$t" node "scripts/e2e-$t.mjs"; done
+for t in credentials vuln-apps security-features presets monitoring integration dashboard diagnostics-catalog diagnostics-palette system-inventory device-list endpoint-visibility device-views dynamic-groups add-device auto-updates group-policies reports script-library linux-agent macos-agent enrol-stepup search metric-history retention presence-cache ai-timeline ai-psa email chat tray chat-attachments polish auto-snapshots agent-health agent-auto-update dual-agent software-browse confirm-policy sso-identity alert-tickets alert-quality alert-quality-rules warranty warranty-vendors backups backup-setup adoption msa-grants msa-readiness msa-managed msa-sessions host-security mdm mdm-setup mdm-android nav-prefs onboarding patch-references security-findings security-scores security-center security-exceptions vulnerabilities security-policies security-authority public-api-limits security-public-api security-reports security-webhooks security-alerts security-webhook-events report-exports security-kev-events kev-exposure-prompt security-retention security-chain-retention security-certificates security-score-weights security-policy-lifecycle vuln-sentry security-requests fleet-aggregates; do run "$t" node "scripts/e2e-$t.mjs"; done
 for t in blackouts containment approved-action staged-patching maintenance-actions patch-policies patch-assignment software-deploy software-catalog signed-updates ticket-workflow agent-upgrade auto-migration service-process task-progress restart-windows action-retry; do
   if [[ -n "${RELEASE_BIN:-}" && -n "${ACTION_SIM:-}" ]]; then run "$t" node "scripts/e2e-$t.mjs"
   else printf '%-22s SKIPPED (RELEASE_BIN / ACTION_SIM not set)\n' "$t"; skipped+=("$t"); fi

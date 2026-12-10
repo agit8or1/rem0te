@@ -3061,12 +3061,20 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     "filterConds: online → { isOnline: true, lastSeenAt: { gte: heartbeatCutoff() } }; silent → isOnline and (null or older); rows carry connectivityOf");
   const ov = strip(read('apps/api/src/dashboard/overview.service.ts'));
   const ds = strip(read('apps/api/src/dashboard/dashboard.service.ts'));
-  check('the dashboard counts online from connectivityOf and agent-silent apart',
-    /const c = connectivityOf\(e\.isOnline, e\.lastSeenAt, now\.getTime\(\)\);\s*if \(c === 'online'\) online\+\+;/.test(ov)
-      && !/if \(e\.isOnline\) online\+\+/.test(ov)
+  // 0.150 (§142): the overview counts in the database. `conn` is
+  // connectivityOf's rule in SQL: offline without isOnline, online only with a
+  // heartbeat inside HEARTBEAT_STALE_MS, agent silent otherwise; the overview
+  // takes online and agentSilent from it and never counts isOnline itself.
+  const fsq = strip(read('apps/api/src/reports/fleet-sql.ts'));
+  check('the dashboard counts online from connectivityOf\'s rule (in SQL from 0.150) and agent-silent apart',
+    /CASE WHEN NOT a\."isOnline" THEN 'offline'\s*WHEN a\.seen_ms IS NOT NULL AND \$\{nowMs\}::float8 - a\.seen_ms <= \$\{HEARTBEAT_STALE_MS\}::float8 THEN 'online'\s*ELSE 'agent_silent' END AS conn,/.test(fsq)
+      && /import \{ HEARTBEAT_STALE_MS \} from '\.\.\/common\/connectivity';/.test(fsq)
+      && /count\(\*\) FILTER \(WHERE conn = 'online'\) AS online,/.test(fsq) && /count\(\*\) FILTER \(WHERE conn = 'agent_silent'\) AS silent,/.test(fsq)
+      && /overviewCounts\(this\.prisma, ids, now\)/.test(ov) && /const online = counts\?\.online \?\? 0, agentSilent = counts\?\.agentSilent \?\? 0, total = counts\?\.total \?\? 0;/.test(ov)
+      && !/online\+\+/.test(ov) && !/if \(e\.isOnline\) online/.test(ov)
       && /isOnline: true, lastSeenAt: \{ gte: heartbeatCutoff\(\) \}, status: 'ACTIVE'/.test(ds)
       && /if \(c === 'online'\) p\.online \+= 1;/.test(ds) && !/if \(r\.isOnline\) p\.online/.test(ds),
-    "overview: online++ only when connectivityOf is 'online'; GET /dashboard and the map count online with the heartbeat cutoff");
+    "overview: online from fleet-sql's conn (connectivityOf in SQL, HEARTBEAT_STALE_MS); GET /dashboard and the map count online with the heartbeat cutoff");
   // Integration (0.35): the automatic-snapshot scheduler (§50) has its own
   // "agent silent" reason. It was written against 10 minutes, so for twenty
   // minutes a computer's header said Online while its Processes tab said the
@@ -10962,7 +10970,7 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   check('§123: a scheduled security report needs security:view, is exported as the owner after ownerRefusal, and the newest CHECK (0120, then 0124) names exactly the schedulable reports',
     JSON.stringify(sched) === JSON.stringify(chk) && sched.includes('security-summary')
       && /'security-summary': CAP\.SECURITY_VIEW/.test(rss)
-      && rss.indexOf('this.ownerRefusal(actor, s)') > 0 && rss.indexOf('this.ownerRefusal(actor, s)') < rss.indexOf('this.securityReports.exportPdf(actor!, { customerId: s.customerId, siteId: s.siteId }, { scheduleId: s.id, recipients: confirmed })'),
+      && rss.indexOf('this.ownerRefusal(actor, s)') > 0 && rss.indexOf('this.ownerRefusal(actor, s)') < rss.indexOf('this.securityReports.exportPdf(actor!, { customerId: s.customerId, siteId: s.siteId, tenantId: s.reportTenantId }, { scheduleId: s.id, recipients: confirmed })'), // 0.150 (§142): with its tenant
     `schedulable: ${sched.join(', ')}; CHECK: ${chk.join(', ')}`);
   const ui = read('apps/web/scripts/e2e-ui.mjs');
   check('§123: CI runs unit-security-reports.mjs, run-e2e.sh runs e2e-security-reports, e2e-ui opens the PDF button and the branding card',
@@ -11866,7 +11874,10 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   check('§130: the link carries only listed values and a format the report offers; reading it back drops anything unknown',
     /const f = cleanFilters\(view as Record<string, unknown>\);/.test(href) && /if \(report === 'security-findings'\)/.test(href) && /q\.set\('format', has\(formats, format\) \? format : formats\[0\]\);/.test(href)
       // 0.146 (§138): two more, each a vulnerability export's one closed filter, through cleanVulnFilters.
-      && (href.match(/q\.set\(/g) ?? []).length === 7 && /ID_RE\.test\(view\.customerId\)/.test(href)
+      // 0.150 (§142): one more, a tenant only for TENANT_LINK_REPORTS and only when no business is named.
+      && (href.match(/q\.set\(/g) ?? []).length === 8 && /ID_RE\.test\(view\.customerId\)/.test(href)
+      && /if \(view\.customerId && ID_RE\.test\(view\.customerId\)\) q\.set\('businessId', view\.customerId\);\s*else if \(view\.tenantId && ID_RE\.test\(view\.tenantId\) && isTenantLinkReport\(report\)\) q\.set\('tenantId', view\.tenantId\);/.test(href)
+      && /const tenantId = tenant && ID_RE\.test\(tenant\) && isTenantLinkReport\(r\) && !q\.get\('businessId'\) \? tenant : null;/.test(back)
       && /const v = cleanVulnFilters\(report, view as Record<string, unknown>\);\s*if \(v\.kev\) q\.set\('kev', v\.kev\);\s*if \(v\.state\) q\.set\('state', v\.state\);/.test(href)
       && /cleanVulnFilters\(r, \{ kev: q\.get\('kev'\), state: q\.get\('state'\) \}\)/.test(back)
       && /cleanFilters\(Object\.fromEntries\(FINDINGS_FILTER_KEYS\.map/.test(back) && /format: has\(formats, asked\) \? asked : formats\[0\]/.test(back) && /if \(!has\(SCHEDULE_LINK_REPORTS, report\)\) return null;/.test(back)
@@ -11877,7 +11888,9 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   const kit = code(read('apps/web/components/security/compliance-kit.tsx'));
   const link = (kit.match(/export function ScheduleExportLink\([\s\S]*?\n\}\n/) ?? [''])[0];
   check('§130: ScheduleExportLink reads the schedules list (the schedule page\'s query key), draws on mayScheduleExport, and writes nothing',
-    /queryKey: \['report-schedules', businessId\]/.test(link) && /reportSchedulesApi\.list\(businessId\)/.test(link) && /if \(!mayScheduleExport\(viewLoaded, schedules\.data\)\) return null;/.test(link)
+    // 0.150 (§142): with the tenant, a Platform Admin's only, for the three tenant-level reports; anything else at a tenant's level draws nothing.
+    /queryKey: \['report-schedules', businessId, tenantId\]/.test(link) && /reportSchedulesApi\.list\(businessId, tenantId\)/.test(link) && /if \(atTenantOnly \|\| !mayScheduleExport\(viewLoaded, schedules\.data\)\) return null;/.test(link)
+      && /const tenantId = !businessId && isPlatformAdmin && view\.tenantId && isTenantLinkReport\(report\) \? view\.tenantId : null;/.test(link) && /const atTenantOnly = !businessId && !!view\.tenantId && !tenantId;/.test(link)
       && !/useMutation|\.post\(|\.put\(|\.patch\(|\.delete\(|\.create\(|\.update\(|\.remove\(|onClick/.test(link) && link.length > 0,
     'compliance-kit.tsx');
   const findings = code(read('apps/web/app/(app)/security/compliance/findings/page.tsx'));
@@ -11902,9 +11915,9 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     'reports/schedules/page.tsx / keepCatalogControl');
   const sctl = code(read('apps/api/src/reports/report-schedules.controller.ts'));
   const verbs = [...sctl.matchAll(/@(Get|Post|Put|Patch|Delete)\(([^)]*)\)/g)].map((m) => `${m[1]}(${m[2]})`);
-  check('§130: the API is unchanged: the schedules controller\'s four routes, may.create from scopeFor, the Center\'s parser refusing an unknown control, 0124\'s params CHECK',
+  check('§130: the API is unchanged: the schedules controller\'s four routes, may.create from scopeFor (0.150: with the tenant, §142), the Center\'s parser refusing an unknown control, 0124\'s params CHECK',
     J(verbs) === J(['Get()', 'Post()', "Patch(':id')", "Delete(':id')"])
-      && /try \{ await this\.scopeFor\(a, businessId \?\? null\); mayCreate = true; \} catch/.test(read('apps/api/src/reports/report-schedules.service.ts'))
+      && /try \{ await this\.scopeFor\(a, tenantId \? null : businessId \?\? null, tenantId\); mayCreate = true; \} catch/.test(read('apps/api/src/reports/report-schedules.service.ts'))
       && /controlId: oneOf\(q\.controlId, CONTROLS\.map\(\(c\) => c\.id\), 'controlId'\)/.test(svc)
       && /"params" - ARRAY\[/.test(read('apps/api/prisma/migrations/0124_report_exports_customer_branding/migration.sql')),
     verbs.join(', '));
@@ -12294,13 +12307,13 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
 
   const csvc = code(read(`${DIR}/security-compliance.service.ts`));
   const cctl = code(read(`${DIR}/security-compliance.controller.ts`));
-  check('§133: a tenant is a Platform Admin\'s level only; anyone else naming one is a 404; only parseLevelQuery parses one (0.146), and a schedule never carries one',
+  check('§133: a tenant is a Platform Admin\'s level only; anyone else naming one is a 404; only parseLevelQuery parses one (0.146), and a schedule carries only its own stored tenant (0.150, §142)',
     /if \(!actor\.isPlatformAdmin && q\.tenantId\) throw new NotFoundException\('Tenant not found'\);/.test(csvc)
       && /if \(actor\.isPlatformAdmin && q\.tenantId\) \{/.test(csvc) && /\.\.\.\(tenant \? \[\{ tenantId: tenant\.id \}\] : \[\]\),/.test(csvc)
       && /export function parseLevelQuery\(q: Query\): CenterQuery \{\s*return \{ \.\.\.parseCenterQuery\(q\), tenantId: idOf\(q\.tenantId, 'tenantId'\) \};/.test(csvc)
       && (code(csvc).match(/q\.tenantId, 'tenantId'/g) ?? []).length === 1 && !/parseSummaryQuery/.test(csvc + cctl)
       && /this\.svc\.summary\(actor, parseLevelQuery\(q\)\)/.test(cctl) && /this\.svc\.customers\(actor, parseLevelQuery\(q\)\)/.test(cctl)
-      && /return parseFindingsQuery\(\{ customerId: s\.customerId \?\? undefined, siteId: s\.siteId \?\? undefined, \.\.\.f \}\);/.test(read(`${SRC}/reports/report-schedules.service.ts`))
+      && /return parseFindingsQuery\(\{ tenantId: s\.reportTenantId \?\? undefined, customerId: s\.customerId \?\? undefined, siteId: s\.siteId \?\? undefined, \.\.\.f \}\);/.test(read(`${SRC}/reports/report-schedules.service.ts`))
       && !/tenantId/.test((csvc.match(/export function parseCenterQuery[\s\S]*?\n\}/) ?? [''])[0])
       && /const tenants = s\.level === 'organisation' && actor\.isPlatformAdmin && new Set\(devices\.map\(\(d\) => d\.tenantId\)\)\.size > 1/.test(csvc),
     'security-compliance.service.ts / controller');
@@ -12855,11 +12868,15 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     'security-compliance.service.ts / security-reports.service.ts / security-report.ts');
   const center = code(read('apps/web/app/(app)/security/compliance/page.tsx'));
   const findings = code(read('apps/web/app/(app)/security/compliance/findings/page.tsx'));
-  check('§138: the console reads every level with its tenant and draws the devices and Download PDF there, but no schedule link',
+  // 0.150 (§142, sec.reports-schedule-tenant-level): a schedule may name a
+  // tenant, so the three links are drawn at a tenant's level too, carrying it
+  // (level0), and ScheduleExportLink decides on the server's may.create.
+  check('§138: the console reads every level with its tenant and draws the devices, Download PDF and (0.150) the schedule links there, with the tenant',
     /const params = centerParams\(\{ tenantId: level\.tenantId, customerId: level\.customerId, siteId: level\.siteId \}\);/.test(center) && !/summaryParams/.test(center)
       && /\{allowed && ready && <PdfReportButton params=\{params\}/.test(center)
-      && /\{!atTenant && <ScheduleExportLink report="security-devices"/.test(center) && /\{allowed && !atTenant && <ScheduleExportLink report="security-summary"/.test(center)
-      && /\{!\(f\.tenantId && !f\.customerId\) && <ScheduleExportLink report="security-findings"/.test(findings),
+      && /const level0 = \{ tenantId: d\?\.level === 'tenant' \? d\?\.tenant\?\.id \?\? null : null, customerId: d\?\.customer\?\.id \?\? null, siteId: d\?\.site\?\.id \?\? null \};/.test(center)
+      && /<ScheduleExportLink report="security-devices" view=\{level0\}/.test(center) && /\{allowed && <ScheduleExportLink report="security-summary" view=\{level0\}/.test(center) && !/atTenant/.test(center)
+      && /<ScheduleExportLink report="security-findings" view=\{f\}/.test(findings),
     'compliance/page.tsx / findings/page.tsx');
 
   const fmt = read('apps/api/src/reports/schedule-formats.ts');
@@ -13269,6 +13286,120 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   check('§141: CLAUDE.md has the paragraph, and it says no real PSA has called the two routes',
     p > 0 && md.slice(p, p + 6000).includes('**No real PSA has asked for a re-check or a fix, and no re-check has run on a real Windows device.**'), 'CLAUDE.md');
   console.log('\n§141 Security request API (0.149): a re-check queues the read-only security keys and a fix request is a record; scoped by the Center, the pool and the integration pause refused, audited first, nothing planned, signed or run');
+}
+
+
+// ── §142 (0.150): the dashboard and the device reports counted in the database, and tenant-level schedules
+//   ux.large-fleet-aggregates (docs/server-sizing.md) and
+//   sec.reports-schedule-tenant-level (docs/security-reports.md). Visibility
+//   is unchanged and nothing on a device changes:
+//     - reports/fleet-sql.ts only reads: every query is one $queryRaw of a
+//       Prisma.sql template, the ids enter once as one bound text[], no
+//       unsafe or raw fragment, no join helper, no model call, no write; its
+//       imports are the shared constants (HEARTBEAT_STALE_MS, STALE_AFTER_MS,
+//       SIGNED_STICKY_MS, the disk limits), never a literal of its own;
+//     - the ids come only from the caller's own scoped where: the overview's
+//       `visible` (endpointVisibilityWhere AND ACTIVE), the reports'
+//       devicesWhere (visibleIds, healthInputs); a named-computer read is
+//       AND-ed with the same where; only those two services import it;
+//     - the posture is read by its shape, so its one writer stores only
+//       Posture.safeParse's output and always with patchScannedAt;
+//     - a schedule may name a tenant: a Platform Admin's only (anyone else a
+//       404, before any read), never with a customer or site, only the
+//       Center's three tenant-level reports, never moved; delivered through
+//       the same ownerRefusal and the Center's own export with the tenant;
+//       0139 CHECKs the shape and the three reports, as TENANT_LEVEL_REPORTS;
+//     - CI, run-e2e.sh and e2e-ui run the proofs; CLAUDE.md says neither has
+//       run on a real fleet.
+{
+  const code = (s) => s.replace(/\/\*[\s\S]*?\*\/|(?<!:)\/\/.*$/gm, '');
+  const order = (b, ...xs) => xs.every((x) => b.indexOf(x) >= 0) && xs.every((x, i) => i === 0 || b.indexOf(xs[i - 1]) < b.indexOf(x));
+  const SRC = 'apps/api/src';
+  const J = JSON.stringify;
+  const fsRaw = read(`${SRC}/reports/fleet-sql.ts`);
+  const fsq = code(fsRaw);
+  const raws = (fsq.match(/\$queryRaw\b/g) ?? []).length;
+  check('§142: fleet-sql.ts only reads: every query one $queryRaw of a Prisma.sql template; no unsafe, raw or join fragment, no executeRaw, no model call, no write',
+    raws >= 10 && raws === (fsq.match(/\$queryRaw<[^(]*>\(\s*Prisma\.sql`/g) ?? []).length
+      && !/\$queryRawUnsafe|\$executeRaw|Prisma\.raw|Prisma\.join|Prisma\.empty|\.\w+\.(findMany|findFirst|findUnique|create|createMany|update|updateMany|delete|deleteMany|upsert|count|groupBy|aggregate)\(/.test(fsq)
+      && !/\b(INSERT|UPDATE|DELETE|TRUNCATE|ALTER|CREATE|DROP|GRANT|COPY|LOCK)\b/.test(fsq.replace(/'[^'\n]*'/g, '')),
+    `${raws} $queryRaw`);
+  check('§142: the ids enter once, as one bound text[]; the alert counts as three bound arrays; nothing is spliced',
+    (fsq.match(/unnest\(\$\{ids\}::text\[\]\)/g) ?? []).length === 1 && /unnest\(\$\{al\.ids\}::text\[\], \$\{al\.critical\}::int\[\], \$\{al\.warning\}::int\[\]\)/.test(fsq)
+      && !/\$\{[^}]*\.join\(/.test(fsq) && !/`\s*\+|\+\s*`/.test(fsq),
+    'fleet-sql.ts');
+  check('§142: fleet-sql.ts imports only Prisma, the service type and the shared constants, and uses each window from them',
+    J([...fsRaw.matchAll(/^import .* from '([^']+)';$/gm)].map((m) => m[1])) === J(['@prisma/client', '../prisma/prisma.service', '../patching/summary', '../common/connectivity', '../common/agent-identity', './endpoint-health'])
+      && /\$\{STALE_AFTER_MS\}::float8/.test(fsq) && /\$\{HEARTBEAT_STALE_MS\}::float8/.test(fsq) && /\$\{SIGNED_STICKY_MS\}/.test(fsq)
+      && /\$\{CRITICAL_DISK_PERCENT\}/.test(fsq) && /\$\{LOW_DISK_PERCENT\}/.test(fsq)
+      && !/\b(1800000|129600000|604800000|30 \* 60_000|36 \* 3_600_000)\b/.test(fsq),
+    'fleet-sql.ts');
+
+  const importers = walk(SRC).filter((f) => f.endsWith('.ts') && /from '(\.\.\/reports\/|\.\/)fleet-sql'/.test(read(f))).map((f) => f.slice(SRC.length + 1)).sort();
+  check('§142: only the overview and the reports service read through fleet-sql.ts', J(importers) === J(['dashboard/overview.service.ts', 'reports/reports.service.ts']), importers.join(', '));
+  const rs = code(read(`${SRC}/reports/reports.service.ts`));
+  const fleetCalls = [...rs.matchAll(/\b(patchDevices|patchGroups|healthCounts|unhealthyCandidates|healthFacts|agentGroups|agentVersionGroups|agentListIds)\(this\.prisma, ([^,]+),/g)].map((m) => m[2]);
+  const vi = (rs.match(/private async visibleIds\([\s\S]*?\n  \}\n/) ?? [''])[0];
+  const hi = (rs.match(/private async healthInputs\([\s\S]*?\n  \}\n/) ?? [''])[0];
+  check('§142: the reports give fleet-sql only ids from devicesWhere (visibleIds, healthInputs) or a subset of them',
+    /return \(await this\.prisma\.endpoint\.findMany\(\{ where: this\.devicesWhere\(actor, q\), select: \{ id: true \} \}\)\)\.map\(\(e\) => e\.id\);/.test(vi)
+      && /const ids = \(await this\.prisma\.endpoint\.findMany\(\{ where: this\.devicesWhere\(actor, q\), select: \{ id: true \} \}\)\)\.map\(\(e\) => e\.id\);/.test(hi)
+      && fleetCalls.length >= 10 && fleetCalls.every((a) => a === 'ids' || a === 'shown.map((c) => c.id)')
+      && (rs.match(/await this\.visibleIds\(actor, q\)|this\.visibleIds\(actor, q\)/g) ?? []).length >= 3
+      && /where: only \? \{ AND: \[this\.devicesWhere\(actor, q\), \{ id: \{ in: only \} \}\] \} : this\.devicesWhere\(actor, q\),/.test(rs),
+    fleetCalls.join(', '));
+  const ov = code(read(`${SRC}/dashboard/overview.service.ts`));
+  const ovCalls = [...ov.matchAll(/\b(overviewCounts|flaggedDevices|offlineByCustomer|warrantyGapGroups)\(this\.prisma, ([^,]+),/g)].map((m) => m[2]);
+  check('§142: the overview gives fleet-sql only the ids of its own visible where, and reads a named computer only inside it',
+    /const visible: Prisma\.EndpointWhereInput \| null = canDevices\s*\? \{ AND: \[this\.acl\.endpointVisibilityWhere\(actor, scope\), \{ status: 'ACTIVE' \}\] \}/.test(ov)
+      && /const ids = visible \? \(await this\.prisma\.endpoint\.findMany\(\{ where: visible, select: \{ id: true \} \}\)\)\.map\(\(e\) => e\.id\) : \[\];/.test(ov)
+      && ovCalls.length === 4 && ovCalls.every((a) => a === 'ids') && /where: \{ AND: \[visible, \{ id: \{ in: need \} \}\] \},/.test(ov),
+    ovCalls.join(', '));
+  const inv = code(read(`${SRC}/endpoint-inventory/endpoint-inventory.service.ts`));
+  const postureWriters = walk(SRC).filter((f) => f.endsWith('.ts') && /\bpatchPosture: (?!true\b|\{ path)/.test(code(read(f)))).map((f) => f.slice(SRC.length + 1));
+  check('§142: the posture fleet-sql reads by shape has one writer, storing only Posture.safeParse\'s output, with patchScannedAt',
+    J(postureWriters) === J(['endpoint-inventory/endpoint-inventory.service.ts', 'patching/compliance.ts'].filter((f) => postureWriters.includes(f)))
+      && postureWriters.includes('endpoint-inventory/endpoint-inventory.service.ts')
+      && (inv.match(/\bpatchPosture: (?!true\b)/g) ?? []).length === 1
+      && /const p = Posture\.safeParse\(raw\);/.test(inv) && /patchPosture: p\.data as unknown as Prisma\.InputJsonValue,\s*patchScannedAt: scannedAt,/.test(inv),
+    postureWriters.join(', '));
+
+  const m = read('apps/api/prisma/migrations/0139_fleet_aggregates_tenant_schedules/migration.sql');
+  const fmt = read(`${SRC}/reports/schedule-formats.ts`);
+  const tl = ((fmt.match(/export const TENANT_LEVEL_REPORTS = \[([^\]]*)\]/) ?? [])[1] ?? '').match(/'[^']+'/g)?.map((x) => x.slice(1, -1)) ?? [];
+  const chk = ((m.match(/"report" IN \(([^)]*)\)/) ?? [])[1] ?? '').match(/'[^']+'/g)?.map((x) => x.slice(1, -1)) ?? [];
+  check('§142: 0139 adds the tenant column with its CHECK (no customer, no site, the same tenant, the three reports) and a read-only time parser, and touches no row',
+    J(tl) === J(['security-summary', 'security-findings', 'security-devices']) && J(chk) === J(tl)
+      && /"customerId" IS NULL AND "siteId" IS NULL AND "tenantId" = "reportTenantId"/.test(m) && /REFERENCES "Tenant"\("id"\) ON DELETE CASCADE/.test(m)
+      && /LANGUAGE plpgsql STABLE AS/.test(m) && !/^\s*(UPDATE|DELETE FROM|INSERT INTO)\b/im.test(m)
+      && /reportTenantId\s+String\?/.test(read('apps/api/prisma/schema.prisma')),
+    `${tl} / ${chk}`);
+  const rss = code(read(`${SRC}/reports/report-schedules.service.ts`));
+  const scopeFn = (rss.match(/private async scopeFor\([\s\S]*?\n  \}\n/) ?? [''])[0];
+  check('§142: a tenant\'s schedule is a Platform Admin\'s: anyone else naming one is a 404 before any read; never with a customer or site; only the three reports; never moved',
+    order(scopeFn, 'if (tenantId) {', "if (!a.isPlatformAdmin) throw new NotFoundException('Tenant not found');", 'this.prisma.tenant.findUnique(')
+      && order(rss, "if (tenantId && !a.isPlatformAdmin) throw new NotFoundException('Tenant not found');", 'if (tenantId && (d.data.businessId || d.data.siteId))', "if (tenantId && !isTenantLevelReport(d.data.report)) throw new BadRequestException({ code: 'REPORT_NOT_AT_TENANT'", 'if (base && tenantId !== base.reportTenantId)', 'const s = await this.scopeFor(a, d.data.businessId ?? null, tenantId);')
+      && /if \(tenantId\) where = \{ reportTenantId: \(await this\.scopeFor\(a, null, tenantId\)\)\.reportTenantId \};/.test(rss),
+    'report-schedules.service.ts');
+  check('§142: delivered through the same ownerRefusal, then the Center\'s own export or PDF with the tenant; recipients are the global list',
+    rss.indexOf('this.ownerRefusal(actor, s)') > 0 && rss.indexOf('this.ownerRefusal(actor, s)') < rss.indexOf('tenantId: s.reportTenantId }, { scheduleId: s.id, recipients: confirmed })')
+      && /return parseFindingsQuery\(\{ tenantId: s\.reportTenantId \?\? undefined,/.test(rss)
+      && /return \{ customerId: null as string \| null, scopeKey: 'global', tenantId: t\.id as string \| null,/.test(scopeFn)
+      && /reportTenantId/.test((rss.match(/private auditShape\([\s\S]*?\n  \}\n/) ?? [''])[0]),
+    'report-schedules.service.ts');
+
+  const ci = read('.github/workflows/ci.yml'), run = read('scripts/run-e2e.sh'), ui = read('apps/web/scripts/e2e-ui.mjs');
+  check('§142: CI runs unit-fleet-aggregates, run-e2e.sh e2e-fleet-aggregates (port 4441), e2e-ui the tenant-level link',
+    /run: node apps\/api\/scripts\/unit-fleet-aggregates\.mjs/.test(ci) && /\sfleet-aggregates; do run\b/.test(run)
+      && /FLEET_AGGREGATES_API_PORT \?\? 4441\)/.test(read('apps/api/scripts/e2e-fleet-aggregates.mjs')) && /a tenant's level links its schedule with the tenant/.test(ui),
+    'ci.yml / run-e2e.sh / e2e-ui.mjs');
+  const md = read('CLAUDE.md');
+  const p = md.indexOf('§142 (0.150)');
+  check('§142: CLAUDE.md has the paragraph, and it says neither has run on a real fleet',
+    p > 0 && md.slice(p, p + 6000).includes('**No figure has been counted in the database from a real fleet, and no tenant-level schedule has been sent to a real customer.**')
+      && /5,000/.test(read('docs/server-sizing.md')) && /tenant/i.test(read('docs/security-reports.md')) && /0\.150/.test(read('docs/security-reports.md')),
+    'CLAUDE.md / docs');
+  console.log('\n§142 Fleet aggregates and tenant-level schedules (0.150): the overview and the device reports counted in SQL over the caller\'s own visible ids, and a Platform Admin\'s schedule for one tenant');
 }
 
 

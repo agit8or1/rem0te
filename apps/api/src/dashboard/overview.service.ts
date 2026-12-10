@@ -1,15 +1,16 @@
 import { ForbiddenException, Injectable } from '@nestjs/common';
 import { Prisma, type ActionTargetStatus, type ActivityAction, type SessionStatus } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import { inventoriesOf, withBusinessAndSite } from '../common/related';
+import { withBusinessAndSite } from '../common/related';
 import { AccessControlService, type ActorContext } from '../rbac/access-control.service';
 import { CAP } from '../rbac/capabilities';
 import { MonitoringAdminService } from '../monitoring/monitoring-admin.service';
 import { STALE_AFTER_MS } from '../patching/summary';
-import { deviceCompliance, PATCH_COMPLIANCE_DEFINITION, PATCH_INVENTORY_SELECT } from '../patching/compliance';
+import { PATCH_COMPLIANCE_DEFINITION } from '../patching/compliance';
+import { flaggedDevices, offlineByCustomer, overviewCounts, warrantyGapGroups } from '../reports/fleet-sql';
 import { catalogEntry } from '../actions/catalog';
 import { restartPendingSentence } from '../common/platform';
-import { warrantyGap, warrantyState } from '../warranty/vendors';
+import { warrantyGap } from '../warranty/vendors';
 import { connectivityOf, HEARTBEAT_STALE_MS, type Connectivity } from '../common/connectivity';
 import { age, rankQueue, type QueueItem } from './queue';
 
@@ -25,6 +26,9 @@ export const RECENT_MS = 7 * 24 * 3_600_000;
  * groups them by device, so every record it counts is one it can reach.
  */
 export const QUEUE_LIMIT = 100;
+
+/** A serial cleanSerial accepts: warrantyGap reads only whether there is one (0.150, fleet-sql.ts warrantyGapGroups). */
+const USABLE_SERIAL = 'R150USABLE';
 
 const LIVE_SESSION: SessionStatus[] = ['PENDING', 'LAUNCH_REQUESTED', 'LAUNCHER_ACKNOWLEDGED', 'CLIENT_OPENED', 'SESSION_STARTED'];
 const FAILED_TARGET: ActionTargetStatus[] = ['FAILED', 'REFUSED_BY_ENDPOINT', 'NOT_EXECUTED'];
@@ -113,75 +117,58 @@ export class DashboardOverviewService {
     const owner = this.acl.isBusinessOwner(actor);
 
     // ── Devices, with their stored patch evidence ───────────────────────────
-    // One query for the visible estate. The inventory columns are the ones the
-    // Patches tab reads, so compliance here uses the same evidence and the
-    // same staleness rule (STALE_AFTER_MS) as the device page.
-    const endpoints = visible
-      ? await this.prisma.endpoint.findMany({
-          where: visible,
-          select: {
-            id: true, name: true, hostname: true, isOnline: true, lastSeenAt: true, platform: true, warrantyEndsAt: true,
-            serialNumber: true, warrantyLookupAt: true, warrantyLookupResult: true,
-            customerId: true, siteId: true,
-          },
-        }).then(async (rows) => {
-          // 0.108 (UX P1-16): by id after the scoped read, not nested (common/related.ts).
-          const [named, inv] = await Promise.all([
-            withBusinessAndSite(this.prisma, rows),
-            inventoriesOf(this.prisma, rows.map((e) => e.id), { ...PATCH_INVENTORY_SELECT, manufacturer: true, model: true, serialNumber: true }),
-          ]);
-          return named.map((e) => ({ ...e, inventory: inv.get(e.id) ?? null }));
-        })
-      : [];
-    const epById = new Map(endpoints.map((e) => [e.id, e]));
+    // 0.150 (ux.large-fleet-aggregates, §142): counted in the database. The
+    // visible estate is still chosen by `visible` (endpointVisibilityWhere AND
+    // ACTIVE), through Prisma, and only its ids leave that read; the figures
+    // (connectivity, patch compliance, warranty) are reports/fleet-sql.ts's,
+    // the same rules as the device page, the Patches tab and the Patch
+    // compliance report (connectivityOf, deviceCompliance, warrantyState),
+    // written as SQL and proved equal to them. Only the computers a list or a
+    // flag names are read row by row: offline, agent silent, a restart pending,
+    // and below, those an alert, an action or a session of this person names.
+    const ids = visible ? (await this.prisma.endpoint.findMany({ where: visible, select: { id: true } })).map((e) => e.id) : [];
+    const seen = new Set(ids);
+    const [counts, flagged, offlineByBiz] = visible
+      ? await Promise.all([
+          overviewCounts(this.prisma, ids, now),
+          flaggedDevices(this.prisma, ids, now).then((rows) => withBusinessAndSite(this.prisma, rows)),
+          offlineByCustomer(this.prisma, ids, now),
+        ])
+      : [null, [], new Map<string, number>()];
     const label = (e: { name: string; hostname: string | null }) => e.hostname || e.name;
 
     type Attention = { device: { id: string; name: string }; business: Biz | null; score: number; reasons: string[]; isOnline: boolean; connectivity: Connectivity; lastSeenAt: string | null };
     const attention = new Map<string, Attention>();
+    // Raised in the order the dashboard always raised them (each computer's own
+    // state, then its alerts, then its actions) and named once the computers
+    // they concern have been read (see "Named computers" below).
+    const flags: { id: string; score: number; reason: string }[] = [];
     const flag = (id: string, score: number, reason: string) => {
-      const e = epById.get(id);
-      if (!e) return; // not a computer this person can see
-      let a = attention.get(id);
-      if (!a) { a = { device: { id, name: label(e) }, business: e.customer, score: 0, reasons: [], isOnline: e.isOnline, connectivity: connectivityOf(e.isOnline, e.lastSeenAt, now.getTime()), lastSeenAt: iso(e.lastSeenAt) }; attention.set(id, a); }
-      a.score += score;
-      a.reasons.push(reason);
+      if (!seen.has(id)) return; // not a computer this person can see
+      flags.push({ id, score, reason });
     };
 
-    const patch = { total: 0, fresh: 0, upToDate: 0, needsUpdates: 0, stale: 0, noScan: 0, newestScanAt: null as Date | null, oldestFreshScanAt: null as Date | null };
+    const patch = counts?.patch ?? { total: 0, fresh: 0, upToDate: 0, needsUpdates: 0, stale: 0, noScan: 0, newestScanAt: null as Date | null, oldestFreshScanAt: null as Date | null };
     const restart: { device: { id: string; name: string }; business: Biz | null; source: 'scan' | 'alert'; evidenceAt: string | null; stale: boolean }[] = [];
-    const offlineByBiz = new Map<string, number>();
-    let online = 0, agentSilent = 0;
+    const online = counts?.online ?? 0, agentSilent = counts?.agentSilent ?? 0, total = counts?.total ?? 0;
     const offline: { id: string; name: string; business: Biz | null; lastSeenAt: string | null }[] = [];
 
-    for (const e of endpoints) {
+    for (const e of flagged) {
       // 0.35: "online" counts only computers whose agent is checking in. One
       // that RustDesk can reach while its agent is silent is counted apart
       // (agentSilent), never inside online — isOnline alone means reachable.
-      const c = connectivityOf(e.isOnline, e.lastSeenAt, now.getTime());
-      if (c === 'online') online++;
-      else if (c === 'agent_silent') {
-        agentSilent++;
+      // 0.150: `conn` is connectivityOf's rule in SQL (fleet-sql.ts).
+      if (e.conn === 'agent_silent') {
         flag(e.id, 1, `Agent silent for ${e.lastSeenAt ? age(e.lastSeenAt, now) : 'ever'}: reachable through RustDesk, but nothing it reports is current`);
-      } else {
+      } else if (e.conn === 'offline') {
         offline.push({ id: e.id, name: label(e), business: e.customer, lastSeenAt: iso(e.lastSeenAt) });
-        if (e.customer) offlineByBiz.set(e.customer.id, (offlineByBiz.get(e.customer.id) ?? 0) + 1);
         flag(e.id, 2, e.lastSeenAt ? `Offline, last seen ${age(e.lastSeenAt, now)} ago` : 'Offline, never checked in');
       }
       // The compliance rule is shared with the Patch compliance report
-      // (patching/compliance.ts), so the two can never count differently.
-      const s = deviceCompliance(e.inventory, e, now);
-      patch.total++;
-      const at = s.scanAt;
-      if (s.freshness === 'none') patch.noScan++;
-      else if (s.freshness === 'stale') patch.stale++;
-      else {
-        patch.fresh++;
-        if (s.state === 'up_to_date') patch.upToDate++; else patch.needsUpdates++;
-        if (at && (!patch.oldestFreshScanAt || at < patch.oldestFreshScanAt)) patch.oldestFreshScanAt = at;
-      }
-      if (at && (!patch.newestScanAt || at > patch.newestScanAt)) patch.newestScanAt = at;
-      if (s.rebootRequired) {
-        const stale = s.freshness !== 'fresh';
+      // (patching/compliance.ts; in SQL, reports/fleet-sql.ts), so the two can never count differently.
+      const at = e.scanAt;
+      if (e.rebootRequired) {
+        const stale = e.freshness !== 'fresh';
         restart.push({ device: { id: e.id, name: label(e) }, business: e.customer, source: 'scan', evidenceAt: iso(at), stale });
         flag(e.id, 1, `Restart pending (update scan ${at ? `${age(at, now)} old` : 'of unknown age'}${stale ? ', stale' : ''})`);
       }
@@ -190,23 +177,20 @@ export class DashboardOverviewService {
     // 0.56: hardware warranty, from the stored end dates (warranty/vendors.ts warrantyState).
     // 0.61: of the unknown ones, how many a vendor lookup that is not switched on (or failing on its
     // credential) could answer — the tile says so and links to the report, which says why per computer.
-    const warranty = { expired: 0, within30: 0, within90: 0, unknown: 0, unknownFixable: 0 };
-    const lookupsOn = endpoints.some((e) => !e.warrantyEndsAt)
+    // 0.150: counted in SQL; "why no date" is warrantyGap, judged once per group of what it reads.
+    const warranty = { expired: counts?.warranty.expired ?? 0, within30: counts?.warranty.within30 ?? 0, within90: counts?.warranty.within90 ?? 0, unknown: counts?.warranty.unknown ?? 0, unknownFixable: 0 };
+    const lookupsOn = warranty.unknown
       ? (await this.prisma.warrantyVendor.findMany({ where: { enabled: true, secretEnc: { not: null } }, select: { vendor: true } })).map((v) => v.vendor)
       : [];
-    for (const e of endpoints) {
-      const w = warrantyState(e.warrantyEndsAt, now);
-      if (w === 'expired') warranty.expired++;
-      else if (w === 'unknown') {
-        warranty.unknown++;
-        const g = warrantyGap({
-          hasInventory: !!e.inventory, manufacturer: e.inventory?.manufacturer, model: e.inventory?.model,
-          serial: e.inventory?.serialNumber ?? e.serialNumber, enabled: lookupsOn, lookupResult: e.warrantyLookupResult, lookupAt: e.warrantyLookupAt,
+    if (warranty.unknown) {
+      for (const g of await warrantyGapGroups(this.prisma, ids, now)) {
+        const gap = warrantyGap({
+          hasInventory: g.hasInventory, manufacturer: g.manufacturer, model: g.model,
+          // The group says whether the serial is usable (cleanSerial's rule); warrantyGap reads only that.
+          serial: g.serialUsable ? USABLE_SERIAL : null, enabled: lookupsOn, lookupResult: g.lookupResult, lookupAt: g.looked ? new Date(0) : null,
         });
-        if (g.settings) warranty.unknownFixable++;
+        if (gap.settings) warranty.unknownFixable += g.count;
       }
-      if (w === 'expiring_30') warranty.within30++;
-      if (w === 'expiring_30' || w === 'expiring_60' || w === 'expiring_90') warranty.within90++;
     }
 
     // ── Alerts ──────────────────────────────────────────────────────────────
@@ -250,23 +234,6 @@ export class DashboardOverviewService {
     const sum = (f: (r: (typeof alertGroups)[number]) => boolean) => alertGroups.filter(f).reduce((n, r) => n + r._count, 0);
     const live = (r: (typeof alertGroups)[number]) => !r.suppressed;
 
-    for (const g of alertByDevice) {
-      if (!g.endpointId) continue;
-      const w = g.severity === 'CRITICAL' ? 4 : g.severity === 'WARNING' ? 2 : 0;
-      if (w) flag(g.endpointId, w * g._count, `${g._count} ${g.severity.toLowerCase()} alert${g._count === 1 ? '' : 's'}`);
-    }
-    const restartIds = new Set(restart.map((r) => r.device.id));
-    const rebootAlertIds = new Set<string>();
-    for (const r of rebootAlerts) {
-      if (!r.endpointId) continue;
-      rebootAlertIds.add(r.endpointId);
-      const e = epById.get(r.endpointId);
-      if (e && !restartIds.has(e.id)) {
-        restart.push({ device: { id: e.id, name: label(e) }, business: e.customer, source: 'alert', evidenceAt: iso(r.firstSeenAt), stale: false });
-        restartIds.add(e.id);
-      }
-    }
-
     // Users named as acknowledgers — only for alerts already in scope.
     const ackIds = [...new Set(acknowledged.map((a) => a.acknowledgedById).filter((x): x is string => !!x))];
     const ackUsers = new Map((ackIds.length ? await this.prisma.user.findMany({ where: { id: { in: ackIds } }, select: { id: true, firstName: true, lastName: true, email: true } }) : []).map((u) => [u.id, person(u)]));
@@ -308,8 +275,7 @@ export class DashboardOverviewService {
     ]);
     // A deployment's computers are in a JSON column, so its "every computer
     // visible" check happens here against the visible set.
-    const visibleDeployments = deployments.filter((d) => (d.rings as unknown as { endpointIds: string[] }[]).every((r) => r.endpointIds.every((id) => epById.has(id))));
-    for (const t of badTargets) flag(t.endpointId, 3, t.status === 'UNKNOWN' ? 'Action outcome unknown' : 'Action failed');
+    const visibleDeployments = deployments.filter((d) => (d.rings as unknown as { endpointIds: string[] }[]).every((r) => r.endpointIds.every((id) => seen.has(id))));
 
     // ── Sessions ────────────────────────────────────────────────────────────
     const seeOthers = owner || this.acl.can(actor, CAP.HISTORY_VIEW);
@@ -341,6 +307,50 @@ export class DashboardOverviewService {
           })
         : null,
     ]);
+    // ── Named computers ─────────────────────────────────────────────────────
+    // 0.150 (§142): the few visible computers a flag, an alert, an action or a
+    // session names, read once by id inside `visible` (never widened), with
+    // the flagged ones already read above.
+    const epById = new Map<string, { id: string; name: string; hostname: string | null; isOnline: boolean; lastSeenAt: Date | null; platform: string | null; customer: Biz | null }>(
+      flagged.map((e) => [e.id, e]),
+    );
+    const need = [...new Set([
+      ...alertByDevice.map((g) => g.endpointId), ...rebootAlerts.map((r) => r.endpointId), ...badTargets.map((t) => t.endpointId), ...mine.map((m) => m.endpointId),
+    ].filter((id): id is string => !!id && seen.has(id) && !epById.has(id)))];
+    if (visible && need.length) {
+      const rows = await this.prisma.endpoint.findMany({
+        where: { AND: [visible, { id: { in: need } }] },
+        select: { id: true, name: true, hostname: true, isOnline: true, lastSeenAt: true, platform: true, customerId: true, siteId: true },
+      });
+      for (const e of await withBusinessAndSite(this.prisma, rows)) epById.set(e.id, e);
+    }
+
+    for (const g of alertByDevice) {
+      if (!g.endpointId) continue;
+      const w = g.severity === 'CRITICAL' ? 4 : g.severity === 'WARNING' ? 2 : 0;
+      if (w) flag(g.endpointId, w * g._count, `${g._count} ${g.severity.toLowerCase()} alert${g._count === 1 ? '' : 's'}`);
+    }
+    const restartIds = new Set(restart.map((r) => r.device.id));
+    const rebootAlertIds = new Set<string>();
+    for (const r of rebootAlerts) {
+      if (!r.endpointId) continue;
+      rebootAlertIds.add(r.endpointId);
+      const e = epById.get(r.endpointId);
+      if (e && !restartIds.has(e.id)) {
+        restart.push({ device: { id: e.id, name: label(e) }, business: e.customer, source: 'alert', evidenceAt: iso(r.firstSeenAt), stale: false });
+        restartIds.add(e.id);
+      }
+    }
+    for (const t of badTargets) flag(t.endpointId, 3, t.status === 'UNKNOWN' ? 'Action outcome unknown' : 'Action failed');
+    for (const f of flags) {
+      const e = epById.get(f.id);
+      if (!e) continue;
+      let a = attention.get(f.id);
+      if (!a) { a = { device: { id: f.id, name: label(e) }, business: e.customer, score: 0, reasons: [], isOnline: e.isOnline, connectivity: connectivityOf(e.isOnline, e.lastSeenAt, now.getTime()), lastSeenAt: iso(e.lastSeenAt) }; attention.set(f.id, a); }
+      a.score += f.score;
+      a.reasons.push(f.reason);
+    }
+
     const recentDevices: { id: string; name: string; business: Biz | null; isOnline: boolean; connectivity: Connectivity; lastSeenAt: string | null; lastSessionAt: string }[] = [];
     for (const s of mine) {
       const e = s.endpointId ? epById.get(s.endpointId) : undefined;
@@ -353,7 +363,7 @@ export class DashboardOverviewService {
     type Affected = { business: Biz; critical: number; warning: number; outages: number; offline: number; failedActions: number };
     const affected = new Map<string, Affected>();
     const names = new Map<string, string>();
-    for (const e of endpoints) if (e.customer) names.set(e.customer.id, e.customer.name);
+    for (const e of epById.values()) if (e.customer) names.set(e.customer.id, e.customer.name);
     for (const o of outages) if (o.customer) names.set(o.customer.id, o.customer.name);
     const missing = [...new Set(alertByBiz.map((g) => g.customerId).filter((id): id is string => !!id && !names.has(id)))];
     if (missing.length) for (const c of await this.prisma.customer.findMany({ where: { id: { in: missing } }, select: { id: true, name: true } })) names.set(c.id, c.name);
@@ -464,7 +474,7 @@ export class DashboardOverviewService {
       devices: visible
         ? {
             // online: checking in. agentSilent: reachable (RustDesk), agent silent. reachable = the two.
-            total: endpoints.length, online, agentSilent, reachable: online + agentSilent, offline: endpoints.length - online - agentSilent,
+            total, online, agentSilent, reachable: online + agentSilent, offline: total - online - agentSilent,
             agentSilentAfterMinutes: AGENT_SILENT_MS / 60_000,
             offlineList: offline.slice(0, 8),
           }
@@ -491,7 +501,7 @@ export class DashboardOverviewService {
           }
         : null,
       restart: visible ? { devices: restart.length, list: restart.slice(0, 10) } : null,
-      warranty: visible ? { ...warranty, total: endpoints.length } : null,
+      warranty: visible ? { ...warranty, total } : null,
       patch: visible
         ? {
             definition: PATCH_COMPLIANCE_DEFINITION,

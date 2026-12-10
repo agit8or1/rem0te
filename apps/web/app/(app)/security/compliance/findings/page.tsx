@@ -148,7 +148,8 @@ export default function SecurityFindingsPage() {
             <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
               <ExportButtons path="/security/compliance/findings/export" params={params} disabled={!d?.total} testId="security-findings-export" />
               {/* 0.138 (§130): the schedule form, filled with these filters; drawn only on the server's word. */}
-              {!(f.tenantId && !f.customerId) && <ScheduleExportLink report="security-findings" view={f} viewLoaded={list.isSuccess} testId="security-findings-schedule" />}
+              {/* 0.150 (§142): at a tenant's level too, with the tenant, on the server's word. */}
+              <ScheduleExportLink report="security-findings" view={f} viewLoaded={list.isSuccess} testId="security-findings-schedule" />
             </div>
           </div>
 

@@ -1,6 +1,6 @@
 # Server sizing
 
-*Added in 0.33; heartbeat figures re-measured in 0.34; the automatic-snapshot cost measured in 0.36; the console's reads measured in 0.108.* How big a server to give Rem0te for 50, 250, 1,000 and 5,000 devices, and why.
+*Added in 0.33; heartbeat figures re-measured in 0.34; the automatic-snapshot cost measured in 0.36; the console's reads measured in 0.108; the dashboard and the device reports counted in the database in 0.150.* How big a server to give Rem0te for 50, 250, 1,000 and 5,000 devices, and why.
 
 Every figure here is labelled:
 
@@ -284,9 +284,9 @@ up to 60 ms between runs on this host. A dash is a read that was not recorded be
   spent 1.1 s of 1.3 s doing it, against 32 ms of SQL. They are now loaded once each, by id, after the scoped
   read (`apps/api/src/common/related.ts`). The visibility rule is still the report's own `where`.
 
-**What is left** (`ux.large-fleet-aggregates` in the roadmap): the dashboard and the four device reports
-still read every visible device into the API and count there, so they grow linearly with the fleet (about
-0.35 to 0.7 s at 5,000 here). Beyond 5,000 devices they should be counted in the database.
+**What was left in 0.108** (`ux.large-fleet-aggregates`): the dashboard and the device reports still read
+every visible device into the API and counted there, growing linearly with the fleet. 0.150 counts them in the
+database (below).
 
 **The console's own traffic.** Polling stops in a hidden tab except the chat inbox's unread count (0.87). One
 task poll serves your own tasks everywhere (0.108): the top bar's watcher polls them every 5 s while one moves
@@ -295,6 +295,38 @@ request every 5 s and one every 15 s, not two every 5 s. And every page asks the
 load: the browser suite checks twelve pages for it.
 
 None of this has been measured on a real fleet of this size.
+
+## The dashboard and the device reports counted in the database (0.150)
+
+*Measured on 2026-12-08* with `apps/api/scripts/e2e-fleet-aggregates.mjs` in its benchmark mode
+(`FLEET_BENCH=5000`), on the same shared host, against a scratch database. The mode seeds 5,000 devices in a
+business of their own (4,948 active, the rest archived and never counted) with varied heartbeats, patch postures
+and scans, disks, warranties, agents and open alerts. For that business's owner, it times each read through the
+API and through the 0.149 code path (every visible device read, with its inventory, and judged in the API), five
+times each. The figures are medians.
+
+| Read | 0.149 path | 0.150 (API) |
+|---|---|---|
+| Dashboard overview | 1,306 ms | **592 ms** |
+| Patch compliance | 1,291 ms | **509 ms** |
+| Endpoint health | 1,445 ms | **1,366 ms** |
+| Agent coverage | 2,062 ms | **762 ms** |
+
+Every figure, list and reason agreed between the two paths. The API's peak resident memory was 473 MB.
+
+**What changed.** `apps/api/src/reports/fleet-sql.ts` classifies and counts in PostgreSQL: connectivity (the
+heartbeat window, §49), patch compliance, warranty state, endpoint-health reasons and agent coverage. It writes
+the shared rules once more in SQL, and `e2e-fleet-aggregates.mjs` proves them equal field by field for a
+Platform Admin, a Business Owner, a site and a technician whose grant names a third of the computers. Only
+figures, groups and the rows a list shows leave the database. The list rows are still judged by the same
+TypeScript functions. The visibility rule has not changed: the dashboard's and the reports' own scoped `where`
+selects the ids, and every query reads only those.
+
+**What is left.** Endpoint health barely moved, because its time is the alert read (the alert reports'
+`alertsWhere`, unchanged) and selecting the visible ids, not the counting. Each read still pays one indexed
+read of the visible ids, which grows with the fleet but costs little.
+
+None of it has been measured on a real fleet.
 
 ## Re-measuring
 
@@ -321,3 +353,11 @@ DATABASE_URL=postgresql://…/rem0te_bench_test BENCH_DEVICES=5000 node scripts/
 
 `BENCH_OUT=<file>` also writes the results as JSON. It removes its fixtures at the end; `BENCH_KEEP=1` keeps them
 for profiling and prints the tag that `BENCH_CLEANUP=<tag>` removes.
+
+The 0.150 comparison (the dashboard and the device reports, the database against the 0.149 path) is the
+fleet-aggregates suite's benchmark mode, with the same refusals. It removes its business afterwards:
+
+```bash
+cd apps/api && npx nest build
+DATABASE_URL=postgresql://…/rem0te_bench_test FLEET_BENCH=5000 node scripts/e2e-fleet-aggregates.mjs
+```

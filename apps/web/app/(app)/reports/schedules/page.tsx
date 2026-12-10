@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Trash2 } from 'lucide-react';
 import { api, businessesApi, reportSchedulesApi, sitesApi, type ReportScheduleInput, type ScheduledReportKey, type ScheduleFormat } from '@/lib/api-client';
-import { VULN_DEVICE_STATES, controlOptions, keepCatalogControl, readExportPrefill, type CatalogControl } from '@/lib/schedule-export-link';
+import { TENANT_LINK_REPORTS, VULN_DEVICE_STATES, controlOptions, keepCatalogControl, readExportPrefill, type CatalogControl } from '@/lib/schedule-export-link';
 import { STATE_LABEL, type DeviceState } from '@/lib/vulnerabilities';
 import { CATEGORY_LABEL, FILTER_LABEL, SEVERITY_LABEL } from '@/lib/security-compliance';
 import { usePermissions, CAP } from '@/lib/auth';
@@ -74,13 +74,13 @@ const STATUS: Record<string, string> = { sending: 'sending (interrupted if old)'
 
 type Delivery = { period: string; status: string; dueAt: string; finishedAt: string | null; rows: number | null; detail: { reason?: string; why?: string } | null };
 type Schedule = {
-  id: string; report: ScheduledReportKey; businessId: string | null; siteId: string | null; params: { silentDays?: number };
+  id: string; report: ScheduledReportKey; businessId: string | null; tenantId?: string | null; siteId: string | null; params: { silentDays?: number };
   frequency: 'weekly' | 'monthly'; dayOfWeek: number | null; dayOfMonth: number | null; time: string; timeZone: string; describe: string | null; periodDays: number;
   attachCsv: boolean; format: ScheduleFormat; filters: { status?: string; severity?: string; category?: string; controlId?: string; kev?: string; state?: string } | null;
   enabled: boolean; disabledReason: string | null; nextRunAt: string | null; ownerId: string;
   recipients: { id: string; address: string | null; label: string | null; confirmed: boolean }[]; deliveries: Delivery[];
 };
-type ListData = { schedules: Schedule[]; recipients: { id: string; address: string; label: string | null }[]; email: { enabled: boolean }; may: { create: boolean } };
+type ListData = { schedules: Schedule[]; recipients: { id: string; address: string; label: string | null }[]; email: { enabled: boolean }; may: { create: boolean }; tenants?: { id: string; name: string }[] };
 
 /**
  * "Schedule this report" on a report page (0.35) opens this page with the
@@ -89,7 +89,7 @@ type ListData = { schedules: Schedule[]; recipients: { id: string; address: stri
  * A schedule covers 7 days (weekly) or 30 (monthly), so a report open on
  * another period is prefilled weekly and the page says so.
  */
-type Prefill = { businessId: string | null; form: Partial<ReportScheduleInput>; label: string; periodNote: string | null };
+type Prefill = { businessId: string | null; tenantId: string | null; form: Partial<ReportScheduleInput>; label: string; periodNote: string | null };
 function readPrefill(): Prefill | null {
   try {
     const q = new URLSearchParams(window.location.search);
@@ -103,6 +103,8 @@ function readPrefill(): Prefill | null {
     const exp = readExportPrefill(window.location.search);
     return {
       businessId: id('businessId'),
+      // 0.150 (§142): a tenant's level, from a Center link only (readExportPrefill: the three reports, a well-formed id).
+      tenantId: exp && exp.report === r.id ? exp.tenantId : null,
       label: r.label,
       form: {
         report: r.id, siteId: id('siteId'),
@@ -126,8 +128,10 @@ export default function ReportSchedulesPage() {
   const { user, isPlatformAdmin, businessId: ownBusiness, can } = usePermissions();
   const offered = REPORTS.filter((r) => !SECURITY_REPORTS.includes(r.id) || can(CAP.SECURITY_VIEW));
   const qc = useQueryClient();
+  // A Platform Admin picks every customer (''), one customer (its id) or, from 0.150, one tenant ('t:' + its id).
   const [picked, setPicked] = useState('');
-  const businessId = isPlatformAdmin ? (picked || null) : ownBusiness;
+  const tenantId = isPlatformAdmin && picked.startsWith('t:') ? picked.slice(2) : null;
+  const businessId = isPlatformAdmin ? (tenantId ? null : picked || null) : ownBusiness;
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
   const fail = (e: unknown) => setNotice({ ok: false, text: apiError(e).message });
   // The same rule as the "Schedule this report" link (report-kit.tsx), mirroring the API's mayOwn.
@@ -136,9 +140,16 @@ export default function ReportSchedulesPage() {
   const [prefill, setPrefill] = useState<Prefill | null | undefined>(undefined);
   useEffect(() => { setPrefill(readPrefill()); }, []);
   // A Platform Admin arrives on the report's business; anyone else always works in their own.
-  useEffect(() => { if (prefill?.businessId && isPlatformAdmin) setPicked(prefill.businessId); }, [prefill, isPlatformAdmin]);
+  useEffect(() => {
+    if (!isPlatformAdmin) return;
+    if (prefill?.businessId) setPicked(prefill.businessId);
+    else if (prefill?.tenantId) setPicked(`t:${prefill.tenantId}`);
+  }, [prefill, isPlatformAdmin]);
 
-  const { data, error } = useQuery<ListData>({ queryKey: ['report-schedules', businessId], queryFn: () => reportSchedulesApi.list(businessId).then((r) => r.data.data), enabled: allowed, retry: false });
+  const { data, error } = useQuery<ListData>({ queryKey: ['report-schedules', businessId, tenantId], queryFn: () => reportSchedulesApi.list(businessId, tenantId).then((r) => r.data.data), enabled: allowed, retry: false });
+  // 0.150: a tenant's schedule names only the Center's three reports that read a tenant.
+  const shown = tenantId ? offered.filter((r) => (TENANT_LINK_REPORTS as readonly string[]).includes(r.id)) : offered;
+  const tenantName = (id: string) => data?.tenants?.find((t) => t.id === id)?.name ?? 'a tenant';
   const { data: businesses } = useQuery<{ id: string; name: string }[]>({
     queryKey: ['businesses-for-schedules'], queryFn: () => businessesApi.list().then((r) => ((r.data as { data?: { id: string; name: string }[] })?.data ?? [])), enabled: isPlatformAdmin,
   });
@@ -148,8 +159,8 @@ export default function ReportSchedulesPage() {
   // 0.138: the control catalog for the findings filter, from the findings read's facets (the server's CONTROLS).
   const wantsCatalog = can(CAP.SECURITY_VIEW) && !!data;
   const { data: catalog } = useQuery<CatalogControl[]>({
-    queryKey: ['security-compliance', 'controls-catalog', businessId],
-    queryFn: () => api.get('/security/compliance/findings', { params: { page: 1, pageSize: 1, ...(businessId ? { customerId: businessId } : {}) } }).then((r) => (r.data?.data?.facets?.controls ?? []) as CatalogControl[]),
+    queryKey: ['security-compliance', 'controls-catalog', businessId, tenantId],
+    queryFn: () => api.get('/security/compliance/findings', { params: { page: 1, pageSize: 1, ...(businessId ? { customerId: businessId } : tenantId ? { tenantId } : {}) } }).then((r) => (r.data?.data?.facets?.controls ?? []) as CatalogControl[]),
     enabled: wantsCatalog, retry: false, staleTime: 300_000,
   });
   const controlTitle = (id: string) => catalog?.find((c) => c.id === id)?.title ?? id;
@@ -158,13 +169,15 @@ export default function ReportSchedulesPage() {
   const [editing, setEditing] = useState<string | null>(null);
   // A schedule keeps its business; an edit names the one it already has.
   const [editingBiz, setEditingBiz] = useState<string | null>(null);
+  const [editingTenant, setEditingTenant] = useState<string | null>(null);
   const [form, setForm] = useState<ReportScheduleInput>(blank());
   const askSchedule = useAsks('reports.schedule');
-  const prefillApplies = !!prefill && (isPlatformAdmin ? prefill.businessId === businessId : !!businessId);
+  const prefillApplies = !!prefill && (isPlatformAdmin ? prefill.businessId === businessId && (prefill.tenantId ?? null) === tenantId : !!businessId && !prefill.tenantId);
   useEffect(() => {
     setEditing(null);
-    setForm(prefill && prefillApplies ? { ...blank(), ...prefill.form } : blank());
-  }, [businessId, prefill, prefillApplies]);
+    const base = tenantId ? { ...blank(), report: 'security-summary' as ScheduledReportKey, format: 'pdf' as ScheduleFormat } : blank();
+    setForm(prefill && prefillApplies ? { ...base, ...prefill.form } : base);
+  }, [businessId, tenantId, prefill, prefillApplies]);
   // A prefilled control the catalog does not list (in its category) is dropped once the catalog is read; an edit keeps what is stored.
   useEffect(() => {
     if (!catalog || editing) return;
@@ -174,13 +187,13 @@ export default function ReportSchedulesPage() {
   const save = useMutation({
     mutationFn: () => {
       const body: ReportScheduleInput = {
-        ...form, businessId: businessId ?? null, siteId: form.siteId || null,
+        ...form, businessId: businessId ?? null, ...(tenantId ? { tenantId } : {}), siteId: tenantId ? null : form.siteId || null,
         dayOfWeek: form.frequency === 'weekly' ? form.dayOfWeek ?? 1 : null, dayOfMonth: form.frequency === 'monthly' ? form.dayOfMonth ?? 1 : null,
         ...(form.report === 'agent-coverage' ? {} : { silentDays: undefined }),
         format: FORMATS[form.report].includes(form.format ?? FORMATS[form.report][0]) ? form.format ?? FORMATS[form.report][0] : FORMATS[form.report][0],
         filters: form.report === 'security-findings' || VULN_REPORTS.includes(form.report) ? form.filters ?? null : null,
       };
-      return (editing ? reportSchedulesApi.update(editing, { ...body, businessId: editingBiz }) : reportSchedulesApi.create(body)).then(() => undefined);
+      return (editing ? reportSchedulesApi.update(editing, { ...body, businessId: editingBiz, tenantId: editingTenant }) : reportSchedulesApi.create(body)).then(() => undefined);
     },
     onSuccess: () => {
       setNotice({ ok: true, text: editing ? 'Schedule saved. You are now its owner: it is evaluated with your access.' : 'Schedule created.' });
@@ -195,6 +208,7 @@ export default function ReportSchedulesPage() {
   const edit = (s: Schedule) => {
     setEditing(s.id);
     setEditingBiz(s.businessId);
+    setEditingTenant(s.tenantId ?? null);
     setForm({ report: s.report, siteId: s.siteId, frequency: s.frequency, dayOfWeek: s.dayOfWeek, dayOfMonth: s.dayOfMonth, time: s.time, timeZone: s.timeZone, attachCsv: s.attachCsv, format: s.format, filters: s.filters, recipientIds: s.recipients.map((r) => r.id), enabled: s.enabled, ...(s.params?.silentDays ? { silentDays: s.params.silentDays } : {}) });
   };
   const set = (p: Partial<ReportScheduleInput>) => setForm((f) => ({ ...f, ...p }));
@@ -210,7 +224,14 @@ export default function ReportSchedulesPage() {
               <Label htmlFor="sched-business">Customer</Label>
               <select id="sched-business" className="w-full rounded-md border bg-background p-2 text-sm md:w-96" value={picked} onChange={(e) => { setPicked(e.target.value); setNotice(null); }}>
                 <option value="">All customers (platform-wide reports)</option>
-                {(businesses ?? []).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+                {(data?.tenants?.length ?? 0) > 0 && (
+                  <optgroup label="One tenant (Security & Compliance reports)">
+                    {data!.tenants!.map((t) => <option key={`t:${t.id}`} value={`t:${t.id}`}>{`Tenant: ${t.name}`}</option>)}
+                  </optgroup>
+                )}
+                <optgroup label="One customer">
+                  {(businesses ?? []).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+                </optgroup>
               </select>
             </div>
           )}
@@ -218,20 +239,20 @@ export default function ReportSchedulesPage() {
           {error ? <p className="text-sm text-muted-foreground">{apiError(error).message}</p> : null}
           <EmailOffNotice enabled={data?.email.enabled} />
           <Card data-testid="report-schedules">
-            <CardHeader><CardTitle className="text-sm">Schedules {businessId ? `for ${bizName(businessId)}` : isPlatformAdmin ? '(every customer)' : ''}</CardTitle></CardHeader>
+            <CardHeader><CardTitle className="text-sm">Schedules {tenantId ? `for the tenant ${tenantName(tenantId)}` : businessId ? `for ${bizName(businessId)}` : isPlatformAdmin ? '(every customer)' : ''}</CardTitle></CardHeader>
             <CardContent className="space-y-2 text-sm">
               {data && data.schedules.length === 0 && <p className="text-muted-foreground">No scheduled reports yet.</p>}
               {data?.schedules.map((s) => (
                 <div key={s.id} className="space-y-1 rounded-md border p-3">
                   <div className="flex flex-wrap items-center gap-2">
                     <strong>{REPORTS.find((r) => r.id === s.report)?.label ?? s.report}</strong>
-                    <span className="text-muted-foreground">{bizName(s.businessId)}{s.siteId ? ` · ${sites?.find((x) => x.id === s.siteId)?.name ?? 'one site'}` : ''}</span>
+                    <span className="text-muted-foreground">{s.tenantId ? `Tenant: ${tenantName(s.tenantId)}` : bizName(s.businessId)}{s.siteId ? ` · ${sites?.find((x) => x.id === s.siteId)?.name ?? 'one site'}` : ''}</span>
                     {s.enabled ? <Badge>on</Badge> : <Badge variant="outline">off</Badge>}
                     {s.attachCsv && <Badge variant="secondary">{`${FORMAT_LABEL[s.format] ?? (s.report === SECURITY ? 'PDF' : 'CSV')} attached`}</Badge>}
                     <div className="ml-auto flex gap-1">
-                      {s.businessId === businessId
+                      {s.businessId === businessId && (s.tenantId ?? null) === tenantId
                         ? <Button size="sm" variant="outline" onClick={() => edit(s)}>Edit</Button>
-                        : <Button size="sm" variant="outline" onClick={() => setPicked(s.businessId ?? '')}>Open its customer</Button>}
+                        : <Button size="sm" variant="outline" onClick={() => setPicked(s.tenantId ? `t:${s.tenantId}` : s.businessId ?? '')}>{s.tenantId ? 'Open its tenant' : 'Open its customer'}</Button>}
                       <Button size="sm" variant="outline" disabled={toggle.isPending} onClick={() => toggle.mutate(s)}>{s.enabled ? 'Switch off' : 'Switch on'}</Button>
                       <Button size="sm" variant="ghost" aria-label="Delete schedule" disabled={remove.isPending} onClick={() => remove.mutate(s.id)}><Trash2 className="h-4 w-4" /></Button>
                     </div>
@@ -262,7 +283,7 @@ export default function ReportSchedulesPage() {
                 )}
                 <div className="grid gap-3 md:grid-cols-3">
                   <div className="space-y-1"><Label htmlFor="sf-report">Report</Label>
-                    <select id="sf-report" className="w-full rounded-md border bg-background p-2" value={form.report} onChange={(e) => { const report = e.target.value as ScheduledReportKey; set({ report, format: FORMATS[report][0], filters: null }); }}>{offered.map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}</select>
+                    <select id="sf-report" className="w-full rounded-md border bg-background p-2" value={form.report} onChange={(e) => { const report = e.target.value as ScheduledReportKey; set({ report, format: FORMATS[report][0], filters: null }); }}>{shown.map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}</select>
                   </div>
                   {businessId && (
                     <div className="space-y-1"><Label htmlFor="sf-site">Site</Label>

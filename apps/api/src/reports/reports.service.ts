@@ -9,7 +9,7 @@ import { effectiveRules, scopesFor, type RuleLike } from '../monitoring/engine';
 import { GroupMembershipService } from '../group-policy/membership.service';
 import { UpdateTrustService } from '../update-trust/update-trust.service';
 import { STALE_AFTER_MS } from '../patching/summary';
-import { deviceCompliance, tally, PATCH_COMPLIANCE_DEFINITION, PATCH_INVENTORY_SELECT, type DeviceCompliance } from '../patching/compliance';
+import { tallyCounts, PATCH_COMPLIANCE_DEFINITION, type DeviceCompliance } from '../patching/compliance';
 import { csvCell, EXPORT_MAX_ROWS } from '../endpoints/endpoint-list.service';
 import { reportCoverage, retentionConfig } from '../retention/retention-policy';
 import { SOFTWARE_INSTALL, SOFTWARE_UNINSTALL } from '../actions/catalog';
@@ -18,6 +18,10 @@ import {
 } from '../warranty/vendors';
 import { HEARTBEAT_STALE_MS } from '../common/connectivity';
 import { inventoriesOf, withBusinessAndSite, withDevice } from '../common/related';
+import {
+  agentGroups, agentListIds, agentVersionGroups, healthCounts, healthFacts, patchDevices, patchGroups, unhealthyCandidates,
+  HEALTH_REASON_LEVEL, HEALTH_REASON_ORDER, type HealthFactRow, type PatchDeviceRow,
+} from './fleet-sql';
 import { endpointHealth, HEALTH_DEFINITION, HEALTH_STATES, LOW_DISK_PERCENT, type HealthState } from './endpoint-health';
 import { EVIDENCE_STALE_DAYS, complianceOf, evidenceFor, programsOf, tallyCompliance, type ComplianceState } from '../software/definition';
 
@@ -190,56 +194,75 @@ export class ReportsService {
     return named.map((r) => ({ ...r, inventory: inv.get(r.id) ?? null }));
   }
 
-  private async patchRows(actor: ActorContext, q: ReportQuery, now: Date) {
-    const eps = await this.prisma.endpoint.findMany({
-      where: this.devicesWhere(actor, q),
-      select: {
-        id: true, name: true, hostname: true, platform: true, isOnline: true, lastSeenAt: true,
-        customerId: true, siteId: true,
-      },
-    }).then((r) => this.related(r, PATCH_INVENTORY_SELECT));
-    return eps.map((e) => ({
+  /**
+   * 0.150 (ux.large-fleet-aggregates, §142): the ids the caller may see, through
+   * the reports' own scoped where (devicesWhere: endpointVisibilityWhere AND
+   * ACTIVE AND the site). Only ids leave this read; fleet-sql.ts classifies and
+   * counts those computers in the database, one bound array, and never widens it.
+   */
+  private async visibleIds(actor: ActorContext, q: Pick<ReportQuery, 'businessId' | 'siteId'>): Promise<string[]> {
+    return (await this.prisma.endpoint.findMany({ where: this.devicesWhere(actor, q), select: { id: true } })).map((e) => e.id);
+  }
+
+  /** A patch row as the report and the export show it: names by id, the classification from SQL (fleet-sql.ts). */
+  private async patchRowsOf(list: PatchDeviceRow[]) {
+    const named = await withBusinessAndSite(this.prisma, list);
+    return named.map((e) => ({
       device: { id: e.id, name: label(e) }, business: e.customer as Ref | null, site: e.site as Ref | null,
       platform: e.platform, windows: isWindows(e.platform), isOnline: e.isOnline, lastSeenAt: e.lastSeenAt,
-      c: deviceCompliance(e.inventory, e, now),
+      c: { state: e.state, source: e.source, freshness: e.freshness, scanAt: e.scanAt, pendingCount: e.pendingCount, rebootRequired: e.rebootRequired } as DeviceCompliance,
     }));
   }
 
+  /** Every visible computer's patch row (the export), classified in the database: none of the inventory JSON is read. */
+  private async patchRows(actor: ActorContext, q: ReportQuery, now: Date) {
+    const ids = await this.visibleIds(actor, q);
+    return this.patchRowsOf(await patchDevices(this.prisma, ids, now, 'all'));
+  }
+
+  /**
+   * 0.150: counted in the database (fleet-sql.ts patchGroups, per customer and
+   * site), added up here by customer and in total; the list reads only the
+   * computers that are not up to date, a few columns each. The figures are the
+   * in-memory report's, field by field (e2e-fleet-aggregates.mjs).
+   */
   async patchCompliance(actor: ActorContext, q: ReportQuery) {
     const now = new Date();
     const head = this.head(actor, q, now);
-    const [rows, facets] = await Promise.all([this.patchRows(actor, q, now), this.facets(actor, 'devices')]);
-    type Row = (typeof rows)[number];
-    const summarise = (list: Row[]) => {
-      const fresh = list.filter((r) => r.c.freshness === 'fresh');
-      return {
-        ...tally(list.map((r) => r.c)),
-        // Not Windows: there is no Windows Update scan to have. Still in noScan, as the dashboard counts it.
-        noScanNotWindows: list.filter((r) => r.c.state === 'no_scan' && !r.windows).length,
-        restartPending: fresh.filter((r) => r.c.rebootRequired === true).length,
-        pendingUpdates: fresh.reduce((n, r) => n + r.c.pendingCount, 0),
-      };
+    const [ids, facets] = await Promise.all([this.visibleIds(actor, q), this.facets(actor, 'devices')]);
+    const [groups, behind] = await Promise.all([patchGroups(this.prisma, ids, now), patchDevices(this.prisma, ids, now, 'not_up_to_date')]);
+    const named = await withBusinessAndSite(this.prisma, groups);
+    type G = (typeof named)[number];
+    const summarise = (list: G[]) => {
+      const t = { total: 0, fresh: 0, upToDate: 0, needsUpdates: 0, stale: 0, noScan: 0 };
+      let noScanNotWindows = 0, restartPending = 0, pendingUpdates = 0;
+      for (const g of list) {
+        t.total += g.total; t.fresh += g.fresh; t.upToDate += g.upToDate; t.needsUpdates += g.needsUpdates; t.stale += g.stale; t.noScan += g.noScan;
+        noScanNotWindows += g.noScanNotWindows; restartPending += g.restartPending; pendingUpdates += g.pendingUpdates;
+      }
+      return { ...tallyCounts(t), noScanNotWindows, restartPending, pendingUpdates };
     };
-    const group = <M extends object>(key: (r: Row) => string, make: (r: Row) => M) => {
-      const m = new Map<string, Row[]>();
-      for (const r of rows) { const k = key(r); const l = m.get(k) ?? []; l.push(r); m.set(k, l); }
+    const group = <M extends object>(key: (g: G) => string, make: (g: G) => M) => {
+      const m = new Map<string, G[]>();
+      for (const g of named) { const k = key(g); const l = m.get(k) ?? []; l.push(g); m.set(k, l); }
       return [...m.values()].map((l) => ({ ...make(l[0]), ...summarise(l) }));
     };
-    const byBusiness = group((r) => r.business?.id ?? '', (r) => ({ business: r.business }))
+    const byBusiness = group((g) => g.customer?.id ?? '', (g) => ({ business: g.customer as Ref | null }))
       .sort((a, b) => byName(a.business, b.business));
-    const bySite = group((r) => `${r.business?.id ?? ''}|${r.site?.id ?? ''}`, (r) => ({ business: r.business, site: r.site }))
+    const bySite = group((g) => `${g.customer?.id ?? ''}|${g.site?.id ?? ''}`, (g) => ({ business: g.customer as Ref | null, site: g.site as Ref | null }))
       .sort((a, b) => byName(a.business, b.business) || byName(a.site, b.site));
-    const attention = rows.filter((r) => r.c.state !== 'up_to_date')
-      .sort((a, b) => RANK[a.c.state] - RANK[b.c.state] || b.c.pendingCount - a.c.pendingCount || a.device.name.localeCompare(b.device.name));
-    const scans = rows.map((r) => r.c.scanAt).filter((d): d is Date => !!d).sort((a, b) => a.getTime() - b.getTime());
+    const attention = behind
+      .sort((a, b) => RANK[a.state] - RANK[b.state] || b.pendingCount - a.pendingCount || label(a).localeCompare(label(b)));
+    const oldest = groups.reduce<number | null>((m, g) => (g.oldestScanMs === null ? m : m === null ? g.oldestScanMs : Math.min(m, g.oldestScanMs)), null);
+    const newest = groups.reduce<number | null>((m, g) => (g.newestScanMs === null ? m : m === null ? g.newestScanMs : Math.max(m, g.newestScanMs)), null);
     return {
       ...head,
       definition: PATCH_COMPLIANCE_DEFINITION,
       staleAfterHours: STALE_AFTER_MS / 3_600_000,
-      totals: summarise(rows),
-      oldestScanAt: iso(scans[0]), newestScanAt: iso(scans[scans.length - 1]),
+      totals: summarise(named),
+      oldestScanAt: oldest === null ? null : new Date(oldest).toISOString(), newestScanAt: newest === null ? null : new Date(newest).toISOString(),
       byBusiness, bySite,
-      devices: attention.slice(0, PAGE_LIST_MAX).map((r) => this.patchView(r)),
+      devices: (await this.patchRowsOf(attention.slice(0, PAGE_LIST_MAX))).map((r) => this.patchView(r)),
       devicesTotal: attention.length,
       facets,
     };
@@ -258,24 +281,27 @@ export class ReportsService {
   /**
    * One row per visible device, judged by `endpoint-health.ts` from what is
    * stored: the heartbeat, the agent, the patch state (the patch report's own
-   * `deviceCompliance`), the system disk, and open alerts. Alerts are read
-   * only with monitoring:alerts, through the alert reports' own `alertsWhere`;
+   * classification), the system disk, and open alerts. Alerts are read only
+   * with monitoring:alerts, through the alert reports' own `alertsWhere`;
    * without it the alert fact is missing, never zero.
+   *
+   * 0.150: the export's rows. The facts come from fleet-sql.ts (none of the
+   * inventory JSON is read); the judgement is endpointHealth's.
    */
   private async healthRows(actor: ActorContext, q: ReportQuery, now: Date) {
-    const eps = await this.prisma.endpoint.findMany({
-      where: this.devicesWhere(actor, q),
-      select: {
-        id: true, name: true, hostname: true, platform: true, isOnline: true, lastSeenAt: true, agentVersion: true, updateChannel: true,
-        customerId: true, siteId: true,
-      },
-    }).then((r) => this.related(r, { ...PATCH_INVENTORY_SELECT, systemDiskFreeMb: true, systemDiskTotalMb: true }));
+    const { ids, seeAlerts, alertCounts } = await this.healthInputs(actor, q);
+    return this.judgeHealth(await healthFacts(this.prisma, ids, now), seeAlerts, alertCounts, q, now);
+  }
+
+  /** The visible ids (devicesWhere), whether alerts may be read, and the open alert counts per computer (alertsWhere). */
+  private async healthInputs(actor: ActorContext, q: ReportQuery) {
+    const ids = (await this.prisma.endpoint.findMany({ where: this.devicesWhere(actor, q), select: { id: true } })).map((e) => e.id);
     const seeAlerts = this.acl.can(actor, CAP.ALERTS_VIEW);
     const alertCounts = new Map<string, { critical: number; warning: number; info: number }>();
-    if (seeAlerts && eps.length) {
+    if (seeAlerts && ids.length) {
       const g = await this.prisma.monitorAlert.groupBy({
         by: ['endpointId', 'severity'] as const,
-        where: { AND: [this.alertsWhere(actor, q), { endpointId: { in: eps.map((e) => e.id) } }, { state: { in: ['OPEN', 'ACKNOWLEDGED'] } }] },
+        where: { AND: [this.alertsWhere(actor, q), { endpointId: { in: ids } }, { state: { in: ['OPEN', 'ACKNOWLEDGED'] } }] },
         _count: { _all: true },
       });
       for (const x of g) {
@@ -285,16 +311,20 @@ export class ReportsService {
         alertCounts.set(x.endpointId, c);
       }
     }
-    return eps.map((e) => {
-      const c = deviceCompliance(e.inventory, e, now);
-      const inv = e.inventory;
-      const diskFreePercent = inv?.systemDiskTotalMb && inv.systemDiskFreeMb !== null && inv.systemDiskFreeMb !== undefined
-        ? Math.round((1000 * inv.systemDiskFreeMb) / inv.systemDiskTotalMb) / 10 : null;
+    return { ids, seeAlerts, alertCounts };
+  }
+
+  /** endpointHealth over the given computers' facts: the one rule, whatever counted them. */
+  private async judgeHealth(eps: HealthFactRow[], seeAlerts: boolean, alertCounts: Map<string, { critical: number; warning: number; info: number }>, q: ReportQuery, now: Date) {
+    const named = await withBusinessAndSite(this.prisma, eps);
+    return named.map((e) => {
+      const diskFreePercent = e.diskTotalMb && e.diskFreeMb !== null && e.diskFreeMb !== undefined
+        ? Math.round((1000 * e.diskFreeMb) / e.diskTotalMb) / 10 : null;
       const facts = {
         sinceSeenMs: e.lastSeenAt ? Math.max(0, now.getTime() - e.lastSeenAt.getTime()) : null,
         agent: agentType(e) as 'signed' | 'standard' | 'none',
         windows: isWindows(e.platform),
-        patch: c.state, pendingCount: c.freshness === 'none' ? 0 : c.pendingCount, rebootRequired: c.rebootRequired,
+        patch: e.state, pendingCount: e.freshness === 'none' ? 0 : e.pendingCount, rebootRequired: e.rebootRequired,
         diskFreePercent,
         alerts: seeAlerts ? alertCounts.get(e.id) ?? { critical: 0, warning: 0, info: 0 } : null,
       };
@@ -306,37 +336,48 @@ export class ReportsService {
     });
   }
 
+  /**
+   * 0.150: the states and reasons are counted in the database (fleet-sql.ts
+   * healthCounts, endpointHealth's reasons as SQL); the list reads the facts
+   * of only the computers it shows and judges them with endpointHealth itself.
+   */
   async endpointHealth(actor: ActorContext, q: ReportQuery) {
     const now = new Date();
     const head = this.head(actor, q, now);
-    const [rows, facets] = await Promise.all([this.healthRows(actor, q, now), this.facets(actor, 'devices')]);
-    type Row = (typeof rows)[number];
+    const [{ ids, seeAlerts, alertCounts }, facets] = await Promise.all([this.healthInputs(actor, q), this.facets(actor, 'devices')]);
+    const al = { ids: [...alertCounts.keys()], critical: [...alertCounts.values()].map((c) => c.critical), warning: [...alertCounts.values()].map((c) => c.warning) };
+    const [counts, candidates] = await Promise.all([
+      healthCounts(this.prisma, ids, now, q.silentDays, seeAlerts, al),
+      unhealthyCandidates(this.prisma, ids, now, q.silentDays, seeAlerts, al),
+    ]);
+    const named = await withBusinessAndSite(this.prisma, counts.groups);
+    type G = (typeof named)[number];
     const RANK_H: Record<HealthState, number> = { unhealthy: 0, attention: 1, unknown: 2, healthy: 3 };
-    const summarise = (l: Row[]) => ({
-      total: l.length,
-      ...Object.fromEntries(HEALTH_STATES.map((s) => [s, l.filter((r) => r.health.state === s).length])) as Record<HealthState, number>,
-    });
-    const sites = new Map<string, Row[]>();
-    for (const r of rows) { const k = `${r.business?.id ?? ''}|${r.site?.id ?? ''}`; const l = sites.get(k) ?? []; l.push(r); sites.set(k, l); }
-    const reasons = new Map<string, { code: string; level: string; count: number }>();
-    for (const r of rows) for (const x of r.health.reasons) {
-      const v = reasons.get(x.code) ?? { code: x.code, level: x.level, count: 0 };
-      v.count++; reasons.set(x.code, v);
-    }
-    const notHealthy = rows.filter((r) => r.health.state !== 'healthy')
-      .sort((a, b) => RANK_H[a.health.state] - RANK_H[b.health.state] || b.health.reasons.length - a.health.reasons.length || a.device.name.localeCompare(b.device.name));
+    const summarise = (l: G[]) => {
+      const t = { total: 0, unhealthy: 0, attention: 0, unknown: 0, healthy: 0 };
+      for (const g of l) { t.total += g.total; t.unhealthy += g.unhealthy; t.attention += g.attention; t.unknown += g.unknown; t.healthy += g.healthy; }
+      return { total: t.total, ...Object.fromEntries(HEALTH_STATES.map((s) => [s, t[s]])) as Record<HealthState, number> };
+    };
+    const sites = new Map<string, G[]>();
+    for (const g of named) { const k = `${g.customer?.id ?? ''}|${g.site?.id ?? ''}`; const l = sites.get(k) ?? []; l.push(g); sites.set(k, l); }
+    // Equal counts in endpointHealth's own order (HEALTH_REASON_ORDER), not in the order rows happened to be read.
+    const reasons = HEALTH_REASON_ORDER.filter((c) => counts.reasons[c] > 0).map((c) => ({ code: c, level: HEALTH_REASON_LEVEL[c], count: counts.reasons[c] }));
+    const shown = candidates
+      .sort((a, b) => a.rank - b.rank || b.reasons - a.reasons || label(a).localeCompare(label(b)))
+      .slice(0, PAGE_LIST_MAX);
+    const byId = new Map((await this.judgeHealth(await healthFacts(this.prisma, shown.map((c) => c.id), now), seeAlerts, alertCounts, q, now)).map((r) => [r.device.id, r]));
     return {
       ...head,
       silentDays: q.silentDays,
       definition: HEALTH_DEFINITION,
       lowDiskPercent: LOW_DISK_PERCENT,
-      alertsVisible: this.acl.can(actor, CAP.ALERTS_VIEW),
-      totals: summarise(rows),
-      reasons: [...reasons.values()].sort((a, b) => RANK_H[a.level as HealthState] - RANK_H[b.level as HealthState] || b.count - a.count),
-      bySite: [...sites.values()].map((l) => ({ business: l[0].business, site: l[0].site, ...summarise(l) }))
+      alertsVisible: seeAlerts,
+      totals: summarise(named),
+      reasons: reasons.sort((a, b) => RANK_H[a.level as HealthState] - RANK_H[b.level as HealthState] || b.count - a.count),
+      bySite: [...sites.values()].map((l) => ({ business: l[0].customer as Ref | null, site: l[0].site as Ref | null, ...summarise(l) }))
         .sort((a, b) => byName(a.business, b.business) || byName(a.site, b.site)),
-      devices: notHealthy.slice(0, PAGE_LIST_MAX).map((r) => this.healthView(r)),
-      devicesTotal: notHealthy.length,
+      devices: shown.map((c) => byId.get(c.id)).filter((r): r is NonNullable<typeof r> => !!r).map((r) => this.healthView(r)),
+      devicesTotal: candidates.length,
       facets,
     };
   }
@@ -351,9 +392,11 @@ export class ReportsService {
 
   // ── Agent coverage ────────────────────────────────────────────────────────
 
-  private async agentRows(actor: ActorContext, q: ReportQuery) {
+  /** The agent rows of every visible computer (the export), or of the given ones (the report's lists), inside devicesWhere either way. */
+  private async agentRows(actor: ActorContext, q: ReportQuery, only?: string[]) {
+    if (only && !only.length) return [];
     const eps = await this.prisma.endpoint.findMany({
-      where: this.devicesWhere(actor, q),
+      where: only ? { AND: [this.devicesWhere(actor, q), { id: { in: only } }] } : this.devicesWhere(actor, q),
       select: {
         id: true, name: true, hostname: true, platform: true, isOnline: true, lastSeenAt: true, createdAt: true,
         agentVersion: true, updateChannel: true, agentSha256: true, signedSeenAt: true,
@@ -379,45 +422,61 @@ export class ReportsService {
     }));
   }
 
+  /**
+   * 0.150: the totals, the sites and the versions are counted in the database
+   * (fleet-sql.ts agentGroups and agentVersionGroups, each version group judged
+   * once by agentVersionView); the three lists read only their own computers.
+   */
   async agentCoverage(actor: ActorContext, q: ReportQuery) {
     const now = new Date();
     const head = this.head(actor, q, now);
-    const [rows, facets] = await Promise.all([this.agentRows(actor, q), this.facets(actor, 'devices')]);
+    const [ids, facets] = await Promise.all([this.visibleIds(actor, q), this.facets(actor, 'devices')]);
     const silentBefore = now.getTime() - q.silentDays * 86_400_000;
-    type Row = (typeof rows)[number];
-    const silent = (r: Row) => !r.lastSeenAt || r.lastSeenAt.getTime() < silentBefore;
-    const noSecret = (r: Row) => r.secret !== 'bound';
-    const nonWinNoInv = (r: Row) => !r.windows && !r.inventoryAt;
-    const summarise = (l: Row[]) => ({
-      total: l.length,
-      signed: l.filter((r) => r.agent.type === 'signed').length,
-      standard: l.filter((r) => r.agent.type === 'standard').length,
-      none: l.filter((r) => r.agent.type === 'none').length,
-      noDeviceSecret: l.filter(noSecret).length,
-      silent: l.filter(silent).length,
-      nonWindowsNoInventory: l.filter(nonWinNoInv).length,
-    });
+    const [groups, vgroups, noSecretIds, silentIds, nonWinIds] = await Promise.all([
+      agentGroups(this.prisma, ids, now, silentBefore),
+      agentVersionGroups(this.prisma, ids, now),
+      agentListIds(this.prisma, ids, now, silentBefore, 'no_device_secret'),
+      agentListIds(this.prisma, ids, now, silentBefore, 'silent'),
+      agentListIds(this.prisma, ids, now, silentBefore, 'non_windows_no_inventory'),
+    ]);
+    const named = await withBusinessAndSite(this.prisma, groups);
+    type G = (typeof named)[number];
+    const summarise = (l: G[]) => {
+      const t = { total: 0, signed: 0, standard: 0, none: 0, noDeviceSecret: 0, silent: 0, nonWindowsNoInventory: 0 };
+      for (const g of l) for (const k of Object.keys(t) as (keyof typeof t)[]) t[k] += g[k];
+      return t;
+    };
     // 0.70.1: grouped by the version the console shows, so a signed fleet on
     // the published build is one row however many release labels it last
-    // recorded; `recorded` lists those labels.
+    // recorded; `recorded` lists those labels. 0.150: each group of what
+    // agentVersionView reads is judged once, the sticky signed time reduced to
+    // what the rule decides (inside SIGNED_STICKY_MS or not).
+    const served = this.updateTrust.servedAgent();
     const versions = new Map<string, { type: string; version: string | null; current: boolean | null; recorded: string[]; count: number }>();
-    for (const r of rows) {
-      const shown = r.agent.versionView.label;
-      const k = `${r.agent.type}|${shown ?? ''}|${r.agent.versionView.current}`;
-      const v = versions.get(k) ?? { type: r.agent.type, version: shown, current: r.agent.versionView.current, recorded: [], count: 0 };
-      if (r.agent.version && !v.recorded.includes(r.agent.version)) v.recorded.push(r.agent.version);
-      v.count++; versions.set(k, v);
+    for (const g of vgroups) {
+      const view = this.updateTrust.agentVersionOf({
+        updateChannel: g.updateChannel, agentVersion: g.agentVersion, agentSha256: g.agentSha256,
+        signedSeenAt: g.signedSeen === 'recent' ? new Date() : g.signedSeen === 'old' ? new Date(0) : null,
+      }, served);
+      const shown = view.label;
+      const k = `${g.type}|${shown ?? ''}|${view.current}`;
+      const v = versions.get(k) ?? { type: g.type, version: shown, current: view.current, recorded: [], count: 0 };
+      if (g.agentVersion && !v.recorded.includes(g.agentVersion)) v.recorded.push(g.agentVersion);
+      v.count += g.count; versions.set(k, v);
     }
     for (const v of versions.values()) v.recorded.sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
     const TYPE_ORDER: Record<string, number> = { signed: 0, standard: 1, none: 2 };
-    const sites = new Map<string, Row[]>();
-    for (const r of rows) { const k = `${r.business?.id ?? ''}|${r.site?.id ?? ''}`; const l = sites.get(k) ?? []; l.push(r); sites.set(k, l); }
+    const sites = new Map<string, G[]>();
+    for (const g of named) { const k = `${g.customer?.id ?? ''}|${g.site?.id ?? ''}`; const l = sites.get(k) ?? []; l.push(g); sites.set(k, l); }
+    const listed = await this.agentRows(actor, q, [...new Set([...noSecretIds, ...silentIds, ...nonWinIds])]);
+    type Row = (typeof listed)[number];
+    const byId = new Map(listed.map((r) => [r.device.id, r]));
     const view = (r: Row) => ({
       device: r.device, business: r.business, site: r.site, platform: r.platform,
       agent: r.agent, secret: r.secret, lastSeenAt: iso(r.lastSeenAt), isOnline: r.isOnline, inventoryAt: iso(r.inventoryAt),
     });
-    const list = (pred: (r: Row) => boolean, order: (a: Row, b: Row) => number) => {
-      const l = rows.filter(pred).sort(order);
+    const list = (only: string[], order: (a: Row, b: Row) => number) => {
+      const l = only.map((id) => byId.get(id)).filter((r): r is Row => !!r).sort(order);
       return { total: l.length, rows: l.slice(0, PAGE_LIST_MAX).map(view) };
     };
     const byLastSeen = (a: Row, b: Row) => (a.lastSeenAt?.getTime() ?? 0) - (b.lastSeenAt?.getTime() ?? 0) || a.device.name.localeCompare(b.device.name);
@@ -431,13 +490,13 @@ export class ReportsService {
         silent: `Not heard from: no heartbeat in the last ${q.silentDays} day${q.silentDays === 1 ? '' : 's'}, or never.`,
         nonWindowsNoInventory: 'Not Windows (or no platform reported) and no inventory pass ever received. The read-only Linux (0.32) and macOS (0.33) agents send one; these are computers installed before their agent existed, or a Mac installed without sudo.',
       },
-      totals: summarise(rows),
+      totals: summarise(named),
       versions: [...versions.values()].sort((a, b) => TYPE_ORDER[a.type] - TYPE_ORDER[b.type] || (b.version ?? '').localeCompare(a.version ?? '', undefined, { numeric: true }) || b.count - a.count),
-      bySite: [...sites.values()].map((l) => ({ business: l[0].business, site: l[0].site, ...summarise(l) }))
+      bySite: [...sites.values()].map((l) => ({ business: l[0].customer as Ref | null, site: l[0].site as Ref | null, ...summarise(l) }))
         .sort((a, b) => byName(a.business, b.business) || byName(a.site, b.site)),
-      noDeviceSecret: list(noSecret, byDevice),
-      silent: list(silent, byLastSeen),
-      nonWindowsNoInventory: list(nonWinNoInv, byDevice),
+      noDeviceSecret: list(noSecretIds, byDevice),
+      silent: list(silentIds, byLastSeen),
+      nonWindowsNoInventory: list(nonWinIds, byDevice),
       facets,
     };
   }

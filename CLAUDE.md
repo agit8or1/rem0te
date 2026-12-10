@@ -4118,8 +4118,8 @@ and §127's and §130's lists widen with it.
   `tenantId` among their filters, never a name. A tenant's PDF is the MSP's
   branding and says *Tenant:*.
 - **The console** draws the devices and Download PDF at a tenant's level.
-  No schedule link is drawn there, because a schedule has no tenant
-  (`sec.reports-schedule-tenant-level`, planned).
+  From 0.150 its three schedule links are drawn there too, carrying the
+  tenant, because a schedule may name one (§142).
 - **Two more schedulable reports.** `security-vulnerabilities` and
   `security-vulnerable-devices` are CSV or JSON, last in
   `SCHEDULABLE_REPORTS`, with one closed filter each (`VULN_FILTER_KEYS`:
@@ -4305,6 +4305,56 @@ Behavioural proof: `e2e-security-requests.mjs` (port 4411, 4412–4413
 reserved, in `run-e2e.sh`). Unit: `unit-security-requests.mjs` (in CI);
 browser: `e2e-ui.mjs` (`remediationRequestsUi`).
 **No real PSA has asked for a re-check or a fix, and no re-check has run on a real Windows device.**
+
+§142 (0.150) is the dashboard and the device reports counted in the
+database, and report schedules at a tenant's level (`docs/server-sizing.md`,
+`docs/security-reports.md`; roadmap `ux.large-fleet-aggregates`,
+`sec.reports-schedule-tenant-level`). Visibility is unchanged, and nothing on
+a device changes.
+
+- **One reading module.** `reports/fleet-sql.ts` classifies and counts the
+  overview's figures and the patch compliance, endpoint health and agent
+  coverage reports in SQL. Every query is one `$queryRaw` of a `Prisma.sql`
+  template. The ids enter once, as one bound `text[]`, and the alert counts as
+  three bound arrays. There is no unsafe or raw fragment, no join helper, no
+  model call and no write.
+- **The shared rules, once more in SQL.** Connectivity is `connectivityOf`'s,
+  so §49 holds: online only with a heartbeat inside `HEARTBEAT_STALE_MS`. The
+  patch state is `deviceCompliance`'s (`STALE_AFTER_MS`). The others are
+  `warrantyState`, `cleanSerial`'s pattern, `endpointHealth`'s reasons and the
+  agent rules (`SIGNED_STICKY_MS`). Each window is imported, never written as a
+  literal. A listed row is still judged by `endpointHealth` itself.
+- **The caller's own ids.** The overview reads its `visible` where
+  (`endpointVisibilityWhere` AND ACTIVE). The reports read `devicesWhere`
+  (`visibleIds`, `healthInputs`). Only ids leave that read, and a named
+  computer is read inside the same where. Only those two services import
+  `fleet-sql.ts`.
+- **The posture is read by its shape.** Its one writer, `recordPatchPosture`,
+  stores only `Posture.safeParse`'s output, always with `patchScannedAt`.
+  0139's `rem0te_try_timestamptz` reads only its argument.
+- **A tenant's schedule** (`reportTenantId`) is a Platform Admin's. Anyone else
+  naming one gets a 404 before any read. It names no customer or site, only the
+  Center's three tenant-level reports (`TENANT_LEVEL_REPORTS`), and never
+  moves. It is delivered through the same `ownerRefusal`, then the Center's own
+  export or PDF with the tenant, whose audit filters carry `tenantId`. Its
+  recipients are the global list. The audit shape carries `reportTenantId`.
+- **0139** adds the column (cascading with the tenant) and CHECKs its shape and
+  the three reports. It touches no row.
+- **The console** draws a tenant's link only on the server's `may.create`. It
+  carries the tenant and never a business.
+
+Benchmark: at 5,000 devices the overview fell from 1.31 s to 0.59 s, patch
+compliance from 1.29 s to 0.51 s and agent coverage from 2.06 s to 0.76 s.
+Endpoint health went from 1.45 s to 1.37 s, because its alert read is
+unchanged. Every figure was equal (`FLEET_BENCH=5000`).
+
+Behavioural proof: `e2e-fleet-aggregates.mjs` (port 4441, an SMTP sink on
+4442, 4443 reserved, in `run-e2e.sh`). It proves every figure equal to the
+0.149 reference for an admin, an owner and a restricted technician, and covers
+the tenant schedules. Unit: `unit-fleet-aggregates.mjs` and
+`unit-schedule-export-link.mjs` (in CI). Browser: `e2e-ui.mjs`
+(`scheduleExportLinkUi`).
+**No figure has been counted in the database from a real fleet, and no tenant-level schedule has been sent to a real customer.**
 
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
 

@@ -18,7 +18,7 @@ import { StatusBadge } from '@/components/common/status-badge';
 import { ScrollRegion } from '@/components/common/scroll-region';
 import { refusalMessage } from '@/components/endpoints/list/api';
 import { ago, useMayOwnSchedules } from '@/components/reports/report-kit';
-import { exportScheduleHref, mayScheduleExport, type CenterView, type ScheduleLinkReport } from '@/lib/schedule-export-link';
+import { exportScheduleHref, isTenantLinkReport, mayScheduleExport, type CenterView, type ScheduleLinkReport } from '@/lib/schedule-export-link';
 import { BAND_TONE, CONFIDENCE_LABEL, CONFIDENCE_TONE, pct, type Rollup } from '@/lib/security-compliance';
 
 /** One row per score: the figure, its band, coverage and confidence, and the devices without a number, each counted apart. */
@@ -155,17 +155,20 @@ export function ScheduleExportLink({ report, view, viewLoaded, format, label = '
   const { isPlatformAdmin, businessId: own } = usePermissions();
   const mayOwn = useMayOwnSchedules();
   const businessId = view.customerId || (isPlatformAdmin ? null : own);
+  // 0.150 (§142): a tenant's level, a Platform Admin's, for the reports that read one; the server says whether.
+  const tenantId = !businessId && isPlatformAdmin && view.tenantId && isTenantLinkReport(report) ? view.tenantId : null;
+  const atTenantOnly = !businessId && !!view.tenantId && !tenantId;
   const schedules = useQuery<{ may?: { create?: boolean } }>({
-    queryKey: ['report-schedules', businessId],
-    queryFn: () => reportSchedulesApi.list(businessId).then((r) => r.data.data),
-    enabled: mayOwn && viewLoaded,
+    queryKey: ['report-schedules', businessId, tenantId],
+    queryFn: () => reportSchedulesApi.list(businessId, tenantId).then((r) => r.data.data),
+    enabled: mayOwn && viewLoaded && !atTenantOnly,
     retry: false,
     staleTime: 60_000,
   });
-  if (!mayScheduleExport(viewLoaded, schedules.data)) return null;
+  if (atTenantOnly || !mayScheduleExport(viewLoaded, schedules.data)) return null;
   return (
     <Button asChild variant="outline" size="sm" className="h-9">
-      <Link href={exportScheduleHref(report, { ...view, customerId: businessId }, format)} data-testid={testId}
+      <Link href={exportScheduleHref(report, { ...view, customerId: businessId, tenantId }, format)} data-testid={testId}
         title="Email this every week or month, with these filters. Opens Reports → Scheduled reports with the form filled in; nothing is saved until you create it.">
         <CalendarClock className="h-4 w-4 mr-1.5" />{label}
       </Link>

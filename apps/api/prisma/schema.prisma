@@ -535,6 +535,8 @@ model Tenant {
 
   settings          TenantSettings?
   branding          TenantBranding?
+  /// 0.150: report schedules at this tenant's level (ReportSchedule.reportTenantId).
+  reportSchedules   ReportSchedule[] @relation("ReportScheduleTenant")
   memberships       Membership[]
   customers         Customer[]
   endpoints         Endpoint[]
@@ -4181,6 +4183,11 @@ model ReportSchedule {
   tenantId       String?
   customerId     String?
   customer       Customer?        @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  /// 0.150 (sec.reports-schedule-tenant-level, §142): a tenant's schedule, a
+  /// Platform Admin's only; no customer, no site, tenantId the same tenant, and
+  /// only the Center's three reports (0139's ReportSchedule_tenant_level CHECK).
+  reportTenantId String?
+  reportTenant   Tenant?          @relation("ReportScheduleTenant", fields: [reportTenantId], references: [id], onDelete: Cascade)
   siteId         String?
   report         String
   params         Json             @default("{}")
@@ -4205,6 +4212,7 @@ model ReportSchedule {
 
   @@index([enabled, nextRunAt])
   @@index([customerId])
+  @@index([reportTenantId])
 }
 
 /// One period of one schedule. The unique key is what makes a delivery

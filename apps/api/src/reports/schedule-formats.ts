@@ -41,6 +41,16 @@ export const isSecurityExport = (r: string): r is SecurityExportReport => (SECUR
 /** The filters a findings schedule may keep, as 0124's ReportSchedule_findings_params CHECK. */
 export const FINDINGS_FILTER_KEYS = ['status', 'severity', 'category', 'controlId'] as const;
 
+/**
+ * 0.150 (sec.reports-schedule-tenant-level, §142): the reports a tenant's
+ * schedule may name, the Center's three that read a tenant (parseLevelQuery):
+ * the PDF, the findings and the device scores. The vulnerability reads take no
+ * tenant (§138), so neither do their schedules. Migration 0139's
+ * ReportSchedule_tenant_level CHECK names the same three, in order.
+ */
+export const TENANT_LEVEL_REPORTS = ['security-summary', 'security-findings', 'security-devices'] as const;
+export const isTenantLevelReport = (r: string): r is (typeof TENANT_LEVEL_REPORTS)[number] => (TENANT_LEVEL_REPORTS as readonly string[]).includes(r);
+
 /** The Vulnerabilities page's two exports, schedulable from 0.146 (§138). */
 export const VULN_EXPORT_REPORTS = ['security-vulnerabilities', 'security-vulnerable-devices'] as const;
 export type VulnExportReport = (typeof VULN_EXPORT_REPORTS)[number];

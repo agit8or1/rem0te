@@ -5509,13 +5509,32 @@ async function scheduleExportLinkUi(page, f, vp, label) {
     const vf = { report: await val('#sf-report'), format: await val('[data-testid="schedule-format"]'), state: await form.locator('[data-testid="schedule-state"]').inputValue().catch(() => null) };
     check(JSON.stringify(vf) === JSON.stringify({ report: 'security-vulnerable-devices', format: 'json', state: 'unknown' }), `${label}: a vulnerability export prefill fills the report, format and exposure state`, JSON.stringify(vf));
     await cleanCheck(page, `${label} vulnerability export schedule form`);
-    // 0.146 (sec.rollup-tenant-views): at a tenant's level the devices and Download PDF are drawn; no schedule link (a schedule has no tenant).
+    // 0.146 (sec.rollup-tenant-views): at a tenant's level the devices and Download PDF are drawn.
     await go(page, `/security/compliance?tenantId=${f.tenant.id}`);
     await page.locator('[data-testid="security-report-pdf"]').waitFor({ timeout: 20_000 }).catch(() => {});
     check(await page.locator('[data-testid="security-report-pdf"]').isVisible().catch(() => false) && await page.locator('[data-testid="security-device-link"]').count() > 0,
       `${label}: a tenant's level lists its devices and offers Download PDF`);
-    check(await page.locator('[data-testid="security-devices-schedule"], [data-testid="security-report-schedule"]').count() === 0, `${label}: and draws no schedule link there`);
+    // 0.150 (§142, sec.reports-schedule-tenant-level): a schedule may name a tenant (a Platform Admin's), so the
+    // links are drawn there on the server's may.create, carrying the tenant and never a business.
+    const tlink = page.locator('[data-testid="security-report-schedule"]');
+    await tlink.waitFor({ timeout: 20_000 }).catch(() => {});
+    const tq = Object.fromEntries(new URLSearchParams((await tlink.getAttribute('href').catch(() => '') ?? '').split('?')[1] ?? ''));
+    const tdq = Object.fromEntries(new URLSearchParams((await page.locator('[data-testid="security-devices-schedule"]').getAttribute('href').catch(() => '') ?? '').split('?')[1] ?? ''));
+    check(JSON.stringify(tq) === JSON.stringify({ report: 'security-summary', tenantId: f.tenant.id, format: 'pdf', from: 'export' })
+      && JSON.stringify(tdq) === JSON.stringify({ report: 'security-devices', tenantId: f.tenant.id, format: 'csv', from: 'export' }),
+      `${label}: a tenant's level links its schedule with the tenant`, `${JSON.stringify(tq)} ${JSON.stringify(tdq)}`);
     await cleanCheck(page, `${label} security tenant level`);
+    await tlink.click().catch(() => {});
+    await page.waitForURL((u) => u.pathname === '/reports/schedules', { timeout: 15_000 }).catch(() => {});
+    await hydrated(page); await settled(page);
+    await form.waitFor({ timeout: 15_000 }).catch(() => {});
+    await sleep(300);
+    const reports = await form.locator('#sf-report option').evaluateAll((els) => els.map((e) => e.value)).catch(() => []);
+    const tf = { picked: await page.locator('#sched-business').inputValue().catch(() => null), report: await val('#sf-report'), format: await val('[data-testid="schedule-format"]') };
+    check(JSON.stringify(tf) === JSON.stringify({ picked: `t:${f.tenant.id}`, report: 'security-summary', format: null }) // PDF only: the form draws no format choice
+      && JSON.stringify([...reports].sort()) === JSON.stringify(['security-devices', 'security-findings', 'security-summary']),
+      `${label}: opening it picks the tenant and offers only the three tenant-level reports`, `${JSON.stringify(tf)} ${reports.join(',')}`);
+    await cleanCheck(page, `${label} tenant schedule form`);
     check(writes.length === 0, `${label}: the links, the prefill, the picker and hovering save nothing`, writes.join(', '));
     await cleanCheck(page, `${label} schedule this export`);
   } finally {
