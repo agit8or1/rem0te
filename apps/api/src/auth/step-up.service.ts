@@ -7,6 +7,8 @@ import { confirmRequired } from '../security-controls/review';
 import type { StepUpKey } from '../security-controls/confirm-catalog';
 import { isMachine } from '../apikeys/machine-principal';
 import { currentMachine, refuseMachine } from '../common/machine-context';
+import { isRevoked } from './session-revocation';
+import { purposeKey } from '../common/purpose-keys';
 
 /**
  * Step-up authentication: a recent re-authentication, on top of a valid
@@ -24,7 +26,7 @@ import { currentMachine, refuseMachine } from '../common/machine-context';
  *
  * The proof is a short-lived HMAC token in an httpOnly, SameSite=strict cookie,
  * bound to the user and to the session it was earned in (the access token's
- * `iat`), minted by POST /auth/step-up after a password, TOTP code or passkey
+ * `iat` and, from 0.186, its random `sid`), minted by POST /auth/step-up after a password, TOTP code or passkey
  * check. It is not a session: it grants nothing alone, and every route still
  * runs its normal authorization first.
  *
@@ -44,6 +46,21 @@ export type StepUpAction = (typeof STEP_UP_ACTIONS)[number];
 export const STEP_UP_COOKIE = 'step_up';
 export const STEP_UP_TTL_MS = 10 * 60_000;
 
+/** 0.186 (§176, R08): the proof's version. A proof of any other shape is refused. */
+export const STEP_UP_PROOF_VERSION = 2;
+/** A proof stamped further in the future than this is refused (clock skew). */
+const ISSUE_SKEW_MS = 60_000;
+
+/** The session a request runs in, as JwtStrategy resolved it this request. */
+interface SessionUser {
+  sub?: string;
+  iat?: number;
+  sid?: string;
+  /** Set by JwtStrategy from the database: the account's revocation point, ms. */
+  validAfterMs?: number | null;
+  machine?: unknown;
+}
+
 @Injectable()
 export class StepUpService {
   constructor(
@@ -51,19 +68,38 @@ export class StepUpService {
     private readonly prisma: PrismaService,
   ) {}
 
+  /**
+   * 0.186 (§176, R08): the step-up key, derived for this purpose only
+   * (common/purpose-keys.ts). It used to be HMAC(JWT_SECRET ?? '', …): with
+   * JWT_SECRET unset every proof was signed with an empty key. A missing or
+   * short secret now throws, and boot refuses one before it gets here.
+   */
   private key(): Buffer {
-    const secret = this.config.get<string>('JWT_SECRET') ?? '';
-    return createHmac('sha256', secret).update('rem0te-step-up-v1').digest();
+    return purposeKey(this.config.get<string>('JWT_SECRET'), 'step-up');
   }
 
   private sign(body: string): string {
     return createHmac('sha256', this.key()).update(body).digest('base64url');
   }
 
-  /** Mint and set the step-up cookie for this user and session. */
-  issue(res: Response, userId: string, sessionIat: number | undefined, method: string): Date {
-    const exp = Date.now() + STEP_UP_TTL_MS;
-    const body = Buffer.from(JSON.stringify({ sub: userId, sid: sessionIat ?? 0, exp, m: method })).toString('base64url');
+  /**
+   * Mint and set the step-up cookie for this user and session.
+   *
+   * 0.186 (§176, R08): the proof names the session by its random `sid` as
+   * well as its `iat` and the user, and records when it was issued, so it is
+   * refused in any other session (even one opened in the same second), and
+   * after anything that moves the account's revocation point (sign-out,
+   * password or two-factor change, suspension, offboarding). A session with
+   * no `sid` (minted before 0.186, under the old key) cannot step up.
+   */
+  issue(res: Response, userId: string, sessionIat: number | undefined, method: string, sessionSid: string | undefined): Date {
+    if (currentMachine()) refuseMachine('a step-up');
+    if (!sessionSid || typeof sessionIat !== 'number') {
+      throw new ForbiddenException({ code: 'STEP_UP_SESSION_UNBOUND', message: 'Sign in again to confirm it is you.' });
+    }
+    const now = Date.now();
+    const exp = now + STEP_UP_TTL_MS;
+    const body = Buffer.from(JSON.stringify({ v: STEP_UP_PROOF_VERSION, sub: userId, sid: sessionIat, ssid: sessionSid, at: now, exp, m: method })).toString('base64url');
     const token = `${body}.${this.sign(body)}`;
     res.cookie(STEP_UP_COOKIE, token, {
       httpOnly: true,
@@ -79,22 +115,41 @@ export class StepUpService {
     res.clearCookie(STEP_UP_COOKIE, { path: '/' });
   }
 
-  /** Validity of the presented step-up for this user/session, or null. */
+  /**
+   * Validity of the presented step-up for this user/session, or null.
+   *
+   * 0.186 (§176, R08): null for anything but a person's session: an API key
+   * (machine principal) or an integration peer never presents or satisfies a
+   * proof. The proof must be this version, signed under the step-up key,
+   * for this user, this session's `iat` AND `sid`, unexpired, issued no
+   * later than now and no earlier than the account's revocation point.
+   */
   read(req: Request, userId: string, sessionIat: number | undefined): { expiresAt: Date; method: string } | null {
     if (isMachine(req.user as { machine?: unknown } | undefined) || currentMachine()) return null;
+    const u = req.user as SessionUser | undefined;
+    if ((req as { integrationPeer?: unknown }).integrationPeer) return null;
+    if (!u || u.sub !== userId || u.iat !== sessionIat || typeof u.sid !== 'string' || !u.sid) return null;
     const raw = (req.cookies as Record<string, string> | undefined)?.[STEP_UP_COOKIE]
       ?? (req.headers?.['x-rem0te-step-up'] as string | undefined);
     if (!raw || typeof raw !== 'string') return null;
-    const [body, mac] = raw.split('.');
-    if (!body || !mac) return null;
-    const want = Buffer.from(this.sign(body));
+    const [body, mac, extra] = raw.split('.');
+    if (!body || !mac || extra !== undefined) return null;
+    let want: Buffer;
+    try { want = Buffer.from(this.sign(body)); } catch { return null; }
     const got = Buffer.from(mac);
     if (want.length !== got.length || !timingSafeEqual(want, got)) return null;
     try {
-      const p = JSON.parse(Buffer.from(body, 'base64url').toString('utf8')) as { sub: string; sid: number; exp: number; m: string };
+      const p = JSON.parse(Buffer.from(body, 'base64url').toString('utf8')) as { v?: number; sub?: string; sid?: number; ssid?: string; at?: number; exp?: number; m?: string };
+      const now = Date.now();
+      if (p.v !== STEP_UP_PROOF_VERSION) return null;
       if (p.sub !== userId) return null;
-      if ((p.sid ?? 0) !== (sessionIat ?? 0)) return null;
-      if (typeof p.exp !== 'number' || p.exp < Date.now()) return null;
+      if (p.sid !== sessionIat || p.ssid !== u.sid) return null;
+      if (typeof p.exp !== 'number' || typeof p.at !== 'number' || typeof p.m !== 'string') return null;
+      if (p.exp <= now || p.at > now + ISSUE_SKEW_MS || p.exp - p.at > STEP_UP_TTL_MS) return null;
+      // After the user's revocation point (sign-out everywhere, password
+      // change, suspension) by the session rule itself (isRevoked): the
+      // proof's session must have been issued at or after it.
+      if (typeof u.validAfterMs === 'number' && isRevoked(p.sid, new Date(u.validAfterMs))) return null;
       return { expiresAt: new Date(p.exp), method: p.m };
     } catch {
       return null;

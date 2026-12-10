@@ -141,7 +141,8 @@ export class EnrollmentService {
 
     if (dto.endpointId) {
       // Re-enrolling an existing computer: it must already be in this business.
-      await this.acl.assertEndpointInScope(actor, dto.endpointId);
+      // 0.186 (§176, R01): computers:add (the route's) from the grant on this computer.
+      await this.acl.assertEndpointInScope(actor, dto.endpointId, CAP.COMPUTERS_ADD);
     }
 
     // Every assigned user must belong to the SAME business as the device.

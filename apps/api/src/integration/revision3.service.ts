@@ -204,7 +204,8 @@ export class IntegrationRevision3Service {
     const view = toDiagnosticView(row);
     // A result is readable only with the capability that ran it, now.
     const cap = diagnosticEntry(row.diagnosticKey ?? '')?.capability as Capability | undefined;
-    if (view.result && (!cap || !this.acl.can(who.actor, cap))) return { ...view, result: null, result_bytes: null };
+    // 0.186 (§176, R01): the capability on THIS computer, from the grant that reaches it.
+    if (view.result && (!cap || !row.endpointId || !this.acl.canOnEndpoint(who.actor, row.endpointId, [cap]))) return { ...view, result: null, result_bytes: null };
     return view;
   }
 
@@ -349,7 +350,8 @@ export class IntegrationRevision3Service {
     ]);
     if (!ep) throw notFound();
     let alerts: { critical: number; warning: number; info: number } | null = null;
-    if (this.acl.can(who.actor, CAP.ALERTS_VIEW)) {
+    // 0.186 (§176, R01): monitoring:alerts on THIS computer, from the grant that reaches it.
+    if (this.acl.canOnEndpoint(who.actor, endpointId, [CAP.ALERTS_VIEW])) {
       const rows = await this.prisma.monitorAlert.groupBy({
         by: ['severity'], _count: { _all: true },
         where: { AND: [this.monitoring.alertWhere(who.actor), { endpointId }, { state: { in: ['OPEN', 'ACKNOWLEDGED'] } }] },

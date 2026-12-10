@@ -167,7 +167,7 @@ export class SsoAuthController {
         // 0.59: the step-up cookie, bound to the user and the session the
         // round trip was started from (the session cookie is SameSite=strict
         // and is not sent on the provider's redirect back).
-        this.stepUp.issue(res, out.userId, out.sessionIat, out.method);
+        this.stepUp.issue(res, out.userId, out.sessionIat, out.method, out.sessionSid);
         const to = safeReturnTo(out.returnTo);
         return res.redirect(302, this.web(`${to}${to.includes('?') ? '&' : '?'}sso_step_up=ok`));
       }
@@ -220,7 +220,7 @@ export class SsoAuthController {
   @HttpCode(HttpStatus.OK)
   @RateLimit(10)
   async stepUpStart(@CurrentUser() user: JwtPayload, @Body() dto: StepUpStartDto, @Res({ passthrough: true }) res: Response) {
-    const { url, state } = await this.svc.startStepUp(user.sub, user.iat, dto);
+    const { url, state } = await this.svc.startStepUp(user.sub, user.iat, user.sid, dto);
     setSsoStateCookie(res, state);
     return { success: true, data: { url } };
   }

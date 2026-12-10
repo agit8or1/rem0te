@@ -486,7 +486,8 @@ export class TrayService implements OnModuleInit, OnModuleDestroy {
         where: { endpointId }, orderBy: { startedAt: 'desc' }, take: 50,
         select: { id: true, tool: true, localUser: true, via: true, status: true, offline: true, summary: true, detail: true, startedAt: true, finishedAt: true },
       }),
-      this.acl.can(actor, CAP.SUPPORT_REQUESTS)
+      // 0.186 (§176, R01): support:requests with computers:view from one grant on this computer.
+      this.acl.canOnEndpoint(actor, endpointId, [CAP.COMPUTERS_VIEW, CAP.SUPPORT_REQUESTS])
         ? this.prisma.supportRequest.findMany({
           where: { endpointId, origin: 'AGENT', anonymizedAt: null }, orderBy: { createdAt: 'desc' }, take: 10,
           select: { id: true, status: true, createdAt: true, contactName: true, _count: { select: { attachments: true } } },

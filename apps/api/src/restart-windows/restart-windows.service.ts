@@ -353,7 +353,8 @@ export class RestartWindowsService implements OnModuleInit, OnModuleDestroy {
     if (a.isPlatformAdmin) return null;
     if (!this.acl.can(a, CAP.COMPUTERS_EDIT)) return 'Changing this computer\'s restart window needs computers:edit.';
     if (!this.acl.can(a, CAP.ACTIONS_REQUEST)) return 'Changing this computer\'s restart window needs actions:request: its restarts are requested on your behalf.';
-    try { await this.acl.assertEndpointInScope(a, endpointId, CAP.COMPUTERS_EDIT); } catch { return 'Changing this computer\'s restart window needs computers:edit on it.'; }
+    // 0.186 (§176, R01): computers:edit and actions:request from one grant on this computer.
+    if (!this.acl.canOnEndpoint(a, endpointId, [CAP.COMPUTERS_EDIT, CAP.ACTIONS_REQUEST])) return 'Changing this computer\'s restart window needs computers:edit and actions:request on it, from one assignment.';
     return null;
   }
 

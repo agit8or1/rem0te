@@ -260,7 +260,8 @@ export class ChatService implements OnModuleInit, OnModuleDestroy {
     if (body?.supportRequestId !== undefined && body.supportRequestId !== null && body.supportRequestId !== '') {
       if (!isId(body.supportRequestId)) throw new BadRequestException('supportRequestId must be an id');
       // Linking names a request in the queue, so it needs the queue's capability.
-      if (!this.acl.can(actor, CAP.SUPPORT_REQUESTS)) throw new ForbiddenException('Linking a support request needs "Handle support requests"');
+      // 0.186 (§176, R01): support:requests with chat:send from one grant on this computer.
+      if (!this.acl.canOnEndpoint(actor, ep.id, [CAP.CHAT_SEND, CAP.SUPPORT_REQUESTS])) throw new ForbiddenException('Linking a support request needs "Handle support requests"');
       const sr = await this.prisma.supportRequest.findFirst({
         where: { id: body.supportRequestId, customerId: ep.customerId!, OR: [{ endpointId: null }, { endpointId }] },
         select: { id: true },

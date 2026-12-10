@@ -369,7 +369,8 @@ export class PsaService {
     return {
       available: !!eff && !pause && !!ready?.ok, reason,
       connector: eff ? { kind: eff.row.kind, kindLabel: this.driver(eff.row.kind).label, label: eff.row.label, scope: eff.scope } : null,
-      canCreate: this.acl.can(a, CAP.TICKETS_CREATE), requires: [CAP.COMPUTERS_VIEW, CAP.TICKETS_CREATE],
+      // 0.186 (§176, R01): computers:view and tickets:create from one grant on this computer.
+      canCreate: this.acl.canOnEndpoint(a, ep.id, [CAP.COMPUTERS_VIEW, CAP.TICKETS_CREATE]), requires: [CAP.COMPUTERS_VIEW, CAP.TICKETS_CREATE],
       tickets,
     };
   }
@@ -421,7 +422,8 @@ export class PsaService {
     if (!t.success) throw bad(t.error);
     const { subject, note, includeAi, ...rest } = t.data;
     const src = await this.ai.resolveSource(a, endpointId, rest);
-    this.acl.assertCapability(a, CAP.TICKETS_CREATE);
+    // 0.186 (§176, R01): computers:view and tickets:create from one grant on this computer.
+    await this.acl.assertEndpointCapabilities(a, src.endpoint.id, [CAP.COMPUTERS_VIEW, CAP.TICKETS_CREATE]);
     if (!this.budget.take(a.userId)) throw new HttpException({ code: 'PSA_RATE_LIMITED', message: 'You have created a lot of tickets in the last hour. Try again later.' }, 429);
     const eff = await this.effective(src.endpoint.customerId);
     if (!eff) throw new ConflictException({ code: 'PSA_NOT_CONFIGURED', message: 'No PSA is connected — a Platform Admin or the Business Owner sets one in Administration → PSA / ticketing.' });

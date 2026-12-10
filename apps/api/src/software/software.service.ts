@@ -392,7 +392,8 @@ export class SoftwareService {
     if (operation !== 'install' && operation !== 'uninstall') throw new NotFoundException();
     const p = SingleDto.safeParse(raw);
     if (!p.success) bad(p.error);
-    await this.acl.assertEndpointInScope(actor, endpointId);
+    // 0.186 (§176, R01): computers:view (the route's) from the grant on this computer; the request itself is evaluateAction's.
+    await this.acl.assertEndpointInScope(actor, endpointId, CAP.COMPUTERS_VIEW);
     const ep = await this.actions.endpointFor(endpointId);
     // 0.57 (§70): nothing is installed on or removed from an unassigned computer.
     if (ep) assertAssigned(ep);
@@ -665,7 +666,8 @@ export class SoftwareService {
     const p = QuickInstallDto.safeParse(raw);
     if (!p.success) bad(p.error);
     const d = p.data;
-    await this.acl.assertEndpointInScope(actor, endpointId);
+    // 0.186 (§176, R01): computers:view (the route's) from the grant on this computer; the request itself is evaluateAction's.
+    await this.acl.assertEndpointInScope(actor, endpointId, CAP.COMPUTERS_VIEW);
     const ep = await this.actions.endpointFor(endpointId);
     // 0.57 (§70): nothing is installed on or removed from an unassigned computer.
     if (ep) assertAssigned(ep);
@@ -696,7 +698,8 @@ export class SoftwareService {
     const p = RemoveProgramDto.safeParse(raw);
     if (!p.success) bad(p.error);
     const d = p.data;
-    await this.acl.assertEndpointInScope(actor, endpointId);
+    // 0.186 (§176, R01): computers:view (the route's) from the grant on this computer; the request itself is evaluateAction's.
+    await this.acl.assertEndpointInScope(actor, endpointId, CAP.COMPUTERS_VIEW);
     const ep = await this.actions.endpointFor(endpointId);
     // 0.57 (§70): nothing is installed on or removed from an unassigned computer.
     if (ep) assertAssigned(ep);
@@ -739,7 +742,8 @@ export class SoftwareService {
     const action = ACTIONS[dto.operation];
     let business: string | null = null;
     for (const id of all) {
-      await this.acl.assertEndpointInScope(actor, id);
+      // 0.186 (§176, R01): computers:view (the route's) from the grant on each computer; the request is evaluateAction's.
+      await this.acl.assertEndpointInScope(actor, id, CAP.COMPUTERS_VIEW);
       const ep = await this.actions.endpointFor(id);
       // 0.57 (§70): no install or uninstall on an unassigned computer.
       if (ep) assertAssigned(ep);
@@ -778,7 +782,8 @@ export class SoftwareService {
     const d = Id.safeParse(id).success ? await this.prisma.softwareDeployment.findUnique({ where: { id } }) : null;
     if (!d) throw new NotFoundException('Deployment not found');
     // Every computer in it must be visible: a deployment is not readable through one of its computers.
-    for (const r of d.rings as unknown as Ring[]) for (const e of r.endpointIds) await this.acl.assertEndpointInScope(actor, e).catch(() => { throw new NotFoundException('Deployment not found'); });
+    // 0.186 (§176, R01): computers:view (the routes') from the grant on each computer it names.
+    for (const r of d.rings as unknown as Ring[]) for (const e of r.endpointIds) await this.acl.assertEndpointInScope(actor, e, CAP.COMPUTERS_VIEW).catch(() => { throw new NotFoundException('Deployment not found'); });
     return d;
   }
 

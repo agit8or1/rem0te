@@ -589,7 +589,8 @@ export class AutomationService implements OnModuleInit, OnModuleDestroy {
     await this.acl.assertBusinessInScope(actor, r.customerId).catch(() => { throw new NotFoundException('Schedule not found'); });
     // Every computer it names must be visible to this person.
     const doc = r.document as unknown as AutomationDoc;
-    if (doc.targets?.kind === 'computers') for (const c of doc.targets.computers) await this.acl.assertEndpointInScope(actor, c.endpointId).catch(() => { throw new NotFoundException('Schedule not found'); });
+    // 0.186 (§176, R01): computers:view from the grant on each computer it names.
+    if (doc.targets?.kind === 'computers') for (const c of doc.targets.computers) await this.acl.assertEndpointInScope(actor, c.endpointId, 'computers:view').catch(() => { throw new NotFoundException('Schedule not found'); });
     return r;
   }
 
@@ -806,7 +807,8 @@ export class AutomationService implements OnModuleInit, OnModuleDestroy {
         const ep = await this.prisma.endpoint.findUnique({ where: { id: eid }, select: { deviceClass: true } });
         if (ep) classes.push(ep);
       }
-      const seen = await this.acl.assertEndpointInScope(actor, eid).then(() => true, () => false);
+      // 0.186 (§176, R01): named only with computers:view from the grant on that computer.
+      const seen = await this.acl.assertEndpointInScope(actor, eid, 'computers:view').then(() => true, () => false);
       if (!seen) { hidden++; if (ok) hiddenEligible++; continue; }
       const ep = await this.prisma.endpoint.findUnique({ where: { id: eid }, select: { name: true, hostname: true } });
       rows.push({ endpointId: eid, hostname: (ep?.hostname ?? ep?.name ?? eid).slice(0, 64), eligible: ok, why: reason });
@@ -821,7 +823,8 @@ export class AutomationService implements OnModuleInit, OnModuleDestroy {
     }) : [];
     const lastRows = [];
     for (const t of lastTargets) {
-      if (!(await this.acl.assertEndpointInScope(actor, t.endpointId).then(() => true, () => false))) continue;
+      // 0.186 (§176, R01): named only with computers:view from the grant on that computer.
+      if (!(await this.acl.assertEndpointInScope(actor, t.endpointId, 'computers:view').then(() => true, () => false))) continue;
       lastRows.push({ endpointId: t.endpointId, hostname: t.endpoint.hostname ?? t.endpoint.name, status: t.status, outcome: t.outcome, reason: t.statusReason, at: t.resultAt });
     }
     const live = r.status === 'ACTIVE' && !r.pausedAt;

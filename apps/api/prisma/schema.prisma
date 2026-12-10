@@ -250,6 +250,7 @@ enum ActivityAction {
   SECURITY_SHARE_REQUESTED
   SECURITY_SHARE_FINISHED
   SECURITY_SHARE_REFUSED
+  INTEGRATION_EVENT_WITHHELD
   // 0.158 (§150): contract revision 3 (cs.revision3). Ids and closed values only, never ticket or note text.
   INTEGRATION_DIAGNOSTIC_REQUESTED
   INTEGRATION_FIX_RECEIVED
@@ -2727,6 +2728,8 @@ model OidcLoginState {
   // 0.59: STEP_UP — the level asked for and the session it is bound to.
   requiredLevel String?
   sessionIat    Int?
+  // 0.186 (§176, R08): the session's random sid; the step-up proof binds to it.
+  sessionSid    String?
   createdAt    DateTime @default(now())
   expiresAt    DateTime
 }

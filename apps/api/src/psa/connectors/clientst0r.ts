@@ -46,6 +46,11 @@ export const clientst0rDriver: PsaDriver = {
     // The computer's business decides the organization, whichever scope the connector was set in.
     const t = await target(draft.business.id, deps);
     if (!t.ok) return { ok: false, status: 'not_offered' };
+    // 0.186 (§176, R07): immediately before it leaves, the computer must still
+    // be that business's. A computer moved to another customer since the
+    // draft was built never carries a ticket to its old (or new) peer mapping.
+    const now = await deps.prisma.endpoint.findUnique({ where: { id: draft.computer.id }, select: { customerId: true } });
+    if (!now || now.customerId !== draft.business.id) return { ok: false, status: 'device_moved' };
     const ev = ticketRequestEvent(t.peer, t.organizationId, { subject: draft.subject, body: draft.body, endpointId: draft.computer.id, computerName: draft.computer.name, sourceRef: draft.sourceRef });
     const r = await sendTicketRequest(t.peer, ev);
     return { ok: r.ok, status: r.status, ref: r.ref, url: cleanUrl(r.url) };

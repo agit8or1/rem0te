@@ -11,7 +11,7 @@
  * our nonce and echo the event id. The body is redactForPeer()'d, as
  * everything sent to ClientSt0r is.
  */
-import { randomUUID } from 'crypto';
+import { stableEventIdOf } from './outbound-guard';
 import { CONTRACT, TICKET_REQUEST_FEATURE, TicketCreateRequestEvent, TicketCreateRequestResponse } from './contract';
 import type { Peer } from './peers';
 import { signedPost, signTicketRequest, verifyPeerResponse } from './signer';
@@ -28,9 +28,20 @@ export async function peerOffersTickets(peer: Peer): Promise<boolean> {
   return caps.ok ? (caps.doc.features?.includes(TICKET_REQUEST_FEATURE) ?? false) : false;
 }
 
+/**
+ * 0.186 (§176, R07): the event id is stable for the same ticket (peer,
+ * organization, device, source and the redacted subject and body), so a
+ * resend after a lost answer, or an alert ticket's retry, is one ticket
+ * request to the peer, which de-duplicates by event_id, never two. A ticket
+ * with different words is a different request.
+ */
+export function ticketRequestEventId(peer: Peer, organizationId: string, t: { subject: string; body: string; endpointId: string; sourceRef: string }): string {
+  return stableEventIdOf('rem0te-ticket-request-idem-v1', [peer.id, organizationId, t.endpointId, t.sourceRef, t.subject, t.body]);
+}
+
 export function ticketRequestEvent(peer: Peer, organizationId: string, t: { subject: string; body: string; endpointId: string; computerName: string; sourceRef: string }): TicketCreateRequestEvent {
   return TicketCreateRequestEvent.parse({
-    contract: CONTRACT, event_id: randomUUID(), type: 'ticket.create_request', occurred_at: new Date().toISOString(),
+    contract: CONTRACT, event_id: ticketRequestEventId(peer, organizationId, t), type: 'ticket.create_request', occurred_at: new Date().toISOString(),
     peer_id: peer.id, organization_id: organizationId,
     ticket: {
       subject: redactForPeer(t.subject).text.slice(0, 200) || 'Ticket from rem0te', body: redactForPeer(t.body).text.slice(0, 12000),
