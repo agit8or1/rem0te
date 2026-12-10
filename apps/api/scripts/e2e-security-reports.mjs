@@ -26,7 +26,12 @@
  *     confirmed recipient of the business, audited as REPORT_EXPORTED with
  *     the schedule's id and REPORT_SCHEDULE_SENT; a `notifications` pause
  *     blocks a period (nothing sent); an owner who lost ownership gets no PDF
- *     sent, the recipients are told, and the schedule switches off.
+ *     sent, the recipients are told, and the schedule switches off;
+ *   - 0.151 (sec.reports-unicode): a site renamed to Cyrillic, Greek and
+ *     CJK prints through the API (dist, with the fonts nest-cli copies) in
+ *     an embedded DejaVu Sans subset; the Cyrillic and Greek read back
+ *     through the ToUnicode map, the CJK the font lacks as U+FFFD, nothing
+ *     as "?"; named in Latin again, the PDF embeds no font.
  *
  *   cd apps/api && npx nest build
  *   DATABASE_URL=postgresql://…/<name containing scratch or test> node scripts/e2e-security-reports.mjs
@@ -308,6 +313,22 @@ async function all() {
   check(lastAudit?.metadata?.branded === true, 'and its audit row says it was branded', J(lastAudit?.metadata));
   r = await req('DELETE', '/report-branding/logo', { s: s.ownerA });
   check(r.status === 403, 'a Business Owner cannot remove the logo', msg(r));
+
+  section('0.151: a non-Latin name prints as itself in the embedded font (sec.reports-unicode)');
+  const latinSite = siteN.name;
+  const uniSite = `Северный Ωμέγα 東京 ${sfx}`;
+  await prisma.site.update({ where: { id: siteN.id }, data: { name: uniSite } });
+  r = await req('GET', `${PDF}?siteId=${siteN.id}`, { s: s.admin });
+  p = pdfText(r.buf);
+  check(r.status === 200 && p.ok && p.fonts.length >= 1 && p.fonts.every((f) => /^[A-Z]{6}\+DejaVuSans(-Bold)?$/.test(f.baseFont)),
+    'the API (dist, with its copied fonts) embeds a DejaVu Sans subset', `${r.status} ${J(p.why)} ${J(p.fonts.map((f) => f.baseFont))}`);
+  check(p.all.includes(`Site: Северный Ωμέγα �� ${sfx}`),
+    'Cyrillic and Greek read back through the ToUnicode map; the CJK the font lacks reads back as U+FFFD, one per character', (p.all.match(/Site: [^\n]*/) ?? [''])[0]);
+  check(!p.all.includes('Site: ???'), 'nothing is printed as "?"');
+  await prisma.site.update({ where: { id: siteN.id }, data: { name: latinSite } });
+  r = await req('GET', `${PDF}?siteId=${siteN.id}`, { s: s.admin });
+  p = pdfText(r.buf);
+  check(r.status === 200 && p.ok && p.fonts.length === 0 && p.all.includes(`Site: ${latinSite}`), 'a Latin name again: Helvetica only, no font embedded', `${r.status} ${J(p.why)} ${J(p.fonts.map((f) => f.baseFont))} ${(p.all.match(/Site: [^\n]*/) ?? [''])[0]}`);
 
   section('Scheduled delivery: fresh authentication, the owner\'s view, a confirmed recipient');
   const up = { admin: await stepUp(s.admin), ownerA: await stepUp(s.ownerA) };

@@ -5,6 +5,98 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.151.0] — 2026-12-08 · *Glyph*
+
+A Unicode font in the Security & Compliance PDF (§143), and a review of three
+items graded substantially built whose missing parts were built in later
+releases. Before this release a customer, site or device named in Cyrillic or
+Greek printed as a row of `?` in the PDF report, because the writer used only
+PDF's built-in Helvetica in WinAnsi encoding. Read-only, display only:
+nothing on a device changes, and a report whose text is all Western European
+is byte-for-byte what 0.131 wrote.
+
+### Added
+
+- **Names in other alphabets in the PDF report** (`sec.reports-unicode`).
+  - DejaVu Sans and DejaVu Sans Bold 2.37 are committed in
+    `apps/api/src/reports/pdf/fonts/` with their `LICENSE` (Bitstream Vera;
+    DejaVu's changes are public domain), which names each file's SHA-256.
+    `nest-cli.json` copies the folder into `dist`, so the deploy's `dist`
+    rsync carries it. `reports/pdf/fonts-file.ts`, the only module that names
+    a font file, reads the two once at start from beside itself, never from
+    a system font directory and never over the network.
+  - `reports/pdf/truetype.ts` is a small TrueType reader and subsetter with
+    no imports and no new dependency: the table directory, `cmap` (formats 4
+    and 12), `hmtx`, `loca`, `glyf`, `OS/2`, `post` and `name`. It refuses a
+    CFF font or a damaged file. A subset keeps each drawn glyph and every
+    component of a composite at its original id and empties every other
+    glyph, so a report embeds tens of kilobytes, not 750.
+  - `pdf.ts` draws a string WinAnsi can show in Helvetica, exactly as before,
+    and any other string whole in the embedded font: Type0, CIDFontType2,
+    Identity-H, `/CIDToGIDMap /Identity`, a `/W` array, a `FontFile2` subset
+    and a ToUnicode map, so the names can be searched and copied. The font's
+    objects are written only when one of its glyphs was drawn. Measuring,
+    cutting and wrapping use the font that will draw the string, so a
+    Cyrillic name is cut with an ellipsis where it really ends.
+  - **What it cannot show is never dropped.** DejaVu Sans has no Chinese,
+    Japanese, Korean, Thai or Indic letters and few emoji: each such
+    character prints as U+FFFD (a question mark in a diamond) and copies out
+    as U+FFFD. Arabic and Hebrew letters are in the font but drawn one at a
+    time, left to right, unjoined: there is no shaping or bidirectional
+    reordering. Both are `sec.reports-complex-scripts` (future).
+  - If the fonts cannot be read at start, reports are still made with
+    Helvetica alone (0.131's `?`), and the report service logs it once with
+    the reason.
+
+### Changed
+
+- **Three items reviewed and regraded complete on evidence.**
+  - `sec.exceptions`: its one missing part, reminders before expiry
+    (`sec.exception-reminders`), was built in 0.133 (§125), and 0.134 added
+    the `exception.expiring` webhook event.
+  - `ux.security-center`: the vulnerabilities list (0.125) and the
+    exceptions list (0.124) the note said were missing both exist. The two
+    lists left, approvals and failed deployments, list what security
+    enforcement would produce, which is future scope (owner decisions D3 and
+    D5). `sec.center-lists` is retitled to those two and its reason updated.
+  - `sec.assessment-posix`: the admin groups and antivirus age were built in
+    0.145 (§137) and the screen lock is future. Rules loaded only through
+    `iptables-legacy` are split out as `sec.posix-iptables-legacy` (future:
+    current distributions run iptables on the nftables backend, which 0.126
+    already reads).
+- `scripts/lib/pdf-read.mjs` (the tests' PDF reader) reads text drawn in an
+  embedded font back through its ToUnicode map, never from glyph ids, and
+  checks each embedded font's Type0 → CIDFontType2 → FontDescriptor →
+  FontFile2 chain and `/Length1`.
+- §123's purity check allows `pdf.ts` its one new import, `./truetype`.
+  §143 holds the rest.
+
+### Deploy
+
+- Build with `npx nest build` as usual: `dist/reports/pdf/fonts/` must hold
+  the two `.ttf` files and `LICENSE` before the `dist` rsync. An API started
+  without them still makes reports, with Helvetica, and logs
+  *report fonts not loaded*.
+- No migration, environment switch, production dependency, agent or signer
+  change.
+
+### Not built
+
+- CJK glyphs and complex-script shaping (`sec.reports-complex-scripts`,
+  future).
+- **No PDF with a non-Latin name has been sent to a real customer.** One was
+  opened in Chromium's PDF viewer during development, and every Cyrillic and
+  Greek letter drew (CJK as the replacement glyph).
+
+Tests: `unit-pdf-unicode.mjs` (59 checks, in CI), `unit-security-reports.mjs`
+(72 checks, in CI), `unit-report-exports.mjs` (75 checks, in CI) and
+`e2e-security-reports.mjs` (59 checks with the new 0.151 section; port 4251,
+in `run-e2e.sh`).
+
+Roadmap: `sec.reports-unicode` (moved: not started → complete, automated tests), `sec.reports-complex-scripts` (new, future), `sec.exceptions` (moved: substantially built → complete), `ux.security-center` (moved: substantially built → complete), `sec.assessment-posix` (moved: substantially built → complete), `sec.posix-iptables-legacy` (new, future), `sec.center-lists` (retitled, future)
+
+---
+
 ## [0.150.0] — 2026-12-08 · *Tallyman*
 
 The dashboard and the device reports now count in the database. A Platform

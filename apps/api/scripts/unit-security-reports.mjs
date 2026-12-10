@@ -188,7 +188,7 @@ const input = (o = {}) => ({
   const clock = /Date\.now\(|new Date\(\)|performance\.now|process\.|require\(|import\(|fetch\(|https?:\/\//;
   const code = (s) => s.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
   const pdf = src('reports', 'pdf', 'pdf.ts'), logo = src('reports', 'pdf', 'logo.ts'), rep = src('security-center', 'security-report.ts');
-  check('pdf.ts imports only node:zlib and reads no clock, environment or URL', j(imports(pdf)) === j(['node:zlib']) && !clock.test(code(pdf)), j(imports(pdf)));
+  check('pdf.ts imports only node:zlib and ./truetype (0.151) and reads no clock, environment or URL', j(imports(pdf)) === j(['node:zlib', './truetype']) && !clock.test(code(pdf)), j(imports(pdf)));
   check('logo.ts imports only node:zlib and a type from ./pdf', j(imports(logo)) === j(['node:zlib', './pdf']) && /^import type \{ PdfImageInput \} from '\.\/pdf';$/m.test(logo) && !clock.test(code(logo)), j(imports(logo)));
   check('security-report.ts imports only the PDF writer', j(imports(rep)) === j(['../reports/pdf/pdf']) && !clock.test(code(rep)), j(imports(rep)));
   check('no font file, no CDN, no browser', !/\.ttf|\.otf|\.woff|puppeteer|playwright|chromium|cdn/i.test(code(pdf + logo + rep)));

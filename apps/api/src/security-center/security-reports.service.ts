@@ -1,7 +1,8 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { AuditService } from '../audit/audit.service';
 import type { ActorContext } from '../rbac/access-control.service';
 import { CustomerReportBrandingService } from '../reports/branding/customer-report-branding.service';
+import { REPORT_FONTS, REPORT_FONTS_ERROR } from '../reports/pdf/fonts-file';
 import { SecurityComplianceService, type CenterQuery } from './security-compliance.service';
 import { renderSecurityReport, type ReportRollup } from './security-report';
 
@@ -35,14 +36,24 @@ const scoreText = (x: { state: string; stateLabel: string; score: number | null 
  * A person downloads it from the Center; a schedule (report-schedules)
  * attaches the same export, evaluated as the schedule's owner rebuilt from
  * the database.
+ *
+ * 0.151 (sec.reports-unicode): the layout is handed the embedded DejaVu
+ * fonts, read once at start by reports/pdf/fonts-file.ts, so a Cyrillic,
+ * Greek or other non-Latin name prints as itself. If they could not be
+ * read, the report is still made with Helvetica (a character it cannot
+ * show prints as "?"), and that is logged once, here, with the reason only.
  */
 @Injectable()
 export class SecurityReportsService {
+  private readonly log = new Logger(SecurityReportsService.name);
+
   constructor(
     private readonly center: SecurityComplianceService,
     private readonly branding: CustomerReportBrandingService,
     private readonly audit: AuditService,
-  ) {}
+  ) {
+    if (REPORT_FONTS_ERROR) this.log.warn(`report fonts not loaded, PDF reports fall back to Helvetica: ${REPORT_FONTS_ERROR}`);
+  }
 
   async exportPdf(actor: ActorContext, q: CenterQuery, via?: { scheduleId: string; recipients: number }): Promise<{ filename: string; body: Buffer; contentType: string; rows: number }> {
     const d = await this.center.reportData(actor, q);
@@ -64,7 +75,7 @@ export class SecurityReportsService {
       })),
       statement: d.statement,
       versions: d.version,
-    });
+    }, REPORT_FONTS);
     const rows = d.devices.length;
     await this.audit.logOrFail({
       action: 'REPORT_EXPORTED', actorId: actor.userId, actorIp: actor.ip,

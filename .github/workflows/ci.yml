@@ -520,6 +520,14 @@ jobs:
       - name: Security report tests
         run: node apps/api/scripts/unit-security-reports.mjs
 
+      # A Unicode font in PDF reports (0.151, §143): the TrueType reader and
+      # subsetter against the committed DejaVu files, Cyrillic, Greek and an
+      # astral character read back through the ToUnicode map, a character
+      # the font lacks as U+FFFD, WinAnsi-only output byte-identical to
+      # 0.131's, the font files, their licence and nest-cli copying them.
+      - name: PDF Unicode font tests
+        run: node apps/api/scripts/unit-pdf-unicode.mjs
+
       # Scheduled security exports and per-customer report branding (0.135,
       # §127): each schedulable report's formats against migration 0124, the
       # scheduled export being the Center's own (the same cap, CSV
