@@ -1,7 +1,9 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { AuditService } from '../audit/audit.service';
 import { AccessControlService, type ActorContext } from '../rbac/access-control.service';
-import { ROLLUP_MAX_DEVICES, SecurityComplianceService, parseCenterQuery, type CenterQuery } from './security-compliance.service';
+import { csvCell, EXPORT_MAX_ROWS } from '../endpoints/endpoint-list.service';
+import { ROLLUP_MAX_DEVICES, SecurityComplianceService, parseCenterQuery, type CenterQuery, type ExportFormat } from './security-compliance.service';
 import {
   APPS_STATEMENT, APPS_VERSION, APP_REASON_LABEL, APP_STATES, APP_STATE_LABEL,
   appKeysOf, appPlatform, deviceAppExposure, summariseApps, tallyApps,
@@ -23,6 +25,16 @@ function intOf(v: unknown, min: number, max: number, fallback: number, name: str
   if (!Number.isInteger(n) || n < min || n > max) throw new BadRequestException({ code: 'BAD_FILTER', message: `${name} must be a whole number from ${min} to ${max}.` });
   return n;
 }
+
+/**
+ * 0.152 (sec.vuln-third-party-exports, §144): the third-party view's two
+ * exports, by product and by device, the report keys a schedule names
+ * (reports/schedule-formats.ts APP_EXPORT_REPORTS, in order).
+ */
+export const APP_EXPORTS = ['security-third-party', 'security-third-party-devices'] as const;
+export type AppExport = (typeof APP_EXPORTS)[number];
+/** Every exported match says what it is, in every row: a possible match, never a confirmed one. */
+export const MATCH_LABEL = 'possible';
 
 export interface AppsQuery extends CenterQuery { view: 'products' | 'devices'; state: AppState | null; page: number; pageSize: number }
 
@@ -67,6 +79,7 @@ export class VulnAppsService {
   constructor(
     private readonly prisma: PrismaService, private readonly acl: AccessControlService,
     private readonly center: SecurityComplianceService, private readonly feeds: VulnFeedService,
+    private readonly audit: AuditService,
   ) {}
 
   private feedOf(views: readonly FeedView[]) {
@@ -147,5 +160,85 @@ export class VulnAppsService {
       version: APPS_VERSION, computedAt: new Date(now).toISOString(), feed: this.feedOf(views), statement: APPS_STATEMENT,
       ...this.deviceOut(x), matches: x.matches.map((m) => this.matchOut(m)),
     };
+  }
+  // ── Exports, audited (0.152, sec.vuln-third-party-exports, §144) ─────────
+
+  /**
+   * The possible matches by product, or the devices with their third-party
+   * state, every row: refused above EXPORT_MAX_ROWS (EXPORT_TOO_LARGE), never
+   * cut. Read through the Center's scope() as list() is, so a person and a
+   * schedule's owner export exactly what the view shows them. Every row and
+   * the file's statement say "possible": a match is never written as
+   * exposed or confirmed. Every CSV cell goes through csvCell. Audited as
+   * REPORT_EXPORTED with logOrFail before it leaves (ids, closed filters and
+   * counts; never a name, a program or a CVE); `via` names the schedule and
+   * its recipient count, as the other vulnerability exports do.
+   */
+  async export(actor: ActorContext, report: AppExport, q: AppsQuery, format: ExportFormat, via?: { scheduleId: string; recipients: number }): Promise<{ filename: string; body: string; contentType: string; rows: number }> {
+    if (!(APP_EXPORTS as readonly string[]).includes(report)) throw new BadRequestException({ code: 'BAD_FILTER', message: 'Unknown export.' });
+    const s = await this.center.scope(actor, q);
+    const now = Date.now();
+    const views = await this.feeds.views(now);
+    const devices = await this.prisma.endpoint.findMany({ where: s.where, select: SELECT, orderBy: [{ hostname: 'asc' }, { name: 'asc' }, { id: 'asc' }], take: ROLLUP_MAX_DEVICES + 1 });
+    if (devices.length > ROLLUP_MAX_DEVICES) throw new BadRequestException({ code: 'TOO_MANY_DEVICES', message: `More than ${ROLLUP_MAX_DEVICES} devices in this view. Pick a customer.` });
+    const xs = await this.assess(devices, views, now);
+    let header: string[];
+    let lines: unknown[][];
+    let records: unknown[];
+    if (report === 'security-third-party') {
+      const rows = tallyApps(xs);
+      if (rows.length > EXPORT_MAX_ROWS) throw this.tooLarge();
+      records = rows.map((r) => ({
+        match: MATCH_LABEL, vendor: r.vendor, product: r.product, version: r.version, names: r.names, devices: r.devices,
+        cveCount: r.cves.length, cves: r.cves, truncated: r.truncated,
+      }));
+      header = ['Match', 'Program names', 'Vendor (guessed)', 'Product (guessed)', 'Version', 'Devices', 'Possible CVEs', 'Possible CVE ids', 'More CVEs than the feed returned'];
+      lines = rows.map((r) => [MATCH_LABEL, r.names.join(' · '), r.vendor, r.product, r.version, r.devices, r.cves.length, r.cves.join(' '), r.truncated ? 'yes' : '']);
+    } else {
+      let rows = devices.map((d, i) => ({ d, x: xs[i] }));
+      if (q.state) rows = rows.filter((r) => r.x.state === q.state);
+      if (rows.length > EXPORT_MAX_ROWS) throw this.tooLarge();
+      records = rows.map(({ d, x }) => ({
+        match: MATCH_LABEL, device: { id: d.id, name: d.hostname || d.name }, customer: d.customer, site: d.site, platform: d.platform,
+        ...this.deviceOut(x),
+        possibleProducts: x.matches.map((m) => ({ match: MATCH_LABEL, vendor: m.vendor, product: m.product, version: m.version, cveCount: m.cves.length, cves: m.cves, truncated: m.truncated })),
+      }));
+      header = ['Match', 'Customer', 'Site', 'Device', 'Platform', 'Third-party state', 'Why unknown', 'Programs', 'Products looked up', 'Not yet answered', 'Possible matches', 'Unconfirmed (stale inventory)', 'Possible products', 'Inventory (UTC)'];
+      lines = rows.map(({ d, x }) => {
+        const o = this.deviceOut(x);
+        return [
+          MATCH_LABEL, d.customer?.name ?? '', d.site?.name ?? '', d.hostname || d.name, d.platform ?? '', o.stateLabel, o.reasonLabel ?? '',
+          o.programs, o.products, o.pending, o.possible, o.unconfirmed,
+          x.matches.map((m) => `${m.product} ${m.version} (${m.cves.length})`).join('; '), o.inventoryAt ?? '',
+        ];
+      });
+    }
+    await this.audit.logOrFail({
+      action: 'REPORT_EXPORTED', actorId: actor.userId, actorIp: actor.ip,
+      tenantId: actor.tenantId ?? undefined, customerId: s.auditCustomerId ?? undefined,
+      resource: 'report', resourceId: report,
+      meta: {
+        report, format, rows: lines.length, match: MATCH_LABEL,
+        filters: { customerId: q.customerId, siteId: q.siteId, state: report === 'security-third-party-devices' ? q.state : null },
+        viaTechnicianAssignment: !!actor.technician,
+        ...(via ? { via: 'schedule', scheduleId: via.scheduleId, recipients: via.recipients } : {}),
+      },
+    });
+    const stamp = new Date(now).toISOString().slice(0, 16).replace(/[:T]/g, '-');
+    if (format === 'json') {
+      const body = JSON.stringify({
+        report, generatedAt: new Date(now).toISOString(), match: MATCH_LABEL, statement: APPS_STATEMENT,
+        scope: { level: s.level, customer: s.customer, site: s.site },
+        feed: this.feedOf(views), summary: summariseApps(xs),
+        filters: { state: report === 'security-third-party-devices' ? q.state : null }, rows: records,
+      }, null, 2);
+      return { filename: `${report}-${stamp}.json`, body, contentType: 'application/json; charset=utf-8', rows: lines.length };
+    }
+    const body = [header, ...lines].map((cells) => cells.map(csvCell).join(','));
+    return { filename: `${report}-${stamp}.csv`, body: '\ufeff' + body.join('\r\n') + '\r\n', contentType: 'text/csv; charset=utf-8', rows: lines.length };
+  }
+
+  private tooLarge() {
+    return new BadRequestException({ code: 'EXPORT_TOO_LARGE', message: `This export has more than ${EXPORT_MAX_ROWS} rows. Narrow it with a customer, site or filter and export again.` });
   }
 }

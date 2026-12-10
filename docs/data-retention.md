@@ -37,6 +37,7 @@ minute. The refresh button recounts.
 | KEV exposure history (`SecurityKevExposureChange`) (0.144) | History | 400 days | Fixed: not configurable | The newest change of each device and CVE, at any age (an exposure still open, or the last end) |
 | Score band changes (`SecurityScoreBandChange`) (0.144) | History | 400 days | Fixed: not configurable | The newest move of each device's posture and health score, at any age |
 | Security policy drift history (`SecurityPolicyDrift`) (0.144) | History | 400 days | Fixed: not configurable | The newest change of each device and policy, at any age |
+| Dismissed remediation requests (`SecurityRemediationRequest`) (0.152) | History | 400 days after they were dismissed | Fixed: not configurable | Every open request, at any age |
 
 A value outside its range is clamped to the nearest limit. A value that is missing or not a number takes the
 default. So `RETENTION_ALERT_DAYS=0` means 30 days, not "delete everything", and a typo cannot turn retention off.

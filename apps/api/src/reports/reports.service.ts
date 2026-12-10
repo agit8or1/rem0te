@@ -19,7 +19,7 @@ import {
 import { HEARTBEAT_STALE_MS } from '../common/connectivity';
 import { inventoriesOf, withBusinessAndSite, withDevice } from '../common/related';
 import {
-  agentGroups, agentListIds, agentVersionGroups, healthCounts, healthFacts, patchDevices, patchGroups, unhealthyCandidates,
+  agentGroups, agentListIds, agentVersionGroups, healthCounts, healthFacts, openAlertCounts, patchDevices, patchGroups, type OpenAlertScope,
   HEALTH_REASON_LEVEL, HEALTH_REASON_ORDER, type HealthFactRow, type PatchDeviceRow,
 } from './fleet-sql';
 import { endpointHealth, HEALTH_DEFINITION, HEALTH_STATES, LOW_DISK_PERCENT, type HealthState } from './endpoint-health';
@@ -289,33 +289,35 @@ export class ReportsService {
    * inventory JSON is read); the judgement is endpointHealth's.
    */
   private async healthRows(actor: ActorContext, q: ReportQuery, now: Date) {
-    const { ids, seeAlerts, alertCounts } = await this.healthInputs(actor, q);
-    return this.judgeHealth(await healthFacts(this.prisma, ids, now), seeAlerts, alertCounts, q, now);
+    const { ids, alerts } = await this.healthInputs(actor, q);
+    const counts = alerts ? await openAlertCounts(this.prisma, ids, alerts) : null;
+    return this.judgeHealth(await healthFacts(this.prisma, ids, now), counts, q, now);
   }
 
-  /** The visible ids (devicesWhere), whether alerts may be read, and the open alert counts per computer (alertsWhere). */
+  /**
+   * The visible ids (devicesWhere), and the open-alert rule the database counts
+   * under (null without monitoring:alerts: alerts hidden, never zero).
+   *
+   * 0.152 (ux.health-report-alert-counts, §144): the alerts are no longer read
+   * here. `alertsWhere` is still called first, so a person who may not see
+   * alerts is refused exactly as before; the count is then fleet-sql's, over
+   * these ids, under alertWhere's own rule on the alert's columns
+   * (MonitoringAdminService.alertScope) and the report's site.
+   */
   private async healthInputs(actor: ActorContext, q: ReportQuery) {
     const ids = (await this.prisma.endpoint.findMany({ where: this.devicesWhere(actor, q), select: { id: true } })).map((e) => e.id);
     const seeAlerts = this.acl.can(actor, CAP.ALERTS_VIEW);
-    const alertCounts = new Map<string, { critical: number; warning: number; info: number }>();
-    if (seeAlerts && ids.length) {
-      const g = await this.prisma.monitorAlert.groupBy({
-        by: ['endpointId', 'severity'] as const,
-        where: { AND: [this.alertsWhere(actor, q), { endpointId: { in: ids } }, { state: { in: ['OPEN', 'ACKNOWLEDGED'] } }] },
-        _count: { _all: true },
-      });
-      for (const x of g) {
-        if (!x.endpointId) continue;
-        const c = alertCounts.get(x.endpointId) ?? { critical: 0, warning: 0, info: 0 };
-        if (x.severity === 'CRITICAL') c.critical += x._count._all; else if (x.severity === 'WARNING') c.warning += x._count._all; else c.info += x._count._all;
-        alertCounts.set(x.endpointId, c);
-      }
+    let alerts: OpenAlertScope | null = null;
+    if (seeAlerts) {
+      this.alertsWhere(actor, q);
+      const sc = this.monitoring.alertScope(actor, q.businessId);
+      alerts = { customerId: sc.customerId, endpointIds: sc.endpointIds, siteId: q.siteId || null };
     }
-    return { ids, seeAlerts, alertCounts };
+    return { ids, alerts };
   }
 
   /** endpointHealth over the given computers' facts: the one rule, whatever counted them. */
-  private async judgeHealth(eps: HealthFactRow[], seeAlerts: boolean, alertCounts: Map<string, { critical: number; warning: number; info: number }>, q: ReportQuery, now: Date) {
+  private async judgeHealth(eps: HealthFactRow[], alertCounts: Map<string, { critical: number; warning: number; info: number }> | null, q: ReportQuery, now: Date) {
     const named = await withBusinessAndSite(this.prisma, eps);
     return named.map((e) => {
       const diskFreePercent = e.diskTotalMb && e.diskFreeMb !== null && e.diskFreeMb !== undefined
@@ -326,7 +328,7 @@ export class ReportsService {
         windows: isWindows(e.platform),
         patch: e.state, pendingCount: e.freshness === 'none' ? 0 : e.pendingCount, rebootRequired: e.rebootRequired,
         diskFreePercent,
-        alerts: seeAlerts ? alertCounts.get(e.id) ?? { critical: 0, warning: 0, info: 0 } : null,
+        alerts: alertCounts ? alertCounts.get(e.id) ?? { critical: 0, warning: 0, info: 0 } : null,
       };
       return {
         device: { id: e.id, name: label(e) }, business: e.customer as Ref | null, site: e.site as Ref | null,
@@ -344,12 +346,10 @@ export class ReportsService {
   async endpointHealth(actor: ActorContext, q: ReportQuery) {
     const now = new Date();
     const head = this.head(actor, q, now);
-    const [{ ids, seeAlerts, alertCounts }, facets] = await Promise.all([this.healthInputs(actor, q), this.facets(actor, 'devices')]);
-    const al = { ids: [...alertCounts.keys()], critical: [...alertCounts.values()].map((c) => c.critical), warning: [...alertCounts.values()].map((c) => c.warning) };
-    const [counts, candidates] = await Promise.all([
-      healthCounts(this.prisma, ids, now, q.silentDays, seeAlerts, al),
-      unhealthyCandidates(this.prisma, ids, now, q.silentDays, seeAlerts, al),
-    ]);
+    const [{ ids, alerts }, facets] = await Promise.all([this.healthInputs(actor, q), this.facets(actor, 'devices')]);
+    const seeAlerts = alerts !== null;
+    const counts = await healthCounts(this.prisma, ids, now, q.silentDays, alerts);
+    const candidates = counts.candidates;
     const named = await withBusinessAndSite(this.prisma, counts.groups);
     type G = (typeof named)[number];
     const RANK_H: Record<HealthState, number> = { unhealthy: 0, attention: 1, unknown: 2, healthy: 3 };
@@ -365,7 +365,11 @@ export class ReportsService {
     const shown = candidates
       .sort((a, b) => a.rank - b.rank || b.reasons - a.reasons || label(a).localeCompare(label(b)))
       .slice(0, PAGE_LIST_MAX);
-    const byId = new Map((await this.judgeHealth(await healthFacts(this.prisma, shown.map((c) => c.id), now), seeAlerts, alertCounts, q, now)).map((r) => [r.device.id, r]));
+    const [facts, shownAlerts] = await Promise.all([
+      healthFacts(this.prisma, shown.map((c) => c.id), now),
+      alerts ? openAlertCounts(this.prisma, shown.map((c) => c.id), alerts) : null,
+    ]);
+    const byId = new Map((await this.judgeHealth(facts, shownAlerts, q, now)).map((r) => [r.device.id, r]));
     return {
       ...head,
       silentDays: q.silentDays,

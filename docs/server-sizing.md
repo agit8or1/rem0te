@@ -1,6 +1,6 @@
 # Server sizing
 
-*Added in 0.33; heartbeat figures re-measured in 0.34; the automatic-snapshot cost measured in 0.36; the console's reads measured in 0.108; the dashboard and the device reports counted in the database in 0.150.* How big a server to give Rem0te for 50, 250, 1,000 and 5,000 devices, and why.
+*Added in 0.33; heartbeat figures re-measured in 0.34; the automatic-snapshot cost measured in 0.36; the console's reads measured in 0.108; the dashboard and the device reports counted in the database in 0.150, and the health report's open alerts in 0.152.* How big a server to give Rem0te for 50, 250, 1,000 and 5,000 devices, and why.
 
 Every figure here is labelled:
 
@@ -322,9 +322,21 @@ figures, groups and the rows a list shows leave the database. The list rows are 
 TypeScript functions. The visibility rule has not changed: the dashboard's and the reports' own scoped `where`
 selects the ids, and every query reads only those.
 
-**What is left.** Endpoint health barely moved, because its time is the alert read (the alert reports'
-`alertsWhere`, unchanged) and selecting the visible ids, not the counting. Each read still pays one indexed
-read of the visible ids, which grows with the fleet but costs little.
+**What was left, and 0.152.** Endpoint health barely moved in 0.150, because its time was the alert read: every
+open alert the person could see was loaded into the API and counted there. 0.152 counts them in the database,
+behind the same rule the alert list uses (the business, a technician's alert grants, and for a Business User only
+the computers they can see), on the visible ids only, and the health query reads only the columns its figures use.
+At 5,000 devices and about 3,600 open alerts, the 0.151 and 0.152 builds run alternately twice on the same scratch
+database (median of five, every figure equal to the in-memory reference):
+
+| Endpoint health (API) | 0.151 | 0.152 |
+|---|---|---|
+| First pair | 2,108 ms | **631 ms** |
+| Second pair | 1,299 ms | **621 ms** |
+
+The open-alert read alone went from 218 and 229 ms to 60 and 68 ms. The host was shared (load 4 to 8), so the
+0.151 figures vary. Each read still pays one indexed read of the visible ids, which grows with the fleet but
+costs little.
 
 None of it has been measured on a real fleet.
 

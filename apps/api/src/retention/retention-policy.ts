@@ -86,6 +86,20 @@ export function prunableChainRows(rows: readonly ChainRow[], now: number): strin
   return rows.filter((r) => r.at < cutoff && (newest.get(r.chain) ?? -Infinity) > r.at).map((r) => r.id);
 }
 
+/**
+ * Dismissed security remediation requests (0.152, §144,
+ * sec.remediation-request-retention): the rows the retention statement may
+ * delete, as a pure function the unit test reads. Only a request dismissed
+ * strictly before the 400-day cutoff; an open request never, however old it
+ * is, and a dismissed one is timed by its dismissal, never by when it was
+ * asked for. Migration 0140's delete guard writes the same rule.
+ */
+export interface RemediationRow { id: string; state: string; dismissedAt: number | null }
+export function prunableRemediationRequests(rows: readonly RemediationRow[], now: number): string[] {
+  const cutoff = securityHistoryCutoff(now);
+  return rows.filter((r) => r.state === 'dismissed' && r.dismissedAt !== null && r.dismissedAt < cutoff).map((r) => r.id);
+}
+
 export interface RetentionConfig {
   /** Finished EndpointCommand rows (inventory, update scan, event-log query). */
   commandDays: number;
@@ -266,6 +280,9 @@ export const RETENTION_TABLES: readonly TableEntry[] = [
     rule: 'Band moves older than 400 days are deleted, except the newest move of each computer\'s posture and health score at any age. Fixed by the owner; not configurable.' },
   { key: 'securityPolicyDrift', table: 'SecurityPolicyDrift', label: 'Security policy drift history', class: 'history', sweep: 'retention', timeColumn: 'at', fixedDays: SECURITY_HISTORY_RETENTION_DAYS,
     rule: 'Drift rows older than 400 days are deleted, except the newest row of each computer and policy at any age, which the drift alerts and the next change read. Fixed by the owner; not configurable.' },
+  // 0.152 (§144, sec.remediation-request-retention): dismissed remediation requests, the same 400 days from the dismissal.
+  { key: 'securityRemediationRequests', table: 'SecurityRemediationRequest', label: 'Dismissed remediation requests', class: 'history', sweep: 'retention', timeColumn: 'requestedAt', fixedDays: SECURITY_HISTORY_RETENTION_DAYS,
+    rule: 'Requests dismissed more than 400 days ago are deleted. An open request is never touched, however old. Fixed by the owner; not configurable.' },
   // Transient: only meaningful until they expire.
   { key: 'launcherTokens', table: 'LauncherToken', label: 'Unused launcher tokens', class: 'transient', sweep: 'retention', timeColumn: 'createdAt', windowKey: 'tokenDays',
     rule: 'Deleted this long after expiry if never used. A used token is kept: offboarding reads it as evidence of access.' },

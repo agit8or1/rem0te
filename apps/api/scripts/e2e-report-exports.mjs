@@ -433,6 +433,54 @@ async function all() {
   check(aud?.metadata?.format === 'json' && aud.metadata.filters?.kev === true && aud.metadata.via === 'schedule', 'audited as REPORT_EXPORTED (json, KEV only, the schedule)', J(aud?.metadata));
   await prisma.reportSchedule.deleteMany({ where: { id: { in: [schV.id, schCve.id] } } });
 
+  section('The third-party exports (0.152, §144): one closed state, the view\'s own export, every row possible');
+  const tbody = (o = {}) => body({ report: 'security-third-party-devices', dayOfWeek: 5, ...o });
+  const upT = await stepUp(await login(ownerA.email));
+  for (const [o, why, want] of [
+    [{ format: 'pdf' }, 'the devices export as PDF', 'FORMAT_NOT_AVAILABLE'], [{ report: 'security-third-party', format: 'pdf' }, 'the products export as PDF', 'FORMAT_NOT_AVAILABLE'],
+    [{ filters: { kev: 'only' } }, 'kev on the devices export', 'INVALID_REQUEST'], [{ report: 'security-third-party', filters: { state: 'possible' } }, 'a state on the products export', 'INVALID_REQUEST'],
+    [{ filters: { state: 'exposed' } }, 'a Windows Update state', 'BAD_FILTER'], [{ filters: { state: 'Possible' } }, 'a state in another case', 'BAD_FILTER'],
+  ]) {
+    r = await req('POST', '/reports/schedules', { s: upT, body: tbody(o) });
+    check(r.status === 400 && code(r) === want, `refused: ${why} (${want})`, msg(r));
+  }
+  r = await req('POST', '/reports/schedules', { s: upT, body: tbody({ format: 'csv', filters: { state: 'unknown' } }) });
+  const schT = r.data;
+  check(r.status === 201 && schT?.report === 'security-third-party-devices' && schT.format === 'csv' && J(schT.filters) === J({ state: 'unknown' }), 'owner A schedules the third-party Unknown devices as CSV', msg(r));
+  r = await req('POST', '/reports/schedules', { s: upT, body: tbody({ report: 'security-third-party', format: 'json', dayOfWeek: 4 }) });
+  const schTP = r.data;
+  check(r.status === 201 && schTP?.format === 'json' && (schTP.filters === null || J(schTP.filters) === '{}'), 'and the possible matches by product as JSON, with no filter', msg(r));
+  check(J((await prisma.reportSchedule.findUnique({ where: { id: schT.id } }))?.params) === J({ state: 'unknown' }) && J((await prisma.reportSchedule.findUnique({ where: { id: schTP.id } }))?.params) === '{}', 'stored: the state as params, nothing for products');
+  for (const [id, params, why] of [[schT.id, { state: 'exposed' }, 'a Windows Update state'], [schT.id, { state: 'unknown', kev: 'only' }, 'a second key'], [schTP.id, { state: 'possible' }, 'any filter on the products export']]) {
+    refused = false;
+    try { await prisma.reportSchedule.update({ where: { id }, data: { params } }); } catch { refused = true; }
+    check(refused, `0140 refuses ${why} written past the API`);
+  }
+  refused = false;
+  try { await prisma.reportSchedule.update({ where: { id: schT.id }, data: { format: 'pdf' } }); } catch { refused = true; }
+  check(refused, '0140 refuses a PDF third-party export written past the API');
+  await makeDue(schT.id);
+  d = await waitDelivery(schT.id);
+  m = await waitMail((x) => x.to.includes(noc) && /possible CVEs by device report/.test(x.subject));
+  att = m?.attachments?.[0];
+  const tcsv = att?.bytes?.toString('utf8') ?? '';
+  const trows = parseCsv(tcsv.replace(/^\uFEFF/, ''));
+  check(d?.status === 'sent' && d.rows === 2 && /^security-third-party-devices-.*\.csv$/.test(att?.filename ?? ''), 'the devices schedule is sent with a CSV (A\'s two devices)', J({ d, f: att?.filename }));
+  check(trows[0]?.[0] === 'Match' && trows.slice(1).every((x) => x[0] === 'possible' && x[5] === 'Unknown') && !tcsv.includes(pcB.hostname) && tcsv.includes(`"'=HYPERLINK(""http://x.example"")-${sfx}"`),
+    'every row labelled possible, every device Unknown (the feed is off: never "no possible match found"), only A\'s, a formula name neutralised', J(trows.map((x) => x.slice(0, 7))));
+  check(/\/security\/compliance\/vulnerabilities\?/.test(m?.text ?? '') && m.text.includes('state=unknown'), 'the mail links to the Vulnerabilities page', m?.text?.slice(0, 300));
+  aud = await prisma.activityLog.findFirst({ where: { action: 'REPORT_EXPORTED', resourceId: 'security-third-party-devices', metadata: { path: ['scheduleId'], equals: schT.id } } });
+  check(aud?.actorId === ownerA.id && aud.customerId === A.id && aud.metadata?.match === 'possible' && aud.metadata.rows === 2 && aud.metadata.via === 'schedule' && aud.metadata.filters?.state === 'unknown'
+    && Object.keys(aud.metadata).every((k) => allowed.has(k) || k === 'match') && !/RX-|HYPERLINK|Acme/.test(J(aud.metadata)), 'REPORT_EXPORTED as the owner, marked possible, the state and the schedule; no name', J(aud?.metadata));
+  await makeDue(schTP.id);
+  d = await waitDelivery(schTP.id);
+  m = await waitMail((x) => x.to.includes(noc) && /possible CVEs by product report/.test(x.subject));
+  att = m?.attachments?.[0];
+  doc = null; try { doc = JSON.parse(att?.bytes?.toString('utf8') ?? ''); } catch { /* checked below */ }
+  check(d?.status === 'sent' && doc?.report === 'security-third-party' && doc.match === 'possible' && Array.isArray(doc.rows) && doc.scope?.customer?.id === A.id && doc.feed?.enabled === false && /possible match/i.test(doc.statement ?? ''),
+    'the products schedule attaches the view\'s JSON: possible, A\'s scope, the feed\'s state and the statement', J({ d, doc: J(doc)?.slice(0, 300) }));
+  await prisma.reportSchedule.deleteMany({ where: { id: { in: [schT.id, schTP.id] } } });
+
   section('Above the cap a scheduled export is refused and recorded, never cut');
   // Business C: one more device than an export may hold (removed again after this section, so the all-customers PDF below stays within its own cap).
   const crowd = Array.from({ length: EXPORT_MAX_ROWS + 1 }, (_, i) => ({ id: `rxcrowd${sfx}${String(i).padStart(6, '0')}`, tenantId: tenant.id, customerId: C.id, name: `RX-C-${i}`, hostname: `RX-C-${i}`, platform: 'Windows 11 Pro', status: 'ACTIVE', isOnline: false, isManaged: true, accessMode: 'ASSIGNED_USERS', deviceClass: 'WORKSTATION' }));

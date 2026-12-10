@@ -15,7 +15,8 @@ import { PERIOD_DAYS, ReportsService, SILENT_DAYS, type ReportKey, type ReportQu
 import { SecurityReportsService, SECURITY_SUMMARY_REPORT } from '../security-center/security-reports.service';
 import { SecurityComplianceService, parseFindingsQuery, type FindingsQuery } from '../security-center/security-compliance.service';
 import { SecurityVulnerabilitiesService, parseVulnQuery, type VulnQuery } from '../security-center/security-vulnerabilities.service';
-import { FINDINGS_FILTER_KEYS, VULN_FILTER_KEYS, formatFor, isSecurityExport, isTenantLevelReport, isVulnExport, type ScheduleFormat } from './schedule-formats';
+import { VulnAppsService, parseAppsQuery, type AppsQuery } from '../security-center/vuln-apps.service';
+import { APP_FILTER_KEYS, FINDINGS_FILTER_KEYS, VULN_FILTER_KEYS, formatFor, isAppExport, isSecurityExport, isTenantLevelReport, isVulnExport, type ScheduleFormat } from './schedule-formats';
 import { TENANT_LEVEL_REPORTS } from './schedule-formats';
 import { CATCH_UP_MS, describeSpec, nextOccurrence, parseScheduleSpec, periodDaysFor, previousOccurrence, type ReportScheduleSpec } from './schedule';
 
@@ -77,6 +78,16 @@ import { CATCH_UP_MS, describeSpec, nextOccurrence, parseScheduleSpec, periodDay
  * goes through the vulnerability service's own parser (parseVulnQuery), and
  * 0135 CHECKs it in `params`.
  *
+ * The third-party (possible) view's two exports (0.152, sec.vuln-third-
+ * party-exports, §144) are schedulable the same way: `security-third-party`
+ * (possible matches by product, no filter) and `security-third-party-devices`
+ * (the devices, which may keep one third-party `state`), under security:view,
+ * CSV or JSON. The file is VulnAppsService.export run as the owner, the same
+ * audited export a person downloads (every row labelled "possible", refused
+ * above EXPORT_MAX_ROWS, never cut, csvCell, REPORT_EXPORTED with logOrFail
+ * naming the schedule). Its filter goes through parseAppsQuery, and 0140
+ * CHECKs it in `params`.
+ *
  * A tenant's level (0.150, sec.reports-schedule-tenant-level, §142): a
  * Platform Admin may schedule the Center's three reports that read a tenant
  * (the PDF, the findings and the device scores, TENANT_LEVEL_REPORTS) for one
@@ -110,7 +121,7 @@ export const MAX_SCHEDULES_PER_SCOPE = 50;
  * site or silent-days query, and migration 0054's CHECK names these four, so
  * adding it is a change of its own (zod refuses it here before the database).
  */
-export const SCHEDULABLE_REPORTS = ['patch-compliance', 'agent-coverage', 'alert-frequency', 'offline-time', 'security-summary', 'security-findings', 'security-devices', 'security-vulnerabilities', 'security-vulnerable-devices'] as const satisfies readonly (ReportKey | typeof SECURITY_SUMMARY_REPORT | 'security-findings' | 'security-devices' | 'security-vulnerabilities' | 'security-vulnerable-devices')[];
+export const SCHEDULABLE_REPORTS = ['patch-compliance', 'agent-coverage', 'alert-frequency', 'offline-time', 'security-summary', 'security-findings', 'security-devices', 'security-vulnerabilities', 'security-vulnerable-devices', 'security-third-party', 'security-third-party-devices'] as const satisfies readonly (ReportKey | typeof SECURITY_SUMMARY_REPORT | 'security-findings' | 'security-devices' | 'security-vulnerabilities' | 'security-vulnerable-devices' | 'security-third-party' | 'security-third-party-devices')[];
 export type SchedulableReport = (typeof SCHEDULABLE_REPORTS)[number];
 
 export const REPORT_CAPABILITY: Record<SchedulableReport, Capability> = {
@@ -122,12 +133,15 @@ export const REPORT_CAPABILITY: Record<SchedulableReport, Capability> = {
   'security-findings': CAP.SECURITY_VIEW, 'security-devices': CAP.SECURITY_VIEW,
   // 0.146 (sec.reports-vulnerability-exports-schedule): the Vulnerabilities page's two exports, as that page.
   'security-vulnerabilities': CAP.SECURITY_VIEW, 'security-vulnerable-devices': CAP.SECURITY_VIEW,
+  // 0.152 (sec.vuln-third-party-exports): the third-party view's two exports, as that view.
+  'security-third-party': CAP.SECURITY_VIEW, 'security-third-party-devices': CAP.SECURITY_VIEW,
 };
 
 /** The filter keys a report's schedule may keep: the Center's four for findings, one for each vulnerability export, none otherwise. */
 export function filterKeysOf(report: string): readonly string[] {
   if (report === 'security-findings') return FINDINGS_FILTER_KEYS;
   if (isVulnExport(report)) return VULN_FILTER_KEYS[report];
+  if (isAppExport(report)) return APP_FILTER_KEYS[report];
   return [];
 }
 
@@ -171,6 +185,7 @@ export class ReportSchedulesService implements OnModuleInit, OnModuleDestroy {
     private readonly securityReports: SecurityReportsService,
     private readonly center: SecurityComplianceService,
     private readonly vulns: SecurityVulnerabilitiesService,
+    private readonly apps: VulnAppsService,
   ) {}
 
   onModuleInit() {
@@ -303,7 +318,8 @@ export class ReportSchedulesService implements OnModuleInit, OnModuleDestroy {
     }
     // The report's own parser: an unknown status, severity, category, control, kev or state is a 400, never widened.
     const filters = d.data.report === 'security-findings' ? this.cleanFilters(d.data.filters ?? null)
-      : isVulnExport(d.data.report) ? this.cleanVulnFilters(d.data.filters ?? null) : null;
+      : isVulnExport(d.data.report) ? this.cleanVulnFilters(d.data.filters ?? null)
+        : isAppExport(d.data.report) ? this.cleanAppFilters(d.data.filters ?? null) : null;
     if (base && (d.data.businessId ?? null) !== base.customerId) {
       throw new BadRequestException({ code: 'INVALID_REQUEST', message: 'A schedule cannot move to another customer. Create a new one there.' });
     }
@@ -340,6 +356,12 @@ export class ReportSchedulesService implements OnModuleInit, OnModuleDestroy {
     return out;
   }
 
+  /** A third-party schedule's filter (0.152): the third-party service's own parser, state one of APP_STATES. */
+  private cleanAppFilters(f: { state?: string | null } | null): Record<string, string> {
+    const q = parseAppsQuery({ state: f?.state ?? undefined });
+    return q.state ? { state: q.state } : {};
+  }
+
   private filtersOf(s: Pick<ReportSchedule, 'params' | 'report'>): Record<string, string> {
     const p = (s.params ?? {}) as Record<string, unknown>;
     const out: Record<string, string> = {};
@@ -349,13 +371,18 @@ export class ReportSchedulesService implements OnModuleInit, OnModuleDestroy {
 
   private paramsFor(d: { report: string; silentDays?: number }, filters: Record<string, string> | null): Prisma.InputJsonValue {
     if (d.report === 'agent-coverage' && d.silentDays) return { silentDays: d.silentDays };
-    if ((d.report === 'security-findings' || isVulnExport(d.report)) && filters) return filters;
+    if ((d.report === 'security-findings' || isVulnExport(d.report) || isAppExport(d.report)) && filters) return filters;
     return {};
   }
 
   /** The vulnerability query for a vulnerability export schedule: its business, site and filter, through the vulnerability service's own parser. */
   private vulnQuery(s: ReportSchedule): VulnQuery {
     return parseVulnQuery({ customerId: s.customerId ?? undefined, siteId: s.siteId ?? undefined, ...this.filtersOf(s) });
+  }
+
+  /** The third-party query for a third-party export schedule (0.152): its business, site and filter, through parseAppsQuery. */
+  private appsQuery(s: ReportSchedule): AppsQuery {
+    return parseAppsQuery({ customerId: s.customerId ?? undefined, siteId: s.siteId ?? undefined, ...this.filtersOf(s) });
   }
 
   /** The Center's query for a security export schedule: its business, site and (findings) filters, through the Center's own parser. */
@@ -505,6 +532,11 @@ export class ReportSchedulesService implements OnModuleInit, OnModuleDestroy {
           const out = await this.vulns.export(actor!, report, this.vulnQuery(s), s.format as 'csv' | 'json', { scheduleId: s.id, recipients: confirmed });
           attachment = { filename: out.filename, content: out.body, contentType: out.contentType };
           rows = out.rows;
+        } else if (isAppExport(report)) {
+          // 0.152: the third-party service's own export, read through the Center's scope() as the owner; every row "possible", refused above EXPORT_MAX_ROWS, never cut.
+          const out = await this.apps.export(actor!, report, this.appsQuery(s), s.format as 'csv' | 'json', { scheduleId: s.id, recipients: confirmed });
+          attachment = { filename: out.filename, content: out.body, contentType: out.contentType };
+          rows = out.rows;
         } else {
           const out = await this.reports.exportCsv(actor!, report, q, { scheduleId: s.id, recipients: confirmed });
           attachment = { filename: out.filename, content: out.csv, contentType: 'text/csv; charset=utf-8' };
@@ -527,7 +559,7 @@ export class ReportSchedulesService implements OnModuleInit, OnModuleDestroy {
       ? `${this.urls.web()}/security/compliance${centerQs ? `?${centerQs}` : ''}`
       : report === 'security-findings'
         ? `${this.urls.web()}/security/compliance/findings${centerQs ? `?${centerQs}` : ''}`
-        : isVulnExport(report)
+        : isVulnExport(report) || isAppExport(report)
           ? `${this.urls.web()}/security/compliance/vulnerabilities${centerQs ? `?${centerQs}` : ''}`
           : `${this.urls.web()}/reports/${report}${qs ? `?${qs}` : ''}`;
     const mail = reportMail({ ...label, site: site?.name ?? null, days: report === 'alert-frequency' || report === 'offline-time' ? q.days : null, generatedAt: now, rows, attached: !!attachment, format: s.format as ScheduleFormat }, link);

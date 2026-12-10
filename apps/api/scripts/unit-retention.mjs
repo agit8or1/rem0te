@@ -109,7 +109,7 @@ const SEC = ['SecurityFindingEvent', 'EndpointScoreDaily', 'SecurityWebhookDeliv
 check(SEC.every((t) => by[t]?.sweep === 'retention' && by[t]?.class === 'history' && by[t]?.fixedDays === 400),
   'the finding history, daily scores, delivery log and resend records are history swept at 400 days', SEC.map((t) => `${t}:${by[t]?.fixedDays}`).join(' '));
 const CHAINED = ['SecurityKevExposureChange', 'SecurityScoreBandChange', 'SecurityPolicyDrift'];
-check(T.filter((t) => t.fixedDays).map((t) => t.table).sort().join() === [...SEC, ...CHAINED].sort().join(), 'nothing else has a fixed window (0.144 adds the three chained histories)');
+check(T.filter((t) => t.fixedDays).map((t) => t.table).sort().join() === [...SEC, ...CHAINED, 'SecurityRemediationRequest'].sort().join(), 'nothing else has a fixed window (0.144 adds the three chained histories, 0.152 the dismissed remediation requests)');
 check(SEC.every((t) => R.SWEPT_TABLES.includes(t)), 'all four are on the swept list');
 for (const t of ['EndpointSecurityFinding', 'SecurityWebhook', 'SecurityWebhookScan', 'SecurityException', 'VulnException', 'SecurityPolicy'])
   check(!R.SWEPT_TABLES.includes(t), `${t} is not swept by retention`);
@@ -143,6 +143,20 @@ const pr = new Set(R.prunableChainRows(many, now));
 const newestOf = new Map(); for (const r of many) if (!newestOf.has(r.chain) || newestOf.get(r.chain).at < r.at) newestOf.set(r.chain, r);
 check([...newestOf.values()].every((r) => !pr.has(r.id)) && [...pr].every((id) => many.find((r) => r.id === id).at < R.securityHistoryCutoff(now)),
   'over fifty rows in five chains: no chain loses its newest row, and nothing within 400 days goes', `${pr.size} pruned`);
+
+section('Dismissed remediation requests (0.152, §144): the same 400 days from the dismissal, never an open one');
+const RR = by.SecurityRemediationRequest;
+check(RR?.sweep === 'retention' && RR?.class === 'history' && RR?.fixedDays === 400 && R.SWEPT_TABLES.includes('SecurityRemediationRequest'),
+  'SecurityRemediationRequest is history swept by retention at a fixed 400 days');
+check(/open request is never touched/.test(RR?.rule ?? '') && /dismissed more than 400 days ago/.test(RR?.rule ?? ''), 'its rule says an open request is never touched');
+const RQ = (rows) => R.prunableRemediationRequests(rows, now).sort();
+check(eq(RQ([{ id: 'a', state: 'dismissed', dismissedAt: at(401) }, { id: 'b', state: 'dismissed', dismissedAt: at(10) }]), ['a']), 'dismissed 401 days ago: pruned; 10 days ago: kept');
+check(eq(RQ([{ id: 'a', state: 'open', dismissedAt: null }]), []), 'an open request is never pruned');
+check(eq(RQ([{ id: 'a', state: 'open', dismissedAt: at(900) }]), []), 'an open request with a stray old date is still never pruned (the state decides first)');
+check(eq(RQ([{ id: 'a', state: 'dismissed', dismissedAt: null }]), []), 'a dismissed row with no dismissal time is kept (0138 refuses one; unknown is never old)');
+check(eq(RQ([{ id: 'a', state: 'dismissed', dismissedAt: R.securityHistoryCutoff(now) }]), []), 'exactly at the cutoff: kept (strictly older only)');
+check(eq(RQ([{ id: 'a', state: 'dismissed', dismissedAt: at(399) }]), []), 'dismissed 399 days ago: kept');
+check(eq(RQ([{ id: 'a', state: 'weird', dismissedAt: at(900) }]), []), 'any other state: kept');
 
 console.log(`\n${fail ? `\x1b[31m${fail} FAILED\x1b[0m, ` : ''}${pass} passed`);
 if (fail) { for (const f of failures) console.log(`  ✗ ${f}`); process.exit(1); }

@@ -26,6 +26,11 @@
  * and the device list's exposure `state` (VULN_DEVICE_STATES, vulnerabilities.ts
  * DEVICE_STATES, in order).
  *
+ * 0.152 (sec.vuln-third-party-exports, §144): the third-party (possible)
+ * view's two exports link here too: the products export with no filter, the
+ * devices export with its one third-party `state` (APP_DEVICE_STATES,
+ * vuln-apps.ts APP_STATES, in order; APP_FILTER_KEYS, the API's).
+ *
  * 0.150 (sec.reports-schedule-tenant-level, §142): at a tenant's level (a
  * Platform Admin's), the link carries the tenant (`tenantId`) instead of a
  * business and site, and only for the Center's three reports that read one
@@ -35,7 +40,7 @@
  * for that tenant).
  */
 
-export const SCHEDULE_LINK_REPORTS = ['security-summary', 'security-findings', 'security-devices', 'security-vulnerabilities', 'security-vulnerable-devices'] as const;
+export const SCHEDULE_LINK_REPORTS = ['security-summary', 'security-findings', 'security-devices', 'security-vulnerabilities', 'security-vulnerable-devices', 'security-third-party', 'security-third-party-devices'] as const;
 export type ScheduleLinkReport = (typeof SCHEDULE_LINK_REPORTS)[number];
 /** 0.150: the reports a tenant's schedule may name (the API's TENANT_LEVEL_REPORTS, in order). */
 export const TENANT_LINK_REPORTS = ['security-summary', 'security-findings', 'security-devices'] as const;
@@ -50,12 +55,18 @@ export const SCHEDULE_FORMATS: Readonly<Record<ScheduleLinkReport, readonly stri
   'security-devices': ['csv', 'json'],
   'security-vulnerabilities': ['csv', 'json'],
   'security-vulnerable-devices': ['csv', 'json'],
+  'security-third-party': ['csv', 'json'],
+  'security-third-party-devices': ['csv', 'json'],
 };
 /** The exposure states the device list filters by (the API's vulnerabilities.ts DEVICE_STATES). */
 export const VULN_DEVICE_STATES = ['exposed', 'none_reported', 'unknown', 'not_applicable'] as const;
 /** The one filter each vulnerability export's schedule keeps (the API's VULN_FILTER_KEYS). */
 export const VULN_FILTER_KEYS = { 'security-vulnerabilities': ['kev'], 'security-vulnerable-devices': ['state'] } as const;
 export type VulnFilters = { kev?: 'only'; state?: string };
+/** 0.152: the third-party states the devices export filters by (the API's vuln-apps.ts APP_STATES, in order). */
+export const APP_DEVICE_STATES = ['possible', 'none_found', 'unknown', 'not_applicable'] as const;
+/** 0.152: the filter each third-party export's schedule keeps (the API's APP_FILTER_KEYS). */
+export const APP_FILTER_KEYS = { 'security-third-party': [], 'security-third-party-devices': ['state'] } as const;
 /** The four findings filters a schedule keeps (the API's FINDINGS_FILTER_KEYS). */
 export const FINDINGS_FILTER_KEYS = ['status', 'severity', 'category', 'controlId'] as const;
 export type FindingsFilterKey = (typeof FINDINGS_FILTER_KEYS)[number];
@@ -95,6 +106,8 @@ export interface CenterView {
 export function cleanVulnFilters(report: ScheduleLinkReport, f: Partial<Record<string, unknown>> | null | undefined): VulnFilters {
   if (report === 'security-vulnerabilities') return f?.kev === 'only' ? { kev: 'only' } : {};
   if (report === 'security-vulnerable-devices') return has(VULN_DEVICE_STATES, f?.state) ? { state: f!.state as string } : {};
+  // 0.152: the third-party devices export keeps one third-party state; the products export none.
+  if (report === 'security-third-party-devices') return has(APP_DEVICE_STATES, f?.state) ? { state: f!.state as string } : {};
   return {};
 }
 
@@ -146,7 +159,7 @@ export function readExportPrefill(search: string): ExportPrefill | null {
   const asked = q.get('format');
   const filters = r === 'security-findings'
     ? cleanFilters(Object.fromEntries(FINDINGS_FILTER_KEYS.map((k) => [k, q.get(k)])))
-    : r === 'security-vulnerabilities' || r === 'security-vulnerable-devices'
+    : r === 'security-vulnerabilities' || r === 'security-vulnerable-devices' || r === 'security-third-party' || r === 'security-third-party-devices'
       ? cleanVulnFilters(r, { kev: q.get('kev'), state: q.get('state') })
       : null;
   const tenant = q.get('tenantId');

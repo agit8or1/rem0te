@@ -8,9 +8,13 @@
  *   security-devices        CSV or JSON (0.123, the same export)
  *   security-vulnerabilities     CSV or JSON (0.125, SecurityVulnerabilitiesService.export; 0.146)
  *   security-vulnerable-devices  CSV or JSON (0.125, the same export; 0.146)
+ *   security-third-party         CSV or JSON (0.152, VulnAppsService.export)
+ *   security-third-party-devices CSV or JSON (0.152, the same export)
  *
  * 0.146 (sec.reports-vulnerability-exports-schedule, §138): the Vulnerabilities
  * page's two exports joined; migration 0135 re-makes 0124's CHECKs with them.
+ * 0.152 (sec.vuln-third-party-exports, §144): the third-party (possible)
+ * view's two exports joined; migration 0140 re-makes them again.
  *
  * The list is migration 0124's ReportSchedule_format CHECK, report by report,
  * and its keys are SCHEDULABLE_REPORTS, in order (report-schedules.service.ts
@@ -28,6 +32,8 @@ export const SCHEDULE_FORMATS = {
   'security-devices': ['csv', 'json'],
   'security-vulnerabilities': ['csv', 'json'],
   'security-vulnerable-devices': ['csv', 'json'],
+  'security-third-party': ['csv', 'json'],
+  'security-third-party-devices': ['csv', 'json'],
 } as const;
 
 export type ScheduleFormatReport = keyof typeof SCHEDULE_FORMATS;
@@ -62,6 +68,17 @@ export const isVulnExport = (r: string): r is VulnExportReport => (VULN_EXPORT_R
  * DEVICE_STATES). Each is checked by the vulnerability service's own parser.
  */
 export const VULN_FILTER_KEYS = { 'security-vulnerabilities': ['kev'], 'security-vulnerable-devices': ['state'] } as const;
+/**
+ * The third-party (possible) view's two exports, schedulable from 0.152
+ * (sec.vuln-third-party-exports, §144): the products (no filter) and the
+ * devices, which may keep one `state` of vuln-apps.ts APP_STATES, checked by
+ * the third-party service's own parser (parseAppsQuery). Migration 0140's
+ * ReportSchedule_third_party_params CHECK holds the same rule.
+ */
+export const APP_EXPORT_REPORTS = ['security-third-party', 'security-third-party-devices'] as const;
+export type AppExportReport = (typeof APP_EXPORT_REPORTS)[number];
+export const isAppExport = (r: string): r is AppExportReport => (APP_EXPORT_REPORTS as readonly string[]).includes(r);
+export const APP_FILTER_KEYS = { 'security-third-party': [], 'security-third-party-devices': ['state'] } as const;
 /** Every key a schedule's `filters` object may carry, findings' and vulnerabilities'. */
 export const SCHEDULE_FILTER_KEYS = [...FINDINGS_FILTER_KEYS, 'kev', 'state'] as const;
 

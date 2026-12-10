@@ -37,7 +37,11 @@ import {
  *     history (computer, CVE), the score band changes (computer, score) and
  *     the policy drift history (computer, policy), at any age. Those are
  *     deleted only under the same flag, which 0133's guards require along
- *     with the 400 days and a newer row of the same chain.
+ *     with the 400 days and a newer row of the same chain;
+ *   - (0.152, §144) an open security remediation request, at any age. Only
+ *     a request dismissed more than 400 days ago is deleted, under the same
+ *     flag, which 0140's guard requires along with the dismissal and the 400
+ *     days.
  *
  * Idempotent: each statement deletes by cutoff and state, so a second pass,
  * or a second API process, finds nothing more to do. Alert deletion locks its
@@ -54,6 +58,7 @@ export type PassCounts = {
   sessionEventsTrimmed: number; launcherTokens: number; connectionGrants: number; privileged: number;
   securityFindingEvents: number; securityScores: number; securityWebhookDeliveries: number; securityWebhookResends: number;
   securityKevExposure: number; securityBandChanges: number; securityPolicyDrift: number;
+  securityRemediationRequests: number;
 };
 
 export interface PassResult {
@@ -288,10 +293,24 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
           ORDER BY c."at" LIMIT ${n}))`;
     }));
 
+    // ── Dismissed remediation requests (0.152, §144): the same 400 days ──────
+    // Only a request dismissed past the window; an open one is never named, at
+    // any age (0140's guard refuses it under the flag too). Dismissal is final
+    // (0138's trigger), so a pruned row is never one a writer still moves, and
+    // the one-open index is about open rows only.
+    const securityRemediationRequests = await run(() => this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT set_config('rem0te.security_prune', 'on', true)`;
+      return tx.$executeRaw`
+        DELETE FROM "SecurityRemediationRequest" WHERE "state" = 'dismissed' AND "id" = ANY(ARRAY(
+          SELECT r."id" FROM "SecurityRemediationRequest" r
+          WHERE r."state" = 'dismissed' AND r."dismissedAt" < (${sec}::timestamptz AT TIME ZONE 'UTC')
+          ORDER BY r."dismissedAt" LIMIT ${n}))`;
+    }));
+
     return {
       commands, diagnostics, changes, alerts, alertEvents, sessionEventsTrimmed, launcherTokens, connectionGrants, privileged,
       securityFindingEvents, securityScores, securityWebhookDeliveries, securityWebhookResends,
-      securityKevExposure, securityBandChanges, securityPolicyDrift,
+      securityKevExposure, securityBandChanges, securityPolicyDrift, securityRemediationRequests,
     };
   }
 

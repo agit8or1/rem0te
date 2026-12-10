@@ -79,6 +79,8 @@ export const REPORT_TITLE: Record<string, string> = {
   'security-findings': 'Security findings', 'security-devices': 'Security device scores',
   // 0.146 (sec.reports-vulnerability-exports-schedule): the Vulnerabilities page's two exports.
   'security-vulnerabilities': 'Vulnerabilities by CVE', 'security-vulnerable-devices': 'Vulnerabilities by device',
+  // 0.152 (sec.vuln-third-party-exports): the third-party view's two exports, possible matches only.
+  'security-third-party': 'Third-party applications: possible CVEs by product', 'security-third-party-devices': 'Third-party applications: possible CVEs by device',
 };
 
 export interface ReportForMail {

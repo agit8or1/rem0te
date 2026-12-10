@@ -123,8 +123,44 @@ const raws = (code.match(/\$queryRaw\b/g) ?? []).length;
 check('fleet-sql: every query is a $queryRaw of a Prisma.sql template', raws >= 10 && raws === (code.match(/\$queryRaw<[^(]*>\(\s*Prisma\.sql`/g) ?? []).length, String(raws));
 check('fleet-sql: no unsafe raw, no Prisma.raw, no Prisma.join, no executeRaw, no model call', !/\$queryRawUnsafe|\$executeRaw|Prisma\.raw|Prisma\.join|prisma\.\w+\.(find|create|update|delete|upsert|count|group|aggregate)/.test(code));
 check('fleet-sql: no write in the SQL', !/\b(INSERT|UPDATE|DELETE|TRUNCATE|ALTER|CREATE|DROP|GRANT|COPY)\b/.test(code.replace(/'[^'\n]*'/g, '')));
-check('fleet-sql: the ids enter once, as one bound text[] (unnest), and the alert counts as three bound arrays',
-  (code.match(/unnest\(\$\{ids\}::text\[\]\)/g) ?? []).length === 1 && /unnest\(\$\{al\.ids\}::text\[\], \$\{al\.critical\}::int\[\], \$\{al\.warning\}::int\[\]\)/.test(code));
+check('fleet-sql: the ids enter once, as one bound text[] (unnest, in idSet)',
+  (code.match(/unnest\(\$\{ids\}::text\[\]\)/g) ?? []).length === 1 && /function idSet\(ids: string\[\]\): Prisma\.Sql \{\s*return Prisma\.sql`v AS \(SELECT DISTINCT unnest\(\$\{ids\}::text\[\]\) AS id\)`;/.test(code));
+// 0.152 (§144, ux.health-report-alert-counts): the open alerts are counted in the database, behind alertScope's limits as bound values.
+const oa = (code.match(/function openAlerts\(sc: OpenAlertScope\): Prisma\.Sql \{[\s\S]*?\n\}/) ?? [''])[0];
+check('fleet-sql: open alerts are counted over the visible ids, open or acknowledged only, behind the business, the granted computers and the site, each a bound value',
+  /FROM v JOIN "MonitorAlert" x ON x\."endpointId" = v\.id/.test(oa) && /x\.state IN \('OPEN', 'ACKNOWLEDGED'\)/.test(oa)
+    && oa.includes('AND (${sc.customerId}::text IS NULL OR x."customerId" = ${sc.customerId}::text)')
+    && oa.includes('AND (NOT ${sc.endpointIds !== null}::boolean OR x."endpointId" = ANY(${sc.endpointIds ?? []}::text[]))')
+    && oa.includes('AND (${sc.siteId}::text IS NULL OR x."siteId" = ${sc.siteId}::text)')
+    && /GROUP BY x\."endpointId"/.test(oa), oa.slice(0, 400));
+check('fleet-sql: the health figures use the same openAlerts, and with alerts hidden it counts none (an empty grant)',
+  /\$\{openAlerts\(alerts \?\? \{ customerId: null, endpointIds: \[\], siteId: null \}\)\}/.test(code) && (code.match(/openAlerts\(/g) ?? []).length === 3);
+
+// ── 0.152: alertScope is alertWhere's only source, and its limits are the ones fleet-sql binds ──
+{
+  const M = dist('monitoring', 'monitoring-admin.service.js');
+  const svc = Object.create(M.MonitoringAdminService.prototype);
+  const visW = { __vis: true };
+  svc.acl = {
+    resolveScope: (a, b) => b ?? a.businessId ?? null,
+    isBusinessOwner: (a) => a.role === 'owner',
+    endpointVisibilityWhere: () => visW,
+  };
+  const owner = { role: 'owner', businessId: 'B1', capabilities: [] };
+  const techAll = { role: 'tech', businessId: 'B1', capabilities: [], technician: { businessId: 'B1', sources: [{ capabilities: ['monitoring:alerts'], endpointIds: null }] } };
+  const techSome = { role: 'tech', businessId: 'B1', capabilities: [], technician: { businessId: 'B1', sources: [{ capabilities: ['monitoring:alerts'], endpointIds: ['e1', 'e2'] }, { capabilities: ['computers:view'], endpointIds: ['e3'] }, { capabilities: ['monitoring:alerts'], endpointIds: ['e2', 'e4'] }] } };
+  const techNone = { role: 'tech', businessId: 'B1', capabilities: [], technician: { businessId: 'B1', sources: [{ capabilities: ['computers:view'], endpointIds: null }] } };
+  const user = { role: 'user', businessId: 'B1', capabilities: ['monitoring:alerts'] };
+  const plain = { role: 'user', businessId: 'B1', capabilities: [] };
+  const throws = (f) => { try { f(); return false; } catch (e) { return e.status === 403; } };
+  check('alertScope: a Business Owner is the business, nothing else', J(svc.alertScope(owner)) === J({ customerId: 'B1', endpointIds: null, endpointVisible: false, scope: 'B1' }));
+  check('alertScope: a technician with a whole-business grant is the business', J(svc.alertScope(techAll)) === J({ customerId: 'B1', endpointIds: null, endpointVisible: false, scope: 'B1' }));
+  check('alertScope: a technician with granted computers is only those that carry monitoring:alerts (never a computers:view-only grant)', J(svc.alertScope(techSome).endpointIds?.sort()) === J(['e1', 'e2', 'e4']));
+  check('alertScope: no monitoring:alerts is a refusal, as alertWhere\'s', throws(() => svc.alertScope(techNone)) && throws(() => svc.alertScope(plain)) && throws(() => svc.alertWhere(techNone)) && throws(() => svc.alertWhere(plain)));
+  check('alertScope: a Business User is the business and the computers they can see', J(svc.alertScope(user)) === J({ customerId: 'B1', endpointIds: null, endpointVisible: true, scope: 'B1' }));
+  check('alertWhere is built from alertScope, field for field',
+    J(svc.alertWhere(owner)) === J({ customerId: 'B1' }) && J(svc.alertWhere(techSome)) === J({ customerId: 'B1', endpointId: { in: ['e1', 'e2', 'e4'] } }) && J(svc.alertWhere(user)) === J({ customerId: 'B1', endpoint: visW }));
+}
 check('fleet-sql imports only Prisma, the service type and the shared constants', J([...fs.matchAll(/^import .* from '([^']+)';$/gm)].map((m) => m[1]))
   === J(['@prisma/client', '../prisma/prisma.service', '../patching/summary', '../common/connectivity', '../common/agent-identity', './endpoint-health']));
 

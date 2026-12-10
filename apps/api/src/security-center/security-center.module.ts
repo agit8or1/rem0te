@@ -91,6 +91,7 @@ import { SecurityRemediationRequestsService } from './security-remediation-reque
   // 0.137 (sec.kev-exposure-on-scan, §129): EndpointInventoryService asks the KEV exposure history after a stored scan.
   // 0.146: SecurityVulnerabilitiesService for a scheduled vulnerability export (ReportSchedulesService.deliver).
   // 0.149 (§141): the public API's remediation request reaches the one writer, SecurityRemediationRequestsService.
-  exports: [SecurityFindingsService, SecurityComplianceService, SecurityExceptionsService, SecurityPoliciesService, VulnFeedService, SecurityReportsService, SecurityKevExposureService, SecurityVulnerabilitiesService, SecurityRemediationRequestsService],
+  // 0.152 (§144): VulnAppsService for a scheduled third-party export (ReportSchedulesService.deliver).
+  exports: [SecurityFindingsService, SecurityComplianceService, SecurityExceptionsService, SecurityPoliciesService, VulnFeedService, SecurityReportsService, SecurityKevExposureService, SecurityVulnerabilitiesService, SecurityRemediationRequestsService, VulnAppsService],
 })
 export class SecurityCenterModule {}

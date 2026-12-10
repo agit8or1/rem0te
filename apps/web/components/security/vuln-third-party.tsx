@@ -11,6 +11,11 @@
  * exposure: nothing here is added to the page's exposed counts. Unknown is
  * counted with its reasons, so an empty list never reads as "nothing
  * vulnerable".
+ *
+ * 0.152 (sec.vuln-third-party-exports, §144): each grouping exports as CSV
+ * or JSON (every row labelled "possible", audited, refused above the row
+ * cap, never cut), and "Schedule this export" fills Reports → Scheduled
+ * reports with it, drawn only on the server's word.
  */
 import * as React from 'react';
 import Link from 'next/link';
@@ -18,7 +23,7 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { api } from '@/lib/api-client';
 import { StatusBadge } from '@/components/common/status-badge';
 import { Empty, Refused, Table } from '@/components/reports/report-kit';
-import { Pager } from '@/components/security/compliance-kit';
+import { ExportButtons, Pager, ScheduleExportLink } from '@/components/security/compliance-kit';
 import { cn } from '@/lib/utils';
 import { feedAge } from '@/lib/vulnerabilities';
 import { APP_STATE_ORDER, APP_STATE_TONE, APP_STATE_WORD, cveCountText, productText, type AppState, type ThirdPartyList } from '@/lib/vuln-third-party';
@@ -31,6 +36,9 @@ export function ThirdPartyView({ base, isPlatformAdmin }: { base: Record<string,
   const [state, setState] = React.useState<AppState | ''>('');
   const [page, setPage] = React.useState(1);
   const params: Record<string, string | number> = { ...base, view: by, page, pageSize: 50, ...(by === 'devices' && state ? { state } : {}) };
+  // The export reads the same view, every row: the business, site and (devices) state, never the page.
+  const exportParams: Record<string, string> = { ...base, ...(by === 'devices' && state ? { state } : {}) };
+  const report = by === 'products' ? 'security-third-party' : 'security-third-party-devices';
   const q = useQuery({
     queryKey: ['vulnerabilities', 'third-party', params],
     queryFn: () => api.get('/security/compliance/third-party-vulnerabilities', { params }).then((r) => r.data?.data as ThirdPartyList),
@@ -56,6 +64,11 @@ export function ThirdPartyView({ base, isPlatformAdmin }: { base: Record<string,
             </select>
           </label>
         )}
+        <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
+          <ExportButtons path={by === 'products' ? '/security/compliance/third-party-vulnerabilities/export' : '/security/compliance/third-party-vulnerabilities/devices/export'}
+            params={exportParams} disabled={!q.data?.total} testId={by === 'products' ? 'third-party-export' : 'third-party-devices-export'} />
+          <ScheduleExportLink report={report} view={exportParams} viewLoaded={q.isSuccess} testId={by === 'products' ? 'third-party-schedule' : 'third-party-devices-schedule'} />
+        </div>
       </div>
       {q.error ? <Refused error={q.error} /> : null}
       {!d && !q.error && <p className="text-sm text-muted-foreground">Loading…</p>}
