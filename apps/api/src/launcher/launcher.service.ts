@@ -9,6 +9,7 @@ import {
 import type { LaunchMode } from '../security-controls/access-policy.service';
 import { JwtService } from '@nestjs/jwt';
 import { createHash } from 'crypto';
+import { purposeKeyHex } from '../common/purpose-keys';
 import { PRE_CLIENT_STATUSES } from '../sessions/session-state';
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../prisma/prisma.service';
@@ -139,7 +140,8 @@ export class LauncherService {
       ...(actor.businessId ? { businessId: actor.businessId } : {}),
     };
 
-    const launcherSecret = this.config.get<string>('LAUNCHER_TOKEN_SECRET');
+    // 0.186 (§176, R08): the launcher key, derived for this purpose only.
+    const launcherSecret = purposeKeyHex(this.config.get<string>('LAUNCHER_TOKEN_SECRET'), 'launcher-token');
     const signedToken = await this.jwtService.signAsync(payload, {
       secret: launcherSecret,
       expiresIn: this.tokenTtlSeconds,
@@ -188,7 +190,8 @@ export class LauncherService {
   }
 
   async validateToken(rawToken: string, clientIp?: string) {
-    const launcherSecret = this.config.get<string>('LAUNCHER_TOKEN_SECRET');
+    // 0.186 (§176, R08): the launcher key, derived for this purpose only.
+    const launcherSecret = purposeKeyHex(this.config.get<string>('LAUNCHER_TOKEN_SECRET'), 'launcher-token');
 
     let payload: LauncherTokenPayload;
     try {

@@ -14,6 +14,7 @@ import { activePause, pauseMessage } from '../containment/pause';
 import { isMspActor, mayManageNotifications } from '../monitoring/notify-who';
 import { checkResolved, checkSmtpHostName, localRelayAllowance, TLS_MODES, tlsModeAllowed, type TlsMode } from './smtp-host';
 import { maskAddress, normaliseAddress, oneLine, testMail, verificationMail, type Mail } from './mail-content';
+import { encryptionKeyBytes } from '../common/secret-box';
 
 /**
  * Outbound email (0.34): the SMTP relay, the addresses mail may go to, and
@@ -90,7 +91,8 @@ export class EmailService {
     private readonly urls: PublicUrlService,
     config: ConfigService,
   ) {
-    this.key = Buffer.from(config.get<string>('ENCRYPTION_KEY') ?? '', 'hex');
+    // 0.186 (§176, R08): never an empty key.
+    this.key = encryptionKeyBytes(config.get<string>('ENCRYPTION_KEY'));
   }
 
   // ── Secrets ───────────────────────────────────────────────────────────────

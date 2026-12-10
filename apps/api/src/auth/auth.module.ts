@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
 import { PassportModule } from '@nestjs/passport';
 import { ConfigService } from '@nestjs/config';
+import { purposeKeyHex } from '../common/purpose-keys';
 import { AuthService } from './auth.service';
 import { AuthController } from './auth.controller';
 import { JwtStrategy } from './strategies/jwt.strategy';
@@ -16,7 +17,8 @@ import { InviteAcceptService } from './invite-accept.service';
     JwtModule.registerAsync({
       inject: [ConfigService],
       useFactory: (config: ConfigService) => ({
-        secret: config.get<string>('JWT_SECRET'),
+        // 0.186 (§176, R08): the session key is derived for this purpose only.
+        secret: purposeKeyHex(config.get<string>('JWT_SECRET'), 'session-jwt'),
         signOptions: { expiresIn: config.get<string>('JWT_EXPIRES_IN', '8h') as `${number}${'s'|'m'|'h'|'d'|'w'|'y'}` },
       }),
     }),

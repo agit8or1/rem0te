@@ -5,6 +5,137 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.186.0] — 2026-12-11 · *Lockstep*
+
+Three findings of the 2026-12-10 security review are fixed: R01 (P0), R07 and
+R08 (P1). `docs/SECURITY-AUDIT.md` ("Fourth pass") has each finding's root
+cause, fix and test, and invariant §176 holds them.
+
+### Security
+
+- **R01: a capability from one grant counted on another grant's computer.**
+  A technician's capabilities are the union of their active grants. A check
+  that found the computer through one grant and then asked `acl.can()` for a
+  second capability took that capability from any grant, including one
+  limited to other computers. *Send to ClientSt0r* needed `security:view` and
+  `computers:edit`. A technician with view on every computer and edit on one
+  server could send any computer's security summary. One with the two
+  capabilities in two different grants could send a summary that neither
+  grant allowed.
+
+  Now every capability an action needs on one computer must come from one
+  active grant that reaches it. This is done by `technicianGrantAllowsAll`,
+  `canOnEndpoint` and `assertEndpointCapabilities`.
+  - A computer the caller cannot see is `404`. A visible one missing a
+    capability is `403 NO_CAPABILITY`.
+  - Security sharing uses this for its preview, status and send. Its
+    `canShare` and `requires` now say what the send will decide.
+  - A sweep of the API fixed the same pattern in:
+    - access mode and the access review;
+    - the Tactical RMM link and a re-enrolment token;
+    - the software reads and a deployment's view;
+    - the chat's support-request link, support attachments and the tray's
+      request list;
+    - the PSA ticket and its *Create* flag, and the ticket link's `canLink`;
+    - the patch policy's `mayEdit` and the restart window refusal;
+    - the AI timeline's status and request;
+    - an R3 diagnostic result and its alert counts;
+    - three automation reads.
+
+  Owners, Business Users and Platform Admins see no change.
+- **R07: integration sends trusted the moment they were queued.** The
+  integration worker's retries, its event deliveries and the security
+  summary now decide again, immediately before each transmission, whether it
+  may still go:
+  - the peer is still configured;
+  - the organization mapping still exists and points at the same business;
+  - the device is still that business's;
+  - the requester still reaches the device;
+  - there is no `integration` pause.
+
+  How each outcome is handled:
+  - A pause holds an event without spending a try.
+  - Anything else parks the event for good and audits it as
+    `INTEGRATION_EVENT_WITHHELD`, with ids and the reason.
+  - A `401` or `403` from the peer is permanent and never retried. Before
+    this, any refusal was retried for seven days.
+  - A device moved to another business never carries its events or findings
+    to either business's organization.
+  - The ClientSt0r ticket connector re-reads the device's business
+    immediately before it sends.
+
+  Security summary and ticket request event ids are now derived from their
+  content, so a resend after a lost answer is one event at the peer.
+- **R08: step-up proofs and secrets.**
+  - **Empty-key fallback.** The step-up key and three sealed-value readers
+    fell back to an empty string when the secret was missing. There is no
+    fallback now.
+  - **Boot refusal.** Boot fails on:
+    - a missing secret;
+    - a `LAUNCHER_TOKEN_SECRET` under 32 characters;
+    - a secret with fewer than 8 distinct characters;
+    - an `ENCRYPTION_KEY` reused as another secret;
+    - a short or reused `HEALTH_TOKEN` / `AUDIT_EXPORT_TOKEN`.
+
+    This extends 0.183's `LAUNCHER_TOKEN_SECRET` ≠ `JWT_SECRET` check rather
+    than repeating it.
+  - **Derived keys.** The session token, the step-up proof and the launcher
+    token now each use their own key, derived from their secret with a
+    purpose label.
+  - **Session binding.** A session carries a random id. A step-up proof is
+    bound to the user, the session's `iat`, its id and its issue time. Before
+    this, a second sign-in in the same second accepted the first sign-in's
+    proof, and a proof outlived a password change in the same session.
+  - **Refusals.** A proof is refused after sign-out, a password change or a
+    suspension. Both suspension paths now end every session. A proof is also
+    refused for an API key and for an integration peer.
+  - **Sign-out** clears the cookie.
+
+- **Fixed along the way: a parked integration event broke every delivery.**
+  The worker parked a given-up event (seven days undelivered) at
+  JavaScript's largest date, year +275760. Prisma cannot send that date, so
+  the write threw, the whole delivery pass failed, and it failed again on
+  every later tick while that event stayed due. Events behind it in the same
+  pass were not sent. The sentinel is now 9999-12-31. Withheld events (R07)
+  are parked the same way, and the e2e caught the problem through them.
+
+### Upgrade notes
+
+- **Every session ends once.** The session key changed, so everyone signs in
+  again after the restart. Launcher tokens in flight (2 minutes) stop
+  working.
+- **Set the secrets before restarting.** Before restarting onto 0.186, make
+  sure `/etc/reboot-remote/api.env` has:
+  - `JWT_SECRET`, `LAUNCHER_TOKEN_SECRET` and `ENCRYPTION_KEY`, all distinct;
+  - `LAUNCHER_TOKEN_SECRET` of at least 32 characters, with no secret
+    repetitive;
+  - any `HEALTH_TOKEN` or `AUDIT_EXPORT_TOKEN` of at least 24 characters.
+
+  Otherwise the API refuses to start and names the variable. The installer
+  has always generated 64-character hex secrets. This host's `api.env` was
+  checked by length, distinct-character count and hash prefix only (no value
+  printed), and it would boot.
+- **Migration 0158.** It adds the SSO step-up session column and the
+  `INTEGRATION_EVENT_WITHHELD` audit action. Apply it, rsync
+  `apps/api/prisma/`, then run `prisma generate` at the target.
+
+### Tests
+
+- `apps/api/scripts/unit-security-audit-0186.mjs` (in CI).
+- `apps/api/scripts/e2e-security-audit-0186.mjs`: port 4791, a loopback
+  reference peer on 4792, boot probes on 4793; in `run-e2e.sh`.
+- Integration (2026-12-11): this suite was built on 4611–4613, which
+  `e2e-vuln-distro.mjs` already uses; it is on 4791–4799, and §176's
+  port check follows it. `configuration.ts` keeps 0.183's launcher-secret
+  refinement once, with this release's secret rules after it.
+- `e2e-enrol-stepup.mjs` and `e2e-sso-identity.mjs` forge with the derived
+  keys. The latter also checks that a session signed with `JWT_SECRET` itself
+  is refused.
+
+Roadmap: `security.audit-1210-r01-cross-grant` (new, complete), `security.audit-1210-r07-outbound` (new, complete), `security.audit-1210-r08-step-up` (new, complete), `security.audit-1210-r08-deploy-check` (new, not started)
+
+---
+
 ## [0.185.0] — 2026-12-11 · *Bulkhead*
 
 The portal and host-deployment fixes from the owner's review of 2026-12-10:

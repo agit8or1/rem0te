@@ -148,6 +148,11 @@ Full model in [access-control.md](access-control.md).
 - **Role, customer and capabilities are re-read from the database on every
   request.** The token is never trusted for authorisation — only for identity.
 - TOTP secrets: AES-256-GCM, stored as `iv:authTag:ciphertext` hex.
+- Keys (0.186): the session JWT, the step-up proof and the launcher token are
+  each signed with their own key, HMAC-SHA256(secret, purpose label), derived
+  in `common/purpose-keys.ts`. The API refuses to start with a missing, short
+  (`LAUNCHER_TOKEN_SECRET` under 32 characters), repetitive or reused secret
+  (`config/secret-rules.ts`).
 - Launcher tokens: signed with a **separate** `LAUNCHER_TOKEN_SECRET`, 120s TTL,
   single-use, and carried in a URL *fragment* so they never reach a server log
   or a proxy access log.
@@ -155,7 +160,9 @@ Full model in [access-control.md](access-control.md).
   path.
 - **Step-up** (v0.20): a 10-minute HMAC token in an httpOnly `step_up` cookie,
   bound to the user and to the session's `iat`, minted after a password, TOTP or
-  passkey check. Which functions need it is a per-function policy (0.49:
+  passkey check. From 0.186 it is also bound to the session's random `sid`, and
+  it is refused after sign-out, a password change or a suspension, for an API
+  key and for an integration peer. Which functions need it is a per-function policy (0.49:
   `security-controls/confirm-catalog.ts`, `ConfirmPolicy` rows, Settings → Confirm
   it is you); an unknown key or an unread policy asks.
 - **SSO** (v0.20): OIDC authorization code + PKCE via `openid-client`;

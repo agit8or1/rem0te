@@ -558,6 +558,11 @@ jobs:
       - name: Security audit findings tests
         run: node apps/api/scripts/unit-audit-findings.mjs
 
+      # Security audit 0.186 (§176): one grant per device action (R01), outbound
+      # integration revalidation (R07), step-up keys and session binding (R08).
+      - name: Security audit 0.186 tests
+        run: node apps/api/scripts/unit-security-audit-0186.mjs
+
       # Security & Compliance Center roll-ups (0.123, §116): a device with no
       # number never moves a mean, an unmeasured device is 0 coverage, no
       # roll-up figure under 50% coverage, band counts, confidence in words,

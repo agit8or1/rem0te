@@ -1346,10 +1346,10 @@ export class EndpointsService {
 
   async setAccessMode(actor: ActorContext, endpointId: string, mode: 'ASSIGNED_USERS' | 'COMPANY_WIDE') {
     const endpoint = await this.acl.assertEndpointInScope(actor, endpointId, CAP.COMPUTERS_EDIT);
-    this.acl.assertCapability(actor, CAP.COMPUTERS_EDIT);
     // COMPANY_WIDE grants every member of the business at once, so it needs
     // the same capability as granting one of them (grantAccess).
-    this.acl.assertCapability(actor, CAP.USERS_MANAGE);
+    // 0.186 (§176, R01): computers:edit and users:manage from one grant on this computer.
+    await this.acl.assertEndpointCapabilities(actor, endpointId, [CAP.COMPUTERS_EDIT, CAP.USERS_MANAGE]);
 
     const updated = await this.prisma.endpoint.update({
       where: { id: endpointId }, data: { accessMode: mode }, select: { id: true, accessMode: true },

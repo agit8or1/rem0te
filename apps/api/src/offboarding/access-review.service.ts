@@ -39,7 +39,8 @@ export class AccessReviewService {
   async review(actor: ActorContext, endpointId: string) {
     const ep = await this.acl.assertEndpointInScope(actor, endpointId, CAP.COMPUTERS_VIEW);
     // The review lists people, so it needs the people capability too.
-    this.acl.assertCapability(actor, CAP.USERS_VIEW);
+    // 0.186 (§176, R01): computers:view and users:view from one grant on this computer.
+    await this.acl.assertEndpointCapabilities(actor, endpointId, [CAP.COMPUTERS_VIEW, CAP.USERS_VIEW]);
     const now = new Date();
     const endpoint = await this.prisma.endpoint.findUniqueOrThrow({
       where: { id: endpointId }, select: { id: true, name: true, customerId: true, accessMode: true },

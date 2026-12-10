@@ -106,7 +106,9 @@ export class TicketSubjectLinksService {
         const c = controlById(f.controlId);
         return { controlId: f.controlId, title: c?.title ?? null, status: c ? effectiveStatus(c, f.status, f.checkedAt, now) : 'unknown', checkedAt: f.checkedAt };
       }),
-      canLink: this.acl.can(a, CAP.TICKETS_CREATE),
+      // 0.186 (§176, R01): tickets:create on THIS computer, from one grant for a technician
+      // (link and unlink check it there since 0.183).
+      canLink: this.acl.canOnEndpoint(a, ep.id, [CAP.COMPUTERS_VIEW, CAP.TICKETS_CREATE]),
     };
   }
 

@@ -26,11 +26,21 @@ import { appendEvent, EVENT_FOR_STATUS } from './job-view';
 import { signedPost } from './signer';
 import type { JobRequest } from './contract';
 import { transientRetry, transientWindowMs } from './transient-retry';
+import { isPermanentRefusal, outboundDecision, type OutboundDecision } from './outbound-guard';
 
 const LEASE_MS = Number(process.env.INTEGRATION_LEASE_MS ?? 3 * 60_000);
 /** 0.154 (R11): a transient gateway failure is retried until the job expires or the window ends (transient-retry.ts). */
 const TRANSIENT_WINDOW_MS = transientWindowMs(process.env);
 const EVENT_GIVE_UP_MS = 7 * 24 * 3600_000;
+/**
+ * Never: the sentinel a withheld or given-up event is parked at. A
+ * representable date: JavaScript's largest (year +275760) cannot be sent
+ * through Prisma, so before 0.186 the 7-day give-up write threw and failed
+ * the whole delivery tick.
+ */
+const NEVER = new Date('9999-12-31T00:00:00.000Z');
+/** 0.186 (§176, R07): job events that carry an analysis result (and so the device's evidence). */
+const RESULT_EVENTS = new Set(['job.succeeded', 'job.partial']);
 
 @Injectable()
 export class IntegrationWorkerService implements OnModuleDestroy {
@@ -148,11 +158,14 @@ export class IntegrationWorkerService implements OnModuleDestroy {
       const run = job.runs.find((r) => r.modelProfile === profile);
       if (!run || run.status !== 'PENDING') continue;
       // Re-check before every paid call: a role revoked mid-job stops the job here.
-      const still = await this.delegation.checkActor(job.peerId, job.externalOrgId, job.externalTechnicianId);
-      if (!still.ok) return this.finish(jobId, 'FAILED', null, 'ACTOR_REVOKED', still.message);
+      // 0.186 (§176, R07): and everything else the job was authorized on —
+      // the peer, the mapping's business, the pause and the device — so a
+      // retry minutes later is decided on today's facts, not the claim's.
+      const still = await this.revalidate(job);
+      if (!still.ok) return this.finish(jobId, 'FAILED', null, still.code, still.message);
       if (!(await this.renewLease(jobId))) return; // someone else owns it now
       try {
-        const r = await infer(peer, job, profile, segments, refs);
+        const r = await infer(still.peer, job, profile, segments, refs);
         await this.prisma.integrationJobRun.update({
           where: { id: run.id },
           data: {
@@ -208,6 +221,56 @@ export class IntegrationWorkerService implements OnModuleDestroy {
     return this.finish(jobId, status, result, status === 'FAILED' ? 'ALL_PROFILES_FAILED' : null, status === 'FAILED' ? 'Every model profile failed' : null);
   }
 
+  /**
+   * 0.186 (§176, R07): every fact a job was authorized on, read again
+   * immediately before each outbound inference call (each first try and
+   * every retry). A failure here is permanent for the job: it is finished
+   * FAILED with its code and never requeued as transient.
+   */
+  private async revalidate(job: { peerId: string; externalOrgId: string; externalTechnicianId: string; customerId: string; endpointId: string | null }): Promise<{ ok: true; peer: Peer } | { ok: false; code: string; message: string }> {
+    const peer = loadTrust()?.peers.get(job.peerId);
+    if (!peer) return { ok: false, code: 'PEER_REMOVED', message: 'Peer is no longer configured' };
+    const access = await this.delegation.checkActor(job.peerId, job.externalOrgId, job.externalTechnicianId);
+    if (!access.ok) return { ok: false, code: 'ACTOR_REVOKED', message: access.message };
+    if (access.customerId !== job.customerId) return { ok: false, code: 'ACTOR_REVOKED', message: 'Mapping now points at a different business' };
+    if (await activePause(this.prisma, 'integration', job.customerId)) {
+      return { ok: false, code: 'CONTAINED', message: 'Integration jobs are paused for this business; submit again once the pause is lifted.' };
+    }
+    if (job.endpointId) {
+      try { await this.delegation.assertEndpoint(access.actor, job.endpointId); } catch {
+        return { ok: false, code: 'ENDPOINT_NOT_AVAILABLE', message: 'Endpoint is no longer in scope for this technician' };
+      }
+    }
+    return { ok: true, peer };
+  }
+
+  /**
+   * 0.186 (§176, R07): park an event that must not be sent, for good, and
+   * record why (ids and a closed reason only).
+   */
+  private async withhold(table: 'integrationEvent' | 'integrationAlertEvent' | 'integrationRequestEvent', ev: { id: string; peerId: string }, reason: string, where: { tenantId?: string | null; customerId?: string | null }) {
+    const data = { nextDeliveryAt: NEVER, lastDeliveryError: `withheld: ${reason}` };
+    if (table === 'integrationEvent') await this.prisma.integrationEvent.update({ where: { id: ev.id }, data });
+    else if (table === 'integrationAlertEvent') await this.prisma.integrationAlertEvent.update({ where: { id: ev.id }, data });
+    else await this.prisma.integrationRequestEvent.update({ where: { id: ev.id }, data });
+    await this.audit.log({
+      action: 'INTEGRATION_EVENT_WITHHELD', tenantId: where.tenantId ?? undefined, customerId: where.customerId ?? undefined,
+      resource: 'integration_event', resourceId: ev.id, meta: { kind: table, peerId: ev.peerId, reason },
+    });
+  }
+
+  /** The mapping's business now, or null when revoked or absent. */
+  private async mappedCustomer(peerId: string, externalOrgId: string): Promise<string | null> {
+    const m = await this.prisma.integrationOrgMapping.findUnique({ where: { peerId_externalOrgId: { peerId, externalOrgId } }, select: { customerId: true, revokedAt: true } });
+    return m && !m.revokedAt ? m.customerId : null;
+  }
+
+  private async deviceCustomer(endpointId: string | null): Promise<string | null | undefined> {
+    if (!endpointId) return undefined;
+    const e = await this.prisma.endpoint.findUnique({ where: { id: endpointId }, select: { customerId: true } });
+    return e?.customerId ?? null;
+  }
+
   /** Terminal write + event, only while we still hold the lease. */
   private async finish(jobId: string, status: IntegrationJobStatus, result: unknown, code: string | null, message: string | null) {
     const done = await this.prisma.$transaction(async (tx) => {
@@ -241,17 +304,40 @@ export class IntegrationWorkerService implements OnModuleDestroy {
     if (!trust) return;
     const due = await this.prisma.integrationEvent.findMany({
       where: { ackedAt: null, nextDeliveryAt: { lte: new Date() } }, orderBy: [{ createdAt: 'asc' }, { sequence: 'asc' }], take: 20,
+      include: { job: { select: { tenantId: true, customerId: true, peerId: true, externalOrgId: true, externalTechnicianId: true, endpointId: true } } },
     });
     for (const ev of due) {
       const peer: Peer | undefined = trust.peers.get(ev.peerId);
       if (!peer) continue;
       if (Date.now() - ev.createdAt.getTime() > EVENT_GIVE_UP_MS) {
-        await this.prisma.integrationEvent.update({ where: { id: ev.id }, data: { nextDeliveryAt: new Date(8640000000000000), lastDeliveryError: 'gave up; recover by polling' } });
+        await this.prisma.integrationEvent.update({ where: { id: ev.id }, data: { nextDeliveryAt: NEVER, lastDeliveryError: 'gave up; recover by polling' } });
         continue;
       }
+      // 0.186 (§176, R07): revalidated before every push and every retry.
+      const j = ev.job;
+      let requesterAllowed: boolean | undefined;
+      if (RESULT_EVENTS.has(ev.type)) {
+        const a = await this.delegation.checkActor(j.peerId, j.externalOrgId, j.externalTechnicianId);
+        requesterAllowed = a.ok && a.customerId === j.customerId;
+        if (requesterAllowed && a.ok && j.endpointId) requesterAllowed = await this.delegation.assertEndpoint(a.actor, j.endpointId).then(() => true, () => false);
+      }
+      const d: OutboundDecision = outboundDecision({
+        peerConfigured: true,
+        mappingCustomerId: await this.mappedCustomer(j.peerId, j.externalOrgId),
+        expectedCustomerId: j.customerId,
+        deviceCustomerId: await this.deviceCustomer(j.endpointId),
+        requesterAllowed,
+        paused: !!(await activePause(this.prisma, 'integration', j.customerId)),
+      });
+      if (d.action === 'hold') {
+        await this.prisma.integrationEvent.update({ where: { id: ev.id }, data: { nextDeliveryAt: new Date(Date.now() + 60_000), lastDeliveryError: 'held: integration paused' } });
+        continue;
+      }
+      if (d.action === 'withhold') { await this.withhold('integrationEvent', ev, d.reason, j); continue; }
       let error: string | null = null;
       try {
         const r = await signedPost(peer, 'events', JSON.stringify({ event: ev.body, signature: { alg: 'Ed25519', kid: ev.keyId, sig: ev.signature } }), 10_000, 16 * 1024);
+        if (isPermanentRefusal(r.status)) { await this.withhold('integrationEvent', ev, 'PEER_REFUSED_UNAUTHORIZED', j); continue; }
         if (r.status < 200 || r.status >= 300) error = `HTTP ${r.status}`;
       } catch (e) { error = (e as Error).name || 'network error'; }
       const attempts = ev.deliveryAttempts + 1;
@@ -280,12 +366,29 @@ export class IntegrationWorkerService implements OnModuleDestroy {
       const peer: Peer | undefined = trust.peers.get(ev.peerId);
       if (!peer) continue;
       if (Date.now() - ev.createdAt.getTime() > EVENT_GIVE_UP_MS) {
-        await this.prisma.integrationAlertEvent.update({ where: { id: ev.id }, data: { nextDeliveryAt: new Date(8640000000000000), lastDeliveryError: 'gave up; recover by polling' } });
+        await this.prisma.integrationAlertEvent.update({ where: { id: ev.id }, data: { nextDeliveryAt: NEVER, lastDeliveryError: 'gave up; recover by polling' } });
         continue;
       }
+      // 0.186 (§176, R07): the alert's business must still be this
+      // organization's, its computer still that business's, and no pause.
+      const a = await this.prisma.monitorAlert.findUnique({ where: { id: ev.alertId }, select: { tenantId: true, customerId: true, endpointId: true } });
+      if (!a?.customerId) { await this.withhold('integrationAlertEvent', ev, 'NOT_MAPPED', {}); continue; }
+      const d: OutboundDecision = outboundDecision({
+        peerConfigured: true,
+        mappingCustomerId: await this.mappedCustomer(ev.peerId, ev.externalOrgId),
+        expectedCustomerId: a.customerId,
+        deviceCustomerId: await this.deviceCustomer(a.endpointId),
+        paused: !!(await activePause(this.prisma, 'integration', a.customerId)),
+      });
+      if (d.action === 'hold') {
+        await this.prisma.integrationAlertEvent.update({ where: { id: ev.id }, data: { nextDeliveryAt: new Date(Date.now() + 60_000), lastDeliveryError: 'held: integration paused' } });
+        continue;
+      }
+      if (d.action === 'withhold') { await this.withhold('integrationAlertEvent', ev, d.reason, a); continue; }
       let error: string | null = null;
       try {
         const r = await signedPost(peer, 'events', JSON.stringify({ alert_event: ev.body, signature: { alg: 'Ed25519', kid: ev.keyId, sig: ev.signature } }), 10_000, 16 * 1024);
+        if (isPermanentRefusal(r.status)) { await this.withhold('integrationAlertEvent', ev, 'PEER_REFUSED_UNAUTHORIZED', a); continue; }
         if (r.status < 200 || r.status >= 300) error = `HTTP ${r.status}`;
       } catch (e) { error = (e as Error).name || 'network error'; }
       const attempts = ev.deliveryAttempts + 1;
@@ -309,14 +412,31 @@ export class IntegrationWorkerService implements OnModuleDestroy {
   private async deliverRequestEvents(trust: NonNullable<ReturnType<typeof loadTrust>>) {
     const due = await this.prisma.integrationRequestEvent.findMany({
       where: { ackedAt: null, nextDeliveryAt: { lte: new Date() } }, orderBy: [{ createdAt: 'asc' }, { sequence: 'asc' }], take: 20,
+      include: { request: { select: { tenantId: true, externalOrgId: true, externalTechnicianId: true, endpointId: true } } },
     });
     for (const ev of due) {
       const peer: Peer | undefined = trust.peers.get(ev.peerId);
       if (!peer) continue;
       if (Date.now() - ev.createdAt.getTime() > EVENT_GIVE_UP_MS) {
-        await this.prisma.integrationRequestEvent.update({ where: { id: ev.id }, data: { nextDeliveryAt: new Date(8640000000000000), lastDeliveryError: 'gave up; recover by polling' } });
+        await this.prisma.integrationRequestEvent.update({ where: { id: ev.id }, data: { nextDeliveryAt: NEVER, lastDeliveryError: 'gave up; recover by polling' } });
         continue;
       }
+      // 0.186 (§176, R07): the request's organization must still map to its
+      // business, its computer still be that business's, and the technician
+      // who asked still reach that computer (a result rides on these events).
+      const rq = ev.request;
+      const asker = await this.delegation.checkActor(ev.peerId, rq.externalOrgId, rq.externalTechnicianId);
+      const requesterAllowed = asker.ok && asker.customerId === ev.customerId
+        && await this.delegation.assertEndpoint(asker.actor, rq.endpointId).then(() => true, () => false);
+      const moved = outboundDecision({
+        peerConfigured: true,
+        mappingCustomerId: await this.mappedCustomer(ev.peerId, rq.externalOrgId),
+        expectedCustomerId: ev.customerId,
+        deviceCustomerId: await this.deviceCustomer(rq.endpointId),
+        requesterAllowed,
+        paused: false,
+      });
+      if (moved.action === 'withhold') { await this.withhold('integrationRequestEvent', ev, moved.reason, { tenantId: rq.tenantId, customerId: ev.customerId }); continue; }
       if (await activePause(this.prisma, 'integration', ev.customerId)) {
         await this.prisma.integrationRequestEvent.update({ where: { id: ev.id }, data: { nextDeliveryAt: new Date(Date.now() + 60_000), lastDeliveryError: 'held: integration paused' } });
         continue;
@@ -324,6 +444,7 @@ export class IntegrationWorkerService implements OnModuleDestroy {
       let error: string | null = null;
       try {
         const r = await signedPost(peer, 'events', JSON.stringify({ event: ev.body, signature: { alg: 'Ed25519', kid: ev.keyId, sig: ev.signature } }), 10_000, 16 * 1024);
+        if (isPermanentRefusal(r.status)) { await this.withhold('integrationRequestEvent', ev, 'PEER_REFUSED_UNAUTHORIZED', { tenantId: rq.tenantId, customerId: ev.customerId }); continue; }
         if (r.status < 200 || r.status >= 300) error = `HTTP ${r.status}`;
       } catch (e) { error = (e as Error).name || 'network error'; }
       const attempts = ev.deliveryAttempts + 1;

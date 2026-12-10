@@ -1,5 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import type { Prisma } from '@prisma/client';
+import { CAP } from '../rbac/capabilities';
 import { AccessControlService, type ActorContext } from '../rbac/access-control.service';
 
 /**
@@ -152,13 +154,15 @@ export class TrmmResolverService {
    * arranged to avoid.
    */
   async remember(actor: ActorContext, endpointId: string, agentId: string) {
-    const endpoint = await this.acl.assertEndpointInScope(actor, endpointId);
+    // 0.186 (§176, R01): computers:edit (the route's) from the grant on this computer.
+    const endpoint = await this.acl.assertEndpointInScope(actor, endpointId, CAP.COMPUTERS_EDIT);
     const alias = TRMM_ALIAS_PREFIX + norm(agentId);
     if (alias === TRMM_ALIAS_PREFIX) return { linked: false };
 
     // Scoped to what this actor can see: clearing a mapping on a computer they
     // cannot reach would let them quietly break someone else's integration.
-    const visible = this.acl.endpointVisibilityWhere(actor);
+    // 0.186 (§176, R01): and only from computers a grant carrying computers:edit reaches.
+    const visible: Prisma.EndpointWhereInput = { AND: [this.acl.endpointVisibilityWhere(actor), this.acl.endpointRestrictionWhere(actor, CAP.COMPUTERS_EDIT)] };
     await this.prisma.endpointAlias.deleteMany({
       where: { alias, endpoint: { is: visible }, NOT: { endpointId } },
     });

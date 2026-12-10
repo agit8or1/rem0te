@@ -10,7 +10,6 @@
  * our nonce and echo the event id. The body is built by security-share.ts,
  * ids and closed values only.
  */
-import { randomUUID } from 'crypto';
 import { CONTRACT, SECURITY_SNAPSHOT_FEATURE, SecuritySnapshotEvent, SecuritySnapshotResponse } from './contract';
 import type { Peer } from './peers';
 import { signedPost, signSecuritySnapshot, verifyPeerResponse } from './signer';
@@ -28,9 +27,14 @@ export async function peerOffersSecurity(peer: Peer): Promise<{ offered: boolean
   return { offered: caps.doc.features?.includes(SECURITY_SNAPSHOT_FEATURE) ?? false, code: null };
 }
 
-export function securitySnapshotEvent(peer: Peer, organizationId: string, body: ReturnType<typeof buildSecuritySnapshot>): SecuritySnapshotEvent {
+/**
+ * 0.186 (§176, R07): `eventId` is the snapshot's stable id
+ * (security-share.service.ts snapshotEventId), so the same snapshot sent
+ * twice is one event to the peer.
+ */
+export function securitySnapshotEvent(peer: Peer, organizationId: string, body: ReturnType<typeof buildSecuritySnapshot>, eventId: string): SecuritySnapshotEvent {
   return SecuritySnapshotEvent.parse({
-    contract: CONTRACT, event_id: randomUUID(), type: 'security.snapshot', occurred_at: new Date().toISOString(),
+    contract: CONTRACT, event_id: eventId, type: 'security.snapshot', occurred_at: new Date().toISOString(),
     peer_id: peer.id, organization_id: organizationId, ...body,
   });
 }

@@ -74,6 +74,26 @@ export function technicianGrantAllows(
     && (s.endpointIds === null || s.endpointIds.includes(endpointId)));
 }
 
+/**
+ * 0.186 (§176, R01): does ONE active technician grant give EVERY capability
+ * in `capabilities` on `endpointId`? The sources are the live, active,
+ * in-date and in-schedule grants resolved for this request
+ * (TechnicianAccessService.resolve), so a revoked, expired, unapproved or
+ * out-of-hours grant is not among them. Two grants are never combined: a
+ * grant of security:view on every computer plus a grant of computers:edit on
+ * one server is NOT "security:view and computers:edit on the server's
+ * neighbour".
+ */
+export function technicianGrantAllowsAll(
+  technician: TechnicianContext,
+  capabilities: readonly Capability[],
+  endpointId: string,
+): boolean {
+  return technician.sources.some((s) =>
+    capabilities.every((c) => (s.capabilities as string[]).includes(c))
+    && (s.endpointIds === null || s.endpointIds.includes(endpointId)));
+}
+
 export function buildActorContext(user: JwtPayload, ip?: string, userAgent?: string): ActorContext {
   if (isMachine(user)) {
     const m = user.machine!;
@@ -383,6 +403,49 @@ export class AccessControlService {
         });
         if (visible === 0) throw new NotFoundException('Computer not found');
       }
+    }
+    return endpoint;
+  }
+
+  /**
+   * 0.186 (§176, R01): may this caller do something that needs EVERY one of
+   * `capabilities` on this computer? Synchronous, for a computer the caller
+   * has already been shown (assertEndpointInScope / assertEndpointCapabilities).
+   *
+   *   • Platform Admin: yes.
+   *   • Technician: one active grant that reaches the computer and carries
+   *     every capability (technicianGrantAllowsAll). Never a union.
+   *   • Everyone else (owner, Business User, API key): the capabilities of
+   *     their one membership or key, which apply to every computer they can
+   *     see; their visibility is the per-computer half.
+   */
+  canOnEndpoint(actor: ActorContext, endpointId: string, capabilities: readonly Capability[]): boolean {
+    if (actor.isPlatformAdmin) return true;
+    if (actor.technician) return technicianGrantAllowsAll(actor.technician, capabilities, endpointId);
+    return capabilities.every((c) => actor.capabilities.includes(c));
+  }
+
+  /**
+   * 0.186 (§176, R01): the one object-level check for an action that needs
+   * several capabilities on one computer.
+   *
+   *   1. visibility: exactly assertEndpointInScope with no capability. A
+   *      computer the caller cannot see (another business's, one no grant of
+   *      a technician reaches, one not granted to a Business User) is a 404,
+   *      the same 404 as an id that does not exist;
+   *   2. every capability, by canOnEndpoint: for a technician from one grant
+   *      that reaches this computer. Missing any is 403 NO_CAPABILITY, which
+   *      is said only about a computer the caller can already see.
+   *
+   * Never satisfied by `can()` over the merged capabilities.
+   */
+  async assertEndpointCapabilities(actor: ActorContext, endpointId: string, capabilities: readonly Capability[]) {
+    const endpoint = await this.assertEndpointInScope(actor, endpointId, null);
+    if (!this.canOnEndpoint(actor, endpoint.id, capabilities)) {
+      throw new ForbiddenException({
+        code: 'NO_CAPABILITY',
+        message: `You do not have permission to do that on this computer (${capabilities.join(', ')}). For a technician, one assignment that covers this computer must carry all of them.`,
+      });
     }
     return endpoint;
   }

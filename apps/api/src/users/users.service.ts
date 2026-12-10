@@ -208,7 +208,9 @@ export class UsersService {
       userId,
     });
 
-    await this.prisma.user.update({ where: { id: userId }, data: { status: 'SUSPENDED' } });
+    // 0.186 (§176, R08): suspension ends every session and with it every
+    // step-up proof, so re-activating the account brings neither back.
+    await this.prisma.user.update({ where: { id: userId }, data: { status: 'SUSPENDED', sessionsValidAfter: revocationInstant() } });
     await this.prisma.membership.update({ where: { id: membership.id }, data: { isActive: false } });
 
     await this.audit.log({

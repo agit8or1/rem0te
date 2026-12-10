@@ -13,6 +13,7 @@ import { PublicUrlService } from '../platform/public-url.service';
 import {
   SUPPORT_MAX_TEXT, SUPPORT_OPEN_PER_DEVICE, SUPPORT_PER_DEVICE_HOUR, SUPPORT_PER_USER_HOUR, screenshot as checkScreenshot, usageSample,
 } from '../tray/tray-policy';
+import { encryptionKeyBytes } from '../common/secret-box';
 
 /**
  * Customer support requests: a waiting queue in front of Connect and Quick
@@ -116,7 +117,11 @@ export class SupportRequestsService implements OnModuleInit, OnModuleDestroy {
   onModuleDestroy() { if (this.timer) clearInterval(this.timer); }
 
   private ipHash(ip?: string) {
-    return ip ? sha(`${process.env.ENCRYPTION_KEY ?? ''}:${ip}`) : null;
+    // 0.186 (§176, R08): never hashed under an empty key.
+    if (!ip) return null;
+    const k = process.env.ENCRYPTION_KEY;
+    encryptionKeyBytes(k);
+    return sha(`${k}:${ip}`);
   }
 
   // ── Intake settings (Business Owner / Platform Admin) ───────────────────
@@ -379,7 +384,8 @@ export class SupportRequestsService implements OnModuleInit, OnModuleDestroy {
 
   private async computerVisible(actor: ActorContext, endpointId: string): Promise<boolean> {
     try {
-      await this.acl.assertEndpointInScope(actor, endpointId, CAP.COMPUTERS_VIEW);
+      // 0.186 (§176, R01): computers:view and support:requests from one grant on this computer.
+      await this.acl.assertEndpointCapabilities(actor, endpointId, [CAP.COMPUTERS_VIEW, CAP.SUPPORT_REQUESTS]);
     } catch {
       return false;
     }

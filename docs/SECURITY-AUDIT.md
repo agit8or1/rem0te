@@ -506,6 +506,158 @@ Three passes are recorded here, newest first: 2026-10-22 (v0.18.22), which
 covered everything added since 0.13.0; 2026-08-31 (v0.13.0, *Deadbolt*); and
 the original review.
 
+## Fourth pass — 2026-12-10 (v0.186.0): R01, R07, R08
+
+Three findings of the 2026-12-10 review, fixed in 0.186.0 (invariant §176).
+Releases on the same base fix the rest of that review:
+
+- 0.176 adds the permissions guard;
+- 0.183 adds the scoped businesses, notes and sessions, alert webhooks over
+  safe-https, the MFA lockout and the first secret-equality check.
+
+0.186 builds on 0.183's secret check and does not repeat it.
+
+### R01 — P0 / High — cross-grant capability on security sharing, and the API-wide sweep
+
+- **Confidence:** high. It was reproduced by the e2e suite before the fix:
+  the "split grants" send on SRV went through.
+- **Affected:** `integration/security-share.service.ts` (preview, status,
+  send). Instances of the same pattern were found in:
+  - `endpoints/endpoints.service.ts` (access mode);
+  - `offboarding/access-review.service.ts`;
+  - `endpoints/trmm-resolver.service.ts`;
+  - `enrollment/enrollment.service.ts` (re-enrolment token);
+  - `software/software.service.ts` (four reads and the deployment view);
+  - `chat/chat.service.ts` (support-request link);
+  - `support-requests/support-requests.service.ts` (attachments);
+  - `tray/tray.service.ts` (the request list);
+  - `psa/psa.service.ts` (ticket create and its flag);
+  - `psa/subject-links.service.ts` (`canLink`);
+  - `patching/series.service.ts` (`mayEdit`);
+  - `restart-windows/restart-windows.service.ts` (`computerRefusal`, flagged
+    Low by the review);
+  - `integration/timeline.service.ts` (the AI timeline status and request);
+  - `integration/revision3.service.ts` (a diagnostic result and the alert
+    counts);
+  - `automation/automation.service.ts` (three reads).
+- **Root cause:** a technician's capabilities are the union of every active
+  grant. A check of the form "`assertEndpointInScope(cap A)`, then
+  `acl.can(cap B)`" found A in the grant that reaches the computer and B in
+  any grant, including one restricted to other computers. Sending a security
+  summary needed `security:view` and `computers:edit`. A technician with view
+  on every computer and edit on one server could send any computer's summary,
+  and a technician with each capability in a different grant could send one
+  that neither grant allowed.
+- **Fix:** every capability an action needs on one computer must come from
+  one active grant that reaches it.
+  - `technicianGrantAllowsAll`, `canOnEndpoint` and
+    `assertEndpointCapabilities` were added to `AccessControlService`.
+  - A computer the caller cannot see is a `404`. `403 NO_CAPABILITY` is
+    returned only for a computer the caller can see.
+  - Security sharing uses them for its preview, status and send.
+  - Every instance above was moved to them. Where a route needs `computers:view`
+    and only the guard read it, the read now asks for it through the grant.
+- **Test:**
+  - `e2e-security-audit-0186.mjs` covers split grants both ways, a
+    restricted technician group plus a direct grant, another customer,
+    revoked and expired assignments, a suspended user, a capability removed
+    and then a grant revoked between preview and send, a send that succeeds
+    with one grant, and the access review.
+  - `unit-security-audit-0186.mjs` checks the grant logic and the 404/403
+    order.
+  - §176 pins every swept site.
+
+### R07 — P1 / Medium — integration sends were authorized once, not at each transmission
+
+- **Confidence:** high.
+- **Affected:** `integration/worker.service.ts`, both
+  `integration/security-share.*` files,
+  `integration/ticket-request.client.ts` and `psa/connectors/clientst0r.ts`.
+- **Root cause:** a job, an event or a summary was authorized when it was
+  asked for or queued. Its delivery and its retries minutes later trusted
+  that. A device moved to another customer, a revoked organization mapping, a
+  removed peer, a requester who lost access and a pause put on after queueing
+  were all ignored. Any 4xx from the peer was retried for seven days. Event
+  ids were random, so a resend after a lost answer was a second event at the
+  peer.
+- **Fix:**
+  - **The decision.** The pure `outbound-guard.ts` decides in order: peer,
+    mapping, the mapping's customer, the device's customer, the requester,
+    then the pause.
+  - **The worker.** It revalidates before every inference call. A failure
+    is final and never requeued. Each of its three delivery loops rechecks
+    before each push and retry.
+  - **Pauses** hold an event without spending a try.
+  - **Withheld events** are parked for good and audited as
+    `INTEGRATION_EVENT_WITHHELD`, with ids and the reason only.
+  - **Refusals.** A `401` or `403` from the peer is permanent.
+  - **The security summary** is rechecked after its snapshot. It is built
+    only from rows of the device's current customer, and audited
+    (`SECURITY_SHARE_REFUSED`, `stage: before_send`).
+  - **The ClientSt0r ticket connector** re-reads the device's business
+    immediately before sending.
+  - **Event ids.** Snapshot and ticket request ids come from their content.
+    Remediation requests already allow one open per computer and control,
+    and inbound R3 requests already carry idempotency keys.
+- **Test:**
+  - The e2e worker section covers delivered, `DEVICE_MOVED`,
+    `REQUESTER_REVOKED`, held under a pause and then delivered, a `401`
+    pushed once and never again, a `503` kept, `NOT_MAPPED`, a pending retry
+    withheld, an alert for a moved device withheld, and a summary sent twice
+    with the same id.
+  - The unit test covers the decision table and the ids.
+
+### R08 — P1 / Medium — step-up secrets and session binding
+
+- **Confidence:** high.
+- **Affected:** `auth/step-up.service.ts`, `auth/auth.module.ts`,
+  `auth/strategies/jwt.strategy.ts`, `auth/auth.service.ts`,
+  `auth/auth.controller.ts`, `launcher/launcher.service.ts`,
+  `sso/sso.service.ts`, `config/configuration.ts`, `common/secret-box.ts`,
+  `email/email.service.ts`, `support-requests/support-requests.service.ts`
+  and both suspension paths.
+- **Root cause:**
+  - **Empty-key fallback.** The step-up key was `HMAC(JWT_SECRET ?? '', …)`,
+    and three services opened sealed values with `ENCRYPTION_KEY ?? ''`. A
+    missing secret silently became an empty key.
+  - **One key, three jobs.** `JWT_SECRET` signed sessions directly and was
+    the root of the step-up key.
+  - **Proofs not tied to a session.** A proof was bound only to the user and
+    the session's `iat` second. A second session opened in the same second
+    accepted it, and so did a session that survived a password change.
+  - **Logout and suspension.** Sign-out left the cookie in place, and
+    suspension did not move the revocation point.
+- **Fix:**
+  - **Boot.** `config/secret-rules.ts` refuses a missing secret, a
+    `LAUNCHER_TOKEN_SECRET` under 32 characters, fewer than 8 distinct
+    characters, a reused `ENCRYPTION_KEY`, and a short or reused optional
+    `HEALTH_TOKEN` / `AUDIT_EXPORT_TOKEN`. This extends 0.183's equality
+    check.
+  - **Keys.** `common/purpose-keys.ts` derives the session, step-up and
+    launcher keys, each HMAC-SHA256(secret, purpose label).
+  - **Proofs.** A session carries a random `sid`. Proof v2 is bound to the
+    user, the `iat`, the `sid` and its issue time, and is refused after the
+    user's revocation point, for an API key and for an integration peer.
+  - **Logout** clears the proof, and both suspension paths set
+    `sessionsValidAfter`.
+  - **SSO step-up** stores the session id (0158).
+  - **Cookies** were reviewed. The session and step-up cookies stay
+    `HttpOnly`, `SameSite=Strict` and `Secure` in production. That, together
+    with JSON-only bodies, is the CSRF defence, and nothing in 0.186 loosens
+    it.
+- **Test:**
+  - The e2e covers invalid, tampered, replayed into another session,
+    another user's, expired, the pre-0.186 shape, after a password change,
+    after sign-out, an API key, and boot refused for a missing JWT, launcher
+    or encryption secret, a 24-character launcher secret, a repetitive
+    secret, equal secrets and a short `HEALTH_TOKEN`, with no secret echoed.
+  - The unit test covers the same cases, plus a static scan for fallbacks.
+
+**Upgrade:** set a `LAUNCHER_TOKEN_SECRET` of at least 32 characters, and
+distinct secrets, before restarting. The installer has always generated
+64-character hex secrets. Every session ends once, because the session key
+changed.
+
 ## Third pass — 2026-10-22 (v0.18.22)
 
 Scope: the whole repository again, including what came after 0.13.0 —

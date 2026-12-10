@@ -592,7 +592,8 @@ export class BusinessesService {
     await this.prisma.membership.update({ where: { id: membership.id }, data: { isActive: active } });
     await this.prisma.user.update({
       where: { id: targetUserId },
-      data: { status: active ? 'ACTIVE' : 'SUSPENDED' },
+      // 0.186 (§176, R08): suspending ends every session and step-up proof.
+      data: active ? { status: 'ACTIVE' } : { status: 'SUSPENDED', sessionsValidAfter: revocationInstant() },
     });
 
     await this.audit.log({
