@@ -511,6 +511,8 @@ enum ActivityAction {
   SECURITY_EXCEPTION_ENDED
   // 0.125 vulnerability feeds (§118): a Platform Admin switched a feed on or off.
   VULN_FEED_CHANGED
+  // 0.172 (§162): install detection switched on or off.
+  INSTALL_DETECT_CHANGED
   // 0.147 the NVD API key (§139): a Platform Admin set, replaced or cleared it.
   VULN_FEED_KEY_CHANGED
   // 0.149 the security request API (§141): a PSA asked a device to re-check, or asked for a fix; a person dismissed a request.
@@ -6457,6 +6459,17 @@ model VulnFeedSetting {
   rows          Int       @default(0)
   dropped       Int       @default(0)
   sourceVersion String?
+}
+
+/// 0.172 (§162, ai.install-detection): whether install detection is on. One
+/// row ('global'), made OFF by migration 0153 and never deleted; only
+/// InstallDetectService.setEnabled changes it, audited as INSTALL_DETECT_CHANGED.
+/// Observations are computed on read from signatures.ts and never stored.
+model InstallDetectSetting {
+  id          String   @id @default("global")
+  enabled     Boolean  @default(false)
+  updatedById String?
+  updatedAt   DateTime @default(now())
 }
 
 /// The CISA KEV catalogue: four fields per entry. Replaced whole by VulnFeedService.

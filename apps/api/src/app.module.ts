@@ -92,6 +92,8 @@ import { PlatformModule } from './platform/platform.module';
 import { QuickConnectModule } from './quick-connect/quick-connect.module';
 import { DownloadsModule } from './downloads/downloads.module';
 import { TechniciansModule } from './technicians/technicians.module';
+import { EffectivePermissionsModule } from './effective-permissions/effective-permissions.module';
+import { InstallDetectModule } from './install-detect/install-detect.module';
 import { IntegrationModule } from './integration/integration.module';
 import { SecurityShareModule } from './integration/security-share.module';
 import { TrayModule } from './tray/tray.module';
@@ -192,6 +194,8 @@ import { TrayModule } from './tray/tray.module';
     QuickConnectModule,
     DownloadsModule,
     TechniciansModule,
+    EffectivePermissionsModule,
+    InstallDetectModule,
     IntegrationModule,
     SecurityShareModule,
   ],

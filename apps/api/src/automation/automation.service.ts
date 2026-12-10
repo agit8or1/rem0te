@@ -11,7 +11,7 @@ import { AccessPolicyService } from '../security-controls/access-policy.service'
 import { assertFresh } from '../security-controls/review';
 import { ActionsService } from '../actions/actions.service';
 import { SignerClient } from '../actions/signer.client';
-import { DIRECT, SCRIPT_RUN, SOFTWARE_INSTALL, SOFTWARE_UNINSTALL, type CatalogAction } from '../actions/catalog';
+import { DIRECT, expectedOf, SCRIPT_RUN, SOFTWARE_INSTALL, SOFTWARE_UNINSTALL, type CatalogAction } from '../actions/catalog';
 import { ContainmentService } from '../containment/containment.service';
 import { BlackoutService } from '../blackouts/blackout.service';
 import { GroupMembershipService } from '../group-policy/membership.service';
@@ -24,6 +24,7 @@ import {
   taskAction, taskInWords, targetsInWords, validateAutomationDoc, type AutomationTask, type RestartTask,
 } from '../actions/automation-policy';
 import { REBOOT_SCHEDULE } from '../actions/catalog';
+import { targetTally } from '../actions/target-tally';
 import { EXPIRY_NEVER, expiryMsOf, type PolicyWindow } from '../actions/patch-policy';
 
 /**
@@ -716,6 +717,84 @@ export class AutomationService implements OnModuleInit, OnModuleDestroy {
       signer: signer?.status === 200 ? { reachable: true, status: signer.body.status ?? null, signedPlans: signer.body.signedPlans ?? 0, refusals: signer.body.refusals ?? [] } : { reachable: false, status: null, signedPlans: null, refusals: [] },
       sweep: { enabled: AutomationService.sweepEnabled(), everySeconds: AutomationService.sweepSeconds() },
       mayManage: this.mayManage(actor, r) && !['REVOKED', 'REJECTED', 'EXPIRED'].includes(r.status),
+    };
+  }
+
+  /**
+   * 0.172 (§162): what the schedule's next run would be, before it runs. The
+   * computers are the sweep's own: the named list, or the group's members
+   * now through GroupMembershipService (propose's expansion), each through
+   * propose's notReady as the AUTHOR, because every run is requested on the
+   * author's behalf. The reader sees the names only of computers they can
+   * see themselves; the rest are counted. The risk, the expected result and
+   * the rollback are the catalog's; who approves is the signer's answer, read
+   * only; the last run's per-computer outcomes are its ActionTargets, with
+   * §89's tally. It proposes nothing, asks the signer to sign nothing and
+   * writes nothing.
+   */
+  async previewRun(actor: ActorContext, id: string, now = new Date()) {
+    const r = await this.scoped(actor, id);
+    const doc = r.document as unknown as AutomationDoc;
+    if (doc.task.kind === 'restart') throw new BadRequestException({ code: 'RESTART_WINDOW', message: 'A restart window is decided one device at a time on the customer, group or device page that sets it.' });
+    const action = this.actionOf(doc.task);
+    const author = await this.actors.contextFor(doc.createdBy.userId, r.tenantId ?? '', r.customerId);
+    let candidates: string[] = [];
+    let groupProblem: string | null = null;
+    let cap: number;
+    if (doc.targets.kind === 'computers') { candidates = doc.targets.computers.map((c) => c.endpointId); cap = doc.targets.computers.length; }
+    else if (doc.targets.kind === 'group') {
+      cap = doc.targets.maxTargets;
+      try {
+        await this.membership.groupForPolicy(r.customerId, doc.targets.groupId);
+        candidates = (await this.membership.snapshot([doc.targets.groupId])).members(doc.targets.groupId);
+      } catch (e) { groupProblem = (e as Error).message; }
+    } else cap = 0;
+    const rows: { endpointId: string; hostname: string; eligible: boolean; why: string | null }[] = [];
+    let hidden = 0, hiddenEligible = 0, eligible = 0;
+    const classes: { deviceClass: string }[] = [];
+    for (const eid of candidates) {
+      const why = author ? await this.notReady(author, doc, action, eid, now) : 'the author is no longer active or no longer reaches this customer';
+      const ok = !why && eligible < cap;
+      const reason = why ?? (ok ? null : `over this schedule's limit of ${cap} device(s) per run`);
+      if (ok) {
+        eligible++;
+        const ep = await this.prisma.endpoint.findUnique({ where: { id: eid }, select: { deviceClass: true } });
+        if (ep) classes.push(ep);
+      }
+      const seen = await this.acl.assertEndpointInScope(actor, eid).then(() => true, () => false);
+      if (!seen) { hidden++; if (ok) hiddenEligible++; continue; }
+      const ep = await this.prisma.endpoint.findUnique({ where: { id: eid }, select: { name: true, hostname: true } });
+      rows.push({ endpointId: eid, hostname: (ep?.hostname ?? ep?.name ?? eid).slice(0, 64), eligible: ok, why: reason });
+    }
+    const risk = action.risk(classes.length ? classes : [{ deviceClass: 'WORKSTATION' }]);
+    // The last run: its plans' per-computer outcomes, only for computers the reader can see.
+    const last = await this.prisma.automationOccurrence.findMany({ where: { policyId: r.id, jobId: { not: null } }, orderBy: { createdAt: 'desc' }, take: 1, select: { occurrenceKey: true } });
+    const lastJobs = last.length ? await this.prisma.automationOccurrence.findMany({ where: { policyId: r.id, occurrenceKey: last[0].occurrenceKey, jobId: { not: null } }, select: { jobId: true } }) : [];
+    const lastTargets = lastJobs.length ? await this.prisma.actionTarget.findMany({
+      where: { jobId: { in: lastJobs.map((j) => j.jobId!) } },
+      select: { endpointId: true, status: true, outcome: true, statusReason: true, resultAt: true, endpoint: { select: { name: true, hostname: true } } },
+    }) : [];
+    const lastRows = [];
+    for (const t of lastTargets) {
+      if (!(await this.acl.assertEndpointInScope(actor, t.endpointId).then(() => true, () => false))) continue;
+      lastRows.push({ endpointId: t.endpointId, hostname: t.endpoint.hostname ?? t.endpoint.name, status: t.status, outcome: t.outcome, reason: t.statusReason, at: t.resultAt });
+    }
+    const live = r.status === 'ACTIVE' && !r.pausedAt;
+    return {
+      id: r.id, name: r.name, status: r.status, paused: !!r.pausedAt, task: taskInWords(doc.task),
+      action: { id: action.id, version: action.version, title: action.title, warnings: action.warnings },
+      risk,
+      expected: expectedOf(action),
+      targets: {
+        kind: doc.targets.kind, words: doc.targets.kind === 'computers' ? `${doc.targets.computers.length} named device(s)` : targetsInWords(doc.targets, doc.businessName),
+        groupProblem, limit: cap, rows, hidden, counts: { candidates: candidates.length, eligible, hiddenEligible },
+        asAuthor: author ? true : false,
+      },
+      nextRun: live ? automationNextOccurrence(now, doc.recurrence, r.expiresAt ?? undefined) : null,
+      // Each run is signed by the signer under the approved schedule; nobody is asked per run.
+      approval: { schedule: { status: r.status, direct: r.direct, approvals: r.approvals ?? [] }, perRun: 'signed_under_schedule' as const, signer: await this.actions.approverPreview(r.customerId, risk) },
+      lastRun: last.length ? { occurrence: last[0].occurrenceKey, targets: lastRows, tally: targetTally(lastTargets), hidden: lastTargets.length - lastRows.length } : null,
+      writes: 'nothing' as const,
     };
   }
 

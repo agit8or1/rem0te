@@ -68,6 +68,7 @@ const ORDER = [
   ['mobile-devices.md', 'Mobile devices (MDM)', 'Computers and monitoring', 'iPhones, iPads and Android devices read from an MDM provider: what each provider needs, who can see them, what is kept, and accepted versus completed commands. Read-only; requires setup.'],
   ['own-mdm.md', 'Own MDM (design)', 'Computers and monitoring', 'Rem0te as the MDM server for iPhones and iPads and the EMM for Android: what Apple and Google require, the Settings wizard, the security model and the roadmap. Design only.'],
   ['email.md', 'Email and scheduled reports', 'Computers and monitoring', 'The SMTP relay, confirmed recipients, alert emails, and reports emailed weekly or monthly.'],
+  ['install-detection.md', 'Install detection', 'Computers and monitoring', 'Installers, package managers and remote-access tools seen in what devices already report. Off by default; signatures, not AI; suggestions only.'],
   ['ai-and-tickets.md', 'AI and tickets', 'Computers and monitoring', 'Ask AI about an event-log entry or alert, and create a ticket in the PSA: providers, redaction, connectors and limits.'],
   ['updates.md', 'Updates', 'Computers and monitoring', 'Updating the portal, RustDesk and the agent, and client rollouts.'],
   ['releases.md', 'Releases', 'Computers and monitoring', 'How a release is cut and published: draft releases with an evidence bundle, the owner publishes, and why GitHub stopped at v0.103.0.'],

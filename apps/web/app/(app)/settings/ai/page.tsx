@@ -14,6 +14,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { apiError } from '@/components/security-controls/shared';
 import { reauthSuffix, useAsks } from '@/lib/confirm-policy';
+import { InstallDetectSettingsCard } from '@/components/install-detect/install-detect';
 
 /**
  * Administration → AI (0.48): the one provider "Ask AI" uses on event-log entries
@@ -156,6 +157,7 @@ export default function AiSettingsPage() {
           </CardContent>
         </Card>
       )}
+      <InstallDetectSettingsCard />
     </div>
   );
 }

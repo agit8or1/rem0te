@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.171.0",
+  "version": "0.172.0",
   "asOf": "2026-12-10",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 238,
-    "development": 89,
-    "testing": 53,
+    "items": 245,
+    "development": 88,
+    "testing": 52,
     "readiness": 17
   },
-  "tracked": 272,
+  "tracked": 279,
   "futureItems": 34,
-  "grades": 252,
+  "grades": 259,
   "levels": {
     "implementation": {
-      "complete": 226,
+      "complete": 230,
       "substantial": 1,
       "partial": 0,
       "early": 1,
-      "not_started": 24
+      "not_started": 27
     },
     "testing": {
       "validated": 51,
-      "automated": 171,
-      "none": 30
+      "automated": 175,
+      "none": 33
     },
     "readiness": {
       "production": 44,
       "lab": 7,
-      "none": 201
+      "none": 208
     }
   },
   "builtUntested": [
@@ -208,7 +208,11 @@
     "ops.deps-2026-12-09",
     "ops.next-standalone-rewrite-165",
     "sec.audit-evidence",
-    "sec.credential-release-audit"
+    "sec.credential-release-audit",
+    "auto.template-preview",
+    "auto.per-device-outcomes",
+    "rbac.effective-permissions",
+    "ai.install-detection"
   ],
   "incomplete": [
     "ra.remote-access-real-endpoint",
@@ -236,7 +240,10 @@
     "sec.verify-disclosed-credentials",
     "sec.programdata-acl-windows",
     "sec.permissions-guard-deny-default",
-    "sec.disclosure-timelines"
+    "sec.disclosure-timelines",
+    "rbac.split-grant-device-read",
+    "ai.install-detection-windows",
+    "auto.template-preview-signer"
   ],
   "future": [
     {
@@ -470,10 +477,10 @@
     {
       "id": "monitoring",
       "title": "Monitoring",
-      "items": 6,
-      "development": 100,
-      "testing": 69,
-      "readiness": 38
+      "items": 8,
+      "development": 87,
+      "testing": 58,
+      "readiness": 29
     },
     {
       "id": "patch-management",
@@ -494,18 +501,18 @@
     {
       "id": "automation",
       "title": "Automation",
-      "items": 4,
-      "development": 100,
-      "testing": 62,
-      "readiness": 12
+      "items": 7,
+      "development": 85,
+      "testing": 50,
+      "readiness": 7
     },
     {
       "id": "security",
       "title": "Security",
-      "items": 83,
-      "development": 84,
+      "items": 85,
+      "development": 83,
       "testing": 44,
-      "readiness": 6
+      "readiness": 5
     },
     {
       "id": "integrations",
@@ -2614,6 +2621,62 @@
       "id": "sec.geoip-policy",
       "area": "security",
       "scope": "future"
+    },
+    {
+      "id": "auto.template-preview",
+      "area": "automation",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "auto.per-device-outcomes",
+      "area": "automation",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "rbac.effective-permissions",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "ai.install-detection",
+      "area": "monitoring",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "rbac.split-grant-device-read",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "ai.install-detection-windows",
+      "area": "monitoring",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "auto.template-preview-signer",
+      "area": "automation",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
     }
   ]
 }

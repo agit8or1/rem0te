@@ -186,6 +186,21 @@ export function policyFor(policy: Policy, businessId: string): { customerSignoff
   return { customerSignoff, approval: p.approval === DIRECT && !customerSignoff ? DIRECT : 'signed' };
 }
 
+/**
+ * 0.172 (§162): how many people could approve a plan for one business, and
+ * how many could sign off as its customer: counts only, for the portal's
+ * read-only preview ("who may approve it"). Who they are stays here, as with
+ * the 0.32 capabilities count; a disabled member counts for nothing, and the
+ * same person with two passkeys counts once. The answer never decides
+ * anything: recordDecision still checks every decision against the roster.
+ */
+export function approverCounts(roster: Roster, policy: Policy, businessId: string): { approval: ApprovalMode; customerSignoff: boolean; approvers: number; customerApprovers: number } {
+  const live = roster.members.filter((m) => !m.disabled);
+  const approvers = new Set(live.filter((m) => m.approve.includes('*') || m.approve.includes(businessId)).map((m) => m.userId));
+  const customers = new Set(live.filter((m) => m.customer.includes(businessId)).map((m) => m.userId));
+  return { ...policyFor(policy, businessId), approvers: approvers.size, customerApprovers: customers.size };
+}
+
 /** Script allowlist entries are this signer's own, for every business: they follow its `default` mode. */
 export function allowlistDirect(policy: Policy): boolean {
   return policyFor({ default: policy.default, businesses: {} }, '-').approval === DIRECT;

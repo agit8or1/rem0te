@@ -96,6 +96,7 @@ menu or the palette, and the *Now* column must name the group it is in.
 | Device health (0.106) | New | `/reports/endpoint-health` | Reports → Device health (Reports opens it) |
 | Templates and presets (0.109) | New | `/settings/templates` | Ctrl+K → Templates and presets; linked from Settings and Monitoring policies |
 | Integrations (0.113) | New | `/settings/integrations` | Administration → Integrations (a tab of Settings; Platform Admin) |
+| Effective permissions (0.172) | New | `/admin/effective-permissions` | Administration → Effective permissions (Advanced; Platform Admin, and a Business Owner for their own customer) |
 | Updates | Settings | `/about` | Administration → Updates (others: profile menu → About) |
 | Security features | Settings → Security tab | `/settings/security/features` | Security → Security features (Advanced; a tab of Containment) |
 | Remote access (0.162) | New | `/settings/security/remote-access` | Security → Remote access (Advanced; a tab of Containment; linked from Settings → Security and a device's Remote access readiness card) |
