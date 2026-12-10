@@ -758,6 +758,65 @@ export class SecurityPoliciesService {
     }
     return out;
   }
+
+  // ── Rollouts (0.170, sec.policy-rollout, §160) ────────────────────────────
+  // Read-only helpers for SecurityPolicyRolloutsService, which previews,
+  // approves and applies a change. Nothing here writes.
+
+  /** A policy as the configuring person reaches it (another business's is a 404, too little reach a 403). */
+  configurable(actor: ActorContext, id: string): Promise<SecurityPolicy> {
+    return this.policyToConfigure(actor, id);
+  }
+
+  /** One policy's latest revision, or null. */
+  async latestOf(policyId: string) {
+    return (await this.latest([policyId])).get(policyId) ?? null;
+  }
+
+  /**
+   * Each device's overall compliance across every policy that covers it
+   * (null: none does), now and under each variant of the policies and
+   * assignments in force: index 0 is now, index i the i-th variant. A
+   * variant is a pure function of the facts read now; `ensurePolicyId`
+   * makes sure that policy's latest revision is among them even when nothing
+   * assigns it yet. Reads only, through the same rules compliance() judges
+   * by.
+   */
+  async simulate(
+    devices: { id: string; customerId: string | null; siteId: string | null; platform: string | null; deviceClass: string }[],
+    variants: ((facts: { policies: PolicyFacts[]; assignments: AssignmentFacts[] }) => { policies: PolicyFacts[]; assignments: AssignmentFacts[] })[],
+    now: number,
+    ensurePolicyId?: string,
+  ): Promise<Map<string, (DeviceCompliance | null)[]>> {
+    const customerIds = [...new Set(devices.map((d) => d.customerId).filter((x): x is string => !!x))];
+    const base = await this.policyFacts(customerIds, now);
+    const policies = [...base.policies];
+    if (ensurePolicyId && !policies.some((p) => p.id === ensurePolicyId)) {
+      const [row, r] = await Promise.all([
+        this.prisma.securityPolicy.findUnique({ where: { id: ensurePolicyId }, select: { id: true, name: true, customerId: true } }),
+        this.latestOf(ensurePolicyId),
+      ]);
+      const doc = r ? parseRevision(r.document) : null;
+      if (row && r && doc?.ok) policies.push({ id: row.id, name: row.name, customerId: row.customerId, revision: r.number, digest: r.digest, settings: doc.doc.settings });
+    }
+    const sets = [{ policies, assignments: base.assignments }, ...variants.map((v) => v({ policies: [...policies], assignments: [...base.assignments] }))];
+    const groupIds = [...new Set([...base.groupIds, ...sets.flatMap((x) => x.assignments.map((a) => a.groupId).filter((g): g is string => !!g))])];
+    const membership = groupIds.length ? await this.groups.snapshot(groupIds, devices.map((d) => d.id)) : null;
+    const facts = devices.map((d) => this.deviceFactsOf(d, membership ? membership.groupsOf(d.id) : new Set()));
+    const effs = sets.map((x) => facts.map((f) => effectivePolicy(f, x.policies, x.assignments)));
+    const controlIds = [...new Set(effs.flat().flatMap((e) => e.settings.map((y) => y.controlId)))];
+    const ids = devices.map((d) => d.id);
+    const findings = await this.findingFacts(ids, controlIds, now, await readManagementSignals(this.prisma, ids, now));
+    const out = new Map<string, (DeviceCompliance | null)[]>();
+    facts.forEach((f, i) => {
+      out.set(f.id, effs.map((e) => {
+        const eff = e[i];
+        if (!eff.policies.length) return null;
+        return deviceCompliance([...this.judgeControls(f.id, f.os, eff, findings, now).values()].map((j) => j.compliance));
+      }));
+    });
+    return out;
+  }
 }
 
 const OS_LABEL: Record<string, string> = { windows: 'Windows', macos: 'macOS', linux: 'Linux' };

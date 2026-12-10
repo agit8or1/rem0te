@@ -75,7 +75,7 @@ export function AcceptRiskDialog({ finding, groups, canWiden, onClose, onDone }:
         <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); if (valid && !m.isPending) m.mutate(); }}>
           <p className="text-xs text-muted-foreground break-words">{finding?.evidence}</p>
           <p className="text-xs text-muted-foreground">
-            The finding keeps its status (Fail) and is shown as excepted. It stops counting against the security posture score,
+            The finding keeps its status (Fail) and is shown as excepted. It stops counting against the Security Posture score,
             and is never counted as passing. It ends on its own when it expires or when the evidence changes. Recorded in the audit
             log; your reason is kept with the exception, not in the audit log. {confirmSentence(asks)}
           </p>

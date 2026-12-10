@@ -397,7 +397,9 @@ check(
   check('no portal module imports the approval signer', reachIn.length === 0, `imports it: ${reachIn.join(', ')}`);
   const ctl = read('apps/api/src/actions/actions.controller.ts');
   const routes = [...ctl.matchAll(/@(?:Get|Post|Put|Patch|Delete)\('([^']*)'\)/g)].map((m) => m[1]);
-  check('the portal has no approve route', routes.length > 0 && !routes.some((r) => /approv|sign/i.test(r)) && !walk('apps/api/src').filter((f) => /controller\.ts$/.test(f)).some((f) => /@(?:Post|Put|Patch)\('[^']*approve/i.test(read(f)) && !/trust|grant|elevation|technician|support|alert-quality/i.test(f)),
+  // 0.170 (§160): a security policy rollout's approval is a second person's review of an audit-mode policy change,
+  // never a signed action; §160 holds that nothing it does reaches a device or the approval signer.
+  check('the portal has no approve route', routes.length > 0 && !routes.some((r) => /approv|sign/i.test(r)) && !walk('apps/api/src').filter((f) => /controller\.ts$/.test(f)).some((f) => /@(?:Post|Put|Patch)\('[^']*approve/i.test(read(f)) && !/trust|grant|elevation|technician|support|alert-quality|security-policy-rollouts/i.test(f)),
     `actions routes: ${routes.join(', ')}`);
   check('the portal never reads an approval private key', !portal.some((f) => /APPROVAL_SIGNER_DIR|signing\.key|loadSigningKey/.test(read(f))),
     'only the signer may load the job-approval key');
@@ -4739,6 +4741,8 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     'security-center/feeds/nvd-key.service.ts': ['security.nvdkey'],
     // 0.127 (§120): creating, revising or assigning a security policy. Removing an assignment never asks.
     'security-center/security-policies.service.ts': ['security.policy'],
+    // 0.170 (§160): proposing, approving and widening a security policy rollout. Previewing, declining and rolling back never ask.
+    'security-center/security-policy-rollouts.service.ts': ['security.policy'],
     // 0.132 (§124): creating or changing a security webhook. Switching one off, deleting and testing never ask.
     'security-webhooks/security-webhooks.service.ts': ['security.webhook'],
   };
@@ -10002,7 +10006,7 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
       // 0.143 (§135): vulnerability exceptions are listed under security:view.
       // 0.154 (§146): a device's security summary for ClientSt0r is read and sent under security:view.
       // 0.165 (§156): the work queue's security causes are read only for someone holding security:view.
-      && naming.every((f) => /rbac\/capabilities\.ts$|dashboard\/queue-causes\.service\.ts$|integration\/security-share\.(service|controller)\.ts$|security-center\/security-(compliance|exceptions)\.(service|controller)\.ts$|security-center\/security-score-weights\.controller\.ts$|security-center\/security-vulnerabilities\.controller\.ts$|security-center\/security-policies\.controller\.ts$|security-center\/security-reports\.controller\.ts$|reports\/report-schedules\.service\.ts$|security-center\/vuln-exceptions\.(service|controller)\.ts$|security-center\/vuln-apps\.controller\.ts$|apikeys\/machine-principal\.ts$/.test(f))
+      && naming.every((f) => /rbac\/capabilities\.ts$|dashboard\/queue-causes\.service\.ts$|integration\/security-share\.(service|controller)\.ts$|security-center\/security-(compliance|exceptions)\.(service|controller)\.ts$|security-center\/security-score-weights\.controller\.ts$|security-center\/security-vulnerabilities\.controller\.ts$|security-center\/security-policies\.controller\.ts$|security-center\/security-policy-rollouts\.controller\.ts$|security-center\/security-reports\.controller\.ts$|reports\/report-schedules\.service\.ts$|security-center\/vuln-exceptions\.(service|controller)\.ts$|security-center\/vuln-apps\.controller\.ts$|apikeys\/machine-principal\.ts$/.test(f))
       // 0.161 (§152): an API key's security scopes give it security:view, and nothing else names it.
       && /SECURITY_VIEW: 'security:view'/.test(read('apps/web/lib/auth.ts')),
     `named in: ${naming.join(', ')}`);
@@ -10140,7 +10144,8 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
       // 0.143 (§135): vulnerability exceptions are granted and ended under security:configure, and the vulnerability reads say who may.
       // 0.149 (§141): remediation requests are read and dismissed under security:configure.
       // 0.165 (§156): the work queue shows drift and expiring exceptions only to someone holding security:configure.
-      && naming.every((f) => /rbac\/capabilities\.ts$|dashboard\/queue-causes\.service\.ts$|security-center\/security-(exceptions|findings|compliance|policies|score-weights|remediation-requests)\.(service|controller)\.ts$|security-webhooks\/security-webhooks\.(service|controller)\.ts$|security-center\/vuln-exceptions\.(service|controller)\.ts$|security-center\/security-vulnerabilities\.service\.ts$/.test(f))
+      // 0.170 (§160): security policy rollouts are previewed, proposed and decided under security:configure.
+      && naming.every((f) => /rbac\/capabilities\.ts$|dashboard\/queue-causes\.service\.ts$|security-center\/security-(exceptions|findings|compliance|policies|policy-rollouts|score-weights|remediation-requests)\.(service|controller)\.ts$|security-webhooks\/security-webhooks\.(service|controller)\.ts$|security-center\/vuln-exceptions\.(service|controller)\.ts$|security-center\/security-vulnerabilities\.service\.ts$/.test(f))
       && /SECURITY_CONFIGURE: 'security:configure'/.test(read('apps/web/lib/auth.ts')),
     `named in: ${naming.join(', ')}`);
   const sql = read('apps/api/prisma/migrations/0115_security_exceptions/migration.sql');
@@ -10641,8 +10646,15 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
       && /async unassign\(@Actor\(\) actor: ActorContext, @Param\('assignmentId'\) assignmentId: string\) \{\s*return \{ success: true, data: await this\.svc\.unassign\(actor, assignmentId\) \};/.test(ctl),
     'SecurityPoliciesService.unassign / controller');
   const writers = walk(SRC).filter((f) => /\.securityPolicy(Revision|Assignment)?\.(create|createMany|update|updateMany|upsert|delete|deleteMany)\(|"SecurityPolicy(Revision|Assignment)?"/.test(read(f)));
-  check('only SecurityPoliciesService writes the policy tables: inserts, and an assignment ended conditionally; no policy or revision is updated or deleted',
-    writers.length === 1 && writers[0].endsWith('security-center/security-policies.service.ts')
+  // 0.170 (§160): SecurityPolicyRolloutsService applies an approved rollout through the same inserts (a revision, an
+  // assignment) and ends a pilot or a rolled-back assignment by the same conditional updateMany; §160 holds its shape.
+  const rolloutSvc = read(`${DIR}/security-policy-rollouts.service.ts`);
+  check('only SecurityPoliciesService (and, from 0.170, SecurityPolicyRolloutsService) writes the policy tables: inserts, and an assignment ended conditionally; no policy or revision is updated or deleted',
+    writers.length === 2 && writers.some((w) => w.endsWith('security-center/security-policies.service.ts')) && writers.some((w) => w.endsWith('security-center/security-policy-rollouts.service.ts'))
+      && !/\.securityPolicy(Revision)?\.(update|updateMany|upsert|delete|deleteMany|createMany)\(|\.securityPolicy\.create\(/.test(rolloutSvc)
+      && !/\.securityPolicyAssignment\.(update|upsert|delete|deleteMany|createMany)\(/.test(rolloutSvc)
+      && [...rolloutSvc.matchAll(/\.securityPolicyAssignment\.updateMany\(\{ where: \{ id: [a-zA-Z.]+, endedAt: null \}, data: \{ endedAt: at, endedById: actor\.userId, endReason: 'removed' \} \}\)/g)].length === 2
+      && (rolloutSvc.match(/\.securityPolicyAssignment\.updateMany\(/g) ?? []).length === 2
       && !/\.securityPolicy(Revision)?\.(update|updateMany|upsert|delete|deleteMany|createMany)\(/.test(svc)
       && !/\.securityPolicyAssignment\.(update|upsert|delete|deleteMany|createMany)\(/.test(svc)
       // 0.142 (§134): two conditional updateMany calls: end() (removal) and transition() (a scheduled start or expiry). Nothing else.
@@ -15162,6 +15174,128 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   check('§159: CLAUDE.md has the paragraph, and it says nothing has run on real Windows',
     p > 0 && md.slice(p, p + 6000).includes('**No KB hold, effective policy or device state has been used against real Windows.**'), 'CLAUDE.md');
   console.log('\n§159 KB holds (0.169): a portal hold that never crosses a business or reaches the signer; effective policy and device states only read');
+}
+
+// ── §160 (0.170): security policy rollouts, audit mode; score names; finding kinds ─
+//     sec.policy-rollout, sec.score-names-distinct, sec.finding-kinds-words,
+//     sec.posix-admin-group-partial, sec.posix-av-providers:
+//       - policy-rollout.ts is pure (imports only ./policies, no clock);
+//       - a rollout changes only what devices are judged against: nothing in
+//         the service, the controller or the module reaches a device, an
+//         agent, an action, the approval signer or an outbound call, and no
+//         mode but audit exists (the policy insert stays §120's);
+//       - preview writes nothing; propose, approve and widen ask
+//         security.policy after their checks; decline and rollback never ask;
+//       - a change wider than one device waits for a second person: the
+//         proposer can never approve (approveProblem 'same_person', 0151's
+//         decision CHECK), and an approval expires after seven days;
+//       - every audit row is written in the same transaction as the move and
+//         carries ids and counts, never the reason or a name;
+//       - only SecurityPolicyRolloutsService writes SecurityPolicyRollout;
+//         0151's triggers allow only the listed moves and no delete;
+//       - the console says enforcement is not available and goes through the
+//         signed approval path when it is built;
+//       - the scores are named Security Posture and Endpoint Health in one
+//         place each (web score-names.ts, the PDF's SCORE_NAMES), and the
+//         Device health report says it is not the Endpoint Health score;
+//       - every findings view draws stale, unknown, excepted, externally
+//         managed and partial results in words with their times
+//         (finding-kinds.ts, pure); the admin counts say partial and the
+//         antivirus controls name their product.
+{
+  const SRC = 'apps/api/src';
+  const DIR = `${SRC}/security-center`;
+  const code = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const pure = read(`${DIR}/policy-rollout.ts`);
+  const svc = read(`${DIR}/security-policy-rollouts.service.ts`);
+  const ctl = read(`${DIR}/security-policy-rollouts.controller.ts`);
+  const sql = read('apps/api/prisma/migrations/0151_security_policy_rollouts/migration.sql');
+  const imports = [...pure.matchAll(/^import\b[^;]*;/gm)].map((m) => m[0]);
+  check('§160: policy-rollout.ts is pure: one import from ./policies, no clock, environment or I/O',
+    imports.length === 1 && /from '\.\/policies';$/.test(imports[0]) && !/Date\.now\(|new Date\(|performance\.now|process\.|require\(|import\(|fetch\(/.test(code(pure)),
+    imports.join(' | '));
+  const svcImports = [...svc.matchAll(/^import\b[^;]*;/gm)].map((m) => m[0]).join('\n');
+  check('§160: a rollout reaches no device, agent, action, signer or network, and has no mode but audit',
+    !/actions\/|approval-signer|diagnostics|endpoint-commands|remote-ops|safe-https|safe-h2|child_process|node:http|node:net|EmailService|webhook/i.test(svcImports + '\n' + [...ctl.matchAll(/^import\b[^;]*;/gm)].map((m) => m[0]).join('\n'))
+      && !/['"]enforce['"]/.test(code(svc) + code(ctl) + code(pure))
+      && !/\.(endpoint|endpointSecurityFinding|actionJob|diagnosticRun|endpointCommand)\.(create|createMany|update|updateMany|upsert|delete|deleteMany)\(/.test(svc)
+      && /'Enforcement is not available\. Rolling out a policy changes only what devices are judged against; when enforcement is built it goes through the signed approval path\.'/.test(svc)
+      && /export const ENFORCEMENT_NOTE = 'Enforcement is not available\. Rolling out a policy changes only what devices are judged against; when enforcement is built it goes through the signed approval path\.';/.test(read('apps/web/lib/policy-rollouts.ts'))
+      && /<EnforcementNote \/>/.test(read('apps/web/app/(app)/security/compliance/policies/page.tsx')),
+    'security-policy-rollouts.service.ts / controller / web');
+  const body = (name) => (code(svc).match(new RegExp(`\\n  async ${name}\\(actor: ActorContext[^\\n]*\\{\\n([\\s\\S]*?)\\n  \\}\\n`)) ?? [])[1] ?? '';
+  const before = (b, a, z) => { const i = b.search(a), j = b.search(z); return i >= 0 && j > i; };
+  const pv = body('preview'), pr = body('propose'), ap = body('approve'), de = body('decline'), wi = body('widen'), rb = body('rollback');
+  check('§160: preview writes nothing; propose, approve and widen ask security.policy after their checks and before the transaction; decline and rollback never ask',
+    /^\s*this\.acl\.assertCapability\(actor, CAP\.SECURITY_CONFIGURE\);/.test(pv) && !/\$transaction|\.create\(|\.update(Many)?\(|logOrFail|assertFresh/.test(pv)
+      && /^\s*this\.acl\.assertCapability\(actor, CAP\.SECURITY_CONFIGURE\);/.test(pr)
+      && before(pr, /parseChange\(/, /assertFresh\(freshMethod, \{ action: 'security\.policy'/) && before(pr, /BAD_REASON/, /assertFresh\(/) && before(pr, /assertFresh\(/, /this\.prisma\.\$transaction\(/)
+      && before(ap, /approveProblem\(/, /assertFresh\(freshMethod, \{ action: 'security\.policy'/) && before(ap, /assertFresh\(/, /this\.prisma\.\$transaction\(/)
+      && before(wi, /checkSchedule\(/, /assertFresh\(freshMethod, \{ action: 'security\.policy'/) && before(wi, /assertFresh\(/, /this\.prisma\.\$transaction\(/)
+      && !/assertFresh|freshMethod/.test(de + rb) && (code(svc).match(/assertFresh\(/g) ?? []).length === 3,
+    `preview ${pv.length}, propose ${pr.length}, approve ${ap.length}, decline ${de.length}, widen ${wi.length}, rollback ${rb.length}`);
+  check('§160: the proposer never approves: approveProblem refuses same_person, the decision CHECK holds it, and a proposal expires after seven days',
+    /if \(r\.proposedById === x\.actorId\) return 'same_person';/.test(pure) && /export const ROLLOUT_PENDING_DAYS = 7;/.test(pure)
+      && /"decidedById" <> "proposedById"/.test(sql) && /CHECK \("expiresAt" = "proposedAt" \+ interval '7 days'\)/.test(sql)
+      && /where: \{ id: [a-zA-Z.]+, state: 'pending_approval' \}/.test(svc),
+    'policy-rollout.ts approveProblem / 0151');
+  // Every audit row: either tx.activityLog.create with a literal action and meta, or a helper (audit / entry) that is
+  // itself tx.activityLog.create; its metas are the object literals after each action name.
+  const metas = [...svc.matchAll(/meta: \{([\s\S]*?)\}/g), ...svc.matchAll(/(?:audit|entry)\('SECURITY_POLICY_[A-Z_]+', \{([^}]*)\}/g)].map((m) => m[1]);
+  const helpers = [...svc.matchAll(/const (audit|entry) = \(action: [^\n]*=> tx\.activityLog\.create\(\{/g)].length;
+  check('§160: every rollout audit row is in the move\'s transaction and carries ids and counts, never the reason or a name',
+    metas.length >= 8 && metas.every((m) => !/\breason\b|\bname\b|\bdocument:/.test(m)) && !/logOrFail|this\.audit\.log\(/.test(code(svc)) && helpers === 3
+      && !/this\.prisma\.activityLog/.test(svc)
+      && ['PROPOSED', 'APPROVED', 'DECLINED', 'WIDENED', 'ROLLED_BACK'].every((a) => svc.includes(`'SECURITY_POLICY_ROLLOUT_${a}'`))
+      && ['PROPOSED', 'APPROVED', 'DECLINED', 'WIDENED', 'ROLLED_BACK'].every((a) => sql.includes(`ADD VALUE IF NOT EXISTS 'SECURITY_POLICY_ROLLOUT_${a}'`)),
+    metas.join(' | '));
+  const writers = walk(SRC).filter((f) => /\.securityPolicyRollout\.(create|createMany|update|updateMany|upsert|delete|deleteMany)\(|"SecurityPolicyRollout"/.test(read(f)));
+  check('§160: only SecurityPolicyRolloutsService writes SecurityPolicyRollout, by one insert and conditional updateMany; 0151 allows only the listed moves and no delete',
+    writers.length === 1 && writers[0].endsWith('security-center/security-policy-rollouts.service.ts')
+      && (svc.match(/\.securityPolicyRollout\.create\(/g) ?? []).length === 1 && !/\.securityPolicyRollout\.(update|upsert|delete|deleteMany|createMany)\(/.test(svc)
+      && [...svc.matchAll(/\.securityPolicyRollout\.updateMany\(\{\s*where: \{ ([^}]*) \}/g)].every((m) => /state: '(pending_approval|applied)'/.test(m[1]))
+      && /CREATE TRIGGER security_policy_rollout_moves BEFORE UPDATE OR DELETE ON "SecurityPolicyRollout"/.test(sql)
+      && /a rollout is history, never deleted/.test(sql) && /what was proposed never changes/.test(sql)
+      && /"state" IN \('pending_approval', 'applied', 'rejected', 'cancelled', 'rolled_back'\)/.test(sql)
+      && /export const ROLLOUT_STATES = \['pending_approval', 'applied', 'rejected', 'cancelled', 'rolled_back'\] as const;/.test(pure),
+    `writers: ${writers.join(', ')}`);
+  check('§160: the routes: two reads under security:view, six writes under security:configure, each rate-limited',
+    /@Controller\('security\/policy-rollouts'\)/.test(ctl) && /@UseGuards\(JwtAuthGuard, CapabilitiesGuard\)/.test(ctl)
+      && (ctl.match(/@Get\(/g) ?? []).length === 2 && (ctl.match(/@(Put|Patch|Delete)\(/g) ?? []).length === 0 && (ctl.match(/@Post\(/g) ?? []).length === 6
+      && (ctl.match(/@RequireCapability\(CAP\.SECURITY_VIEW\)/g) ?? []).length === 2 && (ctl.match(/@RequireCapability\(CAP\.SECURITY_CONFIGURE\)/g) ?? []).length === 6
+      && (ctl.match(/@RateLimit\(/g) ?? []).length === 6,
+    'security-policy-rollouts.controller.ts');
+  const names = read('apps/web/lib/score-names.ts');
+  const rep = read(`${DIR}/security-report.ts`);
+  const webFiles = ['apps/web/components/security/compliance-kit.tsx', 'apps/web/app/(app)/security/compliance/page.tsx', 'apps/web/components/endpoints/workspace/security-tab.tsx'];
+  check('§160: the two scores are named Security Posture and Endpoint Health from one place each, never "Device health"; the Device health report says it is not the score',
+    /SCORE_NAMES: Readonly<Record<ScoreId, string>> = \{ posture: 'Security Posture', health: 'Endpoint Health' \};/.test(names) && ![...names.matchAll(/^import\b/gm)].length
+      && /export const SCORE_NAMES = \{ posture: 'Security Posture', health: 'Endpoint Health' \} as const;/.test(rep) && !/'Device health'|'Security posture'/.test(rep)
+      && webFiles.every((f) => !/['"`>]Device health|['"`>]Security posture/.test(read(f)) && /SCORE_NAMES/.test(read(f)))
+      && /\{HEALTH_REPORT_NOTE\}/.test(read('apps/web/app/(app)/reports/endpoint-health/page.tsx')),
+    'score-names.ts / security-report.ts / web');
+  const kinds = read('apps/web/lib/finding-kinds.ts');
+  const ctrls = read(`${DIR}/controls.ts`);
+  check('§160: every findings view draws the finding kinds in words; the POSIX admin counts say partial; XProtect, ClamAV and Defender are named',
+    ![...kinds.matchAll(/^import\b/gm)].length && !/Date\.now\(|new Date\(/.test(code(kinds))
+      && ['not_checked', 'stale', 'unknown', 'excepted', 'external', 'partial', 'provider'].every((k) => kinds.includes(`kind: '${k}'`))
+      && /<FindingKindLines /.test(read('apps/web/components/endpoints/workspace/security-tab.tsx')) && /<FindingKindLines /.test(read('apps/web/app/(app)/security/compliance/findings/page.tsx'))
+      && /id: 'mac\.admins\.count'[^\n]*partial: PARTIAL_ADMIN_COUNT\.macos/.test(ctrls) && /id: 'linux\.admins\.count'[^\n]*partial: PARTIAL_ADMIN_COUNT\.linux/.test(ctrls)
+      && /id: 'mac\.xprotect\.current'[^\n]*provider: 'xprotect'/.test(ctrls) && /id: 'linux\.antivirus\.clamav'[^\n]*provider: 'clamav'/.test(ctrls)
+      && /export const ANTIVIRUS_PROVIDERS = \{ defender: 'Microsoft Defender Antivirus', xprotect: 'XProtect', clamav: 'ClamAV' \} as const;/.test(ctrls),
+    'finding-kinds.ts / controls.ts');
+  const ci = read('.github/workflows/ci.yml');
+  const e2e = read('scripts/run-e2e.sh');
+  check('§160: CI runs the unit tests and run-e2e.sh the rollout suite on its own port',
+    /unit-security-policy-rollout\.mjs/.test(ci) && /unit-finding-kinds\.mjs/.test(ci)
+      && e2e.split('\n').some((l) => /^for t in /.test(l.trim()) && l.split(/[\s;]+/).includes('security-policy-rollout'))
+      && /const PORT = Number\(process\.env\.SECURITY_POLICY_ROLLOUT_API_PORT \?\? 4691\);/.test(read('apps/api/scripts/e2e-security-policy-rollout.mjs')),
+    'ci.yml / run-e2e.sh');
+  const md = read('CLAUDE.md');
+  const p = md.indexOf('§160 (0.170)');
+  check('§160: CLAUDE.md has the paragraph, and it says no rollout has judged a real fleet',
+    p > 0 && md.slice(p, p + 6000).includes('**No policy rollout has been approved or verified on a real fleet.**'), 'CLAUDE.md');
+  console.log('\n§160 Policy rollouts (0.170): audit only, previewed, a second person for anything wider than one device, verified and rolled back; the scores named apart; findings in words');
 }
 
 if (failures.length > 0) {

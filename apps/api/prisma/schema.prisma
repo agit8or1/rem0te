@@ -525,6 +525,11 @@ enum ActivityAction {
   SECURITY_POLICY_UNASSIGNED
   SECURITY_POLICY_ASSIGNMENT_STARTED
   SECURITY_POLICY_ASSIGNMENT_EXPIRED
+  SECURITY_POLICY_ROLLOUT_PROPOSED
+  SECURITY_POLICY_ROLLOUT_APPROVED
+  SECURITY_POLICY_ROLLOUT_DECLINED
+  SECURITY_POLICY_ROLLOUT_WIDENED
+  SECURITY_POLICY_ROLLOUT_ROLLED_BACK
   // 0.131 report branding (§123): a Platform Admin changed the name or logo printed on PDF reports.
   REPORT_BRANDING_CHANGED
   CUSTOMER_REPORT_BRANDING_CHANGED
@@ -885,6 +890,8 @@ model Customer {
   securityPolicies           SecurityPolicy[]
   securityWebhooks           SecurityWebhook[]
   securityPolicyAssignments  SecurityPolicyAssignment[]
+  /// 0.170 (§160): rollouts of this customer's policies, and of global ones assigned in it.
+  securityPolicyRollouts     SecurityPolicyRollout[]
   /// 0.141 (§133): this customer's security score weights, one row per revision (insert-only).
   securityScoreWeights       SecurityScoreWeights[]
   scripts              Script[]
@@ -6311,6 +6318,7 @@ model SecurityPolicy {
   revisions   SecurityPolicyRevision[]
   assignments SecurityPolicyAssignment[]
   drift       SecurityPolicyDrift[]
+  rollouts    SecurityPolicyRollout[]
 
   @@index([customerId])
 }
@@ -6358,6 +6366,49 @@ model SecurityPolicyAssignment {
 
   @@index([policyId])
   @@index([customerId, endedAt])
+}
+
+/// 0.170 (sec.policy-rollout, §160; migration 0151): a reviewed change to one
+/// security policy, in audit mode: a new revision, or a new assignment
+/// (optionally through a pilot group first). It stores the change, the
+/// proposal's reason (never audited), the predicted effect on compliance of
+/// every device it could reach (policy-rollout.ts encodePrediction), and who
+/// proposed, approved, widened and rolled it back. Only
+/// SecurityPolicyRolloutsService writes it. Nothing is sent to a device.
+model SecurityPolicyRollout {
+  id                String         @id
+  policyId          String
+  policy            SecurityPolicy @relation(fields: [policyId], references: [id], onDelete: Cascade)
+  tenantId          String?
+  customerId        String?
+  customer          Customer?      @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  kind              String
+  change            Json
+  pilotGroupId      String?
+  rollbackOfId      String?
+  reason            String
+  baseRevision      Int
+  baseDigest        String?
+  prediction        Json
+  needsApproval     Boolean
+  state             String
+  stage             String?
+  proposedById      String
+  proposedAt        DateTime       @default(now())
+  expiresAt         DateTime
+  decidedById       String?
+  decidedAt         DateTime?
+  appliedAt         DateTime?
+  revisionNumber    Int?
+  pilotAssignmentId String?
+  assignmentId      String?
+  widenedAt         DateTime?
+  widenedById       String?
+  rolledBackAt      DateTime?
+  rolledBackById    String?
+
+  @@index([policyId, proposedAt])
+  @@index([customerId, state])
 }
 
 /// 0.128 (sec.policy-drift, §121): one policy's compliance on one device

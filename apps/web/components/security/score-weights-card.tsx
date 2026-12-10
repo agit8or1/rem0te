@@ -75,7 +75,7 @@ export function ScoreWeightsCard({ customerId, atLevel }: { customerId: string; 
       <CardHeader className="pb-2">
         <CardTitle className="text-base">Score weights</CardTitle>
         <p className="text-xs text-muted-foreground">
-          How much each category counts in this customer’s security posture score, and the most a device with a failed critical
+          How much each category counts in this customer’s Security Posture score, and the most a device with a failed critical
           control can score. Unknown and stale controls still count neither way. A change applies from the next snapshot; every
           day already stored keeps the score its own weights gave.
         </p>

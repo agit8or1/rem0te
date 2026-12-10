@@ -20,10 +20,11 @@ import { refusalMessage } from '@/components/endpoints/list/api';
 import { ago, useMayOwnSchedules } from '@/components/reports/report-kit';
 import { exportScheduleHref, isTenantLinkReport, mayScheduleExport, type CenterView, type ScheduleLinkReport } from '@/lib/schedule-export-link';
 import { BAND_TONE, CONFIDENCE_LABEL, CONFIDENCE_TONE, pct, type Rollup } from '@/lib/security-compliance';
+import { SCORE_NAMES, SCORES_APART } from '@/lib/score-names';
 
 /** One row per score: the figure, its band, coverage and confidence, and the devices without a number, each counted apart. */
 export function LevelSummary({ posture, health, testId }: { posture: Rollup; health: Rollup; testId: string }) {
-  const rows: [string, string, Rollup][] = [['Security posture', 'posture', posture], ['Device health', 'health', health]];
+  const rows: [string, string, Rollup][] = [[SCORE_NAMES.posture, 'posture', posture], [SCORE_NAMES.health, 'health', health]];
   return (
     <div className="space-y-2" data-testid={testId}>
       <ScrollRegion label="Summary by score" className="rounded-md border bg-background overflow-x-auto">
@@ -64,8 +65,9 @@ export function LevelSummary({ posture, health, testId }: { posture: Rollup; hea
         </table>
       </ScrollRegion>
       <ul className="space-y-1 text-xs text-muted-foreground">
-        <li><span className="font-medium text-foreground">Security posture:</span> {posture.reason} {posture.confidenceReason}{posture.notApplicable ? ` ${posture.notApplicable} device${posture.notApplicable === 1 ? '' : 's'} not assessed (security controls are checked on Windows, macOS and Linux).` : ''}</li>
-        <li><span className="font-medium text-foreground">Device health:</span> {health.reason} {health.confidenceReason}</li>
+        <li><span className="font-medium text-foreground">{SCORE_NAMES.posture}:</span> {posture.reason} {posture.confidenceReason}{posture.notApplicable ? ` ${posture.notApplicable} device${posture.notApplicable === 1 ? '' : 's'} not assessed (security controls are checked on Windows, macOS and Linux).` : ''}</li>
+        <li><span className="font-medium text-foreground">{SCORE_NAMES.health}:</span> {health.reason} {health.confidenceReason}</li>
+        <li data-testid={`${testId}-apart`}>{SCORES_APART}</li>
         {posture.excepted > 0 && <li>{posture.excepted} security control{posture.excepted === 1 ? '' : 's'} on these devices {posture.excepted === 1 ? 'is' : 'are'} excepted: counted apart, neither passed nor failed, and each still shows its real status.</li>}
       </ul>
     </div>

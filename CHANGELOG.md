@@ -5,6 +5,83 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.170.0] — 2026-12-10 · *Rehearsal*
+
+Security Center and policy rollout (batch 3.2). Security policies stay in
+audit mode: **enforcement is not available**, and when it is built it goes
+through the signed approval path (owner decision D3, `sec.enforcement`). The
+console now says that on every policy and every rollout.
+
+### Added
+
+- **Security policy rollouts** (`sec.policy-rollout`, §160,
+  `docs/security-policies.md` "Rolling out a change"). A new revision, going
+  back to an earlier one, or a new assignment can be previewed before it is
+  saved: for every device it can reach, its compliance now and after, named
+  *Would become not compliant*, *compliant*, *unknown*, *in conflict* or *no
+  longer covered*, every device counted. Proposing stores the prediction with
+  a reason. Anything wider than one device (an assignment, any pilot, a
+  revision of a policy assigned more widely) waits for a **second person**;
+  the proposer can never approve it, a proposal expires after seven days, and
+  one made against an older revision is refused. An assignment may go to one
+  of the customer's device groups first and be **widened** later. Once
+  applied, the rollout shows **predicted against observed** per device: *Not
+  assessed since the change* until one of the policy's checks reports again,
+  and *Verified* only when every device in view is as predicted. An
+  assignment rollout is **rolled back** by ending what it added; a revision by
+  a new revision with the earlier settings, proposed like any other.
+  `POST /security/policy-rollouts/preview` writes nothing; propose, approve
+  and widen name `security.policy`; decline and rollback never ask. Every
+  move is audited in its own transaction with ids and counts, never the
+  reason. Migration 0151 adds the table, five audit actions and triggers that
+  keep what was proposed, allow only the listed moves and refuse deletes. The
+  existing revise and assign routes are unchanged; making a rollout required
+  for anything wider than one device is an owner decision
+  (`sec.policy-rollout-required`, future scope).
+- **Findings in words with their times** (`sec.finding-kinds-words`). The
+  device's Security tab and the Center's Security findings say what kind of
+  result each finding is: never checked, stale (when checked, since when it
+  stopped counting, what it said), unknown, excepted (until when, the
+  scope, the real status kept), managed by another authority (and when that
+  was read), a partial count, and the antivirus product. The Center's
+  findings now carry `staleAt`, the authority (with 0.142's management
+  signals, so unread is unknown, never none), `authorityCheckedAt`,
+  `provider` and `partial`; the CSV columns are unchanged.
+
+### Changed
+
+- **Security Posture and Endpoint Health are named apart everywhere**
+  (`sec.score-names-distinct`). The Endpoint Health score was labelled
+  *Device health* on the Center, the device's Security tab, the band history
+  and the PDF: the same words as the alert-based Device health report, which
+  gives one state per device and is not a score. A reader comparing the two
+  saw different numbers for "Device health" with no way to tell why. Both
+  scores now use their own names from one place (`lib/score-names.ts`, the
+  PDF's `SCORE_NAMES`), every screen showing both says they are separate and
+  never averaged, and the Device health report says it is not the Endpoint
+  Health score. JSON keys and CSV headers are unchanged.
+- **macOS and Linux administrator counts say "Partial count"**
+  (`sec.posix-admin-group-partial`). They count only the admin group's direct
+  members (macOS) and the sudo and wheel member lists (Linux); primary-group
+  members, sudoers lines and nested groups are not counted, so a pass could
+  be read as complete. The evidence and the console now say so, with what is
+  left out, until `sec.posix-admin-group-complete` counts them. The basis and
+  fingerprint are unchanged, so no exception reopens.
+- **Antivirus controls name their product** (`sec.posix-av-providers`):
+  XProtect, ClamAV and Microsoft Defender Antivirus, in the findings, the
+  Center and the PDF's failing controls.
+
+### Roadmap notes
+
+Two items record what cannot be done here: `sec.posix-admin-group-complete`
+(not started; supersedes the 0.145 note in `sec.posix-admin-sudoers`) and
+`sec.posix-managed-hosts-lab` (not started: the POSIX collectors have never
+read a real MDM-enrolled Mac or a configuration-managed Linux host).
+
+Roadmap: `sec.policy-rollout` (new, complete), `sec.policy-rollout-required` (new, future: owner decision), `sec.score-names-distinct` (new, complete), `sec.finding-kinds-words` (new, complete), `sec.posix-admin-group-partial` (new, complete), `sec.posix-admin-group-complete` (new, planned), `sec.posix-av-providers` (new, complete), `sec.posix-managed-hosts-lab` (new, planned)
+
+---
+
 ## [0.169.0] — 2026-12-10 · *Embargo*
 
 Patching and policy (Batch 3.1): an expiring KB hold, the effective patch

@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.169.0",
+  "version": "0.170.0",
   "asOf": "2026-12-10",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 224,
-    "development": 91,
+    "items": 231,
+    "development": 90,
     "testing": 54,
-    "readiness": 19
+    "readiness": 18
   },
-  "tracked": 257,
-  "futureItems": 33,
-  "grades": 238,
+  "tracked": 265,
+  "futureItems": 34,
+  "grades": 245,
   "levels": {
     "implementation": {
-      "complete": 217,
+      "complete": 222,
       "substantial": 1,
       "partial": 0,
       "early": 1,
-      "not_started": 19
+      "not_started": 21
     },
     "testing": {
       "validated": 51,
-      "automated": 162,
-      "none": 25
+      "automated": 167,
+      "none": 27
     },
     "readiness": {
       "production": 44,
       "lab": 7,
-      "none": 187
+      "none": 194
     }
   },
   "builtUntested": [
@@ -159,6 +159,11 @@
     "sec.policy-drift-grouping",
     "sec.posix-authority",
     "sec.policy-schedule",
+    "sec.policy-rollout",
+    "sec.score-names-distinct",
+    "sec.finding-kinds-words",
+    "sec.posix-admin-group-partial",
+    "sec.posix-av-providers",
     "in.security-api",
     "sec.webhooks",
     "sec.webhooks-score-events",
@@ -207,6 +212,8 @@
     "ux.queue-ring-gate-e2e",
     "sec.vuln-third-party-lab",
     "sec.vuln-distro-lab",
+    "sec.posix-admin-group-complete",
+    "sec.posix-managed-hosts-lab",
     "sec.mfa-enrol-at-sign-in",
     "sec.tenant-password-policy",
     "ops.release-drafts",
@@ -354,6 +361,10 @@
       "reason": "An optional enhancement: each vendor (CrowdStrike, SentinelOne, Defender for Endpoint on Linux and macOS) reports through its own tool, and XProtect's version needs an open value list that the closed-list parser does not take."
     },
     {
+      "id": "sec.policy-rollout-required",
+      "reason": "Awaits an owner decision: requiring a reviewed rollout removes the direct revise and assign routes that the public API, the console and existing tools use, which changes who can do what."
+    },
+    {
       "id": "cs.security-peer",
       "reason": "Needs ClientSt0r's agreement to contract revision 7 (P17, security_findings_v1), proposed in 0.154 and not agreed."
     },
@@ -484,9 +495,9 @@
     {
       "id": "security",
       "title": "Security",
-      "items": 76,
-      "development": 85,
-      "testing": 45,
+      "items": 83,
+      "development": 84,
+      "testing": 44,
       "readiness": 6
     },
     {
@@ -1965,6 +1976,67 @@
       "scope": "current",
       "development": 100,
       "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.policy-rollout",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.policy-rollout-required",
+      "area": "security",
+      "scope": "future"
+    },
+    {
+      "id": "sec.score-names-distinct",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.finding-kinds-words",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.posix-admin-group-partial",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.posix-admin-group-complete",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sec.posix-av-providers",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.posix-managed-hosts-lab",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
       "readiness": 0
     },
     {

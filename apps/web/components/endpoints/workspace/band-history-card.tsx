@@ -8,7 +8,7 @@ import { BAND_WORD, DIRECTION_TONE, DIRECTION_WORD, SCORE_WORD, type BandHistory
 
 /**
  * Score band history (0.136, sec.score-band-history-view, §128): each time
- * the device's Security posture or Device health score moved to another band,
+ * the device's Security Posture or Endpoint Health score moved to another band,
  * as the score sweep recorded it (0.134, SecurityScoreBandChange). Display
  * only, from GET /endpoints/:id/security-score/band-changes (computers:view):
  * the last 90 days, newest first, at most 100.

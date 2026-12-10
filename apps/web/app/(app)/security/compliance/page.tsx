@@ -40,6 +40,7 @@ import { Definition, Empty, PermissionChecking, Refused, Section, Table, ago } f
 import { permissionGate } from '@/lib/permission-gate';
 import { ExportButtons, LevelSummary, Pager, PdfReportButton, ScheduleExportLink } from '@/components/security/compliance-kit';
 import { ScoreWeightsCard } from '@/components/security/score-weights-card';
+import { SCORE_NAMES } from '@/lib/score-names';
 import {
   BAND_TONE, LEVEL_LABEL, centerParams, deviceScoreText, pct, trendSeries,
   type Child, type DevicesPage, type Summary,
@@ -126,7 +127,7 @@ export default function SecurityCompliancePage() {
     <div className="p-6 space-y-6" data-testid="security-compliance-page">
       <PageHeader
         title="Security & Compliance"
-        description="Security posture and device health, rolled up from each device's daily snapshot: by customer, by site and by device."
+        description="The Security Posture and Endpoint Health scores, two separate figures, rolled up from each device's daily snapshot: by customer, by site and by device."
         actions={(
           <div className="flex flex-wrap gap-2">
             <Button asChild variant="outline" size="sm" className="h-9"><Link href={findingsHref} data-testid="security-findings-link">Security findings</Link></Button>
@@ -169,7 +170,7 @@ export default function SecurityCompliancePage() {
               </Definition>
 
               <div className="grid gap-4 lg:grid-cols-2">
-                {([['Security posture, 90 days', 'compliance-trend-posture', d.trend.posture], ['Device health, 90 days', 'compliance-trend-health', d.trend.health]] as const).map(([t, id, pts]) => (
+                {([[`${SCORE_NAMES.posture}, 90 days`, 'compliance-trend-posture', d.trend.posture], [`${SCORE_NAMES.health}, 90 days`, 'compliance-trend-health', d.trend.health]] as const).map(([t, id, pts]) => (
                   <Card key={id} data-testid={id}>
                     <CardHeader className="pb-2">
                       <CardTitle className="text-sm">{t}</CardTitle>
@@ -192,7 +193,7 @@ export default function SecurityCompliancePage() {
               {(d.tenants ?? []).length > 0 && (
                 <Section title="By tenant" note="Shown to a Platform Admin whose view spans more than one tenant.">
                   <Table
-                    head={['Tenant', 'Devices', 'Security posture', 'Posture coverage', 'Device health', 'Health coverage', 'Without a number']}
+                    head={['Tenant', 'Devices', SCORE_NAMES.posture, 'Posture coverage', SCORE_NAMES.health, 'Health coverage', 'Without a number']}
                     empty="Nothing to break down."
                     rows={(d.tenants ?? []).map((c) => [
                       c.ref ? (
@@ -212,7 +213,7 @@ export default function SecurityCompliancePage() {
               {d.children.length > 0 && (
                 <Section title={d.level === 'customer' ? 'By site' : 'By customer'}>
                   <Table
-                    head={[d.level === 'customer' ? 'Site' : 'Customer', 'Devices', 'Security posture', 'Posture coverage', 'Device health', 'Health coverage', 'Without a number']}
+                    head={[d.level === 'customer' ? 'Site' : 'Customer', 'Devices', SCORE_NAMES.posture, 'Posture coverage', SCORE_NAMES.health, 'Health coverage', 'Without a number']}
                     empty="Nothing to break down."
                     rows={d.children.map((c) => [
                       c.ref ? (
@@ -242,7 +243,7 @@ export default function SecurityCompliancePage() {
                 </div>
               </div>
               <Table
-                head={['Device', 'Customer · site', 'Security posture', 'Device health', 'Coverage', 'Snapshot']}
+                head={['Device', 'Customer · site', SCORE_NAMES.posture, SCORE_NAMES.health, 'Coverage', 'Snapshot']}
                 empty="No devices."
                 rows={devices.data.devices.map((r) => [
                   <Link key="d" href={`/endpoints/${r.device.id}?tab=security`} className="font-medium hover:underline" data-testid="security-device-link">{r.device.name}</Link>,

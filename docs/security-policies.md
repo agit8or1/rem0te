@@ -232,6 +232,60 @@ and never clear one. A group whose monitor stops grouping, or is removed, clears
 The Security policies page counts the devices you can see in each state, for every policy together and
 for each policy, and lists a policy's devices worst first when it is opened.
 
+## Rolling out a change (0.170)
+
+A change to a policy can be made directly (Save revision, Add assignment), as before, or **rolled out**: previewed,
+approved by a second person when it reaches more than one device, staged through a pilot group, verified against what
+the devices report next, and rolled back. A rollout is still audit mode. **Enforcement is not available. Rolling out
+a policy changes only what devices are judged against; when enforcement is built it goes through the signed approval
+path** (owner decision D3, `sec.enforcement`). The console says so on every policy and every rollout.
+
+**Preview.** *Preview the effect* on the revision editor or the assign form reads today's findings and shows, for
+every device the change can reach that you can see, its compliance now and after the change, named by where it ends
+up: *Would become not compliant*, *Would be in conflict*, *Would become unknown*, *Would become compliant*, *Would no
+longer be covered*, *Would change otherwise* and *No change*. Every device is counted; the 200 worst are named. A
+preview saves nothing and records nothing. More than 5,000 devices in reach is refused (`TOO_MANY_DEVICES`): name a
+narrower scope.
+
+**Propose and approve.** Proposing stores the change, its reason (3–500 characters, kept with the rollout, never in
+the audit log) and the prediction. Who must approve is decided from scopes, never from a device count, because a
+group, site or customer can grow after approval:
+
+| Change | Second person |
+|---|---|
+| An assignment or exclusion for one device | No: applied when proposed |
+| Any wider assignment, and any assignment through a pilot group | Yes |
+| A revision of a policy assigned to at most one device | No |
+| A revision of a policy assigned more widely | Yes |
+
+The person who proposed a rollout can never approve it (`APPROVE_SAME_PERSON`, and 0151's CHECK). A proposal waits
+seven days; after that, and after any newer revision of the policy, it can only be declined
+(`APPROVE_EXPIRED`, `APPROVE_STALE_REVISION`): propose it again with a fresh preview. Declining is a rejection by
+someone else or a withdrawal by the proposer, and never asks to confirm it is you.
+
+**Staged.** An assignment to a customer, a site, an operating system or a device type may name one of the customer's
+device groups as its pilot. Once approved, only the pilot group is assigned. *Widen to everyone* ends the pilot
+assignment and starts the full one. A staged rollout takes no start or end date; widening may.
+
+**Verify.** An applied rollout shows predicted against observed for each device you can see: *Not assessed since the
+change* until one of the policy's checks reports after it, then *As predicted* or *Differs from the prediction*. It
+says *Verified* only when every device in your view was assessed again and is as predicted. Devices out of your view
+are counted, never listed.
+
+**Roll back.** Rolling back an assignment rollout ends what it assigned (it never asks). A revision is never edited,
+so a revision rollout is rolled back by a new revision with the earlier settings, proposed and previewed like any
+other; *Go back to these settings* on an earlier revision does the same.
+
+Every move is audited in the same transaction (`SECURITY_POLICY_ROLLOUT_PROPOSED`, `_APPROVED`, `_DECLINED`,
+`_WIDENED`, `_ROLLED_BACK`, with the ordinary `SECURITY_POLICY_REVISED`, `_ASSIGNED` and `_UNASSIGNED` for what was
+written): ids, counts and scopes, never the reason or a device name. Proposing, approving and widening name
+`security.policy` (§62, default off); previewing, declining and rolling back never ask. The rollout history is kept:
+0151 refuses changing what was proposed, any move but the listed ones, and any delete while the policy exists.
+
+The direct routes stay, without a preview or a second person, because the public API and existing tools use them.
+Making a rollout the only way to change a policy more widely than one device is an owner decision
+(`sec.policy-rollout-required`). **No rollout has been approved or verified on a real fleet.**
+
 ## Who can do what
 
 | | Needs |
@@ -274,6 +328,12 @@ authority, and each policy's `lastChange` on a device. No route was added.
 From 0.142 an assignment in `GET /security/policies/:id` carries `startsAt`, `endsAt`, `startedAt`,
 `endReason` (`removed` or `expired`) and `phase`; the list carries `scheduled`; the effective view carries
 `upcoming` and `managementSignals`, and each candidate its `endsAt`. No route was added.
+
+Rollouts (0.170): `GET /security/policy-rollouts?policyId=` and `GET /security/policy-rollouts/:id` (`security:view`);
+`POST /security/policy-rollouts/preview`, `POST /security/policy-rollouts` (`{ policyId, change, reason }`, where
+`change` is `{ kind: "revision", document | toRevision | rollbackOf }` or `{ kind: "assignment", scope, …,
+pilotGroupId? }`), and `POST /security/policy-rollouts/:id/approve`, `/decline`, `/widen` and `/rollback`
+(`security:configure`).
 
 ## Not built yet
 
