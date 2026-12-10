@@ -29,6 +29,8 @@ import { targetTally } from './target-tally';
 import { RETRY_MAX, RETRY_WITHIN_HOURS, retryRefusal } from './retry';
 import { BlackoutService } from '../blackouts/blackout.service';
 import { heldPlan } from '../blackouts/blackout';
+import { KbHoldService } from '../kb-holds/kb-hold.service';
+import { MANAGER_LABEL } from '../patching/posture';
 import { currentMachine, refuseMachine } from '../common/machine-context';
 
 /**
@@ -214,6 +216,7 @@ export class ActionsService {
     private readonly containment: ContainmentService,
     private readonly relay: RevocationRelay,
     private readonly blackouts: BlackoutService,
+    private readonly kbHolds: KbHoldService,
   ) {}
 
   /** 0.116: the signer supports retries (capabilities.retries), read at most once a minute; unknown is no. */
@@ -354,6 +357,41 @@ export class ActionsService {
   }
 
   /**
+   * 0.169 (§159): an update install never names a computer whose last scan
+   * says another tool manages its updates (its agent would refuse it,
+   * managed_elsewhere), and never a held KB for a held computer. Both are the
+   * portal's holds, decided before the signer is asked; neither relaxes anything.
+   */
+  private async refuseHeldUpdates(eps: Ep[], r: PlanRequest) {
+    const named = ((r.params as { updates?: { updateId: string; revision: number }[] }).updates ?? []);
+    const managed = await this.managedElsewhere(eps.map((e) => e.id));
+    if (managed.length) {
+      const ep = eps.find((e) => e.id === managed[0].endpointId)!;
+      throw new ConflictException({ code: 'MANAGED_ELSEWHERE', message: `${ep.hostname ?? ep.name}'s updates are managed by ${managed[0].managers.join(', ')}; no update plan names it. Leave it out, or patch it there.`, endpointId: ep.id });
+    }
+    const recorded = ((r.display as { updates?: { updateId: string; revision: number; kb?: string | null }[] } | undefined)?.updates ?? []);
+    const held = await this.kbHolds.planConflicts(eps.map((e) => e.id), named, recorded);
+    if (held.length) {
+      const ep = eps.find((e) => e.id === held[0].endpointId)!;
+      throw new ConflictException({
+        code: 'KB_HELD', message: `${held[0].kb} is held on ${ep.hostname ?? ep.name} until ${held[0].expiresAt.toISOString()}. Leave the device out, or end the hold.`,
+        holds: held.map((h) => ({ endpointId: h.endpointId, kb: h.kb, holdId: h.holdId, expiresAt: h.expiresAt })),
+      });
+    }
+  }
+
+  /** 0.169 (§159): the computers whose last signed scan names another update manager (posture.ts MANAGERS). Only reads. */
+  private async managedElsewhere(endpointIds: string[]): Promise<{ endpointId: string; managers: string[] }[]> {
+    const rows = await this.prisma.endpointInventory.findMany({ where: { endpointId: { in: endpointIds } }, select: { endpointId: true, patchPosture: true } });
+    const out: { endpointId: string; managers: string[] }[] = [];
+    for (const r of rows) {
+      const m = (r.patchPosture as { managers?: unknown } | null)?.managers;
+      if (Array.isArray(m) && m.length) out.push({ endpointId: r.endpointId, managers: m.filter((x): x is string => typeof x === 'string').map((x) => MANAGER_LABEL[x as keyof typeof MANAGER_LABEL] ?? x) });
+    }
+    return out;
+  }
+
+  /**
    * Build, check and submit one plan naming one or more computers of one
    * business. Every computer is checked as if requested alone: scope, live
    * access, protected class, readiness and the one-at-a-time rule.
@@ -429,6 +467,9 @@ export class ActionsService {
       const bo = await this.blackouts.activeFor(first.customerId!);
       if (bo) throw new ConflictException({ code: 'BLACKOUT_ACTIVE', message: `The blackout "${bo.name}" holds updates, restarts and deployments for this customer until ${bo.endsAt.toISOString()}.`, blackoutId: bo.id, endsAt: bo.endsAt });
     }
+    // 0.169 (§159): an update install never names a computer another tool
+    // manages, nor a held KB for a held computer; refused before the signer is asked.
+    if (action.id === UPDATE_INSTALL.id) await this.refuseHeldUpdates(eps, r);
     // A ring is admitted against the fleet-abuse limit once, here: it is one
     // decision, approved as one plan. Single-computer plans are admitted at
     // dispatch, as in 0.26.

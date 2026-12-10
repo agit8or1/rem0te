@@ -21,6 +21,7 @@ import { useApprovalMode } from '@/hooks/use-approval-mode';
 import { DIRECT_TOAST, oldAgentUpdateRefusal } from '@/lib/direct-mode';
 import { useAsks } from '@/lib/confirm-policy';
 import { PatchPolicySetting, type EffectivePolicy } from '@/components/patching/patch-policy-setting';
+import { EffectivePatchPolicyCard } from '@/components/patching/effective-patch-policy-card';
 import { RestartOptions, defaultRestart, restartAtBody, restartParams, type RestartValue } from '@/components/endpoints/restart-options';
 import { ScheduleChoice, defaultSchedule, scheduleBody, type ScheduleValue } from '@/components/patching/schedule-choice';
 import { CancelTask, TaskItems, TaskSteps } from '@/components/tasks/task-ui';
@@ -426,6 +427,7 @@ export function EndpointPatches({ endpointId, platform, onOpenAgentCard }: { end
         <PatchSummaryCard s={p.summary} platform={platform} />
         <InstallUpdates endpointId={endpointId} p={p} onOpenAgentCard={onOpenAgentCard} />
         {os !== 'Linux' && os !== 'macOS' && <PatchPolicySetting endpointId={endpointId} />}
+        {os !== 'Linux' && os !== 'macOS' && <EffectivePatchPolicyCard endpointId={endpointId} />}
         {os !== 'Linux' && os !== 'macOS' && <ComputerRestartWindowCard endpointId={endpointId} />}
         <Card>
           <CardHeader className="pb-3 flex flex-row items-center justify-between space-y-0">
@@ -487,6 +489,7 @@ export function EndpointPatches({ endpointId, platform, onOpenAgentCard }: { end
       {p.afterInstall && <AfterInstallCard endpointId={endpointId} zones={p.timeZones ?? {}} a={p.afterInstall} checkedAt={dataUpdatedAt} onScan={() => rescan.mutate()} scanning={rescan.isPending || p.scanPending} />}
       <InstallUpdates endpointId={endpointId} p={p} onOpenAgentCard={onOpenAgentCard} />
       <PatchPolicySetting endpointId={endpointId} />
+      <EffectivePatchPolicyCard endpointId={endpointId} />
       <ComputerRestartWindowCard endpointId={endpointId} />
       <Card>
         <CardHeader className="pb-3 flex flex-row items-center justify-between space-y-0">

@@ -91,6 +91,9 @@ export const CONFIRM_CATALOG = [
   { key: 'patching.blackout', group: 'Approved actions & scripts', label: 'Ending a blackout window', default: 'off',
     prompt: 'end a blackout window early',
     description: 'Ending a blackout window early, or cancelling one that has not started (0.117), so the updates, restarts and deployments it held go ahead. Setting a blackout never asks.' },
+  { key: 'patching.kbhold', group: 'Approved actions & scripts', label: 'Setting a KB hold', default: 'off',
+    prompt: 'hold a Windows update (KB) on devices',
+    description: 'Setting a KB hold (0.169): a Windows update, by KB number, is not installed on a device, group, site or customer until the hold expires. Ending a hold early never asks.' },
 
   // ── Agents ──────────────────────────────────────────────────────────────
   { key: 'agent.migrate', group: 'Agents', label: 'Upgrade to the full agent', default: 'off',
