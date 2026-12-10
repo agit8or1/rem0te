@@ -3,8 +3,8 @@
 _Generated from the controllers by `scripts/gen-api-reference.mjs`. Do not edit by hand._
 
 Every route is prefixed with `/api/v1` unless its path is shown in full (the ticket-rmm-v1
-integration, under `/api/integration/v1`). There are **856** of them across
-**148** controllers.
+integration, under `/api/integration/v1`). There are **860** of them across
+**149** controllers.
 
 For request and response shapes, worked examples and error codes, see
 [PUBLIC-API.md](PUBLIC-API.md) — this page is the complete surface, that one is the guide.
@@ -1133,6 +1133,7 @@ Admins and Business Owners are not confined by it; see
 | `POST` | `/api/v1/reports/schedules` | signed in, throttled | — |
 | `PATCH` | `/api/v1/reports/schedules/:id` | signed in, throttled | — |
 | `DELETE` | `/api/v1/reports/schedules/:id` | signed in | — |
+| `GET` | `/api/v1/reports/schedules/:id/deliveries` | signed in, throttled | — |
 
 ## Reports
 
@@ -1221,6 +1222,16 @@ Admins and Business Owners are not confined by it; see
 | `POST` | `/api/v1/admin/rollouts/pilot-groups` | signed in | — |
 | `GET` | `/api/v1/admin/rollouts/pin` | signed in | — |
 | `PATCH` | `/api/v1/admin/rollouts/pin` | signed in | — |
+
+## Saved filters
+
+`apps/api/src/reports/saved-filters.controller.ts`
+
+| Method | Path | Access | Capability |
+|---|---|---|---|
+| `GET` | `/api/v1/reports/saved-filters` | signed in, throttled | — |
+| `POST` | `/api/v1/reports/saved-filters` | signed in, throttled | — |
+| `DELETE` | `/api/v1/reports/saved-filters/:id` | signed in, throttled | — |
 
 ## Script library
 

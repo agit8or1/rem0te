@@ -151,31 +151,36 @@ The seed creates a Platform Admin — the Rem0te operator. Everything else hangs
 
 See [access-control.md](access-control.md) for the three-level model and the permission list.
 
-### Onboarding checklist (0.104)
+### Onboarding checklist (0.104, 0.174)
 
 A new customer's **Overview** opens with *Getting this customer started*, a
-checklist of six steps. Each step's state is decided by the server from what
-it finds for that customer, never ticked by hand:
+checklist of nine steps (six until 0.174). Each step's state is decided by the
+server from what it finds for that customer, never ticked by hand:
 
 | Step | Done when | Where it is done |
 |---|---|---|
 | Customer created | Always: the customer exists. | — |
 | Add a site *(optional)* | The customer has an active site. | The customer's **Sites** tab |
 | Group devices *(optional)* | The customer has a device group. | **Devices**, filtered to the customer → *Save filters as a rule group* |
-| Create a deployment key | A deployment key was ever made for the customer (a used-up, expired or revoked one still counts), or devices already joined another way. | **Deploy devices** (Platform Admin) |
+| A way in | A deployment key or an enrolment token was ever made for the customer (a used-up, expired or revoked one still counts), or devices already joined another way. | **Deploy devices** (Platform Admin) |
 | First device joins | A device is enrolled in the customer. | The customer's **Downloads** tab, or a deployment key |
+| The signed agent | A device runs the signed agent, by the same rule the console uses everywhere (a signed check-in in the last seven days, or reporting signed). Devices only on the standard agent leave it *To do*, saying so. | **Devices → Full agent** |
 | First inventory | A device has completed an inventory pass. A device that joined but has not reported yet is *Waiting*, never done. | — |
+| First alert *(monitoring)* | An enabled monitor applies to the customer (global, or the customer's, a site's, a group's or a device's). It is done when monitoring applies, whether or not anything has broken yet. The recommended set is named. | **Settings → Monitoring** |
+| Pilot patch policy *(optional)* | A patch policy is in force, or a company-wide policy exists. One awaiting approval is *Waiting*. Start from the *Pilot* template. | **Patching**, for the customer |
 
-- **Nothing is assumed.** Without *View computers* the three device steps
-  read *Not visible to you*, and a Business User counts only the devices
-  they can see.
+- **Nothing is assumed.** Without *View computers* the device steps read
+  *Not visible to you*, and a Business User counts only the devices they can
+  see. The first alert is counted only for someone who can see alerts or
+  configure monitoring, and the pilot policy only for a Platform Admin or the
+  Business Owner; anyone else reads *Not visible to you*, never done.
 - **Skip, put away, start again.** A Platform Admin or the customer's
-  Business Owner can skip the two optional steps, put the checklist away,
+  Business Owner can skip the three optional steps, put the checklist away,
   or start it again. A skipped step that is in fact done shows as done.
   Starting again clears skips and shows the checklist; it changes nothing
   the steps are judged from. Each change is in the audit log as
   `ONBOARDING_CHANGED`.
-- The **Customers** list shows each customer's progress ("3 of 6 done").
+- The **Customers** list shows each customer's progress ("3 of 9 done").
 
 The checklist changes no setting and grants nothing: each step links to the
 page that does the work, which keeps its own permissions and step-ups.

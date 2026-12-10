@@ -41,12 +41,20 @@ export interface DeviceFilters {
   windowsRole: '' | 'server' | 'workstation';
   /** 0.89: the viewer's own favourite or recently opened devices. Never part of a rule. */
   mine: '' | 'favorite' | 'recent';
+  /**
+   * 0.174 (rep.drilldowns): a report figure's computers, from the figure's
+   * link (lib/report-drilldowns.ts). Never stored in a view or a rule; the
+   * server classifies with the report's own SQL.
+   */
+  drill: string;
+  /** With drill=agent.silent only: the report's "silent for" days. */
+  drillDays: string;
 }
 
 export const EMPTY_FILTERS: DeviceFilters = {
   search: '', businessId: '', siteId: '', online: '', alerts: '', restartPending: false, agent: '', status: 'current', groupId: '',
   platform: '', os: '', tag: '', patches: '', rustdeskMin: '', rustdeskMax: '', notSeenDays: '', seenWithinDays: '', warranty: '',
-  windowsRole: '', mine: '',
+  windowsRole: '', mine: '', drill: '', drillDays: '',
 };
 
 /** The filters a rule group may use (0.34) — the server refuses any other in a rule. */

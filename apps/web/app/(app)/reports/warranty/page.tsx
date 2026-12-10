@@ -8,6 +8,7 @@ import {
   useReport, useReportFilters, type Facets, type Ref, type ReportFilters,
 } from '@/components/reports/report-kit';
 import { permissionGate } from '@/lib/permission-gate';
+import { drillHref } from '@/lib/report-drilldowns';
 import { WARRANTY_GAP_LABEL, WARRANTY_GAPS, WARRANTY_STATE_LABEL, type WarrantyGap, type WarrantyGapReason, type WarrantyState } from '@/lib/hardware-support';
 
 /**
@@ -40,7 +41,7 @@ const day = (s: string | null) => (s ? s.slice(0, 10) : '—');
 
 export default function WarrantyReportPage() {
   const { can, isLoading: permsLoading, isPlatformAdmin } = usePermissions();
-  const { filters, set, params, ready } = useReportFilters(KEYS);
+  const { filters, set, params, ready, applySaved } = useReportFilters(KEYS);
   const allowed = can(CAP.COMPUTERS_VIEW);
   const gate = permissionGate(permsLoading, allowed);
   const { data, error, isLoading } = useReport<Data>('warranty', params, ready && allowed);
@@ -51,7 +52,7 @@ export default function WarrantyReportPage() {
       <PageHeader title="Warranty" description="Hardware warranty end dates across the devices you can see: what has expired, what ends soon, and what has no date." />
       {gate !== 'allowed' ? gate === 'checking' ? <PermissionChecking /> : <Refused error={{ response: { status: 403, data: { message: 'The warranty report needs the View devices permission.' } } }} /> : (
         <>
-          <FilterBar facets={data?.facets} filters={filters} set={set} report="warranty" params={params} disabled={!t?.total} />
+          <FilterBar facets={data?.facets} filters={filters} set={set} applySaved={applySaved} report="warranty" params={params} disabled={!t?.total} />
           {error ? <Refused error={error} /> : null}
           {data && <Definition><p>{data.definition} <Generated at={data.generatedAt} />.</p></Definition>}
           {isLoading && <p className="text-sm text-muted-foreground">Loading…</p>}
@@ -59,10 +60,10 @@ export default function WarrantyReportPage() {
           {t && t.total > 0 && (
             <>
               <div className="grid gap-3 grid-cols-2 lg:grid-cols-4" data-testid="warranty-figures">
-                <Figure label="Expired" value={t.expired} tone={t.expired ? 'bad' : undefined} hint="The end date has passed" />
-                <Figure label="Ends within 30 days" value={t.within30} tone={t.within30 ? 'warn' : undefined} hint="Not yet ended" />
-                <Figure label="Ends within 90 days" value={t.within90} tone={t.within90 ? 'warn' : undefined} hint="Includes the 30- and 60-day windows" />
-                <Figure label="Unknown" value={t.unknown} tone={t.unknown ? 'warn' : undefined} hint={`No date stored${t.unknownVirtual ? ` (${t.unknownVirtual} virtual machine${t.unknownVirtual === 1 ? '' : 's'}: no hardware warranty)` : ''}`} />
+                <Figure label="Expired" value={t.expired} href={drillHref('warranty.expired', filters)} tone={t.expired ? 'bad' : undefined} hint="The end date has passed" />
+                <Figure label="Ends within 30 days" value={t.within30} href={drillHref('warranty.within_30', filters)} tone={t.within30 ? 'warn' : undefined} hint="Not yet ended" />
+                <Figure label="Ends within 90 days" value={t.within90} href={drillHref('warranty.within_90', filters)} tone={t.within90 ? 'warn' : undefined} hint="Includes the 30- and 60-day windows" />
+                <Figure label="Unknown" value={t.unknown} href={drillHref('warranty.unknown', filters)} tone={t.unknown ? 'warn' : undefined} hint={`No date stored${t.unknownVirtual ? ` (${t.unknownVirtual} virtual machine${t.unknownVirtual === 1 ? '' : 's'}: no hardware warranty)` : ''}`} />
               </div>
               <Section title="By customer">
                 <Table

@@ -4,6 +4,8 @@ import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { AccessControlService, type ActorContext } from '../rbac/access-control.service';
 import { CAP } from '../rbac/capabilities';
+import { RECOMMENDED_KEYS } from '../monitoring/engine';
+import { SIGNED_STICKY_MS } from '../common/agent-identity';
 import {
   isOptionalOnboardingStep, onboardingSteps, onboardingSummary, OPTIONAL_ONBOARDING_STEPS,
   type OnboardingFacts, type OnboardingSummary,
@@ -37,12 +39,35 @@ export class OnboardingService {
     return actor.isPlatformAdmin || this.acl.isBusinessOwner(actor);
   }
 
-  /** Counts for these customers; devices only through the caller's visibility rule, and only with computers:view. */
+  /**
+   * Counts for these customers; devices only through the caller's visibility rule, and only with computers:view.
+   *
+   * 0.174 (onb.first-customer, §164): also enrolment tokens; devices running
+   * the signed agent (runsSignedAgent's rule, as a where: a signed heartbeat
+   * inside SIGNED_STICKY_MS, else the channel the computer reports); monitors
+   * that apply (enabled rules, global or scoped to the customer), for a
+   * reader who may see alerts or configure monitoring; and, for someone who
+   * sees every computer of the customer (a Platform Admin or its Business
+   * Owner), alerts raised and patch policies, which are judged over all of
+   * them. Anyone else gets null for those: unknown, never done.
+   */
   private async facts(actor: ActorContext, ids: string[]) {
     const seeDevices = this.acl.can(actor, CAP.COMPUTERS_VIEW);
+    const seeMonitoring = this.acl.can(actor, CAP.ALERTS_VIEW) || this.acl.can(actor, CAP.MONITORING_CONFIGURE);
+    const seeEverything = actor.isPlatformAdmin || (this.acl.isBusinessOwner(actor) && !actor.technician);
     const now = new Date();
     const inIds = { customerId: { in: ids } };
     const visible: Prisma.EndpointWhereInput = { AND: [inIds, { status: { not: 'ARCHIVED' } }, this.acl.endpointVisibilityWhere(actor)] };
+    const signedWhere: Prisma.EndpointWhereInput = { OR: [{ signedSeenAt: { gte: new Date(now.getTime() - SIGNED_STICKY_MS) } }, { signedSeenAt: null, updateChannel: 'signed' }] };
+    const recommended = [...RECOMMENDED_KEYS];
+    const [tokens, signed, rules, alerts, policies, series] = await Promise.all([
+      this.prisma.deviceClaimToken.groupBy({ by: ['customerId'], where: inIds, _count: { _all: true } }),
+      seeDevices ? this.prisma.endpoint.groupBy({ by: ['customerId'], where: { AND: [visible, signedWhere] }, _count: { _all: true } }) : Promise.resolve(null),
+      seeMonitoring ? this.prisma.monitorRule.findMany({ where: { enabled: true, OR: [{ scopeKey: 'global' }, { customerId: { in: ids } }] }, select: { customerId: true, key: true } }) : Promise.resolve(null),
+      seeEverything ? this.prisma.monitorAlert.groupBy({ by: ['customerId'], where: inIds, _count: { _all: true } }) : Promise.resolve(null),
+      seeEverything ? this.prisma.patchPolicy.groupBy({ by: ['customerId', 'status'], where: { ...inIds, revokedAt: null, status: { in: ['ACTIVE', 'AWAITING_APPROVAL'] } }, _count: { _all: true } }) : Promise.resolve(null),
+      seeEverything ? this.prisma.patchPolicySeries.groupBy({ by: ['customerId'], where: { ...inIds, status: 'active' }, _count: { _all: true } }) : Promise.resolve(null),
+    ]);
     const [sites, groups, keys, usable, devices, inventoried] = await Promise.all([
       this.prisma.site.groupBy({ by: ['customerId'], where: { ...inIds, isActive: true }, _count: { _all: true } }),
       this.prisma.endpointGroup.groupBy({ by: ['customerId'], where: inIds, _count: { _all: true } }),
@@ -56,9 +81,23 @@ export class OnboardingService {
     for (const k of usable) if (k.useCount < k.maxUses) usableBy.set(k.customerId, (usableBy.get(k.customerId) ?? 0) + 1);
     const s = asMap(sites), g = asMap(groups), k = asMap(keys);
     const d = devices ? asMap(devices) : null, inv = inventoried ? asMap(inventoried) : null;
+    const t = asMap(tokens as Array<{ customerId: string | null; _count: { _all: number } }>);
+    const sg = signed ? asMap(signed) : null;
+    const al = alerts ? asMap(alerts) : null;
+    const se = series ? asMap(series) : null;
+    const pol = (id: string, status: string) => (policies ?? []).find((p) => p.customerId === id && p.status === status)?._count._all ?? 0;
+    const monitorsFor = (id: string) => {
+      if (!rules) return null;
+      const mine = rules.filter((r) => r.customerId === null || r.customerId === id);
+      return { applying: mine.length, recommended: new Set(mine.filter((r) => recommended.includes(r.key)).map((r) => r.key)).size, recommendedTotal: recommended.length };
+    };
     return (id: string, skipped: readonly string[]): OnboardingFacts => ({
       sites: s.get(id) ?? 0, groups: g.get(id) ?? 0, deploymentKeys: k.get(id) ?? 0, usableKeys: usableBy.get(id) ?? 0,
-      devices: d ? d.get(id) ?? 0 : null, inventoried: inv ? inv.get(id) ?? 0 : null, skipped,
+      devices: d ? d.get(id) ?? 0 : null, inventoried: inv ? inv.get(id) ?? 0 : null,
+      enrolmentTokens: t.get(id) ?? 0, signed: sg ? sg.get(id) ?? 0 : null,
+      monitors: monitorsFor(id), alertsRaised: al ? al.get(id) ?? 0 : null,
+      patch: policies && se ? { active: pol(id, 'ACTIVE'), awaiting: pol(id, 'AWAITING_APPROVAL'), series: se.get(id) ?? 0 } : null,
+      skipped,
     });
   }
 

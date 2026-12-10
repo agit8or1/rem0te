@@ -9379,7 +9379,10 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   check('changing the checklist is a Platform Admin\'s or the Business Owner\'s, and audited',
     /actor\.isPlatformAdmin \|\| this\.acl\.isBusinessOwner\(actor\)/.test(svc) && /action: 'ONBOARDING_CHANGED'/.test(svc), 'onboarding.service.ts mayChange / record');
   const sql = read('apps/api/prisma/migrations/0109_customer_onboarding/migration.sql');
-  check('0109 CHECKs the skipped steps to the optional ones', /"onboardingSkipped" <@ ARRAY\['site', 'groups'\]::TEXT\[\]/.test(sql) && /OPTIONAL_ONBOARDING_STEPS = \['site', 'groups'\] as const/.test(steps), '0109 / OPTIONAL_ONBOARDING_STEPS');
+  // 0.174 (onb.first-customer, §164): 0155 re-makes 0109's CHECK with the pilot patch policy.
+  const sql155 = read('apps/api/prisma/migrations/0155_saved_report_filters/migration.sql');
+  check('0109 CHECKs the skipped steps to the optional ones (0155 re-makes it with the pilot patch policy)', /"onboardingSkipped" <@ ARRAY\['site', 'groups'\]::TEXT\[\]/.test(sql)
+    && /"onboardingSkipped" <@ ARRAY\['site', 'groups', 'pilot_patch'\]::TEXT\[\]/.test(sql155) && /OPTIONAL_ONBOARDING_STEPS = \['site', 'groups', 'pilot_patch'\] as const/.test(steps), '0109 / 0155 / OPTIONAL_ONBOARDING_STEPS');
   check('onboarding and setup flags accept only JSON true or false',
     /@IsIn\(\[true, false\]\) value!: unknown;/.test(read('apps/api/src/onboarding/onboarding.controller.ts')) && /@IsIn\(\[true, false\]\) skipped!: unknown;/.test(read('apps/api/src/setup/setup.controller.ts')), 'FlagDto / SkipDto');
   check('suites: unit-onboarding in CI, e2e-onboarding in run-e2e.sh',
@@ -10008,7 +10011,8 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
       // 0.143 (§135): vulnerability exceptions are listed under security:view.
       // 0.154 (§146): a device's security summary for ClientSt0r is read and sent under security:view.
       // 0.165 (§156): the work queue's security causes are read only for someone holding security:view.
-      && naming.every((f) => /rbac\/capabilities\.ts$|dashboard\/queue-causes\.service\.ts$|integration\/security-share\.(service|controller)\.ts$|security-center\/security-(compliance|exceptions)\.(service|controller)\.ts$|security-center\/security-score-weights\.controller\.ts$|security-center\/security-vulnerabilities\.controller\.ts$|security-center\/security-policies\.controller\.ts$|security-center\/security-policy-rollouts\.controller\.ts$|security-center\/security-reports\.controller\.ts$|reports\/report-schedules\.service\.ts$|security-center\/vuln-exceptions\.(service|controller)\.ts$|security-center\/vuln-apps\.controller\.ts$|apikeys\/machine-principal\.ts$/.test(f))
+      && naming.every((f) => /rbac\/capabilities\.ts$|reports\/saved-filters\.service\.ts$|dashboard\/queue-causes\.service\.ts$|integration\/security-share\.(service|controller)\.ts$|security-center\/security-(compliance|exceptions)\.(service|controller)\.ts$|security-center\/security-score-weights\.controller\.ts$|security-center\/security-vulnerabilities\.controller\.ts$|security-center\/security-policies\.controller\.ts$|security-center\/security-policy-rollouts\.controller\.ts$|security-center\/security-reports\.controller\.ts$|reports\/report-schedules\.service\.ts$|security-center\/vuln-exceptions\.(service|controller)\.ts$|security-center\/vuln-apps\.controller\.ts$|apikeys\/machine-principal\.ts$/.test(f))
+      // 0.174 (§164): a saved findings filter needs security:view, the findings report's own capability.
       // 0.161 (§152): an API key's security scopes give it security:view, and nothing else names it.
       && /SECURITY_VIEW: 'security:view'/.test(read('apps/web/lib/auth.ts')),
     `named in: ${naming.join(', ')}`);
@@ -11974,7 +11978,8 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   const sctl = code(read('apps/api/src/reports/report-schedules.controller.ts'));
   const verbs = [...sctl.matchAll(/@(Get|Post|Put|Patch|Delete)\(([^)]*)\)/g)].map((m) => `${m[1]}(${m[2]})`);
   check('§130: the API is unchanged: the schedules controller\'s four routes, may.create from scopeFor (0.150: with the tenant, §142), the Center\'s parser refusing an unknown control, 0124\'s params CHECK',
-    J(verbs) === J(['Get()', 'Post()', "Patch(':id')", "Delete(':id')"])
+    // 0.174 (§164) adds one read, the delivery diagnostics; the four write-bearing routes are unchanged.
+    J(verbs) === J(['Get()', "Get(':id/deliveries')", 'Post()', "Patch(':id')", "Delete(':id')"])
       && /try \{ await this\.scopeFor\(a, tenantId \? null : businessId \?\? null, tenantId\); mayCreate = true; \} catch/.test(read('apps/api/src/reports/report-schedules.service.ts'))
       && /controlId: oneOf\(q\.controlId, CONTROLS\.map\(\(c\) => c\.id\), 'controlId'\)/.test(svc)
       && /"params" - ARRAY\[/.test(read('apps/api/prisma/migrations/0124_report_exports_customer_branding/migration.sql')),
@@ -13487,7 +13492,9 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     'fleet-sql.ts');
 
   const importers = walk(SRC).filter((f) => f.endsWith('.ts') && /from '(\.\.\/reports\/|\.\/)fleet-sql'/.test(read(f))).map((f) => f.slice(SRC.length + 1)).sort();
-  check('§142: only the overview and the reports service read through fleet-sql.ts', J(importers) === J(['dashboard/overview.service.ts', 'reports/reports.service.ts']), importers.join(', '));
+  // 0.174 (§164): the device list reads one function, drillIds, so a report figure's link lists what it counts.
+  check('§142: only the overview, the reports service and (for drillIds) the device list read through fleet-sql.ts', J(importers) === J(['dashboard/overview.service.ts', 'endpoints/endpoint-list.service.ts', 'reports/reports.service.ts'])
+    && /^import \{ drillIds \} from '\.\.\/reports\/fleet-sql';$/m.test(read(`${SRC}/endpoints/endpoint-list.service.ts`)), importers.join(', '));
   const rs = code(read(`${SRC}/reports/reports.service.ts`));
   const fleetCalls = [...rs.matchAll(/\b(patchDevices|patchGroups|healthCounts|openAlertCounts|healthFacts|agentGroups|agentVersionGroups|agentListIds)\(this\.prisma, ([^,]+),/g)].map((m) => m[2]);
   const vi = (rs.match(/private async visibleIds\([\s\S]*?\n  \}\n/) ?? [''])[0];
@@ -15565,6 +15572,100 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   check('§163: CLAUDE.md has the paragraph, and it says no real ClientSt0r has run against it',
     p > 0 && md.slice(p, p + 5000).includes('**No real ClientSt0r has been run against this release, and no real ticket has been linked.**'), 'CLAUDE.md');
   console.log('\n§163 ClientSt0r integration (0.173): ticket links carry ids and the time observed; one writer; health words never call an old answer Connected');
+}
+
+// ── §164 (0.174): saved report filters, drill-downs and delivery diagnostics ─
+//     Reporting workflows (roadmap rep.saved-filters, rep.drilldowns,
+//     rep.delivery-diagnostics) and the first customer's checklist
+//     (onb.first-customer):
+//       - the three report modules are pure, and the web copy of the
+//         drill-downs is byte-identical;
+//       - a drill is parsed only by parseListQuery (never parseListFilters, so
+//         no view or rule group holds one) and resolved only by fleet-sql's
+//         drillIds over the list's own candidates AND ACTIVE, with the drill
+//         a bound parameter of the report's own classification;
+//       - a saved filter: the report's capability first, every value through
+//         the report's own parser, a site only of its own customer, sharing a
+//         Platform Admin's or the customer's own Business Owner's, audited
+//         without the name, no step-up, one writer; 0155 CHECKs the keys;
+//       - diagnostics are read-only; addresses only for someone who may own
+//         the schedule; anyone else needs the report's capability in that
+//         customer, never through a technician assignment;
+//       - onboarding: the signed agent by runsSignedAgent's rule, monitors
+//         only for a reader who may see monitoring, patch facts only for one
+//         who sees every device; the optional list agrees with 0155;
+//       - the suites run (CI, run-e2e.sh, the browser suite), and CLAUDE.md
+//         has the paragraph.
+{
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+  for (const f of ['saved-filters.ts', 'delivery-diagnostics.ts', 'drilldowns.ts']) {
+    const src = strip(read(`apps/api/src/reports/${f}`));
+    check(`§164: reports/${f} is pure (no import, no clock, no environment)`, !/^\s*import\s/m.test(src) && !/Date\.now\(|new Date\(\)|process\./.test(src), f);
+  }
+  check('§164: apps/web/lib/report-drilldowns.ts is a byte-identical copy of reports/drilldowns.ts',
+    read('apps/web/lib/report-drilldowns.ts') === read('apps/api/src/reports/drilldowns.ts'), 'report-drilldowns.ts');
+  const lq = read('apps/api/src/endpoints/list-query.ts');
+  const filtersFn = lq.slice(lq.indexOf('export function parseListFilters'), lq.indexOf('export function parseListQuery'));
+  check('§164: a drill is parsed only by parseListQuery, never by parseListFilters (no saved view or rule group can hold one)',
+    filtersFn.length > 100 && !/drill/i.test(strip(filtersFn)) && /if \(drillRaw !== undefined && !isDrill\(drillRaw\)\) throw new BadRequestException/.test(lq), 'list-query.ts');
+  const els = strip(read('apps/api/src/endpoints/endpoint-list.service.ts'));
+  check('§164: the list resolves a drill over its own candidates AND ACTIVE, only through drillIds',
+    /if \(q\.drill\) \{\s*const candidates = \(await this\.prisma\.endpoint\.findMany\(\{ where: \{ AND: \[where, \{ status: 'ACTIVE' \}\] \}, select: \{ id: true \} \}\)\)\.map\(\(r\) => r\.id\);[\s\S]*?return drillIds\(this\.prisma, candidates, now, q\.drill,/.test(els)
+      && (els.match(/drillIds\(/g) ?? []).length === 1, 'endpoint-list.service.ts ids()');
+  const fleet = read('apps/api/src/reports/fleet-sql.ts');
+  check('§164: drillIds classifies with the reports\' own CTE, the drill and window bound parameters',
+    /export async function drillIds\([\s\S]*?\$\{classified\(ids, now\.getTime\(\)\)\}[\s\S]*?CASE \$\{drill\}::text[\s\S]*?\$\{silentBeforeMs\}::float8[\s\S]*?ELSE false END\) IS TRUE/.test(fleet)
+      && !/\$queryRawUnsafe/.test(fleet), 'fleet-sql.ts drillIds');
+  const sv = strip(read('apps/api/src/reports/saved-filters.service.ts'));
+  check('§164: a saved filter checks the report\'s capability before anything else, in list and create',
+    (sv.match(/const report = this\.report\([^)]*\);\s*this\.acl\.assertCapability\(a, SAVED_FILTER_CAPABILITY\[report\]\);/g) ?? []).length === 2, 'saved-filters.service.ts');
+  check('§164: every value goes through the report\'s own parser, and a site must be the filter\'s own customer\'s',
+    /parseFindingsQuery\(\{ siteId: f\.siteId, status: f\.status, severity: f\.severity, category: f\.category, controlId: f\.controlId \}\)/.test(sv)
+      && /parseReportQuery\(\{ siteId: f\.siteId, days: f\.days, silentDays: f\.silentDays \}\)/.test(sv) && /if \(!site \|\| site\.customerId !== customerId\) throw new NotFoundException/.test(sv), 'saved-filters.service.ts validated');
+  check('§164: sharing is a Platform Admin\'s or the customer\'s own Business Owner\'s, never through a technician assignment',
+    /return a\.isPlatformAdmin \|\| \(this\.acl\.isBusinessOwner\(a\) && !a\.technician && a\.businessId === customerId\);/.test(sv), 'saved-filters.service.ts mayShare');
+  check('§164: saved filters are audited without the name, ask no step-up, and only this service writes them',
+    (sv.match(/action: 'SAVED_REPORT_FILTER_CHANGED'/g) ?? []).length === 2 && !/meta: \{[^}]*\bname\b/.test(sv) && !/assertFresh/.test(sv)
+      && !/assertFresh/.test(read('apps/api/src/reports/saved-filters.controller.ts'))
+      && walk('apps/api/src').filter((f) => f.endsWith('.ts') && !f.endsWith('saved-filters.service.ts')).every((f) => !/savedReportFilter\.(create|update|upsert|delete)/.test(read(f))), 'SavedReportFilter writers');
+  const sql = read('apps/api/prisma/migrations/0155_saved_report_filters/migration.sql');
+  const sf = read('apps/api/src/reports/saved-filters.ts');
+  const keyBlock = sf.slice(sf.indexOf('export const SAVED_FILTER_KEYS'), sf.indexOf('};', sf.indexOf('export const SAVED_FILTER_KEYS')));
+  const keysOk = [...keyBlock.matchAll(/'([a-z-]+)': \[([^\]]*)\]/g)].every((m) => sql.includes(`WHEN '${m[1]}' THEN ARRAY[${m[2]}]`));
+  check('§164: 0155 CHECKs each report\'s keys as SAVED_FILTER_KEYS lists them, the scope and a shared filter\'s customer',
+    keysOk && [...keyBlock.matchAll(/'([a-z-]+)': \[/g)].length === 8 && /"scope" IN \('user', 'business'\)/.test(sql) && /"scope" <> 'business' OR "customerId" IS NOT NULL/.test(sql), '0155 / saved-filters.ts');
+  const rs = strip(read('apps/api/src/reports/report-schedules.service.ts'));
+  const dx = rs.slice(rs.indexOf('async diagnostics('), rs.indexOf('private async scheduleFor('));
+  check('§164: delivery diagnostics write nothing, and show addresses only to someone who may own the schedule',
+    dx.length > 500 && !/\.(create|update|upsert|delete)(Many)?\(/.test(dx) && !/this\.email\.send/.test(dx)
+      && /const own = a\.isPlatformAdmin \|\| \(!!s\.customerId && s\.customerId === a\.businessId && this\.mayOwn\(a, s\.customerId\)\);/.test(dx)
+      && /diagnose\(d, now\.getTime\(\), own\)/.test(dx) && /const book = own \? await this\.email\.addresses/.test(dx) && /\.\.\.\(book \? \{ list:/.test(dx), 'report-schedules.service.ts diagnostics');
+  check('§164: any other reader needs the report\'s capability in that customer, never through a technician assignment',
+    /const reader = !own && !!s\.customerId && s\.customerId === a\.businessId && !a\.technician && this\.acl\.can\(a, REPORT_CAPABILITY\[s\.report as SchedulableReport\]\);/.test(dx)
+      && /if \(!own && !reader\) throw new NotFoundException/.test(dx), 'report-schedules.service.ts diagnostics');
+  const dxm = read('apps/api/src/reports/delivery-diagnostics.ts');
+  check('§164: a recipient\'s address leaves diagnose only when asked for, and only in its masked form',
+    /if \(withAddresses\) o\.to = typeof r\.to === 'string' && ADDRESS_RE\.test\(r\.to\) \? r\.to : null;/.test(dxm), 'delivery-diagnostics.ts');
+  const ob = strip(read('apps/api/src/onboarding/onboarding.service.ts'));
+  check('§164: onboarding judges the signed agent by runsSignedAgent\'s rule and counts monitors and patch policies only for readers who may see them',
+    /signedSeenAt: \{ gte: new Date\(now\.getTime\(\) - SIGNED_STICKY_MS\) \} \}, \{ signedSeenAt: null, updateChannel: 'signed' \}/.test(ob)
+      && /const seeMonitoring = this\.acl\.can\(actor, CAP\.ALERTS_VIEW\) \|\| this\.acl\.can\(actor, CAP\.MONITORING_CONFIGURE\);/.test(ob)
+      && /const seeEverything = actor\.isPlatformAdmin \|\| \(this\.acl\.isBusinessOwner\(actor\) && !actor\.technician\);/.test(ob)
+      && /seeEverything \? this\.prisma\.patchPolicy\.groupBy/.test(ob) && /seeMonitoring \? this\.prisma\.monitorRule\.findMany/.test(ob), 'onboarding.service.ts facts');
+  const steps = read('apps/api/src/onboarding/onboarding-steps.ts');
+  check('§164: the optional onboarding steps are site, groups and the pilot patch policy, as 0155 CHECKs them',
+    /OPTIONAL_ONBOARDING_STEPS = \['site', 'groups', 'pilot_patch'\] as const/.test(steps) && /"onboardingSkipped" <@ ARRAY\['site', 'groups', 'pilot_patch'\]::TEXT\[\]/.test(sql) && /cardinality\("onboardingSkipped"\) <= 3/.test(sql), 'onboarding-steps.ts / 0155');
+  const ci = read('.github/workflows/ci.yml');
+  const ui = read('apps/web/scripts/e2e-ui.mjs');
+  const loop = read('scripts/run-e2e.sh').match(/for t in credentials[^;]*/)?.[0] ?? '';
+  check('§164: CI runs the unit tests, run-e2e.sh the suite, and the browser suite opens a drill and the delivery history',
+    /unit-report-workflows\.mjs/.test(ci) && /\breport-workflows\b/.test(loop) && /\bonboarding\b/.test(loop)
+      && /data-testid="figure-drill"/.test(ui) && /data-testid="delivery-diagnostics-open"/.test(ui) && /nine steps, the customer done/.test(ui), 'ci.yml / run-e2e.sh / e2e-ui.mjs');
+  const md = read('CLAUDE.md');
+  const p = md.indexOf('§164 (0.174)');
+  check('§164: CLAUDE.md has the paragraph, and it says no real customer has used these yet',
+    p > 0 && md.slice(p, p + 6000).includes('**No saved filter, drill-down or delivery diagnosis has been used by a real customer yet.**'), 'CLAUDE.md');
+  console.log('\n§164 Report workflows (0.174): a filter only fills, a drill is the report\'s own rule, diagnostics read only; the first customer judged from facts');
 }
 
 if (failures.length > 0) {

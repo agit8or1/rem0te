@@ -5,6 +5,136 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.174.0] — 2026-12-10 · *Sounding*
+
+Batch 3.6, reporting, onboarding and scale: saved report filters, report figures
+that open the devices they count, a delivery history for every scheduled report,
+a first-customer checklist that runs through the signed agent, monitoring and a
+pilot patch policy, and the console measured at 10,000 and 25,000 devices.
+
+### Added
+
+- **Saved filters** (`rep.saved-filters`). Every report's filter bar, the Center's
+  findings page and the schedule form offer *Saved filters*. A filter is a
+  person's own, or shared with the customer by a Platform Admin or that
+  customer's Business Owner (never through a technician assignment). It keeps
+  only its report's own keys (site, period, silent days; for findings the
+  status, severity, category and control), each checked by the report's own
+  parser when saved, and a site only of its own customer. A filter is never a
+  permission: it fills the form, and the report runs as whoever opens it.
+  50 a person, 100 shared a customer, one name per report. New table
+  `SavedReportFilter` (migration 0155, CHECKs on every report's keys), routes
+  `GET/POST /reports/saved-filters` and `DELETE /reports/saved-filters/:id`,
+  audited as `SAVED_REPORT_FILTER_CHANGED` with the report, scope and keys,
+  never the name.
+- **Drill-downs** (`rep.drilldowns`). On patch compliance, agent coverage and
+  warranty each figure links to *Devices* with the same customer and site and
+  `drill=<figure>`. The list resolves it with `fleet-sql.ts`'s new `drillIds`,
+  the reports' own classification over the list's own candidates, so a figure
+  and its list agree for whoever opens both: `e2e-report-workflows.mjs` checks
+  all eighteen drills against their figures for a Platform Admin, a Business
+  Owner and a Business User at three scopes. A drill is parsed only by
+  `parseListQuery`, so no saved view or rule group can hold one; an unknown
+  drill, or a silent window the report does not offer, is a 400. The drilled
+  list says *From a report: …* and offers *Show every device*.
+- **Delivery diagnostics** (`rep.delivery-diagnostics`). Each schedule has
+  *Deliveries* (`GET /reports/schedules/:id/deliveries`): the last 20 runs as
+  one closed outcome each (sent, partly sent, held by a pause, too large to
+  export, no confirmed recipient, outbound mail off, the mail server refused,
+  the owner lost access, interrupted, missed), the export's own code, a notice
+  to recipients kept apart from a delivery, and whether the current and next
+  periods are claimed. It only reads. A Platform Admin or someone who may own
+  the schedule sees the masked addresses and the recipient list; anyone else in
+  the customer with the report's own capability sees outcomes and counts with no
+  address; anyone else gets a 404. The schedule list's recent runs carry the
+  same code and words.
+- **The first customer** (`onb.first-customer`). The onboarding checklist has
+  nine steps. *A way in* counts enrolment tokens as well as deployment keys.
+  *Signed agent running* uses `runsSignedAgent`'s rule and links to Full agent.
+  *Monitoring on (first alert)* is done when an enabled monitor applies to the
+  customer (global, or its customer, site, group or device scope), naming how
+  many of the recommended set apply. It is counted only for someone who can see
+  alerts or configure monitoring. *Pilot patch policy* (optional) is done when a
+  policy is in force or a company-wide policy exists, and waiting while one
+  awaits approval. It is counted only for a Platform Admin or the Business
+  Owner, and links to Patching for that customer, where the *Pilot* template is.
+  Unknown is never done. 0155 re-makes 0109's skipped-steps CHECK with the three
+  optional steps.
+- **The console at 10,000 and 25,000 devices** (`perf.scale-10k`,
+  `perf.scale-25k`). `bench-console.mjs` now takes `BENCH_ROUNDS` and
+  `BENCH_EXPORT_ROUNDS`, reports p50 and p95, times the drill-downs, and records
+  an unexpected answer instead of stopping. The full tables, the host and the
+  generator are in `docs/server-sizing.md`, whose 0.108 table (a `{table}`
+  placeholder until now) is filled from that release's recorded figures.
+  Scratch database only.
+
+### Measured, not fixed
+
+Per customer, every read stays under 350 ms at 25,000 devices. Across every
+customer some reads grow faster than the fleet. Median ms at 10,000 → 25,000:
+
+| Read | 10,000 | 25,000 |
+|---|---|---|
+| Device list, first page | 584 | 3,179 |
+| Dashboard overview | 1,351 | 3,462 |
+| Map | 454 | 1,808 |
+| Device health | 1,951 | 3,414 |
+| Agent coverage | 1,096 | 2,658 |
+| Offline time, 30 days | 667 | 1,775 |
+
+Each is now a roadmap item with these numbers: `perf.fleet-list-large`,
+`perf.dashboard-large` and `perf.reports-large`.
+
+A refusal costs nearly as much as the report, because the size is known only
+after the read (`perf.refusal-cost`). At 25,000 devices, alert frequency takes
+3.3 s to say its 50,000-alert period is too large, and the every-device patch
+export takes 1.6 s to refuse.
+
+Nothing was changed for speed. Each read needs a profile and its own bounded
+fix, measured against this baseline.
+
+### Not done
+
+Endpoint health, alert frequency, offline time and software compliance have no
+drill-downs (`rep.drilldowns-health`). Endpoint health counts alerts under the
+reader's alert grants, which the device list cannot apply. The other three count
+alerts, episodes or programs, not devices.
+
+### Security
+
+§164 checks:
+
+- the three report modules are pure, and the web copy of the drill-downs is
+  byte-identical;
+- the drill is parsed and resolved only where it should be;
+- each saved filter is checked against the report's capability and its own
+  parser, sharing follows its rule, and the filters have one writer and an
+  audit row without the name;
+- diagnostics write nothing, and show addresses only to someone who may own
+  the schedule;
+- the onboarding facts are read only by those who may see them;
+- the suites are wired in.
+
+§103, §130, §142 and the `security:view` check were widened by exactly the new
+call sites. No step-up was added: a saved filter grants nothing, and diagnostics
+only read.
+
+### Tests
+
+- `unit-report-workflows.mjs` (60, in CI);
+- `unit-onboarding.mjs` (60);
+- `e2e-report-workflows.mjs` (80, port 4731, in `run-e2e.sh`);
+- `e2e-onboarding.mjs` (69);
+- `e2e-ui.mjs`: a figure's drill and Save filter on patch compliance, a
+  schedule's Deliveries, and nine onboarding steps (written, not run here).
+
+**No saved filter, drill-down or delivery diagnosis has been used by a real
+customer, and nothing was measured on a real fleet.**
+
+Roadmap: `rep.saved-filters` (new, complete, automated), `rep.drilldowns` (new, substantial, automated), `rep.drilldowns-health` (new, not started), `rep.delivery-diagnostics` (new, complete, automated), `onb.first-customer` (new, complete, automated), `perf.scale-10k` (new, complete, no tests), `perf.scale-25k` (new, complete, no tests), `perf.fleet-list-large` (new, not started), `perf.dashboard-large` (new, not started), `perf.reports-large` (new, not started), `perf.refusal-cost` (new, not started)
+
+---
+
 ## [0.173.0] — 2026-12-10 · *Gangway*
 
 ClientSt0r integration and shared UX (batch 3.5). Rem0te stays complete on its

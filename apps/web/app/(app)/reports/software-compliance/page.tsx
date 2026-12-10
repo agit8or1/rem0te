@@ -32,7 +32,7 @@ const share = (n: number, of: number) => (of ? `${Math.round((n / of) * 100)}%` 
 
 export default function SoftwareCompliancePage() {
   const { can, isLoading: permsLoading } = usePermissions();
-  const { filters, set, params, ready } = useReportFilters(KEYS);
+  const { filters, set, params, ready, applySaved } = useReportFilters(KEYS);
   const allowed = can(CAP.COMPUTERS_VIEW);
   const gate = permissionGate(permsLoading, allowed);
   const { data, error, isLoading } = useReport<Data>('software-compliance', params, ready && allowed);
@@ -43,7 +43,7 @@ export default function SoftwareCompliancePage() {
       <PageHeader title="Software compliance" description="Whether each software catalog entry is installed, at the version its detection rule accepts, on the devices it applies to." />
       {gate !== 'allowed' ? gate === 'checking' ? <PermissionChecking /> : <Refused error={{ response: { status: 403, data: { message: 'Software compliance needs the View devices permission.' } } }} /> : (
         <>
-          <FilterBar facets={data?.facets} filters={filters} set={set} report="software-compliance" params={params} disabled={!t?.total} />
+          <FilterBar facets={data?.facets} filters={filters} set={set} applySaved={applySaved} report="software-compliance" params={params} disabled={!t?.total} />
           {error ? <Refused error={error} /> : null}
           {data && (
             <Definition>

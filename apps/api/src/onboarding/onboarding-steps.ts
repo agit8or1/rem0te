@@ -4,6 +4,24 @@
  * device → first inventory, each judged from facts the server already holds
  * (`OnboardingService` gathers them with counts, scoped to the one customer).
  *
+ * 0.174 (onb.first-customer, §164): the first customer's path continues
+ * through signed enrolment and a first alert to a pilot patch policy:
+ *   way_in          a deployment key, or (0.174) an enrolment token minted for
+ *                   this customer;
+ *   signed_agent    a device of this customer runs the signed agent, by
+ *                   common/agent-identity.ts runsSignedAgent's rule;
+ *   first_alert     a monitor applies to this customer (a global, customer,
+ *                   site, group or device rule, enabled), with how many of
+ *                   the recommended ones are on and how many alerts were
+ *                   raised; the step is about monitoring being on, since a
+ *                   healthy customer may raise none for weeks;
+ *   pilot_patch     a patch policy (or a company-wide policy) for this
+ *                   customer is in force, or one waits for approval
+ *                   (`waiting`, never done); optional, for a customer whose
+ *                   updates another tool manages. It links to the policy
+ *                   form, whose templates (§99) only fill the form.
+ * A fact the reader may not see is null and its step `unknown`.
+ *
  * The checklist writes no setting. Each step names the existing page that
  * does the work, and that page keeps its own checks, step-ups and audit. The
  * only thing stored is per customer: which optional steps were skipped and
@@ -21,11 +39,11 @@
  *   inventory leaves the last step `waiting`.
  */
 
-export const ONBOARDING_STEP_IDS = ['customer', 'site', 'groups', 'way_in', 'first_device', 'first_inventory'] as const;
+export const ONBOARDING_STEP_IDS = ['customer', 'site', 'groups', 'way_in', 'first_device', 'signed_agent', 'first_inventory', 'first_alert', 'pilot_patch'] as const;
 export type OnboardingStepId = (typeof ONBOARDING_STEP_IDS)[number];
 
-/** The steps that may be skipped, in catalog order. 0109's CHECK names exactly these. */
-export const OPTIONAL_ONBOARDING_STEPS = ['site', 'groups'] as const;
+/** The steps that may be skipped, in catalog order. 0155's CHECK (0109's, re-made) names exactly these. */
+export const OPTIONAL_ONBOARDING_STEPS = ['site', 'groups', 'pilot_patch'] as const;
 export type OptionalOnboardingStep = (typeof OPTIONAL_ONBOARDING_STEPS)[number];
 
 export type OnboardingState = 'done' | 'todo' | 'waiting' | 'skipped' | 'unknown';
@@ -43,6 +61,24 @@ export interface OnboardingFacts {
   devices: number | null;
   /** Of those, devices with a completed inventory pass. Null as above. */
   inventoried: number | null;
+  /** 0.174: enrolment (claim) tokens ever minted for this customer, any state. */
+  enrolmentTokens?: number;
+  /** 0.174: of the devices, those running the signed agent (runsSignedAgent). Null as `devices`. */
+  signed?: number | null;
+  /**
+   * 0.174: monitors that apply to this customer (enabled, global or scoped to
+   * it), and how many of the recommended monitors are among them. Null when
+   * the reader may not see monitoring.
+   */
+  monitors?: { applying: number; recommended: number; recommendedTotal: number } | null;
+  /** 0.174: alerts ever raised for this customer still stored. Null when not counted for this reader. */
+  alertsRaised?: number | null;
+  /**
+   * 0.174: patch policies of this customer in force (ACTIVE, not revoked),
+   * awaiting approval, and active company-wide series. Null when the reader
+   * may not see every computer of the customer.
+   */
+  patch?: { active: number; awaiting: number; series: number } | null;
   skipped: readonly string[];
 }
 
@@ -94,11 +130,12 @@ export function onboardingSteps(f: OnboardingFacts): OnboardingStep[] {
     link: '/endpoints?businessId={id}', linkLabel: 'Devices → Save filters as a rule group',
   });
 
-  // A way in: a deployment key for this customer, or devices already joined another way.
+  // A way in: a deployment key or (0.174) an enrolment token for this customer, or devices already joined another way.
+  const tokens = f.enrolmentTokens ?? 0;
   const wayIn: OnboardingStep = {
-    id: 'way_in', title: 'Create a deployment key', optional: false, state: 'todo',
-    detail: 'No deployment key yet.',
-    why: 'A deployment key places every device installed with it in this customer, so nobody assigns devices by hand.',
+    id: 'way_in', title: 'Create a deployment key or enrolment token', optional: false, state: 'todo',
+    detail: 'No deployment key or enrolment token yet.',
+    why: 'A deployment key places every device installed with it in this customer, so nobody assigns devices by hand; an enrolment token does the same for one device.',
     link: '/admin/deploy', linkLabel: 'Deploy devices', adminOnly: true,
   };
   if (f.deploymentKeys > 0) {
@@ -106,6 +143,10 @@ export function onboardingSteps(f: OnboardingFacts): OnboardingStep[] {
     wayIn.detail = f.usableKeys > 0
       ? `${plural(f.deploymentKeys, 'deployment key')}, ${f.usableKeys} still usable.`
       : `${plural(f.deploymentKeys, 'deployment key')}, none usable now (used up, expired or revoked).`;
+    if (tokens > 0) wayIn.detail += ` ${plural(tokens, 'enrolment token')} too.`;
+  } else if (tokens > 0) {
+    wayIn.state = 'done';
+    wayIn.detail = `${plural(tokens, 'enrolment token')}.`;
   } else if (f.devices !== null && f.devices > 0) {
     wayIn.state = 'done';
     wayIn.detail = 'No deployment key, but devices joined another way (an installer or adoption).';
@@ -125,6 +166,25 @@ export function onboardingSteps(f: OnboardingFacts): OnboardingStep[] {
       link: '/businesses/{id}?tab=downloads', linkLabel: 'Downloads',
     });
 
+  // 0.174: the signed agent, by runsSignedAgent's rule (the server counted it).
+  const signedStep: OnboardingStep = {
+    id: 'signed_agent', title: 'Signed agent running', optional: false, state: 'todo', detail: '',
+    why: 'Approved actions, patching, background tools and self-update run only through the signed agent; the standard agent only reports.',
+    link: '/endpoints/full-agent', linkLabel: 'Devices → Full agent',
+  };
+  if (f.devices === null || f.signed === null || f.signed === undefined) {
+    signedStep.state = 'unknown';
+    signedStep.detail = 'Devices are not visible to you.';
+  } else if (f.signed > 0) {
+    signedStep.state = 'done';
+    signedStep.detail = `${f.signed} of ${plural(f.devices, 'device')} run the signed agent.`;
+  } else if (f.devices > 0) {
+    signedStep.detail = `${plural(f.devices, 'device')} joined; none runs the signed agent yet. Install it with the signed installer, or move devices to it from Full agent.`;
+  } else {
+    signedStep.detail = 'Waits for the first device.';
+  }
+  steps.push(signedStep);
+
   let inv: OnboardingStep;
   if (f.devices === null || f.inventoried === null) {
     inv = { id: 'first_inventory', title: 'First inventory', optional: false, state: 'unknown', detail: 'Devices are not visible to you.', why: '', link: '', linkLabel: '' };
@@ -139,6 +199,48 @@ export function onboardingSteps(f: OnboardingFacts): OnboardingStep[] {
   inv.link = '/endpoints?businessId={id}';
   inv.linkLabel = 'Devices';
   steps.push(inv);
+
+  // 0.174: monitoring on, and the first alert. Judged on a monitor applying: a healthy customer may raise none for weeks.
+  const alertStep: OnboardingStep = {
+    id: 'first_alert', title: 'Monitoring on (first alert)', optional: false, state: 'todo', detail: '',
+    why: 'Monitors turn what devices report into alerts; the recommended set covers offline devices, low disk, stopped services and disk errors.',
+    link: '/settings/monitoring', linkLabel: 'Monitoring policies → Add the recommended monitors',
+  };
+  if (!f.monitors) {
+    alertStep.state = 'unknown';
+    alertStep.detail = 'Monitoring is not visible to you.';
+  } else if (f.monitors.applying > 0) {
+    alertStep.state = 'done';
+    const raised = f.alertsRaised === null || f.alertsRaised === undefined ? 'Alerts raised are not counted for you.'
+      : f.alertsRaised > 0 ? `${plural(f.alertsRaised, 'alert')} raised so far.` : 'No alert raised yet: the first arrives when a monitor finds something.';
+    alertStep.detail = `${plural(f.monitors.applying, 'monitor')} apply, ${f.monitors.recommended} of the ${f.monitors.recommendedTotal} recommended. ${raised}`;
+  } else {
+    alertStep.detail = 'No monitor applies to this customer, so nothing will raise an alert.';
+  }
+  steps.push(alertStep);
+
+  // 0.174: a pilot patch policy (optional: another tool may manage updates).
+  const patchStep: OnboardingStep = {
+    id: 'pilot_patch', title: 'Pilot patch policy', optional: true, state: 'todo', detail: '',
+    why: 'A small policy on a few devices proves updates install, report and restart as you expect before the rest follow.',
+    link: '/patching?businessId={id}', linkLabel: 'Patch management → Patch policies → Start from a template',
+  };
+  if (!f.patch) {
+    patchStep.state = 'unknown';
+    patchStep.detail = 'Patch policies are counted only for someone who sees every device of this customer.';
+  } else if (f.patch.active > 0 || f.patch.series > 0) {
+    patchStep.state = 'done';
+    patchStep.detail = [f.patch.active ? `${plural(f.patch.active, 'patch policy', 'patch policies')} in force` : '', f.patch.series ? `${plural(f.patch.series, 'company-wide policy', 'company-wide policies')}` : ''].filter(Boolean).join(', ') + '.';
+  } else if (f.patch.awaiting > 0) {
+    patchStep.state = 'waiting';
+    patchStep.detail = `${plural(f.patch.awaiting, 'patch policy', 'patch policies')} waiting for approval.`;
+  } else if (f.skipped.includes('pilot_patch')) {
+    patchStep.state = 'skipped';
+    patchStep.detail = 'Skipped: updates are managed another way.';
+  } else {
+    patchStep.detail = 'No patch policy yet.';
+  }
+  steps.push(patchStep);
 
   return steps;
 }

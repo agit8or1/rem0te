@@ -8,6 +8,7 @@ import {
   useReport, useReportFilters, type Facets, type Ref, type ReportFilters,
 } from '@/components/reports/report-kit';
 import { permissionGate } from '@/lib/permission-gate';
+import { drillHref } from '@/lib/report-drilldowns';
 
 /**
  * Patch compliance (0.32), from stored Windows Update scans, per business and
@@ -34,7 +35,7 @@ const SOURCE: Record<string, string> = { signed_agent_scan: 'Signed agent', stan
 
 export default function PatchCompliancePage() {
   const { can, isLoading: permsLoading } = usePermissions();
-  const { filters, set, params, ready } = useReportFilters(KEYS);
+  const { filters, set, params, ready, applySaved } = useReportFilters(KEYS);
   const allowed = can(CAP.COMPUTERS_VIEW);
   const gate = permissionGate(permsLoading, allowed);
   const { data, error, isLoading } = useReport<Data>('patch-compliance', params, ready && allowed);
@@ -47,7 +48,7 @@ export default function PatchCompliancePage() {
       <PageHeader title="Patch compliance" description="Windows Update compliance per customer and site, from the update scans your devices have sent." />
       {gate !== 'allowed' ? gate === 'checking' ? <PermissionChecking /> : <Refused error={{ response: { status: 403, data: { message: 'Patch compliance needs the View devices permission.' } } }} /> : (
         <>
-          <FilterBar facets={data?.facets} filters={filters} set={set} report="patch-compliance" params={params} disabled={!t?.total} />
+          <FilterBar facets={data?.facets} filters={filters} set={set} applySaved={applySaved} report="patch-compliance" params={params} disabled={!t?.total} />
           {error ? <Refused error={error} /> : null}
           {data && (
             <Definition>
@@ -60,12 +61,12 @@ export default function PatchCompliancePage() {
           {t && t.total > 0 && (
             <>
               <div className="grid gap-3 grid-cols-2 lg:grid-cols-4">
-                <Figure label="Compliant" value={pct(t.compliancePercent)} tone={t.compliancePercent === null ? undefined : t.compliancePercent >= 90 ? 'good' : t.compliancePercent >= 60 ? 'warn' : 'bad'}
+                <Figure label="Compliant" value={pct(t.compliancePercent)} href={drillHref('patch.up_to_date', filters)} tone={t.compliancePercent === null ? undefined : t.compliancePercent >= 90 ? 'good' : t.compliancePercent >= 60 ? 'warn' : 'bad'}
                   hint={t.fresh ? `${t.upToDate} of ${t.fresh} devices with a fresh scan` : `No device has a scan under ${data!.staleAfterHours} hours old`} />
                 <Figure label="Coverage" value={pct(t.coveragePercent)} hint={`${t.fresh} of ${t.total} devices have a fresh scan`} />
-                <Figure label="Coverage gaps" value={t.stale + t.noScan} tone={t.stale + t.noScan ? 'warn' : undefined}
+                <Figure label="Coverage gaps" value={t.stale + t.noScan} href={drillHref('patch.coverage_gap', filters)} tone={t.stale + t.noScan ? 'warn' : undefined}
                   hint={`${t.stale} stale, ${t.noScan} no scan${t.noScanNotWindows ? ` (${t.noScanNotWindows} not Windows)` : ''}`} />
-                <Figure label="Restart pending" value={t.restartPending} hint={`${t.pendingUpdates} pending update${t.pendingUpdates === 1 ? '' : 's'} on fresh scans`} />
+                <Figure label="Restart pending" value={t.restartPending} href={drillHref('patch.restart_pending', filters)} hint={`${t.pendingUpdates} pending update${t.pendingUpdates === 1 ? '' : 's'} on fresh scans`} />
               </div>
               <p className="text-xs text-muted-foreground">
                 Scans in this view range from {data!.oldestScanAt ? ago(data!.oldestScanAt) : '—'} to {data!.newestScanAt ? ago(data!.newestScanAt) : '—'}.

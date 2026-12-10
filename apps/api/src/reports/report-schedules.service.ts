@@ -19,6 +19,7 @@ import { VulnAppsService, parseAppsQuery, type AppsQuery } from '../security-cen
 import { APP_FILTER_KEYS, FINDINGS_FILTER_KEYS, VULN_FILTER_KEYS, formatFor, isAppExport, isSecurityExport, isTenantLevelReport, isVulnExport, type ScheduleFormat } from './schedule-formats';
 import { TENANT_LEVEL_REPORTS } from './schedule-formats';
 import { CATCH_UP_MS, describeSpec, nextOccurrence, parseScheduleSpec, periodDaysFor, previousOccurrence, type ReportScheduleSpec } from './schedule';
+import { DIAGNOSTIC_RUNS, diagnose, nextPeriod, tallyCodes } from './delivery-diagnostics';
 
 /**
  * Scheduled reports (0.34): a report emailed weekly or monthly.
@@ -236,7 +237,7 @@ export class ReportSchedulesService implements OnModuleInit, OnModuleDestroy {
     return { businessId: s.customerId ?? undefined, siteId: s.siteId ?? undefined, days: periodDaysFor(s.frequency as 'weekly'), silentDays: (SILENT_DAYS as readonly number[]).includes(p.silentDays ?? 7) ? p.silentDays ?? 7 : 7 };
   }
 
-  private async view(s: ReportSchedule & { deliveries?: { periodKey: string; status: string; occurrenceAt: Date; finishedAt: Date | null; rows: number | null; detail: Prisma.JsonValue }[] }) {
+  private async view(s: ReportSchedule & { deliveries?: { periodKey: string; status: string; occurrenceAt: Date; createdAt?: Date; finishedAt: Date | null; rows: number | null; detail: Prisma.JsonValue }[] }) {
     const book = await this.email.addresses(s.recipientIds, s.customerId ? `b:${s.customerId}` : 'global');
     let describe: string | null = null;
     try { describe = describeSpec(this.spec(s)); } catch { /* stored before a rule tightened: shown as is */ }
@@ -247,7 +248,11 @@ export class ReportSchedulesService implements OnModuleInit, OnModuleDestroy {
       attachCsv: s.attachCsv, format: s.format, filters: filterKeysOf(s.report).length ? this.filtersOf(s) : null, enabled: s.enabled, disabledReason: s.disabledReason, nextRunAt: s.enabled ? s.nextRunAt : null,
       ownerId: s.ownerId, createdAt: s.createdAt, updatedAt: s.updatedAt,
       recipients: s.recipientIds.map((id) => { const r = book.get(id); return { id, address: r?.address ?? null, label: r?.label ?? null, confirmed: !!r?.verifiedAt }; }),
-      deliveries: (s.deliveries ?? []).map((d) => ({ period: d.periodKey, status: d.status, dueAt: d.occurrenceAt, finishedAt: d.finishedAt, rows: d.rows, detail: d.detail })),
+      deliveries: (s.deliveries ?? []).map((d) => {
+        // 0.174 (rep.delivery-diagnostics): each run read back as one closed code, for the owner who lists it.
+        const dx = diagnose({ ...d, createdAt: d.createdAt ?? d.occurrenceAt }, Date.now(), true);
+        return { period: d.periodKey, status: d.status, dueAt: d.occurrenceAt, finishedAt: d.finishedAt, rows: d.rows, detail: d.detail, code: dx.code, text: dx.text, exportCode: dx.exportCode };
+      }),
     };
   }
 
@@ -262,7 +267,7 @@ export class ReportSchedulesService implements OnModuleInit, OnModuleDestroy {
     }
     const rows = await this.prisma.reportSchedule.findMany({
       where, orderBy: [{ createdAt: 'asc' }], take: 200,
-      include: { deliveries: { orderBy: { occurrenceAt: 'desc' }, take: 5, select: { periodKey: true, status: true, occurrenceAt: true, finishedAt: true, rows: true, detail: true } } },
+      include: { deliveries: { orderBy: { occurrenceAt: 'desc' }, take: 5, select: { periodKey: true, status: true, occurrenceAt: true, createdAt: true, finishedAt: true, rows: true, detail: true } } },
     });
     const scopeKey = businessId && !tenantId ? `b:${businessId}` : (a.isPlatformAdmin ? 'global' : `b:${a.businessId}`);
     let mayCreate = false;
@@ -276,6 +281,59 @@ export class ReportSchedulesService implements OnModuleInit, OnModuleDestroy {
       tenants: a.isPlatformAdmin ? await this.prisma.tenant.findMany({ select: { id: true, name: true }, orderBy: { name: 'asc' }, take: 200 }) : [],
       tenantReports: TENANT_LEVEL_REPORTS,
       periods: { weekly: periodDaysFor('weekly'), monthly: periodDaysFor('monthly') }, silentDays: SILENT_DAYS, periodDays: PERIOD_DAYS,
+    };
+  }
+
+  /**
+   * 0.174 (rep.delivery-diagnostics, §164): one schedule's last runs, each read
+   * back as a closed code (delivery-diagnostics.ts), and whether the current
+   * and next periods are claimed. Read-only: it writes nothing and sends
+   * nothing.
+   *
+   * Who: a Platform Admin, or someone who may own schedules for that customer
+   * (mayOwn), sees everything, the masked recipient addresses included. Anyone
+   * else in that customer who holds the report's own capability may read the
+   * runs too, with recipients as counts and positions only: they may see the
+   * report, not who it is mailed to. A platform-wide or tenant schedule is a
+   * Platform Admin's alone. Anything else is a 404, as a schedule they cannot
+   * see.
+   */
+  async diagnostics(a: ActorContext, id: string, now = new Date()) {
+    if (!ID.test(id)) throw new NotFoundException('Schedule not found');
+    const s = await this.prisma.reportSchedule.findUnique({ where: { id } });
+    if (!s) throw new NotFoundException('Schedule not found');
+    const own = a.isPlatformAdmin || (!!s.customerId && s.customerId === a.businessId && this.mayOwn(a, s.customerId));
+    const reader = !own && !!s.customerId && s.customerId === a.businessId && !a.technician && this.acl.can(a, REPORT_CAPABILITY[s.report as SchedulableReport]);
+    if (!own && !reader) throw new NotFoundException('Schedule not found');
+    let spec: ReportScheduleSpec | null = null;
+    try { spec = this.spec(s); } catch { /* shown as not valid */ }
+    const current = spec ? previousOccurrence(spec, now) : null;
+    const next = spec && s.enabled ? nextOccurrence(spec, now) : null;
+    const [rows, claimed] = await Promise.all([
+      this.prisma.reportDelivery.findMany({ where: { scheduleId: s.id }, orderBy: { occurrenceAt: 'desc' }, take: DIAGNOSTIC_RUNS }),
+      this.prisma.reportDelivery.findMany({ where: { scheduleId: s.id, periodKey: { in: [current?.periodKey, next?.periodKey].filter((k): k is string => !!k) } }, select: { periodKey: true, status: true } }),
+    ]);
+    const runs = rows.map((d) => diagnose(d, now.getTime(), own));
+    const book = own ? await this.email.addresses(s.recipientIds, s.customerId ? `b:${s.customerId}` : 'global') : null;
+    const confirmed = await this.prisma.emailRecipient.count({ where: { id: { in: s.recipientIds }, scopeKey: s.customerId ? `b:${s.customerId}` : 'global', verifiedAt: { not: null } } });
+    const cur = current ? claimed.find((c) => c.periodKey === current.periodKey) : undefined;
+    return {
+      schedule: {
+        id: s.id, report: s.report, businessId: s.customerId, siteId: s.siteId, format: s.format, attach: s.attachCsv,
+        enabled: s.enabled, disabledReason: s.disabledReason, describe: spec ? describeSpec(spec) : null, valid: !!spec,
+      },
+      // Counts for everyone; the masked addresses only for those who may set the schedule up.
+      recipients: {
+        total: s.recipientIds.length, confirmed,
+        ...(book ? { list: s.recipientIds.map((rid, i) => { const r = book.get(rid); return { n: i + 1, address: r?.address ?? null, label: r?.label ?? null, confirmed: !!r?.verifiedAt }; }) } : {}),
+      },
+      addresses: own,
+      email: await this.email.status(),
+      // The period that fell due most recently: claimed by a sweep (and how it went), or not (yet).
+      current: current ? { period: current.periodKey, dueAt: current.at.toISOString(), claimed: !!cur, status: cur ? runs.find((r) => r.period === current.periodKey)?.code ?? cur.status : null, beforeCreated: current.at < s.createdAt } : null,
+      next: nextPeriod(s.enabled, next, claimed.map((c) => c.periodKey)),
+      runs,
+      tally: tallyCodes(runs),
     };
   }
 

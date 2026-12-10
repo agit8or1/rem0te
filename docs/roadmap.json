@@ -4182,6 +4182,138 @@
       "readiness": "none",
       "release": "0.172",
       "note": "0.172 adds GET /internal/v1/approvers/:businessId to the approval signer (counts only). The unit test drives approverCounts and the e2e runs without a signer (not_configured). Proving it needs the signer reinstalled from 0.172 on a lab host with a roster, a preview showing its counts, and an automation schedule made through it so GET automation/schedules/:id/preview runs end to end."
+    },
+    {
+      "id": "rep.saved-filters",
+      "area": "console",
+      "title": "Reports: saved filters, personal or shared with the customer",
+      "docs": "docs/reports.md",
+      "release": "0.174",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Built in 0.174 (Sounding, §164): SavedReportFilter (0155) for the seven device and alert reports and the Center's findings, written only by SavedFiltersService. The report's own capability first, every value through the report's own parser (parseReportQuery, parseFindingsQuery), a site only of the filter's customer, sharing a Platform Admin's or the customer's own Business Owner's (never through a technician assignment), 50 a person and 100 shared a customer, one name per report; audited without the name; 0155 CHECKs each report's keys. Offered on every report's filter bar, the findings page and the schedule form. Tested by unit-report-workflows.mjs (CI) and e2e-report-workflows.mjs (run-e2e.sh: visibility per person and customer, sharing refused to a Business User, a report the person cannot read refused, thirteen malformed filters, another customer's site, a duplicate name, the database CHECKs and the audit); the browser suite checks Save filter on a report. Not used by a real customer, so readiness none.",
+      "tests": [
+        "apps/api/scripts/unit-report-workflows.mjs",
+        "apps/api/scripts/e2e-report-workflows.mjs"
+      ]
+    },
+    {
+      "id": "rep.drilldowns",
+      "area": "console",
+      "title": "Reports: each figure links to the devices it counts",
+      "docs": "docs/reports.md",
+      "release": "0.174",
+      "implementation": "substantial",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Built in 0.174 (§164) for patch compliance, agent coverage and warranty: eighteen drills, each a link to the device list with the same customer and site, resolved by fleet-sql drillIds with the reports' own classified CTE over the list's own candidates AND ACTIVE. parseListQuery only, so no saved view or rule group holds one. e2e-report-workflows.mjs proves every drill equal to its figure for a Platform Admin (all, one customer, one site), a Business Owner (all, one site) and a Business User who sees a third of the computers; refusals, narrowing and the export audit. Substantial, not complete: endpoint health, alert frequency, offline time and software compliance have no drill (rep.drilldowns-health). Measured: Drill: patch coverage gaps: not measured at 10,000, 934/950 ms at 25,000.",
+      "tests": [
+        "apps/api/scripts/unit-report-workflows.mjs",
+        "apps/api/scripts/e2e-report-workflows.mjs"
+      ]
+    },
+    {
+      "id": "rep.drilldowns-health",
+      "area": "console",
+      "title": "Reports: drill-downs for endpoint health, alert frequency, offline time and software",
+      "docs": "docs/reports.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.174: endpoint health counts open alerts under the reader's alert grants (§152), which the device list cannot apply, so a link from its figures would disagree with them; alert frequency and offline time count alerts and episodes, not devices; software compliance counts programs. Each needs a list that applies the report's own rule before it can link."
+    },
+    {
+      "id": "rep.delivery-diagnostics",
+      "area": "console",
+      "title": "Scheduled reports: delivery history and why a run failed",
+      "docs": "docs/reports.md",
+      "release": "0.174",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Built in 0.174 (§164): GET reports/schedules/:id/deliveries, read-only. The last 20 runs as one closed code each (sent, partial, contained, export_too_large, no_confirmed_recipients, email_off, smtp_failed, owner_lost_access, interrupted, missed), the export's own code, who was told as a notice, and whether the current and next periods are claimed. Masked addresses and the recipient list only for a Platform Admin or someone who may own the schedule; another reader needs the report's capability in that customer, never through a technician assignment, and sees outcomes by position and counts. Tested by unit-report-workflows.mjs (CI) and e2e-report-workflows.mjs (every code, readers with and without addresses, a report the reader cannot read, another customer, nothing written); the browser suite opens Deliveries. No real delivery has been diagnosed, so readiness none.",
+      "tests": [
+        "apps/api/scripts/unit-report-workflows.mjs",
+        "apps/api/scripts/e2e-report-workflows.mjs"
+      ]
+    },
+    {
+      "id": "onb.first-customer",
+      "area": "console",
+      "title": "Onboarding: the first customer through the signed agent, monitoring and a pilot patch policy",
+      "docs": "docs/setup.md",
+      "release": "0.174",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Built in 0.174 (§164) on 0.104's checklist: nine steps. A way in counts enrolment tokens too; the signed agent by runsSignedAgent's rule (linking to Full agent); the first inventory; monitoring on (an enabled monitor applying to the customer at any scope, with the recommended set named, counted only for a reader who sees alerts or configures monitoring); a pilot patch policy (optional; in force or company-wide is done, awaiting approval is waiting, counted only for a Platform Admin or the Business Owner; linking to Patching with the Pilot template). Unknown is never done. 0155 re-makes 0109's CHECK with three optional steps. Tested by unit-onboarding.mjs (CI) and e2e-onboarding.mjs (run-e2e.sh); the browser suite checks nine steps. No real first customer has been taken through it, so readiness none.",
+      "tests": [
+        "apps/api/scripts/unit-onboarding.mjs",
+        "apps/api/scripts/e2e-onboarding.mjs"
+      ]
+    },
+    {
+      "id": "perf.scale-10k",
+      "area": "console",
+      "title": "The console measured at 10,000 devices",
+      "docs": "docs/server-sizing.md",
+      "release": "0.174",
+      "implementation": "complete",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Measured in 0.174 on 2026-12-10 with bench-console.mjs (committed generator; scratch database only, 16 vCPU QEMU, 8 GB, shared with production, load 2.5 to 3.4), 10,000 synthetic devices, 333 customers, 834 open and 20,000 resolved alerts, a Platform Admin, 20 rounds; every figure in docs/server-sizing.md. Slowest: Device health: 1,951/2,530 ms at 10,000, 3,414/3,822 ms at 25,000; Alert frequency, 30 days: 1,385/2,143 ms at 10,000, 3,273/3,598 ms (HTTP 400) at 25,000; Overview: 1,351/1,978 ms at 10,000, 3,462/5,054 ms at 25,000; Agent coverage: 1,096/1,751 ms at 10,000, 2,658/4,082 ms at 25,000. API peak RSS 935 MB. The benchmark is not run by CI and is synthetic, so testing and readiness are none."
+    },
+    {
+      "id": "perf.scale-25k",
+      "area": "console",
+      "title": "The console measured at 25,000 devices",
+      "docs": "docs/server-sizing.md",
+      "release": "0.174",
+      "implementation": "complete",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Measured in 0.174 on 2026-12-10 with bench-console.mjs, 25,000 synthetic devices, 833 customers, 2,084 open and 50,000 resolved alerts, a Platform Admin, 12 rounds, the API heap capped at 2 GB. Above 10,000 rows the fleet patch export refuses (EXPORT_MAX_ROWS), above 50,000 alerts alert frequency refuses (REPORT_TOO_LARGE) and above 20,000 devices the Security Center refuses (TOO_MANY_DEVICES), each never cut; the refusals are what was timed. Reads that degraded badly are perf.fleet-list-large, perf.dashboard-large, perf.reports-large and perf.refusal-cost. Not run by CI and synthetic, so testing and readiness are none."
+    },
+    {
+      "id": "perf.fleet-list-large",
+      "area": "console",
+      "title": "Device list: first page and sorting beyond 10,000 devices",
+      "docs": "docs/server-sizing.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.174 (perf.scale-25k): the device list grows faster than the fleet for a Platform Admin with no customer chosen. First page, default sort (50 rows): 584/641 ms at 10,000, 3,179/4,108 ms at 25,000; Sort by health: 575/617 ms at 10,000, 1,452/2,761 ms at 25,000; Last page: 646/682 ms at 10,000, 1,801/2,680 ms at 25,000. One customer stays under 300 ms. Needs a profile of the sort and the shared-name check over every visible id before a bounded fix."
+    },
+    {
+      "id": "perf.dashboard-large",
+      "area": "console",
+      "title": "Dashboard overview and map beyond 10,000 devices",
+      "docs": "docs/server-sizing.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.174 (perf.scale-25k): the all-customer overview (with the work queue) grows linearly and passes 3 s. Overview: 1,351/1,978 ms at 10,000, 3,462/5,054 ms at 25,000; Map: 454/477 ms at 10,000, 1,808/2,073 ms at 25,000. One customer stays under 350 ms (86 ms at 10,000, 238 at 25,000). The work queue's causes (0.165) are read over every visible device; a cached or incremental queue is the likely fix."
+    },
+    {
+      "id": "perf.reports-large",
+      "area": "console",
+      "title": "Device reports beyond 10,000 devices",
+      "docs": "docs/server-sizing.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.174 (perf.scale-25k), every customer at once: Device health: 1,951/2,530 ms at 10,000, 3,414/3,822 ms at 25,000; Agent coverage: 1,096/1,751 ms at 10,000, 2,658/4,082 ms at 25,000; Offline time, 30 days: 667/732 ms at 10,000, 1,775/2,746 ms at 25,000; Patch compliance: 601/695 ms at 10,000, 1,404/1,644 ms at 25,000. One customer stays near or under 300 ms (patch compliance 124/306 ms at 25,000). Offline time grew about fourfold for 2.5 times the devices."
+    },
+    {
+      "id": "perf.refusal-cost",
+      "area": "console",
+      "title": "Refuse an oversized report or export before reading it",
+      "docs": "docs/server-sizing.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.174 (perf.scale-25k): a refusal costs nearly as much as the report, because the size is known only after the read. Alert frequency, 30 days: 1,385/2,143 ms at 10,000, 3,273/3,598 ms (HTTP 400) at 25,000; Patch compliance CSV, every device: 705/725 ms at 10,000, 1,633/1,678 ms (HTTP 400) at 25,000. A count before the read would refuse in milliseconds."
     }
   ]
 }

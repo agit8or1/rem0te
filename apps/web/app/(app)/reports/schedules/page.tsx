@@ -1,5 +1,7 @@
 'use client';
 
+import { DeliveryDiagnostics } from '@/components/reports/delivery-diagnostics';
+import { SavedFilters, SAVED_FILTER_REPORTS } from '@/components/reports/saved-filters';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -180,6 +182,8 @@ export default function ReportSchedulesPage() {
   const [editingBiz, setEditingBiz] = useState<string | null>(null);
   const [editingTenant, setEditingTenant] = useState<string | null>(null);
   const [form, setForm] = useState<ReportScheduleInput>(blank());
+  // 0.174 (rep.delivery-diagnostics): which schedule's delivery history is open.
+  const [diagOpen, setDiagOpen] = useState<string | null>(null);
   const askSchedule = useAsks('reports.schedule');
   const prefillApplies = !!prefill && (isPlatformAdmin ? prefill.businessId === businessId && (prefill.tenantId ?? null) === tenantId : !!businessId && !prefill.tenantId);
   useEffect(() => {
@@ -263,12 +267,14 @@ export default function ReportSchedulesPage() {
                         ? <Button size="sm" variant="outline" onClick={() => edit(s)}>Edit</Button>
                         : <Button size="sm" variant="outline" onClick={() => setPicked(s.tenantId ? `t:${s.tenantId}` : s.businessId ?? '')}>{s.tenantId ? 'Open its tenant' : 'Open its customer'}</Button>}
                       <Button size="sm" variant="outline" disabled={toggle.isPending} onClick={() => toggle.mutate(s)}>{s.enabled ? 'Switch off' : 'Switch on'}</Button>
+                      <Button size="sm" variant="outline" aria-expanded={diagOpen === s.id} data-testid="delivery-diagnostics-open" onClick={() => setDiagOpen(diagOpen === s.id ? null : s.id)}>Deliveries</Button>
                       <Button size="sm" variant="ghost" aria-label="Delete schedule" disabled={remove.isPending} onClick={() => remove.mutate(s.id)}><Trash2 className="h-4 w-4" /></Button>
                     </div>
                   </div>
                   <p className="text-muted-foreground">{s.describe ?? `${s.frequency} at ${s.time} (${s.timeZone})`} · {SECURITY_REPORTS.includes(s.report) ? 'the current scores and findings' : `covers the last ${s.periodDays} days`}{s.filters && Object.keys(s.filters).length ? ` · ${[s.filters.status ? FILTER_LABEL[s.filters.status as keyof typeof FILTER_LABEL] ?? s.filters.status : null, s.filters.severity ? SEVERITY_LABEL[s.filters.severity] ?? s.filters.severity : null, s.filters.category ? CATEGORY_LABEL[s.filters.category] ?? s.filters.category : null, s.filters.controlId ? controlTitle(s.filters.controlId) : null, s.filters.kev === 'only' ? 'known exploited (KEV)' : null, s.filters.state ? (s.report === 'security-third-party-devices' ? APP_STATE_TEXT[s.filters.state] : STATE_LABEL[s.filters.state as DeviceState]) ?? s.filters.state : null].filter(Boolean).join(', ')} only` : ''} · next: {s.nextRunAt ? new Date(s.nextRunAt).toLocaleString() : '—'}</p>
                   {s.disabledReason && <p className="text-xs text-destructive">{s.disabledReason}</p>}
                   <p className="text-xs">To: {s.recipients.map((r) => (r.address ? `${r.address}${r.confirmed ? '' : ' (not confirmed)'}` : 'a removed address')).join(', ')}</p>
+                  {diagOpen === s.id && <DeliveryDiagnostics scheduleId={s.id} />}
                   {s.deliveries.length > 0 && (
                     <ul className="text-xs text-muted-foreground">
                       {s.deliveries.map((d) => (
@@ -314,6 +320,15 @@ export default function ReportSchedulesPage() {
                     </div>
                   )}
                 </div>
+                {/* 0.174 (rep.saved-filters): a saved filter only fills this form; Create or Save is checked as any other. */}
+                {!tenantId && (SAVED_FILTER_REPORTS as readonly string[]).includes(form.report) && (
+                  <SavedFilters report={form.report} businessId={businessId ?? ''} allowSave={false} current={{}}
+                    apply={(savedBiz, f) => set({
+                      ...(f.siteId && savedBiz && savedBiz === businessId ? { siteId: f.siteId } : {}),
+                      ...(f.silentDays && form.report === 'agent-coverage' ? { silentDays: Number(f.silentDays) } : {}),
+                      ...(form.report === 'security-findings' ? { filters: { status: f.status ?? null, severity: f.severity ?? null, category: f.category ?? null, controlId: f.controlId ?? null } } : {}),
+                    })} />
+                )}
                 {form.report === 'security-findings' && (
                   <div className="grid gap-3 md:grid-cols-4" data-testid="schedule-findings-filters">
                     <div className="space-y-1"><Label htmlFor="sf-status">Status</Label>

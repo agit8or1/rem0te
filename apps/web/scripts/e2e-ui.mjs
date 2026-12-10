@@ -2518,6 +2518,20 @@ async function apiKeys(browser, f, vp, theme, label) {
     if (vp === 'desktop') await mapMarkersOwner(page, label);
     await go(page, '/reports/patch-compliance');
     check(await page.locator('[data-testid="schedule-report"]').isVisible(), `${label}: a Business Owner is offered "Schedule this report"`);
+    // 0.174 (rep.drilldowns, rep.saved-filters): a figure links to the device list with the report's own rule, and saved filters are offered.
+    await page.locator('[data-testid="figure-drill"]').first().waitFor({ timeout: 15_000 }).catch(() => {});
+    const drillHref = await page.locator('[data-testid="figure-drill"]').first().getAttribute('href').catch(() => null);
+    check(/^\/endpoints\?(?:.*&)?drill=patch\.[a-z_]+$/.test(drillHref ?? ''), `${label}: a patch compliance figure links to the device list with its drill`, String(drillHref));
+    check(await page.locator('[data-testid="saved-filter-save"]').isVisible().catch(() => false), `${label}: the report offers Save filter`);
+    if (drillHref) {
+      await go(page, drillHref);
+      await page.locator('[data-testid="drill-banner"]').waitFor({ timeout: 15_000 }).catch(() => {});
+      check(/From a report:/.test(await page.locator('[data-testid="drill-banner"]').innerText().catch(() => '')), `${label}: the device list says which figure it shows`);
+      await cleanCheck(page, `${label} drilled device list`);
+      await page.locator('[data-testid="drill-clear"]').click().catch(() => {});
+      await page.waitForFunction(() => !document.querySelector('[data-testid="drill-banner"]') && !/drill=/.test(window.location.search), null, { timeout: 10_000 }).catch(() => {});
+      check(await page.locator('[data-testid="drill-banner"]').count() === 0, `${label}: Show every device clears the drill`);
+    }
     await cleanCheck(page, `${label} owner dashboard and report`);
   } finally { await ctx.close(); }
 }
@@ -3240,6 +3254,16 @@ async function scheduledReports(page, f, vp, label) {
     `${label}: creating stores one schedule to the confirmed address, with its next run`, JSON.stringify(s && { time: s.time, tz: s.timeZone, next: s.nextRunAt }));
   await page.locator('[data-testid="report-schedules"]').getByText(/07:30/).first().waitFor({ timeout: 10_000 }).catch(() => {});
   check(await page.getByText('Schedule created.').isVisible() && (await page.locator('[data-testid="report-schedules"]').innerText()).includes('07:30'), `${label}: the page says so and lists it`);
+  // 0.174 (rep.delivery-diagnostics): the schedule's delivery history opens, read-only, with no run yet.
+  const diagReads = [];
+  const onDiag = (r) => { if (/\/reports\/schedules\/[^/]+\/deliveries$/.test(new URL(r.url()).pathname)) diagReads.push(r.method()); };
+  page.on('request', onDiag);
+  await page.locator('[data-testid="delivery-diagnostics-open"]').first().click().catch(() => {});
+  await page.locator('[data-testid="delivery-diagnostics"]').waitFor({ timeout: 10_000 }).catch(() => {});
+  const diag = await page.locator('[data-testid="delivery-diagnostics"]').innerText().catch(() => '');
+  page.off('request', onDiag);
+  check(/Next period: W:|Next period: M:/.test(diag) && /No run yet\./.test(diag) && /Recipients: 1 of 1 confirmed/.test(diag) && diagReads.length >= 1 && diagReads.every((m) => m === 'GET'),
+    `${label}: Deliveries opens the schedule's history, read-only: the next period, no run yet, the recipients counted`, `${diagReads.join(',')} | ${diag.slice(0, 300)}`);
   await shot(page, `${label}-schedules`);
   await cleanCheck(page, `${label} Scheduled reports`, stepUp403);
 }
@@ -4943,7 +4967,8 @@ async function onboardingUi(page, f, vp, label) {
   check(await card.isVisible().catch(() => false), `${label}: the customer's Overview opens with its onboarding checklist`);
   const rows = await page.locator('[data-testid^="onboarding-step-"]').evaluateAll((els) => els.map((e) => [e.getAttribute('data-testid'), e.getAttribute('data-state'), e.querySelector('[data-tone]')?.textContent ?? '']));
   const WORD = { done: 'Done', todo: 'To do', waiting: 'Waiting', skipped: 'Skipped', unknown: 'Not visible to you' };
-  check(rows.length === 6 && rows[0][0] === 'onboarding-step-customer' && rows[0][1] === 'done', `${label}: six steps, the customer done`, JSON.stringify(rows));
+  // 0.174 (onb.first-customer): nine steps, through the signed agent, the first alert and a pilot patch policy.
+  check(rows.length === 9 && rows[0][0] === 'onboarding-step-customer' && rows[0][1] === 'done' && rows[8][0] === 'onboarding-step-pilot_patch', `${label}: nine steps, the customer done, the pilot patch policy last`, JSON.stringify(rows));
   check(rows.every(([, st, word]) => WORD[st] === word), `${label}: every step's state reads as its word`, JSON.stringify(rows.map((r) => r.slice(1))));
   const optional = rows.find(([id, st]) => /-(site|groups)$/.test(id) && st === 'todo');
   check(!!optional, `${label}: a customer with nothing set up has its optional steps to do`, JSON.stringify(rows.map((r) => r.slice(0, 2))));
@@ -4957,7 +4982,7 @@ async function onboardingUi(page, f, vp, label) {
     await page.waitForFunction((x) => document.querySelector(`[data-testid="onboarding-step-${x}"]`)?.getAttribute('data-state') === 'todo', id, { timeout: 10_000 }).catch(() => {});
     check(await stateOf() === 'todo', `${label}: and brought back`, await stateOf());
   }
-  check(await page.locator('[data-testid="onboarding-skip-way_in"], [data-testid="onboarding-skip-first_device"]').count() === 0, `${label}: a required step offers no Skip`);
+  check(await page.locator('[data-testid="onboarding-skip-way_in"], [data-testid="onboarding-skip-first_device"], [data-testid="onboarding-skip-signed_agent"], [data-testid="onboarding-skip-first_alert"]').count() === 0, `${label}: a required step offers no Skip`);
   if (vp === 'phone') await noSideScroll(page, `${label} onboarding checklist`);
   page.off('request', onReq);
   check(writes.every((w) => /^PUT \/api\/v1\/onboarding\/[^/]+\/steps\/(site|groups)\/skipped$/.test(w)) && writes.length === (optional ? 2 : 0),

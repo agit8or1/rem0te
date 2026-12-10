@@ -1,4 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
+import { DRILL_DAYS, drillTakesDays, isDrill, isDrillDays, type Drill } from '../reports/drilldowns';
 
 /**
  * The device list's query parameters (0.31), on their own so a saved view
@@ -106,6 +107,15 @@ export interface ListQuery {
    * every other filter.
    */
   ids?: string[];
+  /**
+   * 0.174 (rep.drilldowns, §164): a report figure's link, parsed from the
+   * query string but never part of parseListFilters, so no saved view, rule
+   * group or stored filter can hold one. EndpointListService.ids resolves it
+   * through fleet-sql.ts drillIds (the report's own classification) over the
+   * list's candidates AND ACTIVE. drillDays only with agent.silent.
+   */
+  drill?: Drill;
+  drillDays?: number;
   sort: SortKey;
   dir: 'asc' | 'desc';
   page: number;
@@ -201,8 +211,19 @@ export function parseListQuery(q: Record<string, unknown>): ListQuery {
   const rawSize = parseInt(String(q.pageSize ?? '50'), 10) || 50;
   const pageSize = PAGE_SIZES.includes(rawSize) ? rawSize : 50;
   const sort = oneOf(q.sort, SORT_KEYS, 'sort') ?? 'online';
+  const drillRaw = str(q.drill, 40);
+  if (drillRaw !== undefined && !isDrill(drillRaw)) throw new BadRequestException('drill is not a report figure');
+  const drill = drillRaw as Drill | undefined;
+  const daysRaw = str(q.drillDays, 4);
+  let drillDays: number | undefined;
+  if (daysRaw !== undefined) {
+    if (!drill || !drillTakesDays(drill)) throw new BadRequestException('drillDays goes only with drill=agent.silent');
+    drillDays = Number(daysRaw);
+    if (!isDrillDays(drillDays)) throw new BadRequestException(`drillDays must be one of: ${DRILL_DAYS.join(', ')}`);
+  }
   return {
     ...parseListFilters(q),
+    ...(drill ? { drill, ...(drillTakesDays(drill) ? { drillDays: drillDays ?? 7 } : {}) } : {}),
     sort,
     // Online-first and name ascending read naturally; every other column
     // starts with the "worst / most / newest" end first.
