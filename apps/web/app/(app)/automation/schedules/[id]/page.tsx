@@ -23,6 +23,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { StatusBadge, apiMessage, when, type Occurrence } from '@/components/automation/schedule-ui';
+import { SchedulePreviewCard } from '@/components/automation/template-preview';
 
 type Computer = { endpointId: string; computer: string; status: string; outcome: string | null; reason: string | null; at: string | null };
 type Skipped = { endpointId: string; computer: string; why: string };
@@ -115,6 +116,12 @@ export default function ScheduleDetailPage() {
           </CardContent>
         </Card>
       </div>
+
+      {/* 0.172 (§162): the next run as its author's request would be now, and the last run per device. Read only. */}
+      <Card>
+        <CardHeader><CardTitle className="text-base">Next run, previewed</CardTitle></CardHeader>
+        <CardContent><SchedulePreviewCard id={d.id} /></CardContent>
+      </Card>
 
       {d.mayManage && (
         <Card>

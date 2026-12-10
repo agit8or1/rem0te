@@ -839,6 +839,38 @@ offered, and a request that asks for it anyway is refused (`SIGNER_TOO_OLD`).
 could ask for a retry of an action the approvers allowed retries for, after a failure that was not passing: the same
 approved, safe-to-repeat action, on the approved device, at most twice more, within a day. That is the bound.
 
+## Previewing a request, and each device's outcome (0.172)
+
+Before anyone asks for an action, **Preview** on a device's Actions tab (and
+*Preview the devices* on a new schedule) shows what the request would be:
+
+- **The devices.** Named devices, or a device group expanded as a run would
+  expand it now. Each is judged by the same code the request uses
+  (`admitTarget` and `assertTargetReady`), so a device the preview says *No*
+  for is one the request would refuse, for the same reason. A device you
+  cannot see is counted, not named.
+- **The risk** of the plan on those devices, and **the expected result**:
+  what the agent's report proves and does not prove, how it is undone and
+  whether running it twice is harmless (the catalog's rollback and repeat,
+  §89).
+- **Who approves.** Direct mode, or how many approvals are needed, whether
+  the customer must sign off and how many approvers the signer's roster holds
+  for that customer. The signer answers with numbers only
+  (`GET /internal/v1/approvers/:businessId`, an approval signer from 0.172);
+  an older signer gives the mode and no counts.
+- Whether a patch blackout would hold it.
+
+**A preview requests nothing.** It creates no task, asks the signer to sign
+nothing and writes no audit entry. A schedule's page shows its next run the
+same way, judged as the schedule's author, because the sweep asks as them.
+
+**Each device's outcome.** A task that named several devices has *Each
+device* on the Actions tab: every target with its status in words
+(*Succeeded*, *Failed*, *Refused by the device*, *Not executed*, *Unknown*,
+*Canceled*, waiting) and when it reported. A schedule's page shows the last
+run's devices the same way. The list is the task view's own, so it is shown
+only to someone who can see every device the task names.
+
 ## Refusal codes
 
 | Code | Meaning |

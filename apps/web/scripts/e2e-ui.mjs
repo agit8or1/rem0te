@@ -2781,6 +2781,16 @@ async function combo(browser, f, vp, theme) {
   const label = `${vp}/${theme}`;
   await toolsCheckIn(f);
   section(`${vp === 'desktop' ? 'Desktop 1440 × 900' : 'Phone 375 × 812'}, ${theme} theme`);
+  // UI_SECTIONS=permissions (debugging, 0.172): only 0.172's sections; the run counts as partial and fails.
+  if (process.env.UI_SECTIONS === 'permissions') {
+    const c = await newContext(browser, vp, theme);
+    try {
+      const page = await signIn(c, f.admin.email, label, theme);
+      await effectivePermissionsUi(page, f, vp, theme, label);
+      await installDetectUi(page, f, vp, theme, label);
+    } finally { await c.close(); }
+    return;
+  }
   // UI_SECTIONS=dashboard (debugging, 0.167): only the dashboard's sections; the run counts as partial and fails.
   if (process.env.UI_SECTIONS === 'dashboard') {
     const c = await newContext(browser, vp, theme);
@@ -2847,6 +2857,8 @@ async function combo(browser, f, vp, theme) {
     await mdmSettingsUi(page, f, vp, theme, label);
     await integrationsUi(page, f, vp, theme, label);
     await remoteAccessUi(page, f, vp, theme, label);
+    await effectivePermissionsUi(page, f, vp, theme, label);
+    await installDetectUi(page, f, vp, theme, label);
     await updatesPageUi(page, f, vp, theme, label);
     if (theme === 'light') await mainPagesSweep(page, f, vp, label);
     if (theme === 'light' && vp === 'desktop') await requestsOnce(page, f, label);
@@ -6516,6 +6528,47 @@ async function integrationsUi(page, f, vp, theme, label) {
   }
   await noSideScroll(page, `${label} Integrations`);
   await cleanCheck(page, `${label} Integrations`);
+}
+
+/**
+ * 0.172 (§162): Administration → Effective permissions. Read only: the
+ * matrix for customer A, then one person (the member) on one device, whose
+ * answer is the server's. The page holds selects and a checkbox, never a
+ * button that changes anything.
+ */
+async function effectivePermissionsUi(page, f, vp, theme, label) {
+  await go(page, '/admin/effective-permissions');
+  await page.getByTestId('ep-business').selectOption(f.A.id);
+  await page.getByTestId('ep-matrix-row').first().waitFor({ timeout: 15_000 }).catch(() => {});
+  const rows = await page.getByTestId('ep-matrix-row').allInnerTexts().catch(() => []);
+  check(rows.some((r) => r.includes(f.owner.email) || /Business Owner/.test(r)), `${label}: Effective permissions lists the customer's people`, rows.join(' | ').slice(0, 300));
+  await page.getByTestId('ep-person').selectOption(f.member.id);
+  await page.getByTestId('ep-device').selectOption(f.main.id);
+  await page.getByTestId('ep-device-verdict').first().waitFor({ timeout: 15_000 }).catch(() => {});
+  const view = await page.locator('[data-testid="ep-capability"][data-capability="computers:view"]').innerText().catch(() => '');
+  check(/Yes/.test(view), `${label}: the member's View devices permission, with its answer on the device`, view.slice(0, 200));
+  const connect = await page.locator('[data-testid="ep-capability"][data-capability="computers:connect"]').count();
+  check(connect === 0, `${label}: and a permission they do not hold is not listed under "Only what they can do"`);
+  check(await page.locator('main button:not([aria-haspopup]):not([data-testid^="nav"])').filter({ hasText: /save|grant|remove|revoke|change/i }).count() === 0, `${label}: the page changes nothing`);
+  await noSideScroll(page, `${label} Effective permissions`);
+  await cleanCheck(page, `${label} Effective permissions`);
+}
+
+/**
+ * 0.172 (§162): install detection is off by default (0153's row), shown as
+ * Off with a switch on Administration → AI, and a device's Software tab
+ * draws no observations card while it is off.
+ */
+async function installDetectUi(page, f, vp, theme, label) {
+  await go(page, '/settings/ai');
+  await page.getByTestId('install-detect-settings').waitFor({ timeout: 15_000 }).catch(() => {});
+  const card = await page.getByTestId('install-detect-settings').innerText().catch(() => '');
+  check(/Off/.test(card) && /no AI provider is asked/.test(card) && /Signature list version 1/.test(card), `${label}: install detection is off, and says it is signatures, not a model`, card.slice(0, 300));
+  check(/Switch on/.test(await page.getByTestId('install-detect-toggle').innerText().catch(() => '')), `${label}: with a switch to turn it on`);
+  await cleanCheck(page, `${label} AI settings`);
+  await go(page, `/endpoints/${f.main.id}?tab=software`);
+  await page.getByTestId('mon-software').waitFor({ timeout: 15_000 }).catch(() => {});
+  check(await page.getByTestId('install-observations').count() === 0, `${label}: switched off, a device draws no install observations`);
 }
 
 /**

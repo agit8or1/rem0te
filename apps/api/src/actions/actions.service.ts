@@ -12,7 +12,7 @@ import { AccessPolicyService } from '../security-controls/access-policy.service'
 import { AbuseGuardService } from '../security-controls/abuse-guard.service';
 import { UpdateTrustService } from '../update-trust/update-trust.service';
 import {
-  DIRECT, approvalsRequiredFor, planDirect, CATALOG, Envelope, LOG_SOURCES, MAX_WINDOW_HOURS, PLAN_SCHEMA, Plan, catalogEntry, planDigest, REBOOT_SCHEDULE, SOFTWARE_INSTALL, UPDATE_INSTALL, type CatalogAction,
+  DIRECT, approvalsRequiredFor, expectedOf, planDirect, CATALOG, Envelope, LOG_SOURCES, MAX_WINDOW_HOURS, PLAN_SCHEMA, Plan, catalogEntry, planDigest, REBOOT_SCHEDULE, SOFTWARE_INSTALL, UPDATE_INSTALL, type CatalogAction,
 } from './catalog';
 import { sanitizeLogs } from './logs';
 import { DeviceSigned, RESULT_STATUS } from './device-result';
@@ -132,6 +132,8 @@ const STATUS_FOR: Record<AgentResult['outcome'], ActionTargetStatus> = RESULT_ST
 
 type Ep = NonNullable<Awaited<ReturnType<ActionsService['endpointFor']>>>;
 type PlanTarget = Plan['targets'][number];
+/** 0.172 (§162): one computer of a preview. Only a computer the reader can see is ever named. */
+export interface PreviewTarget { endpointId: string; hostname: string; businessId: string; deviceClass: string; eligible: boolean; code: string | null; why: string | null }
 export type JobWithTargets = ActionJob & { targets: ActionTarget[] };
 
 /**
@@ -302,6 +304,137 @@ export class ActionsService {
   }
 
   /**
+   * The scope half of createPlan's per-computer check (0.172 moved it here so
+   * the preview runs the very same lines): visible to this person, assigned
+   * (§70), enrolled in an active customer, and reachable now. Every refusal
+   * is the same 404, so nothing is learnt about a computer one cannot see.
+   */
+  async admitTarget(actor: ActorContext, id: string): Promise<Ep> {
+    await this.acl.assertEndpointInScope(actor, id);
+    const ep = await this.endpointFor(id);
+    // 0.57 (§70): no plan — action, software, script, service, process or
+    // patch ring — names a computer in the unassigned pool.
+    if (ep) assertAssigned(ep);
+    if (!ep || !ep.customerId || !ep.customer || ep.status === 'ARCHIVED' || !ep.customer.isActive || ep.customer.isArchived) throw new NotFoundException('Computer not found');
+    if (!(await this.acl.canReachEndpoint(actor, ep))) throw new NotFoundException('Computer not found');
+    return ep;
+  }
+
+  /**
+   * The readiness half of createPlan's per-computer check (0.172 moved it
+   * here, unchanged, so createPlan and the read-only preview (§162) run the
+   * very same lines): the access level and containment (evaluateAction), the
+   * agent's readiness, the 0.54 restart flags, and one at a time. It throws
+   * what createPlan throws. `audit` is createPlan's: a refused access level
+   * is recorded there; the preview records nothing and catches the refusal.
+   */
+  async assertTargetReady(actor: ActorContext, ep: Ep, action: CatalogAction, risk: 'low' | 'high', params: Record<string, unknown>, many: boolean, audit: boolean): Promise<void> {
+    const decision = await this.policy.evaluateAction(actor, ep, risk);
+    if (!decision.ok) {
+      if (audit) await this.audit.log({ tenantId: ep.tenantId ?? undefined, customerId: ep.customerId ?? undefined, actorId: actor.userId, actorIp: actor.ip, action: 'ACTION_DISPATCH_BLOCKED', resource: 'endpoint', resourceId: ep.id, meta: { stage: 'request', action: action.id, reason: decision.reason } });
+      throw new ForbiddenException({ code: decision.reason.toUpperCase(), message: many ? `${ep.hostname ?? ep.name}: ${decision.message}` : decision.message });
+    }
+    const notReady = this.readiness(ep, `${action.id}@${action.version}`);
+    if (notReady) throw new ConflictException({ code: 'ENDPOINT_NOT_READY', message: many ? `${ep.hostname ?? ep.name}: ${notReady}` : notReady, endpointId: ep.id });
+    // 0.54: an agent older than 0.54 refuses a plan carrying a restart flag
+    // (closed params), so the portal does not propose one to it.
+    const flags = restartFlagsUsed(params);
+    if (flags.length && (!ep.agentVersion || compareVersions(ep.agentVersion, RESTART_FLAGS_MIN_AGENT) < 0)) {
+      throw new ConflictException({ code: 'ENDPOINT_NOT_READY', message: `${many ? `${ep.hostname ?? ep.name}: ` : ''}its agent (${ep.agentVersion ?? 'unknown version'}) is older than ${RESTART_FLAGS_MIN_AGENT} and would refuse ${flags.join(' and ')}. Let it update first.`, endpointId: ep.id });
+    }
+    // One at a time, and never a retry over an outcome nobody has looked at.
+    const pending = await this.blocking(ep.id, action.id);
+    if (pending?.status === 'UNKNOWN') throw new ConflictException({ code: 'ACTION_UNRECONCILED', message: 'An earlier run of this action on this device has an uncertain outcome. Check the device and record what you found (Reconcile) before requesting it again.', jobId: pending.jobId, endpointId: ep.id });
+    if (pending) throw new ConflictException({ code: 'ACTION_PENDING', message: `An earlier request for this action on ${ep.hostname ?? ep.name} is still ${pending.status.toLowerCase().replace(/_/g, ' ')}. Resolve it first.`, jobId: pending.jobId, endpointId: ep.id });
+  }
+
+  /**
+   * 0.172 (§162): what a request for `action` on these computers would be,
+   * before anyone asks: the exact computers, each through createPlan's own
+   * admitTarget and assertTargetReady as this person, now; the risk by the
+   * catalog's own function over the computers that would be named; what the
+   * catalog says it does, how it is undone and whether a second run is
+   * harmless (§89); and who would approve it, as the signer answers (counts
+   * only). It creates no plan, asks the signer to sign nothing and writes
+   * nothing: no ActionJob, no audit row, no abuse-limit admission.
+   */
+  async previewPlan(actor: ActorContext, action: CatalogAction, endpointIds: string[], params: Record<string, unknown> | null, hidden = 0) {
+    if (actor.machine || currentMachine()) refuseMachine('an approved-action preview');
+    const rows: PreviewTarget[] = [];
+    const eps: Ep[] = [];
+    for (const id of [...new Set(endpointIds)]) {
+      let ep: Ep;
+      try { ep = await this.admitTarget(actor, id); } catch (e) {
+        // A computer this person cannot see or reach is counted, never named.
+        if (e instanceof NotFoundException || e instanceof ForbiddenException) { hidden++; continue; }
+        throw e;
+      }
+      eps.push(ep);
+      rows.push({ endpointId: ep.id, hostname: ep.hostname ?? ep.name, businessId: ep.customerId!, deviceClass: ep.deviceClass, eligible: true, code: null, why: null });
+    }
+    const businesses = [...new Set(eps.map((e) => e.customerId!))];
+    const risk = eps.length ? action.risk(eps.map((e) => this.targetOf(e))) : action.risk([{ deviceClass: 'WORKSTATION' }]);
+    const mayRead = this.mayRead(actor, action, eps.map((e) => e.id));
+    for (const row of rows) {
+      const ep = eps.find((e) => e.id === row.endpointId)!;
+      const ref = await this.assertTargetReady(actor, ep, action, risk, params ?? {}, false, false).then(() => null, (e: unknown) => {
+        if (e instanceof ForbiddenException || e instanceof ConflictException) {
+          const b = e.getResponse() as { code?: string; message?: string };
+          return { code: b.code ?? 'REFUSED', message: b.message ?? 'Refused.' };
+        }
+        throw e;
+      });
+      if (ref) Object.assign(row, { eligible: false, code: ref.code, why: ref.message });
+      else if (!mayRead) Object.assign(row, { eligible: false, code: 'ACTION_NOT_GRANTED', why: `Requesting this action also needs ${action.requiresCapability}.` });
+    }
+    const eligible = rows.filter((r) => r.eligible);
+    const approval = businesses.length === 1 ? await this.approverPreview(businesses[0], risk) : null;
+    return {
+      action: {
+        id: action.id, version: action.version, title: action.title, description: action.description, warnings: action.warnings,
+        verification: action.verification, doesNotProve: action.doesNotProve, maxTargets: action.maxTargets, requiresCapability: action.requiresCapability ?? null,
+      },
+      risk,
+      // §89: what it does to a computer, how it is undone, and whether a second run is harmless.
+      expected: expectedOf(action),
+      targets: rows, hidden,
+      counts: { named: rows.length, eligible: eligible.length, refused: rows.length - eligible.length, hidden },
+      overLimit: eligible.length > action.maxTargets,
+      oneCustomer: businesses.length <= 1,
+      businessId: businesses.length === 1 ? businesses[0] : null,
+      paramsAllowed: params === null ? null : action.params.safeParse(params).success,
+      // §111: whether a blackout would hold this plan's kind (the caller reads the blackout itself).
+      blackoutHolds: heldPlan({ actionId: action.id, deployment: false, softwareDeployment: false, underPolicy: false }),
+      approval,
+      writes: 'nothing' as const,
+    };
+  }
+
+  /**
+   * 0.172 (§162): who would approve a plan of this risk for this business, as
+   * the signer answers, read only: its mode (direct is signed at the request,
+   * by nobody), how many approvals the plan would need, customer sign-off,
+   * and how many people on its roster could approve (counts only; a signer
+   * before 0.172 cannot say, which is shown as unknown, never as none).
+   */
+  async approverPreview(businessId: string, risk: 'low' | 'high') {
+    if (!this.signer.configured()) return { signer: 'not_configured' as const, mode: null, approvalsRequired: null, customerSignoff: null, approvers: null, customerApprovers: null };
+    const p = await this.signer.policy(businessId).catch(() => null);
+    if (p?.status !== 200) return { signer: 'unreachable' as const, mode: null, approvalsRequired: null, customerSignoff: null, approvers: null, customerApprovers: null };
+    const direct = p.body.approval === DIRECT;
+    const a = await this.signer.approvers(businessId).catch(() => null);
+    const counted = a?.status === 200 && typeof a.body.approvers === 'number';
+    return {
+      signer: 'answered' as const,
+      mode: direct ? DIRECT : 'signed' as const,
+      approvalsRequired: approvalsRequiredFor(risk, direct),
+      customerSignoff: direct ? false : !!p.body.customerSignoff,
+      approvers: counted ? a!.body.approvers! : null,
+      customerApprovers: counted ? (a!.body.customerApprovers ?? 0) : null,
+    };
+  }
+
+  /**
    * 0.40: for a workflow that writes something before its plan (a one-computer
    * deployment), the same direct-mode check createPlan makes, made first so a
    * refused request leaves nothing behind. createPlan still makes it.
@@ -417,16 +550,7 @@ export class ActionsService {
       if (caps?.status !== 200 || caps.body.retries !== 1) throw new ConflictException({ code: 'SIGNER_TOO_OLD', message: 'The approval signer does not support retries yet: reinstall it from 0.116 or later, or request without retries.' });
     }
     const eps: Ep[] = [];
-    for (const id of r.endpointIds) {
-      await this.acl.assertEndpointInScope(actor, id);
-      const ep = await this.endpointFor(id);
-      // 0.57 (§70): no plan — action, software, script, service, process or
-      // patch ring — names a computer in the unassigned pool.
-      if (ep) assertAssigned(ep);
-      if (!ep || !ep.customerId || !ep.customer || ep.status === 'ARCHIVED' || !ep.customer.isActive || ep.customer.isArchived) throw new NotFoundException('Computer not found');
-      if (!(await this.acl.canReachEndpoint(actor, ep))) throw new NotFoundException('Computer not found');
-      eps.push(ep);
-    }
+    for (const id of r.endpointIds) eps.push(await this.admitTarget(actor, id));
     if (new Set(eps.map((e) => e.customerId)).size !== 1) throw new BadRequestException({ code: 'BAD_TARGETS', message: 'A plan names devices of one customer only.' });
     if (!action.params.safeParse(r.params).success) throw new BadRequestException({ code: 'PARAMS_NOT_ALLOWED', message: 'Those parameters are not allowed for this action.' });
     const maxWindow = action.maxWindowHours ?? MAX_WINDOW_HOURS;
@@ -441,23 +565,7 @@ export class ActionsService {
     const targets = eps.map((ep) => this.targetOf(ep));
     const risk = action.risk(targets);
     for (const ep of eps) {
-      const decision = await this.policy.evaluateAction(actor, ep, risk);
-      if (!decision.ok) {
-        await this.audit.log({ tenantId: ep.tenantId ?? undefined, customerId: ep.customerId ?? undefined, actorId: actor.userId, actorIp: actor.ip, action: 'ACTION_DISPATCH_BLOCKED', resource: 'endpoint', resourceId: ep.id, meta: { stage: 'request', action: action.id, reason: decision.reason } });
-        throw new ForbiddenException({ code: decision.reason.toUpperCase(), message: eps.length > 1 ? `${ep.hostname ?? ep.name}: ${decision.message}` : decision.message });
-      }
-      const notReady = this.readiness(ep, `${action.id}@${action.version}`);
-      if (notReady) throw new ConflictException({ code: 'ENDPOINT_NOT_READY', message: eps.length > 1 ? `${ep.hostname ?? ep.name}: ${notReady}` : notReady, endpointId: ep.id });
-      // 0.54: an agent older than 0.54 refuses a plan carrying a restart flag
-      // (closed params), so the portal does not propose one to it.
-      const flags = restartFlagsUsed(r.params);
-      if (flags.length && (!ep.agentVersion || compareVersions(ep.agentVersion, RESTART_FLAGS_MIN_AGENT) < 0)) {
-        throw new ConflictException({ code: 'ENDPOINT_NOT_READY', message: `${eps.length > 1 ? `${ep.hostname ?? ep.name}: ` : ''}its agent (${ep.agentVersion ?? 'unknown version'}) is older than ${RESTART_FLAGS_MIN_AGENT} and would refuse ${flags.join(' and ')}. Let it update first.`, endpointId: ep.id });
-      }
-      // One at a time, and never a retry over an outcome nobody has looked at.
-      const pending = await this.blocking(ep.id, action.id);
-      if (pending?.status === 'UNKNOWN') throw new ConflictException({ code: 'ACTION_UNRECONCILED', message: 'An earlier run of this action on this device has an uncertain outcome. Check the device and record what you found (Reconcile) before requesting it again.', jobId: pending.jobId, endpointId: ep.id });
-      if (pending) throw new ConflictException({ code: 'ACTION_PENDING', message: `An earlier request for this action on ${ep.hostname ?? ep.name} is still ${pending.status.toLowerCase().replace(/_/g, ' ')}. Resolve it first.`, jobId: pending.jobId, endpointId: ep.id });
+      await this.assertTargetReady(actor, ep, action, risk, r.params, eps.length > 1, true);
     }
     const first = eps[0];
     // 0.117 (§111): a blackout holds updates, software deployment rings and
@@ -605,6 +713,8 @@ export class ActionsService {
         retry: t.retryState ? { state: t.retryState, jobId: t.retryJobId, note: t.retryNote, at: t.retryAt } : null,
         ...(script ? { scriptOutput: scriptOutputView(outputs.get(t.id), t.resultAt) } : {}),
       })),
+      // 0.172 (§162): every computer's outcome, counted (§89's tally) beside the per-computer rows above.
+      tally: targetTally(targets),
       createdAt: j.createdAt, updatedAt: j.updatedAt,
     };
   }

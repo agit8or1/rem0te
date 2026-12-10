@@ -4737,6 +4737,8 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     // 0.148 (§140): switching on the third-party application feed names its own key.
     // 0.157 (§149): so does the distribution advisory feed.
     'security-center/feeds/vuln-feed.service.ts': ['security.appfeed', 'security.feeds', 'security.osvfeed'],
+    // 0.172 (§162): switching install detection on.
+    'install-detect/install-detect.service.ts': ['ai.installdetect'],
     // 0.147 (§139): saving or replacing the NVD API key. Clearing it never asks.
     'security-center/feeds/nvd-key.service.ts': ['security.nvdkey'],
     // 0.127 (§120): creating, revising or assigning a security policy. Removing an assignment never asks.
@@ -15396,6 +15398,85 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   check('§161: CLAUDE.md has the paragraph, and it says no real RustDesk endpoint has been used',
     p > 0 && md.slice(p, p + 6000).includes('**No real RustDesk server, client or endpoint has been used, and no repair step has been run on a real computer.**'), 'CLAUDE.md');
   console.log('\n§161 Remote support and agent health (0.171): three facts apart, Unknown is never fine, repair is text, Connect stages on evidence');
+}
+
+// §162 (0.172): template preview, per-device outcomes, effective permissions,
+// install detection. Every preview and view is read only; the signer tells
+// only counts; install detection is off by default and a Platform Admin's.
+{
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+  const as = strip(read('apps/api/src/actions/actions.service.ts'));
+  const pv = as.slice(as.indexOf('async previewPlan('), as.indexOf('async approverPreview('));
+  check('§162: previewPlan creates nothing, signs nothing and audits nothing',
+    pv.length > 500 && !/\.create\(|\.createMany\(|\.update\(|\.updateMany\(|\.upsert\(|\.delete\(|this\.signer\.(propose|sign|plan)|audit\.log|logOrFail/.test(pv)
+      && /writes: 'nothing'/.test(pv) && /refuseMachine|actor\.machine/.test(pv), 'actions.service.ts previewPlan');
+  check('§162: the preview runs createPlan\'s own per-device checks (admitTarget, assertTargetReady with audit off) and createPlan audits',
+    /await this\.assertTargetReady\(actor, ep, action, risk, r\.params, eps\.length > 1, true\);/.test(as)
+      && /this\.assertTargetReady\([^)]*false\)/.test(pv) && /this\.admitTarget\(/.test(pv), 'actions.service.ts');
+  const ap = as.slice(as.indexOf('async approverPreview('), as.indexOf('async approverPreview(') + 2500);
+  check('§162: who may approve is read from the signer as counts only',
+    /this\.signer\.approvers\(/.test(ap) && !/userId|email|name:/.test(ap.slice(0, ap.indexOf('\n  }\n') > 0 ? ap.indexOf('\n  }\n') : ap.length)), 'actions.service.ts approverPreview');
+  const core = strip(read('apps/api/src/approval-signer/core.ts'));
+  const ac = core.slice(core.indexOf('export function approverCounts('), core.indexOf('export function approverCounts(') + 1500);
+  check('§162: the signer\'s approverCounts returns numbers and the policy mode, never a person',
+    ac.length > 100 && /approvers:/.test(ac) && /customerApprovers:/.test(ac) && !/return \{[^}]*(userId|email|displayName)/.test(ac), 'approval-signer/core.ts');
+  const srv = strip(read('apps/api/src/approval-signer/server.ts'));
+  check('§162: the signer route is a GET on the internal prefix, and the capability says approverCounts',
+    srv.includes('internal\\/v1\\/approvers') && /approverCounts: 1/.test(srv), 'approval-signer/server.ts');
+  const au = strip(read('apps/api/src/automation/automation.service.ts'));
+  const pr = au.slice(au.indexOf('async previewRun('), au.indexOf('async pause('));
+  check('§162: a schedule preview writes nothing and runs the sweep\'s checks as the author',
+    pr.length > 500 && !/\.create\(|\.update\(|\.updateMany\(|\.upsert\(|\.delete\(|audit\.log|createPlan\(/.test(pr)
+      && /this\.actors\.contextFor\(doc\.createdBy\.userId/.test(pr) && /this\.notReady\(author/.test(pr), 'automation.service.ts previewRun');
+  const tc = strip(read('apps/api/src/automation/template-preview.controller.ts'));
+  check('§162: the preview routes are POST templates/preview and GET automation/schedules/:id/preview, rate-limited',
+    /@Post\('templates\/preview'\)/.test(tc) && /@Get\('automation\/schedules\/:id\/preview'\)/.test(tc) && (tc.match(/@RateLimit\(/g) ?? []).length === 2, 'template-preview.controller.ts');
+
+  const ex = read('apps/api/src/effective-permissions/explain.ts');
+  check('§162: explain.ts is pure (one import, the capability catalog)',
+    (ex.match(/^import /gm) ?? []).length === 1 && /from '\.\.\/rbac\/capabilities'/.test(ex) && !/Date\.now\(|new Date\(|process\.env/.test(strip(ex)), 'explain.ts');
+  const eps = strip(read('apps/api/src/effective-permissions/effective-permissions.service.ts'));
+  check('§162: effective permissions asks the real guards and writes nothing',
+    /this\.acl\.assertEndpointInScope\(/.test(eps) && /this\.acl\.can\(/.test(eps) && /endpointRestrictionWhere\(/.test(eps) && /this\.actors\.contextFor\(/.test(eps)
+      && !/\.create\(|\.createMany\(|\.update\(|\.updateMany\(|\.upsert\(|\.delete\(|audit\./.test(eps), 'effective-permissions.service.ts');
+  check('§162: a Platform Admin sees anyone, a Business Owner only their own customer\'s people, a machine nobody',
+    /refuseMachine|actor\.machine/.test(eps) && /NOT_ALLOWED/.test(eps) && /MATRIX_MAX_PEOPLE = 100/.test(eps), 'effective-permissions.service.ts');
+  const epc = strip(read('apps/api/src/effective-permissions/effective-permissions.controller.ts'));
+  check('§162: the effective-permissions controller has GETs only',
+    (epc.match(/@Get\(/g) ?? []).length === 3 && !/@(Post|Put|Patch|Delete)\(/.test(epc), 'effective-permissions.controller.ts');
+
+  const sig = read('apps/api/src/install-detect/signatures.ts');
+  check('§162: the signature list is pure, closed and versioned',
+    !/^import /m.test(sig) && /export const SIGNATURES_VERSION = 1;/.test(sig) && !/Date\.now\(|new Date\(\)|process\.env|fetch\(/.test(strip(sig)), 'install-detect/signatures.ts');
+  const ids = strip(read('apps/api/src/install-detect/install-detect.service.ts'));
+  check('§162: switching install detection on is a Platform Admin\'s, asks ai.installdetect, and is audited in the same transaction as its conditional write',
+    /isPlatformAdmin/.test(ids) && /action: 'ai\.installdetect'/.test(ids) && /installDetectSetting\.updateMany\(\{ where: \{ id: 'global', enabled: cur\.enabled \}/.test(ids)
+      && /INSTALL_DETECT_CHANGED/.test(ids) && /\$transaction/.test(ids), 'install-detect.service.ts');
+  check('§162: install detection calls no provider, collects nothing and changes no device',
+    !/safePost|safeGet|fetch\(|ai\/client|createPlan|diagnosticRun\.create|endpointCommand|\.delete\(/.test(ids) && /if \(!s\.enabled\) return \{ enabled: false/.test(ids), 'install-detect.service.ts');
+  const cat = read('apps/api/src/security-controls/confirm-catalog.ts');
+  check('§162: ai.installdetect is a §62 key, default off', /key: 'ai\.installdetect'[^}]*default: 'off'/.test(cat), 'confirm-catalog.ts');
+  const mig = read('apps/api/prisma/migrations/0153_install_detection/migration.sql');
+  check('§162: 0153 makes one row, off, and refuses deleting it',
+    /CHECK \("id" = 'global'\)/.test(mig) && /VALUES \('global', false\)/.test(mig) && /BEFORE DELETE/.test(mig) && /"enabled" BOOLEAN NOT NULL DEFAULT false/.test(mig), '0153 migration');
+
+  const tp = read('apps/web/components/automation/template-preview.tsx');
+  check('§162: the console\'s preview components only read (one POST, the preview itself)',
+    !/actionsApi\.(request|create|cancel)|automationApi\.(create|pause|resume|revoke)/.test(tp) && /templatesApi\.preview\(/.test(tp), 'template-preview.tsx');
+  const pg = read('apps/web/app/(app)/admin/effective-permissions/page.tsx');
+  check('§162: the effective permissions page makes no mutation', !/useMutation|\.post\(|\.put\(|\.delete\(/.test(pg), 'effective-permissions page');
+  const id = read('apps/web/components/install-detect/install-detect.tsx');
+  check('§162: a device draws install observations only when the server says detection is on', /if \(!data \|\| !data\.enabled\) return null;/.test(id), 'install-detect.tsx');
+
+  const ci = read('.github/workflows/ci.yml');
+  const e2e = read('scripts/run-e2e.sh');
+  check('§162: CI runs the three unit tests, run-e2e.sh the behavioural proof',
+    /unit-template-preview\.mjs/.test(ci) && /unit-effective-permissions\.mjs/.test(ci) && /unit-install-detect\.mjs/.test(ci) && / automation-permissions /.test(e2e), 'ci.yml / run-e2e.sh');
+  const md = read('CLAUDE.md');
+  const p = md.indexOf('§162 (0.172)');
+  check('§162: CLAUDE.md has the paragraph, and it says no real technician or Windows data has been used',
+    p > 0 && md.slice(p, p + 6000).includes('**No preview, permissions view or install observation has been used on a real fleet.**'), 'CLAUDE.md');
+  console.log('\n§162 Previews, effective permissions, install detection (0.172): read only, counts from the signer, off by default');
 }
 
 if (failures.length > 0) {

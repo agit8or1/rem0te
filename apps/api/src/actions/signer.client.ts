@@ -33,6 +33,12 @@ export class SignerClient {
 
   /** A business's rules on the signer, or 'default' (which also governs the script allowlist). Read only. */
   policy(businessId: string) { return this.call<{ customerSignoff: boolean; approval?: 'direct' | 'signed' }>('GET', `/internal/v1/policy/${encodeURIComponent(businessId)}`); }
+  /**
+   * 0.172 (§162): how many people on the signer's roster could approve for
+   * this business (and sign off as its customer), with its mode. Counts
+   * only, read only; a signer before 0.172 answers 404.
+   */
+  approvers(businessId: string) { return this.call<{ approval?: 'direct' | 'signed'; customerSignoff?: boolean; approvers?: number; customerApprovers?: number }>('GET', `/internal/v1/approvers/${encodeURIComponent(businessId)}`); }
   /** 0.116: `retry` is the allowance the approvers will be asked to sign with the plan; the signer echoes what it holds. */
   submit(plan: unknown, retry?: { max: number; withinHours: number }) {
     return this.call<{ jobId?: string; digest?: string; status?: string; direct?: boolean; retry?: { max: number; withinHours: number } | null; approvalUrl?: string; error?: string; message?: string }>('POST', '/internal/v1/plans', retry ? { plan, retry } : { plan });

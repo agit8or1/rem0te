@@ -3,8 +3,8 @@
 _Generated from the controllers by `scripts/gen-api-reference.mjs`. Do not edit by hand._
 
 Every route is prefixed with `/api/v1` unless its path is shown in full (the ticket-rmm-v1
-integration, under `/api/integration/v1`). There are **845** of them across
-**144** controllers.
+integration, under `/api/integration/v1`). There are **853** of them across
+**147** controllers.
 
 For request and response shapes, worked examples and error codes, see
 [PUBLIC-API.md](PUBLIC-API.md) — this page is the complete surface, that one is the guide.
@@ -492,6 +492,16 @@ Admins and Business Owners are not confined by it; see
 | `GET` | `/api/v1/downloads/rustdesk/plain` | signed in | — |
 | `GET` | `/api/v1/downloads/rustdesk/setup.cmd` | signed in | — |
 
+## Effective permissions
+
+`apps/api/src/effective-permissions/effective-permissions.controller.ts`
+
+| Method | Path | Access | Capability |
+|---|---|---|---|
+| `GET` | `/api/v1/admin/effective-permissions` | signed in, throttled | — |
+| `GET` | `/api/v1/admin/effective-permissions/matrix` | signed in, throttled | — |
+| `GET` | `/api/v1/admin/effective-permissions/people` | signed in | — |
+
 ## Effective policy
 
 `apps/api/src/patching/effective-policy.controller.ts`
@@ -604,6 +614,16 @@ Admins and Business Owners are not confined by it; see
 | Method | Path | Access | Capability |
 |---|---|---|---|
 | `GET` | `/api/v1/healthz` | signed in | — |
+
+## Install detect
+
+`apps/api/src/install-detect/install-detect.controller.ts`
+
+| Method | Path | Access | Capability |
+|---|---|---|---|
+| `GET` | `/api/v1/endpoints/:id/install-observations` | signed in, throttled | — |
+| `GET` | `/api/v1/install-detection/settings` | Platform Admin | — |
+| `PUT` | `/api/v1/install-detection/settings` | Platform Admin, throttled | — |
 
 ## Integration admin
 
@@ -1659,6 +1679,15 @@ Admins and Business Owners are not confined by it; see
 | `GET` | `/api/v1/technicians/people/:userId/effective` | signed in | — |
 | `PATCH` | `/api/v1/technicians/people/:userId/platform-permissions` | signed in | — |
 | `GET` | `/api/v1/technicians/vocabulary` | signed in | — |
+
+## Template preview
+
+`apps/api/src/automation/template-preview.controller.ts`
+
+| Method | Path | Access | Capability |
+|---|---|---|---|
+| `GET` | `/api/v1/automation/schedules/:id/preview` | signed in, throttled | — |
+| `POST` | `/api/v1/templates/preview` | signed in, throttled | — |
 
 ## Tenants
 

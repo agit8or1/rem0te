@@ -3,7 +3,8 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { actionsApi, api } from '@/lib/api-client';
+import { actionsApi, api, templatesApi } from '@/lib/api-client';
+import { JobOutcomes, TemplatePreviewView, type TemplatePreview } from '@/components/automation/template-preview';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -207,7 +208,7 @@ export function EndpointActions({ endpointId, isOnline, unavailableReason, agent
   const serviceName = action?.id === 'windows.service.start' ? 'Spooler'
     : action?.id === 'windows.service.restart' && choiceValue ? String(choiceValue.value) : null;
   const alreadyRunning = action?.id === 'windows.service.start' && svcState === 'Running';
-  const pick = (id: string) => { setPicked(id); setChoice(''); setConfirmed(false); setAllowRetry(false); };
+  const pick = (id: string) => { setPicked(id); setChoice(''); setConfirmed(false); setAllowRetry(false); setPreview(null); };
   // 0.116 (§110): offered only for an action safe to repeat, and only when the signer can hold the allowance.
   const retryOffered = !!catalog?.retries && !!action?.repeat?.safe && action?.id !== 'windows.script.run';
   const request = useMutation({
@@ -223,6 +224,13 @@ export function EndpointActions({ endpointId, isOnline, unavailableReason, agent
       toast(j?.direct ? { title: 'Approved automatically', description: DIRECT_TOAST } : { title: 'Requested', description: 'Nothing runs until the approvers authorize it on the approval page.' });
     },
     onError: (e) => toast({ title: 'Not requested', description: apiMessage(e, 'The request was refused.'), variant: 'destructive' }),
+  });
+  // 0.172 (§162): the same request, previewed: createPlan's own checks, run as you, writing nothing.
+  const [preview, setPreview] = useState<TemplatePreview | null>(null);
+  const previewMut = useMutation({
+    mutationFn: () => templatesApi.preview({ actionId: action!.id, version: action!.version, endpointIds: [endpointId], params: params(action!) }).then((r) => r.data.data as TemplatePreview),
+    onSuccess: (d) => setPreview(d),
+    onError: (e) => toast({ title: 'No preview', description: apiMessage(e, 'The preview was refused.'), variant: 'destructive' }),
   });
   const cancel = useMutation({
     mutationFn: (id: string) => actionsApi.cancel(id),
@@ -364,9 +372,15 @@ export function EndpointActions({ endpointId, isOnline, unavailableReason, agent
                   <input type="checkbox" className="mt-0.5" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />
                   {action.acknowledge}
                 </label>
-                <Button size="sm" disabled={!confirmed || reason.trim().length < 3 || request.isPending} onClick={() => request.mutate()}>
-                  {request.isPending && <Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" />}{directMode ? 'Run it' : 'Request approval'}
-                </Button>
+                <div className="flex flex-wrap gap-2">
+                  <Button size="sm" variant="outline" disabled={previewMut.isPending} onClick={() => previewMut.mutate()} data-testid="action-preview">
+                    {previewMut.isPending && <Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" />}Preview
+                  </Button>
+                  <Button size="sm" disabled={!confirmed || reason.trim().length < 3 || request.isPending} onClick={() => request.mutate()}>
+                    {request.isPending && <Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" />}{directMode ? 'Run it' : 'Request approval'}
+                  </Button>
+                </div>
+                {preview && <TemplatePreviewView data={preview} testId="action-preview-result" />}
                 {action.maxWindowHours < 4 && !directMode && <p className="text-xs text-muted-foreground">An approved plan for this action is valid for {action.maxWindowHours} hour{action.maxWindowHours === 1 ? '' : 's'} only: approve it promptly, or it expires unrun.</p>}
                 {!isOnline && <p className="text-xs text-muted-foreground">This device is offline. An approved plan waits for it until its window closes, then expires unrun.</p>}
               </>
@@ -433,6 +447,8 @@ function JobRow({ job: j, titles, onCancel, onChanged }: { job: Job; titles: Rec
     onError: (e) => toast({ title: 'Not recorded', description: apiMessage(e, 'Could not reconcile.'), variant: 'destructive' }),
   });
   const s = STATUS[j.status] ?? { label: j.status, variant: 'outline' as const };
+  // 0.172 (§162): every device of a plan that named several, and what became of each.
+  const [showEach, setShowEach] = useState(false);
   return (
     <div className="rounded-md border p-3 space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -474,9 +490,11 @@ function JobRow({ job: j, titles, onCancel, onChanged }: { job: Job; titles: Rec
         <p className="text-xs flex flex-wrap items-center gap-2" data-testid="job-tally" data-partial={j.ringTally.partial ? 'true' : 'false'}>
           {j.ringTally.partial && <Badge variant="warning">Partial</Badge>}
           <span className={tallyProblems(j.ringTally) ? '' : 'text-muted-foreground'}>{tallyText(j.ringTally)}</span>
-          {j.deploymentId && <Link href={`/patching/${j.deploymentId}`} className="underline">Each device</Link>}
+          {j.deploymentId ? <Link href={`/patching/${j.deploymentId}`} className="underline">Each device</Link>
+            : <button type="button" className="underline" onClick={() => setShowEach((v) => !v)} aria-expanded={showEach} data-testid="job-each-device">{showEach ? 'Hide each device' : 'Each device'}</button>}
         </p>
       )}
+      {showEach && <JobOutcomes jobId={j.id} />}
       {result && (
         <p className="text-xs">
           Device reported <strong>{outcome?.replace(/_/g, ' ')}</strong>

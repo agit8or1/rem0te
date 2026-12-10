@@ -20,8 +20,10 @@
  *             automation policies — propose, mirror, revoke one-way, and ask
  *             for an occurrence's plan, which this process decides),
  *             POST /internal/v1/plans/:id/retries (0.116: a retry of a job
- *             whose approvers allowed retries, which this process decides)
- *   public    (behind the reverse proxy, on its OWN origin — not the
+ *             whose approvers allowed retries, which this process decides),
+ *             GET /internal/v1/approvers/:businessId (0.172: how many people
+ *             could approve for that business, counts only, read only)
+ *   public   (behind the reverse proxy, on its OWN origin — not the
  *             portal's, so no script the portal serves can reach into it):
  *             GET /approve/:id, GET /approve/:id/state,
  *             POST /approve/:id/challenge, POST /approve/:id/decide,
@@ -36,7 +38,7 @@ import { randomBytes } from 'node:crypto';
 import { verifyAuthenticationResponse, type AuthenticationResponseJSON } from '@simplewebauthn/server';
 import { catalogEntry } from '../actions/catalog';
 import {
-  admitPlan, admitRetryAllowance, approvalDigest, signRetry, credentialSha256, webauthnChallenge, loadSigningKey, policyFor, recordDecision, Refused, rolesFor, signJob, keysDocument,
+  admitPlan, admitRetryAllowance, approvalDigest, approverCounts, signRetry, credentialSha256, webauthnChallenge, loadSigningKey, policyFor, recordDecision, Refused, rolesFor, signJob, keysDocument,
   admitPolicy, approvalsOf, effectivePolicyStatus, policyRolesFor, recordPolicyDecision, signPolicy, signUnderPolicy,
   deviceIdentity, deviceKeyChangedMessage, newPins, pinConflicts,
   allowlistDirect, admitScriptProposal, assertScriptAllowed, effectiveScriptStatus, recordScriptDecision, scriptRolesFor,
@@ -552,6 +554,10 @@ export function startSigner(cfg: SignerConfig): { internal: Server; pub: Server;
       // Read only: no route on either listener writes the policy (§ 58).
       const pm = url.pathname.match(/^\/internal\/v1\/policy\/(default|[A-Za-z0-9_-]{8,64})$/);
       if (req.method === 'GET' && pm) return send(res, 200, pm[1] === 'default' ? policyFor({ default: store.policy().default, businesses: {} }, '-') : policyFor(store.policy(), pm[1]));
+      // 0.172 (§162): counts of who could approve for one business, for the
+      // portal's read-only preview. Counts only; who they are stays here.
+      const am = url.pathname.match(/^\/internal\/v1\/approvers\/([A-Za-z0-9_-]{8,64})$/);
+      if (req.method === 'GET' && am) return send(res, 200, approverCounts(store.roster(), store.policy(), am[1]));
       if (url.pathname === '/internal/v1/pauses') {
         if (req.method === 'GET') return send(res, 200, { pauses: store.pauses().filter((p) => !p.clearedAt) });
         if (req.method !== 'POST') return send(res, 405, { error: 'method_not_allowed' });
@@ -571,7 +577,7 @@ export function startSigner(cfg: SignerConfig): { internal: Server; pub: Server;
         const people = new Set(store.roster().members.filter((x) => !x.disabled && x.approve.length).map((x) => x.userId));
         const pol = store.policy();
         const directBusinesses = Object.keys(pol.businesses).filter((b) => policyFor(pol, b).approval === 'direct').length;
-        return send(res, 200, { patchPolicies: 1, patchStaging: 1, scripts: 1, revocations: 1, direct: 1, automations: 1, restartWindows: 1, neverExpires: 1, retries: 1, kid: k.kid, roster: { approvers: people.size }, approval: { default: policyFor({ default: pol.default, businesses: {} }, '-').approval, directBusinesses } });
+        return send(res, 200, { patchPolicies: 1, patchStaging: 1, scripts: 1, revocations: 1, direct: 1, automations: 1, restartWindows: 1, neverExpires: 1, retries: 1, approverCounts: 1, kid: k.kid, roster: { approvers: people.size }, approval: { default: policyFor({ default: pol.default, businesses: {} }, '-').approval, directBusinesses } });
       }
       const pol = policyRoute(url.pathname);
       if (pol) return await internalPolicy(req, res, pol);

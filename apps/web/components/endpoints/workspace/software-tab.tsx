@@ -13,6 +13,7 @@ import { formatDate } from '@/lib/utils';
 import { ago } from './device-model';
 import { useMonitoringView } from './use-device-data';
 import { ManagedSoftware, RemoveProgramDialog, useEndpointSoftware, type InstalledProgram } from './managed-software';
+import { InstallObservationsCard } from '@/components/install-detect/install-detect';
 
 /**
  * Installed software (0.29): what Windows lists under Programs and Features,
@@ -71,6 +72,7 @@ export function DeviceSoftwareTab({ endpointId, readOnlyOs }: { endpointId: stri
   return (
     <div className="space-y-4">
       {!readOnlyOs && <ManagedSoftware endpointId={endpointId} />}
+      {!readOnlyOs && <InstallObservationsCard endpointId={endpointId} />}
       <Card data-testid="mon-software">
         <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0 pb-3">
           <div>

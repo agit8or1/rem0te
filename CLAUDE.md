@@ -5370,6 +5370,70 @@ stale sweep, in `run-e2e.sh`). Unit: `unit-remote-health.mjs` (in CI). Browser:
 `e2e-ui.mjs` (`remoteHealthUi`, with axe).
 **No real RustDesk server, client or endpoint has been used, and no repair step has been run on a real computer.**
 
+§162 (0.172) is template preview, per-device outcomes, effective permissions
+and install detection (`docs/approved-actions.md`, `docs/access-control.md`,
+`docs/install-detection.md`; roadmap `auto.template-preview`,
+`auto.per-device-outcomes`, `rbac.effective-permissions`,
+`ai.install-detection`). Everything new is a read, except one switch.
+
+- **A preview is createPlan's own checks, writing nothing.**
+  `POST /templates/preview` names an action and devices or a device group (a
+  group is expanded by `groupForPolicy` and the membership snapshot, as a
+  schedule's run is). `ActionsService.previewPlan` admits each device through
+  `admitTarget` and judges it through `assertTargetReady` with `audit` false.
+  `createPlan` calls the same function with `audit` true, so the two never
+  disagree. A device the reader cannot see is counted, never named. It
+  creates no job, asks the signer to sign nothing and writes no audit row.
+  The blackout is reported by `heldPlan` (no third `activeFor`).
+- **Who may approve is counts.** `GET /internal/v1/approvers/:businessId` on
+  the signer returns `approverCounts`: the policy's mode, whether customer
+  sign-off is required, and how many enabled approvers (and customer
+  approvers) the roster holds, never a person. The capability is
+  `approverCounts: 1`; an older signer gives the mode without the counts.
+- **A schedule's preview** (`GET automation/schedules/:id/preview`) runs the
+  sweep's `notReady` as the schedule's author (`actors.contextFor`) and shows
+  only devices the reader can see. Its last run is each target's status,
+  counted by §89's `targetTally`. The expected result is `expectedOf`, the
+  one catalog reader of rollback and repeat in automation (§89 unchanged).
+- **Per-device outcomes.** The job view carries `tally`; the Actions tab
+  shows every device of a plan that named several, only through `GET
+  actions/:id`, which still needs every target in scope.
+- **Effective permissions** (`GET admin/effective-permissions`, `/people`,
+  `/matrix`; GETs only). A Platform Admin may look at anyone; a Business
+  Owner (not a technician) at their own customer's people; anyone else is
+  `403 NOT_ALLOWED`, a machine actor refused. Another customer's person, or
+  a Platform Admin asked about by a non-admin, is a 404. The answer rebuilds
+  the person with `actors.contextFor` and asks the real rules as them:
+  `acl.can`, `assertEndpointInScope` (with the capability for a technician,
+  so one grant must carry both), `canReachEndpoint` and the device list's
+  `endpointVisibilityWhere` AND `endpointRestrictionWhere`. It reports both
+  `allowed` (one grant) and `addressable` (any grant), because a plain
+  device read answers the second. `explain.ts` is pure (one import). It
+  writes nothing.
+- **Install detection is off by default and not AI.** 0153 makes one
+  `InstallDetectSetting` row, `false`, refuses deleting it and CHECKs its id.
+  Only `InstallDetectService.setEnabled` writes it: Platform Admin, then (to
+  switch on) `assertFresh` naming `ai.installdetect` (§62, default `off`),
+  then one conditional `updateMany` on the value read and
+  `INSTALL_DETECT_CHANGED` in the same transaction. Off never asks.
+  `signatures.ts` is pure, closed and versioned (`SIGNATURES_VERSION`): exact
+  process names and program names over the newest process snapshot, the
+  stored software list and 30 days of software changes. It collects nothing
+  new, calls no provider, and runs, removes or blocks nothing; every match is
+  a suggestion. Off, the device route reads nothing and the console draws no
+  card.
+
+Behavioural proof: `e2e-automation-permissions.mjs` (port 4711, 4712–4719
+reserved, in `run-e2e.sh`): previews against a real request, no rows written,
+the view against `GET /endpoints/:id` and the device list for every actor,
+install detection's switch, step-up, audit and delete trigger. Unit:
+`unit-template-preview.mjs`, `unit-effective-permissions.mjs` (the view
+against `CapabilitiesGuard` and `assertEndpointInScope` over a matrix of
+actors) and `unit-install-detect.mjs` (in CI). Browser: `e2e-ui.mjs`
+(`effectivePermissionsUi`, `installDetectUi`). The schedule preview needs a
+signer to make a schedule and is covered by the invariant only.
+**No preview, permissions view or install observation has been used on a real fleet.**
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
 
 ## Docs
