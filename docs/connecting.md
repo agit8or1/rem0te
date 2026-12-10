@@ -205,6 +205,77 @@ connection processes (`rustdesk.exe --cm`). This is a heuristic: it cannot tell
 two simultaneous incoming sessions apart, so with more than one open launch
 for a device it confirms neither.
 
+## Three facts, never one (0.171)
+
+Whether you can reach a device is three separate questions, and the device page
+(**Remote support and agent health**, on the Overview) and the device list show
+each with its own state and age. None of them is folded into an "online" figure.
+
+| Fact | What it is | States |
+|---|---|---|
+| **Agent check-in** | The device's last heartbeat, against the 30-minute window (`HEARTBEAT_STALE_MS`, the same as *agent silent*) | Checking in · Not checking in · Never checked in |
+| **Relay (this server)** | Whether hbbs (21116) and hbbr (21117) accept a TCP connection **from the Rem0te server**, probed at most once a minute. The same for every device, so the list says it once, above the table | Reachable · Relay down · Rendezvous down · Unreachable · Unknown |
+| **RustDesk transport** | Whether hbbs had the device's RustDesk ID registered when it was last asked (the presence question the stale sweep already asks every minute; the device page asks for its one device too) | Registered · Not registered · Unknown |
+
+- **Unknown is never fine.** A relay probe older than 5 minutes, a presence
+  answer older than 3, hbbs not answering, no RustDesk ID, or no relay host
+  configured are all *Unknown*, with the reason.
+- **The list keeps the last time a device was seen registered**
+  (`Endpoint.hbbsSeenAt`, written at most every five minutes by the sweep).
+  That is history only: whether it is registered *now* comes from the latest
+  answer, and a restart reads Unknown until the next sweep.
+- **The relay is seen from the server**, not from the device's network or
+  yours. The Connect script checks your side (below).
+- **None of the three says a session would connect.** That also needs a
+  direct path or the relay, and the right password.
+
+When the agent is not checking in, the same card lists the local repair steps
+for that device, with the documented commands to copy. Rem0te runs none of them
+([troubleshooting.md](troubleshooting.md#the-agent-stopped-checking-in-local-repair-0171)).
+
+## What a Connect shows (0.171)
+
+Each Legacy Connect's details, and the device page's **Recent Connect
+attempts**, show its stages as evidence allows:
+
+1. **Requested**, then **authorized** — or **refused before launch**, with the
+   policy's reason in words. A refusal makes no session; it is read from its
+   audit row (`CONNECTION_GRANT_DENIED`, `PRIVILEGED_WORK_DENIED`). You see
+   your own refusals, and everyone's if you may read colleagues' sessions.
+2. **Launcher link handed out** and **launcher opened** — when the launcher
+   redeemed it or the Connect script started.
+3. **RustDesk opened on your computer** — never a connection.
+4. **Transport** — before it starts RustDesk, the Connect script tries a TCP
+   connection to this server's 21116 and 21117 (two seconds each) and reports
+   one that fails (`rendezvous_unreachable`, `relay_unreachable`). It warns
+   you and carries on; it is evidence, not a gate. The session also records
+   what hbbs said about the device when the Connect was made.
+5. **Connected** — only with a confirmation, labelled with who gave it: the
+   device's agent, or you (*I'm connected*).
+6. **Failed**, with a reason from a closed list: the script's
+   (`client_download_failed`, `client_start_failed`) or yours, picked under
+   *It failed* (`peer_offline`, `wrong_password`, `consent_declined`,
+   `key_mismatch`, `relay_failed`, `other`). Anything else is refused, never
+   repaired; migration 0152 holds the same lists.
+
+**Consent**: Legacy Connect enforces none. Whether RustDesk asked the person at
+the device, or what they answered, is not reported. Only Managed Secure Access
+enforces it.
+
+**What Rem0te cannot see**, said with every timeline: whether RustDesk reached
+the device through this server (hbbs and hbbr log nothing Rem0te can read about
+one connection), consent, who is at the other end and what happened in the
+session, and when RustDesk closed on your computer.
+
+The launcher (`reboot-remote://`) reports only that it redeemed its link. It
+does not report relay or consent outcomes; that is a roadmap item
+(`ra.launcher-transport-report`).
+
+The Sessions page's **Open now** count is open sessions only; reachable
+devices are listed under it and counted apart (*agent checking in*, *agent
+silent*). `GET /sessions/stats`' `active` counts only sessions the device's
+agent confirmed and saw in the last 10 minutes, as *Session active* does.
+
 ## Test connection (v0.20)
 
 Every device has a **Test connection** panel, on its **Diagnostics** tab (0.31; **Diagnose** in the header opens it). It runs read-only checks and

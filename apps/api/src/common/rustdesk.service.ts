@@ -213,7 +213,8 @@ export class RustdeskService {
         `$ProgressPreference = 'SilentlyContinue'`,
         `foreach ($u in ${sources}) { try { Invoke-WebRequest -Uri $u -OutFile $part -UseBasicParsing -TimeoutSec 600; $ok = $true; break } catch { } }`,
         `$ProgressPreference = $prev`,
-        `if (-not $ok) { Write-Host 'Could not download RustDesk. Check this computer can reach the internet.'; Read-Host 'Press Enter to close'; exit 1 }`,
+        // 0.171 (§161): only the Connect script defines $tel; elsewhere it is $null and nothing is sent.
+        `if (-not $ok) { Write-Host 'Could not download RustDesk. Check this computer can reach the internet.'; if ($tel) { & $tel 'client_launch_failed' 'download' 'client_download_failed' }; Read-Host 'Press Enter to close'; exit 1 }`,
         `Move-Item -Force $part $pexe`,
       ])} }`,
       // Stale copies from before the name carried the config. They are inert
@@ -602,10 +603,18 @@ export class RustdeskService {
       // Best-effort progress reports for THIS session (see SessionEventsService
       // .recordScriptTelemetry). Bounded at 5 s and never fatal: a technician
       // waiting on Connect must not wait on bookkeeping.
+      // 0.171 (§161): a third argument is a reason from a closed list
+      // (sessions/connect-timeline.ts); the server refuses any other.
       tel
-        ? `$tel = { param($e, $d) try { $b = @{ token = '${tel.token}'; event = $e; detail = [string]$d } | ConvertTo-Json -Compress; Invoke-RestMethod -Uri '${tel.url}' -Method Post -Body $b -ContentType 'application/json' -TimeoutSec 5 -UseBasicParsing | Out-Null } catch { } }`
-        : `$tel = { param($e, $d) }`,
+        ? `$tel = { param($e, $d, $r) try { $h = @{ token = '${tel.token}'; event = $e; detail = [string]$d }; if ($r) { $h.reason = [string]$r }; $b = $h | ConvertTo-Json -Compress; Invoke-RestMethod -Uri '${tel.url}' -Method Post -Body $b -ContentType 'application/json' -TimeoutSec 5 -UseBasicParsing | Out-Null } catch { } }`
+        : `$tel = { param($e, $d, $r) }`,
       `& $tel 'launcher_acknowledged' ''`,
+      // 0.171 (§161): can this computer reach the server's hbbs and hbbr? A
+      // TCP connect each, 2 s at most, reported only when one fails, and the
+      // launch goes on either way: it is evidence for the timeline, not a gate.
+      `$rp = { param($p) $c = New-Object System.Net.Sockets.TcpClient; try { $a = $c.BeginConnect('${config.host}', $p, $null, $null); $ok = $a.AsyncWaitHandle.WaitOne(2000); if ($ok) { $c.EndConnect($a) }; $ok -and $c.Connected } catch { $false } finally { $c.Close() } }`,
+      `if (-not (& $rp 21116)) { Write-Host 'Warning: this computer cannot reach the rendezvous server (TCP 21116).'; & $tel 'transport_reported' '' 'rendezvous_unreachable' }`,
+      `if (-not (& $rp 21117)) { Write-Host 'Warning: this computer cannot reach the relay server (TCP 21117).'; & $tel 'transport_reported' '' 'relay_unreachable' }`,
       `$peer = '${peerId}'`,
       `$pw = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${pwB64}'))`,
       this.findOrFetchRustdesk(config, clientVersion, clientDownloadUrl),
@@ -634,7 +643,7 @@ export class RustdeskService {
       // "Client opened" means exactly this: the RustDesk process was started.
       // It is not a connection — the remote computer's agent is what reports
       // that (session-state.ts).
-      `try { $proc = Start-Process -FilePath $rd -ArgumentList $uri -PassThru -ErrorAction Stop; & $tel 'client_opened' ([string]$proc.Id) } catch { & $tel 'client_launch_failed' ([string]$_.Exception.Message); throw }`,
+      `try { $proc = Start-Process -FilePath $rd -ArgumentList $uri -PassThru -ErrorAction Stop; & $tel 'client_opened' ([string]$proc.Id) } catch { & $tel 'client_launch_failed' ([string]$_.Exception.Message) 'client_start_failed'; throw }`,
       `Write-Host 'RustDesk should be opening now. Rem0te will show the session as connected once the remote computer reports it.'`,
     ].join('; '));
 

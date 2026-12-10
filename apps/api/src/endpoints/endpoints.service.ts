@@ -1,3 +1,5 @@
+import { RemoteHealthService } from '../remote-health/remote-health.service';
+import { SessionEventsService } from '../sessions/session-events.service';
 import { AccessPolicyService, type LaunchMode } from '../security-controls/access-policy.service';
 import { assertAssigned, isUnassigned, UNASSIGNED_MESSAGE } from '../common/unassigned';
 import { AbuseGuardService, type AdmitRequest } from '../security-controls/abuse-guard.service';
@@ -80,6 +82,8 @@ export class EndpointsService {
     private readonly abuse: AbuseGuardService,
     private readonly deviceList: EndpointListService,
     private readonly remoteAccess: RemoteAccessPolicyService,
+    private readonly remoteHealth: RemoteHealthService,
+    private readonly sessionEvents: SessionEventsService,
   ) {
     const rawKey = this.config.get<string>('ENCRYPTION_KEY');
     if (!rawKey || !/^[0-9a-fA-F]{64}$/.test(rawKey) || rawKey.toLowerCase() === '0'.repeat(64)) {
@@ -1221,6 +1225,11 @@ export class EndpointsService {
           select: { id: true },
         });
         sessionId = s.id;
+        // 0.171 (§161): what hbbs said about this computer at launch, from
+        // the stale sweep's latest answer (never a live query on the Connect
+        // path). A fact on the timeline; it changes no state.
+        const t = this.remoteHealth.listFactsFor({ id: endpoint.id, lastSeenAt: null, hbbsSeenAt: endpoint.hbbsSeenAt, hasRustdesk: true }, Date.now()).transport;
+        await this.sessionEvents.noteTransportAtLaunch(s.id, t.state, t.at);
       }
     } catch (e) {
       this.logger.warn(`Could not record support session for ${endpointId}: ${(e as Error).message}`);

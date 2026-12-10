@@ -5,6 +5,179 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.171.0] — 2026-12-10 · *Lifeline*
+
+Remote support and agent health (Batch 3.3). A device's reachability is now
+three separate facts, each with its own age. A Legacy Connect shows its stages
+and why it failed, as far as the evidence goes. A device whose agent stopped
+checking in gets a list of local repair steps. And the session pages no longer
+show a status that nothing measured.
+
+**Three facts, never one** (`ra.remote-health-facts`). "Online" used to mean
+"the agent checked in, or hbbs has the RustDesk ID". That reads as fine when
+only one of the two is true, and it says nothing about this server's relay.
+Every device now has three facts, on its Overview (*Remote support and agent
+health*) and in the device list:
+
+- **Agent check-in**: the last heartbeat, against `HEARTBEAT_STALE_MS` (§49).
+- **Relay (this server)**: whether hbbs (21116) and hbbr (21117) accept a TCP
+  connection from the Rem0te server. It is probed at most once a minute, and
+  is shown once above the list because it is the same for every device.
+- **RustDesk transport**: whether hbbs had the device's ID registered when it
+  was last asked.
+
+Each fact has a state, a time and an age, and none is an "online" field. hbbs
+not answering, an answer over 3 minutes old, a probe over 5, no RustDesk ID
+and no relay host are all *Unknown*, never fine and never "not registered".
+
+The evidence is what the server already asked. The stale sweep's presence
+question (`queryHbbsOnline`) hands its answer to
+`RemoteHealthService.recordPresence`, which keeps it in memory, so a restart
+reads Unknown until the next sweep. The device page also asks hbbs about its
+one device, and reuses that answer for 15 s. `Endpoint.hbbsSeenAt` (migration
+0152) is the last time an answer said registered. It is written only by
+`recordPresence`, at most every five minutes, and is history: the list shows
+it beside an Unknown, never in its place.
+
+Routes: `GET endpoints/:id/remote-health` and `GET remote-health/relay`, both
+`computers:view`. The device route is scoped (`assertEndpointInScope`, then
+`endpointVisibilityWhere` AND the id), and neither route has a write twin.
+The list's *Last seen* column is now *Check-in / RustDesk*: two lines, and
+never "Online ·".
+
+**Connect stages and failure reasons** (`ra.connect-stages`). Every Legacy
+session has a timeline (`sessions/connect-timeline.ts`, pure):
+
+1. requested;
+2. authorized, or refused with the policy's reason in words;
+3. the launcher link handed out, then opened;
+4. RustDesk opened on the technician's computer, which is never a connection;
+5. transport errors;
+6. Connected, but only with a confirmation, and labelled with who gave it;
+7. failed, with a reason.
+
+Every timeline also says that Legacy Connect enforces no consent, and lists
+four things Rem0te cannot see.
+
+The Connect script now checks the path from the technician's side. Before it
+starts RustDesk it tries a TCP connection to 21116 and 21117, two seconds each.
+If one fails it warns and reports `transport_reported` with
+`rendezvous_unreachable` or `relay_unreachable`, then carries on: this is
+evidence, not a gate. It also tags its own failures, `client_start_failed` and
+`client_download_failed` (until now a failed download reported nothing).
+
+Reasons are closed lists, parsed exactly. The telemetry DTO refuses anything
+else with a 400, and 0152's CHECK holds the same lists. A transport report is
+stored once per reason, `applied: false`, and moves no state. The technician's
+*It failed* now asks what RustDesk showed them: offline, wrong password,
+consent declined, key mismatch, relay failed, or something else. A reason not
+on the list, or a reason sent with "connected", is `400 BAD_REASON`. Each
+session also records what hbbs said about the device at launch, taken from the
+sweep's answer and never a live query on the Connect path.
+
+A refused Connect makes no session. `GET sessions/attempts?endpointId=` reads
+refusals from their audit rows (`CONNECTION_GRANT_DENIED`,
+`PRIVILEGED_WORK_DENIED`) and merges them with the device's sessions. A caller
+sees only their own refusals, unless they may read colleagues' sessions. The
+device page lists these attempts.
+
+The desktop launcher still reports only that it redeemed its link. It has no
+credential left to report anything later with, so relay and consent outcomes
+from the launcher are a roadmap item (`ra.launcher-transport-report`), not a
+new route.
+
+**Guided local repair** (`ra.agent-local-repair`). When the agent is not
+checking in, the card lists steps built from facts the server holds: signed or
+standard agent (`runsSignedAgent`), last check-in, RustDesk registration,
+update trust, a fetched migration, a waiting device secret, and the tray.
+
+- If RustDesk is still registered, the computer is on, so the steps start by
+  saying "connect and fix the agent".
+- If it is not, they start by asking whether the computer is on.
+- Signed Windows gets `rem0te-agent.exe status` / `update` and its log.
+- Standard Windows gets the heartbeat task (`schtasks /Query`, `/Run`,
+  `icacls`). In *Signed only*, the step is to move it to the signed agent.
+- Linux and macOS get their timer or daemon, its log, and running it once.
+
+Every command comes from the closed table `REPAIR_COMMANDS`. Each one is
+written word for word in `docs/troubleshooting.md` (new section *The agent
+stopped checking in: local repair*), which the unit test and §161 both check.
+No command removes, downloads, executes code or turns protection off. The
+portal host is the one substitution, and only through `HOST_RE`. Rem0te runs
+none of these steps: the card copies them and nothing else, and no route acts.
+
+**Truthful session status** (`ra.session-status-truth`). The session pages
+were audited, and these were fixed:
+
+- `GET /sessions/stats` `active` counted every `SESSION_STARTED`, including a
+  technician's own say-so and confirmations nothing had seen for hours. It now
+  counts only sessions the device's agent confirmed and saw in the last ten
+  minutes, which is the web's *Session active*. `confirmedActive` keeps the
+  old count.
+- The Sessions tab's *Open now* badge added reachable devices to open
+  sessions. It now counts open sessions only.
+- The reachable list says *agent checking in*, not *online*. It no longer
+  claims a device appears only when it sends a heartbeat: hbbs counts too.
+- The session dialog shows the timeline's failure reason, transport reports,
+  what hbbs said at launch, consent, and what Rem0te cannot see.
+- The terminal showed *Connected* for a shell the device had started. It now
+  says *Shell started on the device*.
+
+**Dropped and resumed connections** are a new roadmap item, not started
+(`ra.dropped-resumed-connections`). Testing them needs real RustDesk clients
+and endpoints on each supported platform.
+
+§161 checks all of this:
+
+- `facts.ts`, `repair.ts` and `connect-timeline.ts` are pure.
+- There is no "online" state, and every unknown input is Unknown.
+- Only `recordPresence` writes `hbbsSeenAt`, from the sweep.
+- The module spawns nothing, makes no HTTP call, and reads its test ports
+  only under `NODE_ENV=test` for 127.0.0.1.
+- The controller has two scoped GETs.
+- The repair table is closed and documented.
+- The reason lists agree in the TS, 0152 and the web.
+- The probe never stops a launch.
+- Stats and refusals are as above.
+- The card writes nothing.
+
+Tests:
+
+- `unit-remote-health.mjs` (CI, 67): the facts, the repair plan for each kind
+  of computer, the timeline (Connected only on evidence, reasons exact,
+  authorized never before requested), and the web copy and 0152's CHECK
+  matching.
+- `e2e-remote-health.mjs` (port 4701, in `run-e2e.sh`, 50): against a
+  loopback stand-in for hbbs's OnlineRequest (4702) and relay listeners
+  (4703–4704). It covers:
+  - Unknown before they listen;
+  - the three facts side by side;
+  - scope;
+  - one real stale sweep writing `hbbsSeenAt` for registered devices only;
+  - the list rows;
+  - the Connect script's probe and reasons;
+  - the telemetry and technician reasons, refused when unlisted (by the API
+    and by 0152);
+  - the timeline;
+  - refusals as attempts, own versus all;
+  - the stats rule.
+- `e2e-ui.mjs` (`remoteHealthUi`, all four combinations): the card's three
+  facts apart (check-in stale, transport Unknown with no hbbs answer, never
+  "Online"), the repair steps for a silent agent, and axe on the page with
+  the card drawn. `UI_SECTIONS=remote` runs only the remote support sections
+  for debugging (a partial run, which fails).
+
+Docs: `docs/connecting.md` (*Three facts, never one*, *What a Connect shows*),
+`docs/troubleshooting.md`, and the in-app help.
+
+Not yet: none of it has met a real RustDesk server, client or endpoint
+(`ra.remote-health-real-endpoint`), and no repair step has been run on a real
+computer. Nothing is deployed.
+
+Roadmap: `ra.remote-health-facts` (new, complete, automated), `ra.connect-stages` (new, complete, automated), `ra.agent-local-repair` (new, complete, automated), `ra.session-status-truth` (new, complete, automated), `ra.dropped-resumed-connections` (new, not started), `ra.launcher-transport-report` (new, not started), `ra.remote-health-real-endpoint` (new, not started)
+
+---
+
 ## [0.170.0] — 2026-12-10 · *Rehearsal*
 
 Security Center and policy rollout (batch 3.2). Security policies stay in

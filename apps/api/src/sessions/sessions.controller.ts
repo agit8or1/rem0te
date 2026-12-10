@@ -15,12 +15,17 @@ import { Public } from '../common/decorators/public.decorator';
 import { RateLimit } from '../common/throttling';
 import { SessionEventsService } from './session-events.service';
 import { IsIn, IsOptional, IsString, Length } from 'class-validator';
+import { LAUNCH_FAILURE_REASONS, TRANSPORT_REASONS } from './connect-timeline';
 
 class SessionTelemetryDto {
   @IsString() @Length(48, 48) token!: string;
-  @IsIn(['launcher_acknowledged', 'client_opened', 'client_launch_failed'])
-  event!: 'launcher_acknowledged' | 'client_opened' | 'client_launch_failed';
+  // 0.171 (§161): transport_reported is the technician's computer saying it
+  // could not reach this server's hbbs or hbbr; it changes no state.
+  @IsIn(['launcher_acknowledged', 'client_opened', 'client_launch_failed', 'transport_reported'])
+  event!: 'launcher_acknowledged' | 'client_opened' | 'client_launch_failed' | 'transport_reported';
   @IsOptional() @IsString() @Length(0, 200) detail?: string;
+  /** A closed list per event (connect-timeline.ts); anything else is a 400, never repaired. */
+  @IsOptional() @IsIn([...LAUNCH_FAILURE_REASONS, ...TRANSPORT_REASONS]) reason?: string;
 }
 
 @Controller('sessions')
@@ -76,7 +81,7 @@ export class SessionsController implements OnModuleInit, OnModuleDestroy {
   @HttpCode(HttpStatus.OK)
   @RateLimit(30)
   async telemetry(@Body() dto: SessionTelemetryDto) {
-    return { success: true, data: await this.events.recordScriptTelemetry(dto.token, dto.event, dto.detail) };
+    return { success: true, data: await this.events.recordScriptTelemetry(dto.token, dto.event, dto.detail, dto.reason) };
   }
 
   @Get()
@@ -110,6 +115,18 @@ export class SessionsController implements OnModuleInit, OnModuleDestroy {
   ) {
     const result = await this.sessions.getStats(actor, days ? parseInt(days, 10) : 30, businessId);
     return { success: true, data: result };
+  }
+
+  /**
+   * 0.171 (§161): one computer's recent Connect attempts — sessions with their
+   * stage, and refused Connects with the policy's reason — as the caller may
+   * see them (sessionScope; a refusal only one's own unless they may read
+   * colleagues' sessions). The computer through assertEndpointInScope.
+   */
+  @Get('attempts')
+  @RequireCapability(CAP.SESSIONS_VIEW)
+  async attempts(@Actor() actor: ActorContext, @Query('endpointId') endpointId?: string) {
+    return { success: true, data: await this.sessions.attempts(actor, endpointId ?? '') };
   }
 
   @Get(':id')

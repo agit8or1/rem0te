@@ -27,6 +27,7 @@ import { DeviceFilesTab } from '@/components/endpoints/workspace/files-tab';
 import { OPEN_CHAT_EVENT } from '@/components/chat/chat-inbox';
 import { DiagnosticsPanel } from '@/components/endpoints/workspace/diagnostics-panel';
 import { AgentCard } from '@/components/endpoints/workspace/agent-card';
+import { RemoteHealthCard } from '@/components/endpoints/workspace/remote-health-card';
 import { MsaReadinessCard, type MsaEndpointView } from '@/components/endpoints/msa-readiness';
 import { useMsaManagedView } from '@/components/endpoints/msa-managed';
 import { useManagedConnect } from '@/components/endpoints/msa-sessions';
@@ -404,6 +405,7 @@ export default function EndpointDetailPage() {
             showAlertsAndPatches={canView}
             agentCard={canView ? <AgentCard endpointId={id} canEdit={canEdit} alerts={mon.data?.alerts} /> : undefined}
             msaCard={canView ? <MsaReadinessCard endpointId={id} /> : undefined}
+            remoteHealthCard={canView ? <RemoteHealthCard endpointId={id} canSeeSessions={can(CAP.SESSIONS_VIEW)} /> : undefined}
             // Staged-update history (Platform Admin only, like rollouts).
             adminExtras={isPlatformAdmin ? <EndpointUpdateHistory endpointId={id} /> : undefined}
           />

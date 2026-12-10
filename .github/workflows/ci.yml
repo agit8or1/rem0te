@@ -429,6 +429,14 @@ jobs:
       - name: Remote access policy tests
         run: node apps/api/scripts/unit-remote-access.mjs
 
+      # Remote support and agent health (0.171, §161): check-in, relay and
+      # RustDesk transport as three facts with their ages (Unknown is never
+      # fine), the local repair plan from facts with only documented
+      # commands, the Legacy Connect timeline (Connected only on evidence,
+      # reasons from closed lists), and the web copy and 0152's CHECK agree.
+      - name: Remote health tests
+        run: node apps/api/scripts/unit-remote-health.mjs
+
       # Admin → Security (0.74): every host parser (sshd config with includes,
       # ufw, ss, apt, fail2ban, Caddyfile, certificate dates, headers, npm
       # audit) against fixtures, the closed command list against the sudoers

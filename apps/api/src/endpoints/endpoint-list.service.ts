@@ -1,3 +1,4 @@
+import { RemoteHealthService } from '../remote-health/remote-health.service';
 import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
 import { connectivityOf, heartbeatCutoff, HEARTBEAT_STALE_MS, type Connectivity } from '../common/connectivity';
 import { Prisma } from '@prisma/client';
@@ -60,6 +61,7 @@ type AlertAccess = { visible: false } | { visible: true; endpointIds: string[] |
 interface SqlRow {
   id: string; name: string; hostname: string | null; platform: string | null; osVersion: string | null;
   status: string; isOnline: boolean; lastSeenAt: Date | null; accessMode: string; deviceClass: string;
+  hbbsSeenAt: Date | null; hasRustdesk: boolean;
   agentVersion: string | null; updateChannel: string | null; agentSha256: string | null;
   customerId: string | null; customerName: string | null; siteId: string | null; siteName: string | null;
   groups: { id: string; name: string; kind?: 'static' | 'rule' }[] | null;
@@ -103,6 +105,7 @@ export class EndpointListService {
     private readonly acl: AccessControlService,
     private readonly audit: AuditService,
     private readonly updateTrust: UpdateTrustService,
+    private readonly remoteHealth: RemoteHealthService,
   ) {}
 
   private alertAccess(actor: ActorContext): AlertAccess {
@@ -325,6 +328,7 @@ export class EndpointListService {
     if (q.groupRule?.rule) conds.push(...this.derivedConds(q.groupRule.rule));
     return this.prisma.$queryRaw<SqlRow[]>`
       SELECT e.id, e.name, e.hostname, e.platform, e."osVersion", e.status::text AS status, e."isOnline", e."lastSeenAt",
+             e."hbbsSeenAt", EXISTS (SELECT 1 FROM "RustdeskNode" rn WHERE rn."endpointId" = e.id) AS "hasRustdesk",
              e."accessMode"::text AS "accessMode", e."deviceClass"::text AS "deviceClass", e."agentVersion", e."updateChannel", e."agentSha256",
              e."customerId", c.name AS "customerName", e."siteId", s.name AS "siteName",
              gm.groups,
@@ -528,6 +532,10 @@ export class EndpointListService {
       platform: r.platform, os: r.osCaption ?? r.osVersion ?? null,
       status: r.status, isOnline: r.isOnline, lastSeenAt: r.lastSeenAt,
       connectivity: connectivityOf(r.isOnline, r.lastSeenAt, now),
+      // 0.171 (§161): the agent's check-in and hbbs's registration, each on its
+      // own with its time, never folded into one "online". The relay is
+      // server-wide: GET remote-health/relay.
+      remote: this.remoteHealth.listFactsFor(r, now),
       deviceClass: r.deviceClass, accessMode: r.accessMode,
       business: r.customerId ? { id: r.customerId, name: r.customerName } : null,
       site: r.siteId ? { id: r.siteId, name: r.siteName } : null,

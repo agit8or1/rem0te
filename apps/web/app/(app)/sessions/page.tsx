@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import Link from 'next/link';
-import { api, sessionsApi, endpointsApi } from '@/lib/api-client';
+import { sessionsApi, endpointsApi } from '@/lib/api-client';
 import { PageHeader } from '@/components/common/page-header';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -31,6 +31,8 @@ import { formatDate, formatDuration } from '@/lib/utils';
 import { deviceStatus, STATUS_DOT, ago } from '@/components/endpoints/workspace/device-model';
 import { PlayCircle, X, Monitor, Wifi, RefreshCw, Zap, CheckCircle, Info } from 'lucide-react';
 import { ScrollRegion } from '@/components/common/scroll-region';
+import { ConnectTimelineNotes, type ConnectTimelineView } from '@/components/sessions/connect-timeline-notes';
+import { TECHNICIAN_FAILURE_LABEL, TECHNICIAN_FAILURE_REASONS } from '@/lib/remote-health';
 import { scopeParam, withoutScope } from '@/lib/scope-param';
 import { ScopeFilterNote } from '@/components/common/scope-filter-note';
 
@@ -46,6 +48,8 @@ const EVENT_LABEL: Record<string, string> = {
   launcher_acknowledged: 'Launcher acknowledged',
   client_opened: 'RustDesk opened on the technician’s device',
   client_launch_failed: 'RustDesk failed to open',
+  transport_reported: 'The technician’s own machine could not reach this server’s RustDesk ports',
+  transport_at_launch: 'What hbbs said about the device at launch',
   connection_confirmed: 'Connection confirmed',
   connection_observed_ambiguous: 'A connection was seen, but could not be tied to this launch',
   disconnected: 'Disconnected',
@@ -145,7 +149,9 @@ export default function SessionsPage() {
   const sessions: Row[] = sessionsData?.sessions ?? [];
   const activeSessions = sessions.filter((s) => !isTerminalSessionStatus(s.status as string));
   const connected: Row[] = Array.isArray(connectedData) ? connectedData : [];
-  const connectedCount = activeSessions.length + connected.length;
+  // 0.171 (§161): the tab's count is open sessions only. It used to add the
+  // reachable devices, so a quiet fleet read as dozens of things "open now".
+  const openCount = activeSessions.length;
   // 0.37.2: the list is every computer with isOnline set, which includes one
   // RustDesk can reach while its agent is silent. Each card says which.
   const reportingCount = connected.filter((ep) => deviceStatus(ep).tone === 'online').length;
@@ -172,9 +178,9 @@ export default function SessionsPage() {
             <Wifi className="h-3.5 w-3.5" />
             {/* 0.91 (P1-5): it lists open sessions (any stage) and reachable devices, not connections. */}
             Open now
-            {connectedCount > 0 && (
-              <Badge variant="secondary" className="ml-1 h-4 px-1.5 text-xs">
-                {connectedCount}
+            {openCount > 0 && (
+              <Badge variant="secondary" className="ml-1 h-4 px-1.5 text-xs" title="Open sessions, at any stage; not all of them are connected">
+                {openCount}
               </Badge>
             )}
           </TabsTrigger>
@@ -281,9 +287,9 @@ export default function SessionsPage() {
             <div className="space-y-3">
               <div className="flex items-center justify-between">
                 <h2 className="text-xs font-semibold text-muted-foreground uppercase tracking-wide flex items-center gap-2">
-                  Reachable Enrolled Clients ({connected.length})
+                  Reachable devices ({connected.length})
                   <span className="normal-case font-normal tracking-normal flex items-center gap-1.5" data-testid="reachable-counts">
-                    <span className="w-2 h-2 rounded-full bg-status-success-base inline-block" /> {reportingCount} online
+                    <span className="w-2 h-2 rounded-full bg-status-success-base inline-block" /> {reportingCount} agent checking in
                     {silentCount > 0 && (
                       <>
                         <span className="w-2 h-2 rounded-full bg-status-warning-base inline-block ml-2" /> {silentCount} agent silent
@@ -309,7 +315,7 @@ export default function SessionsPage() {
                 <div className="rounded-md border border-dashed py-8 text-center text-sm text-muted-foreground space-y-1">
                   <Monitor className="h-6 w-6 mx-auto opacity-30" />
                   <p>No enrolled clients reachable.</p>
-                  <p className="text-xs">Clients appear here when the agent sends a heartbeat.</p>
+                  <p className="text-xs">A device appears here when its agent has checked in recently, or hbbs has its RustDesk registered. Neither means a session would connect.</p>
                 </div>
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
@@ -369,7 +375,7 @@ export default function SessionsPage() {
             {activeSessions.length === 0 && connected.length === 0 && !connectedLoading && (
               <div className="rounded-md border border-dashed py-12 text-center text-sm text-muted-foreground space-y-2">
                 <Wifi className="h-8 w-8 mx-auto opacity-30" />
-                <p>No open sessions or connected clients.</p>
+                <p>No open sessions and no reachable devices.</p>
               </div>
             )}
           </div>
@@ -538,10 +544,14 @@ function SessionDetailDialog({
   });
 
   // A technician's own report. Recorded as theirs, never as the computer's.
+  // 0.171 (§161): "It failed" asks why, from the API's closed list.
+  const [failing, setFailing] = useState(false);
+  const [failReason, setFailReason] = useState<string>('');
   const reportMutation = useMutation({
-    mutationFn: (event: 'connected' | 'failed') => api.post(`/sessions/${id}/events`, { event }),
+    mutationFn: (event: 'connected' | 'failed') => sessionsApi.report(id!, event, event === 'failed' && failReason ? failReason : undefined),
     onSuccess: (_r, event) => {
       toast({ title: event === 'connected' ? 'Recorded: you reported connected' : 'Recorded: you reported it failed' });
+      setFailing(false); setFailReason('');
       refresh();
     },
     onError: (e: unknown) => {
@@ -589,6 +599,8 @@ function SessionDetailDialog({
             </div>
 
             <SessionStages session={s} />
+
+            {!!s.timeline && <ConnectTimelineNotes t={s.timeline as ConnectTimelineView} />}
 
             {dur && !dur.real && dur.why && (
               <p className="text-xs text-muted-foreground rounded-md border bg-muted/40 px-3 py-2">
@@ -677,9 +689,22 @@ function SessionDetailDialog({
                       I&apos;m connected
                     </Button>
                   )}
-                  <Button variant="outline" size="sm" onClick={() => reportMutation.mutate('failed')} disabled={reportMutation.isPending}>
-                    It failed
-                  </Button>
+                  {failing ? (
+                    <div className="flex flex-wrap items-center gap-2" data-testid="fail-reason">
+                      <Label htmlFor="s-fail-reason" className="text-xs">What went wrong?</Label>
+                      <select id="s-fail-reason" className="h-8 rounded-md border border-input bg-background px-2 text-xs"
+                        value={failReason} onChange={(e) => setFailReason(e.target.value)}>
+                        <option value="">Not sure</option>
+                        {TECHNICIAN_FAILURE_REASONS.map((r) => <option key={r} value={r}>{TECHNICIAN_FAILURE_LABEL[r]}</option>)}
+                      </select>
+                      <Button variant="outline" size="sm" onClick={() => reportMutation.mutate('failed')} disabled={reportMutation.isPending}>Record failure</Button>
+                      <Button variant="ghost" size="sm" onClick={() => { setFailing(false); setFailReason(''); }}>Back</Button>
+                    </div>
+                  ) : (
+                    <Button variant="outline" size="sm" onClick={() => setFailing(true)} disabled={reportMutation.isPending}>
+                      It failed
+                    </Button>
+                  )}
                 </div>
                 <div className="flex flex-wrap gap-2">
                   <Button

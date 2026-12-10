@@ -69,6 +69,14 @@ export interface DeviceRow {
   connectivity?: 'online' | 'agent_silent' | 'offline';
   lastSeenAt: string | null;
   /**
+   * 0.171 (§161), from the server: the agent's check-in and hbbs's
+   * registration, each with its own time (remote-health/facts.ts listFacts).
+   */
+  remote?: {
+    checkIn: { state: string; at: string | null };
+    transport: { state: string; at: string | null; lastRegisteredAt: string | null };
+  };
+  /**
    * 0.89, from the server: another device the viewer can see has this name
    * (case-insensitively), so the row says its customer and site beside it.
    */

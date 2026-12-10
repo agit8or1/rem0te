@@ -31,6 +31,7 @@ import { EndpointInventoryService } from '../endpoint-inventory/endpoint-invento
 import { CANDIDATE_LIVE_MS, CANDIDATE_SETTLE_MS } from './device-secret';
 import { deviceText, withDeviceText } from './device-text';
 import { queryHbbsOnline } from './hbbs-presence';
+import { RemoteHealthService } from '../remote-health/remote-health.service';
 import { HbbsPeerSnapshot, PEER_SNAPSHOT_SQL, parsePeerIds } from './hbbs-peer-snapshot';
 import { compareVersions } from '../common/agent-contract';
 import { assertFresh } from '../security-controls/review';
@@ -83,6 +84,7 @@ export class EnrollmentService {
     private readonly chat: ChatService,
     private readonly agentAuto: AgentAutoUpdateService,
     private readonly msa: MsaService,
+    private readonly remoteHealth: RemoteHealthService,
   ) {
     const rawKey = this.config.get<string>('ENCRYPTION_KEY');
     if (!rawKey || !/^[0-9a-fA-F]{64}$/.test(rawKey) || rawKey.toLowerCase() === '0'.repeat(64)) {
@@ -1735,6 +1737,9 @@ export class EnrollmentService {
       host: this.config.get<string>('HBBS_PRESENCE_HOST') || undefined,
       port: Number(this.config.get<string>('HBBS_PRESENCE_PORT')) || undefined,
     });
+    // 0.171 (§161): the same answer is the device page's and list's Transport.
+    // Recorded as asked, unknown included; it changes nothing below.
+    await this.remoteHealth.recordPresence(new Date(), nodes, online);
     const reachable = online
       ? nodes.filter((n) => online.has(n.rustdeskId)).map((n) => n.endpointId)
       : [];
