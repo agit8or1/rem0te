@@ -23,6 +23,7 @@ import { Label } from '@/components/ui/label';
 import { ScheduleFilterBar } from '@/components/automation/guide';
 import { EMPTY_SCHEDULE_FILTER, filterSchedules, type ScheduleFilter } from '@/lib/automation-guide';
 import { StatusBadge, apiMessage, selectClass, when, type Occurrence } from '@/components/automation/schedule-ui';
+import { PolicyReviewsCard } from '@/components/policies/policy-reviews-card';
 
 interface Row {
   id: string; name: string; businessId: string; businessName: string; status: string; paused: boolean; taskKind: 'script' | 'software'; task: string;
@@ -66,6 +67,7 @@ export default function SchedulesPage() {
           </select>
         </div>
       )}
+      <PolicyReviewsCard businessId={picked || null} />
       {ready && ready.why && <p className="rounded-md border border-status-warning-base/40 bg-status-warning-soft p-3 text-xs" data-testid="schedule-not-ready">{ready.why}</p>}
       {ready && !ready.sweep.enabled && <p className="rounded-md border p-3 text-xs" data-testid="schedule-sweep-off">The automation sweep is off on this server (AUTOMATION_SWEEP=off): no schedule asks for a run until it is turned back on.</p>}
       <div className="max-w-4xl rounded-md border bg-muted/30 p-3 text-xs text-muted-foreground space-y-1">

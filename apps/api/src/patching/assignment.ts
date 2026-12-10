@@ -45,8 +45,9 @@ export function settleMinutes(): number {
 }
 /**
  * Renew this long before expiry: seven days, or a third of a short policy's
- * life. 0.63: only a revision made before 0.63 (or by an API caller) expires;
- * a series with no `expiresInDays` is read as the 90-day cap.
+ * life. 0.188: every series revision expires (90 days by default) unless the
+ * series carries the never-expire exception; a series with no
+ * `expiresInDays` is read as the 90-day cap.
  */
 export function renewLeadMs(expiresInDays: number | undefined): number {
   return Math.min(7 * 86_400_000, Math.floor(((expiresInDays ?? MAX_POLICY_DAYS) * 86_400_000) / 3));
@@ -67,12 +68,19 @@ export const SeriesSettings = z.object({
   ignoreRemoteSession: z.literal(true).optional(),
   /**
    * Before 0.63: the life of each revision, 1 to 90 days, renewed by revision
-   * before it ran out. 0.63 (the owner's request, "Policies shouldnt expire"):
-   * a new series has none, `CreateSeriesDto` refuses it, and every revision
-   * proposed from 0.63 never expires — an older series' running revision is
-   * renewed once more, into one that does not.
+   * before it ran out. 0.63 ("Policies shouldnt expire") stopped writing it.
+   * 0.188: still refused by `CreateSeriesDto`; a series without it and without
+   * `neverExpires` gives each revision the 90-day default (`seriesExpiry`).
    */
   expiresInDays: z.number().int().min(1).max(MAX_POLICY_DAYS).optional(),
+  /**
+   * 0.188 (§178): the series' revisions never expire, as an exception granted
+   * when it was created (a fresh confirmation, audited, reviewed every 90
+   * days). Absent: each revision expires after `expiresInDays`, or 90 days,
+   * and is renewed by a revision before it runs out. 0160 set it on every
+   * series active at the upgrade, whose revisions never expired from 0.63.
+   */
+  neverExpires: z.literal(true).optional(),
   /** Optional: the canary to use while it is eligible. Otherwise the portal picks one. Canary staging only. */
   canaryEndpointId: Id.optional(),
   reason: z.string().trim().min(3).max(300),
@@ -82,6 +90,11 @@ export const SeriesSettings = z.object({
 export type SeriesSettings = z.infer<typeof SeriesSettings>;
 /** 0.62: a series' staging; absent (every series before 0.62) is canary. */
 export const seriesStaging = (s: Pick<SeriesSettings, 'staging'>): Staging => (s.staging === 'none' ? 'none' : 'canary');
+
+/** 0.188: what each revision of this series says about expiry: the exception, or a number of days (90 by default). */
+export function seriesExpiry(s: Pick<SeriesSettings, 'neverExpires' | 'expiresInDays'>): { neverExpires: true } | { expiresInDays: number } {
+  return s.neverExpires === true ? { neverExpires: true } : { expiresInDays: s.expiresInDays ?? MAX_POLICY_DAYS };
+}
 
 export const CreateSeriesDto = SeriesSettings.omit({ expiresInDays: true }).extend({
   /** 0.62: absent means canary, as before 0.62; the console sends it explicitly. */
@@ -283,7 +296,7 @@ export function revisionDecision(i: RevisionInput, minutes = revisionMinutes(), 
   let trigger: 'membership' | 'renewal' | 'restart';
   if (!live) trigger = 'restart';
   else if (live.fingerprint !== want) trigger = 'membership';
-  // 0.63: only a revision that expires is renewed; the renewal itself never expires, so it is the last.
+  // Only a revision that expires is renewed (0.188: each renewal expires again, unless the series never expires).
   else if (live.expiresAt !== null && live.expiresAt.getTime() - now <= renewLeadMs(i.expiresInDays)) trigger = 'renewal';
   else if (i.pending) return { act: 'drop_pending', code: 'pending_stale', message: `Revision ${i.pending.revision} no longer matches the devices (the running revision already does); it is withdrawn before anyone approves it.` };
   else return { act: 'none', code: 'up_to_date', message: 'The running revision names exactly these devices.' };

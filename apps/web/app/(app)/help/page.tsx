@@ -1827,14 +1827,13 @@ const SECTIONS: Section[] = [
           <Link href="/docs/restart-windows" className="underline text-foreground">Restart windows</Link>.
         </p>
         <p>
-          From 0.63, <strong className="text-foreground">approved policies do not expire</strong>: patch policies,
-          company-wide policy revisions, automation schedules and restart windows stand until they are revoked, paused
-          or replaced. The forms no longer ask for an expiry and nothing warns that one is coming. Each new document
-          says so in a signed field (<code>expiry: &quot;never&quot;</code>) that the approval page shows, so the approvers
-          know what they approve. A policy approved before 0.63 keeps its expiry and stops on that date as before; to
-          replace it with one that does not expire, use <em>Change</em> then <em>Save</em> (a restart window), make a
-          revision (a schedule), or make the policy again. A company-wide policy&apos;s running revision is renewed one
-          last time, into one that does not expire. The approval signer must be 0.63 before anyone saves one.
+          From 0.188, <strong className="text-foreground">approved policies expire after 90 days</strong> unless you
+          choose fewer: patch policies, company-wide policy revisions, automation schedules and restart windows carry the
+          date in their signed document, and the customer&apos;s Business Owners and the Platform Admins are reminded 14, 3
+          and 1 days before. Renewing is approving again. <em>Never expires</em> is an exception, never ticked by
+          default: it asks you to confirm it is you, is recorded in the audit log, and is due for review every 90 days
+          (<em>Policies that never expire</em> on Patching and Schedules). Policies that never expired before 0.188 are
+          kept and flagged for review within 30 days of the upgrade.
         </p>
         <p>
           From 0.53, a patch policy&apos;s maintenance window can be{' '}

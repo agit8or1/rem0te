@@ -339,13 +339,14 @@ async function all() {
     check(r.status === 404, 'naming Birch\'s computer → 404', msg(r));
     r = await req('POST', '/automation/schedules', { s: await stepUp(fresh(S.bea)), body: scriptBody({ businessId: birch.id, targets: { kind: 'computers', endpointIds: [bp.id] } }) });
     check(r.status === 404 || r.status === 403, 'Birch cannot schedule Acme\'s script on its own computer', msg(r));
-    r = await req('POST', '/automation/schedules', { s: fresh(samF), body: scriptBody() });
+    // 0.188 (§178): this suite's schedule never expires as the explicit exception (a fresh sign-in under policy.neverexpire).
+    r = await req('POST', '/automation/schedules', { s: fresh(samF), body: scriptBody({ neverExpires: true }) });
     sp = r.data;
     check(r.status === 201 && sp?.status === 'AWAITING_APPROVAL' && sp.approvalUrl === `${ORIGIN}/approve/automation/${sp.id}` && sp.document.targets.computers.length === 2, 'created: awaiting approval, on the signer\'s own URL', msg(r));
     if (sp?.id) created.policies.push(sp.id);
     // 0.63 (§76): no expiry asked for, so the document signs "never" and the portal's mirror is null.
     const row = sp?.id ? await prisma.automationPolicy.findUnique({ where: { id: sp.id } }) : null;
-    check(sp?.document?.expiry === 'never' && !('expiresAt' in (sp?.document ?? {})) && row?.expiresAt === null, '0.63: a schedule made with no expiry signs expiry "never"; the portal\'s expiresAt is null', JSON.stringify({ expiry: sp?.document?.expiry, expiresAt: row?.expiresAt }));
+    check(sp?.document?.expiry === 'never' && !('expiresAt' in (sp?.document ?? {})) && row?.expiresAt === null && !!row?.neverExpireAt && !!row?.reviewDueAt, '0.188: a schedule made with neverExpires signs expiry "never"; the portal\'s expiresAt is null and the exception is recorded', JSON.stringify({ expiry: sp?.document?.expiry, expiresAt: row?.expiresAt }));
     const a = await prisma.activityLog.findFirst({ where: { resourceId: sp?.id, action: 'AUTOMATION_POLICY_CREATED' } });
     check(a?.metadata?.digest === sp?.digest && a.metadata.sha256 === sha(SCRIPT) && a.metadata.approval === 'signed', 'creating it is audited with the digest, the script hash and the arguments');
     for (const route of ['approve', 'activate', 'sign']) {

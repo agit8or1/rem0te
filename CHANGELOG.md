@@ -5,6 +5,154 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.188.0] — 2026-12-11 · *Tenure*
+
+Signed policies expire again after 90 days by default, and a policy that never
+expires is an exception someone chose, confirmed and reviews (the owner's R05
+decision of 2026-12-10, reversing part of 0.63's "policies shouldn't
+expire"). The rest of R05, the signed-approval model, was verified, and the
+races nobody had run at the same moment now are.
+
+### Changed
+
+- **The default is 90 days** (`sec.policy-expiry-default`). Since 0.63 a patch
+  policy, company-wide policy revision, automation schedule or restart window
+  made in the console signed `expiry: "never"`, so an approval given once
+  stood for ever, and nobody was asked to look at it again. Now each carries a
+  signed date 90 days on unless the form, or the API's `expiresInDays`, asks
+  for fewer (restart windows at least 7). The 90-day cap, the signer's checks
+  and every document already signed are unchanged.
+- **Never expires is an exception.** Each of the four forms offers *Never
+  expires (an exception)*, never ticked. The API takes `neverExpires: true`;
+  with `expiresInDays` as well it is `400 EXPIRY_CONFLICT`, and `false` is
+  refused. It asks the person to confirm it is them under a new *Confirm it is
+  you* key, **`policy.neverexpire`** (*Policies that never expire*), which
+  **asks by default**, as `terminal.open` does, and stays relaxable through
+  `confirm.relax`. (The brief named it `policy.never_expire`; the
+  ConfirmPolicy key CHECK, `^[a-z][a-z.]{1,63}$`, has no underscore.) It is
+  audited as `POLICY_NEVER_EXPIRE_GRANTED` (who, which policy, when, the
+  review date) with `logOrFail` before the document is built, so a refused
+  audit write leaves nothing for the signer. The policy shows who granted it
+  and when. A company-wide policy asks once, at creation, and its revisions
+  sign "never" without asking again.
+- **Renewal is approval again.** An expiring policy stops on its date
+  (`policy_expired` from the signer). Keep it by making a new policy, a
+  revision of a schedule, or *Change → Save* on a restart window, approved as
+  before. A company-wide policy's revisions renew a week before they expire,
+  through the same approval.
+
+### Added
+
+- **Reminders** (`sec.policy-never-expire-review`). 14, 3 and 1 days before a
+  hand-made patch policy, schedule or restart window expires, the customer's
+  Business Owners and the Platform Admins are mailed at their confirmed
+  addresses. The pattern is 0.133's exception reminders: a `notifications`
+  pause or outbound mail off holds them with nothing claimed. A claim
+  (`PolicyExpiryReminder`, unique per policy, reason and threshold, never
+  updated) and `POLICY_EXPIRY_REMINDED` are written in one transaction before
+  the send, and the send never throws. They run in the patch policy sweep, so
+  `PATCH_POLICY_SWEEP=off` stops them. A series revision gets no expiry
+  reminder, because its series renews it.
+- **Review of policies that never expire.** Each is due for review every 90
+  days, with the same reminders before the date. *Patching* and *Automation →
+  Schedules* show a *Policies that never expire* card (drawn only when there
+  is one). `GET /policy-reviews` lists them for a Platform Admin or the
+  customer's Business Owner. `POST /policy-reviews/:kind/:id/reviewed`
+  confirms it is them (`policy.neverexpire`) and moves the due date 90 days
+  on, with one conditional write and `POLICY_REVIEWED` in the same
+  transaction, so two that overlap record one (`409 REVIEW_CHANGED`). A review is
+  not an expiry: nothing stops when one is overdue. To end the exception,
+  replace the policy with one that expires.
+
+### Security
+
+- **R05 verified** (`docs/SECURITY-AUDIT.md`, *R05: signed approvals*). Every
+  point has a test or invariant: binding, digests, replay and approval reuse,
+  single-use challenges, quorum and separation of duties, revocation,
+  direct mode. Three gaps are roadmap items: a challenge's five-minute expiry
+  (`sec.r05-challenge-expiry`), one plan naming two customers' computers
+  (`sec.r05-cross-business-plan`), and retry against revoke and policy revoke
+  against the sweep's dispatch, run at the same moment
+  (`sec.r05-race-retry-revoke`).
+- **The races that were missing** (`sec.r05-approval-races`), each run at once
+  against the real signer and the agent's own executor: one approval prompt
+  posted twice; the same approver deciding twice; approve against cancel; two
+  heartbeats dispatching one plan, then the agent run with both copies (the
+  journal answers the second, and the service is not started again); an
+  `actions` pause against a dispatching heartbeat.
+- §178 in `check-security-invariants.mjs`. §62 now expects exactly two keys
+  that ask by default (`policy.neverexpire`, `terminal.open`) and names the
+  policy-expiry service's sites. §76's checks are amended: an explicit
+  `neverExpires`, never a missing expiry, makes a "never" document, and the
+  four forms default to 90 days.
+
+### Tests
+
+- `unit-policy-expiry.mjs` (new, in CI): 56 checks. Covers the
+  choice, the request schemas (no default for `neverExpires`), series
+  revisions, the reminder thresholds and review dates, the reviewer rule, and
+  0160's statements and CHECKs.
+- `e2e-policy-expiry.mjs` (new, ports 4801–4804, 4805–4809 reserved,
+  `RELEASE_BIN` / `ACTION_SIM`, in `run-e2e.sh`): 59/59 on a scratch
+  database.
+- Updated for the new default: `unit-confirm-policy.mjs`,
+  `e2e-confirm-policy.mjs`, `e2e-patch-policies.mjs`,
+  `e2e-automation-schedule.mjs`, `e2e-restart-window-settings.mjs`,
+  `e2e-patch-assignment.mjs` and `e2e-ui.mjs` (the schedule editor's choice,
+  the review card from a seeded kept policy). On a scratch database:
+  `e2e-confirm-policy` 50/50, `e2e-patch-policies` 146/146,
+  `e2e-patch-assignment` 77/77, `e2e-restart-window-settings` 87/87,
+  `e2e-automation-schedule` 73/73 (its first run failed one wall-clock
+  dependent check, *task_revoked recorded*, and passed on the rerun).
+  Unit: `unit-confirm-policy` 49, `unit-patch-policy` 274,
+  `unit-automation-schedule` 124, `unit-patch-assignment` 86,
+  `unit-restart-window-settings` 91, `unit-restart-windows` 70,
+  `unit-approval-signer` 296, `unit-terminal` 66.
+- `e2e-ui.mjs` on a scratch database (`next build --webpack`): every 0.188
+  check passed in all four theme and size passes (the editor's 90-day
+  default and unticked choice, ticking it asking to confirm it is you, and
+  the review card listing a kept policy as *Needs review* with Mark
+  reviewed). The run ended 4,794 passed, 20 failed, stopped by this host's
+  50-minute limit in the keyboard pass's width loop. None of the 20 is
+  0.188's: axe's `label-content-name-mismatch` on the three 0.174 report
+  drill-downs in four passes (12, `ux.report-drill-label-mismatch`), the
+  schedules page scrolling sideways at phone widths (2,
+  `ux.report-schedules-phone-overflow`), four needing `RELEASE_BIN` in that
+  suite, one chat page the timeout closed mid-scan, and that fatal itself.
+
+- Integration (2026-12-11): `e2e-policy-expiry.mjs` was built on 4631–4639,
+  which `e2e-apikey-identity.mjs` already uses; it is on 4801–4809. The
+  automation schedule list carries this release's `neverExpire` view and
+  0.183's rule that a reader who cannot see every computer of the business
+  gets the last proposal without its message (§173, M5).
+  `PolicyExpiryController`'s two routes are declared in 0.176's
+  `IN_HANDLER_ROUTES` as `service`: `PolicyExpiryService.mayReview` admits
+  only a Platform Admin or the customer's own Business Owner.
+
+### Upgrade / Deploy
+
+- **Migration 0160** adds the exception and review columns to `PatchPolicy`,
+  `PatchPolicySeries` and `AutomationPolicy`, the `PolicyExpiryReminder`
+  table, and four audit actions. It **expires, revokes and deletes nothing**.
+  Every live policy, schedule, restart window and company-wide policy that
+  never expired is kept unchanged, flagged *Needs review (kept from before
+  0.188)* and due for review 30 days after the upgrade. An active
+  company-wide policy's settings gain `neverExpires: true`, so it keeps
+  signing revisions that never expire. **After the deploy**, review each one
+  on *Patching* or *Automation → Schedules* within the 30 days: *Mark
+  reviewed*, or replace it with one that expires.
+- Schema change: run `prisma migrate deploy`, then regenerate the client at
+  the target (CLAUDE.md, *Deploying*).
+- **The approval signer and the agent are unchanged.** The signer has signed
+  a date or `"never"` since 0.63, so there is nothing to reinstall or publish.
+- Any automation that proposes policies through the API without
+  `expiresInDays` now gets 90-day policies. Send `neverExpires: true` (with a
+  fresh sign-in) to keep the old behaviour as a recorded exception.
+
+Roadmap: `sec.policy-expiry-default` (new, complete, automated), `sec.policy-never-expire-review` (new, complete, automated), `sec.r05-approval-races` (new, complete, automated), `sec.r05-race-retry-revoke` (new, not started), `sec.r05-challenge-expiry` (new, not started), `sec.r05-cross-business-plan` (new, not started), `ux.report-drill-label-mismatch` (new, not started), `ux.report-schedules-phone-overflow` (new, not started)
+
+---
+
 ## [0.187.1] — 2026-12-11 · *Picket*
 
 Three failures the stacked pull request for 0.167–0.187 (#332) found in CI,

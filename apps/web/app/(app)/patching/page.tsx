@@ -18,6 +18,7 @@ import { DEPLOYMENT_STATUS } from '@/lib/patching';
 import { useAsks } from '@/lib/confirm-policy';
 import { PoliciesCard, PreflightCard } from '@/components/patching/patch-policies';
 import { CompanyPoliciesCard } from '@/components/patching/company-policies';
+import { PolicyReviewsCard } from '@/components/policies/policy-reviews-card';
 import { BlackoutsCard } from '@/components/patching/blackouts-card';
 import { KbHoldsCard } from '@/components/patching/kb-holds-card';
 import { ReferenceSearchCard } from '@/components/patching/patch-references';
@@ -107,6 +108,7 @@ export default function PatchingPage() {
       <ReferenceSearchCard businessId={businessId || undefined} />
       {businessId && <BlackoutsCard businessId={businessId} />}
       {businessId && <KbHoldsCard businessId={businessId} />}
+      <PolicyReviewsCard businessId={businessId || null} />
       {businessId && <CompanyPoliciesCard businessId={businessId} />}
 
       {businessId && <PoliciesCard businessId={businessId} />}

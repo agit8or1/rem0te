@@ -245,6 +245,9 @@ for t in blackouts kb-holds containment approved-action staged-patching maintena
   if [[ -n "${RELEASE_BIN:-}" && -n "${ACTION_SIM:-}" ]]; then run "$t" node "scripts/e2e-$t.mjs"
   else printf '%-22s SKIPPED (RELEASE_BIN / ACTION_SIM not set)\n' "$t"; skipped+=("$t"); fi
 done
+# Signed policy expiry (0.188, §178): the 90-day default, the never-expires exception, reviews, reminders, R05 races.
+if [[ -n "${RELEASE_BIN:-}" && -n "${ACTION_SIM:-}" ]]; then run policy-expiry node scripts/e2e-policy-expiry.mjs
+else printf '%-22s SKIPPED (RELEASE_BIN / ACTION_SIM not set)\n' policy-expiry; skipped+=(policy-expiry); fi
 # Script runs (0.34) also need real PowerShell: PowerShell 7 (pwsh) runs the
 # script under the agent's decision code. PWSH, or pwsh on PATH (the CI image has it).
 if [[ -n "${RELEASE_BIN:-}" && -n "${ACTION_SIM:-}" ]] && { [[ -n "${PWSH:-}" ]] || command -v pwsh >/dev/null; }; then run script-run node scripts/e2e-script-run.mjs

@@ -142,10 +142,12 @@ async function all() {
   const view = r.data;
   const N = view?.catalog?.length ?? 0;
   check(r.status === 200 && Array.isArray(view?.catalog) && N >= 30, 'any signed-in user reads the catalog', msg(r));
-  const defaultOf = (k) => (k === 'terminal.open' ? 'ask' : 'off');
+  // 0.188 (§178): policy.neverexpire asks by default too (the owner's R05 decision).
+  const ASK_DEFAULT = ['policy.neverexpire', 'terminal.open'];
+  const defaultOf = (k) => (ASK_DEFAULT.includes(k) ? 'ask' : 'off');
   check(view && Object.entries(view.values).every(([k, v]) => v === defaultOf(k)) && view.catalog.every((f) => f.value === defaultOf(f.key) && f.default === defaultOf(f.key)),
-    'every function defaults to off and is off, except terminal.open: ask (0.77)', JSON.stringify(view?.values));
-  check(view && view.catalog.filter((f) => f.default === 'ask').map((f) => f.key).join() === 'terminal.open', '0.77: terminal.open is the only key that asks by default');
+    'every function defaults to off and is off, except terminal.open (0.77) and policy.neverexpire (0.188): ask', JSON.stringify(view?.values));
+  check(view && view.catalog.filter((f) => f.default === 'ask').map((f) => f.key).join() === ASK_DEFAULT.join(), '0.77 / 0.188: terminal.open and policy.neverexpire are the only keys that ask by default');
   check(view?.canChange === false, 'canChange is false for a Business Owner');
   check(view && !view.catalog.some((f) => ['passkey.manage', 'confirm.relax', 'fresh.auth.passkey'].includes(f.key)), 'no always-ask key is offered as a toggle');
   check(view && view.alwaysAsk.some((l) => /password/i.test(l)) && view.alwaysAsk.some((l) => /authenticator/i.test(l)) && view.alwaysAsk.some((l) => /passkeys/i.test(l)), 'the always-ask note names password, authenticator and passkeys', JSON.stringify(view?.alwaysAsk));
@@ -167,9 +169,9 @@ async function all() {
   section('Ask for all: tightening needs no confirmation, and an ask row overrides the default');
   r = await req('PUT', '/security/confirm-policy', { s: S.admin, body: { values: Object.fromEntries(view.catalog.map((f) => [f.key, 'ask'])) } });
   check(r.status === 200 && Object.values(r.data.values).every((v) => v === 'ask'), 'a stale Platform Admin sets every function to ask', msg(r));
-  // terminal.open is already ask by default (0.77), so it is not a change and gets no row.
-  check((await prisma.confirmPolicy.count({ where: { value: 'ask' } })) === N - 1 && (await prisma.confirmPolicy.count()) === N - 1 && !(await prisma.confirmPolicy.findUnique({ where: { key: 'terminal.open' } })),
-    `one ask row per function that changed (${N - 1}; terminal.open was already ask)`);
+  // terminal.open (0.77) and policy.neverexpire (0.188) are already ask by default, so neither is a change and neither gets a row.
+  check((await prisma.confirmPolicy.count({ where: { value: 'ask' } })) === N - 2 && (await prisma.confirmPolicy.count()) === N - 2 && !(await prisma.confirmPolicy.findUnique({ where: { key: 'terminal.open' } })) && !(await prisma.confirmPolicy.findUnique({ where: { key: 'policy.neverexpire' } })),
+    `one ask row per function that changed (${N - 2}; terminal.open and policy.neverexpire were already ask)`);
 
   section('ask asks');
   r = await newKey(S.owner, false);
@@ -198,7 +200,7 @@ async function all() {
   check(r.status === 400 && code(r) === 'INVALID_CONFIRM_VALUE', "a value other than ask / off: refused", msg(r));
   r = await req('PUT', '/security/confirm-policy', { s: S.admin, fresh: true, body: { value: 'off' } });
   check(r.status === 400 && code(r) === 'INVALID_CONFIRM_POLICY', "0.47's body shape is refused", msg(r));
-  check((await prisma.confirmPolicy.count({ where: { value: 'off' } })) === 0 && (await prisma.confirmPolicy.count()) === N - 1, 'nothing was written by any refusal');
+  check((await prisma.confirmPolicy.count({ where: { value: 'off' } })) === 0 && (await prisma.confirmPolicy.count()) === N - 2, 'nothing was written by any refusal');
 
   section('Relaxing needs a fresh confirmation');
   r = await req('PUT', '/security/confirm-policy', { s: S.admin, body: { values: { 'apikey.create': 'off', 'credential.reveal': 'off' } } });

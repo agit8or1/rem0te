@@ -66,6 +66,7 @@ import { ScriptLibraryModule } from './script-library/script-library.module';
 import { ScriptRunModule } from './script-run/script-run.module';
 import { SoftwareModule } from './software/software.module';
 import { AutomationModule } from './automation/automation.module';
+import { PolicyExpiryModule } from './policy-expiry/policy-expiry.module';
 import { RestartWindowsModule } from './restart-windows/restart-windows.module';
 import { BlackoutModule } from './blackouts/blackout.module';
 import { KbHoldModule } from './kb-holds/kb-hold.module';
@@ -173,6 +174,7 @@ import { TrayModule } from './tray/tray.module';
     ScriptRunModule,
     SoftwareModule,
     AutomationModule,
+    PolicyExpiryModule,
     RestartWindowsModule,
     BlackoutModule,
     KbHoldModule,

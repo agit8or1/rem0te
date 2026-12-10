@@ -27,6 +27,8 @@ import {
 import { REBOOT_SCHEDULE } from '../actions/catalog';
 import { targetTally } from '../actions/target-tally';
 import { EXPIRY_NEVER, expiryMsOf, type PolicyWindow } from '../actions/patch-policy';
+import { PolicyExpiryService } from '../policy-expiry/policy-expiry.service';
+import { expiryChoice, neverExpireView } from '../policy-expiry/policy-expiry';
 
 /**
  * Automation schedules (0.58, docs/automation.md).
@@ -71,18 +73,21 @@ export const CreateAutomationDto = z.object({
   offline: AutomationOffline,
   maxRunsPerOccurrence: z.number().int().min(1).max(MAX_RUNS_PER_OCCURRENCE).default(1),
   /**
-   * 0.63, the owner's request ("Policies shouldnt expire"): absent (what the
-   * console sends) signs `expiry: "never"`; the schedule stands until it is
-   * revoked or paused. An API caller may still ask for 1 to 90 days.
+   * 0.188 (§178, reversing part of 0.63's "Policies shouldnt expire" at the
+   * owner's request): absent is 90 days; 1 to 90 may be asked for. A schedule
+   * that never expires says `neverExpires: true` instead (never both): an
+   * exception that asks "confirm it is you" (policy.neverexpire), is audited
+   * and is reviewed every 90 days.
    */
   expiresInDays: z.number().int().min(1).max(MAX_AUTOMATION_DAYS).optional(),
+  neverExpires: z.literal(true).optional(),
   reason: z.string().trim().min(3).max(500),
   /** A revision: the policy this one replaces once it is ACTIVE. Widening is always a revision, approved again. */
   supersedes: z.string().regex(PolicyIdRe).optional(),
 }).strict();
 export type CreateAutomation = z.infer<typeof CreateAutomationDto>;
 const ReasonDto = z.object({ reason: z.string().trim().min(3).max(300) }).strict();
-const PreviewDto = z.object({ recurrence: z.unknown(), expiresInDays: z.number().int().min(1).max(MAX_AUTOMATION_DAYS).optional() }).strict();
+const PreviewDto = z.object({ recurrence: z.unknown(), expiresInDays: z.number().int().min(1).max(MAX_AUTOMATION_DAYS).optional(), neverExpires: z.literal(true).optional() }).strict();
 
 /** Less than this left in an occurrence and nothing is proposed in it. */
 const MIN_LEFT_MS = 5 * 60_000;
@@ -116,6 +121,7 @@ export class AutomationService implements OnModuleInit, OnModuleDestroy {
     private readonly membership: GroupMembershipService,
     private readonly scripts: ScriptRunService,
     private readonly software: SoftwareService,
+    private readonly expiry: PolicyExpiryService,
   ) {}
 
   // ── The sweep ─────────────────────────────────────────────────────────────
@@ -473,7 +479,7 @@ export class AutomationService implements OnModuleInit, OnModuleDestroy {
     // §58: in direct mode the signer activates it at admission, with no approvers; the request is the decision.
     if (direct) assertFresh(freshMethod, { action: 'actions.direct', message: 'Direct mode: this schedule starts running as soon as you create it, with no approval step. Confirm it is you.' });
 
-    const row = await this.submit(actor, { ...dto, businessName: biz.name, tenantId: biz.tenantId }, task, targets, supersedes, now);
+    const row = await this.submit(actor, { ...dto, businessName: biz.name, tenantId: biz.tenantId }, task, targets, supersedes, now, freshMethod);
     return this.detail(actor, row.id, now);
   }
 
@@ -486,7 +492,7 @@ export class AutomationService implements OnModuleInit, OnModuleDestroy {
    */
   async createRestart(actor: ActorContext, input: {
     businessId: string; name: string; task: RestartTask; targets: AutomationDoc['targets']; recurrence: PolicyWindow;
-    maxRunsPerOccurrence: number; expiresInDays?: number; reason: string; supersedes?: string | null;
+    maxRunsPerOccurrence: number; expiresInDays?: number; neverExpires?: true; reason: string; supersedes?: string | null;
   }, freshMethod: string | null, now = new Date()): Promise<AutomationPolicy> {
     const ready = await this.readiness();
     if (!ready.signerConfigured) throw new ServiceUnavailableException({ code: 'APPROVAL_SIGNER_NOT_CONFIGURED', message: 'Restart windows need the approval signer (APPROVAL_SIGNER_INTERNAL_URL): every restart is a signed plan.' });
@@ -506,24 +512,29 @@ export class AutomationService implements OnModuleInit, OnModuleDestroy {
     if (direct) assertFresh(freshMethod, { action: 'actions.direct', message: 'Direct mode: this restart window starts working as soon as you save it, with no approval step. Confirm it is you.' });
     return this.submit(actor, {
       businessId: input.businessId, businessName: biz.name, tenantId: biz.tenantId, name: input.name, recurrence: input.recurrence,
-      offline: { mode: 'run_when_online' }, maxRunsPerOccurrence: input.maxRunsPerOccurrence, expiresInDays: input.expiresInDays, reason: input.reason,
-    }, input.task, input.targets, supersedes, now);
+      offline: { mode: 'run_when_online' }, maxRunsPerOccurrence: input.maxRunsPerOccurrence, expiresInDays: input.expiresInDays, neverExpires: input.neverExpires, reason: input.reason,
+    }, input.task, input.targets, supersedes, now, freshMethod);
   }
 
   /** The document, its checks, the signer, and the one row: shared by create() and createRestart(). */
   private async submit(actor: ActorContext, dto: {
     businessId: string; businessName: string; tenantId: string | null; name: string; recurrence: AutomationDoc['recurrence']; offline: AutomationDoc['offline'];
-    maxRunsPerOccurrence: number; expiresInDays?: number; reason: string;
-  }, task: AutomationDoc['task'], targets: AutomationDoc['targets'], supersedes: AutomationPolicy | null, now: Date): Promise<AutomationPolicy> {
+    maxRunsPerOccurrence: number; expiresInDays?: number; neverExpires?: true; reason: string;
+  }, task: AutomationDoc['task'], targets: AutomationDoc['targets'], supersedes: AutomationPolicy | null, now: Date, freshMethod: string | null = null): Promise<AutomationPolicy> {
     const biz = { name: dto.businessName, tenantId: dto.tenantId };
     const action = this.actionOf(task);
     const user = await this.prisma.user.findUnique({ where: { id: actor.userId }, select: { firstName: true, lastName: true, email: true } });
-    // 0.63: a signed "never" unless an API caller asked for an expiry. An older signer's strict schema refuses it; say why first.
-    const never = dto.expiresInDays === undefined;
+    // 0.188 (§178): 90 days unless the request says otherwise; a signed "never" only as the exception.
+    // An older signer's strict schema refuses "never"; say why first.
+    const choice = this.expiry.choose({ expiresInDays: dto.expiresInDays, neverExpires: dto.neverExpires }, MAX_AUTOMATION_DAYS);
+    const never = choice.never;
     if (never && !(await this.readiness()).signerSupportsNeverExpiry) throw new ConflictException({ code: 'SIGNER_TOO_OLD', message: 'The approval signer cannot sign a schedule that never expires. Install the 0.63 approval signer.' });
-    const expiresAt = never ? null : new Date(now.getTime() + dto.expiresInDays! * 86_400_000);
+    const expiresAt = choice.never ? null : new Date(now.getTime() + choice.days * 86_400_000);
+    const policyId = randomBytes(16).toString('hex');
+    // The exception: a fresh confirmation and its audit row before it leaves for the signer.
+    const exception = never ? await this.expiry.grant(actor, freshMethod, { kind: 'automation_policy', policyId, tenantId: biz.tenantId, customerId: dto.businessId, name: dto.name }, now) : null;
     const doc: AutomationDoc = {
-      schema: AUTOMATION_SCHEMA, policyId: randomBytes(16).toString('hex'), name: dto.name, businessId: dto.businessId, businessName: biz.name.slice(0, 120),
+      schema: AUTOMATION_SCHEMA, policyId, name: dto.name, businessId: dto.businessId, businessName: biz.name.slice(0, 120),
       task, targets, recurrence: dto.recurrence, offline: dto.offline, maxRunsPerOccurrence: dto.maxRunsPerOccurrence,
       ...(supersedes ? { supersedes: supersedes.id } : {}),
       createdAt: now.toISOString(), ...(expiresAt ? { expiresAt: expiresAt.toISOString() } : { expiry: EXPIRY_NEVER }),
@@ -544,7 +555,7 @@ export class AutomationService implements OnModuleInit, OnModuleDestroy {
       data: {
         id: doc.policyId, tenantId: biz.tenantId, customerId: dto.businessId, name: dto.name, taskKind: task.kind, document: doc as unknown as Prisma.InputJsonValue, digest,
         status: activeNow ? 'ACTIVE' : 'AWAITING_APPROVAL', direct: activeNow, approvalUrl: sub.body.approvalUrl, expiresAt, createdById: actor.userId,
-        supersedesId: supersedes?.id ?? null,
+        supersedesId: supersedes?.id ?? null, ...(exception ?? {}),
       },
     });
     await this.audit.log({
@@ -557,7 +568,7 @@ export class AutomationService implements OnModuleInit, OnModuleDestroy {
         targets: targets.kind === 'computers' ? { kind: 'computers', endpointIds: targets.computers.map((c) => c.endpointId) }
           : targets.kind === 'group' ? { kind: 'group', groupId: targets.groupId, maxTargets: targets.maxTargets }
             : targets.kind === 'group_members' ? { kind: 'group_members', groupId: targets.groupId } : { kind: targets.kind },
-        recurrence: dto.recurrence, offline: dto.offline, maxRunsPerOccurrence: dto.maxRunsPerOccurrence, expiresAt: doc.expiresAt ?? null, expiry: doc.expiry ?? null, supersedes: supersedes?.id ?? null, reason: dto.reason,
+        recurrence: dto.recurrence, offline: dto.offline, maxRunsPerOccurrence: dto.maxRunsPerOccurrence, expiresAt: doc.expiresAt ?? null, expiry: doc.expiry ?? null, ...(exception ? { neverExpireException: true, reviewDueAt: exception.reviewDueAt.toISOString() } : {}), supersedes: supersedes?.id ?? null, reason: dto.reason,
       },
     });
     if (activeNow && row.supersedesId) await this.supersede(row, now);
@@ -574,7 +585,10 @@ export class AutomationService implements OnModuleInit, OnModuleDestroy {
     if (!p.success) this.bad('INVALID_REQUEST', p.error.issues.slice(0, 3).map((i) => `${i.path.join('.')}: ${i.message}`).join('; '));
     const r = AutomationRecurrence.safeParse(p.data!.recurrence);
     if (!r.success) return { valid: false, message: r.error.issues.slice(0, 3).map((i) => `${['recurrence', ...i.path].join('.')}: ${i.message}`).join('; '), occurrences: [] };
-    const until = p.data!.expiresInDays ? new Date(now.getTime() + p.data!.expiresInDays * 86_400_000) : undefined;
+    // 0.188: the expiry the schedule would get (90 days unless it says otherwise, none for "never").
+    const ch = expiryChoice({ expiresInDays: p.data!.expiresInDays, neverExpires: p.data!.neverExpires }, MAX_AUTOMATION_DAYS);
+    if (!ch.ok) this.bad(ch.code, ch.message);
+    const until = ch.ok && !ch.never ? new Date(now.getTime() + ch.days * 86_400_000) : undefined;
     const occurrences = automationNextOccurrences(now, r.data, 5, until);
     return { valid: true, kind: recurrenceKind(r.data), description: recurrenceInWords(r.data), occurrences, opensBeforeExpiry: until ? occurrences.length > 0 : null, hourlyEvery: HOURLY_EVERY };
   }
@@ -666,7 +680,7 @@ export class AutomationService implements OnModuleInit, OnModuleDestroy {
         schedule: recurrenceInWords(doc.recurrence), offline: offlineInWords(doc.offline),
         nextRun: r.status === 'ACTIVE' && !r.pausedAt ? automationNextOccurrence(now, doc.recurrence, r.expiresAt ?? undefined) : null,
         lastRun: counts.lastRun, succeeded: counts.succeeded, failed: counts.failed,
-        expiresAt: r.expiresAt, createdAt: r.createdAt, supersedesId: r.supersedesId, supersededAt: r.supersededAt,
+        expiresAt: r.expiresAt, neverExpire: neverExpireView(r, now.getTime()), createdAt: r.createdAt, supersedesId: r.supersedesId, supersededAt: r.supersededAt,
         // 0.183 (§173, M5): the message may name any computer of the business;
         // a reader who may not see them all gets the outcome without it.
         lastProposal: wholeBusiness || !r.lastProposal || typeof r.lastProposal !== 'object' ? r.lastProposal : { ...(r.lastProposal as Record<string, unknown>), message: null },
@@ -747,7 +761,7 @@ export class AutomationService implements OnModuleInit, OnModuleDestroy {
     return {
       id: r.id, name: r.name, businessId: r.customerId, status: r.status, digest: r.digest, approvalUrl: r.approvalUrl, approvals: r.approvals ?? [], direct: r.direct,
       paused: r.pausedAt ? { at: r.pausedAt, byId: r.pausedById, reason: r.pauseReason } : null,
-      expiresAt: r.expiresAt, createdAt: r.createdAt, createdById: r.createdById,
+      expiresAt: r.expiresAt, neverExpire: neverExpireView(r, now.getTime()), createdAt: r.createdAt, createdById: r.createdById,
       revokedAt: r.revokedAt, revokeReason: r.revokeReason, signerConfirmedRevocation: !!r.signerRevokedAt,
       supersedesId: r.supersedesId, supersededAt: r.supersededAt,
       supersededBy: (await this.prisma.automationPolicy.findFirst({ where: { supersedesId: r.id }, select: { id: true, name: true, status: true } })) ?? null,

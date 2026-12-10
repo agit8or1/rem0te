@@ -4547,7 +4547,9 @@ async function patchWindowEditor(page, f, vp, label) {
   await page.locator('[data-testid="pol-weekday"]').selectOption('tue');
   await page.locator('[data-testid="pol-offset"]').fill('2');
   const tz = await page.locator('#pol-tz').inputValue();
-  const want = pp.nextOccurrences(new Date(), { kind: 'monthly', week: 'second', weekday: 'tue', offsetDays: 2, start: '22:00', end: '04:00', timezone: tz }, 3); // 0.63: the policy never expires, so the preview has no bound
+  const t0 = new Date();
+  // 0.188 (§178): a new policy expires after 90 days by default, so the preview is bounded by it.
+  const want = pp.nextOccurrences(t0, { kind: 'monthly', week: 'second', weekday: 'tue', offsetDays: 2, start: '22:00', end: '04:00', timezone: tz }, 3, new Date(t0.getTime() + 90 * 86_400_000));
   await page.waitForFunction((n) => document.querySelectorAll('[data-testid="pol-occurrence"]').length === n && /2 days after the second Tuesday/.test(document.querySelector('[data-testid="pol-preview"]')?.textContent ?? ''), want.length, { timeout: 15_000 }).catch(() => {});
   const preview = await page.locator('[data-testid="pol-preview"]').innerText();
   const day = (d) => new Intl.DateTimeFormat('en-GB', { timeZone: tz, weekday: 'short', day: 'numeric', month: 'short' }).format(d);
@@ -4668,8 +4670,16 @@ async function automationSchedules(page, f, vp, label) {
   await page.waitForFunction(() => /Every 6 hours at :00/.test(document.querySelector('[data-testid="schedule-preview"]')?.textContent ?? ''), null, { timeout: 15_000 }).catch(() => {});
   const prev = await page.locator('[data-testid="schedule-preview"]').innerText().catch(() => '');
   check(/Every 6 hours at :00/.test(prev) && (prev.match(/–/g) ?? []).length >= 3, `${label}: the editor previews an hourly schedule's next runs from the server`, prev.slice(0, 300));
-  check(/does not expire/.test(await page.locator('[data-testid="schedule-no-expiry"]').innerText().catch(() => '')) && !/Expires after/.test(await page.locator('main').innerText()),
-    `${label}: 0.63: the schedule editor asks for no expiry and says the schedule does not expire`);
+  // 0.188 (§178): the editor offers the expiry, 90 days by default, and "Never expires" as an exception that is never ticked by default.
+  check(await page.locator('[data-testid="schedule-expiry-days"]').inputValue().catch(() => '') === '90'
+      && !(await page.locator('[data-testid="schedule-never-expires"]').isChecked().catch(() => true))
+      && /Never expires \(an exception\)/.test(await page.locator('[data-testid="schedule-expiry"]').innerText().catch(() => '')),
+    `${label}: 0.188: the schedule editor expires after 90 days by default, and "Never expires" is offered unticked`);
+  await page.locator('[data-testid="schedule-never-expires"]').check();
+  check(await page.locator('[data-testid="schedule-expiry-days"]').isDisabled().catch(() => false) && /confirm it is you/.test(await page.locator('[data-testid="schedule-expiry"]').innerText().catch(() => '')),
+    `${label}: 0.188: ticking it disables the days and says it asks to confirm it is you (policy.neverexpire asks by default)`);
+  await cleanCheck(page, `${label} schedule editor (never expires ticked)`);
+  await page.locator('[data-testid="schedule-never-expires"]').uncheck();
   check(await page.locator('[data-testid="schedule-create"]').isDisabled() && /Give it a name|Choose/.test(await page.locator('[data-testid="schedule-problem"]').innerText().catch(() => '')),
     `${label}: Propose stays disabled, and says what is missing`);
   // 0.95 (P1-9): the review above the button says what, where, when, offline, approval and how to stop it.
@@ -7035,6 +7045,8 @@ async function seedSignedRecords(f) {
   const policy = await prisma.patchPolicy.create({ data: {
     id: doc.policyId, tenantId: f.tenant.id, customerId: f.A.id, name: doc.name, document: parsed, digest: pp.policyDigest(parsed),
     status: 'AWAITING_APPROVAL', approvalUrl: `https://approve.example.com/p/${doc.policyId}`, expiresAt: null, createdById: f.admin.id,
+    // 0.188 (§178): as 0160 leaves a policy that never expired before the upgrade: kept, flagged, review due in 30 days.
+    neverExpireLegacy: true, reviewDueAt: new Date(now.getTime() + 30 * 86_400_000),
   } });
   const entry = await prisma.softwareCatalogEntry.findUnique({ where: { id: f.records.entry } });
   const display = { name: entry.name, publisher: entry.publisher, hashSource: 'admin_pasted', manifestSha256: entry.manifestSha256 ?? null, entryId: entry.id, entryRevision: entry.revision };
@@ -7111,6 +7123,16 @@ async function keyboardPass(browser, f) {
     check(first?.testid === 'skip-link' && first.onScreen && first.ring, 'keyboard: the first Tab is "Skip to content", shown with a focus ring', JSON.stringify(first));
     await page.keyboard.press('Enter');
     check(await page.evaluate(() => document.activeElement?.id === 'main-content'), 'keyboard: the skip link moves focus to the page content');
+
+    // 0.188 (§178): the patch policy seeded above never expired before the upgrade, so Patching lists it for review.
+    await go(page, '/patching');
+    const reviewRow = page.locator(`[data-testid="policy-review-${f.records.signed.policy}"]`);
+    await reviewRow.waitFor({ timeout: 20_000 }).catch(() => {});
+    const reviewText = await reviewRow.innerText().catch(() => '');
+    check(/Needs review/.test(reviewText) && /kept from before 0\.188/.test(reviewText) && /review due/.test(reviewText)
+        && await page.locator(`[data-testid="policy-review-mark-${f.records.signed.policy}"]`).isVisible().catch(() => false),
+      'policy reviews: Patching lists a policy kept from before 0.188 as "Needs review", with its due date and Mark reviewed', reviewText);
+    await cleanCheck(page, 'patching with a policy needing review');
 
     const groups = a11yGroups(f);
     const recordHrefs = new Set(recordGroups(f));

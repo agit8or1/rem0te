@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.187.1",
+  "version": "0.188.0",
   "asOf": "2026-12-11",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 316,
-    "development": 88,
-    "testing": 49,
+    "items": 324,
+    "development": 86,
+    "testing": 48,
     "readiness": 13
   },
-  "tracked": 353,
+  "tracked": 361,
   "futureItems": 37,
-  "grades": 330,
+  "grades": 338,
   "levels": {
     "implementation": {
-      "complete": 291,
+      "complete": 294,
       "substantial": 1,
       "partial": 1,
       "early": 1,
-      "not_started": 36
+      "not_started": 41
     },
     "testing": {
       "validated": 51,
-      "automated": 231,
-      "none": 48
+      "automated": 234,
+      "none": 53
     },
     "readiness": {
       "production": 44,
       "lab": 7,
-      "none": 279
+      "none": 287
     }
   },
   "builtUntested": [
@@ -242,6 +242,9 @@
     "perf.fleet-list-large",
     "perf.reports-large",
     "perf.refusal-cost",
+    "sec.policy-expiry-default",
+    "sec.policy-never-expire-review",
+    "sec.r05-approval-races",
     "sec.full-scans",
     "sec.actions-pinning",
     "sec.codeql",
@@ -303,6 +306,11 @@
     "auto.template-preview-signer",
     "perf.dashboard-large",
     "perf.reports-large",
+    "sec.r05-race-retry-revoke",
+    "sec.r05-challenge-expiry",
+    "sec.r05-cross-business-plan",
+    "ux.report-drill-label-mismatch",
+    "ux.report-schedules-phone-overflow",
     "sec.legacy-installer-stub-go",
     "sec.web-unit-syscall-filter",
     "sec.launcher-cargo-lock",
@@ -592,10 +600,10 @@
     {
       "id": "security",
       "title": "Security",
-      "items": 121,
-      "development": 82,
-      "testing": 42,
-      "readiness": 4
+      "items": 127,
+      "development": 81,
+      "testing": 41,
+      "readiness": 3
     },
     {
       "id": "integrations",
@@ -616,9 +624,9 @@
     {
       "id": "console",
       "title": "Console and UX",
-      "items": 72,
-      "development": 97,
-      "testing": 61,
+      "items": 74,
+      "development": 94,
+      "testing": 60,
       "readiness": 31
     },
     {
@@ -2990,6 +2998,70 @@
       "scope": "current",
       "development": 100,
       "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.policy-expiry-default",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.policy-never-expire-review",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.r05-approval-races",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.r05-race-retry-revoke",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sec.r05-challenge-expiry",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sec.r05-cross-business-plan",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "ux.report-drill-label-mismatch",
+      "area": "console",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "ux.report-schedules-phone-overflow",
+      "area": "console",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
       "readiness": 0
     },
     {

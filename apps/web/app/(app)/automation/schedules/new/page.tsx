@@ -34,6 +34,8 @@ import { FactList } from '@/components/automation/guide';
 import { PreviewButton } from '@/components/automation/template-preview';
 import { scheduleReview } from '@/lib/automation-guide';
 import { WindowEditor, defaultWindowDraft, draftReady, windowFromDraft, type WindowDraft } from '@/components/patching/window-editor';
+import { ExpiryChoice } from '@/components/policies/expiry-choice';
+import { defaultExpiryDraft, expiryBody, expiryReady } from '@/lib/policy-expiry';
 import {
   HourlyEditor, MAX_RUNS_PER_OCCURRENCE, MAX_TARGETS, OfflineChoice, RecurrencePreview, apiMessage, defaultHourly, hourlyRecurrence, selectClass,
   type HourlyDraft,
@@ -101,6 +103,8 @@ export default function NewSchedulePage() {
   const [win, setWin] = useState<WindowDraft>(() => ({ ...defaultWindowDraft(), days: new Set(['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat']), start: '02:00', end: '04:00' }));
   const [offline, setOffline] = useState<AutomationOfflineInput>({ mode: 'run_when_online' });
   const [maxRuns, setMaxRuns] = useState(1);
+  // 0.188 (§178): 90 days by default; never expires only as the ticked exception.
+  const [expiry, setExpiry] = useState(defaultExpiryDraft);
   const [filter, setFilter] = useState('');
   // 0.62: in direct mode a schedule is active when saved; no approver reads a reason.
   const direct = useApprovalMode({ businessId: business || undefined }) === 'direct';
@@ -168,13 +172,13 @@ export default function NewSchedulePage() {
     const task = kind === 'script' ? (versionId ? { kind: 'script' as const, scriptVersionId: versionId, parameters: args, timeoutMinutes: timeout } : null) : (entryId ? { kind: 'software' as const, entryId, operation } : null);
     const targets = targetKind === 'computers' ? (ids.length ? { kind: 'computers' as const, endpointIds: ids } : null) : (groupId ? { kind: 'group' as const, groupId, maxTargets } : null);
     if (!task || !targets) return null;
-    return { businessId: business, name: name.trim(), reason: why, task, targets, recurrence, offline, maxRunsPerOccurrence: maxRuns, ...(q.supersedes ? { supersedes: q.supersedes } : {}) };
-  }, [business, recurrence, kind, versionId, args, timeout, entryId, operation, targetKind, ids, groupId, maxTargets, name, why, offline, maxRuns, q.supersedes]);
+    return { businessId: business, name: name.trim(), reason: why, task, targets, recurrence, offline, maxRunsPerOccurrence: maxRuns, ...expiryBody(expiry), ...(q.supersedes ? { supersedes: q.supersedes } : {}) };
+  }, [business, recurrence, kind, versionId, args, timeout, entryId, operation, targetKind, ids, groupId, maxTargets, name, why, offline, maxRuns, expiry, q.supersedes]);
   const problem = !business ? 'Choose a customer.' : name.trim().length < 3 ? 'Give it a name.' : why.length < 3 ? 'Say why (shown to the approvers).'
     : kind === 'script' && !versionId ? 'Choose an approved script.' : kind === 'script' && readiness.data && !readiness.data.you.canRun ? 'This script is not on the approval signer\'s allowlist (or you cannot run it).'
     : kind === 'script' && argProblem ? argProblem : kind === 'software' && !entryId ? 'Choose a catalog package.'
     : targetKind === 'computers' && !ids.length ? 'Choose at least one device.' : targetKind === 'group' && !groupId ? 'Choose a device group.'
-    : !recurrence ? 'Finish the schedule.' : null;
+    : !recurrence ? 'Finish the schedule.' : !expiryReady(expiry) ? 'An expiry is 1 to 90 days.' : null;
 
   // 0.172: the catalog action a run of this task is.
   const previewAction = kind === 'script' ? 'windows.script.run' : operation === 'install' ? 'windows.software.install' : 'windows.software.uninstall';
@@ -359,7 +363,7 @@ export default function NewSchedulePage() {
               </select>
               <p className="text-xs text-muted-foreground">More than one only helps when a plan closes before the window does (skip if offline, or a short expiry): a later plan names only devices the earlier ones did not. Runs never overlap.</p>
             </div>
-            <p className="text-xs text-muted-foreground self-end" data-testid="schedule-no-expiry">The schedule does not expire: it runs until you pause or revoke it.</p>
+            <div className="sm:col-span-2"><ExpiryChoice id="schedule" value={expiry} onChange={setExpiry} noun="schedule" /></div>
           </div>
         </CardContent>
       </Card>

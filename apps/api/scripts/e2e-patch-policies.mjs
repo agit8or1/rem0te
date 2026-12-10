@@ -365,14 +365,16 @@ async function all() {
     r = await req('POST', '/patching/policies', { s: S.owenF, business: acme.id, body: { ...body, rings: [[canary.id], [outsider.id], [r1a.id, r1b.id]] } });
     check(r.status === 409 && code(r) === 'RESULT_KEY_MISSING' && /PP-OUTSIDER/.test(JSON.stringify(r.body)), '…and so is one in a middle ring, whose results open the next ring', msg(r));
     await sleep(1100); await heartbeat(outsider, { patchPosture: scan(outsider) });
-    r = await req('POST', '/patching/policies', { s: S.owenF, business: acme.id, body });
+    // 0.188 (§178): this suite's policy never expires as the explicit exception (a fresh sign-in, policy.neverexpire);
+    // the 90-day default is e2e-policy-expiry.mjs's.
+    r = await req('POST', '/patching/policies', { s: S.owenF, business: acme.id, body: { ...body, neverExpires: true } });
     pol = r.body?.data;
     check(r.status === 201 && pol?.status === 'AWAITING_APPROVAL' && /\/approve\/policy\/[0-9a-f]{32}$/.test(pol.approvalUrl), 'the policy is proposed and awaits approval on the signer', msg(r));
     const page = await (await fetch(pol.approvalUrl)).text();
     check(page.includes('PP-CANARY') && page.includes('PP-R1-B') && page.includes('Security Updates') && page.includes('UTC'), 'the signer\'s approval page shows its computers, classes and window', page.slice(0, 200));
-    // 0.63 (§76): the console sends no expiry, so the document signs "never" and the portal's mirror is null.
+    // 0.63 (§76), 0.188 (§178): "never" only as the exception, so the document signs "never", the portal's mirror is null and the exception is recorded.
     const row = await prisma.patchPolicy.findUnique({ where: { id: pol.id } });
-    check(pol.document.expiry === 'never' && !('expiresAt' in pol.document) && row?.expiresAt === null && pol.expiresAt === null, '0.63: a policy proposed with no expiry signs expiry "never"; the portal\'s expiresAt is null', JSON.stringify({ expiry: pol.document.expiry, expiresAt: row?.expiresAt }));
+    check(pol.document.expiry === 'never' && !('expiresAt' in pol.document) && row?.expiresAt === null && pol.expiresAt === null && !!row?.neverExpireById && !!row?.reviewDueAt && row?.neverExpireLegacy === false, '0.188: a policy proposed with neverExpires signs expiry "never"; the portal\'s expiresAt is null and the exception (who, when, review due) is recorded', JSON.stringify({ expiry: pol.document.expiry, expiresAt: row?.expiresAt }));
     check(/<strong>Never<\/strong>/.test(page) && !/then approved again/.test(page), '…and its approval page says it never expires', page.match(/Expires.{0,200}/s)?.[0] ?? '');
     let x = await sj(`${INTERNAL}/internal/v1/policies`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ policy: { ...pol.document, policyId: hex(16), expiry: 'forever' } }) });
     check(x.status === 409 && x.body?.error === 'invalid_policy', '0.63: the signer refuses expiry "forever" (invalid_policy)', JSON.stringify(x.body));

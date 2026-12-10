@@ -14,10 +14,12 @@ import { PolicyDoc, PolicyWindow, nextOccurrence, scheduleInWords } from '../act
 import { selfSignedScanKey } from '../actions/device-result';
 import { PatchingService } from './patching.service';
 import { PatchPolicyService } from './policies.service';
+import { PolicyExpiryService } from '../policy-expiry/policy-expiry.service';
 import {
-  CreateSeriesDto, OverrideDto, SeriesSettings, maxPolicyComputers, membershipFingerprint, planAllAtOnce, planRings, revisionDecision, revisionMinutes, revisionReason, seriesStaging, settleMinutes,
+  CreateSeriesDto, OverrideDto, SeriesSettings, maxPolicyComputers, seriesExpiry, membershipFingerprint, planAllAtOnce, planRings, revisionDecision, revisionMinutes, revisionReason, seriesStaging, settleMinutes,
   type Candidate, type LeftOut, type RevisionDecision, type SeriesScope,
 } from './assignment';
+import { neverExpireView } from '../policy-expiry/policy-expiry';
 
 /**
  * Company-wide and assignable patch policies (0.50), and each computer's
@@ -74,6 +76,7 @@ export class PatchSeriesService implements OnModuleInit {
     private readonly actions: ActionsService,
     private readonly patching: PatchingService,
     private readonly policies: PatchPolicyService,
+    private readonly expiry: PolicyExpiryService,
   ) {}
 
   onModuleInit() {
@@ -240,8 +243,8 @@ export class PatchSeriesService implements OnModuleInit {
     try {
       const out = await this.policies.admit(actor, {
         businessId: s.customerId, name: s.name, rings: d.rings, staging: seriesStaging(settings), allow: settings.allow, soakHours: settings.soakHours, failureThreshold: settings.failureThreshold,
-        // 0.63: every revision proposed from 0.63 never expires, whatever an older series' settings say.
-        window: settings.window, reboot: settings.reboot,
+        // 0.188 (§178): 90 days (renewed by revision), or never when the series carries the exception.
+        window: settings.window, reboot: settings.reboot, ...seriesExpiry(settings),
         ...(settings.restart ? { restart: settings.restart } : {}), ...(settings.ignoreRemoteSession ? { ignoreRemoteSession: true as const } : {}),
         reason: revisionReason(s.name, s.scope as SeriesScope, revision, decision.trigger, current ? added : [], removed),
       }, now, { seriesId: s.id, revision, supersedesId: current?.id ?? null });
@@ -331,7 +334,7 @@ export class PatchSeriesService implements OnModuleInit {
   // ── People ────────────────────────────────────────────────────────────────
 
   /** Create a company-wide or assignable policy. A company-wide one proposes its first revision now, through the same admission as any policy. */
-  async create(actor: ActorContext, raw: unknown, now = new Date()) {
+  async create(actor: ActorContext, raw: unknown, freshMethod: string | null = null, now = new Date()) {
     const parsed = CreateSeriesDto.safeParse(raw);
     if (!parsed.success) this.bad('INVALID_REQUEST', parsed.error.issues.slice(0, 3).map((i) => `${i.path.join('.')}: ${i.message}`).join('; '));
     const dto = parsed.data;
@@ -344,12 +347,24 @@ export class PatchSeriesService implements OnModuleInit {
     }
     const { businessId, scope, name, ...rest } = dto;
     const settings = SeriesSettings.parse(rest);
+    // 0.188 (§178): revisions that never expire are the exception: confirm it is you first.
+    if (settings.neverExpires) this.expiry.assertNeverExpire(freshMethod, 'patch_series');
     let s: PatchPolicySeries;
     try {
       s = await this.prisma.patchPolicySeries.create({ data: { tenantId: biz.tenantId, customerId: businessId, scope, name, settings: settings as unknown as Prisma.InputJsonValue, createdById: actor.userId } });
     } catch (e) {
       if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') throw new ConflictException({ code: 'SERIES_EXISTS', message: 'This customer already has a company-wide patch policy. Retire it first, or create an assignable policy for some of its devices.' });
       throw e;
+    }
+    if (settings.neverExpires) {
+      // Its audit row (logOrFail) before any revision is proposed; without it the series goes.
+      try {
+        const f = await this.expiry.record(actor, { kind: 'patch_series', policyId: s.id, tenantId: biz.tenantId, customerId: businessId, name }, now);
+        s = await this.prisma.patchPolicySeries.update({ where: { id: s.id }, data: f });
+      } catch (e) {
+        await this.prisma.patchPolicySeries.delete({ where: { id: s.id } }).catch(() => undefined);
+        throw e;
+      }
     }
     let first: { code: string; message: string } = { code: 'no_revision', message: scope === 'assigned' ? 'No computer uses this policy yet. Set a computer\'s Patch policy to it; the first revision follows.' : '' };
     if (scope === 'business') {
@@ -362,8 +377,8 @@ export class PatchSeriesService implements OnModuleInit {
         await this.prisma.patchPolicySeries.update({ where: { id: s.id }, data: { lastRevision: 1 } });
         const out = await this.policies.admit(actor, {
           businessId, name, rings: d.rings, staging: seriesStaging(settings), allow: settings.allow, soakHours: settings.soakHours, failureThreshold: settings.failureThreshold,
-          // 0.63: every revision proposed from 0.63 never expires, whatever an older series' settings say.
-        window: settings.window, reboot: settings.reboot,
+          // 0.188 (§178): 90 days (renewed by revision), or never when the series carries the exception.
+        window: settings.window, reboot: settings.reboot, ...seriesExpiry(settings),
         ...(settings.restart ? { restart: settings.restart } : {}), ...(settings.ignoreRemoteSession ? { ignoreRemoteSession: true as const } : {}),
           reason: revisionReason(name, scope, 1, 'initial', [], []),
         }, now, { seriesId: s.id, revision: 1, supersedesId: null });
@@ -382,7 +397,7 @@ export class PatchSeriesService implements OnModuleInit {
     }
     await this.audit.log({
       tenantId: biz.tenantId, customerId: businessId, actorId: actor.userId, actorIp: actor.ip, action: 'PATCH_POLICY_SERIES_CREATED', resource: 'patch_policy_series', resourceId: s.id,
-      meta: { scope, name, window: settings.window, reboot: settings.reboot, restart: settings.restart ?? null, ...(settings.ignoreRemoteSession ? { ignoreRemoteSession: true } : {}), staging: seriesStaging(settings), canaryEndpointId: settings.canaryEndpointId ?? null, reason: settings.reason },
+      meta: { scope, name, window: settings.window, reboot: settings.reboot, restart: settings.restart ?? null, ...(settings.ignoreRemoteSession ? { ignoreRemoteSession: true } : {}), staging: seriesStaging(settings), canaryEndpointId: settings.canaryEndpointId ?? null, ...(settings.neverExpires ? { neverExpireException: true } : {}), reason: settings.reason },
     });
     return this.one(actor, s.id);
   }
@@ -415,6 +430,7 @@ export class PatchSeriesService implements OnModuleInit {
       const users = await this.prisma.endpoint.count({ where: { patchPolicySeriesId: s.id } });
       out.push({
         id: s.id, businessId: s.customerId, scope: s.scope, name: s.name, status: s.status, settings: s.settings, createdAt: s.createdAt, createdById: s.createdById,
+        neverExpire: neverExpireView(s, Date.now()),
         retiredAt: s.retiredAt, retireReason: s.retireReason, currentPolicyId: s.currentPolicyId, computersSetToUse: users,
         lastCheck: s.lastCheck,
         // 0.52: when the running revision next installs, so the list can say "next install window: Tue 02:00–04:00".

@@ -24,6 +24,11 @@
  * 0.77, again at the owner's request: one key, `terminal.open`, defaults to
  * `ask` — a terminal runs as SYSTEM. Every other key still defaults to `off`.
  *
+ * 0.188, again at the owner's request (R05, 2026-12-10): a second key,
+ * `policy.neverexpire`, defaults to `ask` — making a signed policy that never
+ * expires is an exception, and so is recording that one was reviewed. Like
+ * `terminal.open` it stays relaxable through `confirm.relax`.
+ *
  * ALWAYS_ASK is not configurable and never shown as a toggle: changing your
  * own password, authenticator or passkeys, the step-up itself, a
  * protected-device exception's passkey, and turning a confirmation off here.
@@ -88,6 +93,10 @@ export const CONFIRM_CATALOG = [
   { key: 'restart.window', group: 'Approved actions & scripts', label: 'Restart windows', default: 'off',
     prompt: 'set a restart window',
     description: 'Setting or changing a restart window on a customer, device group or device (0.60), or removing one so a device inherits another. Setting "no automatic restarts", and removing a customer\'s window, never ask.' },
+  // 0.188 (§178): the never-expire exception. Asks by default (the owner's decision).
+  { key: 'policy.neverexpire', group: 'Approved actions & scripts', label: 'Policies that never expire', default: 'ask',
+    prompt: 'make a signed policy that never expires',
+    description: 'Choosing "never expires" for a patch policy, company-wide policy, automation schedule or restart window (otherwise it expires after 90 days), or recording that such a policy was reviewed (0.188). On by default.' },
   { key: 'patching.blackout', group: 'Approved actions & scripts', label: 'Ending a blackout window', default: 'off',
     prompt: 'end a blackout window early',
     description: 'Ending a blackout window early, or cancelling one that has not started (0.117), so the updates, restarts and deployments it held go ahead. Setting a blackout never asks.' },

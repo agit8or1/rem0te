@@ -4557,6 +4557,101 @@
       "release": "0.179"
     },
     {
+      "id": "sec.policy-expiry-default",
+      "area": "security",
+      "title": "Signed policies expire after 90 days by default; never expires only as an audited, step-up exception",
+      "docs": "docs/approved-actions.md",
+      "release": "0.188",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/unit-policy-expiry.mjs",
+        "apps/api/scripts/e2e-policy-expiry.mjs"
+      ],
+      "readiness": "none",
+      "note": "0.188, the owner's R05 decision of 2026-12-10, reversing part of 0.63's §76. A new patch policy, company-wide policy revision, automation schedule or restart window expires after 90 days unless it asks for fewer (the 90-day cap is unchanged). Never expires is the explicit neverExpires: true, never ticked by default in the four forms, asking policy.neverexpire (a §62 key whose default is ask, like terminal.open), audited with logOrFail as POLICY_NEVER_EXPIRE_GRANTED before the document is built, recorded on the policy (who, when, review due) and shown on it. The signer and agent are unchanged (they already signed a date or \"never\"). 0160 keeps every existing never-expiring policy and flags it for review in 30 days. Proven by unit-policy-expiry.mjs (CI) and e2e-policy-expiry.mjs against the real signer; never used on a real fleet."
+    },
+    {
+      "id": "sec.policy-never-expire-review",
+      "area": "security",
+      "title": "Expiry reminders at 14, 3 and 1 days, and a 90-day review of every never-expiring signed policy",
+      "docs": "docs/approved-actions.md",
+      "release": "0.188",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/unit-policy-expiry.mjs",
+        "apps/api/scripts/e2e-policy-expiry.mjs",
+        "apps/web/scripts/e2e-ui.mjs"
+      ],
+      "readiness": "none",
+      "note": "0.188: GET /policy-reviews lists never-expiring policies for a Platform Admin or the customer's Business Owner (Patching and Schedules show them as a card); POST /policy-reviews/:kind/:id/reviewed asks policy.neverexpire and records POLICY_REVIEWED with a conditional write on the due date it read (two that overlap: one wins, the other 409 REVIEW_CHANGED). The patch policy sweep mails expiry and review reminders after §125's rules: a notifications pause or mail off holds them, one unique claim per threshold with POLICY_EXPIRY_REMINDED, confirmed recipients of the policy's scope only, never thrown. A series revision gets no expiry reminder (the series renews it). No reminder has been sent on a real fleet."
+    },
+    {
+      "id": "sec.r05-approval-races",
+      "area": "security",
+      "title": "R05 race tests: approval prompt reuse, double approval, approve against cancel, two dispatchers, pause against dispatch",
+      "docs": "docs/SECURITY-AUDIT.md",
+      "release": "0.188",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/e2e-policy-expiry.mjs"
+      ],
+      "readiness": "none",
+      "note": "0.188: the R05 verification found no concurrent test of approvals or dispatch. e2e-policy-expiry.mjs now runs, with Promise.all against the real signer and the agent's executor (rem0te-action-sim): one approval prompt posted twice (one counts), the same approver deciding twice at once (nothing added), approve against the portal's cancel (a canceled plan is never handed out), two heartbeats dispatching one plan (the same signed envelope; the agent's journal answers the second run without running it), and an actions pause against a dispatching heartbeat. Retry against revocation and policy revocation against the sweep's dispatch are sec.r05-race-retry-revoke."
+    },
+    {
+      "id": "sec.r05-race-retry-revoke",
+      "area": "security",
+      "title": "R05 race tests still missing: retry against revocation, and a policy revoked while its sweep dispatches",
+      "docs": "docs/SECURITY-AUDIT.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.188's R05 verification. The pieces are tested one after another (e2e-action-retry.mjs, e2e-revocation.mjs, e2e-patch-policies.mjs), and the code paths are conditional writes, but nothing runs a retry sweep against a signer revocation, or a patch policy revoke against the sweep's createPlan, at the same moment."
+    },
+    {
+      "id": "sec.r05-challenge-expiry",
+      "area": "security",
+      "title": "Test that an approval prompt expires (the signer's five-minute challenge window)",
+      "docs": "docs/SECURITY-AUDIT.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.188's R05 verification. The signer refuses a used prompt (challenge_used, unit-approval-signer.mjs and now a concurrent e2e) and a prompt older than CHALLENGE_TTL_MS (challenge_expired in server.ts), but no test reaches the expiry: it needs an injected clock in the signer or a five-minute wait."
+    },
+    {
+      "id": "sec.r05-cross-business-plan",
+      "area": "security",
+      "title": "Test that a plan naming computers of two customers is refused",
+      "docs": "docs/SECURITY-AUDIT.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.188's R05 verification. A plan binds its business and each target's identity (wrong_target on the agent, the portal's per-computer scope), but no test submits one plan whose targets span two businesses to the signer and checks the refusal."
+    },
+    {
+      "id": "ux.report-drill-label-mismatch",
+      "area": "console",
+      "title": "Report figure links: accessible name does not contain the visible text (axe label-content-name-mismatch)",
+      "docs": "docs/reports.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.188's browser run on the 0.175 base (not changed by 0.188): the 0.174 drill-down links (figure-drill in report-kit.tsx, aria-label \"Compliant: show these devices\") fail axe's label-content-name-mismatch on /reports/agent-coverage, /reports/patch-compliance and /reports/warranty, three to four nodes each, in every theme and size pass (12 failures of e2e-ui.mjs against the zero baseline). The aria-label must start with the figure's visible text."
+    },
+    {
+      "id": "ux.report-schedules-phone-overflow",
+      "area": "console",
+      "title": "Report schedules page scrolls sideways on a phone (a schedule row's action buttons)",
+      "docs": "docs/reports.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.188's browser run on the 0.175 base (not changed by 0.188): on the phone viewport /reports/schedules overflows by 78 px (63 px at 390 px); the culprit is a schedule row's `ml-auto flex gap-1` action group (Open its customer, Switch off, Deliveries, from 0.174's delivery history). e2e-ui.mjs's no-sideways-scroll check fails on phone/light and at 390 px."
+    },
+    {
       "id": "sec.full-scans",
       "area": "security",
       "title": "Full-repository security scans with a documented gate and triage record",

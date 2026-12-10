@@ -291,6 +291,12 @@ jobs:
       # again, and the signer's approval page.
       - name: Restart window tests
         run: node apps/api/scripts/unit-restart-window-settings.mjs
+      # 0.188 (§178): signed policies expire after 90 days by default; never
+      # expires is the step-up, audited exception (policy.neverexpire, ask by
+      # default), reviewed every 90 days; reminders 14, 3 and 1 days before;
+      # 0160 keeps existing policies and flags them for review.
+      - name: Policy expiry tests
+        run: node apps/api/scripts/unit-policy-expiry.mjs
       # 0.50: company-wide and assignable patch policies — the rings the
       # portal builds (checked with the signer's own validatePolicyDoc), the
       # membership fingerprint and the bounded revision decision.

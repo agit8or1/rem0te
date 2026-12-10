@@ -600,6 +600,19 @@ without its own two approvals, so the design keeps the decision on the signer:
 - **Revocation** is a write-once file on the signer (`revocations/<id>.json`), merged into the policy on every read.
   Neither the portal nor the signer's own server rewrites it.
 - A containment pause on the signer refuses new policies, policy decisions and every plan under a policy.
+- **Policies expire after 90 days by default (0.188).** A patch policy, company-wide policy revision, automation
+  schedule or restart window carries a signed date at most 90 days on, and the signer refuses every plan after it
+  (`policy_expired`). *Never expires* is an exception: the portal asks the person to confirm it is them
+  (`policy.neverexpire`, which asks by default), records `POLICY_NEVER_EXPIRE_GRANTED` before the document goes to
+  the signer, shows it on the policy, and asks for a review every 90 days. The approvers see *Expires: Never* on the
+  approval page, so they approve the exception too. Renewing an expiring policy is a new policy or revision,
+  approved as before. The signer and the agent did not change for this: the signer has accepted a date or
+  `expiry: "never"` since 0.63. See
+  [Staged patching → Policy expiry and the never-expires exception](staged-patching.md#policy-expiry-and-the-never-expires-exception-0188).
+
+  **Upgrading to 0.188** keeps every policy that never expired: migration 0160 flags it *Needs review* with a review
+  due 30 days after the upgrade, and expires or revokes nothing. Review each one on *Patching* or *Automation →
+  Schedules* (*Mark reviewed*), or replace it with one that expires.
 
 The signer operator's CLI:
 

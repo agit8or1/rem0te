@@ -26,6 +26,8 @@ import {
 import { resultKeyFingerprint, selfSignedScanKey } from '../actions/device-result';
 import { MANAGER_LABEL, eligibility, type Posture } from './posture';
 import { PatchingService } from './patching.service';
+import { PolicyExpiryService } from '../policy-expiry/policy-expiry.service';
+import { expiryChoice, neverExpireView } from '../policy-expiry/policy-expiry';
 
 /**
  * Automatic patch policies (v0.32).
@@ -79,17 +81,20 @@ export const CreatePolicyDto = z.object({
   /** 0.54: the RustDesk-session exception for this policy's restarts. Present only when ticked. */
   ignoreRemoteSession: z.literal(true).optional(),
   /**
-   * 0.63, the owner's request ("Policies shouldnt expire"): absent (what the
-   * console sends) signs `expiry: "never"`, and the policy stands until it is
-   * revoked. An API caller may still ask for an expiry of 1 to 90 days.
+   * 0.188 (§178, reversing part of 0.63's "Policies shouldnt expire" at the
+   * owner's request): absent is 90 days; 1 to 90 may be asked for. A policy
+   * that never expires says `neverExpires: true` instead (never both): an
+   * exception that asks "confirm it is you" (policy.neverexpire), is audited
+   * and is reviewed every 90 days.
    */
   expiresInDays: z.number().int().min(1).max(MAX_POLICY_DAYS).optional(),
+  neverExpires: z.literal(true).optional(),
   reason: z.string().trim().min(3).max(500),
 }).strict();
 
 const ReasonDto = z.object({ reason: z.string().trim().min(3).max(300) }).strict();
 /** 0.53: the window to preview, checked as PolicyWindow inside, and the expiry it must open before. */
-const WindowPreviewDto = z.object({ window: z.unknown(), expiresInDays: z.number().int().min(1).max(MAX_POLICY_DAYS).optional() }).strict();
+const WindowPreviewDto = z.object({ window: z.unknown(), expiresInDays: z.number().int().min(1).max(MAX_POLICY_DAYS).optional(), neverExpires: z.literal(true).optional() }).strict();
 
 /** Less than this left in a window and nothing new is proposed in it. */
 const MIN_WINDOW_MS = 15 * 60_000;
@@ -140,6 +145,7 @@ export class PatchPolicyService implements OnModuleInit, OnModuleDestroy {
     private readonly kbHolds: KbHoldService,
     private readonly updateTrust: UpdateTrustService,
     private readonly patching: PatchingService,
+    private readonly expiry: PolicyExpiryService,
   ) {}
 
   // ── The sweep ─────────────────────────────────────────────────────────────
@@ -166,6 +172,9 @@ export class PatchPolicyService implements OnModuleInit, OnModuleDestroy {
       // 0.169 (§159): record holds past their expiry as ended. Only a record:
       // an expired hold already holds nothing (decided from its date).
       await this.kbHolds.expire(now);
+      // 0.188 (§178): expiry and review reminders for every kind of signed
+      // policy, 14, 3 and 1 days before. Never throws; PATCH_POLICY_SWEEP=off stops it.
+      await this.expiry.pass(now.getTime());
       const rows = await this.prisma.patchPolicy.findMany({
         where: { OR: [{ status: { in: ['AWAITING_APPROVAL', 'ACTIVE'] } }, { status: 'REVOKED', signerRevokedAt: null }] },
         orderBy: { createdAt: 'asc' }, take: 200,
@@ -598,10 +607,10 @@ export class PatchPolicyService implements OnModuleInit, OnModuleDestroy {
 
   private bad(code: string, message: string): never { throw new BadRequestException({ code, message }); }
 
-  async create(actor: ActorContext, raw: unknown, now = new Date()) {
+  async create(actor: ActorContext, raw: unknown, freshMethod: string | null = null, now = new Date()) {
     const parsed = CreatePolicyDto.safeParse(raw);
     if (!parsed.success) this.bad('INVALID_REQUEST', parsed.error.issues.slice(0, 3).map((i) => `${i.path.join('.')}: ${i.message}`).join('; '));
-    return this.admit(actor, parsed.data, now, null);
+    return this.admit(actor, parsed.data, now, null, freshMethod);
   }
 
   /**
@@ -610,15 +619,17 @@ export class PatchPolicyService implements OnModuleInit, OnModuleDestroy {
    * computer is checked here, as the author, whichever asked; the document is
    * the closed list it always was.
    */
-  async admit(actor: ActorContext, dto: CreatePolicy, now: Date, series: SeriesRevision | null) {
+  async admit(actor: ActorContext, dto: CreatePolicy, now: Date, series: SeriesRevision | null, freshMethod: string | null = null) {
     if (!this.signer.configured()) throw new ServiceUnavailableException({ code: 'APPROVAL_SIGNER_NOT_CONFIGURED', message: 'Patch policies need the approval signer (APPROVAL_SIGNER_INTERNAL_URL). See Patching setup.' });
     const caps = await this.signer.capabilities();
     if (caps.status !== 200 || caps.body.patchPolicies !== 1) throw new ConflictException({ code: 'SIGNER_TOO_OLD', message: 'The approval signer does not support patch policies. Install the 0.32 signer.' });
     // 0.62: an older signer refuses a document carrying staging (its schema is strict); say why first.
     const canary = dto.staging === 'canary';
     if (!canary && caps.body.patchStaging !== 1) throw new ConflictException({ code: 'SIGNER_TOO_OLD', message: 'The approval signer cannot sign a policy that installs all at once. Install the 0.62 signer, or tick "Test on one device first".' });
-    // 0.63: likewise a policy that never expires (its strict schema refuses `expiry`).
-    const never = dto.expiresInDays === undefined;
+    // 0.188 (§178): 90 days unless the request says otherwise; "never" only as the exception.
+    const choice = this.expiry.choose({ expiresInDays: dto.expiresInDays, neverExpires: dto.neverExpires }, MAX_POLICY_DAYS);
+    const never = choice.never;
+    // 0.63: an older signer's strict schema refuses `expiry`; say why first.
     if (never && caps.body.neverExpires !== 1) throw new ConflictException({ code: 'SIGNER_TOO_OLD', message: 'The approval signer cannot sign a policy that never expires. Install the 0.63 approval signer.' });
 
     const all = dto.rings.flat();
@@ -664,9 +675,16 @@ export class PatchPolicyService implements OnModuleInit, OnModuleDestroy {
       rings.push(out);
     }
     const user = await this.prisma.user.findUnique({ where: { id: actor.userId }, select: { firstName: true, lastName: true, email: true } });
-    const expiresAt = never ? null : new Date(now.getTime() + dto.expiresInDays! * 86_400_000);
+    const expiresAt = choice.never ? null : new Date(now.getTime() + choice.days * 86_400_000);
+    const policyId = randomBytes(16).toString('hex');
+    // 0.188 (§178): a person's "never expires" is the exception: a fresh
+    // confirmation and its audit row before it leaves for the signer. A
+    // series revision's was granted on its series, by the person who made it.
+    const exception = never && !series
+      ? await this.expiry.grant(actor, freshMethod, { kind: 'patch_policy', policyId, tenantId, customerId: dto.businessId, name: dto.name }, now)
+      : null;
     const doc: PolicyDoc = {
-      schema: POLICY_SCHEMA, policyId: randomBytes(16).toString('hex'), name: dto.name, businessId: dto.businessId, businessName,
+      schema: POLICY_SCHEMA, policyId, name: dto.name, businessId: dto.businessId, businessName,
       rings,
       // 0.62: signed only for all at once. A canary document leaves it out and is byte-for-byte what 0.61 made.
       ...(canary ? {} : { staging: 'none' as const }),
@@ -674,7 +692,7 @@ export class PatchPolicyService implements OnModuleInit, OnModuleDestroy {
       // 0.54: only when chosen, so a document without them is byte-for-byte what 0.53 made.
       ...(dto.restart ? { restart: dto.restart } : {}),
       ...(dto.ignoreRemoteSession ? { ignoreRemoteSession: true as const } : {}),
-      // 0.63: a signed "never" unless an API caller asked for an expiry; exactly one of the two.
+      // 0.188: the expiry, or (the exception) a signed "never"; exactly one of the two.
       createdAt: now.toISOString(), ...(expiresAt ? { expiresAt: expiresAt.toISOString() } : { expiry: EXPIRY_NEVER }),
       createdBy: { userId: actor.userId, name: ([user?.firstName, user?.lastName].filter(Boolean).join(' ') || user?.email || actor.userId).slice(0, 120) },
       reason: dto.reason,
@@ -694,6 +712,7 @@ export class PatchPolicyService implements OnModuleInit, OnModuleDestroy {
           id: doc.policyId, tenantId, customerId: dto.businessId, name: dto.name, document: doc as unknown as Prisma.InputJsonValue, digest,
           // 0.40: in direct mode the signer makes it active at admission; the mirror follows its word.
           status: sub.body.direct === true && sub.body.status === 'ACTIVE' ? 'ACTIVE' : 'AWAITING_APPROVAL', approvalUrl: sub.body.approvalUrl, expiresAt, createdById: actor.userId,
+          ...(exception ?? {}),
           ...(series ? { seriesId: series.seriesId, revision: series.revision, supersedesId: series.supersedesId } : {}),
         },
       }),
@@ -703,7 +722,7 @@ export class PatchPolicyService implements OnModuleInit, OnModuleDestroy {
     await this.goLive(row);
     await this.audit.log({
       tenantId: tenantId ?? undefined, customerId: dto.businessId, actorId: actor.userId, actorIp: actor.ip, action: 'PATCH_POLICY_CREATED', resource: 'patch_policy', resourceId: row.id,
-      meta: { name: dto.name, digest, approval: sub.body.direct === true ? 'direct' : 'signed', ...(series ? { seriesId: series.seriesId, revision: series.revision, supersedes: series.supersedesId } : {}), rings: rings.map((x) => x.length), staging: dto.staging, allow: allowParams(dto.allow), window: dto.window, soakHours: dto.soakHours, failureThreshold: dto.failureThreshold, reboot: dto.reboot, restart: dto.restart ?? null, ...(dto.ignoreRemoteSession ? { ignoreRemoteSession: true } : {}), expiresAt: doc.expiresAt ?? null, expiry: doc.expiry ?? null, reason: dto.reason },
+      meta: { name: dto.name, digest, approval: sub.body.direct === true ? 'direct' : 'signed', ...(series ? { seriesId: series.seriesId, revision: series.revision, supersedes: series.supersedesId } : {}), rings: rings.map((x) => x.length), staging: dto.staging, allow: allowParams(dto.allow), window: dto.window, soakHours: dto.soakHours, failureThreshold: dto.failureThreshold, reboot: dto.reboot, restart: dto.restart ?? null, ...(dto.ignoreRemoteSession ? { ignoreRemoteSession: true } : {}), expiresAt: doc.expiresAt ?? null, expiry: doc.expiry ?? null, ...(exception ? { neverExpireException: true, reviewDueAt: exception.reviewDueAt.toISOString() } : {}), reason: dto.reason },
     });
     return this.detail(actor, row.id, now);
   }
@@ -810,7 +829,10 @@ export class PatchPolicyService implements OnModuleInit, OnModuleDestroy {
     if (!parsed.success) this.bad('INVALID_REQUEST', parsed.error.issues.slice(0, 3).map((i) => `${i.path.join('.')}: ${i.message}`).join('; '));
     const w = PolicyWindow.safeParse(parsed.data.window);
     if (!w.success) return { valid: false, message: w.error.issues.slice(0, 3).map((i) => `${['window', ...i.path].join('.')}: ${i.message}`).join('; '), occurrences: [] };
-    const until = parsed.data.expiresInDays ? new Date(now.getTime() + parsed.data.expiresInDays * 86_400_000) : undefined;
+    // 0.188: the expiry the policy would get (90 days unless it says otherwise, none for "never").
+    const ch = expiryChoice({ expiresInDays: parsed.data.expiresInDays, neverExpires: parsed.data.neverExpires }, MAX_POLICY_DAYS);
+    if (!ch.ok) this.bad(ch.code, ch.message);
+    const until = ch.ok && !ch.never ? new Date(now.getTime() + ch.days * 86_400_000) : undefined;
     const occurrences = nextOccurrences(now, w.data, 3, until);
     return {
       valid: true, kind: windowKind(w.data), description: describePolicyWindow(w.data), occurrences,
@@ -827,7 +849,7 @@ export class PatchPolicyService implements OnModuleInit, OnModuleDestroy {
       const r = await this.refresh(r0, now).catch(() => r0);
       const doc = r.document as unknown as PolicyDoc;
       out.push({
-        id: r.id, name: r.name, status: r.status, expiresAt: r.expiresAt, createdAt: r.createdAt,
+        id: r.id, name: r.name, status: r.status, expiresAt: r.expiresAt, neverExpire: neverExpireView(r, now.getTime()), createdAt: r.createdAt,
         seriesId: r.seriesId, revision: r.revision, supersededAt: r.supersededAt,
         computers: doc.rings.flat().length, rings: doc.rings.length, staging: stagingOf(doc), window: doc.window,
         nextWindow: r.status === 'ACTIVE' ? nextOccurrence(now, doc.window, r.expiresAt ?? undefined) : null,
@@ -847,7 +869,7 @@ export class PatchPolicyService implements OnModuleInit, OnModuleDestroy {
     const deployments = await this.prisma.patchDeployment.findMany({ where: { policyId: r.id }, orderBy: { createdAt: 'desc' }, take: 20, select: { id: true, name: true, status: true, windowKey: true, pausedReason: true, createdAt: true } });
     return {
       id: r.id, name: r.name, businessId: r.customerId, status: r.status, digest: r.digest, approvalUrl: r.approvalUrl,
-      approvals: r.approvals ?? [], expiresAt: r.expiresAt, createdAt: r.createdAt, createdById: r.createdById,
+      approvals: r.approvals ?? [], expiresAt: r.expiresAt, neverExpire: neverExpireView(r, now.getTime()), createdAt: r.createdAt, createdById: r.createdById,
       revokedAt: r.revokedAt, revokeReason: r.revokeReason, signerConfirmedRevocation: !!r.signerRevokedAt,
       // 0.50: a revision of a company-wide or assignable policy, and what it replaced.
       seriesId: r.seriesId, revision: r.revision, supersedesId: r.supersedesId, supersededAt: r.supersededAt,
