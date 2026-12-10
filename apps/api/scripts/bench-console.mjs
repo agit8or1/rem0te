@@ -36,8 +36,10 @@
 import { PrismaClient } from '@prisma/client';
 import argon2 from 'argon2';
 import { spawn } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
-import { writeFileSync } from 'node:fs';
+import { createHash, randomBytes } from 'node:crypto';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, URLSearchParams } from 'node:url';
 import { performance } from 'node:perf_hooks';
@@ -49,8 +51,11 @@ const dbName = DB.split('/').pop()?.split('?')[0] ?? '';
 if (!/scratch|test/.test(dbName)) { console.error(`Refusing to run against database "${dbName}": name must contain "scratch" or "test".`); process.exit(2); }
 const PORT = Number(process.env.BENCH_API_PORT ?? 4141);
 if ([3000, 3001, 3201, 3202, 443, 4000, 4001].includes(PORT)) { console.error(`Refusing port ${PORT}: that is a production port.`); process.exit(2); }
-const N = Math.max(100, Math.min(20_000, Number(process.env.BENCH_DEVICES ?? 1200)));
-const ROUNDS = Math.max(3, Math.min(30, Number(process.env.BENCH_ROUNDS ?? 7)));
+// 0.174 (perf.scale-10k): up to 25,000 devices, and p50 / p95 over BENCH_ROUNDS (default 20).
+const N = Math.max(100, Math.min(25_000, Number(process.env.BENCH_DEVICES ?? 1200)));
+const ROUNDS = Math.max(3, Math.min(40, Number(process.env.BENCH_ROUNDS ?? 20)));
+/** Export routes allow 10 a minute (RateLimit(10)): one warm-up and this many timed. */
+const EXPORT_ROUNDS = Math.max(3, Math.min(9, Number(process.env.BENCH_EXPORT_ROUNDS ?? 8)));
 const API = `http://127.0.0.1:${PORT}/api/v1`;
 const prisma = new PrismaClient();
 const sfx = randomBytes(3).toString('hex');
@@ -74,6 +79,10 @@ function startApi() {
   api = spawn(process.execPath, [path.join(dist, 'main.js')], { env: apiEnv, stdio: ['ignore', 'pipe', 'pipe'] });
   api.log = ''; api.stdout.on('data', (d) => { api.log += d; }); api.stderr.on('data', (d) => { api.log += d; });
 }
+/** The API's peak resident memory (VmHWM), read from /proc while it still runs. */
+function apiPeakRssMb() {
+  try { const m = readFileSync(`/proc/${api.pid}/status`, 'utf8').match(/VmHWM:\s+(\d+) kB/); return m ? Math.round(Number(m[1]) / 1024) : null; } catch { return null; }
+}
 async function stopApi() { if (!api || api.exitCode !== null) return; await new Promise((r) => { api.once('exit', r); api.kill('SIGTERM'); }); }
 async function waitUp() {
   for (let i = 0; i < 150; i++) { try { const r = await fetch(`${API}/health`); if (r.status < 500) return; } catch { /* not yet */ } await sleep(300); }
@@ -81,6 +90,9 @@ async function waitUp() {
 }
 
 const created = { customers: [], users: [] };
+/** The first six Windows controls of the compiled catalog: real ids, categories and severities, as the CHECKs require. */
+const FINDING_CONTROLS = createRequire(import.meta.url)(path.join(dist, 'security-center', 'controls.js')).CONTROLS
+  .filter((c) => c.platform === 'windows').slice(0, 6).map((c) => ({ id: c.id, category: c.category, severity: c.severity }));
 const SOFTWARE = Array.from({ length: 80 }, (_, i) => ({ name: `Synthetic Application ${i}`, version: `${1 + (i % 9)}.${i % 7}.${i}`, publisher: `Publisher ${i % 13}`, installedOn: '2026-01-15' }));
 const UPDATES = [{ title: '2026-11 Cumulative Update for Windows 11', kb: 'KB5099001', severity: 'Important' }, { title: 'Security Intelligence Update', kb: 'KB2267602', severity: null }];
 
@@ -119,6 +131,12 @@ async function fixtures() {
     }) });
     await prisma.rustdeskNode.createMany({ data: part.map((r, k) => ({ tenantId: tenant.id, endpointId: r.id, rustdeskId: String(800000000 + i + k), version: ['1.3.9', '1.4.0', '1.4.5'][(i + k) % 3] })) });
     await prisma.endpointTag.createMany({ data: part.map((r, k) => ({ endpointId: r.id, tag: `t${(i + k) % 25}` })) });
+    // 0.174: six security findings per Windows device, so the Center's reads and the PDF have rows to judge.
+    await prisma.endpointSecurityFinding.createMany({ data: part.filter((r) => r.platform === 'Windows').flatMap((r, k) => FINDING_CONTROLS.map((c, j) => ({
+      endpointId: r.id, tenantId: tenant.id, customerId: r.customerId, controlId: c.id, category: c.category, severity: c.severity,
+      status: (i + k + j) % 7 === 0 ? 'fail' : (i + k + j) % 11 === 0 ? 'unknown' : 'pass', evidence: 'Synthetic evidence.', basis: {}, fingerprint: createHash('sha256').update(`${r.id}:${c.id}`).digest('hex'),
+      method: 'baseline_v1', checkedAt: new Date(now - ((i + k) % 3) * 86_400_000), statusSince: new Date(now - 7 * 86_400_000),
+    }))) });
   }
   const alerts = [];
   let a = 0;
@@ -142,19 +160,32 @@ async function login(email) {
   return `access_token=${m[1]}`;
 }
 
-const stats = (xs) => { const s = [...xs].sort((x, y) => x - y); return { median: s[Math.floor(s.length / 2)], worst: s[s.length - 1] }; };
-async function measure(cookie, p) {
+/** Nearest-rank percentile of a sorted list. */
+const pct = (s, p) => s[Math.min(s.length - 1, Math.max(0, Math.ceil((p / 100) * s.length) - 1))];
+const stats = (xs) => { const s = [...xs].sort((x, y) => x - y); return { median: pct(s, 50), p95: pct(s, 95), worst: s[s.length - 1], samples: s.length }; };
+/**
+ * One read, timed at the client. A 429 (the route's own rate limit, or the
+ * global 300 a minute) is waited out and asked again, and never timed.
+ * `expect` names the status the read should answer (an export over the row cap
+ * is a 400 EXPORT_TOO_LARGE, and that refusal is what is measured).
+ */
+async function measure(cookie, p, { rounds = ROUNDS, expect = 200 } = {}) {
+  const ok = (st) => (Array.isArray(expect) ? expect.includes(st) : st === expect);
   const one = async () => {
-    const t = performance.now();
-    const r = await fetch(`${API}${p}`, { headers: { cookie } });
-    const body = await r.arrayBuffer();
-    return { ms: performance.now() - t, status: r.status, bytes: body.byteLength };
+    for (;;) {
+      const t = performance.now();
+      const r = await fetch(`${API}${p}`, { headers: { cookie } });
+      const body = await r.arrayBuffer();
+      const ms = performance.now() - t;
+      if (r.status === 429) { await sleep(Math.max(1, Number(r.headers.get('retry-after')) || 30) * 1000 + 500); continue; }
+      return { ms, status: r.status, bytes: body.byteLength, text: ok(r.status) ? '' : Buffer.from(body).toString('utf8').slice(0, 300) };
+    }
   };
   const warm = await one();
-  if (warm.status !== 200) throw new Error(`GET ${p}: HTTP ${warm.status}`);
+  if (!ok(warm.status)) throw new Error(`GET ${p}: HTTP ${warm.status} (expected ${expect}) ${warm.text}`);
   const xs = [];
-  for (let i = 0; i < ROUNDS; i++) xs.push((await one()).ms);
-  return { ...stats(xs), bytes: warm.bytes };
+  for (let i = 0; i < rounds; i++) xs.push((await one()).ms);
+  return { ...stats(xs), bytes: warm.bytes, status: warm.status };
 }
 
 async function cleanup() {
@@ -188,39 +219,79 @@ async function cleanup() {
 async function main() {
   const t0 = performance.now();
   const f = await fixtures();
+  f.seconds = Math.round((performance.now() - t0) / 1000);
   console.log(`fixtures: ${N} devices, ${f.customers.length} customers, ${f.sites.length} sites, ${f.open} open and ${f.resolved} resolved alerts (${((performance.now() - t0) / 1000).toFixed(0)} s)`);
   startApi();
   await waitUp();
   const cookie = await login(f.admin.email);
   const dev = (q) => `/endpoints/list?${new URLSearchParams({ sort: 'online', dir: 'asc', page: '1', pageSize: '50', ...q })}`;
+  const one = f.customers[Math.floor(f.customers.length / 2)].id;
+  const ex = { rounds: EXPORT_ROUNDS };
+  // An export over EXPORT_MAX_ROWS (10,000) is refused, never cut: above it the refusal is what is timed.
+  const fleetExport = { rounds: EXPORT_ROUNDS, expect: [200, 400] };
+  // The alert frequency report refuses a period with more than 50,000 alerts
+  // (REPORT_TOO_LARGE, never cut); the 25,000-device fixtures cross it, and
+  // the refusal is timed as what a person waits for.
+  const capped = { expect: [200, 400] };
   const PAGES = [
     ['Every page (the shell)', [
       ['Signed-in user', '/auth/me'], ['Tasks (task watcher)', '/tasks/mine'], ['Chat inbox', '/chat/inbox'],
       ['Alerts bell', '/monitoring/alerts?state=active&severity=critical&limit=10'], ['Menu preferences', '/me/navigation'],
     ]],
-    ['Dashboard', [['Overview', '/dashboard/overview'], ['Map', '/dashboard/map']]],
-    ['Devices', [
+    ['Dashboard (with the work queue)', [['Overview', '/dashboard/overview'], ['Overview, one customer', `/dashboard/overview?businessId=${one}`], ['Map', '/dashboard/map']]],
+    ['Fleet list', [
       ['First page, default sort (50 rows)', dev({})], ['Search by name', dev({ search: `${TAG}-PC0012` })],
       ['Filter: offline', dev({ online: 'offline' })], ['Sort by health', dev({ sort: 'health', dir: 'desc' })],
-      ['200 rows', dev({ pageSize: '200' })], ['Saved views', '/device-views'], ['Groups', '/device-groups'],
+      // 0.174 (rep.drilldowns): a report figure's link, classified by the report's own SQL.
+      ['Drill: patch coverage gaps', dev({ drill: 'patch.coverage_gap' })], ['Drill, one customer', dev({ drill: 'patch.coverage_gap', businessId: one })],
+      ['200 rows', dev({ pageSize: '200' })], ['One customer', dev({ businessId: one })], ['Last page', dev({ page: String(Math.ceil(N / 50)) })],
+      ['Saved views', '/device-views'], ['Groups', '/device-groups'],
+      ['Export, one customer (CSV)', `/endpoints/list/export.csv?businessId=${one}`, ex],
     ]],
     ['Alerts', [['Summary', '/monitoring/summary'], ['Active alerts (100)', '/monitoring/alerts?state=active&limit=100']]],
+    ['Search', [
+      ['Palette: device name prefix', `/search?q=${encodeURIComponent(`${TAG}-PC001`)}`],
+      ['Palette: one exact name', `/search?q=${encodeURIComponent(`${TAG}-PC${String(N - 1).padStart(5, '0')}`)}`],
+      ['Palette: no match', '/search?q=zz-no-such-thing'],
+      ['Palette: customer name', `/search?q=${encodeURIComponent(`${TAG} Customer 00`)}`],
+    ]],
     ['Reports', [
       ['Device health', '/reports/endpoint-health'], ['Patch compliance', '/reports/patch-compliance'],
-      ['Agent coverage', '/reports/agent-coverage'], ['Alert frequency, 30 days', '/reports/alert-frequency?days=30'],
+      ['Agent coverage', '/reports/agent-coverage'], ['Alert frequency, 30 days', '/reports/alert-frequency?days=30', capped],
+      ['Offline time, 30 days', '/reports/offline-time?days=30'],
+      ['Patch compliance, one customer', `/reports/patch-compliance?businessId=${one}`],
+      ['Patch compliance CSV, every device', '/reports/patch-compliance/export.csv', fleetExport],
+      ['Patch compliance CSV, one customer', `/reports/patch-compliance/export.csv?businessId=${one}`, ex],
+      ['Device health CSV, one customer', `/reports/endpoint-health/export.csv?businessId=${one}`, ex],
     ]],
-    ['Elsewhere', [['Search palette', `/search?q=${encodeURIComponent(`${TAG}-PC001`)}`], ['Customers', '/businesses'], ['Onboarding', '/onboarding']]],
+    ['Security reports', [
+      // The Center refuses a view over 20,000 devices (TOO_MANY_DEVICES, never cut): above it the refusal is timed.
+      ['Center summary', '/security/compliance/summary', capped], ['Findings (first page)', '/security/compliance/findings', capped],
+      ['Findings, failing only', '/security/compliance/findings?status=fail', capped],
+      ['Findings CSV, one customer', `/security/compliance/findings/export?format=csv&customerId=${one}`, ex],
+      ['Security PDF, one customer', `/security/compliance/report/pdf?customerId=${one}`, ex],
+    ]],
+    ['Elsewhere', [['Customers', '/businesses'], ['Onboarding', '/onboarding'], ['Report schedules', '/reports/schedules']]],
   ];
   const results = [];
   for (const [page, reads] of PAGES) {
     console.log(`\n${page}`);
-    for (const [label, p] of reads) {
-      const m = await measure(cookie, p);
-      results.push({ page, label, path: p.replace(TAG, '<tag>'), ...m });
-      console.log(`  ${label.padEnd(36)} median ${m.median.toFixed(0).padStart(5)} ms  worst ${m.worst.toFixed(0).padStart(5)} ms  ${(m.bytes / 1024).toFixed(1).padStart(8)} KB`);
+    for (const [label, p, opts] of reads) {
+      // An unexpected answer is recorded and the run goes on, so one refusal never loses every later figure.
+      let m;
+      try { m = await measure(cookie, p, opts); } catch (e) {
+        console.log(`  ${label.padEnd(38)} not measured: ${String(e.message).slice(0, 160)}`);
+        results.push({ page, label, path: p.replace(TAG, '<tag>').replace(one, '<customer>'), error: String(e.message).slice(0, 300) });
+        continue;
+      }
+      results.push({ page, label, path: p.replace(TAG, '<tag>').replace(one, '<customer>'), ...m });
+      console.log(`  ${label.padEnd(38)} p50 ${m.median.toFixed(0).padStart(5)} ms  p95 ${m.p95.toFixed(0).padStart(5)} ms  n=${m.samples}  ${m.status}  ${(m.bytes / 1024).toFixed(1).padStart(8)} KB`);
     }
   }
-  if (process.env.BENCH_OUT) writeFileSync(process.env.BENCH_OUT, JSON.stringify({ devices: N, customers: f.customers.length, rounds: ROUNDS, openAlerts: f.open, resolvedAlerts: f.resolved, results }, null, 2) + '\n');
+  const peakRssMb = apiPeakRssMb();
+  console.log(`\nAPI peak resident memory: ${peakRssMb ?? '?'} MB`);
+  const host = { cpus: os.cpus().length, cpuModel: os.cpus()[0]?.model ?? null, memGb: Math.round(os.totalmem() / 2 ** 30), load: os.loadavg().map((x) => Number(x.toFixed(2))), node: process.version };
+  if (process.env.BENCH_OUT) writeFileSync(process.env.BENCH_OUT, JSON.stringify({ date: new Date().toISOString(), devices: N, customers: f.customers.length, rounds: ROUNDS, exportRounds: EXPORT_ROUNDS, openAlerts: f.open, resolvedAlerts: f.resolved, fixtureSeconds: f.seconds, peakRssMb, host, results }, null, 2) + '\n');
 }
 
 let code = 0;

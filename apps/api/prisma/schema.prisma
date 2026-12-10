@@ -552,6 +552,8 @@ enum ActivityAction {
   // 0.173 (§163, cs.ticket-subject-links): a ticket linked to a security finding or the device state, or the link ended. Ids and closed values only.
   TICKET_SUBJECT_LINKED
   TICKET_SUBJECT_UNLINKED
+  // 0.174 (rep.saved-filters, §164): a saved report filter created or deleted.
+  SAVED_REPORT_FILTER_CHANGED
 }
 
 // ─── Tenant ───────────────────────────────────────────────────────────────────
@@ -909,6 +911,7 @@ model Customer {
   savedViews           SavedView[]
   emailRecipients      EmailRecipient[]
   reportSchedules      ReportSchedule[]
+  savedReportFilters   SavedReportFilter[]
   /// 0.135: the customer's own name and logo on its own security report (sec.reports-customer-branding).
   reportBranding       CustomerReportBranding?
   psaConnectors        PsaConnector[]
@@ -4377,6 +4380,28 @@ model ReportDelivery {
 
   @@unique([scheduleId, periodKey])
   @@index([scheduleId, createdAt])
+}
+
+/// 0.174 (rep.saved-filters, §164; docs/reports.md): a named set of one
+/// report's own filter keys, a person's (`user`) or shared with the readers of
+/// that report for one customer (`business`). The customer is this column,
+/// never a key. Only reports/saved-filters.ts SAVED_FILTER_KEYS may be stored,
+/// each value checked by the report's own parser (0155 CHECKs the shape).
+/// Written only by SavedFiltersService; applying one only fills a form.
+model SavedReportFilter {
+  id         String    @id @default(cuid())
+  tenantId   String?
+  customerId String?
+  customer   Customer? @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  ownerId    String
+  scope      String
+  report     String
+  name       String
+  filters    Json      @default("{}")
+  createdAt  DateTime  @default(now())
+
+  @@index([ownerId, report])
+  @@index([customerId, report])
 }
 
 /// 0.131 (sec.reports, §123): the MSP's name and logo, printed in a PDF

@@ -226,6 +226,13 @@ you. Everything above holds, and:
 - **Sent to the platform-wide confirmed list**, as every-customer schedules are.
 - **It never moves.** A schedule cannot change between a tenant, a customer and every customer; create a new one.
 
+### Saved findings filters and delivery history (0.174)
+
+The findings page has **Saved filters** for its status, severity, category and control (checked by the Center's
+own rules, View security needed), and a scheduled findings export can fill its filters from one. Each schedule's
+**Deliveries** shows its recent runs and why one failed, including `EXPORT_TOO_LARGE`, read-only; addresses only
+for someone who may set the schedule up. See [Reports](reports.md#saved-filters-0174).
+
 ## How far this has been tested
 
 | | Real devices | Simulated | Integration |
@@ -239,6 +246,7 @@ you. Everything above holds, and:
 | The customer branding card and the export choices in the schedule form | **No** | — | The browser suite (`e2e-ui.mjs`), with an accessibility check |
 | Schedule this export and the control filter (who sees the link, the filled form, unknown values dropped, the control saved, edited and refused) | **No** | The link and the picker (`unit-schedule-export-link.mjs`, in CI) | Real API and database (`e2e-report-exports.mjs`); the browser suite (`e2e-ui.mjs`), with an accessibility check |
 | Scheduled vulnerability exports (0.146: formats, the one filter each, refusals, the delivery and its audit) and their link | **No** | The formats and filters (`unit-report-exports.mjs`, `unit-schedule-export-link.mjs`, in CI) | Real API and database, a loopback mail server (`e2e-report-exports.mjs`); the browser suite (`e2e-ui.mjs`) |
+| Saved findings filters and the delivery history (0.174: who sees which, refusals, the audit, addresses hidden from readers) | **No** | The rules and the closed codes (`unit-report-workflows.mjs`, in CI) | Real API and database (`e2e-report-workflows.mjs`); the browser suite (`e2e-ui.mjs`) |
 | One tenant's schedule (0.150: who may, the three reports, refusals, the delivery with only that tenant's devices, an owner who lost access) and its link | **No** | The link and the reports (`unit-schedule-export-link.mjs`, `unit-fleet-aggregates.mjs`, in CI) | Real API and database, a loopback mail server (`e2e-fleet-aggregates.mjs`); the browser suite (`e2e-ui.mjs`) |
 
 The PDFs were also opened in Chromium's PDF viewer during development, including (0.151) one with Cyrillic, Greek

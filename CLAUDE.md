@@ -5490,6 +5490,67 @@ in `run-e2e.sh`) and `e2e-integration.mjs`. Unit:
 all in CI.
 **No real ClientSt0r has been run against this release, and no real ticket has been linked.**
 
+§164 (0.174) is report workflows and the first customer (`docs/reports.md`,
+`docs/setup.md`; roadmap `rep.saved-filters`, `rep.drilldowns`,
+`rep.delivery-diagnostics`, `onb.first-customer`). Display and records only:
+**a saved filter only fills a form, a drill only narrows the device list to
+what a figure counts, and diagnostics only read.** Nothing changes on a
+device and nothing is sent.
+
+- **Pure.** `reports/saved-filters.ts`, `reports/delivery-diagnostics.ts` and
+  `reports/drilldowns.ts` import nothing and read no clock.
+  `apps/web/lib/report-drilldowns.ts` is a byte-identical copy.
+- **A drill is the report's own rule.** `drill` (and `drillDays`, only with
+  `agent.silent`, one of the report's windows) is parsed by `parseListQuery`
+  and never by `parseListFilters`, so no saved view, rule group or stored
+  filter holds one; an unknown value is a 400. `EndpointListService.ids`
+  resolves it only through `fleet-sql.ts` `drillIds`: the list's own
+  candidates (the caller's visibility, the link's customer and site, any
+  other filter) AND ACTIVE, classified by the reports' own `classified` CTE,
+  the drill a bound parameter. The figure and its list agree for whoever
+  opens both. Endpoint health, alert frequency, offline time and software
+  have no drill (`rep.drilldowns-health`, planned): health counts alerts
+  under the reader's alert grants, which the list cannot apply.
+- **Saved filters.** `SavedReportFilter` (0155) is written only by
+  `SavedFiltersService`. In order: the report's own capability
+  (`SAVED_FILTER_CAPABILITY`), the fields, the customer (`resolveScope`), who
+  may share (a Platform Admin, or that customer's own Business Owner, never
+  through a technician assignment), then every value through the report's own
+  parser (`parseReportQuery`, `parseFindingsQuery`), a site only of the
+  filter's customer, the caps (50 a person, 100 shared a customer) and one
+  name per report. A personal filter is its owner's; another person's or
+  another customer's is a 404. It grants nothing, so no fresh sign-in is
+  asked. Creating and deleting are audited as `SAVED_REPORT_FILTER_CHANGED`
+  with ids, the report, the scope and the keys, never the name. 0155 CHECKs
+  each report's keys word for word, the scope, a shared filter's customer and
+  the name, and a trigger keeps a filter in its customer's tenant.
+- **Delivery diagnostics.** `GET /reports/schedules/:id/deliveries` writes
+  and sends nothing. Each run is one closed code (`DELIVERY_CODES`), with the
+  export's own code kept (`EXPORT_TOO_LARGE`); `told` is a notice, never a
+  delivery; the current and next periods say whether they are claimed. A
+  Platform Admin, or someone who may own the schedule (`mayOwn`), sees the
+  masked addresses; anyone else in that customer with the report's own
+  capability, never through a technician assignment, sees outcomes by
+  position and counts. Anything else is a 404.
+- **The first customer.** The checklist adds `signed_agent`
+  (`runsSignedAgent`'s rule as a where), `first_alert` (an enabled monitor
+  applying to the customer, counted only for a reader who may see alerts or
+  configure monitoring; done when monitoring applies, whether or not an
+  alert has fired) and `pilot_patch` (optional; a policy in force or a
+  company-wide policy is done, one awaiting approval is `waiting`, counted
+  only for a Platform Admin or the Business Owner, who see every device). An
+  enrolment token is a way in. Unknown is never done. 0155 re-makes 0109's
+  CHECK with the three optional steps.
+
+Proof: `e2e-report-workflows.mjs` (port 4731, 4732–4739 reserved, in
+`run-e2e.sh`: every drill against its figure for an administrator, an
+owner and a Business User at three scopes) and `e2e-onboarding.mjs`. Unit:
+`unit-report-workflows.mjs` and `unit-onboarding.mjs` (in CI). Browser:
+`e2e-ui.mjs` (a figure's drill, Save filter, a schedule's Deliveries, nine
+onboarding steps). Scale: `bench-console.mjs` at 10,000 and 25,000 devices,
+in `docs/server-sizing.md`.
+**No saved filter, drill-down or delivery diagnosis has been used by a real customer yet.**
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
 
 ## Docs

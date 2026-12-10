@@ -45,6 +45,7 @@ import { ruleFilters, ruleNeedsAlerts } from '../device-views/group-rule';
 import { warrantyState, WARRANTY_STATE_LABEL } from '../warranty/vendors';
 import { myDeviceIds } from '../navigation/my-device-items';
 import { CLASSIFICATIONS } from '../patching/posture';
+import { drillIds } from '../reports/fleet-sql';
 export { SORT_KEYS, LIST_FILTER_KEYS, parseListQuery } from './list-query';
 export type { SortKey, ListQuery } from './list-query';
 
@@ -578,7 +579,17 @@ export class EndpointListService {
   }
 
   private async ids(actor: ActorContext, q: ListQuery): Promise<string[]> {
-    const rows = await this.prisma.endpoint.findMany({ where: this.filteredWhere(actor, await this.withMine(actor, q)), select: { id: true } });
+    const where = this.filteredWhere(actor, await this.withMine(actor, q));
+    // 0.174 (rep.drilldowns, §164): a report figure's computers. The candidates
+    // are this list's own (the caller's visibility, the link's customer and
+    // site, any other filter) AND ACTIVE, as the reports count; fleet-sql's
+    // drillIds then keeps those in the figure's class by the report's own SQL.
+    if (q.drill) {
+      const candidates = (await this.prisma.endpoint.findMany({ where: { AND: [where, { status: 'ACTIVE' }] }, select: { id: true } })).map((r) => r.id);
+      const now = new Date();
+      return drillIds(this.prisma, candidates, now, q.drill, now.getTime() - (q.drillDays ?? 7) * 86_400_000);
+    }
+    const rows = await this.prisma.endpoint.findMany({ where, select: { id: true } });
     return rows.map((r) => r.id);
   }
 
@@ -707,6 +718,7 @@ export class EndpointListService {
           rustdeskMin: q.rustdeskMin ?? null, rustdeskMax: q.rustdeskMax ?? null,
           notSeenDays: q.notSeenDays ?? null, seenWithinDays: q.seenWithinDays ?? null,
           warranty: q.warranty ?? null, windowsRole: q.windowsRole ?? null, mine: q.mine ?? null,
+          ...(q.drill ? { drill: q.drill, ...(q.drillDays ? { drillDays: q.drillDays } : {}) } : {}),
         },
         ...(q.ids ? { selection: { requested: q.ids.length, ids: q.ids } } : {}),
         sort: q.sort, dir: q.dir, viaTechnicianAssignment: !!actor.technician,

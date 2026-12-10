@@ -20,6 +20,7 @@ import { Button } from '@/components/ui/button';
 import { refusalMessage } from '@/components/endpoints/list/api';
 import { cn } from '@/lib/utils';
 import { ScrollRegion } from '@/components/common/scroll-region';
+import { SavedFilters } from '@/components/reports/saved-filters';
 
 export type Ref = { id: string; name: string };
 export interface Facets { businesses: Ref[]; sites: (Ref & { businessId: string })[] }
@@ -108,7 +109,13 @@ export function useReportFilters(keys: (keyof ReportFilters)[]) {
     return p;
   }, [filters, keys]);
   const set = (k: keyof ReportFilters, v: string) => setFilters((f) => ({ ...f, [k]: v, ...(k === 'businessId' ? { siteId: '' } : {}) }));
-  return { filters, set, params, ready };
+  /** 0.174: a saved filter's customer and keys, replacing this page's (keys it does not hold go back to their defaults). */
+  const applySaved = (businessId: string | null, saved: Record<string, string>) => setFilters((f) => {
+    const next: ReportFilters = { ...EMPTY_FILTERS, businessId: businessId ?? f.businessId };
+    for (const k of keys) if (k !== 'businessId' && typeof saved[k] === 'string') next[k] = saved[k];
+    return next;
+  });
+  return { filters, set, params, ready, applySaved };
 }
 
 export function useReport<T>(report: string, params: Record<string, string>, enabled: boolean) {
@@ -130,7 +137,7 @@ export function apiMessage(e: unknown, fallback: string) {
 
 const selectClass = 'h-9 rounded-md border border-input bg-background px-2 text-sm';
 
-export function FilterBar({ facets, filters, set, period, silent, report, params, disabled }: {
+export function FilterBar({ facets, filters, set, period, silent, report, params, disabled, applySaved }: {
   facets: Facets | undefined;
   filters: ReportFilters;
   set: (k: keyof ReportFilters, v: string) => void;
@@ -139,6 +146,8 @@ export function FilterBar({ facets, filters, set, period, silent, report, params
   report: string;
   params: Record<string, string>;
   disabled?: boolean;
+  /** 0.174 (rep.saved-filters): useReportFilters' applySaved; without it no saved filters are offered. */
+  applySaved?: (businessId: string | null, filters: Record<string, string>) => void;
 }) {
   const { isPlatformAdmin } = usePermissions();
   const businesses = facets?.businesses ?? [];
@@ -179,6 +188,10 @@ export function FilterBar({ facets, filters, set, period, silent, report, params
           </select>
         </label>
       )}
+      {applySaved && (
+        <SavedFilters report={report} businessId={filters.businessId} apply={applySaved}
+          current={{ siteId: filters.siteId, ...(period ? { days: filters.days } : {}), ...(silent ? { silentDays: filters.silentDays } : {}) }} />
+      )}
       <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
         <ScheduleLink report={report} filters={filters} facets={facets} />
         <ExportButton report={report} params={params} disabled={disabled} />
@@ -215,14 +228,26 @@ export function ExportButton({ report, params, disabled }: { report: string; par
   );
 }
 
-export function Figure({ label, value, hint, tone }: { label: string; value: React.ReactNode; hint?: React.ReactNode; tone?: 'good' | 'warn' | 'bad' }) {
+/**
+ * One figure. 0.174 (rep.drilldowns): `href` (lib/report-drilldowns.ts
+ * drillHref) links it to the device list showing exactly the computers it
+ * counts, classified by the report's own rule on the server.
+ */
+export function Figure({ label, value, hint, tone, href }: { label: string; value: React.ReactNode; hint?: React.ReactNode; tone?: 'good' | 'warn' | 'bad'; href?: string }) {
+  const shown = (
+    <div className={cn('mt-1 text-2xl font-semibold tabular-nums',
+      tone === 'good' && 'text-status-success', tone === 'warn' && 'text-status-warning', tone === 'bad' && 'text-status-critical')}>
+      {value}
+    </div>
+  );
   return (
     <div className="rounded-lg border bg-card p-4 min-w-0">
       <div className="text-xs text-muted-foreground">{label}</div>
-      <div className={cn('mt-1 text-2xl font-semibold tabular-nums',
-        tone === 'good' && 'text-status-success', tone === 'warn' && 'text-status-warning', tone === 'bad' && 'text-status-critical')}>
-        {value}
-      </div>
+      {href ? (
+        <Link href={href} className="block w-fit underline-offset-4 hover:underline" aria-label={`${label}: show these devices`} data-testid="figure-drill">
+          {shown}
+        </Link>
+      ) : shown}
       {hint && <div className="mt-1 text-xs text-muted-foreground">{hint}</div>}
     </div>
   );

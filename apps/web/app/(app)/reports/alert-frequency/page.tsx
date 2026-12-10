@@ -42,7 +42,7 @@ const cells = (g: Summary) => [g.raised, g.critical, g.warning, g.info, g.open, 
 
 export default function AlertFrequencyPage() {
   const { can, isLoading: permsLoading } = usePermissions();
-  const { filters, set, params, ready } = useReportFilters(KEYS);
+  const { filters, set, params, ready, applySaved } = useReportFilters(KEYS);
   const allowed = can(CAP.ALERTS_VIEW);
   const gate = permissionGate(permsLoading, allowed);
   const { data, error, isLoading } = useReport<Data>('alert-frequency', params, ready && allowed);
@@ -53,7 +53,7 @@ export default function AlertFrequencyPage() {
       <PageHeader title="Alert frequency" description="How often each customer, site, device and monitor raised alerts, and how long they took to resolve." />
       {gate !== 'allowed' ? gate === 'checking' ? <PermissionChecking /> : <Refused error={{ response: { status: 403, data: { message: 'Alert reports need the monitoring:alerts permission.' } } }} /> : (
         <>
-          <FilterBar facets={data?.facets} filters={filters} set={set} period report="alert-frequency" params={params} disabled={!t?.raised} />
+          <FilterBar facets={data?.facets} filters={filters} set={set} applySaved={applySaved} period report="alert-frequency" params={params} disabled={!t?.raised} />
           {error ? <Refused error={error} /> : null}
           {data && <RetentionNote r={data.retention} />}
           {isLoading && <p className="text-sm text-muted-foreground">Loading…</p>}

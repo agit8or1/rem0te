@@ -1154,7 +1154,7 @@ export const integrationsApi = {
 // Customer onboarding checklist (0.104, UX P1-11). Every state is the server's.
 export type OnboardingState = 'done' | 'todo' | 'waiting' | 'skipped' | 'unknown';
 export interface OnboardingStep {
-  id: 'customer' | 'site' | 'groups' | 'way_in' | 'first_device' | 'first_inventory';
+  id: 'customer' | 'site' | 'groups' | 'way_in' | 'first_device' | 'signed_agent' | 'first_inventory' | 'first_alert' | 'pilot_patch';
   title: string; optional: boolean; state: OnboardingState; detail: string; why: string;
   link: string; linkLabel: string; adminOnly?: boolean;
 }

@@ -18,6 +18,14 @@
  *   - put away, show, reset; each change audited once as ONBOARDING_CHANGED
  *     with ids and the op only; a no-op is not audited;
  *   - 0109's CHECK refuses a required step written directly.
+ *   - 0.174 (onb.first-customer, §164): an enrolment token is a way in; the
+ *     signed agent is done only from a device with a recent signed
+ *     heartbeat; the first alert is done when a monitor applies to the
+ *     customer and unknown to a reader who may not see monitoring; a pilot
+ *     patch policy awaiting approval is waiting, one in force is done, and
+ *     the step may be skipped; patch facts are unknown to anyone who does not
+ *     see every device of the customer; 0155's CHECK allows the three
+ *     optional steps and no more.
  *
  * Self-starting: its own API from dist/ on ONBOARDING_API_PORT (4121) against
  * DATABASE_URL, which must name a scratch/test database. Fixtures are
@@ -91,9 +99,13 @@ const skip = (s, id, step, value) => call(s, 'PUT', `/onboarding/${id}/steps/${s
 const dismiss = (s, id, value) => call(s, 'PUT', `/onboarding/${id}/dismissed`, { value });
 const reset = (s, id) => call(s, 'POST', `/onboarding/${id}/reset`);
 const states = (r) => Object.fromEntries((r.data?.steps ?? []).map((x) => [x.id, x.state]));
+// The 0.104 steps, which these first sections judge; 0.174's are judged in their own section.
+const OLD = ['customer', 'site', 'groups', 'way_in', 'first_device', 'first_inventory'];
+const six = (r) => Object.fromEntries(Object.entries(states(r)).filter(([k]) => OLD.includes(k)));
+const step = (r, id) => (r.data?.steps ?? []).find((x) => x.id === id);
 const audits = (bizId) => prisma.activityLog.findMany({ where: { action: 'ONBOARDING_CHANGED', resourceId: bizId }, orderBy: { createdAt: 'asc' } });
 
-const created = { businesses: [], users: [] };
+const created = { businesses: [], users: [], policies: [] };
 
 async function all() {
   const tenant = await prisma.tenant.findFirst({ orderBy: { createdAt: 'asc' } });
@@ -114,6 +126,8 @@ async function all() {
   await member(userA, A, roleUser, ['computers:view']);
   await member(noView, A, roleUser, ['computers:connect']);
 
+  // Monitors any earlier suite left global apply to every customer (the first alert's fact).
+  const globalMonitors = await prisma.monitorRule.count({ where: { scopeKey: 'global', enabled: true } });
   startApi();
   await waitUp();
   const S = {};
@@ -124,9 +138,10 @@ async function all() {
   check(r.status === 401, 'unauthenticated is a 401', msg(r));
   r = await get(S.ownerA, A.id);
   check(r.status === 200, 'the Business Owner reads it', msg(r));
-  check(JSON.stringify((r.data?.steps ?? []).map((x) => x.id)) === JSON.stringify(['customer', 'site', 'groups', 'way_in', 'first_device', 'first_inventory']), 'six steps in order', JSON.stringify(states(r)));
-  check(JSON.stringify(states(r)) === JSON.stringify({ customer: 'done', site: 'todo', groups: 'todo', way_in: 'todo', first_device: 'todo', first_inventory: 'todo' }), 'nothing else is done before it happens', JSON.stringify(states(r)));
-  check(r.data?.summary?.done === 1 && r.data?.summary?.total === 6 && r.data?.summary?.complete === false && r.data?.summary?.next === 'site', 'summary: 1 of 6, next is the site', JSON.stringify(r.data?.summary));
+  check(JSON.stringify((r.data?.steps ?? []).map((x) => x.id)) === JSON.stringify(['customer', 'site', 'groups', 'way_in', 'first_device', 'signed_agent', 'first_inventory', 'first_alert', 'pilot_patch']), 'nine steps in order', JSON.stringify(states(r)));
+  check(JSON.stringify(six(r)) === JSON.stringify({ customer: 'done', site: 'todo', groups: 'todo', way_in: 'todo', first_device: 'todo', first_inventory: 'todo' }), 'nothing else is done before it happens', JSON.stringify(states(r)));
+  check(states(r).signed_agent === 'todo' && states(r).pilot_patch === 'todo' && states(r).first_alert === (globalMonitors ? 'done' : 'todo'), 'signed agent and pilot patch to do; the first alert follows the global monitors only', JSON.stringify(states(r)));
+  check(r.data?.summary?.done === (globalMonitors ? 2 : 1) && r.data?.summary?.total === 9 && r.data?.summary?.complete === false && r.data?.summary?.next === 'site', 'summary: counted over nine, next is the site', JSON.stringify(r.data?.summary));
   check(r.data?.may?.change === true && r.data?.may?.deploymentKeys === false && r.data?.dismissed === false, 'the owner may change it; deployment keys are a Platform Admin\'s', JSON.stringify(r.data?.may));
   check(r.data?.steps?.find((x) => x.id === 'way_in')?.adminOnly === true, 'the deployment key step says its page is a Platform Admin\'s');
 
@@ -138,9 +153,9 @@ async function all() {
   r = await call(S.ownerA, 'GET', '/onboarding');
   check(r.status === 200 && Object.keys(r.data ?? {}).includes(A.id) && !Object.keys(r.data ?? {}).includes(B.id), 'the list holds only the owner\'s customer', msg(r));
   r = await call(S.admin, 'GET', '/onboarding');
-  check(r.status === 200 && r.data?.[A.id] && r.data?.[B.id] && r.data[A.id].done === 1, 'a Platform Admin\'s list holds both', msg(r));
+  check(r.status === 200 && r.data?.[A.id] && r.data?.[B.id] && r.data[A.id].done === (globalMonitors ? 2 : 1), 'a Platform Admin\'s list holds both', msg(r));
   r = await get(S.noView, A.id);
-  check(r.status === 200 && JSON.stringify(states(r)) === JSON.stringify({ customer: 'done', site: 'todo', groups: 'todo', way_in: 'unknown', first_device: 'unknown', first_inventory: 'unknown' }), 'without computers:view the device steps are unknown, never done or to do', JSON.stringify(states(r)));
+  check(r.status === 200 && JSON.stringify(states(r)) === JSON.stringify({ customer: 'done', site: 'todo', groups: 'todo', way_in: 'unknown', first_device: 'unknown', signed_agent: 'unknown', first_inventory: 'unknown', first_alert: 'unknown', pilot_patch: 'unknown' }), 'without computers:view (or monitoring, or every device) the steps are unknown, never done or to do', JSON.stringify(states(r)));
   check(r.data?.may?.change === false, 'a Business User may not change it');
 
   section('Who may change it, and what may be skipped');
@@ -160,7 +175,7 @@ async function all() {
 
   section('Skip, resume, canonical order, audit');
   r = await skip(S.ownerA, A.id, 'groups', true);
-  check(r.status === 200 && states(r).groups === 'skipped' && r.data.summary.total === 5, 'groups skipped; it leaves the total', msg(r));
+  check(r.status === 200 && states(r).groups === 'skipped' && r.data.summary.total === 8, 'groups skipped; it leaves the total', msg(r));
   await skip(S.ownerA, A.id, 'site', true);
   check(JSON.stringify((await prisma.customer.findUnique({ where: { id: A.id } })).onboardingSkipped) === JSON.stringify(['site', 'groups']), 'stored in catalog order whatever the order of skipping');
   await skip(S.ownerA, A.id, 'site', true);
@@ -179,33 +194,76 @@ async function all() {
   check(states(r).site === 'todo' && states(r).first_device === 'todo' && states(r).way_in === 'todo', 'B\'s site, group and inventoried device do nothing for A', JSON.stringify(states(r)));
   await prisma.site.create({ data: { tenantId: tenant.id, customerId: A.id, name: `${TAG} HQ` } });
   r = await get(S.ownerA, A.id);
-  check(states(r).site === 'done' && /1 site/.test(r.data.steps[1].detail), 'a site makes the site step done', JSON.stringify(r.data?.steps?.[1]));
+  check(states(r).site === 'done' && /1 site/.test(step(r, 'site').detail), 'a site makes the site step done', JSON.stringify(step(r, 'site')));
   check(states(r).groups === 'skipped', 'groups is still skipped (no group yet)');
   await prisma.endpointGroup.create({ data: { tenantId: tenant.id, customerId: A.id, name: `${TAG} Laptops` } });
   r = await get(S.ownerA, A.id);
   check(states(r).groups === 'done', 'a skipped step that is in fact done shows done', JSON.stringify(states(r)));
   await prisma.deploymentKey.create({ data: { tenantId: tenant.id, customerId: A.id, name: `${TAG} old key`, keyHash: randomBytes(32).toString('hex'), keyHint: 'abcd', maxUses: 5, createdAt: new Date(Date.now() - 2 * 86_400_000), expiresAt: new Date(Date.now() - 60_000), createdById: admin.id } });
   r = await get(S.ownerA, A.id);
-  check(states(r).way_in === 'done' && /none usable now/.test(r.data.steps[3].detail), 'an expired key still did its job: done, and it says none is usable now', JSON.stringify(r.data?.steps?.[3]));
+  check(states(r).way_in === 'done' && /none usable now/.test(step(r, 'way_in').detail), 'an expired key still did its job: done, and it says none is usable now', JSON.stringify(step(r, 'way_in')));
   await prisma.deploymentKey.create({ data: { tenantId: tenant.id, customerId: A.id, name: `${TAG} live key`, keyHash: randomBytes(32).toString('hex'), keyHint: 'ef01', maxUses: 5, expiresAt: new Date(Date.now() + 86_400_000), createdById: admin.id } });
   r = await get(S.ownerA, A.id);
-  check(/2 deployment keys, 1 still usable/.test(r.data.steps[3].detail), 'a live key is counted as usable', r.data?.steps?.[3]?.detail);
+  check(/2 deployment keys, 1 still usable/.test(step(r, 'way_in').detail), 'a live key is counted as usable', step(r, 'way_in')?.detail);
 
   const epA = await prisma.endpoint.create({ data: { tenantId: tenant.id, customerId: A.id, name: `${TAG}-A1`, hostname: 'a1.corp.example.com', platform: 'Windows', status: 'ACTIVE', isManaged: true, accessMode: 'COMPANY_WIDE' } });
   const epHidden = await prisma.endpoint.create({ data: { tenantId: tenant.id, customerId: A.id, name: `${TAG}-A2`, hostname: 'a2.corp.example.com', platform: 'Windows', status: 'ACTIVE', isManaged: true, accessMode: 'ASSIGNED_USERS' } });
   r = await get(S.ownerA, A.id);
-  check(states(r).first_device === 'done' && /2 devices/.test(r.data.steps[4].detail) && states(r).first_inventory === 'waiting', 'devices without an inventory: joined, and the inventory is waiting, never done', JSON.stringify(r.data?.steps?.slice(4)));
+  check(states(r).first_device === 'done' && /2 devices/.test(step(r, 'first_device').detail) && states(r).first_inventory === 'waiting', 'devices without an inventory: joined, and the inventory is waiting, never done', JSON.stringify(r.data?.steps?.slice(4)));
   r = await get(S.userA, A.id);
-  check(/1 device\./.test(r.data?.steps?.[4]?.detail ?? ''), 'a Business User counts only the devices they can see (the device list\'s rule)', r.data?.steps?.[4]?.detail);
+  check(/1 device\./.test(step(r, 'first_device')?.detail ?? ''), 'a Business User counts only the devices they can see (the device list\'s rule)', step(r, 'first_device')?.detail);
   await prisma.endpointInventory.create({ data: { endpointId: epHidden.id } });
   r = await get(S.ownerA, A.id);
   check(states(r).first_inventory === 'waiting', 'an inventory row with no completed pass is still waiting');
   await prisma.endpointInventory.create({ data: { endpointId: epA.id, collectedAt: new Date() } });
   r = await get(S.ownerA, A.id);
-  check(states(r).first_inventory === 'done' && /1 of 2 devices reported/.test(r.data.steps[5].detail), 'a completed inventory pass makes it done', JSON.stringify(r.data?.steps?.[5]));
-  check(r.data.summary.complete === true && r.data.summary.next === null && r.data.summary.done === 6, 'every step done: complete', JSON.stringify(r.data?.summary));
+  check(states(r).first_inventory === 'done' && /1 of 2 devices reported/.test(step(r, 'first_inventory').detail), 'a completed inventory pass makes it done', JSON.stringify(step(r, 'first_inventory')));
+  check(Object.values(six(r)).every((x) => x === 'done' || x === 'skipped') && r.data.summary.complete === false && r.data.summary.next === 'signed_agent', 'every 0.104 step done; the first customer is not done until it runs the signed agent', JSON.stringify(r.data?.summary));
   r = await call(S.admin, 'GET', '/onboarding');
-  check(r.data?.[A.id]?.complete === true && r.data?.[B.id]?.complete === true && r.data?.[B.id]?.done === 6, 'the list agrees; B is complete from its own facts (its device joined without a key)', JSON.stringify([r.data?.[A.id], r.data?.[B.id]]));
+  const rB = await get(S.admin, B.id);
+  check(r.data?.[A.id]?.complete === false && Object.values(six(rB)).every((x) => x === 'done'), 'the list agrees; B\'s 0.104 steps are done from its own facts (its device joined without a key)', JSON.stringify([r.data?.[A.id], six(rB)]));
+
+  section('0.174: signed enrolment, the first alert and a pilot patch policy (onb.first-customer)');
+  await prisma.endpoint.update({ where: { id: epA.id }, data: { updateChannel: 'signed', signedSeenAt: new Date(Date.now() - 8 * 86_400_000) } });
+  r = await get(S.ownerA, A.id);
+  check(states(r).signed_agent === 'todo', 'a signed heartbeat older than seven days on a computer that last reported signed: the channel decides (runsSignedAgent)', JSON.stringify(step(r, 'signed_agent')));
+  await prisma.endpoint.update({ where: { id: epA.id }, data: { signedSeenAt: new Date(Date.now() - 60_000) } });
+  r = await get(S.ownerA, A.id);
+  check(states(r).signed_agent === 'done' && /1 of 2 devices run the signed agent/.test(step(r, 'signed_agent').detail), 'a recent signed heartbeat makes it done', JSON.stringify(step(r, 'signed_agent')));
+  r = await get(S.userA, A.id);
+  check(states(r).signed_agent === 'done' && states(r).pilot_patch === 'unknown', 'a Business User sees the signed device they can see; patch policies are unknown to them (judged over every device)', JSON.stringify(states(r)));
+  const ruleA = await prisma.monitorRule.create({ data: { scopeKey: `b:${A.id}`, customerId: A.id, key: `${TAG}-offline`, kind: 'OFFLINE', name: `${TAG} offline`, severity: 'WARNING', params: { minutes: 30 }, createdById: admin.id } });
+  r = await get(S.ownerA, A.id);
+  check(states(r).first_alert === 'done' && /No alert raised yet/.test(step(r, 'first_alert').detail), 'a monitor for this customer: monitoring is on, and it says no alert was raised yet', JSON.stringify(step(r, 'first_alert')));
+  r = await get(S.ownerB, B.id);
+  check(states(r).first_alert === (globalMonitors ? 'done' : 'todo'), 'A\'s monitor does nothing for B', JSON.stringify(step(r, 'first_alert')));
+  await prisma.monitorRule.update({ where: { id: ruleA.id }, data: { enabled: false } });
+  r = await get(S.ownerA, A.id);
+  check(states(r).first_alert === (globalMonitors ? 'done' : 'todo'), 'a switched-off monitor does not count', JSON.stringify(step(r, 'first_alert')));
+  await prisma.monitorRule.update({ where: { id: ruleA.id }, data: { enabled: true } });
+  const policy = { id: `${TAG}-pp1`, customerId: A.id, tenantId: tenant.id, name: `${TAG} pilot`, document: { expiry: 'never' }, digest: 'a'.repeat(64), approvalUrl: 'https://signer.example.com/approve', createdById: admin.id, status: 'AWAITING_APPROVAL' };
+  await prisma.patchPolicy.create({ data: policy });
+  created.policies.push(policy.id);
+  r = await get(S.ownerA, A.id);
+  check(states(r).pilot_patch === 'waiting' && /waiting for approval/.test(step(r, 'pilot_patch').detail), 'a pilot policy awaiting approval is waiting, never done', JSON.stringify(step(r, 'pilot_patch')));
+  check(step(r, 'pilot_patch').link === '/patching?businessId={id}', 'it links to the policy form for this customer');
+  r = await skip(S.ownerA, A.id, 'pilot_patch', true);
+  check(r.status === 200 && states(r).pilot_patch === 'waiting', 'skipping a step that is waiting changes nothing shown (a fact beats a skip)', JSON.stringify(step(r, 'pilot_patch')));
+  await skip(S.ownerA, A.id, 'pilot_patch', false);
+  await prisma.patchPolicy.update({ where: { id: policy.id }, data: { status: 'ACTIVE' } });
+  r = await get(S.ownerA, A.id);
+  check(states(r).pilot_patch === 'done' && r.data.summary.complete === true && r.data.summary.next === null, 'a policy in force: done, and the first customer is complete', JSON.stringify([step(r, 'pilot_patch'), r.data?.summary]));
+  await prisma.patchPolicy.update({ where: { id: policy.id }, data: { revokedAt: new Date(), status: 'REVOKED' } });
+  r = await get(S.ownerA, A.id);
+  check(states(r).pilot_patch === 'todo', 'a revoked policy does not count', JSON.stringify(step(r, 'pilot_patch')));
+  r = await skip(S.ownerA, A.id, 'pilot_patch', true);
+  check(r.status === 200 && states(r).pilot_patch === 'skipped' && r.data.summary.complete === true, 'the pilot patch policy may be skipped (updates managed another way): complete', JSON.stringify([step(r, 'pilot_patch'), r.data?.summary]));
+  await skip(S.ownerA, A.id, 'pilot_patch', false);
+  r = await get(S.ownerB, B.id);
+  const wayBefore = step(r, 'way_in').detail;
+  await prisma.deviceClaimToken.create({ data: { token: randomBytes(32).toString('hex'), customerId: B.id, tenantId: tenant.id, expiresAt: new Date(Date.now() + 3_600_000), createdById: admin.id } });
+  r = await get(S.ownerB, B.id);
+  check(states(r).way_in === 'done' && /1 enrolment token/.test(step(r, 'way_in').detail) && step(r, 'way_in').detail !== wayBefore, 'an enrolment token minted for the customer is a way in, and is named', JSON.stringify(step(r, 'way_in')));
 
   section('Put away, show, reset');
   const before = (await audits(A.id)).length;
@@ -226,7 +284,7 @@ async function all() {
   check(r.status === 200 && r.data?.dismissed === false && row.onboardingSkipped.length === 0 && row.onboardingDismissedAt === null, 'reset clears skipped steps and shows it', msg(r));
   check(states(r).site === 'done' && states(r).first_inventory === 'done', 'reset changes no fact: done steps stay done', JSON.stringify(states(r)));
   log = await audits(A.id);
-  check(JSON.stringify(log.map((l) => l.metadata.op)) === JSON.stringify(['skip', 'skip', 'resume', 'dismiss', 'show', 'skip', 'dismiss', 'reset']), 'every change audited once, in order', JSON.stringify(log.map((l) => l.metadata.op)));
+  check(JSON.stringify(log.map((l) => l.metadata.op)) === JSON.stringify(['skip', 'skip', 'resume', 'skip', 'resume', 'skip', 'resume', 'dismiss', 'show', 'skip', 'dismiss', 'reset']), 'every change audited once, in order (0.174\'s pilot patch skips included)', JSON.stringify(log.map((l) => l.metadata.op)));
   await reset(S.ownerA, A.id);
   check((await audits(A.id)).length === log.length, 'a reset with nothing to reset is not audited');
   r = await reset(S.ownerB, A.id);
@@ -237,8 +295,14 @@ async function all() {
   try { await prisma.customer.update({ where: { id: A.id }, data: { onboardingSkipped: ['way_in'] } }); } catch { refused = true; }
   check(refused, 'a required step written directly is refused by the database');
   refused = false;
-  try { await prisma.customer.update({ where: { id: A.id }, data: { onboardingSkipped: ['site', 'groups', 'site'] } }); } catch { refused = true; }
-  check(refused, 'more than two entries is refused by the database');
+  try { await prisma.customer.update({ where: { id: A.id }, data: { onboardingSkipped: ['site', 'groups', 'pilot_patch', 'site'] } }); } catch { refused = true; }
+  check(refused, 'more than three entries is refused by the database (0155)');
+  refused = false;
+  try { await prisma.customer.update({ where: { id: A.id }, data: { onboardingSkipped: ['site', 'groups', 'pilot_patch'] } }); } catch { refused = true; }
+  check(!refused, 'the three optional steps are accepted (0155)');
+  refused = false;
+  try { await prisma.customer.update({ where: { id: A.id }, data: { onboardingSkipped: ['first_alert'] } }); } catch { refused = true; }
+  check(refused, 'the first alert (required) is refused by the database');
 }
 
 let exitCode = 0;
@@ -247,6 +311,9 @@ finally {
   await stopApi();
   try {
     await prisma.deploymentKey.deleteMany({ where: { customerId: { in: created.businesses } } });
+    await prisma.deviceClaimToken.deleteMany({ where: { customerId: { in: created.businesses } } });
+    await prisma.monitorRule.deleteMany({ where: { customerId: { in: created.businesses } } });
+    await prisma.patchPolicy.deleteMany({ where: { id: { in: created.policies } } });
     await prisma.endpointGroup.deleteMany({ where: { customerId: { in: created.businesses } } });
     await prisma.endpoint.deleteMany({ where: { customerId: { in: created.businesses } } });
     await prisma.site.deleteMany({ where: { customerId: { in: created.businesses } } });

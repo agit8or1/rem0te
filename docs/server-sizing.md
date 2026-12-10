@@ -271,7 +271,17 @@ for the Platform Admin, who sees every device.
 "Before" is 0.107.0. "After" at 5,000 is the range over two runs, because reads that did not change moved by
 up to 60 ms between runs on this host. A dash is a read that was not recorded before.
 
-{table}
+| Read at 5,000 devices | 0.107.0 | 0.108.0 |
+|---|---|---|
+| Device list, first page | 813 ms | about 300 ms |
+| Device list, 200 rows | 2,100 ms | about 300 ms (the shared-name check alone went from 1.8 s) |
+| Dashboard overview | 662 ms | about 500 ms |
+| Patch compliance | 580 ms | 355–386 ms |
+| Agent coverage | 669 ms | 355 ms |
+| Alert frequency | 1,306 ms | about 690 ms |
+
+The 1,200-device run and the rest of the 5,000-device table were printed by the script but not kept; these are
+the figures the 0.108 changelog recorded.
 
 **What changed in 0.108:**
 
@@ -340,6 +350,94 @@ costs little.
 
 None of it has been measured on a real fleet.
 
+## The console at 10,000 and 25,000 devices (0.174)
+
+*Measured on 2026-12-10* with `apps/api/scripts/bench-console.mjs` (0.174 build), against a scratch database
+(`rem0te_r174_test`) on the same shared host: 16 vCPUs (QEMU Virtual CPU 2.5+), 8 GB of memory, no swap, Node
+22.22.1, PostgreSQL on the same machine, production running alongside. Load average 2.5–3.4 during the 10,000 run
+and 0.8–2.0 during the 25,000 run. The generator is the script's own: one customer per 30 devices, two sites each,
+devices with inventory, patch evidence and warranties, one open alert per 12 devices and two resolved per device
+(10,000: 333 customers, 834 open and 20,000 resolved alerts, built in 86 s; 25,000: 833 customers, 2,084 open
+and 50,000 resolved, 182 s). It signs in as a Platform Admin, who sees every device, and times each read 20 times
+at 10,000 and 12 at 25,000 (exports 8 and 5). The 25,000 run capped the API's heap at 2 GB
+(`NODE_OPTIONS=--max-old-space-size=2048`); its peak resident memory was 1,302 MB, against 935 MB at 10,000.
+
+```bash
+cd apps/api && npx nest build
+DATABASE_URL=postgresql://…/rem0te_bench_test BENCH_DEVICES=25000 BENCH_ROUNDS=12 BENCH_EXPORT_ROUNDS=5 \
+  NODE_OPTIONS=--max-old-space-size=2048 BENCH_OUT=bench-25k.json node scripts/bench-console.mjs
+```
+
+Milliseconds. A status in brackets is a refusal, which is what was timed: above 10,000 rows the every-device
+patch export refuses (`EXPORT_MAX_ROWS`), above 50,000 alerts in the period alert frequency refuses
+(`REPORT_TOO_LARGE`), and above 20,000 devices the Security & Compliance Center's summary refuses
+(`TOO_MANY_DEVICES`); none of them is ever cut. A dash is a read the 10,000 run did not make (the drill-downs were
+added to the script after it).
+
+| Page | Read | 10,000 p50 | 10,000 p95 | 25,000 p50 | 25,000 p95 |
+|---|---|---|---|---|---|
+| Every page (the shell) | Signed-in user | 25 | 28 | 22 | 27 |
+|  | Tasks (task watcher) | 28 | 41 | 31 | 46 |
+|  | Chat inbox | 63 | 83 | 18 | 20 |
+|  | Alerts bell | 82 | 101 | 29 | 30 |
+|  | Menu preferences | 59 | 91 | 19 | 41 |
+| Dashboard (with the work queue) | Overview | 1,351 | 1,978 | 3,462 | 5,054 |
+|  | Overview, one customer | 86 | 93 | 238 | 323 |
+|  | Map | 454 | 477 | 1,808 | 2,073 |
+| Fleet list | First page, default sort (50 rows) | 584 | 641 | 3,179 | 4,108 |
+|  | Search by name | 221 | 354 | 517 | 891 |
+|  | Filter: offline | 190 | 197 | 445 | 487 |
+|  | Sort by health | 575 | 617 | 1,452 | 2,761 |
+|  | Drill: patch coverage gaps | — | — | 934 | 950 |
+|  | Drill, one customer | — | — | 274 | 304 |
+|  | 200 rows | 527 | 557 | 1,467 | 1,587 |
+|  | One customer | 131 | 151 | 274 | 293 |
+|  | Last page | 646 | 682 | 1,801 | 2,680 |
+|  | Saved views | 20 | 25 | 16 | 19 |
+|  | Groups | 55 | 67 | 15 | 17 |
+|  | Export, one customer (CSV) | 85 | 104 | 27 | 29 |
+| Alerts | Summary | 56 | 78 | 21 | 23 |
+|  | Active alerts (100) | 104 | 119 | 49 | 51 |
+| Search | Palette: device name prefix | 221 | 251 | 310 | 351 |
+|  | Palette: one exact name | 221 | 291 | 311 | 499 |
+|  | Palette: no match | 250 | 280 | 299 | 494 |
+|  | Palette: customer name | 253 | 268 | 494 | 584 |
+| Reports | Device health | 1,951 | 2,530 | 3,414 | 3,822 |
+|  | Patch compliance | 601 | 695 | 1,404 | 1,644 |
+|  | Agent coverage | 1,096 | 1,751 | 2,658 | 4,082 |
+|  | Alert frequency, 30 days | 1,385 | 2,143 | 3,273 (400) | 3,598 |
+|  | Offline time, 30 days | 667 | 732 | 1,775 | 2,746 |
+|  | Patch compliance, one customer | 66 | 73 | 124 | 306 |
+|  | Patch compliance CSV, every device | 705 | 725 | 1,633 (400) | 1,678 |
+|  | Patch compliance CSV, one customer | 89 | 110 | 28 | 32 |
+|  | Device health CSV, one customer | 93 | 107 | 31 | 36 |
+| Security reports | Center summary | 423 | 485 | 406 (400) | 427 |
+|  | Findings (first page) | 119 | 212 | 162 | 178 |
+|  | Findings, failing only | 83 | 88 | 163 | 164 |
+|  | Findings CSV, one customer | 47 | 48 | 39 | 42 |
+|  | Security PDF, one customer | 58 | 186 | 55 | 59 |
+| Elsewhere | Customers | 84 | 101 | 66 | 70 |
+|  | Onboarding | 100 | 135 | 127 | 137 |
+|  | Report schedules | 37 | 55 | 13 | 16 |
+
+**What this says.**
+
+- **One customer stays fast.** Every read scoped to one customer (30 devices) is under 350 ms at 25,000, and its
+  exports under 60 ms; the shell (signed-in user, tasks, bell, chat, menu) stays under 50 ms at the median.
+- **Every-customer reads grow with the fleet, some faster.** The device list's first page went from 584 to
+  3,179 ms (5.4 times for 2.5 times the devices), the map from 454 to 1,808 and offline time from 667 to 1,775;
+  the dashboard overview, agent coverage and patch compliance grew about in proportion, and the overview and
+  device health pass 3 s at 25,000. These are roadmap items with these numbers: `perf.fleet-list-large`, `perf.dashboard-large`,
+  `perf.reports-large`.
+- **A refusal costs nearly as much as the report** (`perf.refusal-cost`): alert frequency spends 3.3 s and the
+  every-device patch export 1.6 s before saying the answer is too large, because the size is known only after
+  the read.
+- **The drill-downs (0.174)** add the report's own classification to the list's read: 934 ms for the whole
+  fleet and 274 ms for one customer, the same as the customer's undrilled list.
+
+Nothing was changed for speed in 0.174: each slow read needs a profile and its own bounded fix, and the
+measurements above are the baseline they will be compared with. None of this has been measured on a real fleet.
+
 ## Re-measuring
 
 The numbers above come from a script you can run against your own hardware — on a **scratch** database, never
@@ -363,7 +461,7 @@ cd apps/api && npx nest build
 DATABASE_URL=postgresql://…/rem0te_bench_test BENCH_DEVICES=5000 node scripts/bench-console.mjs
 ```
 
-`BENCH_OUT=<file>` also writes the results as JSON. It removes its fixtures at the end; `BENCH_KEEP=1` keeps them
+`BENCH_ROUNDS` and `BENCH_EXPORT_ROUNDS` set how often each read and export is timed (0.174), and a read that answers something unexpected is recorded as not measured rather than ending the run. `BENCH_OUT=<file>` also writes the results as JSON. It removes its fixtures at the end; `BENCH_KEEP=1` keeps them
 for profiling and prints the tag that `BENCH_CLEANUP=<tag>` removes.
 
 The 0.150 comparison (the dashboard and the device reports, the database against the 0.149 path) is the

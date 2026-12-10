@@ -16,7 +16,7 @@ export function toParams(f: DeviceFilters, sort: SortKey, dir: 'asc' | 'desc', p
   if (f.agent) p.agent = f.agent;
   if (f.status !== 'current') p.status = f.status;
   if (f.groupId) p.groupId = f.groupId;
-  for (const k of ['platform', 'os', 'tag', 'patches', 'rustdeskMin', 'rustdeskMax', 'notSeenDays', 'seenWithinDays', 'warranty', 'windowsRole', 'mine'] as const) {
+  for (const k of ['platform', 'os', 'tag', 'patches', 'rustdeskMin', 'rustdeskMax', 'notSeenDays', 'seenWithinDays', 'warranty', 'windowsRole', 'mine', 'drill', 'drillDays'] as const) {
     if (f[k].trim()) p[k] = f[k].trim();
   }
   if (page) p.page = String(page);
@@ -37,6 +37,8 @@ export function viewFilters(f: SavedView['filters']): DeviceFilters {
     rustdeskMin: s('rustdeskMin'), rustdeskMax: s('rustdeskMax'), notSeenDays: s('notSeenDays'), seenWithinDays: s('seenWithinDays'),
     warranty: (s('warranty') as DeviceFilters['warranty']) || '',
     windowsRole: (s('windowsRole') as DeviceFilters['windowsRole']) || '', mine: (s('mine') as DeviceFilters['mine']) || '',
+    // 0.174: a view never holds a report figure's drill.
+    drill: '', drillDays: '',
   };
 }
 
@@ -86,6 +88,8 @@ export function describeRule(r: DeviceRule, siteName?: (id: string) => string | 
 export function storedFilters(f: DeviceFilters): Record<string, string | boolean> {
   const out: Record<string, string | boolean> = {};
   for (const [k, v] of Object.entries(f)) {
+    // 0.174: a report figure's drill is a link's parameter only, never stored in a view or a rule.
+    if (k === 'drill' || k === 'drillDays') continue;
     if (k === 'status' ? v !== 'current' : !!v) out[k] = typeof v === 'string' ? v.trim() : v;
   }
   return out;
