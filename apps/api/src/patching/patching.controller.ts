@@ -9,6 +9,7 @@ import { assertFresh } from '../security-controls/review';
 import { PatchingService } from './patching.service';
 import { PatchPolicyService } from './policies.service';
 import { PatchSeriesService } from './series.service';
+import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
 
 /**
  * Staged Windows patching (v0.27). Reading posture, building deployments and
@@ -21,6 +22,7 @@ import { PatchSeriesService } from './series.service';
  * sign-in, and nothing here can approve one or sign under one.
  */
 @Controller()
+@AuthorizedInHandler('service')
 @UseGuards(JwtAuthGuard)
 export class PatchingController {
   constructor(private readonly patching: PatchingService, private readonly policies: PatchPolicyService, private readonly series: PatchSeriesService, private readonly stepUp: StepUpService) {}
@@ -66,6 +68,7 @@ export class PatchingController {
   }
 
   /** 0.53: a window's description and next openings, by the signer's own functions. Pure: reads and writes nothing. */
+  @AuthorizedInHandler('signed-in')
   @Post('patching/window-preview')
   @HttpCode(HttpStatus.OK)
   @RateLimit(120)

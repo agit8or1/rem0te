@@ -19,6 +19,7 @@ import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { Actor } from '../common/decorators/actor.decorator';
 import { AccessControlService, type ActorContext } from '../rbac/access-control.service';
 import { PlatformAdminGuard } from '../common/guards/platform-admin.guard';
+import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
 
 const UPLOAD_DIR = '/opt/reboot-remote/uploads/logos';
 // Raster formats only. SVG is a document that can carry script, and these are
@@ -41,6 +42,7 @@ const MIME_EXT: Record<string, string> = {
  * across the upgrade.
  */
 @Controller(['platform', 'tenants'])
+@AuthorizedInHandler('platform-admin')
 @UseGuards(JwtAuthGuard)
 export class TenantsController {
   constructor(

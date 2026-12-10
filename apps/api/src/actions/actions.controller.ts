@@ -6,6 +6,7 @@ import { RateLimit } from '../common/throttling';
 import type { ActorContext } from '../rbac/access-control.service';
 import { StepUpService } from '../auth/step-up.service';
 import { ActionsService } from './actions.service';
+import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
 
 /**
  * Approved actions (v0.26). Requesting, reading, canceling and reconciling an
@@ -14,6 +15,7 @@ import { ActionsService } from './actions.service';
  * signer's own origin, with a passkey on its roster.
  */
 @Controller()
+@AuthorizedInHandler('service')
 @UseGuards(JwtAuthGuard)
 export class ActionsController {
   constructor(private readonly actions: ActionsService, private readonly stepUp: StepUpService) {}

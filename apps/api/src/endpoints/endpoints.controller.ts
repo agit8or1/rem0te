@@ -24,6 +24,7 @@ import { SessionEventsService } from '../sessions/session-events.service';
 import { PublicUrlService } from '../platform/public-url.service';
 import { EndpointListService, parseListQuery } from './endpoint-list.service';
 import { IntegrationLaunchService } from '../integration/launch.service';
+import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
 
 /**
  * Computers.
@@ -39,6 +40,7 @@ function parseLaunchMode(raw: string | undefined): LaunchMode {
 }
 
 @Controller('endpoints')
+@AuthorizedInHandler('service')
 @UseGuards(JwtAuthGuard, CapabilitiesGuard)
 export class EndpointsController {
   constructor(

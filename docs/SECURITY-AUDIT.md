@@ -63,7 +63,7 @@ fleet. Where that is what is missing, the row says so.
 | P1-M2 | First | Medium | Auth cookies not Secure in production by default | first pass | `§155`, `unit-audit-findings.mjs`, `e2e-security-audit.mjs` | yes |
 | P1-M3 | First | Medium | Trust proxy not set: `X-Forwarded-For` spoofable | first pass | `§155` | yes |
 | P1-M4 | First | Medium | Placeholder `JWT_SECRET` / `LAUNCHER_TOKEN_SECRET` accepted | first pass | `§155`, `unit-audit-findings.mjs` | yes |
-| P1-L1 | First | Low | `PermissionsGuard` allows a route that declares no permission (deferred, still open) | open | none: `sec.permissions-guard-deny-default` | no |
+| P1-L1 | First | Low | `PermissionsGuard` allowed a route that declares no permission (deferred until 0.176) | 0.176 | `§166`, `unit-route-access.mjs` | yes |
 | P2-H1 | 0.13.0 | High | Pre-MFA `partial` token accepted as a session (MFA bypass) | 0.13.0 | `§2` | yes |
 | P2-H2 | 0.13.0 | High | Every per-route rate limit inert; no account lockout | 0.13.0 | `§1`, `e2e-security-audit.mjs` | yes |
 | P2-H3 | 0.13.0 | High | Heartbeat authenticated by RustDesk ID alone (plaintext rotation disclosed) | 0.13.0 | `§3`, `§3b`, `e2e-security-audit.mjs` | yes |
@@ -118,15 +118,16 @@ fleet. Where that is what is missing, the row says so.
 | CR-9 | 0.164 | Medium | Recovery codes were handed out when their audit entry failed | 0.164 | `§155`, `e2e-credential-release.mjs` | yes |
 | CR-10 | 0.164 | Medium | An enrolment token was handed out when its audit entry failed | 0.164 | `§155`, `e2e-credential-release.mjs` | yes |
 | CR-11 | 0.164 | Medium | A deployment key was handed out when its audit entry failed | 0.164 | `§155`, `e2e-credential-release.mjs` | yes |
-| CR-12 | 0.164 | Medium | An API key is handed out when its audit entry fails (`apikeys.service.ts`, release 0.161's area) | open | none: `sec.audit-release-apikey` | no |
-| CR-13 | 0.164 | Medium | Managed Secure Access test-session and Connect passwords under audit failure (release 0.162 adds the tests) | 0.73 (code) | none here: 0.162, `ra.msa-sessions` | no |
+| CR-12 | 0.164 | Medium | An API key was handed out when its audit entry failed (`apikeys.service.ts`) | 0.176 | `§155`, `e2e-credential-release.mjs` | yes |
+| CR-13 | 0.164 | Medium | Managed Secure Access test-session and Connect passwords under audit failure | 0.73 (code), 0.162 (tests) | `§153`, `e2e-msa-managed.mjs`, `e2e-msa-sessions.mjs` | yes |
 | CR-14 | 0.164 | Low | A one-time recovery-code mistype locked the recovery path for 15 minutes (the lockout counted from the first failure) | 0.164 | `§155`, `e2e-credential-release.mjs` | yes |
 | CR-15 | 0.164 | Low | The API's `safeReturnTo` (SSO) admitted a tab and `/..//`, which the console's own check refuses | 0.164 | `§155`, `unit-audit-findings.mjs` | yes |
 
-Counts (§155 recomputes them): 72 rows. 68 name automated evidence that CI
+Counts (§155 recomputes them): 72 rows. 71 name automated evidence that CI
 runs; one of them (P3-C3) also needs a real Windows machine. 1 is not a
-security finding (P1-H5). 3 have none: P1-L1 (open since the first pass),
-CR-12 (release 0.161's area) and CR-13 (release 0.162 adds the tests).
+security finding (P1-H5). 0 have none. P1-L1 (open since the first pass)
+and CR-12 were closed in 0.176, and CR-13's tests, which 0.162 added
+(`e2e-msa-managed.mjs`, `e2e-msa-sessions.mjs`), are named here from 0.176.
 
 CR-14 and CR-15 were found while writing this table. Both are fixed in 0.164.
 Neither was exploitable: CR-14 made the lockout stricter than designed, and
@@ -151,11 +152,12 @@ afterwards is the one outcome worse than a refused one (0.30.1).
 | Recovery codes | `POST /mfa/totp/confirm` | `MFA_ENROLLED` (0.164) | `e2e-credential-release.mjs` |
 | Enrolment token | `POST /enrollment/tokens` | `CLAIM_TOKEN_CREATED` (0.164) | `e2e-credential-release.mjs` |
 | Deployment key | `POST /adoption/deployment-keys` | `DEPLOYMENT_KEY_CREATED` (0.164) | `e2e-credential-release.mjs` |
-| API key | `POST /apikeys` | `API_KEY_CREATED`, still `log` | none: release 0.161's area, `sec.audit-release-apikey` |
-| MSA one-time password | test session reveal, Connect release | `MSA_PASSWORD_REVEALED`, `MSA_PASSWORD_RELEASED` (`logOrFail` since 0.72–0.73) | release 0.162 adds the tests |
+| API key | `POST /apikeys` | `API_KEY_CREATED` (0.176) | `e2e-credential-release.mjs` |
+| MSA one-time password | test session reveal, Connect release | `MSA_PASSWORD_REVEALED`, `MSA_PASSWORD_RELEASED` (`logOrFail` since 0.72–0.73) | `e2e-msa-managed.mjs`, `e2e-msa-sessions.mjs` (0.162) |
 
 Until 0.164 the six marked (0.164) wrote their entry with `log`, which swallows
-a failure, so the credential left whatever happened to the record. Now each
+a failure, so the credential left whatever happened to the record, and the API
+key did until 0.176. Now each
 writes with `logOrFail`. A failure withholds the credential and removes what it
 would have redeemed: the invitation, the token row or the key row. Two cases
 differ:
@@ -306,7 +308,7 @@ true. Each is also marked where it appears.
 
 | Deferred in | Item | Now |
 |---|---|---|
-| First pass | `PermissionsGuard` implicit allow | Still open: `common/guards/permissions.guard.ts` returns true when no permission is declared. Roadmap `sec.permissions-guard-deny-default`. |
+| First pass | `PermissionsGuard` implicit allow | Closed in 0.176: `PermissionsGuard` denies a route that declares no access (`ROUTE_ACCESS_UNDECLARED`), and the API refuses to start with one (§166). Roadmap `sec.permissions-guard-deny-default`. |
 | First pass | GeoIP policy engine | Not enforced. Admin → Security reports it as such (§84). Roadmap `sec.geoip-policy`, future scope. |
 | First pass | Ephemeral RustDesk grants | Built as Managed Secure Access (0.71–0.73), off by default (`ra.msa-sessions`). |
 | First pass | Full test bootstrap | Superseded by the scripted suites in CI. |

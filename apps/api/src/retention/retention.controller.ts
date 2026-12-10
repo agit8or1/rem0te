@@ -3,6 +3,7 @@ import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { Actor } from '../common/decorators/actor.decorator';
 import { AccessControlService, type ActorContext } from '../rbac/access-control.service';
 import { RetentionService } from './retention.service';
+import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
 
 /**
  * Data retention status (0.34), for Administration → System status. Platform Admin
@@ -11,6 +12,7 @@ import { RetentionService } from './retention.service';
  * changes or turns off the sweep — that is the server's environment.
  */
 @Controller('admin/retention')
+@AuthorizedInHandler('platform-admin')
 @UseGuards(JwtAuthGuard)
 export class RetentionController {
   constructor(private readonly retention: RetentionService, private readonly acl: AccessControlService) {}

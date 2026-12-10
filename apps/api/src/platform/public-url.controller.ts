@@ -9,6 +9,7 @@ import { AccessControlService, type ActorContext } from '../rbac/access-control.
 import { Actor } from '../common/decorators/actor.decorator';
 import { Public } from '../common/decorators/public.decorator';
 import { RateLimit } from '../common/throttling';
+import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
 
 class SetAddressDto {
   // null clears the setting and falls back to FRONTEND_URL / PUBLIC_API_URL.
@@ -23,6 +24,7 @@ class CheckAddressDto {
 
 /** Settings → General → Public address. Platform Admin only. */
 @Controller('admin/public-address')
+@AuthorizedInHandler('platform-admin')
 export class PublicAddressController {
   constructor(
     private readonly urls: PublicUrlService,

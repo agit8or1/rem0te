@@ -5,6 +5,7 @@ import { Response } from 'express';
 import * as fs from 'fs';
 import { RustdeskService, type RustdeskServerConfig } from '../common/rustdesk.service';
 import { PublicUrlService } from '../platform/public-url.service';
+import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
 
 /**
  * Client downloads for the people doing the supporting.
@@ -24,6 +25,7 @@ import { PublicUrlService } from '../platform/public-url.service';
  * Connect. That is what `setup.cmd` is for.
  */
 @Controller('downloads')
+@AuthorizedInHandler('signed-in')
 export class DownloadsController {
   constructor(private readonly rustdesk: RustdeskService, private readonly urls: PublicUrlService) {}
 

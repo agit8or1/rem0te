@@ -3,6 +3,7 @@ import { Actor } from '../common/decorators/actor.decorator';
 import { RateLimit } from '../common/throttling';
 import type { ActorContext } from '../rbac/access-control.service';
 import { TicketSubjectLinksService } from './subject-links.service';
+import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
 
 /**
  * Ticket links for a computer's security findings and state (0.173,
@@ -11,6 +12,7 @@ import { TicketSubjectLinksService } from './subject-links.service';
  * scope first: another business's computer is a 404.
  */
 @Controller('endpoints/:id/ticket-links')
+@AuthorizedInHandler('service')
 export class TicketSubjectLinksController {
   constructor(private readonly links: TicketSubjectLinksService) {}
 

@@ -7,6 +7,7 @@ import { RateLimit } from '../common/throttling';
 import type { ActorContext } from '../rbac/access-control.service';
 import { StepUpService } from '../auth/step-up.service';
 import { InstallDetectService } from './install-detect.service';
+import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
 
 /**
  * Settings → AI → Install detection (0.172, §162): read and switch the one
@@ -15,6 +16,7 @@ import { InstallDetectService } from './install-detect.service';
  * computers:view and the per-id scope check; it has no write twin.
  */
 @Controller()
+@AuthorizedInHandler('service')
 @UseGuards(JwtAuthGuard)
 export class InstallDetectController {
   constructor(private readonly svc: InstallDetectService, private readonly stepUp: StepUpService) {}

@@ -6,6 +6,7 @@ import { RateLimit } from '../common/throttling';
 import type { ActorContext } from '../rbac/access-control.service';
 import { StepUpService } from '../auth/step-up.service';
 import { BlackoutService } from './blackout.service';
+import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
 
 /**
  * Patch blackout windows (0.117, §111). Reading needs the customer in scope;
@@ -13,6 +14,7 @@ import { BlackoutService } from './blackout.service';
  * a blackout is set, and may be ended early, never changed.
  */
 @Controller('patching/blackouts')
+@AuthorizedInHandler('service')
 @UseGuards(JwtAuthGuard)
 export class BlackoutController {
   constructor(private readonly svc: BlackoutService, private readonly stepUp: StepUpService) {}

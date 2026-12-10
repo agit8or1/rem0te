@@ -11,6 +11,7 @@ import { StepUpService } from '../auth/step-up.service';
 import type { ActorContext } from '../rbac/access-control.service';
 import { CAP } from '../rbac/capabilities';
 import { RateLimit } from '../common/throttling';
+import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
 
 export class OffboardDto {
   @IsString() @MaxLength(64) userId!: string;
@@ -26,6 +27,7 @@ export class RotateDisclosedDto {
 }
 
 @Controller()
+@AuthorizedInHandler('service')
 @UseGuards(JwtAuthGuard, CapabilitiesGuard)
 export class OffboardingController {
   constructor(

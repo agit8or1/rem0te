@@ -6,6 +6,7 @@ import type { ActorContext } from '../rbac/access-control.service';
 import { StepUpService } from '../auth/step-up.service';
 import { assertFresh } from '../security-controls/review';
 import { PsaService } from './psa.service';
+import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
 
 function fresh(stepUp: StepUpService, req: Request) {
   const u = req.user as { sub?: string; iat?: number } | undefined;
@@ -21,6 +22,7 @@ const scopeOf = (q: Record<string, unknown>) => ({ scope: q.scope === 'global' ?
  * service). Every write needs fresh authentication.
  */
 @Controller('psa/connectors')
+@AuthorizedInHandler('service')
 export class PsaConnectorsController {
   constructor(private readonly psa: PsaService, private readonly stepUp: StepUpService) {}
 
@@ -48,6 +50,7 @@ export class PsaConnectorsController {
 
 /** Create ticket (0.48), from one computer's event-log entry or alert. */
 @Controller('endpoints/:id/tickets')
+@AuthorizedInHandler('service')
 export class PsaTicketsController {
   constructor(private readonly psa: PsaService) {}
 

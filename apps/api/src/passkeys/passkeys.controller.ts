@@ -9,6 +9,7 @@ import { RateLimit } from '../common/throttling';
 import { StepUpService } from '../auth/step-up.service';
 import type { JwtPayload } from '../auth/strategies/jwt.strategy';
 import { setAccessCookie, setPartialCookie } from '../auth/cookies';
+import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
 
 class RegisterDto {
   @IsObject() response!: RegistrationResponseJSON;
@@ -19,6 +20,7 @@ class AssertDto {
 }
 
 @Controller('auth')
+@AuthorizedInHandler('own-account')
 export class PasskeysController {
   constructor(private readonly svc: PasskeysService, private readonly stepUp: StepUpService) {}
 

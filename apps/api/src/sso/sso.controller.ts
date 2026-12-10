@@ -17,6 +17,7 @@ import {
   SSO_STATE_COOKIE, clearSsoStateCookie, safeReturnTo, setAccessCookie, setPartialCookie, setSsoStateCookie,
 } from '../auth/cookies';
 import { PublicUrlService } from '../platform/public-url.service';
+import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
 
 export class ProviderDto {
   @IsOptional() @IsString() @MaxLength(80) name?: string;
@@ -57,6 +58,7 @@ class StepUpStartDto {
 
 /** Provider configuration. Platform Admin only; every change needs step-up. */
 @Controller('sso/providers')
+@AuthorizedInHandler('service')
 export class SsoAdminController {
   constructor(private readonly svc: SsoService, private readonly stepUp: StepUpService) {}
 
@@ -118,6 +120,7 @@ export class SsoAdminController {
 
 /** The browser side of sign-in, and a user's own linked identities. */
 @Controller('auth/sso')
+@AuthorizedInHandler('own-account')
 export class SsoAuthController {
   constructor(
     private readonly svc: SsoService,

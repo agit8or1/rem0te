@@ -6,11 +6,13 @@ import { Actor } from '../common/decorators/actor.decorator';
 import { RateLimit } from '../common/throttling';
 import type { ActorContext } from '../rbac/access-control.service';
 import { ConfirmPolicyService } from './confirm-policy.service';
+import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
 
 /**
  * 0.49: Settings → Confirm it is you (confirm-policy.service.ts). Replaces
  * 0.47's everyday-changes route, which is gone.
  */
+@AuthorizedInHandler('service')
 @Controller('security/confirm-policy')
 @UseGuards(JwtAuthGuard)
 export class ConfirmPolicyController {
