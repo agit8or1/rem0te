@@ -2336,6 +2336,8 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   const H2_OK = ['apps/api/src/common/safe-h2.ts', 'apps/api/src/mdm/apple/apns.ts', 'apps/api/src/mdm/apple/apple-enrollment.service.ts'];
   const outside = files.filter((f) => /from '[./]*common\/safe-https'|from '\.\/safe-https'/.test(read(f))).filter((f) => !f.startsWith('apps/api/src/ai/') && f !== 'apps/api/src/psa/connectors/webhook.ts' && f !== 'apps/api/src/warranty/client.ts' && !f.startsWith('apps/api/src/mdm/drivers/') && !f.startsWith('apps/api/src/backups/drivers/') && f !== 'apps/api/src/security-center/feeds/client.ts'
     && f !== 'apps/api/src/security-webhooks/security-webhooks.service.ts' && f !== 'apps/api/src/security-webhooks/security-webhook-sweep.service.ts'
+    // 0.183 (§173, L-1): and the alert webhook sender (monitoring notifications, security alerts), held to it by §173.
+    && f !== 'apps/api/src/common/alert-webhook.ts'
     && !(H2_OK.includes(f) && !/\bsafe(Get|Post|Request)\(/.test(read(f))));
   check('AI/PSA/warranty/MDM/backups/feeds/security webhooks: only ai/, the PSA webhook connector, the warranty client, MDM drivers, the backup drivers, the vulnerability feed client and the security webhook senders use the typed-destination client', outside.length === 0, outside.join(', '));
   const sh = read('apps/api/src/common/safe-https.ts');
@@ -4716,6 +4718,7 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     'tray/tray.controller.ts': ['chat.recording'],
     'update-trust/update-trust.controller.ts': ['update.trust'],
     'users/users.controller.ts': ['permissions.change'],
+    'businesses/businesses.controller.ts': ['permissions.change'],
     'warranty/warranty.controller.ts': ['warranty.settings'],
     'backups/backups.controller.ts': ['backup.connection'],
     'mdm/setup/mdm-setup.controller.ts': ['mdm.setup'],
@@ -14826,8 +14829,9 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     /const trustedProxies = process\.env\.TRUSTED_PROXIES \?\? 'loopback';/.test(main) && !/set\('trust proxy', true\)/.test(main),
     'apps/api/src/main.ts');
   const mfaC = read('apps/api/src/mfa/mfa.controller.ts'), mfaS = read('apps/api/src/mfa/mfa.service.ts');
+  // 0.183 (§173, L5): the per-account count moved from a Map into MfaLockout; the rule is the same.
   check('§155 P1-M1/CR-14/P3-M2: recovery codes are rate-limited per route and locked per account only after five failures; a TOTP code is single-use by a conditional update',
-    /@Post\('recovery\/verify'\)[\s\S]{0,300}@RateLimit\(5\)/.test(mfaC) && /if \(state && state\.count >= 5 && state\.blockedUntil > now\) \{/.test(mfaS)
+    /@Post\('recovery\/verify'\)[\s\S]{0,300}@RateLimit\(5\)/.test(mfaC) && /return !!row && row\.count >= MfaService\.TOTP_MAX_FAILURES && row\.until > now;/.test(mfaS) && /private static readonly TOTP_MAX_FAILURES = 5;/.test(mfaS) && /if \(await this\.locked\(userId, 'recovery', now\)\) \{/.test(mfaS)
       && /RECOVERY_CODE_LOCKOUT/.test(mfaS) && /OR: \[\{ lastTotpStep: null \}, \{ lastTotpStep: \{ lt: step \} \}\]/.test(mfaS),
     'mfa.controller.ts / mfa.service.ts');
   const pub = read('apps/api/src/public/public.controller.ts');
@@ -16246,6 +16250,107 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   const p = md.indexOf('§172 (0.182)');
   check('§172: CLAUDE.md has the paragraph', p > 0 && md.slice(p, p + 4000).includes('**No drill-down or blocked pilot ring has been used on a real fleet.**'), 'CLAUDE.md');
   console.log('\n§172 Drill-downs (0.182): every device figure links to what it counts, through the report\'s own rule as the caller; a blocked pilot ring proved end to end');
+}
+
+// §173 (0.183): the 2026-12-10 security review — the account-takeover fix (C1)
+// and the authorization and outbound findings (M1–M5, L1–L5, L-1–L-3).
+//   - a Business Owner never attaches an existing account, and never manages
+//     an account holding authority outside their customer;
+//   - resetting another person's credentials or email asks permissions.change;
+//   - offboarding reaches a non-member only through an active direct
+//     assignment, and suspends only an account that is the customer's alone;
+//   - the customer, site, notes, sessions, schedules, queue and exception
+//     reads go through the reader's visibility or the grant on the device;
+//   - the TOTP and recovery lockouts live in MfaLockout;
+//   - a session token never carries type or purpose; the two secrets differ;
+//   - alert webhooks go only through postAlertWebhook (safePost); the address
+//     judge refuses tunnel forms; the JWKS and address-probe reads are capped.
+{
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const R = (f) => strip(read(`apps/api/src/${f}`));
+  const body = (src, head, n = 2500) => { const i = src.indexOf(head); return i < 0 ? '' : src.slice(i, i + n); };
+  const acl = R('rbac/access-control.service.ts');
+  const may = body(acl, 'async assertMayManage(', 900);
+  check('§173: assertMayManage is async, keeps the role rules and refuses outside authority unless the caller is a Platform Admin',
+    /this\.assertMayManageLevel\(actor, target\);/.test(may) && /if \(actor\.isPlatformAdmin \|\| target\.userId === actor\.userId\) return;/.test(may)
+      && /await this\.outsideAuthority\(target\.userId, actor\.businessId\)/.test(may) && /PERSON_HAS_OUTSIDE_AUTHORITY/.test(may), 'access-control.service.ts');
+  const oa = body(acl, 'async outsideAuthority(', 1100);
+  check('§173: outsideAuthority counts Platform Admin, platform permissions, every technician assignment (any state), technician groups and other memberships',
+    /isPlatformAdmin: true, platformPermissions: true/.test(oa) && /technicianAssignment\.count\(\{ where: \{ userId \} \}\)/.test(oa)
+      && /technicianGroupMember\.count\(\{ where: \{ userId \} \}\)/.test(oa) && /membership\.count\(\{ where: \{ userId, NOT: \{ customerId:/.test(oa), 'access-control.service.ts');
+  const us = R('users/users.service.ts');
+  const bs = R('businesses/businesses.service.ts');
+  const offb = R('offboarding/offboarding.service.ts');
+  const syncCalls = [us, bs].flatMap((s) => [...s.matchAll(/(\S+)\s+this\.acl\.assertMayManage\(/g)].map((m) => m[1]));
+  check('§173: every assertMayManage call in users and businesses is awaited; only offboarding uses the level rules alone',
+    syncCalls.length >= 12 && syncCalls.every((w) => w === 'await') && !/assertMayManageLevel/.test(us + bs)
+      && (offb.match(/assertMayManageLevel\(/g) ?? []).length === 1 && !/this\.acl\.assertMayManage\(/.test(offb), `calls: ${syncCalls.join(' ')}`);
+  check('§173: createMember attaches an existing account only for a Platform Admin (ACCOUNT_EXISTS)',
+    /mayAttachExisting = false/.test(bs) && /code: 'ACCOUNT_EXISTS'/.test(bs) && /createMember\([^;]*false, actor\.isPlatformAdmin\)/.test(bs), 'businesses.service.ts');
+  const uc = R('users/users.controller.ts');
+  const bc = R('businesses/businesses.controller.ts');
+  check('§173: another person\'s password, two-factor, access and email ask permissions.change',
+    /await this\.stepUp\.assert\(req, 'permissions\.change'\);\s*return \{ success: true, data: await this\.usersService\.resetPassword/.test(uc)
+      && /await this\.stepUp\.assert\(req, 'permissions\.change'\);\s*return \{ success: true, data: await this\.usersService\.resetMfa/.test(uc)
+      && /if \(dto\.email !== undefined && userId !== actor\.userId\) await this\.stepUp\.assert\(req, 'permissions\.change'\);/.test(uc)
+      && /await this\.stepUp\.assert\(req, 'permissions\.change'\);\s*const data = await this\.businesses\.resetUserAccess/.test(bc), 'users / businesses controllers');
+  check('§173: offboarding reaches a non-member only through an active, approved, direct assignment, and suspends only an account that is the customer\'s alone',
+    /customerId: scope, userId: subject\.id, revokedAt: null,\s*approvalStatus: \{ in: \['APPROVED', 'NOT_REQUIRED'\] \}/.test(offb)
+      && !/group:/.test(body(offb, 'const assigned = await this.prisma.technicianAssignment.count(', 350))
+      && /const canSuspendAccount = actor\.isPlatformAdmin \|\| kind === 'platform' \|\| \(ownMember && otherMemberships === 0 && elsewhere\.length === 0\);/.test(offb), 'offboarding.service.ts');
+  check('§173: the customer and site pages read their computers through endpointVisibilityWhere (the customer page with an explicit select)',
+    /endpoints: \{\s*where: \{ AND: \[this\.acl\.endpointVisibilityWhere\(actor, id\)/.test(bs) && /endpoints: \{\s*where: this\.acl\.endpointVisibilityWhere\(actor, site\.customerId\)/.test(R('sites/sites.service.ts')), 'businesses / sites');
+  const ns = R('notes/notes.service.ts');
+  check('§173: every note read goes through readableWhere (computer, session and internal visibility); a write asks computers:edit on the computer',
+    (ns.match(/this\.readableWhere\(actor, /g) ?? []).length >= 4 && /visibility: NoteVisibility\.CUSTOMER_VISIBLE/.test(ns)
+      && /assertEndpointInScope\(actor, dto\.endpointId, CAP\.COMPUTERS_EDIT\)|assertEndpointInScope\(actor, endpointId, CAP\.COMPUTERS_EDIT\)/.test(ns), 'notes.service.ts');
+  const ss = R('sessions/sessions.service.ts');
+  check('§173: session history shows colleagues\' sessions only at computers seen through the grant carrying history',
+    /this\.acl\.endpointRestrictionWhere\(actor, CAP\.HISTORY_VIEW\)/.test(ss) && /\{ OR: \[\{ technicianId: actor\.userId \}, \{ endpoint: seen \}\] \}/.test(ss)
+      && /technicianGrantAllows\(actor\.technician, CAP\.HISTORY_VIEW, endpointId\)/.test(ss) && /where: noteVisibilityWhere\(actor, null\)/.test(ss), 'sessions.service.ts');
+  const au = R('automation/automation.service.ts');
+  check('§173: automation schedules need View devices, and the detail names only computers the reader can see',
+    /if \(!this\.acl\.can\(actor, CAP\.COMPUTERS_VIEW\)\) throw new NotFoundException\('Schedule not found'\);/.test(au)
+      && /this\.acl\.assertCapability\(actor, CAP\.COMPUTERS_VIEW\);/.test(body(au, 'async list(', 600))
+      && /filter\(\(t\) => seen\.get\(t\.endpointId\) === true\)/.test(au) && /targetsHidden/.test(au) && /skipped: shownSkipped\(x\)/.test(au), 'automation.service.ts');
+  check('§173: the capability is asked through the grant on the device (diagnostics, AI alert explanations, PSA subject links)',
+    /technicianGrantAllows/.test(R('diagnostics-catalog/diagnostics-catalog.service.ts')) && /canOn\(actor, /.test(R('diagnostics-catalog/diagnostics-catalog.service.ts'))
+      && /assertEndpointInScope\(actor, endpointId, CAP\.ALERTS_VIEW\)/.test(R('ai/ai.service.ts'))
+      && (R('psa/subject-links.service.ts').match(/assertEndpointInScope\(a, endpointId, CAP\.TICKETS_CREATE\)/g) ?? []).length === 2, 'diagnostics / ai / psa');
+  check('§173: a maintenance exception names only devices the requester can see, answered as an unknown id',
+    /assertEndpointInScope\(actor, id, 'computers:view'\)\.catch\(\(\) => \{ throw new BadRequestException\('Unknown device in the list'\); \}\)/.test(R('security-controls/policy-admin.service.ts')), 'policy-admin.service.ts');
+  const sr = R('support-requests/support-requests.service.ts');
+  check('§173: the support-request queue goes through the grant carrying support:requests',
+    /endpointRestrictionWhere\(actor, CAP\.SUPPORT_REQUESTS\)/.test(sr) && /OR: \[\{ endpointId: null \}, \{ endpointId: \{ in: seen\.map/.test(sr)
+      && (sr.match(/\.\.\.\(await this\.queueScope\(/g) ?? []).length === 2 && !/\.\.\.this\.queueScope\(/.test(sr), 'support-requests.service.ts');
+  const mfa = R('mfa/mfa.service.ts');
+  const mig = read('apps/api/prisma/migrations/0156_mfa_lockout/migration.sql');
+  check('§173: the TOTP and recovery lockouts live in MfaLockout, one atomic upsert per failure, no in-memory map',
+    !/new Map</.test(mfa) && /INSERT INTO "MfaLockout"/.test(mfa) && /ON CONFLICT/.test(mfa)
+      && /CREATE TABLE "MfaLockout"/.test(mig) && /CHECK \("kind" IN \('totp', 'recovery'\)\)/.test(mig) && /ON DELETE CASCADE/.test(mig), 'mfa.service.ts / 0156');
+  check('§173: a session token never carries type or purpose; the launcher secret must differ from JWT_SECRET',
+    /'type', 'purpose'\]/.test(R('sso/identity-policy.ts')) && /c\.JWT_SECRET !== c\.LAUNCHER_TOKEN_SECRET/.test(R('config/configuration.ts')), 'identity-policy.ts / configuration.ts');
+  const aw = R('common/alert-webhook.ts');
+  const mon = R('monitoring/monitoring.service.ts');
+  const sal = R('security-controls/alerts.service.ts');
+  check('§173: alert webhooks go only through postAlertWebhook: https by safePost, plain http only to loopback for Platform Admin destinations',
+    /safePost\(u\.toString\(\), headers, body, \{ timeoutMs, maxBytes: 64 \* 1024 \}\)/.test(aw) && /if \(!opts\.allowLoopback \|\| !LOOPBACK_HOSTS\.has\(u\.hostname\)\) return/.test(aw)
+      && /postAlertWebhook\(d\.url, [^;]*\{ allowLoopback: scopeKey === 'global' \}\)/.test(mon) && /postAlertWebhook\(d\.url,[\s\S]*?\{ allowLoopback: true \}\)/.test(sal)
+      && !/\bfetch\(/.test(mon) && !/\bfetch\(/.test(sal), 'alert-webhook.ts / monitoring / security alerts');
+  const sh = R('email/smtp-host.ts');
+  check('§173: the address judge refuses 6to4 (by its IPv4, never public), Teredo, fec0::/10, 100::/64, SIIT and 192.88.99.0/24',
+    /g\[0\] === 0x2002/.test(sh) && /c === 'public' \? 'blocked' : c/.test(sh) && /g\[0\] === 0x2001 && g\[1\] === 0x0000/.test(sh)
+      && /\(g\[0\] & 0xffc0\) === 0xfec0/.test(sh) && /g\[0\] === 0x0100/.test(sh) && /g\[4\] === 0xffff && g\[5\] === 0/.test(sh) && /a === 192 && b === 88 && c === 99/.test(sh), 'smtp-host.ts');
+  check('§173: the JWKS read and the public-address check are byte-capped (readCapped), never read whole',
+    /readCapped\(r, JWKS_MAX_BYTES\)/.test(R('sso/sso-session.service.ts')) && !/await r\.text\(\)/.test(body(R('sso/sso-session.service.ts'), 'private async fetchJwks(', 1500))
+      && /readCapped\(res, 2000, 'truncate'\)/.test(R('platform/public-url.service.ts')) && !/res\.text\(\)/.test(R('platform/public-url.service.ts')), 'sso-session / public-url');
+  const ci = read('.github/workflows/ci.yml');
+  const loop = read('scripts/run-e2e.sh').match(/for t in credentials[^;]*/)?.[0] ?? '';
+  check('§173: CI runs the unit test and run-e2e.sh the suite', /unit-security-audit-0183\.mjs/.test(ci) && /\bsecurity-audit-0183\b/.test(loop), 'ci.yml / run-e2e.sh');
+  const md = read('CLAUDE.md');
+  const p = md.indexOf('§173 (0.183)');
+  check('§173: CLAUDE.md has the paragraph', p > 0 && md.slice(p, p + 5000).includes('**None of it has been used on a real fleet.**'), 'CLAUDE.md');
+  console.log('\n§173 Security review of 2026-12-10 (0.183): no account takeover by a Business Owner, reads through visibility and grants, outbound hardening');
 }
 
 if (failures.length > 0) {

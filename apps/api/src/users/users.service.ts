@@ -22,7 +22,9 @@ import { accessLevelLabel, DEFAULT_BUSINESS_USER_CAPABILITIES, sanitizeCapabilit
  * AccessControlService.assertMayManage():
  *
  *   • a Platform Admin may act on anyone
- *   • a Business Owner may act on Business Users in their own business
+ *   • a Business Owner may act on Business Users in their own business,
+ *     except (0.183, §173) one whose account holds authority outside it:
+ *     technician work, platform permissions or another customer
  *   • nobody else may act on anyone
  */
 @Injectable()
@@ -89,7 +91,7 @@ export class UsersService {
   ) {
     const membership = await this.acl.assertUserInScope(actor, userId);
     if (actor.userId !== userId) {
-      this.acl.assertMayManage(actor, {
+      await this.acl.assertMayManage(actor, {
         roleType: membership.role.type,
         isPlatformAdmin: membership.user.isPlatformAdmin,
         userId,
@@ -138,7 +140,7 @@ export class UsersService {
 
   async resetPassword(actor: ActorContext, userId: string, newPassword: string) {
     const membership = await this.acl.assertUserInScope(actor, userId);
-    this.acl.assertMayManage(actor, {
+    await this.acl.assertMayManage(actor, {
       roleType: membership.role.type,
       isPlatformAdmin: membership.user.isPlatformAdmin,
       userId,
@@ -173,7 +175,7 @@ export class UsersService {
       throw new ForbiddenException('Turn off your own two-factor authentication from your account page, with a current code.');
     }
     const membership = await this.acl.assertUserInScope(actor, userId);
-    this.acl.assertMayManage(actor, {
+    await this.acl.assertMayManage(actor, {
       roleType: membership.role.type,
       isPlatformAdmin: membership.user.isPlatformAdmin,
       userId,
@@ -200,7 +202,7 @@ export class UsersService {
     if (actor.userId === userId) throw new ForbiddenException('You cannot suspend your own account');
 
     const membership = await this.acl.assertUserInScope(actor, userId);
-    this.acl.assertMayManage(actor, {
+    await this.acl.assertMayManage(actor, {
       roleType: membership.role.type,
       isPlatformAdmin: membership.user.isPlatformAdmin,
       userId,
@@ -220,7 +222,7 @@ export class UsersService {
 
   async activate(actor: ActorContext, userId: string) {
     const membership = await this.acl.assertUserInScope(actor, userId);
-    this.acl.assertMayManage(actor, {
+    await this.acl.assertMayManage(actor, {
       roleType: membership.role.type,
       isPlatformAdmin: membership.user.isPlatformAdmin,
       userId,
@@ -251,7 +253,7 @@ export class UsersService {
     if (actor.userId === userId) throw new ForbiddenException('You cannot change your own access level');
 
     const membership = await this.acl.assertUserInScope(actor, userId);
-    this.acl.assertMayManage(actor, {
+    await this.acl.assertMayManage(actor, {
       roleType: membership.role.type,
       isPlatformAdmin: membership.user.isPlatformAdmin,
       userId,
@@ -297,7 +299,7 @@ export class UsersService {
     }
 
     const membership = await this.acl.assertUserInScope(actor, userId);
-    this.acl.assertMayManage(actor, {
+    await this.acl.assertMayManage(actor, {
       roleType: membership.role.type,
       isPlatformAdmin: membership.user.isPlatformAdmin,
       userId,
@@ -370,13 +372,17 @@ export class UsersService {
     if (actor.userId === userId) throw new ForbiddenException('You cannot remove your own account');
 
     const membership = await this.acl.assertUserInScope(actor, userId);
-    this.acl.assertMayManage(actor, {
+    await this.acl.assertMayManage(actor, {
       roleType: membership.role.type,
       isPlatformAdmin: membership.user.isPlatformAdmin,
       userId,
     });
 
-    await this.prisma.computerAccess.deleteMany({ where: { userId } });
+    // 0.183 (§173): only this business's per-computer grants; a grant on
+    // another customer's computer is not this business's to take away.
+    await this.prisma.computerAccess.deleteMany({
+      where: { userId, ...(membership.customerId ? { endpoint: { customerId: membership.customerId } } : {}) },
+    });
     await this.prisma.membership.delete({ where: { id: membership.id } });
 
     const remaining = await this.prisma.membership.count({ where: { userId } });

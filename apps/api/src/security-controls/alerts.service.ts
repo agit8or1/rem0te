@@ -2,7 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
-import { validatePeerUrl } from '../integration/peers';
+import { postAlertWebhook } from '../common/alert-webhook';
 
 /**
  * Independent alerts. A security alert is always RECORDED (SecurityAlert +
@@ -44,17 +44,13 @@ export class SecurityAlertService {
 
     const errors: string[] = [];
     for (const d of p.destinations) {
-      try {
-        const url = validatePeerUrl(d.url, 'alert destination');
-        const r = await fetch(url, {
-          method: 'POST', redirect: 'error', signal: AbortSignal.timeout(5000),
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ source: 'rem0te', alert_id: alert.id, kind: p.kind, identity: p.identity, customer_id: p.customerId, details: p.details, at: alert.createdAt.toISOString() }),
-        });
-        if (!r.ok) errors.push(`${d.label}: HTTP ${r.status}`);
-      } catch (e) {
-        errors.push(`${d.label}: ${(e as Error).name}`);
-      }
+      // 0.183 (§173, L-1): resolved, judged and pinned on every send
+      // (safePost); plain http only to loopback, as validatePeerUrl allows for
+      // these Platform Admin destinations.
+      const r = await postAlertWebhook(d.url, { 'content-type': 'application/json' },
+        JSON.stringify({ source: 'rem0te', alert_id: alert.id, kind: p.kind, identity: p.identity, customer_id: p.customerId, details: p.details, at: alert.createdAt.toISOString() }),
+        { allowLoopback: true });
+      if (!r.ok) errors.push(`${d.label}: ${r.status}`);
     }
     await this.prisma.securityAlert.update({
       where: { id: alert.id },

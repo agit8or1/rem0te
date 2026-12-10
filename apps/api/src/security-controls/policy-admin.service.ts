@@ -244,6 +244,14 @@ export class PolicyAdminService {
     if (!kinds.length || !input.endpointIds.length) throw new BadRequestException('Name the devices and the kinds of work');
     const n = await this.prisma.endpoint.count({ where: { id: { in: input.endpointIds } } });
     if (n !== new Set(input.endpointIds).size) throw new BadRequestException('Unknown device in the list');
+    // 0.183 (§173, L2): anyone but a Platform Admin or an independent reviewer
+    // names only devices they can see, with the same answer for one they
+    // cannot as for one that does not exist.
+    if (!actor.isPlatformAdmin && !(actor.platformPermissions ?? []).includes('approvals:review')) {
+      for (const id of new Set(input.endpointIds)) {
+        await this.acl.assertEndpointInScope(actor, id, 'computers:view').catch(() => { throw new BadRequestException('Unknown device in the list'); });
+      }
+    }
     const row = await this.prisma.maintenanceException.create({ data: { identity: input.identity, endpointIds: [...new Set(input.endpointIds)], kinds, reason: input.reason.slice(0, 500), requestedById: actor.userId, expiresAt } });
     await this.audit.log({ actorId: actor.userId, actorIp: actor.ip, action: 'MAINTENANCE_EXCEPTION_CHANGED', resource: 'maintenance_exception', resourceId: row.id, meta: { op: 'request', identity: input.identity, count: row.endpointIds.length, kinds, expiresAt } });
     return row;

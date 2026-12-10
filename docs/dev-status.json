@@ -1,21 +1,21 @@
 {
   "schema": 2,
-  "version": "0.182.0",
+  "version": "0.183.0",
   "asOf": "2026-12-11",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 269,
-    "development": 90,
+    "items": 279,
+    "development": 91,
     "testing": 52,
     "readiness": 15
   },
-  "tracked": 306,
+  "tracked": 316,
   "futureItems": 37,
-  "grades": 283,
+  "grades": 293,
   "levels": {
     "implementation": {
-      "complete": 257,
+      "complete": 267,
       "substantial": 1,
       "partial": 1,
       "early": 1,
@@ -23,13 +23,13 @@
     },
     "testing": {
       "validated": 51,
-      "automated": 201,
+      "automated": 211,
       "none": 31
     },
     "readiness": {
       "production": 44,
       "lab": 7,
-      "none": 232
+      "none": 242
     }
   },
   "builtUntested": [
@@ -239,6 +239,16 @@
     "perf.fleet-list-large",
     "perf.reports-large",
     "perf.refusal-cost",
+    "sec.audit-0151-account-takeover",
+    "sec.audit-0183-account-takeover",
+    "sec.audit-0183-offboarding",
+    "sec.audit-0183-scoped-reads",
+    "sec.audit-0183-notes",
+    "sec.audit-0183-automation-reads",
+    "sec.audit-0183-capability-at-device",
+    "sec.audit-0183-mfa-lockout",
+    "sec.audit-0183-session-tokens",
+    "sec.audit-0183-outbound",
     "perf.alert-delete-cost"
   ],
   "incomplete": [
@@ -545,9 +555,9 @@
     {
       "id": "security",
       "title": "Security",
-      "items": 90,
-      "development": 86,
-      "testing": 45,
+      "items": 100,
+      "development": 88,
+      "testing": 46,
       "readiness": 5
     },
     {
@@ -2908,6 +2918,86 @@
     {
       "id": "perf.refusal-cost",
       "area": "console",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.audit-0151-account-takeover",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.audit-0183-account-takeover",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.audit-0183-offboarding",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.audit-0183-scoped-reads",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.audit-0183-notes",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.audit-0183-automation-reads",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.audit-0183-capability-at-device",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.audit-0183-mfa-lockout",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.audit-0183-session-tokens",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.audit-0183-outbound",
+      "area": "security",
       "scope": "current",
       "development": 100,
       "testing": 50,

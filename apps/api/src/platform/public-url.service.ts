@@ -1,4 +1,5 @@
 import { BadRequestException, Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { readCapped } from '../common/read-capped';
 import { ConfigService } from '@nestjs/config';
 import { randomBytes } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
@@ -184,7 +185,8 @@ export class PublicUrlService implements OnModuleInit, OnModuleDestroy {
       if (res.status >= 300 && res.status < 400) {
         return { address: origin, reachable: true, sameServer: false, detail: `The address redirects (HTTP ${res.status}) to ${res.headers.get('location') ?? 'elsewhere'}. Use the address it redirects to.` };
       }
-      const text = (await res.text()).slice(0, 2000);
+      // 0.183 (§173, L-3): at most 2,000 bytes are ever read; the rest is cancelled.
+      const text = await readCapped(res, 2000, 'truncate');
       let ok = false;
       try { ok = (JSON.parse(text) as { data?: { ok?: boolean } })?.data?.ok === true; } catch { /* not ours */ }
       if (ok) return { address: origin, reachable: true, sameServer: true, detail: 'This address reaches this server.' };

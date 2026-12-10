@@ -690,6 +690,7 @@ model User {
   ssoSessions            SsoSession[]
   ssoLinkSuggestions     SsoLinkSuggestion[]
   loginLockout           LoginLockout?
+  mfaLockouts            MfaLockout[]
   navPreference          UserNavPreference?
   navItems               UserNavItem[]
 
@@ -2792,6 +2793,20 @@ model LoginLockout {
   lockedUntil DateTime
   updatedAt   DateTime @default(now())
 
+  @@index([updatedAt])
+}
+
+/// 0.183 (§173, L5): the TOTP and recovery-code lockouts, per account and kind
+/// ('totp' | 'recovery'). Written only by MfaService.
+model MfaLockout {
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  kind      String
+  count     Int      @default(0)
+  until     DateTime
+  updatedAt DateTime @default(now())
+
+  @@id([userId, kind])
   @@index([updatedAt])
 }
 

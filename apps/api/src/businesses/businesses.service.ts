@@ -126,9 +126,17 @@ export class BusinessesService {
       include: {
         sites: { where: { isActive: true } },
         ...(canSeeComputers ? {
+          // 0.183 (§173, M2): only the computers this caller sees on
+          // /endpoints (endpointVisibilityWhere: a Business User's grants, a
+          // technician's assignment), and only the fields listed here. Before
+          // 0.183 it was every computer of the business, every column.
           endpoints: {
-            where: { status: { not: 'ARCHIVED' as const } },
-            include: { rustdeskNode: { select: { rustdeskId: true, lastSeenAt: true } } },
+            where: { AND: [this.acl.endpointVisibilityWhere(actor, id), { status: { not: 'ARCHIVED' as const } }] },
+            select: {
+              id: true, name: true, hostname: true, status: true, platform: true, osVersion: true,
+              agentVersion: true, isOnline: true, lastSeenAt: true, siteId: true, accessMode: true, createdAt: true,
+              rustdeskNode: { select: { rustdeskId: true, lastSeenAt: true } },
+            },
             orderBy: [{ isOnline: 'desc' as const }, { name: 'asc' as const }],
           },
         } : {}),
@@ -344,7 +352,7 @@ export class BusinessesService {
         : dto.capabilities
           ? sanitizeCapabilities(dto.capabilities)
           : DEFAULT_BUSINESS_USER_CAPABILITIES;
-    const { membership, inviteToken, email } = await this.createMember(business, businessId, roleType, capabilities, dto, actor.userId);
+    const { membership, inviteToken, email } = await this.createMember(business, businessId, roleType, capabilities, dto, actor.userId, false, actor.isPlatformAdmin);
 
     // 0.164: the invitation token is a credential. Its record is written
     // before it is handed back, and a failed record withholds it and removes
@@ -422,6 +430,8 @@ export class BusinessesService {
     dto: { email: string; firstName?: string; lastName?: string },
     invitedById: string,
     newPersonOnly = false,
+    /** 0.183 (§173): only a Platform Admin attaches an account that already exists. */
+    mayAttachExisting = false,
   ) {
     const email = dto.email.toLowerCase().trim();
 
@@ -435,6 +445,21 @@ export class BusinessesService {
     // 0.161 (§152): a key only ever creates a new person. An existing account
     // (a Platform Admin with no membership included) is never attached by one.
     if (user && newPersonOnly) throw new ConflictException({ code: 'ACCOUNT_EXISTS', message: 'That email already has a rem0te account. Add the person in the console.' });
+    if (user && !mayAttachExisting) {
+      // 0.183 (§173, C1): an existing account is a person who may already
+      // hold access elsewhere: an MSP technician working through assignments,
+      // a Platform Admin, someone with platform permissions. Each of those
+      // has no membership, so before 0.183 a Business Owner could attach one
+      // to their own business and then reset its password, two-factor or
+      // access and sign in as it. Only a Platform Admin attaches an account
+      // that exists; a Business Owner invites new people.
+      const here = await this.prisma.membership.findFirst({ where: { userId: user.id, customerId: businessId }, select: { id: true } });
+      if (here) throw new ConflictException('That person is already in this business');
+      throw new ConflictException({
+        code: 'ACCOUNT_EXISTS',
+        message: 'That email already has a rem0te account. Only a Platform Admin can add an existing account to a customer.',
+      });
+    }
     if (user) {
       const clash = await this.prisma.membership.findFirst({ where: { userId: user.id } });
       if (clash) {
@@ -509,7 +534,7 @@ export class BusinessesService {
     });
     if (!membership) throw new NotFoundException('User not found in this customer');
 
-    this.acl.assertMayManage(actor, {
+    await this.acl.assertMayManage(actor, {
       roleType: membership.role.type,
       isPlatformAdmin: membership.user.isPlatformAdmin,
       userId: membership.user.id,
@@ -558,7 +583,7 @@ export class BusinessesService {
     });
     if (!membership) throw new NotFoundException('User not found in this customer');
 
-    this.acl.assertMayManage(actor, {
+    await this.acl.assertMayManage(actor, {
       roleType: membership.role.type,
       isPlatformAdmin: membership.user.isPlatformAdmin,
       userId: membership.user.id,
@@ -595,7 +620,7 @@ export class BusinessesService {
     });
     if (!membership) throw new NotFoundException('User not found in this customer');
 
-    this.acl.assertMayManage(actor, {
+    await this.acl.assertMayManage(actor, {
       roleType: membership.role.type,
       isPlatformAdmin: membership.user.isPlatformAdmin,
       userId: membership.user.id,
@@ -637,7 +662,7 @@ export class BusinessesService {
     });
     if (!membership) throw new NotFoundException('User not found in this customer');
 
-    this.acl.assertMayManage(actor, {
+    await this.acl.assertMayManage(actor, {
       roleType: membership.role.type,
       isPlatformAdmin: membership.user.isPlatformAdmin,
       userId: membership.user.id,

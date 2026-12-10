@@ -6,7 +6,7 @@ import {
 import { Prisma, type DiagnosticRun } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
-import { AccessControlService, type ActorContext } from '../rbac/access-control.service';
+import { AccessControlService, technicianGrantAllows, type ActorContext } from '../rbac/access-control.service';
 import { ActorResolverService } from '../rbac/actor-resolver.service';
 import type { Capability } from '../rbac/capabilities';
 import { AbuseGuardService } from '../security-controls/abuse-guard.service';
@@ -93,6 +93,17 @@ export class DiagnosticsCatalogService {
   }
 
   /**
+   * 0.183 (§173, L1): may this caller read a result gated by `cap` on this
+   * computer? For a technician the capability and the computer come from one
+   * grant (technicianGrantAllows), never one grant's capability and another's
+   * computer.
+   */
+  private canOn(actor: ActorContext, cap: Capability, endpointId: string) {
+    if (actor.technician) return technicianGrantAllows(actor.technician, cap, endpointId);
+    return this.can(actor, cap);
+  }
+
+  /**
    * Business scope, then the device-list visibility rule (0.33): a Business
    * User sees only the computers granted to them or COMPANY_WIDE ones, so a
    * computer they cannot see in the list is a missing one here too — for
@@ -128,7 +139,7 @@ export class DiagnosticsCatalogService {
       osSupport: supported ? osSupport(inv?.osCaption, inv?.osBuild, inv?.collectedAt?.toISOString() ?? null, Date.now()) : null,
       items: publicCatalog().map((e) => ({
         ...e,
-        allowed: this.can(actor, e.capability as Capability),
+        allowed: this.canOn(actor, e.capability as Capability, endpointId),
         // 0.76: known to be older than the release that added this key (unknown versions are not refused).
         needsNewerAgent: agentTooOld(e, ep?.agentVersion),
       })),
@@ -304,7 +315,7 @@ export class DiagnosticsCatalogService {
   private shape(actor: ActorContext, r: DiagnosticRun, u?: { firstName: string | null; lastName: string | null; email: string }) {
     // A run with no requester is an automatic snapshot (0.35): the server asked.
     const entry = catalogEntry(r.key);
-    const readable = !!entry && this.can(actor, entry.capability as Capability);
+    const readable = !!entry && this.canOn(actor, entry.capability as Capability, r.endpointId);
     return {
       id: r.id, key: r.key, label: entry?.label ?? r.key, status: r.status,
       requestedAt: r.requestedAt, deliveredAt: r.deliveredAt, startedAt: r.startedAt, completedAt: r.completedAt, expiresAt: r.expiresAt,

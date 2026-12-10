@@ -115,6 +115,8 @@ export class TicketSubjectLinksService {
     const p = parseLinkInput(raw);
     if (!p.ok) throw new BadRequestException({ code: p.code, message: p.message });
     this.acl.assertCapability(a, CAP.COMPUTERS_VIEW, CAP.TICKETS_CREATE);
+    // 0.183 (§173, L1): tickets:create from the grant on this computer.
+    await this.acl.assertEndpointInScope(a, endpointId, CAP.TICKETS_CREATE);
     const v: LinkInput = p.value;
 
     // The ticket must be one this computer has.
@@ -172,6 +174,8 @@ export class TicketSubjectLinksService {
   async unlink(a: ActorContext, endpointId: string, linkId: string) {
     const ep = await this.acl.assertEndpointInScope(a, endpointId, CAP.COMPUTERS_VIEW);
     this.acl.assertCapability(a, CAP.COMPUTERS_VIEW, CAP.TICKETS_CREATE);
+    // 0.183 (§173, L1): tickets:create from the grant on this computer.
+    await this.acl.assertEndpointInScope(a, endpointId, CAP.TICKETS_CREATE);
     const row = await this.prisma.ticketSubjectLink.findFirst({ where: { id: linkId, endpointId: ep.id } });
     if (!row) throw new NotFoundException({ code: 'LINK_NOT_FOUND', message: 'No such ticket link on this device.' });
     if (row.unlinkedAt) throw new ConflictException({ code: 'LINK_ENDED', message: 'This ticket link was already removed.' });

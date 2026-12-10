@@ -34,6 +34,8 @@ interface Detail {
   expiresAt: string | null; createdAt: string; revokedAt: string | null; revokeReason: string | null; signerConfirmedRevocation: boolean;
   supersedesId: string | null; supersededAt: string | null; supersededBy: { id: string; name: string; status: string } | null;
   document: { reason: string; createdBy: { name: string }; maxRunsPerOccurrence: number; targets: { kind: 'computers'; computers: { endpointId: string; hostname: string }[] } | { kind: 'group'; groupName: string; maxTargets: number } };
+  /** 0.183 (§173): the named computers this reader cannot see, counted, never named. */
+  targetsHidden?: number;
   task: string; schedule: string; offline: string;
   currentRun: Occurrence | null; nextRun: Occurrence | null; upcoming: Occurrence[];
   lastRun: string | null; succeeded: number; failed: number;
@@ -92,7 +94,7 @@ export default function ScheduleDetailPage() {
           <CardHeader><CardTitle className="text-base">The schedule</CardTitle></CardHeader>
           <CardContent className="space-y-1 text-sm">
             <p><span className="text-muted-foreground">Runs:</span> {d.task}</p>
-            <p><span className="text-muted-foreground">On:</span> {d.document.targets.kind === 'computers' ? d.document.targets.computers.map((c) => c.hostname).join(', ') : `the device group "${d.document.targets.groupName}", at most ${d.document.targets.maxTargets} per run (members worked out at each run)`}</p>
+            <p><span className="text-muted-foreground">On:</span> {d.document.targets.kind === 'computers' ? [...d.document.targets.computers.map((c) => c.hostname), ...(d.targetsHidden ? [`${d.targetsHidden} more you cannot see`] : [])].join(', ') : `the device group "${d.document.targets.groupName}", at most ${d.document.targets.maxTargets} per run (members worked out at each run)`}</p>
             <p><span className="text-muted-foreground">When:</span> {d.schedule}</p>
             <p><span className="text-muted-foreground">Offline:</span> {d.offline}</p>
             <p><span className="text-muted-foreground">Plans per window:</span> {d.document.maxRunsPerOccurrence}; runs never overlap</p>
