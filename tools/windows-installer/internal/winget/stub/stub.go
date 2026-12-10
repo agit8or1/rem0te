@@ -17,6 +17,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
@@ -47,12 +48,20 @@ type State struct {
 	Programs           []Program `json:"programs,omitempty"`
 	Removals           []Removal `json:"removals,omitempty"`
 	RegistryUnreadable bool      `json:"registryUnreadable,omitempty"`
+	// LocalManifestFiles (0.184): winget's admin setting `install --manifest`
+	// needs; LocalManifestsForbidden makes turning it on fail (a policy).
+	LocalManifestFiles      bool `json:"localManifestFiles,omitempty"`
+	LocalManifestsForbidden bool `json:"localManifestsForbidden,omitempty"`
 }
 
 // Package is one package version the simulated source offers.
 type Package struct {
 	// Installer: the installer file's content as downloaded.
 	Installer string `json:"installer"`
+	// ServedAtInstall (0.184): what the source serves when the install
+	// downloads it again ("" = Installer) — a version manifest and installer
+	// edited upstream between the agent's download and its install.
+	ServedAtInstall string `json:"servedAtInstall,omitempty"`
 	// ManifestSha256: the InstallerSha256 the downloaded manifest declares
 	// ("" means the installer's real hash).
 	ManifestSha256 string `json:"manifestSha256,omitempty"`
@@ -84,11 +93,16 @@ const (
 	NoPackageFound  = 0x8A150014
 	RebootToFinish  = 0x8A150109
 	RebootToInstall = 0x8A15010A
-	InstallFailed   = 0x8A150011
+	InstallFailed   = 0x8A150006
+	// InstallerHashMismatch: the downloaded installer is not the hash the
+	// manifest declares; winget runs nothing (0.184).
+	InstallerHashMismatch = 0x8A150011
+	// LocalManifestsOff: `install --manifest` with LocalManifestFiles off.
+	LocalManifestsOff = 0x8A15005A
 )
 
 // ExitCodes: small exit status → winget HRESULT.
-var ExitCodes = map[int]uint32{101: NoPackageFound, 102: RebootToFinish, 103: RebootToInstall, 104: InstallFailed}
+var ExitCodes = map[int]uint32{101: NoPackageFound, 102: RebootToFinish, 103: RebootToInstall, 104: InstallFailed, 105: InstallerHashMismatch, 106: LocalManifestsOff}
 
 func small(h uint32) int {
 	if h == 0 {
@@ -122,10 +136,67 @@ func (s *State) Save(path string) error {
 	return os.WriteFile(path, b, 0o600)
 }
 
-var valueOpts = map[string]bool{"--id": true, "--version": true, "--source": true, "--scope": true, "--download-directory": true}
+var valueOpts = map[string]bool{"--id": true, "--version": true, "--source": true, "--scope": true, "--download-directory": true, "--manifest": true}
 var flagOpts = map[string]bool{"--exact": true, "--silent": true, "--skip-dependencies": true, "--accept-package-agreements": true,
 	"--accept-source-agreements": true, "--disable-interactivity": true}
-var commands = map[string]bool{"download": true, "install": true, "uninstall": true}
+var commands = map[string]bool{"download": true, "install": true, "uninstall": true, "settings": true}
+
+var manifestFieldRE = regexp.MustCompile(`(?m)^(PackageIdentifier|PackageVersion|\s*-?\s*InstallerSha256):\s*(\S+)\s*$`)
+
+// settings (0.184): `settings export` prints the admin settings as JSON;
+// `settings --enable|--disable LocalManifestFiles` switches the one the
+// agent uses.
+func settings(s *State, path string, args []string) int {
+	switch {
+	case len(args) == 1 && args[0] == "export":
+		fmt.Printf(`{"$schema":"https://aka.ms/winget-settings-export.schema.json","adminSettings":{"InstallerHashOverride":false,"LocalManifestFiles":%v},"userSettingsFile":"C:\\x\\settings.json"}`+"\n", s.LocalManifestFiles)
+		return 0
+	case len(args) == 2 && args[1] == "LocalManifestFiles" && (args[0] == "--enable" || args[0] == "--disable"):
+		if args[0] == "--enable" && s.LocalManifestsForbidden {
+			fmt.Fprintln(os.Stderr, "blocked by policy")
+			return 1
+		}
+		s.LocalManifestFiles = args[0] == "--enable"
+		if err := s.Save(path); err != nil {
+			return 1
+		}
+		return 0
+	}
+	fmt.Fprintln(os.Stderr, "unknown settings argument")
+	return 1
+}
+
+// manifestInstall (0.184): `install --manifest FILE`. Like winget: it needs
+// LocalManifestFiles, takes the package from the file, downloads the
+// installer the source serves now and refuses it unless its SHA-256 is the
+// one the file declares.
+func manifestInstall(s *State, path, file string) (*Package, string, int) {
+	if !s.LocalManifestFiles {
+		return nil, "", small(LocalManifestsOff)
+	}
+	b, err := os.ReadFile(file)
+	if err != nil {
+		return nil, "", 1
+	}
+	f := map[string]string{}
+	for _, m := range manifestFieldRE.FindAllStringSubmatch(string(b), -1) {
+		f[strings.TrimLeft(strings.TrimSpace(m[1]), "- ")] = m[2]
+	}
+	id := f["PackageIdentifier"]
+	pkg := s.Packages[id+"@"+f["PackageVersion"]]
+	if pkg == nil {
+		return nil, "", small(NoPackageFound)
+	}
+	served := pkg.Installer
+	if pkg.ServedAtInstall != "" {
+		served = pkg.ServedAtInstall
+	}
+	sum := sha256.Sum256([]byte(served))
+	if !strings.EqualFold(hex.EncodeToString(sum[:]), f["InstallerSha256"]) {
+		return nil, "", small(InstallerHashMismatch)
+	}
+	return pkg, id, -1
+}
 
 // Main is the stub's entry point: args as winget would receive them.
 func Main(args []string) int {
@@ -150,6 +221,9 @@ func Main(args []string) int {
 		fmt.Fprintln(os.Stderr, "unknown command")
 		return 1
 	}
+	if args[0] == "settings" {
+		return settings(s, path, args[1:])
+	}
 	opts := map[string]string{}
 	for i := 1; i < len(args); i++ {
 		a := args[i]
@@ -169,7 +243,15 @@ func Main(args []string) int {
 		}
 	}
 	id := opts["--id"]
-	if id == "" || opts["--exact"] != "true" {
+	if args[0] == "install" && opts["--manifest"] != "" {
+		// winget refuses a source query beside a local manifest.
+		for _, k := range []string{"--id", "--version", "--exact", "--source"} {
+			if opts[k] != "" {
+				fmt.Fprintln(os.Stderr, k, "cannot be used with --manifest")
+				return 1
+			}
+		}
+	} else if id == "" || opts["--exact"] != "true" || opts["--manifest"] != "" {
 		fmt.Fprintln(os.Stderr, "--id and --exact are required here")
 		return 1
 	}
@@ -201,7 +283,16 @@ func Main(args []string) int {
 		}
 		return 0
 	case "install":
-		pkg := s.Packages[id+"@"+opts["--version"]]
+		var pkg *Package
+		if opts["--manifest"] != "" {
+			var code int
+			pkg, id, code = manifestInstall(s, path, opts["--manifest"])
+			if code >= 0 {
+				return code
+			}
+		} else {
+			pkg = s.Packages[id+"@"+opts["--version"]]
+		}
 		if pkg == nil {
 			return small(NoPackageFound)
 		}

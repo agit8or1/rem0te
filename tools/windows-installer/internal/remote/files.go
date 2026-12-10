@@ -21,8 +21,10 @@ import (
 //     folder and not be a reparse point (a symlink or junction). Neither may
 //     the target.
 //   - A file sent to the computer goes into a new temporary file beside the
-//     target (O_EXCL, never an existing file). It is hashed as it is written,
-//     and put in place only when its SHA-256 is the one the browser declared.
+//     target, created exclusively through the held folder (0.184: no sharing,
+//     SYSTEM and Administrators only). It is hashed as it is written and read
+//     back through its handle, and put in place, by handle, only when its
+//     SHA-256 is the one the browser declared.
 //   - The target is never replaced unless the request said overwrite. Then it
 //     must be a regular file.
 //   - Every handle opened is checked to be on the path that was asked for
@@ -213,6 +215,24 @@ func (w *Worker) transfer(ctx context.Context, j FileJob) (int64, string, string
 }
 
 // receive writes an upload to local.
+//
+// 0.184 (H2): the folder is held open for the whole transfer and the file is
+// made, hashed and put in place through handles, never by path. Until 0.184
+// the temporary file was created by path with the folder's inherited
+// permissions and read-write sharing, and placed with MoveFileEx by path,
+// as SYSTEM, up to an hour later: a user who could rename the folder could
+// swap it for a mount point to \RPC Control with object-manager links and
+// have SYSTEM move their own bytes to any path (and could rewrite the
+// temporary file after it was hashed). Now (destDir, per platform):
+//   - the folder is opened once, as itself (never through a link), shared
+//     for nothing that lets it be renamed or deleted, and must not be a
+//     reparse point and must be where the path says;
+//   - the temporary file is created relative to that handle, exclusively
+//     (no sharing at all) and with a DACL of SYSTEM and Administrators only;
+//   - the SHA-256 that decides is read back through that same handle after
+//     the last byte, so it is the bytes that are put in place;
+//   - it is renamed through its own handle into the held folder, replacing
+//     the target only when the request said overwrite.
 func (w *Worker) receive(ctx context.Context, j FileJob, local string) (int64, string, string) {
 	size := *j.Size
 	exists := false
@@ -230,19 +250,23 @@ func (w *Worker) receive(ctx context.Context, j FileJob, local string) (int64, s
 	} else if !os.IsNotExist(err) {
 		return 0, "", "write_failed"
 	}
-	tmp := filepath.Join(filepath.Dir(local), ".rem0te-"+j.ID+".part")
-	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	d, code := openDestDir(filepath.Dir(local))
+	if code != "" {
+		return 0, "", code
+	}
+	defer d.Close()
+	tmpName := ".rem0te-" + j.ID + ".part"
+	f, err := d.Create(tmpName)
 	if err != nil {
 		return 0, "", "write_failed"
 	}
 	placed := false
 	defer func() {
 		if !placed {
-			_ = f.Close()
-			_ = os.Remove(tmp)
+			d.Discard(f, tmpName)
 		}
 	}()
-	if fp, err := finalPath(f); err != nil || !samePath(fp, tmp) {
+	if fp, err := finalPath(f); err != nil || !samePath(fp, filepath.Join(filepath.Dir(local), tmpName)) {
 		return 0, "", "path_changed"
 	}
 	h := sha256.New()
@@ -289,38 +313,61 @@ func (w *Worker) receive(ctx context.Context, j FileJob, local string) (int64, s
 	if err := f.Sync(); err != nil {
 		return 0, "", "write_failed"
 	}
-	if err := f.Close(); err != nil {
+	if hex.EncodeToString(h.Sum(nil)) != j.SHA256 {
+		return 0, "", "hash_mismatch"
+	}
+	// The hash that decides: what the file holds now, read through the one
+	// handle nobody else could open.
+	sum, n, err := handleSHA256(f)
+	if err != nil || n != size {
 		return 0, "", "write_failed"
 	}
-	sum := hex.EncodeToString(h.Sum(nil))
 	if sum != j.SHA256 {
 		return 0, "", "hash_mismatch"
 	}
 	if ctx.Err() != nil {
 		return 0, "", errEnded
 	}
-	// Look again just before placing it: nothing may have become a reparse point.
+	// Look again just before placing it: the held folder is still where the
+	// path says, and the target has not become a reparse point.
+	if !d.StillAt(filepath.Dir(local)) {
+		return 0, "", "path_changed"
+	}
 	if fi, err := os.Lstat(local); err == nil && (isReparse(local, fi) || !fi.Mode().IsRegular()) {
 		return 0, "", "reparse_point"
 	}
-	if err := place(tmp, local, exists && j.Overwrite); err != nil {
+	if err := d.Place(f, tmpName, filepath.Base(local), exists && j.Overwrite); err != nil {
 		if errors.Is(err, ErrExists) {
 			return 0, "", "exists"
 		}
 		return 0, "", "write_failed"
 	}
 	placed = true
-	// And it is where it was asked to be.
-	if g, err := os.Open(local); err == nil {
-		fp, ferr := finalPath(g)
-		_ = g.Close()
-		if ferr != nil || !samePath(fp, local) {
-			return 0, "", "path_changed"
-		}
-	} else {
+	// And it is where it was asked to be: asked of the handle that was moved.
+	fp, ferr := d.Placed(f, filepath.Base(local))
+	if ferr != nil || !samePath(fp, local) {
+		_ = f.Close()
+		return 0, "", "path_changed"
+	}
+	rerr := d.Release(f)
+	_ = f.Close()
+	if rerr != nil {
 		return 0, "", "write_failed"
 	}
 	return total, sum, ""
+}
+
+// handleSHA256 hashes the whole file from the start, through f.
+func handleSHA256(f *os.File) (string, int64, error) {
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		return "", 0, err
+	}
+	h := sha256.New()
+	n, err := io.Copy(h, f)
+	if err != nil {
+		return "", 0, err
+	}
+	return hex.EncodeToString(h.Sum(nil)), n, nil
 }
 
 // sendFile reads a download from local.

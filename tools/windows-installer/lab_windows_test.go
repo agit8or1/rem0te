@@ -117,7 +117,11 @@ func labCopy(t *testing.T, name string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.MkdirAll(labBinDir, 0o755); err != nil {
+	// 0.184: owned by Administrators, SYSTEM and Administrators only. Under
+	// the drive root a new folder inherits Authenticated Users' Modify, and
+	// the removal now refuses an uninstaller any user could replace
+	// (uninstaller_not_protected).
+	if err := (&winPlatform{}).SecureDir(labBinDir); err != nil {
 		t.Fatal(err)
 	}
 	dst := filepath.Join(labBinDir, name)

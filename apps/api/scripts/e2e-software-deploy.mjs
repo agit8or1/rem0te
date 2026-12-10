@@ -494,7 +494,9 @@ async function all() {
   const swTab = async (s, ep, business) => (await req('GET', `/endpoints/${ep.id}/software/catalog`, { s, business })).body?.data;
   const target = (jobId) => prisma.actionTarget.findFirst({ where: { jobId } });
   const DL = (ep, jobId, id, v) => ['download', '--id', id, '--version', v, '--exact', '--source', 'winget', '--scope', 'machine', '--skip-dependencies', '--download-directory', path.join(ep.state, 'actions', 'software', jobId), '--accept-package-agreements', '--accept-source-agreements', '--disable-interactivity'];
-  const INSTALL = (id, v) => ['install', '--id', id, '--version', v, '--exact', '--source', 'winget', '--silent', '--scope', 'machine', '--skip-dependencies', '--accept-package-agreements', '--accept-source-agreements', '--disable-interactivity'];
+  // 0.184 (M2): the install reads the manifest the agent verified, never the source again.
+  const INSTALL = (ep, jobId, id, v) => ['install', '--manifest', path.join(ep.state, 'actions', 'software', jobId, `${id.replace(/\./g, '_')}_${v}.yaml`), '--silent', '--scope', 'machine', '--skip-dependencies', '--accept-package-agreements', '--disable-interactivity'];
+  const LMF = (on) => ['settings', on ? '--enable' : '--disable', 'LocalManifestFiles'];
   const UNINSTALL = (id) => ['uninstall', '--id', id, '--exact', '--source', 'winget', '--silent', '--scope', 'machine', '--accept-source-agreements', '--disable-interactivity'];
 
   section('Where it cannot run, the computer says so before anyone is asked');
@@ -548,9 +550,10 @@ async function all() {
     const o = res.observed ?? {};
     check(res.outcome === 'succeeded' && o.detectedBefore === 'absent' && o.detectedAfter === 'installed' && o.versionAfter === '24.08' && o.effective === 'true' && o.installerSha256 === sha(SEVEN.bytes) && o.wingetVersion,
       'the agent: absent before, installed 24.08 after, effective, and reports the hash it computed itself', JSON.stringify(res));
-    check(same(st.calls, [['--version'], ['--version'], DL(canary, x.job.id, SEVEN.id, SEVEN.version), INSTALL(SEVEN.id, SEVEN.version)]),
-      'winget received exactly: --version, download (SYSTEM-only directory, no dependencies), install --exact --silent --scope machine — each an argument array', JSON.stringify(st.calls));
-    check(!JSON.stringify(st.calls).match(/--ignore-security-hash|--force|--override|--custom|--location|--manifest|--header/), 'no override, force, custom, location, manifest or header flag is ever passed');
+    check(same(st.calls, [['--version'], ['--version'], DL(canary, x.job.id, SEVEN.id, SEVEN.version), ['settings', 'export'], LMF(true), INSTALL(canary, x.job.id, SEVEN.id, SEVEN.version), LMF(false)]),
+      'winget received exactly: --version, download (SYSTEM-only directory, no dependencies), LocalManifestFiles on, install --manifest <the verified manifest> --silent --scope machine, LocalManifestFiles off — each an argument array', JSON.stringify(st.calls));
+    check(!JSON.stringify(st.calls).match(/--ignore-security-hash|--force|--override|--custom|--location|--header/) && st.calls.filter((c) => c.includes('--manifest')).length === 1 && !st.localManifestFiles,
+      'no override, force, custom, location or header flag; --manifest only on the install; the setting is back off');
     check(!existsSync(path.join(canary.state, 'actions', 'software', x.job.id)), 'the download directory is removed afterwards');
     const j = JSON.parse(readFileSync(path.join(canary.state, 'actions', 'journal', `${x.job.id}.json`), 'utf8'));
     check(j.state === 'done' && j.result?.outcome === 'succeeded', 'the journal records the job as done, with its result');
@@ -618,6 +621,16 @@ async function all() {
     const y = await single(S.sam, r1a, npp.id, 'install', acme.id);
     const res2 = runAgent(r1a, y.job.id, await deliver(r1a, y.job.id));
     check(res2.outcome === 'refused' && res2.reason === 'manifest_hash_mismatch' && !wingetNow(r1a).calls.some((c) => c[0] === 'install'), 'a manifest that does not list the pinned hash → refused manifest_hash_mismatch, nothing installed', JSON.stringify(res2));
+    await report(r1a);
+
+    // 0.184 (M2): the download and its manifest are right, but the source changes the
+    // version's installer before the install runs (winget-pkgs edits manifests in place).
+    setWinget(r1a, { version: WINGET, packages: { [`${NPP.id}@${NPP.v2}`]: { installer: NPP.b2, servedAtInstall: 'Notepad++ 8.7.2 SWAPPED UPSTREAM (synthetic)', uninstallKey: 'Notepad++', displayVersion: '8.7.2' } } });
+    const z = await single(S.sam, r1a, npp.id, 'install', acme.id);
+    const res3 = runAgent(r1a, z.job.id, await deliver(r1a, z.job.id));
+    const st3 = wingetNow(r1a);
+    check(res3.outcome === 'refused' && res3.reason === 'hash_mismatch' && /nothing was run/.test(res3.detail ?? '') && !(st3.installed ?? []).length && !st3.localManifestFiles,
+      'an installer swapped upstream after the agent verified it → winget installs from the verified manifest and refuses the new bytes: hash_mismatch, nothing installed, the setting back off', JSON.stringify(res3));
     await report(r1a);
   }
 

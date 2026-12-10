@@ -14,6 +14,7 @@ import (
 type headFake struct{ nsis map[string]bool }
 
 func (h headFake) Program(string, string) (Program, bool, error) { return Program{}, false, nil }
+func (h headFake) Exposure(string) string                        { return "" }
 func (h headFake) Remove(RemovalCommand, time.Duration) (int, []byte, error) {
 	panic("the decision must not run anything")
 }

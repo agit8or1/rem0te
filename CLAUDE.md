@@ -616,9 +616,12 @@ PowerShell 7 (`PWSH`, or `pwsh` on PATH); the sim takes `-script`, `-pwsh`,
 §40 is software deployment (`windows.software.install@1` / `uninstall@1`). The
 five closed parameters use the same charsets on the agent and in the portal; a
 package id can never start with `-`. `internal/winget` is the only exec site:
-an argument array, no shell, no override or hash-skipping flag, and always
-`--exact --source winget --scope machine`. The agent hashes the downloaded
-installer and refuses a mismatch before installing, and refuses
+an argument array, no shell, no override or hash-skipping flag, download and
+uninstall always `--exact --source winget --scope machine`. The agent hashes
+the downloaded installer and refuses a mismatch before installing; from 0.184
+(§174) the install is `install --manifest` of that verified manifest, so
+winget refuses any other bytes, and the agent only ever switches
+`LocalManifestFiles` (back off afterwards). It refuses
 `managed_elsewhere` before asking winget anything. The portal makes plans only
 through `createPlan`. Catalog writes need `assertFresh`. There is no upload,
 approve or sign route. Canary of one, rings of at most 25. The manifest fetch
@@ -1061,7 +1064,9 @@ the command, journals, and only then runs it: System32 `msiexec /x {GUID} /qn
 /norestart` for that key's own product, or the key's `QuietUninstallString` as
 an absolute `.exe` with no shell characters and nothing on `NeverRun`, through
 one exec site with no shell; an interactive-only key is `no_silent_uninstall`.
-It is succeeded only when the key is gone afterwards. The portal plans only a
+From 0.184 (§174) an uninstaller whose file or any folder above it a
+non-administrator owns or could change is `uninstaller_not_protected`, decided
+in the precheck and again just before it runs. It is succeeded only when the key is gone afterwards. The portal plans only a
 program its inventory of that computer lists, through `createPlan`, and keeps
 inventory keys only in the remove charset. One-click install writes a catalog
 entry only for the Business Owner or a Platform Admin, after `assertFresh`,
@@ -2197,7 +2202,11 @@ agents. Behavioural proof: `e2e-files.mjs` (port 3977, `REMOTE_SIM` with
 reparse points, not Windows). Unit: `unit-files.mjs` (in CI) and the Go
 `internal/remote` file tests. Lab: `TestLabFilesAsAdministrator` and the
 SYSTEM run inside `TestLabTerminalAsSystem` (send, exists then overwrite,
-fetch with hashes, a junction and a UNC path refused). **It has run only on
+fetch with hashes, a junction and a UNC path refused). From 0.184 (§174) an
+upload's folder is held by handle without `FILE_SHARE_DELETE`, the temporary
+file is made relative to it with no sharing and a SYSTEM + Administrators
+DACL, hashed back through its handle and renamed by handle
+(`ReplaceIfExists` only for overwrite); `MoveFileEx` is gone. **It has run only on
 Windows Server in the lab**, never on a desktop or the fleet.
 
 §89 (0.79) is rollback and repeatability per catalog action (roadmap 2.1).
@@ -5883,6 +5892,53 @@ Behavioural proof: `e2e-security-audit-0183.mjs` (port 4581, 4582–4589
 reserved, in `run-e2e.sh`; it restarts its API to prove the lockout). Unit:
 `unit-security-audit-0183.mjs` (in CI; loopback servers only).
 **None of it has been used on a real fleet.**
+
+§174 (0.184) is four security fixes in the Windows agent
+(`docs/SECURITY-AUDIT.md`, `docs/file-transfer.md`,
+`docs/software-deployment.md`, `docs/approved-actions.md`; roadmap
+`agent.state-dir-ownership`, `agent.tuf-local-root`,
+`agent.files-handle-placement`, `agent.software-verified-bytes`,
+`agent.remove-uninstaller-guard`). The portal is unchanged. Publish the agent
+(`sudo rem0te-signed-publish`) before relying on any of it.
+
+- **H1, state directories.** `internal/fsguard` is pure (`strings` only) and
+  compares SIDs. `SecureDir` refuses a link, creates a missing directory with
+  the protected SYSTEM + Administrators descriptor, and leaves one that is
+  already `Locked` alone. Otherwise it reclaims it: every entry is opened as
+  itself (`FILE_FLAG_OPEN_REPARSE_POINT`), set by handle with
+  `SetKernelObjectSecurity` (no propagation through a planted junction), and
+  a reparse point is never entered. Anything a non-administrator owns, or
+  everything in a directory a non-administrator owned, is removed, and the
+  directory is read back `Locked`. A state directory owned by an
+  unrecognised SID is emptied, `heartbeat.dat` included, so such a computer
+  enrols again.
+- **H1, the local root.** `chooseRoot` trusts `tuf\metadata\root.json` only
+  when it verifies forward from the embedded root by go-tuf's root-update
+  rule (`nextRoot`: version N+1, signed by N's keys and its own), each step
+  from the kept history, the file itself or the mirror. Anything else starts
+  from the embedded root.
+- **H2, uploads.** The folder is held by handle, the temporary file made in it
+  by `NtCreateFile` (`FILE_CREATE`, share mode 0, the SYSTEM +
+  Administrators DACL), the deciding SHA-256 read through that handle, and the
+  file renamed by handle into the held folder, replacing only on overwrite
+  (§88).
+- **M2, software.** The install reads only the manifest the agent verified,
+  hashed again just before (`manifest_changed`), and winget refuses an
+  installer that is not its pinned hash (`hash_mismatch`, nothing run).
+  If `LocalManifestFiles` cannot be turned on the install fails; it never falls back to `--id`
+  (§40).
+- **L2, removal.** `removalFor` is `removalForm`, then `guardUninstaller`:
+  msiexec is not asked about; any other uninstaller is checked through
+  `ProgramRegistry.Exposure` (`fsguard.Exposed` over the file and every
+  folder to the drive root; unreadable is exposed) and refused as
+  `uninstaller_not_protected` (§59).
+
+Unit: the Go tests in CI (`internal/fsguard`, `internal/trust`,
+`internal/remote/files_held_test.go`, `internal/action`). Behavioural:
+`e2e-software-deploy.mjs` (an installer swapped upstream refused). Lab:
+`TestLabSecureDir`, `TestLabUninstallerGuard` and `TestLabFilesHeldFolder`,
+written for `lab-windows.yml`; no run of them has been recorded.
+**None of it has run on real Windows.**
 
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
 
