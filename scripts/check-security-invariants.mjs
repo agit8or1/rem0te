@@ -13512,11 +13512,16 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
       && /membership\.count\(\{ where: \{ userId, NOT: \{ customerId: businessId \?\? '' \} \} \}\)/.test(holds),
     'rbac/access-control.service.ts');
   const callers = walk('apps/api/src').filter((f) => !f.endsWith('access-control.service.ts')).map((f) => [f, code(read(f))]);
-  const bare = callers.filter(([, t]) => /\.assertMayManage\(/.test(t)).map(([f]) => f);
+  // Offboarding is the one reviewed exception: removing a person from the
+  // caller's own customer is that customer's decision even when the person
+  // has access elsewhere; suspending the whole account is gated by
+  // canSuspendAccount (holdsOutsideAuthority) below.
+  const bare = callers.filter(([f, t]) => /\.assertMayManage\(/.test(t)
+    && !(f.endsWith('offboarding/offboarding.service.ts') && (t.match(/\.assertMayManage\(/g) ?? []).length === 1)).map(([f]) => f);
   const unawaited = callers.filter(([, t]) => /(?<!await )this\.acl\.assertMayManageUser\(/.test(t)).map(([f]) => f);
   const sites = callers.reduce((n, [, t]) => n + (t.match(/await this\.acl\.assertMayManageUser\(/g) ?? []).length, 0);
-  check('§144: no site outside AccessControlService calls the bare assertMayManage, and every assertMayManageUser is awaited (13 sites)',
-    bare.length === 0 && unawaited.length === 0 && sites >= 13, `bare ${bare.join(', ')}; unawaited ${unawaited.join(', ')}; sites ${sites}`);
+  check('§144: no site outside AccessControlService calls the bare assertMayManage, and every assertMayManageUser is awaited (12 sites; offboarding membership removal excepted)',
+    bare.length === 0 && unawaited.length === 0 && sites >= 12, `bare ${bare.join(', ')}; unawaited ${unawaited.join(', ')}; sites ${sites}`);
   const biz = code(read('apps/api/src/businesses/businesses.service.ts'));
   check('§144: adding a person by email refuses an existing account for anyone but a Platform Admin',
     order(biz, 'let user = await this.prisma.user.findUnique({ where: { email } });', 'if (user && !actor.isPlatformAdmin) {', "code: 'ACCOUNT_EXISTS'", 'const membership = await this.prisma.membership.create('),

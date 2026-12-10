@@ -66,7 +66,7 @@ export class OffboardingService {
       const membership = subject.memberships.find((m) => m.customerId === scope);
       if (membership) {
         // The same rules as every other change to this person (owners vs users).
-        await this.acl.assertMayManageUser(actor, { roleType: membership.role.type, isPlatformAdmin: subject.isPlatformAdmin, userId: subject.id });
+        this.acl.assertMayManage(actor, { roleType: membership.role.type, isPlatformAdmin: subject.isPlatformAdmin, userId: subject.id });
       } else {
         const assigned = await this.prisma.technicianAssignment.count({ where: { customerId: scope, OR: [{ userId: subject.id }, { group: { members: { some: { userId: subject.id } } } }] } });
         const grants = await this.prisma.computerAccess.count({ where: { userId: subject.id, endpoint: { customerId: scope } } });

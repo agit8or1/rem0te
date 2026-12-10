@@ -29,8 +29,9 @@ unmerged 0.152–0.185 releases: the same fixes reach the main line in 0.183.
     permission, break-glass, any technician assignment (even revoked), a
     technician group or a membership in another customer. The routes are:
     profile and email, password reset, MFA reset, suspend, activate, level,
-    capabilities, business, remove, reset access and offboarding. Managing
-    one's own account is unchanged.
+    capabilities, business, remove and reset access. Managing one's own
+    account is unchanged. Offboarding still removes such a person from the
+    owner's own customer, which changes nothing outside it.
 - **A Business Owner could suspend an MSP technician's whole account through
   offboarding** (Medium). Offboarding from a customer now suspends an account
   only for a Platform Admin, or for the customer's own member with no outside
