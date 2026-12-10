@@ -116,7 +116,7 @@ export class SsoService implements OnModuleInit, OnModuleDestroy {
   }
   private dec(data: string): string {
     const [iv, tag, e] = data.split(':').map((h) => Buffer.from(h, 'hex'));
-    const d = createDecipheriv('aes-256-gcm', this.key, iv);
+    const d = createDecipheriv('aes-256-gcm', this.key, iv, { authTagLength: 16 });
     d.setAuthTag(tag);
     return d.update(e).toString('utf8') + d.final('utf8');
   }

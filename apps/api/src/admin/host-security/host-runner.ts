@@ -357,6 +357,7 @@ export class HostRunner {
     const dir = path.posix.dirname(abs);
     const base = path.posix.basename(abs);
     if (dir !== SSHD_INCLUDE_DIR || !/^[A-Za-z0-9_.*-]+$/.test(base)) return [{ path: abs, text: null }];
+    // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp, semgrep-rules.regex-dos -- the name passed a strict charset and is escaped; only * becomes .* (0.187)
     const re = new RegExp(`^${base.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*')}$`);
     let names: string[];
     if (this.fixture) names = this.fixture.dirs?.[dir] ?? [];
@@ -376,6 +377,7 @@ export class HostRunner {
   peerCert(domain: string): Promise<PeerCert> {
     if (this.fixture) return Promise.resolve(this.fixture.certs?.[domain] ?? { validTo: null, issuer: null, authorized: false, nameMatches: false, error: 'no fixture' });
     return new Promise((resolve) => {
+      // nosemgrep: problem-based-packs.insecure-transport.js-node.bypass-tls-verification.bypass-tls-verification, semgrep-rules.no-disable-tls-validation -- reads this host's own certificate over loopback to report it; nothing is sent but the handshake (0.187)
       const s = tls.connect({ host: '127.0.0.1', port: 443, servername: domain, rejectUnauthorized: false, timeout: 5000 }, () => {
         const c = s.getPeerCertificate();
         const nameMatches = !!c && Object.keys(c).length > 0 && tls.checkServerIdentity(domain, c) === undefined;
@@ -404,6 +406,7 @@ export class HostRunner {
         resolve({ status: res.statusCode ?? 0, headers, location: headers.location ?? null });
       };
       const req = scheme === 'https'
+        // nosemgrep: problem-based-packs.insecure-transport.js-node.bypass-tls-verification.bypass-tls-verification, semgrep-rules.no-disable-tls-validation -- probes this host's own headers to report them; no credential is sent (0.187)
         ? https.request({ ...opts, servername: host, rejectUnauthorized: false }, done)
         : http.request(opts, done);
       req.on('timeout', () => { req.destroy(); resolve({ status: 0, headers: {}, error: 'timed out' }); });

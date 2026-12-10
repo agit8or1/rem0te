@@ -286,7 +286,7 @@ export class MfaService {
     const iv = Buffer.from(ivHex, 'hex');
     const authTag = Buffer.from(authTagHex, 'hex');
     const enc = Buffer.from(encHex, 'hex');
-    const decipher = crypto.createDecipheriv('aes-256-gcm', this.encKey, iv);
+    const decipher = crypto.createDecipheriv('aes-256-gcm', this.encKey, iv, { authTagLength: 16 });
     decipher.setAuthTag(authTag);
     return decipher.update(enc).toString('utf8') + decipher.final('utf8');
   }

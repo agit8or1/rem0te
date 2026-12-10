@@ -1,0 +1,276 @@
+#!/usr/bin/env node
+/**
+ * Unit tests for 0.187 (§177): the GitHub Actions audit
+ * (scripts/lib/workflow-audit.mjs), the scan gate (scripts/scan-gate.mjs) and
+ * the production SBOM (scripts/sbom.mjs). No network, no database.
+ *
+ *   node scripts/unit-security-scans.mjs
+ */
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { auditWorkflow, runScripts, usesOf } from './lib/workflow-audit.mjs';
+import { gateGitleaks, gateGovulncheck, gateOsv, gateTrivy, parseJsonStream } from './scan-gate.mjs';
+import { parsePnpmGraph, pnpmProdClosure, productionSbom, snapshotKey } from './sbom.mjs';
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+let pass = 0, fail = 0;
+const t = (name, fn) => {
+  try { fn(); pass++; console.log(`  ✓ ${name}`); } catch (e) { fail++; console.log(`  ✗ ${name}\n      ${e.message.split('\n').join('\n      ')}`); }
+};
+
+console.log('workflow audit');
+const SHA = 'a'.repeat(40);
+const good = `name: x
+on:
+  push:
+permissions:
+  contents: read
+jobs:
+  j:
+    runs-on: ubuntu-latest
+    env:
+      BASE: \${{ github.event.before }}
+    steps:
+      - uses: actions/checkout@${SHA} # v7.0.1
+      - uses: ./.github/actions/local
+      - uses: docker://alpine@sha256:${'b'.repeat(64)}
+      - run: echo "$BASE"
+      - run: |
+          echo "\${{ runner.temp }}"
+          echo "\${{ matrix.os }}"
+`;
+t('a pinned, permissioned workflow with event values in env passes', () => assert.deepEqual(auditWorkflow(good, 'good'), []));
+t('a tag, a branch, a short SHA and a SHA without its version comment are each refused', () => {
+  for (const u of ['actions/checkout@v7', 'actions/checkout@main', 'actions/checkout@abc1234', `actions/checkout@${SHA}`]) {
+    const p = auditWorkflow(good.replace(`actions/checkout@${SHA} # v7.0.1`, u), 'w');
+    assert.equal(p.length, 1, `${u}: ${p}`);
+    assert.match(p[0], /not pinned/);
+  }
+});
+t('a docker action by tag is refused', () => {
+  assert.match(auditWorkflow(good.replace(/docker:\/\/alpine@sha256:b+/, 'docker://alpine:3'), 'w')[0], /docker action not pinned/);
+});
+t('a workflow without top-level permissions is refused', () => {
+  assert.match(auditWorkflow(good.replace('permissions:\n  contents: read\n', ''), 'w').join('\n'), /no top-level permissions/);
+});
+t('job-level permissions alone do not count as top-level', () => {
+  const s = good.replace('permissions:\n  contents: read\n', '').replace('    runs-on: ubuntu-latest\n', '    runs-on: ubuntu-latest\n    permissions:\n      contents: read\n');
+  assert.match(auditWorkflow(s, 'w').join('\n'), /no top-level permissions/);
+});
+t('github.event in a single-line run: is refused', () => {
+  const p = auditWorkflow(good.replace('- run: echo "$BASE"', '- run: echo "${{ github.event.pull_request.title }}"'), 'w');
+  assert.match(p.join('\n'), /interpolated into run/);
+});
+t('github.event in a block run: is refused, at the run: line', () => {
+  const p = auditWorkflow(good.replace('echo "${{ matrix.os }}"', 'echo "${{ github.event.issue.body }}"'), 'w');
+  assert.equal(p.length, 1);
+  assert.match(p[0], /:16: .*interpolated into run/);
+});
+t('github.head_ref in run: is refused', () => {
+  assert.match(auditWorkflow(good.replace('echo "$BASE"', 'git switch ${{ github.head_ref }}'), 'w').join('\n'), /interpolated/);
+});
+t('a block run ends where its indentation ends', () => {
+  const r = runScripts('    steps:\n      - run: |\n          a\n\n          b\n      - name: next\n        env:\n          X: ${{ github.event.before }}\n');
+  assert.equal(r.length, 1);
+  assert.ok(!r[0].body.includes('github.event'));
+});
+t('pull_request_target and workflow_run triggers are refused', () => {
+  assert.match(auditWorkflow(good.replace('  push:\n', '  pull_request_target:\n'), 'w').join('\n'), /pull_request_target/);
+  assert.match(auditWorkflow(good.replace('  push:\n', '  workflow_run:\n    workflows: [CI]\n'), 'w').join('\n'), /workflow_run/);
+});
+t('usesOf reads quoted values and the comment', () => {
+  assert.deepEqual(usesOf(`      - uses: 'actions/x@${SHA}' # v1\n`).map((u) => u.value), [`actions/x@${SHA} # v1`]);
+});
+t('every workflow in .github/workflows passes', () => {
+  const dir = join(ROOT, '.github/workflows');
+  const files = readdirSync(dir).filter((f) => /\.ya?ml$/.test(f));
+  assert.ok(files.length >= 8, `only ${files.length} workflows`);
+  const problems = files.flatMap((f) => auditWorkflow(readFileSync(join(dir, f), 'utf8'), f));
+  assert.deepEqual(problems, []);
+});
+
+console.log('\nscan gate');
+t('gitleaks: a format rule blocks, generic-api-key reports, and no secret is in the row', () => {
+  const rows = gateGitleaks([
+    { RuleID: 'aws-access-token', File: 'a.js', StartLine: 3, Commit: 'c'.repeat(40), Secret: 'AKIAREALLYSECRET' },
+    { RuleID: 'generic-api-key', File: 'b.js', StartLine: 9, Secret: 'abcdef0123456789' },
+  ]);
+  assert.deepEqual(rows.map((r) => r.blocking), [true, false]);
+  assert.ok(!JSON.stringify(rows).includes('AKIAREALLYSECRET') && !JSON.stringify(rows).includes('abcdef0123456789'));
+});
+const osv = (maxSev, fixed, dbSev) => ({ results: [{ source: { path: '/x/pnpm-lock.yaml' }, packages: [{
+  package: { name: 'lib', version: '1.0.0', ecosystem: 'npm' },
+  vulnerabilities: [{ id: 'GHSA-1', ...(dbSev ? { database_specific: { severity: dbSev } } : {}),
+    affected: [{ package: { name: 'lib' }, ranges: [{ type: 'SEMVER', events: [{ introduced: '0' }, ...(fixed ? [{ fixed: '1.0.1' }] : [])] }] }] }],
+  groups: [{ ids: ['GHSA-1'], ...(maxSev ? { max_severity: maxSev } : {}) }],
+}] }] });
+t('osv: high with a fix blocks; high without a fix, medium, and an unscored advisory do not', () => {
+  assert.equal(gateOsv(osv('7.5', true))[0].blocking, true);
+  assert.equal(gateOsv(osv('9.8', false))[0].blocking, false);
+  assert.equal(gateOsv(osv('5.3', true))[0].blocking, false);
+  assert.equal(gateOsv(osv(null, true))[0].blocking, false);
+  assert.equal(gateOsv(osv(null, true, 'CRITICAL'))[0].blocking, true);
+  assert.deepEqual(gateOsv({ results: [] }), []);
+});
+t('trivy: high/critical with a fix and high secrets block; misconfigurations never', () => {
+  const rows = gateTrivy({ Results: [{ Target: 'pnpm-lock.yaml', Vulnerabilities: [
+    { VulnerabilityID: 'CVE-1', PkgName: 'a', InstalledVersion: '1', FixedVersion: '2', Severity: 'CRITICAL' },
+    { VulnerabilityID: 'CVE-2', PkgName: 'b', InstalledVersion: '1', FixedVersion: '', Severity: 'HIGH' },
+    { VulnerabilityID: 'CVE-3', PkgName: 'c', InstalledVersion: '1', FixedVersion: '2', Severity: 'MEDIUM' },
+  ], Secrets: [{ RuleID: 'aws-access-key-id', StartLine: 1, Severity: 'CRITICAL' }],
+  Misconfigurations: [{ ID: 'DS-0002', Status: 'FAIL', Severity: 'HIGH' }, { ID: 'DS-0001', Status: 'PASS', Severity: 'HIGH' }] }] });
+  assert.deepEqual(rows.map((r) => [r.id, r.blocking]), [['CVE-1', true], ['CVE-2', false], ['CVE-3', false], ['aws-access-key-id', true], ['DS-0002', false]]);
+});
+t('govulncheck: a called, fixable vulnerability blocks; imported-only does not', () => {
+  const stream = `{"config":{"scanner_name":"govulncheck"}}\n{"finding":{"osv":"GO-1","fixed_version":"v1.2.3","trace":[{"module":"m","version":"v1.0.0","package":"m/p","function":"F"}]}}\n{"finding":{"osv":"GO-2","fixed_version":"v2","trace":[{"module":"n","version":"v1","package":"n/p"}]}}\n{"finding":{"osv":"GO-3","trace":[{"module":"o","version":"v1","function":"G"}]}}`;
+  const objs = parseJsonStream(stream);
+  assert.equal(objs.length, 4);
+  assert.deepEqual(gateGovulncheck(objs).map((r) => [r.id, r.blocking]), [['GO-1', true], ['GO-2', false], ['GO-3', false]]);
+});
+t('a JSON stream with braces inside strings parses; a truncated one throws', () => {
+  assert.equal(parseJsonStream('{"a":"}{"}\n{"b":"\\"{"}').length, 2);
+  assert.throws(() => parseJsonStream('{"a":1}{"b":'), /truncated/);
+});
+
+console.log('\nproduction SBOM');
+const LOCK = `lockfileVersion: '9.0'
+
+importers:
+
+  .:
+    devDependencies:
+      typescript:
+        specifier: ^5
+        version: 5.9.3
+
+  apps/api:
+    dependencies:
+      '@scope/core':
+        specifier: ^1
+        version: 1.0.0(peer@2.0.0)
+      shared:
+        specifier: ^1
+        version: 1.1.0
+      ws-link:
+        specifier: workspace:*
+        version: link:../other
+    devDependencies:
+      devonly:
+        specifier: ^3
+        version: 3.0.0
+
+  apps/web:
+    dependencies:
+      shared:
+        specifier: ^1
+        version: 1.1.0
+    optionalDependencies:
+      opt:
+        specifier: ^1
+        version: 1.0.0
+
+packages:
+
+  '@scope/core@1.0.0':
+    resolution: {integrity: sha512-AAAA}
+
+  shared@1.1.0:
+    resolution: {integrity: sha512-BBBB}
+
+snapshots:
+
+  '@scope/core@1.0.0(peer@2.0.0)':
+    dependencies:
+      peer: 2.0.0
+      str-cjs: string-width@4.2.3
+
+  devonly@3.0.0:
+    dependencies:
+      devdep: 1.0.0
+
+  devdep@1.0.0: {}
+
+  opt@1.0.0: {}
+
+  peer@2.0.0: {}
+
+  shared@1.1.0: {}
+
+  string-width@4.2.3: {}
+
+  typescript@5.9.3: {}
+`;
+t('the lockfile graph is read: importers by section, snapshots with their dependencies', () => {
+  const g = parsePnpmGraph(LOCK);
+  assert.equal(g.importers['apps/api'].dependencies['@scope/core'], '1.0.0(peer@2.0.0)');
+  assert.equal(g.importers['apps/api'].devDependencies.devonly, '3.0.0');
+  assert.deepEqual(g.snapshots['@scope/core@1.0.0(peer@2.0.0)'].dependencies, { peer: '2.0.0', 'str-cjs': 'string-width@4.2.3' });
+  assert.deepEqual(g.snapshots['opt@1.0.0'], {});
+});
+t('snapshot keys: a plain version, a peer suffix, an alias and a workspace link', () => {
+  assert.equal(snapshotKey('a', '1.0.0'), 'a@1.0.0');
+  assert.equal(snapshotKey('a', '1.0.0(p@2.0.0)'), 'a@1.0.0(p@2.0.0)');
+  assert.equal(snapshotKey('str-cjs', 'string-width@4.2.3'), 'string-width@4.2.3');
+  assert.equal(snapshotKey('@s/x', '@s/y@1.0.0'), '@s/y@1.0.0');
+  assert.equal(snapshotKey('w', 'link:../w'), null);
+});
+t('the production closure takes dependencies and optional ones, transitively, and no devDependencies', () => {
+  const c = pnpmProdClosure(LOCK);
+  assert.deepEqual([...c.keys()].sort(), ['@scope/core@1.0.0', 'opt@1.0.0', 'peer@2.0.0', 'shared@1.1.0', 'string-width@4.2.3']);
+  assert.deepEqual([...c.get('shared@1.1.0')].sort(), ['api', 'web']);
+  assert.deepEqual([...c.get('opt@1.0.0')], ['web']);
+  assert.ok(!c.has('devonly@3.0.0') && !c.has('devdep@1.0.0') && !c.has('typescript@5.9.3'));
+});
+const GOSUM = 'example.com/a v1.0.0 h1:AAAA=\nexample.com/a v1.0.0/go.mod h1:BBBB=\nexample.com/old v0.9.0 h1:CCCC=\n';
+const args = { version: '0.187.0', commit: 'f'.repeat(40), commitDate: '2026-12-10T00:00:00Z', lock: LOCK, gosum: GOSUM };
+t('the SBOM is CycloneDX 1.5, each component says who uses it, and Go is what is compiled in', () => {
+  const b = productionSbom({ ...args, goCompiled: new Set(['example.com/a@v1.0.0']) });
+  assert.equal(b.bomFormat, 'CycloneDX');
+  assert.equal(b.specVersion, '1.5');
+  const by = Object.fromEntries(b.components.map((c) => [c.purl, c.properties.find((p) => p.name === 'rem0te:used-by').value]));
+  assert.equal(by['pkg:npm/shared@1.1.0'], 'api,web');
+  assert.equal(by['pkg:golang/example.com/a@v1.0.0'], 'agent');
+  assert.ok(!('pkg:golang/example.com/old@v0.9.0' in by));
+  assert.ok(b.components.find((c) => c.purl === 'pkg:npm/%40scope/core@1.0.0').hashes, 'integrity carried');
+  assert.match(b.metadata.properties[0].value, /no devDependencies/);
+});
+t('without go list, every go.sum module is listed and the document says so', () => {
+  const b = productionSbom({ ...args, goCompiled: null });
+  assert.equal(b.components.filter((c) => c.purl.startsWith('pkg:golang/')).length, 2);
+  assert.match(b.metadata.properties[0].value, /every module in tools\/windows-installer\/go.sum/);
+});
+t('the same input gives the same bytes', () => {
+  assert.equal(JSON.stringify(productionSbom({ ...args, goCompiled: null })), JSON.stringify(productionSbom({ ...args, goCompiled: null })));
+});
+t('the real lockfile: the API ships @nestjs/core and Prisma\'s client, never typescript, eslint or @nestjs/cli', () => {
+  const c = pnpmProdClosure(readFileSync(join(ROOT, 'pnpm-lock.yaml'), 'utf8'));
+  const names = new Set([...c.keys()].map((k) => k.slice(0, k.lastIndexOf('@'))));
+  for (const n of ['@nestjs/core', '@prisma/client', 'next', 'react']) assert.ok(names.has(n), `missing ${n}`);
+  for (const n of ['typescript', 'eslint', '@nestjs/cli', 'prettier']) assert.ok(!names.has(n), `dev dependency ${n} is in the closure`);
+});
+
+console.log('\nAES-GCM tag length (Semgrep gcm-no-tag-length, fixed in 0.187)');
+{
+  const { sealSecret, openSecret } = await import('../apps/api/src/common/secret-box.ts');
+  const KEY = 'ab'.repeat(32);
+  const sealed = sealSecret(KEY, 'rem0te-ai-key-v1', 'not a real secret');
+  t('a sealed value opens with its full 16-byte tag', () => assert.equal(openSecret(KEY, 'rem0te-ai-key-v1', sealed), 'not a real secret'));
+  t('a tag cut to 4 bytes is refused before any guessing can start', () => {
+    const [iv, tag, e] = sealed.split(':');
+    assert.throws(() => openSecret(KEY, 'rem0te-ai-key-v1', `${iv}:${tag.slice(0, 8)}:${e}`), /tag length|authentication/i);
+  });
+  t('every AES-GCM decipher in apps/api/src fixes the tag at 16 bytes', () => {
+    const files = [];
+    const walk = (d) => { for (const n of readdirSync(join(ROOT, d), { withFileTypes: true })) { if (n.isDirectory()) walk(`${d}/${n.name}`); else if (n.name.endsWith('.ts')) files.push(`${d}/${n.name}`); } };
+    walk('apps/api/src');
+    const sites = files.flatMap((f) => (readFileSync(join(ROOT, f), 'utf8').match(/createDecipheriv\(.*$/gm) ?? []).map((m) => [f, m]));
+    assert.ok(sites.length >= 6, `only ${sites.length} sites`);
+    const bad = sites.filter(([, m]) => !/aes-256-gcm/.test(m) || !/authTagLength: 16/.test(m));
+    assert.deepEqual(bad, []);
+  });
+}
+
+console.log(`\n${pass} passed, ${fail} failed`);
+process.exit(fail ? 1 : 0);

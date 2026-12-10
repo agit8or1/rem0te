@@ -175,6 +175,7 @@ func (r preflightRunner) Read(ctx context.Context, args []string) msa.ReadResult
 	if len(args) != 2 || args[0] != "--option" || msa.ReadArgs(args[1]) == nil {
 		return msa.ReadResult{Err: errors.New("refused: not a preflight read")}
 	}
+	// nosemgrep: go.lang.security.audit.dangerous-exec-command.dangerous-exec-command -- an absolute or fixed program with an argument array and no shell; each site is held by its invariant section (0.187)
 	cmd := exec.CommandContext(ctx, r.exe, msa.ReadArgs(args[1])...)
 	cmd.Dir = filepath.Dir(r.exe)
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW}

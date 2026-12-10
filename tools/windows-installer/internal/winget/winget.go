@@ -65,6 +65,7 @@ func (r Runner) Run(args []string, timeout time.Duration) (int, []byte, error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
+	// nosemgrep: go.lang.security.audit.dangerous-exec-command.dangerous-exec-command -- an absolute or fixed program with an argument array and no shell; each site is held by its invariant section (0.187)
 	cmd := exec.CommandContext(ctx, r.Path, args...)
 	if r.Env != nil {
 		cmd.Env = append(os.Environ(), r.Env...)

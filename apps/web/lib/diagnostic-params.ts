@@ -12,6 +12,7 @@
 
 /** catalog.ts HOSTNAME_RE_SOURCE, character for character. */
 export const HOSTNAME_RE_SOURCE = '^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$';
+// nosemgrep: semgrep-rules.regex-dos -- bounded label lengths; the input is capped at 253 characters first (0.187)
 const HOSTNAME_RE = new RegExp(HOSTNAME_RE_SOURCE);
 export const HOSTNAME_MAX = 253;
 export const TCP_TIMEOUTS = [1, 2, 3, 5, 10] as const;

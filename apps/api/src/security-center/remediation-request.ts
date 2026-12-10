@@ -32,7 +32,7 @@ export const NOTE_MAX = 500;
 // eslint-disable-next-line no-control-regex
 const CONTROL_RE = /[\u0000-\u001f\u007f-\u009f]/;
 /** Bidirectional overrides and isolates: text that reads differently from what it says. */
-const BIDI_RE = /[‪-‮⁦-⁩]/;
+const BIDI_RE = /[\u202A-\u202E\u2066-\u2069]/;
 
 export type TextCheck<T> = { ok: true; value: T } | { ok: false; code: 'BAD_EXTERNAL_REF' | 'BAD_NOTE'; message: string };
 

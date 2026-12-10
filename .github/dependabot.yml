@@ -20,6 +20,11 @@ updates:
   # a freshly-published fix may need a day to land.
   - package-ecosystem: npm
     directory: "/"
+    # 0.187 (§177, Semgrep dependabot-missing-cooldown): wait seven days
+    # after a release before proposing it, so a version yanked for being
+    # malicious or broken in its first days is never offered.
+    cooldown:
+      default-days: 7
     schedule:
       # Weekly, deliberately, and it pairs with the release policy in
       # CLAUDE.md: a devDependency-only merge does not get its own release, it
@@ -201,6 +206,11 @@ updates:
   # webkit2gtk system libraries), and do the upgrade with a toolchain in hand.
   - package-ecosystem: cargo
     directory: "/apps/launcher/src-tauri"
+    # 0.187 (§177, Semgrep dependabot-missing-cooldown): wait seven days
+    # after a release before proposing it, so a version yanked for being
+    # malicious or broken in its first days is never offered.
+    cooldown:
+      default-days: 7
     schedule:
       # Tuesday, so it does not pile onto Monday with the npm batch. Note what
       # weekly means for this one specifically: nothing in CI compiles the Rust
@@ -221,6 +231,11 @@ updates:
   # bump sat open with a green check that proved nothing.
   - package-ecosystem: gomod
     directory: "/tools/windows-installer"
+    # 0.187 (§177, Semgrep dependabot-missing-cooldown): wait seven days
+    # after a release before proposing it, so a version yanked for being
+    # malicious or broken in its first days is never offered.
+    cooldown:
+      default-days: 7
     schedule:
       interval: weekly
       day: wednesday
@@ -229,6 +244,11 @@ updates:
   # ── CI actions ───────────────────────────────────────────────────────────
   - package-ecosystem: github-actions
     directory: "/"
+    # 0.187 (§177, Semgrep dependabot-missing-cooldown): wait seven days
+    # after a release before proposing it, so a version yanked for being
+    # malicious or broken in its first days is never offered.
+    cooldown:
+      default-days: 7
     schedule:
       interval: weekly
       day: thursday

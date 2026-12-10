@@ -359,6 +359,7 @@ export class UpdateService {
   /** `hbbs --version` → "1.1.16". Null when the binary is missing or mute. */
   private installedRustdeskServerVersion(binary: 'hbbs' | 'hbbr'): Promise<string | null> {
     return new Promise((resolve) => {
+      // nosemgrep: javascript.lang.security.detect-child-process.detect-child-process -- a fixed binary path, no shell (0.187)
       const proc = spawn(`/usr/bin/${binary}`, ['--version'], { shell: false });
       let out = '';
       proc.stdout.on('data', (d: Buffer) => (out += d.toString()));

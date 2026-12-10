@@ -30,6 +30,7 @@ func (s SystemSpawner) Start(shell string) (Proc, error) {
 	if fi, err := os.Stat(argv[0]); err != nil || !fi.Mode().IsRegular() {
 		return nil, ErrShellMissing
 	}
+	// nosemgrep: go.lang.security.audit.dangerous-exec-command.dangerous-exec-command -- an absolute or fixed program with an argument array and no shell; each site is held by its invariant section (0.187)
 	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	stdin, err := cmd.StdinPipe()

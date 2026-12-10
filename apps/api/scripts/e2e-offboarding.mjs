@@ -79,7 +79,7 @@ function enc(text) {
 }
 function dec(data) {
   const [iv, tag, e] = data.split(':').map((h) => Buffer.from(h, 'hex'));
-  const d = createDecipheriv('aes-256-gcm', KEY, iv);
+  const d = createDecipheriv('aes-256-gcm', KEY, iv, { authTagLength: 16 });
   d.setAuthTag(tag);
   return d.update(e).toString('utf8') + d.final('utf8');
 }

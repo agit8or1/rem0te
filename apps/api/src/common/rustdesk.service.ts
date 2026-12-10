@@ -736,6 +736,7 @@ export class RustdeskService {
    * executable that looks complete to the size check.
    */
   async cachedWindowsClient(version: string): Promise<string> {
+    // nosemgrep: javascript.lang.security.audit.path-traversal.path-join-resolve-traversal.path-join-resolve-traversal -- the version passed ^\d+\.\d+\.\d+$ before it reaches here (0.187)
     const target = path.join(this.cacheDir, `rustdesk-${version}-x86_64.exe`);
     if (fs.existsSync(target) && fs.statSync(target).size > 1_000_000) return target;
 

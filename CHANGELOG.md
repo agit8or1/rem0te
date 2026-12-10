@@ -5,6 +5,128 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.187.0] — 2026-12-11 · *Picket*
+
+The whole repository, and its whole history, scanned with seven tools, every
+finding triaged and recorded; the same scans wired into CI with one gate;
+every GitHub Action pinned to a commit; a ZAP scan of a disposable stack; and
+an SBOM with attestations on every release.
+
+### Security
+
+- **AES-GCM decryption fixes the tag at 16 bytes** (`sec.gcm-tag-length`,
+  Semgrep `gcm-no-tag-length`). The six `createDecipheriv('aes-256-gcm', …)`
+  sites in `apps/api/src` (the secret box, the SMTP relay password, SSO
+  tokens, RustDesk and enrolment passwords, MFA secrets) took the tag length
+  from the stored value, so a value whose tag had been cut short would be
+  checked against fewer bits; Node accepts tags down to 4 bytes. Every site
+  now passes `authTagLength: 16`, which is what every writer has always
+  produced, so nothing stored changes. Symptom of the old code: none
+  visible; it only weakened a forged value's odds.
+- **Every GitHub Action is pinned to a full commit SHA** with its version in
+  a comment, every workflow starts from `permissions: contents: read`, and
+  the two `${{ github.event.* }}` values that reached a `run:` script (the
+  roadmap reconciliation base in `ci.yml` and `dev-status.yml`) now pass
+  through `env:`. No workflow uses `pull_request_target` or `workflow_run`.
+  Dependabot waits seven days after a release before proposing it.
+- **Bidirectional characters out of source.** Three refusal patterns
+  (`saved-filters.ts`, `policies.ts`, `remediation-request.ts`) held literal
+  bidi override characters inside their character classes, which Semgrep
+  and any reviewer's editor flag as Trojan Source. They are now `\u` escapes;
+  the patterns match exactly the same characters.
+
+### Added
+
+- **`.github/workflows/security-scans.yml`** (`sec.full-scans`, `sec.codeql`):
+  on a push to `main`, every pull request, weekly and on demand. CodeQL
+  `security-extended` (JavaScript/TypeScript; Go built for Linux and
+  Windows), Gitleaks (the event's own commits; the full history weekly),
+  OSV-Scanner, Trivy fs, Semgrep and govulncheck. Each downloads a pinned
+  release and checks its SHA-256 (Semgrep is a digest-pinned image), uploads
+  SARIF to code scanning, and holds only its own `security-events: write`.
+  **The gate** (`scripts/scan-gate.mjs`): a high-confidence secret, or a
+  critical or high vulnerability with a fixed version, fails the job;
+  everything else reports, so a finding with no fix cannot block every merge
+  while it waits. An unreadable report fails.
+- **`.github/workflows/release-assets.yml`** (`sec.sbom-release`): on a
+  published release, a CycloneDX SBOM of the production dependencies at the
+  tag (`scripts/sbom.mjs`: the API's and web's pnpm production closure and the
+  Go agent's compiled Windows modules, offline, reusing 0.163's generator),
+  build provenance and SBOM attestations, and the SBOM and `SHA256SUMS`
+  attached to the release.
+- **DAST** (`sec.dast`): `scripts/dast-zap.sh` and `dast.yml` (weekly, on
+  demand) run a ZAP baseline of the console and an authenticated active scan
+  of the public API against a stack they start on ports 4621–4622, with a
+  database whose name contains `test`, every sweep off and synthetic
+  fixtures (`apps/api/scripts/dast-fixtures.mjs`).
+- **`docs/security-scans.md`**: the dated record of the full scan, one row
+  per finding group with its verdict and evidence, the suppressions and what
+  was not scanned.
+
+### Scan results (2026-12-10, the whole tree and every ref's history)
+
+Every finding is in `docs/security-scans.md` with its verdict and evidence;
+secrets are named by rule, file and first four characters only.
+
+- **Gitleaks 8.30.1**, every ref's history (629 commits): 228 matches, all
+  false positives (TEST-ONLY contract keys and their signed examples, test
+  fixtures, secret-box purpose labels, placeholders). The one non-test value
+  is the RustDesk relay's *public* key (`LJ9s…`, commit 560ffcd2, removed in
+  94b6427e): no rotation needed. With `.gitleaks.toml`: none.
+- **TruffleHog 3.100.1**: 62 unverified (the same contract JWTs and one
+  made-up URI in a redaction test), 0 verified.
+- **OSV-Scanner 2.7.1**, **pnpm audit** (`--prod` and full), **Trivy 0.77.0**
+  vulnerabilities, **govulncheck v1.11.0** (Linux and Windows builds of the
+  agent): none.
+- **govulncheck, binary mode**: the tracked legacy bootstrap stub
+  `dist/windows-installer.exe` was built with go1.26.10 and carries
+  GO-2026-6859 (net/http, fixed in go1.26.11). It is a client and is served
+  only when no signed agent is published; rebuilding it is a production
+  artifact change left to the owner (`sec.legacy-installer-stub-go`).
+- **Trivy**: one secret rule on help text (false positive) and four
+  Dockerfile checks on the OSS scanner's own build file (accepted); both
+  suppressed by path with an expiry. Clean on the re-run.
+- **Semgrep 1.189.0**: 335 findings. Fixed: the GCM tag length (6), the bidi
+  characters (12), Dependabot cooldowns (4). False positives in shipped code
+  are inline `nosemgrep` with a reason (58); tests, capture tooling and the
+  contract's examples are in `.semgrepignore` (252). pnpm's install policy
+  (3) needs the owner (`sec.pnpm-install-policy`).
+  The re-run with the suppressions leaves only those three. It also read
+  the Go `*_test.go` files that Semgrep's built-in ignore list had skipped
+  (18 process starts in unit and lab tests, now ignored by path).
+- **ZAP 2.17.1**, run here against a disposable stack: no High alert. The
+  console's CSP keeps `unsafe-inline` and an `https:` image wildcard
+  (accepted; `sec.csp-nonce`); the rest are a header Caddy adds in
+  production and informational alerts.
+- **systemd-analyze**: the web unit rates 5.8 against the API's 4.5 for want
+  of a system-call filter (`sec.web-unit-syscall-filter`, needs the owner).
+- **Not scanned**: the launcher's Rust dependencies (no `Cargo.lock`,
+  `sec.launcher-cargo-lock`) and CodeQL (CI only, `sec.codeql-first-triage`).
+
+### Tests
+
+- `scripts/unit-security-scans.mjs` (CI, new): the workflow audit over every
+  workflow and broken examples, the gate on synthetic reports, the SBOM's
+  production closure against the real lockfile, and the GCM tag length.
+- §177 in `check-security-invariants.mjs`.
+- Integration (2026-12-11): 0.181's install-detection lab job in
+  `lab-windows.yml` used tags (`actions/checkout@v7`, `pnpm/action-setup@v6`,
+  `actions/setup-node@v7`, `actions/upload-artifact@v7`); they are pinned to
+  the same SHAs as every other job, so §177 holds for it. 0.185 replaced the
+  update service's `runProc` with the host helper, so this release's
+  `nosemgrep` comment on it has nothing to annotate and is not carried.
+
+### Upgrade / Deploy
+
+- Nothing to migrate. The API's decryption change ships in `dist`.
+- After merging: enable code scanning (it is on for public repositories),
+  read the first CodeQL results (`sec.codeql-first-triage`), and let the
+  first release run `release-assets.yml`.
+
+Roadmap: `sec.full-scans` (new, complete, automated), `sec.actions-pinning` (new, complete, automated), `sec.codeql` (new, complete, no tests), `sec.sbom-release` (new, complete, automated), `sec.gcm-tag-length` (new, complete, automated), `sec.dast` (new, complete, no tests), `sec.csp-nonce` (new, not started), `sec.legacy-installer-stub-go` (new, not started), `sec.web-unit-syscall-filter` (new, not started), `sec.launcher-cargo-lock` (new, not started), `sec.codeql-first-triage` (new, not started), `sec.pnpm-install-policy` (new, not started)
+
+---
+
 ## [0.186.0] — 2026-12-11 · *Lockstep*
 
 Three findings of the 2026-12-10 security review are fixed: R01 (P0), R07 and

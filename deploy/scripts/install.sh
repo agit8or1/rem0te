@@ -66,6 +66,7 @@ apt-get install -y -qq \
 # ─── Node.js 20 ──────────────────────────────────────────────────────────────
 if ! command -v node &>/dev/null || [[ "$(node -v | cut -d. -f1 | tr -d 'v')" -lt 20 ]]; then
   step "Installing Node.js 20…"
+  # nosemgrep: bash.curl.security.curl-pipe-bash.curl-pipe-bash -- the NodeSource installer over HTTPS, run once by the operator at install; documented (0.187)
   curl -fsSL https://deb.nodesource.com/setup_20.x | bash -
   apt-get install -y nodejs
 else

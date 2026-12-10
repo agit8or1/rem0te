@@ -10,6 +10,11 @@ on:
   pull_request:
   workflow_dispatch:
 
+# Least privilege (0.187, §177): every job reads the repository and nothing
+# else. No job here writes, comments or uploads to code scanning.
+permissions:
+  contents: read
+
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -20,7 +25,7 @@ jobs:
     timeout-minutes: 25
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # The roadmap reconciliation reads docs/roadmap.json at the base.
           fetch-depth: 0
@@ -30,10 +35,10 @@ jobs:
       # Declaring it in both places is a hard error:
       #   Error: Multiple versions of pnpm specified
       #   Remove one of these versions to avoid ERR_PNPM_BAD_PM_VERSION
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
       # vite 6 requires ^20.19 || >=22.12; Next 15 requires >=18.18.
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: pnpm
@@ -59,10 +64,20 @@ jobs:
       # Against the commit this builds on: no item removed, completed work
       # reopened only with a reason, every item added or moved named in the
       # changelog's Roadmap line. The report is in the job summary.
+      # The base commit is passed through env, never interpolated into the
+      # script (§177: no github.event value in a run: line).
       - name: Roadmap reconciliation
+        env:
+          RECONCILE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
           node scripts/unit-roadmap-reconcile.mjs
-          node scripts/roadmap-reconcile.mjs --base "${{ github.event.pull_request.base.sha || github.event.before }}"
+          node scripts/roadmap-reconcile.mjs --base "$RECONCILE_BASE"
+
+      # Security scans (0.187, §177): the GitHub Actions audit, the scan
+      # gate's blocking rule and the production SBOM. The scans themselves
+      # are .github/workflows/security-scans.yml.
+      - name: Security scan tooling tests
+        run: node --experimental-strip-types --no-warnings scripts/unit-security-scans.mjs
 
       # Design tokens (0.99, UX P0-2): globals.css agrees with
       # docs/ux/design-tokens.json in both themes, and the counts the
@@ -1209,14 +1224,14 @@ jobs:
     env:
       DATABASE_URL: postgresql://rem0te:rem0te-ci-only@127.0.0.1:5432/rem0te_e2e_scratch
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # No `version:` — declared once, by `packageManager` (see the check job).
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: pnpm
-      - uses: actions/setup-go@v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: tools/windows-installer/go.mod
           cache-dependency-path: tools/windows-installer/go.sum
@@ -1296,7 +1311,7 @@ jobs:
         run: node apps/web/scripts/e2e-ui.mjs
       - name: Logs
         if: failure()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: e2e-logs
           path: |
@@ -1308,14 +1323,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # No `version:` here on purpose. The pnpm version is declared once, by
       # `packageManager` in package.json, and action-setup reads it from there.
       # Declaring it in both places is a hard error:
       #   Error: Multiple versions of pnpm specified
       #   Remove one of these versions to avoid ERR_PNPM_BAD_PM_VERSION
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: pnpm
@@ -1373,7 +1388,7 @@ jobs:
     outputs:
       tags: ${{ steps.list.outputs.tags }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - id: list
         run: echo "tags=$(node -e 'console.log(JSON.stringify(require("./scripts/compat/supported-agents.json").signedAgents.map((a) => a.tag)))')" >> "$GITHUB_OUTPUT"
 
@@ -1399,15 +1414,15 @@ jobs:
       DATABASE_URL: postgresql://rem0te:rem0te-ci-only@127.0.0.1:5432/rem0te_compat_scratch
     name: compat (agent ${{ matrix.tag }})
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: pnpm
-      - uses: actions/setup-go@v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: tools/windows-installer/go.mod
           cache-dependency-path: tools/windows-installer/go.sum
@@ -1423,7 +1438,7 @@ jobs:
         run: scripts/compat-agents.sh "${{ matrix.tag }}"
       - name: Evidence
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: compat-evidence-${{ matrix.tag }}
           path: ${{ runner.temp }}/compat/${{ matrix.tag }}/evidence.json
@@ -1458,9 +1473,9 @@ jobs:
       DATABASE_URL: postgresql://rem0te:rem0te-ci-only@127.0.0.1:5432/rem0te_wire_scratch
     name: compat-wire (${{ matrix.agent }})
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: pnpm
@@ -1476,7 +1491,7 @@ jobs:
         run: scripts/compat-wire.sh "${{ matrix.agent }}"
       - name: Evidence
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: compat-wire-evidence-${{ matrix.agent }}
           path: ${{ runner.temp }}/compat/wire/evidence.json
@@ -1490,8 +1505,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: tools/windows-installer/go.mod
           cache-dependency-path: tools/windows-installer/go.sum
@@ -1517,8 +1532,8 @@ jobs:
       # No `version:` — the toolchain is declared once, by the `go` directive
       # in tools/windows-installer/go.mod, the same way pnpm's is by
       # packageManager.
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: tools/windows-installer/go.mod
           cache-dependency-path: tools/windows-installer/go.sum

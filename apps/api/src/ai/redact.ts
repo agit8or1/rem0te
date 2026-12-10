@@ -77,8 +77,8 @@ export function knownNames(raw: (string | null | undefined)[]): string[] {
 export function redactForAi(input: string, names: string[] = [], counts: AiRedactionCounts = zeroAiCounts()): { text: string; counts: AiRedactionCounts } {
   let s = String(input ?? '').replace(CONTROLS_KEEP_LINES, ' ').slice(0, 100_000);
   for (const n of names) {
-    // eslint-disable-next-line security/detect-non-literal-regexp -- the name is escaped: a literal match only
-    s = s.replace(new RegExp(`(?<![A-Za-z0-9])${escapeRe(n)}(?![A-Za-z0-9])`, 'gi'), () => { counts.known_name++; return '[name]'; });
+    // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp, semgrep-rules.regex-dos -- the name is escaped: a literal match only (0.187)
+    s = s.replace(new RegExp(`(?<![A-Za-z0-9])${escapeRe(n)}(?![A-Za-z0-9])`, 'gi'), () => { counts.known_name++; return '[name]'; }); // eslint-disable-line security/detect-non-literal-regexp -- the name is escaped: a literal match only
   }
   // A host under a known domain ("dc01.[name]") is a host name too: take the prefix with it.
   s = s.replace(UNDER_KNOWN, () => { counts.host_name++; return '[host]'; });

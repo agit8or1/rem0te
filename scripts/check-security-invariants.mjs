@@ -14,6 +14,7 @@ import { createHash } from 'node:crypto';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { routeHandlers, staticRouteProblems } from './lib/apikey-route-inventory.mjs';
+import { auditWorkflow } from './lib/workflow-audit.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const read = (p) => readFileSync(join(ROOT, p), 'utf8');
@@ -16774,6 +16775,71 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   check('§176: CLAUDE.md has the paragraph, and it says none of it has met a real peer or fleet',
     p > 0 && md.slice(p, p + 6000).includes('**No split-grant technician, withheld event or session-bound step-up has been seen on a real fleet or peer.**'), 'CLAUDE.md');
   console.log('\n§176 Security audit 0.186: one grant per device action, outbound revalidation, step-up bound to the session');
+}
+
+// §177 (0.187): GitHub Actions are pinned and least-privilege, and the
+// repository is scanned in full (security-scans.yml). An action by tag runs
+// whatever the tag points at next; a workflow without top-level permissions
+// gets the repository's default token; an event value in run: is shell.
+{
+  const wfDir = '.github/workflows';
+  const wfs = readdirSync(join(ROOT, wfDir)).filter((f) => /\.ya?ml$/.test(f));
+  for (const f of wfs) {
+    const problems = auditWorkflow(read(`${wfDir}/${f}`), f);
+    check(`§177: ${f}: every non-local action pinned to a 40-hex SHA, top-level permissions, no github.event in run:, no pull_request_target/workflow_run`,
+      problems.length === 0, problems.join('\n      '));
+  }
+  const ss = read(`${wfDir}/security-scans.yml`);
+  check('§177: security-scans.yml runs on push to main, pull requests and weekly',
+    /^on:\s*\n\s+push:\s*\n\s+branches: \[main\]\s*\n\s+pull_request:\s*\n\s+schedule:/m.test(ss), 'security-scans.yml on:');
+  for (const [job, re] of [['codeql', /github\/codeql-action\/analyze@/], ['gitleaks', /gitleaks" detect --no-banner --redact --log-opts="\$RANGE"/], ['osv-scanner', /osv-scanner" scan source -L pnpm-lock\.yaml -L tools\/windows-installer\/go\.mod/],
+    ['trivy', /trivy" fs --scanners vuln,secret,misconfig --ignorefile \.trivyignore\.yaml/], ['semgrep', /semgrep scan --metrics=off/], ['govulncheck', /govulncheck" -format json \.\/\.\.\./], ['sbom', /node scripts\/sbom\.mjs/]]) {
+    const body = ss.split(/\n  (?=[a-z-]+:\n)/).find((b) => b.startsWith(`${job}:`)) ?? '';
+    check(`§177: security-scans.yml has the ${job} job, with its own permissions`, re.test(body) && /\n    permissions:\n/.test(body), `security-scans.yml ${job}`);
+  }
+  check('§177: CodeQL uses security-extended for javascript-typescript and go', /queries: security-extended/.test(ss) && /language: javascript-typescript/.test(ss) && /language: go/.test(ss), 'security-scans.yml codeql');
+  check('§177: every downloaded scanner is checked against its SHA-256 before it runs',
+    (ss.match(/sha256sum -c -/g) ?? []).length === 3 && /GITLEAKS_SHA256: '[0-9a-f]{64}'/.test(ss) && /OSV_SHA256: '[0-9a-f]{64}'/.test(ss) && /TRIVY_SHA256: '[0-9a-f]{64}'/.test(ss)
+      && /image: semgrep\/semgrep@sha256:[0-9a-f]{64}/.test(ss), 'security-scans.yml downloads');
+  check('§177: the gates run on the scanners\' JSON (gitleaks, OSV, Trivy, govulncheck)',
+    ['--gitleaks', '--osv', '--trivy', '--govulncheck'].every((f) => ss.includes(`node scripts/scan-gate.mjs ${f}`)), 'security-scans.yml gates');
+  const gate = read('scripts/scan-gate.mjs');
+  check('§177: only the entropy rule generic-api-key is non-blocking for Gitleaks, and an unreadable report blocks',
+    /NONBLOCKING_GITLEAKS_RULES = new Set\(\['generic-api-key'\]\);/.test(gate) && /return blocking\.length \|\| errors\.length \? 1 : 0;/.test(gate), 'scan-gate.mjs');
+  const gl = read('.gitleaks.toml');
+  const lists = gl.split(/^\[\[allowlists\]\]\s*$/m).slice(1);
+  check('§177: .gitleaks.toml extends the default rules, and every allowlist names its rules, a reason and paths or a value pattern (never a whole rule)',
+    /^\[extend\]\s*\nuseDefault = true/m.test(gl) && lists.length >= 1
+      && lists.every((l) => /^description = "/m.test(l) && /^targetRules = \[/m.test(l) && (/^paths = \[/m.test(l) || /^regexes = \[/m.test(l)))
+      && !/^\s*(disabledRules|\[\[rules\]\])/m.test(gl), '.gitleaks.toml');
+  const ti = read('.trivyignore.yaml');
+  const entries = ti.split(/\n  - id: /).slice(1);
+  check('§177: every .trivyignore.yaml entry names its paths, a statement and an expiry',
+    entries.length >= 1 && entries.every((e) => /\n    paths:\n      - "/.test(e) && /\n    statement: "/.test(e) && /\n    expired_at: \d{4}-\d{2}-\d{2}/.test(e)), '.trivyignore.yaml');
+  check('§177: Dependabot keeps the github-actions ecosystem', /package-ecosystem: github-actions/.test(read('.github/dependabot.yml')), 'dependabot.yml');
+  const ra = read(`${wfDir}/release-assets.yml`);
+  check('§177: release assets attach the SBOM with provenance and SBOM attestations and SHA256SUMS, and only that job may write',
+    /on:\n  release:\n    types: \[published\]/.test(ra) && /actions\/attest-build-provenance@[0-9a-f]{40}/.test(ra) && /actions\/attest-sbom@[0-9a-f]{40}/.test(ra)
+      && /node scripts\/sbom\.mjs --ref "refs\/tags\/\$TAG"/.test(ra) && /SHA256SUMS/.test(ra) && /\^v\[0-9\]\{1,5\}/.test(ra)
+      && (ra.match(/contents: write/g) ?? []).length === 1, 'release-assets.yml');
+  const sb = read('scripts/sbom.mjs');
+  check('§177: the SBOM reads the lockfiles from git and never fetches (go list with GOPROXY=off, -mod=readonly)',
+    /GOPROXY: 'off'/.test(sb) && /GOFLAGS: '-mod=readonly'/.test(sb) && !/\bfetch\(|https?:\/\//.test(sb.replace(/^\s*\*.*$/gm, '')), 'sbom.mjs');
+  const dz = read('scripts/dast-zap.sh');
+  check('§177: dast-zap.sh refuses a database without "test", production ports, and an unpinned ZAP image, and stops what it started by PID',
+    /\[\[ "\$DB_NAME" == \*test\* \]\]/.test(dz) && /3000\|3001\|443\|4000\|4001\) die/.test(dz) && /ZAP_IMAGE" != \*@sha256:\*/.test(dz)
+      && /trap cleanup EXIT/.test(dz) && /kill "\$pid"/.test(dz) && !/pkill/.test(dz), 'dast-zap.sh');
+  const dw = read(`${wfDir}/dast.yml`);
+  check('§177: the DAST workflow runs on a throwaway database named for testing, with ZAP pinned by digest',
+    /POSTGRES_DB: rem0te_dast_test/.test(dw) && /ZAP_IMAGE: ghcr\.io\/zaproxy\/zaproxy@sha256:[0-9a-f]{64}/.test(dw) && !/pull_request/.test(dw.split('\njobs:')[0]), 'dast.yml');
+  check('§177: CI runs the unit tests', /node --experimental-strip-types --no-warnings scripts\/unit-security-scans\.mjs/.test(read(`${wfDir}/ci.yml`)), 'ci.yml');
+  const doc = read('docs/security-scans.md');
+  check('§177: docs/security-scans.md records the scans in a dated table with verdicts',
+    /\| Date \| Tool \| Version \| Finding \| Severity \| File \| Verdict \| Evidence \|/.test(doc), 'docs/security-scans.md');
+  const md = read('CLAUDE.md');
+  const p = md.indexOf('§177 (0.187)');
+  check('§177: CLAUDE.md has the paragraph', p > 0 && md.slice(p, p + 5000).includes('**No workflow added here has run on GitHub yet.**'), 'CLAUDE.md');
+  console.log('\n§177 Security scans (0.187): actions pinned and least-privilege, full scans in CI with a documented gate, SBOM on releases, DAST wired');
 }
 
 if (failures.length > 0) {

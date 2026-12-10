@@ -1,0 +1,283 @@
+name: Security scans
+
+# Full-repository security scans (0.187, §177; docs/security-scans.md).
+#
+# CodeQL, Gitleaks, OSV-Scanner, Trivy, Semgrep and govulncheck, each in its
+# own job with only the permissions it needs, SARIF to code scanning where the
+# tool writes it, and a CycloneDX SBOM of the production dependencies.
+#
+# What blocks (scripts/scan-gate.mjs): a secret Gitleaks finds by its format
+# (not the entropy-only generic-api-key rule); a HIGH or CRITICAL secret Trivy
+# finds; a HIGH or CRITICAL vulnerability, from OSV-Scanner or Trivy, that has
+# a fixed version; a Go vulnerability the code calls that has a fixed version.
+# Everything else reports to code scanning and the job summary: CodeQL,
+# Semgrep, Trivy's misconfigurations, vulnerabilities without a fix or below
+# high. A scanner that fails to run fails its job: an unrun scan is not clean.
+#
+# Every tool is a pinned release checked against its published SHA-256, or an
+# action or image pinned by commit SHA or digest. Nothing here uses a secret
+# beyond GITHUB_TOKEN, and nothing runs on pull_request_target.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: '17 4 * * 1'   # weekly, Monday 04:17 UTC: the full-history secret scan
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-scans-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GITLEAKS_VERSION: '8.30.1'
+  GITLEAKS_SHA256: '551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb'
+  OSV_VERSION: '2.7.1'
+  OSV_SHA256: 'fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8'
+  TRIVY_VERSION: '0.77.0'
+  TRIVY_SHA256: 'c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6'
+  GOVULNCHECK_VERSION: 'v1.11.0'
+
+jobs:
+  codeql:
+    name: CodeQL (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      security-events: write   # upload results to code scanning
+      actions: read            # CodeQL reads the workflow run
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - language: javascript-typescript
+            build-mode: none
+          - language: go
+            build-mode: manual
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - if: matrix.language == 'go'
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: tools/windows-installer/go.mod
+          cache-dependency-path: tools/windows-installer/go.sum
+      - uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
+          queries: security-extended
+      # The agent is a Windows program; most of it builds only for windows.
+      - if: matrix.language == 'go'
+        working-directory: tools/windows-installer
+        run: |
+          go build ./...
+          GOOS=windows GOARCH=amd64 go build ./...
+      - uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          category: /language:${{ matrix.language }}
+
+  gitleaks:
+    name: Gitleaks (secrets)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Install Gitleaks ${{ env.GITLEAKS_VERSION }} (checksum verified)
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -sSfLo gitleaks.tgz "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  gitleaks.tgz" | sha256sum -c -
+          tar xzf gitleaks.tgz gitleaks
+      # Scheduled and manual runs read the whole history (every ref); a pull
+      # request reads its own commits; a push to main reads what it added.
+      # Values from the event reach the script only through env.
+      - name: Scan
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          SHA: ${{ github.sha }}
+        run: |
+          case "$EVENT" in
+            pull_request) RANGE="${PR_BASE}..${PR_HEAD}" ;;
+            push) if [[ "$PUSH_BEFORE" =~ ^0+$ || -z "$PUSH_BEFORE" ]]; then RANGE="$SHA"; else RANGE="${PUSH_BEFORE}..${SHA}"; fi ;;
+            *) RANGE="--all" ;;
+          esac
+          [[ "$RANGE" == "--all" || "$RANGE" =~ ^[0-9a-f]{40}(\.\.[0-9a-f]{40})?$ ]] || { echo "unexpected range"; exit 2; }
+          "$RUNNER_TEMP/gitleaks" detect --no-banner --redact --log-opts="$RANGE" \
+            --report-format json --report-path "$RUNNER_TEMP/gitleaks.json" --exit-code 0
+          "$RUNNER_TEMP/gitleaks" detect --no-banner --redact --log-opts="$RANGE" \
+            --report-format sarif --report-path "$RUNNER_TEMP/gitleaks.sarif" --exit-code 0
+      - name: Upload SARIF
+        if: ${{ !cancelled() && hashFiles(format('{0}/gitleaks.sarif', runner.temp)) != '' }}
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          sarif_file: ${{ runner.temp }}/gitleaks.sarif
+          category: gitleaks
+      - name: Gate
+        run: node scripts/scan-gate.mjs --gitleaks "$RUNNER_TEMP/gitleaks.json"
+
+  osv-scanner:
+    name: OSV-Scanner (lockfiles)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install OSV-Scanner ${{ env.OSV_VERSION }} (checksum verified)
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -sSfLo osv-scanner "https://github.com/google/osv-scanner/releases/download/v${OSV_VERSION}/osv-scanner_linux_amd64"
+          echo "${OSV_SHA256}  osv-scanner" | sha256sum -c -
+          chmod +x osv-scanner
+      # Every lockfile in the repository: pnpm-lock.yaml (API, web, launcher
+      # front end) and the agent's go.mod/go.sum. The Tauri launcher's
+      # Cargo.lock is not committed, so it cannot be scanned (see the doc).
+      - name: Scan
+        run: |
+          "$RUNNER_TEMP/osv-scanner" scan source -L pnpm-lock.yaml -L tools/windows-installer/go.mod \
+            --format json --output-file "$RUNNER_TEMP/osv.json" || [ $? -eq 1 ]
+          "$RUNNER_TEMP/osv-scanner" scan source -L pnpm-lock.yaml -L tools/windows-installer/go.mod \
+            --format sarif --output-file "$RUNNER_TEMP/osv.sarif" || [ $? -eq 1 ]
+      - name: Upload SARIF
+        if: ${{ !cancelled() && hashFiles(format('{0}/osv.sarif', runner.temp)) != '' }}
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          sarif_file: ${{ runner.temp }}/osv.sarif
+          category: osv-scanner
+      - name: Gate
+        run: node scripts/scan-gate.mjs --osv "$RUNNER_TEMP/osv.json"
+
+  trivy:
+    name: Trivy (vulnerabilities, secrets, misconfigurations)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install Trivy ${{ env.TRIVY_VERSION }} (checksum verified)
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -sSfLo trivy.tgz "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          echo "${TRIVY_SHA256}  trivy.tgz" | sha256sum -c -
+          tar xzf trivy.tgz trivy
+      - name: Scan
+        run: |
+          for fmt in json sarif; do
+            "$RUNNER_TEMP/trivy" fs --scanners vuln,secret,misconfig --ignorefile .trivyignore.yaml \
+              --skip-dirs node_modules --format "$fmt" --output "$RUNNER_TEMP/trivy.$fmt" --exit-code 0 --quiet .
+          done
+      - name: Upload SARIF
+        if: ${{ !cancelled() && hashFiles(format('{0}/trivy.sarif', runner.temp)) != '' }}
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          sarif_file: ${{ runner.temp }}/trivy.sarif
+          category: trivy
+      - name: Gate
+        run: node scripts/scan-gate.mjs --trivy "$RUNNER_TEMP/trivy.json"
+
+  semgrep:
+    name: Semgrep
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write
+    # semgrep/semgrep:1.189.0, pinned by digest.
+    container:
+      image: semgrep/semgrep@sha256:2408c330d17e5454690bb878ecbe48161ca20dca131c763128f0dc4b01e27d40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Reports only (to code scanning); never blocks. Exclusions are in
+      # .semgrepignore and inline `nosemgrep` comments, each with its reason.
+      - name: Scan
+        env:
+          SEMGREP_SEND_METRICS: 'off'
+        run: |
+          semgrep scan --metrics=off --disable-version-check --max-memory 1500 \
+            --config p/default --config p/typescript --config p/nodejs --config p/golang \
+            --config p/secrets --config p/github-actions --config semgrep-rules/nodejs-security.yml \
+            --sarif --output semgrep.sarif .
+      - name: Upload SARIF
+        if: ${{ !cancelled() && hashFiles('semgrep.sarif') != '' }}
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          sarif_file: semgrep.sarif
+          category: semgrep
+
+  govulncheck:
+    name: govulncheck (agent)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: tools/windows-installer/go.mod
+          cache-dependency-path: tools/windows-installer/go.sum
+      # go install checks the module against the Go checksum database.
+      - name: Install govulncheck ${{ env.GOVULNCHECK_VERSION }}
+        run: go install "golang.org/x/vuln/cmd/govulncheck@${GOVULNCHECK_VERSION}"
+      # The agent runs on Windows; its Linux build covers the shared packages
+      # and the release tools. Both are checked at symbol level.
+      - name: Scan
+        working-directory: tools/windows-installer
+        run: |
+          for os in linux windows; do
+            GOOS=$os "$(go env GOPATH)/bin/govulncheck" -format json ./... > "$RUNNER_TEMP/govulncheck-$os.json"
+          done
+          GOOS=windows "$(go env GOPATH)/bin/govulncheck" -format sarif ./... > "$RUNNER_TEMP/govulncheck.sarif"
+      - name: Upload SARIF
+        if: ${{ !cancelled() && hashFiles(format('{0}/govulncheck.sarif', runner.temp)) != '' }}
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          sarif_file: ${{ runner.temp }}/govulncheck.sarif
+          category: govulncheck
+      - name: Gate
+        run: node scripts/scan-gate.mjs --govulncheck "$RUNNER_TEMP/govulncheck-linux.json" --govulncheck "$RUNNER_TEMP/govulncheck-windows.json"
+
+  sbom:
+    name: SBOM (CycloneDX, production dependencies)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: tools/windows-installer/go.mod
+          cache-dependency-path: tools/windows-installer/go.sum
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - name: Generate
+        run: |
+          (cd tools/windows-installer && go mod download)
+          node scripts/sbom.mjs --go "$(command -v go)" --out "$RUNNER_TEMP/rem0te.cdx.json"
+          (cd "$RUNNER_TEMP" && sha256sum rem0te.cdx.json > rem0te.cdx.json.sha256)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom-cyclonedx
+          path: |
+            ${{ runner.temp }}/rem0te.cdx.json
+            ${{ runner.temp }}/rem0te.cdx.json.sha256
+          retention-days: 30
