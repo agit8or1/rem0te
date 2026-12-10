@@ -63,6 +63,7 @@ function classifyV4([a, b, c]: number[]): AddressClass {
   if (a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127)) return 'private';
   if (a === 0 || (a === 169 && b === 254) || a >= 224) return 'blocked'; // unspecified/"this network", link-local, multicast, reserved, broadcast
   if ((a === 192 && b === 0 && (c === 0 || c === 2)) || (a === 198 && (b === 18 || b === 19)) || (a === 198 && b === 51 && c === 100) || (a === 203 && b === 0 && c === 113)) return 'blocked'; // IETF, documentation, benchmarking
+  if (a === 192 && b === 88 && c === 99) return 'blocked'; // 0.183 (§173): 6to4 relay anycast (RFC 7526), any relay at all
   return 'public';
 }
 
@@ -104,8 +105,18 @@ export function classifyAddress(raw: string): AddressClass {
   if (fam !== 6) return 'blocked';
   const g = v6groups(ip);
   if (!g) return 'blocked';
+  const tail4 = (hi: number, lo: number) => classifyV4([hi >> 8, hi & 255, lo >> 8, lo & 255]);
   // IPv4-mapped (::ffff:a.b.c.d) and IPv4-compatible are judged as IPv4.
-  if (g.slice(0, 5).every((x) => x === 0) && g[5] === 0xffff) return classifyV4([g[6] >> 8, g[6] & 255, g[7] >> 8, g[7] & 255]);
+  if (g.slice(0, 5).every((x) => x === 0) && g[5] === 0xffff) return tail4(g[6], g[7]);
+  // 0.183 (§173, L-2): SIIT IPv4-translated (::ffff:0:a.b.c.d) is judged as its IPv4 too.
+  if (g.slice(0, 4).every((x) => x === 0) && g[4] === 0xffff && g[5] === 0) return tail4(g[6], g[7]);
+  // 0.183 (§173, L-2): 6to4 (2002::/16) carries an IPv4 address in its next
+  // 32 bits and reaches it through a relay: judged as that address, and never
+  // public (6to4 is deprecated, RFC 7526; a public one is still a relay hop).
+  if (g[0] === 0x2002) { const c = tail4(g[1], g[2]); return c === 'public' ? 'blocked' : c; }
+  if (g[0] === 0x2001 && g[1] === 0x0000) return 'blocked'; // 0.183: Teredo (2001::/32) tunnels to any IPv4
+  if ((g[0] & 0xffc0) === 0xfec0) return 'blocked'; // 0.183: deprecated site-local (fec0::/10), still routed on some LANs
+  if (g[0] === 0x0100 && g[1] === 0 && g[2] === 0 && g[3] === 0) return 'blocked'; // 0.183: discard-only (100::/64)
   if (g.every((x) => x === 0)) return 'blocked'; // ::
   if (g.slice(0, 7).every((x) => x === 0) && g[7] === 1) return 'loopback'; // ::1
   if (g.slice(0, 6).every((x) => x === 0)) return 'blocked'; // deprecated IPv4-compatible

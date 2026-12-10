@@ -5,6 +5,96 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.183.0] — 2026-12-11 · *Tumbler*
+
+The security review of 2026-12-10: a Business Owner could take over a
+technician's or a Platform Admin's account (Critical), and eleven
+authorization and outbound findings. All fixed, each with a test.
+
+### Security
+
+- **Account takeover by a Business Owner (C1, Critical).** `POST
+  /businesses/:id/users` with an email that already had an account attached
+  that account to the owner's customer. The owner could then reset its
+  password, two-factor or access, or change its email, sign in as it, and
+  inherit everything it held: a technician's assignments at other
+  customers, a technician group, platform permissions, even Platform Admin
+  (the role check stopped only the last, and only for some routes). An
+  account that was already a member was exposed the same way. Now:
+  - only a Platform Admin attaches an existing account; an owner gets `409
+    ACCOUNT_EXISTS` and a new email is invited as before;
+  - nobody but a Platform Admin changes the profile, credentials, status,
+    level, capabilities or membership of an account that holds authority
+    outside the caller's customer (a technician assignment in any state,
+    including revoked or pending, a technician group, platform permissions,
+    another membership, Platform Admin): `403
+    PERSON_HAS_OUTSIDE_AUTHORITY`, on all twelve routes. Offboarding from the
+    customer still works;
+  - resetting another person's password, two-factor or access, or changing
+    their email, asks *Permissions, roles and other people's sign-in*
+    (`permissions.change`), off by default like every confirmation.
+- **Offboarding (M1).** A technician reached only through a revoked, pending,
+  expired or group assignment was offboardable, and suspendable, by the
+  customer's owner. Now only an active direct assignment makes them the
+  customer's to offboard, and the account is suspended from one customer
+  only when it belongs to that customer alone.
+- **Reads that ignored visibility (M2–M5, L1–L4).**
+  - `GET /businesses/:id` listed every computer with every column, and `GET
+    /sites/:id` every computer of the site: now only the reader's visible
+    computers, the customer page with a fixed set of fields;
+  - notes by customer or session were not limited to the reader's
+    computers, and the MSP's internal notes were shown to the customer's
+    people: now through the computer and `noteVisibilityWhere`; writing a
+    note asks *Edit devices* through the grant on that computer;
+  - session history showed colleagues' sessions on any computer to anyone
+    with history from any grant: now only at computers that grant covers;
+  - automation schedules were readable without *View devices*, and a run's
+    results named every computer: now *View devices*, and the detail names
+    only visible computers and counts the rest;
+  - the diagnostics catalog, AI alert explanations and PSA subject links,
+    the support-request queue and maintenance exceptions now ask their
+    capability through the grant on the device.
+- **The authenticator lockout survived nothing (L5).** Wrong TOTP and
+  recovery codes were counted in memory, so a restart reset the lockout.
+  They are now in `MfaLockout` (migration 0156).
+- **Tokens (informational).** A token carrying `type` (a launcher token) or
+  `purpose` (an enrolment ticket) is never a session, and **the API refuses
+  to start when `LAUNCHER_TOKEN_SECRET` equals `JWT_SECRET`**. Check
+  `api.env` before deploying (this host's differ).
+- **Outbound (L-1 to L-3).** Monitoring and security alert webhooks were a
+  plain `fetch` after a syntax check, so a business's destination whose name
+  later resolved to an internal address was connected to on every alert.
+  They now go through `safePost` (resolved, judged and pinned on each send);
+  plain http only to loopback, and only for a Platform Admin's destinations.
+  The address judge now refuses 6to4 (judged by its embedded IPv4, never
+  public), Teredo, `fec0::/10`, `100::/64`, the SIIT `::ffff:0:a.b.c.d` form
+  and `192.88.99.0/24`. The identity provider's JWKS and the public-address
+  check are read with a byte cap instead of whole.
+
+### Tests
+
+`e2e-security-audit-0183.mjs` (port 4581, in `run-e2e.sh`): 57 checks, each
+attack refused and the legitimate use working, across a Platform Admin, an
+owner, Business Users and technicians; it restarts its API to prove the
+lockout. `unit-security-audit-0183.mjs` (CI): 42 checks. Invariant §173.
+
+Deploy: migration 0156 (a schema change: `prisma migrate deploy` and
+`prisma generate` at the target). No agent change.
+
+- The 0.151.1 hotfix (production's account-takeover fix, `## [0.151.1]` below)
+  is folded in here. This release's fix supersedes its code, and every
+  assertion of its `e2e-account-takeover.mjs` is carried into
+  `e2e-security-audit-0183.mjs`: the email of another customer's member
+  refused, a member with only a revoked assignment and one with a platform
+  permission refused on all six manage routes with nothing changed and the
+  membership kept, the technician keeping their other customer's assignment
+  after a refused offboarding suspension, and an ordinary member still
+  suspended and activated by the owner.
+
+Roadmap: `sec.audit-0183-account-takeover` (new, complete), `sec.audit-0183-offboarding` (new, complete), `sec.audit-0183-scoped-reads` (new, complete), `sec.audit-0183-notes` (new, complete), `sec.audit-0183-automation-reads` (new, complete), `sec.audit-0183-capability-at-device` (new, complete), `sec.audit-0183-mfa-lockout` (new, complete), `sec.audit-0183-session-tokens` (new, complete), `sec.audit-0183-outbound` (new, complete), `sec.audit-0151-account-takeover` (folded in from the 0.151.1 hotfix: complete, automated)
+
+---
+
 ## [0.182.0] — 2026-12-11 · *Sightline*
 
 Every device figure on the six device reports now links to the computers it
@@ -3568,6 +3658,59 @@ Tests: `unit-fleet-aggregates.mjs` (39 checks, in CI), `unit-retention.mjs`
 `e2e-ui.mjs` follows the third-party links, buttons and filled form.
 
 Roadmap: `ux.health-report-alert-counts` (moved: not started → complete, automated tests), `sec.remediation-request-retention` (moved: not started → complete, automated tests), `sec.vuln-third-party-exports` (moved: not started → complete, automated tests), `sec.vuln-third-party-pdf` (new, planned)
+
+---
+
+## [0.151.1] — 2026-12-10 · *Glyph*
+
+A security hotfix on 0.151 for one Critical and one Medium finding of the
+2026-12-10 review (`docs/SECURITY-AUDIT.md`, §144). Deploy it ahead of the
+unmerged 0.152–0.185 releases: the same fixes reach the main line in 0.183.
+
+### Security
+
+- **A customer's Business Owner could take over an MSP technician's or a
+  Platform Admin's account** (Critical, `sec.audit-0151-account-takeover`).
+  - **How:** adding a person by email attached any existing account with no
+    membership. Technicians who work only through assignments and Platform
+    Admins have none. The owner could then reset that account's password
+    and MFA and sign in as it, reaching every customer it could reach.
+  - **Root cause:** the check before managing another person looked only at
+    the membership's role, never at authority held on the account itself.
+  - **Now:** only a Platform Admin adds an existing account to a customer.
+    An owner adding one gets `409 ACCOUNT_EXISTS`, with a message to ask a
+    Platform Admin; a new email still works as before.
+  - **Every route that manages another person** now refuses a non-admin
+    with `403 USER_HAS_OUTSIDE_ACCESS` when the target holds a platform
+    permission, break-glass, any technician assignment (even revoked), a
+    technician group or a membership in another customer. The routes are:
+    profile and email, password reset, MFA reset, suspend, activate, level,
+    capabilities, business, remove and reset access. Managing one's own
+    account is unchanged. Offboarding still removes such a person from the
+    owner's own customer, which changes nothing outside it.
+- **A Business Owner could suspend an MSP technician's whole account through
+  offboarding** (Medium). Offboarding from a customer now suspends an account
+  only for a Platform Admin, or for the customer's own member with no outside
+  authority. Revoking the technician's access to that customer is unchanged.
+
+### Upgrade notes
+
+- No migration. API only: rebuild and rsync `apps/api/dist`, restart the API.
+- After upgrading, a Platform Admin should review any account that holds
+  technician assignments, groups or platform permissions and also has a
+  customer membership, because attaching was possible before 0.151.1.
+
+### Tests
+
+- `e2e-account-takeover.mjs` (port 4601, in `run-e2e.sh`): 29 checks. It
+  fails on unpatched 0.151 (control run, 2026-12-10).
+- §144 in `check-security-invariants.mjs`.
+- On `main` this release was folded in when 0.183.0 was integrated (2026-12-11).
+  0.183's fix supersedes its code (`PERSON_HAS_OUTSIDE_AUTHORITY` replaces
+  `USER_HAS_OUTSIDE_ACCESS`), and every assertion of `e2e-account-takeover.mjs`
+  is carried into `e2e-security-audit-0183.mjs`.
+
+Roadmap: `sec.audit-0151-account-takeover` (new, complete, automated tests)
 
 ---
 

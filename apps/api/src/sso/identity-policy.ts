@@ -210,7 +210,11 @@ export function looksLikeIdpToken(header: Record<string, unknown>, payload: unkn
  * Rem0te session token. Session tokens carry no iss, aud, jti or scope;
  * integration JWS and IdP tokens do.
  */
-export const FOREIGN_SESSION_CLAIMS: readonly string[] = ['iss', 'aud', 'jti', 'scope', 'nonce', 'azp', 'events', 'req_sha256', 'org'];
+// 0.183 (§173): `type` and `purpose` too. A launcher token carries `type`
+// ('launcher') and an invite-enrolment ticket `purpose`; neither is ever a
+// session, whatever secret it was signed with (configuration also refuses a
+// launcher secret equal to JWT_SECRET).
+export const FOREIGN_SESSION_CLAIMS: readonly string[] = ['iss', 'aud', 'jti', 'scope', 'nonce', 'azp', 'events', 'req_sha256', 'org', 'type', 'purpose'];
 export function foreignSessionPayload(payload: unknown): boolean {
   if (!payload || typeof payload !== 'object') return true;
   return FOREIGN_SESSION_CLAIMS.some((k) => k in (payload as Record<string, unknown>));

@@ -379,10 +379,23 @@ export class SupportRequestsService implements OnModuleInit, OnModuleDestroy {
 
   // ── Queue (support:requests) ─────────────────────────────────────────────
 
-  private queueScope(actor: ActorContext, businessId?: string) {
+  private async queueScope(actor: ActorContext, businessId?: string): Promise<Prisma.SupportRequestWhereInput> {
     this.acl.assertCapability(actor, CAP.SUPPORT_REQUESTS);
     const scope = this.acl.resolveScope(actor, businessId);
-    return scope ? { customerId: scope } : {};
+    const base = scope ? { customerId: scope } : {};
+    if (this.acl.isBusinessOwner(actor)) return base;
+    // 0.183 (§173, L4): a request about a computer is in the queue only for
+    // someone who sees that computer: a technician through a grant carrying
+    // support:requests (the capability and the computer from one grant), a
+    // Business User through endpointVisibilityWhere. A request naming no
+    // computer stays the business's.
+    const seen = await this.prisma.endpoint.findMany({
+      where: actor.technician
+        ? { customerId: actor.technician.businessId, ...this.acl.endpointRestrictionWhere(actor, CAP.SUPPORT_REQUESTS) }
+        : this.acl.endpointVisibilityWhere(actor, scope),
+      select: { id: true },
+    });
+    return { ...base, OR: [{ endpointId: null }, { endpointId: { in: seen.map((e) => e.id) } }] };
   }
 
   /** Match a typed-in RustDesk ID to a computer — only one this caller can reach. */
@@ -410,7 +423,7 @@ export class SupportRequestsService implements OnModuleInit, OnModuleDestroy {
 
   async list(actor: ActorContext, opts: { businessId?: string; status?: string; mine?: boolean } = {}) {
     const where: Prisma.SupportRequestWhereInput = {
-      ...this.queueScope(actor, opts.businessId),
+      ...(await this.queueScope(actor, opts.businessId)),
       ...(opts.status === 'open' || !opts.status ? { status: { in: OPEN } }
         : opts.status === 'closed' ? { status: { notIn: OPEN } }
           : { status: opts.status as SupportRequestStatus }),
@@ -437,7 +450,7 @@ export class SupportRequestsService implements OnModuleInit, OnModuleDestroy {
 
   private async load(actor: ActorContext, id: string) {
     const r = await this.prisma.supportRequest.findFirst({
-      where: { id, ...this.queueScope(actor), anonymizedAt: null },
+      where: { id, ...(await this.queueScope(actor)), anonymizedAt: null },
       select: {
         id: true, tenantId: true, customerId: true, status: true, version: true, claimedById: true,
         claimedBy: { select: { firstName: true, lastName: true, email: true } },

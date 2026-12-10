@@ -122,8 +122,24 @@ fleet. Where that is what is missing, the row says so.
 | CR-13 | 0.164 | Medium | Managed Secure Access test-session and Connect passwords under audit failure | 0.73 (code), 0.162 (tests) | `§153`, `e2e-msa-managed.mjs`, `e2e-msa-sessions.mjs` | yes |
 | CR-14 | 0.164 | Low | A one-time recovery-code mistype locked the recovery path for 15 minutes (the lockout counted from the first failure) | 0.164 | `§155`, `e2e-credential-release.mjs` | yes |
 | CR-15 | 0.164 | Low | The API's `safeReturnTo` (SSO) admitted a tab and `/..//`, which the console's own check refuses | 0.164 | `§155`, `unit-audit-findings.mjs` | yes |
+| R183-C1 | 0.183 | Critical | A Business Owner could attach an existing account (a technician, a Platform Admin) to their customer, or act on a member holding authority elsewhere, then reset its password, two-factor, access or email and sign in as it | 0.183 | `§173`, `e2e-security-audit-0183.mjs`, `unit-security-audit-0183.mjs` | yes |
+| R183-M1 | 0.183 | Medium | Offboarding reached a technician through a revoked, pending or group assignment, and suspended an account that held work elsewhere | 0.183 | `§173`, `e2e-security-audit-0183.mjs` | yes |
+| R183-M2 | 0.183 | Medium | `GET /businesses/:id` listed every computer of the customer, with every column | 0.183 | `§173`, `e2e-security-audit-0183.mjs` | yes |
+| R183-M3 | 0.183 | Medium | Notes by customer or session ignored the reader's computers, and MSP-internal notes were shown to the customer's people | 0.183 | `§173`, `e2e-security-audit-0183.mjs` | yes |
+| R183-M4 | 0.183 | Medium | Session history showed colleagues' sessions on any computer to a holder of history from any grant | 0.183 | `§173`, `e2e-security-audit-0183.mjs` | yes |
+| R183-M5 | 0.183 | Medium | Automation schedules were readable without View devices, and a run's results named every computer | 0.183 | `§173`, `e2e-security-audit-0183.mjs` | yes |
+| R183-L1 | 0.183 | Low | Diagnostics, AI alert explanations, a note's write and PSA subject links checked a capability held anywhere, not through the grant on the device | 0.183 | `§173`, `e2e-security-audit-0183.mjs` | yes |
+| R183-L2 | 0.183 | Low | A maintenance exception could name any device id | 0.183 | `§173`, `e2e-security-audit-0183.mjs` | yes |
+| R183-L3 | 0.183 | Low | `GET /sites/:id` listed every computer of the site | 0.183 | `§173`, `e2e-security-audit-0183.mjs` | yes |
+| R183-L4 | 0.183 | Low | The support-request queue ignored a technician's grants | 0.183 | `§173`, `e2e-security-audit-0183.mjs` | yes |
+| R183-L5 | 0.183 | Low | The authenticator and recovery-code lockouts were kept in memory, so a restart reset them | 0.183 | `§173`, `e2e-security-audit-0183.mjs` | yes |
+| R183-I1 | 0.183 | Info | The session strategy accepted a token carrying `type` or `purpose` (a launcher token, an enrolment ticket) signed with the session secret | 0.183 | `§173`, `unit-security-audit-0183.mjs` | yes |
+| R183-I2 | 0.183 | Info | `LAUNCHER_TOKEN_SECRET` could equal `JWT_SECRET` | 0.183 | `§173`, `unit-security-audit-0183.mjs` | yes |
+| R183-O1 | 0.183 | Low | Monitoring and security alert webhooks were a plain fetch after a syntax check, not resolved and judged on each send | 0.183 | `§173`, `unit-security-audit-0183.mjs` | yes |
+| R183-O2 | 0.183 | Low | The address judge treated 6to4, Teredo, site-local, discard-only, SIIT and the 6to4 relay range as public | 0.183 | `§173`, `unit-security-audit-0183.mjs` | yes |
+| R183-O3 | 0.183 | Low | The JWKS read and the public-address check read the whole response before checking its size | 0.183 | `§173`, `unit-security-audit-0183.mjs` | yes |
 
-Counts (§155 recomputes them): 72 rows. 71 name automated evidence that CI
+Counts (§155 recomputes them): 88 rows. 87 name automated evidence that CI
 runs; one of them (P3-C3) also needs a real Windows machine. 1 is not a
 security finding (P1-H5). 0 have none. P1-L1 (open since the first pass)
 and CR-12 were closed in 0.176, and CR-13's tests, which 0.162 added
@@ -132,6 +148,48 @@ and CR-12 were closed in 0.176, and CR-13's tests, which 0.162 added
 CR-14 and CR-15 were found while writing this table. Both are fixed in 0.164.
 Neither was exploitable: CR-14 made the lockout stricter than designed, and
 CR-15's redirect is always prefixed with the console's own origin.
+
+## Fourth review — 2026-12-10 (v0.183.0)
+
+An internal review of authorization across accounts, customers and
+technician grants, and of outbound requests. Sixteen findings (rows
+`R183-*` above), all fixed in 0.183 and held by invariant §173.
+
+**C1 (Critical), account takeover.** A Business Owner could add any email
+to their customer. If the email already had an account, `createMember`
+attached it, and the owner could then reset its password, two-factor or
+access, or change its email, and sign in as it. A technician's account
+carries its assignments at other customers, its technician groups and any
+platform permissions, so the owner inherited all of them; a member who
+already held such authority was exposed the same way. Fix: only a Platform
+Admin attaches an existing account (`409 ACCOUNT_EXISTS`), and
+`assertMayManage` refuses every change to an account holding authority
+outside the caller's customer unless a Platform Admin asks (`403
+PERSON_HAS_OUTSIDE_AUTHORITY`); credential resets and email changes of
+another person also ask `permissions.change`. No database trigger was added:
+whether an attach is allowed depends on who asks, which the database cannot
+see. Test: `e2e-security-audit-0183.mjs` (the attach refused and a Platform
+Admin's allowed; eight routes refused on three kinds of account; the
+password unchanged; a plain member reset after a confirmation).
+
+**M1–M5, L1–L4, authorization.** Offboarding, the customer and site pages,
+notes, session history, automation schedules, the support-request queue,
+maintenance exceptions, diagnostics, AI alert explanations and PSA subject
+links each checked a capability held anywhere, or read the whole customer.
+Each now reads through the reader's visibility or asks the capability
+through the grant on the device. Test: `e2e-security-audit-0183.mjs`, one
+section per finding (AI explanations and PSA subject links: §173's static
+check only).
+
+**L5, lockouts.** Moved to the database (`MfaLockout`, migration 0156). Test:
+the suite locks an account, restarts its API and is still refused.
+
+**I1–I2, tokens; O1–O3, outbound.** Tokens with `type` or `purpose` are never
+sessions and the two secrets must differ; alert webhooks go through
+`safePost`; the address judge refuses tunnel and translated forms; two reads
+are byte-capped. Test: `unit-security-audit-0183.mjs`.
+
+None of it has been used on a real fleet.
 
 ## Credential release under audit failure
 

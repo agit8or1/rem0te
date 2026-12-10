@@ -47,7 +47,12 @@ const configSchema = z.object({
   SEED_ADMIN_PASSWORD: z.string().optional(),
   SEED_TECH_EMAIL: z.string().email().optional(),
   SEED_TECH_PASSWORD: z.string().optional(),
-});
+}).refine(
+  // 0.183 (§173): a launcher token signed with the session secret would be
+  // one signature away from a session; the two secrets must differ.
+  (c) => c.JWT_SECRET !== c.LAUNCHER_TOKEN_SECRET,
+  { message: 'LAUNCHER_TOKEN_SECRET must differ from JWT_SECRET — generate a separate random secret', path: ['LAUNCHER_TOKEN_SECRET'] },
+);
 
 export type AppConfig = z.infer<typeof configSchema>;
 

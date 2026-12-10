@@ -52,6 +52,9 @@ export interface ActorContext {
   machine?: MachinePrincipal | null;
 }
 
+/** 0.183 (§173): the kinds of authority an account can hold outside one business. */
+export type OutsideAuthority = 'platform_admin' | 'platform_permissions' | 'technician_assignment' | 'technician_group' | 'other_membership';
+
 /**
  * Does ONE active technician grant give `capability` on `endpointId`?
  *
@@ -415,11 +418,15 @@ export class AccessControlService {
   }
 
   /**
-   * A Business Owner must never be able to act on a Platform Admin, and no
-   * one may escalate someone (including themselves) to a level at or above
-   * their own.
+   * The role half of "may I act on this person": a Business Owner must never
+   * be able to act on a Platform Admin, and no one may escalate someone
+   * (including themselves) to a level at or above their own.
+   *
+   * 0.183 (§173): on its own this is only for a change that reduces access
+   * inside the caller's own business (offboarding from it). Everything else
+   * goes through `assertMayManage`, which adds the outside-authority rule.
    */
-  assertMayManage(actor: ActorContext, target: { roleType: RoleType | null; isPlatformAdmin: boolean; userId: string }): void {
+  assertMayManageLevel(actor: ActorContext, target: { roleType: RoleType | null; isPlatformAdmin: boolean; userId: string }): void {
     if (actor.machine) refuseMachine('managing a person');
     if (actor.isPlatformAdmin) return;
 
@@ -431,6 +438,54 @@ export class AccessControlService {
     }
     if (isOwnerRole(target.roleType) && target.userId !== actor.userId) {
       throw new ForbiddenException('A Business Owner cannot manage another Business Owner');
+    }
+  }
+
+  /**
+   * 0.183 (§173): what an account holds beyond one business. An account is a
+   * person, not a membership: a technician assignment, a technician group,
+   * platform permissions and Platform Admin are all keyed by the user, so
+   * whoever controls the account's credentials holds every one of them.
+   * Assignments count in any state (revoked, pending, expired), because a
+   * revoked one can be restored to whoever then holds the account.
+   */
+  async outsideAuthority(userId: string, businessId: string | null): Promise<OutsideAuthority[]> {
+    const [user, assignments, groups, memberships] = await Promise.all([
+      this.prisma.user.findUnique({ where: { id: userId }, select: { isPlatformAdmin: true, platformPermissions: true } }),
+      this.prisma.technicianAssignment.count({ where: { userId } }),
+      this.prisma.technicianGroupMember.count({ where: { userId } }),
+      this.prisma.membership.count({ where: { userId, NOT: { customerId: businessId ?? '__none__' } } }),
+    ]);
+    const held: OutsideAuthority[] = [];
+    if (user?.isPlatformAdmin) held.push('platform_admin');
+    if ((user?.platformPermissions ?? []).length > 0) held.push('platform_permissions');
+    if (assignments > 0) held.push('technician_assignment');
+    if (groups > 0) held.push('technician_group');
+    if (memberships > 0) held.push('other_membership');
+    return held;
+  }
+
+  /**
+   * May this caller act on this person (their profile, credentials, status,
+   * level or capabilities)?
+   *
+   *   - the role rules of `assertMayManageLevel`;
+   *   - 0.183 (§173): a caller who is not a Platform Admin may never act on
+   *     an account that holds authority outside the caller's business
+   *     (`outsideAuthority`). A Business Owner who could reset such an
+   *     account's password, two-factor or access, or change its email, would
+   *     sign in as it and inherit its reach into other customers. Always on:
+   *     no setting relaxes it. A Platform Admin manages those accounts.
+   */
+  async assertMayManage(actor: ActorContext, target: { roleType: RoleType | null; isPlatformAdmin: boolean; userId: string }): Promise<void> {
+    this.assertMayManageLevel(actor, target);
+    if (actor.isPlatformAdmin || target.userId === actor.userId) return;
+    const held = await this.outsideAuthority(target.userId, actor.businessId);
+    if (held.length > 0) {
+      throw new ForbiddenException({
+        code: 'PERSON_HAS_OUTSIDE_AUTHORITY',
+        message: 'This person\'s account also holds access outside this customer (technician work, platform permissions or another customer). Only a Platform Admin can change it. You can still remove their access to this customer from Offboarding.',
+      });
     }
   }
 }

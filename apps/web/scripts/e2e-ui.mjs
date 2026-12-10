@@ -2830,6 +2830,24 @@ async function combo(browser, f, vp, theme) {
   }
   // UI_SECTIONS=mfa (debugging, 0.178): only enrolment at sign-in; the run counts as partial and fails.
   if (process.env.UI_SECTIONS === 'mfa') { await mfaEnrolUi(browser, vp, theme, label); return; }
+  // UI_SECTIONS=automation (debugging, 0.183): the schedule list, editor and a schedule's detail; the run counts as partial and fails.
+  if (process.env.UI_SECTIONS === 'automation') {
+    const c = await newContext(browser, vp, theme);
+    try {
+      const page = await signIn(c, f.admin.email, label, theme);
+      await automationSchedules(page, f, vp, label);
+      // The empty list is checked first in every combination, so the
+      // schedule is seeded only in the last (phone) one.
+      if (vp === 'phone') {
+        if (!f.records) f.records = await seedRecordPages(f);
+        if (!f.records.signed) f.records.signed = await seedSignedRecords(f);
+        await go(page, `/automation/schedules/${f.records.signed.schedule}`);
+        check(/On:/.test(await page.locator('main').innerText()) && !/more you cannot see/.test(await page.locator('main').innerText()), `${label}: a schedule's detail names its computers; a Platform Admin is told of none hidden`);
+        await cleanCheck(page, `${label} schedule detail`);
+      }
+    } finally { await c.close(); }
+    return;
+  }
   // UI_SECTIONS=remote (debugging, 0.171): only the remote support sections; the run counts as partial and fails.
   if (process.env.UI_SECTIONS === 'remote') {
     const c = await newContext(browser, vp, theme);

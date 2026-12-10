@@ -92,6 +92,8 @@ export class AiService {
       const event: EventInput = { logName: s(params.logName), eventId: n(row.eventId), provider: s(row.provider), level: n(row.level), levelName: s(row.levelName), timeCreated: s(row.timeCreated), message: s(row.message) };
       return { ...base, kind: 'event', event, sourceRef: `event:${cmd.id}:${d.data.index}`, identity: eventFingerprint(event), payload: eventPayload(event, endpoint.osVersion, names) };
     }
+    // 0.183 (§173, L1): alerts:view from the grant on this computer.
+    await this.acl.assertEndpointInScope(actor, endpointId, CAP.ALERTS_VIEW);
     this.acl.assertCapability(actor, CAP.ALERTS_VIEW);
     const a = await this.prisma.monitorAlert.findFirst({ where: { id: d.data.alertId, endpointId: ep.id, customerId: full.customerId } });
     if (!a) throw new NotFoundException('Alert not found');

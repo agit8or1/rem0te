@@ -3444,7 +3444,7 @@
       "implementation": "complete",
       "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.166 while building in.invite-accept-flow. Built in 0.178 (\u00a7168): a password or SSO sign-in to an account whose tenant requires MFA and which has no authenticator gets an enrolment token (purpose mfa-enrol, partial, its own derived key, 10 minutes, in the HttpOnly partial_token cookie and never the body) that JwtStrategy and /auth/mfa/verify refuse. Three @Public rate-limited routes (GET, POST setup, POST confirm) re-read the account each call (active, not revoked, tenant still requiring MFA, no active authenticator, not break-glass) and re-check single sign-on enforcement for a password token. Confirm claims the code's step by one conditional write, writes MFA_ENROLLED (via sign-in) with logOrFail, turns it on only for that step, then issues a full session marked as having passed a second factor; a wrong code is a LOGIN_FAILURE counting towards the lockout. Tested by unit-password-mfa-policy.mjs (CI, 137 passed) and e2e-mfa-enrol.mjs (run-e2e.sh, 58 passed against a scratch API: the token is no session, three racing confirmations give one session, a replay and a code reuse are refused, suspension and revocation end the token, the lockout and rate limit hold); the browser suite's mfaEnrolUi walks /mfa. No real person has enrolled at sign-in on a real server, so readiness none.",
+      "note": "Found in 0.166 while building in.invite-accept-flow. Built in 0.178 (§168): a password or SSO sign-in to an account whose tenant requires MFA and which has no authenticator gets an enrolment token (purpose mfa-enrol, partial, its own derived key, 10 minutes, in the HttpOnly partial_token cookie and never the body) that JwtStrategy and /auth/mfa/verify refuse. Three @Public rate-limited routes (GET, POST setup, POST confirm) re-read the account each call (active, not revoked, tenant still requiring MFA, no active authenticator, not break-glass) and re-check single sign-on enforcement for a password token. Confirm claims the code's step by one conditional write, writes MFA_ENROLLED (via sign-in) with logOrFail, turns it on only for that step, then issues a full session marked as having passed a second factor; a wrong code is a LOGIN_FAILURE counting towards the lockout. Tested by unit-password-mfa-policy.mjs (CI, 137 passed) and e2e-mfa-enrol.mjs (run-e2e.sh, 58 passed against a scratch API: the token is no session, three racing confirmations give one session, a replay and a code reuse are refused, suspension and revocation end the token, the lockout and rate limit hold); the browser suite's mfaEnrolUi walks /mfa. No real person has enrolled at sign-in on a real server, so readiness none.",
       "tests": [
         "apps/api/scripts/unit-password-mfa-policy.mjs",
         "apps/api/scripts/e2e-mfa-enrol.mjs"
@@ -3459,7 +3459,7 @@
       "implementation": "complete",
       "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.166. Built in 0.178 (\u00a7168): one pure rule (auth/password-policy.ts, byte-identical in apps/web/lib) with a 12-character floor no setting lowers and a 256 maximum; a tenant's minimum, mixed case and a special character are applied, strictest of the tenants a person belongs to (a Platform Admin with none takes the platform tenant's). Registration, change password, an admin's reset and invitation acceptance all refuse through policyRefusal before argon2 hashes (400 PASSWORD_POLICY, the rule in words, never trimmed); the seed refuses a short SEED_ADMIN_PASSWORD and generates passwords with every class; the recovery CLI sets no password. Mixed case and a special character now default ON for every tenant (a behaviour change for existing tenants). Settings (Platform Admin) and the account, users and accept pages show the rule from GET /auth/password-policy. Tested by unit-password-mfa-policy.mjs (CI, 137 passed), e2e-mfa-enrol.mjs (58 passed: change password, an owner's reset under the person's own tenant, the Platform Admin settings write) and unit/e2e-invite-accept. Not used by a real tenant, so readiness none.",
+      "note": "Found in 0.166. Built in 0.178 (§168): one pure rule (auth/password-policy.ts, byte-identical in apps/web/lib) with a 12-character floor no setting lowers and a 256 maximum; a tenant's minimum, mixed case and a special character are applied, strictest of the tenants a person belongs to (a Platform Admin with none takes the platform tenant's). Registration, change password, an admin's reset and invitation acceptance all refuse through policyRefusal before argon2 hashes (400 PASSWORD_POLICY, the rule in words, never trimmed); the seed refuses a short SEED_ADMIN_PASSWORD and generates passwords with every class; the recovery CLI sets no password. Mixed case and a special character now default ON for every tenant (a behaviour change for existing tenants). Settings (Platform Admin) and the account, users and accept pages show the rule from GET /auth/password-policy. Tested by unit-password-mfa-policy.mjs (CI, 137 passed), e2e-mfa-enrol.mjs (58 passed: change password, an owner's reset under the person's own tenant, the Platform Admin settings write) and unit/e2e-invite-accept. Not used by a real tenant, so readiness none.",
       "tests": [
         "apps/api/scripts/unit-password-mfa-policy.mjs",
         "apps/api/scripts/e2e-mfa-enrol.mjs",
@@ -4500,6 +4500,156 @@
         "apps/api/scripts/e2e-fleet-large.mjs"
       ],
       "release": "0.179"
+    },
+    {
+      "id": "sec.audit-0151-account-takeover",
+      "area": "security",
+      "title": "A Business Owner cannot take over an account holding authority outside their customer",
+      "docs": "docs/SECURITY-AUDIT.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "release": "0.151.1",
+      "tests": [
+        "apps/api/scripts/e2e-security-audit-0183.mjs"
+      ],
+      "note": "Found by the 2026-12-10 audit of v0.175 (Critical C1) and present in production 0.151: a customer's Business Owner could POST /businesses/<own>/users with the email of an existing account with no membership (an MSP technician working through assignments, a Platform Admin), then reset-access / reset-password / mfa/reset it and sign in as it, inheriting its other customers. Fixed in 0.151.1 (§144): addUser refuses an existing account for non-admins (409 ACCOUNT_EXISTS); every manage site awaits AccessControlService.assertMayManageUser, which refuses a non-admin on an account with platform permissions, break-glass, any technician assignment or group, or another membership (403 USER_HAS_OUTSIDE_ACCESS); offboarding never lets a non-admin suspend such an account (also the audit's Medium M1). Tested by e2e-account-takeover.mjs (run-e2e.sh, 29 checks), which fails on unpatched 0.151 (control run 2026-12-10). Readiness none until deployed. On main (integrated with 0.183.0, 2026-12-11) 0.183's sec.audit-0183-account-takeover supersedes this code: the refusal is 403 PERSON_HAS_OUTSIDE_AUTHORITY, and e2e-account-takeover.mjs's assertions (an existing account of a technician, a Platform Admin or another customer's member refused with 409 ACCOUNT_EXISTS; for a member with only a revoked assignment and one with a platform permission, reset password, reset MFA, change email, reset access, suspend and remove all refused with password, email, status and membership unchanged; offboarding never suspends a technician, who keeps their other customer's assignment; an ordinary member is still suspended and activated) are carried into e2e-security-audit-0183.mjs (run-e2e.sh)."
+    },
+    {
+      "id": "sec.audit-0183-account-takeover",
+      "area": "security",
+      "title": "A Business Owner cannot take over an account that holds authority outside their customer",
+      "docs": "docs/SECURITY-AUDIT.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "release": "0.183",
+      "note": "Critical finding C1 of the 2026-12-10 review: POST /businesses/:id/users attached any existing account to the owner's customer, after which reset-password, mfa/reset, reset-access or an email change handed the owner a technician's (or a Platform Admin's) account and its reach into every other customer. The same held for an account already a member. Fixed in 0.183 (§173): createMember refuses an existing account unless a Platform Admin asks (409 ACCOUNT_EXISTS); assertMayManage refuses every change to a person whose account holds outside authority (Platform Admin, platform permissions, a technician assignment in any state, a technician group, another membership) unless the caller is a Platform Admin (403 PERSON_HAS_OUTSIDE_AUTHORITY), on the eight users routes and the four business routes; resetting another person's password, two-factor or access, or changing their email, asks permissions.change (§62, default off). No database trigger: the rule depends on who is asking, which the database cannot see. Evidence: e2e-security-audit-0183.mjs (port 4581, in run-e2e.sh) 57/57 on a scratch database. Unit: unit-security-audit-0183.mjs (CI). Readiness none: not deployed, never on a real fleet.",
+      "tests": [
+        "apps/api/scripts/e2e-security-audit-0183.mjs",
+        "apps/api/scripts/unit-security-audit-0183.mjs",
+        "scripts/check-security-invariants.mjs"
+      ]
+    },
+    {
+      "id": "sec.audit-0183-offboarding",
+      "area": "security",
+      "title": "Offboarding reaches a non-member only through an active direct assignment, and never suspends a shared account",
+      "docs": "docs/SECURITY-AUDIT.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "release": "0.183",
+      "note": "Medium finding M1: a Business Owner could offboard, and suspend, a technician reached through a revoked, pending or group assignment, and canSuspendAccount counted only live assignments elsewhere. Fixed in 0.183 (§173): a non-member is the customer's to offboard only through an active, approved, unexpired direct assignment; the account is suspended from one customer only when it is that customer's own member and holds nothing elsewhere (outsideAuthority). Evidence: e2e-security-audit-0183.mjs (port 4581, in run-e2e.sh) 57/57 on a scratch database. Readiness none: not deployed, never on a real fleet.",
+      "tests": [
+        "apps/api/scripts/e2e-security-audit-0183.mjs",
+        "scripts/check-security-invariants.mjs"
+      ]
+    },
+    {
+      "id": "sec.audit-0183-scoped-reads",
+      "area": "security",
+      "title": "Customer, site, session-history, support-queue and exception reads see only the reader's computers",
+      "docs": "docs/SECURITY-AUDIT.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "release": "0.183",
+      "note": "Findings M2, M4, L2, L3, L4: GET /businesses/:id and GET /sites/:id listed every computer of the customer (the customer page with every column); session history showed colleagues' sessions on any computer to a holder of support:history_view from any grant; the support-request queue ignored a technician's grants; a maintenance exception could name any device id. Fixed in 0.183 (§173): the two pages read through endpointVisibilityWhere (the customer page with an explicit select); session history and the queue through the grant carrying the capability (endpointRestrictionWhere / technicianGrantAllows); a maintenance exception's devices through assertEndpointInScope, with the same answer as an unknown id. Evidence: e2e-security-audit-0183.mjs (port 4581, in run-e2e.sh) 57/57 on a scratch database. Readiness none: not deployed, never on a real fleet.",
+      "tests": [
+        "apps/api/scripts/e2e-security-audit-0183.mjs",
+        "scripts/check-security-invariants.mjs"
+      ]
+    },
+    {
+      "id": "sec.audit-0183-notes",
+      "area": "security",
+      "title": "Notes are read through the grant on their computer, and MSP-internal notes stay internal",
+      "docs": "docs/SECURITY-AUDIT.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "release": "0.183",
+      "note": "Findings M3 and L1 (notes): notes by customer or session were not limited to computers the reader can see, an INTERNAL note written by the MSP was shown to the customer's people, and a note could be written on a computer with Edit held through another grant. Fixed in 0.183 (§173): every note read ANDs the computer and session visibility and noteVisibilityWhere (customer-visible, one's own, or written by the customer's own members); writing asks computers:edit through the grant on that computer. Evidence: e2e-security-audit-0183.mjs (port 4581, in run-e2e.sh) 57/57 on a scratch database. Readiness none: not deployed, never on a real fleet.",
+      "tests": [
+        "apps/api/scripts/e2e-security-audit-0183.mjs",
+        "scripts/check-security-invariants.mjs"
+      ]
+    },
+    {
+      "id": "sec.audit-0183-automation-reads",
+      "area": "security",
+      "title": "Automation schedules need View devices, and their detail names only computers the reader can see",
+      "docs": "docs/SECURITY-AUDIT.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "release": "0.183",
+      "note": "Finding M5: a member with no device capability read every schedule, and a run's results named every computer. Fixed in 0.183 (§173): list and detail need computers:view; the detail's named targets, per-run results, left-out computers and last-proposal message name only visible computers, the rest counted (targetsHidden, hidden); totals still count every computer. Evidence: e2e-security-audit-0183.mjs (port 4581, in run-e2e.sh) 57/57 on a scratch database. Readiness none: not deployed, never on a real fleet.",
+      "tests": [
+        "apps/api/scripts/e2e-security-audit-0183.mjs",
+        "scripts/check-security-invariants.mjs"
+      ]
+    },
+    {
+      "id": "sec.audit-0183-capability-at-device",
+      "area": "security",
+      "title": "Diagnostics, AI alert explanations and PSA subject links ask their capability through the grant on the device",
+      "docs": "docs/SECURITY-AUDIT.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "release": "0.183",
+      "note": "Finding L1: these sites checked a capability held anywhere and a device reachable through any grant. Fixed in 0.183 (§173): the diagnostics catalog and run reads use technicianGrantAllows per device, AI alert explanations ask monitoring:alerts and PSA subject links tickets:create in assertEndpointInScope. Evidence: §173's static checks; the notes write in e2e-security-audit-0183.mjs. The AI and PSA paths have no behavioural test of their own. Readiness none: not deployed, never on a real fleet.",
+      "tests": [
+        "scripts/check-security-invariants.mjs",
+        "apps/api/scripts/e2e-security-audit-0183.mjs"
+      ]
+    },
+    {
+      "id": "sec.audit-0183-mfa-lockout",
+      "area": "security",
+      "title": "The authenticator and recovery-code lockouts are kept in the database",
+      "docs": "docs/SECURITY-AUDIT.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "release": "0.183",
+      "note": "Finding L5: the TOTP and recovery-code failure counts lived in process memory, so a restart (or a second API process) reset them. Fixed in 0.183 (§173): MfaLockout (migration 0156), one atomic upsert per failure, read before every verification. Evidence: e2e-security-audit-0183.mjs (port 4581, in run-e2e.sh) 57/57 on a scratch database. Five wrong codes, the API restarted, the right code still refused. Readiness none: not deployed, never on a real fleet.",
+      "tests": [
+        "apps/api/scripts/e2e-security-audit-0183.mjs",
+        "scripts/check-security-invariants.mjs"
+      ]
+    },
+    {
+      "id": "sec.audit-0183-session-tokens",
+      "area": "security",
+      "title": "A session token never carries type or purpose, and the launcher secret must differ from the session secret",
+      "docs": "docs/SECURITY-AUDIT.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "release": "0.183",
+      "note": "Informational findings: JwtStrategy accepted any HS256 token signed with JWT_SECRET, so a launcher token signed with an equal secret, or an enrolment ticket, could be presented as a session. Fixed in 0.183 (§173): FOREIGN_SESSION_CLAIMS adds type and purpose, and configuration refuses LAUNCHER_TOKEN_SECRET equal to JWT_SECRET (the API does not start). This host's api.env was checked by hash: the two differ. Evidence: unit-security-audit-0183.mjs (CI). Readiness none: not deployed, never on a real fleet.",
+      "tests": [
+        "apps/api/scripts/unit-security-audit-0183.mjs",
+        "scripts/check-security-invariants.mjs"
+      ]
+    },
+    {
+      "id": "sec.audit-0183-outbound",
+      "area": "security",
+      "title": "Alert webhooks through safePost, tunnel address forms refused, JWKS and address-probe reads byte-capped",
+      "docs": "docs/SECURITY-AUDIT.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "release": "0.183",
+      "note": "Outbound findings L-1 to L-3: monitoring and security alert webhooks were a plain fetch after a syntax check, so a destination whose name later resolved inside the network was connected to; classifyAddress judged 6to4, Teredo, site-local, discard-only, SIIT and 192.88.99.0/24 as public; the JWKS read and the public-address check read the whole body first. Fixed in 0.183 (§173): postAlertWebhook (safePost for https, plain http only to loopback and only for Platform Admin destinations), those ranges refused or judged by their embedded IPv4, readCapped. Evidence: unit-security-audit-0183.mjs (CI; loopback servers only, no real destination). Readiness none: not deployed, never on a real fleet.",
+      "tests": [
+        "apps/api/scripts/unit-security-audit-0183.mjs",
+        "scripts/check-security-invariants.mjs"
+      ]
     },
     {
       "id": "perf.alert-delete-cost",
