@@ -37,3 +37,15 @@ export class ApiMintEnrollmentDto {
   @IsOptional() @IsInt() @Min(1) @Max(30) expiresInDays?: number;
   @IsOptional() @IsString() @Length(0, 256) description?: string;
 }
+
+/**
+ * 0.149 (sec.api-remediation-request, §141): what a PSA may say when it asks
+ * for a finding to be fixed. Both optional. The service checks them again,
+ * exactly (security-center/remediation-request.ts, 0138's CHECKs): a
+ * reference of letters, digits and . _ : # / -, and a note with no control
+ * characters or direction overrides. Refused, never trimmed.
+ */
+export class ApiRemediationRequestDto {
+  @IsOptional() @IsString() @Length(1, 64) externalRef?: string;
+  @IsOptional() @IsString() @Length(1, 500) note?: string;
+}

@@ -24,6 +24,13 @@ export const API_SCOPES = [
   // Read only. No existing key holds it: keys are immutable, so a key gets it
   // only when it is created with it.
   'security:read',
+  // 0.149 (§141): the only two security routes that are not reads, each its own
+  // scope. security:reassess asks one device to re-run its read-only security
+  // checks; security:remediation:request records that a PSA asks for a fix,
+  // which a person may act on. Neither creates a plan or runs anything else.
+  // Like security:read, a key gets them only when it is created with them.
+  'security:reassess',
+  'security:remediation:request',
 ] as const;
 export type ApiScope = typeof API_SCOPES[number];
 

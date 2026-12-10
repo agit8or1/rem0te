@@ -4950,6 +4950,55 @@ async function kevHistoryUi(page, f, vp, label) {
   check(writes.length === 0, `${label}: the KEV history writes nothing`, writes.join(', '));
 }
 
+/**
+ * 0.149 (§141, sec.api-remediation-request): a fix request from an
+ * integration on the device's Security tab. A seeded open request for the
+ * main computer (as the public API would make it): the card shows it with
+ * its reference and note, offers only Dismiss (nothing that fixes, approves
+ * or runs), Dismiss asks first and cancelling sends nothing, and confirming
+ * is one POST that dismisses it, after which the card is gone.
+ */
+async function remediationRequestsUi(page, f, vp, label) {
+  const CONTROL = 'win.guest.disabled';
+  await prisma.securityRemediationRequest.deleteMany({ where: { endpointId: f.main.id } });
+  const row = await prisma.securityRemediationRequest.create({ data: {
+    id: randomBytes(16).toString('hex'), tenantId: f.main.tenantId, customerId: f.main.customerId, endpointId: f.main.id,
+    findingId: 'uifixturefinding', controlId: CONTROL, apiKeyId: 'uifixturekey', externalRef: 'UI-4711', note: `UI fixture ${vp}: the customer asked for this`,
+  } });
+  const writes = [];
+  const onReq = (r) => { if (r.method() !== 'GET' && /\/api\/v1\//.test(r.url()) && !/\/api\/v1\/me\/navigation\//.test(new URL(r.url()).pathname)) writes.push(`${r.method()} ${new URL(r.url()).pathname}`); };
+  page.on('request', onReq);
+  try {
+    await go(page, `/endpoints/${f.main.id}?tab=security`);
+    const card = page.locator('[data-testid="remediation-requests"]');
+    await card.waitFor({ timeout: 20_000 }).catch(() => {});
+    const item = card.locator('[data-testid="remediation-request"]');
+    check(await item.count() === 1 && await item.first().getAttribute('data-control').catch(() => '') === CONTROL, `${label}: the open fix request is listed`, String(await item.count()));
+    const text = await card.innerText().catch(() => '');
+    check(/Reference UI-4711/.test(text) && /the customer asked for this/.test(text) && /Nothing has been fixed, approved or run/.test(text), `${label}: with its reference and note, and says nothing was fixed`, text.slice(0, 300));
+    check(await card.getByRole('button').count() === 1, `${label}: the only control is Dismiss`);
+    if (vp === 'phone') await noSideScroll(page, `${label} fix requests`);
+    await cleanCheck(page, `${label} fix requests`);
+    const dismiss = card.locator(`[data-testid="remediation-dismiss-${CONTROL}"]`);
+    await dismiss.click().catch(() => {});
+    const ask = page.getByRole('alertdialog').or(page.getByRole('dialog')).first();
+    await ask.waitFor({ timeout: 10_000 }).catch(() => {});
+    check(/Dismiss the request/.test(await ask.innerText().catch(() => '')), `${label}: Dismiss asks first`);
+    await ask.getByRole('button', { name: 'Cancel' }).click().catch(() => {});
+    await sleep(300);
+    check(writes.length === 0, `${label}: cancelling sends nothing`, writes.join(', '));
+    await dismiss.click().catch(() => {});
+    await ask.waitFor({ timeout: 10_000 }).catch(() => {});
+    await ask.getByRole('button', { name: 'Dismiss' }).click().catch(() => {});
+    await card.waitFor({ state: 'detached', timeout: 10_000 }).catch(() => {});
+  } finally {
+    page.off('request', onReq);
+  }
+  const after = await prisma.securityRemediationRequest.findUnique({ where: { id: row.id } });
+  check(after?.state === 'dismissed' && writes.length === 1 && writes[0] === `POST /api/v1/security/remediation-requests/${row.id}/dismiss`, `${label}: confirming dismisses it with one request`, writes.join(', '));
+  check(await page.locator('[data-testid="remediation-requests"]').count() === 0, `${label}: with nothing open, the card is not drawn`);
+}
+
 async function securityExceptionsUi(page, f, vp, label) {
   const SMB = 'win.smb1.client_disabled';
   const at = new Date(Date.now() - 3_600_000);
@@ -5722,6 +5771,7 @@ async function coverage035(page, f, vp, label) {
   await securityComplianceUi(page, f, vp, label);
   await scoreBandHistoryUi(page, f, vp, label);
   await kevHistoryUi(page, f, vp, label);
+  await remediationRequestsUi(page, f, vp, label);
   await securityExceptionsUi(page, f, vp, label);
   await scoreWeightsUi(page, f, vp, label);
   await securityPoliciesUi(page, f, vp, label);

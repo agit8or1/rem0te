@@ -2395,21 +2395,53 @@
       "id": "sec.api-reassess",
       "area": "integrations",
       "title": "Security API: ask a device to re-check now",
-      "docs": "docs/security-center-design.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "docs": "docs/PUBLIC-API.md",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Split from in.security-api in 0.130, deliberately not built: a security:reassess key scope that asks a device to run its security checks now. It would be the first public API route that makes a device do something, so it needs its own scope, rate limit, containment check and audit row before it is built."
+      "note": "Split from in.security-api in 0.130. Built in 0.149 (Docket, §141): the key scope security:reassess (in API_SCOPES, grantable only when a key is created; keys stay immutable) and POST pub/v1/security/devices/:id/reassess (202), on PublicApiController under @ThrottleByApiKey with its own budget of 6 a minute per key. SecurityRequestsService runs, in order: the id's form, the Center's scope() with KEY_SCOPE (another business's device is a 404), assertAssigned (the pool is refused), the integration containment pause of the device's business (403 CONTAINED), then DiagnosticsCatalogService.reassessPlan (Windows, a device secret, an agent that has the keys: REASSESS_NOT_SUPPORTED, AGENT_NOT_BOUND, DIAGNOSTIC_NEEDS_NEWER_AGENT; a key already open is pending, not asked again). Nothing due answers deduplicated and writes nothing; otherwise SECURITY_REASSESS_REQUESTED with logOrFail (endpoint, key id and keys only), then queueReassess creates only the six read-only SECURITY_SCAN_KEYS as requester-less DiagnosticRun rows (0113's CHECK unchanged; §50's third requester-less create), handed out by the ordinary heartbeat and judged into findings by the ordinary path. No new agent exec path, no plan, no signer. Tested by unit-security-requests.mjs (CI: the order, the pause before any audit, an audit failure queues nothing, only security keys queued with no requester, the controller and OpenAPI shape) and e2e-security-requests.mjs (run-e2e.sh, a scratch API on 4411: the scope's 401, cross-business and pooled 404s, CONTAINED, six requester-less runs and one audit row, a second ask deduplicated, the heartbeat handing them out and a result judged, Linux and unbound refused, the seventh ask in a minute a 429 while another key is answered). No real PSA has called it and no re-check has run on a real Windows device, so readiness none.",
+      "release": "0.149",
+      "tests": [
+        "apps/api/scripts/unit-security-requests.mjs",
+        "apps/api/scripts/e2e-security-requests.mjs",
+        "apps/web/scripts/e2e-ui.mjs"
+      ]
     },
     {
       "id": "sec.api-remediation-request",
       "area": "integrations",
       "title": "Security API: request a fix for a finding",
-      "docs": "docs/security-center-design.md",
+      "docs": "docs/PUBLIC-API.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Split from in.security-api in 0.130. Built in 0.149 (Docket, §141) as a record only, never an action: the key scope security:remediation:request and POST pub/v1/security/findings/:id/remediation-requests (201, 30 a minute per key), with an optional externalRef (1-64 of letters, digits and . _ : # / -) and note (1-500, no control characters or direction overrides), refused and never trimmed (remediation-request.ts, pure; 0138 CHECKs the same). The same scope, pool and integration-pause order as the re-check; then only SecurityRemediationRequestsService writes SecurityRemediationRequest (migration 0138): a current failure only (FINDING_NOT_FAILING for a pass, unknown or stale), one open request per computer and control (a partial unique index; a second ask answers the first, deduplicated), SECURITY_REMEDIATION_REQUESTED with logOrFail (ids and flags, never the note or reference), then the insert; no answer echoes the note. It creates no plan, never calls the signer and runs nothing. In the console the device's Security tab shows open requests to security:configure (GET security/remediation-requests) with one control, Dismiss, behind useConfirm (POST .../dismiss: a conditional updateMany and SECURITY_REMEDIATION_DISMISSED in one transaction, never a fresh confirmation); 0138's trigger allows only dismissing an open request and drops a moved computer's requests. Tested by unit-security-requests.mjs (CI), e2e-security-requests.mjs (run-e2e.sh: scope 401s, cross-business 404, CONTAINED, one row and one audit row without the note, dedupe, FINDING_NOT_FAILING for a pass and a stale failure, bad reference, note and body fields 400, no ActionJob, the console's 403/404/dismiss/409 and the database refusing a re-open) and e2e-ui.mjs (remediationRequestsUi with axe). Acting from a request goes through the existing flows (sec.remediation-request-act); pruning old requests is sec.remediation-request-retention. No real PSA has called it, so readiness none.",
+      "release": "0.149",
+      "tests": [
+        "apps/api/scripts/unit-security-requests.mjs",
+        "apps/api/scripts/e2e-security-requests.mjs",
+        "apps/web/scripts/e2e-ui.mjs"
+      ]
+    },
+    {
+      "id": "sec.remediation-request-retention",
+      "area": "security",
+      "title": "Retention for dismissed remediation requests",
+      "docs": "docs/PUBLIC-API.md",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Split from in.security-api in 0.130, deliberately not built: a security:remediation:request key scope through which a PSA asks for a finding to be fixed. A peer requests and records; Rem0te authorizes, approves and executes, so a request would go into the approved-actions path and never run anything itself."
+      "note": "Found in 0.149: nothing prunes SecurityRemediationRequest. Open requests are one per computer and control, so the table is bounded while open, but dismissed ones accumulate as history. Should follow the owner's 400-day security history retention (2026-12-08) through the retention sweep, keeping open requests."
+    },
+    {
+      "id": "sec.remediation-request-act",
+      "area": "security",
+      "title": "Act on a remediation request from its card",
+      "docs": "docs/PUBLIC-API.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.149: a fix request's card offers only Dismiss; the person goes to the approved actions, scripts or policies themselves. A link from a request to the flow that fixes its control (pre-filled, still asking for every approval and confirmation, never relaxing the signer), closing the request when the finding next passes, and telling the PSA through a webhook event when a request is closed are not built."
     },
     {
       "id": "in.enrollment-token-list",

@@ -3202,14 +3202,15 @@ roadmap `in.security-api`): ten reads under `pub/v1/security`. Read only:
 nothing changes on a device, and nothing is written.
 
 - **The routes** are ten GETs on `PublicApiController`, so they are counted
-  per key (`@ThrottleByApiKey`, 0.121) and nothing skips the throttler. No
-  other verb names `security` there: there is no security write route.
+  per key (`@ThrottleByApiKey`, 0.121) and nothing skips the throttler.
+  From 0.149 exactly two POSTs name `security` there, each with its own
+  scope (§141); nothing else writes.
 - **The scope.** Each requires exactly `security:read`
   (`@RequireScopes`). It is in `API_SCOPES` and grantable only when a key is
-  created; keys are immutable (§34), so no existing key gains it. There is
-  no reassess, remediation or security write scope (roadmap
-  `sec.api-reassess`, `sec.api-remediation-request`). A missing scope is
-  the public API's documented 401, as on every other public route.
+  created; keys are immutable (§34), so no existing key gains it. The only
+  other security scopes are 0.149's `security:reassess` and
+  `security:remediation:request` (§141). A missing scope is the public
+  API's documented 401, as on every other public route.
 - **Scope bounding.** Every method of `SecurityReadService` starts in the
   Center's own `scope()` (§116) with `KEY_SCOPE` (no customer, no site: the
   key's business, pinned by `scope()` itself), and every device read is
@@ -4256,6 +4257,54 @@ Behavioural proof: `e2e-vuln-apps.mjs` (port 4481, a loopback NVD stand-in on
 `unit-vuln-apps.mjs` (in CI). Browser: `e2e-ui.mjs` (the third-party view and
 the device card).
 **No third-party application has been looked up in the real NVD from this server.**
+
+§141 (0.149) is the security request API for PSA tools
+(`docs/PUBLIC-API.md`; roadmap `sec.api-reassess`,
+`sec.api-remediation-request`). **A peer requests and records; Rem0te
+authorizes, approves and executes**: a PSA may ask for a re-check or a fix,
+and neither creates a plan, asks the signer or runs anything new.
+
+- **Two routes, two scopes.** `POST pub/v1/security/devices/:id/reassess`
+  needs exactly `security:reassess` and answers 202; `POST
+  pub/v1/security/findings/:id/remediation-requests` needs exactly
+  `security:remediation:request` and answers 201. Both are in `API_SCOPES`,
+  grantable only when a key is created (§34). Each has its own per-key
+  budget under `@ThrottleByApiKey` (6 and 30 a minute), tighter than the
+  class's 300. The OpenAPI document lists both.
+- **The order**, in `SecurityRequestsService`: the id's form, the Center's
+  `scope()` with `KEY_SCOPE` (§116), the device or finding read AND-ed with
+  its `where` (another business's is a 404), `assertAssigned` (§70), then
+  the `integration` containment pause of the device's business
+  (`403 CONTAINED`).
+- **A re-check** asks `DiagnosticsCatalogService.reassessPlan` (Windows, a
+  device secret, an agent with the keys; nothing an open run already asks).
+  Nothing due answers `deduplicated` and writes nothing. Otherwise
+  `SECURITY_REASSESS_REQUESTED` with `logOrFail` (ids and keys only), then
+  `queueReassess`, which creates only `SECURITY_SCAN_KEYS` as requester-less
+  runs. That is §50's third requester-less create; 0113's CHECK is
+  unchanged, and the heartbeat hands them out as it does the daily checks.
+- **A fix request is a record.** Only `SecurityRemediationRequestsService`
+  writes `SecurityRemediationRequest`. In order: the reference and note
+  (`remediation-request.ts`, pure, refused and never trimmed), a current
+  failure (`FINDING_NOT_FAILING`; unknown and stale are not failures), one
+  open request per computer and control (a second ask is the first), then
+  `SECURITY_REMEDIATION_REQUESTED` with `logOrFail` (ids and flags, never
+  the note or reference), then the insert. No answer echoes the note.
+- **The console.** `GET security/remediation-requests` and `POST
+  …/:id/dismiss` are `security:configure`, through the device scope.
+  Dismissing never asks for a fresh confirmation; it is one conditional
+  `updateMany` with `SECURITY_REMEDIATION_DISMISSED` in the same
+  transaction. The device card is drawn only with an open request, and its
+  one control is Dismiss.
+- **0138** CHECKs the ids, the control, the reference, the note and the
+  states, holds one open request per computer and control, keeps a request
+  in its computer's business, refuses any change but dismissing an open
+  one, and drops a moved computer's requests.
+
+Behavioural proof: `e2e-security-requests.mjs` (port 4411, 4412–4413
+reserved, in `run-e2e.sh`). Unit: `unit-security-requests.mjs` (in CI);
+browser: `e2e-ui.mjs` (`remediationRequestsUi`).
+**No real PSA has asked for a re-check or a fix, and no re-check has run on a real Windows device.**
 
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
 

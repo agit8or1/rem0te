@@ -49,6 +49,9 @@ const SCOPE_HINT: Record<string, string> = {
   'audit:read': 'Reserved: no route uses it yet',
   // 0.130: the security read API for PSA tools. Read only; nothing on a device changes.
   'security:read': 'Read security findings, scores, exceptions, vulnerabilities and policies for this customer\'s devices (read only)',
+  // 0.149: the two security routes that are not reads. Neither approves or runs a fix.
+  'security:reassess': 'Ask a Windows device to re-run its read-only security checks now (nothing else changes on the device)',
+  'security:remediation:request': 'Request a fix for a failing security finding. Only records the request for someone with Accept security risks to see; nothing is fixed or run',
 };
 const fmt = (d: string | null) => (d ? new Date(d).toLocaleString() : '—');
 

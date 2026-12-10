@@ -14,6 +14,7 @@ import { DeviceVulnerabilitiesCard } from './vulnerabilities-card';
 import { ScoreBandHistoryCard } from './band-history-card';
 import { KevExposureHistoryCard } from './kev-history-card';
 import { ThirdPartyVulnerabilitiesCard } from './third-party-vulns-card';
+import { RemediationRequestsCard } from './remediation-requests-card';
 import { DeviceSecurityPolicyCard } from './security-policy-card';
 import { AUTHORITY_TEXT, AUTHORITY_TONE, SIGNAL_TEXT, isExternal, type Authority, type ManagementSignals } from '@/lib/security-policies';
 
@@ -43,6 +44,11 @@ import { AUTHORITY_TEXT, AUTHORITY_TONE, SIGNAL_TEXT, isExternal, type Authority
  *
  * 0.136 (sec.score-band-history-view): a Score band changes card under the
  * trends (band-history-card.tsx), each move in words.
+ *
+ * 0.149 (sec.api-remediation-request): fix requests a PSA made through the
+ * public API, above the findings, for someone with security:configure and
+ * only while one is open (remediation-requests-card.tsx). Read and dismiss
+ * only.
  */
 
 type Band = 'excellent' | 'good' | 'needs_attention' | 'poor' | 'critical';
@@ -307,6 +313,7 @@ export function DeviceSecurityTab({ endpointId, deviceName, groups }: { endpoint
         </>
       )}
 
+      <RemediationRequestsCard endpointId={endpointId} />
       <Card>
         <CardHeader className="pb-2">
           <CardTitle className="text-base">Security findings</CardTitle>

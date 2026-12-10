@@ -167,8 +167,8 @@ async function all() {
   {
     await sleep(1100);
     const ops = Object.entries(spec.paths).flatMap(([p, o]) => Object.entries(o).map(([v, op]) => ({ p, v, op })));
-    // 0.130 (in.security-api): thirteen operations, then ten security reads.
-    check(ops.length === 23 && ops.every(({ op }) => op['x-rate-limit']?.tracker === 'api-key'), `${ops.length} operations, each counted per key`);
+    // 0.130 (in.security-api): thirteen operations, then ten security reads; 0.149 (§141): two security requests.
+    check(ops.length === 25 && ops.every(({ op }) => op['x-rate-limit']?.tracker === 'api-key'), `${ops.length} operations, each counted per key`);
     // GETs only: they change nothing. A POST's document entry is covered by the generator's --check.
     let i = 10;
     for (const { p, v, op } of ops.filter((x) => x.v === 'get')) {
