@@ -8,6 +8,8 @@ import * as argon2 from 'argon2';
 import { Prisma, RoleType } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { revocationInstant } from '../auth/session-revocation';
+import { policyRefusal } from '../auth/password-policy';
+import { passwordPolicyForUser } from '../auth/password-policy-read';
 import { AuditService } from '../audit/audit.service';
 import { AccessControlService, type ActorContext } from '../rbac/access-control.service';
 import { accessLevelLabel, DEFAULT_BUSINESS_USER_CAPABILITIES, sanitizeCapabilities } from '../rbac/capabilities';
@@ -142,9 +144,9 @@ export class UsersService {
       userId,
     });
 
-    if (!newPassword || newPassword.length < 12) {
-      throw new BadRequestException('Password must be at least 12 characters');
-    }
+    // 0.178 (§168): the person's own tenant rule, through password-policy.ts.
+    const refusal = policyRefusal(newPassword, await passwordPolicyForUser(this.prisma, userId));
+    if (refusal) throw new BadRequestException(refusal);
 
     const passwordHash = await argon2.hash(newPassword);
     await this.prisma.user.update({

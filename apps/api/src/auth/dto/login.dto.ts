@@ -23,8 +23,9 @@ export class RegisterDto {
   @IsEmail()
   email!: string;
 
+  // 0.178 (§168): the rule is password-policy.ts's, applied by the service.
   @IsString()
-  @MinLength(12)
+  @MaxLength(1024)
   password!: string;
 
   @IsString()
@@ -60,5 +61,6 @@ export class UpdateProfileDto {
 
 export class ChangePasswordDto {
   @IsString() @MinLength(1) @MaxLength(256) currentPassword!: string;
-  @IsString() @MinLength(12) @MaxLength(256) newPassword!: string;
+  // 0.178 (§168): the rule is the person's tenant's, applied by the service.
+  @IsString() @MaxLength(1024) newPassword!: string;
 }

@@ -257,6 +257,7 @@ export const IN_HANDLER_ROUTES: Readonly<Record<string, { why: string; routes: R
       logout: 'own-account',
       stepUpVerify: 'own-account',
       stepUpStatus: 'own-account',
+      passwordPolicy: 'own-account',
     },
   },
   AutomationController: {
@@ -870,8 +871,8 @@ export const PUBLIC_ROUTES: Readonly<Record<string, { why: string; routes: Reado
     },
   },
   AuthController: {
-    why: 'Sign-in: the password, then the second factor on the pre-MFA token (§2).',
-    routes: { login: 'sign-in', verifyMfa: 'sign-in' },
+    why: 'Sign-in: the password, then the second factor on the pre-MFA token (§2), or enrolling the first authenticator on the enrolment token, which is never a session (§168).',
+    routes: { login: 'sign-in', verifyMfa: 'sign-in', enrolStatus: 'sign-in', enrolSetup: 'sign-in', enrolConfirm: 'sign-in' },
   },
   BackupPushController: {
     why: 'The St0r push: the connection\'s token is compared by SHA-256 with timingSafeEqual, and the business is the token\'s (§91).',

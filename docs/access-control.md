@@ -289,9 +289,9 @@ only the button does.
 - **Once, and for 7 days.** The link works once. A link that has been used,
   has expired, or was replaced by **Reset access** gets one answer: *not
   valid*. Ask whoever invited you for a new one.
-- **The password policy.** 12 to 256 characters, as everywhere else, or the
-  tenant's own minimum (*Settings → Password minimum length*) when it is
-  higher. A refused password does not use the link up.
+- **The password rule.** The tenant's own rule (see *Password rules* below),
+  checked after the link is read because the tenant is the invitation's. A
+  refused password does not use the link up.
 - **Removed in the meantime.** If the person was removed from the business,
   their access was turned off, or the business was archived after the link
   was sent, the link is refused and is used up.
@@ -305,9 +305,8 @@ only the button does.
   Require MFA*) and the person has no authenticator yet, the page goes
   straight on to set one up: scan the QR code, enter the first code, save the
   recovery codes, and the person is signed in. That step lasts 15 minutes; if
-  it lapses, the person signs in with the new password later. (A person in an
-  MFA-required tenant who has no authenticator cannot yet enrol from the
-  sign-in page itself: roadmap `sec.mfa-enrol-at-sign-in`.)
+  it lapses, the person signs in with the new password later and sets the
+  authenticator up there (*Requiring multi-factor* below).
 - **Recorded.** Every acceptance, and every refusal of a valid link, is one
   `USER_INVITE_ACCEPTED` audit entry with ids and the outcome, never the
   email, the token or the password.
@@ -317,6 +316,73 @@ made before 0.166 were migrated, not dropped: each pending invitation's hash
 was computed from its own token, so a link sent earlier still works, once,
 until its own expiry. The security rules are §157 in
 `scripts/check-security-invariants.mjs`.
+
+## Password rules (0.178)
+
+Every path that sets a person's password applies one rule
+(`apps/api/src/auth/password-policy.ts`, §168): changing your own password
+(*Account → Password*), an administrator's **Reset password**, accepting an
+invitation and the API's registration path. The rule is:
+
+- **A fixed floor**: 12 to 256 characters, whatever a tenant says. A tenant
+  minimum below 12 is read as 12.
+- **The tenant's own settings** on top (*Settings → Security*): the minimum
+  length, **Require upper- and lower-case letters** (at least one of each, in
+  any alphabet) and **Require a character that is not a letter or a digit** (a
+  space counts). Both boxes are on by default: that was the database's default
+  before 0.178, but nothing enforced it, so from 0.178 a new password in an
+  existing tenant needs both unless an administrator turns them off.
+- **Whose tenant.** A person with memberships: the strictest of their
+  tenants' rules. A Platform Admin or a technician with no membership: the
+  platform's own tenant. An invitation: the invitation's tenant (an invitation
+  that attaches an existing account sets no password, so none is checked).
+- **Refused, never changed.** A password that breaks the rule is refused with
+  `400 PASSWORD_POLICY` and a sentence naming the whole rule (never the
+  password). It is never trimmed.
+- **Existing passwords keep working.** The rule is applied when a password is
+  set, not at sign-in.
+
+The first administrator is created by the seed before any tenant exists, so
+its password (`SEED_ADMIN_PASSWORD`, or a generated one with every character
+class) is checked against the floor only. The recovery CLI sets no password,
+and there is no self-service password reset by email. `GET
+/auth/password-policy` gives a signed-in person the rule that applies to them;
+the change-password form shows it.
+
+## Requiring multi-factor (0.178)
+
+With *Settings → Require MFA* on, a sign-in that did not itself pass a second
+factor (a password, or SSO below the passkey level) asks for one:
+
+- **Someone with an authenticator** enters its code on `/mfa`, as before.
+- **Someone with none** sets one up there before they get in: scan the QR
+  code, enter the first code, save the recovery codes. Until 0.178 the page
+  asked for a code they could not have, and they could not sign in at all.
+- **The enrolment step is not a session.** The sign-in leaves a ten-minute
+  enrolment token in the HttpOnly `partial_token` cookie, never in the page.
+  It is signed under its own key, so it is not a session and not the pre-MFA
+  token `/auth/mfa/verify` accepts, and it opens only `GET /auth/mfa/enrol`,
+  `POST /auth/mfa/enrol/setup` and `POST /auth/mfa/enrol/confirm`, each
+  limited to ten requests a minute from one address. Every call re-reads the
+  account the token names: an account suspended, locked out, or signed out
+  everywhere since the token was issued is refused.
+- **Only the first verified code signs in.** The code's time step is
+  claimed by one conditional write, so two racing confirmations of the same
+  code go on once; then `MFA_ENROLLED` (with `via: sign-in`) is written, and
+  only if it was recorded is the authenticator turned on and a full session
+  issued, marked as having passed a second factor. A wrong code is a
+  `LOGIN_FAILURE` and counts towards the account's own sign-in lockout. If
+  the organisation moved to single sign-on in the meantime, the password
+  route is refused here too.
+- **A break-glass account is refused** (`403 MFA_ENROLMENT_REFUSED`): it must
+  already hold a passkey and an authenticator, so a missing one is never set
+  up by whoever has its password.
+- **What this does not stop.** Whoever knows the password of an account with
+  no authenticator, in a tenant that requires one, can set one up: that is
+  trust on first use, the same as the invitation's enrolment. Turning *Require
+  MFA* on does not make existing passwords stronger. An administrator who
+  wants to be sure should check **Users** for people without two-factor before
+  turning it on, and reset any password that may be known to someone else.
 
 ---
 

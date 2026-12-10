@@ -58,10 +58,8 @@ for (const [t, ok] of [[tok, true], ['A'.repeat(64), false], ['a'.repeat(63), fa
 for (const [p, ok] of [['x'.repeat(11), false], ['x'.repeat(12), true], ['x'.repeat(256), true], ['x'.repeat(257), false], [undefined, false]]) {
   check((P.passwordProblem(p) === null) === ok, `passwordProblem(length ${p?.length}) ${ok ? 'accepts' : 'refuses'}`);
 }
-check(P.tenantMinLength(undefined) === 12 && P.tenantMinLength(8) === 12 && P.tenantMinLength(20) === 20 && P.tenantMinLength(999) === 256 && P.tenantMinLength(12.5) === 12,
-  'the tenant minimum is never under the floor or over the ceiling');
-check(P.tenantPasswordProblem('x'.repeat(19), 20) === 'PASSWORD_POLICY' && P.tenantPasswordProblem('x'.repeat(20), 20) === null && P.tenantPasswordProblem('x'.repeat(12), null) === null,
-  'tenantPasswordProblem applies the tenant minimum');
+// 0.178 (§168): the tenant's rule moved to password-policy.ts (unit-password-policy.mjs).
+check(P.tenantMinLength === undefined && P.tenantPasswordProblem === undefined, 'the 0.166 tenant-minimum helpers are gone: one rule, password-policy.ts');
 const D = (user, membership) => J(P.inviteDecision({ user, membership }));
 const mm = (isActive = true, businessActive = true) => ({ isActive, businessActive });
 const table = [
@@ -147,6 +145,17 @@ const status = async (p) => { try { await p; return 200; } catch (e) { return [e
   const put = w.calls.find((c) => c[0] === 'invitation.updateMany')?.[1];
   check(s[0] === 400 && s[1] === 'PASSWORD_POLICY' && J(put?.where) === J({ id: 'inv1', acceptedAt: w.acceptedAt }) && put?.data.acceptedAt === null && !names(w.calls).includes('user.updateMany'),
     'under the tenant minimum: 400, the invitation put back conditionally on the time it set, no password', J(s));
+}
+{
+  // 0.178 (§168): mixed case and a special character, when the tenant asks.
+  const w = world({ settings: { requireMfa: false, passwordMinLength: 12, passwordRequireMixed: true, passwordRequireSpecial: true } });
+  const s = await status(w.svc.accept(tok, PW, 'ip', 'ua'));
+  const sel = w.calls.find((c) => c[0] === 'tenantSettings.findUnique')?.[1]?.select ?? {};
+  check(s[0] === 400 && s[1] === 'PASSWORD_POLICY' && !names(w.calls).includes('user.updateMany') && names(w.calls).includes('invitation.updateMany')
+    && sel.passwordRequireMixed === true && sel.passwordRequireSpecial === true && sel.requireMfa === true,
+    'no upper-case letter under a mixed-case rule: 400, the invitation put back, no password; one settings read for the rule and requireMfa', J(s));
+  const w2 = world({ settings: { requireMfa: false, passwordMinLength: 12, passwordRequireMixed: true, passwordRequireSpecial: true } });
+  check((await w2.svc.accept(tok, 'A-good-password-123', 'ip', 'ua')).outcome === 'password_set', 'a password meeting the whole rule is set');
 }
 {
   const w = world({ auditFails: true });

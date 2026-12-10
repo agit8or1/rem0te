@@ -12,10 +12,10 @@
  *   - an invitation is consumed once, unexpired, by one conditional UPDATE
  *     with nothing read first. A token that is unknown, used or expired gets
  *     one answer, `INVITE_NOT_VALID`, so the route says nothing about which;
- *   - the password must meet the existing policy (12 to 256 characters, the
- *     same as change-password and an admin's reset) and is checked before the
- *     invitation is touched, so a refused password never uses it up; a
- *     tenant minimum above 12 is checked after, and puts the invitation back;
+ *   - the password must meet the floor (12 to 256 characters) and is checked
+ *     before the invitation is touched, so a refused password never uses it
+ *     up; the tenant's own rule (0.178, password-policy.ts) is checked after,
+ *     and puts the invitation back;
  *   - a person whose membership was removed, disabled or whose business was
  *     archived, and a suspended or deleted-and-not-re-added account, is
  *     refused, and the invitation stays used;
@@ -34,7 +34,7 @@ import { createHash } from 'node:crypto';
 /** What the link carries: `randomBytes(32).toString('hex')`, before and after 0.166. */
 export const INVITE_TOKEN_RE = /^[0-9a-f]{64}$/;
 
-/** The password policy every other password path applies (auth.service, users.service). */
+/** The floor every password path applies; `password-policy.ts` holds the same two numbers. */
 export const PASSWORD_MIN = 12;
 export const PASSWORD_MAX = 256;
 
@@ -59,22 +59,14 @@ export function passwordProblem(password: unknown): string | null {
   return null;
 }
 
-/**
- * The tenant's own minimum (`TenantSettings.passwordMinLength`, set on the
- * Settings page) when it asks for more than the floor. Read after the consume,
- * because the tenant is the invitation's; a refusal here puts the invitation
- * back, unused. Mixed case and special characters are settings no password
- * path enforces yet (roadmap `sec.tenant-password-policy`), so neither does
- * this one.
+/*
+ * The tenant's own rule (minimum, mixed case, a special character) is
+ * `password-policy.ts`'s from 0.178 (§168, `sec.tenant-password-policy`),
+ * applied by the service after the consume, because the tenant is the
+ * invitation's; a refusal there puts the invitation back, unused. The floor
+ * above is the same as that module's `PASSWORD_FLOOR` and `PASSWORD_MAX`
+ * (§168 checks it) and is checked here, before anything is read.
  */
-export function tenantMinLength(setting: number | null | undefined): number {
-  const n = typeof setting === 'number' && Number.isInteger(setting) ? setting : PASSWORD_MIN;
-  return Math.min(PASSWORD_MAX, Math.max(PASSWORD_MIN, n));
-}
-
-export function tenantPasswordProblem(password: string, setting: number | null | undefined): string | null {
-  return password.length < tenantMinLength(setting) ? 'PASSWORD_POLICY' : null;
-}
 
 export type InviteRefusal =
   | 'INVITE_ACCOUNT_GONE'

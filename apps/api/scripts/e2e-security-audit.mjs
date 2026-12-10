@@ -364,14 +364,14 @@ try {
     await new Promise((r) => setTimeout(r, 1100));
     const a = await login(bareA.email);
     const b = await login(bareA.email);
-    const ch = await req('POST', '/auth/change-password', { cookie: a, body: { currentPassword: PW, newPassword: 'another-password-123' } });
+    const ch = await req('POST', '/auth/change-password', { cookie: a, body: { currentPassword: PW, newPassword: 'Another-password-123' } });
     const fresh = cookieFrom(ch);
     check(ch.status === 200 && !!fresh, 'password change returns a replacement session', `HTTP ${ch.status}`);
     check((await req('GET', '/auth/me', { cookie: b })).status === 401, 'other session ends on password change');
     check((await req('GET', '/auth/me', { cookie: fresh })).status === 200, 'replacement session works');
     const em = await req('PATCH', '/auth/profile', { cookie: fresh, body: { email: `moved-${sfx}@test.invalid` } });
     check(em.status === 400, 'email change refused without the current password', `HTTP ${em.status}`);
-    const em2 = await req('PATCH', '/auth/profile', { cookie: fresh, body: { email: `moved-${sfx}@test.invalid`, currentPassword: 'another-password-123' } });
+    const em2 = await req('PATCH', '/auth/profile', { cookie: fresh, body: { email: `moved-${sfx}@test.invalid`, currentPassword: 'Another-password-123' } });
     check(em2.status === 200, 'email change allowed with it', `HTTP ${em2.status}`);
     const junk = await req('PATCH', '/auth/profile', { cookie: fresh, body: { isPlatformAdmin: true } });
     check(junk.status === 400, 'unknown profile fields rejected', `HTTP ${junk.status}`);

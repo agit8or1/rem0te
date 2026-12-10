@@ -5,6 +5,136 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.178.0] — 2026-12-11 · *Wicket*
+
+A person in a tenant that requires multi-factor, with no authenticator, sets
+one up at sign-in instead of being stranded on `/mfa`; and the tenant's
+password settings are enforced on every path that sets a password.
+
+### Fixed
+
+- **Locked out by *Require MFA*** (`sec.mfa-enrol-at-sign-in`, found in
+  0.166). With *Settings → Require MFA* on, a password (or below-passkey SSO)
+  sign-in for an account with no active authenticator answered
+  `requiresMfa: true, mfaEnrolled: false` and sent the person to `/mfa`,
+  which only asked for a six-digit code they could not have. The symptom was
+  a person who signed in with the right password and could go no further;
+  only the invitation flow (0.166) could enrol at that point. Now the
+  sign-in hands out an **enrolment token** and `/mfa` shows a QR code and the
+  key, takes the first code, shows the recovery codes and signs the person
+  in. The token is not a session:
+  - signed under its own derived key (`rem0te:mfa-enrol:v1`), so neither the
+    session strategy nor `/auth/mfa/verify` accepts it, and a pre-MFA token
+    is not one; it carries `partial: true`, no role or capability, and lives
+    ten minutes, only in the HttpOnly `partial_token` cookie (the login
+    answer carries no token);
+  - it opens only `GET /auth/mfa/enrol`, `POST /auth/mfa/enrol/setup` and
+    `POST /auth/mfa/enrol/confirm`, each public and limited to ten a minute
+    per address;
+  - every call re-reads the account it names: active, not signed out
+    everywhere since, not locked out, not break-glass;
+  - confirm re-checks the single-sign-on rule, counts a wrong code towards
+    the account's own lockout, and only a verified first code turns the
+    authenticator on and issues a session, marked as having passed a second
+    factor (`MFA_ENROLLED` with `via: sign-in`, then `LOGIN_SUCCESS`);
+  - the code's time step is claimed first, by one conditional write on the
+    still-off authenticator and the secret the code was checked against;
+    only the winner writes `MFA_ENROLLED` and turns it on, so racing
+    confirmations give one record and one session, and a setup that replaced
+    the secret in between turns nothing on. (The first e2e run caught two
+    racing confirmations each writing `MFA_ENROLLED` when the record came
+    before the conditional switch-on; the claim now comes first, and
+    `logOrFail` still comes before the authenticator goes on);
+  - a break-glass account is refused (`403 MFA_ENROLMENT_REFUSED`).
+
+  This is trust on first use, the same as the invitation's enrolment: whoever
+  holds the password of an account without an authenticator can enrol one.
+  `docs/access-control.md` says so and what to check before turning *Require
+  MFA* on.
+- **The tenant's password settings were saved and ignored**
+  (`sec.tenant-password-policy`, found in 0.166). *Settings → Security*
+  stored a minimum, and the database carried *require mixed case* and
+  *require a special character* (both on by default), but change-password,
+  an admin's reset and registration applied a fixed 12 characters, and the
+  invitation only the minimum. Now one pure rule,
+  `apps/api/src/auth/password-policy.ts` (byte-identical on the web), is
+  asked first by every path that sets a password: change-password, an
+  admin's **Reset password** (the person's own tenant), registration, and
+  accepting an invitation that sets a password (the invitation's tenant; a
+  refusal puts the invitation back; one that attaches an existing account sets
+  no password and checks none, as before). The floor is 12–256 whatever a tenant says; a person in
+  several tenants gets the strictest; a Platform Admin or a technician with
+  no membership gets the platform tenant's. A refusal is `400
+  PASSWORD_POLICY` with a sentence naming the whole rule; nothing is
+  trimmed. Existing passwords keep working.
+
+### Added
+
+- Settings → Security has the two checkboxes; Account → Password shows the
+  rule that applies (`GET /auth/password-policy`) and checks it as you type;
+  the reset dialog says which rule applies.
+- The seed refuses a `SEED_ADMIN_PASSWORD` under the floor for a new
+  administrator, and a generated one now has every character class and
+  comes from `randomInt` (it used `Math.random`).
+
+### Security
+
+- §168 in `scripts/check-security-invariants.mjs`: the rule pure and shared;
+  every password hash preceded by it in the same function, and those the
+  only hashes of a chosen password (the recovery CLI sets none); the
+  enrolment token's key, lifetime and contents; the account re-read on every
+  enrolment call; a session only after the first code; the conditional
+  switch-on; exactly three rate-limited routes; the `/mfa` page never reading
+  the token.
+
+- On 0.176's deny-by-default route access (§166): the three enrolment routes
+  (`enrolStatus`, `enrolSetup`, `enrolConfirm`) are on `PUBLIC_ROUTES` under
+  `AuthController` as `sign-in` steps, and `GET /auth/password-policy` is on
+  `IN_HANDLER_ROUTES` as `own-account`; `docs/route-inventory.json` is
+  regenerated with them.
+
+### Tests
+
+- `unit-password-mfa-policy.mjs` (new, in CI): 137 passed, 0 failed. The
+  pure rule and its web copy, whose tenant's rule applies, every password
+  path refusing before it hashes, the enrolment decision, the token's key and
+  shape, and `confirmTotpEnrollment`'s order (claim, record, switch-on, codes).
+- `e2e-mfa-enrol.mjs` (new, in `run-e2e.sh`, port 4531 against a scratch
+  API): 58 passed, 0 failed. Its first run failed 7: four were the test's own
+  mistakes, and one was real (two racing confirmations each wrote
+  `MFA_ENROLLED`), fixed above.
+- `e2e-invite-accept.mjs`: 65 passed, 0 failed (its first run caught that an
+  invitation to an existing account was refused for a password it never sets;
+  fixed). `unit-invite-accept.mjs`: 66 passed, 0 failed.
+- `e2e-security-audit.mjs` (scratch API on 4532): 60 passed, 0 failed.
+- `check-security-invariants.mjs` (§168 added), `check-design-tokens.mjs`
+  (160 passed), the API and web type checks and ESLint on every changed file
+  are clean.
+- Browser: `e2e-ui.mjs` gains `mfaEnrolUi` (sign in to a tenant requiring
+  MFA, enrol on `/mfa`, a wrong code, the recovery codes, the dashboard, axe
+  in both themes). Run here only as that section
+  (`UI_SECTIONS=mfa`): its checks passed in all four viewports and themes,
+  with axe finding nothing. The run as a whole is a failure by design (58
+  passed, 3 failed: the partial-run marker and two whole-run checks a single
+  section cannot satisfy). **The full browser suite was not run here**; CI
+  runs it.
+
+### Upgrade / Deploy
+
+- **No migration**, no schema change, no new environment variable. Build and
+  deploy as usual (API and web). No agent or signer change.
+- **Behaviour change:** every existing tenant's settings row already says
+  *mixed case* and *special character* (the schema's default since they were
+  added). From this release a **new** password in such a tenant needs both,
+  unless a Platform Admin clears the boxes on Settings → Security. Passwords
+  already set keep working.
+- Before relying on *Require MFA*, check **Users** for people with no
+  two-factor: from this release they enrol at their next sign-in.
+
+Roadmap: `sec.mfa-enrol-at-sign-in` (complete, automated), `sec.tenant-password-policy` (complete, automated), `sec.mfa-enrol-real-signin` (new, not started: real people on a real server)
+
+---
+
 ## [0.177.0] — 2026-12-11 · *Keel*
 
 Release operations: the installer installs the API's dependencies from the

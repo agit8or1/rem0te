@@ -55,7 +55,7 @@ const API = `http://127.0.0.1:${PORT}/api/v1`;
 const J = (x) => JSON.stringify(x, (_k, v) => (typeof v === 'bigint' ? String(v) : v));
 const sha = (b) => createHash('sha256').update(b).digest('hex');
 const PW = 'invite-accept-e2e-pw-123';
-const NEW_PW = 'a-brand-new-password-456';
+const NEW_PW = 'A-brand-new-password-456'; // 0.178: mixed case and a symbol, as the tenant's default rule asks
 const FN = `e2e_invite_audit_off_${sfx}`;
 
 let pass = 0, fail = 0; const failures = [];
@@ -186,7 +186,7 @@ async function all() {
     check(a.length === 1 && meta.outcome === 'password_set' && meta.invitationId === row1.id && meta.userId === u.id && meta.mfaEnrolment === false && a[0].resource === 'membership',
       'USER_INVITE_ACCEPTED: one row, the person as actor, ids and closed values', J(a));
     check(!J(a).includes(i1.token) && !J(a).includes(row1.tokenHash) && !J(a).includes(p1) && !J(a).includes(NEW_PW), '…and no token, hash, email or password in it');
-    const replay = await accept(i1.token, 'another-password-789');
+    const replay = await accept(i1.token, 'Another-password-789');
     check(replay.status === 410 && code(replay) === 'INVITE_NOT_VALID', 'a replay: 410 INVITE_NOT_VALID', msg(replay));
     check((await login(p1, NEW_PW)).r.status === 200, '…and the password is unchanged');
   }
@@ -233,7 +233,7 @@ async function all() {
   {
     const p6 = `p6-${sfx}@test.invalid`;
     const i6 = await invite(p6);
-    const pws = Array.from({ length: 8 }, (_, k) => `racing-password-${k}-${sfx}`);
+    const pws = Array.from({ length: 8 }, (_, k) => `Racing-password-${k}-${sfx}`);
     const rs = await Promise.all(pws.map((pw) => accept(i6.token, pw)));
     const ok = rs.map((r, k) => [r, k]).filter(([r]) => r.status === 200);
     check(ok.length === 1 && rs.filter((r) => r.status === 410).length === 7, 'exactly one 200 and seven 410', rs.map((r) => r.status).join(','));
@@ -296,7 +296,7 @@ async function all() {
     await prisma.invitation.create({ data: { tenantId: T.id, invitedById: ownerA.id, email: pm, roleId: role.id, tokenHash: sha(tok), expiresAt: new Date(Date.now() + 86_400_000) } });
 
     const short = await accept(tok, 'fifteen-chars-x');
-    check(short.status === 400 && code(short) === 'PASSWORD_POLICY' && /at least 20/.test(short.body?.message ?? ''), 'the tenant\'s own minimum (20): 400 PASSWORD_POLICY', msg(short));
+    check(short.status === 400 && code(short) === 'PASSWORD_POLICY' && /20 to 256 characters/.test(short.body?.message ?? ''), 'the tenant\'s own minimum (20): 400 PASSWORD_POLICY', msg(short));
     check((await prisma.invitation.findFirst({ where: { email: pm } }))?.acceptedAt === null && (await prisma.user.findUnique({ where: { email: pm } }))?.status === 'INVITED', '…and the invitation is put back, unused');
     const r = await accept(tok);
     check(r.status === 200 && r.data?.outcome === 'password_set' && r.data?.mfaEnrolment === true, '200: password_set, sent to enrolment', msg(r));

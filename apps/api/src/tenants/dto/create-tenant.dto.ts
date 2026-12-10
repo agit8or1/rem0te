@@ -120,6 +120,15 @@ export class UpdateSettingsDto {
   @Max(128)
   passwordMinLength?: number;
 
+  // 0.178 (§168): enforced on every password path (auth/password-policy.ts).
+  @IsOptional()
+  @IsBoolean()
+  passwordRequireMixed?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  passwordRequireSpecial?: boolean;
+
   @IsOptional()
   @IsBoolean()
   allowPasswordReset?: boolean;

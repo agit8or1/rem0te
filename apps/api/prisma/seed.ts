@@ -1,5 +1,7 @@
 import { PrismaClient, RoleType, UserStatus } from '@prisma/client';
 import * as argon2 from 'argon2';
+import { randomInt } from 'node:crypto';
+import { FLOOR_POLICY, PASSWORD_FLOOR, PASSWORD_MAX, passwordBreaks } from '../src/auth/password-policy';
 
 const prisma = new PrismaClient();
 
@@ -27,6 +29,13 @@ async function main() {
   // ── Platform admin ────────────────────────────────────────────────────────
   const adminEmail = process.env.SEED_ADMIN_EMAIL ?? 'admin@reboot-remote.local';
   const adminPassword = process.env.SEED_ADMIN_PASSWORD ?? generatePassword();
+  // 0.178 (§168): the first administrator is made before any tenant exists,
+  // so its password meets the floor (12 to 256 characters); the tenant's own
+  // rule applies from the first change. Checked only when the account is new.
+  const adminExists = await prisma.user.findUnique({ where: { email: adminEmail }, select: { id: true } });
+  if (!adminExists && passwordBreaks(adminPassword, FLOOR_POLICY).length) {
+    throw new Error(`SEED_ADMIN_PASSWORD must be ${PASSWORD_FLOOR} to ${PASSWORD_MAX} characters`);
+  }
   const adminHash = await argon2.hash(adminPassword, { type: argon2.argon2id });
 
   const admin = await prisma.user.upsert({
@@ -122,9 +131,19 @@ async function main() {
   console.log('  Next: create a Business, then add its Business Owner.');
 }
 
+/**
+ * A generated first password (0.178, §168): 20 characters with at least one
+ * upper-case and one lower-case letter, a digit and a symbol, so it meets the
+ * schema's default tenant rule (mixed case and a special character) as well
+ * as the floor. randomInt, not Math.random.
+ */
 function generatePassword(len = 20): string {
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789!@#$%';
-  return Array.from({ length: len }, () => chars[Math.floor(Math.random() * chars.length)]).join('');
+  const sets = ['ABCDEFGHJKLMNPQRSTUVWXYZ', 'abcdefghjkmnpqrstuvwxyz', '23456789', '!@#$%'];
+  const all = sets.join('');
+  const out = sets.map((c) => c[randomInt(c.length)]);
+  while (out.length < len) out.push(all[randomInt(all.length)]);
+  for (let i = out.length - 1; i > 0; i--) { const j = randomInt(i + 1); [out[i], out[j]] = [out[j], out[i]]; }
+  return out.join('');
 }
 
 main()

@@ -15860,6 +15860,149 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   console.log('\n§167 Release operations (0.177): the installer installs the resolved production manifest, ioredis is gone, the gate is proxy.ts, govulncheck runs on the agent');
 }
 
+// ── §168 (0.178): the tenant's password rule, and enrolling an authenticator at sign-in
+//     docs/access-control.md "Password rules" and "Requiring multi-factor",
+//     roadmap sec.tenant-password-policy, sec.mfa-enrol-at-sign-in.
+//       - one pure rule (password-policy.ts, byte-identical on the web), the
+//         floor 12–256 whatever a tenant says, applied by every path that
+//         sets a person's password before it is written; the recovery CLI
+//         sets none;
+//       - an account with no authenticator in a tenant that requires one gets
+//         an enrolment token, never a session: its own derived key,
+//         `partial: true`, ten minutes, HttpOnly cookie only, three public
+//         rate-limited routes; every call re-reads the account; only a
+//         verified first code, turned on by one conditional write on the
+//         secret it was checked against, issues a session.
+{
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|(?<!:)\/\/.*$/gm, '');
+  const pol = read('apps/api/src/auth/password-policy.ts');
+  const enr = read('apps/api/src/auth/mfa-enrolment.ts');
+  const polRead = read('apps/api/src/auth/password-policy-read.ts');
+  check('§168: password-policy.ts and mfa-enrolment.ts import nothing and read no clock, environment or database; the web copy is byte-identical',
+    !/^import\b/m.test(pol) && !/^import\b/m.test(enr) && !/Date\.now|new Date\(|process\.|prisma/i.test(strip(pol) + strip(enr))
+      && read('apps/web/lib/password-policy.ts') === pol,
+    'apps/api/src/auth/password-policy.ts / mfa-enrolment.ts');
+  check('§168: the floor is 12 and the ceiling 256, a tenant minimum is clamped to them, only `true` asks for a class, and the invitation\'s floor is the same two numbers',
+    /export const PASSWORD_FLOOR = 12;/.test(pol) && /export const PASSWORD_MAX = 256;/.test(pol)
+      && /return Math\.min\(PASSWORD_MAX, Math\.max\(PASSWORD_FLOOR, n\)\);/.test(pol)
+      && /requireMixed: settings\.passwordRequireMixed === true,/.test(pol) && /requireSpecial: settings\.passwordRequireSpecial === true,/.test(pol)
+      && /export const PASSWORD_MIN = 12;/.test(read('apps/api/src/auth/invite-accept.ts')) && /export const PASSWORD_MAX = 256;/.test(read('apps/api/src/auth/invite-accept.ts')),
+    'password-policy.ts / invite-accept.ts');
+  check('§168: password-policy-read.ts reads only settings, memberships and the platform tenant, and decides nothing itself',
+    JSON.stringify([...polRead.matchAll(/^import\b[^;]*from '([^']+)';/gm)].map((m) => m[1])) === JSON.stringify(['../prisma/prisma.service', './password-policy'])
+      && !/\.(create|update|upsert|delete)\w*\(/.test(strip(polRead)), 'password-policy-read.ts');
+  // Every place that hashes a person's chosen password asks the rule first, in the same function.
+  const fnFrom = (src, sig) => { const i = src.indexOf(sig); if (i < 0) return ''; const j = src.indexOf('\n  async ', i + sig.length); return src.slice(i, j < 0 ? undefined : j); };
+  const auth = strip(read('apps/api/src/auth/auth.service.ts'));
+  const users = strip(read('apps/api/src/users/users.service.ts'));
+  const inviteSvc = strip(read('apps/api/src/auth/invite-accept.service.ts'));
+  const paths = [
+    ['auth.service.ts changePassword', fnFrom(auth, 'async changePassword('), 'passwordPolicyForUser(this.prisma, userId)', 'argon2.hash(newPassword'],
+    ['auth.service.ts register', fnFrom(auth, 'async register('), 'passwordPolicyForUser(this.prisma, null)', 'argon2.hash(dto.password'],
+    ['users.service.ts resetPassword', fnFrom(users, 'async resetPassword('), 'passwordPolicyForUser(this.prisma, userId)', 'argon2.hash(newPassword'],
+  ];
+  for (const [name, body, reader, hash] of paths) {
+    const r = body.indexOf('policyRefusal(');
+    check(`§168: ${name} refuses with policyRefusal, from ${reader.split('(')[0]}, before it hashes or writes`,
+      r > 0 && body.includes(reader) && body.indexOf(hash) > r && /if \(refusal\) throw new BadRequestException\(refusal\);/.test(body)
+        && !/length < 12|MinLength\(12/.test(body), name);
+  }
+  const acc = fnFrom(inviteSvc, 'async accept(');
+  check('§168: accepting an invitation that sets a password applies the invitation tenant\'s whole rule after the consume and before the record, puts the invitation back on a refusal, and writes no password before it',
+    /if \(decision\.kind === 'set_password'\) \{\s*const refusal = policyRefusal\(password, policyFrom\(settings\)\);\s*if \(refusal\) \{\s*await putBack\(\);\s*throw new BadRequestException\(refusal\);/.test(acc)
+      && acc.indexOf('policyRefusal(') < acc.indexOf("action: 'USER_INVITE_ACCEPTED', resource: 'membership'")
+      && /select: \{ requireMfa: true, passwordMinLength: true, passwordRequireMixed: true, passwordRequireSpecial: true \}/.test(acc)
+      && acc.indexOf('policyRefusal(') < acc.indexOf('this.prisma.user.updateMany(') && !/tenantPasswordProblem|tenantMinLength/.test(acc),
+    'invite-accept.service.ts');
+  const hashSites = (src) => (strip(src).match(/argon2\.hash\(/g) ?? []).length;
+  check('§168: the only places that hash a chosen password are those four (businesses hashes a random unusable one, MFA its recovery codes); the recovery CLI sets none',
+    hashSites(read('apps/api/src/auth/auth.service.ts')) === 2 && hashSites(read('apps/api/src/users/users.service.ts')) === 1
+      && hashSites(read('apps/api/src/auth/invite-accept.service.ts')) === 1
+      && /argon2\.hash\(randomBytes\(32\)\.toString\('hex'\)/.test(read('apps/api/src/businesses/businesses.service.ts')) && hashSites(read('apps/api/src/businesses/businesses.service.ts')) === 1
+      && !/argon2|passwordHash/.test(strip(read('apps/api/src/cli/auth-recovery.ts'))),
+    'apps/api/src');
+  const dtos = read('apps/api/src/auth/dto/login.dto.ts') + read('apps/api/src/users/users.controller.ts');
+  check('§168: no DTO keeps its own minimum; the rule is the service\'s', !/MinLength\(12/.test(dtos), 'login.dto.ts / users.controller.ts');
+  const tdto = read('apps/api/src/tenants/dto/create-tenant.dto.ts');
+  check('§168: the two classes are settable only as booleans, on the Platform Admin\'s settings route',
+    /@IsOptional\(\)\s*\n\s*@IsBoolean\(\)\s*\n\s*passwordRequireMixed\?: boolean;/.test(tdto) && /@IsOptional\(\)\s*\n\s*@IsBoolean\(\)\s*\n\s*passwordRequireSpecial\?: boolean;/.test(tdto)
+      && /async updateSettings\([\s\S]{0,200}this\.acl\.assertPlatformAdmin\(actor\);/.test(read('apps/api/src/tenants/tenants.controller.ts')),
+    'create-tenant.dto.ts / tenants.controller.ts');
+  check('§168: the seed\'s first administrator meets the floor, and a generated one has every character class from a CSPRNG',
+    /passwordBreaks\(adminPassword, FLOOR_POLICY\)/.test(read('apps/api/prisma/seed.ts')) && /randomInt\(/.test(read('apps/api/prisma/seed.ts')) && !/Math\.random/.test(strip(read('apps/api/prisma/seed.ts'))),
+    'apps/api/prisma/seed.ts');
+
+  // Enrolment at sign-in.
+  check('§168: enrolment only when required, none enrolled and no second factor passed, and never for a break-glass account',
+    /if \(f\.mfaSatisfied \|\| f\.hasTotp \|\| !f\.requireMfa\) return 'none';\s*\n\s*return f\.breakGlass \? 'refused' : 'enrol';/.test(enr), 'mfa-enrolment.ts');
+  const ss = fnFrom(auth, 'private async startSession(');
+  const enrolBranch = ss.slice(ss.indexOf("if (enrol === 'enrol') {"), ss.indexOf('if (!opts.mfaSatisfied && (hasTotpMethod || requireMfa))'));
+  check('§168: the enrolment token is signed under its own derived key, partial, for ten minutes, before any session is issued, and carries no role, capability or admin flag',
+    /createHmac\('sha256', base\)\.update\('rem0te:mfa-enrol:v1'\)\.digest\('hex'\)/.test(auth)
+      && /purpose: ENROL_PURPOSE, partial: true, mfaVerified: false,/.test(enrolBranch) && /\{ expiresIn: '10m', secret: this\.enrolSecret\(\) \}/.test(enrolBranch)
+      && !/isPlatformAdmin|roleType|capabilities|issueFullToken|accessToken/.test(enrolBranch)
+      && ss.indexOf("if (enrol === 'enrol') {") < ss.indexOf('this.issueFullToken(') && ss.indexOf("if (enrol === 'refused') {") < ss.indexOf("if (enrol === 'enrol') {"),
+    'auth.service.ts startSession');
+  check('§168: JwtStrategy still refuses any partial token, and /auth/mfa/verify verifies only under the pre-MFA key',
+    /if \(payload\.partial\) \{/.test(read('apps/api/src/auth/strategies/jwt.strategy.ts'))
+      && /this\.jwtService\.verify\(partialToken, \{ secret: this\.partialSecret\(\) \}\)/.test(auth)
+      && (auth.match(/secret: this\.enrolSecret\(\)/g) ?? []).length === 2,
+    'jwt.strategy.ts / auth.service.ts');
+  const eu = fnFrom(auth, 'private async enrolUser(');
+  check('§168: every enrolment call re-reads the account: its key and purpose, active, not revoked since, not break-glass, not locked out',
+    /this\.jwtService\.verify\(token, \{ secret: this\.enrolSecret\(\) \}\)/.test(eu)
+      && /if \(p\.purpose !== ENROL_PURPOSE \|\| p\.partial !== true \|\| typeof p\.sub !== 'string'\) throw gone\(\);/.test(eu)
+      && /if \(!user \|\| user\.status !== 'ACTIVE' \|\| isRevoked\(p\.iat, user\.sessionsValidAfter\)\) throw gone\(\);/.test(eu)
+      && /if \(user\.breakGlass === true\)/.test(eu) && /const locked = await this\.lockedFor\(user\.id\);/.test(eu),
+    'auth.service.ts enrolUser');
+  check('§168: setup is for the token\'s own account only', /const \{ user \} = await this\.enrolUser\(token\);\s*\n\s*return this\.mfaService\.generateTotpSetup\(user\.id\);/.test(fnFrom(auth, 'async enrolSetup(')), 'auth.service.ts enrolSetup');
+  const ec = fnFrom(auth, 'async enrolConfirm(');
+  check('§168: confirm re-checks the sign-in rule, counts a wrong code towards the account\'s lockout, and issues a session only after the code turned the authenticator on',
+    /if \(method !== 'sso'\) await this\.assertLocalSignInAllowed\(user, method, ip\);/.test(ec)
+      && /await this\.recordLoginFailure\(user\.id, ip\);/.test(ec)
+      && ec.indexOf("this.mfaService.confirmTotpEnrollment(user.id, code, 'sign-in')") > 0
+      && ec.indexOf("this.mfaService.confirmTotpEnrollment(user.id, code, 'sign-in')") < ec.indexOf('this.issueFullToken(')
+      && ec.indexOf('this.issueFullToken(') < ec.indexOf("action: 'LOGIN_SUCCESS'"),
+    'auth.service.ts enrolConfirm');
+  const mfa = fnFrom(strip(read('apps/api/src/mfa/mfa.service.ts')), 'async confirmTotpEnrollment(');
+  const claimAt = mfa.indexOf('const claimed = await this.prisma.userMfaMethod.updateMany(');
+  const onAt = mfa.indexOf('const on = await this.prisma.userMfaMethod.updateMany(');
+  check('§168: the code\'s step is claimed by one conditional write (off, the secret checked, an unused step) before MFA_ENROLLED (logOrFail), then turned on only for that step; a lost race makes no record, recovery codes or session',
+    claimAt > 0 && claimAt < mfa.indexOf("action: 'MFA_ENROLLED'") && mfa.indexOf('logOrFail') < onAt
+      && /where: \{ id: method\.id, isActive: false, totpSecret: method\.totpSecret, OR: \[\{ lastTotpStep: null \}, \{ lastTotpStep: \{ lt: step \} \}\] \},\s*\n\s*data: \{ lastTotpStep: step \},/.test(mfa)
+      && /if \(claimed\.count !== 1\) throw new BadRequestException/.test(mfa)
+      && /where: \{ id: method\.id, isActive: false, totpSecret: method\.totpSecret, lastTotpStep: step \}, data: \{ isActive: true, lastTotpStep: step \},/.test(mfa)
+      && /if \(on\.count !== 1\) throw new BadRequestException/.test(mfa)
+      && mfa.indexOf('if (on.count !== 1)') < mfa.indexOf('generateAndStoreRecoveryCodes(') && !/userMfaMethod\.update\(/.test(mfa),
+    'mfa.service.ts');
+  const ctl = read('apps/api/src/auth/auth.controller.ts');
+  const routes = [...ctl.matchAll(/@Public\(\)\s*\n\s*@(Get|Post)\('(mfa\/enrol[^']*)'\)\s*\n(?:\s*@HttpCode\(HttpStatus\.OK\)\s*\n)?\s*@RateLimit\((\d+)\)/g)].map((m) => `${m[1]} ${m[2]}:${m[3]}`);
+  check('§168: exactly three enrolment routes, public and each @RateLimit(10); the code is six characters; the login answer carries no enrolment token',
+    JSON.stringify(routes) === JSON.stringify(['Get mfa/enrol:10', 'Post mfa/enrol/setup:10', 'Post mfa/enrol/confirm:10'])
+      && (ctl.match(/'mfa\/enrol/g) ?? []).length === 3
+      && /class EnrolConfirmDto \{\s*\n\s*@IsString\(\) @Length\(6, 6\) code!: string;/.test(ctl)
+      && /return \{ success: true, data: \{ requiresMfa: true, mfaEnrolled: false, mfaEnrolment: true \} \};/.test(ctl)
+      && /res\.clearCookie\(ENROL_COOKIE\);\s*\n\s*this\.setAuthCookie\(res, r\.accessToken\);/.test(ctl),
+    'auth.controller.ts');
+  const page = read('apps/web/app/(auth)/mfa/page.tsx');
+  check('§168: the /mfa page never reads the token: it asks the enrolment routes, and draws the code step otherwise',
+    /bare\.get\('\/auth\/mfa\/enrol'\)/.test(page) && /bare\.post\('\/auth\/mfa\/enrol\/setup'\)/.test(page) && /bare\.post\('\/auth\/mfa\/enrol\/confirm', \{ code \}\)/.test(page)
+      && !/document\.cookie|partialToken|localStorage|sessionStorage/.test(page),
+    'apps/web/app/(auth)/mfa/page.tsx');
+  const ci = read('.github/workflows/ci.yml');
+  const e2e = read('scripts/run-e2e.sh');
+  check('§168: CI runs unit-password-mfa-policy.mjs; run-e2e.sh runs e2e-mfa-enrol (port 4531)',
+    /node apps\/api\/scripts\/unit-password-mfa-policy\.mjs/.test(ci)
+      && e2e.split('\n').some((l) => /^for t in /.test(l.trim()) && l.split(/[\s;]+/).includes('mfa-enrol'))
+      && /const PORT = Number\(process\.env\.MFA_ENROL_API_PORT \?\? 4531\);/.test(read('apps/api/scripts/e2e-mfa-enrol.mjs')),
+    'ci.yml / run-e2e.sh');
+  const md = read('CLAUDE.md');
+  const p = md.indexOf('§168 (0.178)');
+  check('§168: CLAUDE.md has the paragraph, and it says no real person has enrolled at sign-in on a real server',
+    p > 0 && md.slice(p, p + 5000).includes('**No real person has enrolled an authenticator at sign-in on a real server.**'), 'CLAUDE.md');
+  console.log('\n§168 Password rule and enrolment at sign-in (0.178): one rule on every password path; an enrolment token is never a session, and only a verified first code issues one');
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);
