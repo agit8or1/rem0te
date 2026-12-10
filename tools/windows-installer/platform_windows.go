@@ -14,10 +14,12 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 
 	"github.com/agit8or1/rem0te/windows-installer/internal/agent"
+	"github.com/agit8or1/rem0te/windows-installer/internal/fsguard"
 )
 
 type winPlatform struct {
@@ -37,28 +39,274 @@ func (w *winPlatform) out() io.Writer {
 // exactly how a planted file ends up at the path an elevated step executes).
 const secureSDDL = "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)"
 
+// SecureDir creates dir, or takes an existing one back, so that only SYSTEM
+// and Administrators own and control it and everything in it (0.184, H1).
+//
+// Until 0.184 an existing directory only had its DACL replaced. Standard
+// users may create folders in ProgramData and own what they create, and an
+// owner may always rewrite its DACL, so a user who made C:\ProgramData\Rem0te
+// before the first signed install kept control of it after SecureDir, and
+// anything they had planted inside kept its own permissions. Now, as the
+// PowerShell installer's lockdown does:
+//
+//  1. a reparse point or anything but a plain directory is refused;
+//  2. what a non-administrator could have planted is noted BEFORE ownership
+//     changes hands: every entry, the directory included, whose owner is not
+//     SYSTEM, Administrators or TrustedInstaller (or cannot be read), and
+//     every reparse point;
+//  3. the directory is owned by Administrators and given the agent's
+//     protected DACL; when its owner was someone else, or its DACL let a
+//     non-administrator write into it, every entry kept below is re-locked
+//     the same way. Each change is made through a handle opened on the entry
+//     itself (never a link's target) with SetKernelObjectSecurity, which
+//     propagates nothing, so no inheritance walk can be led elsewhere;
+//  4. a directory someone else owned is emptied (none of it is kept);
+//     otherwise only the planted entries go — a link itself, never its
+//     target;
+//  5. the result is read back: an owner that is not trusted, or a DACL that is
+//     not exactly the agent's, is an error and nothing uses the directory.
+//
+// A directory that is already exactly the agent's is left alone without a
+// walk, so the heartbeat does not pay for this on every run. A new directory
+// is created with the agent's DACL from the start (CreateDirectory with a
+// security descriptor), so nothing can be planted between creating it and
+// locking it.
 func (w *winPlatform) SecureDir(dir string) error {
-	if fi, err := os.Lstat(dir); err == nil {
+	fi, err := os.Lstat(dir)
+	switch {
+	case err == nil:
 		if fi.Mode()&os.ModeSymlink != 0 || !fi.IsDir() {
 			return fmt.Errorf("%s is not a plain directory; refusing to use it", dir)
 		}
 		attrs, err := windows.GetFileAttributes(windows.StringToUTF16Ptr(dir))
-		if err == nil && attrs&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+		if err != nil || attrs&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 {
 			return fmt.Errorf("%s is a reparse point; refusing to use it", dir)
 		}
-	} else if err := os.MkdirAll(dir, 0o700); err != nil {
+	case os.IsNotExist(err):
+		if err := os.MkdirAll(filepath.Dir(dir), 0o700); err != nil {
+			return err
+		}
+		if err := createLockedDir(dir); err != nil && !errors.Is(err, windows.ERROR_ALREADY_EXISTS) {
+			return err
+		}
+		return w.SecureDir(dir) // checked like any existing directory
+	default:
 		return err
 	}
+	if top, err := fsguard.Read(dir); err == nil && fsguard.Locked(top) {
+		return nil
+	}
+	return reclaimDir(dir)
+}
+
+func lockedSD() (*windows.SECURITY_DESCRIPTOR, *windows.ACL, error) {
 	sd, err := windows.SecurityDescriptorFromString(secureSDDL)
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
 	dacl, _, err := sd.DACL()
 	if err != nil {
+		return nil, nil, err
+	}
+	return sd, dacl, nil
+}
+
+func createLockedDir(dir string) error {
+	sd, _, err := lockedSD()
+	if err != nil {
 		return err
 	}
-	return windows.SetNamedSecurityInfo(dir, windows.SE_FILE_OBJECT,
-		windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, nil, nil, dacl, nil)
+	p, err := windows.UTF16PtrFromString(dir)
+	if err != nil {
+		return err
+	}
+	sa := &windows.SecurityAttributes{SecurityDescriptor: sd}
+	sa.Length = uint32(unsafe.Sizeof(*sa))
+	return windows.CreateDirectory(p, sa)
+}
+
+// enableOwnerPrivileges turns on, for this process, the privileges SYSTEM
+// and an elevated administrator hold that let them read, take and re-lock an
+// object whose DACL shuts them out (with FILE_FLAG_BACKUP_SEMANTICS). Best
+// effort: without them a step fails and SecureDir reports it.
+func enableOwnerPrivileges() {
+	var tok windows.Token
+	if err := windows.OpenProcessToken(windows.CurrentProcess(), windows.TOKEN_ADJUST_PRIVILEGES|windows.TOKEN_QUERY, &tok); err != nil {
+		return
+	}
+	defer tok.Close()
+	for _, name := range []string{"SeTakeOwnershipPrivilege", "SeRestorePrivilege", "SeBackupPrivilege"} {
+		var luid windows.LUID
+		if windows.LookupPrivilegeValue(nil, windows.StringToUTF16Ptr(name), &luid) != nil {
+			continue
+		}
+		tp := windows.Tokenprivileges{PrivilegeCount: 1}
+		tp.Privileges[0] = windows.LUIDAndAttributes{Luid: luid, Attributes: windows.SE_PRIVILEGE_ENABLED}
+		_ = windows.AdjustTokenPrivileges(tok, false, &tp, 0, nil, nil)
+	}
+}
+
+// The descriptors SecureDir writes. Owner Administrators; SYSTEM and
+// Administrators only, protected. A folder's grant is inheritable.
+const (
+	lockedDirSDDL  = "O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)"
+	lockedFileSDDL = "O:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)"
+)
+
+// openNoFollow opens p itself — a link or junction is opened, never what it
+// points at — for reading and rewriting its security only.
+func openNoFollow(p string) (windows.Handle, *windows.ByHandleFileInformation, error) {
+	u, err := windows.UTF16PtrFromString(p)
+	if err != nil {
+		return 0, nil, err
+	}
+	h, err := windows.CreateFile(u, windows.READ_CONTROL|windows.WRITE_DAC|windows.WRITE_OWNER|windows.FILE_READ_ATTRIBUTES,
+		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil, windows.OPEN_EXISTING,
+		windows.FILE_FLAG_BACKUP_SEMANTICS|windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
+	if err != nil {
+		return 0, nil, err
+	}
+	var bi windows.ByHandleFileInformation
+	if err := windows.GetFileInformationByHandle(h, &bi); err != nil {
+		windows.CloseHandle(h)
+		return 0, nil, err
+	}
+	return h, &bi, nil
+}
+
+// lock writes a locked descriptor through the handle. SetKernelObjectSecurity
+// is the native call: it changes this one object and propagates nothing, so
+// no inheritance walk can follow a planted junction somewhere else.
+func lock(h windows.Handle, isDir, owner bool) error {
+	sddl := lockedFileSDDL
+	if isDir {
+		sddl = lockedDirSDDL
+	}
+	sd, err := windows.SecurityDescriptorFromString(sddl)
+	if err != nil {
+		return err
+	}
+	info := windows.SECURITY_INFORMATION(windows.DACL_SECURITY_INFORMATION | windows.PROTECTED_DACL_SECURITY_INFORMATION)
+	if owner {
+		info |= windows.OWNER_SECURITY_INFORMATION
+	}
+	return windows.SetKernelObjectSecurity(h, info, sd)
+}
+
+func readSD(h windows.Handle, p string) fsguard.Object {
+	sd, err := windows.GetSecurityInfo(h, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION)
+	if err != nil {
+		return fsguard.Object{Path: p}
+	}
+	o, _ := fsguard.FromSD(p, sd)
+	return o
+}
+
+// maxReclaim bounds the walk: the agent's directories hold tens of files.
+const maxReclaim = 20000
+
+func reclaimDir(dir string) error {
+	enableOwnerPrivileges()
+	h, bi, err := openNoFollow(dir)
+	if err != nil {
+		return fmt.Errorf("opening %s: %w", dir, err)
+	}
+	if bi.FileAttributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 || bi.FileAttributes&windows.FILE_ATTRIBUTE_DIRECTORY == 0 {
+		windows.CloseHandle(h)
+		return fmt.Errorf("%s is a reparse point; refusing to use it", dir)
+	}
+	top := readSD(h, dir)
+	// Someone else's directory may hold anything: none of it is kept. One
+	// whose DACL let a non-administrator write into it may hold changed
+	// files: everything kept is re-locked. Decided before anything changes.
+	foreign := fsguard.Planted(top.Owner, false)
+	relockChildren := foreign || fsguard.GrantsWrite(top)
+	err = lock(h, true, true)
+	windows.CloseHandle(h)
+	if err != nil {
+		return fmt.Errorf("locking %s: %w", dir, err)
+	}
+	var planted []string
+	n := 0
+	var walk func(d string) error
+	walk = func(d string) error {
+		ents, err := os.ReadDir(d)
+		if err != nil {
+			return fmt.Errorf("reading %s: %w", d, err)
+		}
+		for _, e := range ents {
+			if n++; n > maxReclaim {
+				return fmt.Errorf("%s holds more than %d entries; refusing to use it", dir, maxReclaim)
+			}
+			p := filepath.Join(d, e.Name())
+			ch, cbi, err := openNoFollow(p)
+			if err != nil {
+				return fmt.Errorf("opening %s: %w", p, err)
+			}
+			reparse := cbi.FileAttributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0
+			isDir := cbi.FileAttributes&windows.FILE_ATTRIBUTE_DIRECTORY != 0
+			o := readSD(ch, p)
+			bad := foreign || fsguard.Planted(o.Owner, reparse)
+			var lerr error
+			switch {
+			case reparse:
+				// Never touched and never entered: it goes below, as a link.
+			case bad:
+				// Taken so that it, and what is in it, can be removed
+				// whatever DACL its maker gave it.
+				lerr = lock(ch, isDir, true)
+			case relockChildren:
+				lerr = lock(ch, isDir, false)
+			}
+			windows.CloseHandle(ch)
+			if bad {
+				planted = append(planted, p)
+			}
+			if lerr != nil && !bad {
+				return fmt.Errorf("locking %s: %w", p, lerr)
+			}
+			if isDir && !reparse && lerr == nil {
+				if err := walk(p); err != nil && !bad {
+					return err
+				}
+			}
+		}
+		return nil
+	}
+	if err := walk(dir); err != nil {
+		return err
+	}
+	// Deepest first, so a planted folder's planted children go first.
+	for i := len(planted) - 1; i >= 0; i-- {
+		if err := removeNoFollow(planted[i]); err != nil {
+			return fmt.Errorf("removing %s, which a non-administrator could have placed: %w", planted[i], err)
+		}
+	}
+	// Read back: exactly the agent's, or nothing uses it.
+	if after, err := fsguard.Read(dir); err != nil || !fsguard.Locked(after) {
+		return fmt.Errorf("%s could not be restricted to SYSTEM and Administrators; refusing to use it", dir)
+	}
+	return nil
+}
+
+// removeNoFollow removes p: a link or junction itself (never what it points
+// at), a file, or a folder with what is in it.
+func removeNoFollow(p string) error {
+	fi, err := os.Lstat(p)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	a, aerr := windows.GetFileAttributes(windows.StringToUTF16Ptr(p))
+	if fi.Mode()&(os.ModeSymlink|os.ModeIrregular) != 0 || (aerr == nil && a&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0) {
+		if fi.IsDir() || (aerr == nil && a&windows.FILE_ATTRIBUTE_DIRECTORY != 0) {
+			return windows.RemoveDirectory(windows.StringToUTF16Ptr(p))
+		}
+		return os.Remove(p)
+	}
+	return os.RemoveAll(p)
 }
 
 // InstallAgent replaces dst even while dst is the running executable: Windows

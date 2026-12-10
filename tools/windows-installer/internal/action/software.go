@@ -13,12 +13,18 @@ package action
 //     unless it equals the signed plan's installerSha256 (hash_mismatch),
 //     and refuses unless the downloaded manifest declares that same hash
 //     (manifest_hash_mismatch). Nothing has been installed at that point;
-//   - `winget install --id --version --exact` then downloads again and
-//     verifies those bytes against the source's manifest. The agent cannot
-//     hash the bytes winget installs: if the source's manifest for that
-//     exact version changed between the two steps, winget would verify
-//     against the new hash. That window is seconds to minutes, and is
-//     documented rather than claimed closed;
+//   - (0.184, M2) the install is `winget install --manifest <that verified
+//     manifest>`, never `--id`: winget downloads the installer the frozen
+//     manifest names and refuses it unless its SHA-256 is the one that
+//     manifest declares — the plan's pinned hash, checked above — before it
+//     runs anything. Until 0.184 the install looked the package up in the
+//     source again, so a manifest edited upstream between the two steps
+//     (winget-pkgs edits version manifests in place) installed bytes nobody
+//     approved, as SYSTEM. The manifest is hashed when it is verified and
+//     again just before the install (manifest_changed). Installing from a
+//     local manifest needs winget's LocalManifestFiles admin setting: the
+//     agent turns it on for the install only when it was off, and turns it
+//     back off afterwards;
 //   - the detection rule, run before (already installed: nothing is run)
 //     and after (not detected: not_effective), decides the outcome.
 //
@@ -29,6 +35,7 @@ package action
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -87,10 +94,13 @@ const (
 	maxManifestBytes     = 256 << 10
 )
 
-// Exit codes winget uses for "installed; restart to finish".
+// Exit codes winget uses for "installed; restart to finish", and (0.184) for
+// an installer whose SHA-256 is not the manifest's
+// (APPINSTALLER_CLI_ERROR_INSTALLER_HASH_MISMATCH): nothing was run.
 const (
-	exitRebootToFinish  = 0x8A150109
-	exitRebootToInstall = 0x8A15010A
+	exitRebootToFinish        = 0x8A150109
+	exitRebootToInstall       = 0x8A15010A
+	exitInstallerHashMismatch = 0x8A150011
 )
 
 // Detection is one closed detection rule.
@@ -404,9 +414,21 @@ func downloadArgs(s *SoftwareSpec, dir string) []string {
 		"--skip-dependencies", "--download-directory", dir, "--accept-package-agreements", "--accept-source-agreements", "--disable-interactivity"}
 }
 
-func installArgs(s *SoftwareSpec) []string {
-	return []string{"install", "--id", s.PackageID, "--version", s.Version, "--exact", "--source", "winget", "--silent", "--scope", "machine",
-		"--skip-dependencies", "--accept-package-agreements", "--accept-source-agreements", "--disable-interactivity"}
+// installArgs (0.184): the verified local manifest, never a source lookup.
+// manifest is the one file downloadedInstaller found and manifestFile
+// verified, in the job's SYSTEM-only directory.
+func installArgs(manifest string) []string {
+	return []string{"install", "--manifest", manifest, "--silent", "--scope", "machine",
+		"--skip-dependencies", "--accept-package-agreements", "--disable-interactivity"}
+}
+
+// The winget admin setting --manifest needs, read and switched (0.184).
+func settingsExportArgs() []string { return []string{"settings", "export"} }
+func enableLocalManifestsArgs() []string {
+	return []string{"settings", "--enable", "LocalManifestFiles"}
+}
+func disableLocalManifestsArgs() []string {
+	return []string{"settings", "--disable", "LocalManifestFiles"}
 }
 
 func uninstallArgs(s *SoftwareSpec) []string {
@@ -544,6 +566,42 @@ func fileSHA256(p string) (string, error) {
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
+// manifestFile (0.184): the one downloaded manifest, which must declare the
+// pinned hash, and its own SHA-256 — the bytes `install --manifest` reads.
+func manifestFile(yamls []string, pin string) (string, string, error) {
+	if len(yamls) != 1 {
+		return "", "", fmt.Errorf("winget downloaded %d manifests, expected exactly one", len(yamls))
+	}
+	if !manifestDeclares(yamls, pin) {
+		return "", "", errManifestPin
+	}
+	sum, err := fileSHA256(yamls[0])
+	if err != nil {
+		return "", "", err
+	}
+	return yamls[0], sum, nil
+}
+
+var errManifestPin = errors.New("the manifest does not declare the pinned installer hash")
+
+// localManifestsOn: does winget's exported admin settings say
+// LocalManifestFiles is on? Anything unreadable is "off", so the agent turns
+// it on for the install and back off afterwards.
+func localManifestsOn(export []byte) bool {
+	var v struct {
+		AdminSettings map[string]any `json:"adminSettings"`
+	}
+	b := export
+	if i := strings.IndexByte(string(b), '{'); i > 0 {
+		b = b[i:]
+	}
+	if json.Unmarshal(b, &v) != nil {
+		return false
+	}
+	on, _ := v.AdminSettings["LocalManifestFiles"].(bool)
+	return on
+}
+
 // manifestDeclares: does any downloaded manifest declare this installer hash?
 func manifestDeclares(yamls []string, pin string) bool {
 	for _, y := range yamls {
@@ -609,8 +667,40 @@ func installSoftware(p *Plan, o Options) Result {
 		r.Outcome, r.Reason, r.Detail = "refused", "manifest_hash_mismatch", "the downloaded manifest does not declare the pinned installer hash; nothing was installed"
 		return r
 	}
+	man, manSum, err := manifestFile(yamls, s.InstallerSHA256)
+	if err != nil {
+		r.Outcome, r.Reason, r.Detail = "refused", "manifest_hash_mismatch", "the download is not one manifest declaring the pinned installer hash ("+trim(err.Error())+"); nothing was installed"
+		return r
+	}
+	r.Observed["manifestSha256"] = manSum
+	// winget installs from a local manifest only with LocalManifestFiles on.
+	// Turned on for this install when it was off, and back off afterwards.
+	code, out, err = o.Winget.Run(settingsExportArgs(), swTimeout(o, wingetVersionTimeout))
+	if err != nil || code != 0 || !localManifestsOn(out) {
+		code, out, err = o.Winget.Run(enableLocalManifestsArgs(), swTimeout(o, wingetVersionTimeout))
+		if err != nil || code != 0 {
+			r.Outcome, r.Reason, r.Detail = "failed", "install_failed", "winget would not install from the verified manifest: turning on its LocalManifestFiles setting failed (a policy may forbid it); nothing was installed"
+			if err == nil {
+				r.Observed["exitCode"] = exitHex(code)
+			}
+			return r
+		}
+		r.Observed["localManifests"] = "enabled_for_install"
+		defer func() {
+			if c, _, err := o.Winget.Run(disableLocalManifestsArgs(), swTimeout(o, wingetVersionTimeout)); err != nil || c != 0 {
+				r.Observed["localManifests"] = "restore_failed"
+			} else {
+				r.Observed["localManifests"] = "restored"
+			}
+		}()
+	}
+	// The manifest install --manifest reads is the one verified above.
+	if again, err := fileSHA256(man); err != nil || again != manSum || !manifestDeclares([]string{man}, s.InstallerSHA256) {
+		r.Outcome, r.Reason, r.Detail = "refused", "manifest_changed", "the verified manifest changed before the install; nothing was installed"
+		return r
+	}
 	journalStep(o, p, "installing")
-	code, out, err = o.Winget.Run(installArgs(s), swTimeout(o, installTimeout))
+	code, out, err = o.Winget.Run(installArgs(man), swTimeout(o, installTimeout))
 	if isTimeout(err) {
 		r.Outcome, r.Reason, r.Detail = "uncertain", "timeout", "winget install did not finish in time and was stopped; the installer may still have changed the computer"
 		detectAfter(o, s, &r, "Now")
@@ -622,6 +712,10 @@ func installSoftware(p *Plan, o Options) Result {
 	}
 	r.Observed["exitCode"] = exitHex(code)
 	reboot := uint32(code) == exitRebootToFinish || uint32(code) == exitRebootToInstall
+	if uint32(code) == exitInstallerHashMismatch {
+		r.Outcome, r.Reason, r.Detail = "refused", "hash_mismatch", "winget refused the installer it downloaded: its SHA-256 is not the pinned hash the verified manifest declares; nothing was run"
+		return r
+	}
 	if code != 0 && !reboot {
 		r.Outcome, r.Reason, r.Detail = "failed", "install_failed", "winget install failed ("+exitHex(code)+"): "+trim(strings.TrimSpace(string(out)))
 		return r

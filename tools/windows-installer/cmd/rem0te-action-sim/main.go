@@ -129,6 +129,8 @@ func (p programs) Remove(c action.RemovalCommand, timeout time.Duration) (int, [
 
 func (p programs) FileHead(path string, max int) ([]byte, error) { return p.r.FileHead(path, max) }
 
+func (p programs) Exposure(path string) string { return p.r.Exposure(path) }
+
 // scmState is the simulated service manager and process table (0.45, -scm).
 type scmState struct {
 	Services  []simService `json:"services"`

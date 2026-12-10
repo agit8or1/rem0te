@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
@@ -70,26 +71,184 @@ func samePath(a, b string) bool {
 	return strings.EqualFold(filepath.Clean(a), filepath.Clean(b))
 }
 
-// place moves tmp to dst with MoveFileEx: MOVEFILE_REPLACE_EXISTING only when
-// replace is set, so otherwise an existing dst is ErrExists.
-func place(tmp, dst string, replace bool) error {
-	from, err := windows.UTF16PtrFromString(tmp)
+// destDir (0.184, H2) is the folder an upload is written into, held open by
+// handle for the whole transfer:
+//   - opened as itself (FILE_FLAG_OPEN_REPARSE_POINT): a junction or mount
+//     point in its place is opened, seen and refused, never followed;
+//   - shared for reading and writing but not FILE_SHARE_DELETE, so nobody can
+//     rename or delete it while it is held — which is what swapping it for a
+//     mount point to \RPC Control needs;
+//   - its own final path must be the folder the path names (a junction
+//     further up is caught there).
+type destDir struct {
+	h    windows.Handle
+	path string
+}
+
+// Folder access rights (winnt.h), not all named in x/sys.
+const (
+	fileListDirectory = 0x0001
+	fileAddFile       = 0x0002
+	fileTraverse      = 0x0020
+)
+
+// The temporary file's descriptor: SYSTEM and Administrators, nothing
+// inherited from a folder a user may control.
+const partSDDL = "D:P(A;;FA;;;SY)(A;;FA;;;BA)"
+
+func openDestDir(dir string) (*destDir, string) {
+	u, err := windows.UTF16PtrFromString(dir)
+	if err != nil {
+		return nil, "path_refused"
+	}
+	h, err := windows.CreateFile(u,
+		fileListDirectory|fileAddFile|fileTraverse|windows.FILE_READ_ATTRIBUTES|windows.SYNCHRONIZE,
+		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE, nil, windows.OPEN_EXISTING,
+		windows.FILE_FLAG_BACKUP_SEMANTICS|windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
+	if err != nil {
+		if errors.Is(err, windows.ERROR_FILE_NOT_FOUND) || errors.Is(err, windows.ERROR_PATH_NOT_FOUND) {
+			return nil, "no_folder"
+		}
+		return nil, "write_failed"
+	}
+	d := &destDir{h: h, path: dir}
+	var bi windows.ByHandleFileInformation
+	if err := windows.GetFileInformationByHandle(h, &bi); err != nil {
+		d.Close()
+		return nil, "write_failed"
+	}
+	if bi.FileAttributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+		d.Close()
+		return nil, "reparse_point"
+	}
+	if bi.FileAttributes&windows.FILE_ATTRIBUTE_DIRECTORY == 0 {
+		d.Close()
+		return nil, "no_folder"
+	}
+	if !d.StillAt(dir) {
+		d.Close()
+		return nil, "path_changed"
+	}
+	return d, ""
+}
+
+func handlePath(h windows.Handle) (string, error) {
+	buf := make([]uint16, windows.MAX_LONG_PATH)
+	n, err := windows.GetFinalPathNameByHandle(h, &buf[0], uint32(len(buf)), 0)
+	if err != nil {
+		return "", err
+	}
+	if int(n) > len(buf) {
+		return "", errors.New("path too long")
+	}
+	return strings.TrimPrefix(windows.UTF16ToString(buf[:n]), `\\?\`), nil
+}
+
+// StillAt: the held folder's own final path is still dir.
+func (d *destDir) StillAt(dir string) bool {
+	p, err := handlePath(d.h)
+	return err == nil && samePath(p, dir)
+}
+
+func (d *destDir) Close() {
+	if d.h != 0 {
+		windows.CloseHandle(d.h)
+		d.h = 0
+	}
+}
+
+// Create makes name inside the held folder with NtCreateFile relative to its
+// handle: FILE_CREATE (never an existing file), share mode 0 (nobody else
+// may open it while it is held, SYSTEM's own other handles included),
+// FILE_OPEN_REPARSE_POINT, and the SYSTEM + Administrators descriptor.
+func (d *destDir) Create(name string) (*os.File, error) {
+	if strings.ContainsAny(name, `\/:`) {
+		return nil, errors.New("not a plain name")
+	}
+	sd, err := windows.SecurityDescriptorFromString(partSDDL)
+	if err != nil {
+		return nil, err
+	}
+	on, err := windows.NewNTUnicodeString(name)
+	if err != nil {
+		return nil, err
+	}
+	oa := &windows.OBJECT_ATTRIBUTES{RootDirectory: d.h, ObjectName: on, Attributes: windows.OBJ_CASE_INSENSITIVE, SecurityDescriptor: sd}
+	oa.Length = uint32(unsafe.Sizeof(*oa))
+	var h windows.Handle
+	var iosb windows.IO_STATUS_BLOCK
+	err = windows.NtCreateFile(&h, windows.FILE_GENERIC_READ|windows.FILE_GENERIC_WRITE|windows.DELETE|windows.SYNCHRONIZE, oa, &iosb, nil,
+		windows.FILE_ATTRIBUTE_NORMAL, 0, windows.FILE_CREATE,
+		windows.FILE_NON_DIRECTORY_FILE|windows.FILE_SYNCHRONOUS_IO_NONALERT|windows.FILE_OPEN_REPARSE_POINT, 0, 0)
+	if err != nil {
+		return nil, err
+	}
+	return os.NewFile(uintptr(h), filepath.Join(d.path, name)), nil
+}
+
+type fileRenameInformation struct {
+	ReplaceIfExists uint32 // BOOLEAN, in a union with a DWORD of flags
+	RootDirectory   windows.Handle
+	FileNameLength  uint32
+	FileName        [1]uint16
+}
+
+// Place renames the open temporary file, through its own handle, to name in
+// the held folder (FILE_RENAME_INFORMATION with RootDirectory = the folder's
+// handle). The target is replaced only when replace is set; otherwise an
+// existing one is ErrExists.
+func (d *destDir) Place(f *os.File, _, name string, replace bool) error {
+	if strings.ContainsAny(name, `\/:`) {
+		return errors.New("not a plain name")
+	}
+	u, err := windows.UTF16FromString(name)
 	if err != nil {
 		return err
 	}
-	to, err := windows.UTF16PtrFromString(dst)
-	if err != nil {
-		return err
-	}
-	flags := uint32(windows.MOVEFILE_WRITE_THROUGH)
+	u = u[:len(u)-1] // no terminating NUL: FileNameLength counts bytes
+	var probe fileRenameInformation
+	size := int(unsafe.Offsetof(probe.FileName)) + len(u)*2
+	buf := make([]byte, size+2)
+	ri := (*fileRenameInformation)(unsafe.Pointer(&buf[0]))
 	if replace {
-		flags |= windows.MOVEFILE_REPLACE_EXISTING
+		ri.ReplaceIfExists = 1
 	}
-	if err := windows.MoveFileEx(from, to, flags); err != nil {
-		if errors.Is(err, windows.ERROR_ALREADY_EXISTS) || errors.Is(err, windows.ERROR_FILE_EXISTS) {
+	ri.RootDirectory = d.h
+	ri.FileNameLength = uint32(len(u) * 2)
+	copy(unsafe.Slice(&ri.FileName[0], len(u)), u)
+	var iosb windows.IO_STATUS_BLOCK
+	err = windows.NtSetInformationFile(windows.Handle(f.Fd()), &iosb, &buf[0], uint32(size), windows.FileRenameInformation)
+	if err != nil {
+		if errors.Is(err, windows.STATUS_OBJECT_NAME_COLLISION) {
 			return ErrExists
 		}
 		return err
 	}
 	return nil
+}
+
+// Placed: where the renamed handle now is.
+func (d *destDir) Placed(f *os.File, _ string) (string, error) { return finalPath(f) }
+
+// Discard deletes the temporary file through its own handle (it is shared
+// with nobody, so no name lookup is involved) and closes it.
+func (d *destDir) Discard(f *os.File, _ string) {
+	del := uint32(1) // FILE_DISPOSITION_INFORMATION.DeleteFile, padded
+	var iosb windows.IO_STATUS_BLOCK
+	_ = windows.NtSetInformationFile(windows.Handle(f.Fd()), &iosb, (*byte)(unsafe.Pointer(&del)), 1, windows.FileDispositionInformation)
+	_ = f.Close()
+}
+
+// Release gives the placed file the permissions it would have had if it had
+// been made there: nothing explicit, everything inherited from the folder
+// (so a file sent to a user's Desktop is theirs to open). Until it is in
+// place it was SYSTEM and Administrators only. Set through the handle, after
+// the rename, on the file the handle is.
+func (d *destDir) Release(f *os.File) error {
+	empty, err := windows.ACLFromEntries(nil, nil)
+	if err != nil {
+		return err
+	}
+	return windows.SetSecurityInfo(windows.Handle(f.Fd()), windows.SE_FILE_OBJECT,
+		windows.DACL_SECURITY_INFORMATION|windows.UNPROTECTED_DACL_SECURITY_INFORMATION, nil, nil, empty, nil)
 }

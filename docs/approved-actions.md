@@ -21,6 +21,12 @@ package, pinned by version and installer SHA-256, requested only from the softwa
 canary and rings). See [Software deployment](software-deployment.md). From 0.41 the tenth removes a program from a
 device's installed-software list (`windows.software.remove@1`).
 
+From 0.184 the agent runs only bytes it verified for an install, and only protected uninstallers for a removal:
+the install is `winget install --manifest` of the manifest whose pinned hash it checked (an installer that is not
+that hash is refused `hash_mismatch` and nothing runs), and a removal refuses an uninstaller that a non-administrator
+owns or could change, in its file or any folder above it (`uninstaller_not_protected`). Neither has run on real
+Windows yet. See [Software deployment](software-deployment.md) and `docs/SECURITY-AUDIT.md` (W-M2, W-L2).
+
 From 0.45 the eleventh and twelfth are **controlling a service** (`windows.service.control@1`: start, stop, restart,
 or change its startup type) and **ending a process** (`windows.process.stop@1`), each on one device, requested from
 that device's Services and Processes tabs. See [Services and Task Manager (0.45)](#services-and-task-manager-045).

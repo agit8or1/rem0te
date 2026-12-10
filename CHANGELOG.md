@@ -5,6 +5,109 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.184.0] — 2026-12-11 · *Barbican*
+
+Four security fixes in the Windows agent, from the 2026-12-10 review: a
+standard user could keep control of the agent's state directory and plant a
+trust root, redirect a file upload's final move, have a software install run
+bytes nobody hashed, or replace an uninstaller that then ran as SYSTEM. The
+portal is unchanged; **the agent must be published** (`sudo
+rem0te-signed-publish`) before any computer has these fixes. **None of it has
+run on real Windows.**
+
+### Security
+
+- **W-H1 (High): a standard user's `C:\ProgramData\Rem0te`, and a planted TUF
+  root** (`agent.state-dir-ownership`, `agent.tuf-local-root`).
+  `SecureDir` replaced the folder's DACL but kept its owner, and an owner may
+  always rewrite a DACL. A user who created the folder before the first install
+  stayed its owner and could later replace the staged agent exe,
+  `agent-pin.json`, `heartbeat.dat`, the action journal or
+  `patch\run\wua-*.ps1`, each of which SYSTEM reads or runs. Separately,
+  `chooseRoot` used `tuf\metadata\root.json` whenever its version was at least
+  the embedded root's, and go-tuf checks a starting root only against its own
+  keys: a self-signed root planted there became the anchor for agent updates.
+  The symptom would have been nothing at all: a planted file is read as if the
+  agent wrote it.
+  - New `internal/fsguard` (pure, SIDs only) decides whether an object or a
+    folder chain could have been written by anyone but SYSTEM, Administrators
+    or TrustedInstaller; anything unreadable counts as written.
+  - `SecureDir` creates a missing directory with the protected
+    SYSTEM + Administrators descriptor and leaves an already-locked one
+    alone. Otherwise it takes it back: every entry is opened as itself
+    (`FILE_FLAG_OPEN_REPARSE_POINT`), owner and DACL are set by handle with
+    `SetKernelObjectSecurity` (which does not propagate through a planted
+    junction), a reparse point is never entered, and whatever a
+    non-administrator owned is removed — everything, when the directory
+    itself was theirs. It is read back locked or the agent stops.
+    **Cost:** a computer whose state directory a non-administrator owned loses
+    `heartbeat.dat` and enrols again.
+  - The local root is now trusted only when it verifies forward from the
+    embedded root by go-tuf's own root-update rule (version N+1, signed by
+    N's keys and its own), each step from a kept root history, the file itself
+    or a bounded fetch from the mirror. Anything else starts from the embedded
+    root, which go-tuf then walks forward as before.
+- **W-H2 (High): file uploads placed by path** (`agent.files-handle-placement`).
+  The temporary file was created by path with the folder's inherited,
+  shareable permissions and moved with `MoveFileEx` by path, as SYSTEM, up to
+  an hour later. A user who could rename the target folder could swap it for a
+  mount point to `\RPC Control` and have SYSTEM put the bytes anywhere, or
+  rewrite the file after it was hashed. Now the folder is held by handle
+  without `FILE_SHARE_DELETE`; the temporary file is `NtCreateFile` relative to
+  it (`FILE_CREATE`, share mode 0, SYSTEM + Administrators only); the deciding
+  SHA-256 is read back through that handle; and it is renamed by handle into
+  the held folder (`FileRenameInformation`, `ReplaceIfExists` only for
+  overwrite), then given the folder's ordinary permissions. Refusal codes are
+  unchanged (`path_changed`, `reparse_point`, `exists`, `write_failed`).
+- **W-M2 (Medium): software installs ran bytes nobody hashed**
+  (`agent.software-verified-bytes`). The agent hashed the download, then ran
+  `winget install --id … --version …`, which looked the version up in the
+  source again; winget-pkgs edits manifests in place. Now the install is
+  `winget install --manifest` of the one manifest the agent verified, hashed
+  again just before (`manifest_changed`), so winget itself refuses an
+  installer that is not the pinned hash (`hash_mismatch`, nothing run). The
+  `LocalManifestFiles` admin setting this needs is turned on for the install
+  only when it was off, and back off afterwards (observed as
+  `localManifests`); if it cannot be turned on, the install fails
+  (`install_failed`) and never falls back to `--id`. §40's argument-array and
+  no-hash-skip rules hold: `--manifest` appears once, only in the install.
+- **W-L2 (Low): uninstallers a user could replace**
+  (`agent.remove-uninstaller-guard`). Removal ran the registered uninstaller
+  as SYSTEM wherever it lived. Now any uninstaller but msiexec whose file, or
+  any folder above it to the drive root, is owned by or writable by anyone but
+  SYSTEM, Administrators or TrustedInstaller is refused
+  `uninstaller_not_protected` (a new closed reason), in the precheck and again
+  just before it runs.
+
+### Tests
+
+- Go, in CI: `internal/fsguard/fsguard_test.go`; `internal/trust/chain_test.go`
+  (`TestPlantedLocalRootIsNotTrusted`, `TestRootHistoryVerifiesForwardWhenTheMirrorHidesRoots`;
+  both fail against the 0.183 client); `internal/remote/files_held_test.go`
+  (the folder swapped for a link mid-transfer writes nothing elsewhere; a
+  planted temporary name is never reused — an `os.Root` simulation, not NTFS);
+  `internal/action/software_test.go` (an installer swapped upstream is refused
+  and nothing installed; the setting's three cases); `internal/action/remove_test.go`.
+- `e2e-software-deploy.mjs`: the exact winget calls with `--manifest`, and an
+  installer swapped upstream after verification refused.
+- Windows lab, written for `lab-windows.yml`, **no run recorded**:
+  `TestLabSecureDir`, `TestLabUninstallerGuard`, `TestLabFilesHeldFolder`
+  (`agent.windows-fixes-lab`). The lab's own uninstaller folder is now locked
+  first, because the new guard would refuse one under `C:\` that inherits
+  Authenticated Users' Modify.
+- Invariant §174, and §40, §59 and §88's checks amended for the new shapes.
+
+### Upgrade / Deploy
+
+- Publish the agent: `sudo rem0te-signed-publish` (from the committed HEAD).
+  Nothing changes on a computer until its agent updates. No migration; the API
+  and web are rebuilt only for the version and the console's explanation of
+  `manifest_changed`.
+
+Roadmap: `agent.state-dir-ownership` (new, complete, automated), `agent.tuf-local-root` (new, complete, automated), `agent.files-handle-placement` (new, complete, automated), `agent.software-verified-bytes` (new, complete, automated), `agent.remove-uninstaller-guard` (new, complete, automated), `agent.windows-fixes-lab` (new, not started), `ra.files` (note: 0.184 placement not yet in the lab), `pm.software-remove` (note: the uninstaller guard)
+
+---
+
 ## [0.183.0] — 2026-12-11 · *Tumbler*
 
 The security review of 2026-12-10: a Business Owner could take over a

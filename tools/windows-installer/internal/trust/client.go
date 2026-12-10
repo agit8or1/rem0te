@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -88,11 +89,11 @@ func New(cfg Config) (*Client, error) {
 			return nil, err
 		}
 	}
-	root, err := chooseRoot(cfg.EmbeddedRoot, filepath.Join(metaDir, "root.json"))
+	base := strings.TrimRight(cfg.MirrorURL, "/")
+	root, err := chooseRoot(cfg.EmbeddedRoot, filepath.Join(metaDir, "root.json"), historyDir(metaDir), mirrorRoots(base, cfg.HTTPClient))
 	if err != nil {
 		return nil, err
 	}
-	base := strings.TrimRight(cfg.MirrorURL, "/")
 	uc, err := config.New(base+"/metadata", root)
 	if err != nil {
 		return nil, err
@@ -116,28 +117,152 @@ func New(cfg Config) (*Client, error) {
 	if err := up.Refresh(); err != nil {
 		return nil, fmt.Errorf("signed metadata refused: %w", err)
 	}
+	keepRoot(metaDir, up.GetTrustedMetadataSet().Root.Signed.Version)
 	return &Client{cfg: cfg, up: up}, nil
 }
 
 // chooseRoot starts from whichever root is newer: the one the binary carries
-// or the one this machine already accepted. Starting from the older would
-// re-walk rotations (harmless); starting from a *replaced* binary's older
-// embedded root while ignoring the local one would let an old binary forget a
-// key revocation. go-tuf only walks forward from what it is given.
-func chooseRoot(embedded []byte, localPath string) ([]byte, error) {
-	local, err := os.ReadFile(localPath)
+// or the one this machine already accepted — but the local one only when it
+// verifies forward from the embedded root (0.184, H1).
+//
+// Starting from the embedded root is always safe: go-tuf walks forward from
+// it through the mirror. Starting from a *replaced* binary's older embedded
+// root while ignoring the local one would let an old binary forget a key
+// revocation, which is why a newer local root is used at all. Until 0.184 it
+// was used whenever its version was at least the embedded one's, and go-tuf
+// only checks that a starting root is signed by its own keys: a local user
+// who could write tuf\metadata\root.json (a ProgramData folder they created
+// before the first install) planted a self-signed root and their own agent
+// build ran as SYSTEM.
+//
+// Now the local root must be reached from the embedded one by exactly the
+// rule go-tuf applies to a root update (trustedmetadata.UpdateRoot): version
+// N+1 signed by a threshold of version N's root keys AND of its own. Each
+// intermediate version comes from the history this client keeps, the local
+// root itself, or the mirror — the source never matters, only the
+// signatures. Anything that does not verify all the way starts from the
+// embedded root.
+func chooseRoot(embedded []byte, localPath, history string, fetch func(int64) []byte) ([]byte, error) {
+	trusted, err := metadata.Root().FromBytes(embedded)
 	if err != nil {
+		return nil, fmt.Errorf("embedded root: %w", err)
+	}
+	local, err := os.ReadFile(localPath)
+	if err != nil || len(local) > maxRootBytes {
 		return embedded, nil
 	}
-	ev, err1 := rootVersion(embedded)
-	lv, err2 := rootVersion(local)
-	if err1 != nil {
-		return nil, fmt.Errorf("embedded root: %w", err1)
-	}
-	if err2 != nil || lv < ev {
+	lv, err := rootVersion(local)
+	ev := trusted.Signed.Version
+	if err != nil || lv <= ev || lv-ev > maxRootWalk {
 		return embedded, nil
 	}
-	return local, nil
+	var raw []byte
+	for v := ev + 1; v <= lv; v++ {
+		var cands [][]byte
+		if v == lv {
+			cands = append(cands, local)
+		}
+		if b, err := os.ReadFile(filepath.Join(history, fmt.Sprintf("%d.root.json", v))); err == nil && len(b) <= maxRootBytes {
+			cands = append(cands, b)
+		}
+		next, nraw := (*metadata.Metadata[metadata.RootType])(nil), []byte(nil)
+		for i := 0; next == nil && i <= len(cands); i++ {
+			var c []byte
+			if i < len(cands) {
+				c = cands[i]
+			} else if fetch != nil {
+				c = fetch(v)
+			}
+			if c == nil {
+				continue
+			}
+			if n, err := nextRoot(trusted, c); err == nil {
+				next, nraw = n, c
+			}
+		}
+		if next == nil {
+			return embedded, nil
+		}
+		trusted, raw = next, nraw
+	}
+	return raw, nil
+}
+
+const (
+	maxRootBytes = 512000 // go-tuf's own RootMaxLength
+	maxRootWalk  = 64
+)
+
+// nextRoot is go-tuf's root update rule, applied to candidate bytes.
+func nextRoot(trusted *metadata.Metadata[metadata.RootType], raw []byte) (*metadata.Metadata[metadata.RootType], error) {
+	n, err := metadata.Root().FromBytes(raw)
+	if err != nil {
+		return nil, err
+	}
+	if n.Signed.Type != metadata.ROOT {
+		return nil, fmt.Errorf("not a root")
+	}
+	if n.Signed.Version != trusted.Signed.Version+1 {
+		return nil, fmt.Errorf("root version %d does not follow %d", n.Signed.Version, trusted.Signed.Version)
+	}
+	if err := trusted.VerifyDelegate(metadata.ROOT, n); err != nil {
+		return nil, err
+	}
+	if err := n.VerifyDelegate(metadata.ROOT, n); err != nil {
+		return nil, err
+	}
+	return n, nil
+}
+
+func historyDir(metaDir string) string { return filepath.Join(metaDir, "root-history") }
+
+// keepRoot copies the root go-tuf just accepted into the history, so a later
+// start can verify forward to it even when the mirror no longer serves the
+// versions in between. Best effort: a missing history only means the mirror
+// is asked.
+func keepRoot(metaDir string, v int64) {
+	raw, err := os.ReadFile(filepath.Join(metaDir, "root.json"))
+	if err != nil {
+		return
+	}
+	if rv, err := rootVersion(raw); err != nil || rv != v {
+		return
+	}
+	dir := historyDir(metaDir)
+	if os.MkdirAll(dir, 0o700) != nil {
+		return
+	}
+	p := filepath.Join(dir, fmt.Sprintf("%d.root.json", v))
+	if _, err := os.Stat(p); err == nil {
+		return
+	}
+	tmp := p + ".tmp"
+	if os.WriteFile(tmp, raw, 0o600) == nil {
+		_ = os.Rename(tmp, p)
+	}
+}
+
+// mirrorRoots fetches <base>/metadata/<v>.root.json, bounded. Its answer is
+// verified by chooseRoot like any other candidate.
+func mirrorRoots(base string, hc *http.Client) func(int64) []byte {
+	if hc == nil {
+		hc = &http.Client{Timeout: 30 * time.Second}
+	}
+	return func(v int64) []byte {
+		resp, err := hc.Get(fmt.Sprintf("%s/metadata/%d.root.json", base, v))
+		if err != nil {
+			return nil
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			return nil
+		}
+		b, err := io.ReadAll(io.LimitReader(resp.Body, maxRootBytes+1))
+		if err != nil || len(b) > maxRootBytes {
+			return nil
+		}
+		return b
+	}
 }
 
 func rootVersion(raw []byte) (int64, error) {

@@ -339,6 +339,74 @@ func TestOlderEmbeddedRootDoesNotForgetRotation(t *testing.T) {
 	}
 }
 
+// 0.184 (H1): a local user who could write the state directory planted a
+// root.json of their own with a higher version. go-tuf checks only that a
+// starting root signs itself, so until 0.184 it became the trust anchor. Here
+// the planted root keeps the genuine timestamp, snapshot and targets keys (so
+// everything the mirror serves still verifies) and replaces only the root
+// keys: the anchor swap is silent, and every later root rotation would be
+// the attacker's to sign.
+func TestPlantedLocalRootIsNotTrusted(t *testing.T) {
+	f := newFixture(t)
+	if err := os.MkdirAll(filepath.Join(f.state, "metadata"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	evil := genKey(t, t.TempDir(), "evil-root")
+	for _, v := range []int64{1, 9} {
+		root, _ := f.repo.Root()
+		root.ClearSignatures()
+		root.Signed.Version = v
+		for _, id := range append([]string(nil), root.Signed.Roles[metadata.ROOT].KeyIDs...) {
+			root.Signed.RevokeKey(id, metadata.ROOT)
+		}
+		root.Signed.AddKey(evil.Public(), metadata.ROOT)
+		root.Signed.Roles[metadata.ROOT].Threshold = 1
+		signWith(t, root, evil)
+		if err := root.ToFile(filepath.Join(f.state, "metadata", "root.json"), true); err != nil {
+			t.Fatal(err)
+		}
+		c := f.mustClient()
+		if c.RootVersion() != 1 {
+			t.Fatalf("planted root v%d became the trust anchor (root v%d)", v, c.RootVersion())
+		}
+		dest := filepath.Join(t.TempDir(), "i.ps1")
+		if _, err := c.Fetch("windows/install.ps1", dest); err != nil {
+			t.Fatalf("v%d: %v", v, err)
+		}
+		// The genuine root go-tuf accepted is what is persisted again.
+		if b := read(t, filepath.Join(f.state, "metadata", "root.json")); !bytes.Equal(b, f.root1) {
+			t.Fatalf("v%d: the planted root was left in place", v)
+		}
+	}
+}
+
+// A root the machine reached is verified forward from the embedded root on
+// every start: through the history the client keeps, so a mirror that no
+// longer serves the versions in between does not make it forget a rotation.
+func TestRootHistoryVerifiesForwardWhenTheMirrorHidesRoots(t *testing.T) {
+	f := newFixture(t)
+	for want := int64(2); want <= 3; want++ {
+		if err := f.repo.RotateRoot(release.RotateOptions{OldRootKeys: f.keys.root[:2]}); err != nil {
+			t.Fatal(err)
+		}
+		if c := f.mustClient(); c.RootVersion() != want {
+			t.Fatalf("root %d, want %d", c.RootVersion(), want)
+		}
+	}
+	os.Remove(f.meta("2.root.json"))
+	os.Remove(f.meta("3.root.json"))
+	if c := f.mustClient(); c.RootVersion() != 3 {
+		t.Fatalf("agent fell back to root v%d", c.RootVersion())
+	}
+	// Without the history (and with the mirror hiding v2), v3 cannot be
+	// verified forward: the client starts from the embedded root instead of
+	// trusting the local file because of its number.
+	os.RemoveAll(filepath.Join(f.state, "metadata", "root-history"))
+	if c, err := f.client(); err == nil && c.RootVersion() != 1 {
+		t.Fatalf("unverifiable local root v%d was trusted", c.RootVersion())
+	}
+}
+
 // ------------------------------------------------------------------ tooling guards
 
 func TestInitRefusesKeyReuse(t *testing.T) {

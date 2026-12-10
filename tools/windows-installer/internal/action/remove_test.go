@@ -32,6 +32,8 @@ func (p programsAdapter) FileHead(path string, max int) ([]byte, error) {
 	return p.r.FileHead(path, max)
 }
 
+func (p programsAdapter) Exposure(path string) string { return p.r.Exposure(path) }
+
 type rmFixture struct {
 	*fixture
 	state string
@@ -104,6 +106,39 @@ func TestRemoveQuietRunsTheRegisteredQuietCommand(t *testing.T) {
 	}
 	if r.Observed["program"] != "uninstall.exe" || r.Observed["method"] != "quiet" {
 		t.Fatalf("observed %+v", r.Observed)
+	}
+}
+
+// 0.184 (L2): an uninstaller a standard user could have replaced, or put a
+// file beside, is never run as SYSTEM. Refused in the precheck (final,
+// nothing run) whatever form the key registers; msiexec is System32's own and
+// is not asked about.
+func TestRemoveRefusesAnUninstallerAUserCouldReplace(t *testing.T) {
+	exposed := nsisProgram
+	exposed.QuietUninstallString = `"C:\Apps\Notepad++\uninstall.exe" /S`
+	exposed.UninstallString = `"C:\Apps\Notepad++\uninstall.exe"`
+	exposed.Exposed = `the uninstaller's folder can be changed by S-1-5-11`
+	s := newRM(t, &stub.State{Programs: []stub.Program{exposed}})
+	r := s.runRM(rmParams("Notepad++", "64", exposed.DisplayName), 0)
+	expect(t, r, "refused", "uninstaller_not_protected")
+	if len(s.now().Removals) != 0 || !strings.Contains(r.Detail, "S-1-5-11") || !strings.Contains(r.Detail, "at the computer") {
+		t.Fatalf("ran something or no reason: %+v %s", s.now().Removals, r.Detail)
+	}
+	b, _ := os.ReadFile(filepath.Join(s.dir, "actions", "journal", job+".json"))
+	if strings.Contains(string(b), "executing") {
+		t.Fatalf("journaled executing: %s", b)
+	}
+	// The recognised interactive forms are guarded too (Inno here).
+	inno := stub.Program{View: "32", Key: "Contoso_is1", DisplayName: "Contoso", UninstallString: `"C:\Users\bob\AppData\Local\Contoso\unins000.exe"`, Exposed: "the uninstaller is owned by S-1-5-21-1-2-3-1001"}
+	s2 := newRM(t, &stub.State{Programs: []stub.Program{inno}})
+	expect(t, s2.runRM(rmParams("Contoso_is1", "32", "Contoso"), 0), "refused", "uninstaller_not_protected")
+	// An uninstaller whose permissions cannot be read is exposed: fail closed.
+	if why := guardUninstaller(RemovalCommand{Kind: "quiet", Exe: `C:\x\un.exe`}, nil); why == "" {
+		t.Fatal("no registry, no answer: must refuse")
+	}
+	// msiexec is not asked about.
+	if why := guardUninstaller(RemovalCommand{Kind: "msi", ProductCode: sevenGUID}, nil); why != "" {
+		t.Fatalf("msi: %s", why)
 	}
 }
 
@@ -249,7 +284,7 @@ func TestParseQuietUninstall(t *testing.T) {
 		t.Fatalf("%+v", r)
 	}
 	// WindowsInstaller without a GUID key is not taken as MSI.
-	if c, r := removalFor("Contoso", Program{WindowsInstaller: true, QuietUninstallString: `"C:\x\un.exe" /S`}, Options{}); r != nil || c.Kind != "quiet" {
+	if c, r := removalForm("Contoso", Program{WindowsInstaller: true, QuietUninstallString: `"C:\x\un.exe" /S`}, Options{}); r != nil || c.Kind != "quiet" {
 		t.Fatalf("%+v %+v", c, r)
 	}
 }

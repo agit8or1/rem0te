@@ -132,14 +132,32 @@ On the device, the agent also:
   (`reparse_point`).
 - **Folders.** Never creates one. A folder that does not exist is
   `no_folder`.
-- **Writing.** Writes to a temporary file beside the target,
-  `.rem0te-<id>.part`. It creates that file exclusively and checks it by
-  handle (`GetFinalPathNameByHandle`), so a link swapped in at the last moment
-  is caught (`path_changed`).
-- **Placing.** Hashes the whole file before it is put in place. A mismatch is
-  `hash_mismatch` and the temporary file is deleted. The file is then moved
-  into place with `MoveFileEx`, which replaces an existing file only when the
-  transfer says overwrite.
+- **Holding the folder (0.184).** Opens the target's folder once, as itself
+  (a junction in its place is `reparse_point`, never followed), and holds it
+  for the whole transfer without delete sharing, so nobody can rename it away
+  or swap it for a mount point. Its own path must be the one asked for
+  (`path_changed`).
+- **Writing.** Writes to a temporary file in that held folder,
+  `.rem0te-<id>.part`, created relative to the folder's handle, never by path:
+  exclusively (an existing file of that name is `write_failed`, never reused),
+  shared with nobody, and readable only by SYSTEM and Administrators, whatever
+  the folder allows. It is checked by handle (`GetFinalPathNameByHandle`), so
+  a link swapped in at the last moment is caught (`path_changed`).
+- **Placing.** Hashes the whole file before it is put in place, reading it
+  back through the same handle after the last byte, so the hash is of what is
+  placed. A mismatch is `hash_mismatch` and the temporary file is deleted.
+  The held folder is checked again, then the file is renamed through its own
+  handle into that folder (not moved by path), replacing an existing file
+  only when the transfer says overwrite. Once in place it takes the folder's
+  ordinary permissions, as a file made there would.
+
+Before 0.184 the temporary file inherited the folder's permissions and was
+moved into place with `MoveFileEx` by path, up to an hour after it was
+started. A user who could rename the folder could have redirected that move
+as SYSTEM (`docs/SECURITY-AUDIT.md`, W-H2). **The 0.184 placement has not run
+on real Windows**: it is tested in CI by a simulation and written as a lab
+test (`TestLabFilesHeldFolder`) with no recorded run. Publish the 0.184 agent
+for it.
 
 A fetch refuses a folder (`not_a_file`) and a missing file (`not_found`). The
 agent hashes the file, declares its size and SHA-256, then reads it again to

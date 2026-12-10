@@ -2232,16 +2232,25 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
       && !/cmd\.exe|cmd \/c|powershell|pwsh|ShellExecute|CreateProcess|\/bin\/sh/i.test(swPath + goWg.replace(/^\s*\/\/.*$/gm, '')) && !/strings\.Join\(|fmt\.Sprint|"\s*\+|\+\s*"/.test(goSw.slice(goSw.indexOf('func downloadArgs('), goSw.indexOf('// wingetVersion'))),
     'internal/winget is the only exec site (exec.CommandContext(ctx, r.Path, args...)); software.go and software_windows.go start nothing, and the argument lists are literals');
   const runs = [...goSw.matchAll(/o\.Winget\.Run\((.+?), swTimeout\(/g)].map((m) => m[1].trim());
-  check('software: winget is only ever given --version or one of the three fixed argument lists',
-    runs.length === 4 && runs.every((r) => ['[]string{"--version"}', 'downloadArgs(s, dir)', 'installArgs(s)', 'uninstallArgs(s)'].includes(r)),
+  // 0.184 (§174, M2): the install reads the manifest the agent verified (installArgs(man)), and the
+  // LocalManifestFiles admin setting it needs is read and switched by three more fixed lists.
+  check('software: winget is only ever given --version or one of the six fixed argument lists',
+    runs.length === 7 && runs.every((r) => ['[]string{"--version"}', 'downloadArgs(s, dir)', 'installArgs(man)', 'uninstallArgs(s)', 'settingsExportArgs()', 'enableLocalManifestsArgs()', 'disableLocalManifestsArgs()'].includes(r))
+      && ['installArgs(man)', 'settingsExportArgs()', 'enableLocalManifestsArgs()', 'disableLocalManifestsArgs()'].every((r) => runs.includes(r)),
     `o.Winget.Run arguments: ${runs.join(' | ')}`);
   const argFns = goSw.slice(goSw.indexOf('func downloadArgs('), goSw.indexOf('// wingetVersion'));
-  check('software: no override, force, custom, location, manifest, header or hash-skipping flag; always --exact, --source winget, --scope machine',
-    !/--ignore-security-hash|--force|--override|--custom|--location|--manifest|"-h"|--header|--rainbow|--ignore-local-archive-malware-scan|--allow-reboot/.test(goSw + goWin)
-      && (argFns.match(/"--exact", "--source", "winget"/g) ?? []).length === 3 && (argFns.match(/"--scope", "machine"/g) ?? []).length === 3
-      && /func installArgs[\s\S]{0,300}"--skip-dependencies"/.test(argFns) && /func downloadArgs[\s\S]{0,300}"--skip-dependencies"/.test(argFns),
-    'the three lists must stay fixed: exact id from the winget source, machine scope, no dependencies, nothing that weakens winget\'s own checks');
-  const iHash = goSw.indexOf('if got != s.InstallerSHA256 {'), iMan = goSw.indexOf('if !manifestDeclares(yamls, s.InstallerSHA256) {'), iInst = goSw.indexOf('o.Winget.Run(installArgs(s)');
+  const goSwCode = (goSw + goWin).replace(/^\s*\/\/.*$/gm, '');
+  check('software: no override, force, custom, location, header or hash-skipping flag; --manifest only in the install, naming the verified file; --exact --source winget on download and uninstall; --scope machine on all three',
+    !/--ignore-security-hash|--force|--override|--custom|--location|"-h"|--header|--rainbow|--ignore-local-archive-malware-scan|--allow-reboot|InstallerHashOverride/.test(goSwCode)
+      && (goSwCode.match(/--manifest/g) ?? []).length === 1
+      && /func installArgs\(manifest string\) \[\]string \{\s*return \[\]string\{"install", "--manifest", manifest, "--silent", "--scope", "machine",\s*"--skip-dependencies", "--accept-package-agreements", "--disable-interactivity"\}\s*\}/.test(argFns)
+      && (argFns.match(/"--exact", "--source", "winget"/g) ?? []).length === 2 && (argFns.match(/"--scope", "machine"/g) ?? []).length === 3
+      && /func downloadArgs[\s\S]{0,300}"--skip-dependencies"/.test(argFns)
+      && /func settingsExportArgs\(\) \[\]string \{ return \[\]string\{"settings", "export"\} \}/.test(goSw)
+      && /func enableLocalManifestsArgs\(\) \[\]string \{\s*return \[\]string\{"settings", "--enable", "LocalManifestFiles"\}\s*\}/.test(goSw)
+      && /func disableLocalManifestsArgs\(\) \[\]string \{\s*return \[\]string\{"settings", "--disable", "LocalManifestFiles"\}\s*\}/.test(goSw),
+    'the lists must stay fixed: download and uninstall by exact id from the winget source, install only from the verified manifest, machine scope, no dependencies, and the only setting touched is LocalManifestFiles — never InstallerHashOverride or anything that weakens winget\'s own checks');
+  const iHash = goSw.indexOf('if got != s.InstallerSHA256 {'), iMan = goSw.indexOf('if !manifestDeclares(yamls, s.InstallerSHA256) {'), iInst = goSw.indexOf('o.Winget.Run(installArgs(man)');
   check('software: the agent hashes the downloaded installer itself and refuses a mismatch before installing',
     iHash > 0 && iMan > iHash && iInst > iMan && /if got != s\.InstallerSHA256 \{\s*r\.Outcome, r\.Reason, r\.Detail = "refused", "hash_mismatch",[^\n]*\n\s*return r/.test(goSw)
       && /if !manifestDeclares\(yamls, s\.InstallerSHA256\) \{\s*r\.Outcome, r\.Reason, r\.Detail = "refused", "manifest_hash_mismatch",[^\n]*\n\s*return r/.test(goSw)
@@ -4264,7 +4273,12 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
       && /if found && strings\.TrimSpace\(pr\.DisplayName\) != s\.DisplayName \{[\s\S]{0,200}Reason: "program_changed"/.test(goRm)
       && /func removePrecheck\(p \*Plan, o Options\) \*Result \{[\s\S]*?AppManagers\(\)[\s\S]*?readProgram\(o, s, obs\)[\s\S]*?removalFor\(s\.Key, pr, o\)/.test(goRm),
     'removeProgram: readProgram, then removalFor, then the journal step, then Remove; Precheck checks managers, the key and the command first');
-  const rf = (goRm.match(/func removalFor\(key string, pr Program, o Options\) \(RemovalCommand, \*Result\) \{([\s\S]*?)\n\}\n/) ?? [])[1] ?? '';
+  // 0.184 (§174, L2): the closed forms are decided in removalForm; removalFor then refuses an
+  // uninstaller a non-administrator could have replaced (guardUninstaller), and only then answers.
+  const rf = (goRm.match(/func removalForm\(key string, pr Program, o Options\) \(RemovalCommand, \*Result\) \{([\s\S]*?)\n\}\n/) ?? [])[1] ?? '';
+  check('remove: removalFor is the closed form (removalForm) and then the uninstaller guard, nothing else',
+    /func removalFor\(key string, pr Program, o Options\) \(RemovalCommand, \*Result\) \{\s*c, refused := removalForm\(key, pr, o\)\s*if refused != nil \{\s*return c, refused\s*\}\s*if why := guardUninstaller\(c, o\.Programs\); why != "" \{\s*return RemovalCommand\{\}, &Result\{Outcome: "refused", Reason: "uninstaller_not_protected",/.test(goRm),
+    'remove.go removalFor');
   const ru = (goRm.match(/func RecognizeUninstall\(key string, pr Program, files ProgramRegistry\) \(RemovalCommand, string\) \{([\s\S]*?)\n\}\n/) ?? [])[1] ?? '';
   check('remove: only msiexec /x {GUID} /qn /norestart, the key\'s own QuietUninstallString, or a recognised silent form of its UninstallString; anything else is refused',
     /func MsiArgs\(productCode string\) \[\]string \{\s*return \[\]string\{"\/x", productCode, "\/qn", "\/norestart"\}\s*\}/.test(goRm)
@@ -7878,13 +7892,26 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   const fwin = read(`${GO}/internal/remote/fs_windows.go`);
   check('files: the agent\'s file code runs no process and opens no socket',
     goFiles.length === 4 && goFiles.every((f) => !/os\/exec|exec\.Command|net\.Listen|net\.Dial/.test(read(f))), goFiles.join(', '));
-  check('files: the agent refuses a reparse point on every folder and the target, writes an O_EXCL temporary file, checks the final path by handle and the whole SHA-256 before placing it',
-    (fgo.match(/isReparse\(/g) ?? []).length >= 4 && /os\.OpenFile\(tmp, os\.O_WRONLY\|os\.O_CREATE\|os\.O_EXCL, 0o600\)/.test(fgo)
-      && (fgo.match(/finalPath\(/g) ?? []).length >= 3 && fgo.indexOf('if sum != j.SHA256 {') > 0 && fgo.indexOf('if sum != j.SHA256 {') < fgo.indexOf('place(tmp, local,'),
+  // 0.184 (§174, H2): the folder is held by handle and the temporary file made, hashed and placed
+  // through handles (destDir), so the old O_EXCL-by-path and MoveFileEx-by-path checks became these.
+  check('files: the agent refuses a reparse point on every folder and the target, makes the temporary file in the held folder, checks the final path by handle and the SHA-256 read back through the handle before placing it',
+    (fgo.match(/isReparse\(/g) ?? []).length >= 4 && /d, code := openDestDir\(filepath\.Dir\(local\)\)/.test(fgo) && /f, err := d\.Create\(tmpName\)/.test(fgo)
+      && !/os\.(OpenFile|Create|Rename)\(/.test(fgo.slice(fgo.indexOf('func (w *Worker) receive('), fgo.indexOf('func handleSHA256(')))
+      && (fgo.match(/finalPath\(/g) ?? []).length >= 2 && /sum, n, err := handleSHA256\(f\)/.test(fgo)
+      && fgo.indexOf('if sum != j.SHA256 {') > fgo.indexOf('sum, n, err := handleSHA256(f)') && fgo.indexOf('if sum != j.SHA256 {') < fgo.indexOf('d.Place(f, tmpName,')
+      && fgo.indexOf('if !d.StillAt(filepath.Dir(local)) {') > fgo.indexOf('if sum != j.SHA256 {') && fgo.indexOf('if !d.StillAt(filepath.Dir(local)) {') < fgo.indexOf('d.Place(f, tmpName,'),
     'internal/remote/files.go');
-  check('files: an existing file is replaced only when the transfer says overwrite (MoveFileEx REPLACE_EXISTING only then)',
-    /if err := place\(tmp, local, exists && j\.Overwrite\); err != nil/.test(fgo) && /if replace \{\s*flags \|= windows\.MOVEFILE_REPLACE_EXISTING\s*\}/.test(fwin)
-      && (fwin.match(/MOVEFILE_REPLACE_EXISTING/g) ?? []).length === 2,
+  check('files: the held folder is opened as itself without FILE_SHARE_DELETE; the temporary file is NtCreateFile relative to it, FILE_CREATE, share mode 0, SYSTEM and Administrators only',
+    /windows\.FILE_SHARE_READ\|windows\.FILE_SHARE_WRITE, nil, windows\.OPEN_EXISTING,\s*windows\.FILE_FLAG_BACKUP_SEMANTICS\|windows\.FILE_FLAG_OPEN_REPARSE_POINT, 0\)/.test(fwin)
+      && !/FILE_SHARE_DELETE/.test(fwin.replace(/^\s*\/\/.*$/gm, '')) && /const partSDDL = "D:P\(A;;FA;;;SY\)\(A;;FA;;;BA\)"/.test(fwin)
+      && /oa := &windows\.OBJECT_ATTRIBUTES\{RootDirectory: d\.h, ObjectName: on, Attributes: windows\.OBJ_CASE_INSENSITIVE, SecurityDescriptor: sd\}/.test(fwin)
+      && /windows\.FILE_ATTRIBUTE_NORMAL, 0, windows\.FILE_CREATE,\s*windows\.FILE_NON_DIRECTORY_FILE\|windows\.FILE_SYNCHRONOUS_IO_NONALERT\|windows\.FILE_OPEN_REPARSE_POINT, 0, 0\)/.test(fwin)
+      && !/MoveFileEx|MOVEFILE_/.test(fwin.replace(/^\s*\/\/.*$/gm, '')),
+    'internal/remote/fs_windows.go destDir');
+  check('files: an existing file is replaced only when the transfer says overwrite (a rename by handle into the held folder, ReplaceIfExists only then)',
+    /if err := d\.Place\(f, tmpName, filepath\.Base\(local\), exists && j\.Overwrite\); err != nil/.test(fgo)
+      && /if replace \{\s*ri\.ReplaceIfExists = 1\s*\}\s*ri\.RootDirectory = d\.h/.test(fwin) && (fwin.match(/ReplaceIfExists = /g) ?? []).length === 1
+      && /windows\.NtSetInformationFile\(windows\.Handle\(f\.Fd\(\)\), &iosb, &buf\[0\], uint32\(size\), windows\.FileRenameInformation\)/.test(fwin),
     'files.go / fs_windows.go');
   check('files: the worker logs only a transfer\'s id, direction and code — never a path, content or secret',
     [...fgo.matchAll(/w\.logf\(([^\n]*)\)/g)].length >= 4 && [...fgo.matchAll(/w\.logf\(([^\n]*)\)/g)].every((m) => !/Path|path|local|data|Data|Secret|buf/.test(m[1].replace(/"[^"]*"/g, ''))),
@@ -16351,6 +16378,79 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   const p = md.indexOf('§173 (0.183)');
   check('§173: CLAUDE.md has the paragraph', p > 0 && md.slice(p, p + 5000).includes('**None of it has been used on a real fleet.**'), 'CLAUDE.md');
   console.log('\n§173 Security review of 2026-12-10 (0.183): no account takeover by a Business Owner, reads through visibility and grants, outbound hardening');
+}
+
+// §174 (0.184): the Windows agent's four security fixes. H1: a state directory
+// a non-administrator created or could change is taken back before the agent
+// trusts anything in it, and the local TUF root is trusted only when it verifies
+// forward from the embedded one. H2: an upload's folder is held by handle (§88's
+// checks above). M2: winget installs from the verified manifest (§40's checks
+// above). L2: an uninstaller a non-administrator could replace is never run as
+// SYSTEM (§59's removalFor check above).
+{
+  const GO = 'tools/windows-installer';
+  const strip = (src) => src.replace(/^\s*\/\/.*$/gm, '');
+  const fg = read(`${GO}/internal/fsguard/fsguard.go`);
+  const fgr = read(`${GO}/internal/fsguard/read_windows.go`);
+  const plat = read(`${GO}/platform_windows.go`);
+  const sdBody = plat.slice(plat.indexOf('func (w *winPlatform) SecureDir('), plat.indexOf('\n}\n', plat.indexOf('func (w *winPlatform) SecureDir(')));
+  const recl = plat.slice(plat.indexOf('func reclaimDir('), plat.indexOf('\n}\n', plat.indexOf('func reclaimDir(')));
+  check('§174: fsguard.go is pure (imports only strings) and compares SIDs, never names; read_windows.go only reads',
+    /^import "strings"$/m.test(fg) && /SIDSystem\s+= "S-1-5-18"/.test(fg) && /SIDAdministrators\s+= "S-1-5-32-544"/.test(fg)
+      && /SIDTrustedInstaller = "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464"/.test(fg)
+      && !/Set(Named|Kernel)?SecurityInfo|SetKernelObjectSecurity|os\.(Remove|Rename|Create|OpenFile|WriteFile)/.test(strip(fgr)) && /windows\.GetNamedSecurityInfo\(/.test(fgr),
+    'internal/fsguard');
+  check('§174: an unknown or unreadable entry is a writer, and anything unreadable is exposed',
+    /return "an entry whose SID could not be read"/.test(fg) && /func Exposed\(chain \[\]Object\) string \{/.test(fg), 'fsguard.go writer / Exposed');
+  check('§174 (H1): SecureDir refuses a link, creates a missing directory locked, leaves a Locked one alone and otherwise reclaims it, reading it back',
+    /fsguard\.Locked\(top\)/.test(sdBody) && /createLockedDir\(/.test(sdBody) && /reclaimDir\(/.test(sdBody)
+      && /lockedDirSDDL\s+= "O:BAD:P\(A;OICI;FA;;;SY\)\(A;OICI;FA;;;BA\)"/.test(plat) && /lockedFileSDDL = "O:BAD:P\(A;;FA;;;SY\)\(A;;FA;;;BA\)"/.test(plat)
+      && /if after, err := fsguard\.Read\(dir\); err != nil \|\| !fsguard\.Locked\(after\) \{/.test(recl),
+    'platform_windows.go SecureDir / reclaimDir');
+  check('§174 (H1): reclaiming opens every entry as itself (never a link\'s target), sets security by handle (no propagation through a planted junction), and never enters a reparse point',
+    /windows\.FILE_FLAG_BACKUP_SEMANTICS\|windows\.FILE_FLAG_OPEN_REPARSE_POINT/.test(plat) && /windows\.SetKernelObjectSecurity\(h, info, sd\)/.test(plat)
+      && !/SetNamedSecurityInfo/.test(strip(recl) + strip(sdBody)) && /fsguard\.Planted\(o\.Owner, reparse\)/.test(recl) && /removeNoFollow\(/.test(recl),
+    'platform_windows.go reclaimDir');
+  const tc = read(`${GO}/internal/trust/client.go`);
+  const cr = tc.slice(tc.indexOf('func chooseRoot('), tc.indexOf('\n}\n', tc.indexOf('func chooseRoot(')));
+  const nr = tc.slice(tc.indexOf('func nextRoot('), tc.indexOf('\n}\n', tc.indexOf('func nextRoot(')));
+  check('§174 (H1): the local root.json is trusted only when it verifies forward from the embedded root by go-tuf\'s root-update rule; anything else starts from the embedded root',
+    /root, err := chooseRoot\(cfg\.EmbeddedRoot, filepath\.Join\(metaDir, "root\.json"\), historyDir\(metaDir\), mirrorRoots\(base, cfg\.HTTPClient\)\)/.test(tc)
+      && /if n, err := nextRoot\(trusted, c\); err == nil \{/.test(cr) && (cr.match(/return embedded, nil/g) ?? []).length === 3 && /return raw, nil/.test(cr) && !/return local/.test(cr)
+      && /n\.Signed\.Version != trusted\.Signed\.Version\+1/.test(nr) && /trusted\.VerifyDelegate\(metadata\.ROOT, n\)/.test(nr) && /n\.VerifyDelegate\(metadata\.ROOT, n\)/.test(nr)
+      && /maxRootBytes = 512000/.test(tc) && /maxRootWalk\s+= 64/.test(tc),
+    'internal/trust/client.go chooseRoot / nextRoot');
+  const rw = read(`${GO}/software_remove_windows.go`);
+  check('§174 (L2): the Windows registry answers Exposure from the owner and DACL of the uninstaller and every folder above it, and Remove asks again just before it runs',
+    /func \(winPrograms\) Exposure\(path string\) string \{/.test(rw) && /return fsguard\.Exposed\(chain\)/.test(rw)
+      && /if why := \(winPrograms\{\}\)\.Exposure\(c\.Exe\); why != "" \{/.test(rw)
+      && /func guardUninstaller\(c RemovalCommand, files ProgramRegistry\) string \{\s*if c\.Kind == "msi" \{\s*return ""\s*\}\s*if files == nil \|\| c\.Exe == "" \{\s*return "its permissions could not be read"/.test(read(`${GO}/internal/action/remove.go`)),
+    'software_remove_windows.go / remove.go');
+  const sw = read(`${GO}/internal/action/software.go`);
+  check('§174 (M2): the manifest is hashed when verified and again just before the install (manifest_changed); winget\'s installer-hash refusal is hash_mismatch; LocalManifestFiles is turned back off when the agent turned it on',
+    sw.indexOf('man, manSum, err := manifestFile(yamls, s.InstallerSHA256)') > 0
+      && sw.indexOf('"manifest_changed"') > sw.indexOf('man, manSum, err := manifestFile(') && sw.indexOf('"manifest_changed"') < sw.indexOf('o.Winget.Run(installArgs(man)')
+      && /if uint32\(code\) == exitInstallerHashMismatch \{\s*r\.Outcome, r\.Reason, r\.Detail = "refused", "hash_mismatch"/.test(sw)
+      && /defer func\(\) \{\s*if c, _, err := o\.Winget\.Run\(disableLocalManifestsArgs\(\)/.test(sw) && /exitInstallerHashMismatch = 0x8A150011/.test(sw),
+    'internal/action/software.go');
+  const tests = {
+    [`${GO}/internal/fsguard/fsguard_test.go`]: ['TestExposed', 'TestLocked'],
+    [`${GO}/internal/trust/chain_test.go`]: ['TestPlantedLocalRootIsNotTrusted', 'TestRootHistoryVerifiesForwardWhenTheMirrorHidesRoots'],
+    [`${GO}/internal/remote/files_held_test.go`]: ['TestUploadFolderSwappedMidTransferWritesNothingElsewhere', 'TestUploadTemporaryFileIsExclusiveAndPrivate'],
+    [`${GO}/internal/action/software_test.go`]: ['TestSoftwareInstallsOnlyTheVerifiedBytes', 'TestSoftwareLocalManifestSetting'],
+    [`${GO}/internal/action/remove_test.go`]: ['TestRemoveRefusesAnUninstallerAUserCouldReplace'],
+    [`${GO}/lab_securedir_windows_test.go`]: ['TestLabSecureDir', 'TestLabUninstallerGuard'],
+    [`${GO}/internal/remote/lab_dest_windows_test.go`]: ['TestLabFilesHeldFolder'],
+  };
+  const missing = Object.entries(tests).flatMap(([f, ns]) => ns.filter((n) => !new RegExp(`func ${n}\\(t \\*testing\\.T\\)`).test(read(f))).map((n) => `${f}: ${n}`));
+  check('§174: the regression tests exist (Go, in CI) and the lab tests sit where lab-windows.yml runs them',
+    missing.length === 0 && /-run '\^TestLab' \. \.\/internal\/action\/ \.\/internal\/remote\//.test(read('.github/workflows/lab-windows.yml'))
+      && /^\/\/go:build windows && labwindows$/m.test(read(`${GO}/lab_securedir_windows_test.go`)) && /^\/\/go:build windows && labwindows$/m.test(read(`${GO}/internal/remote/lab_dest_windows_test.go`)),
+    missing.join(', ') || 'lab-windows.yml');
+  const md = read('CLAUDE.md');
+  const p = md.indexOf('§174 (0.184)');
+  check('§174: CLAUDE.md has the paragraph', p > 0 && md.slice(p, p + 5000).includes('**None of it has run on real Windows.**'), 'CLAUDE.md');
+  console.log('\n§174 Windows agent fixes (0.184): locked state directories, a verified local root, held upload folders, installs from the verified manifest, protected uninstallers');
 }
 
 if (failures.length > 0) {

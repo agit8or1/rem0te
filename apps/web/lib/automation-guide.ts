@@ -63,13 +63,18 @@ export const SOFTWARE_FAILURES: Record<string, FailureText> = {
   },
   hash_mismatch: {
     title: 'The installer’s hash did not match',
-    what: 'The downloaded file’s SHA-256 is not the one the plan pins, so the agent refused it. Nothing was installed.',
+    what: 'The installer’s SHA-256 is not the one the plan pins, so it was refused: by the agent when it downloaded it, or by winget when the install fetched it again from the verified manifest. Nothing was installed.',
     fix: 'The publisher may have replaced the file. Confirm the new hash from winget-pkgs and change the catalog entry (a new revision, approved again).',
   },
   manifest_hash_mismatch: {
     title: 'The manifest did not declare the pinned hash',
     what: 'winget’s manifest for this version names a different installer hash. Nothing was installed.',
     fix: 'Check winget-pkgs for this version and update the catalog entry.',
+  },
+  manifest_changed: {
+    title: 'The verified manifest changed before the install',
+    what: 'The manifest the agent checked against the pinned hash was different when winget was about to install from it. Nothing was installed.',
+    fix: 'Something on the device is changing the agent’s own job folder. Check the device for tampering, then request the ring again.',
   },
   timeout: {
     title: 'winget did not finish in time',
