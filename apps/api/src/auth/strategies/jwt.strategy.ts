@@ -11,6 +11,7 @@ import {
 import type { Request } from 'express';
 import { foreignSessionPayload } from '../../sso/identity-policy';
 import type { MachinePrincipal } from '../../apikeys/machine-principal';
+import { purposeKeyHex } from '../../common/purpose-keys';
 
 export interface JwtPayload {
   sub: string;
@@ -32,6 +33,13 @@ export interface JwtPayload {
   partial?: boolean;
   iat?: number;
   exp?: number;
+  /**
+   * 0.186 (§176, R08): a random id for this sign-in, minted with the token
+   * and carried by every token of the same session. A step-up proof is bound
+   * to it, so a proof earned in one session is refused in any other, even
+   * one opened in the same second.
+   */
+  sid?: string;
 
   // ── Resolved per request, never minted into a token ──────────────────────
   /** The business on the user's own membership (as opposed to the active one). */
@@ -41,6 +49,12 @@ export interface JwtPayload {
   /** Every business this user can currently reach as a technician. */
   assignedBusinessIds?: string[];
   platformPermissions?: string[];
+  /**
+   * 0.186 (§176, R08): the account's revocation point (sessionsValidAfter),
+   * in ms, read from the database this request. A step-up proof issued
+   * before it is refused even if its session somehow still verified.
+   */
+  validAfterMs?: number | null;
   /**
    * 0.161 (§152): set only by ApiKeyAuthGuard. The request was made with an
    * API key: the key is the caller, `sub` is not a user id, and nothing
@@ -63,7 +77,9 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
         (req) => (req?.cookies as Record<string, string> | undefined)?.['access_token'] ?? null,
       ]),
       ignoreExpiration: false,
-      secretOrKey: config.get<string>('JWT_SECRET')!,
+      // 0.186 (§176, R08): the session key, derived for this purpose only;
+      // a missing or short JWT_SECRET throws rather than verifying with ''.
+      secretOrKey: purposeKeyHex(config.get<string>('JWT_SECRET'), 'session-jwt'),
       // 0.59: a session is HS256 under JWT_SECRET and nothing else. An
       // integration JWS (EdDSA) or an identity provider's token (RS256,
       // ES256…) is refused before its payload is looked at.
@@ -77,6 +93,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     delete payload.assignedBusinessIds;
     delete payload.platformPermissions;
     delete payload.ownBusinessId;
+    delete payload.validAfterMs;
     // 0.161 (§152): a session token is a person; only ApiKeyAuthGuard sets a machine.
     if ((payload as { machine?: unknown }).machine !== undefined) {
       throw new UnauthorizedException('Not a Rem0te session');
@@ -234,6 +251,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       technician: extras.technician,
       assignedBusinessIds: extras.assignedBusinessIds,
       platformPermissions: extras.platformPermissions,
+      validAfterMs: user.sessionsValidAfter ? user.sessionsValidAfter.getTime() : null,
     };
   }
 }

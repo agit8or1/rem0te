@@ -461,7 +461,8 @@ export class PatchSeriesService implements OnModuleInit {
       ...e,
       choices: rows.filter((s) => s.status === 'active' && s.scope === 'assigned').map((s) => ({ id: s.id, name: s.name })),
       companyWide: biz ? { id: biz.id, name: biz.name } : null,
-      mayEdit: actor.isPlatformAdmin || this.acl.can(actor, CAP.COMPUTERS_EDIT),
+      // 0.186 (§176, R01): computers:edit from the grant on this computer, as setOverride asks.
+      mayEdit: this.acl.canOnEndpoint(actor, endpointId, [CAP.COMPUTERS_EDIT]),
     };
   }
 

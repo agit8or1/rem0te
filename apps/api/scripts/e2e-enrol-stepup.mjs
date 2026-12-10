@@ -120,9 +120,9 @@ async function stepUp(s) {
 const msg = (r) => `HTTP ${r.status} ${JSON.stringify(r.body).slice(0, 300)}`;
 const isStepUp = (r, action = 'enrollment.create') => r.status === 403 && r.body?.code === 'STEP_UP_REQUIRED' && r.body?.action === action;
 const rid = () => String(100000000 + ((Math.random() * 899999999) | 0));
-/** A step-up cookie signed exactly as StepUpService signs one. */
+/** A step-up cookie signed exactly as StepUpService signs one (0.186: the derived step-up key, §176). */
 function forgeStepUp(payload, secret = JWT_SECRET) {
-  const key = createHmac('sha256', secret).update('rem0te-step-up-v1').digest();
+  const key = createHmac('sha256', secret).update('rem0te-purpose-key-v1\nstep-up').digest();
   const body = Buffer.from(JSON.stringify(payload)).toString('base64url');
   return `${body}.${createHmac('sha256', key).update(body).digest('base64url')}`;
 }
@@ -204,9 +204,9 @@ async function all() {
   r = await req('POST', '/enrollment/tokens', { cookie: ownerA2.cookie, stepUp: S.ownerA.stepUp, body: { businessId: A.id } });
   check(isStepUp(r), 'owner A\'s new sign-in presenting the step-up earned in the previous sign-in: refused', msg(r));
   const p2 = jwtPayload(ownerA2.cookie);
-  r = await req('POST', '/enrollment/tokens', { cookie: ownerA2.cookie, stepUp: forgeStepUp({ sub: p2.sub, sid: p2.iat, exp: Date.now() + 60_000, m: 'password' }, randomBytes(32).toString('hex')), body: { businessId: A.id } });
+  r = await req('POST', '/enrollment/tokens', { cookie: ownerA2.cookie, stepUp: forgeStepUp({ v: 2, sub: p2.sub, sid: p2.iat, ssid: p2.sid, at: Date.now(), exp: Date.now() + 60_000, m: 'password' }, randomBytes(32).toString('hex')), body: { businessId: A.id } });
   check(isStepUp(r), 'a step-up signed with the wrong key: refused', msg(r));
-  r = await req('POST', '/enrollment/tokens', { cookie: ownerA2.cookie, stepUp: forgeStepUp({ sub: p2.sub, sid: p2.iat, exp: Date.now() - 1000, m: 'password' }), body: { businessId: A.id } });
+  r = await req('POST', '/enrollment/tokens', { cookie: ownerA2.cookie, stepUp: forgeStepUp({ v: 2, sub: p2.sub, sid: p2.iat, ssid: p2.sid, at: Date.now() - 6 * 60_000, exp: Date.now() - 1000, m: 'password' }), body: { businessId: A.id } });
   check(isStepUp(r), 'a correctly signed but expired step-up: refused', msg(r));
   r = await req('POST', '/enrollment/tokens', { cookie: ownerA2.cookie, stepUp: 'garbage', body: { businessId: A.id } });
   check(isStepUp(r), 'a malformed step-up cookie: refused', msg(r));

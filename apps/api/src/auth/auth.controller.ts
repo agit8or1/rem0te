@@ -236,6 +236,9 @@ export class AuthController {
     // logout): the browser follows `redirectTo` when there is one.
     const { redirectTo } = await this.authService.logout(user.sub, user.iat);
     res.clearCookie('access_token');
+    // 0.186 (§176, R08): the step-up proof goes with the session (it is also
+    // refused server-side, being older than the new revocation point).
+    this.stepUp.clear(res);
     return { success: true, data: { redirectTo } };
   }
 
@@ -251,7 +254,7 @@ export class AuthController {
     @Res({ passthrough: true }) res: Response,
   ) {
     const method = await this.authService.verifyStepUp(user.sub, dto, req.ip ?? 'unknown');
-    const expiresAt = this.stepUp.issue(res, user.sub, user.iat, method);
+    const expiresAt = this.stepUp.issue(res, user.sub, user.iat, method, user.sid);
     return { success: true, data: { expiresAt, method } };
   }
 

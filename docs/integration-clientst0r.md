@@ -369,8 +369,13 @@ ClientSt0r has not agreed. It is offered only when ClientSt0r's signed capabilit
 `security_findings_v1`; until then the card says *Needs ClientSt0r support for security_findings_v1* and has no
 button. With no integration configured the card is not drawn at all.
 
-- **Who.** `security:view` to see the card, and `computers:edit` as well to send. Another business's device is a
-  404.
+- **Who.** `security:view` to see the card, and `computers:edit` as well to send. For a technician (0.186), both
+  must come from **one** assignment that covers this computer: view on every computer and edit on another one is
+  refused (`403 NO_CAPABILITY`). Another business's device, or one no assignment covers, is a 404.
+- **Checked again before it leaves (0.186).** After the summary is built, the requester's access, the device's
+  business, the organization mapping, the peer and the pause are read again. Anything that changed refuses the
+  send (`SECURITY_SHARE_REFUSED`, `stage: before_send`). The summary holds only the device's current customer's
+  findings, and its `event_id` is derived from its content, so sending the same summary twice is one event.
 - **Containment.** An `integration` pause on the customer, or a global one, stops it before ClientSt0r is asked
   anything (`403 CONTAINED`).
 - **What is sent.** The device's rem0te id and platform; for each finding its control id, the catalog's title,
@@ -465,7 +470,11 @@ on loopback (not ClientSt0r):
 - **identity mapping**: a revoked organization or technician mapping refuses (403), and restored it accepts;
 - **duplicate delivery**: every re-push of an event after a lost acknowledgement is byte-identical, so the peer's
   `event_id` de-duplication is safe;
-- **failures and retries**: refused pushes are retried with backoff until acknowledged;
+- **failures and retries**: refused pushes are retried with backoff until acknowledged. From 0.186, a `401` or `403`
+  from the peer is permanent and never retried. Before every push and retry the worker checks again that the
+  peer, the organization mapping, the device's business and the requester still hold. A pause holds the event,
+  and anything else withholds it for good (`INTEGRATION_EVENT_WITHHELD`), so a moved device's events never reach
+  either business's organization (`e2e-security-audit-0186.mjs`);
 - **revocation**: a request key removed from the peers file refuses (401) after the restart that loads it;
 - **resync**: after a receiver outage, what the peer pulls by polling equals what is pushed once it is back.
 

@@ -83,7 +83,7 @@ export class PasskeysController {
   @RateLimit(10)
   async stepUpVerify(@CurrentUser() user: JwtPayload, @Body() dto: AssertDto, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
     const method = await this.svc.stepUp(user.sub, dto.response, req.ip);
-    const expiresAt = this.stepUp.issue(res, user.sub, user.iat, method);
+    const expiresAt = this.stepUp.issue(res, user.sub, user.iat, method, user.sid);
     return { success: true, data: { expiresAt, method } };
   }
 }

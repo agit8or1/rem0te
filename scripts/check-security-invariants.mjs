@@ -1167,7 +1167,14 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   // Any variant that skips the rule must be named for it and justified, never
   // a silent default. None exists today; a new one is a review.
   const variants = [...acl.matchAll(/async (assertEndpoint\w*)\(/g)].map((m) => m[1]);
-  check('assertEndpointInScope is the only per-computer scope check', JSON.stringify(variants) === JSON.stringify(['assertEndpointInScope']),
+  // 0.186 (§176): assertEndpointCapabilities is the one other, and it is
+  // stronger: it runs assertEndpointInScope first, then every capability from
+  // one grant on the computer. §176 holds its body.
+  const capsStart = acl.indexOf('  async assertEndpointCapabilities(');
+  const capsFn = acl.slice(capsStart, acl.indexOf('\n  }\n', capsStart));
+  check('assertEndpointInScope is the only per-computer scope check (assertEndpointCapabilities runs it first)',
+    JSON.stringify(variants) === JSON.stringify(['assertEndpointInScope', 'assertEndpointCapabilities'])
+      && /^\s*async assertEndpointCapabilities\([^)]*\)[^{]*\{\s*const endpoint = await this\.assertEndpointInScope\(actor, endpointId, null\);/.test(capsFn),
     `found: ${variants.join(', ')} — a weaker variant needs its own review and its own invariant`);
   const adminCtl = read('apps/api/src/admin/admin.controller.ts');
   const adminSvc = read('apps/api/src/admin/admin.service.ts');
@@ -2291,7 +2298,8 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     'canEdit must keep the owner-in-person rule');
   check('software: another business\'s entry or deployment looks like a missing one',
     /if \(!e \|\| !this\.canRead\(actor, e\)\) throw new NotFoundException\('Catalog entry not found'\);/.test(svc)
-      && /for \(const e of r\.endpointIds\) await this\.acl\.assertEndpointInScope\(actor, e\)\.catch\(\(\) => \{ throw new NotFoundException\('Deployment not found'\); \}\);/.test(svc),
+      // 0.186 (§176): with computers:view through the grant on each computer.
+      && /for \(const e of r\.endpointIds\) await this\.acl\.assertEndpointInScope\(actor, e, CAP\.COMPUTERS_VIEW\)\.catch\(\(\) => \{ throw new NotFoundException\('Deployment not found'\); \}\);/.test(svc),
     'entry() and scoped() must 404');
   check('software: a deployment\'s first ring is one computer and no ring exceeds the signed maximum',
     /if \(dto\.rings\[0\]\.length !== 1\) throw new BadRequestException\(\{ code: 'BAD_RINGS'/.test(svc) && /rings: z\.array\(z\.array\(Id\)\.min\(1\)\.max\(MAX_RING_TARGETS\)\)\.min\(1\)\.max\(MAX_SOFTWARE_RINGS\),/.test(read('apps/api/src/software/definition.ts')),
@@ -2420,7 +2428,8 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   const psa = read('apps/api/src/psa/psa.service.ts'), wh = read('apps/api/src/psa/connectors/webhook.ts'), pctl = read('apps/api/src/psa/psa.controller.ts');
   const create = psa.slice(psa.indexOf('  async create('));
   check('PSA: a ticket needs scope and the entry\'s capability (resolveSource), tickets:create, the budget and no notifications pause, before the send',
-    create.indexOf('this.ai.resolveSource(') > 0 && create.indexOf('this.acl.assertCapability(a, CAP.TICKETS_CREATE)') > create.indexOf('this.ai.resolveSource(')
+    // 0.186 (§176): tickets:create on THIS computer, from one grant for a technician.
+    create.indexOf('this.ai.resolveSource(') > 0 && create.indexOf('this.acl.assertEndpointCapabilities(a, src.endpoint.id, [CAP.COMPUTERS_VIEW, CAP.TICKETS_CREATE])') > create.indexOf('this.ai.resolveSource(')
       && create.indexOf("activePause(this.prisma, 'notifications'") > create.indexOf('CAP.TICKETS_CREATE') && create.indexOf('drv.send(') > create.indexOf("activePause(this.prisma, 'notifications'")
       && /this\.budget\.take\(a\.userId\)/.test(create),
     'PsaService.create order');
@@ -2466,8 +2475,10 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     'gate() must require the task in the peer capabilities and intersect profiles with the peers file');
   const gen = svc.slice(svc.indexOf('async generate('));
   check('generate needs computers:edit and integration:ticket_analysis, checked after scope and before the gate',
-    /assertEndpointInScope\(actor, id, CAP\.COMPUTERS_EDIT\)/.test(gen) && /!this\.acl\.can\(actor, CAP\.COMPUTERS_EDIT\) \|\| !this\.acl\.can\(actor, CAP\.TICKET_ANALYSIS\)/.test(gen)
-      && gen.indexOf('!this.acl.can(actor, CAP.TICKET_ANALYSIS)') < gen.indexOf('this.gate('),
+    /assertEndpointInScope\(actor, id, CAP\.COMPUTERS_EDIT\)/.test(gen)
+      // 0.186 (§176): both on this computer, from one grant for a technician.
+      && /!this\.acl\.canOnEndpoint\(actor, ep\.id, \[CAP\.COMPUTERS_EDIT, CAP\.TICKET_ANALYSIS\]\)/.test(gen)
+      && gen.indexOf('!this.acl.canOnEndpoint(actor, ep.id, [CAP.COMPUTERS_EDIT, CAP.TICKET_ANALYSIS])') < gen.indexOf('this.gate('),
     'scope, then both capabilities, then the gate');
   check('every request is audited before it leaves, and the audit carries no text',
     gen.indexOf("action: 'AI_TIMELINE_REQUESTED'") > 0 && /await this\.audit\.logOrFail\(\{\s*\.\.\.base, action: 'AI_TIMELINE_REQUESTED'/.test(gen)
@@ -13610,7 +13621,7 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
 
   const ci = read('.github/workflows/ci.yml'), run = read('scripts/run-e2e.sh'), ui = read('apps/web/scripts/e2e-ui.mjs');
   check('§142: CI runs unit-fleet-aggregates, run-e2e.sh e2e-fleet-aggregates (port 4441), e2e-ui the tenant-level link',
-    /run: node apps\/api\/scripts\/unit-fleet-aggregates\.mjs/.test(ci) && /\sfleet-aggregates( [a-z-]+)*; do run\b/.test(run)
+    /run: node apps\/api\/scripts\/unit-fleet-aggregates\.mjs/.test(ci) && /\sfleet-aggregates( [a-z0-9-]+)*; do run\b/.test(run)
       && /FLEET_AGGREGATES_API_PORT \?\? 4441\)/.test(read('apps/api/scripts/e2e-fleet-aggregates.mjs')) && /a tenant's level links its schedule with the tenant/.test(ui),
     'ci.yml / run-e2e.sh / e2e-ui.mjs');
   const md = read('CLAUDE.md');
@@ -13998,7 +14009,9 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   const share = svc.slice(svc.indexOf('async share('));
   const gate = svc.slice(svc.indexOf('async gate('), svc.indexOf('private async snapshot('));
   const at = (s) => share.indexOf(s);
-  const steps = ['this.acl.assertEndpointInScope(actor, id, CAP.SECURITY_VIEW)', 'this.acl.can(actor, CAP.COMPUTERS_EDIT)', 'await this.gate(ep.customerId)', 'await this.snapshot(ep, Date.now())', "action: 'SECURITY_SHARE_REQUESTED'", 'await sendSecuritySnapshot(gate.peer, ev)', "action: 'SECURITY_SHARE_FINISHED'"].map(at);
+  // 0.186 (§176): visibility (404), then both capabilities on this computer
+  // from one grant, …, then every authorization fact again before REQUESTED.
+  const steps = ['this.acl.assertEndpointInScope(actor, id, null)', 'this.acl.canOnEndpoint(actor, ep.id, SHARE_REQUIRES)', 'await this.gate(ep.customerId)', 'await this.snapshot(ep, Date.now())', 'await this.recheck(actor, ep, gate.peer.id, gate.organizationId)', "action: 'SECURITY_SHARE_REQUESTED'", 'await sendSecuritySnapshot(gate.peer, ev)', "action: 'SECURITY_SHARE_FINISHED'"].map(at);
   const meta = share.slice(at("action: 'SECURITY_SHARE_REQUESTED'"), at('const r = await sendSecuritySnapshot'));
   check('§146: share() runs scope, capabilities, the gate, the snapshot, REQUESTED with logOrFail, one send, FINISHED; the gate checks the pause before the peer; the meta carries no text',
     steps.every((i, k) => i > 0 && (k === 0 || i > steps[k - 1])) && /await this\.audit\.logOrFail\(\{\s*\.\.\.base, action: 'SECURITY_SHARE_REQUESTED'/.test(share)
@@ -16616,6 +16629,151 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   const p = md.indexOf('§175 (0.185)');
   check('§175: CLAUDE.md has the paragraph', p > 0 && md.slice(p, p + 6000).includes('**None of it has run on a real host, Windows computer, Apple device or ClientSt0r mTLS site.**'), 'CLAUDE.md');
   console.log('\n§175 Portal and host-deployment security fixes (0.185): no sudo, a sandboxed API, per-user tray keys, a bounded pool, scoped matches');
+}
+
+// §176 (0.186): R01 every capability on the target computer from ONE grant,
+// R07 outbound integration revalidated before every send and retry, R08
+// step-up secrets and session binding. Proof: apps/api/scripts/
+// unit-security-audit-0186.mjs (CI) and e2e-security-audit-0186.mjs (port 4791).
+{
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const R = (f) => strip(read(`apps/api/src/${f}`));
+  const fnBody = (src, sig) => { const i = src.indexOf(sig); return i < 0 ? '' : src.slice(i, src.indexOf('\n  }\n', i)); };
+
+  // ── R01 ──
+  const acl = R('rbac/access-control.service.ts');
+  check('§176: technicianGrantAllowsAll needs one grant carrying every capability and reaching the computer',
+    /export function technicianGrantAllowsAll\([\s\S]*?\): boolean \{\s*return technician\.sources\.some\(\(s\) =>\s*capabilities\.every\(\(c\) => \(s\.capabilities as string\[\]\)\.includes\(c\)\)\s*&& \(s\.endpointIds === null \|\| s\.endpointIds\.includes\(endpointId\)\)\);/.test(acl),
+    'rbac/access-control.service.ts');
+  check('§176: canOnEndpoint judges a technician per grant, never on the union',
+    /canOnEndpoint\(actor: ActorContext, endpointId: string, capabilities: readonly Capability\[\]\): boolean \{\s*if \(actor\.isPlatformAdmin\) return true;\s*if \(actor\.technician\) return technicianGrantAllowsAll\(actor\.technician, capabilities, endpointId\);\s*return capabilities\.every\(\(c\) => actor\.capabilities\.includes\(c\)\);/.test(acl),
+    'rbac/access-control.service.ts');
+  const aec = fnBody(acl, '  async assertEndpointCapabilities(');
+  check('§176: assertEndpointCapabilities is 404 for a computer the caller cannot see, then 403 NO_CAPABILITY',
+    /const endpoint = await this\.assertEndpointInScope\(actor, endpointId, null\);\s*if \(!this\.canOnEndpoint\(actor, endpoint\.id, capabilities\)\) \{\s*throw new ForbiddenException\(\{\s*code: 'NO_CAPABILITY'/.test(aec), 'assertEndpointCapabilities');
+  const sh = R('integration/security-share.service.ts');
+  check('§176: security sharing needs security:view AND computers:edit on the computer from one grant (preview, status, submit)',
+    /export const SHARE_REQUIRES = \[CAP\.SECURITY_VIEW, CAP\.COMPUTERS_EDIT\] as const;/.test(sh)
+      && /const ep = await this\.acl\.assertEndpointCapabilities\(actor, id, \[CAP\.SECURITY_VIEW\]\);/.test(fnBody(sh, '  async status('))
+      && /canShare: this\.acl\.canOnEndpoint\(actor, ep\.id, SHARE_REQUIRES\)/.test(sh)
+      && /if \(!this\.acl\.canOnEndpoint\(actor, ep\.id, SHARE_REQUIRES\)\) \{/.test(fnBody(sh, '  async share('))
+      && /await this\.acl\.assertEndpointCapabilities\(live, ep\.id, SHARE_REQUIRES\);/.test(sh)
+      && !/this\.acl\.(can|assertCapability)\(/.test(sh), 'integration/security-share.service.ts');
+  // Every cross-grant instance the 0.186 sweep found, fixed where it was.
+  const SWEPT = [
+    ['endpoints/endpoints.service.ts', /assertEndpointCapabilities\(actor, endpointId, \[CAP\.COMPUTERS_EDIT, CAP\.USERS_MANAGE\]\)/],
+    ['offboarding/access-review.service.ts', /assertEndpointCapabilities\(actor, endpointId, \[CAP\.COMPUTERS_VIEW, CAP\.USERS_VIEW\]\)/],
+    ['psa/psa.service.ts', /canCreate: this\.acl\.canOnEndpoint\(a, ep\.id, \[CAP\.COMPUTERS_VIEW, CAP\.TICKETS_CREATE\]\)/],
+    ['psa/psa.service.ts', /assertEndpointCapabilities\(a, src\.endpoint\.id, \[CAP\.COMPUTERS_VIEW, CAP\.TICKETS_CREATE\]\)/],
+    ['psa/subject-links.service.ts', /canLink: this\.acl\.canOnEndpoint\(a, ep\.id, \[CAP\.COMPUTERS_VIEW, CAP\.TICKETS_CREATE\]\)/],
+    ['patching/series.service.ts', /mayEdit: this\.acl\.canOnEndpoint\(actor, endpointId, \[CAP\.COMPUTERS_EDIT\]\)/],
+    ['restart-windows/restart-windows.service.ts', /this\.acl\.canOnEndpoint\(a, endpointId, \[CAP\.COMPUTERS_EDIT, CAP\.ACTIONS_REQUEST\]\)/],
+    ['support-requests/support-requests.service.ts', /assertEndpointCapabilities\(actor, endpointId, \[CAP\.COMPUTERS_VIEW, CAP\.SUPPORT_REQUESTS\]\)/],
+    ['tray/tray.service.ts', /this\.acl\.canOnEndpoint\(actor, endpointId, \[CAP\.COMPUTERS_VIEW, CAP\.SUPPORT_REQUESTS\]\)/],
+    ['chat/chat.service.ts', /this\.acl\.canOnEndpoint\(actor, ep\.id, \[CAP\.CHAT_SEND, CAP\.SUPPORT_REQUESTS\]\)/],
+    ['integration/timeline.service.ts', /canRequest: this\.acl\.canOnEndpoint\(actor, id, \[CAP\.COMPUTERS_EDIT, CAP\.TICKET_ANALYSIS\]\)/],
+    ['integration/timeline.service.ts', /!this\.acl\.canOnEndpoint\(actor, ep\.id, \[CAP\.COMPUTERS_EDIT, CAP\.TICKET_ANALYSIS\]\)/],
+    ['integration/revision3.service.ts', /this\.acl\.canOnEndpoint\(who\.actor, row\.endpointId, \[cap\]\)/],
+    ['integration/revision3.service.ts', /this\.acl\.canOnEndpoint\(who\.actor, endpointId, \[CAP\.ALERTS_VIEW\]\)/],
+    ['enrollment/enrollment.service.ts', /assertEndpointInScope\([^)]*CAP\.COMPUTERS_ADD\)/],
+    ['endpoints/trmm-resolver.service.ts', /CAP\.COMPUTERS_EDIT/],
+    ['software/software.service.ts', /assertEndpointInScope\(actor, e, CAP\.COMPUTERS_VIEW\)/],
+    ['automation/automation.service.ts', /'computers:view'/],
+  ];
+  const sweptBad = SWEPT.filter(([f, re]) => !re.test(R(f))).map(([f]) => f);
+  check('§176: every cross-grant instance of the 0.186 sweep stays fixed', sweptBad.length === 0, sweptBad.join(', '));
+  check('§176: no per-computer flag or refusal in those files reads a technician capability from the union',
+    !/canLink: this\.acl\.can\(|canCreate: this\.acl\.can\(|mayEdit: this\.acl\.can\(|canRequest: this\.acl\.can\(|canShare: this\.acl\.can\(/.test(['psa/psa.service.ts', 'psa/subject-links.service.ts', 'patching/series.service.ts', 'integration/timeline.service.ts', 'integration/security-share.service.ts'].map(R).join('\n')),
+    'acl.can() on a device-level flag');
+
+  // ── R07 ──
+  const og = read('apps/api/src/integration/outbound-guard.ts');
+  check('§176: outbound-guard is pure (node:crypto only) and decides peer, mapping, customer, device, requester, then the pause',
+    [...og.matchAll(/^import .* from '([^']+)';/gm)].map((m) => m[1]).join(',') === 'node:crypto'
+      && /export const PERMANENT_REFUSAL_STATUSES: readonly number\[\] = \[401, 403\];/.test(og)
+      && /export const WITHHELD_REASONS = \[\s*'PEER_REMOVED', 'NOT_MAPPED', 'MAPPING_CHANGED', 'DEVICE_MOVED', 'REQUESTER_REVOKED', 'PEER_REFUSED_UNAUTHORIZED',\s*\] as const;/.test(og),
+    'integration/outbound-guard.ts');
+  const wk = R('integration/worker.service.ts');
+  const loop = (name) => fnBody(wk, `  ${name}(`);
+  const de = loop('async deliverEvents'), dae = loop('private async deliverAlertEvents'), dre = loop('private async deliverRequestEvents');
+  const before = (b, a, z) => b.indexOf(a) > 0 && b.indexOf(a) < b.indexOf(z);
+  check('§176: every delivery loop decides outboundDecision before its send, withholds a permanent refusal, and never retries it',
+    before(de, 'outboundDecision(', "signedPost(peer, 'events'") && before(dae, 'outboundDecision(', "signedPost(peer, 'events'") && before(dre, 'outboundDecision(', "signedPost(peer, 'events'")
+      && [de, dae, dre].every((b) => /if \(isPermanentRefusal\(r\.status\)\) \{ await this\.withhold\('integration\w*Event', ev, 'PEER_REFUSED_UNAUTHORIZED'/.test(b))
+      && /const data = \{ nextDeliveryAt: NEVER, lastDeliveryError: `withheld: \$\{reason\}` \};/.test(wk)
+      && /action: 'INTEGRATION_EVENT_WITHHELD'[^}]*meta: \{ kind: table, peerId: ev\.peerId, reason \}/.test(wk),
+    'integration/worker.service.ts');
+  check('§176: a pause holds a job or alert event without spending a try',
+    /if \(d\.action === 'hold'\) \{\s*await this\.prisma\.integrationEvent\.update\(\{ where: \{ id: ev\.id \}, data: \{ nextDeliveryAt: new Date\(Date\.now\(\) \+ 60_000\), lastDeliveryError: 'held: integration paused' \} \}\);/.test(de)
+      && /if \(d\.action === 'hold'\) \{\s*await this\.prisma\.integrationAlertEvent\.update\(\{ where: \{ id: ev\.id \}, data: \{ nextDeliveryAt: new Date\(Date\.now\(\) \+ 60_000\), lastDeliveryError: 'held: integration paused' \} \}\);/.test(dae),
+    'worker hold');
+  const rv = fnBody(wk, '  private async revalidate(');
+  check('§176: each inference call (first try and every retry) is preceded by a full revalidation',
+    /const still = await this\.revalidate\(job\);\s*if \(!still\.ok\) return this\.finish\(jobId, 'FAILED', null, still\.code, still\.message\);/.test(wk)
+      && /const r = await infer\(still\.peer, job,/.test(wk)
+      && ['loadTrust()?.peers.get(job.peerId)', 'this.delegation.checkActor(', 'access.customerId !== job.customerId', "activePause(this.prisma, 'integration', job.customerId)", 'this.delegation.assertEndpoint('].every((x) => rv.includes(x)),
+    'worker revalidate');
+  const shr = fnBody(sh, '  private async recheck(');
+  check('§176: the security summary is rechecked (requester live, device, mapping, peer, pause) after the snapshot and before REQUESTED',
+    ['this.actors.contextFor(', 'assertEndpointCapabilities(live, ep.id, SHARE_REQUIRES)', 'loadTrust()', 'outboundDecision('].every((x) => shr.includes(x))
+      && /customerId: endpoint\.customerId \?\? '__none__'|customerId: ep\.customerId \?\? '__none__'/.test(sh), 'security-share recheck / snapshot by customer');
+  check('§176: idempotency: the snapshot and ticket request ids are derived from their content; no random event id remains',
+    /stableEventIdOf\('rem0te-security-snapshot-idem-v1'/.test(sh) && /stableEventIdOf\('rem0te-ticket-request-idem-v1'/.test(R('integration/ticket-request.client.ts'))
+      && !/randomUUID/.test(R('integration/security-share.client.ts') + R('integration/ticket-request.client.ts')),
+    'security-share / ticket-request ids');
+  check('§176: the ClientSt0r ticket connector re-reads the device\'s business immediately before sending',
+    /if \(!now \|\| now\.customerId !== draft\.business\.id\) return \{ ok: false, status: 'device_moved' \};/.test(R('psa/connectors/clientst0r.ts')), 'psa/connectors/clientst0r.ts');
+
+  // ── R08 ──
+  const files = [];
+  const walk = (d) => { for (const n of readdirSync(join(ROOT, d), { withFileTypes: true })) { const p = `${d}/${n.name}`; if (n.isDirectory()) walk(p); else if (p.endsWith('.ts')) files.push(p); } };
+  walk('apps/api/src');
+  const fallback = /(get<string>\('[A-Z_]*(SECRET|KEY|TOKEN)'\)|process\.env\.[A-Z_]*(SECRET|_KEY|TOKEN)|encKey|SECRET|ENCRYPTION_KEY)\s*(\?\?|\|\|)\s*['"`]{2}/;
+  const fb = files.filter((f) => fallback.test(strip(read(f))));
+  check('§176: no empty-string fallback for a secret or key anywhere in the API', fb.length === 0, fb.join(', '));
+  const pk = read('apps/api/src/common/purpose-keys.ts');
+  check('§176: one key per purpose, HMAC-SHA256(secret, label), refusing a missing or short secret',
+    [...pk.matchAll(/^import .* from '([^']+)';/gm)].map((m) => m[1]).join(',') === 'node:crypto'
+      && /export const PURPOSE_PREFIX = 'rem0te-purpose-key-v1\\n';/.test(pk) && /export const MIN_SECRET_LENGTH = 32;/.test(pk)
+      && /'session-jwt': 'JWT_SECRET'/.test(pk) && /'step-up': 'JWT_SECRET'/.test(pk) && /'launcher-token': 'LAUNCHER_TOKEN_SECRET'/.test(pk),
+    'common/purpose-keys.ts');
+  check('§176: the session JWT, the launcher token and the step-up proof each use their own derived key',
+    /purposeKeyHex\(config\.get<string>\('JWT_SECRET'\), 'session-jwt'\)/.test(R('auth/auth.module.ts'))
+      && /purposeKeyHex\(config\.get<string>\('JWT_SECRET'\), 'session-jwt'\)/.test(R('auth/strategies/jwt.strategy.ts'))
+      && (R('launcher/launcher.service.ts').match(/purposeKeyHex\(this\.config\.get<string>\('LAUNCHER_TOKEN_SECRET'\), 'launcher-token'\)/g) ?? []).length === 2
+      && /purposeKey\(this\.config\.get<string>\('JWT_SECRET'\), 'step-up'\)/.test(R('auth/step-up.service.ts')),
+    'auth.module / jwt.strategy / launcher / step-up');
+  const cfg = R('config/configuration.ts'), sr = read('apps/api/src/config/secret-rules.ts');
+  check('§176: boot refuses a missing, short or repetitive secret, and a reused one (0.183\'s check kept, not duplicated)',
+    /\.superRefine\(\(c, ctx\) => \{\s*for \(const p of secretProblems\(c\)\) ctx\.addIssue\(/.test(cfg)
+      && /export const LAUNCHER_SECRET_MIN = 32;/.test(sr) && /export const MIN_DISTINCT_CHARS = 8;/.test(sr)
+      && /export const REQUIRED_SECRETS = \['JWT_SECRET', 'LAUNCHER_TOKEN_SECRET', 'ENCRYPTION_KEY'\] as const;/.test(sr)
+      && !/^import /m.test(sr), 'config/configuration.ts / secret-rules.ts');
+  const su = R('auth/step-up.service.ts');
+  check('§176: a step-up proof is bound to the session id and refused for a machine, a peer, another session or after revocation',
+    /export const STEP_UP_PROOF_VERSION = 2;/.test(su)
+      && /code: 'STEP_UP_SESSION_UNBOUND'/.test(fnBody(su, '  issue('))
+      && ['p.v !== STEP_UP_PROOF_VERSION', 'p.ssid !== u.sid', 'integrationPeer', 'u.validAfterMs'].every((x) => su.includes(x)),
+    'auth/step-up.service.ts');
+  check('§176: sign-out clears the proof; suspension ends every session',
+    /this\.stepUp\.clear\(res\)/.test(fnBody(R('auth/auth.controller.ts'), '  async logout('))
+      && /status: 'SUSPENDED', sessionsValidAfter: revocationInstant\(\)/.test(R('users/users.service.ts'))
+      && /status: 'SUSPENDED', sessionsValidAfter: revocationInstant\(\)/.test(R('businesses/businesses.service.ts')),
+    'auth.controller / users.service / businesses.service');
+  const mig = read('apps/api/prisma/migrations/0158_step_up_session_and_outbound_revalidation/migration.sql');
+  check('§176: 0158 CHECKs the SSO step-up session id and adds INTEGRATION_EVENT_WITHHELD',
+    /"sessionSid" ~ '\^\[A-Za-z0-9_-\]\{16,64\}\$'/.test(mig) && /ADD VALUE IF NOT EXISTS 'INTEGRATION_EVENT_WITHHELD'/.test(mig), '0158');
+
+  const ci = read('.github/workflows/ci.yml');
+  const e2eLoop = read('scripts/run-e2e.sh').match(/for t in credentials[^;]*/)?.[0] ?? '';
+  check('§176: CI runs the unit test and run-e2e.sh the suite (port 4791)',
+    /run: node apps\/api\/scripts\/unit-security-audit-0186\.mjs/.test(ci) && /\bsecurity-audit-0186\b/.test(e2eLoop)
+      && /SA186_API_PORT \?\? 4791\)/.test(read('apps/api/scripts/e2e-security-audit-0186.mjs')), 'ci.yml / run-e2e.sh');
+  const md = read('CLAUDE.md');
+  const p = md.indexOf('§176 (0.186)');
+  check('§176: CLAUDE.md has the paragraph, and it says none of it has met a real peer or fleet',
+    p > 0 && md.slice(p, p + 6000).includes('**No split-grant technician, withheld event or session-bound step-up has been seen on a real fleet or peer.**'), 'CLAUDE.md');
+  console.log('\n§176 Security audit 0.186: one grant per device action, outbound revalidation, step-up bound to the session');
 }
 
 if (failures.length > 0) {

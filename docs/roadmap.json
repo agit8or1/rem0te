@@ -4293,6 +4293,61 @@
       ]
     },
     {
+      "id": "security.audit-1210-r01-cross-grant",
+      "area": "security",
+      "title": "A device action's capabilities come from one technician grant on that device (security sharing and the sweep)",
+      "docs": "docs/SECURITY-AUDIT.md",
+      "release": "0.186",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/unit-security-audit-0186.mjs",
+        "apps/api/scripts/e2e-security-audit-0186.mjs"
+      ],
+      "note": "2026-12-10 review R01 (P0). A technician's capabilities are the union of grants, so 'scope with cap A, then acl.can(cap B)' took B from a grant on other computers. 0.186 adds technicianGrantAllowsAll / canOnEndpoint / assertEndpointCapabilities (404 unseen, 403 NO_CAPABILITY seen) and applies them to security sharing (preview, status, send) and to every instance the sweep found: access mode, access review, TRMM link, re-enrol token, software reads and deployment view, chat support link, support attachments, tray request list, PSA ticket and flag, subject-link canLink, patch policy mayEdit, restart-window computerRefusal, AI timeline, R3 diagnostic result and alert counts, automation reads. §176 pins each. Evidence: unit-security-audit-0186.mjs (CI) and e2e-security-audit-0186.mjs (run-e2e.sh): split grants both ways, a technician group, other customer, revoked, expired, suspended, permission removed between preview and send. Not on a real fleet."
+    },
+    {
+      "id": "security.audit-1210-r07-outbound",
+      "area": "security",
+      "title": "Integration sends revalidated before every transmission and retry, with idempotent event ids",
+      "docs": "docs/SECURITY-AUDIT.md",
+      "release": "0.186",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/unit-security-audit-0186.mjs",
+        "apps/api/scripts/e2e-security-audit-0186.mjs"
+      ],
+      "note": "2026-12-10 review R07 (P1). outbound-guard.ts (pure) decides peer, mapping, mapping customer, device customer, requester, pause. The worker revalidates before every inference call and in each delivery loop before each push and retry; a pause holds without spending a try; withheld events are parked and audited INTEGRATION_EVENT_WITHHELD (ids, reason); 401/403 from the peer is permanent. The security summary rechecks after its snapshot and uses only the current customer's rows; the ClientSt0r ticket connector re-reads the device's business before sending; snapshot and ticket request event ids derive from content. Evidence: the e2e worker section against a loopback reference peer (not ClientSt0r) and the unit decision table. No real peer has seen a withheld or deduplicated event."
+    },
+    {
+      "id": "security.audit-1210-r08-step-up",
+      "area": "security",
+      "title": "Step-up proofs bound to the session; one derived key per purpose; boot refuses missing or weak secrets",
+      "docs": "docs/SECURITY-AUDIT.md",
+      "release": "0.186",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/unit-security-audit-0186.mjs",
+        "apps/api/scripts/e2e-security-audit-0186.mjs"
+      ],
+      "note": "2026-12-10 review R08 (P1). No empty-secret fallback remains; config/secret-rules.ts refuses a missing secret, LAUNCHER_TOKEN_SECRET under 32, fewer than 8 distinct characters, reused secrets and short optional tokens (extends 0.183's equality check). purpose-keys.ts derives session-jwt, step-up and launcher-token keys. Sessions carry a sid; proof v2 binds user, iat, sid and issue time and is refused after the revocation point (sign-out, password change, suspension), for an API key and an integration peer; sign-out clears it. Evidence: unit and e2e (invalid, tampered, replayed, cross-session, cross-user, expired, after password change, after sign-out, API key, boot refusals). Production api.env checked by length and hash only: it would boot. Not deployed."
+    },
+    {
+      "id": "security.audit-1210-r08-deploy-check",
+      "area": "security",
+      "title": "0.186's secret rules confirmed at boot on the production host",
+      "docs": "docs/SECURITY-AUDIT.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Outstanding from 0.186 (R08): the production api.env was checked offline by length, distinct-character count and hash prefix (all three secrets 64 hex, distinct, so it would pass), but 0.186 was not deployed here, so no real boot under the new validator, and no sign-out-everyone-once, has been observed on the production host."
+    },
+    {
       "id": "rbac.connect-without-view-grant",
       "area": "security",
       "title": "A technician assignment can carry Remote connect without View devices, which never connects",

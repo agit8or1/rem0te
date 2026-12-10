@@ -11,7 +11,7 @@ import {
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
 import * as argon2 from 'argon2';
-import { createHmac } from 'crypto';
+import { createHmac, randomBytes } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { isRevoked, issueAt, revocationInstant } from './session-revocation';
 import { describePolicy, PASSWORD_MAX, policyRefusal } from './password-policy';
@@ -573,6 +573,8 @@ export class AuthService implements OnModuleInit, OnModuleDestroy {
       // Never earlier than the account's last revocation, or a sign-in in
       // the same second as a sign-out would mint an already-dead token.
       iat: issueAt(user.sessionsValidAfter),
+      // 0.186 (§176, R08): this sign-in's own id; step-up proofs bind to it.
+      sid: randomBytes(16).toString('base64url'),
     };
     return this.jwtService.sign(payload);
   }

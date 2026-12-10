@@ -14,7 +14,7 @@ import { sanitizeCapabilities } from '../rbac/capabilities';
 import { safeReturnTo } from '../auth/cookies';
 import { PublicUrlService } from '../platform/public-url.service';
 import { isRevoked } from '../auth/session-revocation';
-import { openSecret, sealSecret } from '../common/secret-box';
+import { encryptionKeyBytes, openSecret, sealSecret } from '../common/secret-box';
 import {
   ACR_RE, ORG_ID_RE, amrList, assessLevel, idpMfaSatisfies, orgClaimMatches, platformAdminDecision, stepUpDecision,
   type AcrLevels, type Level,
@@ -48,7 +48,7 @@ export interface ProviderInput {
 
 type LoginRow = {
   id?: string; providerId: string; codeVerifier: string; nonce: string; purpose: string; userId: string | null; returnTo: string | null;
-  requiredLevel: string | null; sessionIat: number | null; createdAt: Date;
+  requiredLevel: string | null; sessionIat: number | null; sessionSid?: string | null; createdAt: Date;
 };
 
 /**
@@ -93,7 +93,8 @@ export class SsoService implements OnModuleInit, OnModuleDestroy {
     private readonly urls: PublicUrlService,
   ) {
     this.encKey = this.config.get<string>('ENCRYPTION_KEY');
-    this.key = Buffer.from(this.encKey ?? '', 'hex');
+    // 0.186 (§176, R08): never an empty key.
+    this.key = encryptionKeyBytes(this.encKey);
   }
 
   onModuleInit() {
@@ -427,7 +428,7 @@ export class SsoService implements OnModuleInit, OnModuleDestroy {
 
   /** Begin a round trip. Returns the provider URL and the state to bind to this browser. */
   async start(providerId: string, purpose: 'LOGIN' | 'LINK' | 'STEP_UP', opts: {
-    userId?: string; returnTo?: string; requiredLevel?: 'mfa' | 'passkey'; sessionIat?: number;
+    userId?: string; returnTo?: string; requiredLevel?: 'mfa' | 'passkey'; sessionIat?: number; sessionSid?: string;
   }) {
     const p = await this.prisma.oidcProvider.findUnique({ where: { id: providerId } });
     if (!p || !p.enabled) throw new NotFoundException('Sign-in provider not available');
@@ -437,7 +438,7 @@ export class SsoService implements OnModuleInit, OnModuleDestroy {
     const codeVerifier = oidc.randomPKCECodeVerifier();
     const stepUp = purpose === 'STEP_UP';
     const acrValues = stepUp ? (opts.requiredLevel === 'passkey' ? p.acrPasskey : p.acrMfa) : null;
-    if (stepUp && (!opts.userId || !opts.requiredLevel || opts.sessionIat === undefined || !acrValues)) {
+    if (stepUp && (!opts.userId || !opts.requiredLevel || opts.sessionIat === undefined || !opts.sessionSid || !acrValues)) {
       throw new ConflictException({ code: 'SSO_STEP_UP_UNAVAILABLE', message: 'This provider is not set up to confirm it is you at that level.' });
     }
     await this.prisma.oidcLoginState.create({
@@ -446,6 +447,8 @@ export class SsoService implements OnModuleInit, OnModuleDestroy {
         userId: purpose === 'LOGIN' ? null : opts.userId ?? null,
         returnTo: safeReturnTo(opts.returnTo), expiresAt: new Date(Date.now() + STATE_TTL_MS),
         requiredLevel: stepUp ? opts.requiredLevel : null, sessionIat: stepUp ? opts.sessionIat : null,
+        // 0.186 (§176, R08): the session's sid, so the proof binds to it.
+        sessionSid: stepUp ? opts.sessionSid : null,
       },
     });
     const url = oidc.buildAuthorizationUrl(cfg, {
@@ -569,7 +572,7 @@ export class SsoService implements OnModuleInit, OnModuleDestroy {
     const u = await this.prisma.user.findUnique({ where: { id: row.userId! }, select: { status: true, sessionsValidAfter: true } });
     if (!u || u.status !== 'ACTIVE' || isRevoked(row.sessionIat ?? 0, u.sessionsValidAfter)) throw new SsoError('step_up_session_ended');
     await this.audit.log({ actorId: row.userId!, actorIp: ip, action: 'STEP_UP_VERIFIED', resource: 'oidc_provider', resourceId: p.id, meta: { method: d.method, level } });
-    return { kind: 'step_up' as const, userId: row.userId!, sessionIat: row.sessionIat ?? 0, method: d.method, returnTo: row.returnTo ?? '/dashboard' };
+    return { kind: 'step_up' as const, userId: row.userId!, sessionIat: row.sessionIat ?? 0, sessionSid: row.sessionSid ?? undefined, method: d.method, returnTo: row.returnTo ?? '/dashboard' };
   }
 
   /**
@@ -728,13 +731,13 @@ export class SsoService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
-  async startStepUp(userId: string, sessionIat: number | undefined, body: { providerId?: string; phishingResistant?: boolean; returnTo?: string }) {
+  async startStepUp(userId: string, sessionIat: number | undefined, sessionSid: string | undefined, body: { providerId?: string; phishingResistant?: boolean; returnTo?: string }) {
     const need: 'mfa' | 'passkey' = body.phishingResistant === true ? 'passkey' : 'mfa';
     const opts = await this.stepUpOptions(userId);
     const p = opts.providers.find((x) => (!body.providerId || x.id === body.providerId) && (need === 'passkey' ? x.passkey : x.mfa));
     if (!p) throw new ConflictException({ code: 'SSO_STEP_UP_UNAVAILABLE', message: need === 'passkey' ? 'No linked provider is trusted for passkey confirmation.' : 'No linked provider is set up to confirm it is you.' });
     await this.audit.log({ actorId: userId, action: 'SSO_STEP_UP', resource: 'oidc_provider', resourceId: p.id, meta: { level: need } });
-    return this.start(p.id, 'STEP_UP', { userId, sessionIat: sessionIat ?? 0, requiredLevel: need, returnTo: body.returnTo });
+    return this.start(p.id, 'STEP_UP', { userId, sessionIat: sessionIat ?? 0, sessionSid, requiredLevel: need, returnTo: body.returnTo });
   }
 
   // ── RP-initiated logout (0.59) ─────────────────────────────────────────

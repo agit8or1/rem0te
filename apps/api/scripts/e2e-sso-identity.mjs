@@ -660,14 +660,18 @@ try {
   const idTok = jwt({ iss: idp.issuer, aud: CLIENT_ID, sub: `sub-uma-${sfx}`, iat: nowS(), exp: nowS() + 300, nonce: 'n' });
   r = await req('GET', '/auth/me', { headers: { authorization: `Bearer ${idTok}` } });
   check(r.status === 401, 'an IdP ID token is not a session', `${r.status}`);
-  const forged = (payload) => {
+  // 0.186 (§176, R08): the session is signed under a key derived from JWT_SECRET, never the secret itself.
+  const SESSION_KEY = createHmac('sha256', JWT).update('rem0te-purpose-key-v1\nsession-jwt').digest('hex');
+  const forged = (payload, key = SESSION_KEY) => {
     const h = b64u(JSON.stringify({ alg: 'HS256', typ: 'JWT' }));
     const p = b64u(JSON.stringify(payload));
-    return `${h}.${p}.${b64u(createHmac('sha256', JWT).update(`${h}.${p}`).digest())}`;
+    return `${h}.${p}.${b64u(createHmac('sha256', key).update(`${h}.${p}`).digest())}`;
   };
   const base = { sub: uma.id, email: uma.email, tenantId: null, roleType: null, isPlatformAdmin: false, mfaVerified: true, iat: nowS(), exp: nowS() + 600 };
   r = await req('GET', '/auth/me', { headers: { authorization: `Bearer ${forged(base)}` } });
   check(r.status === 200, '(control) a session-shaped HS256 token under the session key is accepted', `${r.status} ${j(r.body)}`);
+  r = await req('GET', '/auth/me', { headers: { authorization: `Bearer ${forged(base, JWT)}` } });
+  check(r.status === 401, 'the same token signed with JWT_SECRET itself (not the derived session key) is refused (0.186)', `${r.status}`);
   r = await req('GET', '/auth/me', { headers: { authorization: `Bearer ${forged({ ...base, iss: 'clientst0r', aud: 'rem0te', jti: 'abcdefghijklmnop', scope: 'jobs:submit' })}` } });
   check(r.status === 401, 'the same key carrying integration claims (iss/aud/jti/scope) is refused', `${r.status}`);
   const { privateKey: edKey } = generateKeyPairSync('ed25519');

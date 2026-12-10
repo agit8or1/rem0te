@@ -33,11 +33,17 @@ export type SecretPurpose = 'rem0te-ai-key-v1' | 'rem0te-psa-webhook-secret-v1' 
   // security-center/feeds/nvd-key.service.ts.
   | 'rem0te-nvd-api-key-v1';
 
-function key(hex: string | undefined): Buffer {
-  const k = Buffer.from(hex ?? '', 'hex');
-  if (k.length !== 32) throw new Error('ENCRYPTION_KEY must be 32 bytes of hex');
-  return k;
+/**
+ * ENCRYPTION_KEY as 32 bytes, or a throw. 0.186 (§176, R08): exported as the
+ * one reader of the key's bytes, so no module builds a cipher key from
+ * `ENCRYPTION_KEY ?? ''` again; a missing or malformed key never becomes an
+ * empty one.
+ */
+export function encryptionKeyBytes(hex: string | undefined | null): Buffer {
+  if (typeof hex !== 'string' || !/^[0-9a-fA-F]{64}$/.test(hex)) throw new Error('ENCRYPTION_KEY must be 32 bytes of hex');
+  return Buffer.from(hex, 'hex');
 }
+const key = encryptionKeyBytes;
 
 export function sealSecret(encKeyHex: string | undefined, purpose: SecretPurpose, text: string): string {
   const iv = randomBytes(12);

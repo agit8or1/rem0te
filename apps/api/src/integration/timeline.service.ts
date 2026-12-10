@@ -100,7 +100,8 @@ export class AiTimelineService {
       peerId: gate.ok ? gate.peer.id : gate.peerId ?? null,
       organizationId: gate.organizationId ?? null,
       modelProfile: gate.ok ? gate.modelProfile : null,
-      canRequest: this.acl.can(actor, CAP.COMPUTERS_EDIT) && this.acl.can(actor, CAP.TICKET_ANALYSIS),
+      // 0.186 (§176, R01): both on THIS computer, from one grant for a technician.
+      canRequest: this.acl.canOnEndpoint(actor, id, [CAP.COMPUTERS_EDIT, CAP.TICKET_ANALYSIS]),
       requires: [CAP.COMPUTERS_EDIT, CAP.TICKET_ANALYSIS],
       fields: TIMELINE_FIELDS,
       notSent: TIMELINE_NOT_SENT,
@@ -127,7 +128,9 @@ export class AiTimelineService {
       await this.audit.log({ ...base, action: 'AI_TIMELINE_REFUSED', meta: { operation: TIMELINE_TASK, code, ...extra } });
       throw err;
     };
-    if (!this.acl.can(actor, CAP.COMPUTERS_EDIT) || !this.acl.can(actor, CAP.TICKET_ANALYSIS)) {
+    // 0.186 (§176, R01): both on THIS computer, from one grant for a technician;
+    // before 0.186 integration:ticket_analysis was read from the union of grants.
+    if (!this.acl.canOnEndpoint(actor, ep.id, [CAP.COMPUTERS_EDIT, CAP.TICKET_ANALYSIS])) {
       await refuse('NO_CAPABILITY', new ForbiddenException({ code: 'NO_CAPABILITY', message: `Requesting the AI summary needs ${CAP.COMPUTERS_EDIT} and ${CAP.TICKET_ANALYSIS} in this business.` }));
     }
     const gate = await this.gate(ep.customerId);

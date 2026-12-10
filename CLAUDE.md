@@ -6003,6 +6003,87 @@ reserved, in `run-e2e.sh`). Unit: `unit-security-audit-0185.mjs` and
 `unit-host-security.mjs` (in CI), the Go `TestUserTrayFile`.
 **None of it has run on a real host, Windows computer, Apple device or ClientSt0r mTLS site.**
 
+§176 (0.186) is the 2026-12-10 audit's R01, R07 and R08
+(`docs/SECURITY-AUDIT.md`, "Fourth pass"; roadmap
+`security.audit-1210-r01-cross-grant`, `security.audit-1210-r07-outbound`,
+`security.audit-1210-r08-step-up`). It closes three gaps that each behaved
+correctly for an owner and failed only for a technician, a delayed send or a
+second session.
+
+- **One grant, every capability, this computer (R01).** A technician's
+  capabilities are the union of their grants, so a check of the form
+  "the grant on the computer gives view, and `acl.can` gives edit" let a
+  grant on one computer lend its capability to another. Any action that
+  needs several capabilities on one computer now goes through
+  `AccessControlService.assertEndpointCapabilities` (a 404 from
+  `assertEndpointInScope` for a computer the caller cannot see, then
+  `403 NO_CAPABILITY`) or the yes/no `canOnEndpoint`. Both use
+  `technicianGrantAllowsAll`: one active grant must carry every
+  capability and reach the computer. A Platform Admin passes, and anyone
+  else needs every capability on their membership. Security sharing needs
+  `security:view` and `computers:edit` this way in its preview, status and
+  send (`SHARE_REQUIRES`). The sweep fixed every other instance of the
+  pattern:
+  - access mode and the access review;
+  - the Tactical RMM link and the re-enrolment token;
+  - software reads and the deployment view;
+  - the chat's support-request link, the support attachments and the
+    tray's request list;
+  - the PSA ticket and its flag, and `canLink`;
+  - the patch policy's `mayEdit` and the restart window refusal;
+  - the AI timeline and the R3 diagnostic result and alert counts;
+  - the automation reads.
+
+  §176 lists each one.
+- **Revalidated before every send and retry (R07).** The pure
+  `integration/outbound-guard.ts` decides in order: peer, mapping, the
+  mapping's customer, the device's customer, the requester, then the
+  pause.
+  - The worker calls `revalidate` before every inference call. A failure
+    finishes the job FAILED with its code and is never requeued.
+  - Each of its three delivery loops reads the facts again before each push
+    and retry.
+  - A pause holds an event without spending a try.
+  - A withheld event is parked for good and audited as
+    `INTEGRATION_EVENT_WITHHELD` (ids and a closed reason).
+  - A `401` or `403` from the peer is permanent and never retried.
+  - A moved device's event goes to neither business.
+  - The security summary rechecks after its snapshot and before
+    `REQUESTED`, and is built only from the device's current customer's
+    rows.
+  - The ClientSt0r ticket connector re-reads the device's business right
+    before it sends.
+  - Snapshot and ticket request event ids are derived from their content
+    (`stableEventIdOf`), so a resend is one event at the peer.
+- **Step-up secrets and session binding (R08).**
+  - No secret has an empty-string fallback.
+  - `config/secret-rules.ts` fails boot on a missing secret, a
+    `LAUNCHER_TOKEN_SECRET` under 32 characters, fewer than 8 distinct
+    characters, `ENCRYPTION_KEY` reused as another secret, and an optional
+    `HEALTH_TOKEN` / `AUDIT_EXPORT_TOKEN` that is short or reuses one. It
+    extends, and does not duplicate, 0.183's
+    `LAUNCHER_TOKEN_SECRET != JWT_SECRET`.
+  - `common/purpose-keys.ts` derives one key per purpose:
+    HMAC-SHA256(secret, `rem0te-purpose-key-v1\n<purpose>`) for
+    `session-jwt`, `step-up` and `launcher-token`.
+  - A session token carries a random `sid`.
+  - A step-up proof (version 2) names the user, the session's `iat` and
+    `sid`, its issue time and its expiry. It is refused for another session
+    or user, after the user's revocation point (sign-out, password change,
+    suspension: both suspension paths now set `sessionsValidAfter`), for an
+    API key and for an integration peer.
+  - Sign-out clears the cookie.
+  - The SSO step-up stores the session id on its login state (0158 CHECKs
+    it).
+
+  **Deploying 0.186 signs everyone out once**, because the session key
+  changed, and kills launcher tokens in flight.
+
+Proof: `e2e-security-audit-0186.mjs` (port 4791, peer 4792, boot probes
+4793, 4794–4799 reserved, in `run-e2e.sh`). Unit:
+`unit-security-audit-0186.mjs` (in CI).
+**No split-grant technician, withheld event or session-bound step-up has been seen on a real fleet or peer.**
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
 
 ## Docs
