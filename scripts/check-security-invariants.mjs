@@ -13485,6 +13485,53 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
 }
 
 
+// ── §144 (0.151.1): an account with authority outside a customer is managed only by a Platform Admin
+//     sec.audit-0151-account-takeover (docs/SECURITY-AUDIT.md). Before 0.151.1 a
+//     customer's Business Owner could add an existing account (an MSP
+//     technician working only through assignments, a Platform Admin) to their
+//     customer by email, then reset its password and MFA and inherit what it
+//     holds elsewhere. Now:
+//       - addUser refuses an existing account for anyone but a Platform Admin
+//         (409 ACCOUNT_EXISTS);
+//       - every site that manages another person calls assertMayManageUser,
+//         which refuses a non-admin when the target holds a platform
+//         permission, break-glass, any technician assignment (any state), a
+//         technician group or a membership in another customer;
+//       - offboarding never lets a non-admin suspend such an account;
+//       - run-e2e.sh runs e2e-account-takeover.mjs.
+{
+  const code = (t) => t.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const order = (t, ...parts) => { let at = -1; for (const x of parts) { const i = t.indexOf(x, at + 1); if (i < 0 || i <= at) return false; at = i; } return true; };
+  const acl = code(read('apps/api/src/rbac/access-control.service.ts'));
+  const holds = (acl.match(/async holdsOutsideAuthority\([\s\S]*?\n  \}\n/) ?? [''])[0];
+  const mayUser = (acl.match(/async assertMayManageUser\([\s\S]*?\n  \}\n/) ?? [''])[0];
+  check('§144: assertMayManageUser runs assertMayManage, then refuses a non-admin on an account holding outside authority',
+    order(mayUser, 'this.assertMayManage(actor, target);', 'if (actor.isPlatformAdmin || target.userId === actor.userId) return;', 'await this.holdsOutsideAuthority(target.userId, actor.businessId)', "code: 'USER_HAS_OUTSIDE_ACCESS'")
+      && /if \(!u\) return true;/.test(holds) && /u\.isPlatformAdmin \|\| u\.breakGlass \|\| u\.platformPermissions\.length > 0/.test(holds)
+      && /technicianAssignment\.count\(\{ where: \{ userId \} \}\)/.test(holds) && /technicianGroupMember\.count\(\{ where: \{ userId \} \}\)/.test(holds)
+      && /membership\.count\(\{ where: \{ userId, NOT: \{ customerId: businessId \?\? '' \} \} \}\)/.test(holds),
+    'rbac/access-control.service.ts');
+  const callers = walk('apps/api/src').filter((f) => !f.endsWith('access-control.service.ts')).map((f) => [f, code(read(f))]);
+  const bare = callers.filter(([, t]) => /\.assertMayManage\(/.test(t)).map(([f]) => f);
+  const unawaited = callers.filter(([, t]) => /(?<!await )this\.acl\.assertMayManageUser\(/.test(t)).map(([f]) => f);
+  const sites = callers.reduce((n, [, t]) => n + (t.match(/await this\.acl\.assertMayManageUser\(/g) ?? []).length, 0);
+  check('§144: no site outside AccessControlService calls the bare assertMayManage, and every assertMayManageUser is awaited (13 sites)',
+    bare.length === 0 && unawaited.length === 0 && sites >= 13, `bare ${bare.join(', ')}; unawaited ${unawaited.join(', ')}; sites ${sites}`);
+  const biz = code(read('apps/api/src/businesses/businesses.service.ts'));
+  check('§144: adding a person by email refuses an existing account for anyone but a Platform Admin',
+    order(biz, 'let user = await this.prisma.user.findUnique({ where: { email } });', 'if (user && !actor.isPlatformAdmin) {', "code: 'ACCOUNT_EXISTS'", 'const membership = await this.prisma.membership.create('),
+    'businesses/businesses.service.ts');
+  const off = code(read('apps/api/src/offboarding/offboarding.service.ts'));
+  check('§144: offboarding lets a non-admin suspend only a customer\'s own member with no outside authority',
+    /const canSuspendAccount = actor\.isPlatformAdmin \|\| kind === 'platform'\s*\|\| \(otherMemberships === 0 && otherAssignments === 0 && ownMemberHere && !\(await this\.acl\.holdsOutsideAuthority\(subject\.id, scope\)\)\);/.test(off),
+    'offboarding/offboarding.service.ts');
+  const run = read('scripts/run-e2e.sh'), md = read('CLAUDE.md');
+  const p = md.indexOf('§144 (0.151.1)');
+  check('§144: run-e2e.sh runs e2e-account-takeover (port 4601); CLAUDE.md has the paragraph',
+    /\saccount-takeover\s/.test(run) && /ACCOUNT_TAKEOVER_API_PORT \?\? 4601\)/.test(read('apps/api/scripts/e2e-account-takeover.mjs')) && p > 0,
+    'run-e2e.sh / CLAUDE.md');
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);
