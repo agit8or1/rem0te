@@ -5206,6 +5206,58 @@ technician, a refresh keeping focus and selection, My devices and the site
 filter; phone rows).
 **No real technician has worked from these views yet.**
 
+§159 (0.169) is KB holds, the effective patch policy and per-device patch
+states (`docs/staged-patching.md`, roadmap `patch.kb-hold`,
+`patch.effective-policy`, `patch.device-states`,
+`patch.external-exclusion-proof`). **A KB hold is the portal's hold, like a
+blackout (§111), never a security boundary**, and nothing is relaxed: the
+signer, the signed policy document and the agent know nothing of it.
+
+- **Pure.** `kb-holds/kb-hold.ts` imports only `patching/references`
+  (`KB_RE`); `patching/device-state.ts` and `patching/effective-policy.ts`
+  import nothing. None reads a clock.
+- **Never another business.** A hold names one device, a device group, a site
+  or the whole customer. `holdCovers` never crosses a customer and an
+  unknown scope covers nothing; 0150's trigger keeps the device, group and
+  site in the customer. Another business's target is a 404.
+- **One writer.** Only `KbHoldService` writes `PatchKbHold`. Create, in
+  order: the parse (KB, reason 3–500, expiry 1–90 days), the customer, the
+  target, `refusal` (the MSP; a Business Owner; a technician whose grant
+  carries `computers:edit` and `actions:request` over the whole customer, or
+  over the one device; a member with both on the one device), the open cap,
+  `assertFresh` naming `patching.kbhold` (§62, default `off`),
+  `PATCH_KB_HOLD_SET` with `logOrFail` (ids, KB, scope, expiry, `hasReason`;
+  never the reason), then the one insert. Ending early never asks. Every end
+  (`revoked`, or `expired` from the patch policy sweep) is a conditional
+  `updateMany` with `PATCH_KB_HOLD_ENDED` in the same transaction. An expired
+  hold already holds nothing, decided from its date.
+- **Where it holds.** `createPlan` refuses an update install, after the
+  blackout and before the signer is asked: `MANAGED_ELSEWHERE` for a device
+  whose last scan names another update manager (posture's `MANAGERS`), then
+  `KB_HELD` for a held KB on a held device (the KB from the device's scan,
+  then the deployment's record). *Install updates* refuses before it builds a
+  deployment. The policy sweep (`PATCH_POLICY_SWEEP`) leaves held KBs out of
+  a new deployment (`withoutHeldKbs`: it only ever removes) and held devices
+  out of a ring; a held canary stops the ring (`kb_held`). A delivered plan
+  runs as signed.
+- **Read-only views.** `GET endpoints/:id/effective-patch-policy` is one GET
+  on its own controller, `computers:view`, `assertEndpointInScope` before any
+  read, and writes nothing: the 0.50 precedence written out (which source won
+  and why each lost), the next eligible window from `nextOccurrences` with
+  blackouts taken out, the holds and the exclusion. Device states read jobs
+  directly, never through `ActionsService.load`; **Verified** only when every
+  update is effective (a later scan no longer offers it) or not offered.
+- **0150** CHECKs the KB, the reason, the 1–90 day expiry, one target per
+  scope and all-or-nothing ending, with one open hold per KB and target. Its
+  triggers keep a hold in its business, allow only ending an open hold and
+  refuse a delete while the customer exists.
+
+Behavioural proof: `e2e-kb-holds.mjs` (port 4681, 4682–4689 reserved,
+`RELEASE_BIN`, no signer, the policy sweep every 2 s, in `run-e2e.sh`). Unit:
+`unit-kb-holds.mjs` (in CI). The pilot is `patch.pilot-real-windows` (not
+started).
+**No KB hold, effective policy or device state has been used against real Windows.**
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
 
 ## Docs

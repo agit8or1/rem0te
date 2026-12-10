@@ -1,7 +1,7 @@
 {
   "$comment": "The one authoritative roadmap (0.103; schema 2 from 0.107). Each item, or each platform of one, grades implementation, testing and readiness separately; docs/development-status.md is the methodology. Edit this file, then run node scripts/dev-status.mjs.",
   "schema": 2,
-  "asOf": "2026-12-09",
+  "asOf": "2026-12-10",
   "areas": [
     {
       "id": "device-management",
@@ -851,6 +851,77 @@
       ],
       "readiness": "none",
       "note": "0.117: date ranges (at most 31 days) per customer, or for every customer (Platform Admin). While one is in force the portal asks for and hands over no update install, software deployment ring, or plan under a patch policy, automation schedule or restart window; a person's own request on the Actions tab and a redelivery are not held. Portal-enforced only: the signer and agent are unchanged, and a plan already delivered runs as signed. Setting one never asks; ending one early names patching.blackout. unit-blackouts.mjs in CI; e2e-blackouts.mjs (run-e2e.sh) holds and releases a plan on the real delivery path against the signer and a simulated agent. Never used on the fleet."
+    },
+    {
+      "id": "patch.kb-hold",
+      "area": "patch-management",
+      "title": "KB holds: one update held on a device, group, site or customer until a date",
+      "docs": "docs/staged-patching.md",
+      "release": "0.169",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/unit-kb-holds.mjs",
+        "apps/api/scripts/e2e-kb-holds.mjs"
+      ],
+      "readiness": "none",
+      "note": "0.169: a hold names a KB (references.ts KB_RE), a scope (one device, a device group, a site or the whole customer, never another business: 0150's trigger and holdCovers), a reason (3–500) and an expiry of 1–90 days. Creating needs the patching capabilities with reach over the whole scope, then assertFresh naming patching.kbhold (§62, default off), then logOrFail PATCH_KB_HOLD_SET (ids, KB, scope, expiry, hasReason; never the reason), then the insert; ending early never asks. Portal-only, like a blackout: createPlan refuses an update install naming a held KB for a held device (KB_HELD) before the signer is asked, Install updates refuses before storing a deployment, the patch policy sweep leaves held KBs out of a new deployment and leaves held devices out of a ring; the signer, the signed policy document and the agent are unchanged, and a plan already delivered runs as signed. Expiry is recorded by the policy sweep (conditional updateMany and PATCH_KB_HOLD_ENDED in one transaction). unit-kb-holds.mjs in CI; e2e-kb-holds.mjs in run-e2e.sh (refusals, scope, step-up, affected devices, revoke, expiry, database guards). Never used on the fleet."
+    },
+    {
+      "id": "patch.effective-policy",
+      "area": "patch-management",
+      "title": "Effective patch policy per device: source, winning override and next eligible window",
+      "docs": "docs/staged-patching.md",
+      "release": "0.169",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/unit-kb-holds.mjs",
+        "apps/api/scripts/e2e-kb-holds.mjs"
+      ],
+      "readiness": "none",
+      "note": "0.169: GET endpoints/:id/effective-patch-policy (computers:view, assertEndpointInScope, read-only, no write twin) lists the four sources in the 0.50 precedence (the device's own setting, a hand-made policy, the company-wide policy, nothing) with which won and why the others lost, the covering policy's next occurrences from the shared occurrence function with blackouts taken out (effective-policy.ts nextEligibleWindow), the KB holds in force and whether another tool manages its updates. Shown on the device's Patches tab. unit-kb-holds.mjs (precedence and window cases) in CI; e2e-kb-holds.mjs reads it as a viewer and refuses another customer. Never read on the fleet."
+    },
+    {
+      "id": "patch.device-states",
+      "area": "patch-management",
+      "title": "Per-device patch states in words on deployments and policies",
+      "docs": "docs/staged-patching.md",
+      "release": "0.169",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/unit-kb-holds.mjs",
+        "apps/api/scripts/e2e-kb-holds.mjs"
+      ],
+      "readiness": "none",
+      "note": "0.169: device-state.ts (pure) names each device's state in a deployment: verified, reboot pending, failed, deferred, offline, managed elsewhere, awaiting approval, in progress, installed not verified, nothing applied, canceled, not planned, unknown, each with a sentence. Verified only when a scan after the install no longer offers the updates (posture's effective); an install answer alone is 'Installed, not verified'. Read-only (jobs read directly, never through a refresh), shown on the deployment page with a tally and on the policy page for its latest deployment. unit-kb-holds.mjs (every state) in CI; e2e-kb-holds.mjs reads not planned and managed elsewhere through the deployment view. No real Windows install has been verified this way."
+    },
+    {
+      "id": "patch.external-exclusion-proof",
+      "area": "patch-management",
+      "title": "Externally managed devices excluded from every update plan, with a test",
+      "docs": "docs/staged-patching.md",
+      "release": "0.169",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/unit-kb-holds.mjs",
+        "apps/api/scripts/e2e-kb-holds.mjs"
+      ],
+      "readiness": "none",
+      "note": "0.169: a device whose last signed scan names WSUS, Windows Update for Business policy, MDM (Intune) or Configuration Manager (posture.ts MANAGERS) is shown as excluded (effective policy card, deployment and policy views). Deployment creation already refused it; createPlan now refuses MANAGED_ELSEWHERE for any update install too, before the signer, so a deployment made before the device became managed cannot plan it. e2e-kb-holds.mjs proves a ring naming it stores no ActionJob; the agent's own managed_elsewhere refusal is unchanged. Not run against a real WSUS, Intune or ConfigMgr device."
+    },
+    {
+      "id": "patch.pilot-real-windows",
+      "area": "patch-management",
+      "title": "Patching pilot on real Windows 10, Windows 11 and Windows Server",
+      "docs": "docs/staged-patching.md",
+      "release": "0.169",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Opened by 0.169: no deployment, policy, KB hold, device state or external-manager exclusion has run against a real Windows 10, Windows 11 or Windows Server computer; everything is proved against simulated agents and scratch databases. A pilot on one of each, with a real Windows Update scan, install, restart and later scan, is needed before any of the patching items is graded lab-proven."
     },
     {
       "id": "pm.blackout-recurring",

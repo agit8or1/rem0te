@@ -66,6 +66,7 @@ import { SoftwareModule } from './software/software.module';
 import { AutomationModule } from './automation/automation.module';
 import { RestartWindowsModule } from './restart-windows/restart-windows.module';
 import { BlackoutModule } from './blackouts/blackout.module';
+import { KbHoldModule } from './kb-holds/kb-hold.module';
 import { DeviceControlModule } from './device-control/device-control.module';
 import { DeviceViewsModule } from './device-views/device-views.module';
 import { AdoptionModule } from './adoption/adoption.module';
@@ -166,6 +167,7 @@ import { TrayModule } from './tray/tray.module';
     AutomationModule,
     RestartWindowsModule,
     BlackoutModule,
+    KbHoldModule,
     DeviceControlModule,
     AgentUpgradeModule,
     AgentAutoUpdateModule,

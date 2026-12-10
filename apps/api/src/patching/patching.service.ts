@@ -20,6 +20,10 @@ import { CLASSIFICATIONS, MANAGER_LABEL, Posture, eligibility, idKey } from './p
 import { patchSummaryFor, type PatchSummary } from './summary-db';
 import { parseReference, type ReferenceQuery } from './references';
 import { CAP } from '../rbac/capabilities';
+import { KbHoldService } from '../kb-holds/kb-hold.service';
+import { BlackoutService } from '../blackouts/blackout.service';
+import { HEARTBEAT_STALE_MS } from '../common/connectivity';
+import { devicePatchState, tallyDeviceStates, type DevicePatchState } from './device-state';
 
 /**
  * Staged Windows patching (v0.27).
@@ -133,6 +137,8 @@ export class PatchingService {
     private readonly signer: SignerClient,
     private readonly migration: AgentMigrationService,
     private readonly containment: ContainmentService,
+    private readonly kbHolds: KbHoldService,
+    private readonly blackouts: BlackoutService,
   ) {}
 
   private bad(code: string, message: string, extra: Record<string, unknown> = {}): never {
@@ -499,6 +505,9 @@ export class PatchingService {
     if (dto.schedule) { if (dto.startsInMinutes) this.bad('INVALID_REQUEST', 'Give a schedule or startsInMinutes, not both.'); scheduledStart(dto.schedule); }
     const st = await this.installState(actor, endpointId);
     if (!st.possible) throw new ConflictException({ code: 'INSTALL_NOT_POSSIBLE', message: st.reason, fix: st.fix });
+    // 0.169 (§159): refused before the one-computer deployment is written, as createPlan would refuse its plan.
+    const held = await this.kbHolds.planConflicts([endpointId], dto.updates, []);
+    if (held.length) throw new ConflictException({ code: 'KB_HELD', message: `${held[0].kb} is held on this device until ${held[0].expiresAt.toISOString()}. Leave it out of the install, or end the hold.`, holds: held.map((h) => ({ kb: h.kb, holdId: h.holdId, expiresAt: h.expiresAt })) });
     const ep = (await this.actions.endpointFor(endpointId))!;
     await this.actions.assertDirectFresh(ep.customerId!, freshMethod);
     const host = (ep.hostname ?? ep.name).slice(0, 64);
@@ -609,6 +618,43 @@ export class PatchingService {
     return out;
   }
 
+  /**
+   * 0.169 (patch.device-states, §159): each computer's state in this
+   * deployment, in words (device-state.ts). **Read-only**: jobs are read
+   * directly, never through ActionsService.load, which may refresh a plan.
+   * Verified only from a scan after the install that no longer offers the
+   * updates (updateState's `effective`), never from the install answer.
+   */
+  async deviceStates(d: PatchDeployment, now = new Date()): Promise<Map<string, { state: DevicePatchState; words: string; ring: number }>> {
+    const rings = d.rings as unknown as Ring[];
+    const all = rings.flatMap((r) => r.endpointIds);
+    const jobs = new Map<number, Job>();
+    for (const j of await this.prisma.actionJob.findMany({ where: { deploymentId: d.id }, include: { targets: true }, orderBy: { createdAt: 'asc' } })) {
+      if (j.ring !== null) jobs.set(j.ring, j);
+    }
+    const postures = await this.postures(all);
+    const seen = new Map((await this.prisma.endpoint.findMany({ where: { id: { in: all } }, select: { id: true, lastSeenAt: true } })).map((e) => [e.id, e.lastSeenAt]));
+    const blackout = [...jobs.values()].some((j) => j.blackoutHeld) ? await this.blackouts.activeFor(d.customerId, now) : null;
+    const out = new Map<string, { state: DevicePatchState; words: string; ring: number }>();
+    rings.forEach((r, i) => {
+      const j = jobs.get(i);
+      for (const e of r.endpointIds) {
+        const t = j?.targets.find((x) => x.endpointId === e) ?? null;
+        const p = postures.get(e) ?? null;
+        const s = devicePatchState({
+          target: t ? { status: t.status, statusReason: t.statusReason, result: t.result as never, resultAt: t.resultAt } : null,
+          jobStatus: j?.status ?? null,
+          updates: this.computerStates(d, j, e, p),
+          scan: p ? { scannedAt: p.scannedAt, rebootPending: p.reboot.pending, managers: p.managers.map((m) => MANAGER_LABEL[m]) } : null,
+          lastSeenAt: seen.get(e) ?? null, staleMs: HEARTBEAT_STALE_MS,
+          heldBy: j?.blackoutHeld && blackout ? `the blackout "${blackout.name}" holds the plan until ${blackout.endsAt.toISOString()}.` : null,
+        }, now);
+        out.set(e, { ...s, ring: i });
+      }
+    });
+    return out;
+  }
+
   /** What the signer is told about ring `ring` before it signs the next one under a policy. */
   async ringEvidence(d: PatchDeployment, ring: number): Promise<RingEvidence | null> {
     const j = (await this.ringJobs(d)).get(ring);
@@ -641,7 +687,13 @@ export class PatchingService {
       }
     }
     const next = this.nextRing(d, jobs, gates);
+    // 0.169 (§159): each computer's state in words, and any KB held on it that this deployment names.
+    const states = await this.deviceStates(d, now);
+    const updatesNamed = d.updates as unknown as DeploymentUpdate[];
+    const heldOn = new Map<string, { kb: string; expiresAt: Date }[]>();
+    for (const c of await this.kbHolds.planConflicts(all, updatesNamed, updatesNamed, now)) heldOn.set(c.endpointId, [...(heldOn.get(c.endpointId) ?? []), { kb: c.kb, expiresAt: c.expiresAt }]);
     return {
+      deviceStates: tallyDeviceStates([...states.values()].map((x) => x.state)),
       id: d.id, name: d.name, businessId: d.customerId, origin: d.origin, policyId: d.policyId, windowKey: d.windowKey, status: d.status, pausedReason: d.pausedReason, staging: stagingOfDeployment(d),
       soakHours: d.soakHours, failureThreshold: d.failureThreshold, windowHours: d.windowHours, reboot: rebootOf(d), createdById: d.createdById, createdAt: d.createdAt,
       updates: d.updates,
@@ -664,6 +716,8 @@ export class PatchingService {
               // 0.34: what the agent did about a restart, under the in-window rule.
               restart: (t?.result as { restart?: { state: string; reason?: string; scheduledFor?: string } } | null)?.restart ?? null,
               updates: this.computerStates(d, j, e, p),
+              deviceState: states.get(e) ?? null,
+              kbHeld: heldOn.get(e) ?? [],
             };
           }),
         };

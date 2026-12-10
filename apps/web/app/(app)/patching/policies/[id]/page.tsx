@@ -15,6 +15,8 @@ import { CLASS_NAMES, DEPLOYMENT_STATUS, POLICY_STATUS, describeWindow, type Pol
 import { describeOccurrence } from '@/lib/tasks';
 import { AlertTriangle, ArrowLeft, ExternalLink } from 'lucide-react';
 import { rebootSummary } from '@/components/patching/patch-reboot-choice';
+import { StatusBadge } from '@/components/common/status-badge';
+import { deviceStateLabel } from '@/lib/patch-device-states';
 
 /**
  * One patch policy (0.32): the exact document two approvers signed on the
@@ -47,6 +49,8 @@ interface Policy {
   /** 0.54: installs and restarts in plain words, the restart window's openings, and the restarts asked for under it. */
   schedule?: string; restartWords?: string;
   currentRestartWindow?: { start: string; end: string } | null; upcomingRestartWindows?: { start: string; end: string }[];
+  /** 0.169: each computer's state in the latest deployment, in words. */
+  computerStates?: { deploymentId: string | null; deploymentName: string | null; computers: { endpointId: string; hostname: string; ring: number; state: string; words: string }[] };
   restarts?: { endpointId: string; computer: string; windowKey: string; attempt: number; at: string; code: string; message: string; jobId: string | null; jobStatus: string | null; outcome: string | null; reason: string | null; scheduledFor: string | null; sessionOverride: boolean }[];
   /** 0.40: activated at admission in direct mode, with no approvals (the signer's word). */
   direct?: boolean;
@@ -180,6 +184,25 @@ export default function PolicyPage() {
                 {x.jobId ? <>— {x.outcome ?? x.jobStatus?.toLowerCase() ?? 'signed'}{x.reason ? ` (${x.reason.replace(/_/g, ' ')})` : ''}{x.sessionOverride ? ' — restarted although a technician was connected through RustDesk' : ''}{x.scheduledFor ? `, restart at ${formatDate(x.scheduledFor)}` : ''}</> : <>— not signed: <code>{x.code}</code> {x.message}</>}
               </p>
             ))}
+          </CardContent>
+        </Card>
+      )}
+
+      {p.computerStates && (
+        <Card data-testid="policy-device-states">
+          <CardHeader className="pb-3"><CardTitle className="text-sm">Devices{p.computerStates.deploymentName ? ` in ${p.computerStates.deploymentName}` : ''}</CardTitle></CardHeader>
+          <CardContent className="space-y-1.5 text-xs">
+            <p className="text-muted-foreground">Each device&apos;s state in the latest deployment under this policy. Verified only after a later scan no longer offers the updates.</p>
+            <ul className="space-y-1">
+              {p.computerStates.computers.map((c) => (
+                <li key={c.endpointId} className="flex flex-wrap items-center gap-2" data-testid="policy-device-state" data-state={c.state}>
+                  <Link className="underline" href={`/endpoints/${c.endpointId}`}>{c.hostname}</Link>
+                  <span className="text-muted-foreground">ring {c.ring + 1}</span>
+                  <StatusBadge tone={deviceStateLabel(c.state).tone} label={deviceStateLabel(c.state).label} />
+                  <span className="text-muted-foreground">{c.words}</span>
+                </li>
+              ))}
+            </ul>
           </CardContent>
         </Card>
       )}

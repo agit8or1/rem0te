@@ -5,6 +5,108 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.169.0] — 2026-12-10 · *Embargo*
+
+Patching and policy (Batch 3.1): an expiring KB hold, the effective patch
+policy of one device, each device's patch state in words, and a test that an
+externally managed device is never planned. **Nothing here relaxes a check**,
+and the approval signer, the signed policy document and the agent are
+unchanged: a hold is the portal's, like a blackout (0.117).
+
+### KB holds (`patch.kb-hold`, §159)
+
+"Do not install KB5034441 here until the vendor fixes printing" used to need
+an edited policy (a new signed document and two approvers) or a blackout that
+held every update. A hold names one KB, one scope — a device, a device group,
+a site or the whole customer, never another business — a reason (3–500
+characters) and an expiry of 1 to 90 days. Patching → **KB holds** sets and
+ends them and lists the devices affected: the ones the hold covers whose last
+scan offers the KB, read through the reader's own visibility.
+
+- **What it holds.** `createPlan` refuses an update install that names a held
+  KB for a held device (`409 KB_HELD`, with the holds) before the signer is
+  asked; *Install updates* refuses before it stores a one-device deployment.
+  The patch policy sweep leaves held KBs out of a new deployment (a ring plan
+  names one list of updates, so a KB held on one of the policy's devices
+  waits for all of them this window) and leaves a held device out of a ring
+  with the reason; a held canary stops the ring (`kb_held`). Company-wide
+  policy revisions run through the same sweep. A plan already handed to a
+  device runs as signed. The KB of an update comes from the device's own last
+  scan, then from what the deployment recorded.
+- **Who.** Setting a hold needs the patching capabilities (Edit computers and
+  Request actions) with reach over the whole scope: a Business Owner over
+  their customer, a technician whose grant covers the whole customer, or, for
+  one device, anyone whose grant covers it. The order is validation, scope,
+  `assertFresh` naming **`patching.kbhold`** (a new §62 key, default `off`),
+  `PATCH_KB_HOLD_SET` with `logOrFail` (ids, KB, scope, expiry, `hasReason`;
+  never the reason), then the insert. Ending early never asks;
+  `PATCH_KB_HOLD_ENDED` is written in the transaction of the conditional
+  `updateMany` that ends it. Expiry is recorded the same way by the patch
+  policy sweep (`PATCH_POLICY_SWEEP`): an expired hold already holds nothing,
+  decided from its date.
+- **Migration 0150** (`PatchKbHold`): the KB pattern, the reason, a 1–90 day
+  expiry, one target for the scope, all-or-nothing ending, one open hold per
+  KB and target; triggers keep the device, group and site in the customer,
+  refuse any change but ending an open hold, and refuse a delete while the
+  customer exists.
+
+### Effective patch policy per device (`patch.effective-policy`)
+
+The device's Patches tab gains **Effective patch policy**, from `GET
+/endpoints/:id/effective-patch-policy` (View computers, the device in scope,
+read-only): the four sources in the 0.50 precedence (the device's own
+setting, a hand-made policy, the customer's company-wide policy, nothing),
+which won and why each other lost; the covering policy's next eligible
+window — its next occurrences from the shared occurrence function, with
+blackouts taken out (a window inside one is skipped, one that overlaps it is
+shortened) — the KB holds in force on it, and whether another tool manages
+its updates. A device set to a retired policy reads "nothing patches it",
+never a silent inherit.
+
+### Per-device patch states (`patch.device-states`)
+
+The deployment page names each device's state with a badge and a sentence,
+and tallies them: Verified, Reboot pending, Failed, Deferred (a closed
+window, a RustDesk session, a blackout), Offline (silent past the 30-minute
+heartbeat window), Managed elsewhere, Awaiting approval, In progress,
+Installed not verified, Nothing applied, Canceled, Not planned, Unknown. The
+policy page shows the same for its latest deployment. **Verified only from a
+scan after the install that no longer offers the updates**; the device's
+install answer alone is "Installed, not verified". The read is read-only: jobs
+are read directly, never through the refresh that may change a plan.
+
+### Externally managed devices (`patch.external-exclusion-proof`)
+
+A device whose last scan names WSUS, a Windows Update for Business policy, an
+MDM (Intune) update policy or Configuration Manager was already refused when a
+deployment was made. A device that became managed afterwards could still be
+named by a later ring; `createPlan` now refuses `MANAGED_ELSEWHERE` for any
+update install, before the signer. The effective policy card, the deployment
+view and the policy view say it is excluded. `e2e-kb-holds.mjs` proves no
+`ActionJob` is stored.
+
+### Tests
+
+- `unit-kb-holds.mjs` (CI, 73 checks): parsing, coverage never across a
+  business, the plan and sweep choices, every device state, the web copies'
+  lists, precedence and the eligible window, and the static order of
+  `createPlan` and the service.
+- `e2e-kb-holds.mjs` (port 4681, `RELEASE_BIN`, in `run-e2e.sh` beside
+  `e2e-blackouts`): no signer runs, so a request the holds let through fails
+  at the signer, which is how the suite tells them apart.
+
+### Upgrade notes
+
+- **Schema change**: apply migration 0150 and regenerate the Prisma client at
+  the target (CLAUDE.md, "Deploying").
+- No signer reinstall and no agent publish is needed.
+- Nothing here has run against real Windows: `patch.pilot-real-windows`
+  (not started) is the pilot on Windows 10, 11 and Server.
+
+Roadmap: `patch.kb-hold` (new, complete, automated), `patch.effective-policy` (new, complete, automated), `patch.device-states` (new, complete, automated), `patch.external-exclusion-proof` (new, complete, automated), `patch.pilot-real-windows` (new, not started)
+
+---
+
 ## [0.168.0] — 2026-12-09 · *Freshet*
 
 Dependency release: Dependabot's production group (#278), the development
