@@ -154,6 +154,20 @@ read-only:
   the reason in words when it cannot be read;
 - the organization and technician mappings, each with its customer or user.
 
+**Health (0.173).** Each peer has one badge in the words both applications use (ClientSt0r's CX-4, adopted
+as wording only), with the time its capabilities were last read:
+
+| Badge | When |
+|---|---|
+| Connected | Its signed capabilities document was read and verified within the last ten minutes |
+| Degraded | It answered with an error, or Rem0te's own *Integrations* pause stops asking it |
+| Offline | It could not be reached (never "Disconnected", CX-5) |
+| Action needed | Something to configure: no capabilities address, or an answer that is not the contract |
+| Security Blocked | The answer's signature did not verify, or it named another peer |
+| Status unknown | The last answer is over ten minutes old, or has no time; "not checked yet" before the first |
+
+The reason in words stays under the badge. A badge is presentation: nothing else in Rem0te reads it.
+
 Nothing on the page changes anything. Peers are changed in the file and mappings through the routes above;
 that is deliberate, so a signed-in session cannot add a peer or swap its key. With no peers file the page says
 so in one line. The same page links every other integration (API keys, PSA, AI, Email, single sign-on,
@@ -399,6 +413,51 @@ An **integration** pause refuses all of these, and holds the progress messages f
 lifted. Every request is in the audit log by its ids, never its text. `INTEGRATION_REQUEST_SWEEP=off` stops the
 progress messages and must never be set in production.
 
+## Linking a ticket to a finding or the device state (0.173)
+
+On a device's **Security** tab, *Tickets about this device* links a ticket the device already has to one of its
+security findings or to its connectivity (online, reachable with the agent silent, offline). The ticket is either
+a PSA ticket made with *Create ticket*, or a ClientSt0r request that reached this device over revision 3. Nothing
+is sent anywhere, and nothing changes on the device.
+
+A link keeps **stable ids and a time**, never text: the device id and the security control's id (the same pair the
+public security API and the security webhooks use), or the device, plus the status observed and when it was
+checked (a finding's last check, or the last check-in). No evidence, basis, fingerprint, title, name, host name,
+ticket subject or reference is stored; the reference is read from the ticket's own row when the card shows it.
+
+Each read says whether the device still reports what the ticket was opened for:
+
+| Freshness | Meaning |
+|---|---|
+| Still the same | The finding (or state) is what it was, and the finding is within its control's freshness limit |
+| Changed since linked | It now reports something else, shown with both states and their times |
+| Not re-checked: unknown now | The finding is past its control's freshness limit. Never read as still failing, and never as fixed |
+| No longer reported | The device has no such finding any more |
+
+Who: reading needs *View computers* on the device. Linking and removing a link need *Create tickets* as well.
+Another customer's device is not found. A link and its removal are audited (`TICKET_SUBJECT_LINKED`,
+`TICKET_SUBJECT_UNLINKED`) with ids and closed values only. A removed link stays as history, and a device that
+moves to another customer loses its links. The card is drawn only when the device has a ticket or a link, so a
+Rem0te with no PSA connector and no ClientSt0r shows nothing.
+
+Telling ClientSt0r about a link is proposed as revision 8 (P18,
+[INTEGRATION_COORDINATION.md](../INTEGRATION_COORDINATION.md) §5E) and is not built.
+
+## The contract, verified (0.173)
+
+`apps/api/scripts/e2e-integration.mjs` checks the agreed contract property by property against a reference peer
+on loopback (not ClientSt0r):
+
+- **identity mapping**: a revoked organization or technician mapping refuses (403), and restored it accepts;
+- **duplicate delivery**: every re-push of an event after a lost acknowledgement is byte-identical, so the peer's
+  `event_id` de-duplication is safe;
+- **failures and retries**: refused pushes are retried with backoff until acknowledged;
+- **revocation**: a request key removed from the peers file refuses (401) after the restart that loads it;
+- **resync**: after a receiver outage, what the peer pulls by polling equals what is pushed once it is back.
+
+Running the same against a real ClientSt0r on a scratch stack is `cs.contract-live-peer` (not started): it needs
+a ClientSt0r checkout beside Rem0te and the owner's consent, because these sessions never call a real ClientSt0r.
+
 ## Which business a request is for
 
 The binding is `(peer, organization_id) → business`, one to one, created here by a Platform Admin with step-up.
@@ -426,6 +485,7 @@ The schemas, fixtures and examples are in the [contract](contracts/ticket-rmm-v1
 | 5 (P13–P15: agent-silent alerts, tray support requests) | **Proposed, not agreed. Not built** (roadmap `cs.revision5-events`) |
 | 6 (P16: Create ticket in ClientSt0r) | **Proposed, not agreed.** Rem0te's side built behind `ticket_create_request_v1` (0.48; roadmap `cs.ticket-create-agreed`) |
 | 7 (P17: a device's security summary) | **Proposed, not agreed** (0.154). Rem0te's side built behind `security_findings_v1` (roadmap `cs.security-peer`) |
+| 8 (P18: ticket links for findings and device state) | **Proposed, not agreed** (0.173). The local half is built; nothing is sent (roadmap `cs.ticket-links-peer`) |
 
 ClientSt0r also sent fourteen requests (R2–R16): how a peer handles fields from a newer revision, a
 technician-mapping probe, no pause reason in `CONTAINED` bodies, proposal-status events, more ticket-proposable
@@ -433,6 +493,7 @@ actions, ticket state back, longer retry of a restarting gateway, structured ale
 AI, maintenance windows, account and software reads. Only R11, the longer retry, is built (0.154); none of the
 others is agreed or built. ClientSt0r reports revision 2 released since 3.17.664 and its own two-application CI at
 141 passed, 0 failed against Rem0te 0.68.0 (2026-11-19); Rem0te has not reproduced that run. Its later proposals
-(CR-1 to CR-3, CX-1 to CX-10, SR-27, SR-33) are recorded, not agreed. The full record is
-[INTEGRATION_COORDINATION.md](../INTEGRATION_COORDINATION.md) §6, §8, §9, §9A and §9B.
+(CR-1 to CR-3, CX-1 to CX-10, SR-27, SR-33) are recorded, not agreed, except CX-4 and CX-5, which Rem0te adopted
+as wording in 0.173. Every pending change, with its status and roadmap id, is in one table:
+[INTEGRATION_COORDINATION.md](../INTEGRATION_COORDINATION.md) §12. The full record is §6, §8, §9, §9A and §9B there.
 

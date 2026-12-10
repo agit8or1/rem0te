@@ -549,6 +549,9 @@ enum ActivityAction {
   // 0.143 (sec.vuln-exceptions, §135): an accepted risk on one CVE granted, or ended (revoked, expired, evidence changed, KEV listed).
   VULN_EXCEPTION_GRANTED
   VULN_EXCEPTION_ENDED
+  // 0.173 (§163, cs.ticket-subject-links): a ticket linked to a security finding or the device state, or the link ended. Ids and closed values only.
+  TICKET_SUBJECT_LINKED
+  TICKET_SUBJECT_UNLINKED
 }
 
 // ─── Tenant ───────────────────────────────────────────────────────────────────
@@ -1119,6 +1122,8 @@ model Endpoint {
   commands          EndpointCommand[]
   diagnosticRuns    DiagnosticRun[]
   securityFindings  EndpointSecurityFinding[]
+  /// 0.173 (§163): tickets linked to this computer's findings or state.
+  ticketSubjectLinks TicketSubjectLink[]
   securityFindingEvents SecurityFindingEvent[]
   // 0.122: one row of both scores per UTC day (sec.scores, §115).
   scoreDaily        EndpointScoreDaily[]
@@ -3917,6 +3922,8 @@ model IntegrationRequest {
   completedAt          DateTime?
 
   events IntegrationRequestEvent[]
+  /// 0.173 (§163): this request's ticket linked to a finding or the device state.
+  subjectLinks TicketSubjectLink[]
 
   @@unique([peerId, requestId])
   @@unique([peerId, kind, idempotencyKey])
@@ -4829,9 +4836,42 @@ model PsaTicket {
   createdById    String
   createdAt      DateTime @default(now())
   alertTickets   MonitorAlertTicket[]
+  /// 0.173 (§163): this ticket linked to a finding or the device state.
+  subjectLinks   TicketSubjectLink[]
 
   @@index([endpointId, createdAt])
   @@index([endpointId, fingerprint])
+}
+
+/// 0.173 (§163, cs.ticket-subject-links): a ticket this computer already has
+/// (a PsaTicket, or a ClientSt0r ticket through an IntegrationRequest) linked
+/// to a security finding on it (by control id, the stable id §122 and §124
+/// use) or to its connectivity state, with what was observed and when. Ids,
+/// closed values and times only; never evidence or text. Only
+/// TicketSubjectLinksService writes it. 0154 CHECKs the lists, keeps a row on
+/// its computer and in its business, allows only ending an open link, and
+/// drops a moved computer's rows.
+model TicketSubjectLink {
+  id                   String              @id @default(cuid())
+  tenantId             String?
+  customerId           String?
+  endpointId           String
+  endpoint             Endpoint            @relation(fields: [endpointId], references: [id], onDelete: Cascade)
+  ticketSource         String
+  psaTicketId          String?
+  psaTicket            PsaTicket?          @relation(fields: [psaTicketId], references: [id], onDelete: Cascade)
+  integrationRequestId String?
+  integrationRequest   IntegrationRequest? @relation(fields: [integrationRequestId], references: [id], onDelete: Cascade)
+  subjectKind          String
+  controlId            String?
+  observedStatus       String
+  observedAt           DateTime?
+  linkedById           String
+  linkedAt             DateTime            @default(now())
+  unlinkedById         String?
+  unlinkedAt           DateTime?
+
+  @@index([endpointId, linkedAt])
 }
 
 /// 0.49: Settings → Confirm it is you. One row per configurable function in

@@ -12,7 +12,7 @@ import { ScrollRegion } from '@/components/common/scroll-region';
 import { StatusBadge } from '@/components/common/status-badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import {
-  capsReason, keyList, offeredLine, otherIntegrations, peerFileState,
+  capsReason, connectionHealth, keyList, offeredLine, otherIntegrations, peerFileState,
   type IntegrationOverview, type PeerCapsView, type PeerView,
 } from '@/lib/integrations-overview';
 
@@ -49,7 +49,7 @@ export default function IntegrationsPage() {
       <PageHeader title="Integrations" description="Other systems this server connects to, and where each one is set up. Rem0te works fully without any of them." />
 
       <Card data-testid="integrations-peers">
-        <CardHeader><CardTitle className="text-sm">Paired applications</CardTitle></CardHeader>
+        <CardHeader><CardTitle className="text-sm">Ticket integration pairings</CardTitle></CardHeader>
         <CardContent className="space-y-4 text-sm">
           {isLoading && <p className="text-muted-foreground">Loading…</p>}
           {isError && <ErrorState title="The integration overview could not be loaded." retry={() => void refetch()} retrySafe testId="integrations-error" />}
@@ -140,9 +140,9 @@ function Capabilities({ id }: { id: string }) {
       <p className="font-medium">What it offers</p>
       {isLoading && <p className="text-muted-foreground">Asking the peer…</p>}
       {isError && <p className="text-status-critical">The capabilities could not be read.</p>}
+      {data && <Health caps={data} />}
       {data && !data.ok && (
         <div className="space-y-1" data-testid="integrations-caps-failed">
-          <StatusBadge tone={data.code === 'CONTAINED' ? 'warning' : 'unknown'} label={data.code === 'CONTAINED' ? 'Paused' : 'Not known'} />
           <p className="text-muted-foreground">{capsReason(data.code)}</p>
         </div>
       )}
@@ -157,6 +157,20 @@ function Capabilities({ id }: { id: string }) {
           )
       )}
     </div>
+  );
+}
+
+/**
+ * 0.173: one badge per connection in the shared vocabulary (CX-4), with the
+ * time the answer was read. An old or timeless answer is "Status unknown".
+ */
+function Health({ caps }: { caps: PeerCapsView }) {
+  const h = connectionHealth(caps, Date.now());
+  return (
+    <p className="flex flex-wrap items-center gap-2" data-testid="integrations-health">
+      <StatusBadge tone={h.tone} label={h.label} />
+      <span className="text-muted-foreground">{h.asOf ? `as of ${new Date(h.asOf).toLocaleString()}` : 'not checked yet'}</span>
+    </p>
   );
 }
 

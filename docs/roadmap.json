@@ -3528,6 +3528,88 @@
       "note": "Built in 0.158 (§150): Rem0te's side of every agreed item of revision 3 (P1-P7, P9, P10; P8 is ClientSt0r's), and contract_revision moved to 3. P1 capabilities and diagnostics in /capabilities (never remote_view); P2/P3 diagnostic requests as ordinary catalog runs for the delegated technician, results redacted (redactForPeer) and bounded, signed events; P4/P5 fixes through the portal's own Request path to the approval signer (fix.approved only after the plan's approvals) or a staff note; P6 ten-minute launch links to Rem0te's own device page, view refused, remote pause 423; P7 one staff note; P9 Idempotency-Key on every POST with a key; P10 the computer summary with observed_at per group (ClientSt0r's note). One table, IntegrationRequest, and a signed event outbox (migration 0145), moved by INTEGRATION_REQUEST_SWEEP and delivered by the integration worker, held under an integration pause. Evidence: unit-integration-r3.mjs (in CI, 49 checks) reproduces the 13 revision 3 examples byte for byte with the TEST-ONLY keys and runs the real request guard over them; e2e-integration-r3.mjs (port 4621, a loopback events receiver and a signer stand-in, in run-e2e.sh) 65/65. Limits of the proof: the diagnostic runs and the approved plan were moved by the test in place of the agent and the approval signer; the launch's session attach is checked statically. ClientSt0r's requested remote-session events (R6, CX-7) are not part of revision 3: cs.remote-session-events."
     },
     {
+      "id": "cs.ticket-subject-links",
+      "area": "clientst0r-integration",
+      "title": "Ticket links for a device's security findings and state, with stable ids and freshness",
+      "docs": "docs/integration-clientst0r.md",
+      "release": "0.173",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/unit-ticket-subject-links.mjs",
+        "apps/api/scripts/e2e-ticket-subject-links.mjs"
+      ],
+      "note": "Built in 0.173 (§163). A ticket the device already has (a PsaTicket, or a revision 3 IntegrationRequest) is linked to a security finding (device id + control id, the §122/§124 stable pair) or to the device's connectivity, with the observed status and the time it was checked; no evidence, basis, fingerprint, title or reference is stored (0154). Freshness is decided on every read: current, changed, stale (past the control's limit is unknown, never still failing or fixed) or gone. One writer (TicketSubjectLinksService): scope, strict body, tickets:create, the ticket on this device, logOrFail, one create; ending is a conditional updateMany with its audit row; 0154's triggers keep the ticket on the row's device and business, allow only ending, and drop a moved device's links. Sends nothing to any PSA or peer. The Security tab's card is drawn only with a ticket or a link. Evidence: unit-ticket-subject-links.mjs (in CI, 24 checks); e2e-ticket-subject-links.mjs (port 4723, in run-e2e.sh) 55/55 on a scratch database. Not used on a real fleet or with a real PSA or ClientSt0r ticket."
+    },
+    {
+      "id": "cs.ticket-links-peer",
+      "area": "clientst0r-integration",
+      "title": "ClientSt0r receives ticket links for findings and device state (contract revision 8, P18)",
+      "docs": "INTEGRATION_COORDINATION.md",
+      "scope": "future",
+      "scopeReason": "Proposed in 0.173 (INTEGRATION_COORDINATION.md §5E, P18) and not agreed by ClientSt0r; nothing is sent until it is (owner decision 2026-12-08).",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Rem0te's local half is cs.ticket-subject-links. The proposal is a signed ticket.subject_linked / _unlinked event behind ticket_subject_links_v1 and the links in P10's summary, ids and closed values only."
+    },
+    {
+      "id": "cs.contract-verification",
+      "area": "clientst0r-integration",
+      "title": "The agreed ticket-rmm-v1 contract verified property by property against the reference peer",
+      "docs": "INTEGRATION_COORDINATION.md",
+      "release": "0.173",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/e2e-integration.mjs"
+      ],
+      "blockedBy": "Proven against a loopback reference peer only; a real ClientSt0r is cs.contract-live-peer.",
+      "note": "0.173 adds five 'Contract verification' sections to e2e-integration.mjs (in run-e2e.sh): identity mapping (a revoked organization or technician mapping refuses 403, restored accepts, another business's device id refused), duplicate delivery (every re-push of an event_id byte-identical, event and signature; the peer keeps each once), failures and retries (refused pushes retried with backoff until acknowledged, attempts kept in the database), revocation (a request key removed from the peers file refuses 401 after a restart, restored works) and resync (with the receiver down the peer pulls all events; once back, pulled == pushed, same ids, bytes and sequences). Run on reboot_remote_test_0173, port 4721: 95/95. INTEGRATION_COORDINATION.md §8."
+    },
+    {
+      "id": "cs.contract-live-peer",
+      "area": "clientst0r-integration",
+      "title": "The contract verification run against a real ClientSt0r on a scratch stack",
+      "docs": "INTEGRATION_COORDINATION.md",
+      "scope": "future",
+      "scopeReason": "Needs a ClientSt0r checkout and its database running beside Rem0te on a scratch stack, its pairing keys and mappings for test organizations, and the owner's consent: these sessions never call a real ClientSt0r (owner decision 2026-12-08), and no ClientSt0r checkout exists on this host.",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "What it needs: ClientSt0r at a pinned commit (3.17.888 or later) started on loopback with test-only Ed25519 keys; the same five properties as cs.contract-verification (identity mapping, duplicate delivery, failures and retries, revocation, resync) driven from ClientSt0r's side; the record committed as INTEGRATION_COORDINATION.md §8. Overlaps SR-33 (cs.interop-record)."
+    },
+    {
+      "id": "cs.shared-ux-alignment",
+      "area": "clientst0r-integration",
+      "title": "Shared MSPZero wording: customer labels, ticket integration pairing, one health badge per connection",
+      "docs": "docs/ux/CLIENTST0R_HANDOFF.md",
+      "release": "0.173",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/web/scripts/unit-integrations-overview.mjs",
+        "apps/web/scripts/unit-nav-model.mjs",
+        "apps/api/scripts/unit-integration-status.mjs"
+      ],
+      "note": "0.173 adopts ClientSt0r's published specification 1.0.0 and UX contract 0.1.0 draft at commit 1fceee6d (read-only) for wording: 'All customers' and 'Customer' where the Backups filter and mobile enrollment still said 'Every customer' / 'Business'; 'Ticket integration pairings' on Integrations; one health badge per peer (Connected, Degraded, Offline, Action needed, Security Blocked, Status unknown with 'as of' / 'not checked yet'), from the capabilities answer's own read time (checkedAt), an answer over ten minutes old never Connected and unreachable never 'Disconnected' (CX-4, CX-5). The addresses other applications use (/endpoints/{id}, /businesses/{id}, /integration-launch/{id}) are listed in NAVIGATION_MIGRATION.md and checked by unit-nav-model. Not built: the general deep-link form and switcher (CX-1 to CX-3, proposals). Checked by unit tests and the browser suite's Integrations walk only; no technician has used it."
+    },
+    {
+      "id": "ux.shared-tokens-diff",
+      "area": "clientst0r-integration",
+      "title": "Compare Rem0te's colour and type tokens with ClientSt0r's published 1.0.0 tokens value by value",
+      "docs": "docs/ux/CLIENTST0R_HANDOFF.md",
+      "scope": "future",
+      "scopeReason": "Found in 0.173: the published tokens are a development-time reference and nothing depends on the two matching; the comparison and any deviations list are a follow-up, kept out of 0.173 which adopted wording only.",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "check-design-tokens.mjs compares globals.css with Rem0te's own docs/ux/design-tokens.json (draft 0), not with ClientSt0r's design-tokens.json 1.0.0."
+    },
+    {
       "id": "cs.remote-session-events",
       "area": "clientst0r-integration",
       "title": "Signed remote-session started and ended events for Clientst0r (R6, CX-7)",
@@ -3549,7 +3631,7 @@
       "readiness": "none",
       "scope": "future",
       "scopeReason": "Proposals received 2026-11-19 to 2026-12-08 and not yet agreed between the two sides (deep links, health wording, logout, session events, technician mapping, alert retention, elevation, test artefacts).",
-      "note": "Recorded in 0.154, item by item, in INTEGRATION_COORDINATION.md §9B."
+      "note": "Recorded in 0.154, item by item, in INTEGRATION_COORDINATION.md §9B. 0.173: every pending change, with its status and roadmap id, is in INTEGRATION_COORDINATION.md §12; CX-4 and CX-5 were adopted on Rem0te's side as wording only (cs.shared-ux-alignment) and the rest stay proposals."
     },
     {
       "id": "ux.security-center",

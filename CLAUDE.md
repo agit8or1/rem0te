@@ -5434,6 +5434,62 @@ actors) and `unit-install-detect.mjs` (in CI). Browser: `e2e-ui.mjs`
 signer to make a schedule and is covered by the invariant only.
 **No preview, permissions view or install observation has been used on a real fleet.**
 
+§163 (0.173) is ClientSt0r integration and shared UX
+(`docs/integration-clientst0r.md`, `docs/ux/CLIENTST0R_HANDOFF.md`,
+`INTEGRATION_COORDINATION.md` §12; roadmap `cs.ticket-subject-links`,
+`cs.shared-ux-alignment`, `cs.contract-verification`). Nothing in it sends
+anything to a PSA or a peer, and the protocol is unchanged: what would
+change it is a proposal (P18) first.
+
+- **Ticket links carry ids and a time.** `psa/subject-links.ts` imports
+  nothing and reads no clock. A link joins a ticket this computer already has
+  (a `PsaTicket`, or an `IntegrationRequest` that reached it over revision 3)
+  to a finding, named by the computer id and the catalog control id (§122's
+  and §124's stable pair), or to the computer's connectivity. It keeps the
+  observed status and the time it was checked. `FINDING_STATES` is
+  `CONTROL_STATUSES` and `DEVICE_STATES` is connectivity's three, in order,
+  and 0154 CHECKs the same. No column holds evidence, a basis, a
+  fingerprint, a title, a reference or an address.
+- **Freshness is decided on every read**: current, changed, stale (past the
+  control's freshness limit is *unknown now*, never still failing and never
+  fixed) or gone.
+- **One writer.** Only `TicketSubjectLinksService` writes `TicketSubjectLink`.
+  Linking, in order: scope (`computers:view`), the strict body, `tickets:create`,
+  the ticket on this computer (`TICKET_NOT_FOUND`), the finding
+  (`FINDING_NOT_FOUND`), an open identical link (returned as it is), then
+  `TICKET_SUBJECT_LINKED` with `logOrFail` (ids and closed values), then the one
+  create. A racer that loses the unique index gets the winner. Ending is one
+  conditional `updateMany` from `unlinkedAt` null with
+  `TICKET_SUBJECT_UNLINKED` in the same transaction. There is no step-up and no
+  containment check, because a link sends nothing and changes no device.
+- **0154's triggers** keep the ticket on the row's own computer and the row
+  in its business, let a link only end (once), and drop a computer's links
+  when it changes business.
+- **Standalone.** The Security tab's card is drawn only when the device has a
+  ticket or a link. The Integrations page draws one health badge per
+  connection, from the capabilities answer's own read time (`checkedAt`, from
+  `CapabilityCache`'s `at`). An answer over ten minutes old, or with no time,
+  is *Status unknown*, never Connected. Unreachable is *Offline*, never
+  *Disconnected* (CX-5).
+- **The contract, verified against the reference peer.** `e2e-integration.mjs`
+  has five sections:
+  - identity mapping: a revoked organization or technician mapping refuses;
+  - duplicate delivery and retries: every re-push of an `event_id` is
+    byte-identical;
+  - resync after a receiver outage: what is pulled equals what is pushed;
+  - revocation of a peer key: removing it and restarting refuses, restoring
+    it works.
+
+  A real ClientSt0r is `cs.contract-live-peer`, not started.
+
+Behavioural proof: `e2e-ticket-subject-links.mjs` (port 4723, 4724 reserved,
+in `run-e2e.sh`) and `e2e-integration.mjs`. Unit:
+`unit-ticket-subject-links.mjs`, `unit-integration-status.mjs`,
+`apps/web/scripts/unit-integrations-overview.mjs` and
+`apps/web/scripts/unit-nav-model.mjs` (the deep links other applications use),
+all in CI.
+**No real ClientSt0r has been run against this release, and no real ticket has been linked.**
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
 
 ## Docs

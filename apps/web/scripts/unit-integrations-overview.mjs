@@ -72,6 +72,26 @@ for (const n of [task, feature]) check(`${n} is explained`, !!n && !!M.OFFERED_M
 check('an unknown name says Rem0te does not use it', /Not used/.test(M.offeredLine('something_else_v9')));
 check('keyList', M.keyList([]) === 'none' && M.keyList(['a']) === '1 key: a' && M.keyList(['a', 'b']) === '2 keys: a, b');
 
+// 0.173 (CX-4, CX-5): the shared health vocabulary, one badge per connection.
+{
+  const NOW = Date.parse('2026-12-10T12:00:00Z');
+  const at = (ms) => new Date(NOW - ms).toISOString();
+  const h = (caps) => M.connectionHealth(caps, NOW);
+  const okCaps = (checkedAt) => ({ ok: true, contract: 'c', tasks: [], features: [], ...(checkedAt ? { checkedAt } : {}) });
+  check('the labels are ClientSt0r\'s six and "Status unknown", in order', JSON.stringify(M.HEALTH_LABELS) === JSON.stringify(['Connected', 'Degraded', 'Offline', 'Action needed', 'Security Blocked', 'Revoked', 'Status unknown']));
+  check('a fresh answer is Connected, as of its time', h(okCaps(at(30_000))).label === 'Connected' && h(okCaps(at(30_000))).asOf === at(30_000));
+  check('an answer older than ten minutes is "Status unknown", never Connected', h(okCaps(at(M.HEALTH_STALE_MS + 1))).label === 'Status unknown');
+  check('an answer with no time is "Status unknown"', h(okCaps(null)).label === 'Status unknown' && h(okCaps(null)).asOf === null);
+  check('unreachable is Offline, never "Disconnected" (CX-5)', h({ ok: false, code: 'CAPABILITIES_UNREACHABLE', checkedAt: at(0) }).label === 'Offline');
+  check('a bad signature or another peer id is Security Blocked', h({ ok: false, code: 'RESPONSE_SIGNATURE_INVALID', checkedAt: at(0) }).label === 'Security Blocked' && h({ ok: false, code: 'RESPONSE_MISMATCH', checkedAt: at(0) }).label === 'Security Blocked');
+  check('Rem0te\'s own pause and a peer error are Degraded', h({ ok: false, code: 'CONTAINED', checkedAt: at(0) }).label === 'Degraded' && h({ ok: false, code: 'CAPABILITIES_UNAVAILABLE', checkedAt: at(0) }).label === 'Degraded');
+  check('configuration problems are Action needed', h({ ok: false, code: 'NO_CAPABILITIES_URL', checkedAt: at(0) }).label === 'Action needed' && h({ ok: false, code: 'RESPONSE_INVALID', checkedAt: at(0) }).label === 'Action needed');
+  check('an unknown code is "Status unknown"', h({ ok: false, code: 'XYZ', checkedAt: at(0) }).label === 'Status unknown');
+  for (const c of codes) check(`capabilities code ${c} has a health, or reads unknown`, c === 'CAPABILITIES_FAILED' || !!M.HEALTH_OF_CODE[c]);
+  check('no label says Disconnected', !Object.values(M.HEALTH_OF_CODE).some((v) => /Disconnected/.test(v.label)));
+  check('the capabilities route returns when it was read (checkedAt)', /checkedAt/.test(ctl));
+}
+
 // ── 2. Other integrations ───────────────────────────────────────────────────
 const nav = readFileSync(join(WEB, 'components', 'layout', 'nav-model.ts'), 'utf8');
 for (const i of M.OTHER_INTEGRATIONS) {
