@@ -36,6 +36,7 @@ export class UpdateMirrorController {
     res.setHeader('Cache-Control', /^\d/.test(file) ? 'public, max-age=31536000, immutable' : 'no-store');
     res.setHeader('Content-Type', 'application/json');
     res.setHeader('X-Content-Type-Options', 'nosniff');
+    // nosemgrep: javascript.express.security.audit.express-res-sendfile.express-res-sendfile -- the path comes from metadataPath(): a strict charset, then realpath containment (0.187)
     res.sendFile(p);
   }
 
@@ -48,6 +49,7 @@ export class UpdateMirrorController {
     res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
     res.setHeader('Content-Type', 'application/octet-stream');
     res.setHeader('X-Content-Type-Options', 'nosniff');
+    // nosemgrep: javascript.express.security.audit.express-res-sendfile.express-res-sendfile -- the path comes from targetPath(): a strict charset, then realpath containment (0.187)
     res.sendFile(p);
   }
 }

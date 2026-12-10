@@ -55,7 +55,7 @@ export function sealSecret(encKeyHex: string | undefined, purpose: SecretPurpose
 
 export function openSecret(encKeyHex: string | undefined, purpose: SecretPurpose, data: string): string {
   const [iv, tag, e] = data.split(':').map((h) => Buffer.from(h, 'hex'));
-  const d = createDecipheriv('aes-256-gcm', key(encKeyHex), iv);
+  const d = createDecipheriv('aes-256-gcm', key(encKeyHex), iv, { authTagLength: 16 });
   d.setAAD(Buffer.from(purpose));
   d.setAuthTag(tag);
   return d.update(e).toString('utf8') + d.final('utf8');

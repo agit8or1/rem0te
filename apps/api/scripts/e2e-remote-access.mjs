@@ -104,7 +104,7 @@ const enc = (text) => {
 };
 const dec = (data) => {
   const [iv, tag, e] = data.split(':').map((h) => Buffer.from(h, 'hex'));
-  const d = createDecipheriv('aes-256-gcm', KEY, iv); d.setAuthTag(tag);
+  const d = createDecipheriv('aes-256-gcm', KEY, iv, { authTagLength: 16 }); d.setAuthTag(tag);
   return d.update(e).toString('utf8') + d.final('utf8');
 };
 const sha = (t) => createHash('sha256').update(t).digest('hex');

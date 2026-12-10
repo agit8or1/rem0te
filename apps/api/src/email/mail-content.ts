@@ -19,8 +19,8 @@
  */
 
 // Built from code points rather than written as escapes, so the source holds no invisible characters.
-// eslint-disable-next-line security/detect-non-literal-regexp -- constant input, no user data
-const UNPRINTABLE = new RegExp(`[${([[0x00, 0x1f], [0x7f, 0x9f], [0x2028, 0x2029], [0x200b, 0x200f], [0x202a, 0x202e], [0x2066, 0x2069]] as const)
+// nosemgrep: semgrep-rules.regex-dos -- a character class built from constant code points (0.187)
+const UNPRINTABLE = new RegExp(`[${([[0x00, 0x1f], [0x7f, 0x9f], [0x2028, 0x2029], [0x200b, 0x200f], [0x202a, 0x202e], [0x2066, 0x2069]] as const) // eslint-disable-line security/detect-non-literal-regexp -- constant input, no user data
   .map(([a, b]) => `\\u{${a.toString(16)}}-\\u{${b.toString(16)}}`).join('')}]`, 'gu');
 
 /** One printable line: no control characters, no line breaks, collapsed whitespace, capped. */

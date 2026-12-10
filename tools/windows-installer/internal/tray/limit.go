@@ -68,6 +68,7 @@ func (l *Limits) tool(t SelfHelpTool, record bool) bool {
 			}
 		}
 		l.seen[key] = keep
+		// nosemgrep: trailofbits.go.missing-unlock-before-return.missing-unlock-before-return -- the return is inside a closure; the mutex is released below (0.187)
 		return len(keep)
 	}
 	ok := count("tool:"+t.ID, t.Window) < t.PerWindow && count("tool:*", time.Hour) < PerHour
@@ -97,6 +98,7 @@ func (l *Limits) AllowSupport(user string) bool {
 			}
 		}
 		l.seen[key] = keep
+		// nosemgrep: trailofbits.go.missing-unlock-before-return.missing-unlock-before-return -- the return is inside a closure; the mutex is released below (0.187)
 		return len(keep)
 	}
 	ok := n("support:device") < SupportPerDeviceHour && n("support:user:"+user) < SupportPerUserHour

@@ -143,6 +143,7 @@ func cmdTrayHost(args []string) int {
 // the binary the signed install placed and verified, the same one the
 // heartbeat starts — detached, with no window.
 func startHost(paths agent.Paths, say func(string, ...any)) {
+	// nosemgrep: go.lang.security.audit.dangerous-exec-command.dangerous-exec-command -- an absolute or fixed program with an argument array and no shell; each site is held by its invariant section (0.187)
 	cmd := exec.Command(paths.AgentExe(), "tray-host")
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW | windows.DETACHED_PROCESS | windows.CREATE_NEW_PROCESS_GROUP}
 	if err := cmd.Start(); err != nil {
@@ -200,6 +201,7 @@ func chatIdentity(p agent.Paths) (string, string, error) {
 	rd := installedRustdeskExe()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
+	// nosemgrep: go.lang.security.audit.dangerous-exec-command.dangerous-exec-command -- an absolute or fixed program with an argument array and no shell; each site is held by its invariant section (0.187)
 	outb, err := exec.CommandContext(ctx, rd, "--get-id").Output()
 	if err != nil {
 		return "", "", fmt.Errorf("rustdesk --get-id: %w", err)

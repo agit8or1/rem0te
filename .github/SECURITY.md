@@ -64,3 +64,26 @@ request. Until 0.30.1 the end-to-end suites were run by hand only. From 0.34 the
 runs the console in a browser (`apps/web/scripts/e2e-ui.mjs`), which starts its own
 API and web server and refuses production ports and any database not named for testing. Those are
 regression tests, not a proof of correctness.
+
+## Automated scanning (0.187)
+
+Every push to `main`, every pull request and a weekly schedule run
+[`.github/workflows/security-scans.yml`](workflows/security-scans.yml): CodeQL
+(`security-extended`, JavaScript/TypeScript and Go), Gitleaks (the pull
+request's or push's own commits; the full history on the schedule),
+OSV-Scanner over every lockfile, Trivy (vulnerabilities, secrets,
+misconfiguration), Semgrep and govulncheck for both GOOS targets of the agent.
+Results go to code scanning as SARIF. A high-confidence secret, or a critical
+or high vulnerability with a fixed version, fails the job; everything else is
+reported. A weekly OWASP ZAP baseline and authenticated API scan
+([`dast.yml`](workflows/dast.yml)) runs against a disposable stack with
+synthetic data, never a live server. Every release gets a CycloneDX SBOM of
+the production dependencies (API, web, Go agent), build provenance and SBOM
+attestations ([`release-assets.yml`](workflows/release-assets.yml)).
+
+Every third-party action is pinned to a full commit SHA, every workflow starts
+from `permissions: contents: read`, and §177 of the security invariants checks
+both. The dated record of every full scan, with the verdict on each finding
+and every suppression's reason, is
+[`docs/security-scans.md`](../docs/security-scans.md). A clean scan is the
+absence of what those tools look for, not a proof of security.

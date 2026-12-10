@@ -90,6 +90,7 @@ export class UpdateTrustService {
     let real: string;
     try {
       realBase = fs.realpathSync(base);
+      // nosemgrep: javascript.lang.security.audit.path-traversal.path-join-resolve-traversal.path-join-resolve-traversal -- contained(): realpath and a prefix check follow on the next lines (0.187)
       real = fs.realpathSync(path.join(base, ...segments));
     } catch {
       throw new NotFoundException();
@@ -108,6 +109,7 @@ export class UpdateTrustService {
   private loadServed() {
     const d = this.repoDir();
     if (!d) return null;
+    // nosemgrep: javascript.lang.security.audit.path-traversal.path-join-resolve-traversal.path-join-resolve-traversal -- f is one of the constant metadata file names (0.187)
     const m = (f: string) => this.readJson<{ signed: Record<string, unknown> }>(path.join(d, 'metadata', f));
     const root = m('root.json');
     const ts = m('timestamp.json');

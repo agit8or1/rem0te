@@ -1,0 +1,74 @@
+name: DAST (OWASP ZAP)
+
+# Dynamic scan of a disposable stack (0.187, §177; scripts/dast-zap.sh,
+# docs/security-scans.md): a ZAP baseline of the console and an
+# authenticated scan of the public API, against this checkout built in the
+# job, a throwaway Postgres and synthetic data. Weekly and on demand, not on
+# every pull request: it needs both builds and up to half an hour of ZAP.
+#
+# It fails on a High-risk alert or on ZAP not running; Medium and below are
+# in the report (an artifact) and the job summary for triage in
+# docs/security-scans.md.
+
+on:
+  schedule:
+    - cron: '41 5 * * 1'   # weekly, Monday 05:41 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dast-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  zap:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: rem0te
+          POSTGRES_PASSWORD: rem0te-ci-only
+          POSTGRES_DB: rem0te_dast_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U rem0te" --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      DATABASE_URL: postgresql://rem0te:rem0te-ci-only@127.0.0.1:5432/rem0te_dast_test
+      DAST_API_PORT: '4621'
+      DAST_WEB_PORT: '4622'
+      NEXT_TELEMETRY_DISABLED: '1'
+      # ghcr.io/zaproxy/zaproxy:2.17.1, pinned by digest.
+      ZAP_IMAGE: ghcr.io/zaproxy/zaproxy@sha256:d0fa70b1d435b883ed66ab97f8b50a5406dc75e9fbaeef80a8884293c8f9437c
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Install
+        run: pnpm install --frozen-lockfile
+      - name: Build the API and the web app (its /api rewrite baked to the DAST API)
+        run: |
+          pnpm db:generate
+          pnpm --filter @reboot-remote/api build
+          INTERNAL_API_URL="http://127.0.0.1:${DAST_API_PORT}" pnpm --filter @reboot-remote/web build
+      - name: Pull ZAP
+        run: docker pull "$ZAP_IMAGE"
+      - name: Scan
+        run: DAST_OUT="$RUNNER_TEMP/dast" scripts/dast-zap.sh | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: dast-zap-report
+          path: |
+            ${{ runner.temp }}/dast/zap-report.json
+            ${{ runner.temp }}/dast/zap-report.html
+            ${{ runner.temp }}/dast/zap.log
+          retention-days: 30

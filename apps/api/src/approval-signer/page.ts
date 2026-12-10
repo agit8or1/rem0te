@@ -105,6 +105,7 @@ function scriptRows(p: Plan, content: string | null, row: (k: string, v: string)
   return [
     row('Script', `<strong>${esc(s.name)}</strong> v${esc(s.version)} <span class="mut">(${s.businessId ? 'this business\'s script' : 'global script'}, declared ${esc(s.risk)} risk)</span>`),
     row('Content SHA-256', `<code>${esc(s.contentSha256)}</code><br><span class="mut">On this signer's allowlist (entry ${esc(s.allowlistId)}). Each computer refuses bytes that do not hash to it.</span>`),
+    // nosemgrep: javascript.express.security.injection.raw-html-format.raw-html-format -- every value is passed through esc() (0.187)
     row('Arguments', args.length ? `<ul>${args.map(([k, v]) => `<li><code>-${esc(k)}</code> = <code>${esc(JSON.stringify(v))}</code></li>`).join('')}</ul><span class="mut">Checked against the declared parameters here and on each computer; passed as data, never as command text.</span>` : '<span class="mut">none</span>'),
     row('Timeout', `${esc(params.timeoutMinutes)} minute${params.timeoutMinutes === 1 ? '' : 's'}, then everything the script started is stopped`),
     row('Wrote the script', `${s.contributors.length} person(s) <span class="mut">— none of them can approve this run</span>`),

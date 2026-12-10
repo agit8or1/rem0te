@@ -1,0 +1,60 @@
+# OWASP ZAP automation plan (0.187, §177), filled in by scripts/dast-zap.sh.
+# @WEB@, @API@, @OPENAPI@ and @OUT@ are replaced; nothing here names a real
+# host. The API key reaches ZAP only through ZAP_AUTH_HEADER_VALUE, scoped to
+# the API's site by ZAP_AUTH_HEADER_SITE, never in this file.
+env:
+  contexts:
+    - name: rem0te-web
+      urls:
+        - "@WEB@"
+      includePaths:
+        - "@WEB@.*"
+    - name: rem0te-api
+      urls:
+        - "@API@/api/v1/pub/v1"
+      includePaths:
+        - "@API@/api/v1/pub/v1.*"
+  parameters:
+    failOnError: true
+    failOnWarning: false
+    progressToStdout: true
+jobs:
+  # Baseline: the console, unauthenticated, passive rules only.
+  - type: passiveScan-config
+    parameters:
+      maxAlertsPerRule: 10
+      scanOnlyInScope: true
+  - type: spider
+    parameters:
+      context: rem0te-web
+      maxDuration: 2
+      maxDepth: 5
+  - type: passiveScan-wait
+    parameters:
+      maxDuration: 5
+  # Authenticated API scan: the public API's OpenAPI document, with the
+  # DAST API key as the bearer, passive and active rules.
+  - type: openapi
+    parameters:
+      apiFile: "@OPENAPI@"
+      targetUrl: "@API@"
+      context: rem0te-api
+  - type: passiveScan-wait
+    parameters:
+      maxDuration: 5
+  - type: activeScan
+    parameters:
+      context: rem0te-api
+      maxRuleDurationInMins: 2
+      maxScanDurationInMins: 15
+      threadPerHost: 2
+  - type: report
+    parameters:
+      template: traditional-json
+      reportDir: "@OUT@"
+      reportFile: zap-report.json
+  - type: report
+    parameters:
+      template: traditional-html
+      reportDir: "@OUT@"
+      reportFile: zap-report.html

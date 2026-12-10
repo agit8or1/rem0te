@@ -30,16 +30,19 @@ jobs:
     outputs:
       changed: ${{ steps.gen.outputs.changed }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
       - name: Validate and calculate
         run: node scripts/unit-dev-status.mjs
+      # Through env, never interpolated into the script (§177).
       - name: Reconcile with the base
-        run: node scripts/roadmap-reconcile.mjs --base "${{ github.event.before }}"
+        env:
+          RECONCILE_BASE: ${{ github.event.before }}
+        run: node scripts/roadmap-reconcile.mjs --base "$RECONCILE_BASE"
       - name: Regenerate
         id: gen
         run: |
@@ -57,7 +60,7 @@ jobs:
               "| Platform or area | Items | Development | Testing | Readiness |", "|---|---|---|---|---|", ...s.platforms.map(row), ...s.areas.map(row),
             ];
             require("fs").appendFileSync(process.env.GITHUB_STEP_SUMMARY, out.join("\n") + "\n");'
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dev-status
           path: |
@@ -81,8 +84,8 @@ jobs:
       BRANCH: dev-status/regenerate-${{ github.run_id }}
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
       - name: Regenerate and open a pull request

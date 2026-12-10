@@ -39,6 +39,7 @@ func schtasks(args ...string) (int, error) {
 	if err != nil {
 		return -1, err
 	}
+	// nosemgrep: go.lang.security.audit.dangerous-exec-command.dangerous-exec-command -- an absolute or fixed program with an argument array and no shell; each site is held by its invariant section (0.187)
 	cmd := exec.Command(filepath.Join(dir, "schtasks.exe"), args...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW}
 	done := make(chan error, 1)

@@ -1640,7 +1640,7 @@ export class EnrollmentService {
     const iv = Buffer.from(ivHex, 'hex');
     const tag = Buffer.from(tagHex, 'hex');
     const enc = Buffer.from(encHex, 'hex');
-    const decipher = createDecipheriv('aes-256-gcm', this.encKey, iv);
+    const decipher = createDecipheriv('aes-256-gcm', this.encKey, iv, { authTagLength: 16 });
     decipher.setAuthTag(tag);
     return decipher.update(enc).toString('utf8') + decipher.final('utf8');
   }

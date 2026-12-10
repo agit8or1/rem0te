@@ -60,6 +60,7 @@ function search(query: string): Hit[] {
 /** Wrap each search term in <mark>, without touching anything else. */
 export function Highlight({ text, terms }: { text: string; terms: string[] }) {
   if (!terms.length) return <>{text}</>;
+  // nosemgrep: semgrep-rules.regex-dos -- every term is escaped: a literal alternation (0.187)
   const re = new RegExp(`(${terms.map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})`, 'gi');
   return (
     <>

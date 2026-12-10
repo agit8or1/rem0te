@@ -19,6 +19,7 @@ const W = '(?<![\\w-])'; // start of a PowerShell word (not inside Foo-Bar or $x
 export const RULES: Rule[] = [
   { id: 'invoke_expression', severity: 'danger', title: 'Invoke-Expression',
     why: 'Runs a string as code. What runs is decided when the script runs, not when it is reviewed.',
+    // nosemgrep: semgrep-rules.regex-dos -- W is a constant word boundary of this file (0.187)
     pattern: new RegExp(`${W}(Invoke-Expression|iex)(?![\\w-])`, 'i') },
   { id: 'download', severity: 'danger', title: 'Downloads from the network',
     why: 'Fetched content was never reviewed. Downloading and then running it is the classic way to bypass review.',

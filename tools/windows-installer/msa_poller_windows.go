@@ -64,6 +64,7 @@ func (r enforceRunner) Run(ctx context.Context, args []string) enforce.Result {
 	if _, expected := rustdeskService(r.exe); !expected {
 		return enforce.Result{Err: errors.New("the RustDesk service does not run the installed rustdesk.exe")}
 	}
+	// nosemgrep: go.lang.security.audit.dangerous-exec-command.dangerous-exec-command -- an absolute or fixed program with an argument array and no shell; each site is held by its invariant section (0.187)
 	cmd := exec.CommandContext(ctx, r.exe, args...)
 	cmd.Dir = filepath.Dir(r.exe)
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW}

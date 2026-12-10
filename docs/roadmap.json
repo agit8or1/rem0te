@@ -4557,6 +4557,144 @@
       "release": "0.179"
     },
     {
+      "id": "sec.full-scans",
+      "area": "security",
+      "title": "Full-repository security scans with a documented gate and triage record",
+      "docs": "docs/security-scans.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "release": "0.187",
+      "note": "Built in 0.187 (§177): .github/workflows/security-scans.yml runs Gitleaks (event range; full history weekly), OSV-Scanner, Trivy fs, Semgrep and govulncheck (linux and windows) with pinned, checksum-verified binaries and SARIF to code scanning; scripts/scan-gate.mjs fails on a high-confidence secret or a high/critical vulnerability with a fixed version and reports the rest. Every tool was run once on this host over the whole repository and history on 2026-12-10 and every finding triaged in docs/security-scans.md. Tested by unit-security-scans.mjs (CI): the gate on synthetic reports, an unreadable report failing. The workflow has never run on GitHub, so readiness none.",
+      "tests": [
+        "scripts/unit-security-scans.mjs"
+      ]
+    },
+    {
+      "id": "sec.actions-pinning",
+      "area": "security",
+      "title": "GitHub Actions pinned to full SHAs with least-privilege permissions",
+      "docs": "docs/security-scans.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "release": "0.187",
+      "note": "Built in 0.187 (§177): every third-party action in every workflow pinned to a 40-hex SHA with its version in a comment, every workflow has top-level permissions: contents: read, the two github.event values in run: moved to env:, no pull_request_target or workflow_run, Dependabot github-actions with a seven-day cooldown. scripts/lib/workflow-audit.mjs checks it; §177 runs it over every workflow; unit-security-scans.mjs (CI) runs it against every workflow and against broken examples. Not yet run on GitHub after the change, so readiness none.",
+      "tests": [
+        "scripts/unit-security-scans.mjs"
+      ]
+    },
+    {
+      "id": "sec.codeql",
+      "area": "security",
+      "title": "CodeQL security-extended for JavaScript/TypeScript and Go",
+      "docs": "docs/security-scans.md",
+      "implementation": "complete",
+      "testing": "none",
+      "readiness": "none",
+      "release": "0.187",
+      "note": "Wired in 0.187 (§177) in security-scans.yml: javascript-typescript (build-mode none) and go (built for linux and windows), security-extended, SARIF to code scanning. CodeQL cannot be run on this host, and the workflow has never run on GitHub, so no testing and no readiness. Its first results are sec.codeql-first-triage."
+    },
+    {
+      "id": "sec.sbom-release",
+      "area": "releases",
+      "title": "CycloneDX SBOM of production dependencies and build attestations on every release",
+      "docs": "docs/releases.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "release": "0.187",
+      "note": "Built in 0.187 (§177): scripts/sbom.mjs writes CycloneDX 1.5 of the pnpm importers' production closure (API, web) and the Go agent's compiled modules for Windows, offline, reusing 0.163's generator; release-assets.yml generates it at the tag on a published release, attests build provenance and the SBOM, and attaches the SBOM and SHA256SUMS. Ran here: 421 components (API 243, web 186, agent 15). unit-security-scans.mjs (CI) checks the closure against the real lockfile (no dev-only tools). No release has run the workflow, so readiness none.",
+      "tests": [
+        "scripts/unit-security-scans.mjs"
+      ]
+    },
+    {
+      "id": "sec.gcm-tag-length",
+      "area": "security",
+      "title": "AES-GCM decryption fixes the authentication tag at 16 bytes",
+      "docs": "docs/security-scans.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "release": "0.187",
+      "note": "Found by Semgrep gcm-no-tag-length in the 0.187 full scan: the six createDecipheriv('aes-256-gcm') sites in apps/api/src (secret-box, SMTP password, SSO tokens, RustDesk and enrolment passwords, MFA secrets) accepted whatever tag length the stored value carried, so a truncated tag would be verified against fewer bits. Fixed in 0.187: authTagLength: 16 at every site. unit-security-scans.mjs (CI) proves a 4-byte tag is refused and that every site carries the option. Not deployed.",
+      "tests": [
+        "scripts/unit-security-scans.mjs"
+      ]
+    },
+    {
+      "id": "sec.legacy-installer-stub-go",
+      "area": "security",
+      "title": "Rebuild the legacy bootstrap installer stub with a current Go toolchain",
+      "docs": "docs/security-scans.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found by govulncheck in 0.187 (binary mode): the tracked dist/windows-installer.exe, served by public.controller.ts serveWindowsExe only when no signed agent target is published, was built with go1.26.10 and carries GO-2026-6859 (net/http MaxBytesReader header race, fixed in go1.26.11). The stub is an HTTP client, so the server-side path is likely unreachable, but the artifact should be rebuilt and verified on Windows. Needs the owner: a production artifact change."
+    },
+    {
+      "id": "sec.web-unit-syscall-filter",
+      "area": "security",
+      "title": "Give the web unit the API unit's systemd system-call filter",
+      "docs": "docs/security-scans.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.187: systemd-analyze security --offline rates reboot-remote-web 5.8 (MEDIUM) against the API's 4.5, chiefly because it lacks SystemCallFilter=@system-service. Needs the owner: a production unit change to be tested on the host."
+    },
+    {
+      "id": "sec.launcher-cargo-lock",
+      "area": "security",
+      "title": "Commit the launcher's Cargo.lock so its Rust dependencies can be scanned",
+      "docs": "docs/security-scans.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.187: apps/launcher/src-tauri has no committed Cargo.lock, so OSV-Scanner, Trivy and Dependabot cannot resolve the launcher's Rust dependency versions. Its dependencies were not scanned."
+    },
+    {
+      "id": "sec.codeql-first-triage",
+      "area": "security",
+      "title": "Triage CodeQL's first results",
+      "docs": "docs/security-scans.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "CodeQL cannot run on this host; its first run on GitHub after 0.187 merges needs triage into docs/security-scans.md as the other tools' findings were."
+    },
+    {
+      "id": "sec.pnpm-install-policy",
+      "area": "security",
+      "title": "Decide pnpm's trustPolicy, blockExoticSubdeps and minimumReleaseAge explicitly",
+      "docs": "docs/security-scans.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found by Semgrep in 0.187 (pnpm-trust-policy, pnpm-block-exotic-sub-dependencies, pnpm-minimum-release-age on pnpm-workspace.yaml): the workspace relies on pnpm 11's defaults and sets none of them. Setting them can refuse installs, so it needs the owner's decision and a CI run."
+    },
+    {
+      "id": "sec.dast",
+      "area": "security",
+      "title": "DAST: ZAP baseline and authenticated public API scan against a disposable stack",
+      "docs": "docs/security-scans.md",
+      "implementation": "complete",
+      "testing": "none",
+      "readiness": "none",
+      "release": "0.187",
+      "note": "Built in 0.187 (§177): scripts/dast-zap.sh starts its own API and a copy of the web build on 4621/4622 against a database whose name contains test, every sweep off, synthetic fixtures (dast-fixtures.mjs, a 12-scope key written 0600 and never printed), checks the key opens the public API (200, 401 without), then runs ZAP's automation plan: a spider and passive scan of the console, the public API's OpenAPI document imported and actively scanned with the key (15-minute cap). dast.yml runs it weekly and on demand with a digest-pinned ZAP image. Ran once on this host on 2026-12-10 with ZAP 2.17.1 cross-platform (Temurin JRE 21): no High alert; three Medium CSP alerts (unsafe-inline, the https: image wildcard; accepted, sec.csp-nonce), nosniff missing on static chunks (Caddy adds it in production) and three informational. Not in CI's required jobs and never run on GitHub, so testing none and readiness none."
+    },
+    {
+      "id": "sec.csp-nonce",
+      "area": "security",
+      "title": "A nonce-based Content-Security-Policy for the console, without unsafe-inline",
+      "docs": "docs/security-scans.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found by ZAP in 0.187 (10055): the console's CSP keeps 'unsafe-inline' on script-src and style-src because the App Router inlines its hydration payload, and img-src allows any https: origin. A per-request nonce through the middleware, and a closed image origin list, would remove both. Accepted until then; next.config.js records why."
+    },
+    {
       "id": "sec.host-helper-sandbox",
       "area": "security",
       "title": "The API keeps its systemd sandbox; root work goes through a root-owned host helper (rem0te-hostd)",

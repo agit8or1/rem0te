@@ -60,7 +60,7 @@ export const isSavedFilterReport = (r: unknown): r is SavedFilterReport => typeo
 export const isSavedFilterScope = (s: unknown): s is SavedFilterScope => typeof s === 'string' && (SAVED_FILTER_SCOPES as readonly string[]).includes(s);
 
 // eslint-disable-next-line no-control-regex
-const CONTROL = /[\u0000-\u001f\u007f-\u009f‎‏‪-‮⁦-⁩]/;
+const CONTROL = /[\u0000-\u001f\u007f-\u009f\u200E\u200F\u202A-\u202E\u2066-\u2069]/;
 
 /** A name, trimmed: 1–80 characters, no control or direction-override characters. Null when refused. */
 export function cleanName(v: unknown): string | null {

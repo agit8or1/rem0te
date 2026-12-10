@@ -352,12 +352,14 @@ func (w *winPlatform) InstallAgent(src, dst string) error {
 }
 
 func (w *winPlatform) RunAgent(exe string, args []string) (int, error) {
+	// nosemgrep: go.lang.security.audit.dangerous-exec-command.dangerous-exec-command -- an absolute or fixed program with an argument array and no shell; each site is held by its invariant section (0.187)
 	cmd := exec.Command(exe, args...)
 	cmd.Stdout, cmd.Stderr, cmd.Stdin = os.Stdout, os.Stderr, os.Stdin
 	return exitCode(cmd.Run())
 }
 
 func (w *winPlatform) RunInstaller(script, params string) (int, error) {
+	// nosemgrep: go.lang.security.audit.dangerous-exec-command.dangerous-exec-command -- an absolute or fixed program with an argument array and no shell; each site is held by its invariant section (0.187)
 	cmd := exec.Command(powershell(), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
 		"-File", script, "-ParamsFile", params)
 	cmd.Stdout, cmd.Stderr = w.out(), w.out()
@@ -403,6 +405,7 @@ func (w *winPlatform) RustdeskVersion() string {
 	if _, err := os.Stat(exe); err != nil {
 		return ""
 	}
+	// nosemgrep: go.lang.security.audit.dangerous-exec-command.dangerous-exec-command -- an absolute or fixed program with an argument array and no shell; each site is held by its invariant section (0.187)
 	out, err := exec.Command(powershell(), "-NoProfile", "-NonInteractive", "-Command",
 		"(Get-Item -LiteralPath '"+strings.ReplaceAll(exe, "'", "''")+"').VersionInfo.FileVersion").Output()
 	if err != nil {

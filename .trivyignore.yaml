@@ -1,0 +1,34 @@
+# Trivy ignores (0.187, §177; docs/security-scans.md). Each entry is one rule
+# on named paths, with the reason and an expiry: when it expires the finding is
+# reported again and must be triaged again. Never ignore a whole rule.
+
+secrets:
+  # The Settings → Mobile devices page describes what a Google service-account
+  # key file looks like (its type field and the rest). It is help text; no
+  # key is in the page.
+  - id: gcp-service-account
+    paths:
+      - "apps/web/app/(app)/settings/mobile-devices/page.tsx"
+    statement: "Help text describing the key format, not a key (triaged 2026-12-10)"
+    expired_at: 2027-06-10
+
+misconfigurations:
+  # .oss-scanner/Dockerfile is the throwaway build environment Anthropic's OSS
+  # Scanner builds the repository in (0.18.20). It runs Postgres, Redis and the
+  # API as root inside its own container with random secrets, is never
+  # deployed, and is not how Rem0te runs (systemd units under `reboot`).
+  - id: DS-0002
+    paths:
+      - ".oss-scanner/Dockerfile"
+    statement: "Scanner build environment, never deployed; accepted (triaged 2026-12-10)"
+    expired_at: 2027-06-10
+  - id: DS-0013
+    paths:
+      - ".oss-scanner/Dockerfile"
+    statement: "Style only (RUN cd); scanner build environment, never deployed"
+    expired_at: 2027-06-10
+  - id: DS-0026
+    paths:
+      - ".oss-scanner/Dockerfile"
+    statement: "No HEALTHCHECK in a one-shot build environment; accepted"
+    expired_at: 2027-06-10

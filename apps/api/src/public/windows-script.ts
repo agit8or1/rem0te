@@ -114,8 +114,8 @@ export function assertSnapshotBlockSafe(script: string): string {
     seen.add(name);
     if (depth > 4) fail(`$${name} is assigned through too many steps`);
     // The name comes from this file's own row literals, matched by [A-Za-z0-9]+ above.
-    // eslint-disable-next-line security/detect-non-literal-regexp
-    const sources = [...code.matchAll(new RegExp(`\\$${name}\\s*\\+?=\\s*([^;\\n]+?)\\s*(?=;|\\s\\}|\\n|$)`, 'g'))].map((m) => m[1].trim());
+    // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp, semgrep-rules.regex-dos -- the name comes from this file's own literals, matched by [A-Za-z0-9]+ (0.187)
+    const sources = [...code.matchAll(new RegExp(`\\$${name}\\s*\\+?=\\s*([^;\\n]+?)\\s*(?=;|\\s\\}|\\n|$)`, 'g'))].map((m) => m[1].trim()); // eslint-disable-line security/detect-non-literal-regexp
     if (!sources.length) fail(`$${name} is used in a result but never assigned`);
     for (const src of sources) {
       if (!SNAP_VAR_SOURCE.some((re) => re.test(src))) fail(`$${name} is assigned from "${src}", which is not a checked source`);
