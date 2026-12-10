@@ -5,7 +5,7 @@ import { AccessControlService, type ActorContext } from '../rbac/access-control.
 import { isWindows } from '../diagnostics-catalog/snapshot-schedule';
 import {
   ANTIVIRUS_PROVIDERS, ASSESSED_KEYS, CONTROLS, CONTROLS_VERSION, INVENTORY_KEY, controlsForKey, controlsForPlatform, coverageOf, detectAuthority, effectiveAuthority, effectiveStatus,
-  fingerprintOf, isStale, type Authority, type Control, type ControlStatus,
+  fingerprintOf, isStale, partialNote, type Authority, type Control, type ControlStatus,
 } from './controls';
 import { assessedPlatform, parsePosixFacts } from './posix-facts';
 import { notExceptableWhy } from './exceptions';
@@ -262,7 +262,7 @@ export class SecurityFindingsService {
         // 0.170 (§160): when a stored finding stops counting (its control's freshness limit), the antivirus product it reads, and a partial count in words.
         staleAt: row ? new Date(row.checkedAt.getTime() + c.freshnessMs) : null,
         provider: c.provider ? ANTIVIRUS_PROVIDERS[c.provider] : null,
-        partial: c.partial ?? null,
+        partial: row ? partialNote(c, row.basis) : null,
         reason: !row ? 'not_checked' : stale ? 'stale' : null,
       };
     });

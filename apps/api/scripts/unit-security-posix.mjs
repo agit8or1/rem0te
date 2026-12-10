@@ -25,6 +25,12 @@
 // any profile and the Linux configuration management traces only ever make
 // it unknown; nothing found is none).
 //
+// 0.180 (sec.posix-admin-group-complete, §170): the counts take in accounts
+// whose primary group is an administrators' group, every sudoers grant of ALL
+// (/etc/sudoers, /etc/sudoers.d and one level of @include) and the groups
+// nested in the macOS admin group, still as a count; adminSources says whether
+// every source was read, and a count that is not complete is never a pass.
+//
 // SIMULATED: stubs stand in for macOS and Linux. Nothing here has run on a
 // real Mac or a real Linux server under systemd.
 
@@ -184,16 +190,42 @@ const judgeAll = (platform, facts) => Object.fromEntries(K.controlsForPlatform(p
   t('linux.mac.enforcing', { selinux: 'permissive', apparmor: 'off' }, 'fail', 'permissive and off');
   t('linux.mac.enforcing', { selinux: 'off' }, 'unknown', 'AppArmor unread');
   // 0.145: counts, never names; XProtect and ClamAV ages.
-  t('mac.admins.count', { adminCount: '1' }, 'pass', 'one account besides root');
-  t('mac.admins.count', { adminCount: '3' }, 'pass', 'three (the threshold)');
-  const m4 = t('mac.admins.count', { adminCount: '4' }, 'fail', 'four');
-  check('mac.admins.count: the evidence is a count and the threshold, and says it is partial (0.170)', /^4 accounts besides root are in the admin group \(more than 3\)\. Partial count: only direct members of the admin group are counted\./.test(m4.evidence), m4.evidence);
-  t('mac.admins.count', { adminCount: 'more' }, 'fail', 'more than ten');
-  t('mac.admins.count', { adminCount: '0' }, 'pass', 'none besides root');
+  // 0.180 (§170): a pass needs every source read (adminSources all); otherwise the count is a floor.
+  const A = { adminSources: 'all' };
+  t('mac.admins.count', { adminCount: '1', ...A }, 'pass', 'one account besides root, every source read');
+  t('mac.admins.count', { adminCount: '3', ...A }, 'pass', 'three (the threshold), every source read');
+  const m4 = t('mac.admins.count', { adminCount: '4', ...A }, 'fail', 'four');
+  check('mac.admins.count: the evidence is a count and the threshold, with no partial note when every source was read',
+    m4.evidence === '4 accounts besides root can administer the Mac (more than 3).' && K.partialNote(K.controlById('mac.admins.count'), m4.basis) === null, m4.evidence);
+  t('mac.admins.count', { adminCount: 'more', ...A }, 'fail', 'more than ten');
+  t('mac.admins.count', { adminCount: '0', ...A }, 'pass', 'none besides root');
   t('mac.admins.count', {}, 'unknown', 'unread (never "no administrators")');
-  t('linux.admins.count', { adminCount: '2' }, 'pass', 'two');
-  t('linux.admins.count', { adminCount: '11' }, 'unknown', 'an unparsed value straight to the judge');
-  t('linux.admins.count', PF.parsePosixFacts('linux', { adminCount: '11' }), 'fail', 'eleven, parsed to "more"');
+  t('mac.admins.count', { adminSources: 'all' }, 'unknown', 'sources without a count');
+  // A floor: over the threshold it still fails; at or under it, never a pass.
+  const mp = t('mac.admins.count', { adminCount: '2', adminSources: 'partial' }, 'unknown', 'two, but a nested group could not be followed');
+  check('a partial count says "at least", why, and that it is not a pass', /^At least 2 accounts besides root can administer the Mac; not every source could be read, so this is not a pass\. Partial count: something that names administrators could not be followed/.test(mp.evidence), mp.evidence);
+  const mp0 = t('linux.admins.count', { adminCount: '0', adminSources: 'unreadable' }, 'unknown', 'none found, sudoers unreadable');
+  check('an unreadable sudoers count of none is "no account was found", never "no administrators"', /^No account besides root was found that can become root through sudo; .*the sudoers files could not be read/.test(mp0.evidence), mp0.evidence);
+  t('linux.admins.count', { adminCount: '5', adminSources: 'unreadable' }, 'fail', 'five already, sudoers unreadable (the floor is over the threshold)');
+  t('linux.admins.count', { adminCount: 'more', adminSources: 'partial' }, 'fail', 'more than ten, partial');
+  t('linux.admins.count', { adminCount: '2', adminSources: 'maybe' }, 'unknown', 'a sources word not listed, straight to the judge');
+  // An agent before 0.180 sends no adminSources: it counted only direct members, so a low count is not a pass, and a failure keeps its 0.145 basis.
+  const old1 = t('linux.admins.count', { adminCount: '2' }, 'unknown', 'two from an agent before 0.180');
+  const old4 = t('mac.admins.count', { adminCount: '4' }, 'fail', 'four from an agent before 0.180');
+  check('an agent before 0.180: the note says what it leaves out, and a failure\'s basis is still the count alone',
+    /an agent before 0\.180 counts only members listed in the sudo and wheel groups/.test(old1.evidence) && /an agent before 0\.180 counts only direct members/.test(old4.evidence)
+      && j(old4.basis) === j({ v: K.CONTROLS_VERSION, adminCount: '4' }) && K.partialNote(K.controlById('mac.admins.count'), old4.basis) === K.PARTIAL_ADMIN_COUNT.macos, `${old1.evidence} / ${old4.evidence}`);
+  check('partialNote: none for all, the reason for partial or unreadable, none for a control that counts nothing',
+    K.partialNote(K.controlById('linux.admins.count'), { adminSources: 'partial' }) === K.ADMIN_SOURCES_PARTIAL.partial
+      && K.partialNote(K.controlById('linux.admins.count'), { adminSources: 'unreadable' }) === K.ADMIN_SOURCES_PARTIAL.unreadable
+      && K.partialNote(K.controlById('linux.admins.count'), { adminSources: 'all' }) === null && K.partialNote(K.controlById('linux.firewall.active'), {}) === null
+      && !/alice|bob/.test(j(K.ADMIN_SOURCES_PARTIAL)));
+  t('linux.admins.count', { adminCount: '2', ...A }, 'pass', 'two');
+  t('linux.admins.count', { adminCount: '11', ...A }, 'unknown', 'an unparsed value straight to the judge');
+  t('linux.admins.count', PF.parsePosixFacts('linux', { adminCount: '11', adminSources: 'all' }), 'fail', 'eleven, parsed to "more"');
+  check('adminSources is a closed list, the same on both platforms; anything else is dropped',
+    j(PF.ADMIN_SOURCES) === j(['all', 'partial', 'unreadable']) && j(PF.POSIX_FACTS.macos.adminSources) === j(PF.ADMIN_SOURCES)
+      && PF.parsePosixFacts('linux', { adminSources: 'some' }) === null && PF.parsePosixFacts('macos', { adminSources: 'alice' }) === null);
   check('adminCount is parsed to the closed list: 0–10, "more", leading zeros dropped, anything else gone',
     PF.parsePosixFacts('linux', { adminCount: '007' }).adminCount === '7' && PF.parsePosixFacts('macos', { adminCount: '250' }).adminCount === 'more'
       && PF.parsePosixFacts('linux', { adminCount: '-1' }) === null && PF.parsePosixFacts('linux', { adminCount: 'alice' }) === null && PF.parsePosixFacts('linux', { adminCount: '1e3' }) === null
@@ -287,7 +319,7 @@ if (!SH) check('a POSIX shell is on PATH', false);
 else {
   // ── Linux ──
   const lin = LA.buildLinuxAgentScript('0.126.0');
-  const linDefs = functions(lin, ['isnum', 'sec_bounded', 'sec_present', 'sec_any', 'ssh_lines', 'ssh_walk', 'security_list', 'security_fields']);
+  const linDefs = functions(lin, ['isnum', 'sec_bounded', 'sec_present', 'sec_any', 'ssh_lines', 'ssh_walk', 'sudoers_lines', 'security_list', 'security_fields']);
   const linPre = (dir) => `SEC_ROOT='${join(dir, 'root')}'\nSEC_MAX=24`;
   const L = (stubs, files) => { const d = world(stubs, files); return run(linPre(d), linDefs, d); };
   const lsblkOf = (types) => `[ "$1" = -nrso ] && [ "$2" = TYPE ] && printf '${types}'`;
@@ -299,7 +331,8 @@ else {
     'apt-config': `[ "$*" = dump ] && printf 'APT "";\\nAPT::Periodic::Update-Package-Lists "1";\\nAPT::Periodic::Unattended-Upgrade "1";\\n'`,
     'unattended-upgrade': 'exit 0',
     // 0.145: two accounts besides root (bob twice), and a ClamAV whose daily database is a day old.
-    getent: `[ "$*" = 'group sudo wheel' ] && printf 'sudo:x:27:alice,root,bob\\nwheel:x:10:bob\\n'`,
+    // 0.180: and the account list, where nobody's primary group is sudo or wheel; no sudoers on this host.
+    getent: `case "$*" in 'group sudo wheel') printf 'sudo:x:27:alice,root,bob\\nwheel:x:10:bob\\n';; passwd) printf 'root:x:0:0::/root:/bin/sh\\nalice:x:1000:1000::/home/alice:/bin/sh\\n';; *) exit 2;; esac`,
     freshclam: `echo "freshclam $*" >> "$(dirname "$0")/../markers"; exit 1`,
   }, {
     'var/lib/clamav/daily.cld': { text: 'x', days: 1 },
@@ -309,7 +342,7 @@ else {
     'sys/kernel/security/apparmor/profiles': '/usr/sbin/cupsd (enforce)\nnvidia_modprobe (complain)\n',
   });
   check('Linux, hardened: every fact read', j(hard.json) === j({ ufw: 'active', rootCrypt: 'yes', aptUnattended: '1', uuInstalled: 'yes', sshd: 'present', sshRootLogin: 'no', sshPasswordAuth: 'no', selinux: 'off', apparmor: 'enforcing',
-    adminCount: '2', clamav: 'present', clamDb: 'week', cmPuppet: 'no', cmChef: 'no', cmSalt: 'no', cmAnsible: 'no', cmLandscape: 'no' }), j(hard) );
+    adminCount: '2', adminSources: 'all', clamav: 'present', clamDb: 'week', cmPuppet: 'no', cmChef: 'no', cmSalt: 'no', cmAnsible: 'no', cmLandscape: 'no' }), j(hard) );
   check('Linux: the member count leaves no account name, and freshclam was only looked up, never run', !/alice|bob/.test(j(hard)) && !readFileSync(join(ROOT, 'w0', 'markers'), { encoding: 'utf8', flag: 'a+' }));
   const hAuth = Object.fromEntries(K.controlsForPlatform('linux').filter((c) => c.authority).map((c) => [c.id, K.detectAuthority(c.authority, PF.parsePosixFacts('linux', hard.json))]));
   check('Linux, hardened: no configuration management trace, so every setting\'s authority is none', Object.values(hAuth).length === 6 && Object.values(hAuth).every((a) => a === 'none'), j(hAuth));
@@ -322,7 +355,7 @@ else {
     nft: `[ "$*" = 'list chains' ] && printf 'table inet filter {\\n\\tchain input {\\n\\t\\ttype filter hook input priority filter; policy accept;\\n\\t}\\n}\\n'`,
     findmnt: `echo /dev/sda2`, lsblk: lsblkOf('part\\ndisk\\n'),
     'apt-config': `printf 'APT::Periodic::Update-Package-Lists "1";\\n'`,
-    getent: `printf 'sudo:x:27:a1,a2,a3\\nwheel:x:10:a4,a5,root\\n'; exit 2`,
+    getent: `case "$1" in group) printf 'sudo:x:27:a1,a2,a3\\nwheel:x:10:a4,a5,root\\n'; exit 2;; passwd) printf 'a1:x:1001:27::/h:/bin/sh\\n';; esac`,
   }, {
     'etc/ssh/sshd_config': 'PermitRootLogin yes\nMatch User backup\n  PasswordAuthentication no\n',
     'sys/kernel/security/lsm': 'capability,selinux', 'sys/fs/selinux/enforce': '0',
@@ -330,7 +363,7 @@ else {
     'etc/puppetlabs/puppet/puppet.conf': '[agent]\nserver = puppet.example.com\n',
   });
   check('Linux, weak: the facts say so (five members, a 45-day-old ClamAV database, a Puppet agent)', j(weak.json) === j({ ufw: 'inactive', firewalld: 'not_running', nftInputDrop: 'no', rootCrypt: 'no', aptUnattended: 'unset', uuInstalled: 'no', sshd: 'present', sshRootLogin: 'yes', sshPasswordAuth: 'default', selinux: 'permissive', apparmor: 'off',
-    adminCount: '5', clamav: 'present', clamDb: 'older', cmPuppet: 'yes', cmChef: 'no', cmSalt: 'no', cmAnsible: 'no', cmLandscape: 'no' }), j(weak));
+    adminCount: '5', adminSources: 'all', clamav: 'present', clamDb: 'older', cmPuppet: 'yes', cmChef: 'no', cmSalt: 'no', cmAnsible: 'no', cmLandscape: 'no' }), j(weak));
   check('Linux: the Puppet server name in its configuration is never read or sent', !/puppet\.example/.test(j(weak)));
   const wAuth = K.controlsForPlatform('linux').filter((c) => c.authority).map((c) => K.detectAuthority(c.authority, PF.parsePosixFacts('linux', weak.json)));
   check('Linux, weak: a Puppet agent makes every setting\'s authority unknown, never none and never an authority', wAuth.length === 6 && wAuth.every((a) => a === 'unknown'), j(wAuth));
@@ -378,6 +411,58 @@ else {
   check('Linux, an Include inside an included file is not followed, and everything after it is uncertain', dnf.json?.sshd === 'present' && !('sshRootLogin' in dnf.json) && !('sshPasswordAuth' in dnf.json), j(dnf.json));
   check('Linux, dnf: judged pass', judgeAll('linux', PF.parsePosixFacts('linux', dnf.json))['linux.updates.automatic'] === 'pass');
 
+  // ── 0.180 (§170): every administrator, from every source, still a count ──
+  // The account list and the groups the sudoers lines name; getent is asked the groups by name or number.
+  const sudoGetent = `case "$1" in
+  group) shift; for g in "$@"; do case "$g" in
+    sudo) echo 'sudo:x:27:alice';; admins) echo 'admins:x:1500:carol,root';; 1600) echo 'ops:x:1600:dave';; esac; done;;
+  passwd) printf 'root:x:0:0::/root:/bin/sh\\ntoor:x:0:0::/:/bin/sh\\nalice:x:1000:1000::/h:/bin/sh\\nbob:x:1001:27::/h:/bin/sh\\nerin:x:1002:1500::/h:/bin/sh\\nfrank:x:1003:1003::/h:/bin/sh\\ngina:x:1004:1004::/h:/bin/sh\\n';;
+esac`;
+  const SUDOERS = [
+    'Defaults env_reset', '# alice is not counted twice', 'User_Alias OPS = gina, %#1600', 'Cmnd_Alias EVERYTHING = ALL',
+    'root ALL=(ALL:ALL) ALL', '%sudo   ALL=(ALL:ALL) ALL', '#includedir /etc/sudoers.d', '@include /etc/sudoers.local', '',
+  ].join('\n');
+  const sudoFiles = {
+    'etc/sudoers': SUDOERS,
+    'etc/sudoers.d/10-ops': 'OPS ALL = (root) NOPASSWD: EVERYTHING\n',
+    'etc/sudoers.d/20-admins': '%admins ALL=(ALL) ALL\n',
+    'etc/sudoers.d/30-backup': 'backup ALL = /usr/bin/rsync, /usr/bin/tar  # not ALL\n',
+    'etc/sudoers.d/40-wrapped': 'henry, \\\n  ivan ALL = (ALL) NOPASSWD:ALL\n',
+    'etc/sudoers.d/50-tags': 'kate ALL = (ALL) NOPASSWD: SETENV: ALL, !/usr/bin/passwd\n',
+    'etc/sudoers.d/README~': 'zed ALL=(ALL) ALL\n',
+    'etc/sudoers.d/x.disabled': 'zed ALL=(ALL) ALL\n',
+    'etc/sudoers.local': '#1005 ALL=(ALL) ALL # a comment\nlou ALL = /usr/bin/apt # not ALL\n',
+  };
+  const full = L({ getent: sudoGetent }, sudoFiles);
+  // alice (sudo), bob (primary group sudo), gina and dave (a User_Alias with a group by number), carol and erin (a
+  // %group, a primary member), henry and ivan (a wrapped line), kate (tags), uid 1005 (one include, after a comment): ten.
+  check('Linux, every source: sudo members, primary members, %group, %#gid, #uid, User_Alias, Cmnd_Alias, tags, a wrapped line and one include, each counted once; root, uid 0, backup, ~ and dotted files are not',
+    full.json?.adminCount === '10' && full.json?.adminSources === 'all', j(full));
+  check('Linux: no account or group name leaves the computer', !/alice|bob|carol|dave|erin|gina|henry|ivan|kate|lou|admins|ops|1005/.test(j(full.json)), j(full.json));
+  check('Linux, every source: ten is judged a failure with no partial note', K.controlById('linux.admins.count').judge(PF.parsePosixFacts('linux', full.json), AT).status === 'fail'
+    && K.partialNote(K.controlById('linux.admins.count'), K.controlById('linux.admins.count').judge(PF.parsePosixFacts('linux', full.json), AT).basis) === null);
+  const few = L({ getent: sudoGetent }, { 'etc/sudoers': 'root ALL=(ALL) ALL\n%sudo ALL=(ALL:ALL) ALL\n', 'etc/sudoers.d/README': '# only comments\n' });
+  check('Linux, a small complete count: one, every source read, and a pass', few.json?.adminCount === '2' && few.json?.adminSources === 'all'
+    && K.controlById('linux.admins.count').judge(PF.parsePosixFacts('linux', few.json), AT).status === 'pass', j(few.json));
+  const everyone = L({ getent: sudoGetent }, { 'etc/sudoers': 'ALL ALL=(ALL) ALL\n' });
+  check('Linux: a sudoers line for ALL users is "more"', everyone.json?.adminCount === 'more' && everyone.json?.adminSources === 'all', j(everyone.json));
+  const part = L({ getent: sudoGetent }, {
+    'etc/sudoers': '%sudo ALL=(ALL) ALL\n+admins ALL=(ALL) ALL\n@include /etc/sudoers.extra\n',
+    'etc/sudoers.extra': '@include /etc/sudoers.deeper\nmallory ALL=(ALL) ALL\n',
+  });
+  check('Linux, partial: a netgroup and an include inside an include are not followed, so the count is a floor and never a pass',
+    part.json?.adminCount === '3' && part.json?.adminSources === 'partial'
+      && K.controlById('linux.admins.count').judge(PF.parsePosixFacts('linux', part.json), AT).status === 'unknown', j(part.json));
+  const nopw = L({ getent: `case "$1" in group) echo 'sudo:x:27:alice';; *) exit 2;; esac` }, {});
+  check('Linux, partial: an account list that cannot be read (primary members unknown)', nopw.json?.adminCount === '1' && nopw.json?.adminSources === 'partial', j(nopw.json));
+  if (!IS_ROOT) {
+    const locked = L({ getent: sudoGetent }, { 'etc/sudoers': { text: '%sudo ALL=(ALL) ALL\n', mode: 0o440 }, 'etc/sudoers.d/90-x': { text: 'x ALL=(ALL) ALL\n', mode: 0o000 } });
+    check('Linux, unreadable: a sudoers file the agent may not read makes the count a floor, "unreadable", never a pass',
+      locked.json?.adminSources === 'unreadable' && locked.json?.adminCount === '2'
+        && K.controlById('linux.admins.count').judge(PF.parsePosixFacts('linux', locked.json), AT).status === 'unknown', j(locked.json));
+  }
+  for (const w of [full, few, everyone, part, nopw]) check('every Linux line printed is a listed key and value (0.180)', allowed('linux', w.raw), j(w.raw));
+
   const ev = world({}, {});
   const evil = run(linPre(ev), `security_list() { printf 'ufw=active\\nufw=inactive\\nbad key=x\\nk9=x\\nempty=\\nquote=a"b\\\\\\\\c\\nnoequals\\n=x\\nlong=${'z'.repeat(60)}\\n'; }\n${functions(lin, ['security_fields'])}`, ev);
   check('the shared emitter: the first value of a key wins, bad keys and empty values are dropped, quotes and backslashes removed, 32 characters at most',
@@ -411,17 +496,21 @@ else {
     let markers = ''; try { markers = readFileSync(join(d, 'markers'), 'utf8'); } catch { /* none */ }
     return { ...r, markers };
   };
+  // 0.180 (§170): dscl answers only the reads the agent may make, each by its exact arguments; anything else is marked.
+  const ADMIN_READ = '. -read /Groups/admin GroupMembership NestedGroups PrimaryGroupID';
+  const USERS_LIST = '. -list /Users PrimaryGroupID';
+  const dsclStub = (answers) => `case "$*" in\n${Object.entries(answers).map(([args, out]) => `  '${args}') printf '%s\\n' '${out.replace(/'/g, "'\\''")}';;`).join('\n')}\n  *) echo "dscl $*" >> "$(dirname "$0")/../markers"; exit 1;;\nesac`;
   const statusOnly = (cmd, args, out) => `[ "$*" = '${args}' ] || { echo "${cmd} $*" >> "$(dirname "$0")/../markers"; exit 1; }\n${out}`;
   const mh = M({
     fdesetup: statusOnly('fdesetup', 'status', `echo 'FileVault is On.'`),
     spctl: statusOnly('spctl', '--status', `echo 'assessments enabled'`),
     csrutil: statusOnly('csrutil', 'status', `echo 'System Integrity Protection status: enabled.'`),
     __sfw: `echo 'Firewall is enabled. (State = 1)'`,
-    dscl: statusOnly('dscl', '. -read /Groups/admin GroupMembership', `echo 'GroupMembership: root alice'`),
+    dscl: dsclStub({ [ADMIN_READ]: 'GroupMembership: root alice\nPrimaryGroupID: 80', [USERS_LIST]: 'root                    0\nalice                   20\nbob                     20' }),
     profiles: `case "$*" in\n  'status -type enrollment') printf 'Enrolled via DEP: No\\nMDM enrollment: Yes (User Approved)\\n';;\n  list) printf '_computerlevel[1] attribute: profileIdentifier: com.example.softwareupdate\\nThere are 1 configuration profiles installed\\n';;\n  *) echo "profiles $*" >> "$(dirname "$0")/../markers"; exit 1;;\nesac`,
   }, { AutomaticCheckEnabled: 0, CriticalUpdateInstall: 1, AutomaticDownload: 1 }, { AutomaticCheckEnabled: 1 }, { mp: ['com.apple.SoftwareUpdate'], xp: 70, xpNew: 3 });
   check('macOS, hardened: every fact read, a profile\'s value before the computer\'s own', j(mh.json) === j({ fileVault: 'on', gatekeeper: 'enabled', sip: 'enabled', firewall: 'on', suAutoCheck: '1', suManaged: 'yes', suCritical: '1', suAutoDownload: '1',
-    adminCount: '1', xprotectAge: 'month', mdmEnrolled: 'yes', profilesInstalled: 'yes', mpFirewall: 'no', mpGatekeeper: 'no', mpSoftwareUpdate: 'yes' }), j(mh));
+    adminCount: '1', adminSources: 'all', xprotectAge: 'month', mdmEnrolled: 'yes', profilesInstalled: 'yes', mpFirewall: 'no', mpGatekeeper: 'no', mpSoftwareUpdate: 'yes' }), j(mh));
   check('macOS: no account name and no profile identifier is sent; XProtect\'s age is the newer copy\'s', !/alice|com\.example/.test(j(mh.json)) && mh.json?.xprotectAge === 'month');
   const mAuth = Object.fromEntries(K.controlsForPlatform('macos').filter((c) => c.authority).map((c) => [c.id, K.detectAuthority(c.authority, PF.parsePosixFacts('macos', mh.json))]));
   check('macOS, hardened: the Software Update profile names mdm; the rest of an enrolled Mac is unknown, never none',
@@ -434,11 +523,11 @@ else {
     fdesetup: `echo 'FileVault is Off.'`, spctl: `echo 'assessments disabled'`,
     csrutil: `printf 'System Integrity Protection status: unknown (Custom Configuration).\\n\\nConfiguration:\\n\\tFilesystem Protections: disabled\\n'`,
     __sfw: `echo 'Firewall is disabled. (State = 0)'`,
-    dscl: `printf 'GroupMembership:\\n root a1 a2 a3\\n a4 a5\\nRecordName: admin\\n'`,
+    dscl: dsclStub({ [ADMIN_READ]: 'GroupMembership:\n root a1 a2 a3\n a4\nPrimaryGroupID: 80', [USERS_LIST]: 'a1 80\na5 80\nzz 20' }),
     profiles: `case "$*" in 'status -type enrollment') printf 'Enrolled via DEP: No\\nMDM enrollment: No\\n';; list) echo 'There are no configuration profiles installed in the system domain';; esac`,
   }, { AutomaticCheckEnabled: 0, CriticalUpdateInstall: 0 }, {}, { xp: 90 });
-  check('macOS, weak: the facts say so (five administrators on wrapped lines, 90-day-old definitions, nothing managing it)', j(mw.json) === j({ fileVault: 'off', gatekeeper: 'disabled', sip: 'custom', firewall: 'off', suAutoCheck: '0', suCritical: '0',
-    adminCount: '5', xprotectAge: 'older', mdmEnrolled: 'no', profilesInstalled: 'no', mpFirewall: 'no', mpGatekeeper: 'no', mpSoftwareUpdate: 'no' }), j(mw));
+  check('macOS, weak: the facts say so (five administrators on wrapped lines and by primary group, 90-day-old definitions, nothing managing it)', j(mw.json) === j({ fileVault: 'off', gatekeeper: 'disabled', sip: 'custom', firewall: 'off', suAutoCheck: '0', suCritical: '0',
+    adminCount: '5', adminSources: 'all', xprotectAge: 'older', mdmEnrolled: 'no', profilesInstalled: 'no', mpFirewall: 'no', mpGatekeeper: 'no', mpSoftwareUpdate: 'no' }), j(mw));
   const mwAuth = K.controlsForPlatform('macos').filter((c) => c.authority).map((c) => K.detectAuthority(c.authority, PF.parsePosixFacts('macos', mw.json)));
   check('macOS, weak: not enrolled, no profile, no managed preference: every setting\'s authority is none', mwAuth.length === 5 && mwAuth.every((a) => a === 'none'), j(mwAuth));
   const mwj = judgeAll('macos', PF.parsePosixFacts('macos', mw.json));
@@ -459,11 +548,38 @@ else {
   check('macOS, nothing there: every control unknown, and every authority unknown (enrollment and profiles unread)',
     Object.values(judgeAll('macos', PF.parsePosixFacts('macos', mn.json))).every((x) => x === 'unknown')
       && K.controlsForPlatform('macos').filter((c) => c.authority).every((c) => K.detectAuthority(c.authority, PF.parsePosixFacts('macos', mn.json)) === 'unknown'));
+  // ── 0.180 (§170): nested groups, followed by GUID through the search path, and primary members ──
+  const nested = M({ dscl: dsclStub({
+    [ADMIN_READ]: 'GroupMembership: root alice\nNestedGroups: AAAA-0001 BBBB-0002\nPrimaryGroupID: 80',
+    '/Search -search /Groups GeneratedUID AAAA-0001': 'it-admins\t\tGeneratedUID = (\n    "AAAA-0001"\n)',
+    '/Search -read /Groups/it-admins GroupMembership GroupMembers NestedGroups': 'GroupMembership: carol dave alice\nNestedGroups: CCCC-0003 AAAA-0001',
+    '/Search -search /Groups GeneratedUID BBBB-0002': 'Domain Admins\t\tGeneratedUID = (\n    "BBBB-0002"\n)',
+    '/Search -read /Groups/Domain Admins GroupMembership GroupMembers NestedGroups': 'GroupMembership:\n erin',
+    '/Search -search /Groups GeneratedUID CCCC-0003': 'deep\t\tGeneratedUID = (\n    "CCCC-0003"\n)',
+    '/Search -read /Groups/deep GroupMembership GroupMembers NestedGroups': 'GroupMembership: gina',
+    [USERS_LIST]: 'root 0\nalice 20\nfrank 80',
+  }) });
+  check('macOS, nested: two nested groups, one inside another (a loop back to the first is not followed twice), and an account by primary group: six, every source',
+    nested.json?.adminCount === '6' && nested.json?.adminSources === 'all' && !nested.markers, j(nested));
+  check('macOS, nested: no account or group name leaves the Mac', !/alice|carol|dave|erin|frank|gina|admins|Domain|deep|AAAA/.test(j(nested.json)));
+  const lost = M({ dscl: dsclStub({
+    [ADMIN_READ]: 'GroupMembership: root alice\nNestedGroups: AAAA-0001 DDDD-0004 not*a;guid\nPrimaryGroupID: 80',
+    '/Search -search /Groups GeneratedUID AAAA-0001': 'by-guid\t\tGeneratedUID = (\n    "AAAA-0001"\n)',
+    '/Search -read /Groups/by-guid GroupMembership GroupMembers NestedGroups': 'GroupMembers: 11112222-3333',
+    [USERS_LIST]: 'alice 20',
+  }) });
+  check('macOS, partial: a nested group not found, one listing members only by GUID and a value that is not a GUID make the count a floor, never a pass',
+    lost.json?.adminCount === '1' && lost.json?.adminSources === 'partial' && K.controlById('mac.admins.count').judge(PF.parsePosixFacts('macos', lost.json), AT).status === 'unknown', j(lost));
+  const nolist = M({ dscl: dsclStub({ [ADMIN_READ]: 'GroupMembership: root alice bob' }) });
+  check('macOS, partial: no PrimaryGroupID and no account list: the primary members are unknown', nolist.json?.adminCount === '2' && nolist.json?.adminSources === 'partial', j(nolist.json));
+  const wide = M({ dscl: `case "$*" in\n  '${ADMIN_READ}') printf 'GroupMembership: root\\nNestedGroups:'; i=0; while [ $i -lt 40 ]; do printf ' AAAA-%04d' $i; i=$((i + 1)); done; printf '\\nPrimaryGroupID: 80\\n';;\n  '/Search -search /Groups GeneratedUID '*) printf 'g%s\\t\\tGeneratedUID = (\\n)\\n' "$(printf '%s' "$5" | tr -d A-)";;\n  '/Search -read /Groups/'*) printf 'GroupMembership: u%s\\n' "$(printf '%s' "$3" | tr -d /A-Za-z)";;\n  '${USERS_LIST}') echo 'root 0';;\n  *) exit 1;;\nesac` });
+  check('macOS: at most 32 nested groups are followed; past that the count is a floor', wide.json?.adminCount === 'more' && wide.json?.adminSources === 'partial', j(wide.json));
+  for (const w of [nested, lost, nolist, wide]) check('every macOS line printed is a listed key and value (0.180)', allowed('macos', w.raw), j(w.raw));
   const xa = [[10, undefined, 'month'], [45, undefined, 'twomonths'], [45, 80, 'twomonths'], [80, 45, 'twomonths'], [80, 100, 'older'], [undefined, 5, 'month']].map(([xp, xpNew, want]) => M({}, {}, {}, { xp, xpNew }).json?.xprotectAge === want);
   check('macOS: XProtect\'s age is the newer of its two copies (30 and 60 days)', xa.every(Boolean), j(xa));
   for (const w of [mh, mw, me, mu, mn]) check('every macOS line printed is a listed key and value', allowed('macos', w.raw), j(w.raw));
 }
-try { rmSync(ROOT, { recursive: true, force: true }); } catch { /* best-effort */ }
+if (!process.env.KEEP_POSIX_WORLDS) { try { rmSync(ROOT, { recursive: true, force: true }); } catch { /* best-effort */ } } else console.log(ROOT);
 
 if (failures.length) {
   console.error(`✗ ${failures.length} failed, ${passed} passed`);

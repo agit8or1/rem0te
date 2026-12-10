@@ -1,21 +1,21 @@
 {
   "schema": 2,
-  "version": "0.179.0",
+  "version": "0.180.0",
   "asOf": "2026-12-10",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 267,
-    "development": 89,
+    "items": 268,
+    "development": 90,
     "testing": 52,
-    "readiness": 16
+    "readiness": 15
   },
-  "tracked": 304,
+  "tracked": 305,
   "futureItems": 37,
-  "grades": 281,
+  "grades": 282,
   "levels": {
     "implementation": {
-      "complete": 252,
+      "complete": 253,
       "substantial": 2,
       "partial": 1,
       "early": 1,
@@ -23,13 +23,13 @@
     },
     "testing": {
       "validated": 51,
-      "automated": 197,
+      "automated": 198,
       "none": 33
     },
     "readiness": {
       "production": 44,
       "lab": 7,
-      "none": 230
+      "none": 231
     }
   },
   "builtUntested": [
@@ -167,6 +167,7 @@
     "sec.score-names-distinct",
     "sec.finding-kinds-words",
     "sec.posix-admin-group-partial",
+    "sec.posix-admin-group-complete",
     "sec.posix-av-providers",
     "in.security-api",
     "sec.webhooks",
@@ -246,7 +247,7 @@
     "ux.queue-ring-gate-e2e",
     "sec.vuln-third-party-lab",
     "sec.vuln-distro-lab",
-    "sec.posix-admin-group-complete",
+    "sec.posix-admin-count-real-hosts",
     "sec.posix-managed-hosts-lab",
     "sec.mfa-enrol-real-signin",
     "ops.release-drafts",
@@ -544,7 +545,7 @@
     {
       "id": "security",
       "title": "Security",
-      "items": 89,
+      "items": 90,
       "development": 86,
       "testing": 45,
       "readiness": 5
@@ -2122,6 +2123,14 @@
     },
     {
       "id": "sec.posix-admin-group-complete",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.posix-admin-count-real-hosts",
       "area": "security",
       "scope": "current",
       "development": 0,

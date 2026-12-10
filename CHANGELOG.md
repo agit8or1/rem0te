@@ -5,6 +5,67 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.180.0] — 2026-12-11 · *Muster*
+
+The macOS and Linux administrator counts now count every administrator, and
+say when they could not.
+
+### Changed
+
+- **Every administrator is counted** (`sec.posix-admin-group-complete`,
+  §170). From 0.145 `linux.admins.count` counted only the members listed
+  in the sudo and wheel groups, and `mac.admins.count` only the admin
+  group's direct members. 0.170 labelled both *Partial count*. The symptom
+  was a server where three people could become root through
+  `/etc/sudoers.d` reported "No accounts besides root" and passed. Now:
+  - **Linux** also counts accounts whose primary group is sudo or wheel
+    (`getent passwd`), and everyone a sudoers line lets run `ALL`. The
+    files read are `/etc/sudoers`, `/etc/sudoers.d` (skipping names with a
+    dot or ending in `~`, as sudo does) and the files they `@include`, one
+    level. A grant may name a user, a `%group` (its members and primary
+    members), `#uid`, `%#gid` or a `User_Alias`; a `Cmnd_Alias` that is
+    `ALL` counts as `ALL`. Each account is counted once, and `ALL` as the
+    user is *more than ten*.
+  - **macOS** also counts local accounts whose primary group is admin's,
+    and the members of groups nested in admin. Those are followed by GUID
+    through the directory search path, at most four levels and 32 groups.
+  - Still a count and never a name: the names stay in the agent's
+    temporary folder or shell.
+- **`adminSources` says whether every source was read**: `all`, `partial`
+  (something named could not be followed: a netgroup, a non-Unix or quoted
+  group, a nested include, a directory group not found or listed only by
+  GUID, the account list) or `unreadable` (a sudoers file the agent could
+  not read). It is a closed list in `posix-facts.ts`.
+- **A floor is never a pass.** A count that is not `all`, or comes from
+  an agent before 0.180 with no `adminSources`, fails above three and is
+  otherwise *unknown* with the reason. Before, a low partial count passed.
+  The basis carries `adminSources` only when the agent sent it, so an
+  older agent's failing finding keeps its fingerprint and no exception
+  reopens.
+- **The Partial count label is per reading.** It is read from the stored
+  basis (`partialNote`): a complete count carries none, a floor carries its
+  reason, and an older agent's count keeps 0.170's wording. A report line's
+  title no longer says "(partial count)", because whether a count is
+  partial is now a property of the device, not the control.
+- `linux.admins.count` is now titled *Few accounts can become root through
+  sudo*, and both fixes name the sudoers files and nested groups.
+
+Publish the 0.180 agents (`/linux-agent.sh`, `/macos-agent.sh` are served
+from the API, so a deploy is enough) for the complete count; older agents
+keep reporting, now as a floor.
+
+§119's exact command lists widen with it (getent's two forms, `sudoers_lines`,
+three more dscl read forms), and its shell parser reads `$((…))` as a number
+and allows `~`, `@` and `:` in a case pattern. §170 holds the new reads.
+
+**None of it has run on a real Mac or a real Linux host**
+(`sec.posix-admin-count-real-hosts`).
+
+Roadmap: `sec.posix-admin-group-complete` (complete, automated),
+`sec.posix-admin-count-real-hosts` (new, not started)
+
+---
+
 ## [0.179.0] — 2026-12-11 · *Plumb*
 
 The console's slowest reads at 25,000 devices, profiled and fixed one at a

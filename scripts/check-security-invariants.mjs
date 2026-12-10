@@ -10390,6 +10390,10 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
 //     0.145 (§137) widens the exact lists: getent (through sec_bounded),
 //     freshclam (looked up only), find (an age only) and sec_any on Linux;
 //     dscl, find and profiles (two read forms) on macOS.
+//     0.180 (§170) widens them again for the complete administrator count:
+//     getent passwd and the groups a sudoers line names (Linux, both through
+//     sec_bounded), the sudoers files read by sudoers_lines (awk only), and
+//     three more dscl read forms (macOS). §170 holds those reads.
 {
   const SRC = 'apps/api/src';
   const linuxCode = shellCode(`${SRC}/public/linux-agent.ts`);
@@ -10407,8 +10411,10 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     const out = new Set();
     // 0.145: a quoted command substitution ("$(…)") is unquoted first, so the
     // quoted strings around it pair up and nothing between two of them is lost.
-    const flat = body.replace(/"\$SFW"/g, 'SFW').replace(/'[^']*'/g, "''").replace(/"\$\(/g, '$(').replace(/\)"/g, ')').replace(/"(?:[^"$]|\$(?!\())*"/g, '""')
-      .replace(/(^|\s)[A-Za-z0-9_*.,!/[\]'-]+(\|[A-Za-z0-9_*.,!/[\]'-]+)*\)(?=\s|;|$)/gm, '$1');
+    // 0.180 (§170): an arithmetic expansion ($((…)), no command inside) is a number, and a case pattern may carry
+    // ~, @, : and an emptied quoted string ("").
+    const flat = body.replace(/\$\(\([^()]*\)\)/g, '0').replace(/"\$SFW"/g, 'SFW').replace(/'[^']*'/g, "''").replace(/"\$\(/g, '$(').replace(/\)"/g, ')').replace(/"(?:[^"$]|\$(?!\())*"/g, '""')
+      .replace(/(^|\s)[A-Za-z0-9_*.,!/[\]'"~@:-]+(\|[A-Za-z0-9_*.,!/[\]'"~@:-]+)*\)(?=\s|;|$)/gm, '$1');
     for (const raw of flat.split(/\n|\|\||&&|\||;|\$\(|\bthen\b|\belse\b|\bdo\b/)) {
       const words = raw.trim().replace(/^[A-Za-z_][A-Za-z0-9_]*\(\) \{\s*/, '').replace(/^\(\s*/, '').split(/\s+/).filter(Boolean);
       while (words.length && LEAD.has(words[0])) words.shift();
@@ -10424,8 +10430,8 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
 
   // ── Linux ──
   const linSec = between(linuxCode, '\nsec_bounded() {', '\nsoftware_list() {');
-  const linFns = ['sec_bounded', 'sec_present', 'sec_any', 'ssh_lines', 'ssh_walk', 'security_list'];
-  check('Linux security block: exactly sec_bounded, sec_present, sec_any (0.145), ssh_lines, ssh_walk and security_list, in that order, before software_list',
+  const linFns = ['sec_bounded', 'sec_present', 'sec_any', 'ssh_lines', 'ssh_walk', 'sudoers_lines', 'security_list'];
+  check('Linux security block: exactly sec_bounded, sec_present, sec_any (0.145), ssh_lines, ssh_walk, sudoers_lines (0.180) and security_list, in that order, before software_list',
     linSec.length > 2000 && JSON.stringify([...linSec.matchAll(/^([a-z_]+)\(\) \{/gm)].map((m) => m[1])) === JSON.stringify(linFns), 'linux-agent.ts security block');
   // Each tool: looked up once with command -v, and run only in its one read form.
   const LIN_TOOLS = [
@@ -10433,15 +10439,17 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     ['findmnt', 'findmnt -nvro SOURCE / 2>/dev/null'], ['lsblk', 'lsblk -nrso TYPE "$rootdev" > "$TMPD/blk" 2>/dev/null'], ['apt-config', 'sec_bounded apt-config dump > "$TMPD/apt" 2>/dev/null'],
     ['unattended-upgrade', null], ['dnf', null], ['timeout', 'timeout 10 "$@"'],
     // 0.145 (§137): the sudo and wheel groups in one bounded read, and ClamAV only looked up.
-    ['getent', 'sec_bounded getent group sudo wheel > "$TMPD/grp" 2>/dev/null'], ['freshclam', null],
+    // 0.180 (§170): getent in exactly two read forms: the groups (sudo, wheel and those a sudoers line names) and the account list.
+    ['getent', ['sec_bounded getent group sudo wheel $gq > "$TMPD/grp" 2>/dev/null', 'sec_bounded getent passwd > "$TMPD/pw" 2>/dev/null']], ['freshclam', null],
   ];
   const tok = (t) => new RegExp(String.raw`(?<![\w/$.=-])${esc(t)}(?![\w=-])`, 'g');
-  const linToolsOk = LIN_TOOLS.map(([t, inv]) => [t, count(linSec, tok(t)) === 1 + (inv ? 1 : 0) && count(linSec, new RegExp(esc(`command -v ${t} >/dev/null 2>&1`), 'g')) === 1 && (!inv || count(linSec, new RegExp(esc(inv), 'g')) === 1)]);
+  const invs = (inv) => (inv === null ? [] : Array.isArray(inv) ? inv : [inv]);
+  const linToolsOk = LIN_TOOLS.map(([t, inv]) => [t, count(linSec, tok(t)) === 1 + invs(inv).length && count(linSec, new RegExp(esc(`command -v ${t} >/dev/null 2>&1`), 'g')) === 1 && invs(inv).every((i) => count(linSec, new RegExp(esc(i), 'g')) === 1)]);
   check('Linux security block: each tool is looked up once (command -v) and run once, in its one read form',
     linToolsOk.every(([, ok]) => ok), linToolsOk.filter(([, ok]) => !ok).map(([t]) => t).join(', '));
-  const LIN_RUNS = ['awk', 'find', 'findmnt', 'grep', 'head', 'isnum', 'lsblk', 'sec_any', 'sec_bounded', 'sec_present', 'sed', 'ssh_lines', 'ssh_walk', 'timeout', 'tr'];
+  const LIN_RUNS = ['awk', 'find', 'findmnt', 'grep', 'head', 'isnum', 'lsblk', 'sec_any', 'sec_bounded', 'sec_present', 'sed', 'ssh_lines', 'ssh_walk', 'sudoers_lines', 'timeout', 'tr'];
   check('Linux security block: the commands it runs are exactly these (ufw, firewall-cmd, nft, apt-config and getent only through sec_bounded), nothing else',
-    JSON.stringify(commandsIn(linSec)) === JSON.stringify(LIN_RUNS) && count(linSec, /\bsec_bounded [a-z]/g) === 5, commandsIn(linSec).join(', '));
+    JSON.stringify(commandsIn(linSec)) === JSON.stringify(LIN_RUNS) && count(linSec, /\bsec_bounded [a-z]/g) === 6, commandsIn(linSec).join(', '));
   // 0.145: find only asks a file's age (-mtime), never -delete, -exec or a write; the group read keeps the names in $TMPD and prints a count.
   check('Linux security block (0.145): find asks only one file\'s age, the member count prints no name, and the configuration management traces are a closed list read by presence only',
     (linSec.match(/\bfind [^\n|]*/g) ?? []).length === 3 && (linSec.match(/\bfind [^\n|]*/g) ?? []).every((l) => /^find "\$db" -mtime [-+][0-9]+ 2>\/dev\/null $/.test(l))
@@ -10452,7 +10460,7 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
       && !/\b(puppet|chef-client|salt-call|ansible-pull|landscape-config) /.test(linSec.replace(/"[^"\n]*"/g, '""')),
     'linux-agent.ts security block');
   check('Linux security block: no sudo, su, doas or pkexec; no systemctl, setenforce, cryptsetup or any write verb of ufw, firewall-cmd, nft or dnf',
-    !/\b(sudo|doas|pkexec|su|systemctl|service|setenforce|aa-enforce|aa-complain|apparmor_parser|cryptsetup)\b(?![=_])/.test(linSec.replace(/getent group sudo wheel/g, ''))
+    !/\b(sudo|doas|pkexec|su|systemctl|service|setenforce|aa-enforce|aa-complain|apparmor_parser|cryptsetup)\b(?![=_])/.test(linSec.replace(/getent group sudo wheel/g, '').replace(/\$1 == "sudo" \|\||\$2 != "sudo" &&/g, ''))
       && !/\bufw (?!status)[a-z]|firewall-cmd --(?!state)|\bnft (?!list chains|>)|--permanent|\bdnf [a-z-]|\bfreshclam [a-z-]|-delete\b|-exec\b/.test(linSec),
     'linux-agent.ts security block');
   const redirects = (body) => [...body.replace(/'[^']*'/g, "''").matchAll(/(?<![0-9&<>])>\s*("?[^\s;)"]+"?)/g)].map((m) => m[1]);
@@ -10482,8 +10490,12 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     'macos-agent.ts head');
   const MAC_RUNS = ['SFW', 'awk', 'csrutil', 'defaults', 'dscl', 'fdesetup', 'find', 'grep', 'head', 'profiles', 'sed', 'spctl', 'su_fact', 'su_read'];
   // 0.145 (§137): dscl reads one attribute of one group; profiles only its enrollment status and its list; find only an age.
+  // 0.180 (§170): dscl in exactly four read forms: the admin group's three attributes, a group found by GUID through the
+  // search path, that group's three member attributes, and the local accounts' primary groups.
+  const MAC_DSCL = ['dscl . -read /Groups/admin GroupMembership NestedGroups PrimaryGroupID 2>/dev/null)', 'dscl /Search -search /Groups GeneratedUID "$g" 2>/dev/null |',
+    'dscl /Search -read "/Groups/$gname" GroupMembership GroupMembers NestedGroups 2>/dev/null)', 'dscl . -list /Users PrimaryGroupID 2>/dev/null)'];
   check('macOS security block (0.145): dscl, profiles and find run only in their read forms, once each where they are named, and the member count prints no name',
-    count(macSec, /\bdscl /g) === 1 && /dscl \. -read \/Groups\/admin GroupMembership 2>\/dev\/null \| awk '/.test(macSec)
+    count(macSec, /\bdscl /g) === MAC_DSCL.length && MAC_DSCL.every((f) => count(macSec, new RegExp(esc(f), 'g')) === 1)
       && count(macSec.replace(/'[^'\n]*'/g, "''"), /\bprofiles /g) === 2 && /profiles status -type enrollment 2>\/dev\/null \|/.test(macSec) && /"\$\(profiles list 2>\/dev\/null\)"/.test(macSec)
       && (macSec.match(/\bfind [^\n|]*/g) ?? []).length === 3 && (macSec.match(/\bfind [^\n|]*/g) ?? []).every((l) => /^find "\$f" -mtime [-+][0-9]+ 2>\/dev\/null $/.test(l))
       && /print "adminCount=" \(c > 10 \? "more" : c\)/.test(macSec) && !/-delete\b|-exec\b|profiles (install|remove|renew|sync)|dscl [^\n]*-(create|append|delete|change|passwd)/.test(macSec.replace(/'[^'\n]*'/g, "''")),
@@ -10517,9 +10529,13 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   check('omitted, never false: a fact echoed from a variable is echoed only inside a case arm that matched its listed values',
     /case "\$au" in ''\) echo aptUnattended=unset;; \*\[!0-9\]\*\) ;; \*\) echo "aptUnattended=\$au";; esac/.test(linSec)
       && /0\|1\) echo "\$1=\$sv"; echo suManaged=yes; return;;/.test(macSec) && /case "\$sv" in 0\|1\) echo "\$1=\$sv";; esac/.test(macSec)
-      // 0.145: the member count is printed only when the group was read (got), and capped to the closed list.
-      && /END \{ if \(got\) \{ c = 0; for \(k in m\) c\+\+; print "adminCount=" \(c > 10 \? "more" : c\) \} \}/.test(macSec)
-      && /if \[ -s "\$TMPD\/grp" \]; then/.test(linSec) && /END \{ c = 0; for \(k in m\) c\+\+; print "adminCount=" \(c > 10 \? "more" : c\) \}/.test(linSec)
+      // 0.145: the member count is printed only when the group was read, and capped to the closed list.
+      // 0.180 (§170): macOS only inside the arm where GroupMembership was read; Linux only when a group or a sudoers
+      // grant was read; adminSources only from a closed choice.
+      && /case "\$adm" in\n\s*\*GroupMembership:\*\)/.test(macSec) && /END \{ c = 0; for \(k in m\) c\+\+; print "adminCount=" \(c > 10 \? "more" : c\); print "adminSources=" st \}/.test(macSec)
+      && (macSec.match(/\bast=[a-z]+/g) ?? []).every((x) => /^ast=(all|partial)$/.test(x))
+      && /if \[ -s "\$TMPD\/grp" \] \|\| \[ -s "\$TMPD\/sdr\.who" \]; then/.test(linSec)
+      && /print "adminCount=" \(c > 10 \? "more" : c\)\n\s*print "adminSources=" \(st == "unreadable" \? "unreadable" : \(st == "partial" \|\| part \|\| !pw\) \? "partial" : "all"\)/.test(linSec)
       && /if \("permitrootlogin" in val\) print "sshRootLogin=" val\["permitrootlogin"\]; else if \(!u\) print "sshRootLogin=default"/.test(linSec)
       && /if \("passwordauthentication" in val\) print "sshPasswordAuth=" val\["passwordauthentication"\]; else if \(!u\) print "sshPasswordAuth=default"/.test(linSec),
     'the variable facts');
@@ -16087,6 +16103,102 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   const p = md.indexOf('§169 (0.179)');
   check('§169: CLAUDE.md has the paragraph', p > 0 && md.slice(p, p + 4000).includes('**None of it has been measured on a real fleet.**'), 'CLAUDE.md');
   console.log('\n§169 Large fleets (0.179): oversized reports refused on a count before the read; the list page chosen first; the map reads only addresses');
+}
+
+// ── §170 (0.180): every macOS and Linux administrator, counted ─────────────
+//     sec.posix-admin-group-complete, docs/security-findings.md. §137's counts
+//     take in every source, still as a count and never a name, and the agents
+//     still change nothing (§24, §32, §119):
+//       - Linux reads /etc/sudoers, /etc/sudoers.d (sudo's own name rule) and
+//         the files they @include, one level, all under $SEC_ROOT and only
+//         through sudoers_lines (one awk); at most 64 files and 16 includes;
+//         it asks getent for the groups a grant names and for the account
+//         list, both through sec_bounded; every name stays in $TMPD;
+//       - macOS follows the groups nested in admin by GUID through the search
+//         path in four dscl read forms, at most four levels and 32 groups,
+//         with filename expansion off while it splits the GUID list;
+//       - each agent prints exactly adminCount (0–10 or more) and
+//         adminSources (all, partial, unreadable), a closed list in
+//         posix-facts.ts, the same on both platforms;
+//       - a count whose adminSources is not "all" (or absent: an agent before
+//         0.180) is a floor: above the threshold it fails, otherwise it is
+//         unknown, never a pass; the basis carries adminSources only when
+//         sent, so an older agent's fingerprint is unchanged;
+//       - the partial label is per reading (partialNote), read from the basis,
+//         which no view or export carries;
+//       - CLAUDE.md says none of it has run on a real Mac or Linux host.
+{
+  const SRC = 'apps/api/src';
+  const lin = shellCode(`${SRC}/public/linux-agent.ts`);
+  const mac = shellCode(`${SRC}/public/macos-agent.ts`);
+  const fnOf = (code, name) => { const i = code.indexOf(`\n${name}() {`); return i < 0 ? '' : code.slice(i + 1, code.indexOf('\n}\n', i) + 2); };
+  const linSec = fnOf(lin, 'security_list'), macSec = fnOf(mac, 'security_list');
+  const linAdm = linSec.slice(linSec.indexOf('sd="$SEC_ROOT/etc/sudoers"'), linSec.indexOf('print "adminSources="'));
+  const sl = fnOf(lin, 'sudoers_lines');
+  check('§170: Linux reads the sudoers files only through sudoers_lines (one awk over one file), only under $SEC_ROOT, bounded to 64 files and 16 includes',
+    linAdm.length > 1000 && /^sudoers_lines\(\) \{\n {2}awk '/.test(sl) && /' "\$1" 2>\/dev\/null\n\}\n?$/.test(sl) && !/\b(cat|sed|grep|head|tail|cp|mv|rm|tee|visudo|sudo)\b /.test(sl.replace(/'[^']*'/g, "''"))
+      && (linAdm.match(/\bsudoers_lines "/g) ?? []).length === 2 && /sudoers_lines "\$f"/.test(linAdm) && /sudoers_lines "\$SEC_ROOT\$p"/.test(linAdm)
+      && /sd="\$SEC_ROOT\/etc\/sudoers"/.test(linAdm) && /if \[ "\$sn" -gt 64 \]; then sst=partial; break; fi/.test(linAdm) && /if \[ "\$sn" -gt 16 \]; then sst=partial; break; fi/.test(linAdm)
+      && /case "\$p" in \/etc\/sudoers\|\/etc\/sudoers\.d\/\*\) continue;; \*\[!A-Za-z0-9\._\/-\]\*\) sst=partial; continue;; \/\*\) ;; \*\) sst=partial; continue;; esac/.test(linAdm)
+      && /if grep -q '\^@include' "\$TMPD\/sdr\.more"; then sst=partial; fi/.test(linAdm),
+    'linux-agent.ts security_list / sudoers_lines');
+  check('§170: Linux asks getent only for the groups (sudo, wheel and those a grant names, by a closed charset) and the account list, both bounded, into $TMPD',
+    (linSec.match(/\bgetent /g) ?? []).length === 3 && (linSec.match(/command -v getent >\/dev\/null 2>&1/g) ?? []).length === 1 && /sec_bounded getent group sudo wheel \$gq > "\$TMPD\/grp" 2>\/dev\/null/.test(linSec) && /sec_bounded getent passwd > "\$TMPD\/pw" 2>\/dev\/null/.test(linSec)
+      && /if \(x ~ \/\^%\[A-Za-z0-9\._-\]\+\$\/\) \{ if \(\+\+gn <= 32\) print "g " substr\(x, 2\); else print "p"; return \}/.test(linAdm)
+      && /if \(x ~ \/\^%#\[0-9\]\+\$\/\) \{ print "G " substr\(x, 3\); return \}/.test(linAdm)
+      && /gq=\$\(awk '\(\$1 == "g" && \$2 != "sudo" && \$2 != "wheel"\) \|\| \$1 == "G" \{ printf " %s", \$2 \}' "\$TMPD\/sdr\.who"\)/.test(linAdm),
+    'linux-agent.ts security_list');
+  check('§170: the Linux count prints exactly adminCount and adminSources; everyone (ALL) is more than ten; root and uid 0 are not counted; unreadable and partial are kept apart',
+    /if \(every\) c = 11/.test(linSec) && /c = 0; for \(k in m\) if \(k != "root" && !\(k in z\)\) c\+\+/.test(linSec)
+      && [...linSec.matchAll(/print "([A-Za-z]+)="/g)].map((m) => m[1]).filter((k) => /^admin/.test(k)).join() === 'adminCount,adminSources'
+      && /if \[ -r "\$f" \]; then sudoers_lines "\$f"; else sst=unreadable; fi/.test(linAdm) && /\{ \[ ! -r "\$sd\.d" \] \|\| \[ ! -x "\$sd\.d" \]; \}; then sst=unreadable; fi/.test(linAdm),
+    'linux-agent.ts security_list');
+  const macAdm = macSec.slice(macSec.indexOf('adm=$(dscl'), macSec.indexOf('print "adminSources=" st'));
+  check('§170: macOS follows nested groups in four dscl read forms only, bounded to four levels and 32 groups, with filename expansion off while it splits',
+    (macSec.match(/\bdscl /g) ?? []).length === 4 && !/dscl [^\n]*-(create|append|delete|change|merge|passwd|auth)/.test(macSec)
+      && /while \[ -n "\$q" \] && \[ "\$depth" -lt 4 \]; do/.test(macAdm) && /if \[ "\$gn" -gt 32 \]; then ast=partial; nq=''; break; fi/.test(macAdm)
+      && /\n\s*set -f\n/.test(macAdm) && /\n\s*set \+f\n/.test(macAdm) && macAdm.indexOf('set -f') < macAdm.indexOf('for g in $q') && macAdm.indexOf('set +f') > macAdm.indexOf('done\n')
+      && /case "\$g" in \*\[!0-9A-Fa-f-\]\*\) ast=partial; continue;; esac/.test(macAdm)
+      && /case "\$gname" in ''\|\*\.\.\*\|\*\[!A-Za-z0-9\._\[:blank:\]-\]\*\) ast=partial; continue;; esac/.test(macAdm)
+      && /dscl \/Search -read "\/Groups\/\$gname"/.test(macAdm),
+    'macos-agent.ts security_list');
+  check('§170: the macOS count prints exactly adminCount and adminSources (all or partial) and no name; a group listed only by GUID, an unread account list or a non-numeric group id is partial',
+    [...macSec.matchAll(/print "([A-Za-z]+)="/g)].map((m) => m[1]).filter((k) => /^admin/.test(k)).join() === 'adminCount,adminSources'
+      && /case "\$rec" in \*GroupMembers:\*\) case "\$rec" in \*GroupMembership:\*\) ;; \*\) ast=partial;; esac;; esac/.test(macAdm)
+      && /\[ -n "\$pu" \] \|\| ast=partial/.test(macAdm) && /case "\$pgid" in ''\|\*\[!0-9\]\*\) ast=partial;;/.test(macAdm)
+      && !/echo "?\$(mem|gname|g|pu|rec)\b/.test(macAdm),
+    'macos-agent.ts security_list');
+  const PF = read(`${SRC}/security-center/posix-facts.ts`);
+  check('§170: adminSources is a closed list, all, partial and unreadable, the same on both platforms',
+    (PF.match(/^\s+adminSources: \['all', 'partial', 'unreadable'\],$/gm) ?? []).length === 2 && /export const ADMIN_SOURCES = POSIX_FACTS\.linux\.adminSources;/.test(PF),
+    'posix-facts.ts');
+  const ctl = read(`${SRC}/security-center/controls.ts`);
+  const judge = ctl.slice(ctl.indexOf('function adminCountJudge('), ctl.indexOf('\n}\n', ctl.indexOf('function adminCountJudge(')));
+  check('§170: a count that is not every source is never a pass: it fails over the threshold and is otherwise unknown; the basis carries adminSources only when sent',
+    /const basis: R = src === null \? f : \{ \.\.\.f, adminSources: src \};/.test(judge)
+      && (judge.match(/judged\('pass'/g) ?? []).length === 1
+      && judge.indexOf("if (src !== 'all') return judged('unknown'") > 0 && judge.indexOf("if (src !== 'all') return judged('unknown'") < judge.indexOf("judged('pass'")
+      && judge.indexOf('if (n > THRESHOLDS.adminUsersWarn) return judged(\'fail\'') < judge.indexOf("if (src !== 'all') return judged('unknown'")
+      && /if \(src !== null && src !== 'all' && src !== 'partial' && src !== 'unreadable'\) return judged\('unknown'/.test(judge),
+    'controls.ts adminCountJudge');
+  const note = ctl.slice(ctl.indexOf('export function partialNote('), ctl.indexOf('\n}\n', ctl.indexOf('export function partialNote(')));
+  const comp = read(`${SRC}/security-center/security-compliance.service.ts`);
+  const fsv = read(`${SRC}/security-center/security-findings.service.ts`);
+  check('§170: the partial label is per reading (partialNote, none only for "all"), and the basis it reads is in no view or export',
+    /if \(s === 'all'\) return null;/.test(note) && /return c\.partial;/.test(note)
+      && /partial: c \? partialNote\(c, r\.basis\) : null,/.test(comp) && /partial: row \? partialNote\(c, row\.basis\) : null,/.test(fsv)
+      && (comp.match(/\bbasis\b/g) ?? []).length === 2 && /^\s+basis: true,$/m.test(comp) && !/labelledTitle\([^)]*\)[^\n]*partial count/.test(comp),
+    'controls.ts / security-compliance.service.ts / security-findings.service.ts');
+  const ci = read('.github/workflows/ci.yml');
+  const loop = read('scripts/run-e2e.sh').match(/for t in credentials[^;]*/)?.[0] ?? '';
+  check('§170: CI runs unit-security-posix.mjs and unit-security-policy-rollout.mjs; run-e2e.sh runs the Linux and macOS agent suites',
+    /run: node apps\/api\/scripts\/unit-security-posix\.mjs/.test(ci) && /unit-security-policy-rollout\.mjs/.test(ci)
+      && loop.split(/\s+/).includes('linux-agent') && loop.split(/\s+/).includes('macos-agent'), 'ci.yml / run-e2e.sh');
+  const md = read('CLAUDE.md');
+  const p = md.indexOf('§170 (0.180)');
+  check('§170: CLAUDE.md has the paragraph, and it says none of it has run on a real Mac or Linux host',
+    p > 0 && md.slice(p, p + 5000).includes('**None of it has run on a real Mac or a real Linux host.**'), 'CLAUDE.md');
+  console.log('\n§170 Every macOS and Linux administrator (0.180): primary groups, sudoers grants and nested groups, counted never named, a floor never a pass');
 }
 
 if (failures.length > 0) {

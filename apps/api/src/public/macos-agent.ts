@@ -33,6 +33,9 @@ import { assemblePosixAgent, POSIX_AGENT_HEREDOC, POSIX_COMMANDS, POSIX_HEARTBEA
  *     0.145 (§137) adds `dscl . -read /Groups/admin GroupMembership` (a count
  *     of members, never a name), XProtect's age by `find -mtime`, and
  *     `profiles status -type enrollment` and `profiles list` (presence only).
+ *     0.180 (§170) follows the groups nested in admin (`dscl /Search -search
+ *     /Groups GeneratedUID`, `dscl /Search -read`) and counts accounts whose
+ *     primary group is admin's (`dscl . -list /Users PrimaryGroupID`).
  *
  * Paths: everything under /Library/Rem0te (root:wheel 0755), never
  * /usr/local, which Homebrew makes writable by an admin user on Intel Macs —
@@ -545,14 +548,52 @@ security_list() {
   su_fact suAutoDownload AutomaticDownload
   su_fact suAutoInstallOs AutomaticallyInstallMacOSUpdates
 
-  # 0.145: the admin group's members besides root, a count and never a name
-  # (dscl may put a long list on the lines after the key). Nested groups are
-  # not followed. No GroupMembership key: not sent.
-  dscl . -read /Groups/admin GroupMembership 2>/dev/null | awk '
-    /^[A-Za-z]/ { inm = ($1 == "GroupMembership:"); if (inm) got = 1; s = 2 }
-    !/^[A-Za-z]/ { s = 1 }
-    inm { for (i = s; i <= NF; i++) if ($i != "root") m[$i] = 1 }
-    END { if (got) { c = 0; for (k in m) c++; print "adminCount=" (c > 10 ? "more" : c) } }'
+  # 0.180 (§170): every administrator besides root, a count and never a name
+  # (the names stay in this shell): the admin group's direct members, local
+  # accounts whose primary group is admin's, and the members of every group
+  # nested in admin, followed by GUID through the directory search path, at
+  # most four levels and 32 groups. dscl may put a long list on the lines
+  # after the key. adminSources is "partial" when something could not be
+  # followed (a GUID or a group name not found or not plain, too many or too
+  # deep, a group listing members only by GUID, or the account list): the
+  # count is then a floor. No GroupMembership key: not sent.
+  adm=$(dscl . -read /Groups/admin GroupMembership NestedGroups PrimaryGroupID 2>/dev/null)
+  case "$adm" in
+    *GroupMembership:*)
+      dsv='/^[A-Za-z]/ { inm = ($1 == k ":"); s = 2 } !/^[A-Za-z]/ { s = 1 } inm { for (i = s; i <= NF; i++) print $i }'
+      mem=$(printf '%s\n' "$adm" | awk -v k=GroupMembership "$dsv")
+      q=$(printf '%s\n' "$adm" | awk -v k=NestedGroups "$dsv")
+      pgid=$(printf '%s\n' "$adm" | awk -v k=PrimaryGroupID "$dsv" | head -n 1)
+      ast=all; seen=' '; gn=0; depth=0
+      # Word splitting of the GUID list only, never a filename pattern.
+      set -f
+      while [ -n "$q" ] && [ "$depth" -lt 4 ]; do
+        nq=''
+        for g in $q; do
+          case "$g" in *[!0-9A-Fa-f-]*) ast=partial; continue;; esac
+          case "$seen" in *" $g "*) continue;; esac
+          seen="$seen$g "
+          gn=$((gn + 1)); if [ "$gn" -gt 32 ]; then ast=partial; nq=''; break; fi
+          gname=$(dscl /Search -search /Groups GeneratedUID "$g" 2>/dev/null | awk -F '\t' 'NR == 1 { print $1 }')
+          case "$gname" in ''|*..*|*[!A-Za-z0-9._[:blank:]-]*) ast=partial; continue;; esac
+          rec=$(dscl /Search -read "/Groups/$gname" GroupMembership GroupMembers NestedGroups 2>/dev/null)
+          case "$rec" in *GroupMembers:*) case "$rec" in *GroupMembership:*) ;; *) ast=partial;; esac;; esac
+          mem="$mem
+$(printf '%s\n' "$rec" | awk -v k=GroupMembership "$dsv")"
+          nq="$nq $(printf '%s\n' "$rec" | awk -v k=NestedGroups "$dsv")"
+        done
+        q=$nq; depth=$((depth + 1))
+      done
+      set +f
+      case "$q" in *[![:space:]]*) ast=partial;; esac
+      pu=''
+      case "$pgid" in ''|*[!0-9]*) ast=partial;; *) pu=$(dscl . -list /Users PrimaryGroupID 2>/dev/null);; esac
+      [ -n "$pu" ] || ast=partial
+      { printf '%s\n' "$mem"; printf '%s\n' "$pu" | awk -v g="$pgid" 'NF == 2 && $2 == g { print $1 }'; } | awk -v st="$ast" '
+        NF && $1 != "root" { m[$1] = 1 }
+        END { c = 0; for (k in m) c++; print "adminCount=" (c > 10 ? "more" : c); print "adminSources=" st }'
+      ;;
+  esac
 
   # 0.145: how old XProtect's definitions are, from the newer of the two
   # copies' modification time. An age that cannot be read is not sent.
