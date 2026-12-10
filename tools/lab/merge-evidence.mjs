@@ -12,6 +12,8 @@
 //   enforce-evidence-<v>.jsonl    the agent's MSA enforcement cycle (0.72.0) against release <v>
 //   diagnostics-evidence.jsonl    the read-only diagnostics palette (0.76.0), as admin and SYSTEM
 //   diagnostics-os.json           that runner's Windows edition and build
+//   security-lab-evidence.jsonl   the revision (UBR), build match and enrolment read (0.155.0)
+//   security-lab-os.json          that runner's Windows edition and build
 //
 // Every result is { id, status: pass|fail|skip, detail, real, os }. For the
 // RustDesk rows, "fail" means RustDesk did not do what was asked — a finding,
@@ -199,6 +201,24 @@ if (diagFile) {
   }
 } else problems.push('no diagnostics palette evidence (diagnostics-evidence.jsonl)');
 
+// ── The Windows revision and the enrolment read (0.155) ─────────────────────
+// security-lab.mjs: one line per result. A broken lab is a missing part or a
+// caller whose runner wrote nothing; a failed comparison is a finding.
+const secOsFile = files.find((p) => /security-lab-os\.json$/.test(p));
+const secOs = secOsFile ? osOf(readJson(secOsFile)) : null;
+if (secOs) runners.push({ job: 'security', os: secOs });
+const secFile = files.find((p) => /security-lab-evidence\.jsonl$/.test(p));
+const sec = [];
+if (secFile) {
+  for (const line of readFileSync(secFile, 'utf8').split('\n')) {
+    if (!line.trim()) continue;
+    const r = JSON.parse(line);
+    sec.push(r);
+    add(r.id, r.status, r.detail, secOs, r.real);
+  }
+  for (const r of sec) if (/the runner wrote nothing/.test(String(r.detail))) problems.push(`security: ${r.id}: ${String(r.detail).slice(0, 300)}`);
+} else problems.push('no revision and enrolment evidence (security-lab-evidence.jsonl)');
+
 const evidence = {
   schema: 'rem0te-lab-evidence/1',
   generatedAt: new Date().toISOString(),
@@ -257,6 +277,12 @@ if (diag.length) {
   const ids = [...new Set(diag.map((r) => r.id.split('/').slice(2).join('/')))];
   md.push(`| check | ${DIAG_CALLERS.join(' | ')} |`, `|---|${DIAG_CALLERS.map(() => '---|').join('')}`);
   for (const id of ids) md.push(`| ${id} | ${DIAG_CALLERS.map((c) => cell(row(c, id))).join(' | ')} |`);
+  md.push('');
+}
+if (sec.length) {
+  md.push('## The Windows revision and the MDM enrolment read (0.155)', '',
+    '`ubr`: the inventory\'s osRevision against reg.exe and `ver`. `build-match`: vuln-msrc.ts against the recorded Security Update Guide month. `enrolment`: Get-Rem0tePalEnrolment never enrolled, with a synthetic enrolment, without its mark, and after removal.', '');
+  for (const r of sec) md.push(`- ${r.status === 'pass' ? '✓' : r.status === 'fail' ? '✗' : '–'} ${r.id}: ${String(r.detail ?? '').replace(/\n/g, ' ').slice(0, 400)}`);
   md.push('');
 }
 md.push('## Every result', '', '| id | status | detail |', '|---|---|---|');

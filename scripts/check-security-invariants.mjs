@@ -13509,6 +13509,112 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   console.log('\n§142 Fleet aggregates and tenant-level schedules (0.150): the overview and the device reports counted in SQL over the caller\'s own visible ids, and a Platform Admin\'s schedule for one tenant');
 }
 
+// ── §147 (0.155): the security lab proofs on real runners
+//     sec.posix-lab, sec.vuln-ubr-lab, sec.authority-enrolment-lab;
+//     docs/lab-testing.md.
+//       - the labs run the agents' own code, cut out of the generated
+//         scripts (buildSignedWindowsScript, buildLinuxAgentScript,
+//         buildMacosAgentScript), and judge it with the portal's own pure
+//         modules loaded from apps/api/src; nothing in the agents is stubbed;
+//       - they never touch production and never call a real feed: no network
+//         client, no database, no API port, no secret; the Security Update
+//         Guide month is a committed file checked against its recorded
+//         SHA-256, never fetched;
+//       - they change a computer only on a disposable GitHub-hosted runner
+//         (the guard comes before the first sudo, service or registry
+//         write); the synthetic enrolment is one new GUID key and one
+//         non-GUID key, on lab.invalid, removed in a finally block, never
+//         written over a computer already reading enrolled;
+//       - the jobs are wired (lab-posix.yml, lab-windows.yml's fourth part)
+//         with read-only permissions and no secrets, and CI runs both dry
+//         runs and the recorded month's unit checks.
+{
+  const J = JSON.stringify;
+  const win = read('tools/lab/windows/security-lab.mjs');
+  const posix = read('tools/lab/posix/security-lab.mjs');
+  const hooks = read('tools/lab/ts-hooks.mjs');
+  const code = (s) => s.replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, '');
+  const imports = (s) => [...s.matchAll(/^import [^;]*? from '([^']+)';/gm)].map((x) => x[1]).sort();
+
+  check('§147: the three lab files import only node builtins and the lab\'s own hook; no network client, database, API port or secret',
+    [win, posix, hooks].every((s) => imports(s).every((m) => m.startsWith('node:') || m === '../ts-hooks.mjs'))
+      && [win, posix, hooks].every((s) => !/\bfetch\(|node:https?\b|node:net\b|node:dgram\b|safeGet|safePost|https\.request|Invoke-WebRequest|Invoke-RestMethod|\bcurl\b|DATABASE_URL|PrismaClient|:300[01]\b|:400[01]\b|secrets\./.test(code(s))),
+    'tools/lab/windows/security-lab.mjs / tools/lab/posix/security-lab.mjs / tools/lab/ts-hooks.mjs');
+  check('§147: ts-hooks.mjs only completes a relative, extensionless specifier with .ts when that file exists',
+    /registerHooks\(\{/.test(hooks) && /specifier\.startsWith\('\.\/'\) \|\| specifier\.startsWith\('\.\.\/'\)/.test(hooks) && /existsSync\(p\)/.test(hooks) && (hooks.match(/next\(/g) ?? []).length === 2,
+    'tools/lab/ts-hooks.mjs');
+
+  // The agents' own code, and the portal's own judges.
+  check('§147: the Windows lab cuts Get-Rem0teInventory and Get-Rem0tePalEnrolment out of the served heartbeat and judges with vuln-msrc.ts, catalog.ts and controls.ts',
+    /ws\.buildSignedWindowsScript\(VERSION\)/.test(win) && /const INV_TO = 'function Get-Rem0tePendingUpdates';/.test(win)
+      && /fnText\('Get-Rem0tePalPresent'\) \+ fnText\('Get-Rem0tePalEnrolment'\)/.test(win)
+      && /msrc\.buildExposure\(/.test(win) && /msrc\.parseMsrcDoc\(/.test(win) && /ctl\.mdmEnrolment\(cat\.sanitizeResult\('security_baseline'/.test(win)
+      && /rev === regUbr && ver && rev === ver\.revision && d\.osBuild === ver\.build/.test(win),
+    'tools/lab/windows/security-lab.mjs');
+  check('§147: the POSIX lab cuts security_list and security_fields out of the generated agents, runs them unstubbed as the user, root and the agent\'s service (the unit\'s own hardening; the plist\'s PATH and umask) and judges with posix-facts.ts and controls.ts',
+    /LA\.buildLinuxAgentScript\(VERSION\)/.test(posix) && /MA\.buildMacosAgentScript\(VERSION\)/.test(posix)
+      && /'security_list', 'security_fields'\]\)/.test(posix) && /LA\.LINUX_AGENT_SERVICE\.split/.test(posix) && /props\.length !== 8/.test(posix)
+      && /'systemd-run', '--wait', '--pipe'/.test(posix) && /'launchctl', 'bootstrap', 'system'/.test(posix) && /'launchctl', 'bootout'/.test(posix)
+      && /MA\.MACOS_AGENT_LAUNCHD_PLIST/.test(posix) && /PF\.parsePosixFacts\(platform, sent\)/.test(posix) && /K\.controlsForPlatform\(platform\)/.test(posix)
+      && !/REM0TE_SEC_ROOT|REM0TE_TEST_PATH|stub/i.test(code(posix).replace(/nothing stubbed|stubs nothing/g, '')),
+    'tools/lab/posix/security-lab.mjs');
+
+  // Only on a disposable runner, and the guard before anything changes.
+  const guard = "process.env.GITHUB_ACTIONS !== 'true' || process.env.RUNNER_ENVIRONMENT !== 'github-hosted'";
+  check('§147: both labs refuse to run for real off a GitHub-hosted runner, before the first sudo, service or registry write',
+    win.includes(guard) && posix.includes(guard)
+      && win.indexOf(guard) < win.indexOf('New-Item -Path') && win.indexOf(guard) > win.indexOf('if (dryRun) {')
+      && posix.indexOf(guard) < posix.indexOf("run('sudo'") && posix.indexOf(guard) > posix.indexOf('if (dryRun) {'),
+    'security-lab.mjs guards');
+  check('§147: the synthetic enrolment is a new GUID key and one non-GUID key under Enrollments, on lab.invalid, removed in a finally block, never over a computer already enrolled',
+    /const guid = randomUUID\(\)\.toUpperCase\(\);/.test(win) && /if \(Test-Path -LiteralPath '\$\{KEY\}'\) \{ throw 'exists' \}/.test(win)
+      && /'https:\/\/lab\.invalid\/EnrollmentServer\/Discovery\.svc'/.test(win) && /rem0te-lab-not-a-guid/.test(win)
+      && /\} finally \{\n\s+for \(const k of created\) psCmd\(`Remove-Item -LiteralPath '\$\{k\}' -Recurse -Force/.test(win)
+      && /if \(enrolledAlready\) \{\n\s+add\('security-lab\/enrolment\/synthetic', 'skip'/.test(win)
+      && (win.match(/New-Item -Path/g) ?? []).length === 2 && /ROOT_KEY !== cat\.MDM_ENROLLMENT\.path/.test(win),
+    'tools/lab/windows/security-lab.mjs');
+
+  // The recorded month: committed, checked, never fetched.
+  const metaPath = 'apps/api/scripts/fixtures/msrc-cvrf-2026-Nov.source.json';
+  const meta = JSON.parse(read(metaPath));
+  const gzSha = createHash('sha256').update(readFileSync(join(ROOT, 'apps/api/scripts/fixtures/msrc-cvrf-2026-Nov.json.gz'))).digest('hex');
+  check('§147: the recorded Security Update Guide month is the committed file its record names, from the guide\'s own document URL',
+    gzSha === meta.gzipSha256 && meta.url === `https://api.msrc.microsoft.com/cvrf/v3.0/cvrf/${meta.id}` && /^[0-9a-f]{64}$/.test(meta.fullSha256) && /^[0-9a-f]{64}$/.test(meta.parseRowsSha256)
+      && /sha\(gz\) !== FIX_SOURCE\.gzipSha256/.test(win) && /sha\(JSON\.stringify\(p\.rows\)\) !== FIX_SOURCE\.parseRowsSha256/.test(win),
+    `${metaPath} / ${gzSha}`);
+  const labFiles = [];
+  const walkAll = (dir) => { for (const n of readdirSync(join(ROOT, dir))) { const p = `${dir}/${n}`; if (statSync(join(ROOT, p)).isDirectory()) walkAll(p); else labFiles.push(p); } };
+  walkAll('tools/lab');
+  check('§147: nothing under tools/lab names the Security Update Guide\'s or the NVD\'s host (the guide\'s URL lives only in the month\'s record)',
+    labFiles.every((p) => !/api\.msrc\.microsoft\.com|services\.nvd\.nist\.gov|cisa\.gov|api\.first\.org/.test(read(p))),
+    labFiles.join(', '));
+
+  // The jobs.
+  const lp = read('.github/workflows/lab-posix.yml'), lw = read('.github/workflows/lab-windows.yml'), ci = read('.github/workflows/ci.yml');
+  check('§147: lab-posix.yml runs the POSIX lab on ubuntu-latest and macos-latest with read-only permissions and no secrets; lab-windows.yml runs the security lab and its verdict needs it',
+    /os: \[ubuntu-latest, macos-latest\]/.test(lp) && /tools\/lab\/posix\/security-lab\.mjs --part/.test(lp) && /permissions:\n  contents: read\n/.test(lp) && !/secrets\.|GITHUB_TOKEN|ssh |rsync|rem0te-signed/.test(lp)
+      && /tools\/lab\/windows\/security-lab\.mjs --part/.test(lw) && /test "\$\{\{ needs\.agent-lab-windows-security\.result \}\}" = success/.test(lw)
+      && !/secrets\./.test((lw.match(/agent-lab-windows-security:[\s\S]*?\n {2}# The evidence/) ?? [''])[0]),
+    'lab-posix.yml / lab-windows.yml');
+  check('§147: CI runs both labs\' dry runs and the recorded month\'s unit checks',
+    /tools\/lab\/windows\/security-lab\.mjs --dry-run/.test(ci) && /tools\/lab\/posix\/security-lab\.mjs --dry-run/.test(ci) && /run: node apps\/api\/scripts\/unit-vuln-sentry\.mjs/.test(ci)
+      && /msrc-cvrf-2026-Nov\.json\.gz/.test(read('apps/api/scripts/unit-vuln-sentry.mjs')),
+    'ci.yml');
+  check('§147: merge-evidence.mjs reads the security part and a missing one is a lab problem',
+    /security-lab-evidence\\\.jsonl/.test(read('tools/lab/merge-evidence.mjs')) && /no revision and enrolment evidence/.test(read('tools/lab/merge-evidence.mjs')),
+    'tools/lab/merge-evidence.mjs');
+  const doc = read('docs/lab-testing.md');
+  check('§147: the docs say what each lab proves and what it cannot, and that no run has been recorded',
+    /0\.155/.test(doc) && /sec\.posix-lab-variants/.test(doc) && /sec\.authority-enrolment-real-mdm/.test(doc) && /\*\*Nothing is fetched\*\*/.test(doc) && /recorded real month/.test(read('docs/vulnerabilities.md')),
+    'docs/lab-testing.md / docs/vulnerabilities.md');
+  const md = read('CLAUDE.md');
+  const p = md.indexOf('§147 (0.155)');
+  check('§147: CLAUDE.md has the paragraph, and it says no lab run has been recorded',
+    p > 0 && md.slice(p, p + 6000).includes('**No run of either lab has been recorded yet.**'), 'CLAUDE.md');
+  void J;
+  console.log('\n§147 Security lab proofs (0.155): the agents\' own reads on real Windows, macOS and Linux runners, judged by the portal\'s own modules, never production, never a real feed');
+}
+
 
 // ── §144 (0.152): the health report's open alerts counted in SQL, dismissed
 //    remediation requests pruned after 400 days, and the third-party

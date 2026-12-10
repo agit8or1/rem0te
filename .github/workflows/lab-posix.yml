@@ -1,0 +1,57 @@
+name: POSIX lab
+
+# 0.155 (§147, sec.posix-lab): the read-only macOS and Linux agents' security
+# reads on a real Mac and a real Linux host. GitHub's macos-latest and
+# ubuntu-latest runners are disposable VMs with passwordless sudo; the lab runs
+# the agent's own security block as the runner's user, as root, and in the
+# agent's own service context (a transient systemd service with the agent
+# unit's hardening; a LaunchDaemon with the agent plist's PATH and umask, booted
+# out and deleted afterwards), and judges what it printed with the portal's
+# own parser and controls.
+#
+# NOT a required check. A red run is a finding about the image or the agent,
+# or a broken lab; either way it never blocks a merge. Nothing here has keys
+# or signs anything, no API is started, and nothing contacts any host but
+# GitHub. docs/lab-testing.md says what it proves and what it cannot
+# (Fedora/RHEL, LUKS, ZFS, FileVault on and a custom SIP are
+# sec.posix-lab-variants).
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: lab-posix-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  agent-lab-posix:
+    name: agent-lab-posix (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Security reads as the user, as root and as the agent's service
+        run: node --experimental-strip-types --no-warnings tools/lab/posix/security-lab.mjs --part "${{ runner.temp }}/lab-part"
+      - name: Summary
+        if: always()
+        run: cat "${{ runner.temp }}"/lab-part/posix-lab-summary-*.md >> "$GITHUB_STEP_SUMMARY" || true
+      - name: Keep the evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: lab-evidence-posix-${{ matrix.os }}
+          path: ${{ runner.temp }}/lab-part/
+          if-no-files-found: warn
+          retention-days: 90

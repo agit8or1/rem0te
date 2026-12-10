@@ -5,6 +5,128 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.155.0] — 2026-12-09 · *Assay*
+
+Lab proofs for three security reads that had only ever run against stubs
+(§147). Before this release the macOS and Linux security blocks had run only
+against stub commands (and, on Linux, this host as an unprivileged user), the
+Windows revision (UBR) and the build match only against stub data and a
+loopback CVRF stand-in, and the MDM enrolment read only under pwsh against stub
+cmdlets. Nothing in the product changes: no API, agent, migration or signer
+change. Everything here runs the agents' own code on GitHub's disposable
+runners and judges it with the portal's own pure modules.
+
+### Added
+
+- **A recorded Security Update Guide month** (`sec.vuln-ubr-lab`).
+  - `apps/api/scripts/fixtures/msrc-cvrf-2026-Nov.json.gz` is the real November
+    2026 CVRF document, fetched once by hand from `api.msrc.microsoft.com` on
+    2026-12-09. It is reduced from 22 MB to the fields `parseMsrcDoc` reads
+    (43 KB compressed).
+  - `msrc-cvrf-2026-Nov.source.json` records the URL, the full document's
+    SHA-256, the reduced file's digests and the digest of the 8,046 rows (733
+    CVEs) it parses to, which are the same as the full document's.
+  - `unit-vuln-sentry.mjs` (CI) refuses the file unless it matches the record.
+    It checks the reduction, the rows, and that each of the month's 15 builds
+    is a build match one below its lowest fixed revision and no match at its
+    highest. Nothing fetches it, in CI or in a test.
+  - It showed something the stand-in never had. In that month Windows Server
+    2025's fixes are revisions 26100.33222–33822, and Windows 11 24H2's are
+    26100.9106–9974, on the same build number. Keeping client and server apart
+    (`familyOf`) is what keeps a Windows 11 computer from matching every
+    server fix.
+- **`agent-lab-windows (revision and enrolment)`**, the Windows lab's fourth
+  part (`tools/lab/windows/security-lab.mjs`). It runs under Windows
+  PowerShell 5.1, as the administrator and as SYSTEM.
+  - *The revision*: the heartbeat's own `Get-Rem0teInventory`, serialised as
+    the agent posts it. `osRevision` is kept through the server's bounds and
+    must equal `reg.exe`'s UBR and `ver`'s fourth number, and `osBuild` the
+    third.
+  - *The build match*: the runner's build is decided against the recorded
+    month. It must be *Build match* or *No missing fix found*, never
+    *Unknown*, and must agree with a count made from the rows.
+  - *The enrolment read* (`sec.authority-enrolment-lab`): on the
+    never-enrolled runner it must read absent or nokey (not enrolled). Then
+    a synthetic `Enrollments\<GUID>` key with `DiscoveryServiceFullURL` on
+    `lab.invalid` must read set (enrolled). The same key without the value,
+    and a non-GUID key with it, must not. After removal (a `finally` block)
+    the read must return to what it was.
+  - It refuses to write anything off a GitHub-hosted runner, or over a
+    computer already reading as enrolled.
+- **The POSIX lab** (`.github/workflows/lab-posix.yml`,
+  `tools/lab/posix/security-lab.mjs`, `sec.posix-lab`).
+  - On `ubuntu-latest` and `macos-latest`, the agents' own `security_list`
+    and `security_fields` run unstubbed three times: as the runner's user,
+    as root (`sudo -n`), and in the agent's own service context.
+  - On Linux the service is a transient `systemd-run --wait --pipe` service
+    with the agent unit's eight hardening lines. On macOS it is a
+    LaunchDaemon with the agent plist's PATH and umask, booted out and
+    deleted afterwards.
+  - Each output must be on `posix-facts.ts`'s closed lists, and nothing
+    `security_fields` sends may be dropped by `parsePosixFacts`. Every
+    control is judged and recorded per caller.
+  - Root must read at least what the user read, and the service at least
+    what `sudo`'s root read. A fingerprint of the files the block reads must
+    not change.
+  - The run's summary tabulates each runner's facts and control statuses.
+- `tools/lab/ts-hooks.mjs`: loads the API's pure TypeScript modules from
+  `apps/api/src` under Node's type stripping, with no install or build.
+- `merge-evidence.mjs` merges the new Windows part, and its absence is a lab
+  problem.
+- CI's `check` job runs both labs' `--dry-run`. They prove the plumbing, not
+  Windows, root, systemd or a Mac: the PowerShell parses and runs under pwsh,
+  every build of the month is decided, and both POSIX blocks run on the
+  runner as its user, every line listed, nothing dropped, every control
+  judged.
+
+### What the first lab runs must show
+
+- **`agent-lab-windows (revision and enrolment)`**:
+  - `security-lab/admin/ubr` and `security-lab/system/ubr` pass;
+  - `build-match` passes for both callers, as matched or no match;
+  - enrolment `baseline`, `synthetic`, `no-mark` and `removed` pass for both
+    callers;
+  - `security-lab/enrolment/cleanup` passes.
+- **`agent-lab-posix (ubuntu-latest)`**:
+  - `harness`, `closed` and `kept` pass for `user`, `root` and `systemd`;
+  - `systemd/unit` passes;
+  - every control is in a closed status;
+  - `read-only` passes.
+- **`agent-lab-posix (macos-latest)`**: the same, with `launchd` and
+  `launchd/job`.
+
+Until a run has been recorded, readiness stays *none*. Testing is graded
+automated only because CI runs the dry runs and `unit-vuln-sentry.mjs`.
+
+### Deploy
+
+Nothing to deploy. No migration, environment switch, production dependency,
+agent, signer or console change.
+
+### Not built
+
+- **No run of either lab has been recorded.** Both were written by reading the
+  existing Windows lab; this host can run neither Windows nor macOS.
+- The POSIX lab starts no API: macOS runners have no service containers. The
+  heartbeat-to-finding path stays `e2e-linux-agent.mjs`'s and
+  `e2e-macos-agent.mjs`'s.
+- Fedora/RHEL, LUKS and ZFS roots, FileVault on, a custom SIP and
+  configuration profiles cannot be set up on a GitHub runner
+  (`sec.posix-lab-variants`, future).
+- Real Intune, Entra-joined and co-managed devices
+  (`sec.authority-enrolment-real-mdm`, future).
+- The NVD is never called from CI. `sec.vuln-third-party-lab` stays not
+  started: there is no honest offline proof of how often guessed product names
+  agree with the NVD's on a real fleet.
+
+Tests: `unit-vuln-sentry.mjs` (92 checks with the new recorded-month section,
+in CI), the two labs' `--dry-run` (in CI), and §147 in
+`check-security-invariants.mjs`.
+
+Roadmap: `sec.posix-lab` (moved: not started → complete, automated tests: CI runs the lab dry run), `sec.posix-lab-variants` (new, future), `sec.vuln-ubr-lab` (moved: not started → complete, automated tests), `sec.authority-enrolment-lab` (retitled; moved: not started → complete, automated tests: CI runs the lab dry run), `sec.authority-enrolment-real-mdm` (new, future), `sec.vuln-third-party-lab` (reviewed, unchanged: not started), `sec.vuln-msrc-builds` (note only)
+
+---
+
 ## [0.154.0] — 2026-12-09 · *Envoy*
 
 The ClientSt0r items, under the owner's decision of 2026-12-08: build

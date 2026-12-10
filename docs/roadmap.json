@@ -1707,10 +1707,26 @@
       "area": "security",
       "title": "Run the macOS and Linux security reads on real hosts",
       "docs": "docs/security-findings.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Found in 0.126: the security blocks have run only against stub commands and a scratch filesystem (and, on Linux, this host read as an unprivileged user). Run the generated agents as root on a real Mac (FileVault on and off, SIP custom, a configuration profile) and on Debian/Ubuntu and Fedora/RHEL under systemd (ufw, firewalld, nftables, LUKS, ZFS, sshd Include and Match), before any finding is trusted. Built in 0.155 (§147): tools/lab/posix/security-lab.mjs, which .github/workflows/lab-posix.yml runs on GitHub's ubuntu-latest and macos-latest runners, cuts the agents' own security_list and security_fields (with the helpers and variables they read) out of buildLinuxAgentScript and buildMacosAgentScript, stubs nothing, and runs them as the runner's user, as root (sudo -n), and in the agent's own service context: on Linux a transient systemd service (systemd-run --wait --pipe) with the agent unit's eight hardening lines from LINUX_AGENT_SERVICE, on macOS a LaunchDaemon in the system domain with the agent plist's PATH, umask and working directory, booted out and deleted afterwards. Each output is judged by the portal's own posix-facts.ts and controls.ts (loaded from apps/api/src): every printed line on the platform's closed lists, nothing security_fields sends dropped by parsePosixFacts, every control judged into a closed status and recorded per caller; root must read at least what the user read and the service what sudo's root read; a fingerprint of the files the block reads must be unchanged. It refuses to run off a GitHub-hosted runner. No API is started (macOS runners have no service containers): the heartbeat-to-finding path stays e2e-linux-agent.mjs's and e2e-macos-agent.mjs's. Built (the jobs exist and are wired) but written without a run: this host can run neither job. Testing automated means only that CI (ci.yml) runs the lab's --dry-run, which runs both blocks on the runner as its user and proves the plumbing, not root, systemd or a Mac. Readiness none until lab-posix.yml's first run is recorded: it must show, on both runners, harness, closed and kept passing for user, root and the service, the service markers (systemd yes; the launchd job's label), every control in a closed status, and read-only unchanged; the facts each runner reports are recorded in the run's summary. Fedora/RHEL, LUKS, ZFS, FileVault on, a custom SIP and configuration profiles cannot be set up on a GitHub runner: sec.posix-lab-variants.",
+      "release": "0.155",
+      "tests": [
+        "tools/lab/posix/security-lab.mjs"
+      ]
+    },
+    {
+      "id": "sec.posix-lab-variants",
+      "area": "security",
+      "title": "Run the macOS and Linux security reads on Fedora/RHEL, encrypted and managed hosts",
+      "docs": "docs/lab-testing.md",
+      "scope": "future",
+      "scopeReason": "Needs machines neither GitHub's hosted runners nor this host provide: GitHub offers only Ubuntu Linux runners (no Fedora or RHEL, no LUKS or ZFS root) and macOS runners whose FileVault and SIP cannot be changed (both need a reboot into recovery), and this host cannot run virtual machines. It needs real or self-hosted hardware, and the owner's decision on providing it.",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found in 0.126: the security blocks have run only against stub commands and a scratch filesystem (and, on Linux, this host read as an unprivileged user). Run the generated agents as root on a real Mac (FileVault on and off, SIP custom, a configuration profile) and on Debian/Ubuntu and Fedora/RHEL under systemd (ufw, firewalld, nftables, LUKS, ZFS, sshd Include and Match), before any finding is trusted."
+      "note": "Split out of sec.posix-lab in 0.155. What lab-posix.yml cannot show: firewalld, dnf-automatic and SELinux on Fedora/RHEL under systemd; a LUKS or ZFS root; sshd Match blocks and Includes on a real configuration; FileVault turned on or encrypting; SIP in a custom configuration; a configuration profile setting Software Update, the firewall or Gatekeeper on an MDM-enrolled Mac. tools/lab/posix/security-lab.mjs runs unchanged on any such host that is a GitHub-hosted runner; a self-hosted one would need its guard widened, which is a change to §147."
     },
     {
       "id": "sec.posix-admin-group",
@@ -2012,7 +2028,7 @@
       "implementation": "complete",
       "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.125: exposure is read only from the CVE ids on updates Windows Update still offers. A computer that Windows Update offers nothing (a paused or managed-elsewhere update service, a superseded cumulative update) is not matched against the build's known CVEs. Needs MSRC's CVRF data per product and build. Built in 0.143 (Sentry, §135): a fourth feed, msrc, off by 0132, fetching api.msrc.microsoft.com's CVRF updates list and the newest six monthly documents (month ids only through MSRC_DOC_RE, bounded). vuln-msrc.ts (pure) keeps only Windows products' fixed builds (VulnMsrcDoc / VulnMsrcFix) and decides buildExposure: matched, no_match, unknown (feed off or not fresh, agent before 0.143.0, no build or revision, inventory older than 36 hours, a build the stored months do not list) or not_applicable, every Unknown before no_match. The Windows inventory script reads the UBR registry value (osRevision, 0-999999, CHECKed by 0132). A build match is labelled as one, tallied only as buildMatched and never changes deviceExposure or the exposed count, so it never overrides a decided Windows Update scan. Tested by unit-vuln-sentry.mjs (CI), e2e-vuln-sentry.mjs (run-e2e.sh, a loopback CVRF stand-in) and e2e-ui.mjs. No real guide request has been made and the UBR read has not run on real Windows (sec.vuln-ubr-lab), so readiness none.",
+      "note": "Found in 0.125: exposure is read only from the CVE ids on updates Windows Update still offers. A computer that Windows Update offers nothing (a paused or managed-elsewhere update service, a superseded cumulative update) is not matched against the build's known CVEs. Needs MSRC's CVRF data per product and build. Built in 0.143 (Sentry, §135): a fourth feed, msrc, off by 0132, fetching api.msrc.microsoft.com's CVRF updates list and the newest six monthly documents (month ids only through MSRC_DOC_RE, bounded). vuln-msrc.ts (pure) keeps only Windows products' fixed builds (VulnMsrcDoc / VulnMsrcFix) and decides buildExposure: matched, no_match, unknown (feed off or not fresh, agent before 0.143.0, no build or revision, inventory older than 36 hours, a build the stored months do not list) or not_applicable, every Unknown before no_match. The Windows inventory script reads the UBR registry value (osRevision, 0-999999, CHECKed by 0132). A build match is labelled as one, tallied only as buildMatched and never changes deviceExposure or the exposed count, so it never overrides a decided Windows Update scan. Tested by unit-vuln-sentry.mjs (CI), e2e-vuln-sentry.mjs (run-e2e.sh, a loopback CVRF stand-in) and e2e-ui.mjs. No real guide request has been made and the UBR read has not run on real Windows (sec.vuln-ubr-lab), so readiness none. 0.155 (sec.vuln-ubr-lab): a real guide month (2026-Nov), fetched once by hand and committed reduced, now parses in CI to the rows recorded from the full document; the server itself has still made no guide request.",
       "release": "0.143",
       "tests": [
         "apps/api/scripts/unit-vuln-sentry.mjs",
@@ -2060,7 +2076,7 @@
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found in 0.148: the third-party feed's product guesses, its query shape and the answer parser were proven only against a loopback NVD stand-in and synthetic inventories. No real NVD request has been made, so how often a guessed vendor and product agree with the NVD's CPE names on a real fleet is not known."
+      "note": "Found in 0.148: the third-party feed's product guesses, its query shape and the answer parser were proven only against a loopback NVD stand-in and synthetic inventories. No real NVD request has been made, so how often a guessed vendor and product agree with the NVD's CPE names on a real fleet is not known. Reviewed in 0.155: left not started. No real NVD request is made from CI (§147), and there is no honest offline proof of what this item asks: a single NVD answer recorded by hand would prove the parser on one real answer, which the loopback stand-in already does in shape, but not how often guessed vendor and product names agree with the NVD's CPE names across a real fleet's inventory."
     },
     {
       "id": "sec.vuln-third-party-backports",
@@ -2105,10 +2121,15 @@
       "area": "security",
       "title": "Prove the Windows revision (UBR) read and build matching on real Windows",
       "docs": "docs/vulnerabilities.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.143: the inventory script's UBR read (osRevision) and the build-match decision were tested only against stub data and a loopback CVRF stand-in; no Windows lab run has reported a revision or been matched against a real Security Update Guide month."
+      "note": "Found in 0.143: the inventory script's UBR read (osRevision) and the build-match decision were tested only against stub data and a loopback CVRF stand-in; no Windows lab run has reported a revision or been matched against a real Security Update Guide month. Built in 0.155 (§147): a real Security Update Guide month is now committed, apps/api/scripts/fixtures/msrc-cvrf-2026-Nov.json.gz, the November 2026 CVRF document fetched once by hand from api.msrc.microsoft.com on 2026-12-09 (never in CI or a test) and reduced to the fields parseMsrcDoc reads, with its source, the full document's SHA-256 and the parse digest in msrc-cvrf-2026-Nov.source.json; parseMsrcDoc gives the same 8,046 rows (733 CVEs) from it as from the full 22 MB document. unit-vuln-sentry.mjs (CI) checks the file against its record, the reduction, the rows, and that every one of its 15 builds is a match one below its lowest fixed revision and no match at its highest. It showed a real-data fact the stand-in never had: the month's Windows Server 2025 fixes are revisions 26100.33222–33822 while Windows 11 24H2's are 26100.9106–9974. tools/lab/windows/security-lab.mjs, run by the new agent-lab-windows (revision and enrolment) job in lab-windows.yml on GitHub's Windows Server runner, runs the heartbeat's own Get-Rem0teInventory under Windows PowerShell 5.1 as the administrator and as SYSTEM, serialises it as the agent posts it, keeps osRevision through the server's bounds and compares it with reg.exe's UBR and ver's fourth number (osBuild with the third), then decides the runner's build against the recorded month with buildExposure and checks the decision against a count made from the rows. Built but written without a run (this host cannot run Windows). Testing automated: CI runs unit-vuln-sentry.mjs and the lab's --dry-run (the PowerShell parses and runs under pwsh, every build of the month decided). Readiness none until the first lab run is recorded: it must show security-lab/admin/ubr and system/ubr passing (osRevision equal to reg.exe and ver) and build-match passing for both callers as matched or no match, never unknown.",
+      "release": "0.155",
+      "tests": [
+        "tools/lab/windows/security-lab.mjs",
+        "apps/api/scripts/unit-vuln-sentry.mjs"
+      ]
     },
     {
       "id": "sec.vuln-nvd-api-key",
@@ -2192,12 +2213,28 @@
     {
       "id": "sec.authority-enrolment-lab",
       "area": "security",
-      "title": "Prove the MDM enrolment read on real enrolled Windows devices",
+      "title": "Prove the MDM enrolment read in the Windows lab: never enrolled, and a synthetic enrolment",
       "docs": "docs/security-findings.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Found in 0.147: the enrolment read (sec.authority-enrolment-read) takes a GUID-named key under Enrollments with DiscoveryServiceFullURL as the mark of an MDM enrolment. That is what Intune and other MDM enrolments write, but it has run only under pwsh against stub cmdlets: no Intune-enrolled, Entra-joined-only, co-managed or never-enrolled Windows device has reported it, so whether other enrolment kinds carry or lack the mark is not verified. Retitled and built in 0.155 (§147): what a GitHub Windows runner can show. tools/lab/windows/security-lab.mjs cuts Get-Rem0tePalEnrolment and Get-Rem0tePalPresent out of the served heartbeat and runs them under Windows PowerShell 5.1 as the administrator and as SYSTEM: on the never-enrolled runner they must say absent or nokey (not_enrolled once sanitised and judged by controls.ts mdmEnrolment); then a synthetic HKLM\\SOFTWARE\\Microsoft\\Enrollments\\<new GUID> key with DiscoveryServiceFullURL on lab.invalid must read set (enrolled); the same key without the value and a non-GUID key with it must read absent; after removal (a finally block) the read must be what it was and the keys gone. It refuses to write unless on a GitHub-hosted runner, and writes nothing over a computer already reading enrolled. Built but written without a run. Testing automated: CI runs the --dry-run (the functions parse and run under pwsh, nokey off Windows, judged not enrolled). Readiness none until the first lab run shows baseline, synthetic, no-mark, cleanup and removed passing for both callers. Whether real Intune, Entra-joined-only and co-managed enrolments carry the mark is sec.authority-enrolment-real-mdm.",
+      "release": "0.155",
+      "tests": [
+        "tools/lab/windows/security-lab.mjs"
+      ]
+    },
+    {
+      "id": "sec.authority-enrolment-real-mdm",
+      "area": "security",
+      "title": "Prove the MDM enrolment read on real Intune, Entra-joined and co-managed devices",
+      "docs": "docs/security-findings.md",
+      "scope": "future",
+      "scopeReason": "Needs Windows devices really enrolled in an MDM (Intune, Entra ID join without MDM, Configuration Manager co-management), which needs an Intune tenant and licensed devices the project does not have; a GitHub runner cannot be enrolled. It waits for the owner's decision on a tenant or a customer's agreement to read a real device.",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found in 0.147: the enrolment read (sec.authority-enrolment-read) takes a GUID-named key under Enrollments with DiscoveryServiceFullURL as the mark of an MDM enrolment. That is what Intune and other MDM enrolments write, but it has run only under pwsh against stub cmdlets: no Intune-enrolled, Entra-joined-only, co-managed or never-enrolled Windows device has reported it, so whether other enrolment kinds carry or lack the mark is not verified."
+      "note": "Split out of sec.authority-enrolment-lab in 0.155: the lab proves the read on a never-enrolled Windows and against a synthetic Enrollments key with DiscoveryServiceFullURL, which is the mark Microsoft documents for an MDM enrolment. Whether an Entra-joined device without MDM lacks it, and whether every Intune or co-managed enrolment carries it, can only be read on such devices."
     },
     {
       "id": "sec.policy-drift",
