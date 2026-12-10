@@ -336,10 +336,13 @@ their own), then optionally a person, a site and a device.
   (expired, not yet started, outside their weekly schedule, waiting for
   approval).
 - **On a device**, *Yes* means one grant carries both the permission and the
-  device, which is what a connection, a credential or a command needs.
-  *Partly* means the person can open the device's page (a plain read takes any
-  grant), but anything needing that permission there is refused: their
-  grants split the permission and the device.
+  device, which is what a credential or a command needs. *Remote connect*
+  also needs a grant carrying *View devices* on the device, because Connect
+  reaches a technician's computer that way. *Partly* means the person can
+  open the device's page, but anything needing that permission there is
+  refused: their grants split the permission and the device. A *Yes* whose
+  note says the device page does not open means the permission is allowed
+  but no grant carries *View devices* on the device (0.175).
 
 Every answer is the server's: it rebuilds the person as their own sign-in
 would be and asks the same rules every route uses. The page changes nothing;
@@ -347,6 +350,31 @@ change access in Users, Technicians or a device's Access tab. A Platform
 Admin can look at anyone. A Business Owner sees only their own customer's
 people, never a Platform Admin. The security rules are §162 in
 `scripts/check-security-invariants.mjs`.
+
+---
+
+## Seeing a device by id (0.175)
+
+A device opens by id exactly where the device list shows it. The list shows
+a technician only the devices a grant carrying **View devices** names, and
+from 0.175 the device page (`GET /endpoints/:id`) and every read its tabs
+make of that one device (patches, the patch policy, software, actions,
+install observations, the access review, diagnostics, notes, services and
+processes, the restart window, and the security, health and ticket reads
+that already asked) ask the same: *View devices* through the grant on that
+device. Before 0.175 the page asked only that some grant reach the device,
+so a technician whose only grant on a computer carried *Remote connect*
+(with *View devices* on another computer) could open its page by typing the
+address while the list hid it.
+
+Writes are unchanged: each still asks for its own permission on the device
+(an edit grant can rename a device whose page it cannot open). **Connect is
+unchanged** too: it has always reached a technician's computer through a
+*View devices* grant and then the launch policy, so a grant carrying only
+*Remote connect* never connected, and still does not. To let a technician
+connect to a computer, give them one assignment that carries both *View
+devices* and *Remote connect* on it (or a preset whose policy allows seeing
+the inventory and connecting).
 
 ---
 

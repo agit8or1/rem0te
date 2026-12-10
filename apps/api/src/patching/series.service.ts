@@ -7,7 +7,7 @@ import { AccessControlService, type ActorContext } from '../rbac/access-control.
 import { ActorResolverService } from '../rbac/actor-resolver.service';
 import { AccessPolicyService } from '../security-controls/access-policy.service';
 import { ActionsService } from '../actions/actions.service';
-import { CAP } from '../rbac/capabilities';
+import { CAP, type Capability } from '../rbac/capabilities';
 import { assertFresh } from '../security-controls/review';
 import { UPDATE_INSTALL } from '../actions/catalog';
 import { PolicyDoc, PolicyWindow, nextOccurrence, scheduleInWords } from '../actions/patch-policy';
@@ -445,9 +445,13 @@ export class PatchSeriesService implements OnModuleInit {
 
   // ── One computer ──────────────────────────────────────────────────────────
 
-  /** What patches this computer automatically, and why. Precedence: its own setting, then the business's company-wide policy. */
-  async effective(actor: ActorContext, endpointId: string) {
-    await this.acl.assertEndpointInScope(actor, endpointId);
+  /**
+   * What patches this computer automatically, and why. Precedence: its own setting, then the business's company-wide policy.
+   * The read asks for View devices through the grant on this computer (0.175, the device list's rule); the Patch policy
+   * setting's write passes the capability it already asked for.
+   */
+  async effective(actor: ActorContext, endpointId: string, capability: Capability = CAP.COMPUTERS_VIEW) {
+    await this.acl.assertEndpointInScope(actor, endpointId, capability);
     const ep = await this.prisma.endpoint.findUnique({ where: { id: endpointId }, select: { customerId: true } });
     if (!ep?.customerId) throw new NotFoundException('Computer not found');
     const rows = await this.prisma.patchPolicySeries.findMany({ where: { customerId: ep.customerId }, orderBy: { createdAt: 'desc' }, take: 50 });

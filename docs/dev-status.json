@@ -1,21 +1,21 @@
 {
   "schema": 2,
-  "version": "0.174.0",
+  "version": "0.175.0",
   "asOf": "2026-12-10",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 259,
+    "items": 260,
     "development": 87,
     "testing": 51,
     "readiness": 16
   },
-  "tracked": 296,
+  "tracked": 297,
   "futureItems": 37,
-  "grades": 273,
+  "grades": 274,
   "levels": {
     "implementation": {
-      "complete": 238,
+      "complete": 239,
       "substantial": 2,
       "partial": 0,
       "early": 1,
@@ -23,13 +23,13 @@
     },
     "testing": {
       "validated": 51,
-      "automated": 182,
+      "automated": 183,
       "none": 40
     },
     "readiness": {
       "production": 44,
       "lab": 7,
-      "none": 222
+      "none": 223
     }
   },
   "builtUntested": [
@@ -216,6 +216,7 @@
     "auto.per-device-outcomes",
     "rbac.effective-permissions",
     "ai.install-detection",
+    "rbac.split-grant-device-read",
     "rep.saved-filters",
     "rep.drilldowns",
     "rep.delivery-diagnostics",
@@ -250,7 +251,7 @@
     "sec.programdata-acl-windows",
     "sec.permissions-guard-deny-default",
     "sec.disclosure-timelines",
-    "rbac.split-grant-device-read",
+    "rbac.connect-without-view-grant",
     "ai.install-detection-windows",
     "auto.template-preview-signer",
     "rep.drilldowns",
@@ -391,7 +392,7 @@
     },
     {
       "id": "sec.policy-rollout-required",
-      "reason": "Awaits an owner decision: requiring a reviewed rollout removes the direct revise and assign routes that the public API, the console and existing tools use, which changes who can do what."
+      "reason": "Owner decision 2026-12-10 (recommendation accepted, recorded in 0.175): keep both paths. The reviewed rollout (0.170) stays the recommended path in the console; the direct 0.127 revise and assign routes stay for the public API and single changes. Making a rollout the only way would be a later change of its own, not a pending decision."
     },
     {
       "id": "cs.security-peer",
@@ -415,11 +416,11 @@
     },
     {
       "id": "cs.ticket-links-peer",
-      "reason": "Proposed in 0.173 (INTEGRATION_COORDINATION.md §5E, P18) and not agreed by ClientSt0r; nothing is sent until it is (owner decision 2026-12-08)."
+      "reason": "Owner decision 2026-12-10 (recommendation accepted, recorded in 0.175): stays future until ClientSt0r agrees revision 8 through INTEGRATION_COORDINATION.md (§5E, P18, CS-13) and a ClientSt0r checkout exists to verify it; nothing is sent until then (owner decision 2026-12-08)."
     },
     {
       "id": "cs.contract-live-peer",
-      "reason": "Needs a ClientSt0r checkout and its database running beside Rem0te on a scratch stack, its pairing keys and mappings for test organizations, and the owner's consent: these sessions never call a real ClientSt0r (owner decision 2026-12-08), and no ClientSt0r checkout exists on this host."
+      "reason": "Owner decision 2026-12-10 (recommendation accepted, recorded in 0.175): stays future until a ClientSt0r checkout exists on a scratch stack beside Rem0te, with its database, test pairing keys and mappings. These sessions never call a real ClientSt0r (owner decision 2026-12-08), and no ClientSt0r checkout exists on this host."
     },
     {
       "id": "ux.shared-tokens-diff",
@@ -536,7 +537,7 @@
     {
       "id": "security",
       "title": "Security",
-      "items": 85,
+      "items": 86,
       "development": 83,
       "testing": 44,
       "readiness": 5
@@ -2722,6 +2723,14 @@
     },
     {
       "id": "rbac.split-grant-device-read",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "rbac.connect-without-view-grant",
       "area": "security",
       "scope": "current",
       "development": 0,

@@ -37,7 +37,7 @@ export class AccessReviewService {
   ) {}
 
   async review(actor: ActorContext, endpointId: string) {
-    const ep = await this.acl.assertEndpointInScope(actor, endpointId);
+    const ep = await this.acl.assertEndpointInScope(actor, endpointId, CAP.COMPUTERS_VIEW);
     // The review lists people, so it needs the people capability too.
     this.acl.assertCapability(actor, CAP.USERS_VIEW);
     const now = new Date();
