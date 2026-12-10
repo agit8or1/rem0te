@@ -110,6 +110,17 @@ for (const r of rows) {
 }
 for (const l of leaves) check(`migration: ${l.href} is in the table`, rows.some((r) => r.href === l.href));
 
+// ── Deep links other applications use (0.173) ──────────────────────────────
+{
+  const sec = (mig.split('## Deep links other applications use')[1] ?? '').split('\n## ')[0];
+  const links = [...sec.matchAll(/^\| *([^|]+?) *\| *`(\/[^`]+)` *\| *([^|]+?) *\| *(app\/\(app\)\/[^|]+?) *\|/gm)].map((m) => ({ object: m[1], path: m[2], page: m[4] }));
+  check('deep links: the device, customer and launch addresses are listed', ['/endpoints/{id}', '/businesses/{id}', '/integration-launch/{id}'].every((p) => links.some((l) => l.path === p)), links.map((l) => l.path).join(','));
+  for (const l of links) {
+    check(`deep link ${l.path} has its page (${l.page})`, existsSync(join(WEB, l.page, 'page.tsx')), l.page);
+    check(`deep link ${l.path} carries no token, user or redirect`, !/token|user|role|next|return|redirect|\?/.test(l.path));
+  }
+}
+
 // ── Standard never makes a page unreachable ────────────────────────────────
 for (const [role, c] of Object.entries(ROLES)) {
   const pages = new Set(M.allPages(c).map((p) => p.href));

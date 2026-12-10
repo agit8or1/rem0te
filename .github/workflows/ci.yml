@@ -146,6 +146,7 @@ jobs:
           node scripts/gen-integration-contracts.mjs --check
           node apps/api/scripts/unit-integration.mjs
           node apps/api/scripts/unit-cs-security.mjs
+          node apps/api/scripts/unit-ticket-subject-links.mjs
           node apps/api/scripts/unit-integration-r3.mjs
 
       # The public API (0.121): its OpenAPI document is generated from the

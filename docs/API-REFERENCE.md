@@ -3,8 +3,8 @@
 _Generated from the controllers by `scripts/gen-api-reference.mjs`. Do not edit by hand._
 
 Every route is prefixed with `/api/v1` unless its path is shown in full (the ticket-rmm-v1
-integration, under `/api/integration/v1`). There are **853** of them across
-**147** controllers.
+integration, under `/api/integration/v1`). There are **856** of them across
+**148** controllers.
 
 For request and response shapes, worked examples and error codes, see
 [PUBLIC-API.md](PUBLIC-API.md) — this page is the complete surface, that one is the guide.
@@ -1613,6 +1613,16 @@ Admins and Business Owners are not confined by it; see
 | `POST` | `/api/v1/sso/providers/:id/mappings` | signed in | — |
 | `DELETE` | `/api/v1/sso/providers/:id/mappings/:mappingId` | signed in | — |
 | `POST` | `/api/v1/sso/providers/:id/test` | signed in, throttled | — |
+
+## Subject links
+
+`apps/api/src/psa/subject-links.controller.ts`
+
+| Method | Path | Access | Capability |
+|---|---|---|---|
+| `GET` | `/api/v1/endpoints/:id/ticket-links` | signed in | — |
+| `POST` | `/api/v1/endpoints/:id/ticket-links` | signed in, throttled | — |
+| `DELETE` | `/api/v1/endpoints/:id/ticket-links/:linkId` | signed in, throttled | — |
 
 ## Support requests publicsupport
 

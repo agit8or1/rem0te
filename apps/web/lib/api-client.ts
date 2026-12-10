@@ -268,6 +268,10 @@ export const endpointsApi = {
   securityScore: (id: string) => api.get(`/endpoints/${id}/security-score`),
   securityShare: (id: string) => api.get(`/endpoints/${id}/security-share`),
   shareSecurity: (id: string) => api.post(`/endpoints/${id}/security-share`),
+  // 0.173 (§163): tickets linked to this device's findings or state, with freshness. Ids and closed values; sends nothing.
+  ticketLinks: (id: string) => api.get(`/endpoints/${id}/ticket-links`),
+  linkTicket: (id: string, body: { ticket: { source: 'psa' | 'clientst0r'; id: string }; subject: { kind: 'finding'; controlId: string } | { kind: 'device' } }) => api.post(`/endpoints/${id}/ticket-links`, body),
+  unlinkTicket: (id: string, linkId: string) => api.delete(`/endpoints/${id}/ticket-links/${linkId}`),
   // 0.136 (§128): the score band changes, newest first (computers:view, scoped as the score).
   securityScoreBands: (id: string) => api.get(`/endpoints/${id}/security-score/band-changes`),
   // 0.125 (§118): CVEs named by the device's pending updates (computers:view, as the two above).

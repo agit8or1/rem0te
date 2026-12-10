@@ -5,6 +5,140 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.173.0] — 2026-12-10 · *Gangway*
+
+ClientSt0r integration and shared UX (batch 3.5). Rem0te stays complete on its
+own: nothing new is drawn for an integration that is not configured, nothing
+is sent to ClientSt0r or a PSA that was not sent before, and the protocol is
+unchanged (`contract_revision` stays 3). Whatever would change it is filed as
+a proposal first.
+
+### Ticket links for findings and device state (§163)
+
+A ticket a device already has can now be linked, on the device's **Security**
+tab, to one of its security findings or to its connectivity. The ticket is a
+PSA ticket from *Create ticket*, or a ClientSt0r request that reached the
+device over revision 3. Until now a ticket opened for "BitLocker is off" said
+nothing later about whether BitLocker was still off. Someone reading it had
+to open the device and compare by hand, and a finding past its freshness
+limit looked the same as a current one.
+
+- **A link is ids and a time.** It stores the device id and the catalog
+  control id (the stable pair the public security API and the webhooks use),
+  or the device, plus the status observed and when it was checked.
+  Migration 0154 stores no evidence, basis, fingerprint, title, host name,
+  ticket subject or reference.
+- **Freshness on every read.** *Still the same*, *Changed since linked*,
+  *Not re-checked: unknown now* (past the control's limit is never "still
+  failing" and never "fixed"), or *No longer reported*.
+- **Who.** Reading needs *View computers*; linking and removing need
+  *Create tickets* too. Another customer's device is a 404, and a ticket of
+  another device is refused (`TICKET_NOT_FOUND`).
+- **Idempotent and audited.** The same link again returns the first one,
+  and racing identical links make one. `TICKET_SUBJECT_LINKED` is written
+  with `logOrFail` before the insert. A removal is one conditional update
+  with `TICKET_SUBJECT_UNLINKED` in the same transaction, and a second
+  removal is `409 LINK_ENDED`. Audit meta is ids and closed values.
+- **The database holds it too.** 0154's triggers keep the ticket on the
+  row's own device and the row in its customer, allow a link only to end
+  (once), and drop a device's links when it moves to another customer.
+- **Standalone.** The card is drawn only when the device has a ticket or a
+  link.
+
+Telling ClientSt0r about a link is proposed as revision 8 (P18), not built.
+
+### Health of a paired application, in the shared words
+
+*Administration → Integrations* showed *Paused* or *Not known* beside a peer
+whose capabilities could not be read, and nothing when they could. It also
+never said how old the answer was, so a peer read an hour ago looked as
+healthy as one read a second ago. Each peer now has one badge, with "as of"
+the time its capabilities were read. The API's capabilities answer carries
+`checkedAt`, from the shared cache's own read time. An answer over ten
+minutes old is *Status unknown*, never *Connected*.
+
+### Wording aligned with the shared specification
+
+Adopted from ClientSt0r's published design specification 1.0.0 and
+cross-application UX contract 0.1.0 (draft), read at its commit
+`1fceee6de5bf5c10d44917e0cf7c075730461566` (2026-12-09). Nothing was loaded
+from or changed in ClientSt0r's repository. No URL changed.
+
+| Where | Was | Now | Why |
+|---|---|---|---|
+| Backups, customer filter | *Every customer* | *All customers* | The customer selector and every other filter say *All customers* (contract §4) |
+| Mobile device setup, Apple enrollment link form and device table | *Business* | *Customer* | Terminology (contract §2); the last two visible *Business* labels outside the role names |
+| Mobile device setup, Android sign-up and token forms | *Business* | *Customer* | The same |
+| Administration → Integrations, card title | *Paired applications* | *Ticket integration pairings* | Contract §2: a ticket-rmm-v1 pairing |
+| Administration → Integrations, a peer's state | *Paused* / *Not known* badge, only on failure | One badge: *Connected*, *Degraded*, *Offline*, *Action needed*, *Security Blocked*, or *Status unknown*, with "as of {time}" or "not checked yet" | CX-4, CX-5 (wording only; unreachable is *Offline*, never *Disconnected*) |
+
+Kept on purpose:
+
+- the role names *Business Owner* and *Business User*;
+- the product name's spelling, *ClientSt0r*;
+- Rem0te's own nine menu groups, because the contract leaves an
+  application's sections to it.
+
+The addresses other applications use, `/endpoints/{id}` (ClientSt0r's
+existing device link), `/businesses/{id}` and `/integration-launch/{id}`,
+are listed in `docs/NAVIGATION_MIGRATION.md`. `unit-nav-model.mjs` checks
+that each one has its page and carries no token, user or redirect.
+
+### The agreed contract, verified against the reference peer
+
+`e2e-integration.mjs` gains five *Contract verification* sections:
+
+- **Identity mapping.** A revoked organization or technician mapping
+  refuses (403), and restored it accepts.
+- **Duplicate delivery and retries.** Every re-push of an `event_id` after a
+  lost acknowledgement is byte-identical, event and signature, so the peer's
+  de-duplication is safe. Refused pushes are retried until acknowledged.
+- **Resync.** With the receiver down, the peer pulls every event by
+  polling; once it is back, pulled equals pushed.
+- **Revocation.** A request key removed from the peers file refuses (401)
+  after the restart that loads it, and works again when restored.
+
+95/95 on a scratch database. This is not ClientSt0r. Running it against a
+real one is `cs.contract-live-peer`, not started: it needs a ClientSt0r
+checkout on a scratch stack and the owner's consent.
+
+### Pending contract changes, tracked
+
+`INTEGRATION_COORDINATION.md` §12 lists every proposed and unagreed change
+with its status and roadmap id:
+
+- P11 to P18;
+- R2 to R16;
+- CR-1 to CR-3;
+- CX-1 to CX-10;
+- SR-27 and SR-33.
+
+Revision 8 (§5E, P18) is new. CX-4 and CX-5 are recorded as adopted on
+Rem0te's side, as wording only. `docs/ux/CLIENTST0R_HANDOFF.md` records the
+adopted commit, the 0.173 compatibility row and the alignment table.
+
+### Deploy
+
+- **Migration 0154** (one table, two audit actions, three triggers). Run
+  `prisma migrate deploy`, rsync `prisma/`, and run `prisma generate` at the
+  target (CLAUDE.md, "A schema change needs two more steps"). Without it the
+  ticket links route throws `Unknown field`.
+- No production dependency, agent or approval signer change.
+
+### Tests
+
+- `unit-ticket-subject-links.mjs` (new, in CI): 24 checks.
+- `e2e-ticket-subject-links.mjs` (new, port 4723, in `run-e2e.sh`): 55/55.
+- `e2e-integration.mjs`: 95/95.
+- `unit-integration-status.mjs`: 23 checks.
+- `unit-integrations-overview.mjs`: 100 checks.
+- `unit-nav-model.mjs`: 3,331 checks.
+- §163 in `check-security-invariants.mjs`.
+
+Roadmap: `cs.ticket-subject-links` (new, complete, automated), `cs.ticket-links-peer` (new, future), `cs.contract-verification` (new, complete, automated), `cs.contract-live-peer` (new, not started, future), `cs.shared-ux-alignment` (new, complete, automated), `ux.shared-tokens-diff` (new, not started, future), `cs.cross-app-proposals` (note)
+
+---
+
 ## [0.172.0] — 2026-12-10 · *Sextant*
 
 Automation and technician permissions (Batch 3.4). Before anyone requests an

@@ -26,8 +26,8 @@ export interface IntegrationOverview {
   more: boolean;
 }
 export type PeerCapsView =
-  | { ok: true; contract: string; tasks: { task: string; profiles: string[] }[]; features: string[] }
-  | { ok: false; code: string };
+  | { ok: true; contract: string; tasks: { task: string; profiles: string[] }[]; features: string[]; checkedAt?: string }
+  | { ok: false; code: string; checkedAt?: string };
 
 export type PeerFileState = 'none' | 'unreadable' | 'empty' | 'configured';
 
@@ -84,4 +84,42 @@ export function otherIntegrations(visible: ReadonlySet<string>) {
 /** Short and stable: "2 keys: a1, b2" / "none". */
 export function keyList(ids: string[]): string {
   return ids.length === 0 ? 'none' : `${ids.length} ${ids.length === 1 ? 'key' : 'keys'}: ${ids.join(', ')}`;
+}
+
+/**
+ * 0.173: the shared health vocabulary for a connection (ClientSt0r's
+ * CROSS_APP_UX_CONTRACT.md §7.2, proposal CX-4, at the adopted commit in
+ * docs/ux/CLIENTST0R_HANDOFF.md). One badge per connection, the same six words
+ * in both products: Connected, Degraded, Offline, Action needed, Security
+ * Blocked, Revoked. An answer older than HEALTH_STALE_MS, or one with no time,
+ * is "Status unknown", never Connected (contract §8 rule 2). Unreachable is
+ * Offline, never "Disconnected" (CX-5). Rem0te's own pause is Degraded, as
+ * ClientSt0r shows a Rem0te pause. The reason under the badge keeps the
+ * detailed words (CAPS_REASON), as the contract keeps them for administrators.
+ */
+export const HEALTH_LABELS = ['Connected', 'Degraded', 'Offline', 'Action needed', 'Security Blocked', 'Revoked', 'Status unknown'] as const;
+export type HealthLabel = (typeof HEALTH_LABELS)[number];
+export type HealthTone = 'success' | 'warning' | 'critical' | 'info' | 'neutral' | 'unknown';
+
+/** What each capabilities code means as a connection's health. A code not listed is "Status unknown". */
+export const HEALTH_OF_CODE: Record<string, { label: HealthLabel; tone: HealthTone }> = {
+  CONTAINED: { label: 'Degraded', tone: 'warning' },
+  CAPABILITIES_UNAVAILABLE: { label: 'Degraded', tone: 'warning' },
+  CAPABILITIES_UNREACHABLE: { label: 'Offline', tone: 'critical' },
+  RESPONSE_SIGNATURE_INVALID: { label: 'Security Blocked', tone: 'critical' },
+  RESPONSE_MISMATCH: { label: 'Security Blocked', tone: 'critical' },
+  NO_CAPABILITIES_URL: { label: 'Action needed', tone: 'info' },
+  RESPONSE_INVALID: { label: 'Action needed', tone: 'info' },
+};
+
+/** An answer older than this reads as "Status unknown" (ten minutes: ten times the server's one-minute cache). */
+export const HEALTH_STALE_MS = 10 * 60_000;
+
+export function connectionHealth(caps: PeerCapsView, now: number): { label: HealthLabel; tone: HealthTone; asOf: string | null } {
+  const at = caps.checkedAt ? Date.parse(caps.checkedAt) : NaN;
+  const asOf = Number.isFinite(at) ? caps.checkedAt ?? null : null;
+  if (!Number.isFinite(at) || now - at > HEALTH_STALE_MS) return { label: 'Status unknown', tone: 'unknown', asOf };
+  if (caps.ok) return { label: 'Connected', tone: 'success', asOf };
+  const h = HEALTH_OF_CODE[caps.code];
+  return h ? { ...h, asOf } : { label: 'Status unknown', tone: 'unknown', asOf };
 }

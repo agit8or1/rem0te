@@ -18,13 +18,26 @@
  * The database must be migrated and seeded (prisma migrate deploy; prisma db seed).
  * What this proves is FIXTURE-TESTED behaviour against a simulated peer — not
  * a paired lab with a real ClientSt0r, and not production readiness.
+ *
+ * 0.173 (cs.contract-verification) adds "Contract verification", the agreed
+ * contract's five properties against this reference peer in one place:
+ * identity mapping (a revoked organization or technician mapping refuses),
+ * duplicate delivery (every re-push of an event is byte-identical, so the
+ * peer's event_id de-duplication is safe), failures and retries, revocation
+ * (a request key removed from the peers file refuses after a restart, and
+ * restoring it works again) and resync (after a receiver outage, what the
+ * peer pulls equals what is later pushed). A real ClientSt0r has never run
+ * against it (cs.contract-live-peer).
+ *
+ * Ports: IT_API_PORT (default 3111; 0.173 was verified on 4721). The peer listens on an
+ * ephemeral loopback port.
  */
 /* global structuredClone */
 import { PrismaClient } from '@prisma/client';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
 import { generateKeyPairSync, randomBytes, randomUUID, createHash } from 'node:crypto';
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -67,7 +80,7 @@ const AUD = 'rem0te:lab', PEER_AUD = 'clientst0r:lab', PEER = 'clientst0r-lab';
 const PROFILES = ['triage-fast', 'triage-deep', 'triage-broken', 'triage-forged', 'triage-wrongjob', 'triage-evil', 'triage-slow', 'triage-flaky'];
 
 // ── Fake ClientSt0r ─────────────────────────────────────────────────────────
-const received = { inference: [], events: [], eventIds: new Set(), badEventSigs: 0 };
+const received = { inference: [], events: [], eventIds: new Set(), badEventSigs: 0, pushes: 0, firstBytes: new Map(), duplicates: 0, duplicateMismatch: 0 };
 let eventFailuresLeft = 0;
 let flakyFailuresLeft = 0;
 let slowMs = 0;
@@ -97,6 +110,14 @@ const fake = createServer(async (req, res) => {
   if (req.url === '/api/integration/v1/events') {
     const msg = JSON.parse(body.toString());
     if (!C.verifyEd25519(self.publicKey, C.eventSigningString(msg.event), msg.signature.sig)) received.badEventSigs++;
+    // Every push of an event_id must carry the same signed event and signature (0.173).
+    if (msg.event?.event_id) {
+      received.pushes++;
+      const bytes = JSON.stringify({ event: msg.event, signature: msg.signature });
+      const seen = received.firstBytes.get(msg.event.event_id);
+      if (seen === undefined) received.firstBytes.set(msg.event.event_id, bytes);
+      else { received.duplicates++; if (seen !== bytes) received.duplicateMismatch++; }
+    }
     if (eventFailuresLeft > 0) { eventFailuresLeft--; res.writeHead(503).end(); return; } // ack lost
     if (!received.eventIds.has(msg.event.event_id)) { received.eventIds.add(msg.event.event_id); received.events.push(msg.event); }
     res.writeHead(204).end();
@@ -491,6 +512,77 @@ async function main() {
     await waitFor(async () => { try { return (await call('GET', '/api/integration/v1/capabilities')).status === 200; } catch { return false; } }, 30000, 300);
     const again = await resend(first.sent);
     check(first.status === 200 && again.status === 401 && again.body?.error?.code === 'REPLAYED', 'nonce captured before restart is still refused after it', `${first.status}/${again.status}`);
+  }
+
+  // ── 0.173: the agreed contract, property by property (cs.contract-verification) ──
+  section('Contract verification: identity mapping');
+  {
+    const tm = { peerId: PEER, externalOrgId: ORG_A, externalTechnicianId: 'cs-tech-a' };
+    await prisma.integrationTechnicianMapping.updateMany({ where: tm, data: { revokedAt: new Date() } });
+    const t = await submit(jobBody({ org: ORG_A, tech: 'cs-tech-a' }));
+    check(t.status === 403 && t.body?.error?.code === 'FORBIDDEN' && /Technician is not mapped/.test(t.body.error.message), 'a revoked technician mapping → 403 (the peer is told only that it is not mapped)', `HTTP ${t.status} ${JSON.stringify(t.body)}`);
+    const tp = await getJob(jobA.job_id, 'cs-tech-a', ORG_A);
+    check(tp.status === 403, 'and polling an earlier job as that technician → 403', `HTTP ${tp.status}`);
+    await prisma.integrationTechnicianMapping.updateMany({ where: tm, data: { revokedAt: null } });
+    await prisma.integrationOrgMapping.updateMany({ where: { peerId: PEER, externalOrgId: ORG_A }, data: { revokedAt: new Date() } });
+    const o = await submit(jobBody({ org: ORG_A, tech: 'cs-tech-a' }));
+    check(o.status === 403 && o.body?.error?.code === 'FORBIDDEN' && /Organization is not mapped/.test(o.body.error.message), 'a revoked organization mapping → 403, for every technician in it', `HTTP ${o.status} ${JSON.stringify(o.body)}`);
+    await prisma.integrationOrgMapping.updateMany({ where: { peerId: PEER, externalOrgId: ORG_A }, data: { revokedAt: null } });
+    const back = await submit(jobBody({ org: ORG_A, tech: 'cs-tech-a' }));
+    check(back.status === 202, 'restored mappings accept again', `HTTP ${back.status}`);
+    const sameHost = await submit(jobBody({ org: ORG_B, tech: 'cs-tech-b', endpoint: epA.id }));
+    check(sameHost.status === 400, "org B's technician naming business A's device id → refused (the mapping decides the business, never the id)", `HTTP ${sameHost.status}`);
+  }
+
+  section('Contract verification: duplicate delivery and retries');
+  {
+    check(received.duplicates >= 3, `lost acks caused re-pushes (${received.duplicates} duplicates of ${received.pushes} pushes)`);
+    check(received.duplicateMismatch === 0, 'every re-push of an event_id carried the same signed event and signature, byte for byte');
+    const ids = [...received.firstBytes.keys()];
+    check(received.events.length === ids.length && new Set(received.events.map((e) => e.event_id)).size === received.events.length, `the peer kept each event once by event_id (${received.events.length})`);
+    const retried = await prisma.integrationEvent.count({ where: { peerId: PEER, deliveryAttempts: { gt: 1 }, ackedAt: { not: null }, job: { customerId: bizA.id } } });
+    check(retried >= 1, `a refused push is retried with backoff until acknowledged, the attempts kept in the database (${retried} events)`);
+  }
+
+  section('Contract verification: resync after a receiver outage');
+  {
+    eventFailuresLeft = 1_000_000;
+    const before = received.events.length;
+    const r = await submit(jobBody({ org: ORG_A, tech: 'cs-tech-a' }));
+    const done = await settle(r.body.job_id, 'cs-tech-a', ORG_A);
+    check(done?.status === 'succeeded', 'the job finishes while the receiver is down', done?.status);
+    const pull = await call('GET', `/api/integration/v1/jobs/${r.body.job_id}/events?after=0`, { delegation: token({ sub: 'cs-tech-a', org: ORG_A, scope: 'ticket_analysis:read' }) });
+    const pulled = pull.body.events ?? [];
+    check(pulled.length === 3 && received.events.length === before, `the peer pulls all three events by polling; none was accepted by push yet (${pulled.length})`);
+    check(pulled.every((e) => C.verifyEd25519(self.publicKey, C.eventSigningString(e.event), e.signature.sig)), 'every pulled event verifies against the advertised key');
+    eventFailuresLeft = 0;
+    // The receiver is back. Bring the backed-off schedule forward rather than wait it out.
+    await prisma.integrationEvent.updateMany({ where: { jobId: r.body.job_id, ackedAt: null }, data: { nextDeliveryAt: new Date() } });
+    const pushed = await waitFor(() => { const x = received.events.filter((e) => e.job_id === r.body.job_id); return x.length === 3 ? x : null; }, 40000, 300);
+    check(!!pushed, 'the pushes resume and all three arrive');
+    const key = (e) => JSON.stringify(e);
+    const same = !!pushed && pulled.every((p) => pushed.some((q) => q.event_id === p.event.event_id && key(q) === key(p.event)));
+    check(same, 'pulled == pushed: the same event ids with the same signed bytes');
+    const seqs = (pushed ?? []).map((e) => e.sequence).sort().join(',');
+    check(seqs === '1,2,3', `sequences 1..3, no gap (${seqs})`);
+  }
+
+  section('Contract verification: revocation of a peer key');
+  {
+    const good = JSON.parse(readFileSync(peersFile, 'utf8'));
+    const rotated = structuredClone(good);
+    rotated.peers[0].requestKeys = [{ kid: 'req-2', publicKeyPem: pem(pair().publicKey) }];
+    writeFileSync(peersFile, JSON.stringify(rotated));
+    await stop('api'); startApi();
+    await waitFor(async () => { try { return (await fetch(`${API}/api/integration/v1/capabilities`)).status === 401; } catch { return false; } }, 30000, 300);
+    const r = await call('GET', '/api/integration/v1/capabilities');
+    check(r.status === 401, 'request key removed from the peers file → 401 after the restart', `HTTP ${r.status}`);
+    const j = await submit(jobBody({ org: ORG_A, tech: 'cs-tech-a' }));
+    check(j.status === 401, 'and a job signed with it → 401', `HTTP ${j.status}`);
+    writeFileSync(peersFile, JSON.stringify(good));
+    await stop('api'); startApi();
+    const back = await waitFor(async () => { try { return (await call('GET', '/api/integration/v1/capabilities')).status === 200; } catch { return false; } }, 30000, 300);
+    check(!!back, 'the key restored → 200 again');
   }
 
   section('Audit');

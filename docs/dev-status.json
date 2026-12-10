@@ -1,21 +1,21 @@
 {
   "schema": 2,
-  "version": "0.172.0",
+  "version": "0.173.0",
   "asOf": "2026-12-10",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 245,
+    "items": 248,
     "development": 88,
     "testing": 52,
     "readiness": 17
   },
-  "tracked": 279,
-  "futureItems": 34,
-  "grades": 259,
+  "tracked": 285,
+  "futureItems": 37,
+  "grades": 262,
   "levels": {
     "implementation": {
-      "complete": 230,
+      "complete": 233,
       "substantial": 1,
       "partial": 0,
       "early": 1,
@@ -23,13 +23,13 @@
     },
     "testing": {
       "validated": 51,
-      "automated": 175,
+      "automated": 178,
       "none": 33
     },
     "readiness": {
       "production": 44,
       "lab": 7,
-      "none": 208
+      "none": 211
     }
   },
   "builtUntested": [
@@ -192,6 +192,9 @@
     "in.invite-accept-flow",
     "cs.security",
     "cs.revision3",
+    "cs.ticket-subject-links",
+    "cs.contract-verification",
+    "cs.shared-ux-alignment",
     "ux.security-center",
     "sec.reports",
     "sec.reports-customer-branding",
@@ -399,6 +402,18 @@
       "reason": "Needs a running ClientSt0r beside Rem0te; these sessions never call a real ClientSt0r (owner decision 2026-12-08)."
     },
     {
+      "id": "cs.ticket-links-peer",
+      "reason": "Proposed in 0.173 (INTEGRATION_COORDINATION.md §5E, P18) and not agreed by ClientSt0r; nothing is sent until it is (owner decision 2026-12-08)."
+    },
+    {
+      "id": "cs.contract-live-peer",
+      "reason": "Needs a ClientSt0r checkout and its database running beside Rem0te on a scratch stack, its pairing keys and mappings for test organizations, and the owner's consent: these sessions never call a real ClientSt0r (owner decision 2026-12-08), and no ClientSt0r checkout exists on this host."
+    },
+    {
+      "id": "ux.shared-tokens-diff",
+      "reason": "Found in 0.173: the published tokens are a development-time reference and nothing depends on the two matching; the comparison and any deviations list are a follow-up, kept out of 0.173 which adopted wording only."
+    },
+    {
       "id": "cs.remote-session-events",
       "reason": "ClientSt0r asked for signed remote.session_started / remote.session_ended events with P6 (R6, CX-7); they are not part of revision 3 as agreed and need both sides' agreement first."
     },
@@ -525,10 +540,10 @@
     {
       "id": "clientst0r-integration",
       "title": "Clientst0r integration",
-      "items": 6,
+      "items": 9,
       "development": 100,
-      "testing": 58,
-      "readiness": 16
+      "testing": 55,
+      "readiness": 11
     },
     {
       "id": "console",
@@ -2341,6 +2356,45 @@
       "development": 100,
       "testing": 50,
       "readiness": 0
+    },
+    {
+      "id": "cs.ticket-subject-links",
+      "area": "clientst0r-integration",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "cs.ticket-links-peer",
+      "area": "clientst0r-integration",
+      "scope": "future"
+    },
+    {
+      "id": "cs.contract-verification",
+      "area": "clientst0r-integration",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "cs.contract-live-peer",
+      "area": "clientst0r-integration",
+      "scope": "future"
+    },
+    {
+      "id": "cs.shared-ux-alignment",
+      "area": "clientst0r-integration",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "ux.shared-tokens-diff",
+      "area": "clientst0r-integration",
+      "scope": "future"
     },
     {
       "id": "cs.remote-session-events",
