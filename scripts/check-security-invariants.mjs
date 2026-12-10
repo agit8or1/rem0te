@@ -15298,6 +15298,106 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   console.log('\n§160 Policy rollouts (0.170): audit only, previewed, a second person for anything wider than one device, verified and rolled back; the scores named apart; findings in words');
 }
 
+// ── §161 (0.171): remote support and agent health ──────────────────────────
+// Three facts, never one "online"; the local repair path is text; Legacy
+// Connect stages on evidence, with reasons from closed lists.
+{
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const RH = 'apps/api/src/remote-health';
+  const facts = read(`${RH}/facts.ts`), repair = read(`${RH}/repair.ts`), tl = read('apps/api/src/sessions/connect-timeline.ts');
+  const svc = strip(read(`${RH}/remote-health.service.ts`)), ctl = strip(read(`${RH}/remote-health.controller.ts`));
+  const imports = (s) => [...s.matchAll(/^import[^;]*from '([^']+)'/gm)].map((m) => m[1]);
+  check('§161: facts.ts imports only common/connectivity; repair.ts and connect-timeline.ts import nothing; none reads a clock',
+    JSON.stringify(imports(facts)) === JSON.stringify(['../common/connectivity']) && imports(repair).length === 0 && imports(tl).length === 0
+      && ![facts, repair, tl].some((s) => /Date\.now\(\)|new Date\(\)|process\.env/.test(strip(s))), 'facts.ts / repair.ts / connect-timeline.ts');
+  check('§161: the check-in window is HEARTBEAT_STALE_MS, and there is no "online" state or field in the facts',
+    /if \(age <= HEARTBEAT_STALE_MS\)/.test(facts) && !/'online'|online:/.test(strip(facts))
+      && /export const CHECK_IN_STATES = \['current', 'stale', 'never'\] as const;/.test(facts)
+      && /export const RELAY_STATES = \['reachable', 'partial', 'unreachable', 'unknown'\] as const;/.test(facts)
+      && /export const TRANSPORT_STATES = \['registered', 'not_registered', 'unknown'\] as const;/.test(facts), 'facts.ts');
+  check('§161: hbbs not answering, a stale answer, no RustDesk ID or no probe is Unknown',
+    /if \(!p\.answered \|\| p\.registered === null\) \{\s*return \{ state: 'unknown'/.test(facts) && /if \(age > PRESENCE_FRESH_MS\) \{\s*return \{ state: 'unknown'/.test(facts)
+      && /if \(!t\.hasRustdeskId\) \{\s*return \{ state: 'unknown'/.test(facts) && /if \(age > RELAY_FRESH_MS\) \{\s*return \{ state: 'unknown'/.test(facts), 'facts.ts');
+
+  const writers = walk('apps/api/src').filter((f) => /data:\s*\{[^}]*hbbsSeenAt/.test(read(f)));
+  check('§161: only RemoteHealthService writes Endpoint.hbbsSeenAt, by one conditional updateMany',
+    JSON.stringify(writers) === JSON.stringify([`${RH}/remote-health.service.ts`]) && (svc.match(/hbbsSeenAt: at/g) ?? []).length === 1
+      && /OR: \[\{ hbbsSeenAt: null \}, \{ hbbsSeenAt: \{ lt: new Date\(at\.getTime\(\) - SEEN_WRITE_EVERY_MS\) \} \}\]/.test(svc), JSON.stringify(writers));
+  const callers = walk('apps/api/src').filter((f) => /\.recordPresence\(/.test(read(f)));
+  const enr = strip(read('apps/api/src/enrollment/enrollment.service.ts'));
+  check('§161: recordPresence is called once, from the stale sweep, with the answer it already asked for',
+    JSON.stringify(callers) === JSON.stringify(['apps/api/src/enrollment/enrollment.service.ts']) && (enr.match(/\.recordPresence\(/g) ?? []).length === 1
+      && /const online = await queryHbbsOnline\([\s\S]{0,300}?await this\.remoteHealth\.recordPresence\(new Date\(\), nodes, online\);/.test(enr), JSON.stringify(callers));
+  check('§161: the remote-health module spawns nothing and makes no HTTP call; its only sockets are the TCP probe and the presence question',
+    !walk(RH).some((f) => /child_process|execFile|spawn\(|safe-https|safePost|safeGet|fetch\(/.test(read(f)))
+      && (svc.match(/net\.connect\(/g) ?? []).length === 1 && (svc.match(/queryHbbsOnline\(/g) ?? []).length === 1, RH);
+  check('§161: the test ports are read only under NODE_ENV=test and only for a relay host of 127.0.0.1',
+    /if \(process\.env\.NODE_ENV === 'test' && host === '127\.0\.0\.1' && \/\^\[0-9\]\{4,5\},\[0-9\]\{4,5\}\$\/\.test\(raw\)\)/.test(svc)
+      && walk('apps/api/src').filter((f) => read(f).includes('REMOTE_HEALTH_TEST_PORTS')).length === 1, 'remote-health.service.ts relayPorts');
+  check('§161: the controller is two GETs under computers:view, and the device read is scoped before it reads',
+    (ctl.match(/@(Get|Post|Put|Patch|Delete)\(/g) ?? []).join() === '@Get(,@Get(' && (ctl.match(/@RequireCapability\(CAP\.COMPUTERS_VIEW\)/g) ?? []).length === 2
+      && /this\.acl\.assertEndpointInScope\(actor, endpointId, 'computers:view'\);\s*const ep = await this\.prisma\.endpoint\.findFirst\(\{\s*where: \{ AND: \[this\.acl\.endpointVisibilityWhere\(actor\), \{ id: endpointId \}\] \}/.test(svc),
+    'remote-health.controller.ts / service forDevice');
+
+  const cmds = repair.slice(repair.indexOf('export const REPAIR_COMMANDS'), repair.indexOf('} as const;'));
+  check('§161: the repair commands are a closed table with no removal, download, code execution or protection switch',
+    cmds.length > 200 && !/Remove-Item|\brm\s|\bdel\s|Uninstall|Invoke-WebRequest|Invoke-Expression|\biex\b|curl|wget|Set-MpPreference|Disable-|netsh|bootout|\bdisable\b/i.test(cmds)
+      && /steps\.push\(\{ \.\.\.s, commands: \(s\.commands \?\? \[\]\)\.map\(\(c\) => cmd\(c, f\.portalHost\)\) \}\)/.test(repair)
+      && /HOST_RE\.test\(host\)/.test(repair), 'repair.ts REPAIR_COMMANDS');
+  const docs = read('docs/troubleshooting.md');
+  const texts = [...cmds.matchAll(/text: '((?:[^'\\]|\\.)*)'/g)].map((m) => m[1].replace(/\\\\/g, '\\').replace(/\\'/g, "'"));
+  check('§161: every repair command is in docs/troubleshooting.md word for word',
+    texts.length >= 15 && texts.every((t) => docs.includes(t)), texts.filter((t) => !docs.includes(t)).join(' | '));
+
+  const LISTS = {
+    LAUNCH_FAILURE_REASONS: "['client_download_failed', 'client_start_failed']",
+    TECHNICIAN_FAILURE_REASONS: "['peer_offline', 'wrong_password', 'consent_declined', 'key_mismatch', 'relay_failed', 'other']",
+    TRANSPORT_REASONS: "['rendezvous_unreachable', 'relay_unreachable']",
+  };
+  const mig = read('apps/api/prisma/migrations/0152_remote_health/migration.sql');
+  const webLib = read('apps/web/lib/remote-health.ts');
+  check('§161: the reasons are closed lists, the same in connect-timeline.ts, 0152\'s CHECK and the web\'s technician list',
+    Object.entries(LISTS).every(([k, v]) => tl.includes(`export const ${k} = ${v} as const;`) && mig.includes(`IN (${v.slice(1, -1)})`))
+      && webLib.includes(`export const TECHNICIAN_FAILURE_REASONS = ${LISTS.TECHNICIAN_FAILURE_REASONS} as const;`)
+      && /return typeof raw === 'string' && \(list as readonly string\[\]\)\.includes\(raw\) \? \(raw as T\) : null;/.test(tl), 'connect-timeline.ts / 0152 / lib/remote-health.ts');
+  const ctrl = read('apps/api/src/sessions/sessions.controller.ts');
+  const ev = strip(read('apps/api/src/sessions/session-events.service.ts'));
+  const ss = strip(read('apps/api/src/sessions/sessions.service.ts'));
+  check('§161: the telemetry route takes a reason only from the lists; a transport report is recorded once, applied false, and moves no state',
+    /@IsOptional\(\) @IsIn\(\[\.\.\.LAUNCH_FAILURE_REASONS, \.\.\.TRANSPORT_REASONS\]\) reason\?: string;/.test(ctrl)
+      && /if \(type === 'transport_reported'\) \{[\s\S]*?applied: false, dedupeKey: `script:transport:\$\{t\}`[\s\S]*?return \{ accepted: true, applied: false \};\s*\}/.test(ev)
+      && /const failReason = type === 'client_launch_failed' \? parseReason\(LAUNCH_FAILURE_REASONS, reason\) : null;/.test(ev), 'sessions.controller.ts / session-events.service.ts');
+  check('§161: a technician\'s reason is refused unless listed and on "failed"; "Connected" on a timeline needs a confirmation',
+    /reason = type === 'technician_failed' \? parseReason\(TECHNICIAN_FAILURE_REASONS, raw\) : null;\s*if \(!reason\) throw new BadRequestException\(\{ code: 'BAD_REASON'/.test(ss)
+      && (strip(tl).match(/push\('connected'/g) ?? []).length === 1 && /if \(r\.connectionConfirmedAt\) \{\s*const src[\s\S]{0,300}push\('connected'/.test(strip(tl))
+      && /consent: LEGACY_CONSENT,\s*cannotSee: LEGACY_CANNOT_SEE,/.test(tl), 'sessions.service.ts / connect-timeline.ts');
+  check('§161: stats "active" is agent-confirmed and seen within the window; a refusal is read only, the caller\'s own unless they may read colleagues\' sessions',
+    /status: SessionStatus\.SESSION_STARTED, statusSource: 'endpoint_agent', lastSignalAt: \{ gte: new Date\(Date\.now\(\) - ACTIVE_WINDOW_MS\) \}/.test(ss) && /active: seenNow,/.test(ss)
+      && /\.\.\.\(canSeeOthers \? \{\} : \{ actorId: actor\.userId \}\),/.test(ss) && /await this\.acl\.assertEndpointInScope\(actor, endpointId, CAP\.COMPUTERS_VIEW\);/.test(ss)
+      && !/activityLog\.(create|update|delete)/.test(ss), 'sessions.service.ts');
+  const rd = read('apps/api/src/common/rustdesk.service.ts');
+  const probe = rd.split('\n').filter((l) => /& \$rp 2111[67]/.test(l));
+  check('§161: the Connect script\'s transport probe only reports and warns, never stops the launch',
+    probe.length === 2 && probe.every((l) => /& \$tel 'transport_reported' '' '(rendezvous|relay)_unreachable'/.test(l) && !/exit|throw|Read-Host/.test(l)), probe.join('\n'));
+
+  const card = read('apps/web/components/endpoints/workspace/remote-health-card.tsx');
+  const cols = read('apps/web/components/endpoints/list/columns.tsx');
+  const sess = read('apps/web/app/(app)/sessions/page.tsx');
+  const term = read('apps/web/components/endpoints/workspace/terminal-tab.tsx');
+  check('§161: the card and lib/remote-health.ts make no change; the list never says "Online ·"; Open now counts open sessions only; the terminal does not say Connected',
+    !/useMutation|\.post\(|\.put\(|\.patch\(|\.delete\(/.test(card) && !/^\s*import\s/m.test(webLib)
+      && !/`Online · /.test(cols) && /const openCount = activeSessions\.length;/.test(sess) && !/connectedCount/.test(sess)
+      && !/return 'Connected'/.test(term), 'remote-health-card.tsx / columns.tsx / sessions page / terminal-tab.tsx');
+  const ci = read('.github/workflows/ci.yml'), runE2e = read('scripts/run-e2e.sh');
+  check('§161: CI runs the unit test and run-e2e.sh the behavioural proof',
+    /node apps\/api\/scripts\/unit-remote-health\.mjs/.test(ci) && /\bremote-access remote-health\b/.test(runE2e), 'ci.yml / run-e2e.sh');
+  const md = read('CLAUDE.md');
+  const p = md.indexOf('§161 (0.171)');
+  check('§161: CLAUDE.md has the paragraph, and it says no real RustDesk endpoint has been used',
+    p > 0 && md.slice(p, p + 6000).includes('**No real RustDesk server, client or endpoint has been used, and no repair step has been run on a real computer.**'), 'CLAUDE.md');
+  console.log('\n§161 Remote support and agent health (0.171): three facts apart, Unknown is never fine, repair is text, Connect stages on evidence');
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);

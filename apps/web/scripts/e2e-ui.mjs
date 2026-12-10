@@ -2793,6 +2793,17 @@ async function combo(browser, f, vp, theme) {
     if (vp === 'desktop') { await dashboardHome(browser, f, theme, label); await dashboardBanner(browser, f, theme, label); }
     return;
   }
+  // UI_SECTIONS=remote (debugging, 0.171): only the remote support sections; the run counts as partial and fails.
+  if (process.env.UI_SECTIONS === 'remote') {
+    const c = await newContext(browser, vp, theme);
+    try {
+      const page = await signIn(c, f.admin.email, label, theme);
+      await agentSilentUi(page, f, label);
+      await remoteStatesUi(page, f, vp, label);
+      await remoteHealthUi(page, f, vp, label);
+    } finally { await c.close(); }
+    return;
+  }
   const ctx = await newContext(browser, vp, theme);
   try {
     const page = await signIn(ctx, f.admin.email, label, theme);
@@ -2823,6 +2834,7 @@ async function combo(browser, f, vp, theme) {
     await fullAgentPage(page, f, vp, theme, label);
     await msaReadinessUi(page, f, vp, theme, label);
     await remoteStatesUi(page, f, vp, label);
+    await remoteHealthUi(page, f, vp, label);
     await headerAgentUpgrade(page, f, vp, theme, label);
     await toolsPanel(page, f, vp, theme, label);
     await rollbackDisplays(page, f, vp, theme, label);
@@ -3382,6 +3394,30 @@ async function msaReadinessUi(page, f, vp, theme, label) {
  * Managed Secure Access card lists its twelve items, with Enabled "No" while
  * the switch is off.
  */
+/** 0.171 (§161): three facts apart on the device page, Unknown never fine, and the repair path as text. */
+async function remoteHealthUi(page, f, vp, label) {
+  await go(page, `/endpoints/${f.silent.id}`);
+  const card = page.getByTestId('remote-health-card');
+  await card.waitFor({ timeout: 20_000 }).catch(() => {});
+  await page.getByTestId('repair-plan').waitFor({ timeout: 15_000 }).catch(() => {});
+  const state = async (id) => card.getByTestId(id).getAttribute('data-state').catch(() => null);
+  const ci = await state('fact-check-in'), relay = await state('fact-relay'), tr = await state('fact-transport');
+  const text = (await card.innerText().catch(() => '')).replace(/\s+/g, ' ');
+  check(ci === 'stale' && !!relay && tr === 'unknown' && !/\bOnline\b/.test(text),
+    `${label}: the device page shows check-in (stale), the relay and RustDesk transport (Unknown with no hbbs answer) apart, and never "Online"`, `${ci} / ${relay} / ${tr} | ${text.slice(0, 160)}`);
+  const steps = await card.getByTestId('repair-step').count();
+  const cmds = await card.getByTestId('repair-command').count();
+  check(await card.getByTestId('repair-plan').getAttribute('data-needed').catch(() => null) === 'true' && steps > 0 && cmds > 0 && /runs none of these/i.test(text),
+    `${label}: a silent agent gets local repair steps with commands, and the card says Rem0te runs none of them`, `${steps} steps, ${cmds} commands`);
+  if (!A11Y_OFF) {
+    const found = await scanPage(page).catch((e) => [{ id: `scan failed: ${e.message}` }]);
+    check(found.length === 0, `${label}: axe finds nothing on the device page with the remote health card drawn`, JSON.stringify(found));
+  }
+  if (vp === 'phone') await noSideScroll(page, `${label} remote health (0.171)`);
+  await shot(page, `${label}-remote-health`);
+  await cleanCheck(page, `${label} remote health (0.171)`);
+}
+
 async function remoteStatesUi(page, f, vp, label) {
   const base = { tenantId: f.tenant.id, customerId: f.A.id, endpointId: f.main.id, technicianId: f.admin.id, launchRequestedAt: new Date(Date.now() - 5 * 60_000) };
   const rows = await Promise.all([

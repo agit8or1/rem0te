@@ -272,9 +272,10 @@ function LiveTerminal({ ep, endpointId, sid, onClosed, onDismiss }: { ep: Record
     onSuccess: () => onClosed(),
   });
   const stateText = useMemo(() => {
-    if (!session) return 'Connecting…';
+    if (!session) return 'Reading…';
     if (session.state === 'pending') return 'Waiting for the device to start the shell (its next check-in)…';
-    if (session.state === 'open') return 'Connected';
+    // 0.171 (§161): 'open' means the device's worker started the shell; it says nothing about this page's link to it.
+    if (session.state === 'open') return 'Shell started on the device';
     return END_TEXT[session.endReason ?? ''] ?? `Ended (${session.endReason})`;
   }, [session]);
 

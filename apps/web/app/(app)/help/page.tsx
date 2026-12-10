@@ -439,6 +439,18 @@ const SECTIONS: Section[] = [
           set), Views and a ⋯ menu for compact rows and the CSV export. To be alerted
           when an agent goes silent, add the <em>Agent silent</em> monitor in Monitoring → Monitoring policies (<em>Add recommended</em> includes it).
         </p>
+        <p data-testid="help-remote-health">
+          <strong className="text-foreground">Check-in, relay and RustDesk, apart (0.171).</strong> The{' '}
+          <em>Check-in / RustDesk</em> column shows two facts, each with its own age: when the agent last checked in,
+          and whether the RustDesk ID server had the device registered when it was last asked. The line above the
+          table says whether this server&apos;s relay answered. None of them is an &quot;online&quot; figure, and
+          anything Rem0te could not ask, or asked too long ago, says <em>Unknown</em>. On a device&apos;s Overview,{' '}
+          <strong className="text-foreground">Remote support and agent health</strong> shows the same three facts
+          with what each one does and does not prove, the steps to repair an agent that stopped checking in (with
+          the commands to copy; Rem0te runs none of them), and your recent Connect attempts with each one&apos;s
+          stage, a refusal&apos;s reason, why it failed and what Rem0te cannot see. Under{' '}
+          <em>It failed</em> in a session you can say what RustDesk showed you.
+        </p>
         <p>
           <strong className="text-foreground">Health</strong> is the worst open monitoring alert, in words (0.68):
           Issues for a critical alert, Warning for a warning, Healthy for none (or informational ones only), and

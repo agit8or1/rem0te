@@ -8,6 +8,15 @@ import { CAP } from '../rbac/capabilities';
 import { CreateSessionDto, CompleteSessionDto, SessionEventDto } from './dto/create-session.dto';
 import { SessionEventsService } from './session-events.service';
 import { STATUS_LABEL, TERMINAL, type SessionStatusValue } from './session-state';
+import { LEGACY_CANNOT_SEE, LEGACY_CONSENT, TECHNICIAN_FAILURE_REASONS, legacyTimeline, parseReason, refusalText } from './connect-timeline';
+
+/** 0.171 (§161): a Connect refusal is one of these audit rows, written by authorizeConnect's callers. */
+const REFUSAL_ACTIONS = ['CONNECTION_GRANT_DENIED', 'PRIVILEGED_WORK_DENIED'] as const;
+/** How far back, and how many, the device's Connect attempts go. */
+const ATTEMPT_DAYS = 30;
+const ATTEMPT_MAX = 20;
+/** "Session active" needs the device's agent within this (web lib/remote-states.ts ACTIVE_WINDOW_MS). */
+const ACTIVE_WINDOW_MS = 10 * 60_000;
 
 /** Event names: plain identifiers, so they render inertly in the timeline. */
 const EVENT_NAME_RE = /^[a-z][a-z0-9_]{0,63}$/;
@@ -130,11 +139,79 @@ export class SessionsService {
           include: { author: { select: { id: true, email: true, firstName: true, lastName: true } } },
           orderBy: [{ isPinned: 'desc' }, { createdAt: 'desc' }],
         },
-        launcherToken: { select: { id: true, expiresAt: true, usedAt: true, revokedAt: true } },
+        launcherToken: { select: { id: true, createdAt: true, expiresAt: true, usedAt: true, revokedAt: true } },
       },
     });
     if (!session) throw new NotFoundException('Session not found');
-    return session;
+    // 0.171 (§161): the stages as evidence allows, and what Rem0te cannot see.
+    return { ...session, timeline: legacyTimeline(session, session.events ?? []) };
+  }
+
+  /**
+   * 0.171 (§161): one computer's recent Connect attempts. Sessions come
+   * through sessionScope (a Business User without history sees only their
+   * own). A refused Connect makes no session, so it is read from the audit
+   * row its refusal wrote (CONNECTION_GRANT_DENIED, PRIVILEGED_WORK_DENIED on
+   * this computer): only the caller's own unless they may read colleagues'
+   * sessions, and only the reason code and stage from its meta, put into
+   * words by refusalText. Reads only.
+   */
+  async attempts(actor: ActorContext, endpointId: string) {
+    if (!endpointId) throw new BadRequestException('endpointId is required');
+    this.acl.assertCapability(actor, CAP.SESSIONS_VIEW);
+    await this.acl.assertEndpointInScope(actor, endpointId, CAP.COMPUTERS_VIEW);
+    const since = new Date(Date.now() - ATTEMPT_DAYS * 86_400_000);
+    const scope = this.sessionScope(actor);
+    const canSeeOthers = this.acl.isBusinessOwner(actor) || this.acl.can(actor, CAP.HISTORY_VIEW);
+    const [sessions, refusals] = await Promise.all([
+      this.prisma.supportSession.findMany({
+        where: { ...scope, endpointId, createdAt: { gte: since } },
+        orderBy: { createdAt: 'desc' }, take: ATTEMPT_MAX,
+        include: {
+          technician: { select: { id: true, email: true, firstName: true, lastName: true } },
+          events: { orderBy: { timestamp: 'asc' } },
+          launcherToken: { select: { createdAt: true, expiresAt: true, usedAt: true } },
+        },
+      }),
+      this.prisma.activityLog.findMany({
+        where: {
+          resource: 'endpoint', resourceId: endpointId, action: { in: [...REFUSAL_ACTIONS] }, createdAt: { gte: since },
+          ...(canSeeOthers ? {} : { actorId: actor.userId }),
+        },
+        orderBy: { createdAt: 'desc' }, take: ATTEMPT_MAX,
+        select: { id: true, createdAt: true, action: true, actorId: true, metadata: true, actor: { select: { id: true, email: true, firstName: true, lastName: true } } },
+      }),
+    ]);
+    const meta = (m: unknown) => (m && typeof m === 'object' && !Array.isArray(m) ? (m as Record<string, unknown>) : {});
+    const word = (v: unknown) => (typeof v === 'string' && /^[a-z_]{1,64}$/.test(v) ? v : null);
+    const rows = [
+      ...sessions.map((s) => {
+        const t = legacyTimeline(s, s.events);
+        return {
+          kind: 'session' as const, id: s.id, at: s.createdAt.toISOString(), technician: s.technician, status: s.status,
+          stage: t.status, current: t.current, failure: t.failure, transport: t.transport, atLaunch: t.atLaunch,
+        };
+      }),
+      ...refusals
+        // A refusal the grant path and the policy both audited is one attempt: keep the policy's row.
+        .filter((r) => !(r.action === 'CONNECTION_GRANT_DENIED' && refusals.some((o) => o.action === 'PRIVILEGED_WORK_DENIED' && o.actorId === r.actorId && Math.abs(o.createdAt.getTime() - r.createdAt.getTime()) < 5_000)))
+        .map((r) => {
+          const m = meta(r.metadata);
+          const reason = word(m.reason) ?? word(m.denied);
+          return {
+            kind: 'refused' as const, id: r.id, at: r.createdAt.toISOString(), technician: r.actor,
+            reason, reasonText: refusalText(reason), stage: word(m.stage),
+          };
+        }),
+    ].sort((a, b) => b.at.localeCompare(a.at)).slice(0, ATTEMPT_MAX);
+    return {
+      attempts: rows,
+      refusalsShown: canSeeOthers ? 'all' as const : 'own' as const,
+      days: ATTEMPT_DAYS,
+      // Said once for every Legacy attempt here.
+      cannotSee: LEGACY_CANNOT_SEE,
+      consent: LEGACY_CONSENT,
+    };
   }
 
   /**
@@ -285,9 +362,21 @@ export class SessionsService {
     if (!type) {
       throw new BadRequestException('Unsupported event. A technician can report "connected" or "failed".');
     }
+    // 0.171 (§161): "It failed" may say why, from a closed list of what
+    // RustDesk showed the technician (connect-timeline.ts). An unlisted reason
+    // is a 400, never repaired; a reason on "connected" is refused too.
+    const raw = (dto.metadata as { reason?: unknown } | undefined)?.reason;
+    let reason: string | null = null;
+    if (raw !== undefined && raw !== null) {
+      reason = type === 'technician_failed' ? parseReason(TECHNICIAN_FAILURE_REASONS, raw) : null;
+      if (!reason) throw new BadRequestException({ code: 'BAD_REASON', message: `reason must be one of: ${TECHNICIAN_FAILURE_REASONS.join(', ')} (and only with "failed")` });
+    }
+    const note = dto.metadata && (dto.metadata as { note?: unknown }).note !== undefined
+      ? String((dto.metadata as { note?: unknown }).note ?? '').slice(0, 200) : '';
+    const metadata = { ...(note ? { note } : {}), ...(reason ? { reason } : {}) };
     const r = await this.events.record(sessionId, { type, source: 'technician', receivedAt: new Date() }, {
       actorId: actor.userId, dedupeKey: `technician:${type}`, requireApplied: true,
-      metadata: dto.metadata ? { note: String((dto.metadata as { note?: unknown }).note ?? '').slice(0, 200) } : undefined,
+      metadata: Object.keys(metadata).length ? metadata : undefined,
     });
     if (!r.applied) {
       throw new ConflictException(`"${dto.event}" does not apply to this session in its current state`);
@@ -299,10 +388,17 @@ export class SessionsService {
     const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
     const scope = this.sessionScope(actor, businessId);
 
-    const [total, completed, confirmedActive, launchedUnconfirmed, canceled, unknown, failed, measured] = await Promise.all([
+    const [total, completed, confirmedActive, seenNow, launchedUnconfirmed, canceled, unknown, failed, measured] = await Promise.all([
       this.prisma.supportSession.count({ where: { ...scope, createdAt: { gte: since } } }),
       this.prisma.supportSession.count({ where: { ...scope, status: SessionStatus.SESSION_COMPLETED, createdAt: { gte: since } } }),
       this.prisma.supportSession.count({ where: { ...scope, status: SessionStatus.SESSION_STARTED } }),
+      // 0.171 (§161): "active" is what the web calls Session active — confirmed
+      // by the device's agent, and seen by it within ACTIVE_WINDOW_MS. A
+      // technician's "I'm connected", or a confirmation nothing has seen
+      // since, is confirmed, never active.
+      this.prisma.supportSession.count({
+        where: { ...scope, status: SessionStatus.SESSION_STARTED, statusSource: 'endpoint_agent', lastSignalAt: { gte: new Date(Date.now() - ACTIVE_WINDOW_MS) } },
+      }),
       this.prisma.supportSession.count({
         where: { ...scope, status: { in: [SessionStatus.LAUNCH_REQUESTED, SessionStatus.LAUNCHER_ACKNOWLEDGED, SessionStatus.CLIENT_OPENED] } },
       }),
@@ -322,8 +418,10 @@ export class SessionsService {
       total,
       completed,
       // "active" used to be every row not completed/failed/canceled, which
-      // counted every unconfirmed launch as a live session.
-      active: confirmedActive,
+      // counted every unconfirmed launch as a live session. Until 0.171 it
+      // was every confirmed row, including a technician's own say-so and
+      // confirmations nothing had seen for hours.
+      active: seenNow,
       confirmedActive,
       launchedUnconfirmed,
       canceled,

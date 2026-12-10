@@ -7,6 +7,7 @@ import {
   applySessionEvent, OPEN_STATUSES, type SessionEventInput, type SessionSnapshot,
   type SessionStatusValue, type TransitionResult,
 } from './session-state';
+import { LAUNCH_FAILURE_REASONS, TRANSPORT_REASONS, parseReason } from './connect-timeline';
 
 class StaleSnapshot extends Error {}
 
@@ -128,19 +129,59 @@ export class SessionEventsService {
    * that script. The token names exactly one session; nothing in the body can
    * point it at another. Accepted for 12 hours after the session was created.
    */
-  async recordScriptTelemetry(token: string, type: 'launcher_acknowledged' | 'client_opened' | 'client_launch_failed', detail?: string) {
+  async recordScriptTelemetry(
+    token: string,
+    type: 'launcher_acknowledged' | 'client_opened' | 'client_launch_failed' | 'transport_reported',
+    detail?: string,
+    reason?: string,
+  ) {
     if (!/^[0-9a-f]{48}$/.test(token)) return { accepted: false };
     const s = await this.prisma.supportSession.findUnique({
       where: { telemetryTokenHash: createHash('sha256').update(token).digest('hex') },
       select: { id: true, createdAt: true },
     });
     if (!s || Date.now() - s.createdAt.getTime() > 12 * 3600_000) return { accepted: false };
+
+    // 0.171 (§161): the technician's computer could not reach this server's
+    // hbbs or hbbr. A fact about the path, not a state: recorded on the
+    // timeline (applied=false), once per reason, and it moves nothing.
+    if (type === 'transport_reported') {
+      const t = parseReason(TRANSPORT_REASONS, reason);
+      if (!t) return { accepted: false };
+      await this.prisma.supportSessionEvent.create({
+        data: {
+          supportSessionId: s.id, event: 'transport_reported', source: 'connect_script', occurredAt: new Date(),
+          applied: false, dedupeKey: `script:transport:${t}`, metadata: { reason: t } as Prisma.InputJsonValue,
+        },
+      }).catch((e) => { if (!(e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002')) throw e; });
+      return { accepted: true, applied: false };
+    }
+
+    // A failure's reason is a closed list. A reason on any other event, or one
+    // not listed, is not recorded (the DTO has already refused unlisted ones).
+    const failReason = type === 'client_launch_failed' ? parseReason(LAUNCH_FAILURE_REASONS, reason) : null;
+    const clean = detail ? String(detail).replace(/[^\x20-\x7e]/g, '').slice(0, 200) : '';
+    const metadata: Record<string, unknown> = { ...(clean ? { detail: clean } : {}), ...(failReason ? { reason: failReason } : {}) };
     const r = await this.record(s.id, { type, source: 'connect_script', receivedAt: new Date() }, {
       // One of each per session: a re-run of the same script is a duplicate.
       dedupeKey: `script:${type}`,
-      metadata: detail ? { detail: String(detail).replace(/[^\x20-\x7e]/g, '').slice(0, 200) } : undefined,
+      metadata: Object.keys(metadata).length ? metadata : undefined,
     });
     return { accepted: true, applied: r.applied, status: r.status };
+  }
+
+  /**
+   * 0.171 (§161): what hbbs said about the computer when this Connect was
+   * made (remote-health/facts.ts transportFact). A fact for the timeline,
+   * never a state; once per session.
+   */
+  async noteTransportAtLaunch(sessionId: string, state: 'registered' | 'not_registered' | 'unknown', checkedAt: string | null) {
+    await this.prisma.supportSessionEvent.create({
+      data: {
+        supportSessionId: sessionId, event: 'transport_at_launch', source: 'server', occurredAt: new Date(),
+        applied: false, dedupeKey: 'server:transport_at_launch', metadata: { state, checkedAt } as Prisma.InputJsonValue,
+      },
+    }).catch(() => { /* a repeat for the same session, or a bookkeeping failure: never stops a Connect */ });
   }
 
   /**

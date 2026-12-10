@@ -9,7 +9,8 @@ import {
 } from 'lucide-react';
 import { useNavigation } from '@/lib/navigation';
 import { BUILTIN_VIEWS, NOT_OFFERED, matchBuiltin, type BuiltinView } from '@/lib/device-builtin-views';
-import { endpointsApi } from '@/lib/api-client';
+import { endpointsApi, remoteHealthApi } from '@/lib/api-client';
+import { agoText, type Fact } from '@/lib/remote-health';
 import { usePermissions, CAP } from '@/lib/auth';
 import { useToast } from '@/hooks/use-toast';
 import { Button } from '@/components/ui/button';
@@ -161,6 +162,14 @@ export function DeviceList() {
     placeholderData: keepPreviousData,
     refetchInterval: 30_000,
     retry: (n, e) => (e as { response?: { status?: number } })?.response?.status !== 403 && n < 2,
+  });
+
+  // 0.171 (§161): this server's relay, said once for the whole list (it is
+  // the same for every device), with its age; Unknown when it could not be read.
+  const relayQ = useQuery({
+    queryKey: ['remote-health-relay'],
+    queryFn: () => remoteHealthApi.relay().then((r) => r.data.data as { relay: Fact; computedAt: string }),
+    enabled: ready, staleTime: 60_000, refetchInterval: 60_000,
   });
 
   // Saved views (0.33): personal, plus the business's shared ones. Opening a
@@ -572,6 +581,12 @@ export function DeviceList() {
           {active > 0 && <Button variant="link" size="sm" onClick={() => { setFilters(EMPTY_FILTERS); setSearchInput(''); setPage(1); }}>Clear filters</Button>}
         </div>
       ) : null}
+
+      <p className="text-xs text-muted-foreground" data-testid="relay-line" data-state={relayQ.data?.relay.state ?? 'unknown'}>
+        <span className="font-medium text-foreground">Relay (this server):</span>{' '}
+        {relayQ.data ? `${relayQ.data.relay.label}${relayQ.data.relay.at ? ` · checked ${agoText(relayQ.data.relay.at, now)}` : ''}` : relayQ.isError ? 'Unknown: could not be read' : 'Unknown: not read yet'}
+        {' '}· Each row shows the agent&apos;s check-in and RustDesk&apos;s registration separately.
+      </p>
 
       <ScrollRegion label="Devices" className="rounded-md border bg-background overflow-x-auto">
         <table className="w-full text-sm">

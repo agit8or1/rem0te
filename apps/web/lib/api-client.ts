@@ -334,6 +334,17 @@ export const sessionsApi = {
   complete: (id: string, data: Record<string, unknown>) => api.patch(`/sessions/${id}/complete`, data),
   cancel: (id: string) => api.patch(`/sessions/${id}/cancel`),
   stats: (days?: number) => api.get('/sessions/stats', { params: days ? { days } : {} }),
+  /** 0.171 (§161): one computer's recent Connect attempts, refusals included. */
+  attempts: (endpointId: string) => api.get('/sessions/attempts', { params: { endpointId } }),
+  /** "I'm connected" / "It failed" (with a listed reason). */
+  report: (id: string, event: 'connected' | 'failed', reason?: string) =>
+    api.post(`/sessions/${id}/events`, { event, ...(reason ? { metadata: { reason } } : {}) }),
+};
+
+// ─── Remote health (0.171, §161) ─────────────────────────────────────────────
+export const remoteHealthApi = {
+  device: (endpointId: string) => api.get(`/endpoints/${endpointId}/remote-health`),
+  relay: () => api.get('/remote-health/relay'),
 };
 
 // ─── Launcher ────────────────────────────────────────────────────────────────

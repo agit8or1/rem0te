@@ -241,6 +241,92 @@ Use **Update agent** on the device's Agent card, or re-run the installer from
 inside a session. The device list's *Online* filter has *Reachable, agent
 silent* to find them all, and the dashboard's Devices tile counts them apart.
 
+
+From 0.171 the device page and the device list show the pieces apart, each
+with its own age, and never as one "online": **Agent check-in** (the last
+heartbeat, against the 30-minute window), **Relay (this server)** (whether hbbs
+and hbbr accept a TCP connection from the Rem0te server, probed at most once a
+minute) and **RustDesk transport** (whether hbbs had the device's RustDesk ID
+registered when it was last asked). Anything Rem0te could not ask, or asked too
+long ago, reads **Unknown**, never fine. See
+[connecting.md](connecting.md#three-facts-never-one-0171).
+
+---
+
+## The agent stopped checking in: local repair (0.171)
+
+The device page's **Remote support and agent health** card lists the steps for
+this device, chosen from what the server knows: which agent it runs (signed or
+standard), its last check-in, whether hbbs has its RustDesk registered, the
+update-trust mode, an upgrade it fetched and did not finish, a new device secret
+waiting, and the tray. **Rem0te runs none of them**: they are for the person at
+the computer or an administrator on it, and the card only copies them. Each one
+reads, starts the agent's own scheduled run, or reinstalls the agent from this
+server's own release.
+
+If RustDesk is still registered, the computer is on: Connect, and run the steps
+in that session. If neither the agent nor RustDesk reaches the server, ask
+whether the computer is on, awake and on the network first.
+
+**Windows, signed agent** (an elevated PowerShell):
+
+```powershell
+& "$env:ProgramFiles\Rem0te\rem0te-agent.exe" status
+Get-Content -Tail 50 C:\ProgramData\Rem0te\Logs\agent.log
+& "$env:ProgramFiles\Rem0te\rem0te-agent.exe" update
+```
+
+`status` prints its trust state and last update result, the log says why a
+check-in or update failed, and `update` reinstalls the signed heartbeat from
+the signed release, keeping the enrolment and the RustDesk password.
+
+**Windows, either agent** — the heartbeat task (an elevated Command Prompt):
+
+```cmd
+schtasks /Query /TN Rem0teHeartbeat /V /FO LIST
+schtasks /Run /TN Rem0teHeartbeat
+icacls C:\ProgramData\Rem0te /T
+```
+
+*Last Result* 0 is success. `/Run` starts the task once now: if the device then
+checks in, it was a missed run. `icacls` is for the access-denied case in
+[A device went offline right after Update or Reinstall agent](#a-device-went-offline-right-after-update-or-reinstall-agent).
+
+**An upgrade to the signed agent it fetched and did not finish**:
+
+```powershell
+& (Get-ChildItem C:\ProgramData\Rem0te-migrate-*\rem0te-agent.exe | Select -First 1).FullName migrate --portal <portal host>
+Get-Content -Tail 50 C:\ProgramData\Rem0te\Logs\install.log
+```
+
+The card fills in this portal's host. See
+[A device went silent right after fetching its migration](#a-device-went-silent-right-after-fetching-its-migration-0371--0372).
+
+**RustDesk not registered either**: `Get-Service RustDesk`. Start it if it is
+stopped; if it runs and still does not register, the computer cannot reach this
+server on 21116.
+
+**Linux**:
+
+```sh
+systemctl status rem0te-agent.timer
+sudo journalctl -u rem0te-agent -n 50
+sudo systemctl start rem0te-agent.service
+```
+
+**macOS**:
+
+```sh
+sudo launchctl print system/com.rem0te.agent
+tail -n 50 /var/log/rem0te-agent.log
+sudo launchctl kickstart -k system/com.rem0te.agent
+```
+
+The last line of each runs the agent once now. If none of it helps, re-run the
+installer from a new enrolment link (**More → Reinstall manually**); it keeps
+the device's identity. In *Signed only* a standard agent is handed no update on
+purpose: use **Upgrade to full agent** on the Agent card.
+
 ---
 
 ## Devices stuck "Update pending" forever
