@@ -477,6 +477,26 @@ route that answered before answers the same.
 
 ---
 
+## Accounts that are not only one customer's (0.183)
+
+An account is a person, not a membership. A technician's assignments at
+other customers, technician groups, platform permissions and Platform Admin
+all belong to the account, so whoever controls its sign-in holds every one
+of them. So:
+
+- A Business Owner can invite a new email, but **only a Platform Admin can
+  add an email that already has a Rem0te account** to a customer. The owner
+  is told *That email already has a rem0te account* (`ACCOUNT_EXISTS`).
+- A Business Owner cannot change the profile, password, two-factor, access,
+  status, level or permissions of a member whose account holds anything
+  outside the customer, including a revoked or pending technician
+  assignment (`PERSON_HAS_OUTSIDE_AUTHORITY`). A Platform Admin can. The
+  owner can still remove them from the customer through Offboarding, which
+  never suspends such an account.
+- Resetting another person's password, two-factor or access, or changing
+  their email, asks you to confirm it is you when *Permissions, roles and
+  other people's sign-in* is set to ask (Settings → Confirm it is you).
+
 ## Access review and offboarding (v0.20)
 
 Each device lists who can reach it and why; offboarding removes a person's

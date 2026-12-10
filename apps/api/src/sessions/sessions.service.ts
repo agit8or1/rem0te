@@ -1,9 +1,10 @@
 import { Injectable, NotFoundException, ForbiddenException, BadRequestException, ConflictException } from '@nestjs/common';
 import { assertAssigned } from '../common/unassigned';
-import { SessionStatus } from '@prisma/client';
+import { Prisma, SessionStatus } from '@prisma/client';
+import { noteVisibilityWhere } from '../notes/notes.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
-import { AccessControlService, type ActorContext } from '../rbac/access-control.service';
+import { AccessControlService, technicianGrantAllows, type ActorContext } from '../rbac/access-control.service';
 import { CAP } from '../rbac/capabilities';
 import { CreateSessionDto, CompleteSessionDto, SessionEventDto } from './dto/create-session.dto';
 import { SessionEventsService } from './session-events.service';
@@ -50,12 +51,21 @@ export class SessionsService {
    * their authorization, so `computers:connect` + `support:history_view` was
    * enough to close or inject events into another technician's session.
    */
-  private sessionScope(actor: ActorContext, businessId?: string) {
+  private sessionScope(actor: ActorContext, businessId?: string): Prisma.SupportSessionWhereInput {
     const scope = this.acl.resolveScope(actor, businessId);
-    const canSeeOthers = this.acl.isBusinessOwner(actor) || this.acl.can(actor, CAP.HISTORY_VIEW);
+    if (this.acl.isBusinessOwner(actor)) return { ...(scope ? { customerId: scope } : {}) };
+    // 0.183 (§173, M4): colleagues' sessions only at computers this caller
+    // sees: a technician's computers from a grant carrying support:history_view
+    // (the capability and the computer from one grant), a Business User's
+    // through endpointVisibilityWhere. Their own sessions always.
+    const seen = actor.technician
+      ? this.acl.endpointRestrictionWhere(actor, CAP.HISTORY_VIEW)
+      : this.acl.endpointVisibilityWhere(actor, scope);
     return {
       ...(scope ? { customerId: scope } : {}),
-      ...(canSeeOthers ? {} : { technicianId: actor.userId }),
+      ...(this.acl.can(actor, CAP.HISTORY_VIEW)
+        ? { OR: [{ technicianId: actor.userId }, { endpoint: seen }] }
+        : { technicianId: actor.userId }),
     };
   }
 
@@ -136,6 +146,8 @@ export class SessionsService {
         },
         events: { orderBy: { timestamp: 'asc' } },
         noteRels: {
+          // 0.183 (§173, M3): an MSP-internal note is not a customer's to read.
+          where: noteVisibilityWhere(actor, null),
           include: { author: { select: { id: true, email: true, firstName: true, lastName: true } } },
           orderBy: [{ isPinned: 'desc' }, { createdAt: 'desc' }],
         },
@@ -162,7 +174,9 @@ export class SessionsService {
     await this.acl.assertEndpointInScope(actor, endpointId, CAP.COMPUTERS_VIEW);
     const since = new Date(Date.now() - ATTEMPT_DAYS * 86_400_000);
     const scope = this.sessionScope(actor);
-    const canSeeOthers = this.acl.isBusinessOwner(actor) || this.acl.can(actor, CAP.HISTORY_VIEW);
+    // 0.183 (§173, M4): a technician's history capability from the grant on this computer.
+    const canSeeOthers = this.acl.isBusinessOwner(actor)
+      || (actor.technician ? technicianGrantAllows(actor.technician, CAP.HISTORY_VIEW, endpointId) : this.acl.can(actor, CAP.HISTORY_VIEW));
     const [sessions, refusals] = await Promise.all([
       this.prisma.supportSession.findMany({
         where: { ...scope, endpointId, createdAt: { gte: since } },

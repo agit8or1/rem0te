@@ -649,6 +649,14 @@ jobs:
       - name: Password rule and MFA enrolment at sign-in (unit)
         run: node apps/api/scripts/unit-password-mfa-policy.mjs
 
+      # The 2026-12-10 security review (0.183, §173): a Business Owner may not
+      # manage an account holding authority outside their customer; the SSRF
+      # judge's tunnel and translated forms; tokens with `type`/`purpose` are
+      # never sessions; the launcher secret differs from the session secret;
+      # capped reads; alert webhooks only through safePost.
+      - name: Security review 0.183 (unit)
+        run: node apps/api/scripts/unit-security-audit-0183.mjs
+
       # The dashboard and the device reports counted in the database, and a
       # schedule at a tenant's level (0.150, §142): the SQL serial rule against
       # cleanSerial, endpointHealth's reasons, levels and order, Math.round's

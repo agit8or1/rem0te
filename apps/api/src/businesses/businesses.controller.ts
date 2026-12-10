@@ -1,10 +1,12 @@
 import {
-  Body, Controller, Delete, Get, Param, Patch, Post, Query, UseGuards,
+  Body, Controller, Delete, Get, Param, Patch, Post, Query, Req, UseGuards,
 } from '@nestjs/common';
 import {
   ArrayMaxSize, IsArray, IsBoolean, IsEmail, IsIn, IsOptional, IsString, Length,
 } from 'class-validator';
+import type { Request } from 'express';
 import { BusinessesService } from './businesses.service';
+import { StepUpService } from '../auth/step-up.service';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../common/guards/permissions.guard';
 import { CapabilitiesGuard } from '../common/guards/capabilities.guard';
@@ -72,7 +74,10 @@ class SetActiveDto {
 @AuthorizedInHandler('service')
 @UseGuards(JwtAuthGuard, PermissionsGuard, CapabilitiesGuard)
 export class BusinessesController {
-  constructor(private readonly businesses: BusinessesService) {}
+  constructor(
+    private readonly businesses: BusinessesService,
+    private readonly stepUp: StepUpService,
+  ) {}
 
   /** The capability vocabulary, so the UI never hard-codes it. */
   @AuthorizedInHandler('signed-in')
@@ -164,9 +169,13 @@ export class BusinessesController {
   @RequireCapability(CAP.USERS_MANAGE)
   async resetAccess(
     @Actor() actor: ActorContext,
+    @Req() req: Request,
     @Param('id') id: string,
     @Param('userId') userId: string,
   ) {
+    // 0.183 (§173): this clears another person's password, two-factor and
+    // passkeys and hands back an invitation, so it confirms it is you.
+    await this.stepUp.assert(req, 'permissions.change');
     const data = await this.businesses.resetUserAccess(actor, id, userId);
     return { success: true, data };
   }

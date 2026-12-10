@@ -4,6 +4,7 @@ import { authenticator } from 'otplib';
 import * as qrcode from 'qrcode';
 import * as argon2 from 'argon2';
 import * as crypto from 'crypto';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { revocationInstant } from '../auth/session-revocation';
 import { AuditService } from '../audit/audit.service';
@@ -11,14 +12,12 @@ import { AuditService } from '../audit/audit.service';
 @Injectable()
 export class MfaService {
   private readonly encKey: Buffer;
-  // In-process per-user backoff for recovery-code attempts. Cleared on successful use.
-  // Combined with the per-IP throttle on the controller, this ensures a single hostile
-  // authenticated session cannot brute-force recovery codes even if IP throttling is bypassed.
-  private readonly recoveryAttempts = new Map<string, { count: number; blockedUntil: number }>();
-  // The same backoff for TOTP codes. Login throttling was per IP only, and a
-  // partial token stays usable for ten minutes, so an attacker holding a
-  // password could spread a million-code search across addresses.
-  private readonly totpAttempts = new Map<string, { count: number; blockedUntil: number }>();
+  // Per-account backoff for TOTP and recovery-code attempts. Login throttling
+  // is per IP, and a partial token stays usable for ten minutes, so an
+  // attacker holding a password could spread a million-code search across
+  // addresses. 0.183 (§173, L5): counted in the database (MfaLockout), as the
+  // password lockout has been since 0.59, so a restart or a second API
+  // process no longer forgets the failures. Cleared on success.
   private static readonly TOTP_MAX_FAILURES = 5;
   private static readonly TOTP_LOCKOUT_MS = 15 * 60_000;
 
@@ -112,10 +111,40 @@ export class MfaService {
     return { recoveryCodes };
   }
 
+  /** 0.183 (§173, L5): is this account locked out of this kind of code? */
+  private async locked(userId: string, kind: 'totp' | 'recovery', now: Date): Promise<boolean> {
+    const row = await this.prisma.mfaLockout.findUnique({ where: { userId_kind: { userId, kind } }, select: { count: true, until: true } });
+    return !!row && row.count >= MfaService.TOTP_MAX_FAILURES && row.until > now;
+  }
+
+  /**
+   * 0.183 (§173, L5): count one failure, atomically. A window starts at the
+   * first failure and lasts TOTP_LOCKOUT_MS; the fifth failure inside it
+   * locks for TOTP_LOCKOUT_MS from then. Returns the count.
+   */
+  private async fail(userId: string, kind: 'totp' | 'recovery', now: Date): Promise<number> {
+    const fresh = new Date(now.getTime() + MfaService.TOTP_LOCKOUT_MS);
+    const max = MfaService.TOTP_MAX_FAILURES;
+    const rows = await this.prisma.$queryRaw<{ count: number }[]>(Prisma.sql`
+      INSERT INTO "MfaLockout" ("userId", "kind", "count", "until", "updatedAt")
+      VALUES (${userId}, ${kind}, 1, ${fresh}, ${now})
+      ON CONFLICT ("userId", "kind") DO UPDATE SET
+        "count" = CASE WHEN "MfaLockout"."until" <= ${now} THEN 1 ELSE "MfaLockout"."count" + 1 END,
+        "until" = CASE WHEN "MfaLockout"."until" <= ${now} THEN ${fresh}
+                       WHEN "MfaLockout"."count" + 1 >= ${max} THEN ${fresh}
+                       ELSE "MfaLockout"."until" END,
+        "updatedAt" = ${now}
+      RETURNING "count"`);
+    return Number(rows[0]?.count ?? 0);
+  }
+
+  private async cleared(userId: string, kind: 'totp' | 'recovery') {
+    await this.prisma.mfaLockout.deleteMany({ where: { userId, kind } });
+  }
+
   async verifyTotp(userId: string, code: string): Promise<boolean> {
-    const now = Date.now();
-    const state = this.totpAttempts.get(userId);
-    if (state && state.count >= MfaService.TOTP_MAX_FAILURES && state.blockedUntil > now) {
+    const now = new Date();
+    if (await this.locked(userId, 'totp', now)) {
       await this.audit.log({ action: 'LOGIN_FAILURE', actorId: userId, resource: 'user', resourceId: userId, meta: { reason: 'totp_locked' } });
       return false;
     }
@@ -138,20 +167,14 @@ export class MfaService {
     })).count === 1;
 
     if (accepted) {
-      this.totpAttempts.delete(userId);
+      await this.cleared(userId, 'totp');
       return true;
     }
 
-    const fresh = !state || state.blockedUntil <= now;
-    const next = {
-      count: fresh ? 1 : state.count + 1,
-      blockedUntil: fresh ? now + MfaService.TOTP_LOCKOUT_MS : state.blockedUntil,
-    };
-    if (next.count >= MfaService.TOTP_MAX_FAILURES) {
-      next.blockedUntil = now + MfaService.TOTP_LOCKOUT_MS;
-      await this.audit.log({ action: 'LOGIN_FAILURE', actorId: userId, resource: 'user', resourceId: userId, meta: { reason: 'totp_lockout', attempts: next.count } });
+    const count = await this.fail(userId, 'totp', now);
+    if (count >= MfaService.TOTP_MAX_FAILURES) {
+      await this.audit.log({ action: 'LOGIN_FAILURE', actorId: userId, resource: 'user', resourceId: userId, meta: { reason: 'totp_lockout', attempts: count } });
     }
-    this.totpAttempts.set(userId, next);
     return false;
   }
 
@@ -172,12 +195,11 @@ export class MfaService {
   }
 
   async verifyRecoveryCode(userId: string, code: string): Promise<boolean> {
-    const now = Date.now();
-    const state = this.recoveryAttempts.get(userId);
-    // 0.164: locked only once five failures are counted. Until then
-    // blockedUntil is the end of the counting window, and testing it alone
-    // (as before) locked the path after a single mistyped code.
-    if (state && state.count >= 5 && state.blockedUntil > now) {
+    const now = new Date();
+    // 0.164: locked only once five failures are counted. Until then the
+    // row's time is the end of the counting window, and testing it alone
+    // locked the path after a single mistyped code.
+    if (await this.locked(userId, 'recovery', now)) {
       await this.audit.log({ action: 'RECOVERY_CODE_BLOCKED', actorId: userId, resource: 'user', resourceId: userId });
       return false;
     }
@@ -194,7 +216,7 @@ export class MfaService {
           where: { id: method.id },
           data: { usedAt: new Date(), isActive: false },
         });
-        this.recoveryAttempts.delete(userId);
+        await this.cleared(userId, 'recovery');
         await this.audit.log({ action: 'RECOVERY_CODE_USED', actorId: userId, resource: 'user', resourceId: userId });
         return true;
       }
@@ -202,14 +224,9 @@ export class MfaService {
 
     // Track failure. After 5 wrong attempts within 15 minutes, lock this user out
     // of the recovery-code path for 15 minutes.
-    const next = state && state.blockedUntil > now - 15 * 60_000
-      ? { count: state.count + 1, blockedUntil: state.blockedUntil }
-      : { count: 1, blockedUntil: now + 15 * 60_000 };
-    if (next.count >= 5) {
-      next.blockedUntil = now + 15 * 60_000;
+    if ((await this.fail(userId, 'recovery', now)) >= MfaService.TOTP_MAX_FAILURES) {
       await this.audit.log({ action: 'RECOVERY_CODE_LOCKOUT', actorId: userId, resource: 'user', resourceId: userId });
     }
-    this.recoveryAttempts.set(userId, next);
     return false;
   }
 

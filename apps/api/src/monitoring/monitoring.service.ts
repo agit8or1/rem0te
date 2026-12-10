@@ -1,7 +1,7 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { Prisma, type MonitorAlert, type MonitorRule } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import { validatePeerUrl } from '../integration/peers';
+import { postAlertWebhook } from '../common/alert-webhook';
 import {
   agentMonitorConfig, dedupKeyOf, type Destination, isEmailDestination, dueLevels, effectiveRules, EMPTY_STATE, evaluateEvents, evaluateLive, evaluateService, evaluateWarranty,
   NotifyLevel, OUTAGE, outageDecision, outageKeyOf, sanitizeReport, scopesFor, SEVERITY_RANK, suppressionFor,
@@ -868,14 +868,11 @@ export class MonitoringService implements OnModuleInit, OnModuleDestroy {
         out.push({ label: d.label, ok: r.ok, status: `email ${r.status}` });
         continue;
       }
-      try {
-        const url = validatePeerUrl(d.url, 'alert destination');
-        const r = await fetch(url, { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(5000), headers: { 'content-type': 'application/json', 'user-agent': 'rem0te-monitoring/1' }, body });
-        await r.body?.cancel().catch(() => undefined);
-        out.push({ label: d.label, ok: r.ok, status: `HTTP ${r.status}` });
-      } catch (e) {
-        out.push({ label: d.label, ok: false, status: (e as Error).name || 'error' });
-      }
+      // 0.183 (§173, L-1): resolved, judged and pinned on every send
+      // (safePost). Plain http to loopback only for the global policy, which
+      // only a Platform Admin sets; a customer's destination never.
+      const r = await postAlertWebhook(d.url, { 'content-type': 'application/json', 'user-agent': 'rem0te-monitoring/1' }, body, { allowLoopback: scopeKey === 'global' });
+      out.push({ label: d.label, ok: r.ok, status: r.status });
     }
     return out;
   }

@@ -4,7 +4,8 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { NoteVisibility } from '@prisma/client';
+import { NoteVisibility, Prisma } from '@prisma/client';
+import { CAP } from '../rbac/capabilities';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { AccessControlService, type ActorContext } from '../rbac/access-control.service';
@@ -22,6 +23,26 @@ interface CreateNoteDto {
 interface UpdateNoteDto {
   content?: string;
   isPinned?: boolean;
+}
+
+/**
+ * 0.183 (§173, M3): who reads an INTERNAL note. A note is INTERNAL to its
+ * author's side: Platform Admins and technicians (the MSP) read every note
+ * on what they can see; a customer's own people (a Business Owner or
+ * Business User acting in their own business) read notes marked
+ * CUSTOMER_VISIBLE, their own, and notes written by a member of that
+ * business, never an MSP-internal note written by a technician or admin.
+ * The session detail applies it to the notes it includes.
+ */
+export function noteVisibilityWhere(actor: ActorContext, businessId: string | null): Prisma.NoteWhereInput {
+  if (actor.isPlatformAdmin || actor.technician) return {};
+  return {
+    OR: [
+      { visibility: NoteVisibility.CUSTOMER_VISIBLE },
+      { authorId: actor.userId },
+      { author: { memberships: { some: { customerId: businessId ?? actor.businessId ?? '__none__' } } } },
+    ],
+  };
 }
 
 /**
@@ -46,18 +67,36 @@ export class NotesService {
     },
   };
 
+  /**
+   * 0.183 (§173, M3): a note on a computer, or on a session at a computer, is
+   * read only by someone who can see that computer (endpointVisibilityWhere:
+   * a Business User's grants, a technician's assignment).
+   */
+  private readableWhere(actor: ActorContext, businessId: string | null): Prisma.NoteWhereInput {
+    if (actor.isPlatformAdmin) return {};
+    const visible = this.acl.endpointVisibilityWhere(actor, businessId);
+    return {
+      AND: [
+        { OR: [{ endpointId: null }, { endpoint: visible }] },
+        { OR: [{ sessionId: null }, { session: { OR: [{ endpointId: null }, { endpoint: visible }] } }] },
+        noteVisibilityWhere(actor, businessId),
+      ],
+    };
+  }
+
   async findByEndpoint(actor: ActorContext, endpointId: string, page = 1, limit = 20) {
-    await this.acl.assertEndpointInScope(actor, endpointId, 'computers:view');
+    const ep = await this.acl.assertEndpointInScope(actor, endpointId, 'computers:view');
     const skip = (page - 1) * limit;
+    const where: Prisma.NoteWhereInput = { AND: [{ endpointId }, this.readableWhere(actor, ep.customerId)] };
     const [data, total] = await this.prisma.$transaction([
       this.prisma.note.findMany({
-        where: { endpointId },
+        where,
         include: this.noteInclude,
         orderBy: [{ isPinned: 'desc' }, { createdAt: 'desc' }],
         skip,
         take: limit,
       }),
-      this.prisma.note.count({ where: { endpointId } }),
+      this.prisma.note.count({ where }),
     ]);
     return { data, total, page, limit };
   }
@@ -65,23 +104,24 @@ export class NotesService {
   async findByBusiness(actor: ActorContext, businessId: string, page = 1, limit = 20) {
     await this.acl.assertBusinessInScope(actor, businessId);
     const skip = (page - 1) * limit;
+    const where: Prisma.NoteWhereInput = { AND: [{ customerId: businessId }, this.readableWhere(actor, businessId)] };
     const [data, total] = await this.prisma.$transaction([
       this.prisma.note.findMany({
-        where: { customerId: businessId },
+        where,
         include: this.noteInclude,
         orderBy: [{ isPinned: 'desc' }, { createdAt: 'desc' }],
         skip,
         take: limit,
       }),
-      this.prisma.note.count({ where: { customerId: businessId } }),
+      this.prisma.note.count({ where }),
     ]);
     return { data, total, page, limit };
   }
 
   async findBySession(actor: ActorContext, sessionId: string) {
-    await this.assertSessionInScope(actor, sessionId);
+    const session = await this.assertSessionInScope(actor, sessionId);
     return this.prisma.note.findMany({
-      where: { sessionId },
+      where: { AND: [{ sessionId }, this.readableWhere(actor, session.customerId)] },
       include: this.noteInclude,
       orderBy: [{ isPinned: 'desc' }, { createdAt: 'desc' }],
     });
@@ -98,7 +138,8 @@ export class NotesService {
     let noteBusinessId: string | null;
 
     if (dto.endpointId) {
-      const endpoint = await this.acl.assertEndpointInScope(actor, dto.endpointId);
+      // 0.183 (§173, L1): computers:edit from the grant on this computer.
+      const endpoint = await this.acl.assertEndpointInScope(actor, dto.endpointId, CAP.COMPUTERS_EDIT);
       tenantId = endpoint.tenantId;
       noteBusinessId = endpoint.customerId;
     } else if (businessId) {
@@ -216,10 +257,15 @@ export class NotesService {
 
     if (!actor.isPlatformAdmin) {
       if (note.endpointId) {
-        await this.acl.assertEndpointInScope(actor, note.endpointId);
+        // 0.183 (§173, L1): every note write is computers:edit, from the
+        // grant on this computer, not from another grant.
+        await this.acl.assertEndpointInScope(actor, note.endpointId, CAP.COMPUTERS_EDIT);
       } else if (!note.customerId || note.customerId !== actor.businessId) {
         throw new NotFoundException('Note not found');
       }
+      // 0.183 (§173, M3): a note this caller may not read is not there.
+      const readable = await this.prisma.note.count({ where: { AND: [{ id }, this.readableWhere(actor, note.customerId)] } });
+      if (readable === 0) throw new NotFoundException('Note not found');
     }
     return note;
   }
@@ -227,11 +273,18 @@ export class NotesService {
   private async assertSessionInScope(actor: ActorContext, sessionId: string) {
     const session = await this.prisma.supportSession.findUnique({
       where: { id: sessionId },
-      select: { id: true, tenantId: true, customerId: true },
+      select: { id: true, tenantId: true, customerId: true, endpointId: true },
     });
     if (!session) throw new NotFoundException('Session not found');
     if (!actor.isPlatformAdmin && session.customerId !== actor.businessId) {
       throw new NotFoundException('Session not found');
+    }
+    // 0.183 (§173, M3): a session at a computer is that computer's: the
+    // caller must see it, with the same NotFound as a foreign id.
+    if (!actor.isPlatformAdmin && session.endpointId) {
+      await this.acl.assertEndpointInScope(actor, session.endpointId, CAP.COMPUTERS_VIEW).catch(() => {
+        throw new NotFoundException('Session not found');
+      });
     }
     return session;
   }

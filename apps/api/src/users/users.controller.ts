@@ -134,9 +134,13 @@ export class UsersController {
   @RequireCapability(CAP.USERS_MANAGE)
   async updateProfile(
     @Actor() actor: ActorContext,
+    @Req() req: Request,
     @Param('userId') userId: string,
     @Body() dto: UpdateProfileDto,
   ) {
+    // 0.183 (§173): another person's email is where their password recovery
+    // goes, so changing it is a credential change.
+    if (dto.email !== undefined && userId !== actor.userId) await this.stepUp.assert(req, 'permissions.change');
     return { success: true, data: await this.usersService.updateProfile(actor, userId, dto) };
   }
 
@@ -144,9 +148,12 @@ export class UsersController {
   @RequireCapability(CAP.USERS_MANAGE)
   async resetPassword(
     @Actor() actor: ActorContext,
+    @Req() req: Request,
     @Param('userId') userId: string,
     @Body() dto: ResetPasswordDto,
   ) {
+    // 0.183 (§173): resetting another person's credential confirms it is you.
+    await this.stepUp.assert(req, 'permissions.change');
     return { success: true, data: await this.usersService.resetPassword(actor, userId, dto.password) };
   }
 
@@ -202,7 +209,9 @@ export class UsersController {
 
   @Post(':userId/mfa/reset')
   @RequireCapability(CAP.USERS_MANAGE)
-  async resetMfa(@Actor() actor: ActorContext, @Param('userId') userId: string) {
+  async resetMfa(@Actor() actor: ActorContext, @Req() req: Request, @Param('userId') userId: string) {
+    // 0.183 (§173): resetting another person's two-factor confirms it is you.
+    await this.stepUp.assert(req, 'permissions.change');
     return { success: true, data: await this.usersService.resetMfa(actor, userId) };
   }
 

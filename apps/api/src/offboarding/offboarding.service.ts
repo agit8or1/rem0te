@@ -68,10 +68,24 @@ export class OffboardingService {
       }
       const membership = subject.memberships.find((m) => m.customerId === scope);
       if (membership) {
-        // The same rules as every other change to this person (owners vs users).
-        this.acl.assertMayManage(actor, { roleType: membership.role.type, isPlatformAdmin: subject.isPlatformAdmin, userId: subject.id });
+        // The role rules of every other change to this person (owners vs
+        // users). 0.183 (§173): offboarding from one business only takes away
+        // access to it, so a member who also holds authority elsewhere may be
+        // offboarded from here; suspending the account is refused below.
+        this.acl.assertMayManageLevel(actor, { roleType: membership.role.type, isPlatformAdmin: subject.isPlatformAdmin, userId: subject.id });
       } else {
-        const assigned = await this.prisma.technicianAssignment.count({ where: { customerId: scope, OR: [{ userId: subject.id }, { group: { members: { some: { userId: subject.id } } } }] } });
+        // 0.183 (§173, M1): a non-member is reached here only through an
+        // active, approved, direct assignment into this business. A revoked,
+        // pending or denied one, or reach through a technician group, is not
+        // this business's person to offboard (revoke the group's assignment).
+        const now = new Date();
+        const assigned = await this.prisma.technicianAssignment.count({
+          where: {
+            customerId: scope, userId: subject.id, revokedAt: null,
+            approvalStatus: { in: ['APPROVED', 'NOT_REQUIRED'] },
+            OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
+          },
+        });
         const grants = await this.prisma.computerAccess.count({ where: { userId: subject.id, endpoint: { customerId: scope } } });
         if (!assigned && !grants) throw new NotFoundException('That person has no access to this customer');
       }
@@ -175,11 +189,15 @@ export class OffboardingService {
       this.prisma.connectionGrant.count({ where: { userId: subject.id, usedAt: null, expiresAt: { gt: new Date() }, ...epFilter } }),
       scope ? this.prisma.membership.count({ where: { userId: subject.id, isActive: true, customerId: { not: scope } } }) : 0,
     ]);
-    const otherAssignments = scope
-      ? await this.prisma.technicianAssignment.count({ where: { userId: subject.id, revokedAt: null, customerId: { not: scope } } })
-      : 0;
     const credentials = await this.credentialsObtained(subject.id, scope);
-    const canSuspendAccount = actor.isPlatformAdmin || kind === 'platform' || (otherMemberships === 0 && otherAssignments === 0);
+    // 0.183 (§173, M1): from one business, the account is suspended only when
+    // it is this business's own member and holds nothing anywhere else: no
+    // other membership, no technician assignment in any state, no technician
+    // group and no platform permission. Suspension ends the person's every
+    // session and their work for every other customer.
+    const ownMember = !!scope && subject.memberships.some((m) => m.customerId === scope);
+    const elsewhere = scope && !actor.isPlatformAdmin ? await this.acl.outsideAuthority(subject.id, scope) : [];
+    const canSuspendAccount = actor.isPlatformAdmin || kind === 'platform' || (ownMember && otherMemberships === 0 && elsewhere.length === 0);
     return {
       subject: { id: subject.id, email: subject.email, name: [subject.firstName, subject.lastName].filter(Boolean).join(' ') || subject.email, status: subject.status },
       scope: kind, businessId: scope,
@@ -189,7 +207,7 @@ export class OffboardingService {
         unredeemedLauncherTokens: launcherTokens, unredeemedConnectionGrants: connectionGrants,
       },
       canSuspendAccount,
-      suspendBlockedReason: canSuspendAccount ? null : 'This person also has access to other businesses; only a Platform Admin can suspend the whole account.',
+      suspendBlockedReason: canSuspendAccount ? null : 'This person\'s account is not only this customer\'s: it also holds technician work, platform permissions or another customer. Only a Platform Admin can suspend the whole account.',
       credentialsObtained: credentials,
       sharedPasswords: await this.sharedPasswordGroups(credentials.map((c) => c.endpointId), scope),
       limits: [

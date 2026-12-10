@@ -74,7 +74,9 @@ export class SitesService {
       where: { id: site.id },
       include: {
         customer: { select: { id: true, name: true } },
+        // 0.183 (§173, L3): only the computers this caller sees on /endpoints.
         endpoints: {
+          where: this.acl.endpointVisibilityWhere(actor, site.customerId),
           select: { id: true, name: true, status: true, platform: true },
         },
       },

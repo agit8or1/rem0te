@@ -1,4 +1,5 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { BodyTooLarge, readCapped } from '../common/read-capped';
 import { ConfigService } from '@nestjs/config';
 import { createHash, createPublicKey, verify as cryptoVerify, constants as cryptoConstants } from 'crypto';
 
@@ -174,8 +175,8 @@ export class SsoSessionService implements OnModuleInit, OnModuleDestroy {
     const u = this.sso.checkUrl('JWKS URI', uri);
     const r = await fetch(u, { redirect: 'error', signal: AbortSignal.timeout(10_000), headers: { accept: 'application/json' } });
     if (!r.ok) throw new Error(`jwks HTTP ${r.status}`);
-    const text = await r.text();
-    if (text.length > JWKS_MAX_BYTES) throw new Error('jwks too large');
+    // 0.183 (§173, L-3): streamed with a byte cap, never read whole first.
+    const text = await readCapped(r, JWKS_MAX_BYTES).catch((e: Error) => { throw new Error(e instanceof BodyTooLarge ? 'jwks too large' : 'jwks read failed'); });
     const keys = (JSON.parse(text) as { keys?: unknown }).keys;
     const list = Array.isArray(keys) ? (keys.filter((k) => k && typeof k === 'object') as JsonWebKey[]).slice(0, 50) : [];
     this.jwks.set(p.id, { at: Date.now(), keys: list });

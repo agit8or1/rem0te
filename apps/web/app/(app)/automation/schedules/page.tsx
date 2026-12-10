@@ -27,7 +27,7 @@ import { StatusBadge, apiMessage, selectClass, when, type Occurrence } from '@/c
 interface Row {
   id: string; name: string; businessId: string; businessName: string; status: string; paused: boolean; taskKind: 'script' | 'software'; task: string;
   targets: string; schedule: string; offline: string; nextRun: Occurrence | null; lastRun: string | null; succeeded: number; failed: number; expiresAt: string | null;
-  lastProposal: { ok: boolean; code: string; message: string; at: string } | null;
+  lastProposal: { ok: boolean; code: string; message: string | null; at: string } | null;
 }
 interface ListData {
   readiness: { signerConfigured: boolean; signerSupportsAutomation: boolean; sweep: { enabled: boolean; everySeconds: number }; why: string | null };
@@ -104,7 +104,7 @@ export default function SchedulesPage() {
                       <td className="px-2 py-2 text-xs">{r.task}<br /><span className="text-muted-foreground">{r.targets} · {r.schedule}</span></td>
                       <td className="px-2 py-2 text-xs whitespace-nowrap">{r.nextRun ? when(r.nextRun) : '—'}</td>
                       <td className="px-2 py-2 text-xs whitespace-nowrap">{r.lastRun ? formatDate(r.lastRun) : 'Never'}
-                        {r.lastProposal && !r.lastProposal.ok && <p className="text-status-warning whitespace-normal max-w-xs">{r.lastProposal.message}</p>}
+                        {r.lastProposal && !r.lastProposal.ok && <p className="text-status-warning whitespace-normal max-w-xs">{r.lastProposal.message ?? `Not proposed (${r.lastProposal.code.replace(/_/g, " ")})`}</p>}
                       </td>
                       <td className="px-2 py-2 text-xs whitespace-nowrap">{r.succeeded} succeeded · {r.failed} failed</td>
                     </tr>

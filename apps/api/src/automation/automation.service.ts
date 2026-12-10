@@ -1,4 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException, HttpException, Injectable, Logger, NotFoundException, OnModuleDestroy, OnModuleInit, ServiceUnavailableException } from '@nestjs/common';
+import { CAP } from '../rbac/capabilities';
 import { Prisma, type AutomationPolicy } from '@prisma/client';
 import { randomBytes } from 'crypto';
 import { z } from 'zod';
@@ -579,6 +580,10 @@ export class AutomationService implements OnModuleInit, OnModuleDestroy {
   }
 
   private async scoped(actor: ActorContext, id: string): Promise<AutomationPolicy> {
+    // 0.183 (§173, M5): a schedule is read only by someone who may view
+    // devices; a member with no device capability saw every schedule's task,
+    // approvals and per-device results.
+    if (!this.acl.can(actor, CAP.COMPUTERS_VIEW)) throw new NotFoundException('Schedule not found');
     const r = PolicyIdRe.test(id) ? await this.prisma.automationPolicy.findUnique({ where: { id } }) : null;
     if (!r) throw new NotFoundException('Schedule not found');
     await this.acl.assertBusinessInScope(actor, r.customerId).catch(() => { throw new NotFoundException('Schedule not found'); });
@@ -641,11 +646,14 @@ export class AutomationService implements OnModuleInit, OnModuleDestroy {
   /** One business's schedules (the reader's own; a Platform Admin who names none sees every business's newest). */
   async list(actor: ActorContext, businessId: string | undefined, now = new Date()) {
     if (businessId !== undefined && businessId !== '' && !Id.safeParse(businessId).success) this.bad('INVALID_REQUEST', 'businessId is not an id');
+    // 0.183 (§173, M5): View devices, as every schedule read (scoped()).
+    this.acl.assertCapability(actor, CAP.COMPUTERS_VIEW);
     const scope = this.acl.resolveScope(actor, businessId || null);
     if (scope) await this.acl.assertBusinessInScope(actor, scope);
     // 0.60: restart windows are shown where they are set (business, group and computer pages), not in this list.
     const rows = await this.prisma.automationPolicy.findMany({ where: { taskKind: { not: 'restart' }, ...(scope ? { customerId: scope } : {}) }, orderBy: { createdAt: 'desc' }, take: 50 });
     const out = [];
+    const wholeBusiness = actor.isPlatformAdmin || this.acl.isBusinessOwner(actor);
     for (const r0 of rows) {
       try { await this.scoped(actor, r0.id); } catch { continue; }
       const r = await this.refresh(r0, now).catch(() => r0);
@@ -657,7 +665,10 @@ export class AutomationService implements OnModuleInit, OnModuleDestroy {
         schedule: recurrenceInWords(doc.recurrence), offline: offlineInWords(doc.offline),
         nextRun: r.status === 'ACTIVE' && !r.pausedAt ? automationNextOccurrence(now, doc.recurrence, r.expiresAt ?? undefined) : null,
         lastRun: counts.lastRun, succeeded: counts.succeeded, failed: counts.failed,
-        expiresAt: r.expiresAt, createdAt: r.createdAt, supersedesId: r.supersedesId, supersededAt: r.supersededAt, lastProposal: r.lastProposal,
+        expiresAt: r.expiresAt, createdAt: r.createdAt, supersedesId: r.supersedesId, supersededAt: r.supersededAt,
+        // 0.183 (§173, M5): the message may name any computer of the business;
+        // a reader who may not see them all gets the outcome without it.
+        lastProposal: wholeBusiness || !r.lastProposal || typeof r.lastProposal !== 'object' ? r.lastProposal : { ...(r.lastProposal as Record<string, unknown>), message: null },
       });
     }
     return out;
@@ -680,21 +691,52 @@ export class AutomationService implements OnModuleInit, OnModuleDestroy {
       where: { id: { in: rows.map((x) => x.jobId).filter((x): x is string => !!x) } },
       select: { id: true, status: true, statusReason: true, notBefore: true, notAfter: true, targets: { select: { endpointId: true, status: true, outcome: true, statusReason: true, resultAt: true, endpoint: { select: { name: true, hostname: true } } } } },
     })).map((j) => [j.id, j]));
+    // 0.183 (§173, M5): a run's per-device rows only for devices this reader
+    // can see, as previewRun does; the rest are counted, never named.
+    const seen = new Map<string, boolean>();
+    for (const j of jobs.values()) for (const t of j.targets) {
+      if (!seen.has(t.endpointId)) seen.set(t.endpointId, await this.acl.assertEndpointInScope(actor, t.endpointId).then(() => true, () => false));
+    }
+    // The same for the computers the document names: only those this reader
+    // can see are named; the rest are counted (targetsHidden).
+    let shownDoc: AutomationDoc = doc;
+    let targetsHidden = 0;
+    if (doc.targets?.kind === 'computers') {
+      const visible: typeof doc.targets.computers = [];
+      for (const c of doc.targets.computers) {
+        if (!seen.has(c.endpointId)) seen.set(c.endpointId, await this.acl.assertEndpointInScope(actor, c.endpointId).then(() => true, () => false));
+        if (seen.get(c.endpointId) === true) visible.push(c); else targetsHidden++;
+      }
+      shownDoc = { ...doc, targets: { ...doc.targets, computers: visible } };
+    }
+    // ... and the computers a run left out (skipped), which name hosts too.
+    const skippedOf = (x: { skipped: Prisma.JsonValue }) => (Array.isArray(x.skipped) ? x.skipped as unknown as Skipped[] : []);
+    for (const x of rows) for (const k of skippedOf(x)) {
+      if (k?.endpointId && !seen.has(k.endpointId)) seen.set(k.endpointId, await this.acl.assertEndpointInScope(actor, k.endpointId).then(() => true, () => false));
+    }
+    const shownSkipped = (x: { skipped: Prisma.JsonValue }) => skippedOf(x).filter((k) => seen.get(k?.endpointId) === true);
+    const hidesSkipped = (x: { skipped: Prisma.JsonValue }) => skippedOf(x).length !== shownSkipped(x).length;
     const byKey = new Map<string, typeof rows>();
     for (const x of rows) { const l = byKey.get(x.occurrenceKey) ?? []; l.push(x); byKey.set(x.occurrenceKey, l); }
     const occurrences = [...byKey.entries()].sort((a, b) => b[0].localeCompare(a[0])).slice(0, 30).map(([key, list]) => {
       const plans = list.filter((x) => x.attempt > 0).sort((a, b) => a.attempt - b.attempt).map((x) => {
         const j = x.jobId ? jobs.get(x.jobId) : undefined;
         return {
-          attempt: x.attempt, jobId: x.jobId, at: x.createdAt, code: x.code, message: x.message, skipped: x.skipped ?? [],
+          attempt: x.attempt, jobId: x.jobId, at: x.createdAt, code: x.code, message: x.message, skipped: shownSkipped(x),
           jobStatus: j?.status ?? null, notBefore: j?.notBefore ?? null, notAfter: j?.notAfter ?? null,
-          computers: (j?.targets ?? []).map((t) => ({ endpointId: t.endpointId, computer: t.endpoint.hostname ?? t.endpoint.name, status: t.status, outcome: t.outcome, reason: t.statusReason, at: t.resultAt })),
+          computers: (j?.targets ?? []).filter((t) => seen.get(t.endpointId) === true).map((t) => ({ endpointId: t.endpointId, computer: t.endpoint.hostname ?? t.endpoint.name, status: t.status, outcome: t.outcome, reason: t.statusReason, at: t.resultAt })),
+          hidden: (j?.targets ?? []).filter((t) => seen.get(t.endpointId) !== true).length,
         };
       });
       const noteRow = list.find((x) => x.attempt === 0);
-      const all = plans.flatMap((p) => p.computers);
+      const all = list.filter((x) => x.attempt > 0 && x.jobId).flatMap((x) => (jobs.get(x.jobId!)?.targets ?? []).map((t) => ({ status: t.status })));
       return {
-        occurrence: key, plans, note: noteRow ? { code: noteRow.code, message: noteRow.message, skipped: noteRow.skipped ?? [], at: noteRow.createdAt } : null,
+        occurrence: key, plans, note: noteRow ? {
+          code: noteRow.code,
+          // A note's message may name a left-out computer the reader cannot see.
+          message: hidesSkipped(noteRow) ? `No plan was made for this window (${skippedOf(noteRow).length} computer(s) left out).` : noteRow.message,
+          skipped: shownSkipped(noteRow), at: noteRow.createdAt,
+        } : null,
         succeeded: all.filter((c) => c.status === 'SUCCEEDED').length, failed: all.filter((c) => ['FAILED', 'REFUSED_BY_ENDPOINT', 'NOT_EXECUTED', 'UNKNOWN'].includes(c.status)).length,
         pending: all.filter((c) => ['PENDING', 'DISPATCHED'].includes(c.status)).length,
       };
@@ -708,12 +750,15 @@ export class AutomationService implements OnModuleInit, OnModuleDestroy {
       revokedAt: r.revokedAt, revokeReason: r.revokeReason, signerConfirmedRevocation: !!r.signerRevokedAt,
       supersedesId: r.supersedesId, supersededAt: r.supersededAt,
       supersededBy: (await this.prisma.automationPolicy.findFirst({ where: { supersedesId: r.id }, select: { id: true, name: true, status: true } })) ?? null,
-      document: doc, task: taskInWords(doc.task), schedule: recurrenceInWords(doc.recurrence), offline: offlineInWords(doc.offline),
+      document: shownDoc, targetsHidden, task: taskInWords(doc.task), schedule: recurrenceInWords(doc.recurrence), offline: offlineInWords(doc.offline),
       currentRun: live ? automationOccurrenceAt(now, doc.recurrence) : null,
       nextRun: live ? automationNextOccurrence(now, doc.recurrence, r.expiresAt ?? undefined) : null,
       upcoming: live ? automationNextOccurrences(now, doc.recurrence, 5, r.expiresAt ?? undefined) : [],
       lastRun: counts.lastRun, succeeded: counts.succeeded, failed: counts.failed,
-      occurrences, lastProposal: r.lastProposal,
+      // Its message may name a computer this reader cannot see.
+      occurrences, lastProposal: [...seen.values()].includes(false) && r.lastProposal && typeof r.lastProposal === 'object'
+        ? { ...(r.lastProposal as Record<string, unknown>), message: 'The last proposal names computers you cannot see.' }
+        : r.lastProposal,
       signer: signer?.status === 200 ? { reachable: true, status: signer.body.status ?? null, signedPlans: signer.body.signedPlans ?? 0, refusals: signer.body.refusals ?? [] } : { reachable: false, status: null, signedPlans: null, refusals: [] },
       sweep: { enabled: AutomationService.sweepEnabled(), everySeconds: AutomationService.sweepSeconds() },
       mayManage: this.mayManage(actor, r) && !['REVOKED', 'REJECTED', 'EXPIRED'].includes(r.status),

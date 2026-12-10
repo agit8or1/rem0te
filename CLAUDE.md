@@ -5831,6 +5831,59 @@ and reading the queue pauses nothing. Unit: `unit-report-drilldowns-health.mjs`
 (in CI); browser: `e2e-ui.mjs` opens a health drill.
 **No drill-down or blocked pilot ring has been used on a real fleet.**
 
+§173 (0.183) is the security review of 2026-12-10 (`docs/SECURITY-AUDIT.md`;
+roadmap `sec.audit-0183-*`). **A Business Owner can no longer take over an
+account**, and the authorization and outbound findings are fixed. (The
+integrator renumbers this section with 0.176–0.182's.)
+
+- **Attaching.** `createMember` attaches an existing account only when a
+  Platform Admin asks (`mayAttachExisting`). An owner adding an email that
+  already has an account gets `409 ACCOUNT_EXISTS`; a new email is invited as
+  before.
+- **Managing.** `assertMayManage` is async. It keeps the role rules
+  (`assertMayManageLevel`), then refuses, unless the caller is a Platform
+  Admin or the person themselves, any account holding authority outside the
+  caller's customer: `outsideAuthority` counts Platform Admin, platform
+  permissions, a technician assignment in **any** state, a technician group
+  and another membership (`403 PERSON_HAS_OUTSIDE_AUTHORITY`). Always on; no
+  setting relaxes it. Every call in `users.service.ts` and
+  `businesses.service.ts` awaits it. There is no database trigger: the rule
+  depends on who asks.
+- **Confirming.** Resetting another person's password, two-factor or access,
+  or changing their email, names `permissions.change` (§62, default `off`).
+- **Offboarding** reaches a non-member only through an active, approved,
+  unexpired direct assignment (`assertMayManageLevel` for a member: it only
+  takes access away). It suspends the account only when it is the
+  customer's own member holding nothing elsewhere.
+- **Reads.** The customer page's and the site page's computers go through
+  `endpointVisibilityWhere` (the customer page with an explicit select).
+  Notes go through `readableWhere`: the computer, the session's computer and
+  `noteVisibilityWhere` (customer-visible, one's own, or by the customer's
+  own members); a note is written with `computers:edit` on its computer.
+  Session history, the support-request queue, the diagnostics catalog, AI
+  alert explanations and PSA subject links ask their capability through the
+  grant on the device. Automation schedules need `computers:view`; the
+  detail names only visible computers and counts the rest (`hidden`,
+  `targetsHidden`). A maintenance exception names only visible devices,
+  answered as an unknown id.
+- **Lockouts.** The TOTP and recovery-code counts live in `MfaLockout`
+  (0156), one atomic upsert per failure, so a restart resets nothing.
+- **Tokens.** `FOREIGN_SESSION_CLAIMS` includes `type` and `purpose`, and
+  configuration refuses `LAUNCHER_TOKEN_SECRET` equal to `JWT_SECRET`: **the
+  API will not start** with them equal. Check `api.env` before deploying.
+- **Outbound.** Alert webhooks (monitoring, security alerts) go only through
+  `common/alert-webhook.ts`: https by `safePost`, plain http only to loopback
+  and only for Platform Admin destinations (the global policy, security
+  alerts). `classifyAddress` judges 6to4 by its IPv4 (never public) and
+  refuses Teredo, `fec0::/10`, `100::/64`, SIIT `::ffff:0:a.b.c.d` (judged as
+  IPv4) and `192.88.99.0/24`. The JWKS read and the public-address check use
+  `common/read-capped.ts`.
+
+Behavioural proof: `e2e-security-audit-0183.mjs` (port 4581, 4582–4589
+reserved, in `run-e2e.sh`; it restarts its API to prove the lockout). Unit:
+`unit-security-audit-0183.mjs` (in CI; loopback servers only).
+**None of it has been used on a real fleet.**
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
 
 ## Docs
