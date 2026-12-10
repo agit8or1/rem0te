@@ -8,7 +8,7 @@ import { UpdateTrustService } from '../update-trust/update-trust.service';
 import { SignerClient } from '../actions/signer.client';
 import { msaGrantsEnabled } from '../msa/msa-grants-flag';
 import type { ActorContext } from '../rbac/access-control.service';
-import { HostRunner, type F2bArgs, type RunResult } from './host-security/host-runner';
+import { API_UNIT, HostRunner, sandboxDrift, type F2bArgs, type RunResult } from './host-security/host-runner';
 import {
   certStatus, evaluateHeaders, jailWatchesOtherUnit, parseAptUpgradable, parseAutoUpgrades, parseCaddyDomains, parseF2bJail, parseF2bNumber,
   parseF2bStatus, parseIgnoreIps, parseNpmAudit, parsePortRange, parseRebootPkgs, parseSshdConfig, parseSsListeners, parseUfwConf,
@@ -157,7 +157,7 @@ export class SecurityService {
     const checkedAt = new Date().toISOString();
     const unit = (await this.host.run({ id: 'unit.active', unit: 'fail2ban' })).stdout.trim();
     if (!this.host.wrapperInstalled()) {
-      return { state: 'unavailable', checkedAt, jails: [], reason: `The rem0te-f2b wrapper is not installed in /usr/local/sbin (fail2ban service: ${unit || 'unknown'}). Re-run the installer's sudoers step (deploy/scripts/install.sh).` };
+      return { state: 'unavailable', checkedAt, jails: [], reason: `The rem0te-f2b wrapper is not installed in /usr/local/sbin (fail2ban service: ${unit || 'unknown'}). Re-run deploy/scripts/install.sh: it installs the wrapper and rem0te-hostd, the host helper that runs it.` };
     }
     if (!unit) return { state: 'unavailable', checkedAt, jails: [], reason: 'systemctl gave no answer for fail2ban.' };
     if (unit !== 'active') {
@@ -271,8 +271,8 @@ export class SecurityService {
   }
 
   /**
-   * Install, enable and start fail2ban, through the three commands sudoers
-   * grants. Each step's exit status is checked; before 0.74 this answered
+   * Install, enable and start fail2ban, through the three commands the host helper
+   * (rem0te-hostd, §175) runs. Each step's exit status is checked; before 0.74 this answered
    * success whatever apt-get said.
    */
   async installFail2ban(actor: ActorContext) {
@@ -319,7 +319,7 @@ export class SecurityService {
   private updateJob: { running: boolean; phase: string; lines: string[]; exitCode: number | null; startedAt: string; finishedAt: string | null } | null = null;
 
   /**
-   * apt-get update, then apt-get upgrade, as sudoers grants them. One at a
+   * apt-get update, then apt-get upgrade, as the host helper runs them. One at a
    * time per process. Audited when it starts and when it finishes, with the
    * exit status; the console polls the status route for the output.
    */
@@ -450,12 +450,19 @@ export class SecurityService {
   // ── Posture ───────────────────────────────────────────────────────────────
 
 
+  /** The running API unit's sandbox properties, and the host helper's socket (0.185, §175). */
+  private async readSandbox() {
+    const checkedAt = new Date().toISOString();
+    const [show, helper] = await Promise.all([this.host.run({ id: 'unit.sandbox' }), this.host.run({ id: 'unit.active', unit: 'rem0te-hostd.socket' })]);
+    return { checkedAt, drift: show.status === 0 ? sandboxDrift(show.stdout) : null, helper: helper.stdout.trim() || null };
+  }
+
   private async buildPosture(fresh: boolean) {
     const settle = <T>(p: Promise<T>) => p.then((v) => ({ ok: true as const, v }), (e: Error) => ({ ok: false as const, e: e?.message ?? String(e) }));
-    const [ssh, fw, os_, f2b, tls, headers, portal, chain, cfg, deps, signer] = await Promise.all([
+    const [ssh, fw, os_, f2b, tls, headers, portal, chain, cfg, deps, signer, sandbox] = await Promise.all([
       settle(this.readSsh()), settle(this.readFirewall()), settle(this.getOsUpdates(fresh)), settle(this.getFail2ban(fresh)), settle(this.getTls(fresh)),
       settle(this.readHeaders()), settle(this.readPortal()), settle(this.chain.status()), settle(this.getConfig()), settle(this.getDependencyAudit(fresh)),
-      settle(this.signer.configured() ? this.signer.capabilities() : Promise.resolve(null)),
+      settle(this.signer.configured() ? this.signer.capabilities() : Promise.resolve(null)), settle(this.readSandbox()),
     ]);
     const now = new Date().toISOString();
     const F: Finding[] = [];
@@ -574,6 +581,24 @@ export class SecurityService {
         basis: { watches: other, journalMatches: sj.journalMatches ?? null },
         evidence: `The jail matches journal entries from ${other}, but this host's SSH server runs as ssh.service, so it may never see a failed sign-in (total failed so far: ${sj.totalFailed ?? 'unknown'}).`,
         fix: 'In /etc/fail2ban/jail.local, under [sshd], set `journalmatch = _SYSTEMD_UNIT=ssh.service + _COMM=sshd` (or `backend = auto` with `logpath = /var/log/auth.log`), then `sudo systemctl restart fail2ban` and check `sudo fail2ban-client status sshd` counts failures.' });
+    }
+
+    // The API's own sandbox (0.185, §175): the running unit against the shipped one.
+    {
+      const title = 'The API runs in the shipped systemd sandbox';
+      const fix = 'Install the shipped units and the host helper, then restart the API: see the 0.185 deploy steps in CHANGELOG.md (deploy/systemd/reboot-remote-api.service, rem0te-hostd.socket, rem0te-hostd@.service).';
+      if (!sandbox.ok) unknown('host.api_sandbox', 'host', title, 'high', sandbox.e, fix);
+      else if (!sandbox.v.drift) unknown('host.api_sandbox', 'host', title, 'high', `systemctl show ${API_UNIT} gave no answer.`, fix, sandbox.v.checkedAt);
+      else {
+        const d = sandbox.v.drift;
+        const helper = sandbox.v.helper ? `rem0te-hostd.socket is ${sandbox.v.helper}.` : 'systemctl gave no answer for rem0te-hostd.socket.';
+        add({ id: 'host.api_sandbox', area: 'host', title, checkedAt: sandbox.v.checkedAt, status: d.length ? 'fail' : 'pass', severity: 'high',
+          basis: { drift: d.map((x) => x.property).sort() },
+          evidence: d.length
+            ? `The running unit differs from the shipped one: ${d.map((x) => `${x.property}=${x.actual === null ? '(not reported)' : x.actual || '(empty)'}, shipped ${x.expected || '(empty)'}`).join('; ')}. A compromise of the API would not be contained by the filesystem sandbox. ${helper}`
+            : `NoNewPrivileges, ProtectSystem=strict, PrivateTmp, ProtectHome, ReadWritePaths and the empty capability sets are as shipped. ${helper}`,
+          fix: d.length ? fix : undefined });
+      }
     }
 
     // TLS and headers

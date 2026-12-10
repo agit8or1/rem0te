@@ -80,18 +80,29 @@ export class AssistService {
     });
   }
 
-  /** Bind an unbound session to the open conversation if it is this account's (or nobody's yet). */
+  /**
+   * Bind an unbound session to the open conversation if it is this account's
+   * (or nobody's yet). 0.185 (§175): a session with no account binds nothing,
+   * and a conversation is claimed for an account only by a conditional write
+   * that is read back.
+   */
   private async conversationFor(s: Awaited<ReturnType<AssistService['session']>>): Promise<string | null> {
     if (s.conversationId) return s.conversationId;
+    if (!s.localUser) return null;
     const open = await this.prisma.chatConversation.findFirst({ where: { endpointId: s.endpointId, status: 'OPEN' }, select: { id: true, deviceUser: true } });
     if (!open) return null;
-    if (open.deviceUser && s.localUser && open.deviceUser !== s.localUser) return null;
+    if (!(await this.claimFor(open.id, open.deviceUser, s.localUser))) return null;
     await this.prisma.assistSession.updateMany({ where: { id: s.id, conversationId: null }, data: { conversationId: open.id } });
     const again = await this.prisma.assistSession.findUniqueOrThrow({ where: { id: s.id }, select: { conversationId: true } });
-    if (again.conversationId === open.id && !open.deviceUser && s.localUser) {
-      await this.prisma.chatConversation.updateMany({ where: { id: open.id, deviceUser: null }, data: { deviceUser: s.localUser } });
-    }
     return again.conversationId;
+  }
+
+  /** The conversation is this account's: it already was, or it was nobody's and this account claimed it. */
+  private async claimFor(conversationId: string, deviceUser: string | null, localUser: string): Promise<boolean> {
+    if (deviceUser) return deviceUser === localUser;
+    await this.prisma.chatConversation.updateMany({ where: { id: conversationId, deviceUser: null }, data: { deviceUser: localUser } });
+    const c = await this.prisma.chatConversation.findUnique({ where: { id: conversationId }, select: { deviceUser: true } });
+    return c?.deviceUser === localUser;
   }
 
   async state(cookie: string | undefined) {
@@ -123,13 +134,18 @@ export class AssistService {
   async start(cookie: string | undefined, body: { text?: unknown; clientId?: unknown }) {
     const s = await this.session(cookie);
     if (s.conversationId) throw new ConflictException({ code: 'CHAT_ALREADY', message: 'This window already has a chat.' });
+    // 0.185 (§175): a chat is one Windows account's; a window with no account starts none.
+    if (!s.localUser) throw new ConflictException({ code: 'CHAT_USER_UNKNOWN', message: 'A chat is with one Windows account, and this one could not be identified. Open the chat again from the tray icon.' });
     const t = chatText(body?.text);
     if (!t.ok) throw new BadRequestException({ code: t.code === 'TOO_LONG' ? 'CHAT_TOO_LONG' : 'CHAT_EMPTY', message: 'A message must be 1 to 2,000 characters.' });
     if (!isClientId(body?.clientId)) throw new BadRequestException('clientId is required');
     const ep = await this.endpoint(s.endpointId);
     await this.containment.assertOpen('remote', ep.customerId);
     let requestId: string | null = null;
-    const already = await this.prisma.chatConversation.findFirst({ where: { endpointId: s.endpointId, status: 'OPEN' }, select: { id: true } });
+    const already = await this.prisma.chatConversation.findFirst({ where: { endpointId: s.endpointId, status: 'OPEN' }, select: { id: true, deviceUser: true } });
+    if (already?.deviceUser && already.deviceUser !== s.localUser) {
+      throw new ConflictException({ code: 'CHAT_OTHER_USER', message: 'This chat is with someone else signed in on this device.' });
+    }
     if (!already) {
       try {
         const r = await this.support.agentSubmit(
@@ -147,6 +163,14 @@ export class AssistService {
       { id: ep.id, tenantId: ep.tenantId, customerId: ep.customerId, customerName: ep.customer?.name ?? null, customerRecording: ep.customer?.chatRecording ?? null },
       s.localUser, requestId,
     );
+    if (conv.existing) {
+      // 0.185 (§175): a technician's chat opened meanwhile is joined only if it
+      // is this account's, or nobody's yet (then it becomes this account's).
+      const cur = await this.prisma.chatConversation.findUnique({ where: { id: conv.id }, select: { deviceUser: true } });
+      if (!(await this.claimFor(conv.id, cur?.deviceUser ?? null, s.localUser))) {
+        throw new ConflictException({ code: 'CHAT_OTHER_USER', message: 'This chat is with someone else signed in on this device.' });
+      }
+    }
     if (conv.existing && requestId) {
       await this.prisma.chatConversation.updateMany({ where: { id: conv.id, supportRequestId: null }, data: { supportRequestId: requestId } });
     }

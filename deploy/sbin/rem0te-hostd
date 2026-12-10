@@ -1,0 +1,148 @@
+#!/usr/bin/node
+// rem0te-hostd — the only way the Rem0te API reaches root (0.185, §175).
+//
+// Installed root:root 0755 at /usr/local/sbin/rem0te-hostd and run by
+// rem0te-hostd@.service, one instance per connection on the unix socket
+// /run/rem0te-hostd.sock (rem0te-hostd.socket: owner root, group reboot, mode
+// 0660, so only root and the API's own user can connect).
+//
+// Until 0.185 the API ran these as `sudo -n …` from inside its own process.
+// That needs a process that may gain privileges, so the API's systemd sandbox
+// (NoNewPrivileges, ProtectSystem=strict, PrivateTmp, no capabilities) could
+// not be on at the same time as Admin → Security or the RustDesk server
+// upgrade, and production ran with the sandbox switched off. Now the API
+// stays sandboxed and asks this helper, which is outside the sandbox.
+//
+// What it accepts is a closed list: exactly the commands the 0.184
+// /etc/sudoers.d/reboot-remote granted, with the arguments checked whole and
+// anchored, as the root-owned wrappers in /usr/local/sbin check them again
+// (rem0te-f2b, rem0te-rustdesk-server-upgrade). `systemctl reload caddy` was
+// granted and never used by anything, so it is not on the list.
+//
+// The protocol, one request per connection:
+//   request   one line of JSON, at most 4096 bytes:
+//             {"op":"<one of OPS>","args":["…", …]}
+//   answer    lines of JSON: {"out":"<line>"} and {"err":"<line>"} while the
+//             command runs, then one {"exit":<code>}; or one
+//             {"refused":"<code>"} and nothing is run.
+// Every request is logged (stderr → the journal, identifier rem0te-hostd):
+// the op, the arguments, and how it ended. The arguments are closed-list
+// values (a jail, an address, a number, a version, a digest), never a secret.
+//
+// No dependencies: node's own modules only, CommonJS so a test can require()
+// the checks without running anything (scripts/unit-hostd.mjs).
+'use strict';
+const { spawn } = require('node:child_process');
+
+const F2B_WRAPPER = '/usr/local/sbin/rem0te-f2b';
+const RUSTDESK_UPGRADER = '/usr/local/sbin/rem0te-rustdesk-server-upgrade';
+const APT_GET = '/usr/bin/apt-get';
+const SYSTEMCTL = '/usr/bin/systemctl';
+
+const MAX_REQUEST = 4096;
+const MAX_LINE = 2000;
+
+const JAIL = /^[A-Za-z0-9_-]{1,64}$/;
+const ADDR = /^[0-9A-Fa-f.:/]{1,64}$/;
+const NUM = /^[0-9]{1,9}$/;
+const VERSION = /^[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}$/;
+const ARCH = /^(amd64|arm64)$/;
+const SHA = /^[0-9a-f]{64}$/;
+
+/** rem0te-f2b's own shapes, word for word (deploy/sbin/rem0te-f2b). */
+function f2bOk(a) {
+  if (a.length === 1) return a[0] === 'status';
+  if (a.length === 2) return a[0] === 'status' && JAIL.test(a[1]);
+  if (a.length === 3) return a[0] === 'get' && JAIL.test(a[1]) && /^(ignoreip|bantime|findtime|maxretry)$/.test(a[2]);
+  if (a.length !== 4 || a[0] !== 'set' || !JAIL.test(a[1])) return false;
+  if (/^(banip|unbanip|addignoreip|delignoreip)$/.test(a[2])) return ADDR.test(a[3]);
+  if (/^(bantime|findtime|maxretry)$/.test(a[2])) return NUM.test(a[3]);
+  return false;
+}
+
+/**
+ * The closed list, in order. Each entry: whether its arguments are right, the
+ * argv it runs, and how long it may take. Nothing else is ever run.
+ */
+const OPS = [
+  ['f2b', { ok: f2bOk, argv: (a) => [F2B_WRAPPER, ...a], timeoutMs: 60_000 }],
+  ['fail2ban.install', { ok: (a) => a.length === 0, argv: () => [APT_GET, 'install', '-y', 'fail2ban'], timeoutMs: 600_000 }],
+  ['fail2ban.enable', { ok: (a) => a.length === 0, argv: () => [SYSTEMCTL, 'enable', 'fail2ban'], timeoutMs: 60_000 }],
+  ['fail2ban.start', { ok: (a) => a.length === 0, argv: () => [SYSTEMCTL, 'start', 'fail2ban'], timeoutMs: 60_000 }],
+  ['apt.update', { ok: (a) => a.length === 0, argv: () => [APT_GET, 'update'], timeoutMs: 600_000 }],
+  ['apt.upgrade', { ok: (a) => a.length === 0, argv: () => [APT_GET, 'upgrade', '-y', '--allow-downgrades', '-o', 'Dpkg::Options::=--force-confold'], timeoutMs: 1_800_000 }],
+  ['rustdesk-server.upgrade', {
+    ok: (a) => a.length === 4 && VERSION.test(a[0]) && ARCH.test(a[1]) && SHA.test(a[2]) && SHA.test(a[3]),
+    argv: (a) => [RUSTDESK_UPGRADER, ...a], timeoutMs: 900_000,
+  }],
+  ['rustdesk-server.restart', { ok: (a) => a.length === 0, argv: () => [SYSTEMCTL, 'restart', 'rustdesk-hbbs', 'rustdesk-hbbr'], timeoutMs: 120_000 }],
+];
+const BY_OP = new Map(OPS);
+
+/**
+ * One request line → { op, args, argv, timeoutMs }, or { refused: code }.
+ * Pure: no clock, no file, no process.
+ */
+function parseRequest(line) {
+  if (typeof line !== 'string' || line.length === 0 || line.length > MAX_REQUEST) return { refused: 'BAD_REQUEST' };
+  let j;
+  try { j = JSON.parse(line); } catch { return { refused: 'BAD_REQUEST' }; }
+  if (!j || typeof j !== 'object' || Array.isArray(j)) return { refused: 'BAD_REQUEST' };
+  const keys = Object.keys(j).sort();
+  if (keys.length !== 2 || keys[0] !== 'args' || keys[1] !== 'op') return { refused: 'BAD_REQUEST' };
+  if (typeof j.op !== 'string' || !BY_OP.has(j.op)) return { refused: 'UNKNOWN_OP' };
+  if (!Array.isArray(j.args) || j.args.length > 8 || !j.args.every((x) => typeof x === 'string' && x.length <= 128)) return { refused: 'BAD_ARGUMENTS' };
+  const spec = BY_OP.get(j.op);
+  if (!spec.ok(j.args)) return { refused: 'BAD_ARGUMENTS' };
+  return { op: j.op, args: [...j.args], argv: spec.argv(j.args), timeoutMs: spec.timeoutMs };
+}
+
+const ENV = { PATH: '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin', LANG: 'C.UTF-8', HOME: '/root', DEBIAN_FRONTEND: 'noninteractive' };
+
+/**
+ * Serve one connection: read one line from `input`, answer on `output`.
+ * `run` is child_process.spawn in production; a test hands in its own.
+ */
+function serve(input, output, log, run = spawn, onDone = () => {}) {
+  let buf = '';
+  let started = false;
+  const send = (o) => { try { output.write(`${JSON.stringify(o)}\n`); } catch { /* the client left */ } };
+  const finish = (o) => { try { output.end(`${JSON.stringify(o)}\n`, onDone); } catch { onDone(); } };
+  const onData = (d) => {
+    if (started) return;
+    buf += d.toString('utf8');
+    if (buf.length > MAX_REQUEST + 1 && !buf.includes('\n')) { started = true; log('refused BAD_REQUEST (too long)'); finish({ refused: 'BAD_REQUEST' }); return; }
+    const nl = buf.indexOf('\n');
+    if (nl < 0) return;
+    started = true;
+    input.removeListener('data', onData);
+    const req = parseRequest(buf.slice(0, nl));
+    if (req.refused) { log(`refused ${req.refused}`); finish({ refused: req.refused }); return; }
+    log(`run op=${req.op} args=${JSON.stringify(req.args)}`);
+    let proc;
+    try {
+      proc = run(req.argv[0], req.argv.slice(1), { stdio: ['ignore', 'pipe', 'pipe'], shell: false, env: ENV });
+    } catch (e) { log(`op=${req.op} failed to start: ${e.message}`); finish({ exit: -1 }); return; }
+    const lines = (kind) => { let part = ''; return (d) => { part += d.toString('utf8'); const ls = part.split('\n'); part = ls.pop() ?? ''; for (const l of ls) if (l.trim()) send({ [kind]: l.slice(0, MAX_LINE) }); if (part.length > MAX_LINE) { send({ [kind]: part.slice(0, MAX_LINE) }); part = ''; } }; };
+    proc.stdout?.on('data', lines('out'));
+    proc.stderr?.on('data', lines('err'));
+    let done = false;
+    const end = (code) => { if (done) return; done = true; clearTimeout(t); log(`op=${req.op} exit=${code}`); finish({ exit: code }); };
+    const t = setTimeout(() => { log(`op=${req.op} timed out after ${req.timeoutMs} ms`); try { proc.kill('SIGTERM'); } catch { /* gone */ } end(-1); }, req.timeoutMs);
+    proc.on('close', (code) => end(code ?? -1));
+    proc.on('error', (e) => { log(`op=${req.op} error: ${e.message}`); end(-1); });
+  };
+  input.on('data', onData);
+  input.on('end', () => { if (!started) { started = true; log('refused BAD_REQUEST (no request line)'); finish({ refused: 'BAD_REQUEST' }); } });
+}
+
+module.exports = { OPS: OPS.map(([op]) => op), parseRequest, serve, MAX_REQUEST };
+
+if (require.main === module) {
+  // StandardInput=socket / StandardOutput=socket: the connection is fd 0 and 1.
+  if (typeof process.getuid === 'function' && process.getuid() !== 0) {
+    process.stderr.write('rem0te-hostd: refusing to run as anyone but root (it is started by rem0te-hostd@.service)\n');
+    process.exit(64);
+  }
+  serve(process.stdin, process.stdout, (m) => process.stderr.write(`rem0te-hostd: ${m}\n`), spawn, () => process.exit(0));
+}

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -79,5 +80,16 @@ func TestLabels(t *testing.T) {
 	}
 	if toolLabel(tray.ToolState{Title: "Renew IP address", Blocked: "x"}, "") != "Renew IP address (paused by your IT provider)" {
 		t.Error("blocked label")
+	}
+}
+
+func TestUserTrayFile(t *testing.T) {
+	if got := userTrayFile("S-1-5-21-1004336348-1177238915-682003330-1001"); got != filepath.Join("users", "S-1-5-21-1004336348-1177238915-682003330-1001.json") {
+		t.Fatalf("user SID: %q", got)
+	}
+	for _, bad := range []string{"", "S-1-5-18", "S-1-5-32-545", `S-1-5-21-1-2-3-4\..\x`, "S-1-5-21-1-2-3-4.json", "S-1-5-21-1-2-3", "../tray"} {
+		if got := userTrayFile(bad); got != "" {
+			t.Fatalf("%q gave %q", bad, got)
+		}
 	}
 }

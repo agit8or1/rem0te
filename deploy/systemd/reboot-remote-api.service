@@ -1,7 +1,7 @@
 [Unit]
 Description=Reboot Remote API
-After=network.target postgresql.service redis.service
-Wants=postgresql.service redis.service
+After=network.target postgresql.service redis.service rem0te-hostd.socket
+Wants=postgresql.service redis.service rem0te-hostd.socket
 
 [Service]
 Type=simple
@@ -18,7 +18,13 @@ SyslogIdentifier=reboot-remote-api
 # Environment
 EnvironmentFile=/etc/reboot-remote/api.env
 
-# Security hardening
+# Security hardening. Every line below is the shipped sandbox: Admin ->
+# Security reports `host.api_sandbox` failed when the running unit differs
+# (0.185, §175), and the API never needs it switched off. What needs root (the
+# fail2ban wrapper, the OS update pair, the RustDesk server upgrade) goes
+# through rem0te-hostd over /run/rem0te-hostd.sock, never `sudo` from here:
+# under NoNewPrivileges sudo cannot gain root, which is why this sandbox used
+# to be hand-edited off. Do not edit it off again; fix the helper instead.
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict

@@ -5,10 +5,10 @@ import { HDR, requestSigningString, sha256Hex, verifyEd25519, constantTimeEqualH
 import { E } from './errors';
 import { ReplayGuardService } from './replay-guard.service';
 import { MAX_REQUEST_BYTES } from './contract';
+import { forwardedClientCert } from './client-cert';
 
 export const MAX_CLOCK_SKEW_S = 120;
 const NONCE_TTL_MS = 2 * (MAX_CLOCK_SKEW_S + 60) * 1000;
-const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
 
 export interface IntegrationRequest extends Request {
   rawBody?: Buffer;
@@ -27,8 +27,9 @@ export interface IntegrationRequest extends Request {
  *
  * When the peer has `clientCertSha256` pins, the request must also arrive
  * from the same-host proxy (loopback socket) carrying a matching client
- * certificate fingerprint header. The header is ignored from anywhere else,
- * so it cannot be supplied by a client.
+ * certificate fingerprint header AND the mTLS site's marker (0.185,
+ * client-cert.ts). Without the marker the header is ignored, because Caddy
+ * passes an ordinary site's request headers through unchanged.
  *
  * This authenticates the SERVICE. It says nothing about which technician is
  * acting — that is the delegation token's job (DelegationService).
@@ -70,10 +71,9 @@ export class IntegrationAuthGuard implements CanActivate {
     if (!verifyEd25519(key.key, signingString, sig)) throw E.unauthenticated();
 
     if (peer.clientCertSha256.length > 0) {
-      const fromProxy = LOOPBACK.has(req.socket.remoteAddress ?? '');
-      const header = String(req.headers[(process.env.INTEGRATION_CLIENT_CERT_HEADER ?? 'x-client-cert-sha256').toLowerCase()] ?? '')
-        .toLowerCase().replace(/:/g, '');
-      if (!fromProxy || !peer.clientCertSha256.some((fp) => constantTimeEqualHex(fp, header.padEnd(64, '0').slice(0, 64)) && header.length === 64)) {
+      // 0.185 (§175): only from the mTLS site, recognised by its marker (client-cert.ts).
+      const fp = forwardedClientCert(req.headers, req.socket.remoteAddress, process.env);
+      if (!fp || !peer.clientCertSha256.some((pin) => constantTimeEqualHex(pin, fp))) {
         throw E.unauthenticated('Client certificate not presented or not pinned');
       }
     }

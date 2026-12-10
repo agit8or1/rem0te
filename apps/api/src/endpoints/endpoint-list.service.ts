@@ -784,10 +784,13 @@ export class EndpointListService {
  * One CSV cell. Device names, hostnames and logged-on users are reported by
  * the device, so a cell that a spreadsheet would read as a formula (= + - @,
  * tab, CR) is prefixed with an apostrophe — CSV injection — and every cell
- * is quoted.
+ * is quoted. 0.185 (§175): also after leading spaces or line breaks, which
+ * some spreadsheets skip before deciding a cell is a formula (" =cmd|…"), and
+ * a cell that starts with a line feed.
  */
+export const CSV_FORMULA_RE = /^[\t\r\n ]*[=+\-@]|^[\t\r\n]/;
 export function csvCell(v: unknown): string {
   let s = v === null || v === undefined ? '' : String(v);
-  if (typeof v === 'string' && /^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+  if (typeof v === 'string' && CSV_FORMULA_RE.test(s)) s = `'${s}`;
   return `"${s.replace(/"/g, '""')}"`;
 }
