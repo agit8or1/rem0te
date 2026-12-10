@@ -12,6 +12,7 @@ import { Public } from '../common/decorators/public.decorator';
 import { RateLimit } from '../common/throttling';
 import type { ActorContext } from '../rbac/access-control.service';
 import { CAP } from '../rbac/capabilities';
+import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
 
 export class IntakeDto {
   @IsBoolean() enabled!: boolean;
@@ -43,6 +44,7 @@ export class PublicRequestDto {
 }
 
 @Controller('support-requests')
+@AuthorizedInHandler('service')
 @UseGuards(JwtAuthGuard, CapabilitiesGuard)
 export class SupportRequestsController {
   constructor(private readonly svc: SupportRequestsService) {}

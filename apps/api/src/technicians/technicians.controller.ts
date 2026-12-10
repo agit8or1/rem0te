@@ -12,6 +12,7 @@ import { StepUpService } from '../auth/step-up.service';
 import { TechniciansService } from './technicians.service';
 import { CAPABILITY_GROUPS, TECHNICIAN_ASSIGNABLE_CAPABILITIES } from '../rbac/capabilities';
 import { PLATFORM_PERMISSION_LABELS } from '../rbac/platform-permissions';
+import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
 
 class AssignmentDto {
   @IsOptional() @IsString() @Length(1, 64) userId?: string;
@@ -74,6 +75,7 @@ class ApprovalRequiredDto {
 }
 
 @Controller('technicians')
+@AuthorizedInHandler('service')
 @UseGuards(JwtAuthGuard)
 export class TechniciansController {
   constructor(
@@ -82,6 +84,7 @@ export class TechniciansController {
   ) {}
 
   /** Capability vocabulary an assignment may use — drives the UI checkboxes. */
+  @AuthorizedInHandler('signed-in')
   @Get('vocabulary')
   vocabulary() {
     const allowed = new Set<string>(TECHNICIAN_ASSIGNABLE_CAPABILITIES);

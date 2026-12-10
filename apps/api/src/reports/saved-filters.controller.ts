@@ -3,6 +3,7 @@ import { Actor } from '../common/decorators/actor.decorator';
 import { RateLimit } from '../common/throttling';
 import type { ActorContext } from '../rbac/access-control.service';
 import { SavedFiltersService } from './saved-filters.service';
+import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
 
 /**
  * Saved report filters (0.174, rep.saved-filters, §164). The report's own
@@ -11,6 +12,7 @@ import { SavedFiltersService } from './saved-filters.service';
  * deleting are audited.
  */
 @Controller('reports/saved-filters')
+@AuthorizedInHandler('service')
 export class SavedFiltersController {
   constructor(private readonly svc: SavedFiltersService) {}
 

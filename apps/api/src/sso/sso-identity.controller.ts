@@ -6,6 +6,7 @@ import { StepUpService } from '../auth/step-up.service';
 import { assertFresh } from '../security-controls/review';
 import type { ActorContext } from '../rbac/access-control.service';
 import { SsoIdentityService } from './sso-identity.service';
+import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
 
 /**
  * 0.59, Platform Admin only: link suggestions, sign-in enforcement and
@@ -13,6 +14,7 @@ import { SsoIdentityService } from './sso-identity.service';
  * authentication; the write after it.
  */
 @Controller('sso')
+@AuthorizedInHandler('service')
 export class SsoIdentityController {
   constructor(private readonly svc: SsoIdentityService, private readonly stepUp: StepUpService) {}
 

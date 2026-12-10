@@ -11,6 +11,7 @@ import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { Actor } from '../common/decorators/actor.decorator';
 import { AccessControlService, type ActorContext } from '../rbac/access-control.service';
 import { PlatformSettingsService } from '../platform/platform-settings.service';
+import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
 
 class PlatformSettingsDto {
   @IsOptional() @IsBoolean() quickConnectEnabled?: boolean;
@@ -25,6 +26,7 @@ class PlatformSettingsDto {
  * back on if the check were forgotten.
  */
 @Controller('admin')
+@AuthorizedInHandler('platform-admin')
 @UseGuards(JwtAuthGuard)
 export class AdminController {
   constructor(

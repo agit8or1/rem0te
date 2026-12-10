@@ -4,6 +4,7 @@ import { Actor } from '../common/decorators/actor.decorator';
 import { RateLimit } from '../common/throttling';
 import type { ActorContext } from '../rbac/access-control.service';
 import { EffectivePermissionsService } from './effective-permissions.service';
+import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
 
 /**
  * Administration → Effective permissions (0.172, §162). Three reads, no
@@ -13,6 +14,7 @@ import { EffectivePermissionsService } from './effective-permissions.service';
  * people. The service checks both before any read.
  */
 @Controller('admin/effective-permissions')
+@AuthorizedInHandler('service')
 @UseGuards(JwtAuthGuard)
 export class EffectivePermissionsController {
   constructor(private readonly svc: EffectivePermissionsService) {}

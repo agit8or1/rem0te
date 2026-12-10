@@ -5582,6 +5582,54 @@ lists show the computer; the edit write still succeeds). Unit:
 `unit-effective-permissions.mjs` (in CI) and `e2e-automation-permissions.mjs`.
 **No technician with split grants has used this on a real fleet.**
 
+§166 (0.176) is route access, deny by default (`docs/access-control.md`,
+`docs/route-inventory.json`; roadmap `sec.permissions-guard-deny-default`,
+`sec.route-inventory`, `sec.audit-release-apikey`). Until 0.176
+PermissionsGuard allowed any route with no `@RequirePermissions`. **Every
+route now declares how it is authorized, or it is refused.**
+
+- **Five forms, one rule.** `common/route-access.ts` is pure (no import):
+  `@RequirePermissions` naming one, `@Public`, `@RequireCapability` naming
+  one, PlatformAdminGuard on the handler or class, or
+  `@AuthorizedInHandler(kind)` (`service`, `platform-admin`, `own-account`,
+  `signed-in`). `route-access-facts.ts` reads the metadata, handler over
+  class, and recognises guards by identity, never by name.
+- **The two trust-me decorators are reviewed.** `@AuthorizedInHandler`
+  counts only on `IN_HANDLER_ROUTES`, under the same kind. `@Public` counts
+  only under the real ApiKeyAuthGuard (`api-key`, §152) or
+  IntegrationAuthGuard (`peer-signature`), or on `PUBLIC_ROUTES` with how
+  it authenticates itself (`device`, `token`, `signature`, `sign-in`,
+  `anonymous`); the list never names a guarded kind. Both lists are frozen
+  and keyed by controller and handler, with a reason per controller; a new
+  entry in the same commit as the route is the review. Only the two
+  decorators set their metadata.
+- **Refused three ways.** PermissionsGuard throws `403
+  ROUTE_ACCESS_UNDECLARED` before anything else, even for a Platform Admin;
+  `RouteAccessInventory` walks Nest's controller table at bootstrap and the
+  API refuses to start with an undeclared route or a stale list entry; and
+  `scripts/gen-route-inventory.mjs --check` (CI) fails on either.
+- **The inventory** (`docs/route-inventory.json`, generated from `dist`)
+  lists every route: method and paths, guards, principal, access form with
+  its permissions, capabilities, kind or public kind, API-key scopes,
+  tenant boundary and where object-level authorization happens. Step-up
+  keys and signed approval are found statically, two calls deep, and say
+  so: an empty list is not evidence of none (§62's `SITE_KEYS` is exact).
+  A route reviewed as `platform-admin` must show `assertPlatformAdmin` or
+  `isPlatformAdmin` within those two calls, or the generator refuses.
+- **Nothing lost access.** Every route that passed in 0.175 passes, by the
+  route's own check; the marker changes no behaviour.
+- **API keys** are withheld when `API_KEY_CREATED` cannot be written
+  (`logOrFail`, the row removed; §155 CR-12).
+
+Proof: `e2e-route-access.mjs` (port 4771, 4772 for patched copies of
+`dist`, 4773–4779 reserved, in `run-e2e.sh`: the real API starts with every
+route declared; every GET route answers a Platform Admin, a Business Owner
+and a Business User with something other than `ROUTE_ACCESS_UNDECLARED`,
+and nobody with 401 unless it is public; builds with a marker removed, a
+wrong kind or an unreviewed `@Public` exit before listening). Unit:
+`unit-route-access.mjs` (in CI) and `e2e-credential-release.mjs` for the
+API key. **No route has been refused for want of a declaration on a real server.**
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
 
 ## Docs

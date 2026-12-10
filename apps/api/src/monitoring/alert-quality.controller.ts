@@ -8,6 +8,7 @@ import { StepUpService } from '../auth/step-up.service';
 import { assertFresh } from '../security-controls/review';
 import { FalsePositiveService } from './false-positive.service';
 import { QualityRulesService } from './quality-rules.service';
+import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
 
 /**
  * Alert quality (0.67): false-positive reports, recommendations, the quality
@@ -19,6 +20,7 @@ import { QualityRulesService } from './quality-rules.service';
  * bring alerts back.
  */
 @Controller('monitoring')
+@AuthorizedInHandler('service')
 @UseGuards(JwtAuthGuard)
 export class AlertQualityController {
   constructor(private readonly fp: FalsePositiveService, private readonly rules: QualityRulesService, private readonly stepUp: StepUpService) {}

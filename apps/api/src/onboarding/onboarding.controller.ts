@@ -5,6 +5,7 @@ import { Actor } from '../common/decorators/actor.decorator';
 import { RateLimit } from '../common/throttling';
 import type { ActorContext } from '../rbac/access-control.service';
 import { OnboardingService } from './onboarding.service';
+import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
 
 // Typed `unknown` on purpose: with a `boolean` type the global pipe's implicit
 // conversion turns "yes" (or any non-empty string) into true before validation.
@@ -20,6 +21,7 @@ class FlagDto {
  * each step links to the page that does.
  */
 @Controller('onboarding')
+@AuthorizedInHandler('service')
 @UseGuards(JwtAuthGuard)
 export class OnboardingController {
   constructor(private readonly onboarding: OnboardingService) {}

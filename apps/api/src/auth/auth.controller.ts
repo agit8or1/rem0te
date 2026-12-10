@@ -16,6 +16,7 @@ import type { JwtPayload } from './strategies/jwt.strategy';
 import { RateLimit } from '../common/throttling';
 import { StepUpService } from './step-up.service';
 import { IsOptional, IsString, Length } from 'class-validator';
+import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
 
 class StepUpDto {
   @IsOptional() @IsString() @Length(1, 256) password?: string;
@@ -23,6 +24,7 @@ class StepUpDto {
 }
 
 @Controller('auth')
+@AuthorizedInHandler('own-account')
 export class AuthController {
   constructor(
     private readonly authService: AuthService,

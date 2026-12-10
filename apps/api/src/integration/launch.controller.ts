@@ -6,6 +6,7 @@ import { RateLimit } from '../common/throttling';
 import { AuditModule } from '../audit/audit.module';
 import type { ActorContext } from '../rbac/access-control.service';
 import { IntegrationLaunchService } from './launch.service';
+import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
 
 /**
  * A revision 3 launch link, opened in the console (0.158, P6). The console
@@ -13,6 +14,7 @@ import { IntegrationLaunchService } from './launch.service';
  * (IntegrationLaunchService). Neither route connects to anything.
  */
 @Controller('integration-launches')
+@AuthorizedInHandler('service')
 @UseGuards(JwtAuthGuard, CapabilitiesGuard)
 export class IntegrationLaunchController {
   constructor(private readonly svc: IntegrationLaunchService) {}

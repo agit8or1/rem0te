@@ -15,6 +15,7 @@ import { TemporaryAccessService } from './temporary-access.service';
 import { TrustChangeService } from './trust-change.service';
 import { assertFresh } from './review';
 import { SecurityFeaturesService } from './security-features.service';
+import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
 
 class CloneDto { @IsString() @Length(1, 100) name!: string }
 class PresetDto {
@@ -57,6 +58,7 @@ class ManagedDto { @IsBoolean() managed!: boolean }
  * exceptions only where noted.
  */
 @Controller('security-controls')
+@AuthorizedInHandler('service')
 @UseGuards(JwtAuthGuard)
 export class SecurityControlsController {
   constructor(

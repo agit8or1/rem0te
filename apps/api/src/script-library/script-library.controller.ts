@@ -6,6 +6,7 @@ import { RateLimit } from '../common/throttling';
 import type { ActorContext } from '../rbac/access-control.service';
 import { StepUpService } from '../auth/step-up.service';
 import { ScriptLibraryService } from './script-library.service';
+import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
 
 /**
  * The script library: write, version, diff and review PowerShell scripts.
@@ -19,6 +20,7 @@ import { ScriptLibraryService } from './script-library.service';
  * computer accepts.
  */
 @Controller('scripts')
+@AuthorizedInHandler('service')
 @UseGuards(JwtAuthGuard)
 export class ScriptLibraryController {
   constructor(private readonly svc: ScriptLibraryService, private readonly stepUp: StepUpService) {}

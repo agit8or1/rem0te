@@ -6,6 +6,7 @@ import { RateLimit } from '../common/throttling';
 import type { ActorContext } from '../rbac/access-control.service';
 import { StepUpService } from '../auth/step-up.service';
 import { RestartWindowsService } from './restart-windows.service';
+import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
 
 /**
  * Restart windows (0.60): a business's, a device group's and a computer's.
@@ -19,6 +20,7 @@ import { RestartWindowsService } from './restart-windows.service';
  * the approval signer, with passkeys, like any automation policy.
  */
 @Controller('restart-windows')
+@AuthorizedInHandler('service')
 @UseGuards(JwtAuthGuard)
 export class RestartWindowsController {
   constructor(private readonly svc: RestartWindowsService, private readonly stepUp: StepUpService) {}

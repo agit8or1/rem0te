@@ -7,6 +7,7 @@ import type { ActorContext } from '../../rbac/access-control.service';
 import { LOGO_MAX_BYTES } from '../pdf/logo';
 import { CustomerReportBrandingGuard } from './customer-report-branding.guard';
 import { CustomerReportBrandingService } from './customer-report-branding.service';
+import { AuthorizedInHandler } from '../../common/decorators/authorized-in-handler.decorator';
 
 /**
  * A customer's report branding (0.135, sec.reports-customer-branding, §127):
@@ -18,6 +19,7 @@ import { CustomerReportBrandingService } from './customer-report-branding.servic
  * SHA-256, never its bytes: no route serves the logo, which appears only
  * inside a report.
  */
+@AuthorizedInHandler('service')
 @Controller('report-branding/customers/:customerId')
 @UseGuards(CustomerReportBrandingGuard)
 export class CustomerReportBrandingController {

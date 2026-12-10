@@ -23,6 +23,7 @@ import { ASSIST_CSS, ASSIST_EXPIRED_HTML, ASSIST_HTML, ASSIST_JS } from './assis
 import { ASSIST_CSP, SELF_HELP_IDS, assistCookie } from './tray-policy';
 import { CHAT_UPLOAD, sendAttachment } from '../chat/chat.controller';
 import type { UploadedChatFile } from '../chat/chat.service';
+import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
 
 // ── DTOs ─────────────────────────────────────────────────────────────────────
 
@@ -169,6 +170,7 @@ function fresh(stepUp: StepUpService, req: Request) {
  * always with fresh authentication, and audited (CHAT_RECORDING_CHANGED).
  */
 @Controller('chat-recording')
+@AuthorizedInHandler('service')
 @UseGuards(JwtAuthGuard)
 export class ChatRecordingController {
   constructor(private readonly tray: TrayService, private readonly stepUp: StepUpService) {}
@@ -185,6 +187,7 @@ export class ChatRecordingController {
     return { success: true, data: await this.tray.setBusinessRecording(actor, dto.businessId, dto.recording) };
   }
 
+  @AuthorizedInHandler('platform-admin')
   @Put('platform')
   @RateLimit(20)
   async putPlatform(@Actor() actor: ActorContext, @Body() dto: PlatformRecordingDto, @Req() req: Request) {

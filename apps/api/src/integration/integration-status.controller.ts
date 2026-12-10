@@ -2,6 +2,7 @@ import { Controller, Get, Header, UseGuards } from '@nestjs/common';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { RateLimit } from '../common/throttling';
 import { loadTrust } from './peers';
+import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
 
 /**
  * Whether this server has a ClientSt0r peer at all (0.102, UX P0-5; audit
@@ -18,6 +19,7 @@ import { loadTrust } from './peers';
  * `readable: false` is a peers file that is named but could not be loaded:
  * configured, and unusable, so a control keeps its place with that reason.
  */
+@AuthorizedInHandler('signed-in')
 @Controller('integrations')
 @UseGuards(JwtAuthGuard)
 export class IntegrationStatusController {

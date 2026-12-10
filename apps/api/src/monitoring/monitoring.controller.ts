@@ -6,6 +6,7 @@ import type { ActorContext } from '../rbac/access-control.service';
 import { StepUpService } from '../auth/step-up.service';
 import { assertFresh } from '../security-controls/review';
 import { MonitoringAdminService } from './monitoring-admin.service';
+import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
 
 const biz = (q: Record<string, unknown>) => (typeof q.businessId === 'string' && q.businessId ? q.businessId : undefined);
 
@@ -15,6 +16,7 @@ const biz = (q: Record<string, unknown>) => (typeof q.businessId === 'string' &&
  * maintenance windows does not, but both are audited.
  */
 @Controller('monitoring')
+@AuthorizedInHandler('service')
 @UseGuards(JwtAuthGuard)
 export class MonitoringController {
   constructor(private readonly svc: MonitoringAdminService, private readonly stepUp: StepUpService) {}

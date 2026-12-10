@@ -3,6 +3,7 @@ import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { Actor } from '../common/decorators/actor.decorator';
 import type { ActorContext } from '../rbac/access-control.service';
 import { TasksService } from './tasks.service';
+import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
 
 /**
  * Task progress (0.52): three reads, no writes. Cancelling a scheduled task
@@ -10,6 +11,7 @@ import { TasksService } from './tasks.service';
  * has reached no computer.
  */
 @Controller()
+@AuthorizedInHandler('service')
 @UseGuards(JwtAuthGuard)
 export class TasksController {
   constructor(private readonly tasks: TasksService) {}

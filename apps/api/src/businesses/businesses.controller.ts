@@ -12,6 +12,7 @@ import { RequireCapability } from '../common/decorators/require-capability.decor
 import { Actor } from '../common/decorators/actor.decorator';
 import type { ActorContext } from '../rbac/access-control.service';
 import { CAP, CAPABILITY_GROUPS } from '../rbac/capabilities';
+import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
 
 // class-validator decorators are REQUIRED — the global ValidationPipe runs with
 // { whitelist: true, forbidNonWhitelisted: true }, so an undecorated property
@@ -68,11 +69,13 @@ class SetActiveDto {
  * business-scoped handlers.
  */
 @Controller(['businesses', 'customers'])
+@AuthorizedInHandler('service')
 @UseGuards(JwtAuthGuard, PermissionsGuard, CapabilitiesGuard)
 export class BusinessesController {
   constructor(private readonly businesses: BusinessesService) {}
 
   /** The capability vocabulary, so the UI never hard-codes it. */
+  @AuthorizedInHandler('signed-in')
   @Get('capability-catalog')
   capabilityCatalog() {
     return { success: true, data: CAPABILITY_GROUPS };

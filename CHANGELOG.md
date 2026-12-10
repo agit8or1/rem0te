@@ -5,6 +5,111 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.176.0] — 2026-12-11 · *Bulwark*
+
+Every route now declares how it is authorized, or the server refuses it; the
+whole table is generated from the code and checked in CI; and an API key is
+withheld when its audit record cannot be written.
+
+### Security
+
+- **PermissionsGuard denied nothing a route forgot to declare**
+  (`sec.permissions-guard-deny-default`, P1-L1 of the first review, open
+  since August). The global permission guard returned true for any route
+  without `@RequirePermissions`, so a new route that forgot its check was
+  open to every signed-in person, and nothing noticed: no error, no log, no
+  failing test. It was not a live exposure only because every controller
+  checked for itself. Now `common/route-access.ts` (pure) decides first, on
+  every request: a route declares one of five forms (a permission, a
+  capability, PlatformAdminGuard, `@Public`, or `@AuthorizedInHandler(kind)`)
+  or is refused with `403 ROUTE_ACCESS_UNDECLARED`, even for a Platform
+  Admin. `RouteAccessInventory` walks Nest's controller table at start-up and
+  the API **refuses to start** with an undeclared route, so the mistake fails
+  the deploy rather than a user.
+- **The two declarations that check nothing are reviewed.**
+  `@AuthorizedInHandler(kind)` marks a route whose own service decides
+  (`service`, `platform-admin`, `own-account`, `signed-in`); it counts only on
+  `IN_HANDLER_ROUTES` under the same kind (354 routes in 60 controllers, each
+  read, with a reason per controller). `@Public()` takes the session guard
+  away, so from 0.176 it counts only under the real ApiKeyAuthGuard or
+  IntegrationAuthGuard (recognised by identity, not name) or on
+  `PUBLIC_ROUTES` with how the route authenticates itself (`device`, `token`,
+  `signature`, `sign-in`, `anonymous`; 74 routes in 24 controllers). A
+  decorator added without its list entry, a wrong kind, a forged
+  `SetMetadata` or a guard merely named `ApiKeyAuthGuard` is refused. Nothing
+  lost access: the markers change no behaviour, and every route answers as
+  it did in 0.175.
+- **A route inventory** (`sec.route-inventory`, owner directive R02–R04):
+  `scripts/gen-route-inventory.mjs` writes `docs/route-inventory.json` from
+  `dist`, one line per route (833): method and paths, guards, principal
+  (session 718, API key 23, peer 18, device 21, token 22, signature 3,
+  sign-in 6, anonymous 22), access form with its permissions, capabilities,
+  kind or public kind, API-key scopes, the tenant boundary and where
+  object-level authorization happens. Step-up keys (141 routes) and signed
+  approval (11) are found statically, two calls deep, and the file says an
+  empty list is not evidence of none; declaring them per route is
+  `sec.route-inventory-declared-controls` (new, not started). It refuses to
+  write with an undeclared route, a stale reviewed entry, an API-key route
+  without a scope (§152), a route reviewed as Platform Admin only whose
+  handler shows no Platform Admin check within two calls (all 54 do), or a
+  controller count that disagrees with the source, and `--check` in CI fails
+  when the committed file differs.
+- **An API key was handed out when its audit record failed**
+  (`sec.audit-release-apikey`, CR-12 of 0.164). `POST /apikeys` wrote
+  `API_KEY_CREATED` with `log`, which swallows a failure, so the raw key left
+  with no record of who made it. It now writes with `logOrFail` before the
+  key is returned; a failure answers `503 AUDIT_UNAVAILABLE` with no key and
+  deletes the key's row, as every other credential release has since 0.164.
+  With that, every credential release in `docs/SECURITY-AUDIT.md` names
+  automated evidence (`sec.credential-release-audit` complete; CR-13 names
+  0.162's Managed Secure Access tests), and the table's count of findings
+  with none is 0.
+- §166 in `check-security-invariants.mjs`: PermissionsGuard judges the route
+  before anything else and keeps no empty-list allow; the rule is pure and
+  both lists frozen; the closed kind lists; guards by identity; the global
+  guard and the start-up inventory registered; only the two decorators set
+  their metadata; every `@Public` route in the source outside the two guards
+  on the reviewed list and every entry a `@Public` route; the inventory
+  generator's refusals; CI and `run-e2e.sh` wiring; the CLAUDE.md paragraph.
+  §155's release check names the API key with the other seven.
+
+### Tests
+
+- `unit-route-access.mjs` (new, CI): 67 checks. Every form and every way a
+  declaration is not one; forged, unreviewed, wrong-kind and lookalike
+  markers; the guard's answers; the start-up inventory's refusal; all 833
+  routes of the build declared and every reviewed entry used.
+- `e2e-route-access.mjs` (new, port 4771, 4772 for patched copies of `dist`,
+  4773–4779 reserved, in `run-e2e.sh` after `credential-release`): 31/31.
+  The real API starts with every route declared; one route of each form
+  answers as before for a Platform Admin, a Business Owner, a Business User
+  and nobody; 354 GET routes are swept as all three and anonymously with no
+  `ROUTE_ACCESS_UNDECLARED`, and every session route answers nobody 401
+  (Managed Secure Access 404 while switched off); 24 GET routes whose
+  handlers may call out of the host are left to the inventory and named.
+  Builds with a marker removed, a wrong kind, or `AuthController` made
+  `@Public` without review exit before listening, naming the route.
+- `e2e-credential-release.mjs`: the API-key case. 30/30.
+- Re-run unchanged on the same scratch database, as checks that nothing
+  lost access: `e2e-apikey-identity.mjs` 61/61, `e2e-invite-accept.mjs`
+  65/65, `e2e-adoption.mjs` 178/178 (after `scripts/lib/password-fallback.mjs`,
+  as `run-e2e.sh` runs it), `e2e-tray.mjs` 164/164, `e2e-confirm-policy.mjs`
+  50/50, `e2e-public-api-limits.mjs` 54/54, `e2e-security-public-api.mjs`
+  87/87. The browser suite was not run for this release (no web change).
+
+### Upgrade / Deploy
+
+- **No migration**, no schema change, no new environment variable, no agent
+  or signer change. Build and deploy as usual (API).
+- The API now refuses to start if a route declares no access. A build from
+  this repository cannot (CI and the inventory refuse it first); a local
+  patch that adds a route without a declaration will fail at start-up with
+  `Route access inventory (§166) refused` and the route's name.
+
+Roadmap: `sec.permissions-guard-deny-default` (complete, automated), `sec.route-inventory` (new, complete, automated), `sec.route-inventory-declared-controls` (new, not started), `sec.audit-release-apikey` (complete, automated), `sec.credential-release-audit` (complete)
+
+---
+
 ## [0.175.0] — 2026-12-10 · *Lintel*
 
 A device now opens by id exactly where the device list shows it, and the

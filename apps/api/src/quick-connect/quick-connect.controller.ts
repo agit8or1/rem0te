@@ -9,6 +9,7 @@ import { RequireCapability } from '../common/decorators/require-capability.decor
 import { Actor } from '../common/decorators/actor.decorator';
 import type { ActorContext } from '../rbac/access-control.service';
 import { CAP } from '../rbac/capabilities';
+import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
 
 class QuickConnectDto {
   // Accept the grouped form the client displays ("123 456 789") as well as raw digits.
@@ -29,6 +30,7 @@ class EndSessionDto {
 }
 
 @Controller('quick-connect')
+@AuthorizedInHandler('service')
 @UseGuards(JwtAuthGuard, CapabilitiesGuard)
 export class QuickConnectController {
   constructor(private readonly quickConnect: QuickConnectService) {}
