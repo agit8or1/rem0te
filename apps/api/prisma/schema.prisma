@@ -1083,6 +1083,11 @@ model Endpoint {
   isManaged  Boolean   @default(false)
   isOnline   Boolean   @default(false)
   lastSeenAt DateTime?
+  // 0.171 (§161): the last time hbbs's presence answer said this computer's
+  // RustDesk ID was registered. Written only by RemoteHealthService, at most
+  // every five minutes. Evidence of the past: "registered now" is the
+  // sweep's latest answer, never this column (migration 0152).
+  hbbsSeenAt DateTime?
 
   rustdeskNode      RustdeskNode?
   enrollment        EndpointEnrollment?

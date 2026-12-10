@@ -3,8 +3,8 @@
 _Generated from the controllers by `scripts/gen-api-reference.mjs`. Do not edit by hand._
 
 Every route is prefixed with `/api/v1` unless its path is shown in full (the ticket-rmm-v1
-integration, under `/api/integration/v1`). There are **842** of them across
-**143** controllers.
+integration, under `/api/integration/v1`). There are **845** of them across
+**144** controllers.
 
 For request and response shapes, worked examples and error codes, see
 [PUBLIC-API.md](PUBLIC-API.md) — this page is the complete surface, that one is the guide.
@@ -1083,6 +1083,15 @@ Admins and Business Owners are not confined by it; see
 | `PUT` | `/api/v1/remote-access/policy` | signed in, throttled | — |
 | `DELETE` | `/api/v1/remote-access/policy/:id` | signed in, throttled | — |
 
+## Remote health
+
+`apps/api/src/remote-health/remote-health.controller.ts`
+
+| Method | Path | Access | Capability |
+|---|---|---|---|
+| `GET` | `/api/v1/endpoints/:id/remote-health` | signed in | `COMPUTERS_VIEW` |
+| `GET` | `/api/v1/remote-health/relay` | signed in | `COMPUTERS_VIEW` |
+
 ## Report branding
 
 `apps/api/src/reports/branding/report-branding.controller.ts`
@@ -1470,6 +1479,7 @@ Admins and Business Owners are not confined by it; see
 | `PATCH` | `/api/v1/sessions/:id/cancel` | signed in | `COMPUTERS_CONNECT` |
 | `PATCH` | `/api/v1/sessions/:id/complete` | signed in | `COMPUTERS_CONNECT` |
 | `POST` | `/api/v1/sessions/:id/events` | signed in | `COMPUTERS_CONNECT` |
+| `GET` | `/api/v1/sessions/attempts` | signed in | `SESSIONS_VIEW` |
 | `GET` | `/api/v1/sessions/stats` | signed in | `SESSIONS_VIEW` |
 | `POST` | `/api/v1/sessions/telemetry` | public, throttled | — |
 

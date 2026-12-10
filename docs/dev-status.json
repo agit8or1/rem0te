@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.170.0",
+  "version": "0.171.0",
   "asOf": "2026-12-10",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 231,
-    "development": 90,
-    "testing": 54,
-    "readiness": 18
+    "items": 238,
+    "development": 89,
+    "testing": 53,
+    "readiness": 17
   },
-  "tracked": 265,
+  "tracked": 272,
   "futureItems": 34,
-  "grades": 245,
+  "grades": 252,
   "levels": {
     "implementation": {
-      "complete": 222,
+      "complete": 226,
       "substantial": 1,
       "partial": 0,
       "early": 1,
-      "not_started": 21
+      "not_started": 24
     },
     "testing": {
       "validated": 51,
-      "automated": 167,
-      "none": 27
+      "automated": 171,
+      "none": 30
     },
     "readiness": {
       "production": 44,
       "lab": 7,
-      "none": 194
+      "none": 201
     }
   },
   "builtUntested": [
@@ -54,6 +54,10 @@
     "ra.rotation-evidence",
     "ra.connect-scope-fixes",
     "ra.msa-release-audit-failure",
+    "ra.remote-health-facts",
+    "ra.connect-stages",
+    "ra.agent-local-repair",
+    "ra.session-status-truth",
     "mon.basic (linux)",
     "mon.basic (macos)",
     "mon.notifications",
@@ -208,6 +212,9 @@
   ],
   "incomplete": [
     "ra.remote-access-real-endpoint",
+    "ra.dropped-resumed-connections",
+    "ra.launcher-transport-report",
+    "ra.remote-health-real-endpoint",
     "patch.pilot-real-windows",
     "ux.queue-ring-gate-e2e",
     "sec.vuln-third-party-lab",
@@ -455,10 +462,10 @@
     {
       "id": "remote-access",
       "title": "Remote access",
-      "items": 14,
-      "development": 92,
-      "testing": 65,
-      "readiness": 27
+      "items": 21,
+      "development": 80,
+      "testing": 53,
+      "readiness": 18
     },
     {
       "id": "monitoring",
@@ -746,6 +753,62 @@
     },
     {
       "id": "ra.remote-access-real-endpoint",
+      "area": "remote-access",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "ra.remote-health-facts",
+      "area": "remote-access",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "ra.connect-stages",
+      "area": "remote-access",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "ra.agent-local-repair",
+      "area": "remote-access",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "ra.session-status-truth",
+      "area": "remote-access",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "ra.dropped-resumed-connections",
+      "area": "remote-access",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "ra.launcher-transport-report",
+      "area": "remote-access",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "ra.remote-health-real-endpoint",
       "area": "remote-access",
       "scope": "current",
       "development": 0,

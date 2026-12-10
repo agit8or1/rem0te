@@ -592,6 +592,103 @@
       "note": "Recorded in 0.162. Owed: a Legacy Connect with the fallback off on a real device (what RustDesk does without the password), a real offline rotation applied and acknowledged on reconnect, and a real RustDesk read-back of the rotated password (the acknowledgement says only that the agent applied it)."
     },
     {
+      "id": "ra.remote-health-facts",
+      "area": "remote-access",
+      "title": "Agent check-in, relay health and RustDesk transport shown as three facts with their ages",
+      "docs": "docs/connecting.md",
+      "release": "0.171",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/e2e-remote-health.mjs",
+        "apps/api/scripts/unit-remote-health.mjs"
+      ],
+      "blockedBy": "Proved against loopback stand-ins for hbbs's presence answer and the relay ports only; no real RustDesk server or endpoint.",
+      "note": "Built in 0.171 (§161): remote-health/facts.ts (pure) and RemoteHealthService. GET endpoints/:id/remote-health (computers:view, assertEndpointInScope then endpointVisibilityWhere AND the id) gives check-in (HEARTBEAT_STALE_MS), relay (a TCP probe of 21116/21117 from the server, reused a minute) and transport (hbbs presence: the stale sweep's answer kept in memory, and a live question for the one device, reused 15 s), each with state, time and age and no 'online' field. Unknown for hbbs not answering, stale answers, no RustDesk ID or no relay host. Endpoint.hbbsSeenAt (0152) records the last registration, written only by recordPresence. The device list shows check-in and RustDesk apart (never 'Online ·') and the relay once above the table. e2e-remote-health.mjs proves Unknown before the stand-ins listen, the three facts side by side, scope (404 across customers and outside a grant), the sweep writing hbbsSeenAt for registered devices only, and the list rows."
+    },
+    {
+      "id": "ra.connect-stages",
+      "area": "remote-access",
+      "title": "Legacy Connect stages and failure reasons, with consent and what Rem0te cannot see",
+      "docs": "docs/connecting.md",
+      "release": "0.171",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/e2e-remote-health.mjs",
+        "apps/api/scripts/unit-remote-health.mjs"
+      ],
+      "blockedBy": "The Connect script's probe and its telemetry are proved by sending the reports over HTTP; no real Windows technician computer has run the 0.171 script.",
+      "note": "Built in 0.171 (§161): sessions/connect-timeline.ts (pure) gives every Legacy session a timeline: requested, authorized, launcher handed out and opened, client opened (never a connection), transport reports, Connected only with connectionConfirmedAt and labelled by who saw it, failed with a reason from a closed list, consent not enforced, and four things Rem0te cannot see. The Connect script probes 21116/21117 and reports transport_reported (rendezvous_unreachable, relay_unreachable) without stopping, and tags its launch and download failures (client_start_failed, client_download_failed); the telemetry DTO refuses any other reason and 0152's CHECK holds the same lists. What hbbs said at launch is recorded as a non-state event. GET sessions/attempts merges sessions with refusals read from their audit rows (the caller's own unless they may read colleagues' sessions). The device page lists recent attempts. The launcher reports only that it redeemed its link: relay or consent outcomes from the launcher are ra.launcher-transport-report."
+    },
+    {
+      "id": "ra.agent-local-repair",
+      "area": "remote-access",
+      "title": "Guided local repair path for an agent that stopped checking in",
+      "docs": "docs/troubleshooting.md",
+      "release": "0.171",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/e2e-remote-health.mjs",
+        "apps/api/scripts/unit-remote-health.mjs"
+      ],
+      "blockedBy": "The steps are chosen and shown in tests; none of the commands has been run on a real Windows, macOS or Linux computer from this card.",
+      "note": "Built in 0.171 (§161): remote-health/repair.ts (pure, display only) chooses steps from the agent kind (runsSignedAgent), check-in, transport, update-trust mode, a fetched migration, a waiting device secret and the tray. Every command is from the closed REPAIR_COMMANDS table, written word for word in docs/troubleshooting.md (the unit test and §161 check it), with no removal, download, code execution or protection switch; the portal host is the one substitution, only through HOST_RE. The device page's card copies commands and runs nothing; no route acts."
+    },
+    {
+      "id": "ra.session-status-truth",
+      "area": "remote-access",
+      "title": "Session status shown only on evidence across the session pages",
+      "docs": "docs/connecting.md",
+      "release": "0.171",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/e2e-remote-health.mjs",
+        "apps/api/scripts/unit-remote-health.mjs",
+        "apps/web/scripts/unit-remote-states.mjs"
+      ],
+      "note": "Audited in 0.171 (§161). Fixed: GET /sessions/stats 'active' counted every SESSION_STARTED, including a technician's say-so and confirmations unseen for hours; it now needs the device's agent and a signal in the last 10 minutes, as 'Session active' does. The Sessions tab's Open now count added reachable devices to open sessions; it counts open sessions only, and the reachable list says 'agent checking in' and no longer claims devices appear only on a heartbeat. The session dialog shows the timeline's failure reason, transport, consent and what Rem0te cannot see, and 'It failed' asks why from a closed list. The terminal said 'Connected' for a shell the device started; it says so instead. e2e-remote-health.mjs proves the stats rule."
+    },
+    {
+      "id": "ra.dropped-resumed-connections",
+      "area": "remote-access",
+      "title": "Dropped and resumed RustDesk connections tested on supported platforms",
+      "docs": "docs/connecting.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "blockedBy": "Needs real RustDesk clients and endpoints on Windows, macOS and Linux against a scratch server, and a way to drop the network mid-session; the host cannot run VMs.",
+      "note": "Recorded in 0.171. Owed: what the session record, the agent's incoming-session count and the timeline show when a connection drops and RustDesk resumes it (direct and through the relay), on each supported platform; whether a resume reads as a new connection or the same one; and that nothing claims Connected or ended without evidence."
+    },
+    {
+      "id": "ra.launcher-transport-report",
+      "area": "remote-access",
+      "title": "The desktop launcher reports relay and consent outcomes",
+      "docs": "docs/connecting.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "blockedBy": "Not built in 0.171: the launcher authenticates only with its single-use grant, which it spends on redemption, so a later report would need its own credential; that is a launcher trust-model change and needs a design first.",
+      "note": "Recorded in 0.171. The Connect script reports transport and launch failures with its per-session telemetry token; the launcher (reboot-remote://) reports only that it redeemed its link. Owed: a bounded, per-session report credential for the launcher, the same closed reason lists, and RustDesk's own outcome (which the launcher cannot read today)."
+    },
+    {
+      "id": "ra.remote-health-real-endpoint",
+      "area": "remote-access",
+      "title": "Remote health facts, the Connect probe and the repair steps verified against a real RustDesk server and endpoints",
+      "docs": "docs/troubleshooting.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "blockedBy": "Needs a real hbbs/hbbr and enrolled Windows, macOS and Linux endpoints against a scratch server; the host cannot run VMs.",
+      "note": "Recorded in 0.171. Owed: the transport fact against a real hbbs (registered, then the device switched off), the relay probe with hbbr stopped, the 0.171 Connect script's probe from a real technician computer with 21117 blocked, and each repair step run on a real silent agent (signed and standard Windows, Linux, macOS)."
+    },
+    {
       "id": "mon.basic",
       "area": "monitoring",
       "title": "Monitors: offline, disk, CPU, memory, uptime, agent silent",

@@ -9,6 +9,7 @@ import { supportInfo, WARRANTY_STATE_LABEL } from '@/lib/hardware-support';
 import { Badge } from '@/components/ui/badge';
 import { ClearAlertsButton } from '@/components/monitoring/clear-alerts';
 import { cn } from '@/lib/utils';
+import { checkInWords, transportWords } from '@/lib/remote-health';
 import type { DeviceRow, SortKey } from './types';
 
 /** "3 min ago" — every metric on the list says how old it is. */
@@ -179,14 +180,25 @@ export const COLUMNS: ColumnDef[] = [
     ),
   },
   {
-    id: 'lastSeen', label: 'Last seen', defaultOn: true, sort: 'lastSeen', hideBelow: 'lastSeen',
-    cell: (r, c) => (
-      <span className={cn('text-xs block max-w-[8rem]', connectivityFrom(r, c.now) === 'agent_silent' ? CONNECTIVITY_TEXT.agent_silent : 'text-muted-foreground')}
-        title={`${r.lastSeenAt ? new Date(r.lastSeenAt).toLocaleString() : 'Never'}${connectivityFrom(r, c.now) === 'agent_silent' ? `. ${connectivityHint('agent_silent')}` : ''}`} data-testid="last-seen-cell">
-        {connectivityFrom(r, c.now) === 'online' ? `Online · ${ago(r.lastSeenAt, c.now)}`
-          : connectivityFrom(r, c.now) === 'agent_silent' ? connectivityLabel('agent_silent', r.lastSeenAt, c.now) : ago(r.lastSeenAt, c.now)}
-      </span>
-    ),
+    // 0.171 (§161): two facts, each with its own age, never one "online":
+    // the agent's check-in, then whether hbbs has its RustDesk registered.
+    // The relay is server-wide and is said once above the list.
+    id: 'lastSeen', label: 'Check-in / RustDesk', defaultOn: true, sort: 'lastSeen', hideBelow: 'lastSeen',
+    cell: (r, c) => {
+      const conn = connectivityFrom(r, c.now);
+      const checkIn = conn === 'agent_silent' ? connectivityLabel('agent_silent', r.lastSeenAt, c.now)
+        : r.remote ? checkInWords(r.remote.checkIn, c.now)
+          : r.lastSeenAt ? `Checked in ${ago(r.lastSeenAt, c.now)}` : 'Never checked in';
+      const transport = transportWords(r.remote?.transport, c.now);
+      return (
+        <span className="text-xs block max-w-[8rem]" data-testid="last-seen-cell"
+          data-check-in={r.remote?.checkIn.state ?? ''} data-transport={r.remote?.transport.state ?? 'unknown'}
+          title={`Agent check-in: ${r.lastSeenAt ? new Date(r.lastSeenAt).toLocaleString() : 'never'}${conn === 'agent_silent' ? `. ${connectivityHint('agent_silent')}` : ''}. ${transport}.`}>
+          <span className={cn('block', conn === 'agent_silent' ? CONNECTIVITY_TEXT.agent_silent : r.remote?.checkIn.state === 'current' ? '' : 'text-muted-foreground')} data-testid="check-in-line">{checkIn}</span>
+          <span className="block text-muted-foreground" data-testid="transport-line">{transport}</span>
+        </span>
+      );
+    },
   },
   {
     id: 'user', label: 'Logged-in user', defaultOn: true, sort: 'user', hideBelow: 'user',

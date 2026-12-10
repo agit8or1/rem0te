@@ -5308,6 +5308,68 @@ reserved, in `run-e2e.sh`). Unit: `unit-security-policy-rollout.mjs` and
 `apps/web/scripts/unit-finding-kinds.mjs` (in CI).
 **No policy rollout has been approved or verified on a real fleet.**
 
+§161 (0.171) is remote support and agent health (`docs/connecting.md`,
+`docs/troubleshooting.md`; roadmap `ra.remote-health-facts`,
+`ra.connect-stages`, `ra.agent-local-repair`, `ra.session-status-truth`).
+Reads and words, nothing that acts: no route sends anything to a computer.
+
+- **Three facts, never one.** `remote-health/facts.ts` imports only
+  `common/connectivity` and reads no clock. Agent check-in is
+  `HEARTBEAT_STALE_MS` (§49). The relay is a TCP connect from this server to
+  hbbs and hbbr. Transport is hbbs's presence answer. Each has its state, time
+  and age, and there is no "online" state or field. hbbs not answering, an
+  answer over three minutes old, a probe over five, no RustDesk ID and no
+  relay host are all **Unknown**, never fine and never "not registered".
+- **Evidence it already had.** The stale sweep's own `queryHbbsOnline` answer
+  goes to `RemoteHealthService.recordPresence`, called once, from
+  `markStaleEndpointsOffline`. It is kept in memory: a restart reads Unknown
+  until the next sweep. `Endpoint.hbbsSeenAt` (0152) is history only,
+  written only there, by one conditional `updateMany` at most every five
+  minutes. The device page also asks hbbs about its one device (reused 15 s).
+  The relay probe is reused a minute and runs one at a time. Its test ports
+  (`REMOTE_HEALTH_TEST_PORTS`) are read only under `NODE_ENV=test` for a
+  relay host of `127.0.0.1`. The module spawns nothing and makes no HTTP
+  call.
+- **Routes.** `GET endpoints/:id/remote-health` and `GET remote-health/relay`,
+  both `computers:view`, no write twin. The device route runs
+  `assertEndpointInScope`, then reads through `endpointVisibilityWhere` AND
+  the id. The device list adds the two per-device facts to each row, and
+  never "Online ·".
+- **Repair is text.** `repair.ts` imports nothing. Steps come from facts: the
+  agent kind (`runsSignedAgent`), check-in, transport, update trust, a fetched
+  migration, a waiting secret and the tray. Every command is from the closed
+  `REPAIR_COMMANDS` table, in `docs/troubleshooting.md` word for word, with no
+  removal, download, code execution or protection switch. The one
+  substitution is the portal host, only through `HOST_RE`. The card copies
+  and does nothing else.
+- **Connect stages on evidence.** `sessions/connect-timeline.ts` is pure:
+  - "Connected" only with `connectionConfirmedAt`, labelled with who saw it;
+  - consent is never enforced on Legacy and says so;
+  - every timeline lists what Rem0te cannot see.
+
+  The failure and transport reasons are closed lists, parsed exactly
+  (`parseReason`), the same in 0152's CHECK and the web's technician list.
+  The telemetry DTO refuses any other reason. `transport_reported` is stored
+  once per reason, `applied: false`, and moves no state. A technician's reason
+  is `BAD_REASON` unless listed and on "failed". What hbbs said at launch is
+  a non-state event, from the sweep's answer, never a live query on the
+  Connect path.
+- **The Connect script's probe** of 21116 and 21117 only warns and reports;
+  it never exits or throws.
+- **Refusals are attempts.** `GET sessions/attempts` (`support:sessions_view`,
+  the device through `assertEndpointInScope`) reads the refusal audit rows
+  and writes nothing. They are the caller's own unless they may read
+  colleagues' sessions.
+- **Truthful counts.** Stats' `active` is agent-confirmed with a signal in
+  the last ten minutes. The Sessions tab counts open sessions only. The
+  terminal says *Shell started on the device*, never *Connected*.
+
+Proof: `e2e-remote-health.mjs` (port 4701, a loopback hbbs presence
+stand-in on 4702 and relay listeners on 4703–4704, 4705–4709 reserved, one
+stale sweep, in `run-e2e.sh`). Unit: `unit-remote-health.mjs` (in CI). Browser:
+`e2e-ui.mjs` (`remoteHealthUi`, with axe).
+**No real RustDesk server, client or endpoint has been used, and no repair step has been run on a real computer.**
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
 
 ## Docs
