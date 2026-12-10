@@ -153,6 +153,34 @@ CR-14 and CR-15 were found while writing this table. Both are fixed in 0.164.
 Neither was exploitable: CR-14 made the lockout stricter than designed, and
 CR-15's redirect is always prefixed with the console's own origin.
 
+## R05: signed approvals (0.188)
+
+The owner's directive of 2026-12-10, R05, asked for a secure default expiry on
+signed policies and for the rest of the signed-approval model to be verified.
+The expiry is the owner's decision of the same day (0.188, §178): 90 days by
+default, *never expires* only as an audited, step-up exception reviewed every
+90 days, existing never-expiring policies kept and flagged. The rest was
+verified against the tests below; nothing in the signer or the agent had to
+change. A *gap* names the roadmap item that holds it.
+
+| R05 point | Evidence | Gap |
+|---|---|---|
+| Secure default expiry; never only as an explicit, audited exception | `§178`, `§76`, `unit-policy-expiry.mjs`, `e2e-policy-expiry.mjs` (90-day default; exception refused without a fresh sign-in, nothing written; `POLICY_NEVER_EXPIRE_GRANTED` before the policy row; review; reminders; 0160 on one row), `unit-patch-policy.mjs`, `unit-automation-schedule.mjs` (a date and "never" signed, unknown and conflicting values refused) | none |
+| Approval binds the exact action, params, script hash, targets, customer, window and policy revision | `§14`, `§25`, `§110`; `unit-approval-signer.mjs` (admission refusals for action, params, targets, business, window; script hash; a retry bound to its original); Go `internal/action` `TestRefusals`, `TestScriptRefusals`; `e2e-approved-action.mjs` (`wrong_target`) | one plan naming two customers' computers: `sec.r05-cross-business-plan` |
+| No change after approval (digests) | `unit-patch-policy.mjs`, `unit-automation-schedule.mjs` (`policy_digest_mismatch` on a forged field), `e2e-patch-policies.mjs`, Go `TestDirectCannotBeAddedAfterSigning` | none |
+| No replay, duplicate execution or approval reuse | Go `TestReplayNeverRunsTwice`, `TestCrashMidActionIsUncertainNotRerun`, `TestRedeliveryWhileRunningIsInProgress`; `unit-approval-signer.mjs` (`job_id_reused`, `challenge_used`); `e2e-approved-action.mjs`; `e2e-patch-policies.mjs` (`ring_already_signed`); `e2e-policy-expiry.mjs` (one prompt posted twice at once counts once; two heartbeats hand out one envelope and the journal answers the second run without running it) | none |
+| Challenges single-use and time-limited | Single-use: `unit-approval-signer.mjs`, `e2e-policy-expiry.mjs` (concurrent). Bound to the signer's origin: `unit-approval-signer.mjs` | the five-minute expiry is untested: `sec.r05-challenge-expiry` |
+| Quorum and separation of duties | `unit-approval-signer.mjs` (requester, author, contributor and the same approver twice refused; roster per business); Go `TestRefusals`; `e2e-approved-action.mjs`; `e2e-policy-expiry.mjs` (one approver deciding twice at once adds nothing) | none |
+| Revocation re-checked before dispatch and on the agent | `§52`, `e2e-revocation.mjs`, `e2e-approved-action.mjs`, `unit-approval-signer.mjs`, Go `internal/action` revocation tests | none |
+| Direct mode only by explicit policy; integrations never direct | `§58`, `unit-approval-signer.mjs` (direct section), Go `direct_test.go`, `e2e-approved-action.mjs` (`DIRECT_MODE_PORTAL_ONLY`) | none |
+| Race: approve against revoke or cancel | `e2e-policy-expiry.mjs` (approve and the portal's cancel at once: a canceled plan is never handed out). The run recorded the signer signing the plan in the same moment the portal canceled it (both 200); the portal's canceled target is what keeps it from the device, and the signed envelope is never handed out | none |
+| Race: two dispatchers at once | `e2e-policy-expiry.mjs` (two heartbeats: the same signed bytes; the agent's journal) | none |
+| Race: containment against dispatch | `e2e-policy-expiry.mjs` (an `actions` pause set while a heartbeat dispatches; once in, nothing is handed out; lifted, it is) | none |
+| Race: retry against revoke; policy revoked while its sweep dispatches | Each tested on its own: `e2e-action-retry.mjs`, `e2e-revocation.mjs`, `e2e-patch-policies.mjs` | not run concurrently: `sec.r05-race-retry-revoke` |
+
+None of this has run on a real fleet; the agent side is `rem0te-action-sim`,
+the agent's own verifier and executor against a simulated Windows.
+
 ## Windows agent review — 2026-12-10 (v0.184.0)
 
 Four findings in the Windows agent (Go), fixed in 0.184 (*Barbican*, §174).

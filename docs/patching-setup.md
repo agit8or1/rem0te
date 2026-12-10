@@ -225,8 +225,9 @@ reliably, and the rest go in rings of at most 25. Devices it can't include are l
 Each set of devices is an ordinary signed policy, a *revision*, approved like any other (at once in direct mode).
 When devices join or leave, the portal proposes the next revision: after the change has held
 `PATCH_POLICY_SETTLE_MINUTES`, at most once per `PATCH_POLICY_REVISION_MINUTES` per customer, and never while a
-deployment is running. Revisions made from 0.63 never expire; a revision made before 0.63 is renewed once more
-before it expires, into one that does not. In signed mode the previous revision keeps
+deployment is running. From 0.188 each revision expires after 90 days and the portal proposes the next one a
+week before (approved as before), unless the company-wide policy was created with *Never expires* (an audited
+exception reviewed every 90 days). In signed mode the previous revision keeps
 running until two approvers approve the new one.
 
 **Assignable policy** is the same thing, but it covers only the devices set to use it, for example servers with a

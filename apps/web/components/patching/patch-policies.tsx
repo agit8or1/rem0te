@@ -22,6 +22,8 @@ import { PolicyRestartEditor, defaultPolicyRestart, policyRestartBody, policyRes
 import { MAX_ALL_AT_ONCE, MAX_PER_PLAN, StagingChoice, chunkRings } from '@/components/patching/staging-choice';
 import { useApprovalMode } from '@/hooks/use-approval-mode';
 import { DIRECT_DEFAULT_REASON } from '@/lib/direct-mode';
+import { ExpiryChoice } from '@/components/policies/expiry-choice';
+import { defaultExpiryDraft, expiryBody, expiryReady, REVIEW_STATE_WORDS, type ReviewState } from '@/lib/policy-expiry';
 
 /**
  * Patch policies (0.32) and the production pre-flight.
@@ -75,7 +77,7 @@ export function PreflightCard() {
   );
 }
 
-interface PolicyRow { id: string; name: string; status: string; expiresAt: string | null; createdAt: string; computers: number; rings: number; staging?: 'none' | 'canary' | null; window: PolicyWindowInput; nextWindow: { start: string; end: string } | null; schedule?: string; nextRestartWindow?: { start: string; end: string } | null; lastProposal: { at: string; ok: boolean; code: string; message: string } | null }
+interface PolicyRow { id: string; name: string; status: string; expiresAt: string | null; neverExpire?: { review: ReviewState; reviewDueAt: string | null } | null; createdAt: string; computers: number; rings: number; staging?: 'none' | 'canary' | null; window: PolicyWindowInput; nextWindow: { start: string; end: string } | null; schedule?: string; nextRestartWindow?: { start: string; end: string } | null; lastProposal: { at: string; ok: boolean; code: string; message: string } | null }
 
 export function PoliciesCard({ businessId }: { businessId: string }) {
   const [creating, setCreating] = useState(false);
@@ -101,7 +103,7 @@ export function PoliciesCard({ businessId }: { businessId: string }) {
         </CardHeader>
         <CardContent className="space-y-2 text-sm">
           <p className="text-xs text-muted-foreground">
-            Approved once on the approval signer: by two people on its roster, or at once in direct mode. Inside its maintenance window every device in it installs together — or, with &ldquo;Test on one device first&rdquo;, one device first and then rings that each wait for the one before — never anything outside the policy. It does not expire: it stands until it is revoked. Fixture-tested only: proven against a simulated Windows Update and synthetic passkeys.
+            Approved once on the approval signer: by two people on its roster, or at once in direct mode. Inside its maintenance window every device in it installs together — or, with &ldquo;Test on one device first&rdquo;, one device first and then rings that each wait for the one before — never anything outside the policy. It expires after 90 days unless you choose fewer, or tick “Never expires” as an exception that is reviewed every 90 days. Fixture-tested only: proven against a simulated Windows Update and synthetic passkeys.
           </p>
           {isLoading ? <p className="text-muted-foreground">Loading…</p>
             : rows.length === 0 ? <p className="text-muted-foreground">No policies.</p>
@@ -110,7 +112,7 @@ export function PoliciesCard({ businessId }: { businessId: string }) {
                 <div className="flex flex-wrap items-center gap-2">
                   <strong>{p.name}</strong>
                   <Badge variant={POLICY_STATUS[p.status] ?? 'outline'}>{p.status.toLowerCase().replace(/_/g, ' ')}</Badge>
-                  <span className="text-xs text-muted-foreground">{p.computers} device{p.computers === 1 ? '' : 's'} {p.staging === 'none' ? 'all at once' : `in ${p.rings} ring${p.rings === 1 ? '' : 's'}, one device first`} · {describeWindow(p.window)}{p.expiresAt ? ` · made before 0.63, expires ${formatDate(p.expiresAt)}` : ''}</span>
+                  <span className="text-xs text-muted-foreground">{p.computers} device{p.computers === 1 ? '' : 's'} {p.staging === 'none' ? 'all at once' : `in ${p.rings} ring${p.rings === 1 ? '' : 's'}, one device first`} · {describeWindow(p.window)}{p.expiresAt ? ` · expires ${formatDate(p.expiresAt)}` : ` · never expires (exception)${p.neverExpire ? ` · ${REVIEW_STATE_WORDS[p.neverExpire.review]}${p.neverExpire.reviewDueAt ? `, review due ${formatDate(p.neverExpire.reviewDueAt)}` : ''}` : ''}`}</span>
                 </div>
                 {p.schedule && <p className="text-xs mt-1" data-testid="policy-schedule">{p.schedule}</p>}
                 {p.nextWindow && <p className="text-xs text-muted-foreground mt-1">Next window: {formatDate(p.nextWindow.start)} – {formatDate(p.nextWindow.end)}</p>}
@@ -158,6 +160,7 @@ function CreatePolicyForm({ businessId, onDone }: { businessId: string; onDone: 
   const [reason, setReason] = useState('');
   const [reboot, setReboot] = useState<RebootRule>('never');
   const [restart, setRestart] = useState(defaultPolicyRestart);
+  const [expiry, setExpiry] = useState(defaultExpiryDraft);
   const askPropose = useAsks('patching.policy');
   const direct = useApprovalMode({ businessId }) === 'direct';
 
@@ -182,7 +185,8 @@ function CreatePolicyForm({ businessId, onDone }: { businessId: string; onDone: 
       businessId, name: name.trim(), rings, staging: testFirst ? 'canary' : 'none',
       // All at once: no soak, and one computer's failure does not hold the rest of the window back.
       soakHours: testFirst ? soakHours : 0, failureThreshold: testFirst ? failureThreshold : MAX_PER_PLAN,
-      // 0.63: no expiry is sent, so the policy never expires; it stands until it is revoked.
+      // 0.188 (§178): 90 days unless chosen otherwise; never only as the ticked exception.
+      ...expiryBody(expiry),
       reason: direct ? (reason.trim() || DIRECT_DEFAULT_REASON) : reason.trim(), reboot,
       allow: { classifications: [...classes], ...(severities.size ? { severities: [...severities] } : {}), ...(kbs.length ? { excludeKbs: [...new Set(kbs)] } : {}) },
       window: windowFromDraft(win), ...policyRestartBody(restart, reboot),
@@ -200,7 +204,7 @@ function CreatePolicyForm({ businessId, onDone }: { businessId: string; onDone: 
 
   if (isLoading || !c) return <Card className="mb-4"><CardContent className="pt-6 text-sm text-muted-foreground">Loading the devices…</CardContent></Card>;
   const toggle = (set: Set<string>, v: string, on: boolean) => { const n = new Set(set); if (on) n.add(v); else n.delete(v); return n; };
-  const ok = name.trim().length >= 3 && ringsOk && classes.size > 0 && draftReady(win) && policyRestartReady(restart) && kbsOk && (direct || reason.trim().length >= 3);
+  const ok = name.trim().length >= 3 && ringsOk && classes.size > 0 && draftReady(win) && policyRestartReady(restart) && kbsOk && expiryReady(expiry) && (direct || reason.trim().length >= 3);
 
   return (
     <Card className="mb-4">
@@ -295,6 +299,8 @@ function CreatePolicyForm({ businessId, onDone }: { businessId: string; onDone: 
         </div>
 
         <PolicyRestartEditor id="pol" value={restart} onChange={setRestart} reboot={reboot} />
+
+        <ExpiryChoice id="pol" value={expiry} onChange={setExpiry} />
 
         {!direct && (
           <div className="space-y-1 max-w-xl">

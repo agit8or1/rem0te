@@ -24,6 +24,7 @@ import { Posture } from '../patching/posture';
 import { connectivityOf } from '../common/connectivity';
 import { compareVersions } from '../common/agent-contract';
 import { effectiveSetting, inForce, mayRetry, sourceInWords, type RestartScope, type SettingLike } from './resolve';
+import { expiryChoice, neverExpireView } from '../policy-expiry/policy-expiry';
 
 /**
  * The simple restart window (0.60, docs/restart-windows.md).
@@ -66,8 +67,14 @@ export const SetWindowDto = z.discriminatedUnion('mode', [
     /** Present only when a person ticked it; never by default (§67). */
     ignoreRemoteSession: z.literal(true).optional(),
     priority: z.number().int().min(PRIORITY_MIN).max(PRIORITY_MAX).optional(),
-    /** 0.63 (the owner's request): absent, what the console sends, signs `expiry: "never"`. An API caller may still ask for 7 to 90 days. */
+    /**
+     * 0.188 (§178, reversing part of 0.63 at the owner's request): absent is
+     * 90 days; 7 to 90 may be asked for. `neverExpires: true` instead (never
+     * both) is the exception: "confirm it is you" (policy.neverexpire),
+     * audited, reviewed every 90 days.
+     */
     expiresInDays: z.number().int().min(7).max(MAX_AUTOMATION_DAYS).optional(),
+    neverExpires: z.literal(true).optional(),
     reason: Reason.optional(),
   }).strict(),
   z.object({
@@ -389,8 +396,10 @@ export class RestartWindowsService implements OnModuleInit, OnModuleDestroy {
       rule: task.rule, ignoreRemoteSession: task.ignoreRemoteSession === true,
       window: w.success ? w.data : null, description: w.success ? describePolicyWindow(w.data) : 'an unrecognised window',
       does: taskInWords(task),
-      // 0.63: null for a window that never expires (every one set from 0.63); expiresSoon only for an older one.
+      // Null for a window that never expires (0.188: only as the exception); expiresSoon within the renewal warning.
       expiresAt: p.expiresAt, expiresSoon: live && p.expiresAt !== null && p.expiresAt.getTime() - now.getTime() < RENEW_WARNING_DAYS * 86_400_000,
+      // 0.188 (§178): the never-expire exception and its review, when it carries one.
+      neverExpire: neverExpireView(p, now.getTime()),
       nextWindow: live && w.success ? nextOccurrence(now, w.data, p.expiresAt ?? undefined) : null,
       upcoming: live && w.success ? nextOccurrences(now, w.data, 3, p.expiresAt ?? undefined) : [],
       setBy: d.createdBy.name, setAt: p.createdAt, reason: d.reason,
@@ -567,7 +576,9 @@ export class RestartWindowsService implements OnModuleInit, OnModuleDestroy {
     // A window can make computers restart: confirm it is you (restart.window), whoever you are.
     assertFresh(freshMethod, { action: 'restart.window', message: 'Setting a restart window lets devices be restarted automatically. Confirm it is you.' });
     const w = PolicyWindow.parse(dto.window);
-    const first = nextOccurrence(now, w, dto.expiresInDays ? new Date(now.getTime() + dto.expiresInDays * 86_400_000) : undefined);
+    const ch = expiryChoice({ expiresInDays: dto.expiresInDays, neverExpires: dto.neverExpires }, MAX_AUTOMATION_DAYS, 7);
+    if (!ch.ok) this.bad(ch.code, ch.message);
+    const first = nextOccurrence(now, w, ch.ok && !ch.never ? new Date(now.getTime() + ch.days * 86_400_000) : undefined);
     if (!first) this.bad('WINDOW_NEVER_OPENS', 'This window never opens before the restart window would expire.');
     if (first!.end.getTime() - first!.start.getTime() < MIN_RESTART_WINDOW_MINUTES * 60_000) this.bad('RESTART_WINDOW_TOO_SHORT', `A restart window is at least ${MIN_RESTART_WINDOW_MINUTES} minutes long: the computer picks the plan up and warns for ${RESTART_WINDOW_DELAY_MINUTES} minutes, and the restart must fall inside the window.`);
     const task: RestartTask = { kind: 'restart', rule: dto.rule as RestartRule, ...(dto.ignoreRemoteSession ? { ignoreRemoteSession: true as const } : {}) };
@@ -580,7 +591,7 @@ export class RestartWindowsService implements OnModuleInit, OnModuleDestroy {
     if (existing?.policy && !inForceNow) await this.withdraw({ ...existing, pendingPolicy: null }, `replaced by a newer change by ${actor.email ?? actor.userId}`);
     const p = await this.automation.createRestart(actor, {
       businessId: target.customerId, name: this.nameFor(target.scope, target.label), task, targets, recurrence: w,
-      maxRunsPerOccurrence: RESTART_ATTEMPTS, expiresInDays: dto.expiresInDays,
+      maxRunsPerOccurrence: RESTART_ATTEMPTS, expiresInDays: dto.expiresInDays, ...(dto.neverExpires ? { neverExpires: true as const } : {}),
       reason: dto.reason ?? `Restart window set ${target.scope === 'computer' ? 'on this computer' : target.scope === 'group' ? `on device group ${target.label}` : 'for the business'} from the console`,
       supersedes: inForceNow?.id ?? null,
     }, freshMethod, now);

@@ -675,7 +675,7 @@ async function walkthrough(page, ids) {
   await say(page, 'Or a day of the month, 1 to 28, so it opens every month, February included');
   await press(page, '[data-testid="pol-monthly-day"]', { hold: 900 });
   await show(page, '[data-testid="pol-preview"]', { hold: 3600, pad: 3 });
-  await say(page, 'Policies do not expire: each stands until it is revoked', 3000);
+  await say(page, 'Policies expire after 90 days unless never-expires is chosen as an audited exception', 3000);
   await press(page, 'button:text-is("Cancel")', { hold: 600 });
   await clear(page);
 

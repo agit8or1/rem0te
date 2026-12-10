@@ -4663,10 +4663,12 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   // owner's request for the background terminal (a SYSTEM shell). It stays
   // configurable to off through confirm.relax like any other key.
   const ASK_DEFAULTS = [...catBody.matchAll(/\{ key: '([a-z.]+)'[^}]*?default: 'ask'/g)].map((m) => m[1]);
-  check('confirm: the catalog is plain data (no imports) with unique keys, each defaulting to off (0.64, the owner\'s "just on login") except terminal.open, ask (0.77)',
+  // 0.188 (§178): a second, policy.neverexpire, at the owner's request (R05,
+  // 2026-12-10): making a signed policy never expire is an exception.
+  check('confirm: the catalog is plain data (no imports) with unique keys, each defaulting to off (0.64, the owner\'s "just on login") except terminal.open (0.77) and policy.neverexpire (0.188), ask',
     !/^import /m.test(cat) && KEYS.length >= 30 && new Set(KEYS).size === KEYS.length
-      && (catBody.match(/default: 'off'/g) ?? []).length === KEYS.length - 1 && (catBody.match(/default: 'ask'/g) ?? []).length === 1
-      && JSON.stringify(ASK_DEFAULTS) === JSON.stringify(['terminal.open']),
+      && (catBody.match(/default: 'off'/g) ?? []).length === KEYS.length - 2 && (catBody.match(/default: 'ask'/g) ?? []).length === 2
+      && JSON.stringify(ASK_DEFAULTS) === JSON.stringify(['policy.neverexpire', 'terminal.open']),
     `confirm-catalog.ts: ${KEYS.length} keys; ask by default: ${JSON.stringify(ASK_DEFAULTS)}`);
   check('confirm: the always-ask set is exactly passkey.manage, fresh.auth.passkey, confirm.relax, and none is in the catalog',
     JSON.stringify(ALWAYS) === JSON.stringify(['passkey.manage', 'fresh.auth.passkey', 'confirm.relax']) && ALWAYS.every((k) => !KEYS.includes(k)),
@@ -4731,6 +4733,7 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     'passkeys/passkeys.controller.ts': ['passkey.manage'],
     'patching/patching.controller.ts': ['patching.policy'],
     'patching/series.service.ts': ['patching.override'],
+    'policy-expiry/policy-expiry.service.ts': ['policy.neverexpire'],
     'platform/public-url.controller.ts': ['platform.configure'],
     'psa/psa.controller.ts': ['psa.connector'],
     'remote-access/remote-access-policy.service.ts': ['remote.fallback'],
@@ -4904,7 +4907,7 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   check('assignment: revisions go only through PatchPolicyService.admit — the one submitPolicy and the one patchPolicy.create',
     submits.length === 1 && submits[0].endsWith('patching/policies.service.ts') && (pol.match(/\.submitPolicy\(/g) ?? []).length === 1
       && creates.length === 1 && creates[0].endsWith('patching/policies.service.ts')
-      && /return this\.admit\(actor, parsed\.data, now, null\);/.test(pol)
+      && /return this\.admit\(actor, parsed\.data, now, null, freshMethod\);/.test(pol)
       && (ser.match(/this\.policies\.admit\(/g) ?? []).length === 2 && !/submitPolicy|patchPolicy\.create|signer\./.test(ser),
     `submitPolicy in ${submits.join(', ')}; patchPolicy.create in ${creates.join(', ')}`);
   const admitFn = pol.slice(pol.indexOf('  async admit('), pol.indexOf('  async heldElsewhere('));
@@ -6239,21 +6242,27 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     (core.match(/\{ const exp = expiryMsOf\(r\.doc\); if \(exp === null \|\| now\.getTime\(\) >= exp\) return 'EXPIRED'; \}/g) ?? []).length === 2
       && /restartWindows: 1, neverExpires: 1,/.test(srv),
     'core.ts effectivePolicyStatus / effectiveAutomationStatus; capabilities');
-  check('expiry: the portal signs "never" only when no expiry was asked for, after the signer says it knows it',
-    /expiresInDays: z\.number\(\)\.int\(\)\.min\(1\)\.max\(MAX_POLICY_DAYS\)\.optional\(\),/.test(pol)
+  // 0.188 (§178) amends the next two checks at the owner's request (R05,
+  // 2026-12-10): absent is 90 days now, and "never" is signed only for an
+  // explicit neverExpires: true (the audited, step-up exception).
+  check('expiry: (0.188) the portal signs "never" only for an explicit neverExpires: true, read through expiryChoice, after the signer says it knows it; 90 days otherwise',
+    /expiresInDays: z\.number\(\)\.int\(\)\.min\(1\)\.max\(MAX_POLICY_DAYS\)\.optional\(\),\n  neverExpires: z\.literal\(true\)\.optional\(\),/.test(pol)
+      && /const choice = this\.expiry\.choose\(\{ expiresInDays: dto\.expiresInDays, neverExpires: dto\.neverExpires \}, MAX_POLICY_DAYS\);/.test(pol)
       && /if \(never && caps\.body\.neverExpires !== 1\) throw new ConflictException\(\{ code: 'SIGNER_TOO_OLD'/.test(pol)
       && /\.\.\.\(expiresAt \? \{ expiresAt: expiresAt\.toISOString\(\) \} : \{ expiry: EXPIRY_NEVER \}\),/.test(pol)
-      && /expiresInDays: z\.number\(\)\.int\(\)\.min\(1\)\.max\(MAX_AUTOMATION_DAYS\)\.optional\(\),/.test(aut)
+      && /expiresInDays: z\.number\(\)\.int\(\)\.min\(1\)\.max\(MAX_AUTOMATION_DAYS\)\.optional\(\),\n  neverExpires: z\.literal\(true\)\.optional\(\),/.test(aut)
+      && /const choice = this\.expiry\.choose\(\{ expiresInDays: dto\.expiresInDays, neverExpires: dto\.neverExpires \}, MAX_AUTOMATION_DAYS\);/.test(aut)
       && /if \(never && !\(await this\.readiness\(\)\)\.signerSupportsNeverExpiry\) throw new ConflictException\(\{ code: 'SIGNER_TOO_OLD'/.test(aut)
       && /\.\.\.\(expiresAt \? \{ expiresAt: expiresAt\.toISOString\(\) \} : \{ expiry: EXPIRY_NEVER \}\),/.test(aut)
-      && /expiresInDays: z\.number\(\)\.int\(\)\.min\(7\)\.max\(MAX_AUTOMATION_DAYS\)\.optional\(\),/.test(rws),
-    'CreatePolicyDto, CreateAutomationDto, SetWindowDto: optional, no default; admit / submit');
-  check('expiry: a company-wide series takes no expiry, its revisions carry none, and only an expiring revision is renewed',
+      && /expiresInDays: z\.number\(\)\.int\(\)\.min\(7\)\.max\(MAX_AUTOMATION_DAYS\)\.optional\(\),\n    neverExpires: z\.literal\(true\)\.optional\(\),/.test(rws),
+    'CreatePolicyDto, CreateAutomationDto, SetWindowDto: optional, no default; admit / submit through PolicyExpiryService.choose');
+  check('expiry: (0.188) a company-wide series takes no expiresInDays; each revision carries seriesExpiry (90 days, or never only on the exception), and only an expiring revision is renewed',
     /export const CreateSeriesDto = SeriesSettings\.omit\(\{ expiresInDays: true \}\)\.extend\(\{/.test(asg)
-      && (ser.match(/window: settings\.window, reboot: settings\.reboot,\n/g) ?? []).length === 2 && !/reboot: settings\.reboot, expiresInDays/.test(ser)
+      && (ser.match(/window: settings\.window, reboot: settings\.reboot, \.\.\.seriesExpiry\(settings\),\n/g) ?? []).length === 2
+      && /return s\.neverExpires === true \? \{ neverExpires: true \} : \{ expiresInDays: s\.expiresInDays \?\? MAX_POLICY_DAYS \};/.test(asg)
       && /else if \(live\.expiresAt !== null && live\.expiresAt\.getTime\(\) - now <= renewLeadMs\(i\.expiresInDays\)\) trigger = 'renewal';/.test(asg)
       && /\(i\.current\.expiresAt === null \|\| i\.current\.expiresAt\.getTime\(\) > now\)/.test(asg),
-    'assignment.ts CreateSeriesDto, revisionDecision; series.service.ts admits');
+    'assignment.ts CreateSeriesDto, seriesExpiry, revisionDecision; series.service.ts admits');
   const unguarded = [pol, aut, rws, ser].flatMap((src) => [...src.matchAll(/^.*\.expiresAt (<=|<|>|>=) (now|new Date\(\)).*$/gm)].map((m) => m[0].trim()))
     .filter((l) => !/expiresAt !== null && |expiresAt === null \|\| |r\.expiresAt && r\.expiresAt <= now/.test(l));
   check('expiry: the portal\'s sweeps read a null expiresAt as "never", never as expired',
@@ -6264,12 +6273,18 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
       && (mig.match(/CHECK \(\s*\("expiresAt" IS NULL\) = \(\("document" ->> 'expiry'\) IS NOT DISTINCT FROM 'never' AND NOT \("document" \? 'expiresAt'\)\)\s*\)/g) ?? []).length === 2
       && (schema.match(/\n  expiresAt       DateTime\?\n/g) ?? []).length >= 2,
     'migration 0084; schema.prisma');
-  const forms = ['apps/web/components/patching/patch-policies.tsx', 'apps/web/components/patching/company-policies.tsx', 'apps/web/app/(app)/automation/schedules/new/page.tsx', 'apps/web/components/restart-windows/restart-window-card.tsx', 'apps/web/components/patching/window-editor.tsx'];
-  const asking = forms.filter((f) => /expiresInDays|Expires after|lasts \(days/.test(read(f)));
+  // 0.188 (§178) amends this one too: every form offers the expiry (90 days
+  // by default) and "Never expires" as an unticked exception.
+  const forms = ['apps/web/components/patching/patch-policies.tsx', 'apps/web/components/patching/company-policies.tsx', 'apps/web/app/(app)/automation/schedules/new/page.tsx', 'apps/web/components/restart-windows/restart-window-card.tsx'];
+  const choiceSrc = read('apps/web/components/policies/expiry-choice.tsx');
+  const draftSrc = read('apps/web/lib/policy-expiry.ts');
+  const offering = forms.filter((f) => /<ExpiryChoice /.test(read(f)) && /useState\(defaultExpiryDraft\)/.test(read(f)));
   const inputs = client.slice(client.indexOf('export interface PatchSeriesInput'), client.indexOf('// ─── Endpoints'));
-  check('expiry: the console sends no expiry and asks for none',
-    asking.length === 0 && inputs.length > 0 && !/expiresInDays:/.test(inputs),
-    asking.length ? `still asks: ${asking.join(', ')}` : 'the policy, company-wide, schedule and restart window forms');
+  check('expiry: (0.188) every policy form offers the expiry, 90 days by default, with "Never expires" never ticked by default',
+    offering.length === forms.length && /export const defaultExpiryDraft = \(\): ExpiryDraft => \(\{ never: false, days: DEFAULT_POLICY_DAYS \}\);/.test(draftSrc)
+      && /export const DEFAULT_POLICY_DAYS = 90;/.test(draftSrc) && /data-testid=\{`\$\{id\}-never-expires`\} checked=\{value\.never\}/.test(choiceSrc)
+      && /neverExpires\?: true;/.test(inputs),
+    `offering: ${offering.length}/${forms.length}`);
   const upp = read('apps/api/scripts/unit-patch-policy.mjs');
   check('expiry: the suites prove it (signed after 90+ days, an old document still stops, unknown values refused, a forged field caught)',
     upp.includes('canary is decided "ok" 105 days after approval') && upp.includes('an old document with an expiry still stops → policy_expired')
@@ -16840,6 +16855,78 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   const p = md.indexOf('§177 (0.187)');
   check('§177: CLAUDE.md has the paragraph', p > 0 && md.slice(p, p + 5000).includes('**No workflow added here has run on GitHub yet.**'), 'CLAUDE.md');
   console.log('\n§177 Security scans (0.187): actions pinned and least-privilege, full scans in CI with a documented gate, SBOM on releases, DAST wired');
+}
+
+// §178 (0.188): signed policies expire after 90 days by default; "never
+// expires" is an audited, step-up exception with a periodic review (the
+// owner's R05 decision of 2026-12-10, reversing part of §76).
+{
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const R = (f) => read(`apps/api/src/${f}`);
+  const pure = R('policy-expiry/policy-expiry.ts');
+  check('§178: policy-expiry.ts is pure (no import, no clock) and holds 90 days, a 90-day review, 30 days at upgrade and the 14/3/1 thresholds',
+    !/^import /m.test(pure) && !/Date\.now\(\)|new Date\(\)/.test(strip(pure)) && /export const DEFAULT_POLICY_DAYS = 90;/.test(pure)
+      && /export const REVIEW_EVERY_DAYS = 90;/.test(pure) && /export const UPGRADE_REVIEW_DAYS = 30;/.test(pure)
+      && /export const REMINDER_DAYS = \[14, 3, 1\] as const;/.test(pure) && /export const NEVER_EXPIRE_KEY = 'policy\.neverexpire' as const;/.test(pure), 'policy-expiry.ts');
+  check('§178: the request is read in one place: absent is 90 days, never only for neverExpires: true alone, both refused (EXPIRY_CONFLICT)',
+    /export function expiryChoice\(/.test(pure) && /if \(never === true && days !== undefined\) return \{ ok: false, code: 'EXPIRY_CONFLICT'/.test(pure) && /if \(days === undefined\) return \{ ok: true, never: false, days: Math\.min\(DEFAULT_POLICY_DAYS, maxDays\), defaulted: true \};/.test(pure), 'expiryChoice');
+  const svc = R('policy-expiry/policy-expiry.service.ts');
+  const svcCode = strip(svc);
+  check('§178: the exception asks policy.neverexpire (in exactly two places: granting and recording a review) and is written with logOrFail before the policy is proposed',
+    (svcCode.match(/assertFresh\(freshMethod, \{ action: 'policy\.neverexpire'/g) ?? []).length === 2
+      && /this\.assertNeverExpire\(freshMethod, p\.kind\);\n    return this\.record\(actor, p, now\);/.test(svc)
+      && /await this\.audit\.logOrFail\(\{[\s\S]{0,200}action: 'POLICY_NEVER_EXPIRE_GRANTED'/.test(svc), 'policy-expiry.service.ts grant / record');
+  const cat = read('apps/api/src/security-controls/confirm-catalog.ts');
+  check('§178: policy.neverexpire is a catalog key whose default is ask (relaxable only through confirm.relax, like terminal.open)',
+    /\{ key: 'policy\.neverexpire'[\s\S]{0,200}default: 'ask'/.test(cat), 'confirm-catalog.ts');
+  const pol = R('patching/policies.service.ts'), aut = R('automation/automation.service.ts'), ser = R('patching/series.service.ts');
+  check('§178: a hand-made patch policy and an automation schedule (and so a restart window) grant the exception before the document is built; a series asks before its row and records after it',
+    /const exception = never && !series\n      \? await this\.expiry\.grant\(actor, freshMethod, \{ kind: 'patch_policy'/.test(pol) && pol.indexOf('const exception = never && !series') < pol.indexOf('const doc: PolicyDoc = {')
+      && /const exception = never \? await this\.expiry\.grant\(actor, freshMethod, \{ kind: 'automation_policy'/.test(aut) && aut.indexOf('const exception = never ?') < aut.indexOf('const doc: AutomationDoc = {')
+      && /if \(settings\.neverExpires\) this\.expiry\.assertNeverExpire\(freshMethod, 'patch_series'\);/.test(ser)
+      && ser.indexOf("this.expiry.assertNeverExpire(freshMethod, 'patch_series')") < ser.indexOf('this.prisma.patchPolicySeries.create('),
+    'policies / automation / series services');
+  const goFiles = (d, out = []) => { for (const n of readdirSync(join(ROOT, d))) { const r = `${d}/${n}`; if (statSync(join(ROOT, r)).isDirectory()) goFiles(r, out); else if (n.endsWith('.go')) out.push(r); } return out; };
+  const srcAll = walk('apps/api/src').filter((f) => f.endsWith('.ts'));
+  const passers = srcAll.filter((f) => /\.expiry\.pass\(/.test(read(f)));
+  const writers = srcAll.filter((f) => /policyExpiryReminder\.(create|update|upsert|delete)/.test(read(f)));
+  check('§178: reminders run only from the patch policy sweep (PATCH_POLICY_SWEEP=off stops them) and only PolicyExpiryService claims one',
+    passers.length === 1 && passers[0].endsWith('patching/policies.service.ts') && (pol.match(/await this\.expiry\.pass\(now\.getTime\(\)\);/g) ?? []).length === 1
+      && writers.length === 1 && writers[0].endsWith('policy-expiry/policy-expiry.service.ts'), `pass in ${passers.join(', ')}; claims in ${writers.join(', ')}`);
+  const passFn = svc.slice(svc.indexOf('  async pass('));
+  const at = (re) => passFn.search(re);
+  check('§178: a reminder follows §125: the notifications pause, then outbound mail, then the claim and its audit row in one transaction, then the mail; never throws',
+    at(/activePause\(this\.prisma, 'notifications', p\.customerId\)/) > 0 && at(/activePause/) < at(/this\.email\.status\(\)/)
+      && at(/this\.email\.status\(\)/) < at(/tx\.policyExpiryReminder\.create/) && at(/tx\.policyExpiryReminder\.create/) < at(/action: 'POLICY_EXPIRY_REMINDED'/)
+      && at(/action: 'POLICY_EXPIRY_REMINDED'/) < at(/this\.email\.sendToRecipients/) && /\} catch \(err\) \{\n      this\.logger\.warn\(`policy reminders failed: \$\{\(err as Error\)\.name\}`\);\n      return null;/.test(passFn),
+    'PolicyExpiryService.pass');
+  check('§178: recipients are confirmed addresses of the policy\'s own scope (global list for Platform Admins, the customer\'s list for its Business Owners)',
+    /verifiedAt: \{ not: null \}/.test(svc) && /scopeKey: `b:\$\{customerId\}`/.test(svc) && /scopeKey: 'global'/.test(svc), 'recipientsFor');
+  const rev = svc.slice(svc.indexOf('  async review('), svc.indexOf('  // ── Reminders'));
+  check('§178: recording a review: scope (404), Platform Admin or the customer\'s Business Owner, the step-up, then one conditional write with POLICY_REVIEWED in the same transaction (REVIEW_CHANGED)',
+    rev.indexOf('assertBusinessInScope') > 0 && rev.indexOf('assertBusinessInScope') < rev.indexOf('this.mayReview(actor, row.customerId)')
+      && rev.indexOf('this.mayReview(actor, row.customerId)') < rev.indexOf("assertFresh(freshMethod, { action: 'policy.neverexpire'")
+      && rev.indexOf("assertFresh(freshMethod") < rev.indexOf('this.prisma.$transaction') && /REVIEW_CHANGED/.test(rev) && /action: 'POLICY_REVIEWED'/.test(rev), 'PolicyExpiryService.review');
+  const mig = read('apps/api/prisma/migrations/0160_policy_expiry/migration.sql');
+  check('§178: 0160 keeps every policy: a never-expiring one is flagged for review in 30 days (never expired, never deleted), and adds the exception CHECKs and the reminder claim table',
+    /SET "neverExpireLegacy" = true, "reviewDueAt" = CURRENT_TIMESTAMP \+ interval '30 days'/.test(mig) && !/DELETE FROM|"expiresAt" = /.test(mig)
+      && /"PatchPolicy_never_expire_check"/.test(mig) && /"AutomationPolicy_never_expire_check"/.test(mig) && /CREATE TABLE "PolicyExpiryReminder"/.test(mig)
+      && /"days" IN \(14, 3, 1\)/.test(mig) && /policy_expiry_reminder_no_update/.test(mig), '0160_policy_expiry');
+  const signer = read('apps/api/src/approval-signer/server.ts') + read('apps/api/src/approval-signer/core.ts');
+  check('§178: the signer and the agent are unchanged: neither names the exception, the review or the reminders',
+    !/neverExpire(?!s: 1)|reviewDueAt|policy\.neverexpire|PolicyExpiry/.test(signer + read('apps/api/src/actions/patch-policy.ts') + read('apps/api/src/actions/automation-policy.ts'))
+      && !goFiles('tools/windows-installer').some((f) => /neverExpire|reviewDue/.test(read(f))), 'approval-signer, actions/*-policy.ts, Go');
+  const ctl = R('policy-expiry/policy-expiry.controller.ts');
+  check('§178: two routes: a scoped list and one rate-limited review; nothing else writes',
+    (ctl.match(/@(Get|Post|Put|Patch|Delete)\(/g) ?? []).length === 2 && /@Post\('policy-reviews\/:kind\/:id\/reviewed'\)/.test(ctl) && /@RateLimit\(10\)/.test(ctl), 'policy-expiry.controller.ts');
+  const ci = read('.github/workflows/ci.yml');
+  const runE2e = read('scripts/run-e2e.sh');
+  check('§178: CI runs the unit test and run-e2e.sh the suite (with the signer: RELEASE_BIN / ACTION_SIM)', /unit-policy-expiry\.mjs/.test(ci)
+    && /if \[\[ -n "\$\{RELEASE_BIN:-\}" && -n "\$\{ACTION_SIM:-\}" \]\]; then run policy-expiry node scripts\/e2e-policy-expiry\.mjs/.test(runE2e), 'ci.yml / run-e2e.sh');
+  const md = read('CLAUDE.md');
+  const p = md.indexOf('§178 (0.188)');
+  check('§178: CLAUDE.md has the paragraph', p > 0 && md.slice(p, p + 6000).includes('**No signed policy has expired, been reminded about or been reviewed on a real fleet.**'), 'CLAUDE.md');
+  console.log('\n§178 Policy expiry (0.188): 90 days by default; never expires is an audited, step-up exception reviewed every 90 days');
 }
 
 if (failures.length > 0) {

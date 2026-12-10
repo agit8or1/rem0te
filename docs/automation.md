@@ -22,13 +22,13 @@ PowerShell 7 and a simulated winget on Linux). **None of it has run on a real Wi
 | When | **Every N hours** (1, 2, 3, 4, 6, 8 or 12), at a minute past, open for 15 minutes up to the gap between runs, counted from local midnight in a time zone. Or a **daily, weekly or monthly window**, the same shapes as a patch policy's maintenance window. For daily, tick every day. |
 | If offline | *Run it when it comes online* while the window is open. Or *skip it*: only devices online at the start are named, and the plan expires after 15 minutes. Or *run it for up to N hours* (1–24) from the start of the window, even after the window closes. |
 | Plans per window | 1 to 3. Runs never overlap: a new plan is not signed while an earlier plan of the schedule is still open. A later plan in the same window names only devices no earlier plan named. More than one only helps when a plan closes before the window does. |
-| Expires | Never (0.63): a schedule runs until it is paused or revoked. One made before 0.63 keeps its expiry of at most 90 days; a revision of it never expires. |
+| Expires | After 90 days by default (0.188), or fewer if you choose; reminders go out 14, 3 and 1 days before. *Never expires* is an exception, never ticked by default: it asks you to confirm it is you, is audited and is reviewed every 90 days. A schedule that never expired before 0.188 is kept and flagged for review. |
 
 The offline rule is not a portal setting. It becomes each run's **signed expiry** (`notAfter`), and the signer
 refuses a plan that lasts longer than the rule allows. A device that checks in late has the plan refused by its
 own agent. No plan is ever valid for more than 24 hours or, for a schedule made before 0.63, past its expiry.
 A schedule's document carries either its `expiresAt` or a signed `expiry: "never"`, never both; see
-[Staged patching → Policies that never expire](staged-patching.md#policies-that-never-expire-063).
+[Staged patching → Policy expiry and the never-expires exception](staged-patching.md#policy-expiry-and-the-never-expires-exception-0188).
 
 ## How it runs
 

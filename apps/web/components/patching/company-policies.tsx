@@ -16,6 +16,8 @@ import { WindowEditor, defaultWindowDraft, draftReady, windowFromDraft } from '@
 import { PolicyTemplatePicker, templateWindow } from '@/components/patching/policy-template';
 import { RebootChoice, type RebootRule } from '@/components/patching/patch-reboot-choice';
 import { PolicyRestartEditor, defaultPolicyRestart, policyRestartBody, policyRestartReady } from '@/components/patching/policy-restart';
+import { ExpiryChoice } from '@/components/policies/expiry-choice';
+import { defaultExpiryDraft, REVIEW_STATE_WORDS, type ReviewState } from '@/lib/policy-expiry';
 import { EFFECTIVE_LABEL, type EffectivePolicy } from '@/components/patching/patch-policy-setting';
 import { Building2, Loader2, Plus } from 'lucide-react';
 import { describeOccurrence } from '@/lib/tasks';
@@ -41,6 +43,8 @@ interface Series {
   id: string; scope: 'business' | 'assigned'; name: string; status: 'active' | 'retired'; createdAt: string; retireReason: string | null;
   settings: { window: PolicyWindowInput; reboot: string; staging?: 'none' | 'canary' };
   computersSetToUse: number;
+  /** 0.188 (§178): the never-expire exception and its review, when the series carries one. */
+  neverExpire?: { review: ReviewState; reviewDueAt: string | null } | null;
   /** 0.52: when the running revision next installs (null when nothing runs, or it expires first). */
   nextWindow?: { start: string; end: string } | null;
   /** 0.54: installs and restarts in plain words, and the next restart window. */
@@ -96,7 +100,7 @@ export function CompanyPoliciesCard({ businessId }: { businessId: string }) {
         </CardHeader>
         <CardContent className="space-y-3 text-sm">
           <p className="text-xs text-muted-foreground">
-            A company-wide policy covers every device of the customer whose Patch policy is Inherit: Windows, on the signed agent, not archived. They all install together in the window — or, with &ldquo;Test on one device first&rdquo;, the portal picks a test device (the one that checks in most reliably, unless you chose one) and puts the rest in rings of at most 25 that wait for it. It proposes a new revision when devices join or leave. Revisions do not expire: each stands until a newer one replaces it or the policy is retired. Each revision is a signed, closed list, admitted on the approval signer exactly like a policy made by hand. An assignable policy covers only the devices set to use it — a separate policy for servers, say.
+            A company-wide policy covers every device of the customer whose Patch policy is Inherit: Windows, on the signed agent, not archived. They all install together in the window — or, with &ldquo;Test on one device first&rdquo;, the portal picks a test device (the one that checks in most reliably, unless you chose one) and puts the rest in rings of at most 25 that wait for it. It proposes a new revision when devices join or leave. Each revision expires after 90 days and is renewed by a new revision a week before, approved as before — unless the policy was made to never expire, an exception reviewed every 90 days. Each revision is a signed, closed list, admitted on the approval signer exactly like a policy made by hand. An assignable policy covers only the devices set to use it — a separate policy for servers, say.
           </p>
           {isLoading || !data ? <p className="text-muted-foreground">Loading…</p> : data.series.length === 0 ? <p className="text-muted-foreground">None yet.</p> : data.series.map((s) => (
             <div key={s.id} className="rounded-md border p-3 space-y-2">
@@ -105,7 +109,7 @@ export function CompanyPoliciesCard({ businessId }: { businessId: string }) {
                 <Badge variant="outline">{s.scope === 'business' ? 'company-wide' : 'assignable'}</Badge>
                 <Badge variant={s.status === 'active' ? 'success' : 'outline'}>{s.status}</Badge>
                 <Badge variant="outline" data-testid="series-staging">{s.settings.staging === 'none' ? 'all at once' : 'one device first'}</Badge>
-                <span className="text-xs text-muted-foreground">{s.schedule ?? `${describeWindow(s.settings.window)} · ${s.settings.reboot === 'never' ? 'never restarts' : 'restarts if required, in the window'}`} {s.scope === 'assigned' ? ` · ${s.computersSetToUse} device(s) set to use it` : ''}</span>
+                <span className="text-xs text-muted-foreground">{s.schedule ?? `${describeWindow(s.settings.window)} · ${s.settings.reboot === 'never' ? 'never restarts' : 'restarts if required, in the window'}`} {s.scope === 'assigned' ? ` · ${s.computersSetToUse} device(s) set to use it` : ''}{s.neverExpire ? ` · never expires (exception) · ${REVIEW_STATE_WORDS[s.neverExpire.review]}${s.neverExpire.reviewDueAt ? `, review due ${formatDate(s.neverExpire.reviewDueAt)}` : ''}` : ''}</span>
                 {s.nextRestartWindow && <span className="w-full text-xs" data-testid="series-next-restart">Next restart window: <strong>{describeOccurrence(s.nextRestartWindow, s.settings.window.timezone)}</strong></span>}
                 <span className="w-full text-xs" data-testid="series-next-window">{s.nextWindow ? <>Next install window: <strong>{describeOccurrence(s.nextWindow, s.settings.window.timezone)}</strong></> : <span className="text-muted-foreground">No install window coming up{s.status === 'active' ? ' — no revision is running' : ''}.</span>}</span>
                 {s.status === 'active' && s.mayManage && (
@@ -132,7 +136,7 @@ export function CompanyPoliciesCard({ businessId }: { businessId: string }) {
                       <Link className="underline" href={`/patching/policies/${r.id}`}>Revision {r.revision}</Link>
                       <Badge variant={POLICY_STATUS[r.status] ?? 'outline'}>{r.status.toLowerCase().replace(/_/g, ' ')}</Badge>
                       {r.running && <Badge variant="secondary">running</Badge>}
-                      <span className="text-muted-foreground">{r.computers} device(s) · proposed {formatDate(r.createdAt)}{r.expiresAt ? ` · expires ${formatDate(r.expiresAt)} (made before 0.63; renewed into one that never expires)` : ''}</span>
+                      <span className="text-muted-foreground">{r.computers} device(s) · proposed {formatDate(r.createdAt)}{r.expiresAt ? ` · expires ${formatDate(r.expiresAt)}` : ' · never expires'}</span>
                     </li>
                   ))}
                 </ul>
@@ -186,6 +190,7 @@ function CreateSeries({ businessId, scope, computers, onDone }: { businessId: st
   const [restart, setRestart] = useState(defaultPolicyRestart);
   const [canary, setCanary] = useState('');
   const [reason, setReason] = useState('');
+  const [expiry, setExpiry] = useState(defaultExpiryDraft);
   const toggle = (set: Set<string>, v: string, on: boolean) => { const n = new Set(set); if (on) n.add(v); else n.delete(v); return n; };
   const create = useMutation({
     mutationFn: () => patchingApi.createSeries({
@@ -194,6 +199,8 @@ function CreateSeries({ businessId, scope, computers, onDone }: { businessId: st
       soakHours: testFirst ? soakHours : 0, failureThreshold: testFirst ? failureThreshold : MAX_PER_PLAN,
       reboot, reason: direct ? (reason.trim() || DIRECT_DEFAULT_REASON) : reason.trim(),
       window: windowFromDraft(win), ...policyRestartBody(restart, reboot), ...(testFirst && canary ? { canaryEndpointId: canary } : {}),
+      // 0.188 (§178): revisions expire (90 days, renewed by revision) unless the exception is ticked.
+      ...(expiry.never ? { neverExpires: true as const } : {}),
     }),
     onSuccess: () => {
       toast({
@@ -233,6 +240,8 @@ function CreateSeries({ businessId, scope, computers, onDone }: { businessId: st
         )}
         <div className="max-w-xl"><RebootChoice id="ser-reboot" value={reboot} onChange={setReboot} scope="policy" /></div>
         <PolicyRestartEditor id="ser" value={restart} onChange={setRestart} reboot={reboot} />
+
+        <ExpiryChoice id="ser" value={expiry} onChange={setExpiry} noun="policy" revisions />
         {testFirst && <div className="max-w-md space-y-1">
           <Label htmlFor="ser-canary" className="text-xs">Test device</Label>
           <select id="ser-canary" className={`${selectClass} w-full h-9`} value={canary} onChange={(e) => setCanary(e.target.value)}>

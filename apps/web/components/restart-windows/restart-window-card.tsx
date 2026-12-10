@@ -30,12 +30,15 @@ import type { PolicyWindowInput } from '@/lib/patching';
 import { WindowEditor, defaultWindowDraft, draftReady, windowFromDraft, type WindowDraft } from '@/components/patching/window-editor';
 import { IGNORE_REMOTE_SESSION_LABEL, SIGNED_IN_USER_NOTE } from '@/components/endpoints/restart-options';
 import { StatusBadge as Shared } from '@/components/common/status-badge';
+import { ExpiryChoice } from '@/components/policies/expiry-choice';
+import { defaultExpiryDraft, expiryBody, expiryReady, REVIEW_STATE_WORDS, type ReviewState } from '@/lib/policy-expiry';
 
 type Rule = 'if_required' | 'always';
 type PolicyView = {
   id: string; status: string; paused: boolean; direct: boolean; approvalUrl: string | null; approvals: number;
   rule: Rule; ignoreRemoteSession: boolean; window: PolicyWindowInput | null; description: string; does: string;
-  /** 0.63: null for a window that never expires (every one set from 0.63). */
+  /** Null for a window that never expires (0.188: only as the exception, with its review). */
+  neverExpire?: { review: ReviewState; reviewDueAt: string | null } | null;
   expiresAt: string | null; expiresSoon: boolean; nextWindow: { start: string; end: string } | null; upcoming: { start: string; end: string }[];
   setBy: string; setAt: string; reason: string; lastNote: { at: string; code: string; message: string } | null;
 };
@@ -95,7 +98,7 @@ function PolicySummary({ p, testid }: { p: PolicyView; testid: string }) {
           {p.approvalUrl && <> <a className="underline" href={p.approvalUrl} target="_blank" rel="noopener noreferrer">Open the approval page</a>.</>}
         </p>
       )}
-      <p className="text-muted-foreground">Set by {p.setBy}{p.expiresAt ? ` · set before 0.63, so it expires ${new Date(p.expiresAt).toLocaleDateString()}; Change → Save sets it again without an expiry` : ''}.</p>
+      <p className="text-muted-foreground">Set by {p.setBy}{p.expiresAt ? ` · expires ${new Date(p.expiresAt).toLocaleDateString()}; Change → Save sets it again` : ` · never expires (exception)${p.neverExpire ? ` · ${REVIEW_STATE_WORDS[p.neverExpire.review]}${p.neverExpire.reviewDueAt ? `, review due ${new Date(p.neverExpire.reviewDueAt).toLocaleDateString()}` : ''}` : ''}`}.</p>
       {p.lastNote && <p className="text-status-warning">{p.lastNote.message}</p>}
     </div>
   );
@@ -111,11 +114,13 @@ function WindowForm({ id, initial, tz, zones, allowOff, priority, onSave, onCanc
   const [draft, setDraft] = useState<WindowDraft>(() => draftFrom(initial?.window, tz));
   const [ignore, setIgnore] = useState(initial?.ignoreRemoteSession ?? false);
   const [prio, setPrio] = useState<string>(priority ? String(priority) : '');
-  const ready = mode === 'off' || draftReady(draft);
+  // 0.188 (§178): 90 days by default (at least 7); never expires only as the ticked exception.
+  const [expiry, setExpiry] = useState(defaultExpiryDraft);
+  const ready = mode === 'off' || (draftReady(draft) && expiryReady(expiry, 7));
   const save = () => {
     const p = prio.trim() ? { priority: Math.trunc(Number(prio)) } : {};
     if (mode === 'off') onSave({ mode: 'off', ...p });
-    else onSave({ mode: 'window', rule, window: windowFromDraft(draft), ...(ignore ? { ignoreRemoteSession: true as const } : {}), ...p });
+    else onSave({ mode: 'window', rule, window: windowFromDraft(draft), ...(ignore ? { ignoreRemoteSession: true as const } : {}), ...expiryBody(expiry), ...p });
   };
   return (
     <div className="space-y-3 rounded-md border p-3" data-testid={`${id}-form`}>
@@ -149,6 +154,7 @@ function WindowForm({ id, initial, tz, zones, allowOff, priority, onSave, onCanc
             The device warns for 15 minutes, then restarts; the restart always falls inside the window. {SIGNED_IN_USER_NOTE}{' '}
             {ignore ? '' : 'While a technician is connected through RustDesk it waits, and is tried again 15 minutes later and in the next window.'}
           </p>
+          <ExpiryChoice id={id} value={expiry} onChange={setExpiry} minDays={7} noun="restart window" />
         </>
       ) : (
         <p className="text-xs text-muted-foreground">Nothing restarts these devices automatically, whatever is set above them. Takes effect at once.</p>

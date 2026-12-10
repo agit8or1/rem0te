@@ -17,9 +17,9 @@
  *     assignable policy of the same business, in one pass;
  *   - nothing is revised while a deployment of the running revision is in
  *     progress;
- *   - (0.63) every revision never expires: its document says expiry "never"
- *     and the portal's expiresAt is null; a revision made before 0.63 (an
- *     expiring document) is renewed once, into one that never expires;
+ *   - (0.63, 0.188) every revision of a never-expiring series (the
+ *     exception) says expiry "never" and the portal's expiresAt is null; an
+ *     expiring revision under it is renewed once, into one that never expires;
  *   - in signed mode a revision waits for two approvals and the previous
  *     revision keeps running until then;
  *   - revoking a revision by hand ends its policy.
@@ -252,13 +252,15 @@ async function all() {
     Ses.owenF = await stepUp(Ses.owen);
     r = await req('POST', '/patching/series', { s: Ses.owenF, business: acme.id, body: { businessId: acme.id, scope: 'business', name: 'Acme company-wide', ...settings, rings: [[A.id]] } });
     check(r.status === 400, 'it takes no rings: the portal builds them', msg(r));
-    r = await req('POST', '/patching/series', { s: Ses.owenF, business: acme.id, body: { businessId: acme.id, scope: 'business', name: 'Acme company-wide', ...settings } });
+    // 0.188 (§178): this series never expires as the explicit exception (policy.neverexpire, a fresh sign-in);
+    // its revisions sign "never". A series without it signs 90-day revisions (e2e-policy-expiry.mjs).
+    r = await req('POST', '/patching/series', { s: Ses.owenF, business: acme.id, body: { businessId: acme.id, scope: 'business', name: 'Acme company-wide', ...settings, neverExpires: true } });
     biz = r.body?.data;
     check(r.status === 201 && biz?.scope === 'business' && biz.revisions?.length === 1 && biz.revisions[0].status === 'ACTIVE', 'created; revision 1 is ACTIVE at admission (direct mode)', msg(r));
     rev1 = await running(biz.id);
     const doc = rev1?.document;
     check(!!rev1 && rev1.seriesId === biz.id && rev1.revision === 1, 'revision 1 is running', JSON.stringify(rev1 && { s: rev1.seriesId, r: rev1.revision }));
-    check(rev1?.document?.expiry === 'never' && !('expiresAt' in (rev1?.document ?? {})) && rev1?.expiresAt === null, '0.63: revision 1 never expires (signed expiry "never"; the portal\'s expiresAt is null)', JSON.stringify(rev1 && { expiry: rev1.document.expiry, expiresAt: rev1.expiresAt }));
+    check(rev1?.document?.expiry === 'never' && !('expiresAt' in (rev1?.document ?? {})) && rev1?.expiresAt === null, '0.63 / 0.188: revision 1 of a never-expiring series never expires (signed expiry "never"; the portal\'s expiresAt is null)', JSON.stringify(rev1 && { expiry: rev1.document.expiry, expiresAt: rev1.expiresAt }));
     r = await req('POST', '/patching/series', { s: Ses.owenF, business: acme.id, body: { businessId: acme.id, scope: 'assigned', name: 'With an expiry', ...settings, expiresInDays: 30 } });
     check(r.status === 400, '0.63: a new series takes no expiry (refused, not ignored)', msg(r));
     check(doc?.rings[0].length === 1 && doc.rings[0][0].endpointId === B.id && /most reliably/.test(biz.lastCheck?.canary?.why ?? ''), 'the canary is B, the computer that checks in most reliably', JSON.stringify(biz?.lastCheck?.canary));

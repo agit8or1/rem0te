@@ -1487,6 +1487,18 @@ caught), `unit-automation-schedule.mjs`, `unit-patch-assignment.mjs`,
 Behavioural: `e2e-patch-policies.mjs`, `e2e-patch-assignment.mjs`,
 `e2e-automation-schedule.mjs` and `e2e-restart-window-settings.mjs`.
 
+**0.188 reverses part of §76 at the owner's request** (R05, decided
+2026-12-10: "secure default expiry, indefinite only as an explicit audited
+exception"), as §41, §62, §67, §75 and §76 itself were. A new patch policy,
+company-wide policy revision, automation schedule or restart window expires
+after **90 days** unless the request asks for fewer (inside the unchanged
+90-day cap). "Never expires" is no longer what an absent expiry means: it is
+the explicit `neverExpires: true`, never ticked by default, which asks
+`policy.neverexpire` (default `ask`), is audited and reviewed every 90 days
+(§178). Everything else in §76 holds: `EXPIRY_NEVER`, `expiryMsOf`,
+`expiryProblem`, the signer's checks and `neverExpires: 1`, the 0084
+CHECKs, and every document already signed keeps its bytes and digest.
+
 §70 (0.57) is device discovery and adoption. The unassigned pool is
 `common/unassigned.ts`: `tenantId` null OR `customerId` null
 (`UNASSIGNED_WHERE`, `isUnassigned`). `assertAssigned` refuses a pooled
@@ -6139,6 +6151,58 @@ in the product changes except the AES-GCM tag length below.
 Unit: `scripts/unit-security-scans.mjs` (in CI): the audit against every
 workflow and broken ones, the gate, the SBOM against the real lockfile, the
 tag length. **No workflow added here has run on GitHub yet.**
+
+§178 (0.188) is signed policy expiry (`docs/approved-actions.md`,
+`docs/staged-patching.md`; roadmap `sec.policy-expiry-default`,
+`sec.policy-never-expire-review`, `sec.r05-approval-races`). **It reverses
+part of §76 at the owner's request** (R05, 2026-12-10). A policy that never
+expires is an exception someone chose, confirmed, and reviews.
+
+- **Pure.** `policy-expiry/policy-expiry.ts` imports nothing and reads no
+  clock. It holds 90 days by default, a review every 90 days, 30 days for a
+  policy kept at the upgrade, the 14, 3 and 1 day thresholds and
+  `expiryChoice`: absent is 90 days, `neverExpires: true` alone is the
+  exception, and both together are `EXPIRY_CONFLICT`.
+- **The exception.** `PolicyExpiryService.grant` asks `policy.neverexpire`
+  (§62, default `ask`, like `terminal.open`, and relaxable only through
+  `confirm.relax`), then writes `POLICY_NEVER_EXPIRE_GRANTED` with
+  `logOrFail`, before the document is built. A hand-made patch policy, an
+  automation schedule and a restart window grant it in `admit` / `submit`. A
+  company-wide policy asks before its series row and records after it, and
+  its revisions sign "never" through `seriesExpiry` without asking again.
+  The row keeps who and when (0160's CHECKs: all or nothing, only with no
+  `expiresAt`), and every view shows it.
+- **Reviews.** `GET /policy-reviews` lists never-expiring live policies a
+  Platform Admin or the customer's Business Owner may review. `POST
+  /policy-reviews/:kind/:id/reviewed` runs, in order: scope (404), who, the
+  same step-up, then one conditional write on the review date read, with
+  `POLICY_REVIEWED` in the same transaction (`409 REVIEW_CHANGED`).
+  Replacing a policy is a new policy or revision, approved as before.
+- **Reminders** follow §125. `PolicyExpiryService.pass` is called once, from
+  the patch policy sweep (`PATCH_POLICY_SWEEP=off` stops it; no switch of
+  its own). For an expiry of a hand-made policy or schedule, or a review, in
+  order: the `notifications` pause, then outbound mail off, then the claim
+  (`PolicyExpiryReminder`, unique per threshold, never updated) and
+  `POLICY_EXPIRY_REMINDED` in one transaction, then the mail. It goes only to
+  confirmed recipients of the policy's scope, and never throws. A series
+  revision has no expiry reminder: its series renews it.
+- **The upgrade (0160)** expires and deletes nothing. A live policy or series
+  that never expired is kept, flagged `neverExpireLegacy` and due for review
+  in 30 days. An active series' settings gain `neverExpires: true`, so its
+  revisions keep signing "never".
+- **The signer and the agent are unchanged**; neither names the exception,
+  the review or the reminders.
+
+Proof: `e2e-policy-expiry.mjs` (ports 4801–4804, 4805–4809 reserved,
+`RELEASE_BIN` / `ACTION_SIM`, in `run-e2e.sh`). It covers the 90-day
+default, the exception refused without a fresh sign-in and recorded with
+one, reviews (two never write over one date), 0160's own statement on one row, and
+reminders under a pause and once per threshold. It also runs the R05 races:
+one prompt posted twice, one approver twice, approve against cancel, two
+dispatching heartbeats with the journal, and a pause against dispatch.
+Unit: `unit-policy-expiry.mjs` (in CI). Browser: `e2e-ui.mjs` (the
+schedule editor's choice, the review card).
+**No signed policy has expired, been reminded about or been reviewed on a real fleet.**
 
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
 

@@ -369,7 +369,9 @@ async function all() {
     deltaPol = r.data?.business?.window;
     check(r.status === 200 && deltaPol?.status === 'ACTIVE' && deltaPol.direct === true && r.data.business.inForce === true, 'Delta\'s window is ACTIVE at once (direct mode)', msg(r));
     const dRow = deltaPol ? await prisma.automationPolicy.findUnique({ where: { id: deltaPol.id } }) : null;
-    check(deltaPol?.expiresAt === null && deltaPol.expiresSoon === false && dRow?.expiresAt === null && dRow.document.expiry === 'never', '0.63: it never expires (signed expiry "never", no date), and a null expiry is in force, not expired', JSON.stringify({ expiresAt: deltaPol?.expiresAt, soon: deltaPol?.expiresSoon, expiry: dRow?.document?.expiry }));
+    // 0.188 (§178): no expiry asked for is the 90-day default, signed as a date (0.63 signed "never" here).
+    const d90 = dRow?.expiresAt ? (dRow.expiresAt.getTime() - Date.now()) / 86_400_000 : 0;
+    check(typeof deltaPol?.expiresAt === 'string' && deltaPol.expiresSoon === false && d90 > 89.9 && d90 <= 90 && typeof dRow.document.expiresAt === 'string' && !('expiry' in dRow.document) && dRow.neverExpireAt === null, '0.188: with no expiry asked for it expires in 90 days (a signed date, no "never", no exception)', JSON.stringify({ expiresAt: deltaPol?.expiresAt, soon: deltaPol?.expiresSoon, expiry: dRow?.document?.expiry }));
     r = await req('PUT', `/restart-windows/businesses/${delta.id}/groups/${servers.id}`, { s: S.dora, body: { mode: 'window', rule: 'if_required', window: CLOSED() } });
     groupPol = r.data?.groups?.[0]?.window;
     check(r.status === 200 && groupPol?.status === 'ACTIVE' && r.data.groups[0].priority === 1, 'a group window (closed for hours), priority 1', msg(r));

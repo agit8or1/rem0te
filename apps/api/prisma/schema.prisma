@@ -555,6 +555,12 @@ enum ActivityAction {
   TICKET_SUBJECT_UNLINKED
   // 0.174 (rep.saved-filters, §164): a saved report filter created or deleted.
   SAVED_REPORT_FILTER_CHANGED
+  /// 0.188 (§178): a signed policy made to never expire, as an exception (who, which policy, when).
+  POLICY_NEVER_EXPIRE_GRANTED
+  /// 0.188: a never-expiring policy's periodic review recorded.
+  POLICY_REVIEWED
+  /// 0.188: an expiry or review reminder claimed for a signed policy.
+  POLICY_EXPIRY_REMINDED
 }
 
 // ─── Tenant ───────────────────────────────────────────────────────────────────
@@ -895,6 +901,7 @@ model Customer {
   vulnExceptions        VulnException[]
   /// 0.133 (§125): expiry reminders claimed for this customer's exceptions.
   securityExceptionReminders SecurityExceptionReminder[]
+  policyExpiryReminders      PolicyExpiryReminder[]
   // 0.127 (§120): this customer's security policies, and assignments in it (of its own or a global policy).
   securityPolicies           SecurityPolicy[]
   securityWebhooks           SecurityWebhook[]
@@ -3381,6 +3388,16 @@ model PatchPolicy {
   signerRevokedAt DateTime?
   /// The sweep's last attempt: { at, windowKey, ok, code, message, deploymentId?, ring?, jobId? }.
   lastProposal    Json?
+  /// 0.188 (§178): "never expires" chosen as an exception: by whom and when (null for a
+  /// policy that expires, a series revision, or one kept from before 0.188).
+  neverExpireById String?
+  neverExpireAt   DateTime?
+  /// 0.188: a never-expiring policy kept from before 0.188, flagged for review by 0160.
+  neverExpireLegacy Boolean @default(false)
+  /// 0.188: when the never-expiring policy is next due for review, and the last review.
+  reviewDueAt     DateTime?
+  reviewedAt      DateTime?
+  reviewedById    String?
   createdAt       DateTime          @default(now())
   updatedAt       DateTime          @updatedAt
   deployments     PatchDeployment[]
@@ -3431,6 +3448,16 @@ model PatchPolicySeries {
   retiredAt         DateTime?
   retiredById       String?
   retireReason      String?
+  /// 0.188 (§178): "never expires" chosen as an exception: by whom and when (null for a
+  /// policy that expires, a series revision, or one kept from before 0.188).
+  neverExpireById String?
+  neverExpireAt   DateTime?
+  /// 0.188: a never-expiring policy kept from before 0.188, flagged for review by 0160.
+  neverExpireLegacy Boolean @default(false)
+  /// 0.188: when the never-expiring policy is next due for review, and the last review.
+  reviewDueAt     DateTime?
+  reviewedAt      DateTime?
+  reviewedById    String?
   createdAt         DateTime  @default(now())
   updatedAt         DateTime  @updatedAt
   revisions         PatchPolicy[]
@@ -5040,6 +5067,16 @@ model AutomationPolicy {
   supersededAt    DateTime?
   /// The sweep's last word: { at, occurrence, ok, code, message, jobId? }.
   lastProposal    Json?
+  /// 0.188 (§178): "never expires" chosen as an exception: by whom and when (null for a
+  /// policy that expires, a series revision, or one kept from before 0.188).
+  neverExpireById String?
+  neverExpireAt   DateTime?
+  /// 0.188: a never-expiring policy kept from before 0.188, flagged for review by 0160.
+  neverExpireLegacy Boolean @default(false)
+  /// 0.188: when the never-expiring policy is next due for review, and the last review.
+  reviewDueAt     DateTime?
+  reviewedAt      DateTime?
+  reviewedById    String?
   createdAt       DateTime               @default(now())
   updatedAt       DateTime               @updatedAt
   occurrences     AutomationOccurrence[]
@@ -6985,4 +7022,28 @@ model TrayUserKey {
   createdAt  DateTime @default(now())
 
   @@unique([endpointId, localUser])
+}
+
+/// 0.188 (§178): one expiry or review reminder for a signed policy, claimed
+/// before it is sent (one per policy, reason, due date and threshold). Written
+/// only by PolicyExpiryService; 0160's trigger refuses every UPDATE.
+model PolicyExpiryReminder {
+  id         String   @id
+  /// 'patch_policy' | 'patch_series' | 'automation_policy' (CHECK).
+  policyKind String
+  policyId   String
+  /// 'expiry' | 'review' (CHECK).
+  reason     String
+  /// The expiry or review-due moment this reminder is for.
+  dueAt      DateTime
+  /// 14, 3 or 1 (CHECK).
+  days       Int
+  tenantId   String?
+  customerId String
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  recipients Int
+  createdAt  DateTime @default(now())
+
+  @@unique([policyKind, policyId, reason, dueAt, days])
+  @@index([customerId, createdAt])
 }

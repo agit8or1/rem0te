@@ -441,6 +441,10 @@ first policy is approved, propose a result key that isn't the device's
 
 ### Policies that never expire (0.63)
 
+> **0.188 changes the default.** New policies expire after 90 days again, and "never expires" is an exception
+> someone chooses, confirms and reviews. See [Policy expiry and the never-expires exception (0.188)](#policy-expiry-and-the-never-expires-exception-0188).
+> What follows is still how a signed document says how long it stands.
+
 Until 0.63 every approved policy carried an expiry of at most 90 days, and the signer refused every plan after it,
 so a working policy had to be approved again every few months. The owner asked for that to stop ("Policies shouldnt
 expire"). From 0.63, patch policies, company-wide policy revisions, automation schedules and restart windows made in
@@ -476,6 +480,40 @@ their date. To move to one that never expires:
 
 The portal's `expiresAt` columns (`PatchPolicy`, `AutomationPolicy`) are null exactly for a "never" document
 (migration 0084 CHECKs that against the stored document).
+
+### Policy expiry and the never-expires exception (0.188)
+
+The owner decided this on 2026-12-10 (R05). It reverses part of 0.63: a signed approval that never ends should be an
+exception someone chose, not what an empty form means.
+
+- **The default is 90 days.** A new patch policy, company-wide policy revision, automation schedule or restart window
+  expires 90 days after it is made, unless the form (or the API's `expiresInDays`) asks for fewer. The 90-day cap is
+  unchanged. The signed document carries the date, exactly as before 0.63.
+- **"Never expires" is an exception.** Each form offers *Never expires (an exception)*, never ticked by default
+  (`neverExpires: true` in the API; `expiresInDays` and `neverExpires` together are `400 EXPIRY_CONFLICT`). It asks the
+  person to confirm it is them (*Settings → Confirm it is you → Policies that never expire*, `policy.neverexpire`,
+  which **asks by default**, as opening a terminal does). It is written to the audit log as
+  `POLICY_NEVER_EXPIRE_GRANTED` (who, which policy, when) before the document goes to the signer, and the policy shows
+  it. A company-wide policy asks once, when it is created; its revisions then sign "never" without asking again.
+- **Renewing is approving again.** An expiring policy stops at its date; to keep it, make a new policy (or a revision
+  of a schedule, or *Change → Save* on a restart window) before then. It is approved as before: two approvers on the
+  signer in signed mode, at admission in direct mode. A company-wide policy's revisions renew themselves a week before
+  they expire, through the same approval. Signed documents are never edited.
+- **Reminders.** 14, 3 and 1 days before a hand-made policy, schedule or restart window expires, its customer's
+  Business Owners and the Platform Admins are mailed, at their confirmed addresses on the customer's list and the
+  global list. A `notifications` pause holds the reminders, and so does outbound mail being off; each threshold is
+  sent once (`POLICY_EXPIRY_REMINDED`). The patch policy sweep sends them, so `PATCH_POLICY_SWEEP=off` stops them too.
+- **Review.** A policy that never expires is due for review every 90 days. *Patching* and *Automation → Schedules*
+  list them in *Policies that never expire* with their review date; a reminder goes out 14, 3 and 1 days before it.
+  A Platform Admin or the customer's Business Owner records *Mark reviewed* (it confirms it is them and is audited
+  as `POLICY_REVIEWED`), or replaces the policy with one that expires. A review is not an expiry: nothing stops when
+  one is overdue.
+
+**Upgrading to 0.188 expires nothing.** Migration 0160 keeps every live policy, schedule, restart window and
+company-wide policy that never expired, unchanged, flags it *Needs review (kept from before 0.188)* and sets its review
+due 30 days after the upgrade. An active company-wide policy keeps signing revisions that never expire. Review each one
+within the 30 days: *Mark reviewed*, or replace it with one that expires. The approval signer and the agent are
+unchanged (the signer has signed both forms since 0.63), so there is nothing to reinstall or publish.
 
 ### Monthly windows (0.53)
 

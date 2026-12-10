@@ -131,7 +131,8 @@ export interface PatchSeriesInput {
   allow: { classifications: string[]; severities?: string[]; excludeKbs?: string[] };
   soakHours: number; failureThreshold: number;
   window: PolicyWindowInput;
-  /** 0.63: no expiry: every revision stands until a newer one replaces it or the policy is retired. */
+  /** 0.188 (§178): each revision expires after 90 days and is renewed by revision, unless the series never expires (the exception). */
+  neverExpires?: true;
   reboot: 'never' | 'if_required_in_window'; reason: string; canaryEndpointId?: string;
   /** 0.62: 'none' (all at once) or 'canary' (Test on one computer first). The API reads absent as canary. */
   staging?: PatchStaging;
@@ -195,7 +196,8 @@ export interface PatchPolicyInput {
   allow: { classifications: string[]; severities?: string[]; excludeKbs?: string[] };
   soakHours: number; failureThreshold: number;
   window: PolicyWindowInput;
-  /** 0.63: the console sends no expiry, so the policy never expires (the API still takes an optional expiresInDays). */
+  /** 0.188 (§178): 90 days unless said otherwise; never expires only as the exception (step-up, audited, reviewed). */
+  expiresInDays?: number; neverExpires?: true;
   reboot: 'never' | 'if_required_in_window'; reason: string;
   /** 0.62: 'none' (all at once) or 'canary' (Test on one computer first). The API reads absent as canary. */
   staging?: PatchStaging;
@@ -1516,6 +1518,8 @@ export interface AutomationCreateInput {
   task: { kind: 'script'; scriptVersionId: string; parameters: Record<string, ScriptArgument>; timeoutMinutes: number } | { kind: 'software'; entryId: string; operation: 'install' | 'uninstall' };
   targets: { kind: 'computers'; endpointIds: string[] } | { kind: 'group'; groupId: string; maxTargets: number };
   recurrence: AutomationRecurrenceInput; offline: AutomationOfflineInput; maxRunsPerOccurrence: number; supersedes?: string;
+  /** 0.188 (§178): 90 days unless said otherwise; never expires only as the exception (step-up, audited, reviewed). */
+  expiresInDays?: number; neverExpires?: true;
 }
 export const automationApi = {
   list: (businessId?: string | null) => api.get('/automation/schedules', bq(businessId)),
@@ -1562,7 +1566,7 @@ export const installDetectApi = {
 // prompts and retries). "No automatic restarts" and removing a business's
 // window never do. A window is approved on the approval signer, never here.
 export type RestartWindowBody =
-  | { mode: 'window'; rule: 'if_required' | 'always'; window: PolicyWindowInput; ignoreRemoteSession?: true; priority?: number; reason?: string }
+  | { mode: 'window'; rule: 'if_required' | 'always'; window: PolicyWindowInput; ignoreRemoteSession?: true; priority?: number; reason?: string; expiresInDays?: number; neverExpires?: true }
   | { mode: 'off'; priority?: number; reason?: string };
 // 0.117 (§111): blackout windows. The portal holds updates, software
 // deployment rings and scheduled plans during one; ending one early may ask
@@ -1664,6 +1668,14 @@ export const securityPolicyRolloutsApi = {
   decline: (id: string) => api.post(`/security/policy-rollouts/${encodeURIComponent(id)}/decline`, {}),
   widen: (id: string, body: { startsAt?: { local: string; timeZone: string }; endsAt?: { local: string; timeZone: string } } = {}) => api.post(`/security/policy-rollouts/${encodeURIComponent(id)}/widen`, body),
   rollback: (id: string) => api.post(`/security/policy-rollouts/${encodeURIComponent(id)}/rollback`, {}),
+};
+
+// 0.188 (§178): never-expiring signed policies and their reviews. Recording a
+// review asks to confirm it is you (policy.neverexpire, on by default).
+export type PolicyReviewKind = 'patch_policy' | 'patch_series' | 'automation_policy';
+export const policyReviewsApi = {
+  list: (businessId?: string | null) => api.get('/policy-reviews', bq(businessId)),
+  reviewed: (kind: PolicyReviewKind, id: string) => api.post(`/policy-reviews/${kind}/${encodeURIComponent(id)}/reviewed`, {}),
 };
 
 export const restartWindowsApi = {

@@ -64,7 +64,7 @@ export class PatchingController {
   @RateLimit(10)
   async createPolicy(@Actor() actor: ActorContext, @Body() body: unknown, @Req() req: Request) {
     this.fresh(req);
-    return { success: true, data: await this.policies.create(actor, body) };
+    return { success: true, data: await this.policies.create(actor, body, this.freshMethod(req)) };
   }
 
   /** 0.53: a window's description and next openings, by the signer's own functions. Pure: reads and writes nothing. */
@@ -116,7 +116,7 @@ export class PatchingController {
   @RateLimit(10)
   async createSeries(@Actor() actor: ActorContext, @Body() body: unknown, @Req() req: Request) {
     this.fresh(req);
-    return { success: true, data: await this.series.create(actor, body) };
+    return { success: true, data: await this.series.create(actor, body, this.freshMethod(req)) };
   }
 
   @Post('patching/series/:id/retire')

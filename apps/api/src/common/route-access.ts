@@ -535,6 +535,13 @@ export const IN_HANDLER_ROUTES: Readonly<Record<string, { why: string; routes: R
       pending: 'service',
     },
   },
+  PolicyExpiryController: {
+    why: 'PolicyExpiryService admits only a Platform Admin or that customer\'s own Business Owner (mayReview) to list or record a review; the review then asks policy.neverexpire (§178).',
+    routes: {
+      list: 'service',
+      reviewed: 'service',
+    },
+  },
   PsaConnectorsController: {
     why: 'PsaService checks scope and who may configure a connector, and the step-up, on every call (§41).',
     routes: {

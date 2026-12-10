@@ -1,6 +1,6 @@
 {
   "name": "@reboot-remote/web",
-  "version": "0.187.1",
+  "version": "0.188.0",
   "private": true,
   "scripts": {
     "dev": "next dev -p 3000",
