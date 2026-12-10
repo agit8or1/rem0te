@@ -5,6 +5,53 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.151.1] — 2026-12-10 · *Glyph*
+
+A security hotfix on 0.151 for one Critical and one Medium finding of the
+2026-12-10 review (`docs/SECURITY-AUDIT.md`, §144). Deploy it ahead of the
+unmerged 0.152–0.185 releases: the same fixes reach the main line in 0.183.
+
+### Security
+
+- **A customer's Business Owner could take over an MSP technician's or a
+  Platform Admin's account** (Critical, `sec.audit-0151-account-takeover`).
+  - **How:** adding a person by email attached any existing account with no
+    membership. Technicians who work only through assignments and Platform
+    Admins have none. The owner could then reset that account's password
+    and MFA and sign in as it, reaching every customer it could reach.
+  - **Root cause:** the check before managing another person looked only at
+    the membership's role, never at authority held on the account itself.
+  - **Now:** only a Platform Admin adds an existing account to a customer.
+    An owner adding one gets `409 ACCOUNT_EXISTS`, with a message to ask a
+    Platform Admin; a new email still works as before.
+  - **Every route that manages another person** now refuses a non-admin
+    with `403 USER_HAS_OUTSIDE_ACCESS` when the target holds a platform
+    permission, break-glass, any technician assignment (even revoked), a
+    technician group or a membership in another customer. The routes are:
+    profile and email, password reset, MFA reset, suspend, activate, level,
+    capabilities, business, remove and reset access. Managing one's own
+    account is unchanged. Offboarding still removes such a person from the
+    owner's own customer, which changes nothing outside it.
+- **A Business Owner could suspend an MSP technician's whole account through
+  offboarding** (Medium). Offboarding from a customer now suspends an account
+  only for a Platform Admin, or for the customer's own member with no outside
+  authority. Revoking the technician's access to that customer is unchanged.
+
+### Upgrade notes
+
+- No migration. API only: rebuild and rsync `apps/api/dist`, restart the API.
+- After upgrading, a Platform Admin should review any account that holds
+  technician assignments, groups or platform permissions and also has a
+  customer membership, because attaching was possible before 0.151.1.
+
+### Tests
+
+- `e2e-account-takeover.mjs` (port 4601, in `run-e2e.sh`): 29 checks. It
+  fails on unpatched 0.151 (control run, 2026-12-10).
+- §144 in `check-security-invariants.mjs`.
+
+Roadmap: `sec.audit-0151-account-takeover` (new, complete, automated tests)
+
 ## [0.151.0] — 2026-12-08 · *Glyph*
 
 A Unicode font in the Security & Compliance PDF (§143), and a review of three

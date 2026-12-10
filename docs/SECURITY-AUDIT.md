@@ -13,6 +13,49 @@ Three passes are recorded here, newest first: 2026-10-22 (v0.18.22), which
 covered everything added since 0.13.0; 2026-08-31 (v0.13.0, *Deadbolt*); and
 the original review.
 
+## Hotfix — 2026-12-10 (v0.151.1)
+
+A fourth review of v0.175 (2026-12-10), split by attack surface, found one
+Critical issue that was also present in the production release, 0.151. This
+hotfix fixes it on 0.151. The other findings of that review are fixed in
+0.183–0.185, and that review's full write-up will be added here with them.
+
+| ID | Severity | Confidence | Fixed in | Test |
+|----|----------|------------|----------|------|
+| C1 | Critical | Confirmed (reproduced on 0.151 by the test below, before the fix) | 0.151.1 | `e2e-account-takeover.mjs`, §144 |
+| M1 | Medium | Confirmed | 0.151.1 | `e2e-account-takeover.mjs`, §144 |
+
+**C1, an account with access outside one customer could be taken over by
+that customer's Business Owner.**
+- **Root cause:** an MSP technician (working through assignments only) and a
+  Platform Admin have no membership. Adding a person by email attached any
+  existing account without a membership. Every check before managing another
+  person (`assertMayManage`) looked at the membership's role and the
+  Platform Admin flag. It never looked at authority held on the account
+  itself: platform permissions, technician assignments and groups, or other
+  memberships.
+- **Effect:** the owner could reset such an account's credentials and act
+  as it in other customers.
+- **Fix:**
+  - only a Platform Admin attaches an existing account (`409
+    ACCOUNT_EXISTS`);
+  - every route that manages another person refuses a non-admin when the
+    target holds authority outside the actor's customer (`403
+    USER_HAS_OUTSIDE_ACCESS`). Affected files:
+    `rbac/access-control.service.ts`, `businesses/businesses.service.ts`,
+    `users/users.service.ts`, `offboarding/offboarding.service.ts`.
+
+**M1, a Business Owner could suspend an MSP technician's whole account**
+through offboarding. This denied service across every customer; it gave no
+data access. Now only a Platform Admin suspends an account that holds
+outside authority.
+
+**Residual:**
+- a production account that was already attached this way keeps its
+  membership. A Platform Admin should review memberships of accounts that
+  also hold technician assignments, groups or platform permissions;
+- step-up on resets of another person's credentials comes in 0.183.
+
 ## Third pass — 2026-10-22 (v0.18.22)
 
 Scope: the whole repository again, including what came after 0.13.0 —

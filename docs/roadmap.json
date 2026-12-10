@@ -1,7 +1,7 @@
 {
   "$comment": "The one authoritative roadmap (0.103; schema 2 from 0.107). Each item, or each platform of one, grades implementation, testing and readiness separately; docs/development-status.md is the methodology. Edit this file, then run node scripts/dev-status.mjs.",
   "schema": 2,
-  "asOf": "2026-12-08",
+  "asOf": "2026-12-10",
   "areas": [
     {
       "id": "device-management",
@@ -2686,6 +2686,20 @@
       "readiness": "none",
       "scope": "future",
       "scopeReason": "Phase S7, after findings and scores exist; off by default."
+    },
+    {
+      "id": "sec.audit-0151-account-takeover",
+      "area": "security",
+      "title": "A Business Owner cannot take over an account holding authority outside their customer",
+      "docs": "docs/SECURITY-AUDIT.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "release": "0.151.1",
+      "tests": [
+        "apps/api/scripts/e2e-account-takeover.mjs"
+      ],
+      "note": "Found by the 2026-12-10 audit of v0.175 (Critical C1) and present in production 0.151: a customer's Business Owner could POST /businesses/<own>/users with the email of an existing account with no membership (an MSP technician working through assignments, a Platform Admin), then reset-access / reset-password / mfa/reset it and sign in as it, inheriting its other customers. Fixed in 0.151.1 (§144): addUser refuses an existing account for non-admins (409 ACCOUNT_EXISTS); every manage site awaits AccessControlService.assertMayManageUser, which refuses a non-admin on an account with platform permissions, break-glass, any technician assignment or group, or another membership (403 USER_HAS_OUTSIDE_ACCESS); offboarding never lets a non-admin suspend such an account (also the audit's Medium M1). Tested by e2e-account-takeover.mjs (run-e2e.sh, 29 checks), which fails on unpatched 0.151 (control run 2026-12-10). Readiness none until deployed."
     }
   ]
 }

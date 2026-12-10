@@ -393,4 +393,44 @@ export class AccessControlService {
       throw new ForbiddenException('A Business Owner cannot manage another Business Owner');
     }
   }
+
+  /**
+   * `assertMayManage`, plus (0.151.1) the rule that a non-admin may never
+   * manage an account that holds authority outside the actor's own
+   * customer. An account's platform permissions, technician assignments and
+   * technician group memberships belong to the account, not to the
+   * membership, so resetting its password or MFA, changing its email,
+   * suspending or removing it from inside one customer would hand that
+   * authority (other customers' computers, platform rights) to whoever
+   * manages it there. Only a Platform Admin may.
+   */
+  async assertMayManageUser(
+    actor: ActorContext,
+    target: { roleType: RoleType | null; isPlatformAdmin: boolean; userId: string },
+  ): Promise<void> {
+    this.assertMayManage(actor, target);
+    if (actor.isPlatformAdmin || target.userId === actor.userId) return;
+    if (await this.holdsOutsideAuthority(target.userId, actor.businessId)) {
+      throw new ForbiddenException({
+        code: 'USER_HAS_OUTSIDE_ACCESS',
+        message: 'This person has access outside this customer (technician or platform access). Only a Platform Admin can manage their account.',
+      });
+    }
+  }
+
+  /** Whether an account holds any authority beyond a membership in `businessId`. Fails closed on an unknown account. */
+  async holdsOutsideAuthority(userId: string, businessId: string | null | undefined): Promise<boolean> {
+    const u = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { isPlatformAdmin: true, breakGlass: true, platformPermissions: true },
+    });
+    if (!u) return true;
+    if (u.isPlatformAdmin || u.breakGlass || u.platformPermissions.length > 0) return true;
+    const [assignments, groups, elsewhere] = await Promise.all([
+      this.prisma.technicianAssignment.count({ where: { userId } }),
+      this.prisma.technicianGroupMember.count({ where: { userId } }),
+      this.prisma.membership.count({ where: { userId, NOT: { customerId: businessId ?? '' } } }),
+    ]);
+    return assignments + groups + elsewhere > 0;
+  }
 }

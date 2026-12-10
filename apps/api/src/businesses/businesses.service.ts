@@ -336,6 +336,16 @@ export class BusinessesService {
     if (!role) throw new BadRequestException(`System role ${roleType} is missing — re-run the seed`);
 
     let user = await this.prisma.user.findUnique({ where: { email } });
+    if (user && !actor.isPlatformAdmin) {
+      // 0.151.1: attaching an existing account would let this customer's
+      // owner then reset its password and MFA and inherit whatever it holds
+      // elsewhere (technician assignments, platform rights, a Platform
+      // Admin). Only a Platform Admin attaches an existing account.
+      throw new ConflictException({
+        code: 'ACCOUNT_EXISTS',
+        message: 'An account with that email already exists. Ask a Platform Admin to add it to this customer.',
+      });
+    }
     if (user) {
       const clash = await this.prisma.membership.findFirst({ where: { userId: user.id } });
       if (clash) {
@@ -423,7 +433,7 @@ export class BusinessesService {
     });
     if (!membership) throw new NotFoundException('User not found in this customer');
 
-    this.acl.assertMayManage(actor, {
+    await this.acl.assertMayManageUser(actor, {
       roleType: membership.role.type,
       isPlatformAdmin: membership.user.isPlatformAdmin,
       userId: membership.user.id,
@@ -472,7 +482,7 @@ export class BusinessesService {
     });
     if (!membership) throw new NotFoundException('User not found in this customer');
 
-    this.acl.assertMayManage(actor, {
+    await this.acl.assertMayManageUser(actor, {
       roleType: membership.role.type,
       isPlatformAdmin: membership.user.isPlatformAdmin,
       userId: membership.user.id,
@@ -509,7 +519,7 @@ export class BusinessesService {
     });
     if (!membership) throw new NotFoundException('User not found in this customer');
 
-    this.acl.assertMayManage(actor, {
+    await this.acl.assertMayManageUser(actor, {
       roleType: membership.role.type,
       isPlatformAdmin: membership.user.isPlatformAdmin,
       userId: membership.user.id,
@@ -551,7 +561,7 @@ export class BusinessesService {
     });
     if (!membership) throw new NotFoundException('User not found in this customer');
 
-    this.acl.assertMayManage(actor, {
+    await this.acl.assertMayManageUser(actor, {
       roleType: membership.role.type,
       isPlatformAdmin: membership.user.isPlatformAdmin,
       userId: membership.user.id,

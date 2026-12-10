@@ -4395,6 +4395,37 @@ API. Unit: `unit-pdf-unicode.mjs` (in CI), with `scripts/lib/pdf-read.mjs`
 reading text back through the ToUnicode map.
 **No PDF with a non-Latin name has been sent to a real customer.**
 
+§144 (0.151.1) is the account takeover fix (`docs/SECURITY-AUDIT.md`,
+roadmap `sec.audit-0151-account-takeover`). Before it, a customer's Business
+Owner could add an existing account to their customer by email (an MSP
+technician working only through assignments, or a Platform Admin, neither of
+which has a membership), then reset its password and MFA and sign in as it,
+inheriting every other customer that account could reach.
+
+- **Attaching is a Platform Admin's.** `addUser` refuses an existing account
+  for anyone else (`409 ACCOUNT_EXISTS`) before any membership is written.
+- **Outside authority is a Platform Admin's.** Every site that manages
+  another person (profile and email, password, MFA, suspend, activate,
+  level, capabilities, business, remove, reset access) calls
+  `await this.acl.assertMayManageUser`. It runs `assertMayManage`, then
+  refuses a non-admin (`403 USER_HAS_OUTSIDE_ACCESS`) when the target holds
+  a platform permission, break-glass, any technician assignment in any
+  state, a technician group or a membership in another customer
+  (`holdsOutsideAuthority`, fail closed on an unknown account). Managing
+  oneself is unchanged. Outside `AccessControlService` only offboarding
+  calls the bare `assertMayManage`, once.
+- **Offboarding** still removes a person from the caller's own customer when
+  they have access elsewhere: that is the customer's decision, and nothing
+  outside the customer changes. It lets a non-admin suspend the whole account
+  only for the customer's own member with no outside authority; a technician
+  account is the MSP's.
+
+Behavioural proof: `e2e-account-takeover.mjs` (port 4601, 4602–4603
+reserved, in `run-e2e.sh`), which fails on unpatched 0.151 (the technician
+and the Platform Admin were attached and the member's password and email
+changed). The wider findings of the same audit (step-up on resets,
+per-grant reads, outbound requests) ship in 0.183.
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
 
 ## Docs
