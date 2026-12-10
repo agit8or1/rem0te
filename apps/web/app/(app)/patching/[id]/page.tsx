@@ -2,6 +2,8 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
+import { StatusBadge } from '@/components/common/status-badge';
+import { deviceStateLabel, tallyText } from '@/lib/patch-device-states';
 import { useParams } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { actionsApi, patchingApi } from '@/lib/api-client';
@@ -44,6 +46,10 @@ interface Computer {
   reconciled: string | null; rebootPending: boolean | null; scannedAt: string | null;
   restart: { state: string; reason?: string; scheduledFor?: string } | null;
   updates: { key: string; state: string; detail: string | null }[];
+  /** 0.169: the computer's state in words (device-state.ts); Verified only from a later scan. */
+  deviceState?: { state: string; words: string } | null;
+  /** 0.169: KBs this deployment names that are held on this computer. */
+  kbHeld?: { kb: string; expiresAt: string }[];
 }
 interface Ring {
   ring: number; canary: boolean; gate: Gate;
@@ -60,6 +66,8 @@ interface Deployment {
   /** 0.52: for the schedule picker. */
   timeZones?: { viewer: string | null }; maxScheduleDays?: number;
   rings: Ring[];
+  /** 0.169: how many computers are in each state, in words. */
+  deviceStates?: { state: string; count: number }[];
 }
 
 const RESTART_DEFERRED: Record<string, string> = {
@@ -153,6 +161,7 @@ export default function DeploymentPage() {
         </div>
       </PageHeader>
       {d.status === 'PAUSED' && d.pausedReason && <p className="text-sm">Paused: {d.pausedReason}</p>}
+      {(d.deviceStates ?? []).length > 0 && <p className="text-sm" data-testid="deployment-device-states">Devices: {tallyText(d.deviceStates!)}. <span className="text-muted-foreground">Verified only after a later scan no longer offers the updates; an install answer alone is not verification.</span></p>}
 
       <Card>
         <CardHeader className="pb-3"><CardTitle className="text-sm flex items-center gap-2"><ShieldCheck className="h-4 w-4" />Next</CardTitle></CardHeader>
@@ -242,6 +251,8 @@ function RingCard({ r, d, onChanged }: { r: Ring; d: Deployment; onChanged: () =
                 <tr key={c.endpointId} className="border-t align-top">
                   <td className="py-1 pr-2">
                     <Link className="underline" href={`/endpoints/${c.endpointId}`}>{c.hostname ?? c.endpointId}</Link>
+                    {c.deviceState && <span className="mt-0.5 block" data-testid="device-patch-state" data-state={c.deviceState.state}><StatusBadge tone={deviceStateLabel(c.deviceState.state).tone} label={deviceStateLabel(c.deviceState.state).label} /><span className="block max-w-[16rem] text-muted-foreground">{c.deviceState.words}</span></span>}
+                    {(c.kbHeld ?? []).length > 0 && <span className="block text-muted-foreground" data-testid="device-kb-held">held here: {c.kbHeld!.map((h) => `${h.kb} until ${formatDate(h.expiresAt)}`).join(', ')}. Leave it out of this ring, or end the hold.</span>}
                     {c.statusReason && <span className="block text-muted-foreground">{c.statusReason.replace(/_/g, ' ')}</span>}
                     {c.rebootPending && <span className="block text-muted-foreground">restart pending</span>}
                     {c.restart?.state === 'scheduled' && <span className="block text-muted-foreground" data-testid="restart-scheduled">restart scheduled for {c.restart.scheduledFor ? formatDate(c.restart.scheduledFor) : 'a time the agent did not report'}</span>}

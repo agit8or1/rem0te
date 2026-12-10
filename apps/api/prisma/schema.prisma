@@ -503,6 +503,9 @@ enum ActivityAction {
   // 0.117 blackout windows (§111): set, or ended early.
   PATCH_BLACKOUT_SET
   PATCH_BLACKOUT_ENDED
+  // 0.169 KB holds (§159): set, or ended (revoked early, or expired by the sweep).
+  PATCH_KB_HOLD_SET
+  PATCH_KB_HOLD_ENDED
   // 0.124 security finding exceptions (§117): granted, or ended (revoked, expired, evidence changed).
   SECURITY_EXCEPTION_GRANTED
   SECURITY_EXCEPTION_ENDED
@@ -870,6 +873,8 @@ model Customer {
   restartWindowSettings RestartWindowSetting[]
   // 0.117 (§111): blackout windows set for this customer.
   patchBlackouts        PatchBlackout[]
+  // 0.169 (§159): KB holds set for this customer, its sites, groups and computers.
+  patchKbHolds          PatchKbHold[]
   securityExceptions    SecurityException[]
   /// 0.149 (§141): fixes a PSA asked for, through the public API; a record only.
   securityRemediationRequests SecurityRemediationRequest[]
@@ -6088,6 +6093,35 @@ model PatchBlackout {
 
   @@index([customerId, endsAt])
   @@index([endsAt])
+}
+
+// 0.169 (patch.kb-hold, §159): "do not install this KB here until a date".
+// The portal's hold, like PatchBlackout: createPlan refuses a plan naming a
+// held KB for a held computer (KB_HELD) and the patch policy sweep leaves it
+// out. Written only by KbHoldService; never edited, never deleted while its
+// customer exists: set, then ended once (revoked, or expired by the sweep).
+// The target ids carry no foreign key, as VulnException's: 0150's trigger
+// checks them against the hold's own customer on insert.
+model PatchKbHold {
+  id          String    @id @default(cuid())
+  tenantId    String
+  customerId  String
+  customer    Customer  @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  scope       String
+  endpointId  String?
+  groupId     String?
+  siteId      String?
+  kb          String
+  reason      String
+  expiresAt   DateTime
+  createdById String
+  createdAt   DateTime  @default(now())
+  endedAt     DateTime?
+  endedById   String?
+  endReason   String?
+
+  @@index([customerId, kb])
+  @@index([endedAt, expiresAt])
 }
 
 // 0.120 (sec.assessment-windows, §114): one row per computer and security

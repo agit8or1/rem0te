@@ -262,7 +262,8 @@ Portal, when creating a deployment or requesting a ring:
 | `ACTION_NOT_DIRECT` | Updates can't be requested from a device's Actions tab. Use a deployment |
 | `BAD_RINGS` | Ring 0 isn't exactly one device, a device is in two rings, or a ring is empty or too large |
 | `NO_PATCH_POSTURE` | A device hasn't reported a Windows Update scan yet |
-| `MANAGED_ELSEWHERE` | A device's updates are managed by WSUS, WUfB policy, MDM or ConfigMgr |
+| `MANAGED_ELSEWHERE` | A device's updates are managed by WSUS, WUfB policy, MDM or ConfigMgr (0.169: also when a ring is requested) |
+| `KB_HELD` | A KB the plan names is held on one of its devices (0.169). End the hold or leave the device out |
 | `UPDATE_NOT_OFFERED` | No device in the deployment is offered that update |
 | `UPDATE_NOT_INSTALLABLE` | A driver, upgrade, optional update, or one that needs a licence or input |
 | `RING_GATE` | That ring can't be requested now. The message says why (the gate reasons above) |
@@ -974,6 +975,81 @@ Where the numbers come from, and what they do not say:
 > **Not proven on Windows.** Reading `CveIDs` has run only in tests and against a simulated agent: no real Windows
 > Update scan has reported one yet.
 
+## KB holds (0.169)
+
+A KB hold says "do not install this update here until a date": one KB number,
+a scope, a reason and an expiry. Use it when one update breaks something on
+some devices and the rest of the month's updates should still go out. It is
+**Patching → KB holds**, on the customer you pick.
+
+- **Scope.** One device, a device group, a site, or every device of the
+  customer. Never another customer: a group, site or device of another
+  business is refused, and the database refuses it too.
+- **Reason and expiry.** 3 to 500 characters, and 1 to 90 days. A hold is
+  never edited: end it and set another.
+- **Affected devices.** Each hold lists the devices it covers (that you can
+  see) whose last scan offers the KB.
+
+**What it holds.** The portal never asks the approval signer for an update
+install that names a held KB on a device the hold covers:
+
+| Where | What happens |
+|---|---|
+| A deployment ring | Refused with `KB_HELD` (which KB, on which device, until when). Leave the device out of the ring, or end the hold |
+| *Install updates* on a device's Patches tab | Refused with `KB_HELD` before anything is stored |
+| A patch policy window (and a company-wide policy's revisions) | A new deployment leaves every held KB out. One ring plan names one list of updates, so a KB held on one of the policy's devices waits this window for all of them. A later ring leaves a held device out, with the reason; a held canary stops the ring (`kb_held`) |
+
+A plan already handed to a device runs as signed. **A hold never allows
+anything that was not already allowed**: the approval signer, the signed
+policy document and the agent know nothing of it, so it cannot widen what a
+policy installs.
+
+**Who.** A Business Owner over their customer; the MSP; a technician whose
+grant carries Edit computers and Request actions over the whole customer (or,
+for a one-device hold, over that device); a member with both on the one
+device. Setting a hold may ask you to confirm it is you (*Settings → Confirm
+it is you*, `patching.kbhold`, off by default). Ending one early never asks.
+Both are in the activity log (`PATCH_KB_HOLD_SET`, `PATCH_KB_HOLD_ENDED`),
+without the reason's text. An expired hold stops holding at its expiry; the
+patch policy sweep records the end.
+
+## Each device's effective patch policy (0.169)
+
+A Windows device's Patches tab has an **Effective patch policy** card, read
+only:
+
+1. **Which source won, and why the others lost**, in order: the device's own
+   setting (*Exclude*, or *Use policy X*), a policy made by hand that names
+   the device, the customer's company-wide policy, nothing. A device set to a
+   policy that was retired is patched by nothing until its setting changes.
+2. **The next eligible window**: the covering policy's next windows, with any
+   blackout taken out. A window wholly inside a blackout is skipped; one that
+   overlaps one starts when it ends, or stops when it starts.
+3. **The KB holds in force on the device.**
+4. **Excluded: managed elsewhere**, when the device's last scan says WSUS, a
+   Windows Update for Business policy, an MDM (Intune) update policy or
+   Configuration Manager manages its updates. Rem0te makes no update plan for
+   such a device: a deployment refuses it when it is made, and from 0.169 any
+   later ring that still names it is refused too (`MANAGED_ELSEWHERE`), so no
+   plan is stored. Its agent would refuse one anyway.
+
+## Each device's state, in words (0.169)
+
+A deployment's page shows each device's state with a word and a sentence, and
+a count of each; a policy's page shows the same for its latest deployment.
+
+| State | Means |
+|---|---|
+| Verified | A scan after the install no longer offers the updates, and no restart is pending |
+| Installed, not verified | The device said it installed them; a later scan will verify it. **An install answer alone is never Verified** |
+| Reboot pending | Installed; takes effect after a restart |
+| Deferred | Not now: the window closed, a RustDesk session was open, a blackout or a hold held it, or the restart was deferred |
+| Offline | Silent for more than 30 minutes while the plan waited, or when its window closed |
+| Failed | An update failed, the device refused the plan, or it did not run for another reason |
+| Managed elsewhere | Excluded: another tool manages its updates |
+| Awaiting approval, In progress | On the approval signer; or handed over and waiting for the answer |
+| Nothing applied, Canceled, Not planned, Unknown | None was offered; canceled before it ran; not in this ring's plan; or the outcome is uncertain (reconcile it) |
+
 ## Setting it up
 
 Staged patching needs [approved actions](approved-actions.md#setting-it-up) to be set up already: the approval signer,
@@ -997,6 +1073,7 @@ There are no new server settings.
 | **Fixture-tested (0.34, signed results)** | Yes. Go tests (`internal/devsig`, `internal/action`) cover creating the key once under concurrency, an unusable key file, signing and opening (forged, claimed key, altered, cross-domain), every journaled result signed, and replay returning the same signature. `unit-patch-policy.mjs` (151 checks) covers forged, replayed, cross-device, cross-plan, stale, malformed and missing signatures, an unsigned canceled target, a pre-0.34 policy, and `result_key_missing`. `unit-approval-signer.mjs` (99 checks) covers the pin on approval, `device_key_changed` at proposal and at signing, the ledger's plan hash, and `device-key list/forget`. `e2e-patch-policies.mjs` (89 checks) covers the portal refusing a canary without a key, the key bound from the agent's own scan, the stored signature equal to the agent's, five forged canary successes refused, and the genuine one opening ring 1 |
 | **Fixture-tested (0.50, company-wide policies)** | Yes, against the simulated agent only. `unit-patch-assignment.mjs` (62 checks) covers the ring builder (canary choice, rings of at most 25, keyless devices only in the last ring, the 101 cap, stable order), the membership fingerprint, every revision decision and its bounds, and the setting's parser. `e2e-patch-assignment.mjs` (68 checks) covers a company-wide policy built from the customer's devices with the left-out reasons; a new device joining by revision no sooner than the per-customer bound, and no further revision when nothing changed; nothing revised mid-ring; Exclude dropping the device by revision; *Use policy X* moving a device to an assignable policy in one revision pass; another customer's policy refused by the API and by the database trigger; the one-live-row index and the setting's CHECK; the setting audited before and after and needing a fresh sign-in; a hand-made policy refused over a covered device (`COMPUTER_IN_POLICY`); signed mode, where the old revision keeps running until the new one is approved; renewal before expiry; and retirement. `e2e-patch-policies.mjs` (100 checks) and `e2e-staged-patching.mjs` (100 checks) still pass |
 | **Fixture-tested (0.52, progress and scheduling)** | Yes, against the simulated agent only. `unit-task-progress.mjs` (59 checks) replays the DEWEY-WKS2022 timeline through the lifecycle builder (queued, handed out with four deliveries, overdue at 30 minutes, restart required with eight updates and the HRESULT text) and covers every task kind, the scheduled, approval, containment and quiet-device states, ordering and the schedule arithmetic. `e2e-task-progress.mjs` (58 checks) covers an install from request to restart required, overdue, the Tasks page's scope, Schedule restart as a `windows.reboot.schedule` plan and the scan requested after it, a scheduled install signed with its `notBefore`, nothing handed out before it, the agent refusing it early (`not_yet_valid`) and running it after, cancel touching only undelivered targets, and a scheduled ring |
+| **Fixture-tested (0.169, holds and states)** | Yes, against scratch databases only. `unit-kb-holds.mjs` (73 checks) covers the hold's parsing, coverage never across a customer, the sweep's choice, every device state, precedence and the eligible window. `e2e-kb-holds.mjs` (50 checks) covers who may set a hold, the step-up, the audit row without the reason, the affected devices, `KB_HELD` on a ring and on *Install updates* with nothing stored, `MANAGED_ELSEWHERE` on a ring named before the device became managed with no plan stored, ending early, expiry, the database guards, the effective policy route and the deployment view's states. No real Windows device (`patch.pilot-real-windows`) |
 | **Paired lab** (real Windows, real Windows Update, real authenticator) | **Not done.** The script hasn't run against a real Windows Update service. Classification IDs, result codes and pending-restart keys are as Microsoft documents them, not yet as observed |
 | **Production-ready** | **No.** It needs the paired lab first: a canary, a WSUS-managed device, an update that needs a restart, and one that fails |
 

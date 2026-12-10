@@ -1527,6 +1527,18 @@ export const blackoutsApi = {
   end: (id: string) => api.post(`/patching/blackouts/${encodeURIComponent(id)}/end`),
 };
 
+// 0.169 (§159): KB holds. Setting one may ask to confirm it is you
+// (patching.kbhold); ending one early never does. The effective patch policy
+// of one device is a read (computers:view).
+export type KbHoldScope = 'endpoint' | 'group' | 'site' | 'customer';
+export const kbHoldsApi = {
+  list: (businessId: string) => api.get('/patching/kb-holds', { params: { businessId } }),
+  affected: (id: string) => api.get(`/patching/kb-holds/${encodeURIComponent(id)}/affected`),
+  create: (body: { businessId: string; scope: KbHoldScope; targetId: string | null; kb: string; reason: string; expiresInDays: number }) => api.post('/patching/kb-holds', body),
+  end: (id: string) => api.post(`/patching/kb-holds/${encodeURIComponent(id)}/end`),
+  effective: (endpointId: string) => api.get(`/endpoints/${encodeURIComponent(endpointId)}/effective-patch-policy`),
+};
+
 // 0.124 (§117): security finding exceptions. Listing needs security:view;
 // granting and ending need security:configure. Granting may ask to confirm it
 // is you (security.exception); ending never does.

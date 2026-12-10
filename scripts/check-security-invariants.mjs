@@ -4682,6 +4682,7 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     'automation/automation.service.ts': ['actions.direct'],
     'restart-windows/restart-windows.service.ts': ['restart.window'],
     'blackouts/blackout.service.ts': ['patching.blackout'],
+    'kb-holds/kb-hold.service.ts': ['patching.kbhold'],
     'client-updates/client-updates.service.ts': ['agent.autoupdate.business', 'updates.schedule'],
     'containment/containment.controller.ts': ['containment.lift'],
     'email/email.controller.ts': ['email.recipients', 'email.relay'],
@@ -15077,6 +15078,90 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   check('§158: CLAUDE.md has the paragraph, and it says no real fleet has worked from the views',
     p > 0 && md.slice(p, p + 5000).includes('**No real technician has worked from these views yet.**'), 'CLAUDE.md');
   console.log('\n§158 Technician home (0.167): My devices and a site only narrow; the preview asks nothing; five rows at 1366 × 768');
+}
+
+// ── §159 (0.169): KB holds, the effective patch policy, device states ─────
+//     A KB hold is the portal's hold, like a blackout (§111), never a
+//     security boundary, and never relaxes anything:
+//       - kb-hold.ts, device-state.ts and effective-policy.ts are pure;
+//       - coverage never crosses a business (holdCovers, 0150's trigger);
+//       - only KbHoldService writes PatchKbHold; create runs refusal, then
+//         assertFresh naming patching.kbhold, then logOrFail, then the insert;
+//         ending never asks and is a conditional updateMany with its audit row
+//         in one transaction;
+//       - createPlan refuses MANAGED_ELSEWHERE and KB_HELD for an update
+//         install before the signer is asked; the policy sweep records expiry
+//         and leaves held KBs out; nothing in the signer, the signed policy
+//         document or the agent names a hold;
+//       - the effective policy route is computers:view, scoped and read-only;
+//         device states are read without the refresh that may change a plan,
+//         and Verified comes only from a later scan.
+{
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+  const imports = (s) => [...s.matchAll(/^import\s[^;]*?from\s+'([^']+)'/gm)].map((m) => m[1]);
+  const kb = read('apps/api/src/kb-holds/kb-hold.ts');
+  const ds = read('apps/api/src/patching/device-state.ts');
+  const ep = read('apps/api/src/patching/effective-policy.ts');
+  check('§159: kb-hold.ts imports only references.ts; device-state.ts and effective-policy.ts import nothing; none reads a clock',
+    JSON.stringify(imports(kb)) === JSON.stringify(['../patching/references']) && imports(ds).length === 0 && imports(ep).length === 0
+      && ![kb, ds, ep].some((s) => /Date\.now\(\)|new Date\(\)|process\.env/.test(strip(s))), 'pure modules');
+  check('§159: a hold never covers another business\'s device, and an unknown scope covers nothing',
+    /if \(!c\.customerId \|\| h\.customerId !== c\.customerId\) return false;/.test(kb) && /default: return false;/.test(kb), 'kb-hold.ts holdCovers');
+  const svc = strip(read('apps/api/src/kb-holds/kb-hold.service.ts'));
+  const create = svc.slice(svc.indexOf('async create('), svc.indexOf('async revoke('));
+  check('§159: create runs the refusal, then assertFresh naming patching.kbhold, then PATCH_KB_HOLD_SET with logOrFail, then the one insert',
+    create.indexOf('this.refusal(') > 0 && create.indexOf('this.refusal(') < create.indexOf("assertFresh(freshMethod, { action: 'patching.kbhold'")
+      && create.indexOf("assertFresh(freshMethod, { action: 'patching.kbhold'") < create.indexOf('this.audit.logOrFail(')
+      && create.indexOf("action: 'PATCH_KB_HOLD_SET'") > 0 && create.indexOf('this.audit.logOrFail(') < create.indexOf('this.prisma.patchKbHold.create(')
+      && (svc.match(/patchKbHold\.create\(/g) ?? []).length === 1 && !/reason: v\.reason[^}]*\}\s*,?\s*\}\);\s*try/.test(create.slice(create.indexOf('logOrFail('), create.indexOf('patchKbHold.create('))), 'kb-hold.service.ts create');
+  const revoke = svc.slice(svc.indexOf('async revoke('), svc.indexOf('async expire('));
+  check('§159: ending early never asks; every end is a conditional updateMany with PATCH_KB_HOLD_ENDED in the same transaction',
+    revoke.length > 100 && !/assertFresh/.test(revoke) && /\$transaction\([\s\S]{0,400}patchKbHold\.updateMany\(\{ where: \{ id: h\.id, endedAt: null \}/.test(svc)
+      && /PATCH_KB_HOLD_ENDED/.test(svc) && (svc.match(/patchKbHold\.(update|delete|deleteMany|upsert)\(/g) ?? []).length === 0, 'kb-hold.service.ts');
+  const writers = walk('apps/api/src').filter((f) => f.endsWith('.ts') && f !== 'apps/api/src/kb-holds/kb-hold.service.ts' && /patchKbHold\.(create|update|updateMany|upsert|delete|deleteMany)\(/.test(read(f)));
+  check('§159: only KbHoldService writes PatchKbHold', writers.length === 0, writers.join(', '));
+  const asvc = strip(read('apps/api/src/actions/actions.service.ts'));
+  const cp = asvc.slice(asvc.indexOf('async createPlan(actor: ActorContext, r: PlanRequest)'));
+  const rh = asvc.slice(asvc.indexOf('private async refuseHeldUpdates('), asvc.indexOf('private async refuseHeldUpdates(') + 2000);
+  check('§159: createPlan refuses MANAGED_ELSEWHERE, then KB_HELD, for an update install, after the blackout and before the signer is asked',
+    /if \(action\.id === UPDATE_INSTALL\.id\) await this\.refuseHeldUpdates\(eps, r\);/.test(cp)
+      && cp.indexOf('this.refuseHeldUpdates(eps, r)') > cp.indexOf("code: 'BLACKOUT_ACTIVE'") && cp.indexOf('this.refuseHeldUpdates(eps, r)') < cp.indexOf('this.signer.policy(')
+      && rh.indexOf("code: 'MANAGED_ELSEWHERE'") > 0 && rh.indexOf("code: 'MANAGED_ELSEWHERE'") < rh.indexOf("code: 'KB_HELD'"), 'actions.service.ts');
+  const pol = strip(read('apps/api/src/patching/policies.service.ts'));
+  check('§159: the policy sweep records expiry, leaves held KBs out of a new deployment and held devices out of a ring',
+    /await this\.kbHolds\.expire\(now\);/.test(pol) && /withoutHeldKbs\(/.test(pol) && /this\.kbHolds\.planConflicts\(ringIds,/.test(pol), 'policies.service.ts');
+  const ps = strip(read('apps/api/src/patching/patching.service.ts'));
+  check('§159: Install updates refuses KB_HELD before a deployment is built',
+    ps.indexOf("code: 'KB_HELD'") > 0 && ps.indexOf("code: 'KB_HELD'") < ps.indexOf('const d = await this.build(actor, {', ps.indexOf("code: 'KB_HELD'")) , 'patching.service.ts installOnEndpoint');
+  const walkAll = (d, out = []) => { for (const n of readdirSync(join(ROOT, d))) { const r = `${d}/${n}`; if (statSync(join(ROOT, r)).isDirectory()) walkAll(r, out); else if (/\.(ts|go)$/.test(n)) out.push(r); } return out; };
+  const unsigned = ['apps/api/src/actions/patch-policy.ts', ...walkAll('apps/api/src/approval-signer'), ...walkAll('tools/windows-installer/internal')]
+    .filter((f) => /KbHold|kb-hold|KB_HELD|kbhold/i.test(read(f)));
+  check('§159: nothing in the signed policy document, the approval signer or the agent names a hold', unsigned.length === 0, unsigned.join(', '));
+  const ctl = read('apps/api/src/patching/effective-policy.controller.ts');
+  const esvc = strip(read('apps/api/src/patching/effective-policy.service.ts'));
+  check('§159: the effective policy is one GET under computers:view, the device in scope first, and writes nothing',
+    (ctl.match(/@(Get|Post|Put|Patch|Delete)\(/g) ?? []).join() === '@Get(' && /@RequireCapability\(CAP\.COMPUTERS_VIEW\)/.test(ctl) && /CapabilitiesGuard/.test(ctl)
+      && esvc.indexOf('assertEndpointInScope(actor, endpointId, CAP.COMPUTERS_VIEW)') > 0 && esvc.indexOf('assertEndpointInScope(') < esvc.indexOf('this.prisma.')
+      && !/\.(create|update|updateMany|upsert|delete|deleteMany)\(/.test(esvc), 'effective-policy controller/service');
+  const dsx = ps.slice(ps.indexOf('async deviceStates('), ps.indexOf('async deviceStates(') + 3000);
+  check('§159: device states read jobs directly (never the refresh in ActionsService.load), and Verified needs every update effective or not offered',
+    /this\.prisma\.actionJob\.findMany\(/.test(dsx) && !/this\.actions\.(load|view|refresh)/.test(dsx)
+      && /states\.every\(\(s\) => OK_STATES\.has\(s\)\)\) \{\s*if \(states\.some\(\(s\) => s === 'effective'\)\) return \{ state: 'verified'/.test(ds), 'patching.service.ts / device-state.ts');
+  check('§159: patching.kbhold is in the catalog with default off',
+    /key: 'patching\.kbhold'[^}]*default: 'off'/.test(read('apps/api/src/security-controls/confirm-catalog.ts')), 'confirm-catalog.ts');
+  const mig = read('apps/api/prisma/migrations/0150_patch_kb_holds/migration.sql');
+  check('§159: 0150 CHECKs the KB, the reason and the 1–90 day expiry, and its triggers keep a hold in its business, allow only ending, and refuse a delete',
+    /\^KB\[0-9\]\{4,10\}\$/.test(mig) && /INTERVAL '90 days'/.test(mig) && /INTERVAL '1 day'/.test(mig)
+      && /patch_kb_hold_same_business/.test(mig) && /patch_kb_hold_end_only/.test(mig) && /patch_kb_hold_keep/.test(mig), '0150');
+  const ci = read('.github/workflows/ci.yml');
+  const e2e = read('scripts/run-e2e.sh');
+  check('§159: CI runs unit-kb-holds.mjs; run-e2e.sh runs e2e-kb-holds (port 4681)',
+    /unit-kb-holds\.mjs/.test(ci) && /for t in blackouts kb-holds /.test(e2e) && /KB_HOLD_API_PORT \?\? 4681/.test(read('apps/api/scripts/e2e-kb-holds.mjs')), 'ci.yml / run-e2e.sh');
+  const md = read('CLAUDE.md');
+  const p = md.indexOf('§159 (0.169)');
+  check('§159: CLAUDE.md has the paragraph, and it says nothing has run on real Windows',
+    p > 0 && md.slice(p, p + 6000).includes('**No KB hold, effective policy or device state has been used against real Windows.**'), 'CLAUDE.md');
+  console.log('\n§159 KB holds (0.169): a portal hold that never crosses a business or reaches the signer; effective policy and device states only read');
 }
 
 if (failures.length > 0) {

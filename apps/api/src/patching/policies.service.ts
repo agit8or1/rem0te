@@ -13,6 +13,8 @@ import { ActionsService } from '../actions/actions.service';
 import { SignerClient } from '../actions/signer.client';
 import { ContainmentService } from '../containment/containment.service';
 import { BlackoutService } from '../blackouts/blackout.service';
+import { KbHoldService } from '../kb-holds/kb-hold.service';
+import { withoutHeldKbs } from '../kb-holds/kb-hold';
 import { UpdateTrustService } from '../update-trust/update-trust.service';
 import { PUBLISH_COMMAND } from '../update-trust/agent-migration';
 import { MAX_RING_TARGETS, MAX_UPDATES_PER_PLAN, REBOOT_SCHEDULE, UPDATE_INSTALL, UpdateReboot } from '../actions/catalog';
@@ -135,6 +137,7 @@ export class PatchPolicyService implements OnModuleInit, OnModuleDestroy {
     private readonly signer: SignerClient,
     private readonly containment: ContainmentService,
     private readonly blackouts: BlackoutService,
+    private readonly kbHolds: KbHoldService,
     private readonly updateTrust: UpdateTrustService,
     private readonly patching: PatchingService,
   ) {}
@@ -160,6 +163,9 @@ export class PatchPolicyService implements OnModuleInit, OnModuleDestroy {
     if (this.busy) return;
     this.busy = true;
     try {
+      // 0.169 (§159): record holds past their expiry as ended. Only a record:
+      // an expired hold already holds nothing (decided from its date).
+      await this.kbHolds.expire(now);
       const rows = await this.prisma.patchPolicy.findMany({
         where: { OR: [{ status: { in: ['AWAITING_APPROVAL', 'ACTIVE'] } }, { status: 'REVOKED', signerRevokedAt: null }] },
         orderBy: { createdAt: 'asc' }, take: 200,
@@ -330,6 +336,16 @@ export class PatchPolicyService implements OnModuleInit, OnModuleDestroy {
       updates = posture.updates.filter((u) => eligibility(u).ok && policyAllowsUpdate(doc.allow, u).ok).slice(0, MAX_UPDATES_PER_PLAN);
       if (!updates.length) { await rec(true, 'nothing_to_install', `Windows Update offers the canary nothing this policy installs (scan of ${posture.scannedAt}).`, {}, false); return null; }
     }
+    // 0.169 (§159): a KB held on any of the policy's computers waits this
+    // window for all of them: one ring plan names one list of updates.
+    const heldKbs = await this.kbHolds.heldAnywhere(doc.rings.flat().map((c) => c.endpointId), now);
+    if (heldKbs.size) {
+      const kbOf = new Map<string, string | null>();
+      for (const p of (await this.patching.postures(doc.rings.flat().map((c) => c.endpointId))).values()) for (const u of p.updates) kbOf.set(`${u.updateId}@${u.revision}`, u.kb ?? null);
+      const cut = withoutHeldKbs(updates.map((u) => ({ ...u, kb: kbOf.get(`${u.updateId}@${u.revision}`) ?? null })), heldKbs);
+      updates = cut.keep;
+      if (!updates.length) { await rec(true, 'kb_held', `Everything Windows Update offers under this policy is held (${cut.held.join(', ')}); nothing is proposed until the hold ends.`, {}, false); return null; }
+    }
     const local = localTime(new Date(windowKey), doc.window.timezone);
     const date = `${local.y}-${String(local.m).padStart(2, '0')}-${String(local.d).padStart(2, '0')}`;
     try {
@@ -378,6 +394,19 @@ export class PatchPolicyService implements OnModuleInit, OnModuleDestroy {
     } else {
       const no = await this.notReady(actor, doc.rings[0][0], doc.rings.length > 1, r.id);
       if (no) return rec(false, 'canary_not_ready', `The canary, ${doc.rings[0][0].hostname}: ${no}`, { deploymentId: d.id, ring });
+    }
+    // 0.169 (§159): a computer on which the deployment's updates include a held
+    // KB is left out of this ring, with why; the canary cannot be left out.
+    const dUpdates = d.updates as unknown as { updateId: string; revision: number; kb?: string | null }[];
+    const ringIds = doc.rings[ring].map((c) => c.endpointId).filter((id) => !exclude.some((x) => x.endpointId === id));
+    const conflicts = await this.kbHolds.planConflicts(ringIds, dUpdates, dUpdates, now);
+    if (conflicts.length) {
+      if (canary && ring === 0) return rec(false, 'kb_held', `The canary, ${doc.rings[0][0].hostname}: ${conflicts[0].kb} is held on it until ${conflicts[0].expiresAt.toISOString()}.`, { deploymentId: d.id, ring });
+      for (const id of new Set(conflicts.map((c) => c.endpointId))) {
+        const c = conflicts.find((x) => x.endpointId === id)!;
+        exclude.push({ endpointId: id, why: `${c.kb} is held on it until ${c.expiresAt.toISOString()}.` });
+      }
+      if (exclude.length === doc.rings[ring].length) return rec(false, 'kb_held', `No computer in ring ${ring} can take this deployment: ${exclude.map((x) => x.why).slice(0, 2).join('; ')}`, { deploymentId: d.id, ring });
     }
     try {
       const out = await this.patching.requestRing(actor, d.id, ring, { reason: `Patch policy "${doc.name}", window ${windowKey}`.slice(0, 400), exclude }, {
@@ -841,8 +870,28 @@ export class PatchPolicyService implements OnModuleInit, OnModuleDestroy {
       direct: signer?.status === 200 && signer.body.direct === true,
       signer: signer?.status === 200 ? { reachable: true, status: signer.body.status ?? null, signedPlans: signer.body.signedPlans ?? 0, refusals: signer.body.refusals ?? [] } : { reachable: false, status: null, signedPlans: null, refusals: [] },
       deployments,
+      // 0.169 (§159): each computer's state in this policy's latest deployment, in words. Read-only.
+      computerStates: await this.computerStates(doc, deployments[0]?.id ?? null, now),
       sweep: { enabled: PatchPolicyService.sweepEnabled(), everySeconds: PatchPolicyService.sweepSeconds() },
       mayRevoke: this.mayManage(actor, r) && !['REVOKED', 'REJECTED', 'EXPIRED'].includes(r.status),
+    };
+  }
+
+  /** 0.169 (§159): every computer of the policy with its state in the latest deployment (device-state.ts), or not planned yet. */
+  private async computerStates(doc: PolicyDoc, deploymentId: string | null, now: Date) {
+    const d = deploymentId ? await this.prisma.patchDeployment.findUnique({ where: { id: deploymentId } }) : null;
+    const states = d ? await this.patching.deviceStates(d, now) : new Map();
+    const managed = await this.patching.postures(doc.rings.flat().map((c) => c.endpointId));
+    return {
+      deploymentId: d?.id ?? null, deploymentName: d?.name ?? null,
+      computers: doc.rings.flatMap((ring, i) => ring.map((c) => {
+        const st = states.get(c.endpointId);
+        const m = managed.get(c.endpointId)?.managers ?? [];
+        const fallback = m.length
+          ? { state: 'managed_elsewhere', words: `Excluded: its updates are managed by ${m.map((x) => MANAGER_LABEL[x]).join(', ')}, so the policy makes no plan for it.` }
+          : { state: 'not_planned', words: d ? 'Not in this deployment\'s plans yet.' : 'No deployment under this policy yet.' };
+        return { endpointId: c.endpointId, hostname: c.hostname, ring: i, ...(st && !(st.state === 'not_planned' && m.length) ? { state: st.state, words: st.words } : fallback) };
+      })),
     };
   }
 
