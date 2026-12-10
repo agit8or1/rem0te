@@ -244,6 +244,14 @@ connector, which wins for that customer's devices. Every save needs a fresh sign
 5. **Signing secret** — kept while the URL stays the same.
 6. **Send tickets through this connector** — off keeps the settings without sending.
 
+**Ticket link host (0.154, optional).** The one host your tickets live on, such as `psa.example.com`: no scheme,
+path, port or address. A ticket's address, as the PSA or your webhook receiver returned it, becomes an **Open in
+the PSA** link on the device page only when it is HTTPS to exactly that host, with no user name, password or port.
+Anything else stays as text, as it always did. The server decides each ticket's link from the connector the ticket
+was made through, so a changed or removed host changes the links at once. It is saved with the connector, under
+the same fresh sign-in, and its before and after are in `PSA_CONNECTOR_CHANGED`. The alert pages do not yet apply
+this check (roadmap `ux.alert-ticket-links`).
+
 ### Email-to-ticket
 
 For ConnectWise, Autotask, HaloPSA, Syncro, Freshdesk, Zendesk and any other PSA with an inbound

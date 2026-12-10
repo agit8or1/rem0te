@@ -3,8 +3,8 @@
 _Generated from the controllers by `scripts/gen-api-reference.mjs`. Do not edit by hand._
 
 Every route is prefixed with `/api/v1` unless its path is shown in full (the ticket-rmm-v1
-integration, under `/api/integration/v1`). There are **807** of them across
-**135** controllers.
+integration, under `/api/integration/v1`). There are **809** of them across
+**136** controllers.
 
 For request and response shapes, worked examples and error codes, see
 [PUBLIC-API.md](PUBLIC-API.md) — this page is the complete surface, that one is the guide.
@@ -1323,6 +1323,15 @@ Admins and Business Owners are not confined by it; see
 | Method | Path | Access | Capability |
 |---|---|---|---|
 | `GET` | `/api/v1/endpoints/:id/security-score` | signed in | `COMPUTERS_VIEW` |
+
+## Security share
+
+`apps/api/src/integration/security-share.controller.ts`
+
+| Method | Path | Access | Capability |
+|---|---|---|---|
+| `GET` | `/api/v1/endpoints/:id/security-share` | signed in | `SECURITY_VIEW` |
+| `POST` | `/api/v1/endpoints/:id/security-share` | signed in, throttled | `SECURITY_VIEW` |
 
 ## Security vulnerabilities endpointsidsecurityvulnerabilities
 

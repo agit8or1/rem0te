@@ -158,4 +158,133 @@ t('aggregate: one failed profile is a partial failure, not a silent drop', () =>
   assert.equal(r.per_model[1].status, 'failed');
 });
 
+
+// ── 0.154 (cs.ticket-analysis): revision 2's examples, byte for byte ─────────
+// ClientSt0r reports (its responses of 2026-11-11 and 2026-11-19) that it
+// reproduces examples/ byte for byte with the TEST-ONLY keys. These prove
+// rem0te's side does too: its own signer makes exactly the signatures
+// recorded for every rem0te → ClientSt0r example, and its own request guard
+// accepts every Ed25519 ClientSt0r → rem0te example and refuses the HMAC one.
+// TEST-ONLY keys only: they protect nothing and are never configured on a server.
+console.log('\nrevision 2 examples, byte for byte, with the TEST-ONLY keys');
+{
+  const { mkdtempSync, writeFileSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { createPrivateKey } = await import('node:crypto');
+  const exDir = path.join(here, '..', '..', '..', 'docs/contracts/ticket-rmm-v1/examples');
+  const ex = (f) => JSON.parse(readFileSync(path.join(exDir, f), 'utf8'));
+  const keyFile = (k) => path.join(exDir, 'keys', k);
+  const index = ex('index.json');
+  const tmp = mkdtempSync(path.join(tmpdir(), 'rem0te-unit-examples-'));
+  const peersFile = path.join(tmp, 'peers.json');
+  writeFileSync(peersFile, JSON.stringify({
+    self: { keyId: index.rem0te.key_id.split('/')[1], privateKeyFile: keyFile('rem0te-self.TEST-ONLY.pem') },
+    peers: [{
+      id: index.peer.id, audience: index.peer.audience, peerAudience: index.peer.peer_audience,
+      requestKeys: [{ kid: index.peer.request_key_id.split('/')[1], publicKeyPem: readFileSync(keyFile('clientst0r-request.pub.pem'), 'utf8') }],
+      delegationKeys: [{ kid: index.peer.delegation_key_id, publicKeyPem: readFileSync(keyFile('clientst0r-delegation.pub.pem'), 'utf8') }],
+      inferenceUrl: 'https://clientst0r.example/api/integration/v1/inference', eventsUrl: 'https://clientst0r.example/api/integration/v1/events',
+      modelProfiles: ['triage-fast'],
+    }],
+  }));
+  process.env.INTEGRATION_PEERS_FILE = peersFile;
+  const S = require(path.join(dist, 'signer.js'));
+  const { IntegrationAuthGuard } = require(path.join(dist, 'integration-auth.guard.js'));
+  const selfKey = createPrivateKey(readFileSync(keyFile('rem0te-self.TEST-ONLY.pem'), 'utf8'));
+  const peerReqKey = createPrivateKey(readFileSync(keyFile('clientst0r-request.TEST-ONLY.pem'), 'utf8'));
+  const peerDelKey = createPrivateKey(readFileSync(keyFile('clientst0r-delegation.TEST-ONLY.pem'), 'utf8'));
+  const bodyText = (b) => (b == null ? '' : JSON.stringify(b));
+  const entries = index.examples.map((e) => ({ ...e, ex: ex(e.file) }));
+
+  for (const e of entries.filter((x) => x.direction === 'rem0te_to_clientst0r')) {
+    t(`${e.name}: rem0te's signer reproduces the request signature byte for byte`, () => {
+      const h = e.ex.request.headers;
+      assert.equal(h['rem0te-key-id'], index.rem0te.key_id);
+      const sig = C.signEd25519(selfKey, C.requestSigningString({ audience: index.peer.peer_audience, method: e.ex.request.method, pathWithQuery: e.ex.request.path, timestamp: h['rem0te-timestamp'], nonce: h['rem0te-nonce'], bodySha256: C.sha256Hex(Buffer.from(bodyText(e.ex.request.body))) }));
+      assert.equal(sig, h['rem0te-signature']);
+    });
+    const b = e.ex.request.body;
+    if (b?.event) t(`${e.name}: signer.signEvent reproduces the event signature byte for byte`, () => assert.deepEqual(S.signEvent(b.event), b.signature));
+    if (b?.alert_event) t(`${e.name}: signer.signAlertEvent reproduces the alert event signature byte for byte`, () => assert.deepEqual(S.signAlertEvent(b.alert_event), b.signature));
+  }
+  for (const e of entries.filter((x) => x.direction === 'clientst0r_to_rem0te' && x.ex.request.headers['rem0te-signature'])) {
+    t(`${e.name}: the TEST-ONLY ClientSt0r keys reproduce the request signature${e.ex.request.headers['rem0te-delegation'] ? ' and the delegation token' : ''} byte for byte`, () => {
+      const h = e.ex.request.headers;
+      const sig = C.signEd25519(peerReqKey, C.requestSigningString({ audience: index.peer.audience, method: e.ex.request.method, pathWithQuery: e.ex.request.path, timestamp: h['rem0te-timestamp'], nonce: h['rem0te-nonce'], bodySha256: C.sha256Hex(Buffer.from(bodyText(e.ex.request.body))) }));
+      assert.equal(sig, h['rem0te-signature']);
+      if (h['rem0te-delegation']) {
+        const jws = C.parseJws(h['rem0te-delegation']);
+        assert.equal(C.signJws(peerDelKey, jws.header.kid, jws.payload), h['rem0te-delegation']);
+      }
+    });
+  }
+
+  // rem0te's own guard, with the clock held at each example's moment and an in-memory nonce store.
+  const realNow = Date.now;
+  const seen = new Set();
+  const guard = new IntegrationAuthGuard({ consume: async (k) => (seen.has(k) ? false : (seen.add(k), true)) });
+  const run = async (e) => {
+    const r = e.ex.request;
+    const req = { method: r.method, originalUrl: r.path, headers: Object.fromEntries(Object.entries(r.headers).map(([k, v]) => [k.toLowerCase(), v])), rawBody: Buffer.from(bodyText(r.body)), socket: { remoteAddress: '203.0.113.9' } };
+    const ts = Number(r.headers['rem0te-timestamp'] ?? r.headers['X-Integration-Timestamp']);
+    Date.now = () => ts * 1000 + 5_000;
+    try { return await guard.canActivate({ switchToHttp: () => ({ getRequest: () => req }) }); } catch (err) { return err; } finally { Date.now = realNow; }
+  };
+  let guarded = 0;
+  for (const e of entries.filter((x) => x.direction === 'clientst0r_to_rem0te' && x.ex.request.headers['rem0te-signature'] && !x.name.endsWith('.replayed'))) {
+    const r = await run(e);
+    assert.equal(r, true, `${e.name}: ${r?.message ?? r}`);
+    guarded++;
+  }
+  assert.ok(guarded >= 6, String(guarded));
+  n++; console.log(`  ✓ rem0te's IntegrationAuthGuard accepts all ${guarded} Ed25519 ClientSt0r → rem0te examples`);
+  const hmac = await run(entries.find((x) => x.name === 'error.clientst0r-hmac-request'));
+  assert.ok(hmac instanceof Error && hmac.getStatus?.() === 401, String(hmac));
+  n++; console.log('  ✓ and refuses the HMAC-signed one (401): HMAC is never accepted');
+  const again = await run(entries.find((x) => x.name === 'job-submit'));
+  assert.ok(again instanceof Error && /Nonce already used/.test(JSON.stringify(again.getResponse?.() ?? again.message)), String(again?.message));
+  n++; console.log('  ✓ and refuses the same signed request a second time (nonce already used)');
+  rmSync(tmp, { recursive: true, force: true });
+}
+
+// ── 0.154 (R11): transient gateway failures retried until expiry or the window ─
+console.log('\ntransient retry window (R11)');
+{
+  const R = require(path.join(dist, 'transient-retry.js'));
+  const t0 = Date.UTC(2026, 11, 9, 12);
+  t('the window defaults to 30 minutes and is clamped to 6 hours; nonsense is the default', () => {
+    assert.equal(R.transientWindowMs({}), 30 * 60_000);
+    assert.equal(R.transientWindowMs({ INTEGRATION_TRANSIENT_RETRY_MS: '120000' }), 120_000);
+    assert.equal(R.transientWindowMs({ INTEGRATION_TRANSIENT_RETRY_MS: '999999999' }), 6 * 3_600_000);
+    for (const v of ['-1', '1e6', 'abc', '', ' 5']) assert.equal(R.transientWindowMs({ INTEGRATION_TRANSIENT_RETRY_MS: v }), 30 * 60_000, v);
+  });
+  t('backoff doubles from 2 s and is capped at 60 s', () => {
+    assert.deepEqual([0, 1, 2, 3, 4, 5, 6, 50].map(R.transientBackoffMs), [2000, 4000, 8000, 16000, 32000, 60000, 60000, 60000]);
+  });
+  t('a ClientSt0r restart longer than 13 s no longer ends the job (scenario s5): it is retried past the old third attempt', () => {
+    const job = { createdAt: t0, expiresAt: t0 + 3_600_000, windowMs: R.transientWindowMs({}) };
+    let now = t0, attempts = 0, tries = 0;
+    for (;;) {
+      attempts++;
+      const d = R.transientRetry({ ...job, attempts, now });
+      if (!d.retry) break;
+      assert.ok(d.at > now && d.at < job.createdAt + job.windowMs && d.at < job.expiresAt);
+      now = d.at; tries++;
+      if (now - t0 > 120_000) break; // two minutes of a peer being down
+    }
+    assert.ok(tries >= 6 && now - t0 > 120_000, `${tries} retries over ${(now - t0) / 1000} s`);
+  });
+  t('never past the job\'s own expiry, never past the window, never past the attempt cap', () => {
+    assert.deepEqual(R.transientRetry({ attempts: 1, createdAt: t0, expiresAt: t0 + 1_000, now: t0, windowMs: 3_600_000 }), { retry: false, reason: 'expires' });
+    assert.deepEqual(R.transientRetry({ attempts: 3, createdAt: t0, expiresAt: t0 + 86_400_000, now: t0 + 1_799_000, windowMs: 1_800_000 }), { retry: false, reason: 'window' });
+    assert.deepEqual(R.transientRetry({ attempts: R.TRANSIENT_MAX_ATTEMPTS, createdAt: t0, expiresAt: t0 + 86_400_000, now: t0, windowMs: 6 * 3_600_000 }), { retry: false, reason: 'attempts' });
+    assert.deepEqual(R.transientRetry({ attempts: 1, createdAt: t0, expiresAt: t0 + 60_000, now: t0, windowMs: 0 }), { retry: false, reason: 'window' });
+  });
+  t('the worker decides through transientRetry and nothing else (no fixed three-attempt limit left)', () => {
+    const w = readFileSync(path.join(here, '..', 'src/integration/worker.service.ts'), 'utf8');
+    assert.ok(/const again = transientRetry\(\{ attempts: job\.attempts, createdAt: job\.createdAt\.getTime\(\), expiresAt: job\.expiresAt\.getTime\(\)/.test(w));
+    assert.ok(/const giveUp = !ge\.transient \|\| !again\.retry;/.test(w) && /if \(transientPending && again\.retry\)/.test(w));
+    assert.ok(!/MAX_RUN_ATTEMPTS|MAX_JOB_ATTEMPTS/.test(w));
+  });
+}
 console.log(`\n${n} passed`);

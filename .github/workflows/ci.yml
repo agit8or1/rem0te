@@ -145,6 +145,7 @@ jobs:
         run: |
           node scripts/gen-integration-contracts.mjs --check
           node apps/api/scripts/unit-integration.mjs
+          node apps/api/scripts/unit-cs-security.mjs
 
       # The public API (0.121): its OpenAPI document is generated from the
       # compiled controller, DTOs and rate limits, and drift fails here, as

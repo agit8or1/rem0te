@@ -131,3 +131,8 @@ export function alertEventSigningString(event: unknown): string {
 export function ticketRequestSigningString(event: unknown): string {
   return `rem0te-ticket-request-v1\n${canonicalJson(event)}`;
 }
+
+/** 0.154, PROPOSED P17: a security snapshot signs under its own prefix, never replayable as any other event. */
+export function securityEventSigningString(event: unknown): string {
+  return `rem0te-security-event-v1\n${canonicalJson(event)}`;
+}

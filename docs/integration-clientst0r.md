@@ -121,6 +121,12 @@ sudo systemctl daemon-reload && sudo systemctl enable --now reboot-remote-integr
 
 For a single-box lab, `INTEGRATION_WORKER_INLINE=true` runs it inside the API process instead.
 
+**A ClientSt0r restart no longer ends queued jobs (0.154, R11).** A model run that fails with a transient
+`GATEWAY_UNREACHABLE` is retried with backoff (2 s, doubling to at most 60 s) until the job expires or the retry
+window ends: `INTEGRATION_TRANSIENT_RETRY_MS` in the worker's environment, default 30 minutes, at most 6 hours
+(anything that is not a plain number is the default). Before 0.154 the third attempt, about 13 s in, ended the job
+as `ALL_PROFILES_FAILED`.
+
 ### 4. Map organizations and technicians (Platform Admin, step-up)
 
 ```
@@ -325,6 +331,45 @@ characters, redaction counts), `AI_TIMELINE_FINISHED` (status, code, model, late
 Routes: `GET /api/v1/endpoints/{id}/timeline` (status and preview) and
 `POST /api/v1/endpoints/{id}/timeline/generate` (10 a minute).
 
+## Sharing a device's security summary (0.154)
+
+A device's **Security** tab has a **Share with ClientSt0r** card that sends, once, when a person asks, the device's
+security findings and its stored daily scores to the ClientSt0r organization the customer is mapped to, so a ticket
+can show them. It is a **proposed** contract addition (P17, revision 7, `INTEGRATION_COORDINATION.md` §5D, schemas
+`security-snapshot-event` and `security-snapshot-response` under `docs/contracts/ticket-rmm-v1/proposed/`) that
+ClientSt0r has not agreed. It is offered only when ClientSt0r's signed capabilities document lists
+`security_findings_v1`; until then the card says *Needs ClientSt0r support for security_findings_v1* and has no
+button. With no integration configured the card is not drawn at all.
+
+- **Who.** `security:view` to see the card, and `computers:edit` as well to send. Another business's device is a
+  404.
+- **Containment.** An `integration` pause on the customer, or a global one, stops it before ClientSt0r is asked
+  anything (`403 CONTAINED`).
+- **What is sent.** The device's rem0te id and platform; for each finding its control id, the catalog's title,
+  category, severity, status as read now (a stale pass is *unknown*), stale, excepted (only on a current failure)
+  and passing (only a fresh pass with no exception); each score's number, band, coverage and confidence only where
+  the Security & Compliance Center shows a number; and counts. At most 200 findings. **Never sent:** the device's
+  name or hostname, the customer, site or tags, a finding's evidence, basis or fingerprint, who manages a setting,
+  an exception's reason or who granted it, or anything a person typed. The card lists both under *What is sent*.
+- **Signed.** The request is signed like every other Rem0te → ClientSt0r request, and the event as data under
+  `rem0te-security-event-v1`, so it cannot be replayed as a job, alert or ticket event. ClientSt0r's answer must be
+  signed over Rem0te's nonce and echo the event id; anything else is `502 PEER_REFUSED` with the reason.
+- **Audit.** `SECURITY_SHARE_REQUESTED` is written before it leaves (ids, counts and closed values; nothing leaves
+  if it cannot be written), `SECURITY_SHARE_FINISHED` after, `SECURITY_SHARE_REFUSED` for a refusal.
+
+| Code | Meaning |
+|---|---|
+| `NOT_CONFIGURED` | No peers file: the integration is not set up (the card is not drawn) |
+| `NO_BUSINESS`, `NOT_MAPPED`, `AMBIGUOUS_MAPPING` | The device's customer has no single ClientSt0r organization |
+| `CONTAINED` (403) | An `integration` pause |
+| `PEER_UNSUPPORTED` | ClientSt0r's capabilities do not list `security_findings_v1`, or the peers file names no `capabilitiesUrl` |
+| `PEER_UNREACHABLE` (503) | The capabilities document could not be read |
+| `NO_CAPABILITY` (403) | Missing `security:view` or `computers:edit` |
+| `PEER_REFUSED` (502) | ClientSt0r's answer was not usable or said refused |
+
+Routes: `GET /api/v1/endpoints/{id}/security-share` (status and preview) and
+`POST /api/v1/endpoints/{id}/security-share` (10 a minute). **No summary has been sent to a real ClientSt0r.**
+
 ## Which business a request is for
 
 The binding is `(peer, organization_id) → business`, one to one, created here by a Platform Admin with step-up.
@@ -348,12 +393,17 @@ The schemas, fixtures and examples are in the [contract](contracts/ticket-rmm-v1
 |---|---|
 | 2 | **Current.** What `/capabilities.contract_revision` reports |
 | 3 (P1–P10: capabilities list and diagnostic catalog, diagnostic requests and events, fix referrals and events, remote launch, handoff notes, `Idempotency-Key`, device health summary) | **Acknowledged by ClientSt0r on 2026-11-11, as proposed. Not built.** ClientSt0r confirmed that a handoff is a staff note in the computer's History with the ticket ref and nothing else (P7), and asked for two additions rem0te has not agreed to yet: signed remote-session started/ended events (P6, its R6) and per-field-group agent version and `observed_at` in the device summary (P10). `contract_revision` moves to 3 only when rem0te ships these items |
-| 4 (P11–P12: the device page's AI summary through ClientSt0r) | **Proposed, not agreed.** ClientSt0r's 2026-11-11 response does not address it |
+| 4 (P11–P12: the device page's AI summary through ClientSt0r) | **Proposed, not agreed.** Rem0te's side built behind `device_timeline_v1` (0.34) |
+| 5 (P13–P15: agent-silent alerts, tray support requests) | **Proposed, not agreed. Not built** (roadmap `cs.revision5-events`) |
+| 6 (P16: Create ticket in ClientSt0r) | **Proposed, not agreed.** Rem0te's side built behind `ticket_create_request_v1` (0.48; roadmap `cs.ticket-create-agreed`) |
+| 7 (P17: a device's security summary) | **Proposed, not agreed** (0.154). Rem0te's side built behind `security_findings_v1` (roadmap `cs.security-peer`) |
 
 ClientSt0r also sent fourteen requests (R2–R16): how a peer handles fields from a newer revision, a
 technician-mapping probe, no pause reason in `CONTAINED` bodies, proposal-status events, more ticket-proposable
 actions, ticket state back, longer retry of a restarting gateway, structured alert metrics, diagnostics without
-AI, maintenance windows, account and software reads. None is agreed or built. The full record, with what ClientSt0r
-reports of its unreleased development branch and its own cross-peer test (99 passed, 3 failed, not reproduced
-here), is [INTEGRATION_COORDINATION.md](../INTEGRATION_COORDINATION.md) §6, §8, §9 and §9A.
+AI, maintenance windows, account and software reads. Only R11, the longer retry, is built (0.154); none of the
+others is agreed or built. ClientSt0r reports revision 2 released since 3.17.664 and its own two-application CI at
+141 passed, 0 failed against Rem0te 0.68.0 (2026-11-19); Rem0te has not reproduced that run. Its later proposals
+(CR-1 to CR-3, CX-1 to CX-10, SR-27, SR-33) are recorded, not agreed. The full record is
+[INTEGRATION_COORDINATION.md](../INTEGRATION_COORDINATION.md) §6, §8, §9, §9A and §9B.
 

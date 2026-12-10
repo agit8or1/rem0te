@@ -4499,6 +4499,69 @@ in `run-e2e.sh`). Unit: `unit-remediation-act.mjs` (in CI); browser:
 `e2e-ui.mjs` (`remediationRequestsUi` follows a link and sends nothing).
 **No real PSA has read a request back, and no request has been resolved by a real Windows reading.**
 
+§146 (0.154) is a device's security summary for ClientSt0r and "Open in
+the PSA" ticket links (`docs/integration-clientst0r.md`,
+`docs/ai-and-tickets.md`; roadmap `cs.security`, `ux.p1-12`). **The summary
+is Rem0te's side of a proposal ClientSt0r has not agreed** (P17, contract
+revision 7, `INTEGRATION_COORDINATION.md` §5D): nothing is offered or sent
+until the peer's own signed capabilities list `security_findings_v1`, which
+today's ClientSt0r does not. A peer only records; nothing changes on any
+device.
+
+- **Pure.** `integration/security-share.ts` imports only the Center's pure
+  modules (`controls`, `rollups`, `scores`, `posix-facts`), the contract and
+  the redaction, and reads no clock. A finding is its control id, the
+  catalog's title (through `redactForPeer`), category, severity, critical,
+  status as read now (stale is unknown, never pass), stale, excepted (only
+  on a current failure) and passing (only a fresh, unexcepted pass). A score
+  is the stored day's number, band, coverage and confidence, and a number
+  only where the Center shows one. The device is its rem0te id and a
+  platform word. Never evidence, basis, fingerprint, authority, an
+  exception's reason or who granted it, a name, hostname, customer or site.
+  At most 200 findings; the rest are counted and `truncated` says so.
+- **Proposed, never agreed.** `SecuritySnapshotEvent` and its response are
+  strict and in `PROPOSED_SCHEMAS` only; `CONTRACT_REVISION` stays 2. The
+  event is signed under its own prefix, `rem0te-security-event-v1\n`, and
+  goes only through `signer.signedPost` to the peer's events URL. The
+  response must be signed over rem0te's nonce and echo the event id.
+- **The order.** `share()` runs scope (`assertEndpointInScope` with
+  `security:view`; another business's device is a 404), `security:view`
+  and `computers:edit` (`NO_CAPABILITY`), the gate, the snapshot,
+  `SECURITY_SHARE_REQUESTED` with `logOrFail`, one send, then
+  `SECURITY_SHARE_FINISHED`. Refusals are `SECURITY_SHARE_REFUSED`. The
+  gate is: configured, a business, the `integration` pause (business or
+  global, checked **before** the peer is asked anything), exactly one
+  organization mapping, a `capabilitiesUrl`, and the feature. Audit meta is
+  ids, counts and closed values, never a title or text. Nothing is written
+  but audit rows, and nothing is sent on a timer.
+- **The routes.** `GET` and `POST endpoints/:id/security-share`, on their
+  own controller under `security:view`, the send `@RateLimit(10)`. The
+  device's findings and score routes are unchanged. 0142 adds the three
+  audit actions.
+- **Standalone first.** The Security tab's card draws nothing when the
+  integration is not configured; configured but unusable keeps it with the
+  server's reason and no button. Sending asks with `useConfirm()`.
+- **Ticket links.** A connector may name one `ticketLinkHost` (Business
+  Owner or Platform Admin, under the existing `psa.connector` step-up,
+  audited before and after; 0142 CHECKs it). `psa/ticket-link.ts` is pure,
+  with a byte-identical web copy: a ticket's URL is a link only when https
+  to exactly that host, with no user name, password or port. The server
+  decides `link` per ticket from the connector the ticket was made through,
+  now, and the console draws an anchor only from it; otherwise the URL stays
+  text.
+- **Not in 0.154**, as future scope with its reason: ClientSt0r accepting
+  the snapshot (`cs.security-peer`, revision 7), diagnostics and fixes
+  started from a ticket (`ux.p1-12-clientst0r`, revision 3 and CX-1/CX-2),
+  the agreed ticket request (`cs.ticket-create-agreed`, revision 6) and the
+  revision 5 events (`cs.revision5-events`).
+
+Behavioural proof: `e2e-cs-security-share.mjs` (port 4521, a loopback
+reference peer on 4522, 4523 reserved, in `run-e2e.sh`). Unit:
+`unit-cs-security.mjs` (in CI). `unit-integration.mjs` also reproduces
+every revision 2 example byte for byte with the TEST-ONLY keys and runs the
+real request guard over them (`cs.ticket-analysis`).
+**No security summary has been sent to a real ClientSt0r, and no ticket link has been opened on a real PSA.**
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
 
 ## Docs

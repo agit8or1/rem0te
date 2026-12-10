@@ -244,6 +244,11 @@ enum ActivityAction {
   AI_ASKED
   AI_ANSWERED
   PSA_CONNECTOR_CHANGED
+  // 0.154 (cs.security, PROPOSED P17): a device's security summary sent to
+  // ClientSt0r. Ids, counts and closed values only; REQUESTED before it leaves.
+  SECURITY_SHARE_REQUESTED
+  SECURITY_SHARE_FINISHED
+  SECURITY_SHARE_REFUSED
   PSA_TICKET_CREATED
   PSA_TICKET_FAILED
   PSA_AUTO_TICKET_REQUESTED // 0.55: written before an automatic alert ticket is sent
@@ -4666,6 +4671,10 @@ model PsaConnector {
   emailRecipientId String?
   webhookUrl       String?
   webhookSecretEnc String?
+  /// 0.154 (ux.p1-12, §146): the one host this connector's tickets live on. A
+  /// ticket's URL is a link only when it is https to exactly this host
+  /// (psa/ticket-link.ts); null keeps every ticket URL as text. 0142 CHECKs it.
+  ticketLinkHost   String?
   updatedById      String
   updatedAt        DateTime  @updatedAt
   createdAt        DateTime  @default(now())

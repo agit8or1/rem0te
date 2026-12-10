@@ -18,6 +18,7 @@ import { autoTicketRetryAt } from '../monitoring/engine';
 import { createHash } from 'crypto';
 import { CONTROLS_ALL } from '../common/text';
 import { loadTrust } from '../integration/peers';
+import { parseTicketLinkHost, ticketLink } from './ticket-link';
 
 /**
  * 0.102 (UX P0-5, STANDALONE_REQUIREMENTS.md S-2): the ClientSt0r connector
@@ -54,6 +55,8 @@ const ConnectorInput = z.object({
   webhookUrl: z.string().trim().max(2048).optional(),
   /** Absent = keep (same URL only); null = remove. */
   webhookSecret: z.string().max(256).nullable().optional(),
+  /** 0.154 (ux.p1-12): the one host tickets live on, for "Open in the PSA". Absent = keep; null = remove. */
+  ticketLinkHost: z.string().max(253).nullable().optional(),
 }).strict();
 
 const TicketInput = z.object({
@@ -125,7 +128,7 @@ export class PsaService {
   private async view(row: PsaConnector | null) {
     if (!row) return null;
     const d = this.driver(row.kind);
-    return { id: row.id, scopeKey: row.scopeKey, kind: row.kind, kindLabel: d.label, enabled: row.enabled, label: row.label, updatedAt: row.updatedAt, updatedById: row.updatedById, ...(await d.view(row, this.deps)) };
+    return { id: row.id, scopeKey: row.scopeKey, kind: row.kind, kindLabel: d.label, enabled: row.enabled, label: row.label, ticketLinkHost: row.ticketLinkHost, updatedAt: row.updatedAt, updatedById: row.updatedById, ...(await d.view(row, this.deps)) };
   }
 
   async getConnector(a: ActorContext, scope: 'global' | 'business', businessId: string | null) {
@@ -150,15 +153,25 @@ export class PsaService {
     const fields = await drv.parse(d.data as Record<string, unknown>, s, cur && cur.kind === d.data.kind ? cur : null, this.deps);
     const { audit: driverAudit, ...data } = fields;
     const label = d.data.label ? d.data.label.replace(CONTROLS_ALL, '').slice(0, 60) : null;
+    // 0.154 (ux.p1-12): absent keeps the host (same kind only), null removes it, anything else must be a plain DNS name.
+    let ticketLinkHost: string | null = cur && cur.kind === d.data.kind ? cur.ticketLinkHost : null;
+    if (d.data.ticketLinkHost === null || d.data.ticketLinkHost === '') ticketLinkHost = null;
+    else if (d.data.ticketLinkHost !== undefined) {
+      ticketLinkHost = parseTicketLinkHost(d.data.ticketLinkHost);
+      if (!ticketLinkHost) throw new BadRequestException({ code: 'BAD_TICKET_LINK_HOST', message: 'The ticket link host must be a plain DNS name, such as psa.example.com: no scheme, path, port or address.' });
+    }
     const row = await this.prisma.psaConnector.upsert({
       where: { scopeKey: s.scopeKey },
-      create: { scopeKey: s.scopeKey, customerId: s.customerId, kind: d.data.kind, enabled: d.data.enabled, label, ...data, updatedById: a.userId },
-      update: { kind: d.data.kind, enabled: d.data.enabled, label, ...data, updatedById: a.userId },
+      create: { scopeKey: s.scopeKey, customerId: s.customerId, kind: d.data.kind, enabled: d.data.enabled, label, ticketLinkHost, ...data, updatedById: a.userId },
+      update: { kind: d.data.kind, enabled: d.data.enabled, label, ticketLinkHost, ...data, updatedById: a.userId },
     });
     await this.audit.logOrFail({
       action: 'PSA_CONNECTOR_CHANGED', actorId: a.userId, actorIp: a.ip, tenantId: s.tenantId ?? undefined, customerId: s.customerId ?? undefined,
       resource: 'psa_connector', resourceId: row.id,
-      meta: { scope: s.scopeKey, before: cur ? { kind: cur.kind, enabled: cur.enabled } : null, after: { kind: row.kind, enabled: row.enabled }, ...driverAudit },
+      meta: {
+        scope: s.scopeKey, before: cur ? { kind: cur.kind, enabled: cur.enabled, ticketLinkHost: cur.ticketLinkHost } : null,
+        after: { kind: row.kind, enabled: row.enabled, ticketLinkHost: row.ticketLinkHost }, ...driverAudit,
+      },
     });
     return this.getConnector(a, d.data.scope, s.customerId);
   }
@@ -349,7 +362,8 @@ export class PsaService {
     const eff = await this.effective(ep.customerId);
     const pause = await activePause(this.prisma, 'notifications', ep.customerId);
     const ready = eff ? await this.driver(eff.row.kind).ready(eff.row, this.deps, ep.customerId) : null;
-    const tickets = await this.prisma.psaTicket.findMany({ where: { endpointId: ep.id }, orderBy: { createdAt: 'desc' }, take: 200, select: { id: true, sourceRef: true, fingerprint: true, connectorKind: true, ref: true, url: true, createdAt: true } });
+    const rows = await this.prisma.psaTicket.findMany({ where: { endpointId: ep.id }, orderBy: { createdAt: 'desc' }, take: 200, select: { id: true, sourceRef: true, fingerprint: true, connectorKind: true, connectorScope: true, ref: true, url: true, createdAt: true } });
+    const tickets = await this.withLinks(ep.customerId, rows);
     const reason = !eff ? 'No PSA is connected — a Platform Admin or the Business Owner sets one in Administration → PSA / ticketing.'
       : pause ? pauseMessage(pause, 'notifications') : ready && !ready.ok ? ready.reason : null;
     return {
@@ -358,6 +372,20 @@ export class PsaService {
       canCreate: this.acl.can(a, CAP.TICKETS_CREATE), requires: [CAP.COMPUTERS_VIEW, CAP.TICKETS_CREATE],
       tickets,
     };
+  }
+
+  /**
+   * 0.154 (ux.p1-12, §146): each ticket's `link`, decided here and never in the
+   * browser: the URL the PSA returned, only when the connector the ticket was
+   * made through (its scope, the same kind, now) names a ticket link host and
+   * the URL is https to exactly that host (ticket-link.ts). Otherwise null,
+   * and the console shows the URL as text, as before.
+   */
+  private async withLinks<T extends { connectorKind: string; connectorScope: string; url: string | null }>(customerId: string | null, rows: T[]) {
+    const keys = ['global', ...(customerId ? [`b:${customerId}`] : [])];
+    const conns = rows.length ? await this.prisma.psaConnector.findMany({ where: { scopeKey: { in: keys } }, select: { scopeKey: true, kind: true, ticketLinkHost: true } }) : [];
+    const hostFor = (t: T) => conns.find((c) => c.scopeKey === (t.connectorScope === 'business' && customerId ? `b:${customerId}` : 'global') && c.kind === t.connectorKind)?.ticketLinkHost ?? null;
+    return rows.map((r) => { const { connectorScope: _scope, ...t } = r; return { ...t, link: ticketLink(r.url, hostFor(r)) }; });
   }
 
   /** The default subject for an entry, for the dialog. */

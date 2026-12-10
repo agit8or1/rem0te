@@ -1104,15 +1104,16 @@
       "area": "clientst0r-integration",
       "title": "Ticket analysis jobs requested by Clientst0r",
       "docs": "docs/integration-clientst0r.md",
-      "implementation": "substantial",
+      "implementation": "complete",
       "testing": "automated",
       "readiness": "none",
       "tests": [
         "apps/api/scripts/e2e-integration.mjs",
-        "apps/api/scripts/unit-integration.mjs"
+        "apps/api/scripts/unit-integration.mjs",
+        "apps/api/scripts/e2e-ticket-workflow.mjs"
       ],
-      "note": "Built, but its request signing (HMAC) does not match Clientst0r's (Ed25519): it cannot interoperate as it stands.",
-      "blockedBy": "Request signing differs (HMAC vs Ed25519) and there is no real Clientst0r instance to test against."
+      "note": "Revision 2 of ticket-rmm-v1, Rem0te's side, complete. Corrected in 0.154: Rem0te never used HMAC; its request signing was always Ed25519 (the HMAC was ClientSt0r 3.17.660's, since replaced: ClientSt0r reports revision 2 released from 3.17.664). Evidence in 0.154: unit-integration.mjs (in CI) reproduces every Rem0te → ClientSt0r example in docs/contracts/ticket-rmm-v1/examples byte for byte with the TEST-ONLY keys through Rem0te's own signer (request signatures, signEvent, signAlertEvent), reproduces every ClientSt0r → Rem0te request signature and delegation token from the TEST-ONLY ClientSt0r keys, runs Rem0te's real IntegrationAuthGuard over all six Ed25519 ClientSt0r examples (accepted), the HMAC one (401) and a replay (nonce already used). R11 built: a transient GATEWAY_UNREACHABLE run is retried with backoff (2 s doubling to 60 s) until the job expires or INTEGRATION_TRANSIENT_RETRY_MS (default 30 min, at most 6 h) ends, instead of after three attempts (integration/transient-retry.ts, pure, unit-tested incl. scenario s5). e2e-integration.mjs and e2e-ticket-workflow.mjs run in run-e2e.sh against a reference peer, not ClientSt0r.",
+      "blockedBy": "Rem0te has not run its own two-application test against a real ClientSt0r (cs.interop-record); ClientSt0r reports 141/0 in its own CI against Rem0te 0.68.0."
     },
     {
       "id": "cs.ai-summary",
@@ -1134,15 +1135,18 @@
       "area": "clientst0r-integration",
       "title": "Alerts and ticket requests sent to Clientst0r",
       "docs": "docs/integration-clientst0r.md",
-      "implementation": "substantial",
+      "implementation": "complete",
       "testing": "automated",
       "readiness": "none",
       "tests": [
         "apps/api/scripts/e2e-integration.mjs",
-        "apps/api/scripts/unit-integration.mjs"
+        "apps/api/scripts/unit-integration.mjs",
+        "apps/api/scripts/e2e-monitoring.mjs",
+        "apps/api/scripts/e2e-ticket-workflow.mjs",
+        "apps/api/scripts/unit-ai-psa.mjs"
       ],
-      "note": "Built against contract revisions Clientst0r has not agreed; they may change.",
-      "blockedBy": "Contract revisions 3 to 6, and ticket_create_request_v1, are not agreed by Clientst0r."
+      "note": "Rem0te's side complete in 0.154 for what revision 2 carries: signed alert events (rem0te-alert-event-v1, per organization sequence with no gaps, the pull feed for backfill, contract kinds only), the signed alert-ticket link from ClientSt0r, and the revision 6 ticket request built behind ClientSt0r's signed feature ticket_create_request_v1 (never sent today). unit-integration.mjs reproduces the alert-event example byte for byte with the TEST-ONLY keys. What needs ClientSt0r's agreement is split out as future scope in 0.154: cs.ticket-create-agreed (revision 6), cs.revision5-events (revision 5) and cs.double-tickets (SR-27).",
+      "blockedBy": "No real ClientSt0r has received an alert event from this server."
     },
     {
       "id": "ux.p0-1",
@@ -1370,11 +1374,38 @@
       "id": "ux.p1-12",
       "area": "console",
       "title": "PSA workflows in the console",
+      "docs": "docs/ai-and-tickets.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "release": "0.154",
+      "tests": [
+        "apps/api/scripts/unit-cs-security.mjs",
+        "apps/api/scripts/e2e-cs-security-share.mjs"
+      ],
+      "note": "The native PSA connectors' console workflow, built in 0.154 (§146): Create ticket from an event or alert (0.48), automatic alert tickets (0.55), and now Open in the PSA: a connector may name one ticket link host (psa.connector step-up, audited before and after, 0142 CHECKs it), and a ticket's URL becomes a link only when it is https to exactly that host with no credentials or port (psa/ticket-link.ts, pure, byte-identical in the web); the server decides each ticket's link, the console draws an anchor only from it, otherwise text. Plus the Security tab's Share with ClientSt0r card (cs.security). What needs ClientSt0r's agreement is ux.p1-12-clientst0r (future). Found along the way: the alert pages still link a PSA ticket URL without the host check (ux.alert-ticket-links)."
+    },
+    {
+      "id": "ux.p1-12-clientst0r",
+      "area": "console",
+      "title": "PSA workflows through Clientst0r in the console",
       "docs": "docs/ux/UX_ROADMAP.md",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "blockedBy": "Clientst0r contract revisions 3 to 6 are not agreed (INTEGRATION_COORDINATION.md)."
+      "scope": "future",
+      "scopeReason": "Needs contract revision 3 built (agreed, cs.revision3) and ClientSt0r's CX-1/CX-2 deep links agreed: diagnostics, fixes and launch from a ticket, return to the ticket.",
+      "note": "Split from ux.p1-12 in 0.154; the native connectors' workflow is ux.p1-12."
+    },
+    {
+      "id": "ux.alert-ticket-links",
+      "area": "console",
+      "title": "Alert pages link a PSA ticket only to the connector's host",
+      "docs": "docs/ai-and-tickets.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.154: the alerts list and detail draw a ticket's https URL (from the PSA's reply) as a link without the ticket link host check the device page now uses (psa/ticket-link.ts). It should use the server-decided link."
     },
     {
       "id": "ux.p1-13",
@@ -2539,11 +2570,99 @@
       "id": "cs.security",
       "area": "clientst0r-integration",
       "title": "Clientst0r security findings and scores",
-      "docs": "docs/security-center-design.md",
+      "docs": "docs/integration-clientst0r.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "blockedBy": "ClientSt0r has not agreed revision 7 and does not advertise security_findings_v1 (cs.security-peer).",
+      "release": "0.154",
+      "tests": [
+        "apps/api/scripts/unit-cs-security.mjs",
+        "apps/api/scripts/e2e-cs-security-share.mjs"
+      ],
+      "note": "Built in 0.154 (§146), Rem0te's side of proposed revision 7 (P17, INTEGRATION_COORDINATION.md §5D): a device's Security tab sends, once, when a person asks, its findings and stored daily scores to the ClientSt0r organization its customer is mapped to, only when the peer's signed capabilities list security_findings_v1, after the integration pause (checked before the peer is asked anything), with security:view and computers:edit, SECURITY_SHARE_REQUESTED written with logOrFail before it leaves. Ids and closed values only (integration/security-share.ts, pure): stale is unknown, an excepted failure is never passing, no evidence, basis, fingerprint, authority, exception reason, name or hostname. Signed under rem0te-security-event-v1; the response is signed over the nonce. The card draws nothing when the integration is not configured. Proven against a loopback reference peer (e2e-cs-security-share.mjs, port 4521), not ClientSt0r."
+    },
+    {
+      "id": "cs.security-peer",
+      "area": "clientst0r-integration",
+      "title": "Clientst0r accepts security summaries (contract revision 7)",
+      "docs": "INTEGRATION_COORDINATION.md",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "blockedBy": "A contract revision proposed in INTEGRATION_COORDINATION.md and agreed by Clientst0r."
+      "scope": "future",
+      "scopeReason": "Needs ClientSt0r's agreement to contract revision 7 (P17, security_findings_v1), proposed in 0.154 and not agreed.",
+      "note": "Rem0te's side is cs.security. Until ClientSt0r agrees and advertises the feature, nothing is sent."
+    },
+    {
+      "id": "cs.ticket-create-agreed",
+      "area": "clientst0r-integration",
+      "title": "Create ticket in Clientst0r, agreed (contract revision 6)",
+      "docs": "docs/contracts/ticket-rmm-v1/proposed/ticket-create-request.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "scope": "future",
+      "scopeReason": "Needs ClientSt0r's agreement to contract revisions 4 and 6 (P12 features, P16 ticket_create_request_v1), proposed 2026-11-14 and not agreed.",
+      "note": "Split from cs.alerts-tickets in 0.154. Rem0te's sender is built behind the peer's signed feature (psa/connectors/clientst0r.ts)."
+    },
+    {
+      "id": "cs.revision5-events",
+      "area": "clientst0r-integration",
+      "title": "Agent-silent alerts and tray support requests sent to Clientst0r (contract revision 5)",
+      "docs": "INTEGRATION_COORDINATION.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "scope": "future",
+      "scopeReason": "Needs ClientSt0r's agreement to contract revision 5 (P13 to P15), proposed 2026-11-12 and not agreed; ClientSt0r's CR-3 asks for the same.",
+      "note": "Split from cs.alerts-tickets in 0.154. Rem0te sends neither to any peer (§51)."
+    },
+    {
+      "id": "cs.double-tickets",
+      "area": "clientst0r-integration",
+      "title": "One ticket per alert when a PSA connector and Clientst0r both receive it (SR-27)",
+      "docs": "INTEGRATION_COORDINATION.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "scope": "future",
+      "scopeReason": "ClientSt0r's SR-27 (2026-12-08) is a proposal that needs both sides' agreement before either builds.",
+      "note": "Recorded in 0.154: an automatic PSA ticket connector pointed at ClientSt0r plus contract alert events opens two tickets for one alert."
+    },
+    {
+      "id": "cs.interop-record",
+      "area": "clientst0r-integration",
+      "title": "Two-application interop record against a real Clientst0r (SR-33)",
+      "docs": "INTEGRATION_COORDINATION.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "scope": "future",
+      "scopeReason": "Needs a running ClientSt0r beside Rem0te; these sessions never call a real ClientSt0r (owner decision 2026-12-08).",
+      "note": "ClientSt0r's SR-33 asks Rem0te to rerun the two-application leg and commit a new record; the committed one is the 0.30.1 run."
+    },
+    {
+      "id": "cs.revision3",
+      "area": "clientst0r-integration",
+      "title": "Contract revision 3: diagnostics, fix referrals, launch links and the device summary for Clientst0r",
+      "docs": "INTEGRATION_COORDINATION.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Recorded in 0.154 as outstanding: P1 to P10 were acknowledged by ClientSt0r on 2026-11-11 and are not built; contract_revision stays 2. ClientSt0r's 56.5 (handoffs and diagnostics with receipts), 56.6 (fix review to approval and execution) and 57.6 (time-limited launch grants), recorded 2026-12-08, are this item's RMM side."
+    },
+    {
+      "id": "cs.cross-app-proposals",
+      "area": "clientst0r-integration",
+      "title": "Clientst0r's cross-application proposals (CX-1 to CX-10, CR-1 to CR-3)",
+      "docs": "INTEGRATION_COORDINATION.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "scope": "future",
+      "scopeReason": "Proposals received 2026-11-19 to 2026-12-08 and not yet agreed between the two sides (deep links, health wording, logout, session events, technician mapping, alert retention, elevation, test artefacts).",
+      "note": "Recorded in 0.154, item by item, in INTEGRATION_COORDINATION.md §9B."
     },
     {
       "id": "ux.security-center",

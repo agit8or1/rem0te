@@ -5,6 +5,124 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.154.0] — 2026-12-09 · *Envoy*
+
+The ClientSt0r items, under the owner's decision of 2026-12-08: build
+Rem0te's side, propose the protocol, and make whatever needs ClientSt0r's
+agreement future scope with that reason (§146). A device's security findings
+and scores can be sent to ClientSt0r, behind a feature ClientSt0r does not
+advertise yet, so today nothing is sent. Ticket analysis is regraded complete
+on evidence, after its roadmap note was found to be wrong. A connector's
+tickets can now open in the PSA in one click. Nothing on any device changes,
+and nothing calls a real ClientSt0r or PSA.
+
+### Added
+
+- **Share with ClientSt0r on a device's Security tab** (`cs.security`;
+  proposed contract revision 7, P17, `INTEGRATION_COORDINATION.md` §5D).
+  - A person sends the device's findings and its stored daily scores, once,
+    to the ClientSt0r organization the customer is mapped to, so a ticket
+    can show them. Nothing is sent on a timer.
+  - Offered only when the peer's own signed capabilities document lists
+    `security_findings_v1`. Today's ClientSt0r does not, so the card says
+    *Needs ClientSt0r support for security_findings_v1* and has no button.
+    With no integration configured, the card is not drawn at all.
+  - The order, each before anything leaves: the device in scope with
+    `security:view` (another business's device is a 404); `security:view`
+    and `computers:edit`; the integration configured, the customer mapped
+    to exactly one organization, no `integration` pause (checked before the
+    peer is asked anything) and the peer's feature; then
+    `SECURITY_SHARE_REQUESTED` written with `logOrFail`; then one signed
+    POST to the peer's events URL; then `SECURITY_SHARE_FINISHED`. A
+    refusal is `SECURITY_SHARE_REFUSED`.
+  - What is sent is ids and closed values (`integration/security-share.ts`,
+    pure). A finding is its control id, the catalog's title, category,
+    severity, status as read now (a stale pass is *unknown*), stale,
+    excepted (only on a current failure) and passing (only a fresh,
+    unexcepted pass). A score is the stored day's number only where the
+    Center shows one. Never evidence, basis, fingerprint, who manages the
+    setting, an exception's reason, a name, a hostname, a customer or a
+    site. At most 200 findings; `truncated` says when there were more.
+  - The event is signed under its own prefix, `rem0te-security-event-v1`,
+    so it can never be replayed as a job, alert or ticket event. The peer's
+    answer must be signed over Rem0te's nonce and echo the event id.
+  - `GET` and `POST /endpoints/:id/security-share`, on their own controller
+    under `security:view`; the send is rate-limited to 10. Migration 0142
+    adds the three audit actions.
+- **Open in the PSA** (`ux.p1-12`). A connector may name the one host its
+  tickets live on (*Ticket link host*, optional, under the existing
+  *PSA connector* confirmation, audited before and after, CHECKed by 0142).
+  A ticket's address becomes a link on the device page only when it is
+  https to exactly that host, with no user name, password or port
+  (`psa/ticket-link.ts`, pure, with a byte-identical web copy). The server
+  decides each ticket's `link`; anything else stays text, as before.
+- **Retrying a ClientSt0r restart (R11).** A model run that fails with a
+  transient `GATEWAY_UNREACHABLE` is retried with backoff (2 s, doubling,
+  at most 60 s) until the job expires or the retry window ends
+  (`INTEGRATION_TRANSIENT_RETRY_MS`, default 30 minutes, at most 6 hours;
+  anything not a plain number is the default). Before, the third attempt
+  ended the job, so a ClientSt0r restart longer than about 13 s turned
+  every job queued during it into `ALL_PROFILES_FAILED`: the three failures
+  ClientSt0r reported in its scenario s5. `integration/transient-retry.ts`
+  is pure.
+
+### Changed
+
+- **`cs.ticket-analysis` regraded complete on evidence.** Its note said
+  Rem0te signed with HMAC and could not interoperate. That was wrong:
+  Rem0te was always Ed25519, and the HMAC was ClientSt0r 3.17.660's, which
+  ClientSt0r reports replaced in 3.17.664. `unit-integration.mjs` now
+  reproduces every Rem0te → ClientSt0r example byte for byte with the
+  TEST-ONLY keys through Rem0te's own signer, reproduces every ClientSt0r →
+  Rem0te signature and delegation token, and runs the real request guard
+  over them: six accepted, the HMAC one refused with 401, a replay refused.
+- **`cs.alerts-tickets` regraded complete** for what revision 2 carries:
+  signed alert events and their feed, the alert-ticket link, and the gated
+  revision 6 sender. The parts that need ClientSt0r's agreement are split
+  out as future scope.
+- **`INTEGRATION_COORDINATION.md` brought up to date**: ClientSt0r's
+  responses of 2026-11-19 to 2026-12-08 recorded item by item (§9B), P17
+  proposed (§5D), R11 answered, and the versions, tests and task list
+  corrected.
+
+### Deploy
+
+- Run migration 0142 (`prisma migrate deploy`), rsync `prisma/` and run
+  `prisma generate` at the target, as for any schema change: the API reads
+  `PsaConnector.ticketLinkHost`.
+- No production dependency, agent or signer change. `INTEGRATION_TRANSIENT_RETRY_MS`
+  is optional.
+
+### Not built
+
+- **ClientSt0r accepting the summary** (`cs.security-peer`, future: revision
+  7 is proposed, not agreed).
+- Ticket requests to ClientSt0r agreed (`cs.ticket-create-agreed`, revision
+  6), agent-silent and support-request events (`cs.revision5-events`,
+  revision 5), one ticket per alert when both paths are on
+  (`cs.double-tickets`, SR-27) and ClientSt0r's cross-application proposals
+  (`cs.cross-app-proposals`, CX-1 to CX-10, CR-1 to CR-3): all future, all
+  waiting for agreement.
+- Diagnostics, fixes and launch from a ClientSt0r ticket
+  (`ux.p1-12-clientst0r`, future).
+- **Revision 3 is agreed and not built** (`cs.revision3`, new, not started).
+  `contract_revision` stays 2.
+- A fresh two-application record against a real ClientSt0r
+  (`cs.interop-record`, SR-33, future: these sessions never call one).
+- Found along the way: the alert pages still draw a PSA ticket's address as
+  a link without the host check (`ux.alert-ticket-links`, new).
+- **No security summary has been sent to a real ClientSt0r, and no ticket
+  link has been opened on a real PSA.**
+
+Tests: `unit-integration.mjs` (55 checks, in CI), `unit-cs-security.mjs`
+(15 checks, in CI), `e2e-cs-security-share.mjs` (47 checks; port 4521, a
+loopback reference peer on 4522, in `run-e2e.sh`), and `e2e-ai-psa.mjs`
+(94) and `e2e-ai-timeline.mjs` (61) unchanged.
+
+Roadmap: `cs.ticket-analysis` (moved: substantially built → complete), `cs.alerts-tickets` (moved: substantially built → complete), `cs.security` (moved: not started → complete, automated tests), `ux.p1-12` (moved: not started → complete, automated tests), `cs.security-peer` (new, future), `cs.ticket-create-agreed` (new, future), `cs.revision5-events` (new, future), `cs.double-tickets` (new, future), `cs.interop-record` (new, future), `cs.cross-app-proposals` (new, future), `cs.revision3` (new, not started), `ux.p1-12-clientst0r` (new, future), `ux.alert-ticket-links` (new, not started)
+
+---
+
 ## [0.153.0] — 2026-12-09 · *Mender*
 
 Acting on a PSA's fix request (§145), and the keyboard and axe walk extended

@@ -9987,7 +9987,8 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
       // 0.131 (§123): the PDF report's controller, and a scheduled security report's capability (REPORT_CAPABILITY).
       // 0.141 (§133): the score weights' controller reads under security:view.
       // 0.143 (§135): vulnerability exceptions are listed under security:view.
-      && naming.every((f) => /rbac\/capabilities\.ts$|security-center\/security-(compliance|exceptions)\.(service|controller)\.ts$|security-center\/security-score-weights\.controller\.ts$|security-center\/security-vulnerabilities\.controller\.ts$|security-center\/security-policies\.controller\.ts$|security-center\/security-reports\.controller\.ts$|reports\/report-schedules\.service\.ts$|security-center\/vuln-exceptions\.(service|controller)\.ts$|security-center\/vuln-apps\.controller\.ts$/.test(f))
+      // 0.154 (§146): a device's security summary for ClientSt0r is read and sent under security:view.
+      && naming.every((f) => /rbac\/capabilities\.ts$|integration\/security-share\.(service|controller)\.ts$|security-center\/security-(compliance|exceptions)\.(service|controller)\.ts$|security-center\/security-score-weights\.controller\.ts$|security-center\/security-vulnerabilities\.controller\.ts$|security-center\/security-policies\.controller\.ts$|security-center\/security-reports\.controller\.ts$|reports\/report-schedules\.service\.ts$|security-center\/vuln-exceptions\.(service|controller)\.ts$|security-center\/vuln-apps\.controller\.ts$/.test(f))
       && /SECURITY_VIEW: 'security:view'/.test(read('apps/web/lib/auth.ts')),
     `named in: ${naming.join(', ')}`);
   check('the device routes keep computers:view in 0.123 (no new restriction on an existing route)',
@@ -13722,6 +13723,106 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     p > 0 && md.slice(p, p + 6000).includes('**No real PSA has read a request back, and no request has been resolved by a real Windows reading.**'), 'CLAUDE.md');
   console.log('\n§145 Acting on a remediation request (0.153): links to the existing flows only, a request resolved by a fresh pass through one conditional write and its audit row, read back under the request scope');
 }
+
+// ── §146 (0.154): a device's security summary for ClientSt0r, and ticket links
+//     cs.security (PROPOSED P17, INTEGRATION_COORDINATION.md §5D, not agreed
+//     by ClientSt0r) and ux.p1-12 (docs/integration-clientst0r.md,
+//     docs/ai-and-tickets.md):
+//       - the summary is built by integration/security-share.ts, which imports
+//         only the Center's pure modules, the contract and the redaction, and
+//         reads no clock; it carries ids and closed values, never evidence,
+//         basis, fingerprint, authority, an exception's reason, a name or a
+//         hostname;
+//       - it is PROPOSED, never agreed: in PROPOSED_SCHEMAS only, strict, and
+//         CONTRACT_REVISION stays 2;
+//       - it is signed under its own prefix (rem0te-security-event-v1) and
+//         sent only through signer.signedPost to the peer's events URL, only
+//         when the peer's signed capabilities list security_findings_v1;
+//       - share() runs scope, capabilities (security:view and computers:edit),
+//         the gate, the snapshot, SECURITY_SHARE_REQUESTED with logOrFail and
+//         one send, in that order; the gate checks the integration pause
+//         before it asks the peer anything; the audit meta carries no title;
+//       - its two routes are on their own controller under security:view, the
+//         send rate-limited;
+//       - a ticket URL becomes a link only through ticket-link.ts (pure, a
+//         byte-identical web copy): https to exactly the connector's
+//         ticketLinkHost, no credentials, no port; 0142 CHECKs the host; the
+//         console draws an anchor only from the server's `link`;
+//       - the console card draws nothing when the integration is not
+//         configured (standalone first);
+//       - CI runs unit-cs-security, run-e2e.sh e2e-cs-security-share (port
+//         4521); CLAUDE.md says nothing has been sent to a real ClientSt0r.
+{
+  const code = (s) => s.replace(/\/\*[\s\S]*?\*\/|(?<!:)\/\/.*$/gm, '');
+  const imports = (f) => [...f.matchAll(/^import\b[^;]*from '([^']+)';/gm)].map((m) => m[1]);
+  const I = 'apps/api/src/integration';
+  const b = read(`${I}/security-share.ts`), cl = read(`${I}/security-share.client.ts`), svc = read(`${I}/security-share.service.ts`), ctl = read(`${I}/security-share.controller.ts`);
+  const contract = read(`${I}/contract.ts`), crypto = read(`${I}/crypto.ts`), signer = read(`${I}/signer.ts`);
+  check('§146: security-share.ts imports only the Center\'s pure modules, the contract and the redaction, and reads no clock',
+    JSON.stringify(imports(b)) === JSON.stringify(['../security-center/controls', '../security-center/rollups', '../security-center/scores', '../security-center/posix-facts', './contract', './timeline'])
+      && !/Date\.now|new Date\(\)|process\.env|fetch\(/.test(code(b)),
+    `imports: ${imports(b).join(', ')}`);
+  const snap = contract.slice(contract.indexOf('export const SecuritySnapshotEvent = '), contract.indexOf('export type SecuritySnapshotEvent'));
+  check('§146: the snapshot is PROPOSED only, strict, and carries no evidence, basis, fingerprint, authority, reason, name or hostname field',
+    /'security-snapshot-event': SecuritySnapshotEvent,/.test(contract.slice(contract.indexOf('export const PROPOSED_SCHEMAS = {')))
+      && !/security-snapshot/.test(contract.slice(contract.indexOf('export const CONTRACT_SCHEMAS = {'), contract.indexOf('} as const;', contract.indexOf('export const CONTRACT_SCHEMAS = {'))))
+      && /export const CONTRACT_REVISION = 2 as const;/.test(contract) && /\}\)\.strict\(\);\s*$/.test(snap.trim() + '\n') && (snap.match(/\.strict\(\)/g) ?? []).length >= 4
+      && !/\b(evidence|basis|fingerprint|authority|reason|hostname|name|customer|site)\s*:/.test(code(snap)),
+    'contract.ts SecuritySnapshotEvent');
+  check('§146: signed under its own prefix; sent only through signedPost to the events URL, under the peer\'s signed feature',
+    /return `rem0te-security-event-v1\\n\$\{canonicalJson\(event\)\}`;/.test(crypto) && (crypto.match(/rem0te-security-event-v1/g) ?? []).length === 1
+      && /export function signSecuritySnapshot\(event: unknown\)[\s\S]*?securityEventSigningString\(event\)/.test(signer)
+      && /signedPost\(peer, 'events', JSON\.stringify\(\{ security_snapshot: ev, signature: signSecuritySnapshot\(ev\) \}\)/.test(cl)
+      && /caps\.doc\.features\?\.includes\(SECURITY_SNAPSHOT_FEATURE\)/.test(cl) && /verifyPeerResponse\(peer, r\)/.test(cl)
+      && !/fetch\(|https?\.request|safePost|safeGet/.test(code(cl)) && /export const SECURITY_SNAPSHOT_FEATURE = 'security_findings_v1' as const;/.test(contract),
+    'security-share.client.ts / crypto.ts / signer.ts');
+  const share = svc.slice(svc.indexOf('async share('));
+  const gate = svc.slice(svc.indexOf('async gate('), svc.indexOf('private async snapshot('));
+  const at = (s) => share.indexOf(s);
+  const steps = ['this.acl.assertEndpointInScope(actor, id, CAP.SECURITY_VIEW)', 'this.acl.can(actor, CAP.COMPUTERS_EDIT)', 'await this.gate(ep.customerId)', 'await this.snapshot(ep, Date.now())', "action: 'SECURITY_SHARE_REQUESTED'", 'await sendSecuritySnapshot(gate.peer, ev)', "action: 'SECURITY_SHARE_FINISHED'"].map(at);
+  const meta = share.slice(at("action: 'SECURITY_SHARE_REQUESTED'"), at('const r = await sendSecuritySnapshot'));
+  check('§146: share() runs scope, capabilities, the gate, the snapshot, REQUESTED with logOrFail, one send, FINISHED; the gate checks the pause before the peer; the meta carries no text',
+    steps.every((i, k) => i > 0 && (k === 0 || i > steps[k - 1])) && /await this\.audit\.logOrFail\(\{\s*\.\.\.base, action: 'SECURITY_SHARE_REQUESTED'/.test(share)
+      && (share.match(/sendSecuritySnapshot\(/g) ?? []).length === 1 && (svc.match(/sendSecuritySnapshot\(/g) ?? []).length === 1
+      && gate.indexOf("activePause(this.prisma, 'integration', customerId)") > gate.indexOf("'NOT_CONFIGURED'")
+      && gate.indexOf("activePause(this.prisma, 'integration', customerId)") < gate.indexOf('peerOffersSecurity(peer)')
+      && !/title|evidence|reason|\bname\b/.test(meta) && !/\.(update|create|delete|upsert)(Many)?\(/.test(code(svc)),
+    'security-share.service.ts');
+  const routes = [...ctl.matchAll(/@(Get|Post)\('([^']+)'\)\s*@RequireCapability\(([^)]+)\)/g)];
+  check('§146: two routes on their own controller, both under security:view, the send rate-limited',
+    routes.length === 2 && routes.every((m) => m[2] === ':id/security-share' && m[3] === 'CAP.SECURITY_VIEW') && /@Post\(':id\/security-share'\)\s*@RequireCapability\(CAP\.SECURITY_VIEW\)\s*@RateLimit\(10\)/.test(ctl)
+      && /SecurityShareModule,/.test(read('apps/api/src/app.module.ts')),
+    'security-share.controller.ts');
+  const mig = read('apps/api/prisma/migrations/0142_clientst0r_security_ticket_links/migration.sql');
+  check('§146: 0142 adds the three audit actions and CHECKs the ticket link host',
+    ['SECURITY_SHARE_REQUESTED', 'SECURITY_SHARE_FINISHED', 'SECURITY_SHARE_REFUSED'].every((a) => mig.includes(`ADD VALUE IF NOT EXISTS '${a}'`) && new RegExp(`^\\s+${a}$`, 'm').test(read('apps/api/prisma/schema.prisma')))
+      && /CONSTRAINT "PsaConnector_ticketLinkHost" CHECK/.test(mig),
+    '0142');
+  const tl = read('apps/api/src/psa/ticket-link.ts'), ps = read('apps/api/src/psa/psa.service.ts'), tw = read('apps/web/components/endpoints/ai-ticket-actions.tsx');
+  check('§146: a ticket URL is a link only through ticket-link.ts (pure, byte-identical in the web), https to exactly the host, decided by the server',
+    imports(tl).length === 0 && !/Date\.now|new Date\(|process\.env/.test(code(tl)) && tl === read('apps/web/lib/ticket-link.ts')
+      && /if \(u\.protocol !== 'https:' \|\| u\.username \|\| u\.password \|\| u\.port\) return null;/.test(tl) && /if \(u\.hostname !== host\) return null;/.test(tl)
+      && /link: ticketLink\(r\.url, hostFor\(r\)\)/.test(ps) && /ticketLinkHost = parseTicketLinkHost\(d\.data\.ticketLinkHost\)/.test(ps)
+      && /t\.link\s*\?\s*<a href=\{t\.link\} target="_blank" rel="noopener noreferrer"/.test(tw) && !/href=\{t\.url\}/.test(tw),
+    'ticket-link.ts / psa.service.ts / ai-ticket-actions.tsx');
+  const card = read('apps/web/components/endpoints/workspace/security-share-card.tsx');
+  check('§146: the console card draws nothing when the integration is not configured, and sends only after a confirmation',
+    /if \(!allowed \|\| !d \|\| !d\.configured\) return null;/.test(card) && /useConfirm\(\)/.test(card) && !/window\.confirm/.test(card),
+    'security-share-card.tsx');
+  const ci = read('.github/workflows/ci.yml'), run = read('scripts/run-e2e.sh');
+  check('§146: CI runs unit-cs-security; run-e2e.sh runs e2e-cs-security-share (port 4521)',
+    /node apps\/api\/scripts\/unit-cs-security\.mjs/.test(ci) && /\scs-security-share\b/.test(run.slice(run.indexOf('for t in credentials')))
+      && /CSS_API_PORT \?\? 4521\)/.test(read('apps/api/scripts/e2e-cs-security-share.mjs')),
+    'ci.yml / run-e2e.sh');
+  const md = read('CLAUDE.md');
+  const p = md.indexOf('§146 (0.154)');
+  check('§146: CLAUDE.md has the paragraph, and it says nothing has been sent to a real ClientSt0r or PSA',
+    p > 0 && md.slice(p, p + 6000).includes('**No security summary has been sent to a real ClientSt0r, and no ticket link has been opened on a real PSA.**')
+      && /P17/.test(read('INTEGRATION_COORDINATION.md')) && /security_findings_v1/.test(read('docs/integration-clientst0r.md')),
+    'CLAUDE.md / docs');
+  console.log('\n§146 Security summaries for ClientSt0r and ticket links (0.154): proposed, gated on the peer\'s signed feature, after containment, audited first, ids and closed values only; a ticket link only to the connector\'s own host');
+}
+
 
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
