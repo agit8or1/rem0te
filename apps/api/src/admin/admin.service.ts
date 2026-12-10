@@ -75,6 +75,7 @@ export class AdminService {
   private runAsync(cmd: string, args: string[], timeoutMs: number): Promise<string> {
     return new Promise((resolve) => {
       let out = '';
+      // nosemgrep: javascript.lang.security.detect-child-process.detect-child-process -- fixed commands (df, systemctl) with argument arrays and no shell (0.187)
       const proc = spawn(cmd, args, { timeout: timeoutMs });
       proc.stdout.on('data', (d: Buffer) => { out += d.toString(); });
       proc.on('close', () => resolve(out.trim()));

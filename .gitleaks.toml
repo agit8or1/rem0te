@@ -1,0 +1,94 @@
+# Gitleaks configuration (0.187, §177; docs/security-scans.md).
+#
+# Gitleaks' default rules, plus allowlists for findings that were triaged as
+# false positives on 2026-12-10 over the complete history (every ref). Each
+# allowlist names the rules it applies to and either exact paths or a pattern
+# for the matched value; none switches a rule off. A new file, or a new value
+# that does not have the allowlisted shape, is still reported.
+#
+# Never add a real credential here. A real secret is removed from the tree,
+# rotated, and recorded in docs/security-scans.md; history is not rewritten.
+
+title = "rem0te"
+
+[extend]
+useDefault = true
+
+# Secret-box purposes and command names: `rem0te-ai-key-v1`,
+# `rem0te-signed-publish` and the like. They are labels that domain-separate
+# encryption keys or name commands; they are not keys. Matched on the value.
+[[allowlists]]
+description = "rem0te-* purpose labels and command names, not secrets"
+targetRules = ["generic-api-key"]
+regexTarget = "secret"
+regexes = ['''^rem0te-[a-z0-9-]+$''']
+
+# The documentation's placeholder fingerprint and the fixtures' counting
+# placeholders: 0123456789abcdef repeated. Matched on the value.
+[[allowlists]]
+description = "counting placeholder 0123456789abcdef…, used in docs and fixtures"
+targetRules = ["generic-api-key"]
+regexTarget = "secret"
+regexes = ['''^(?i)(0123456789abcdef)+[0-9a-f]{0,15}$''']
+
+# The ticket-rmm-v1 contract's examples are real signed exchanges made with
+# keys generated for the examples and named TEST-ONLY (CLIENTST0R.md). No peer
+# trusts them.
+[[allowlists]]
+description = "ticket-rmm-v1 contract examples signed with the TEST-ONLY example keys"
+targetRules = ["jwt", "generic-api-key"]
+paths = ['''^docs/contracts/ticket-rmm-v1/examples/(revision-3/)?[a-z0-9.-]+\.json$''']
+
+[[allowlists]]
+description = "the TEST-ONLY example private keys of the ticket-rmm-v1 contract"
+targetRules = ["private-key"]
+paths = ['''^docs/contracts/ticket-rmm-v1/examples/keys/[a-z0-9-]+\.TEST-ONLY\.pem$''']
+
+# Test fixtures. Each value is made up for the test, or is a RustDesk relay
+# *public* key (which every client is given), and each path is one file.
+[[allowlists]]
+description = "made-up values in test fixtures and test scripts"
+targetRules = ["generic-api-key"]
+paths = [
+  '''^tools/windows-installer/internal/msa/testdata/msa-grants\.json$''',
+  '''^apps/api/scripts/gen-msa-grant-fixture\.mjs$''',
+  '''^apps/api/scripts/gen-r3-examples\.mjs$''',
+  '''^apps/api/scripts/unit-vuln-sentry\.mjs$''',
+  '''^apps/api/scripts/unit-security-findings\.mjs$''',
+  '''^apps/api/scripts/unit-security-certificates\.mjs$''',
+  '''^apps/api/scripts/unit-signed-installer\.mjs$''',
+  '''^apps/api/scripts/unit-security-webhooks\.mjs$''',
+  '''^apps/api/scripts/unit-security-audit-0185\.mjs$''',
+  '''^apps/api/scripts/unit-ai-psa\.mjs$''',
+  '''^apps/api/scripts/unit-agent-identity\.mjs$''',
+  '''^apps/api/scripts/unit-warranty-vendors\.mjs$''',
+  '''^apps/api/scripts/e2e-warranty\.mjs$''',
+  '''^apps/api/scripts/e2e-warranty-vendors\.mjs$''',
+  '''^apps/web/scripts/screenshots\.mjs$''',
+  '''^scripts/compat/capture-wire\.mjs$''',
+  '''^tools/windows-installer/internal/agent/agent_test\.go$''',
+  '''^tools/windows-installer/internal/chat/host_test\.go$''',
+  '''^tools/windows-installer/lab_windows_test\.go$''',
+]
+
+# unit-ai-timeline.mjs feeds the redactor a made-up `rk_live_…` string to
+# prove it is removed.
+[[allowlists]]
+description = "the redaction test's made-up prefixed key"
+targetRules = ["stripe-access-token"]
+paths = ['''^apps/api/scripts/unit-ai-timeline\.mjs$''']
+
+# unit-warranty-vendors.mjs generates an EC key at run time and checks the
+# PEM header the normaliser returns; the match is the header literal.
+[[allowlists]]
+description = "the warranty test's PEM header literal (the key is generated at run time)"
+targetRules = ["private-key"]
+paths = ['''^apps/api/scripts/unit-warranty-vendors\.mjs$''']
+
+# A RustDesk client config committed by mistake in 560ffcd2 and removed in
+# 94b6427e (0.19.9). Its `key` is the relay server's public key, which every
+# client is given; it carries no password. History is not rewritten.
+[[allowlists]]
+description = "RustDesk2.toml (relay public key only), removed in 0.19.9"
+targetRules = ["generic-api-key"]
+paths = ['''^apps/api/__APPDATA__/RustDesk/config/RustDesk2\.toml$''']

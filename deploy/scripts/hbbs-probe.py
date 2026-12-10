@@ -172,6 +172,7 @@ def main() -> int:
     ap.add_argument("--ws", action="store_true", help="use the WebSocket path instead of TCP 21116")
     ap.add_argument("--port", type=int, help="override the port")
     ap.add_argument("--path", default="/ws/id", help="WebSocket path (default: /ws/id)")
+    # nosemgrep: javascript.lang.security.detect-insecure-websocket.detect-insecure-websocket -- operator diagnostic: plain ws only on --no-tls, for the local port (0.187)
     ap.add_argument("--no-tls", action="store_true", help="plain ws:// — for hitting 21118 directly")
     ap.add_argument("--timeout", type=float, default=8.0)
     args = ap.parse_args()

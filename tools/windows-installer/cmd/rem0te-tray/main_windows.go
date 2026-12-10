@@ -525,6 +525,7 @@ func (a *app) startChatWindow(u string) error {
 	if err != nil {
 		return err
 	}
+	// nosemgrep: go.lang.security.audit.dangerous-exec-command.dangerous-exec-command -- an absolute or fixed program with an argument array and no shell; each site is held by its invariant section (0.187)
 	cmd := exec.Command(exe, "--chat-window", "--portal", a.portal)
 	cmd.Stdin = strings.NewReader(u + "\n")
 	if err := cmd.Start(); err != nil {

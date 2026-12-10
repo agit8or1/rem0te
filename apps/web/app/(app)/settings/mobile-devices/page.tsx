@@ -428,6 +428,7 @@ export default function MobileDeviceSettingsPage() {
                 </Step>
 
                 <Step n={2} title="Upload the service-account key" state={capState('android.service_account')} testId="mdm-android-key">
+                  {/* nosemgrep: generic.secrets.security.detected-google-gcm-service-account.detected-google-gcm-service-account -- help text naming the fields of a service-account file; no key (0.187) */}
                   <Checks auto={'It is a service-account key ("type": "service_account"), names a project and that project\'s service-account e-mail, has a key id, and its private key loads. Only those fields are kept, sealed; afterwards only the project, the e-mail and the key id\'s last four are shown.'} cannot="That the account has the Android Management User role, or that the project has quota: the connection test (step 3) checks the role; nothing can check quota." />
                   {d.android.serviceAccount.present ? (
                     <div className="space-y-1 rounded-md border p-3" data-testid="mdm-android-sa">

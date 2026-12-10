@@ -53,6 +53,7 @@ func (w *capWriter) Write(p []byte) (int, error) {
 }
 
 func (h ExecHost) RunPowerShell(dir, wrapper string, timeout time.Duration, maxOutput int) ScriptRun {
+	// nosemgrep: go.lang.security.audit.dangerous-exec-command.dangerous-exec-command -- an absolute or fixed program with an argument array and no shell; each site is held by its invariant section (0.187)
 	cmd := exec.Command(h.PowerShell, scriptArgs(wrapper)...)
 	cmd.Dir = dir
 	// The script's temporary files go in its own directory, removed afterwards.

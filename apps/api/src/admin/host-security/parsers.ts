@@ -223,6 +223,7 @@ export function parseAptUpgradable(stdout: string): AptPackage[] | null {
 export function parseAutoUpgrades(text: string | null): { updateLists: boolean; unattended: boolean } | null {
   if (text === null) return null;
   const get = (k: string) => {
+    // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp, semgrep-rules.regex-dos -- k is one of two constant APT key names (0.187)
     const m = new RegExp(`^\\s*APT::Periodic::${k}\\s+"(\\d+)"\\s*;`, 'm').exec(text);
     return m ? Number(m[1]) > 0 : false;
   };

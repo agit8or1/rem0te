@@ -468,6 +468,7 @@ export const CATALOG: readonly CatalogEntry[] = [
  * (windows-script.ts PALETTE_HOSTNAME_RE) and the database's (0092).
  */
 export const HOSTNAME_RE_SOURCE = '^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$';
+// nosemgrep: semgrep-rules.regex-dos -- bounded label lengths; the input is capped at 253 characters first (0.187)
 const HOSTNAME_RE = new RegExp(HOSTNAME_RE_SOURCE);
 export const HOSTNAME_MAX = 253;
 /** The closed list of TCP test timeouts, seconds. */

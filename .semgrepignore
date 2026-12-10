@@ -1,0 +1,49 @@
+# Semgrep ignores (0.187, §177; docs/security-scans.md).
+#
+# Semgrep reads this file instead of its built-in list, so the usual
+# exclusions come first. Then paths whose every finding of the 2026-12-10
+# full scan was triaged as a false positive because the files are test or
+# capture tooling that never ships: they build fixtures with made-up secrets,
+# feed refusal paths bidirectional and control characters on purpose, build
+# regular expressions from their own constants, and evaluate their own
+# compiled modules. Shipped code (apps/*/src, apps/web/app|components|lib,
+# tools/, deploy/) is never listed here: a false positive there is an inline
+# `nosemgrep: <rule-id> -- <reason>` on the line it names.
+
+:include .gitignore
+node_modules/
+dist/
+.next/
+
+# Test suites and their fixture helpers (never shipped).
+apps/api/scripts/unit-*.mjs
+
+# Go tests and their fixtures: the agent's unit and Windows lab tests start
+# processes and use math/rand on purpose (Semgrep's own default list skips
+# *_test.go; this file replaces that list, so it is named here).
+*_test.go
+tools/windows-installer/**/testdata/
+apps/api/scripts/e2e-*.mjs
+apps/api/scripts/lib/test-pki.mjs
+scripts/unit-*.mjs
+
+# The console's browser suite, screenshot, video and screen-reader capture
+# tooling, and the docs bundler (development only; §18 and §44 guard them).
+apps/web/scripts/
+
+# The ticket-rmm-v1 contract's examples, signed with the TEST-ONLY keys.
+docs/contracts/ticket-rmm-v1/examples/
+
+# Repository tooling, each finding triaged on 2026-12-10 (docs/security-scans.md):
+# build-signed-installer evaluates its own compiled module; check-design-tokens
+# merges its own token tables; check-versions and compat-wire build patterns from
+# their own constants; capture-wire evaluates the agent script it is capturing in
+# a scratch stack; compat-agents.sh sets IFS for its own read loop;
+# gen-api-reference joins paths from its own route table.
+apps/api/scripts/build-signed-installer.mjs
+scripts/check-design-tokens.mjs
+scripts/check-versions.mjs
+scripts/compat-wire.mjs
+scripts/compat/capture-wire.mjs
+scripts/compat-agents.sh
+scripts/gen-api-reference.mjs

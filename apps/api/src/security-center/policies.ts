@@ -97,7 +97,7 @@ export const SCOPE_AS: Readonly<Record<AssignmentScope, WidePolicyScope>> = {
 
 // ── Words ───────────────────────────────────────────────────────────────────
 
-const CONTROL_CHARS = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f‪-‮⁦-⁩]/; // eslint-disable-line no-control-regex -- refusing them is the point
+const CONTROL_CHARS = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u202A-\u202E\u2066-\u2069]/; // eslint-disable-line no-control-regex -- refusing them is the point
 
 /** A policy name, trimmed, 3–80 characters, one line, no control or bidi characters; or null. */
 export function cleanName(v: unknown): string | null {

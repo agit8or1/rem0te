@@ -162,6 +162,7 @@ export function generatePushKey(): { keyPem: string; csrPem: string; spkiSha256:
 }
 
 function pemBody(text: string, label: string): Buffer | null {
+  // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp, semgrep-rules.regex-dos -- the label is a constant of this file (0.187)
   const m = text.match(new RegExp(`-----BEGIN ${label}-----([A-Za-z0-9+/=\\s]+)-----END ${label}-----`));
   return m ? Buffer.from(m[1].replace(/\s+/g, ''), 'base64') : null;
 }
@@ -346,6 +347,7 @@ export function buildPushCertRequest(p: { csrDer: Buffer; vendorKey: KeyObject; 
 export function readPushCertRequest(file: string): { csrDer: Buffer; chainPem: string; signature: Buffer } | null {
   try {
     const plist = Buffer.from(file.replace(/\s+/g, ''), 'base64').toString('utf8');
+    // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp, semgrep-rules.regex-dos -- the key is one of three constant plist key names (0.187)
     const val = (k: string) => (plist.match(new RegExp(`<key>${k}</key>\\s*<string>([\\s\\S]*?)</string>`)) ?? [])[1];
     const csr = val('PushCertRequestCSR'), chain = val('PushCertCertificateChain'), sig = val('PushCertSignature');
     if (!csr || !chain || !sig) return null;
@@ -391,6 +393,7 @@ export function checkServiceAccountKey(text: string): ServiceAccountCheck {
   if (typeof pk !== 'string' || !/^-----BEGIN PRIVATE KEY-----/.test(pk)) return bad('private_key', '"private_key" is missing or is not a PEM private key.');
   const k = readPrivateKey(pk);
   if (!k.ok) return bad('private_key', k.reason === 'not_rsa' ? '"private_key" is not an RSA key.' : '"private_key" does not load.');
+  // nosemgrep: generic.secrets.security.detected-google-gcm-service-account.detected-google-gcm-service-account -- builds the sealed service-account JSON from the uploaded key; no key is in the source (0.187)
   const sealedJson = JSON.stringify({ type: 'service_account', project_id: projectId, private_key_id: keyId, private_key: pk, client_email: email, ...(clientId ? { client_id: clientId } : {}) });
   return { ok: true, projectId, clientEmail: email as string, privateKeyId: keyId, keyIdLast4: keyId.slice(-4), sealedJson };
 }

@@ -228,6 +228,7 @@ func (w *winActions) DeviceIdentity() (string, string, error) {
 		return "", "", errors.New("heartbeat.dat carries no device secret")
 	}
 	exe := installedRustdeskExe()
+	// nosemgrep: go.lang.security.audit.dangerous-exec-command.dangerous-exec-command -- an absolute or fixed program with an argument array and no shell; each site is held by its invariant section (0.187)
 	outb, err := exec.Command(exe, "--get-id").Output()
 	if err != nil {
 		return "", "", fmt.Errorf("rustdesk --get-id: %w", err)
@@ -296,6 +297,7 @@ func runSystem32(timeout time.Duration, exe string, args ...string) ([]byte, int
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
+	// nosemgrep: go.lang.security.audit.dangerous-exec-command.dangerous-exec-command -- an absolute or fixed program with an argument array and no shell; each site is held by its invariant section (0.187)
 	out, err := exec.CommandContext(ctx, filepath.Join(d, exe), args...).CombinedOutput()
 	var ee *exec.ExitError
 	if errors.As(err, &ee) {

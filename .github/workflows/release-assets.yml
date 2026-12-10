@@ -1,0 +1,80 @@
+name: Release assets
+
+# The SBOM and checksums attached to a GitHub release (0.187, §177;
+# docs/releases.md, docs/security-scans.md).
+#
+# When the owner publishes a release (docs/releases.md: release-evidence.mjs
+# drafts it), this attaches, for the release's tag:
+#   rem0te-<tag>.cdx.json   CycloneDX 1.5 SBOM of the production dependencies
+#                           (API and web from pnpm-lock.yaml, the agent's
+#                           compiled Go modules), scripts/sbom.mjs;
+#   SHA256SUMS              of every asset on the release after the upload;
+# and records a signed build-provenance attestation and an SBOM attestation
+# (Sigstore, through GitHub's attestations API) for the SBOM file, which
+# `gh attestation verify rem0te-<tag>.cdx.json --repo agit8or1/rem0te` checks.
+#
+# It never builds or signs the agent: signed agent releases stay
+# the release host's publish command's, under the release user (§56).
+# It only reads the tagged tree and writes release assets.
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'An existing release tag, e.g. v0.187.0'
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  sbom:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write        # upload release assets
+      id-token: write        # Sigstore signing for the attestations
+      attestations: write    # record them
+    env:
+      # Through env, never interpolated into a script (§177).
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Check the tag
+        run: |
+          [[ "$TAG" =~ ^v[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}$ ]] || { echo "::error::not a release tag: $TAG"; exit 1; }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Check out the tag
+        run: git checkout --detach "refs/tags/$TAG"
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: tools/windows-installer/go.mod
+          cache-dependency-path: tools/windows-installer/go.sum
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - name: Generate the SBOM
+        run: |
+          mkdir -p "$RUNNER_TEMP/assets"
+          (cd tools/windows-installer && go mod download)
+          node scripts/sbom.mjs --ref "refs/tags/$TAG" --go "$(command -v go)" --out "$RUNNER_TEMP/assets/rem0te-$TAG.cdx.json"
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/assets/rem0te-*.cdx.json
+      - uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
+        with:
+          subject-path: ${{ runner.temp }}/assets/rem0te-*.cdx.json
+          sbom-path: ${{ runner.temp }}/assets/rem0te-${{ env.TAG }}.cdx.json
+      - name: Attach the SBOM and the checksums of every asset
+        run: |
+          gh release upload "$TAG" "$RUNNER_TEMP/assets/rem0te-$TAG.cdx.json" --clobber
+          mkdir -p "$RUNNER_TEMP/all" && cd "$RUNNER_TEMP/all"
+          gh release download "$TAG" --pattern '*' --skip-existing
+          rm -f SHA256SUMS
+          sha256sum -- * | sort -k2 > "$RUNNER_TEMP/SHA256SUMS"
+          gh release upload "$TAG" "$RUNNER_TEMP/SHA256SUMS" --clobber
+          cat "$RUNNER_TEMP/SHA256SUMS" >> "$GITHUB_STEP_SUMMARY"

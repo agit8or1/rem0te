@@ -6084,6 +6084,62 @@ Proof: `e2e-security-audit-0186.mjs` (port 4791, peer 4792, boot probes
 `unit-security-audit-0186.mjs` (in CI).
 **No split-grant technician, withheld event or session-bound step-up has been seen on a real fleet or peer.**
 
+§177 (0.187) is repository scanning and GitHub Actions hardening
+(`docs/security-scans.md`, `.github/SECURITY.md`; roadmap `sec.full-scans`,
+`sec.actions-pinning`, `sec.codeql`, `sec.dast`, `sec.sbom-release`). Nothing
+in the product changes except the AES-GCM tag length below.
+
+- **Pinned and least-privilege.** `scripts/lib/workflow-audit.mjs` is pure and
+  checks every workflow: each non-local `uses:` is `owner/repo@<40 hex>` with
+  its version in a comment (a container by `@sha256:` digest), the file has a
+  top-level `permissions:` (always `contents: read`; a job widens only what it
+  needs), no `${{ github.event.* }}` or `github.head_ref` inside `run:` (pass
+  it through `env:`), and no `pull_request_target` or `workflow_run`.
+  Dependabot's `github-actions` entry bumps the pins, with a seven-day
+  cooldown on every ecosystem.
+- **security-scans.yml** runs on a push to `main`, every pull request, weekly
+  and on demand: CodeQL `security-extended` (JavaScript/TypeScript, and Go
+  built for Linux and Windows), Gitleaks (the event's own commit range; the
+  full history on the schedule), OSV-Scanner, Trivy fs, Semgrep (a digest-
+  pinned image, `--metrics=off`) and govulncheck (both GOOS). Every
+  downloaded binary is a pinned version with its SHA-256 checked
+  (`sha256sum -c`). Each uploads SARIF; each job holds only its own
+  `security-events: write`.
+- **The gate** is `scripts/scan-gate.mjs`, one place: a high-confidence
+  Gitleaks secret (any rule but `generic-api-key`), a Trivy HIGH/CRITICAL
+  secret, and an OSV, Trivy or govulncheck finding of high or critical
+  severity *with a fixed version* fail the job. Everything else reports. An
+  unreadable report fails, never passes. It prints rule, file and line, never
+  a secret.
+- **Suppressions are narrow and dated.** `.gitleaks.toml` extends the default
+  rules with path or exact-value allowlists, each naming its rule;
+  `.trivyignore.yaml` names an id and a path with an expiry; `.semgrepignore`
+  lists only tests, capture tooling and the contract's TEST-ONLY examples, and
+  a false positive in shipped code is an inline `nosemgrep: <rule> -- <reason>`.
+  None turns off a whole rule. Every one is in `docs/security-scans.md`.
+- **AES-GCM tags are 16 bytes.** Every `createDecipheriv('aes-256-gcm', …)` in
+  `apps/api/src` passes `authTagLength: 16`, so a stored value with a
+  truncated tag is refused instead of verified against fewer bits
+  (`unit-security-scans.mjs` holds the sites).
+- **Releases** (`release-assets.yml`, on a published release) generate the
+  CycloneDX SBOM of production dependencies at the tag (`scripts/sbom.mjs`:
+  the pnpm importers' production closure and the Go agent's compiled modules
+  for Windows, offline, reusing 0.163's generator), attest build provenance
+  and the SBOM, and attach the SBOM and `SHA256SUMS`. Only that job has
+  `contents: write`, with `id-token` and `attestations`.
+- **DAST** is `scripts/dast-zap.sh` and `dast.yml` (weekly, on demand): a
+  ZAP baseline of the console and an authenticated scan of the public API,
+  against a stack it starts itself on ports 4621–4622, with a database whose
+  name contains `test`, every sweep off and synthetic fixtures
+  (`apps/api/scripts/dast-fixtures.mjs`; the API key goes to a 0600 file and
+  never to output). It refuses ports 3000, 3001, 443, 4000 and 4001, a web
+  build whose rewrite does not point at its own API, and an image not pinned
+  by digest.
+
+Unit: `scripts/unit-security-scans.mjs` (in CI): the audit against every
+workflow and broken ones, the gate, the SBOM against the real lockfile, the
+tag length. **No workflow added here has run on GitHub yet.**
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
 
 ## Docs

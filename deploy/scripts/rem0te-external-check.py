@@ -36,6 +36,7 @@ def fetch(url, headers=None, timeout=10.0):
     req = urllib.request.Request(url, headers={"user-agent": "rem0te-external-check/1", **(headers or {})})
     ctx = ssl.create_default_context()
     try:
+        # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected -- the URL is built from this host's own configured name, https with verification (0.187)
         with urllib.request.urlopen(req, timeout=timeout, context=ctx) as r:  # noqa: S310 (https by default)
             return r.status, r.read(1 << 20)
     except urllib.error.HTTPError as e:
