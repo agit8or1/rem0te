@@ -5668,6 +5668,57 @@ Unit: `unit-release-ops.mjs` (in CI; it runs `install.sh`'s manifest block as
 written, so it needs npm and the registry). Browser: `e2e-ui.mjs` signs in
 through the proxy. **install.sh has not been run on a real host with this change.**
 
+§168 (0.178) is the tenant's password rule and enrolling an authenticator
+at sign-in (`docs/access-control.md`, "Password rules" and "Requiring
+multi-factor"; roadmap `sec.tenant-password-policy`,
+`sec.mfa-enrol-at-sign-in`). Before 0.178 the tenant's mixed-case and
+special-character settings were saved and enforced nowhere, and a person in
+an MFA-required tenant with no authenticator was sent to `/mfa` for a code
+they could not have.
+
+- **One rule.** `auth/password-policy.ts` is pure (no import, no clock) with
+  a byte-identical web copy, `apps/web/lib/password-policy.ts`. The floor is
+  12–256 characters whatever a tenant says, and a tenant minimum is clamped
+  to it. Only `true` asks for mixed case or a special character. A password
+  is refused (`400 PASSWORD_POLICY` and the rule in words), never trimmed.
+- **Every path that sets a password asks it first, in the same function:**
+  `changePassword` and `register` (`auth.service.ts`), an admin's
+  `resetPassword` (`users.service.ts`) and accepting an invitation that sets a
+  password (the invitation's tenant, after the consume and before the record,
+  putting the invitation back on a refusal; an existing account sets none). Those are the only hashes of a chosen password. The recovery CLI
+  sets none. No DTO keeps its own minimum. Whose rule comes from
+  `password-policy-read.ts`: a member's tenants (the strictest), anyone else
+  the first active tenant. Existing passwords keep working.
+- **The seed** checks a supplied first administrator's password against the
+  floor, and generates one with every class from `randomInt`.
+- **Enrolment, never a session.** `enrolmentAtSignIn` (`mfa-enrolment.ts`,
+  pure) enrols only when the tenant requires MFA, the account has no
+  authenticator and the sign-in passed no second factor. A break-glass
+  account is refused (`MFA_ENROLMENT_REFUSED`). The token is signed under its
+  own derived key (`rem0te:mfa-enrol:v1`), carries `partial: true` (which
+  `JwtStrategy` refuses) and no role or capability, lives ten minutes, and
+  travels only in the HttpOnly `partial_token` cookie; the login answer
+  carries none. `/auth/mfa/verify` verifies only under the pre-MFA key.
+- **Three public routes**, each `@RateLimit(10)`: `GET /auth/mfa/enrol`,
+  `POST /auth/mfa/enrol/setup` and `/confirm` (a six-character code). Every
+  call re-reads the account: active, not revoked since the token, not
+  break-glass, not locked out. Setup is for the token's own account.
+- **Only a verified first code signs in.** Confirm re-checks the sign-in
+  rule (single sign-on required), counts a wrong code towards the account's
+  lockout, and issues the session only after `confirmTotpEnrollment`.
+  That claims the code's step by one conditional write (still off, the
+  secret the code was checked against, an unused step), then writes
+  `MFA_ENROLLED` (`via: sign-in`) with `logOrFail`, then turns it on only for
+  that step. A lost race makes no record, recovery codes or session.
+- **Trust on first use.** Whoever has the password of an account with no
+  authenticator can enrol one, as with the invitation's enrolment; the
+  documentation says so.
+
+Proof: `e2e-mfa-enrol.mjs` (port 4531, 4532–4539 reserved, in
+`run-e2e.sh`). Unit: `unit-password-mfa-policy.mjs` (in CI). Browser:
+`e2e-ui.mjs` (`mfaEnrolUi`).
+**No real person has enrolled an authenticator at sign-in on a real server.**
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
 
 ## Docs

@@ -73,7 +73,7 @@ export class MfaService {
     return { secret, qrCodeUrl, otpauthUrl };
   }
 
-  async confirmTotpEnrollment(userId: string, code: string): Promise<{ recoveryCodes: string[] }> {
+  async confirmTotpEnrollment(userId: string, code: string, via?: 'sign-in'): Promise<{ recoveryCodes: string[] }> {
     const method = await this.prisma.userMfaMethod.findFirst({ where: { userId, type: 'TOTP' } });
     if (!method?.totpSecret) throw new BadRequestException('TOTP setup not initiated');
 
@@ -83,14 +83,29 @@ export class MfaService {
     const step = this.matchingStep(code, secret);
     if (step === null) throw new BadRequestException('Invalid TOTP code');
 
+    // 0.178 (§168): the code's step is claimed first, by one conditional
+    // write on the still-off authenticator and the secret the code was
+    // checked against. Two confirmations racing one code claim it once, so
+    // only one goes on to the record, the switch-on, the recovery codes (and,
+    // at sign-in, a session); a setup that replaced the secret in between
+    // claims nothing.
+    const claimed = await this.prisma.userMfaMethod.updateMany({
+      where: { id: method.id, isActive: false, totpSecret: method.totpSecret, OR: [{ lastTotpStep: null }, { lastTotpStep: { lt: step } }] },
+      data: { lastTotpStep: step },
+    });
+    if (claimed.count !== 1) throw new BadRequestException('Two-factor authentication is already on, or that code was already used');
+
     // 0.164: recovery codes are credentials. The record is written first, and
     // a failed record refuses the enrolment before anything changes
     // (logOrFail): the second factor stays off and no code is made.
-    await this.audit.logOrFail({ action: 'MFA_ENROLLED', actorId: userId, resource: 'user', resourceId: userId });
+    // 0.178 (§168): an enrolment at sign-in says so (`via`), nothing more.
+    await this.audit.logOrFail({ action: 'MFA_ENROLLED', actorId: userId, resource: 'user', resourceId: userId, ...(via ? { meta: { via } } : {}) });
 
-    await this.prisma.userMfaMethod.update({
-      where: { id: method.id }, data: { isActive: true, lastTotpStep: step },
+    // Then on, conditionally on the step this call claimed.
+    const on = await this.prisma.userMfaMethod.updateMany({
+      where: { id: method.id, isActive: false, totpSecret: method.totpSecret, lastTotpStep: step }, data: { isActive: true, lastTotpStep: step },
     });
+    if (on.count !== 1) throw new BadRequestException('Two-factor authentication is already on');
 
     const recoveryCodes = await this.generateAndStoreRecoveryCodes(userId);
 

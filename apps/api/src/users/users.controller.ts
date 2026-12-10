@@ -8,7 +8,7 @@ import {
   IsString,
   Length,
   Matches,
-  MinLength,
+  MaxLength,
 } from 'class-validator';
 import {
   Body,
@@ -50,8 +50,10 @@ class UpdateProfileDto {
 }
 
 class ResetPasswordDto {
+  // 0.178 (§168): the rule is the person's tenant's (password-policy.ts), so
+  // the service answers PASSWORD_POLICY with it; this only bounds the input.
   @IsString()
-  @MinLength(12, { message: 'Password must be at least 12 characters' })
+  @MaxLength(1024)
   password!: string;
 }
 

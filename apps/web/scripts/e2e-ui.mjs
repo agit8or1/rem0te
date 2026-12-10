@@ -2817,6 +2817,8 @@ async function combo(browser, f, vp, theme) {
     if (vp === 'desktop') { await dashboardHome(browser, f, theme, label); await dashboardBanner(browser, f, theme, label); }
     return;
   }
+  // UI_SECTIONS=mfa (debugging, 0.178): only enrolment at sign-in; the run counts as partial and fails.
+  if (process.env.UI_SECTIONS === 'mfa') { await mfaEnrolUi(browser, vp, theme, label); return; }
   // UI_SECTIONS=remote (debugging, 0.171): only the remote support sections; the run counts as partial and fails.
   if (process.env.UI_SECTIONS === 'remote') {
     const c = await newContext(browser, vp, theme);
@@ -2855,6 +2857,7 @@ async function combo(browser, f, vp, theme) {
     await coverage035(page, f, vp, label);
     await centerNoRefusalFlash(page, label);
     await acceptInviteUi(browser, f, vp, theme, label);
+    await mfaEnrolUi(browser, vp, theme, label);
     await fullAgentPage(page, f, vp, theme, label);
     await msaReadinessUi(page, f, vp, theme, label);
     await remoteStatesUi(page, f, vp, label);
@@ -5120,6 +5123,69 @@ async function acceptInviteUi(browser, f, vp, theme, label) {
     check(/not valid/.test(await page.locator('#accept-error').innerText()), `${label}: a replay is refused in words`);
     await cleanCheck(page, `${label} accept-invite`, (pr) => pr.kind === 'http' && pr.status === 410 && /\/auth\/invite\/accept$/.test(pr.url));
   } finally { await ctx.close(); }
+}
+
+// 0.178 (sec.mfa-enrol-at-sign-in, §168): a person in a tenant that requires
+// multi-factor, with no authenticator, signs in, sets one up on /mfa and only
+// then lands in the console. Its own tenant, so nobody else is asked for MFA.
+async function mfaEnrolUi(browser, vp, theme, label) {
+  const { authenticator } = apiRequire('otplib');
+  const T = await prisma.tenant.create({ data: { name: `UI MFA ${vp}-${theme}-${sfx}`, slug: `ui-mfa-${vp}-${theme}-${sfx}`, isActive: true } });
+  const tidy = [];
+  const ctx = await newContext(browser, vp, theme);
+  const page = await ctx.newPage();
+  instrument(page);
+  try {
+    await prisma.tenantSettings.create({ data: { tenantId: T.id, requireMfa: true } });
+    const role = await prisma.role.create({ data: { tenantId: T.id, name: `UI MFA user ${sfx}`, type: 'BUSINESS_USER' } });
+    const M = await prisma.customer.create({ data: { tenantId: T.id, name: `UI MFA business ${vp}-${theme}-${sfx}` } });
+    tidy.push(M.id);
+    const email = `ui-mfa-${vp}-${theme}-${sfx}@test.invalid`;
+    const u = await prisma.user.create({ data: { email, passwordHash: await argon2.hash(PW, { type: argon2.argon2id }), firstName: 'UI', lastName: 'enrol', status: 'ACTIVE' } });
+    created.users.push(u.id);
+    await prisma.membership.create({ data: { userId: u.id, tenantId: T.id, customerId: M.id, roleId: role.id, capabilities: ['computers:view'] } });
+    const scan = async (what) => {
+      const found = await scanPage(page);
+      check(found.length === 0, `${label}: axe finds nothing on /mfa (${what})`, found.map((v) => `${v.id} (${v.nodes}: ${v.sample})`).join(', '));
+    };
+    await go(page, '/login');
+    await page.fill('input[type=email]', email);
+    await page.fill('input[type=password]', PW);
+    await Promise.all([page.waitForURL((x) => x.pathname === '/mfa', { timeout: 30_000 }), page.click('button[type=submit]')]);
+    await page.getByTestId('mfa-enrol').waitFor({ timeout: 15_000 });
+    check(!(await ctx.cookies()).some((c) => c.name === 'access_token'), `${label}: no session before the first code`);
+    const secret = (await page.locator('[data-testid="mfa-enrol"] code').innerText()).trim();
+    check(/^[A-Z2-7]{16,}$/.test(secret) && await page.locator('[data-testid="mfa-enrol"] img[alt="Authenticator QR code"]').count() === 1, `${label}: the QR code and the key by hand`);
+    await themeCheck(page, theme, `${label} mfa enrolment`);
+    await noSideScroll(page, `${label} mfa enrolment`);
+    await scan('enrolment');
+    await page.fill('#enrol-code', '000000');
+    await page.getByRole('button', { name: 'Turn on and sign in' }).click();
+    await page.locator('#enrol-error[role="alert"]').waitFor({ timeout: 15_000 });
+    check(/did not match/.test(await page.locator('#enrol-error').innerText()) && await page.locator('#enrol-code').getAttribute('aria-invalid') === 'true', `${label}: a wrong code is said in words, on the field`);
+    await scan('a wrong code');
+    await page.fill('#enrol-code', authenticator.generate(secret));
+    await page.getByRole('button', { name: 'Turn on and sign in' }).click();
+    await page.getByTestId('mfa-enrol-codes').waitFor({ timeout: 15_000 });
+    check((await ctx.cookies()).some((c) => c.name === 'access_token') && (await prisma.userMfaMethod.findFirst({ where: { userId: u.id, type: 'TOTP' } }))?.isActive === true,
+      `${label}: the first code turns the authenticator on and signs in`);
+    check(await page.locator('[data-testid="mfa-enrol-codes"] li').count() > 0, `${label}: recovery codes are shown`);
+    await scan('recovery codes');
+    await page.getByRole('button', { name: 'Continue to the console' }).click();
+    await page.getByRole('button', { name: 'I have saved them' }).click();
+    await page.waitForURL((x) => x.pathname === '/dashboard', { timeout: 30_000 });
+    check(new URL(page.url()).pathname === '/dashboard', `${label}: on into the console`, page.url());
+    await cleanCheck(page, `${label} mfa enrolment`, (pr) => pr.kind === 'http' && pr.status === 401 && /\/auth\/(mfa\/enrol\/confirm|me)$/.test(pr.url));
+  } finally {
+    await ctx.close();
+    await prisma.membership.deleteMany({ where: { tenantId: T.id } }).catch(() => {});
+    await prisma.activityLog.updateMany({ where: { tenantId: T.id }, data: { tenantId: null } }).catch(() => {});
+    await prisma.activityLog.updateMany({ where: { customerId: { in: tidy } }, data: { customerId: null } }).catch(() => {});
+    await prisma.customer.deleteMany({ where: { id: { in: tidy } } }).catch(() => {});
+    await prisma.role.deleteMany({ where: { tenantId: T.id } }).catch(() => {});
+    await prisma.tenantSettings.deleteMany({ where: { tenantId: T.id } }).catch(() => {});
+    await prisma.tenant.deleteMany({ where: { id: T.id } }).catch(() => {});
+  }
 }
 
 async function securityComplianceUi(page, f, vp, label) {

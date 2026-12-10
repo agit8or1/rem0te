@@ -17,6 +17,12 @@ import { RateLimit } from '../common/throttling';
 import { StepUpService } from './step-up.service';
 import { IsOptional, IsString, Length } from 'class-validator';
 import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
+import { ENROL_COOKIE } from './mfa-enrolment';
+
+/** The first authenticator code at sign-in (0.178, §168). */
+class EnrolConfirmDto {
+  @IsString() @Length(6, 6) code!: string;
+}
 
 class StepUpDto {
   @IsOptional() @IsString() @Length(1, 256) password?: string;
@@ -58,7 +64,51 @@ export class AuthController {
       });
     }
 
+    // 0.178 (§168): the enrolment token travels only in the HttpOnly cookie.
+    if ('mfaEnrolment' in result && result.mfaEnrolment) {
+      return { success: true, data: { requiresMfa: true, mfaEnrolled: false, mfaEnrolment: true } };
+    }
     return { success: true, data: result };
+  }
+
+  /**
+   * Enrolment at sign-in (0.178, §168, `sec.mfa-enrol-at-sign-in`). A
+   * password sign-in in a tenant that requires multi-factor, for an account
+   * with no authenticator, leaves only an enrolment token in the HttpOnly
+   * cookie. These three routes are all it opens; the first verified code is
+   * what issues a session.
+   *
+   *   GET  /auth/mfa/enrol           whether the cookie holds one (the /mfa page's choice of form)
+   *   POST /auth/mfa/enrol/setup     a new secret and QR code
+   *   POST /auth/mfa/enrol/confirm   the first code; the session
+   */
+  @Public()
+  @Get('mfa/enrol')
+  @RateLimit(10)
+  async enrolStatus(@Req() req: Request) {
+    const token = (req.cookies as Record<string, string> | undefined)?.[ENROL_COOKIE];
+    return { success: true, data: { pending: await this.authService.enrolmentPending(token) } };
+  }
+
+  @Public()
+  @Post('mfa/enrol/setup')
+  @HttpCode(HttpStatus.OK)
+  @RateLimit(10)
+  async enrolSetup(@Req() req: Request) {
+    const token = (req.cookies as Record<string, string> | undefined)?.[ENROL_COOKIE];
+    return { success: true, data: await this.authService.enrolSetup(token) };
+  }
+
+  @Public()
+  @Post('mfa/enrol/confirm')
+  @HttpCode(HttpStatus.OK)
+  @RateLimit(10)
+  async enrolConfirm(@Body() dto: EnrolConfirmDto, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    const token = (req.cookies as Record<string, string> | undefined)?.[ENROL_COOKIE];
+    const r = await this.authService.enrolConfirm(token, dto.code, req.ip ?? 'unknown', String(req.headers['user-agent'] ?? ''));
+    res.clearCookie(ENROL_COOKIE);
+    this.setAuthCookie(res, r.accessToken);
+    return { success: true, data: { recoveryCodes: r.recoveryCodes, signedIn: true } };
   }
 
   @Public()
@@ -150,6 +200,13 @@ export class AuthController {
     @Body() body: UpdateProfileDto,
   ) {
     return { success: true, data: await this.authService.updateProfile(user.sub, body) };
+  }
+
+  /** The password rule that applies to the caller (0.178, §168): what the change-password form describes. */
+  @UseGuards(JwtAuthGuard)
+  @Get('password-policy')
+  async passwordPolicy(@CurrentUser() user: JwtPayload) {
+    return { success: true, data: await this.authService.passwordPolicyOf(user.sub) };
   }
 
   @UseGuards(JwtAuthGuard)

@@ -3420,20 +3420,42 @@
       "area": "security",
       "title": "Enrol an authenticator at sign-in when the tenant requires MFA",
       "docs": "docs/access-control.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "release": "0.178",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.166 while building in.invite-accept-flow: when TenantSettings.requireMfa is on and an account has no active authenticator, the password sign-in answers requiresMfa with mfaEnrolled false and sends the person to /mfa, which only asks for a code they cannot have. Only the invitation flow (0.166) enrols at that point. A person in that state (for example after requireMfa is switched on) cannot sign in; enrolment from a partial sign-in is not built."
+      "note": "Found in 0.166 while building in.invite-accept-flow. Built in 0.178 (\u00a7168): a password or SSO sign-in to an account whose tenant requires MFA and which has no authenticator gets an enrolment token (purpose mfa-enrol, partial, its own derived key, 10 minutes, in the HttpOnly partial_token cookie and never the body) that JwtStrategy and /auth/mfa/verify refuse. Three @Public rate-limited routes (GET, POST setup, POST confirm) re-read the account each call (active, not revoked, tenant still requiring MFA, no active authenticator, not break-glass) and re-check single sign-on enforcement for a password token. Confirm claims the code's step by one conditional write, writes MFA_ENROLLED (via sign-in) with logOrFail, turns it on only for that step, then issues a full session marked as having passed a second factor; a wrong code is a LOGIN_FAILURE counting towards the lockout. Tested by unit-password-mfa-policy.mjs (CI, 137 passed) and e2e-mfa-enrol.mjs (run-e2e.sh, 58 passed against a scratch API: the token is no session, three racing confirmations give one session, a replay and a code reuse are refused, suspension and revocation end the token, the lockout and rate limit hold); the browser suite's mfaEnrolUi walks /mfa. No real person has enrolled at sign-in on a real server, so readiness none.",
+      "tests": [
+        "apps/api/scripts/unit-password-mfa-policy.mjs",
+        "apps/api/scripts/e2e-mfa-enrol.mjs"
+      ]
     },
     {
       "id": "sec.tenant-password-policy",
       "area": "security",
       "title": "The tenant's password settings enforced on every password path",
       "docs": "docs/access-control.md",
+      "release": "0.178",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Found in 0.166. Built in 0.178 (\u00a7168): one pure rule (auth/password-policy.ts, byte-identical in apps/web/lib) with a 12-character floor no setting lowers and a 256 maximum; a tenant's minimum, mixed case and a special character are applied, strictest of the tenants a person belongs to (a Platform Admin with none takes the platform tenant's). Registration, change password, an admin's reset and invitation acceptance all refuse through policyRefusal before argon2 hashes (400 PASSWORD_POLICY, the rule in words, never trimmed); the seed refuses a short SEED_ADMIN_PASSWORD and generates passwords with every class; the recovery CLI sets no password. Mixed case and a special character now default ON for every tenant (a behaviour change for existing tenants). Settings (Platform Admin) and the account, users and accept pages show the rule from GET /auth/password-policy. Tested by unit-password-mfa-policy.mjs (CI, 137 passed), e2e-mfa-enrol.mjs (58 passed: change password, an owner's reset under the person's own tenant, the Platform Admin settings write) and unit/e2e-invite-accept. Not used by a real tenant, so readiness none.",
+      "tests": [
+        "apps/api/scripts/unit-password-mfa-policy.mjs",
+        "apps/api/scripts/e2e-mfa-enrol.mjs",
+        "apps/api/scripts/unit-invite-accept.mjs"
+      ]
+    },
+    {
+      "id": "sec.mfa-enrol-real-signin",
+      "area": "security",
+      "title": "Enrolment at sign-in and the tenant password rule used by real people on a real server",
+      "docs": "docs/access-control.md",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found in 0.166: Settings saves passwordMinLength, passwordRequireMixed and passwordRequireSpecial (TenantSettings), but no password path read them: change-password, an admin's reset and registration apply a fixed 12-character minimum. From 0.166 the invitation acceptance applies the tenant's minimum when it is above 12; mixed case and special characters are enforced nowhere, and the other paths still ignore the minimum."
+      "blockedBy": "Needs a deployed 0.178 with a tenant switched to Require MFA and real people signing in, with a real authenticator app; nothing here can stand in for that.",
+      "note": "Recorded in 0.178. Owed: a real person with no authenticator signing in to a tenant that requires MFA, enrolling with a real authenticator app (not otplib), saving the recovery codes and reaching the dashboard; the same through single sign-on; and the password rule refusing and accepting real passwords on Account, Users and an invitation. 0.178's proof is a scratch API (e2e-mfa-enrol.mjs) and one browser section."
     },
     {
       "id": "cs.security",

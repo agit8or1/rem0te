@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.177.0",
+  "version": "0.178.0",
   "asOf": "2026-12-10",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 265,
+    "items": 266,
     "development": 88,
     "testing": 51,
     "readiness": 16
   },
-  "tracked": 302,
+  "tracked": 303,
   "futureItems": 37,
-  "grades": 279,
+  "grades": 280,
   "levels": {
     "implementation": {
-      "complete": 247,
+      "complete": 249,
       "substantial": 1,
       "partial": 0,
       "early": 1,
-      "not_started": 30
+      "not_started": 29
     },
     "testing": {
       "validated": 51,
-      "automated": 190,
-      "none": 38
+      "automated": 192,
+      "none": 37
     },
     "readiness": {
       "production": 44,
       "lab": 7,
-      "none": 228
+      "none": 229
     }
   },
   "builtUntested": [
@@ -190,6 +190,8 @@
     "in.apikey-route-inventory",
     "in.apikey-invite-email",
     "in.invite-accept-flow",
+    "sec.mfa-enrol-at-sign-in",
+    "sec.tenant-password-policy",
     "cs.security",
     "cs.revision3",
     "cs.ticket-subject-links",
@@ -242,8 +244,7 @@
     "sec.vuln-distro-lab",
     "sec.posix-admin-group-complete",
     "sec.posix-managed-hosts-lab",
-    "sec.mfa-enrol-at-sign-in",
-    "sec.tenant-password-policy",
+    "sec.mfa-enrol-real-signin",
     "ops.release-drafts",
     "ops.upgrade-vm-from-0103",
     "ops.unused-redis-server",
@@ -541,9 +542,9 @@
     {
       "id": "security",
       "title": "Security",
-      "items": 88,
-      "development": 85,
-      "testing": 44,
+      "items": 89,
+      "development": 86,
+      "testing": 45,
       "readiness": 5
     },
     {
@@ -2321,12 +2322,20 @@
       "id": "sec.mfa-enrol-at-sign-in",
       "area": "security",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {
       "id": "sec.tenant-password-policy",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.mfa-enrol-real-signin",
       "area": "security",
       "scope": "current",
       "development": 0,

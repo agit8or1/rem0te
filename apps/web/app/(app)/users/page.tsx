@@ -361,7 +361,11 @@ export default function UsersPage() {
               value={newPassword}
               onChange={(e) => setNewPassword(e.target.value)}
               placeholder="At least 12 characters"
+              aria-describedby="np-rule"
             />
+            <p id="np-rule" className="text-xs text-muted-foreground">
+              The person&apos;s own business rule applies (Settings → Security); if this password does not meet it, the reset is refused and says why.
+            </p>
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setResetting(null)}>Cancel</Button>

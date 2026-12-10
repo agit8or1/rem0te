@@ -5,6 +5,7 @@ import { Suspense, useState, useEffect, useSyncExternalStore } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { authApi, mfaApi, passkeysApi, ssoApi } from '@/lib/api-client';
+import { FLOOR_POLICY, passwordBreaks, describePolicy, type PasswordPolicy } from '@/lib/password-policy';
 import { createPasskey, passkeysSupported, errorMessage } from '@/lib/webauthn';
 import { ssoErrorMessage } from '@/lib/sso-errors';
 import { ConfirmDialog } from '@/components/common/confirm-dialog';
@@ -188,8 +189,13 @@ function PasswordTab() {
     },
   });
 
+  // 0.178 (§168): the rule is the server's (GET /auth/password-policy); the
+  // server checks it again and its refusal is what the toast shows.
+  const policyQ = useQuery({ queryKey: ['auth', 'password-policy'], queryFn: () => authApi.passwordPolicy().then((r) => r.data.data as PasswordPolicy & { description: string }) });
+  const policy: PasswordPolicy = policyQ.data ?? FLOOR_POLICY;
+  const breaks = next.length > 0 ? passwordBreaks(next, policy) : [];
   const mismatch = next !== confirm && confirm.length > 0;
-  const valid = current.length > 0 && next.length >= 8 && next === confirm;
+  const valid = current.length > 0 && next.length > 0 && breaks.length === 0 && next === confirm;
 
   return (
     <Card>
@@ -204,7 +210,9 @@ function PasswordTab() {
         </div>
         <div className="space-y-1">
           <Label htmlFor="acct-new-password">New password</Label>
-          <Input id="acct-new-password" type="password" value={next} onChange={e => setNext(e.target.value)} autoComplete="new-password" placeholder="Minimum 8 characters" />
+          <Input id="acct-new-password" type="password" value={next} onChange={e => setNext(e.target.value)} autoComplete="new-password" aria-describedby="acct-password-rule" />
+          <p id="acct-password-rule" className="text-xs text-muted-foreground" data-testid="password-rule">{policyQ.data?.description ?? describePolicy(policy)}</p>
+          {breaks.length > 0 && <p className="text-xs text-destructive">This password does not meet the rule yet.</p>}
         </div>
         <div className="space-y-1">
           <Label htmlFor="acct-confirm-new-password">Confirm new password</Label>
