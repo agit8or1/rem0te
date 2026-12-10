@@ -13,7 +13,10 @@ import { ConfigService } from '@nestjs/config';
 import * as argon2 from 'argon2';
 import { createHmac } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
-import { issueAt, revocationInstant } from './session-revocation';
+import { isRevoked, issueAt, revocationInstant } from './session-revocation';
+import { describePolicy, PASSWORD_MAX, policyRefusal } from './password-policy';
+import { passwordPolicyForUser } from './password-policy-read';
+import { ENROL_PURPOSE, enrolmentAtSignIn } from './mfa-enrolment';
 import { AuditService } from '../audit/audit.service';
 import { MfaService } from '../mfa/mfa.service';
 import type { JwtPayload } from './strategies/jwt.strategy';
@@ -187,6 +190,17 @@ export class AuthService implements OnModuleInit, OnModuleDestroy {
     return createHmac('sha256', base).update('rem0te:mfa-partial:v1').digest('hex');
   }
 
+  /**
+   * 0.178 (§168): the enrolment token, for an account whose tenant requires
+   * multi-factor and that has no authenticator. Its own derived key, so it is
+   * neither a session (JwtStrategy refuses `partial` anyway) nor a pre-MFA
+   * token /auth/mfa/verify accepts, and a pre-MFA token is not one of these.
+   */
+  private enrolSecret(): string {
+    const base = this.config.get<string>('JWT_SECRET')!;
+    return createHmac('sha256', base).update('rem0te:mfa-enrol:v1').digest('hex');
+  }
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly jwtService: JwtService,
@@ -341,6 +355,25 @@ export class AuthService implements OnModuleInit, OnModuleDestroy {
       requireMfa = settings?.requireMfa ?? false;
     }
 
+    // 0.178 (§168): required, and nothing to verify. Enrolment, from a token
+    // that can do nothing else; refused for a break-glass account.
+    const enrol = enrolmentAtSignIn({ mfaSatisfied: opts.mfaSatisfied, hasTotp: hasTotpMethod, requireMfa, breakGlass: user.breakGlass === true });
+    if (enrol === 'refused') {
+      await this.audit.log({ action: 'LOGIN_FAILURE', actorId: user.id, actorIp: ip, tenantId: tenantId ?? undefined, meta: { reason: 'mfa_enrolment_refused', breakGlass: true, method: opts.method } });
+      throw new ForbiddenException({ code: 'MFA_ENROLMENT_REFUSED', message: 'A break-glass account signs in with its passkey or its existing authenticator; it cannot set one up at sign-in.' });
+    }
+    if (enrol === 'enrol') {
+      const enrolToken = this.jwtService.sign(
+        {
+          sub: user.id, tenantId, purpose: ENROL_PURPOSE, partial: true, mfaVerified: false, method: opts.method,
+          ...(opts.sso ? { sso: opts.sso.ssoSessionId } : {}),
+          iat: issueAt(user.sessionsValidAfter),
+        },
+        { expiresIn: '10m', secret: this.enrolSecret() },
+      );
+      return { requiresMfa: true, mfaEnrolled: false, mfaEnrolment: true, partialToken: enrolToken };
+    }
+
     if (!opts.mfaSatisfied && (hasTotpMethod || requireMfa)) {
       const partialToken = this.jwtService.sign(
         {
@@ -424,9 +457,91 @@ export class AuthService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
+  // ── Enrolment at sign-in (0.178, §168) ───────────────────────────────────
+
+  /**
+   * The person an enrolment token names, re-read and re-checked: the token's
+   * key and purpose, an active account, no revocation since it was issued, no
+   * lockout, and never a break-glass account.
+   */
+  private async enrolUser(token: string | undefined) {
+    const gone = () => new UnauthorizedException({ code: 'MFA_ENROLMENT_EXPIRED', message: 'This step has expired. Sign in again to set up your authenticator.' });
+    if (!token) throw gone();
+    let p: { sub?: unknown; purpose?: unknown; partial?: unknown; tenantId?: string | null; sso?: unknown; method?: unknown; iat?: number };
+    try {
+      p = this.jwtService.verify(token, { secret: this.enrolSecret() });
+    } catch {
+      throw gone();
+    }
+    if (p.purpose !== ENROL_PURPOSE || p.partial !== true || typeof p.sub !== 'string') throw gone();
+    const user = await this.prisma.user.findUnique({
+      where: { id: p.sub },
+      include: {
+        memberships: { where: { isActive: true }, include: { tenant: { select: { id: true, name: true, slug: true } }, role: true } },
+      },
+    });
+    if (!user || user.status !== 'ACTIVE' || isRevoked(p.iat, user.sessionsValidAfter)) throw gone();
+    if (user.breakGlass === true) throw new ForbiddenException({ code: 'MFA_ENROLMENT_REFUSED', message: 'A break-glass account cannot set up an authenticator at sign-in.' });
+    const locked = await this.lockedFor(user.id);
+    if (locked > 0) throw new UnauthorizedException(`Too many failed sign-in attempts. Try again in ${Math.ceil(locked / 60)} minute(s).`);
+    const method: 'sso' | 'passkey' | 'password' = p.method === 'sso' ? 'sso' : p.method === 'passkey' ? 'passkey' : 'password';
+    return { user, tenantId: p.tenantId ?? null, sso: typeof p.sso === 'string' ? p.sso : null, method };
+  }
+
+  /** Whether the browser holds an enrolment token (the /mfa page asks, to know which form to show). */
+  async enrolmentPending(token: string | undefined): Promise<boolean> {
+    return this.enrolUser(token).then(() => true, () => false);
+  }
+
+  /** A new authenticator secret for the person the token names (refused when one is already on). */
+  async enrolSetup(token: string | undefined) {
+    const { user } = await this.enrolUser(token);
+    return this.mfaService.generateTotpSetup(user.id);
+  }
+
+  /**
+   * The first code. Only a verified code turns the authenticator on
+   * (MFA_ENROLLED, logOrFail, in MfaService) and only then is a full session
+   * issued, marked as having passed a second factor.
+   */
+  async enrolConfirm(token: string | undefined, code: string, ip: string, userAgent: string) {
+    const { user, tenantId, sso, method } = await this.enrolUser(token);
+    // The sign-in rule again: an organisation that moved to single sign-on in
+    // the ten minutes since the password was checked refuses it here too.
+    if (method !== 'sso') await this.assertLocalSignInAllowed(user, method, ip);
+    // A wrong first code counts against the account's own lockout (the same
+    // counter as a wrong password), so the per-address route limit is not
+    // the only bound, and enrolUser refuses a locked account first.
+    let recoveryCodes: string[];
+    try {
+      ({ recoveryCodes } = await this.mfaService.confirmTotpEnrollment(user.id, code, 'sign-in'));
+    } catch (e) {
+      if (e instanceof BadRequestException && e.message === 'Invalid TOTP code') {
+        await this.audit.log({ action: 'LOGIN_FAILURE', actorId: user.id, actorIp: ip, meta: { reason: 'mfa_enrolment_code' } });
+        await this.recordLoginFailure(user.id, ip);
+        throw new UnauthorizedException({ code: 'MFA_ENROLMENT_CODE', message: 'That code did not match. Check the time on your phone and try the next code.' });
+      }
+      throw e;
+    }
+    const membership = tenantId ? user.memberships.find((m) => m.tenantId === tenantId) : user.memberships[0];
+    const accessToken = this.issueFullToken(
+      user, tenantId, membership?.role.type ?? null, membership?.customerId ?? null, membership?.capabilities ?? [],
+      true, // the first code above
+    );
+    if (sso) await this.bindSsoSession(sso, user.id, this.iatOf(accessToken));
+    await this.audit.log({
+      action: 'LOGIN_SUCCESS', actorId: user.id, tenantId: tenantId ?? undefined, customerId: membership?.customerId ?? undefined,
+      actorIp: ip, actorAgent: userAgent, meta: { method, mfaEnrolledAtSignIn: true },
+    });
+    return { recoveryCodes, accessToken };
+  }
+
   async register(dto: RegisterDto): Promise<void> {
     const exists = await this.prisma.user.findUnique({ where: { email: dto.email.toLowerCase() } });
     if (exists) throw new ConflictException('Email already registered');
+    // 0.178 (§168): a new account has no tenant yet, so the platform's rule.
+    const refusal = policyRefusal(dto.password, await passwordPolicyForUser(this.prisma, null));
+    if (refusal) throw new BadRequestException(refusal);
 
     const passwordHash = await argon2.hash(dto.password, { type: argon2.argon2id, memoryCost: 65536, timeCost: 3, parallelism: 4 });
 
@@ -536,8 +651,16 @@ export class AuthService implements OnModuleInit, OnModuleDestroy {
     return updated;
   }
 
+  /** The rule a password the caller sets must meet, and the sentence that says it. */
+  async passwordPolicyOf(userId: string) {
+    const policy = await passwordPolicyForUser(this.prisma, userId);
+    return { ...policy, maxLength: PASSWORD_MAX, description: describePolicy(policy) };
+  }
+
   async changePassword(userId: string, currentPassword: string, newPassword: string, mfaVerified = false) {
-    if (!newPassword || newPassword.length < 12) throw new BadRequestException('Password must be at least 12 characters');
+    // 0.178 (§168): the person's own tenant rule, through password-policy.ts.
+    const refusal = policyRefusal(newPassword, await passwordPolicyForUser(this.prisma, userId));
+    if (refusal) throw new BadRequestException(refusal);
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
     if (!user) throw new UnauthorizedException('User not found');
     if (!user.passwordHash || user.passwordHash.startsWith('!')) throw new BadRequestException('No password set on this account');

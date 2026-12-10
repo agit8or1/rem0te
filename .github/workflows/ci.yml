@@ -631,6 +631,14 @@ jobs:
           node apps/api/scripts/unit-invite-accept.mjs
           node apps/web/scripts/unit-invite-page.mjs
 
+      # The tenant's password rule and enrolling an authenticator at sign-in
+      # (0.178, §168): the pure rule and its web copy, which tenant governs,
+      # the enrolment decision, the token under its own key and never a
+      # session, the account re-read on every call, a session only after a
+      # verified first code, and the conditional switch-on.
+      - name: Password rule and MFA enrolment at sign-in (unit)
+        run: node apps/api/scripts/unit-password-mfa-policy.mjs
+
       # The dashboard and the device reports counted in the database, and a
       # schedule at a tenant's level (0.150, §142): the SQL serial rule against
       # cleanSerial, endpointHealth's reasons, levels and order, Math.round's

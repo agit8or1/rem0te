@@ -9,8 +9,9 @@ import { MfaService } from '../mfa/mfa.service';
 import { AuthService } from './auth.service';
 import { isRevoked, issueAt, revocationInstant } from './session-revocation';
 import {
-  ENROL_TICKET_MINUTES, INVITE_MESSAGES, inviteDecision, inviteTokenHash, needsEnrolment, passwordProblem, tenantMinLength, tenantPasswordProblem, tokenProblem,
+  ENROL_TICKET_MINUTES, INVITE_MESSAGES, inviteDecision, inviteTokenHash, needsEnrolment, passwordProblem, tokenProblem,
 } from './invite-accept';
+import { policyFrom, policyRefusal } from './password-policy';
 
 /** The cookie that carries the enrolment ticket, only to /auth/invite. */
 export const ENROL_COOKIE = 'invite_enrol';
@@ -76,13 +77,11 @@ export class InviteAcceptService {
 
     const putBack = () => this.prisma.invitation.updateMany({ where: { id: inv.id, acceptedAt: inv.acceptedAt }, data: { acceptedAt: null } }).catch(() => undefined);
 
-    // The tenant's own minimum, when it asks for more than the floor. A
-    // refusal puts the invitation back, unused.
-    const settings = await this.prisma.tenantSettings.findUnique({ where: { tenantId: inv.tenantId }, select: { requireMfa: true, passwordMinLength: true } });
-    if (tenantPasswordProblem(password, settings?.passwordMinLength)) {
-      await putBack();
-      throw new BadRequestException({ code: 'PASSWORD_POLICY', message: `Choose a password of at least ${tenantMinLength(settings?.passwordMinLength)} characters.` });
-    }
+    // One read of the tenant's settings: its password rule and requireMfa.
+    const settings = await this.prisma.tenantSettings.findUnique({
+      where: { tenantId: inv.tenantId },
+      select: { requireMfa: true, passwordMinLength: true, passwordRequireMixed: true, passwordRequireSpecial: true },
+    });
 
     // 4. Who it was for, read after it was used.
     const user = await this.prisma.user.findUnique({
@@ -108,6 +107,17 @@ export class InviteAcceptService {
     }
     // The decision above refused every case without a user or membership.
     const u = user!, mm = m!;
+
+    // The tenant's own rule (0.178, §168: password-policy.ts), for the one
+    // case that sets a password. An existing account keeps its own and sets
+    // nothing here. A refusal puts the invitation back, unused.
+    if (decision.kind === 'set_password') {
+      const refusal = policyRefusal(password, policyFrom(settings));
+      if (refusal) {
+        await putBack();
+        throw new BadRequestException(refusal);
+      }
+    }
 
     const enrol = decision.kind === 'set_password' && needsEnrolment(settings?.requireMfa === true, u.mfaMethods.length > 0);
 

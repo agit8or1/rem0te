@@ -73,6 +73,9 @@ export default function SettingsPage() {
   const [requireMfa, setRequireMfa] = useState(false);
   const [sessionTimeout, setSessionTimeout] = useState(480);
   const [passwordMinLength, setPasswordMinLength] = useState(12);
+  // 0.178 (§168): the schema's defaults (on), enforced on every password path.
+  const [passwordRequireMixed, setPasswordRequireMixed] = useState(true);
+  const [passwordRequireSpecial, setPasswordRequireSpecial] = useState(true);
   const [rustdeskRelayHost, setRustdeskRelayHost] = useState('');
   const [rustdeskPublicKey, setRustdeskPublicKey] = useState('');
   const [showDownloadPage, setShowDownloadPage] = useState(true);
@@ -105,6 +108,8 @@ export default function SettingsPage() {
         setRequireMfa((settings.requireMfa as boolean) ?? false);
         setSessionTimeout((settings.sessionTimeoutMinutes as number) ?? 480);
         setPasswordMinLength((settings.passwordMinLength as number) ?? 12);
+        setPasswordRequireMixed((settings.passwordRequireMixed as boolean) ?? true);
+        setPasswordRequireSpecial((settings.passwordRequireSpecial as boolean) ?? true);
         setRustdeskRelayHost((settings.rustdeskRelayHost as string) ?? '');
         setRustdeskPublicKey((settings.rustdeskPublicKey as string) ?? '');
         setShowDownloadPage((settings.showDownloadPage as boolean) ?? true);
@@ -168,6 +173,8 @@ export default function SettingsPage() {
         requireMfa,
         sessionTimeoutMinutes: sessionTimeout,
         passwordMinLength,
+        passwordRequireMixed,
+        passwordRequireSpecial,
         rustdeskRelayHost: rustdeskRelayHost || null,
         rustdeskPublicKey: rustdeskPublicKey || null,
         showDownloadPage,
@@ -509,6 +516,9 @@ export default function SettingsPage() {
                     />
                     <Label htmlFor="require-mfa">Require MFA for all users</Label>
                   </div>
+                  <p className="text-xs text-muted-foreground">
+                    Someone with no authenticator app sets one up at their next sign-in, before they get in.
+                  </p>
                   <div className="space-y-2">
                     <Label htmlFor="session-timeout">Session timeout (minutes)</Label>
                     <Input
@@ -525,11 +535,35 @@ export default function SettingsPage() {
                     <Input
                       id="password-min"
                       type="number"
-                      min={8}
-                      max={64}
+                      min={12}
+                      max={128}
                       value={passwordMinLength}
                       onChange={(e) => setPasswordMinLength(parseInt(e.target.value, 10))}
+                      aria-describedby="password-min-hint"
                     />
+                    <p id="password-min-hint" className="text-xs text-muted-foreground">
+                      Never below 12. Applied when anyone sets a password: changing their own, an administrator&apos;s reset and accepting an invitation. Existing passwords keep working.
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <input
+                      type="checkbox"
+                      id="password-mixed"
+                      checked={passwordRequireMixed}
+                      onChange={(e) => setPasswordRequireMixed(e.target.checked)}
+                      className="h-4 w-4"
+                    />
+                    <Label htmlFor="password-mixed">Require upper- and lower-case letters</Label>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <input
+                      type="checkbox"
+                      id="password-special"
+                      checked={passwordRequireSpecial}
+                      onChange={(e) => setPasswordRequireSpecial(e.target.checked)}
+                      className="h-4 w-4"
+                    />
+                    <Label htmlFor="password-special">Require a character that is not a letter or a digit</Label>
                   </div>
                   <Button type="submit" disabled={updateSettingsMutation.isPending}>
                     {updateSettingsMutation.isPending ? 'Saving…' : 'Save security settings'}

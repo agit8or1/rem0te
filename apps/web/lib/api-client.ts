@@ -45,6 +45,9 @@ export const authApi = {
   }) => api.patch('/auth/profile', data),
   changePassword: (currentPassword: string, newPassword: string) =>
     api.post('/auth/change-password', { currentPassword, newPassword }),
+  // 0.178 (§168): the rule a new password must meet. Enrolment at sign-in
+  // goes through /mfa's own plain instance, so a 401 keeps its message.
+  passwordPolicy: () => api.get('/auth/password-policy'),
 };
 
 // ─── MFA ─────────────────────────────────────────────────────────────────────
