@@ -1018,6 +1018,13 @@ jobs:
       - name: Effective permissions tests
         run: node apps/api/scripts/unit-effective-permissions.mjs
 
+      # Security audit 0.189 (§179): R06 RustDesk and remote access — no
+      # clipboard copy, a checked client, launcher IDs, verified Linux/macOS
+      # downloads, the Caddy log filter — and ClientSt0r's proposed features
+      # off until this server switches each on.
+      - name: Security audit 0.189 tests
+        run: node apps/api/scripts/unit-security-audit-0189.mjs
+
       # Install detection (0.172, §162): a closed, versioned signature list,
       # exact matching, off by default, on asks ai.installdetect, audited.
       - name: Install detection tests

@@ -20,6 +20,7 @@ import * as path from 'path';
 import { PrismaService } from '../prisma/prisma.service';
 import { Public } from '../common/decorators/public.decorator';
 import { RUSTDESK_FALLBACK_VERSION, rustdeskAssetSha256 } from '../common/rustdesk-release';
+import { POSIX_ARCHES, posixAssetName, posixVerifiedDownloadPrelude, type PosixDigests } from './posix-download';
 import { RustdeskService } from '../common/rustdesk.service';
 import { UpdateRolloutService } from '../admin/update-rollout.service';
 import { PublicUrlService } from '../platform/public-url.service';
@@ -412,11 +413,11 @@ export class PublicController {
       contentType = 'text/plain; charset=utf-8';
       filename = 'install-rustdesk.ps1';
     } else if (platform === 'linux.sh') {
-      script = this.buildLinuxScript(version, host, key, validatedToken);
+      script = this.buildLinuxScript(version, host, key, validatedToken, await this.posixDigests('linux', version));
       contentType = 'text/plain; charset=utf-8';
       filename = 'install-rustdesk.sh';
     } else if (platform === 'macos.sh') {
-      script = this.buildMacosScript(version, host, key, validatedToken);
+      script = this.buildMacosScript(version, host, key, validatedToken, await this.posixDigests('macos', version));
       contentType = 'text/plain; charset=utf-8';
       filename = 'install-rustdesk-macos.sh';
     } else if (platform === 'windows.exe') {
@@ -449,6 +450,18 @@ export class PublicController {
    * a usable deployment key, which installs exactly as a claim token does (the
    * claim decides where the computer lands). Looked up by SHA-256; reads only.
    */
+  /**
+   * 0.189 (§179): GitHub's published SHA-256 for each architecture's RustDesk
+   * package, written into the Linux and macOS installers (posix-download.ts).
+   * Null for one GitHub could not give; that installer then stops before
+   * installing.
+   */
+  private async posixDigests(platform: 'linux' | 'macos', version: string): Promise<PosixDigests> {
+    const v = safeVersion(version);
+    const [x, a] = await Promise.all(POSIX_ARCHES.map((arch) => rustdeskAssetSha256(v, posixAssetName(platform, v, arch))));
+    return { x86_64: x, aarch64: a };
+  }
+
   private async usableToken(token: string): Promise<boolean> {
     const tokenHash = createHash('sha256').update(token).digest('hex');
     const tokenRecord = await this.prisma.deviceClaimToken.findUnique({ where: { token: tokenHash } });
@@ -568,7 +581,7 @@ export class PublicController {
     res.send(patched);
   }
 
-  private buildLinuxScript(version: string, host: string | null, key: string | null, enrollToken?: string): string {
+  private buildLinuxScript(version: string, host: string | null, key: string | null, enrollToken: string | undefined, digests: PosixDigests): string {
     const hostVal = safeHost(host);
     const keyVal = safeKey(key);
     const claimToken = safeToken(enrollToken);
@@ -645,10 +658,15 @@ ARCH="x86_64"
 [ "$(uname -m)" = "aarch64" ] && ARCH="aarch64"
 
 DEB_URL="https://github.com/rustdesk/rustdesk/releases/download/\${VERSION}/rustdesk-\${VERSION}-\${ARCH}.deb"
-TMP_DEB="/tmp/rustdesk-install.deb"
+# 0.189 (§179): a private directory and GitHub's published SHA-256, never a
+# fixed name in /tmp that another account on this computer could own first.
+${posixVerifiedDownloadPrelude(digests)}
+TMP_DEB="\${REM0TE_DL_DIR}/rustdesk-install.deb"
+WANT_SHA=$([ "\${ARCH}" = "aarch64" ] && echo "\${REM0TE_RD_SHA_aarch64}" || echo "\${REM0TE_RD_SHA_x86_64}")
 
 echo -e "\${YELLOW}[1/4] Downloading RustDesk v\${VERSION}...\${NC}"
 curl -fsSL -o "\${TMP_DEB}" "\${DEB_URL}"
+rem0te_verify "\${TMP_DEB}" "\${WANT_SHA}"
 
 # Stop existing service BEFORE installing/configuring so it can't overwrite our config
 echo -e "\${YELLOW}[2/4] Stopping existing RustDesk (if running)...\${NC}"
@@ -658,7 +676,7 @@ sleep 1
 
 echo "     Installing package..."
 dpkg -i "\${TMP_DEB}" 2>/dev/null || apt-get -f install -y -qq
-rm -f "\${TMP_DEB}"
+rm -rf "\${REM0TE_DL_DIR}"
 
 echo -e "\${YELLOW}[3/4] Writing server config (overwrites any existing config)...\${NC}"
 
@@ -790,7 +808,7 @@ echo ""
 `;
   }
 
-  private buildMacosScript(version: string, host: string | null, key: string | null, enrollToken?: string): string {
+  private buildMacosScript(version: string, host: string | null, key: string | null, enrollToken: string | undefined, digests: PosixDigests): string {
     const hostVal = safeHost(host);
     const keyVal = safeKey(key);
     const claimToken = safeToken(enrollToken);
@@ -888,7 +906,11 @@ fi
 ARCH=$(uname -m)
 [ "$ARCH" = "arm64" ] && DMGFILE="rustdesk-\${VERSION}-aarch64.dmg" || DMGFILE="rustdesk-\${VERSION}-x86_64.dmg"
 DMG_URL="https://github.com/rustdesk/rustdesk/releases/download/\${VERSION}/\${DMGFILE}"
-TMP_DMG="/tmp/rustdesk.dmg"
+# 0.189 (§179): a private directory and GitHub's published SHA-256, never a
+# fixed name in /tmp that another account on this Mac could own first.
+${posixVerifiedDownloadPrelude(digests)}
+TMP_DMG="\${REM0TE_DL_DIR}/rustdesk.dmg"
+WANT_SHA=$([ "$ARCH" = "arm64" ] && echo "\${REM0TE_RD_SHA_aarch64}" || echo "\${REM0TE_RD_SHA_x86_64}")
 RDAPP="/Applications/RustDesk.app"
 
 echo ""
@@ -897,6 +919,7 @@ echo ""
 
 echo "[1/3] Downloading RustDesk v\${VERSION}..."
 curl -fsSL -o "\${TMP_DMG}" "\${DMG_URL}"
+rem0te_verify "\${TMP_DMG}" "\${WANT_SHA}"
 
 # Kill any running RustDesk before replacing
 pkill -f RustDesk 2>/dev/null || true
@@ -906,7 +929,7 @@ echo "[2/3] Installing..."
 hdiutil attach "\${TMP_DMG}" -quiet -nobrowse -mountpoint /Volumes/RustDesk
 cp -Rf "/Volumes/RustDesk/RustDesk.app" /Applications/
 hdiutil detach /Volumes/RustDesk -quiet
-rm -f "\${TMP_DMG}"
+rm -rf "\${REM0TE_DL_DIR}"
 
 if [ ! -d "\${RDAPP}" ]; then
     echo "ERROR: Installation failed — \${RDAPP} not found"

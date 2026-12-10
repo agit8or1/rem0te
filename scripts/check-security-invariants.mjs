@@ -7130,7 +7130,7 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   check('the argument lists are closed: SetArgs a closed value per key, RestoreArgs the preflight charset, PasswordArgs 24 alphanumerics, StopServiceArgs Y or N',
     /if !passwordRE\.MatchString\(pw\) \{\n\s*return nil\n\s*\}\n\s*return \[\]string\{"--password", pw\}/.test(pwArgs)
       && /"verification-method":\s+\{"use-permanent-password": true\},/.test(args) && /"allow-auto-disconnect": \{"Y": true\},/.test(args)
-      && /restoreRE = regexp\.MustCompile\(`\^\[A-Za-z0-9_\.:-\]\{0,64\}\$`\)/.test(args)
+      && /restoreRE = regexp\.MustCompile\(`\^\(\?:\[A-Za-z0-9_\.:\]\[A-Za-z0-9_\.:-\]\{0,63\}\)\?\$`\)/.test(args)
       && (stripGo(args).match(/\[\]string\{"--option"/g) ?? []).length === 5 && (stripGo(args).match(/\[\]string\{"--password"/g) ?? []).length === 1
       && /var Keys = append\(append\(\[\]string\(nil\), msa\.Keys\.\.\.\), Locked\.\.\.\)/.test(args),
     'internal/msa/enforce/args.go');
@@ -14019,7 +14019,7 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     /return `rem0te-security-event-v1\\n\$\{canonicalJson\(event\)\}`;/.test(crypto) && (crypto.match(/rem0te-security-event-v1/g) ?? []).length === 1
       && /export function signSecuritySnapshot\(event: unknown\)[\s\S]*?securityEventSigningString\(event\)/.test(signer)
       && /signedPost\(peer, 'events', JSON\.stringify\(\{ security_snapshot: ev, signature: signSecuritySnapshot\(ev\) \}\)/.test(cl)
-      && /caps\.doc\.features\?\.includes\(SECURITY_SNAPSHOT_FEATURE\)/.test(cl) && /verifyPeerResponse\(peer, r\)/.test(cl)
+      && /proposedFeatureActive\(SECURITY_SNAPSHOT_FEATURE, caps\.doc\)/.test(cl) && /verifyPeerResponse\(peer, r\)/.test(cl)
       && !/fetch\(|https?\.request|safePost|safeGet/.test(code(cl)) && /export const SECURITY_SNAPSHOT_FEATURE = 'security_findings_v1' as const;/.test(contract),
     'security-share.client.ts / crypto.ts / signer.ts');
   const share = svc.slice(svc.indexOf('async share('));
@@ -16927,6 +16927,113 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   const p = md.indexOf('§178 (0.188)');
   check('§178: CLAUDE.md has the paragraph', p > 0 && md.slice(p, p + 6000).includes('**No signed policy has expired, been reminded about or been reviewed on a real fleet.**'), 'CLAUDE.md');
   console.log('\n§178 Policy expiry (0.188): 90 days by default; never expires is an audited, step-up exception reviewed every 90 days');
+}
+
+// §179 (0.189): R06 RustDesk and remote access, the agent review's
+// server-side fixes, and ClientSt0r's proposed features switched off until
+// both peers ship them (sec.audit-0189-*, cs.proposed-feature-gate).
+{
+  const S = (f) => read(`apps/api/src/${f}`);
+  const after = (txt, a, b) => { const i = txt.indexOf(a); return i >= 0 && txt.indexOf(b, i + a.length) > i; };
+
+  // ClientSt0r: a proposed feature is the server's switch AND the peer's list.
+  const pf = S('integration/proposed-features.ts');
+  check('§179: proposed-features.ts is pure (no import) and names exactly the three proposals',
+    !/^\s*import\s/m.test(pf) && !/require\(/.test(pf)
+      && /export const PROPOSED_FEATURES = \['device_timeline_v1', 'ticket_create_request_v1', 'security_findings_v1'\] as const;/.test(pf)
+      && /export const PROPOSED_FEATURES_ENV = 'CLIENTST0R_PROPOSED_FEATURES';/.test(pf), 'proposed-features.ts');
+  check('§179: a feature is on only by exact name; absent, empty or oversized is off',
+    /if \(typeof raw !== 'string' \|\| raw\.length === 0 \|\| raw\.length > 512\) return \[\];/.test(pf)
+      && /return PROPOSED_FEATURES\.filter\(\(f\) => named\.has\(f\)\);/.test(pf)
+      && /if \(!proposedFeatureOn\(feature, env\) \|\| !doc\) return false;/.test(pf), 'proposed-features.ts');
+  const tls = S('integration/timeline.service.ts'), sss = S('integration/security-share.service.ts');
+  const ssc = S('integration/security-share.client.ts'), trc = S('integration/ticket-request.client.ts');
+  const tlc = S('integration/timeline.client.ts'), cs = S('psa/connectors/clientst0r.ts');
+  check('§179: every gate checks the switch before it asks the peer',
+    after(tls, 'if (!proposedFeatureOn(TIMELINE_TASK))', 'peerCapabilities.get(peer)')
+      && after(sss, 'if (!proposedFeatureOn(SECURITY_SNAPSHOT_FEATURE))', 'peerOffersSecurity(peer)')
+      && after(ssc, 'if (!proposedFeatureOn(SECURITY_SNAPSHOT_FEATURE) || !peer.capabilitiesUrl)', 'peerCapabilities.get(peer)')
+      && after(trc, 'if (!proposedFeatureOn(TICKET_REQUEST_FEATURE) || !peer.capabilitiesUrl)', 'peerCapabilities.get(peer)')
+      && after(cs, "if (!proposedFeatureOn('ticket_create_request_v1'))", 'peerOffersTickets(peer)'), 'timeline / security-share / ticket-request / clientst0r');
+  check('§179: the peer\'s list is read only through proposedFeatureActive',
+    /proposedFeatureActive\(SECURITY_SNAPSHOT_FEATURE, caps\.doc\)/.test(ssc) && /proposedFeatureActive\(TICKET_REQUEST_FEATURE, caps\.doc\)/.test(trc)
+      && !/features\?\.includes\(/.test(ssc + trc), 'security-share.client.ts / ticket-request.client.ts');
+  check('§179: nothing is sent while the switch is off, whoever calls',
+    after(trc, 'export async function sendTicketRequest(', "if (!proposedFeatureOn(TICKET_REQUEST_FEATURE)) return { ok: false, status: 'FEATURE_OFF'")
+      && after(ssc, 'export async function sendSecuritySnapshot(', "if (!proposedFeatureOn(SECURITY_SNAPSHOT_FEATURE)) return { ok: false, status: 'FEATURE_OFF' }")
+      && after(tlc, 'export async function requestTimeline(', "if (!proposedFeatureOn(TIMELINE_TASK)) throw new GatewayError('FEATURE_OFF'"), 'the three senders');
+  const ct = S('integration/contract.ts');
+  const peerCaps = ct.match(/PEER_CAPABILITIES = \[[^\]]*\]/)?.[0] ?? '';
+  check('§179: rem0te never advertises a proposed feature itself', peerCaps.length > 0 && !/device_timeline_v1|ticket_create_request_v1|security_findings_v1/.test(peerCaps), 'contract.ts PEER_CAPABILITIES');
+  check('§179: only test stacks set the switch (no deploy file, no run-e2e.sh export)',
+    !read('scripts/run-e2e.sh').includes('CLIENTST0R_PROPOSED_FEATURES')
+      && (function files(d) { return readdirSync(join(ROOT, d)).flatMap((n) => (statSync(join(ROOT, d, n)).isDirectory() ? files(`${d}/${n}`) : [`${d}/${n}`])); })('deploy')
+        .every((f) => !read(f).includes('CLIENTST0R_PROPOSED_FEATURES')), 'deploy/ / run-e2e.sh');
+
+  // R06: the Connect and setup scripts.
+  const rd = S('common/rustdesk.service.ts');
+  check('§179: no RustDesk script puts the password on the clipboard', !/Set-Clipboard|clip\.exe/.test(rd), 'rustdesk.service.ts');
+  check('§179: a downloaded or cached client is checked (published SHA-256, else Authenticode Valid) before it is used',
+    rd.includes("`$rdVerify = { param($f) try { if ($rdWant) { return ((Get-FileHash -Algorithm SHA256 -LiteralPath $f).Hash.ToLower() -eq $rdWant) }; return ((Get-AuthenticodeSignature -LiteralPath $f).Status -eq 'Valid') } catch { return $false } }`")
+      && rd.includes('if ($cached -and -not (& $rdVerify $pexe))') && rd.includes('if (& $rdVerify $part) { $ok = $true; break }')
+      && /const wantSha = clientSha256 && SHA256_RE\.test\(clientSha256\) \? clientSha256 : '';/.test(rd), 'rustdesk.service.ts findOrFetchRustdesk');
+  check('§179: the elevated repair runs only a checked copy outside the user\'s folder',
+    after(rd, 'Copy-Item -LiteralPath $exe -Destination $copy', 'Get-FileHash -Algorithm SHA256 -LiteralPath $copy')
+      && after(rd, 'Get-FileHash -Algorithm SHA256 -LiteralPath $copy', "Start-Process -FilePath $exe -ArgumentList '--silent-install'")
+      && rd.includes("if (-not $verified) {") && /const S = SHA256_RE\.test\(clientSha256\) \? clientSha256 : '';/.test(rd), 'rustdesk.service.ts elevatedRepairScript');
+  check('§179: the served Windows client is pinned to GitHub\'s digest; a mismatch is not cached',
+    /const want = await this\.windowsClientSha256\(version\);[\s\S]{0,300}if \(got !== want\) \{[\s\S]{0,200}fs\.unlinkSync\(tmp\)/.test(rd), 'rustdesk.service.ts cachedWindowsClient');
+  const callers = ['endpoints/endpoints.controller.ts', 'msa/msa-sessions.controller.ts'].map(S);
+  check('§179: both Connect scripts and the setup script are handed the digest',
+    callers.every((c) => /clientSha256: await this\.rustdesk\.windowsClientSha256\(clientVersion\)/.test(c))
+      && /buildSetupCmd\(config, version, this\.clientDownloadUrl\(\), await this\.rustdesk\.windowsClientSha256\(version\)\)/.test(S('downloads/downloads.controller.ts')), 'callers');
+
+  // R06: the launcher takes only a RustDesk ID.
+  check('§179: a launch ID must start with a letter or digit', /export const LAUNCH_PEER_ID_RE = \/\^\[A-Za-z0-9\]\[A-Za-z0-9_-\]\{5,31\}\$\/;/.test(rd) && !/const PEER_ID_RE =/.test(rd), 'rustdesk.service.ts');
+  const ls = S('launcher/launcher.service.ts');
+  check('§179: the launcher refuses a bad ID at issue (ad hoc and a computer\'s) and at redemption',
+    /if \(adHocId !== undefined && !LAUNCH_PEER_ID_RE\.test\(adHocId\)\)/.test(ls)
+      && /if \(!LAUNCH_PEER_ID_RE\.test\(endpoint\.rustdeskNode\.rustdeskId\)\)/.test(ls)
+      && after(ls, "if (record.expiresAt < new Date()) throw new UnauthorizedException('Token has expired');", 'if (!record.targetRustdeskId || !LAUNCH_PEER_ID_RE.test(record.targetRustdeskId))')
+      && after(ls, 'if (!record.targetRustdeskId || !LAUNCH_PEER_ID_RE.test(record.targetRustdeskId))', 'const authorized = await this.recheckAuthorization('), 'launcher.service.ts');
+
+  // Agent review: Linux and macOS installers.
+  const pd = S('public/posix-download.ts'), pub = S('public/public.controller.ts');
+  check('§179: posix-download.ts is pure and fails closed with no digest', !/^\s*import\s/m.test(pd) && pd.includes('`  if [ -z "$2" ]; then`') && pd.includes('mktemp -d'), 'posix-download.ts');
+  check('§179: no installer downloads to a fixed name in /tmp, and each verifies before installing',
+    !/\/tmp\/rustdesk(-install\.deb|\.dmg)/.test(pub)
+      && after(pub, 'rem0te_verify "\\${TMP_DEB}" "\\${WANT_SHA}"', 'dpkg -i "\\${TMP_DEB}"')
+      && after(pub, 'rem0te_verify "\\${TMP_DMG}" "\\${WANT_SHA}"', 'hdiutil attach "\\${TMP_DMG}"')
+      && (pub.match(/await this\.posixDigests\('(linux|macos)', version\)/g) ?? []).length === 2, 'public.controller.ts');
+
+  // The access log: one-time credentials in a URL are redacted.
+  const RX = 'regexp "([?&](?:token|updateNonce|c|code)=)[^&#]*" "${1}REDACTED"';
+  const PX = 'regexp "^(/api/v1/(?:public/install/(?:win|linux|mac)|public/support/status|mdm/apple/enroll)/)[^/?#]+" "${1}REDACTED"';
+  for (const [f, n] of [['deploy/caddy/Caddyfile', 1], ['deploy/scripts/install.sh', 2]]) {
+    const t = read(f);
+    check(`§179: ${f} redacts one-time credentials in every access log`,
+      t.split('request>uri multi_regexp').length - 1 === n && t.split(RX).length - 1 === n && t.split(PX).length - 1 === n
+        && !/reboot-remote\.log\s*\n\s*format json/.test(t), f);
+  }
+
+  // The signed agent's RestoreArgs: no saved value becomes an option.
+  const args = read('tools/windows-installer/internal/msa/enforce/args.go');
+  check('§179: RestoreArgs never puts back a value starting with "-"',
+    args.includes('restoreRE = regexp.MustCompile(`^(?:[A-Za-z0-9_.:][A-Za-z0-9_.:-]{0,63})?$`)')
+      && existsSync(join(ROOT, 'tools/windows-installer/internal/msa/enforce/restore0189_test.go')), 'args.go');
+
+  // Records.
+  const ci = read('.github/workflows/ci.yml');
+  const loop = read('scripts/run-e2e.sh').match(/for t in credentials[^;]*/)?.[0] ?? '';
+  check('§179: CI runs the unit test and run-e2e.sh the suite', /unit-security-audit-0189\.mjs/.test(ci) && /\bsecurity-audit-0189\b/.test(loop), 'ci.yml / run-e2e.sh');
+  check('§179: the suites that drive a proposed feature switch it on themselves',
+    ['apps/api/scripts/e2e-cs-security-share.mjs', 'apps/api/scripts/e2e-ai-timeline.mjs', 'apps/web/scripts/e2e-ui.mjs']
+      .every((f) => read(f).includes("CLIENTST0R_PROPOSED_FEATURES: 'device_timeline_v1,ticket_create_request_v1,security_findings_v1'")), 'e2e suites');
+  check('§179: docs/rustdesk-security.md is in the in-app docs', existsSync(join(ROOT, 'docs/rustdesk-security.md')) && read('apps/web/scripts/gen-docs-bundle.mjs').includes("['rustdesk-security.md'"), 'gen-docs-bundle.mjs');
+  const md = read('CLAUDE.md');
+  const p = md.indexOf('§179 (0.189)');
+  check('§179: CLAUDE.md has the paragraph', p > 0 && md.slice(p, p + 5000).includes('**None of it has run on real Windows, a real Mac, a real Linux host, a real RustDesk session or a real ClientSt0r.**'), 'CLAUDE.md');
+  console.log('\n§179 RustDesk and remote access (0.189): no clipboard, checked clients, launcher IDs, verified Linux/macOS downloads, a redacted access log, and proposed ClientSt0r features off until switched on');
 }
 
 if (failures.length > 0) {

@@ -15,16 +15,18 @@ import type { Peer } from './peers';
 import { signedPost, signSecuritySnapshot, verifyPeerResponse } from './signer';
 import { peerCapabilities } from './timeline.client';
 import type { buildSecuritySnapshot } from './security-share';
+import { proposedFeatureActive, proposedFeatureOn } from './proposed-features';
 
 const TIMEOUT_MS = 15_000;
 const MAX_RESPONSE = 16 * 1024;
 
 /** Whether the peer's signed capabilities list the feature: 'yes', 'no', or why it could not be read. */
 export async function peerOffersSecurity(peer: Peer): Promise<{ offered: boolean; code: string | null }> {
-  if (!peer.capabilitiesUrl) return { offered: false, code: null };
+  // 0.189 (§179): this server's switch first, so with it off the peer is not asked.
+  if (!proposedFeatureOn(SECURITY_SNAPSHOT_FEATURE) || !peer.capabilitiesUrl) return { offered: false, code: null };
   const caps = await peerCapabilities.get(peer);
   if (!caps.ok) return { offered: false, code: caps.code };
-  return { offered: caps.doc.features?.includes(SECURITY_SNAPSHOT_FEATURE) ?? false, code: null };
+  return { offered: proposedFeatureActive(SECURITY_SNAPSHOT_FEATURE, caps.doc), code: null };
 }
 
 /**
@@ -40,6 +42,8 @@ export function securitySnapshotEvent(peer: Peer, organizationId: string, body: 
 }
 
 export async function sendSecuritySnapshot(peer: Peer, ev: SecuritySnapshotEvent): Promise<{ ok: boolean; status: string }> {
+  // 0.189 (§179): never sent while this server has the proposal switched off, whoever calls.
+  if (!proposedFeatureOn(SECURITY_SNAPSHOT_FEATURE)) return { ok: false, status: 'FEATURE_OFF' };
   let r;
   try { r = await signedPost(peer, 'events', JSON.stringify({ security_snapshot: ev, signature: signSecuritySnapshot(ev) }), TIMEOUT_MS, MAX_RESPONSE); }
   catch (e) { return { ok: false, status: e instanceof Error && e.name === 'TimeoutError' ? 'TIMEOUT' : 'UNREACHABLE' }; }

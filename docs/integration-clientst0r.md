@@ -395,7 +395,7 @@ button. With no integration configured the card is not drawn at all.
 | `NOT_CONFIGURED` | No peers file: the integration is not set up (the card is not drawn) |
 | `NO_BUSINESS`, `NOT_MAPPED`, `AMBIGUOUS_MAPPING` | The device's customer has no single ClientSt0r organization |
 | `CONTAINED` (403) | An `integration` pause |
-| `PEER_UNSUPPORTED` | ClientSt0r's capabilities do not list `security_findings_v1`, or the peers file names no `capabilitiesUrl` |
+| `PEER_UNSUPPORTED` | `CLIENTST0R_PROPOSED_FEATURES` does not name `security_findings_v1` (0.189), ClientSt0r's capabilities do not list it, or the peers file names no `capabilitiesUrl` |
 | `PEER_UNREACHABLE` (503) | The capabilities document could not be read |
 | `NO_CAPABILITY` (403) | Missing `security:view` or `computers:edit` |
 | `PEER_REFUSED` (502) | ClientSt0r's answer was not usable or said refused |
@@ -497,6 +497,22 @@ PCs never meet. `GET /capabilities` (contract revision 2) lists the calling peer
 rem0te 0.30.0.
 
 The schemas, fixtures and examples are in the [contract](contracts/ticket-rmm-v1/README.md).
+
+## Proposed features are switched off on this server (0.189)
+
+The three features rem0te built ahead of an agreement — `device_timeline_v1` (the device page's AI summary),
+`ticket_create_request_v1` (Create ticket in ClientSt0r) and `security_findings_v1` (sharing a device's security
+summary) — are each active only when **both**:
+
+- this server's `CLIENTST0R_PROPOSED_FEATURES` names it (in `/etc/reboot-remote/api.env`, comma-separated, exact
+  names; absent means none, and any other word is ignored); and
+- ClientSt0r's signed capabilities document lists it.
+
+With the switch off, rem0te does not ask the peer for its capabilities for that feature and sends nothing; the
+card says the feature is switched off on this server (`PEER_UNSUPPORTED`). A peer that advertises a proposal, or a
+feature rem0te does not know, changes nothing on its own. Switch one on only once ClientSt0r has shipped it, then
+restart the API. It is not a console setting, for the same reason `MSA_GRANTS` is not. The proposal is P19 in
+`INTEGRATION_COORDINATION.md` §12A.
 
 ## Revision status
 

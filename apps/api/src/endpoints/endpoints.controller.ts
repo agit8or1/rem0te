@@ -180,6 +180,7 @@ export class EndpointsController {
     }
 
     const name = info.computer.hostname ?? info.computer.name ?? info.rustdeskId;
+    const clientVersion = await this.rustdesk.pinnedOrLatestVersion();
     const script = this.rustdesk.buildConnectCmd({
       config,
       peerId: info.rustdeskId,
@@ -189,7 +190,8 @@ export class EndpointsController {
       // eslint-disable-next-line no-control-regex -- control chars are exactly what this strips
       endpointName: String(name).replace(/[<>:"/\\|?*\x00-\x1f]/g, '-').slice(0, 60),
       clientDownloadUrl: `${this.urls.apiConfigured() ?? ''}/api/v1/public/quick-connect/download/windows`,
-      clientVersion: await this.rustdesk.pinnedOrLatestVersion(),
+      clientVersion,
+      clientSha256: await this.rustdesk.windowsClientSha256(clientVersion),
       telemetry: telemetryToken
         ? { url: `${this.urls.apiConfigured() ?? ''}/api/v1/sessions/telemetry`, token: telemetryToken }
         : null,

@@ -16,7 +16,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { AccessControlService, type ActorContext } from '../rbac/access-control.service';
 import { CAP } from '../rbac/capabilities';
-import { RustdeskService } from '../common/rustdesk.service';
+import { LAUNCH_PEER_ID_RE, RustdeskService } from '../common/rustdesk.service';
 import { IssueLauncherTokenDto } from './dto/launcher.dto';
 import { EndpointsService } from '../endpoints/endpoints.service';
 import { QuickConnectService } from '../quick-connect/quick-connect.service';
@@ -68,7 +68,16 @@ export class LauncherService {
     if (!actor.technician || dto.adHocRustdeskId) this.acl.assertCapability(actor, CAP.COMPUTERS_CONNECT);
     const mode = (dto.mode ?? 'control') as LaunchMode;
 
-    let targetRustdeskId = dto.adHocRustdeskId ?? null;
+    // 0.189 (§179): the ID becomes one argument of `rustdesk --connect <id>`
+    // on the technician's computer, so it must be an ID and nothing that
+    // rustdesk.exe could read as an option of its own. Spaces a person typed
+    // between digit groups are dropped; anything else is refused.
+    const adHocId = dto.adHocRustdeskId !== undefined ? dto.adHocRustdeskId.replace(/\s/g, '') : undefined;
+    if (adHocId !== undefined && !LAUNCH_PEER_ID_RE.test(adHocId)) {
+      throw new BadRequestException({ code: 'BAD_RUSTDESK_ID', message: 'That is not a RustDesk ID.' });
+    }
+
+    let targetRustdeskId = adHocId ?? null;
     const targetEndpointId = dto.endpointId ?? null;
 
     if (dto.endpointId) {
@@ -90,13 +99,16 @@ export class LauncherService {
       if (!endpoint?.rustdeskNode?.rustdeskId) {
         throw new BadRequestException('That computer has no RustDesk ID assigned');
       }
+      if (!LAUNCH_PEER_ID_RE.test(endpoint.rustdeskNode.rustdeskId)) {
+        throw new BadRequestException({ code: 'BAD_RUSTDESK_ID', message: 'That computer reported a RustDesk ID the launcher cannot be given.' });
+      }
       targetRustdeskId = endpoint.rustdeskNode.rustdeskId;
     } else if (dto.adHocRustdeskId) {
       // Ad-hoc targets are Quick Connect, which has its own three-way gate:
       // platform switch, business switch, and the capability. Checking only
       // the capability here let a launcher token bypass both switches.
       await this.quickConnect.assertUsable(actor);
-      await this.quickConnect.refusePooled(dto.adHocRustdeskId.replace(/[\s-]/g, ''));
+      await this.quickConnect.refusePooled(adHocId!.replace(/-/g, ''));
       await this.quickConnect.admitLaunch(actor, 'launcher');
     }
 
@@ -116,7 +128,7 @@ export class LauncherService {
           ...(scope ? { customerId: scope } : {}),
           ...(targetEndpointId
             ? { endpointId: targetEndpointId }
-            : { isAdHoc: true, adHocRustdeskId: dto.adHocRustdeskId }),
+            : { isAdHoc: true, adHocRustdeskId: { in: [adHocId!, dto.adHocRustdeskId!] } }),
         },
         select: { id: true },
       });
@@ -213,6 +225,11 @@ export class LauncherService {
     if (record.revokedAt) throw new UnauthorizedException('Token has been revoked');
     if (record.usedAt) throw new UnauthorizedException('Token has already been used');
     if (record.expiresAt < new Date()) throw new UnauthorizedException('Token has expired');
+    // 0.189 (§179): a token minted before this check, or a row changed
+    // since, is never handed to the launcher as an argument.
+    if (!record.targetRustdeskId || !LAUNCH_PEER_ID_RE.test(record.targetRustdeskId)) {
+      throw new UnauthorizedException('Token does not name a RustDesk ID');
+    }
 
     // Re-run authorization NOW. The token was minted up to two minutes ago,
     // and in that window the user may have been suspended, offboarded, had a

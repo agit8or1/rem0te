@@ -134,7 +134,10 @@ section('buildActorContext and AccessControlService: a key is never an owner, an
   check(acl.isBusinessOwner(a) === false, 'isBusinessOwner: false');
   check(ref(() => acl.assertBusinessOwner(a)) === 'MACHINE_CREDENTIAL_REFUSED', 'assertBusinessOwner: refused by name');
   check(ref(() => acl.assertPlatformAdmin(a)) === 'MACHINE_CREDENTIAL_REFUSED', 'assertPlatformAdmin: refused by name');
-  check(ref(() => acl.assertMayManage(a, { roleType: 'BUSINESS_USER', isPlatformAdmin: false, userId: 'u2' })) === 'MACHINE_CREDENTIAL_REFUSED', 'assertMayManage: refused by name');
+  // 0.183 (§173) made assertMayManage async (it reads outside authority) over the synchronous
+  // assertMayManageLevel: both refuse a machine credential by name, the first as a rejection.
+  check(codeOf(await thrown(() => acl.assertMayManage(a, { roleType: 'BUSINESS_USER', isPlatformAdmin: false, userId: 'u2' }))) === 'MACHINE_CREDENTIAL_REFUSED', 'assertMayManage: refused by name');
+  check(ref(() => acl.assertMayManageLevel(a, { roleType: 'BUSINESS_USER', isPlatformAdmin: false, userId: 'u2' })) === 'MACHINE_CREDENTIAL_REFUSED', 'assertMayManageLevel: refused by name');
   check(ref(() => acl.assertPlatformPermission(a, 'technicians:manage')) === 'MACHINE_CREDENTIAL_REFUSED' && acl.hasPlatformPermission(a, 'technicians:manage') === false, 'platform permissions: none, refused by name');
   check(await acl.canReachEndpoint(a, { id: 'ep-1', customerId: 'biz-a', accessMode: 'COMPANY_WIDE' }) === false, 'canReachEndpoint: never, even a COMPANY_WIDE computer of its own business');
   check(J(acl.endpointVisibilityWhere(a)) === J({ customerId: 'biz-a' }), 'visibility: its business, as before');

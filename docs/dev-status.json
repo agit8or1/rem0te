@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.188.0",
+  "version": "0.189.0",
   "asOf": "2026-12-11",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 324,
+    "items": 335,
     "development": 86,
     "testing": 48,
-    "readiness": 13
+    "readiness": 12
   },
-  "tracked": 361,
-  "futureItems": 37,
-  "grades": 338,
+  "tracked": 373,
+  "futureItems": 38,
+  "grades": 349,
   "levels": {
     "implementation": {
-      "complete": 294,
+      "complete": 301,
       "substantial": 1,
       "partial": 1,
       "early": 1,
-      "not_started": 41
+      "not_started": 45
     },
     "testing": {
       "validated": 51,
-      "automated": 234,
-      "none": 53
+      "automated": 240,
+      "none": 58
     },
     "readiness": {
       "production": 44,
       "lab": 7,
-      "none": 287
+      "none": 298
     }
   },
   "builtUntested": [
@@ -242,6 +242,13 @@
     "perf.fleet-list-large",
     "perf.reports-large",
     "perf.refusal-cost",
+    "sec.audit-0189-connect-clipboard",
+    "sec.audit-0189-client-verify",
+    "sec.audit-0189-launcher-id",
+    "sec.audit-0189-posix-download",
+    "sec.audit-0189-access-log",
+    "sec.audit-0189-restore-args",
+    "cs.proposed-feature-gate",
     "sec.policy-expiry-default",
     "sec.policy-never-expire-review",
     "sec.r05-approval-races",
@@ -306,6 +313,10 @@
     "auto.template-preview-signer",
     "perf.dashboard-large",
     "perf.reports-large",
+    "sec.rustdesk-real-proof",
+    "sec.agent-device-secret-rotation",
+    "sec.posix-install-trust",
+    "sec.standard-agent-portal-trust",
     "sec.r05-race-retry-revoke",
     "sec.r05-challenge-expiry",
     "sec.r05-cross-business-plan",
@@ -520,6 +531,10 @@
     {
       "id": "sec.geoip-policy",
       "reason": "Deferred in the first review as a multi-week project and still unbuilt in 0.164: PlatformSecurityConfig's geoipBlockEnabled and blockedCountries have no enforcement, which Admin → Security reports. Awaits an owner decision on the policy model."
+    },
+    {
+      "id": "sec.rustdesk-password-argv",
+      "reason": "RustDesk 1.4 accepts a connection password only in its URI or command line; there is no stdin or IPC option. Managed Secure Access (one-time passwords per session) is the path that removes the exposure."
     }
   ],
   "platforms": [
@@ -600,9 +615,9 @@
     {
       "id": "security",
       "title": "Security",
-      "items": 127,
-      "development": 81,
-      "testing": 41,
+      "items": 137,
+      "development": 79,
+      "testing": 40,
       "readiness": 3
     },
     {
@@ -616,10 +631,10 @@
     {
       "id": "clientst0r-integration",
       "title": "Clientst0r integration",
-      "items": 9,
+      "items": 10,
       "development": 100,
       "testing": 55,
-      "readiness": 11
+      "readiness": 10
     },
     {
       "id": "console",
@@ -2998,6 +3013,99 @@
       "scope": "current",
       "development": 100,
       "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.audit-0189-connect-clipboard",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.audit-0189-client-verify",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.audit-0189-launcher-id",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.audit-0189-posix-download",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.audit-0189-access-log",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.audit-0189-restore-args",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "cs.proposed-feature-gate",
+      "area": "clientst0r-integration",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.rustdesk-real-proof",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sec.rustdesk-password-argv",
+      "area": "security",
+      "scope": "future"
+    },
+    {
+      "id": "sec.agent-device-secret-rotation",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sec.posix-install-trust",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sec.standard-agent-portal-trust",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
       "readiness": 0
     },
     {

@@ -17,15 +17,17 @@ import type { Peer } from './peers';
 import { signedPost, signTicketRequest, verifyPeerResponse } from './signer';
 import { peerCapabilities } from './timeline.client';
 import { redactForPeer } from './timeline';
+import { proposedFeatureActive, proposedFeatureOn } from './proposed-features';
 
 const TIMEOUT_MS = 15_000;
 const MAX_RESPONSE = 16 * 1024;
 
 export async function peerOffersTickets(peer: Peer): Promise<boolean> {
-  if (!peer.capabilitiesUrl) return false;
+  // 0.189 (§179): this server's switch first, so with it off the peer is not asked.
+  if (!proposedFeatureOn(TICKET_REQUEST_FEATURE) || !peer.capabilitiesUrl) return false;
   // 0.102: through the shared cache and breaker; before, every call asked the peer.
   const caps = await peerCapabilities.get(peer);
-  return caps.ok ? (caps.doc.features?.includes(TICKET_REQUEST_FEATURE) ?? false) : false;
+  return caps.ok ? proposedFeatureActive(TICKET_REQUEST_FEATURE, caps.doc) : false;
 }
 
 /**
@@ -51,6 +53,8 @@ export function ticketRequestEvent(peer: Peer, organizationId: string, t: { subj
 }
 
 export async function sendTicketRequest(peer: Peer, ev: TicketCreateRequestEvent): Promise<{ ok: boolean; status: string; ref: string | null; url: string | null }> {
+  // 0.189 (§179): never sent while this server has the proposal switched off, whoever calls.
+  if (!proposedFeatureOn(TICKET_REQUEST_FEATURE)) return { ok: false, status: 'FEATURE_OFF', ref: null, url: null };
   let r;
   try { r = await signedPost(peer, 'events', JSON.stringify({ ticket_request: ev, signature: signTicketRequest(ev) }), TIMEOUT_MS, MAX_RESPONSE); }
   catch (e) { return { ok: false, status: (e as Error).name || 'network error', ref: null, url: null }; }

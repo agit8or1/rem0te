@@ -30,6 +30,9 @@ page and search across all of it (press <kbd>/</kbd>).
   (suggestions only) and adoption (0.57).
 - **[connecting.md](connecting.md)** — what actually happens when you click
   Connect, the three connect paths, and why they are not equivalent.
+- **[rustdesk-security.md](rustdesk-security.md)** — what Rem0te
+  authorizes and what RustDesk only carries, RustDesk's limits, the threat
+  model and what an operator must configure.
 - **[capabilities.md](capabilities.md)** — what each agent type can do (standard,
   signed, Linux/macOS, Quick Connect), what needs configuring first, and what has
   been tested on real Windows versus simulated (0.30).

@@ -4,6 +4,7 @@ import { CONTRACT, PeerCapabilities, TimelineInferenceRequest, TimelineInference
 import { GatewayError } from './gateway.client';
 import type { Peer } from './peers';
 import { signedGetCapabilities, signedPost, verifyPeerResponse } from './signer';
+import { proposedFeatureOn } from './proposed-features';
 import { parseTimelineOutput, TIMELINE_INSTRUCTIONS_REF, TIMELINE_OUTPUT_SCHEMA, TIMELINE_TASK, type RedactionCounts, type TimelineSegment } from './timeline';
 
 const CAPS_TIMEOUT_MS = Number(process.env.INTEGRATION_CAPABILITIES_TIMEOUT_MS ?? 5_000);
@@ -74,6 +75,8 @@ export function timelineRequest(organizationId: string, profile: string, endpoin
  * and echoing this exact request, organization, profile and task.
  */
 export async function requestTimeline(peer: Peer, request: TimelineInferenceRequest): Promise<TimelineResult> {
+  // 0.189 (§179): never sent while this server has the proposal switched off, whoever calls.
+  if (!proposedFeatureOn(TIMELINE_TASK)) throw new GatewayError('FEATURE_OFF', `${TIMELINE_TASK} is switched off on this server`, false);
   const started = Date.now();
   let r;
   try {

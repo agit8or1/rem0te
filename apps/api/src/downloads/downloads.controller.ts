@@ -117,7 +117,8 @@ export class DownloadsController {
   @Get('rustdesk/setup.cmd')
   async setupCmd(@Res() res: Response) {
     const config = await this.requireConfig();
-    const script = this.rustdesk.buildSetupCmd(config, await this.rustdesk.pinnedOrLatestVersion(), this.clientDownloadUrl());
+    const version = await this.rustdesk.pinnedOrLatestVersion();
+    const script = this.rustdesk.buildSetupCmd(config, version, this.clientDownloadUrl(), await this.rustdesk.windowsClientSha256(version));
     res.setHeader('Content-Type', 'application/octet-stream');
     res.setHeader('Content-Disposition', 'attachment; filename="rem0te-setup-rustdesk.cmd"');
     res.setHeader('Cache-Control', 'no-store');

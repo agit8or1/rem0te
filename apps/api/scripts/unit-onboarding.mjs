@@ -93,7 +93,8 @@ check('the only writes are three conditional updates of the customer\'s own chec
 check('every change is audited as ONBOARDING_CHANGED with ids and the op, never text', /action: 'ONBOARDING_CHANGED'/.test(svc) && /meta: Record<string, string \| boolean>/.test(svc) && (svc.match(/this\.record\(actor, businessId, \{ op:/g) ?? []).length === 3);
 check('no fresh sign-in: the checklist changes no setting', !/assertFresh/.test(svc));
 const ctl = read('src', 'onboarding', 'onboarding.controller.ts');
-check('controller: signed in, rate-limited, five routes', /@Controller\('onboarding'\)\s*@UseGuards\(JwtAuthGuard\)/.test(ctl) && (ctl.match(/@RateLimit\(/g) ?? []).length === 5 && (ctl.match(/@(Get|Put|Post)\(/g) ?? []).length === 5);
+// 0.176 (§166) declares the controller @AuthorizedInHandler('service'), reviewed in route-access.ts.
+check('controller: signed in, rate-limited, five routes', /@Controller\('onboarding'\)\s*(?:@AuthorizedInHandler\('service'\)\s*)?@UseGuards\(JwtAuthGuard\)/.test(ctl) && (ctl.match(/@RateLimit\(/g) ?? []).length === 5 && (ctl.match(/@(Get|Put|Post)\(/g) ?? []).length === 5);
 check('flags are only JSON true or false (no implicit conversion of "yes")', /@IsIn\(\[true, false\]\) value!: unknown;/.test(ctl) && !/IsBoolean/.test(ctl));
 check('setup\'s skip flag gets the same fix', /@IsIn\(\[true, false\]\) skipped!: unknown;/.test(read('src', 'setup', 'setup.controller.ts')));
 

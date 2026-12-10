@@ -43,6 +43,7 @@ const ORDER = [
   ['NAVIGATION_MIGRATION.md', 'Where things moved (0.87)', 'Start here', 'The 0.87 menu: every old entry and where it is now, Standard and Advanced modes, favourites and the Ctrl+K palette. No URL changed.'],
   ['troubleshooting.md', 'Troubleshooting', 'Start here', 'Start here when something is broken — especially "the target device is offline".'],
   ['connecting.md', 'Connecting', 'Connecting and clients', 'What happens when you click Connect, and why the three connect paths differ.'],
+  ['rustdesk-security.md', 'RustDesk security', 'Connecting and clients', 'What Rem0te authorizes and what RustDesk carries: password exposure, the launcher, the threat model, RustDesk\'s limits and what an operator must configure (0.189).'],
   ['clients.md', 'Clients', 'Connecting and clients', 'Every RustDesk client Rem0te hands out, who it is for, and how it finds this server.'],
   ['deployment.md', 'Deploying agents', 'Connecting and clients', 'Deployment keys for GPO, Intune, an RMM, Linux and macOS; unassigned computers, assignment rules and adoption.'],
   ['chat.md', 'Chat', 'Connecting and clients', 'Chatting with the person at a Windows computer: the tray\'s chat window, receipts, recording, limits and retention.'],
