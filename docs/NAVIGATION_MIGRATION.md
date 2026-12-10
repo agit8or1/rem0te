@@ -139,6 +139,38 @@ URLs, API fields and codes (`/businesses`, `/endpoints`, `businessId`,
 `computers:view`). The words, and what was kept and why, are in
 [UI_DESIGN_SYSTEM.md](UI_DESIGN_SYSTEM.md#words).
 
+## Shared wording with ClientSt0r (0.173)
+
+From 0.173 the console follows the shared MSPZero wording at the commit
+recorded in [docs/ux/CLIENTST0R_HANDOFF.md](ux/CLIENTST0R_HANDOFF.md). No URL
+changed. The full list is in the 0.173 changelog entry.
+
+| You may remember | It says now |
+|---|---|
+| *Every customer* (the Backups filter) | *All customers*, as every other customer filter and the customer selector |
+| *Business* (Mobile device setup's enrollment forms) | *Customer* |
+| *Paired applications* (Administration → Integrations) | *Ticket integration pairings* (contract §2: a ticket-rmm-v1 pairing) |
+| *Paused*, *Not known* (a peer's capabilities) | One badge per connection: *Connected*, *Degraded*, *Offline*, *Action needed*, *Security Blocked*, or *Status unknown*, with the time it was read |
+
+## Deep links other applications use (0.173)
+
+These addresses are built by another application, or by Rem0te for one, and
+must keep working. Each one opens the page with the person's own Rem0te
+sign-in, and the page checks access itself: a link is a hint, never a grant
+(CROSS_APP_UX_CONTRACT.md §4.2). None carries a token, a user or a role.
+`unit-nav-model.mjs` checks that each page exists.
+
+| Object | Address | Built by | Page |
+|---|---|---|---|
+| Device | `/endpoints/{id}` | ClientSt0r's console link (`{site root}/endpoints/{external_id}`), and Rem0te's own tickets and emails | app/(app)/endpoints/[id] |
+| Customer | `/businesses/{id}` | Rem0te (Integrations' mapping table); proposed for CX-1 `ui_links.customer` | app/(app)/businesses/[id] |
+| Remote launch | `/integration-launch/{id}` | Rem0te, for a revision 3 launch link (P6) | app/(app)/integration-launch/[id] |
+
+The general form, target-owned templates in discovery (CX-1) and context
+parameters (CX-2), is a proposal in
+[INTEGRATION_COORDINATION.md](../INTEGRATION_COORDINATION.md) §12 and is not
+built: Rem0te reads no `ctx_*` parameter.
+
 ## Moved out of the sidebar footer
 
 | Was | Now |

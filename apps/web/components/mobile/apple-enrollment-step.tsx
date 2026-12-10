@@ -150,7 +150,7 @@ export function AppleEnrollmentStep({ view, ask, onView, onNote }: {
           <>
             <div className="flex flex-wrap items-end gap-3">
               <div className="min-w-0 space-y-1">
-                <Label htmlFor="ln-biz" className="text-xs">Business</Label>
+                <Label htmlFor="ln-biz" className="text-xs">Customer</Label>
                 <select id="ln-biz" className="w-full max-w-xs rounded-md border bg-background p-2" value={biz} onChange={(e) => setBiz(e.target.value)} data-testid="mdm-link-business">
                   <option value="">Choose…</option>
                   {(businesses.data ?? []).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
@@ -192,7 +192,7 @@ export function AppleEnrollmentStep({ view, ask, onView, onNote }: {
         {(devices.data ?? []).length > 0 && (
           <div className="overflow-x-auto">
             <table className="w-full text-xs">
-              <thead><tr className="text-left text-muted-foreground"><th className="p-1">Device</th><th className="p-1">Business</th><th className="p-1">State</th><th className="p-1">Last check-in</th><th className="p-1">Last push</th><th className="p-1">Inventory</th><th className="p-1">Signature</th></tr></thead>
+              <thead><tr className="text-left text-muted-foreground"><th className="p-1">Device</th><th className="p-1">Customer</th><th className="p-1">State</th><th className="p-1">Last check-in</th><th className="p-1">Last push</th><th className="p-1">Inventory</th><th className="p-1">Signature</th></tr></thead>
               <tbody>
                 {(devices.data ?? []).map((x) => (
                   <tr key={x.id} className="border-t" data-device-state={x.state}>

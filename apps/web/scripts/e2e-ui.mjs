@@ -6517,6 +6517,9 @@ async function integrationsUi(page, f, vp, theme, label) {
   check(!/BEGIN|PUBLIC KEY|PRIVATE/.test(await page.locator('main').innerText().catch(() => '')), `${label}: and no key material`);
   const caps = await page.getByTestId('integrations-caps-list').innerText().catch(() => '');
   check(/ticket_triage_v1/.test(caps) && /Not used by this version/.test(caps), `${label}: what the peer offers, read from the peer`, caps.slice(0, 200));
+  // 0.173 (CX-4, CX-5): one health badge in the shared words, with the time the answer was read.
+  const health = await page.getByTestId('integrations-health').first().innerText().catch(() => '');
+  check(/Connected/.test(health) && /as of/.test(health) && !/Disconnected/.test(health), `${label}: the peer's health is one badge, Connected, as of the time its capabilities were read`, health.slice(0, 160));
   const orgs = await page.getByTestId('integrations-orgs').innerText().catch(() => '');
   check(new RegExp(`org-ui-`).test(orgs) && orgs.includes(f.A.name), `${label}: the organization mapping names its customer`, orgs.slice(0, 200));
   check(await page.locator(':is([data-testid="integrations-peers"], [data-testid="integrations-others"]) :is(button, input, select, textarea)').count() === 0, `${label}: the page changes nothing (no button or field)`);

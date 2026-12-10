@@ -21,8 +21,13 @@
 import type { PeerCapabilities } from './contract';
 import type { Peer } from './peers';
 
-export type CapsAnswer = { ok: true; doc: PeerCapabilities } | { ok: false; code: string };
-type Entry = { at: number } & CapsAnswer;
+/**
+ * 0.173 (CX-4, "as of"): `at` is when this answer was read from the peer, in
+ * epoch ms, so a page can say how old what it shows is. A cached answer keeps
+ * the time it was read, never the time it was handed out.
+ */
+export type CapsAnswer = ({ ok: true; doc: PeerCapabilities } | { ok: false; code: string }) & { at: number };
+type Entry = CapsAnswer;
 
 export interface CapabilityCacheOptions {
   /** How long a document is believed. 0 asks every time (the browser suite). */
@@ -75,7 +80,7 @@ export class CapabilityCache {
 }
 
 function strip(e: Entry): CapsAnswer {
-  return e.ok ? { ok: true, doc: e.doc } : { ok: false, code: e.code };
+  return e.ok ? { ok: true, doc: e.doc, at: e.at } : { ok: false, code: e.code, at: e.at };
 }
 
 /** The defaults: 60 s believed, 60 s open. `INTEGRATION_CAPABILITIES_TTL_MS=0` (tests) asks every time. */

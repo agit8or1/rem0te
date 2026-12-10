@@ -17,6 +17,7 @@ import { ThirdPartyVulnerabilitiesCard } from './third-party-vulns-card';
 import { RemediationRequestsCard } from './remediation-requests-card';
 import { DeviceSecurityPolicyCard } from './security-policy-card';
 import { SecurityShareCard } from './security-share-card';
+import { TicketLinksCard } from './ticket-links-card';
 import { AUTHORITY_TEXT, AUTHORITY_TONE, SIGNAL_TEXT, isExternal, type Authority, type ManagementSignals } from '@/lib/security-policies';
 import { FindingKindLines } from '@/components/security/finding-kind-lines';
 import { SCORE_ABOUT, SCORE_NAMES, SCORES_APART } from '@/lib/score-names';
@@ -343,6 +344,7 @@ export function DeviceSecurityTab({ endpointId, deviceName, groups }: { endpoint
       <KevExposureHistoryCard endpointId={endpointId} />
       <ThirdPartyVulnerabilitiesCard endpointId={endpointId} />
       <SecurityShareCard endpointId={endpointId} />
+      <TicketLinksCard endpointId={endpointId} />
       <AcceptRiskDialog finding={accepting} groups={groups} canWiden={!!findings.data?.canWiden} onClose={() => setAccepting(null)}
         onDone={() => {
           setAccepting(null);

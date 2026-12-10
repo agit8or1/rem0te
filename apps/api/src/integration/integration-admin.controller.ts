@@ -117,8 +117,10 @@ export class IntegrationAdminController {
     if (!peer.capabilitiesUrl) return { success: true, data: { ok: false, code: 'NO_CAPABILITIES_URL' } };
     if (await activePause(this.prisma, 'integration', null)) return { success: true, data: { ok: false, code: 'CONTAINED' } };
     const caps = await peerCapabilities.get(peer);
-    if (!caps.ok) return { success: true, data: { ok: false, code: caps.code } };
-    return { success: true, data: { ok: true, contract: caps.doc.contract, tasks: caps.doc.inference_tasks.map((t) => ({ task: t.task, profiles: t.model_profiles })), features: caps.doc.features ?? [] } };
+    // 0.173 (CX-4): when this answer was read, so the page can say "as of" and call an old one unknown.
+    const checkedAt = new Date(caps.at).toISOString();
+    if (!caps.ok) return { success: true, data: { ok: false, code: caps.code, checkedAt } };
+    return { success: true, data: { ok: true, contract: caps.doc.contract, tasks: caps.doc.inference_tasks.map((t) => ({ task: t.task, profiles: t.model_profiles })), features: caps.doc.features ?? [], checkedAt } };
   }
 
   @Get('mappings')

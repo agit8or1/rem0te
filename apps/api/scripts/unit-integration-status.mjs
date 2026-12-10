@@ -48,7 +48,10 @@ function rig({ fail = false, delayMs = 0 } = {}) {
   check('asked again once the TTL has passed', r.calls === 2);
   await r.cache.get(other);
   check('each peer has its own entry', r.calls === 3 && r.cache.asked.get('clientst0r-other') === 1);
-  check('the answer carries no timestamp or internals', JSON.stringify(Object.keys(a)) === '["ok","doc"]');
+  // 0.173 (CX-4): the time it was read from the peer, so a page can say "as of"; nothing else internal.
+  check('the answer carries the time it was read and no other internals', JSON.stringify(Object.keys(a)) === '["ok","doc","at"]' && a.at === b.at);
+  r.t += 5; const c = await r.cache.get(peer);
+  check('a cached answer keeps the time it was read, not the time it is handed out', c.at === a.at + 60_000, `${c.at} vs ${a.at}`);
 }
 
 // ── A down peer: the breaker ────────────────────────────────────────────────

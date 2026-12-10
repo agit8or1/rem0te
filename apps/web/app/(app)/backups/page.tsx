@@ -97,7 +97,7 @@ export default function BackupsPage() {
             <div className="flex flex-wrap items-center gap-2">
               <Label htmlFor="bk-biz" className="text-sm">Customer</Label>
               <select id="bk-biz" className="h-9 max-w-full rounded-md border bg-background px-2 text-sm" value={biz} onChange={(e) => setBiz(e.target.value)} data-testid="backups-business">
-                <option value="">Every customer</option>
+                <option value="">All customers</option>
                 {(businesses.data ?? []).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
               </select>
             </div>

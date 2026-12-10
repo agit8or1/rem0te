@@ -15479,6 +15479,94 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   console.log('\n§162 Previews, effective permissions, install detection (0.172): read only, counts from the signer, off by default');
 }
 
+// §163 (0.173): ClientSt0r integration and shared UX (cs.ticket-subject-links,
+//        cs.shared-ux-alignment, cs.contract-verification).
+//       - psa/subject-links.ts imports nothing and reads no clock; its closed
+//         lists are the Center's statuses and connectivity's states, and
+//         0154's CHECKs name the same, in order;
+//       - only TicketSubjectLinksService writes TicketSubjectLink: one create,
+//         after scope, tickets:create, the ticket on this computer and
+//         logOrFail; ending is one conditional updateMany with its audit row
+//         in one transaction; nothing updates, upserts or deletes otherwise;
+//       - the table and the audit meta carry ids, closed values and times,
+//         never evidence, a basis, a fingerprint, a title or a reference;
+//       - the service sends nothing (no peer, PSA driver or HTTP);
+//       - 0154's triggers: the ticket is this computer's, the row is in its
+//         business, a link only ends, a move drops the links;
+//       - the capabilities answer carries the time it was read, and the
+//         console's health words never call an old answer Connected;
+//       - the card is drawn only with a ticket or a link (standalone);
+//       - the unit runs in CI, the e2e in run-e2e.sh, and e2e-integration
+//         holds the five contract-verification sections.
+{
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+  const mod = strip(read('apps/api/src/psa/subject-links.ts'));
+  check('§163: subject-links.ts imports nothing, reads no clock, and lists the Center\'s statuses and the three connectivity states',
+    !/^\s*import\s|\brequire\(/m.test(mod) && !/Date\.now|new Date\(\)/.test(mod)
+      && /export const FINDING_STATES = \['pass', 'fail', 'unknown', 'not_applicable'\] as const;/.test(mod)
+      && /export const DEVICE_STATES = \['online', 'agent_silent', 'offline'\] as const;/.test(mod)
+      && /export const TICKET_SOURCES = \['psa', 'clientst0r'\] as const;/.test(mod), 'psa/subject-links.ts');
+  const ctl = strip(read('apps/api/src/security-center/controls.ts'));
+  check('§163: the finding states are controls.ts CONTROL_STATUSES',
+    /export const CONTROL_STATUSES = \['pass', 'fail', 'unknown', 'not_applicable'\] as const;/.test(ctl), 'security-center/controls.ts');
+  const mig = read('apps/api/prisma/migrations/0154_ticket_subject_links/migration.sql');
+  const table = (mig.match(/CREATE TABLE "TicketSubjectLink" \(([\s\S]*?)\n\);/) ?? ['', ''])[1];
+  check('§163: 0154 CHECKs the sources, kinds and states in order, one open link per ticket and subject, and stores no text column',
+    /"ticketSource" = 'psa' AND "psaTicketId" IS NOT NULL AND "integrationRequestId" IS NULL\)\s*OR \("ticketSource" = 'clientst0r' AND "integrationRequestId" IS NOT NULL AND "psaTicketId" IS NULL\)/.test(mig)
+      && /"observedStatus" IN \('pass', 'fail', 'unknown', 'not_applicable'\)/.test(mig) && /"observedStatus" IN \('online', 'agent_silent', 'offline'\)/.test(mig)
+      && /CREATE UNIQUE INDEX "TicketSubjectLink_open_key"[\s\S]*?WHERE "unlinkedAt" IS NULL;/.test(mig)
+      && table.length > 100 && !/"(evidence|basis|fingerprint|title|name|hostname|ref|url|subject|body|reason)"/i.test(table), '0154 migration');
+  check('§163: 0154\'s triggers keep the ticket on this computer and the row in its business, let a link only end once, and drop a moved computer\'s links',
+    /RAISE EXCEPTION 'TicketSubjectLink ticket belongs to another computer'/.test(mig) && /CREATE TRIGGER ticket_subject_link_same_computer BEFORE INSERT ON "TicketSubjectLink"/.test(mig)
+      && /CREATE TRIGGER ticket_subject_link_end_only BEFORE UPDATE ON "TicketSubjectLink"/.test(mig)
+      && /AFTER UPDATE OF "customerId", "tenantId" ON "Endpoint"/.test(mig), '0154 migration');
+  const svcPath = 'apps/api/src/psa/subject-links.service.ts';
+  const svc = strip(read(svcPath));
+  const writers = [];
+  const walk = (dir) => { for (const e of readdirSync(join(ROOT, dir), { withFileTypes: true })) { const p = `${dir}/${e.name}`; if (e.isDirectory()) walk(p); else if (/\.ts$/.test(e.name) && p !== svcPath && /ticketSubjectLink\.(create|createMany|update|updateMany|upsert|delete|deleteMany)\(|"TicketSubjectLink"/.test(strip(read(p)))) writers.push(p); } };
+  walk('apps/api/src');
+  const link = svc.slice(svc.indexOf('async link('), svc.indexOf('async unlink('));
+  const at = (k) => link.indexOf(k);
+  check('§163: only TicketSubjectLinksService writes TicketSubjectLink, one create after scope, tickets:create, the ticket and logOrFail',
+    writers.length === 0 && (svc.match(/ticketSubjectLink\.create\(/g) ?? []).length === 1
+      && !/ticketSubjectLink\.(update|upsert|delete|deleteMany|createMany)\(/.test(svc)
+      && at('assertEndpointInScope') >= 0 && at('assertEndpointInScope') < at('parseLinkInput') && at('parseLinkInput') < at('CAP.TICKETS_CREATE')
+      && at('CAP.TICKETS_CREATE') < at('TICKET_NOT_FOUND') && at('TICKET_NOT_FOUND') < at('logOrFail') && at('logOrFail') < at('ticketSubjectLink.create('), writers.join(', ') || svcPath);
+  check('§163: ending is one conditional updateMany from unlinkedAt null with TICKET_SUBJECT_UNLINKED in the same transaction',
+    /tx\.ticketSubjectLink\.updateMany\(\{ where: \{ id: row\.id, endpointId: ep\.id, unlinkedAt: null \}/.test(svc) && /await tx\.activityLog\.create\(\{ data: entry \}\);/.test(svc)
+      && /action: 'TICKET_SUBJECT_UNLINKED'/.test(svc), svcPath);
+  const meta = (svc.match(/const meta = \{([\s\S]*?)\};/) ?? ['', ''])[1];
+  check('§163: the service reads and audits no evidence, basis, fingerprint or title, and sends nothing',
+    meta.length > 20 && !/evidence|basis|fingerprint|title|hostname/.test(svc.replace(/title: controlById\(r\.controlId \?\? ''\)\?\.title \?\? null|title: c\?\.title \?\? null/g, ''))
+      && !/signedPost|safePost|safeGet|drv\.send|fetch\(|PsaService|ContainmentService/.test(svc), svcPath);
+  const ctrl = strip(read('apps/api/src/psa/subject-links.controller.ts'));
+  check('§163: the three routes are GET, POST and DELETE under endpoints/:id/ticket-links, the writes rate-limited',
+    /@Controller\('endpoints\/:id\/ticket-links'\)/.test(ctrl) && (ctrl.match(/@RateLimit\(30\)/g) ?? []).length === 2
+      && (ctrl.match(/@(Get|Post|Delete)\(/g) ?? []).length === 3 && !/@(Put|Patch)\(/.test(ctrl), 'subject-links.controller.ts');
+  const cache = strip(read('apps/api/src/integration/capability-cache.ts'));
+  const adm = strip(read('apps/api/src/integration/integration-admin.controller.ts'));
+  const ov = strip(read('apps/web/lib/integrations-overview.ts'));
+  check('§163: the capabilities answer carries when it was read, and the console calls an answer over ten minutes old "Status unknown", never Connected',
+    /& \{ at: number \}/.test(cache) && /const checkedAt = new Date\(caps\.at\)\.toISOString\(\);/.test(adm) && (adm.match(/, checkedAt \} \};/g) ?? []).length === 2
+      && /export const HEALTH_STALE_MS = 10 \* 60_000;/.test(ov) && /if \(!Number\.isFinite\(at\) \|\| now - at > HEALTH_STALE_MS\) return \{ label: 'Status unknown'/.test(ov)
+      && !/Disconnected/.test(ov), 'capability-cache.ts / integration-admin.controller.ts / integrations-overview.ts');
+  const card = read('apps/web/components/endpoints/workspace/ticket-links-card.tsx');
+  check('§163: the ticket links card is drawn only with a ticket or a link, and asks the server for everything else',
+    /if \(!allowed \|\| !cardShown\(d\) \|\| !d\) return null;/.test(card) && /canLink/.test(card)
+      && /return !!d && \(d\.links\.length > 0 \|\| d\.tickets\.length > 0\);/.test(read('apps/web/lib/ticket-subject-links.ts')), 'ticket-links-card.tsx');
+  const ci = read('.github/workflows/ci.yml');
+  const e2e = read('scripts/run-e2e.sh');
+  const it = read('apps/api/scripts/e2e-integration.mjs');
+  check('§163: CI runs the unit test, run-e2e.sh the e2e, and e2e-integration holds the five contract-verification sections',
+    /unit-ticket-subject-links\.mjs/.test(ci) && / ticket-subject-links /.test(e2e)
+      && ['identity mapping', 'duplicate delivery and retries', 'resync after a receiver outage', 'revocation of a peer key'].every((s) => it.includes(`section('Contract verification: ${s}')`)), 'ci.yml / run-e2e.sh / e2e-integration.mjs');
+  const md = read('CLAUDE.md');
+  const p = md.indexOf('§163 (0.173)');
+  check('§163: CLAUDE.md has the paragraph, and it says no real ClientSt0r has run against it',
+    p > 0 && md.slice(p, p + 5000).includes('**No real ClientSt0r has been run against this release, and no real ticket has been linked.**'), 'CLAUDE.md');
+  console.log('\n§163 ClientSt0r integration (0.173): ticket links carry ids and the time observed; one writer; health words never call an old answer Connected');
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);

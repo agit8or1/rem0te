@@ -154,7 +154,7 @@ export function AndroidEnterpriseSteps({ view, ask, onNote, part }: { view: Andr
       {!tested ? <p className="text-xs text-muted-foreground">Pass the connection test first (step 3).</p> : (
         <div className="flex flex-wrap items-end gap-3">
           <div className="min-w-0 space-y-1">
-            <Label htmlFor="g-biz" className="text-xs">Business</Label>
+            <Label htmlFor="g-biz" className="text-xs">Customer</Label>
             <select id="g-biz" className="w-full max-w-xs rounded-md border bg-background p-2" value={biz} onChange={(e) => setBiz(e.target.value)} data-testid="mdm-android-signup-business">
               <option value="">Choose…</option>
               {(businesses.data ?? []).filter((b) => !boundIds.has(b.id)).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
@@ -216,7 +216,7 @@ export function AndroidEnterpriseSteps({ view, ask, onNote, part }: { view: Andr
         {withPolicy.length === 0 ? <p className="text-xs text-muted-foreground">Apply the default policy first (a).</p> : (
           <div className="flex flex-wrap items-end gap-3">
             <div className="min-w-0 space-y-1">
-              <Label htmlFor="g-tbiz" className="text-xs">Business</Label>
+              <Label htmlFor="g-tbiz" className="text-xs">Customer</Label>
               <select id="g-tbiz" className="w-full max-w-xs rounded-md border bg-background p-2" value={tokBiz} onChange={(e) => setTokBiz(e.target.value)} data-testid="mdm-android-token-business">
                 <option value="">Choose…</option>
                 {withPolicy.map((e) => <option key={e.customerId} value={e.customerId}>{e.businessName}</option>)}
