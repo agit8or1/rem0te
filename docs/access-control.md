@@ -320,6 +320,36 @@ until its own expiry. The security rules are §157 in
 
 ---
 
+## Effective permissions (0.172)
+
+*Administration → Effective permissions* answers "what can this person do
+here, and why". Choose a customer (a Platform Admin; a Business Owner sees
+their own), then optionally a person, a site and a device.
+
+- **Everyone here** is a table of each person against each permission they
+  hold on the customer, or on the chosen device.
+- **One person** lists every permission with its answer on the customer
+  (and how many devices it reaches), at the site and on the device, and why:
+  Platform Admin, Business Owner, the membership's own permissions, a legacy
+  role, or a technician assignment (direct or through a group, with its
+  preset). Assignments that do not count now are listed with the reason
+  (expired, not yet started, outside their weekly schedule, waiting for
+  approval).
+- **On a device**, *Yes* means one grant carries both the permission and the
+  device, which is what a connection, a credential or a command needs.
+  *Partly* means the person can open the device's page (a plain read takes any
+  grant), but anything needing that permission there is refused: their
+  grants split the permission and the device.
+
+Every answer is the server's: it rebuilds the person as their own sign-in
+would be and asks the same rules every route uses. The page changes nothing;
+change access in Users, Technicians or a device's Access tab. A Platform
+Admin can look at anyone. A Business Owner sees only their own customer's
+people, never a Platform Admin. The security rules are §162 in
+`scripts/check-security-invariants.mjs`.
+
+---
+
 ## Access review and offboarding (v0.20)
 
 Each device lists who can reach it and why; offboarding removes a person's

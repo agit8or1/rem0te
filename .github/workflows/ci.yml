@@ -927,6 +927,24 @@ jobs:
       - name: Rollback and repeatability tests
         run: node apps/api/scripts/unit-action-rollback.mjs
 
+      # Template and schedule previews (0.172, §162): the signer's approver
+      # counts, a preview over createPlan's own per-computer checks that
+      # names only what the reader can see and writes, signs and audits
+      # nothing, and the per-device tally.
+      - name: Template preview tests
+        run: node apps/api/scripts/unit-template-preview.mjs
+
+      # Effective permissions (0.172, §162): every answer compared with the
+      # real route guard and the per-id rule for a matrix of actors, and
+      # with a table of known truths; who may read it.
+      - name: Effective permissions tests
+        run: node apps/api/scripts/unit-effective-permissions.mjs
+
+      # Install detection (0.172, §162): a closed, versioned signature list,
+      # exact matching, off by default, on asks ai.installdetect, audited.
+      - name: Install detection tests
+        run: node apps/api/scripts/unit-install-detect.mjs
+
       # Mobile devices (0.80): the MDM command state machine (provider
       # acceptance is not device completion), the provider record schemas
       # (closed lists, no IMEI, no BYOD serial), the closed lists against

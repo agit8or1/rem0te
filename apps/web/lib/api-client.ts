@@ -1519,6 +1519,34 @@ export const automationApi = {
   resume: (id: string) => api.post(`/automation/schedules/${id}/resume`),
   revoke: (id: string, reason: string) => api.post(`/automation/schedules/${id}/revoke`, { reason }),
   groups: (businessId: string) => api.get('/device-groups', { params: { businessId } }),
+  /** 0.172 (§162): the next run as its author's request would be, and the last run per computer. Writes nothing. */
+  runPreview: (id: string) => api.get(`/automation/schedules/${id}/preview`),
+};
+
+// 0.172 (§162): previews of an approved template (a catalog action) before
+// anyone requests it. A preview creates no plan, asks the signer to sign
+// nothing and writes nothing.
+export type TemplatePreviewBody =
+  | { actionId: string; version: number; endpointIds: string[]; params?: Record<string, unknown> }
+  | { actionId: string; version: number; groupId: string; businessId: string; params?: Record<string, unknown> };
+export const templatesApi = {
+  preview: (body: TemplatePreviewBody) => api.post('/templates/preview', body),
+};
+
+// 0.172 (§162): Administration → Effective permissions. Read only: a
+// Platform Admin about anyone, a Business Owner about their own customer's people.
+export const effectivePermissionsApi = {
+  people: (businessId: string) => api.get('/admin/effective-permissions/people', { params: { businessId } }),
+  explain: (q: { userId: string; businessId: string; siteId?: string; endpointId?: string }) => api.get('/admin/effective-permissions', { params: q }),
+  matrix: (q: { businessId: string; siteId?: string; endpointId?: string }) => api.get('/admin/effective-permissions/matrix', { params: q }),
+};
+
+// 0.172 (§162): install detection, off by default. Switching it on may ask
+// to confirm it is you (ai.installdetect); switching it off never does.
+export const installDetectApi = {
+  settings: () => api.get('/install-detection/settings'),
+  set: (enabled: boolean) => api.put('/install-detection/settings', { enabled }),
+  device: (endpointId: string) => api.get(`/endpoints/${endpointId}/install-observations`),
 };
 
 // Restart windows (0.60): a business's, a device group's and one computer's.

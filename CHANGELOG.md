@@ -5,6 +5,138 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.172.0] — 2026-12-10 · *Sextant*
+
+Automation and technician permissions (Batch 3.4). Before anyone requests an
+approved action or a schedule runs, the console can now say exactly which
+devices it would reach, what it risks, what result to expect, who approves,
+and afterwards what happened on each device. Administration gains a read-only
+answer to "what can this person do here, and why". Install detection is added,
+opt-in and off by default: a fixed signature list over data the server already
+holds, with no AI provider and no action on any device.
+
+**Previewing a request** (`auto.template-preview`). *Preview* on a device's
+Actions tab and *Preview the devices* on a new schedule call `POST
+/templates/preview`. It takes named devices, or a device group expanded as a
+run would expand it (`groupForPolicy` and the membership snapshot), and judges
+each one with `createPlan`'s own code. `admitTarget` and `assertTargetReady`
+were split out of `createPlan` for this: `createPlan` calls the second with
+`audit: true` (unchanged behaviour, still recording `ACTION_DISPATCH_BLOCKED`)
+and the preview with `audit: false`. So when the preview says *No* for a
+device, the request would refuse it, with the same words. A device the reader
+cannot see is counted, never named.
+
+The preview also shows:
+
+- the risk on those devices;
+- the expected result (`expectedOf`: what the report proves and does not
+  prove, the rollback and whether repeating is harmless, §89);
+- whether a patch blackout would hold it (`heldPlan`, with no third
+  `activeFor` call);
+- who approves.
+
+It creates no job, asks the signer to sign nothing and writes no audit row.
+A schedule's page previews its next run as its author, because the sweep asks
+as them (`GET automation/schedules/:id/preview`, which runs the sweep's
+`notReady`).
+
+**Who approves, from the signer, as numbers.** The approval signer gains
+`GET /internal/v1/approvers/:businessId` (`approverCounts`). It returns the
+policy's mode, whether customer sign-off is required, and how many enabled
+approvers and customer approvers the roster holds. It never returns a name or
+an id. The capability is `approverCounts: 1`; an older signer still gives the
+mode, and the preview says the counts are not available.
+
+**Each device's outcome** (`auto.per-device-outcomes`). The job view carries
+§89's `targetTally`. A task that named several devices has *Each device* on the
+Actions tab, listing every target's status in words and its time. It is read
+through `GET actions/:id`, which still needs every target in scope, and it says
+so when the reader cannot see them all. A schedule's page shows the last run's
+devices the same way.
+
+**Effective permissions** (`rbac.effective-permissions`). *Administration →
+Effective permissions* and `GET admin/effective-permissions` (with `/people`
+and `/matrix`) choose a customer, then a person, site or device.
+
+- **Who can look.** A Platform Admin sees anyone. A Business Owner who is not
+  a technician sees their own customer's people, never a Platform Admin.
+  Anyone else gets `403 NOT_ALLOWED`, and a machine actor is refused.
+- **How it answers.** The server rebuilds the person as their sign-in would
+  (`actors.contextFor`) and asks the real rules as them:
+  - `acl.can`;
+  - `assertEndpointInScope`, with the capability for a technician, so one
+    grant must carry both;
+  - `canReachEndpoint`, for weekly schedules and dates;
+  - the device list's `endpointVisibilityWhere` AND
+    `endpointRestrictionWhere`, for the device counts.
+- **Why.** Each permission names its source: Platform Admin, Business Owner,
+  the membership, a legacy role, or each technician assignment with its group
+  and preset. Assignments that do not count now are listed with their reason.
+
+The page writes nothing.
+
+**A deficiency the tests found** (`rbac.split-grant-device-read`, new, not
+started). Take a technician whose only grant on a device carries
+`computers:connect`, while `computers:view` is on another grant. `GET
+/endpoints/:id` opens the device for them, because it asks with no capability.
+The device list hides the same device, because it filters with
+`computers:view`. No write is affected, since each write asks with its own
+capability. The view shows this as *Partly* (`addressable` but not `allowed`)
+rather than hiding the difference. The fix is a change of access behaviour and
+is left for its own release.
+
+**Install detection** (`ai.install-detection`). *Administration → AI → Install
+detection*. It matches `signatures.ts`, which is pure, closed and versioned
+(version 1, 14 signatures: installers, package managers, Windows servicing,
+remote-access tools). It reads the newest process snapshot, the stored
+software list and 30 days of software changes. No AI provider is called, no
+provider was built, nothing new is collected, and nothing is run, removed or
+blocked: each match is a suggestion.
+
+- **The setting.** Migration 0153 creates one `InstallDetectSetting` row with
+  the value off. It refuses deleting the row and CHECKs its id.
+- **Switching.** Only a Platform Admin switches it. Switching on asks
+  `ai.installdetect`, a new §62 key whose default is `off`; switching off
+  never asks. The change is one conditional write on the value read, with
+  `INSTALL_DETECT_CHANGED` in the same transaction.
+- **While off,** the device route reads nothing and the Software tab draws no
+  card.
+
+The rules are §162.
+
+### Upgrade notes
+
+- **Schema change: migration 0153.** Run `prisma migrate deploy` and
+  regenerate the client at the target (CLAUDE.md, "Deploying").
+- **Reinstall the approval signer from 0.172** to see approver counts in a
+  preview. An older signer keeps working; the preview just says so.
+- No agent change. No production dependency changed.
+
+### Tests
+
+- `apps/api/scripts/unit-template-preview.mjs` (CI) runs 34 checks.
+- `apps/api/scripts/unit-effective-permissions.mjs` (CI) runs 2,170 checks.
+  It compares the view with `CapabilitiesGuard` and `assertEndpointInScope`
+  over a matrix of actors. A mutation that drops a capability is caught.
+- `apps/api/scripts/unit-install-detect.mjs` (CI) runs 36 checks.
+- `apps/api/scripts/e2e-automation-permissions.mjs` (port 4711, in
+  `run-e2e.sh`) passed 76 checks against a scratch database:
+  - previews against a real request;
+  - no job or audit row written by a preview;
+  - `allowed` against the device list, and `addressable` against `GET
+    /endpoints/:id`, for every actor;
+  - install detection's switch, step-up, audit, observations and delete
+    trigger.
+- `apps/web/scripts/e2e-ui.mjs` adds `effectivePermissionsUi` and
+  `installDetectUi`.
+
+The schedule preview needs a signer to make a schedule, so it is covered only
+by the invariant. **None of it has been used on a real fleet.**
+
+Roadmap: `auto.template-preview` (new, complete, automated), `auto.per-device-outcomes` (new, complete, automated), `rbac.effective-permissions` (new, complete, automated), `ai.install-detection` (new, complete, automated), `rbac.split-grant-device-read` (new, not started), `ai.install-detection-windows` (new, not started), `auto.template-preview-signer` (new, not started)
+
+---
+
 ## [0.171.0] — 2026-12-10 · *Lifeline*
 
 Remote support and agent health (Batch 3.3). A device's reachability is now

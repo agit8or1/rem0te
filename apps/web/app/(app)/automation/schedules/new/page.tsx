@@ -31,6 +31,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { FactList } from '@/components/automation/guide';
+import { PreviewButton } from '@/components/automation/template-preview';
 import { scheduleReview } from '@/lib/automation-guide';
 import { WindowEditor, defaultWindowDraft, draftReady, windowFromDraft, type WindowDraft } from '@/components/patching/window-editor';
 import {
@@ -175,6 +176,8 @@ export default function NewSchedulePage() {
     : targetKind === 'computers' && !ids.length ? 'Choose at least one device.' : targetKind === 'group' && !groupId ? 'Choose a device group.'
     : !recurrence ? 'Finish the schedule.' : null;
 
+  // 0.172: the catalog action a run of this task is.
+  const previewAction = kind === 'script' ? 'windows.script.run' : operation === 'install' ? 'windows.software.install' : 'windows.software.uninstall';
   const pickedScript = scripts.data?.find((x) => x.id === scriptId);
   const pickedEntry = entries.data?.find((x) => x.id === entryId);
   const review = scheduleReview({
@@ -331,6 +334,9 @@ export default function NewSchedulePage() {
               </p>
             </div>
           )}
+          {/* 0.172 (§162): the devices as a run would name them now, through the request path's own checks. Nothing is created. */}
+          <PreviewButton testId="schedule-target-preview"
+            body={!business ? null : targetKind === 'computers' ? (ids.length ? { actionId: previewAction, version: 1, endpointIds: ids } : null) : (groupId ? { actionId: previewAction, version: 1, groupId, businessId: business } : null)} />
         </CardContent>
       </Card>
 

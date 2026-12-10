@@ -93,6 +93,9 @@ page and search across all of it (press <kbd>/</kbd>).
   clocks, with worked examples that CI checks against the API.
 - **[email.md](email.md)** — outbound email (0.34): the SMTP relay and which hosts it may be, confirmed recipients,
   alert emails, scheduled reports (exactly once per period, evaluated as their owner), and stopping all mail.
+- **[install-detection.md](install-detection.md)** — install detection (0.172): installers, package managers,
+  Windows servicing and remote-access tools seen in what devices already report. Off by default, a fixed
+  signature list (no AI provider), suggestions only.
 - **[ai-and-tickets.md](ai-and-tickets.md)** — Ask AI and Create ticket on event-log entries and alerts (0.48):
   the AI provider and how its key is kept, what is redacted before anything is sent, and the PSA connectors.
 - **[tactical-rmm.md](tactical-rmm.md)** — connecting and querying from inside

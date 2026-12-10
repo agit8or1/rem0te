@@ -731,6 +731,14 @@ export const LOG_SOURCES = ['system_errors', 'application_errors', 'agent_journa
 export const MAX_LOG_SECTION_CHARS = 12 * 1024;
 export const MAX_LOGS_CHARS = 40 * 1024;
 export const catalogEntry = (id: string, version: number) => CATALOG.find((a) => a.id === id && a.version === version) ?? null;
+/**
+ * 0.172 (§162): what a request would be expected to do, for a preview: the
+ * catalog's own verification, what it never proves, and §89's rollback and
+ * repeat data, served as they are. Served only: nothing decides on it.
+ */
+export function expectedOf(a: CatalogAction) {
+  return { verification: a.verification, doesNotProve: a.doesNotProve, rollback: a.rollback, repeat: a.repeat };
+}
 
 /** Approvals required by risk. The agent enforces the same minimums. */
 export const APPROVALS_REQUIRED: Record<Risk, number> = { low: 1, high: 2 };

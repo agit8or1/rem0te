@@ -30,7 +30,7 @@ import {
   Activity, AppWindow, Archive, ArrowRightLeft, BadgeCheck, Bug, BarChart3, BellRing, BookMarked, Building2, CalendarClock, CalendarRange, ClipboardCheck, Cog,
   Cpu, Fingerprint, FileCode2, FileText, Gauge, HardDriveDownload, Headset, Inbox, KeyRound, LayoutDashboard, LayoutGrid, ListChecks, Lock, Mail,
   SwatchBook, Monitor, MonitorCheck, MonitorPlay, MonitorX, Package, PackageCheck, Palette, PlayCircle, Plus, RefreshCw, ScrollText, Server, Settings, Shield,
-  HeartPulse, ShieldAlert, ShieldCheck, ShieldHalf, ShieldOff, ShieldPlus, ShieldQuestion, ShieldX, Siren, SlidersHorizontal, Smartphone, Sparkles, Ticket, TimerReset, UserCheck, UserCog, UserMinus, Users,
+  HeartPulse, ShieldAlert, ShieldCheck, ShieldHalf, ShieldOff, ShieldPlus, ShieldQuestion, ShieldX, Siren, SlidersHorizontal, Smartphone, Sparkles, Ticket, TimerReset, UserCheck, UserCog, UserMinus, UserSearch, Users,
   WifiOff, Workflow, Wrench, Zap, PenLine, Download, LayoutTemplate, Plug, Webhook,
 } from 'lucide-react';
 import { CAP, type Capability } from '@/lib/auth';
@@ -200,6 +200,7 @@ export const NAV: NavSection[] = [
       { href: '/settings', label: 'Settings', icon: Cog, show: (c) => c.isBusinessOwner, tier: S, hub: 'admin', keywords: 'configuration general quick connect rustdesk network confirm' },
       { href: '/users', label: 'Users', icon: Users, show: (c) => c.can(CAP.USERS_VIEW), tier: S, hub: 'admin', keywords: 'people accounts invite' },
       { href: '/admin/technicians', label: 'Technicians', icon: UserCog, show: (c) => c.canManageTechnicians, tier: S, hub: 'admin', keywords: 'msp staff assignments' },
+      { href: '/admin/effective-permissions', label: 'Effective permissions', icon: UserSearch, show: (c) => c.isPlatformAdmin || (c.isBusinessOwner && !c.technician), tier: A, hub: 'admin', keywords: 'who can access rbac capabilities grants roles presets why' },
       // An owner's job in their own business, never through an assignment.
       { href: '/technician-approvals', label: 'Technician approvals', icon: UserCheck, show: (c) => c.isBusinessOwner && !c.technician, tier: A, hub: 'admin', keywords: 'approve technicians' },
       { href: '/offboarding', label: 'Offboarding', icon: UserMinus, show: (c) => c.isBusinessOwner && !c.technician, tier: A, hub: 'admin', keywords: 'leaver remove access' },
