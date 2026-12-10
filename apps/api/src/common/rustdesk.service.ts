@@ -3,7 +3,8 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as https from 'https';
 import { PrismaService } from '../prisma/prisma.service';
-import { latestRustdeskVersionOr } from './rustdesk-release';
+import { createHash } from 'crypto';
+import { latestRustdeskVersionOr, rustdeskAssetSha256 } from './rustdesk-release';
 
 /**
  * The two things every RustDesk-facing surface needs: where this server is,
@@ -20,7 +21,18 @@ import { latestRustdeskVersionOr } from './rustdesk-release';
 
 const HOSTNAME_RE = /^[a-zA-Z0-9._-]{1,253}$/;
 const BASE64_KEY_RE = /^[A-Za-z0-9+/]{16,512}={0,2}$/;
-const PEER_ID_RE = /^[A-Za-z0-9_-]{6,32}$/;
+/** A SHA-256 as GitHub publishes it, lower-case hex; anything else is "no pin". */
+const SHA256_RE = /^[0-9a-f]{64}$/;
+
+/**
+ * 0.189 (§179): a RustDesk ID that may be handed to a client as an argument
+ * (the launcher's `rustdesk --connect <id>`, the Connect script's URI). The
+ * same charset as before, but it must start with a letter or digit, so no ID
+ * can ever be read by rustdesk.exe as an option of its own (`--config`,
+ * `--password`, …). RustDesk's own IDs are digits; a custom ID starts with a
+ * letter.
+ */
+export const LAUNCH_PEER_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{5,31}$/;
 
 export interface RustdeskServerConfig {
   host: string;
@@ -105,6 +117,17 @@ export class RustdeskService {
     return latestRustdeskVersionOr();
   }
 
+  /**
+   * 0.189 (§179): the SHA-256 GitHub published for the Windows client of
+   * `version`, or null when GitHub could not say. Every technician-side
+   * script that downloads a client (Connect, setup) checks the file against
+   * it before running it, and against a valid Authenticode signature when
+   * there is no digest — as the endpoint installer has since 0.19.
+   */
+  async windowsClientSha256(version: string): Promise<string | null> {
+    return rustdeskAssetSha256(version, `rustdesk-${version}-x86_64.exe`);
+  }
+
   /** See {@link RustdeskServerConfig.exeName} for why it ends in `,.exe`. */
   static configuredExeName(host: string, key: string): string {
     return `rustdesk-host=${host},key=${key},.exe`;
@@ -165,7 +188,7 @@ export class RustdeskService {
    * bare `R`, which would search for `RustDeskrustdesk.exe`. Same class of bug
    * as `\U` in `C:\Users` — see the header of public.controller.ts.
    */
-  private findOrFetchRustdesk(config: RustdeskServerConfig, clientVersion: string, clientDownloadUrl: string): string {
+  private findOrFetchRustdesk(config: RustdeskServerConfig, clientVersion: string, clientDownloadUrl: string, clientSha256: string | null): string {
     const githubUrl =
       `https://github.com/rustdesk/rustdesk/releases/download/${clientVersion}/rustdesk-${clientVersion}-x86_64.exe`;
 
@@ -187,6 +210,10 @@ export class RustdeskService {
     // exist". Neither failed loudly. Use the mechanism that demonstrably
     // works rather than the one that looks tidier.
     const cachedName = config.exeName;
+    // 0.189 (§179): the published digest, or '' when there is none (then a
+    // valid Authenticode signature is required instead). Interpolated only
+    // after the hex check, so it can carry no quote or operator.
+    const wantSha = clientSha256 && SHA256_RE.test(clientSha256) ? clientSha256 : '';
 
     // Leaves `$pexe` holding the cached, filename-configured client. Used both
     // as the portable fallback and as the installer for an upgrade.
@@ -202,7 +229,14 @@ export class RustdeskService {
       // Independent `if`s rather than if/else: every statement is joined with
       // "; ", and `if (...) { }; else { }` parses as a bare `else`. joinPs()
       // refuses to emit that shape at all.
+      // 0.189 (§179): a client this script runs, and which the elevated
+      // repair may install, is the published release: its SHA-256 when the
+      // server knows it, otherwise a valid Authenticode signature. Checked on
+      // the cached copy too, which sits in a folder this user can write.
+      `$rdWant = '${wantSha}'`,
+      `$rdVerify = { param($f) try { if ($rdWant) { return ((Get-FileHash -Algorithm SHA256 -LiteralPath $f).Hash.ToLower() -eq $rdWant) }; return ((Get-AuthenticodeSignature -LiteralPath $f).Status -eq 'Valid') } catch { return $false } }`,
       `$cached = (Test-Path $pexe) -and ((Get-Item $pexe).Length -gt 20000000)`,
+      `if ($cached -and -not (& $rdVerify $pexe)) { Write-Host 'The cached RustDesk failed its checksum or signature check; fetching it again.'; $cached = $false }`,
       `if ($cached) { $cv = & $rdVer $pexe; if ($cv -and ($cv -lt [version]'${clientVersion}')) { Write-Host ('Cached RustDesk is ' + $cv + '; fetching ${clientVersion}.'); $cached = $false } }`,
       `if ($cached) { Write-Host 'Using the RustDesk already cached for Rem0te.' }`,
       `if (-not $cached) { ${this.joinPs([
@@ -211,10 +245,10 @@ export class RustdeskService {
         `$ok = $false`,
         `$prev = $ProgressPreference`,
         `$ProgressPreference = 'SilentlyContinue'`,
-        `foreach ($u in ${sources}) { try { Invoke-WebRequest -Uri $u -OutFile $part -UseBasicParsing -TimeoutSec 600; $ok = $true; break } catch { } }`,
+        `foreach ($u in ${sources}) { try { Invoke-WebRequest -Uri $u -OutFile $part -UseBasicParsing -TimeoutSec 600; if (& $rdVerify $part) { $ok = $true; break }; Write-Host ('The copy from ' + $u + ' failed its checksum or signature check; not using it.'); Remove-Item -LiteralPath $part -Force -ErrorAction SilentlyContinue } catch { } }`,
         `$ProgressPreference = $prev`,
         // 0.171 (§161): only the Connect script defines $tel; elsewhere it is $null and nothing is sent.
-        `if (-not $ok) { Write-Host 'Could not download RustDesk. Check this computer can reach the internet.'; if ($tel) { & $tel 'client_launch_failed' 'download' 'client_download_failed' }; Read-Host 'Press Enter to close'; exit 1 }`,
+        `if (-not $ok) { Write-Host 'Could not download a verified copy of RustDesk. Check this computer can reach the internet.'; if ($tel) { & $tel 'client_launch_failed' 'download' 'client_download_failed' }; Read-Host 'Press Enter to close'; exit 1 }`,
         `Move-Item -Force $part $pexe`,
       ])} }`,
       // Stale copies from before the name carried the config. They are inert
@@ -235,7 +269,7 @@ export class RustdeskService {
       `$paths = @($env:ProgramFiles + '\\RustDesk\\rustdesk.exe', ${'${env:ProgramFiles(x86)}'} + '\\RustDesk\\rustdesk.exe')`,
       `$rd = $paths | Where-Object { Test-Path $_ } | Select-Object -First 1`,
       `if (-not $rd) { $rd = (Get-Command rustdesk.exe -ErrorAction SilentlyContinue).Source }`,
-      `if ($rd) { ${this.repairInstalledRustdesk(config, clientVersion, fetchExe)} }`,
+      `if ($rd) { ${this.repairInstalledRustdesk(config, clientVersion, fetchExe, wantSha)} }`,
       `if (-not $rd) { ${usePortable} }`,
     ]);
   }
@@ -268,8 +302,8 @@ export class RustdeskService {
    * body needs both freedoms), and has this user's paths substituted in at
    * run time before it is re-encoded for `-EncodedCommand`.
    */
-  private repairInstalledRustdesk(config: RustdeskServerConfig, clientVersion: string, fetchExe: string): string {
-    const elevated = RustdeskService.elevatedRepairScript(config, clientVersion);
+  private repairInstalledRustdesk(config: RustdeskServerConfig, clientVersion: string, fetchExe: string, wantSha: string): string {
+    const elevated = RustdeskService.elevatedRepairScript(config, clientVersion, wantSha);
     const elevatedB64 = Buffer.from(elevated, 'utf8').toString('base64');
     return this.joinPs([
       `$wantKey = '${config.key}'`,
@@ -320,9 +354,10 @@ export class RustdeskService {
    * run via `-EncodedCommand`. `__APPDATA__`, `__EXE__` and `__RESULT__` are
    * substituted (single quotes already doubled) by the unelevated caller.
    */
-  static elevatedRepairScript(config: RustdeskServerConfig, clientVersion: string): string {
+  static elevatedRepairScript(config: RustdeskServerConfig, clientVersion: string, clientSha256 = ''): string {
     const H = config.host;
     const K = config.key;
+    const S = SHA256_RE.test(clientSha256) ? clientSha256 : '';
     return [
       `$ErrorActionPreference = 'Continue'`,
       `$result = '__RESULT__'`,
@@ -335,6 +370,24 @@ export class RustdeskService {
       `function Stop-Rd { & sc.exe stop RustDesk 2>$null | Out-Null; & taskkill /F /IM rustdesk.exe /T 2>$null | Out-Null; Start-Sleep -Seconds 2 }`,
       `L ('repair start; installed ' + (RdVer) + '; installer ' + $exe)`,
       `Stop-Rd`,
+      // 0.189 (§179): the installer this elevated step runs came from a
+      // folder the unelevated user can write, so it is copied somewhere that
+      // user cannot change and checked again there — the published SHA-256,
+      // or a valid Authenticode signature when there is none — and only the
+      // checked copy is run. It keeps its file name, because RustDesk reads
+      // its server and key from it.
+      `$wantSha = '${S}'`,
+      `$copy = $null`,
+      `$cdir = $null`,
+      `if ($exe -and (Test-Path -LiteralPath $exe)) {`,
+      `    $cdir = Join-Path $env:SystemRoot ('Temp\\rem0te-rd-' + [guid]::NewGuid().ToString('N'))`,
+      `    try { New-Item -ItemType Directory -Path $cdir -ErrorAction Stop | Out-Null; $copy = Join-Path $cdir (Split-Path -Leaf $exe); Copy-Item -LiteralPath $exe -Destination $copy -Force -ErrorAction Stop } catch { $copy = $null }`,
+      `    $verified = $false`,
+      `    if ($copy -and $wantSha) { $verified = ((Get-FileHash -Algorithm SHA256 -LiteralPath $copy).Hash.ToLower() -eq $wantSha) }`,
+      `    if ($copy -and -not $wantSha) { $verified = ((Get-AuthenticodeSignature -LiteralPath $copy).Status -eq 'Valid') }`,
+      `    if ($verified) { L ('installer verified: ' + $copy); $exe = $copy }`,
+      `    if (-not $verified) { L 'refused: the installer failed its checksum or signature check'; if ($copy) { Remove-Item -LiteralPath $copy -Force -ErrorAction SilentlyContinue }; $copy = $null; $exe = '' }`,
+      `}`,
       `if ($exe -and (Test-Path -LiteralPath $exe)) {`,
       `    $want = [version]'${clientVersion}'`,
       // --silent-install: RustDesk's exe has no /S switch.
@@ -348,6 +401,7 @@ export class RustdeskService {
       `    L ('after install: ' + (RdVer))`,
       `    Stop-Rd`,
       `}`,
+      `if ($cdir) { Remove-Item -LiteralPath $cdir -Recurse -Force -ErrorAction SilentlyContinue }`,
       // Rewrite only the server lines; keep every other setting the file has.
       `function Set-RdCfg($dir) {`,
       `    try {`,
@@ -521,9 +575,9 @@ export class RustdeskService {
    * support was broken. If the fix is "get a client and configure it", the
    * script can do both.
    */
-  buildSetupCmd(config: RustdeskServerConfig, clientVersion: string, clientDownloadUrl: string): string {
+  buildSetupCmd(config: RustdeskServerConfig, clientVersion: string, clientDownloadUrl: string, clientSha256: string | null = null): string {
     const ps = this.withErrorReporting([
-      this.findOrFetchRustdesk(config, clientVersion, clientDownloadUrl),
+      this.findOrFetchRustdesk(config, clientVersion, clientDownloadUrl, clientSha256),
       `Write-Host ('Pointing ' + $rd + ' at ${config.host} ...')`,
       `Write-Host ('Using ' + $rd)`,
       // A fetched copy is configured by its filename; an installed one was
@@ -575,6 +629,8 @@ export class RustdeskService {
     endpointName: string;
     clientDownloadUrl: string;
     clientVersion: string;
+    /** 0.189 (§179): GitHub's SHA-256 for that version's Windows client, or null (then Authenticode decides). */
+    clientSha256?: string | null;
     /** Per-session telemetry: where to report, and the token bound to that session. */
     telemetry?: { url: string; token: string } | null;
   }): string {
@@ -594,7 +650,7 @@ export class RustdeskService {
     // because the two languages escape differently and one line feeds both.
     const endpointName = RustdeskService.cmdSafe(opts.endpointName) || 'computer';
     const peerId = RustdeskService.cmdSafe(opts.peerId).replace(/ /g, '');
-    if (!PEER_ID_RE.test(peerId)) {
+    if (!LAUNCH_PEER_ID_RE.test(peerId)) {
       throw new BadRequestException('This device has no valid RustDesk ID to connect to.');
     }
     const pwB64 = Buffer.from(password ?? '', 'utf8').toString('base64');
@@ -617,7 +673,7 @@ export class RustdeskService {
       `if (-not (& $rp 21117)) { Write-Host 'Warning: this computer cannot reach the relay server (TCP 21117).'; & $tel 'transport_reported' '' 'relay_unreachable' }`,
       `$peer = '${peerId}'`,
       `$pw = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${pwB64}'))`,
-      this.findOrFetchRustdesk(config, clientVersion, clientDownloadUrl),
+      this.findOrFetchRustdesk(config, clientVersion, clientDownloadUrl, opts.clientSha256 ?? null),
       `Write-Host 'Pointing RustDesk at ${config.host} ...'`,
       `Write-Host ('Using ' + $rd)`,
       // A fetched copy is configured by its filename. An installed one was
@@ -632,9 +688,12 @@ export class RustdeskService {
       `Start-Sleep -Seconds 2`,
       `$uri = 'rustdesk://connection/new/' + $peer`,
       `if ($pw) { $uri = $uri + '?password=' + [Uri]::EscapeDataString($pw) }`,
-      // Clipboard as a fallback: if this build ignores the password in the URI
-      // and prompts, a paste is the difference between working and not.
-      `if ($pw) { try { Set-Clipboard -Value $pw } catch { } }`,
+      // 0.189 (§179): the password is NOT put on the clipboard. It used to be,
+      // as a fallback for a client that ignored it in the URI; the clipboard
+      // outlives the script, is kept by Windows' clipboard history (Win+V),
+      // may be synced to the person's other devices, and is readable by any
+      // program they run. Every RustDesk this script will use reads it from
+      // the URI.
       `Write-Host ('Connecting to ${endpointName} (' + $peer + ') ...')`,
       // Hand the URI to *this* executable rather than Start-Process'ing it as
       // a protocol link. The link form goes through the registered rustdesk://
@@ -771,6 +830,22 @@ export class RustdeskService {
       );
     });
 
+    // 0.189 (§179): this file is served to people who run it (Quick Connect,
+    // the client downloads), so it is pinned to the digest GitHub published
+    // for the asset. A mismatch is refused and nothing is cached. With no
+    // digest (GitHub's API unreachable) it is kept, as before, and the
+    // Connect and setup scripts check its Authenticode signature themselves.
+    const want = await this.windowsClientSha256(version);
+    if (want) {
+      const got = createHash('sha256').update(fs.readFileSync(tmp)).digest('hex');
+      if (got !== want) {
+        try { fs.unlinkSync(tmp); } catch { /* nothing to clean up */ }
+        this.logger.error(`RustDesk client ${version} did not match GitHub's published SHA-256; not cached`);
+        throw new ServiceUnavailableException('The RustDesk client could not be verified. Try again in a moment.');
+      }
+    } else {
+      this.logger.warn(`No published SHA-256 for RustDesk client ${version}; cached unverified`);
+    }
     fs.renameSync(tmp, target);
     return target;
   }

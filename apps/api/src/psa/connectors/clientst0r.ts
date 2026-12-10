@@ -10,6 +10,7 @@ import { BadRequestException } from '@nestjs/common';
 import { activePause, pauseMessage } from '../../containment/pause';
 import { loadTrust } from '../../integration/peers';
 import { peerOffersTickets, sendTicketRequest, ticketRequestEvent } from '../../integration/ticket-request.client';
+import { proposedFeatureOn, switchedOffMessage } from '../../integration/proposed-features';
 import type { DriverDeps, PsaDriver } from '../connector';
 import { cleanUrl } from '../ticket';
 
@@ -22,6 +23,8 @@ async function target(customerId: string | null, deps: DriverDeps) {
   const maps = (await deps.prisma.integrationOrgMapping.findMany({ where: { customerId, revokedAt: null } })).filter((m) => trust.peers.has(m.peerId));
   if (maps.length !== 1) return { ok: false as const, reason: maps.length ? 'This business is mapped to more than one ClientSt0r peer.' : 'This business is not mapped to a ClientSt0r organization.' };
   const peer = trust.peers.get(maps[0].peerId)!;
+  // 0.189 (§179): a proposed feature, off on this server until switched on; the peer is not asked.
+  if (!proposedFeatureOn('ticket_create_request_v1')) return { ok: false as const, reason: switchedOffMessage('ticket_create_request_v1') };
   if (!(await peerOffersTickets(peer))) return { ok: false as const, reason: 'Needs ClientSt0r support for ticket_create_request_v1: its capabilities do not list it yet.' };
   return { ok: true as const, peer, organizationId: maps[0].externalOrgId };
 }

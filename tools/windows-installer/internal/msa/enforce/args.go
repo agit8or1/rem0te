@@ -83,8 +83,10 @@ var (
 	timeoutRE  = regexp.MustCompile(`^(?:[1-9]|[1-9][0-9]|1[01][0-9]|120)$`)
 	passwordRE = regexp.MustCompile(`^[A-Za-z0-9]{24}$`)
 	// restoreRE is the preflight's answer charset: a value RustDesk printed,
-	// put back as it was (empty included: the option was unset).
-	restoreRE = regexp.MustCompile(`^[A-Za-z0-9_.:-]{0,64}$`)
+	// put back as it was (empty included: the option was unset). 0.189
+	// (§179): never starting with "-", so a saved value can never be read by
+	// rustdesk.exe as an option of its own (--password, --config, …).
+	restoreRE = regexp.MustCompile(`^(?:[A-Za-z0-9_.:][A-Za-z0-9_.:-]{0,63})?$`)
 )
 
 func isKey(k string) bool {

@@ -142,16 +142,99 @@ fleet. Where that is what is missing, the row says so.
 | W-H2 | 0.184 | High | A file upload's temporary file and final move went by path, so a user who could rename the folder could redirect SYSTEM's write | 0.184 | `§174` | yes |
 | W-M2 | 0.184 | Medium | A software install ran `winget install --id`, which could install bytes other than the ones the agent hashed | 0.184 | `§174`, `e2e-software-deploy.mjs` | yes |
 | W-L2 | 0.184 | Low | Program removal ran an uninstaller a standard user could replace, as SYSTEM | 0.184 | `§174` | yes |
+| A189-1 | 0.189 | Medium | The Connect script copied the RustDesk password to the clipboard | 0.189 | `§179`, `unit-security-audit-0189.mjs`, `e2e-security-audit-0189.mjs` | yes |
+| A189-2 | 0.189 | Medium | Technician Connect and setup scripts ran (and elevated) a RustDesk download or cache with no checksum or signature check | 0.189 | `§179`, `unit-security-audit-0189.mjs`, `e2e-security-audit-0189.mjs` | yes |
+| A189-3 | 0.189 | Low | The served Windows client was cached without checking GitHub's published digest | 0.189 | `§179`, `unit-security-audit-0189.mjs` | yes |
+| A189-4 | 0.189 | Low | A launcher token could name a RustDesk ID that `rustdesk.exe` reads as an option | 0.189 | `§179`, `unit-security-audit-0189.mjs`, `e2e-security-audit-0189.mjs` | yes |
+| A189-5 | 0.189 | Medium | Linux and macOS installers downloaded as root to a fixed `/tmp` name and installed with no checksum | 0.189 | `§179`, `unit-security-audit-0189.mjs`, `e2e-security-audit-0189.mjs` | yes |
+| A189-6 | 0.189 | Low | The reverse proxy access log kept one-time credentials from URLs | 0.189 | `§179`, `unit-security-audit-0189.mjs` | yes |
+| A189-7 | 0.189 | Low | The signed agent could restore a saved RustDesk option value starting with `-` | 0.189 (needs `rem0te-signed-publish`) | `§179` | yes |
+| A189-8 | 0.189 | Medium | A peer advertising a proposed ClientSt0r feature switched Rem0te's sending on with no decision on Rem0te's side | 0.189 | `§179`, `unit-security-audit-0189.mjs`, `e2e-security-audit-0189.mjs` | yes |
+| A189-L1 | 0.189 | Low | The Legacy Connect script passes the permanent password in `rustdesk.exe`'s URI argument (RustDesk limitation) | open | none: `sec.rustdesk-password-argv` | no |
+| A189-L2 | 0.189 | Low | An agent's device secret is never rotated; `heartbeat.dat` holds the RustDesk password in clear under a SYSTEM/Administrators ACL | open | none: `sec.agent-device-secret-rotation` | no |
+| A189-L3 | 0.189 | Medium | Linux and macOS installs run `curl … \| sudo bash`, trusting the portal's TLS alone | open | none: `sec.posix-install-trust` | no |
+| A189-L4 | 0.189 | High | The standard (legacy) Windows agent runs whatever heartbeat script the portal serves, so a compromised portal is SYSTEM on every standard agent | open | none: `sec.standard-agent-portal-trust` | no |
 
-Counts (§155 recomputes them): 92 rows. 91 name automated evidence that CI
+Counts (§155 recomputes them): 104 rows. 99 name automated evidence that CI
 runs; one of them (P3-C3) also needs a real Windows machine. 1 is not a
-security finding (P1-H5). 0 have none. P1-L1 (open since the first pass)
-and CR-12 were closed in 0.176, and CR-13's tests, which 0.162 added
+security finding (P1-H5). 4 have none: the four residual risks 0.189
+recorded (A189-L1 to A189-L4). P1-L1 (open since the first pass) and CR-12
+were closed in 0.176, and CR-13's tests, which 0.162 added
 (`e2e-msa-managed.mjs`, `e2e-msa-sessions.mjs`), are named here from 0.176.
 
 CR-14 and CR-15 were found while writing this table. Both are fixed in 0.164.
 Neither was exploitable: CR-14 made the lockout stricter than designed, and
 CR-15's redirect is always prefixed with the console's own origin.
+
+## 2026-12-10 — 0.189: RustDesk, remote access and the agents
+
+R06 of the 2026-12-10 review (RustDesk and remote access), the parts of the
+agent review that 0.184 did not cover, and the ClientSt0r capability section.
+Every item was re-read in the code at 0.175.0 before it was fixed or
+recorded. Invariant §179; unit `unit-security-audit-0189.mjs` (CI); e2e
+`e2e-security-audit-0189.mjs` (`run-e2e.sh`); the page for operators is
+`docs/rustdesk-security.md`. **Nothing here has run on real Windows, a real
+Mac, a real Linux host, a real RustDesk session or a real ClientSt0r**
+(`sec.rustdesk-real-proof`).
+
+| ID | Severity | Confidence | Files | Root cause | Fix | Test |
+|---|---|---|---|---|---|---|
+| A189-1 | Medium | High (read in the generated script) | `common/rustdesk.service.ts` `buildConnectCmd` | `Set-Clipboard -Value $pw` as a fallback for a client that ignored the URI password | Removed; no generated script names `Set-Clipboard` or `clip.exe` | unit (generated script), e2e (served setup script), §179 |
+| A189-2 | Medium | High | `common/rustdesk.service.ts` `findOrFetchRustdesk`, `elevatedRepairScript`; the three callers | A RustDesk downloaded or cached in the technician's own writable folder was run, and the elevated repair ran it as administrator, unchecked | `$rdVerify`: GitHub's SHA-256 (`windowsClientSha256`) or a valid Authenticode signature; a failed cache is refetched and a failed download deleted; the elevated step checks and runs a copy in its own `%SystemRoot%\Temp` folder | unit (script text, a malformed digest never interpolated), e2e, §179 |
+| A189-3 | Low | High | `common/rustdesk.service.ts` `cachedWindowsClient` | The GitHub download behind Quick Connect and the client downloads was cached as received | Checked against GitHub's digest; a mismatch is refused and not cached; no digest is logged and the scripts check the signature | §179 (source), unit |
+| A189-4 | Low | Medium (needs a hostile ID to reach a token; RustDesk's own argument parsing was not tested) | `launcher/launcher.service.ts`, `launcher/dto` | `adHocRustdeskId` was any string; the stored target went to `rustdesk --connect <id>` unchecked | `LAUNCH_PEER_ID_RE` (a letter or digit first) at issue, for ad-hoc and a computer's ID, and at redemption before `recheckAuthorization` | unit, e2e (400 at issue, 401 at redemption, token unused), §179 |
+| A189-5 | Medium (High with other local accounts) | High | `public/public.controller.ts`, `public/posix-download.ts` | Root downloaded to `/tmp/rustdesk-install.deb` / `/tmp/rustdesk.dmg`, which another account could own or swap, and installed with no checksum | A private `mktemp -d` folder (root always under sticky `/tmp`), GitHub's per-architecture SHA-256 checked before `dpkg -i` / `hdiutil attach`, stop when there is none | unit (the prelude run under bash: match, changed, unpinned; 0700 folder), e2e (served scripts), §179 |
+| A189-6 | Low | High (reproduced against a scratch Caddy) | `deploy/caddy/Caddyfile`, `deploy/scripts/install.sh` | `format json` logged full URIs, including enrolment tokens, update nonces, the assist code, support status tokens and Apple enrolment links | A `multi_regexp` filter redacting them in query and path; run once against Caddy 2.11.9 on loopback, every credential read back `REDACTED`, the fail2ban login pattern unchanged | unit (configuration), §179 |
+| A189-7 | Low | Medium (needs write access to the SYSTEM-only saved settings) | `tools/windows-installer/internal/msa/enforce/args.go` | `restoreRE` allowed a leading `-` | Refused; a signed agent release (`rem0te-signed-publish`) | Go `restore0189_test.go` (CI `go test ./...`), §179 |
+| A189-8 | Medium | High | `integration/proposed-features.ts` and the five gates and three senders | A proposed feature was active as soon as a peer's signed capabilities listed it | Also needs `CLIENTST0R_PROPOSED_FEATURES` to name it; checked before the peer is asked; senders refuse while off; proposal P19 | unit (no capabilities fetch with the switch off), e2e (a reference peer advertising every proposal and an unknown feature), §179 |
+
+### Re-verified and found sound
+
+- **Legacy reveal and rotation**: `assertPasswordAccess`, `getPassword`
+  (`logOrFail`, then `recordDisclosure`), the 20-character rotation through
+  `pendingPassword`, heartbeat delivery and the conditional, digest-checked
+  `confirmRotation`. A failed rotation keeps the old password and the pending
+  one, and the old one is never reused once confirmed. Offboarding rotates
+  disclosed passwords (0.183).
+- **`authorizeConnect`'s order** (scope, capability, pool, customer state,
+  `remote` pause, access policy, credential mode), view-only and consent
+  enforceable only under Managed Secure Access, connection grants (90 s,
+  hashed, conditional claim, re-authorized, `logOrFail`).
+- **Launcher tokens**: 120 s, stored as SHA-256, single use by a conditional
+  update, re-authorized at redemption, header only; the launcher uses its
+  built-in API address (invariant 0.13) and an argument array; redemption
+  returns no password.
+- **Audit metadata and the browser**: no audit row or log line carries a
+  password; the console never calls the reveal route, so nothing is kept in
+  browser storage.
+- **Managed Secure Access** (behind `MSA_GRANTS`, off): grants bound to the
+  computer and the technician, the ceiling compiled into the agent, signed
+  revocation (§81–§83).
+- **The tray pipes** (§55) and the signed agent's update chain (TUF from a
+  pinned root, no downgrade) and signed plans (§14).
+
+### Residual risks and limitations
+
+- **A189-L1**, the URI password: visible to the same user's processes while
+  RustDesk starts (`sec.rustdesk-password-argv`, future).
+- **A189-L2**, the device secret: never rotated; `heartbeat.dat` holds it and
+  the RustDesk password in clear under a SYSTEM/Administrators ACL
+  (`sec.agent-device-secret-rotation`).
+- **A189-L3**, `curl … | sudo bash`: the script is trusted on the portal's TLS;
+  only the package it installs is verified (`sec.posix-install-trust`).
+- **A189-L4**, the standard agent: a compromised portal runs arbitrary code as
+  SYSTEM on every computer still on the standard agent. Signed agents verify
+  TUF and signed plans (`sec.standard-agent-portal-trust`).
+- **RustDesk itself**: the permanent password works without Rem0te until
+  rotated; Rem0te cannot end a Legacy session; `maxSessionMinutes` is
+  advisory on Legacy; the accept window can widen permissions; the remote
+  user sees nothing of Rem0te's policy; privacy mode needs 1.4.7; hbbs has no
+  per-peer authentication, so the server key is the only thing between a
+  client and an impostor, and a stolen `id_ed25519` lets its holder
+  impersonate the rendezvous server.
+- **Not changed here**: the Tauri launcher (no Rust toolchain on this host),
+  an existing install's Caddyfile (operators copy the block), and the
+  standard agent's heartbeat script.
 
 ## R05: signed approvals (0.188)
 

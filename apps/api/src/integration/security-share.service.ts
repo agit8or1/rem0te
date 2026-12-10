@@ -8,6 +8,7 @@ import { controlById, effectiveStatus } from '../security-center/controls';
 import { SecurityExceptionsService } from '../security-center/security-exceptions.service';
 import { loadTrust, type Peer } from './peers';
 import { SECURITY_SNAPSHOT_FEATURE } from './contract';
+import { proposedFeatureOn, switchedOffMessage } from './proposed-features';
 import { buildSecuritySnapshot, SECURITY_SHARE_FIELDS, SECURITY_SHARE_NOT_SENT } from './security-share';
 import { outboundDecision, stableEventIdOf } from './outbound-guard';
 import { ActorResolverService } from '../rbac/actor-resolver.service';
@@ -81,6 +82,8 @@ export class SecurityShareService {
     const m = maps[0];
     const peer = trust.peers.get(m.peerId)!;
     const ids = { peerId: peer.id, organizationId: m.externalOrgId };
+    // 0.189 (§179): a proposed feature, off on this server until switched on; the peer is not asked.
+    if (!proposedFeatureOn(SECURITY_SNAPSHOT_FEATURE)) return { ok: false, code: 'PEER_UNSUPPORTED', message: switchedOffMessage(SECURITY_SNAPSHOT_FEATURE), ...ids };
     if (!peer.capabilitiesUrl) return { ok: false, code: 'PEER_UNSUPPORTED', message: `${NEEDS}. The peers file names no capabilitiesUrl for ${peer.id}, so Rem0te cannot tell whether ClientSt0r accepts it.`, ...ids };
     const caps = await peerOffersSecurity(peer);
     if (caps.code) return { ok: false, code: 'PEER_UNREACHABLE', message: `Could not read ClientSt0r's capabilities (${caps.code}). Try again shortly.`, ...ids };

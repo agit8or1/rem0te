@@ -7,6 +7,7 @@ import { activePause, pauseMessage } from '../containment/pause';
 import { loadTrust, type Peer } from './peers';
 import { GatewayError } from './gateway.client';
 import { peerCapabilities, requestTimeline, timelineRequest } from './timeline.client';
+import { proposedFeatureOn, switchedOffMessage } from './proposed-features';
 import { buildTimelinePayload, TIMELINE_FIELDS, TIMELINE_NOT_SENT, TIMELINE_TASK, MAX_NOTES, MAX_SESSIONS, type TimelineSnapshot } from './timeline';
 
 export type GateCode =
@@ -76,6 +77,8 @@ export class AiTimelineService {
     const m = maps[0];
     const peer = trust.peers.get(m.peerId)!;
     const ids = { peerId: peer.id, organizationId: m.externalOrgId };
+    // 0.189 (§179): a proposed feature, off on this server until switched on; the peer is not asked.
+    if (!proposedFeatureOn(TIMELINE_TASK)) return { ok: false, code: 'PEER_UNSUPPORTED', message: switchedOffMessage(TIMELINE_TASK), ...ids };
     if (!peer.capabilitiesUrl) return { ok: false, code: 'PEER_UNSUPPORTED', message: `${NEEDS}. The peers file names no capabilitiesUrl for ${peer.id}, so rem0te cannot tell whether ClientSt0r offers it.`, ...ids };
     const caps = await peerCapabilities.get(peer);
     if (!caps.ok) return { ok: false, code: 'PEER_UNREACHABLE', message: `Could not read ClientSt0r's capabilities (${caps.code}). Try again shortly.`, ...ids };

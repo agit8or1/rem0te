@@ -586,3 +586,32 @@ Roadmap ids are rem0te's (`docs/roadmap.json`).
 | CX-10 | Signed elevation request and `elevation.*` events | ClientSt0r (9B) | Events | Not agreed; rem0te has no elevation grant | — | `cs.cross-app-proposals` |
 | SR-27 | One ticket per alert with both a PSA connector and ClientSt0r | ClientSt0r (9B) | Settings exposure | Not agreed | — | `cs.double-tickets` |
 | SR-33 | Two-application interop record at the pinned commit | ClientSt0r (9B) | None | Needs a running ClientSt0r | — | `cs.interop-record`, `cs.contract-live-peer` |
+| P19 | A proposed feature is active only when **both** this server's switch (`CLIENTST0R_PROPOSED_FEATURES`, off by default) names it **and** the peer's signed capabilities list it; with the switch off the peer is not asked | rem0te (12A, 0.189) | None on the wire: no field, route or revision changes | Proposed to ClientSt0r as the answer to its per-pairing opt-in request | **Built on rem0te's side** (0.189): `device_timeline_v1`, `ticket_create_request_v1` and `security_findings_v1` are off until switched on | `cs.proposed-feature-gate` |
+
+### 12A. Proposal P19: proposed features are opt-in on both sides (rem0te 0.189)
+
+**Status: built on rem0te's side; proposed to ClientSt0r; changes nothing on the wire.**
+
+Until 0.189, rem0te turned on each feature it built ahead of an agreement (P11–P12 `device_timeline_v1`, P16
+`ticket_create_request_v1`, P17 `security_findings_v1`) as soon as a peer's signed capabilities document listed it.
+A peer that advertised a proposal before both sides had agreed it — a test peer, a build reading `proposed/`, a
+misconfigured pairing — switched rem0te's sending on with no decision on rem0te's side.
+
+From 0.189 each of the three is active only when both:
+
+1. rem0te's server switch `CLIENTST0R_PROPOSED_FEATURES` (comma-separated exact names; absent means none) names it;
+   and
+2. the peer's signed capabilities document lists it, as before.
+
+With the switch off, rem0te does not fetch the peer's capabilities for that feature, sends nothing, and the console
+says the feature is switched off on this server. A peer listing a name rem0te does not know, or a proposal the
+switch does not name, changes nothing. This is the per-pairing opt-in, off by default, that ClientSt0r asked for
+(its response of 2026-12-10, read as data): it needs no field, route or revision change, so ClientSt0r may keep P17
+inactive on its side and still pair safely with rem0te 0.189. Proposed for ClientSt0r: the same rule on its side
+(a feature it serves to rem0te is active only when its own setting and rem0te's capabilities both say so).
+
+Revision numbers are unchanged: `/capabilities.contract_revision` still reports 3, and rem0te never advertises a
+proposed feature in its own `PEER_CAPABILITIES`. Evidence: `apps/api/scripts/unit-security-audit-0189.mjs` and
+`apps/api/scripts/e2e-security-audit-0189.mjs` (a loopback peer advertising every proposal and an unknown feature;
+nothing is fetched or sent). No run against a real ClientSt0r.
+

@@ -120,12 +120,15 @@ const gate = svc.slice(svc.indexOf('async gate('), svc.indexOf('private async sn
 t('share: scope, capabilities, gate, logOrFail REQUESTED, one send, FINISHED, in that order', () => {
   const at = (s) => { const i = share.indexOf(s); assert.ok(i >= 0, s); return i; };
   const order = [
-    'this.acl.assertEndpointInScope(actor, id, CAP.SECURITY_VIEW)', "this.acl.can(actor, CAP.COMPUTERS_EDIT)", 'await this.gate(ep.customerId)',
+    // Integration (0.186 + 0.189): 0.186 (§176, R01) made scope a visibility check (null) and both
+    // capabilities one per-computer check from one grant (canOnEndpoint with SHARE_REQUIRES).
+    'this.acl.assertEndpointInScope(actor, id, null)', 'this.acl.canOnEndpoint(actor, ep.id, SHARE_REQUIRES)', 'await this.gate(ep.customerId)',
     'await this.snapshot(ep, Date.now())', "action: 'SECURITY_SHARE_REQUESTED'", 'await sendSecuritySnapshot(gate.peer, ev)', "action: 'SECURITY_SHARE_FINISHED'",
   ].map(at);
   assert.deepEqual(order, [...order].sort((a, b) => a - b));
   assert.ok(/await this\.audit\.logOrFail\(\{\s*\.\.\.base, action: 'SECURITY_SHARE_REQUESTED'/.test(share));
   assert.equal((share.match(/sendSecuritySnapshot\(/g) || []).length, 1);
+  assert.ok(/const SHARE_REQUIRES[^=]*= \[CAP\.SECURITY_VIEW, CAP\.COMPUTERS_EDIT\]/.test(svc), 'SHARE_REQUIRES is security:view and computers:edit');
 });
 t('the gate checks the integration pause before it asks the peer for anything', () => {
   assert.ok(gate.indexOf("activePause(this.prisma, 'integration', customerId)") > 0);
@@ -136,7 +139,8 @@ t('the client sends only through signer.signedPost, under the feature, with a si
   const cl = src('apps/api/src/integration/security-share.client.ts');
   assert.ok(/signedPost\(peer, 'events', JSON\.stringify\(\{ security_snapshot: ev, signature: signSecuritySnapshot\(ev\) \}\)/.test(cl));
   assert.ok(/verifyPeerResponse\(peer, r\)/.test(cl) && /p\.data\.event_id !== ev\.event_id/.test(cl));
-  assert.ok(/caps\.doc\.features\?\.includes\(SECURITY_SNAPSHOT_FEATURE\)/.test(cl));
+  // 0.189 (§179): the peer's list is read through proposedFeatureActive, after this server's switch.
+  assert.ok(/proposedFeatureActive\(SECURITY_SNAPSHOT_FEATURE, caps\.doc\)/.test(cl));
   assert.ok(!/fetch\(|https?\.request/.test(cl));
 });
 t('the audit meta names no title or text', () => {

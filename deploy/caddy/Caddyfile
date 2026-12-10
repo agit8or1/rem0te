@@ -77,9 +77,24 @@ your-domain.example.com {
 
     encode gzip
 
+    # 0.189 (§179): single-use credentials in a URL are not written to the
+    # access log: the enrolment token (`?token=`, and in the path of
+    # /public/install/<os>/<token>), the update / migration nonce the
+    # heartbeat fetches its installer with (`?updateNonce=`), the chat page's
+    # one-time code (`/assist/open?c=`), a support request's status token and
+    # an Apple enrolment link. Caddy already leaves out the Authorization and
+    # Cookie headers.
     log {
         output file /var/log/caddy/reboot-remote.log
-        format json
+        format filter {
+            wrap json
+            fields {
+                request>uri multi_regexp {
+                    regexp "([?&](?:token|updateNonce|c|code)=)[^&#]*" "${1}REDACTED"
+                    regexp "^(/api/v1/(?:public/install/(?:win|linux|mac)|public/support/status|mdm/apple/enroll)/)[^/?#]+" "${1}REDACTED"
+                }
+            }
+        }
     }
 }
 

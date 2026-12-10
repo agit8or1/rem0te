@@ -5,6 +5,126 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.189.0] — 2026-12-11 · *Sentinel*
+
+R06 of the 2026-12-10 security review (RustDesk and remote access), the parts
+of the agent-security review 0.184 did not cover, and ClientSt0r's proposed
+features switched off until both sides ship them. What Rem0te authorizes and
+what RustDesk only carries is written down in the new
+`docs/rustdesk-security.md`, with RustDesk's limits, the threat model and what
+an operator must configure. **None of it has run on real Windows, a real Mac,
+a real Linux host, a real RustDesk session or a real ClientSt0r**
+(`sec.rustdesk-real-proof`).
+
+### Security
+
+- **The Connect script copied the RustDesk password to the clipboard**
+  (A189-1, Medium). `buildConnectCmd` ran `Set-Clipboard` with the permanent
+  password, as a fallback for a client that ignored the password in the URI.
+  The clipboard outlives the script, Windows keeps it in clipboard history
+  (Win+V), it may sync to the person's other devices, and any program they
+  run can read it. Removed: every RustDesk the script uses reads the URI. The
+  password still reaches `rustdesk.exe` in its URI argument, a documented
+  limitation (`sec.rustdesk-password-argv`, future: RustDesk has no other
+  way in; Managed Secure Access removes the permanent password).
+- **Technician scripts ran a RustDesk they had not checked** (A189-2,
+  Medium). The Connect and setup `.cmd` downloaded RustDesk (from this server
+  or GitHub) into `%LOCALAPPDATA%\Rem0te`, reused any cached copy there, and
+  the elevated repair ran that file with `--silent-install` as
+  administrator. Anything that could write the technician's own folder could
+  therefore run as administrator at the next Connect. Now one `$rdVerify`
+  checks the file against GitHub's published SHA-256 for that version, or a
+  valid Authenticode signature when GitHub gave none, before it is used; a
+  cached copy that fails is fetched again, a download that fails is deleted;
+  and the elevated step copies the installer into its own folder under
+  `%SystemRoot%\Temp`, checks the copy and runs only that.
+- **The client Rem0te serves was not pinned** (A189-3, Low).
+  `cachedWindowsClient` (Quick Connect and the client downloads) kept
+  whatever GitHub's redirect returned. It now checks GitHub's digest and
+  refuses, without caching, a file that disagrees. With no digest it is kept,
+  logged, and the scripts check its signature themselves.
+- **The launcher was handed whatever RustDesk ID a token named** (A189-4,
+  Low). `adHocRustdeskId` was any string, and the stored target went to
+  `rustdesk --connect <id>` as is, so an ID such as `--config` could become
+  an option of `rustdesk.exe` on the technician's computer. Now
+  `LAUNCH_PEER_ID_RE` (a letter or digit first) is checked at issue (ad hoc,
+  `400 BAD_RUSTDESK_ID`, and a computer's own ID) and on the stored target
+  at redemption (401, before `recheckAuthorization`). The Connect script uses
+  the same pattern. The Tauri launcher was not rebuilt: this host has no Rust
+  toolchain.
+- **The Linux and macOS installers used a fixed name in `/tmp`, as root, with
+  no checksum** (A189-5, Medium; High on a computer with other local
+  accounts). Another account could create `/tmp/rustdesk-install.deb` or
+  `/tmp/rustdesk.dmg` first, or swap it between download and `dpkg -i` /
+  `hdiutil attach`. Now the download goes into a private `mktemp -d` folder
+  and is installed only if its SHA-256 is GitHub's for that asset, looked up
+  by the server per architecture; with no digest the script stops before
+  installing (`public/posix-download.ts`).
+- **The access log kept one-time credentials** (A189-6, Low). Caddy logged
+  full URLs: enrolment tokens (`?token=` and `/public/install/<os>/<token>`),
+  `updateNonce`, the `/assist/open?c=` code, support status tokens and Apple
+  enrolment links. The shipped Caddyfile and `install.sh` now replace them
+  with `REDACTED` (a `multi_regexp` log filter, run against a scratch Caddy
+  2.11.9). **An existing install keeps its own Caddyfile**: copy the
+  `format filter` block from `deploy/caddy/Caddyfile`, `caddy validate`,
+  reload.
+- **The signed agent could restore a saved option value starting with `-`**
+  (A189-7, Low). `RestoreArgs` now refuses one, so nothing in the saved
+  settings can become an option of `rustdesk.exe`. **This is a signed agent
+  change: run `rem0te-signed-publish` before relying on it.**
+
+### Changed
+
+- **ClientSt0r's proposed features are off until this server switches each
+  on** (A189-8). `device_timeline_v1`, `ticket_create_request_v1` and
+  `security_findings_v1` used to turn on as soon as a peer's signed
+  capabilities listed them, with no decision on Rem0te's side. Now each is
+  active only when `CLIENTST0R_PROPOSED_FEATURES` (in `api.env`,
+  comma-separated exact names) names it **and** the peer lists it. With the
+  switch off Rem0te does not ask the peer, sends nothing, and the card says
+  the feature is switched off on this server. **A server that used one of
+  these with a peer must add the name to `api.env` and restart the API.**
+  Recorded as proposal P19 in `INTEGRATION_COORDINATION.md` §12A; nothing
+  changes on the wire and the contract revision stays 3.
+
+### Documented, not fixed
+
+`docs/rustdesk-security.md` and `docs/SECURITY-AUDIT.md` (2026-12-10 —
+0.189) record what this release could not change: the permanent Legacy
+password and no Legacy session end, `maxSessionMinutes` advisory on Legacy,
+RustDesk's accept window widening permissions, the remote user seeing nothing
+of Rem0te's policy, privacy mode needing 1.4.7, hbbs having no per-peer
+authentication, the device secret never rotating
+(`sec.agent-device-secret-rotation`), `curl | sudo bash` trusting the portal's
+TLS (`sec.posix-install-trust`), and the standard agent running whatever the
+portal serves (`sec.standard-agent-portal-trust`).
+
+Invariant §179. Unit: `unit-security-audit-0189.mjs` (in CI). Behavioural:
+`e2e-security-audit-0189.mjs` (port 4644, a loopback reference peer on 4645,
+in `run-e2e.sh`). Go: `internal/msa/enforce/restore0189_test.go`.
+
+### Integration (2026-12-11)
+
+- `unit-cs-security.mjs` still expected the security share to check scope
+  with `security:view` and then `can(computers:edit)`. 0.186 (§176, R01)
+  replaced both with a visibility check and one per-computer
+  `canOnEndpoint(…, SHARE_REQUIRES)`, so the test now names those, in the same
+  order, and also checks that `SHARE_REQUIRES` is exactly `security:view` and
+  `computers:edit`. Every other assertion is unchanged. The SECURITY-AUDIT
+  counts combine this release's twelve rows with 0.183–0.186's: 104 rows, 99
+  with automated evidence, the four residual risks with none.
+- Two older unit tests that CI runs failed on the combined tree and are
+  fixed here, with every assertion kept. `unit-onboarding.mjs` read the
+  controller's decorators as `@Controller` then `@UseGuards`, and 0.176
+  (§166) put `@AuthorizedInHandler('service')` between them.
+  `unit-apikey-identity.mjs` caught `assertMayManage`'s refusal
+  synchronously, and 0.183 (§173) made it async; it now awaits the
+  rejection, and also checks the synchronous `assertMayManageLevel`.
+
+Roadmap: `sec.audit-0189-connect-clipboard` (new, complete, automated), `sec.audit-0189-client-verify` (new, complete, automated), `sec.audit-0189-launcher-id` (new, complete, automated), `sec.audit-0189-posix-download` (new, complete, automated), `sec.audit-0189-access-log` (new, complete, automated), `sec.audit-0189-restore-args` (new, complete, no tests counted), `cs.proposed-feature-gate` (new, complete, automated), `sec.rustdesk-real-proof` (new, not started), `sec.rustdesk-password-argv` (new, future), `sec.agent-device-secret-rotation` (new, not started), `sec.posix-install-trust` (new, not started), `sec.standard-agent-portal-trust` (new, not started)
+
+---
+
 ## [0.188.0] — 2026-12-11 · *Tenure*
 
 Signed policies expire again after 90 days by default, and a policy that never

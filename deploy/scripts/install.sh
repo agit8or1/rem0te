@@ -276,9 +276,18 @@ http://${DOMAIN} {
 
     encode gzip
 
+    # 0.189: one-time credentials in a query string are not logged.
     log {
         output file /var/log/caddy/reboot-remote.log
-        format json
+        format filter {
+            wrap json
+            fields {
+                request>uri multi_regexp {
+                    regexp "([?&](?:token|updateNonce|c|code)=)[^&#]*" "${1}REDACTED"
+                    regexp "^(/api/v1/(?:public/install/(?:win|linux|mac)|public/support/status|mdm/apple/enroll)/)[^/?#]+" "${1}REDACTED"
+                }
+            }
+        }
     }
 }
 EOF
@@ -329,9 +338,18 @@ ${DOMAIN} {
 
     encode gzip
 
+    # 0.189: one-time credentials in a query string are not logged.
     log {
         output file /var/log/caddy/reboot-remote.log
-        format json
+        format filter {
+            wrap json
+            fields {
+                request>uri multi_regexp {
+                    regexp "([?&](?:token|updateNonce|c|code)=)[^&#]*" "${1}REDACTED"
+                    regexp "^(/api/v1/(?:public/install/(?:win|linux|mac)|public/support/status|mdm/apple/enroll)/)[^/?#]+" "${1}REDACTED"
+                }
+            }
+        }
     }
 }
 EOF

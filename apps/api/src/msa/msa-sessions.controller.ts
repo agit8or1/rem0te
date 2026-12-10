@@ -56,6 +56,7 @@ export class MsaSessionsController {
     if (!config) throw new ServiceUnavailableException('No RustDesk relay host is configured. A Platform Admin must set it under Settings.');
     const info = await this.sessions.connectScript(a, grantId);
     const name = String(info.endpointName);
+    const clientVersion = await this.rustdesk.pinnedOrLatestVersion();
     const script = this.rustdesk.buildConnectCmd({
       config,
       peerId: info.rustdeskId,
@@ -63,7 +64,8 @@ export class MsaSessionsController {
       // eslint-disable-next-line no-control-regex -- control chars are exactly what this strips
       endpointName: name.replace(/[<>:"/\\|?*\x00-\x1f]/g, '-').slice(0, 60),
       clientDownloadUrl: `${this.urls.apiConfigured() ?? ''}/api/v1/public/quick-connect/download/windows`,
-      clientVersion: await this.rustdesk.pinnedOrLatestVersion(),
+      clientVersion,
+      clientSha256: await this.rustdesk.windowsClientSha256(clientVersion),
       telemetry: null,
     });
     res.setHeader('Content-Type', 'application/octet-stream');

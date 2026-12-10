@@ -4557,6 +4557,158 @@
       "release": "0.179"
     },
     {
+      "id": "sec.audit-0189-connect-clipboard",
+      "area": "security",
+      "title": "The Connect script no longer copies the RustDesk password to the clipboard",
+      "docs": "docs/rustdesk-security.md",
+      "release": "0.189",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/unit-security-audit-0189.mjs",
+        "apps/api/scripts/e2e-security-audit-0189.mjs"
+      ],
+      "note": "0.189 (R06, A189-1). buildConnectCmd ran Set-Clipboard with the permanent password as a fallback; the clipboard outlives the script, is kept by Windows clipboard history and may sync to other devices. Removed; the unit test asserts no Set-Clipboard or clip.exe in any generated script, the e2e reads the served setup script. Never run on real Windows (sec.rustdesk-real-proof)."
+    },
+    {
+      "id": "sec.audit-0189-client-verify",
+      "area": "security",
+      "title": "Technician scripts and the served client check the RustDesk executable before running it",
+      "docs": "docs/rustdesk-security.md",
+      "release": "0.189",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/unit-security-audit-0189.mjs",
+        "apps/api/scripts/e2e-security-audit-0189.mjs"
+      ],
+      "note": "0.189 (R06, A189-2/A189-3). The Connect and setup .cmd ran a RustDesk downloaded or cached into %LOCALAPPDATA% with no check, and the elevated repair ran it with --silent-install as administrator; cachedWindowsClient served GitHub downloads unchecked. Now one $rdVerify checks GitHub's published SHA-256 (else a valid Authenticode signature), the elevated step runs a checked copy under %SystemRoot%\\Temp, and the served client is refused on a digest mismatch. Proven only on generated text and source; never executed on Windows (sec.rustdesk-real-proof)."
+    },
+    {
+      "id": "sec.audit-0189-launcher-id",
+      "area": "security",
+      "title": "The launcher is handed only a RustDesk ID, never something rustdesk.exe reads as an option",
+      "docs": "docs/rustdesk-security.md",
+      "release": "0.189",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/unit-security-audit-0189.mjs",
+        "apps/api/scripts/e2e-security-audit-0189.mjs"
+      ],
+      "note": "0.189 (R06, A189-4). adHocRustdeskId was @IsString only and the stored target reached `rustdesk --connect <id>` unchecked, so an ID such as --config or a leading dash could become an option. LAUNCH_PEER_ID_RE is checked at issue (ad hoc and a computer's ID) and at redemption; the e2e proves 400 BAD_RUSTDESK_ID at issue and 401 at redemption of a stored bad target. The Tauri launcher itself was not changed or rebuilt (no Rust toolchain on this host)."
+    },
+    {
+      "id": "sec.audit-0189-posix-download",
+      "area": "security",
+      "title": "Linux and macOS installers download into a private folder and verify the RustDesk package",
+      "docs": "docs/rustdesk-security.md",
+      "release": "0.189",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/unit-security-audit-0189.mjs",
+        "apps/api/scripts/e2e-security-audit-0189.mjs"
+      ],
+      "note": "0.189 (agent review, A189-5). The installers downloaded as root to /tmp/rustdesk-install.deb and /tmp/rustdesk.dmg and installed with no checksum, so another local account could pre-create or swap the file. Now mktemp -d (0700) and GitHub's SHA-256 per architecture, checked before dpkg -i or hdiutil attach, stopping when there is no digest. The unit test runs the prelude under bash with a matching, changed and unpinned package. Never run on a real Linux host or Mac (sec.rustdesk-real-proof)."
+    },
+    {
+      "id": "sec.audit-0189-access-log",
+      "area": "security",
+      "title": "The reverse proxy access log redacts one-time credentials in URLs",
+      "docs": "docs/rustdesk-security.md",
+      "release": "0.189",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/unit-security-audit-0189.mjs"
+      ],
+      "note": "0.189 (A189-6). Caddy logged full URIs, including enrolment tokens (query and /public/install/<os>/<token>), updateNonce, the /assist/open?c= code, support status tokens and Apple enrolment tokens. The shipped Caddyfile and install.sh now use a multi_regexp filter. The unit test checks the configuration; the filter was run once against a scratch Caddy 2.11.9 on loopback and every credential read back as REDACTED (not in CI). An existing install keeps its Caddyfile until an operator copies the block: not applied to production."
+    },
+    {
+      "id": "sec.audit-0189-restore-args",
+      "area": "security",
+      "title": "The signed agent never restores a saved RustDesk option value that starts with a dash",
+      "docs": "docs/rustdesk-security.md",
+      "release": "0.189",
+      "implementation": "complete",
+      "testing": "none",
+      "readiness": "none",
+      "note": "0.189 (agent review, A189-7). restoreRE allowed a leading \"-\", so a tampered saved value could become an option of rustdesk.exe. Tightened; the Go test internal/msa/enforce/restore0189_test.go runs in CI's go test ./... jobs, which the roadmap validator cannot name, so testing is graded none here. A signed agent release: needs rem0te-signed-publish, not yet done."
+    },
+    {
+      "id": "cs.proposed-feature-gate",
+      "area": "clientst0r-integration",
+      "title": "Proposed ClientSt0r features off until this server switches each on",
+      "docs": "docs/integration-clientst0r.md",
+      "release": "0.189",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/unit-security-audit-0189.mjs",
+        "apps/api/scripts/e2e-security-audit-0189.mjs"
+      ],
+      "note": "0.189 (P19, INTEGRATION_COORDINATION.md §12A). device_timeline_v1, ticket_create_request_v1 and security_findings_v1 were active as soon as a peer's signed capabilities listed them. Now each also needs CLIENTST0R_PROPOSED_FEATURES to name it, checked before the peer is asked; every sender refuses while off. The e2e runs a reference peer advertising every proposal and an unknown feature: with the switch absent or naming only an unknown word the capabilities document is never fetched and nothing is sent. Not tried against a real ClientSt0r."
+    },
+    {
+      "id": "sec.rustdesk-real-proof",
+      "area": "security",
+      "title": "Prove the 0.189 RustDesk and installer fixes on real Windows, Linux, macOS and RustDesk",
+      "docs": "docs/rustdesk-security.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Needs a disposable Windows 10/11 technician machine (Connect script: no clipboard, a tampered cached client refused, the elevated repair running only the checked copy), a real Linux host and a Mac running the served installers against GitHub's real packages and a tampered one, and a launcher build with the ID check exercised against a real rustdesk.exe. None of this can run on this host."
+    },
+    {
+      "id": "sec.rustdesk-password-argv",
+      "area": "security",
+      "title": "Keep the legacy RustDesk password off rustdesk.exe's command line",
+      "docs": "docs/rustdesk-security.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "scope": "future",
+      "scopeReason": "RustDesk 1.4 accepts a connection password only in its URI or command line; there is no stdin or IPC option. Managed Secure Access (one-time passwords per session) is the path that removes the exposure.",
+      "note": "0.189 residual risk: the Connect script passes the permanent password in rustdesk://connection/new/<id>?password=, visible to the same user's other processes while RustDesk starts."
+    },
+    {
+      "id": "sec.agent-device-secret-rotation",
+      "area": "security",
+      "title": "Rotate an agent's device secret without re-enrolling",
+      "docs": "docs/rustdesk-security.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "0.189 residual risk: the device secret is generated once, kept under a SYSTEM/Administrators ACL (heartbeat.dat also holds the RustDesk password in clear) and never rotated; a leaked secret means re-enrolling the computer."
+    },
+    {
+      "id": "sec.posix-install-trust",
+      "area": "security",
+      "title": "Linux and macOS installs that do not trust the portal's TLS alone",
+      "docs": "docs/rustdesk-security.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "0.189 residual risk: the install is curl … | sudo bash from the portal, so whoever can serve the portal's TLS runs code as root. The RustDesk package is now verified, but the script itself is not signed. Needs a signed installer (as the Windows signed agent has) and real hosts to prove it."
+    },
+    {
+      "id": "sec.standard-agent-portal-trust",
+      "area": "security",
+      "title": "Retire the standard (legacy) agent's trust in the portal",
+      "docs": "docs/rustdesk-security.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "0.189 residual risk, recorded honestly: the standard Windows agent runs the heartbeat script the portal serves, trusting TLS alone, so a compromised portal runs arbitrary code as SYSTEM on every standard agent. Signed agents verify TUF and signed plans. The mitigation is migrating every computer to the signed agent and turning on Signed only; no fleet has been moved."
+    },
+    {
       "id": "sec.policy-expiry-default",
       "area": "security",
       "title": "Signed policies expire after 90 days by default; never expires only as an audited, step-up exception",

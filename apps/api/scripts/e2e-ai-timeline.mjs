@@ -144,6 +144,8 @@ const peersNoCaps = writePeers(path.join(tmp, 'peers-nocaps.json'), { caps: fals
 // ── API ─────────────────────────────────────────────────────────────────────
 const baseEnv = {
   ...process.env, NODE_ENV: 'test', PORT: String(PORT), DATABASE_URL: DB,
+  // 0.189 (§179): the proposed ClientSt0r features this suite drives are off unless switched on.
+  CLIENTST0R_PROPOSED_FEATURES: 'device_timeline_v1,ticket_create_request_v1,security_findings_v1',
   JWT_SECRET: randomBytes(32).toString('hex'), LAUNCHER_TOKEN_SECRET: randomBytes(32).toString('hex'),
   ENCRYPTION_KEY: process.env.ENCRYPTION_KEY ?? randomBytes(32).toString('hex'), TRUSTED_PROXIES: 'loopback',
   HBBS_PRESENCE_HOST: '127.0.0.2', MONITOR_SWEEP: 'off', AUDIT_SEALER: 'off', CLIENT_UPDATE_SWEEP: 'off',

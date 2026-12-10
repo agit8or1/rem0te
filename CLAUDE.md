@@ -6204,6 +6204,65 @@ Unit: `unit-policy-expiry.mjs` (in CI). Browser: `e2e-ui.mjs` (the
 schedule editor's choice, the review card).
 **No signed policy has expired, been reminded about or been reviewed on a real fleet.**
 
+§179 (0.189) is RustDesk and remote access, the agent review's server-side
+fixes, and ClientSt0r's proposed features (`docs/rustdesk-security.md`,
+`docs/SECURITY-AUDIT.md`; roadmap `sec.audit-0189-connect-clipboard`,
+`sec.audit-0189-client-verify`, `sec.audit-0189-launcher-id`,
+`sec.audit-0189-posix-download`, `sec.audit-0189-access-log`,
+`cs.proposed-feature-gate`). Rem0te authorizes; RustDesk transports. Nothing
+here widens who may connect.
+
+- **No clipboard.** No RustDesk script puts a password on the clipboard. The
+  Connect script still hands it to `rustdesk.exe` in the URI argument, a
+  documented limitation.
+- **A client is checked before it runs.** The Connect and setup scripts check
+  a downloaded or cached client against GitHub's published SHA-256
+  (`windowsClientSha256`), or a valid Authenticode signature when there is
+  none, through one `$rdVerify`. The elevated repair copies the installer to
+  its own folder under `%SystemRoot%\Temp`, checks the copy and runs only that.
+  `cachedWindowsClient` refuses and does not cache a file that disagrees with
+  the digest. A digest reaches a script only after `SHA256_RE`.
+- **The launcher takes only an ID.** `LAUNCH_PEER_ID_RE` (a letter or digit
+  first, 6–32 of `[A-Za-z0-9_-]`) is checked on an ad-hoc ID and a computer's
+  ID at issue, and on the stored target at redemption, before
+  `recheckAuthorization`. No ID can become an option of `rustdesk --connect`.
+  The Connect script uses the same pattern.
+- **Linux and macOS installers** download into a private `mktemp -d` folder
+  (`public/posix-download.ts`, pure) and run `rem0te_verify` against GitHub's
+  SHA-256 for that asset before `dpkg -i` or `hdiutil attach`. With no digest
+  the script stops before installing.
+- **The access log.** The Caddyfile and `install.sh` replace one-time
+  credentials in a logged URL with `REDACTED`: `token`, `updateNonce`, `c`
+  and `code` in a query, and the token in `/public/install/<os>/`,
+  `/public/support/status/` and `/mdm/apple/enroll/`. An existing install
+  keeps its own Caddyfile until an operator copies the block.
+- **The signed agent's `RestoreArgs`** never puts back a saved value that
+  starts with `-`. That is a signed agent release: run
+  `rem0te-signed-publish` before relying on it.
+- **Proposed ClientSt0r features are off until switched on.**
+  `integration/proposed-features.ts` is pure and names exactly
+  `device_timeline_v1`, `ticket_create_request_v1` and
+  `security_findings_v1`. Each is active only when
+  `CLIENTST0R_PROPOSED_FEATURES` names it exactly **and** the peer's signed
+  capabilities list it (`proposedFeatureActive`). Every gate checks the switch
+  before it asks the peer, and every sender refuses while it is off
+  (`FEATURE_OFF`). Rem0te never advertises a proposal in `PEER_CAPABILITIES`.
+  No deploy file and not `run-e2e.sh` sets the switch; the three suites that
+  drive a proposal set it themselves. It is not a console setting, as
+  `MSA_GRANTS` is not. The proposal to ClientSt0r is P19
+  (`INTEGRATION_COORDINATION.md` §12A).
+
+Proof: `e2e-security-audit-0189.mjs` (port 4644, a loopback reference peer on
+4645, 4646–4649 reserved, in `run-e2e.sh`): with the switch absent or naming
+only an unknown word, every proposal is switched off and the peer is never
+asked; switched on, the same peer is; the launcher refuses bad IDs at issue
+and redemption; the served installers verify before installing. Unit:
+`unit-security-audit-0189.mjs` (in CI; the installer prelude runs under bash
+against a matching, a changed and an unpinned package) and the Go
+`internal/msa/enforce/restore0189_test.go`. The Caddy filter was run against a
+scratch Caddy on loopback.
+**None of it has run on real Windows, a real Mac, a real Linux host, a real RustDesk session or a real ClientSt0r.**
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
 
 ## Docs

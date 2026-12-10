@@ -1,0 +1,140 @@
+# RustDesk security: what Rem0te decides and what RustDesk carries
+
+Rem0te uses RustDesk for the screen. This page sets out what Rem0te
+authorizes, what RustDesk only transports, the limits of RustDesk that Rem0te
+cannot work around, the threat model, and what an operator has to configure.
+It was written for 0.189 (R06 of the 2026-12-10 security review). The audit
+record behind it is in `docs/SECURITY-AUDIT.md`, section "2026-12-10 — 0.189".
+
+**None of the 0.189 changes below has run on real Windows, a real Mac, a
+real Linux host or a real RustDesk session.** They are proven by unit and
+end-to-end tests on this host. The roadmap item `sec.rustdesk-real-proof`
+tracks the real runs.
+
+## Who decides what
+
+| Step | Who decides | Where |
+|---|---|---|
+| Whether this person may connect to this computer now | Rem0te | `authorizeConnect`: scope, capability, the pool, the customer's state, containment (`remote` pause), the access policy (hours, attended consent, view-only, credential mode) |
+| Which connect path is used (launcher, Connect script, browser handoff, MSA grant) | Rem0te | the access policy's `credentialMode` and whether the computer is Managed |
+| The permanent RustDesk password (Legacy) | Rem0te keeps it, encrypted; RustDesk checks it | `RustdeskNode.encryptedPassword`, revealed only through `assertPasswordAccess`, every reveal audited and recorded as a disclosure |
+| A one-time session password (Managed, `MSA_GRANTS=on` only) | Rem0te issues a signed grant; the signed agent sets it in RustDesk | §81–§83 |
+| Finding the computer, NAT traversal, the encrypted stream | RustDesk (hbbs, hbbr, the client) | the RustDesk server on this host |
+| What the remote user is shown and asked | RustDesk's own accept window | — |
+| Ending a session | RustDesk; Rem0te can end one only on a Managed computer (a signed revocation) | §83 |
+
+Rem0te decides **whether** a connection is started. Once RustDesk holds a
+working password, RustDesk alone decides whether a connection is accepted.
+
+## RustDesk's limits that Rem0te cannot remove
+
+- **The legacy password is permanent.** On a Legacy computer the RustDesk
+  permanent password is the credential. Anyone who has once seen it (a
+  revealed password, an old Connect script on a disk) can connect without
+  Rem0te until it is rotated, whatever Rem0te's policy says, as long as they
+  can reach the relay. Rem0te records every disclosure
+  (`passwordDisclosedAt`), and offboarding a person rotates every password
+  they were shown. Rotating after each technician session is an operator
+  choice (*Rotate* on the computer). Managed Secure Access replaces the
+  permanent password with a one-time one per session.
+- **No session end on Legacy.** Rem0te cannot end a Legacy session it has
+  started. Revoking a person or a grant stops new connections only.
+  `maxSessionMinutes` is advisory on Legacy and enforced only under MSA.
+- **The accept window can widen permissions.** The person at the computer
+  can tick keyboard, clipboard, file transfer and so on in RustDesk's accept
+  window, past what Rem0te asked for. No `--option` sets that window (§82).
+- **The remote user sees nothing of Rem0te's policy.** RustDesk shows who is
+  connecting by RustDesk ID and name only: not the Rem0te user, the reason
+  or the session's limits.
+- **Privacy mode needs RustDesk 1.4.7.** `enable-privacy-mode` is ignored by
+  older clients.
+- **`access-mode=full` turns every permission on.** Rem0te never sets it
+  (§82, F1).
+- **hbbs has no per-peer authentication.** The open-source rendezvous server
+  accepts any client that knows its public key. It cannot tell a Rem0te
+  technician from anyone else with RustDesk and the key.
+
+## Threat model
+
+| Attacker | What they get | What stops more |
+|---|---|---|
+| A network attacker between a technician and the relay | Nothing readable: RustDesk encrypts the stream end to end and pins the server key | The client must hold this server's key (below). A client with no key accepts any server: that is the configuration to avoid |
+| A network attacker with the portal's TLS broken | Install scripts, Connect scripts and legacy agent scripts it serves | TLS; signed agents verify signed updates and signed plans (TUF, §56) and are not exposed to this |
+| Someone who stole the hbbs private key (`id_ed25519`) | They can impersonate the rendezvous server to clients that pin that key: misdirect or relay connections | Keep the key `0600`, owned by the RustDesk service user; rotating it means re-keying every client |
+| Someone who controls hbbs or hbbr | Who connects to whom and when; they can drop or misroute connections. Not the content of a session, which is encrypted between the peers | Patch RustDesk server; the host's own hardening |
+| A technician who was offboarded | Every legacy password they were ever shown, until rotated | Offboarding rotates disclosed passwords (0.183) |
+| A local user on a technician's computer | Before 0.189: the clipboard copy of the password; a RustDesk executable in a folder they could write, which the elevated repair ran as administrator | 0.189: no clipboard copy; every downloaded client is checked against GitHub's SHA-256 (or a valid Authenticode signature) before it is run, and the elevated step runs a checked copy in `%SystemRoot%\Temp` |
+| A local user on a Linux or macOS computer being enrolled | Before 0.189: the fixed `/tmp` download name, which root then installed | 0.189: a private `mktemp -d` folder and GitHub's SHA-256, checked before install |
+| A hostile enrolled computer | It reports its own RustDesk ID and name | Both are reduced to an inert charset before they reach a script (0.18.22); from 0.189 an ID must start with a letter or digit, so it can never be read as a rustdesk.exe option |
+| A compromised portal | On computers running the **standard** (legacy) agent: anything as SYSTEM, because the standard heartbeat script is served by the portal and trusted on TLS alone. On **signed** agents: only what the signed catalog, the approval signer and TUF allow | Move computers to the signed agent (§57) and turn on *Signed only* |
+
+## Connect paths and what each exposes
+
+- **The launcher** (`reboot-remote://`): a 120-second single-use token,
+  stored hashed, re-authorized when it is redeemed. The launcher uses only the
+  API address it was built with (invariant 0.13), never the link's. It
+  receives no password, and runs `rustdesk --config <server> ` then
+  `rustdesk --connect <id>` as an argument array. From 0.189 the ID must match
+  `LAUNCH_PEER_ID_RE` at issue and at redemption, so it can never start with
+  `-`.
+- **The Connect script** (`.cmd`): carries the password base64-encoded,
+  deletes itself, and passes the password to `rustdesk.exe` in the
+  `rustdesk://connection/new/<id>?password=…` argument. **That argument is
+  visible to other processes of the same user while RustDesk starts.** From
+  0.189 the script no longer copies the password to the clipboard, and it
+  checks the RustDesk client it downloads before running it.
+- **Managed Secure Access**: a one-time password per session, applied by the
+  signed agent and handed once to the grant's own technician (§83). Behind
+  `MSA_GRANTS`, off.
+
+## What an operator must configure
+
+1. **Pin the server key on every client.** Rem0te writes `key=` into the
+   client's configuration (the executable's name or `RustDesk2.toml`) from
+   *Settings → RustDesk*. Check that the key there is this server's
+   `id_ed25519.pub`. A client with no key will talk to any server.
+2. **Run hbbs with the key required.** The shipped units run `hbbs -k _` and
+   `hbbr -k _`, which refuse clients without the key. Do not remove `-k`.
+3. **Relay only, if you need it.** RustDesk tries a direct connection first.
+   To force every session through hbbr (for logging or a firewall that allows
+   only the relay), set `relay-server` in the client configuration and block
+   direct peer traffic at the network edge. Rem0te does not set this for you.
+4. **Firewall.** Open only 21115–21117/TCP, 21116/UDP (and 21118–21119/TCP
+   only if you use the web client) to the internet; keep the API and the
+   database on loopback.
+5. **Keep the key file private.** `/var/lib/rustdesk-server/id_ed25519` (or
+   wherever your install keeps it) `0600`, owned by the RustDesk user.
+6. **Caddy's access log.** From 0.189 the shipped Caddyfile replaces
+   one-time credentials in logged URLs with `REDACTED`: the enrolment token
+   (in `?token=` and in `/public/install/<os>/<token>`), the `updateNonce`,
+   the chat page's `?c=` code, a support request's status token and an Apple
+   enrolment link's token. An existing install keeps its own Caddyfile:
+   copy the `format filter` block from `deploy/caddy/Caddyfile`, run
+   `caddy validate`, then reload.
+
+## The agents
+
+- **The device secret** is generated on the computer, stored in
+  `heartbeat.dat` (standard agent) or the signed agent's state folder, both
+  readable only by SYSTEM and Administrators, and sent only over HTTPS. It is
+  **not rotated**; a computer that leaks it must be re-enrolled. `heartbeat.dat`
+  also holds the RustDesk password in clear under the same ACL.
+- **Standard (legacy) agent updates** trust the portal and TLS. **Signed
+  agent** updates verify TUF metadata from a root pinned at build time, refuse
+  a downgrade, and run only plans the approval signer signed.
+- **The tray pipes** are local only, with a DACL naming SYSTEM and the session
+  user, and the client PID checked (§55).
+- **Linux and macOS agents** are read-only: they report and never act on
+  anything the server sends. Their install is still `curl … | sudo bash`,
+  which trusts the portal's TLS; from 0.189 the RustDesk package it installs
+  is checked against GitHub's published SHA-256, and the script stops without
+  installing when it has none.
+
+## ClientSt0r features that are only proposed
+
+Three ClientSt0r features are built on Rem0te's side and only proposed in the
+contract: `device_timeline_v1`, `ticket_create_request_v1` and
+`security_findings_v1`. From 0.189 each is off until this server's
+`CLIENTST0R_PROPOSED_FEATURES` names it **and** the peer's signed
+capabilities list it. With the switch off Rem0te does not ask the peer, so a
+peer advertising a proposal changes nothing. See `docs/integration-clientst0r.md`.
