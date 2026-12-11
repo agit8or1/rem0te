@@ -385,7 +385,7 @@ export default function EndpointDetailPage() {
             })}
           </div>
           <div className="-mx-1 max-w-full overflow-x-auto px-1">
-            <TabsList className="h-9 w-max" data-testid="workspace-tabs" aria-label={groups.find((g) => g.id === activeGroup)?.label}>
+            <TabsList className="w-max" data-testid="workspace-tabs" aria-label={groups.find((g) => g.id === activeGroup)?.label}>
               {groupTabs.map((t) => (
                 <TabsTrigger key={t} value={t} data-testid={`tab-${t}`}>{TAB_LABEL[t]}</TabsTrigger>
               ))}

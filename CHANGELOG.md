@@ -5,6 +5,27 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.191.4] — 2026-12-11 · *Winnow*
+
+The device page's tab strip fits its own height (`ux.device-tab-strip-overflow`).
+
+**Symptom.** On a device, the row of an open section's tabs (Overview,
+Performance, …) drew a vertical and a horizontal scroll bar.
+
+**Cause.** That strip's `TabsList` was given `h-9` (36 px), but its tabs need
+40 px: 32 px each plus the list's 4 px padding above and below. The list
+scrolls sideways (`overflow-x-auto`), and CSS then lets it scroll vertically
+too, so the 4 px became a vertical scroll bar, whose width brought on the
+horizontal one. Reproduced in Chromium with production's stylesheet: 38 px of
+content in a 36 px box. The list now keeps its default `h-10`, where it is
+40 px in 40 px. The dashboard's strip (`h-8` with `h-7` tabs) already fitted
+and is unchanged.
+
+`e2e-ui.mjs` now fails if the sections strip or the tab strip scrolls
+vertically, or sideways at desktop width.
+
+Roadmap: `ux.device-tab-strip-overflow` (new, complete)
+
 ## [0.191.3] — 2026-12-11 · *Winnow*
 
 Every RustDesk permission written explicitly on the computer, and code

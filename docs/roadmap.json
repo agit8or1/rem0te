@@ -5579,6 +5579,20 @@
       "testing": "none",
       "readiness": "none",
       "note": "Found in 0.191.3 (code scanning #268): Semgrep asks for minimumReleaseAge 10080. Tried 2026-12-11: pnpm 11.27 refuses 52 locked entries published after 2026-12-04 (Next 16.5.1, Radix UI) and fails every frozen install, so it stays 1440. Needs a way to take an urgent security update inside the week (minimumReleaseAgeExclude with a reviewed list) before it can be raised."
+    },
+    {
+      "id": "ux.device-tab-strip-overflow",
+      "area": "console",
+      "title": "The device page's tab strip fits its height (no scroll bars under the sections)",
+      "docs": "docs/technician-guide.md",
+      "release": "0.191",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/web/scripts/e2e-ui.mjs"
+      ],
+      "readiness": "none",
+      "note": "0.191.4, reported by the owner on 2026-12-11: the bar under a device's sections drew vertical and horizontal scroll bars. The open section's TabsList was given h-9 (36 px) while its triggers need 40 px (32 px plus p-1); as an overflow-x box it then scrolled vertically, and the vertical bar's width brought the horizontal one. Reproduced in Chromium with production's CSS (scrollHeight 38 in clientHeight 36); the default h-10 fits (40/40). The dashboard's h-8 strip fits its h-7 triggers and is unchanged. e2e-ui.mjs now fails if either strip scrolls vertically, or sideways at desktop width."
     }
   ]
 }
