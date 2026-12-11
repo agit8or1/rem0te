@@ -232,8 +232,14 @@ export function ExportButton({ report, params, disabled }: { report: string; par
  * One figure. 0.174 (rep.drilldowns): `href` (lib/report-drilldowns.ts
  * drillHref) links it to the device list showing exactly the computers it
  * counts, classified by the report's own rule on the server.
+ *
+ * 0.182 (rep.drilldowns-health): a figure that counts something other than
+ * devices (alerts, minutes, catalog entry × device pairs) passes `devices`,
+ * the server's own count of the computers behind it (`drills`). The value is
+ * then not a link; a separate "N devices" link under it is, so the number on
+ * the figure is never presented as the list's length.
  */
-export function Figure({ label, value, hint, tone, href }: { label: string; value: React.ReactNode; hint?: React.ReactNode; tone?: 'good' | 'warn' | 'bad'; href?: string }) {
+export function Figure({ label, value, hint, tone, href, devices }: { label: string; value: React.ReactNode; hint?: React.ReactNode; tone?: 'good' | 'warn' | 'bad'; href?: string; devices?: number | null }) {
   const shown = (
     <div className={cn('mt-1 text-2xl font-semibold tabular-nums',
       tone === 'good' && 'text-status-success', tone === 'warn' && 'text-status-warning', tone === 'bad' && 'text-status-critical')}>
@@ -243,11 +249,16 @@ export function Figure({ label, value, hint, tone, href }: { label: string; valu
   return (
     <div className="rounded-lg border bg-card p-4 min-w-0">
       <div className="text-xs text-muted-foreground">{label}</div>
-      {href ? (
+      {href && devices === undefined ? (
         <Link href={href} className="block w-fit underline-offset-4 hover:underline" aria-label={`${label}: show these devices`} data-testid="figure-drill">
           {shown}
         </Link>
       ) : shown}
+      {href && typeof devices === 'number' && (
+        <Link href={href} className="mt-1 block w-fit text-xs underline underline-offset-4" aria-label={`${label}: show the ${devices} device${devices === 1 ? '' : 's'}`} data-testid="figure-drill" data-devices={devices}>
+          {devices} device{devices === 1 ? '' : 's'}
+        </Link>
+      )}
       {hint && <div className="mt-1 text-xs text-muted-foreground">{hint}</div>}
     </div>
   );

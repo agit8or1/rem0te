@@ -1017,6 +1017,12 @@ jobs:
       - name: Report workflows (unit)
         run: node apps/api/scripts/unit-report-workflows.mjs
 
+      # Drill-downs for health, alerts, offline time and software (0.182,
+      # §172): the windows and links, the list's parser and the rule that a
+      # link is the report's own, read as the caller.
+      - name: Report drill-downs, health and alerts (unit)
+        run: node apps/api/scripts/unit-report-drilldowns-health.mjs
+
       # Ask AI and PSA tickets (0.48): the redactor on realistic Windows
       # events, each provider's request shape, the typed-URL rule, field
       # encryption, the ticket draft and the webhook HMAC.

@@ -29,7 +29,7 @@ import { EMPTY_FILTERS, RULE_KEYS, type BulkResponse, type Density, type DeviceF
 import { ScrollRegion } from '@/components/common/scroll-region';
 import { FormTemplatePicker } from '@/components/common/form-template-picker';
 import { GROUP_TEMPLATES, groupPreview } from '@/lib/form-templates';
-import { drillTakesDays, drillText, isDrill, isDrillDays, type Drill } from '@/lib/report-drilldowns';
+import { drillTakesDays, drillTakesEntry, drillText, ENTRY_ID_RE, isDrill, isDrillDays, type Drill } from '@/lib/report-drilldowns';
 
 const PAGE_SIZES = [25, 50, 100, 200];
 const ALL = '__all__'; // Radix Select cannot carry an empty value.
@@ -64,7 +64,9 @@ function readUrl(): { filters: DeviceFilters; sort: SortKey; dir: 'asc' | 'desc'
         mine: pick('mine', ['', 'favorite', 'recent'] as const, ''),
         // 0.174: a report figure's link (lib/report-drilldowns.ts); an unknown value is dropped, never repaired.
         drill: isDrill(q.get('drill')) ? (q.get('drill') as string) : '',
-        drillDays: isDrill(q.get('drill')) && drillTakesDays(q.get('drill') as Drill) && isDrillDays(Number(q.get('drillDays'))) ? String(Number(q.get('drillDays'))) : '',
+        drillDays: isDrill(q.get('drill')) && drillTakesDays(q.get('drill') as Drill) && isDrillDays(Number(q.get('drillDays')), q.get('drill') as Drill) ? String(Number(q.get('drillDays'))) : '',
+        // 0.182: one software catalog entry, by its id's shape only.
+        drillEntry: isDrill(q.get('drill')) && drillTakesEntry(q.get('drill') as Drill) && ENTRY_ID_RE.test(q.get('drillEntry') ?? '') ? (q.get('drillEntry') as string) : '',
       },
       sort, dir: pick('dir', ['asc', 'desc'] as const, DEFAULT_DIR[sort] ?? 'desc'),
       page: Math.max(1, parseInt(q.get('page') ?? '1', 10) || 1),
@@ -573,10 +575,10 @@ export function DeviceList() {
       {isDrill(filters.drill) && (
         <div className="flex flex-wrap items-center gap-2 rounded-md border bg-muted/40 px-3 py-2 text-sm" data-testid="drill-banner">
           <span>
-            <span className="font-medium">From a report:</span> {drillText(filters.drill as Drill, filters.drillDays ? Number(filters.drillDays) : null)}
+            <span className="font-medium">From a report:</span> {drillText(filters.drill as Drill, filters.drillDays ? Number(filters.drillDays) : null, !!filters.drillEntry)}
             {' '}<span className="text-muted-foreground">The same rule the report counts with; other filters narrow it further.</span>
           </span>
-          <Button variant="link" size="sm" className="h-auto p-0" onClick={() => { setFilters((f) => ({ ...f, drill: '', drillDays: '' })); setPage(1); }} data-testid="drill-clear">
+          <Button variant="link" size="sm" className="h-auto p-0" onClick={() => { setFilters((f) => ({ ...f, drill: '', drillDays: '', drillEntry: '' })); setPage(1); }} data-testid="drill-clear">
             Show every device
           </Button>
         </div>

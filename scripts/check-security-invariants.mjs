@@ -13493,8 +13493,8 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   const raws = (fsq.match(/\$queryRaw\b/g) ?? []).length;
   check('§142: fleet-sql.ts only reads: every query one $queryRaw of a Prisma.sql template; no unsafe, raw or join fragment, no executeRaw, no model call, no write',
     // 0.179 (§169): exactly eight statements, one per exported reader (the overview's four and agent coverage's five became one
-    // each); a new query changes this number in the same commit.
-    raws === 8 && (fsq.match(/^export async function \w+/gm) ?? []).length === 8 && raws === (fsq.match(/\$queryRaw<[^(]*>\(\s*Prisma\.sql`/g) ?? []).length
+    // each); a new query changes this number in the same commit. 0.182 adds the ninth, healthDrillIds (rep.drilldowns-health).
+    raws === 9 && (fsq.match(/^export async function \w+/gm) ?? []).length === 9 && raws === (fsq.match(/\$queryRaw<[^(]*>\(\s*Prisma\.sql`/g) ?? []).length
       && !/\$queryRawUnsafe|\$executeRaw|Prisma\.raw|Prisma\.join|Prisma\.empty|\.\w+\.(findMany|findFirst|findUnique|create|createMany|update|updateMany|delete|deleteMany|upsert|count|groupBy|aggregate)\(/.test(fsq)
       && !/\b(INSERT|UPDATE|DELETE|TRUNCATE|ALTER|CREATE|DROP|GRANT|COPY|LOCK)\b/.test(fsq.replace(/'[^'\n]*'/g, '')),
     `${raws} $queryRaw`);
@@ -16199,6 +16199,53 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   check('§170: CLAUDE.md has the paragraph, and it says none of it has run on a real Mac or Linux host',
     p > 0 && md.slice(p, p + 5000).includes('**None of it has run on a real Mac or a real Linux host.**'), 'CLAUDE.md');
   console.log('\n§170 Every macOS and Linux administrator (0.180): primary groups, sudoers grants and nested groups, counted never named, a floor never a pass');
+}
+
+// ── §172 (0.182): drill-downs for health, alerts, offline time and software ──
+//     rep.drilldowns-health and rep.drilldowns (finished), ux.queue-ring-gate-e2e:
+//       - a non-fleet drill is resolved by the report itself, as the caller,
+//         through ReportsService.drillSet, and the list keeps only its own
+//         candidates (visible AND ACTIVE) that are in that set;
+//       - health through healthInputs (devicesWhere, the reader's own alert
+//         scope) and healthDrillIds over the report's own health CTE, the
+//         drill a bound parameter; alerts and offline assert View alerts
+//         first, as their report routes do, and are kept inside devicesWhere;
+//       - the list never imports the reports service at run time (a token);
+//       - drillEntry is a link's parameter only, an id, with software drills;
+//       - the suites run, and CLAUDE.md has the paragraph.
+{
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+  const rs = strip(read('apps/api/src/reports/reports.service.ts'));
+  const ds = rs.slice(rs.indexOf('async drillSet('), rs.indexOf('// ── Export'));
+  check('§172: health drills read healthInputs (devicesWhere and the reader\'s alert scope) and the report\'s own health CTE',
+    /const \{ ids, alerts \} = await this\.healthInputs\(actor, q\);\s*return new Set\(await healthDrillIds\(this\.prisma, ids, now, q\.silentDays, alerts, d\.drill\)\);/.test(ds), 'reports.service.ts drillSet');
+  check('§172: alert and offline drills assert View alerts first, as the report routes do, and stay inside devicesWhere',
+    /family === 'alerts'\) \{\s*this\.acl\.assertCapability\(actor, CAP\.ALERTS_VIEW\);/.test(ds) && /family === 'offline'\) \{\s*this\.acl\.assertCapability\(actor, CAP\.ALERTS_VIEW\);\s*this\.alertsWhere\(actor, q\);/.test(ds)
+      && (ds.match(/await this\.inReport\(actor, q, /g) ?? []).length === 2 && /where: \{ AND: \[this\.devicesWhere\(actor, q\), \{ id: \{ in: all \} \}\] \}/.test(rs), 'reports.service.ts drillSet / inReport');
+  const fleet = read('apps/api/src/reports/fleet-sql.ts');
+  check('§172: healthDrillIds classifies with the report\'s own health CTE, the drill a bound parameter',
+    /export async function healthDrillIds\([\s\S]*?\$\{health\(ids, now\.getTime\(\), silentDays, alerts\)\}[\s\S]*?CASE \$\{drill\}::text[\s\S]*?ELSE false END\) IS TRUE/.test(fleet), 'fleet-sql.ts healthDrillIds');
+  const elsRaw = read('apps/api/src/endpoints/endpoint-list.service.ts');
+  const els = strip(elsRaw);
+  check('§172: the list keeps only its own candidates that are in the report\'s set, asked once, as the caller',
+    /if \(drillFamily\(q\.drill\) !== 'fleet'\) \{\s*const set = await this\.moduleRef\.get<ReportsService>\(DRILL_SET_TOKEN, \{ strict: false \}\)\.drillSet\(actor, \{ drill: q\.drill, drillDays: q\.drillDays, drillEntry: q\.drillEntry, businessId: q\.businessId, siteId: q\.siteId \}\);\s*return candidates\.filter\(\(id\) => set\.has\(id\)\);/.test(els)
+      && (els.match(/\.drillSet\(/g) ?? []).length === 1 && walk('apps/api/src').filter((f) => f.endsWith('.ts') && /\.drillSet\(/.test(read(f))).length === 1, 'endpoint-list.service.ts ids()');
+  check('§172: the list never imports the reports service at run time; ReportsModule offers it by token',
+    /^import type \{ ReportsService \} from '\.\.\/reports\/reports\.service';$/m.test(elsRaw) && !/^import \{[^}]*\} from '\.\.\/reports\/reports\.service';$/m.test(elsRaw)
+      && /\{ provide: DRILL_SET_TOKEN, useExisting: ReportsService \}/.test(read('apps/api/src/reports/reports.module.ts')), 'endpoint-list.service.ts / reports.module.ts');
+  const lq = read('apps/api/src/endpoints/list-query.ts');
+  const filtersFn = lq.slice(lq.indexOf('export function parseListFilters'), lq.indexOf('export function parseListQuery'));
+  check('§172: drillEntry is parsed only by parseListQuery, only with a software drill, only as an id',
+    !/drillEntry/.test(strip(filtersFn)) && /if \(!drill \|\| !drillTakesEntry\(drill\)\) throw new BadRequestException/.test(lq) && /if \(!ENTRY_ID_RE\.test\(entryRaw\)\) throw new BadRequestException/.test(lq), 'list-query.ts');
+  const ci = read('.github/workflows/ci.yml');
+  const loop = read('scripts/run-e2e.sh').match(/for t in credentials[^;]*/)?.[0] ?? '';
+  check('§172: CI runs the unit test, run-e2e.sh both suites, and the browser suite opens a health drill',
+    /unit-report-drilldowns-health\.mjs/.test(ci) && /\breport-drilldowns-health\b/.test(loop) && /\bqueue-ring-gate\b/.test(loop)
+      && read('apps/web/scripts/e2e-ui.mjs').includes('drill=health\\.[a-z_]+&drillDays='), 'ci.yml / run-e2e.sh / e2e-ui.mjs');
+  const md = read('CLAUDE.md');
+  const p = md.indexOf('§172 (0.182)');
+  check('§172: CLAUDE.md has the paragraph', p > 0 && md.slice(p, p + 4000).includes('**No drill-down or blocked pilot ring has been used on a real fleet.**'), 'CLAUDE.md');
+  console.log('\n§172 Drill-downs (0.182): every device figure links to what it counts, through the report\'s own rule as the caller; a blocked pilot ring proved end to end');
 }
 
 if (failures.length > 0) {
