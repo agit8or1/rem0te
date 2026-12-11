@@ -913,6 +913,15 @@ async function devicesAndWorkspace(page, f, vp, label) {
   const tabs = (await page.locator('[data-testid="workspace-groups"] [data-tabs]').evaluateAll((els) => els.map((e) => e.getAttribute('data-tabs')))).join(' ').split(' ').filter(Boolean);
   const expected = ['overview', 'performance', 'monitoring', 'security', 'software', 'processes', 'services', 'network', 'patches', 'events', 'diagnostics', 'actions', 'history'];
   check(expected.every((t) => tabs.includes(t)), `${label}: all thirteen workspace tabs for a Windows agent (0.122 added Security)`, tabs.join(','));
+  // 0.191.4: the tab strips fit their own height. The open section's strip
+  // was h-9 (36 px) holding 40 px of tabs, and as an overflow-x box it then
+  // scrolled vertically too, drawing both scroll bars under the sections.
+  const strips = await page.evaluate(() => ['[data-testid="workspace-groups"]', '[data-testid="workspace-tabs"]', '[data-testid="workspace-tabs"]'].map((sel, i) => {
+    const e = i === 2 ? document.querySelector(sel)?.parentElement : document.querySelector(sel);
+    return e ? { sel: i === 2 ? 'tabs wrapper' : sel, h: e.clientHeight, sh: e.scrollHeight, w: e.clientWidth, sw: e.scrollWidth } : null;
+  }));
+  const wide = (page.viewportSize()?.width ?? 0) >= 1200;
+  check(strips.every((x) => x && x.sh <= x.h && (!wide || x.sw <= x.w)), `${label}: the section and tab strips never scroll vertically${wide ? ', nor sideways at this width' : ''}`, JSON.stringify(strips));
   // 0.88 (P1-2): the compact header, checked by what it changed rather than
   // by a total that a device's own messages and agent buttons legitimately
   // lengthen: the identity row (name, status, customer, site, last seen) is
