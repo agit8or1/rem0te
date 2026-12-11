@@ -512,6 +512,16 @@ jobs:
           node --experimental-strip-types --no-warnings tools/lab/windows/security-lab.mjs --dry-run
           node --experimental-strip-types --no-warnings tools/lab/posix/security-lab.mjs --dry-run
 
+      # The install detection lab off Windows (0.181,
+      # ai.install-detection-windows): the portal's own sanitizeResult,
+      # sanitizeSoftware, diffInventory and detectInstallActivity from dist
+      # over Windows-shaped posts (process names without ".exe", as
+      # Get-Process reports them), and the agent's process snapshot and
+      # inventory functions parsed and run under pwsh. Plumbing only;
+      # lab-windows.yml runs it for real.
+      - name: Install detection lab (dry run)
+        run: node tools/lab/windows/install-detect-lab.mjs --dry-run
+
       # The screen-reader lab off its runners (0.159, §151,
       # ux.screen-reader-run): the refusals (production ports, a database not
       # named test or scratch, a real reader anywhere but a hosted runner),

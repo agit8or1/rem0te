@@ -30,7 +30,11 @@ second remote-access tool here".
 | Windows servicing | Windows Modules Installer, feature update setup, DISM |
 | Remote-access tool | AnyDesk, TeamViewer, ScreenConnect, Splashtop, LogMeIn, UltraVNC, TightVNC |
 
-A process matches by its exact name. A program matches when its name is the
+A process matches by its exact name, with or without `.exe`: Windows reports
+a running process without its extension (`msiexec`,
+`ScreenConnect.ClientService`), and that is what the Processes tab stores.
+(0.172 compared only the image file name, `msiexec.exe`, so it never matched
+a real process list; fixed in 0.181.) A program matches when its name is the
 signature's or starts with it followed by a space. A change in the last 30
 days is reported as *newly installed*; otherwise a program in the list is
 *in the installed-software list*. A process seen in a snapshot older than a
@@ -53,6 +57,12 @@ server reads nothing.
 
 - Nothing found is not proof that nothing was installed: a tool not on the
   list, or one that ran between snapshots, is not seen.
-- It has only been run against test data. **No install observation has been
-  made from a real Windows device.**
+- A Windows lab job (0.181, `agent-lab-windows (install detection)` in
+  [lab testing](lab-testing.md)) takes a real process list and software list
+  on GitHub's Windows Server runner, as the agent does, and runs this
+  matcher over them, with real Windows Installer and servicing processes and
+  stand-ins for remote-access tools. **No run of it has been recorded yet**,
+  and it does not install the real remote-access products, so whether each
+  one reports the names in the list is not yet checked. **No install
+  observation has been made from a customer's device.**
 - The security rules are §162 in `scripts/check-security-invariants.mjs`.

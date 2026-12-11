@@ -1,21 +1,21 @@
 {
   "schema": 2,
-  "version": "0.180.0",
+  "version": "0.181.0",
   "asOf": "2026-12-10",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 268,
+    "items": 269,
     "development": 90,
     "testing": 52,
     "readiness": 15
   },
-  "tracked": 305,
+  "tracked": 306,
   "futureItems": 37,
-  "grades": 282,
+  "grades": 283,
   "levels": {
     "implementation": {
-      "complete": 253,
+      "complete": 254,
       "substantial": 2,
       "partial": 1,
       "early": 1,
@@ -23,13 +23,13 @@
     },
     "testing": {
       "validated": 51,
-      "automated": 198,
+      "automated": 199,
       "none": 33
     },
     "readiness": {
       "production": 44,
       "lab": 7,
-      "none": 231
+      "none": 232
     }
   },
   "builtUntested": [
@@ -227,6 +227,7 @@
     "rbac.effective-permissions",
     "ai.install-detection",
     "rbac.split-grant-device-read",
+    "ai.install-detection-windows",
     "rep.saved-filters",
     "rep.drilldowns",
     "rep.delivery-diagnostics",
@@ -262,7 +263,7 @@
     "sec.route-inventory-declared-controls",
     "sec.disclosure-timelines",
     "rbac.connect-without-view-grant",
-    "ai.install-detection-windows",
+    "ai.install-detection-real-products",
     "auto.template-preview-signer",
     "rep.drilldowns",
     "rep.drilldowns-health",
@@ -513,10 +514,10 @@
     {
       "id": "monitoring",
       "title": "Monitoring",
-      "items": 8,
-      "development": 87,
-      "testing": 58,
-      "readiness": 29
+      "items": 9,
+      "development": 88,
+      "testing": 57,
+      "readiness": 25
     },
     {
       "id": "patch-management",
@@ -2803,6 +2804,14 @@
     },
     {
       "id": "ai.install-detection-windows",
+      "area": "monitoring",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "ai.install-detection-real-products",
       "area": "monitoring",
       "scope": "current",
       "development": 0,

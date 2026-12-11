@@ -4266,7 +4266,7 @@
       "testing": "automated",
       "readiness": "none",
       "release": "0.172",
-      "note": "0.172 (Batch 3.4 item 3). A closed, versioned signature list (signatures.ts, pure, version 1, 14 signatures: installers, package managers, Windows servicing, remote-access tools) matched against the newest process snapshot, the stored software list and 30 days of software changes. No AI provider is called (no provider was built: deterministic signatures only), nothing new is collected, nothing is run, removed or changed. 0153 makes one InstallDetectSetting row, off, and refuses deleting it; only a Platform Admin switches it, on asking ai.installdetect (§62, default off), audited as INSTALL_DETECT_CHANGED with a conditional write in the same transaction. Off, the device route reads nothing and no card is drawn. unit-install-detect.mjs (CI) and e2e-automation-permissions.mjs (switch, step-up, audit, observations, delete trigger); e2e-ui checks it off. Readiness none: never run on real Windows data.",
+      "note": "0.172 (Batch 3.4 item 3). A closed, versioned signature list (signatures.ts, pure, version 1, 14 signatures: installers, package managers, Windows servicing, remote-access tools) matched against the newest process snapshot, the stored software list and 30 days of software changes. No AI provider is called (no provider was built: deterministic signatures only), nothing new is collected, nothing is run, removed or changed. 0153 makes one InstallDetectSetting row, off, and refuses deleting it; only a Platform Admin switches it, on asking ai.installdetect (§62, default off), audited as INSTALL_DETECT_CHANGED with a conditional write in the same transaction. Off, the device route reads nothing and no card is drawn. unit-install-detect.mjs (CI) and e2e-automation-permissions.mjs (switch, step-up, audit, observations, delete trigger); e2e-ui checks it off. Readiness none: never run on real Windows data. 0.181 (ai.install-detection-windows): deficiency found writing the Windows lab and fixed: the process snapshot stores Windows' ProcessName without '.exe' while the signatures name image files, so 0.172 matched no real snapshot; a process name is now also read with '.exe' added (still exact: 'notmsiexec' and 'msiexec.exe.bak' match nothing). unit-install-detect.mjs 38 checks.",
       "tests": [
         "apps/api/scripts/unit-install-detect.mjs",
         "apps/api/scripts/e2e-automation-permissions.mjs",
@@ -4305,11 +4305,26 @@
       "area": "monitoring",
       "title": "Install detection checked against real Windows process snapshots and software lists",
       "docs": "docs/install-detection.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "release": "0.181",
+      "note": "0.172's install detection had run only on test data. Built in 0.181: tools/lab/windows/install-detect-lab.mjs, which the new agent-lab-windows (install detection) job in .github/workflows/lab-windows.yml runs on GitHub's Windows Server runner after pnpm install and the API build. It cuts the agent's own Get-Rem0teSnapProcesses (the process_list key) and Get-Rem0teInventory out of buildSignedWindowsScript and runs them under Windows PowerShell 5.1 as the administrator and as SYSTEM (a scheduled task), then puts each result through the portal's own code from dist: catalog.ts sanitizeResult('process_list'), engine.ts sanitizeSoftware and diffInventory (the change history's 'added'), and signatures.ts detectInstallActivity, the matcher forDevice calls. Stages: the runner as it is (every observation recorded, and whether any kept name ends in .exe); then real msiexec.exe and TrustedInstaller.exe (their services started, put back afterwards), node.exe copied under tvnserver.exe, ScreenConnect.ClientService.exe and AnyDesk.exe, two names that must match nothing (nottvnserver.exe, tvnviewer.exe), and synthetic uninstall keys (TightVNC 64-bit, ScreenConnect Client 32-bit, and 'Remote Desktop Helper for AnyDesk' which must match nothing); then everything removed and the remote-access observations gone. Nothing is downloaded. Finding, while writing it: the agent stores Get-Process's ProcessName, which has no '.exe' ('msiexec', 'ScreenConnect.ClientService'), and 0.172's matcher compared it with the image file name ('msiexec.exe'), so no real process snapshot could ever match; fixed in signatures.ts (a name is also read with '.exe' added, still exact), with unit-install-detect.mjs cases, and the lab records what the 0.172 matcher would have found. Built (the job exists and is wired) but written without a run: this host cannot run Windows. Testing automated means only that CI (ci.yml) runs the lab's --dry-run, which runs the portal's pipeline over Windows-shaped posts written in the script and parses and runs the PowerShell under pwsh on Linux: plumbing, not Windows. Validated needs the first lab-windows.yml run recorded with every install-detect-lab line passing for both callers; readiness none until then. Real remote-access products (whether TightVNC, AnyDesk, ScreenConnect and the rest really report these names) and winget/Chocolatey runs are ai.install-detection-real-products.",
+      "tests": [
+        "tools/lab/windows/install-detect-lab.mjs",
+        "apps/api/scripts/unit-install-detect.mjs"
+      ]
+    },
+    {
+      "id": "ai.install-detection-real-products",
+      "area": "monitoring",
+      "title": "Install detection signatures checked against real installs of each listed product",
+      "docs": "docs/install-detection.md",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "release": "0.172",
-      "note": "0.172's install detection has run only on test data. Proving it needs a lab Windows machine reporting a process snapshot and inventory while msiexec, winget and a remote-access tool are installed and run, then the observations compared with what was done, and the signature names checked against what Windows actually reports."
+      "release": "0.181",
+      "note": "Found in 0.181 (ai.install-detection-windows): the Windows lab proves what Windows reports for a process and an uninstall key under the signatures' names (stand-ins: node.exe copied under each image name, synthetic uninstall keys), and real msiexec and TrustedInstaller, but not that the real products use those names. Proving it needs each listed product installed and run on a lab Windows machine (AnyDesk, TeamViewer, ScreenConnect, Splashtop, LogMeIn, UltraVNC, TightVNC, Ninite, Chocolatey, winget, a feature update and DISM), which means downloads the lab does not make, then each product's process and DisplayName compared with SIGNATURES and the list corrected (SIGNATURES_VERSION bumped) where they differ."
     },
     {
       "id": "auto.template-preview-signer",

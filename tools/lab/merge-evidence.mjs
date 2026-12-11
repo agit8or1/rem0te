@@ -14,6 +14,8 @@
 //   diagnostics-os.json           that runner's Windows edition and build
 //   security-lab-evidence.jsonl   the revision (UBR), build match and enrolment read (0.155.0)
 //   security-lab-os.json          that runner's Windows edition and build
+//   install-detect-evidence.jsonl install detection over a real snapshot and software list (0.181.0)
+//   install-detect-os.json        that runner's Windows edition and build
 //
 // Every result is { id, status: pass|fail|skip, detail, real, os }. For the
 // RustDesk rows, "fail" means RustDesk did not do what was asked — a finding,
@@ -41,7 +43,7 @@ function walk(dir) {
   return out;
 }
 const files = existsSync(partsDir) ? walk(partsDir) : [];
-const readJson = (p) => JSON.parse(readFileSync(p, 'utf8').replace(/^﻿/, ''));
+const readJson = (p) => JSON.parse(readFileSync(p, 'utf8').replace(/^\ufeff/, ''));
 
 const results = [];
 const runners = [];
@@ -218,6 +220,22 @@ if (secFile) {
   }
   for (const r of sec) if (/the runner wrote nothing/.test(String(r.detail))) problems.push(`security: ${r.id}: ${String(r.detail).slice(0, 300)}`);
 } else problems.push('no revision and enrolment evidence (security-lab-evidence.jsonl)');
+
+// ── Install detection (0.181) ───────────────────────────────────────────────
+// install-detect-lab.mjs: one line per result. A broken lab is a missing part
+// or a caller whose runner wrote nothing; a failed match is a finding.
+const idOsFile = files.find((p) => /install-detect-os\.json$/.test(p));
+const idOs = idOsFile ? osOf(readJson(idOsFile)) : null;
+if (idOs) runners.push({ job: 'install detection', os: idOs });
+const idFile = files.find((p) => /install-detect-evidence\.jsonl$/.test(p));
+if (idFile) {
+  for (const line of readFileSync(idFile, 'utf8').split('\n')) {
+    if (!line.trim()) continue;
+    const r = JSON.parse(line);
+    add(r.id, r.status, r.detail, idOs, r.real);
+    if (/the runner wrote nothing/.test(String(r.detail))) problems.push(`install detection: ${r.id}: ${String(r.detail).slice(0, 300)}`);
+  }
+} else problems.push('no install detection evidence (install-detect-evidence.jsonl)');
 
 const evidence = {
   schema: 'rem0te-lab-evidence/1',
