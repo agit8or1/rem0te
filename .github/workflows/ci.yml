@@ -1085,6 +1085,14 @@ jobs:
       - name: Release channel and evidence tests
         run: node apps/api/scripts/unit-release-channel.mjs
 
+      # Release operations (0.177, §167): install.sh's production-manifest
+      # block run as written (npm must resolve this tree, and a tree it
+      # cannot resolve stops the installer before the target is touched),
+      # ioredis gone, the govulncheck report reader and the web proxy's
+      # matcher (api/ and assist/ left to the rewrites).
+      - name: Release operations tests
+        run: node apps/api/scripts/unit-release-ops.mjs
+
       # Chat (0.34): message text and the controls it drops, reported names,
       # which computers can chat and why not, presence and receipts, device
       # ids, and the retention window and its bounds.
@@ -1244,7 +1252,7 @@ jobs:
 
   audit:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
       # No `version:` here on purpose. The pnpm version is declared once, by
@@ -1261,6 +1269,37 @@ jobs:
       # The tree reached zero advisories in 0.11.0. This is what keeps it there.
       - name: Audit
         run: pnpm audit
+      # 0.177 (ops.agent-govulncheck): the agent's Go modules against the Go
+      # vulnerability database, for each OS the agent is built for. The module
+      # declares its Go version (go.mod), so setup-go reads it from there.
+      # govulncheck is pinned; it exits non-zero when the agent's code reaches a
+      # known vulnerability, which fails this required job. Each report (with
+      # `-show version`: the Go, scanner and database dates) is uploaded so the
+      # integrator can hand it to scripts/release-evidence.mjs --govulncheck.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: tools/windows-installer/go.mod
+          cache-dependency-path: tools/windows-installer/go.sum
+      - name: Go vulnerability check (agent; windows, linux, darwin)
+        working-directory: tools/windows-installer
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
+          out="$RUNNER_TEMP/govulncheck"
+          mkdir -p "$out"
+          status=0
+          for os in windows linux darwin; do
+            echo "::group::govulncheck GOOS=$os"
+            GOOS=$os "$(go env GOPATH)/bin/govulncheck" -show version ./... > "$out/govulncheck-$os.txt" 2>&1 || status=1
+            cat "$out/govulncheck-$os.txt"
+            echo "::endgroup::"
+          done
+          exit $status
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: govulncheck
+          path: ${{ runner.temp }}/govulncheck/
+          if-no-files-found: error
 
   # 0.56: the agent's Go tests on real Windows and macOS (owner's decision,
   # 2026-11-16). The Linux job above runs them on ubuntu; this runs the same

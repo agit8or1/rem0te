@@ -66,6 +66,9 @@ never worked (`apps/api/src/admin/tag-signature.ts` keeps the check, unused).
 node scripts/release-evidence.mjs 0.163.0
 node scripts/release-evidence.mjs 0.163.0 --repo /var/lib/rem0te-updates \
   --root-sha256 <sha256 of the root you pinned at setup>
+node scripts/release-evidence.mjs 0.177.0 \
+  --govulncheck govulncheck-windows.txt --govulncheck govulncheck-linux.txt \
+  --govulncheck govulncheck-darwin.txt
 ```
 
 It takes a version (a `v` tag if one exists, otherwise the commit that set
@@ -77,6 +80,7 @@ which is gitignored:
 | `evidence.json` | the target commit and tree; the version files at that commit; the migrations added since the previous release (the CHANGELOG section after it, or `--previous`), each classed from its own SQL as **additive**, **constraining** (can refuse existing data or an older release's writes) or **destructive** (can lose or rewrite data), with the statements that decided it; the SHA-256 of the installer and backup scripts at the commit, and of built installers and agents given with `--artifacts`; the signed repository as verified; the checks' results; the dependency counts |
 | `sbom.cdx.json` | CycloneDX 1.5: every package in `pnpm-lock.yaml` (with its integrity hash) and every module in the agent's `go.sum`, at the target commit. Built offline from the lockfiles; it is not a scan of installed files |
 | `release-notes.md` | the draft notes: the CHANGELOG section and a summary of the evidence |
+| `govulncheck/*.txt` | (0.177) the agent's Go vulnerability reports given with `--govulncheck`, copied byte for byte; `evidence.json` records each one's OS, SHA-256 and result (below) |
 | `checks/*.log` | `check-versions`, the security invariants and `dev-status --check`, run on the target's own tree (`git archive`), never the working tree |
 | `SHA256SUMS` | of the files above |
 
@@ -105,4 +109,26 @@ an upgrade from an older release works on a real server (the database half is
 tested on every pull request by `e2e-panel-upgrade.mjs`; a full install
 and upgrade on a disposable VM is roadmap `ops.upgrade-vm-from-0103`), or
 that a dependency is free of known vulnerabilities (`pnpm audit` runs in CI's
-`audit` job; `govulncheck` for the agent is not run yet).
+`audit` job, and so does `govulncheck`, below).
+
+### The agent's Go vulnerability check (0.177)
+
+CI's `audit` job (a required check) runs `govulncheck` (pinned, v1.11.0) over
+`tools/windows-installer` once per OS the agent is built for: `GOOS=windows`,
+`linux` and `darwin`, with the Go version `go.mod` declares. It fails the job
+when the agent's code reaches a known vulnerability, and uploads the three
+reports as the `govulncheck` artifact, each with `-show version` (the Go
+release, the scanner and the database's date).
+
+The check needs the network, so the evidence script never runs it. The
+integrator downloads the artifact of the release's merge commit and passes
+each file with `--govulncheck` (named `govulncheck-<os>.txt`). The script
+believes only govulncheck's own summary lines: *No vulnerabilities found.* or
+*Your code is affected by 0 vulnerabilities* is `none`; *affected by N* is
+`affected`; anything else is `unrecognised`, never a pass. An `affected` or
+`unrecognised` report makes the script exit 1, like a failed check. Without
+`--govulncheck` the bundle says the Go modules were not judged.
+
+The first run was on 2026-12-10 against 0.177's tree, with govulncheck v1.11.0,
+Go 1.27.5 and the database updated 2026-12-10: no vulnerabilities on any of
+the three.

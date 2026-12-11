@@ -3913,20 +3913,28 @@
       "area": "releases",
       "title": "install.sh installs the generated production manifest, not apps/api/package.json",
       "docs": "docs/updates.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "release": "0.177",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/unit-release-ops.mjs"
+      ],
       "readiness": "none",
-      "note": "Found in 0.163: deploy/scripts/install.sh copies apps/api/package.json to the target and runs npm install --omit=dev there. CLAUDE.md says that manifest cannot be used as-is (its devDependencies carry an eslint / @eslint/js peer conflict that npm refuses) and that the target manifest is generated with pnpm deploy:manifest (since 0.18.13). A fresh install from the current tree may therefore fail at that step, or install a tree pnpm never resolved. Not verified: this host cannot run install.sh (ops.upgrade-vm-from-0103). Fix: generate the manifest in install.sh, check npm can resolve it, then install."
+      "note": "Found in 0.163: deploy/scripts/install.sh copies apps/api/package.json to the target and runs npm install --omit=dev there. CLAUDE.md says that manifest cannot be used as-is (its devDependencies carry an eslint / @eslint/js peer conflict that npm refuses) and that the target manifest is generated with pnpm deploy:manifest (since 0.18.13). A fresh install from the current tree may therefore fail at that step, or install a tree pnpm never resolved. Not verified: this host cannot run install.sh (ops.upgrade-vm-from-0103). Fix: generate the manifest in install.sh, check npm can resolve it, then install. 0.177 (Keel): install.sh now generates the manifest with scripts/make-prod-manifest.mjs (what pnpm deploy:manifest runs) into a mktemp directory, runs npm install --omit=dev --package-lock-only there and stops with error() before anything under INSTALL_DIR is written if npm cannot resolve it, then copies that manifest and its lockfile to the target and runs npm install --omit=dev (exit code checked). apps/api/package.json is no longer copied, and the separate `npm install prisma --save-dev` (which rewrote the manifest and fetched the newest prisma) is gone: the generated manifest already carries the prisma CLI pinned to @prisma/client's range. unit-release-ops.mjs (in CI) extracts the block from install.sh and runs it as written: it exits 0 for this tree with npm's resolved lockfile (no ioredis, prisma present), and a manifest asking zod ^999 stops it with its message. Readiness none: install.sh itself has still not run on a real host (ops.upgrade-vm-from-0103)."
     },
     {
       "id": "ops.agent-govulncheck",
       "area": "releases",
       "title": "Go vulnerability check (govulncheck) for the agent, recorded with each release",
       "docs": "docs/releases.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "release": "0.177",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/unit-release-ops.mjs"
+      ],
       "readiness": "none",
-      "note": "Found in the 0.145 audit (Batch 1.3), recorded in 0.163: CI's audit job runs pnpm audit for the npm tree, but nothing checks the Windows agent's Go modules against the Go vulnerability database, and the 0.163 evidence bundle lists them (sbom.cdx.json) without judging them. The check needs the network, so it belongs in CI's audit job, with its output attached to the draft release, not in the offline evidence script."
+      "note": "Found in the 0.145 audit (Batch 1.3), recorded in 0.163: CI's audit job runs pnpm audit for the npm tree, but nothing checks the Windows agent's Go modules against the Go vulnerability database, and the 0.163 evidence bundle lists them (sbom.cdx.json) without judging them. The check needs the network, so it belongs in CI's audit job, with its output attached to the draft release, not in the offline evidence script. 0.177 (Keel): CI's required audit job runs govulncheck v1.11.0 over tools/windows-installer for GOOS windows, linux and darwin (Go from go.mod) and fails on a reachable vulnerability, uploading the three reports as the govulncheck artifact. scripts/release-evidence.mjs takes them with --govulncheck, copies them byte for byte into the bundle, records each OS's result in evidence.json and SHA256SUMS, believes only govulncheck's own summary lines (anything else is unrecognised, never a pass) and exits 1 on affected or unrecognised. unit-release-ops.mjs (in CI) tests the reader and the bundle. Run on this host on 2026-12-10 against 0.177's tree with govulncheck v1.11.0, Go 1.27.5 and the database updated 2026-12-10: \"No vulnerabilities found.\" for windows, linux and darwin, each read back as none by summarizeGovulncheck. Readiness none: no CI run of the new step has been recorded yet."
     },
     {
       "id": "ops.deps-2026-12-09",
@@ -3963,20 +3971,59 @@
       "area": "releases",
       "title": "ioredis is a production dependency that no API code imports",
       "docs": "docs/architecture.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "release": "0.177",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/unit-release-ops.mjs"
+      ],
       "readiness": "none",
-      "note": "Found in 0.168 while choosing suites for the ioredis 6.1.1 update: nothing under apps/api/src or apps/api/dist imports ioredis; REDIS_URL is parsed in config/configuration.ts and Redis appears only as a unit name in the services view. It is still installed at the target by the production manifest. Either use it or remove it from apps/api/package.json (a production dependency change, with the manifest regenerated at the target)."
+      "note": "Found in 0.168 while choosing suites for the ioredis 6.1.1 update: nothing under apps/api/src or apps/api/dist imports ioredis; REDIS_URL is parsed in config/configuration.ts and Redis appears only as a unit name in the services view. It is still installed at the target by the production manifest. Either use it or remove it from apps/api/package.json (a production dependency change, with the manifest regenerated at the target). 0.177 (Keel): removed from apps/api/package.json and pnpm-lock.yaml (a production dependency change: the target's manifest must be regenerated and npm install --omit=dev run there). unit-release-ops.mjs (in CI) checks no API source names ioredis or redis as a module, the lockfile has none, and npm's resolved production tree has none. REDIS_URL is still parsed and the redis server is still installed by install.sh; whether to stop installing it is ops.unused-redis-server. Readiness none until deployed."
     },
     {
       "id": "ops.next-middleware-proxy",
       "area": "releases",
       "title": "Move the web middleware to Next's proxy file convention",
       "docs": "docs/architecture.md",
+      "release": "0.177",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/unit-release-ops.mjs",
+        "apps/web/scripts/e2e-ui.mjs"
+      ],
+      "readiness": "none",
+      "note": "Found in 0.168: next build (16.5) warns that the \"middleware\" file convention is deprecated in favour of \"proxy\". apps/web/middleware.ts still works. Its matcher excludes api/ and assist/ (§44, §55), so a move must keep that exclusion and the invariants that read the file. 0.177 (Keel): apps/web/middleware.ts is now apps/web/proxy.ts exporting proxy(); the public lists, the decision and the matcher (still excluding api/ and assist/) are byte-for-byte the same. §167 holds the exclusion and that no middleware.ts remains; §155 and §157 now read proxy.ts. unit-release-ops.mjs (in CI) tests the matcher against the API, assist, static and console paths. Readiness none until deployed."
+    },
+    {
+      "id": "ops.unused-redis-server",
+      "area": "releases",
+      "title": "install.sh installs and starts a Redis server nothing connects to",
+      "docs": "docs/architecture.md",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found in 0.168: next build (16.5) warns that the \"middleware\" file convention is deprecated in favour of \"proxy\". apps/web/middleware.ts still works. Its matcher excludes api/ and assist/ (§44, §55), so a move must keep that exclusion and the invariants that read the file."
+      "note": "Found in 0.177 while removing ioredis (ops.unused-ioredis): no API code connects to Redis (sessions are signed token cookies checked against Postgres; the throttler counts in memory), yet install.sh installs and enables redis-server, the API parses REDIS_URL and the services view lists the unit. Either drop it from the installer, the configuration and the services view, or keep it for a planned use. Needs the owner's decision, and a removal must be proven by a real install (ops.upgrade-vm-from-0103)."
+    },
+    {
+      "id": "ux.report-schedule-select-target-size",
+      "area": "console",
+      "title": "Report schedule form: the Report select fails axe target-size on a phone with the primary button hovered",
+      "docs": "docs/reports.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.177's browser run (e2e-ui.mjs) on the 0.175 base, on a page 0.177 does not change: in the export schedule form section at phone width (light and dark), the axe scan taken with a primary button hovered reports target-size on #sf-report (the Report select on /reports/schedules). The desktop passes are clean. Not yet investigated: the select's height, or a neighbouring control overlapping it, at 390 px."
+    },
+    {
+      "id": "ops.next-rewrite-body-limit",
+      "area": "releases",
+      "title": "Next 16 cuts any body over 10 MB that its /api and /assist rewrites forward, matched by the proxy or not",
+      "docs": "docs/architecture.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.177 while proving the proxy move (ops.next-middleware-proxy). A scratch copy of 0.177's standalone build, its rewrite pointed at a loopback sink, forwarded a 1 MB POST to /api/v1/chat/x/attachments and /assist/chat/files whole, but a 12 MB POST to either was cut: Next logged \"Request body exceeded 10MB ... Only the first 10MB will be available\" and the sink saw a reset socket and nothing. Both paths are excluded by the matcher, so the cut is not the proxy's: Next 16's router-server forwards every external rewrite through getRequestMeta(req, 'clonableBody').cloneBodyStream(), whose limit is experimental.proxyClientMaxBodySize (default 10 MB), whatever the proxy's runtime or matcher. So it is not new in 0.177, and 0.44's matcher exclusion no longer prevents it on Next 16. Impact: Caddy sends /api/* straight to the API, so only /assist (the tray's chat page) goes through the rewrite, and a chat attachment is at most 10 MiB, so only a file within a few hundred bytes of that cap (the multipart framing) is affected. Fix to decide: set experimental.proxyClientMaxBodySize just above the attachment cap plus framing (every request through the web server is buffered up to it), or route /assist/* in Caddy straight to the API as /api/* is. Needs a browser proof through the built web either way."
     },
     {
       "id": "sec.audit-evidence",

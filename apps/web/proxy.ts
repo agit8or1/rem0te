@@ -1,6 +1,13 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 
+// The console's one authentication gate. Next 16 renamed the `middleware`
+// file convention to `proxy` (0.177: this was apps/web/middleware.ts, and
+// `next build` warned that the old name is deprecated). Only the file and the
+// function's name moved: the two public lists, the decision and the matcher
+// are unchanged. A proxy runs on the Node.js runtime (Next 16 offers no
+// other), and it must not set `runtime`, which Next refuses in this file.
+
 // `/support/` (with the slash) is the customer side of support requests: an
 // intake form reached by a business's link and a status page reached by a
 // request's own token. With the slash, deliberately: `/support-requests` is the
@@ -27,7 +34,7 @@ const PUBLIC_PREFIXES = ['/login', '/mfa', '/api/', '/_next/', '/favicon.ico', '
 // the token the link carries.
 const PUBLIC_EXACT = ['/quick', '/download', '/verify-email', '/accept-invite'];
 
-export function middleware(request: NextRequest) {
+export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
   // Allow public paths
@@ -55,20 +62,24 @@ export const config = {
   // world-basemap.json and world-basemap-detail.json are the dashboard map's
   // country and state geometry — the second fetched only once someone zooms in
   // far enough to see the difference. Public domain geometry, nothing to gate.
-  // Both matched exactly rather than by prefix — this middleware is the app's
+  // Both matched exactly rather than by prefix — this proxy is the app's
   // only auth gate, and a bare prefix would also exempt
   // /world-basemap<anything>.
   //
   // docs-img holds the documentation screenshots. They are served from public/
   // and are the same images already published in the repository, so gating them
-  // buys nothing and costs a middleware round trip per image on a page that has
+  // buys nothing and costs a proxy round trip per image on a page that has
   // a lot of them.
   //
   // `api/` and `assist/` (0.44) are rewritten to the API, which authenticates
-  // them itself, and the middleware already let them through untouched
+  // them itself, and the gate already let them through untouched
   // (PUBLIC_PREFIXES). They are excluded here as well because a request the
-  // middleware matches has its body buffered and cut at 10 MB — a 10 MB chat
-  // attachment plus its multipart framing is over that, and reached the API
-  // truncated. Not matching them changes nothing else.
+  // proxy matches has its body buffered and cut at 10 MB (Next's default
+  // `experimental.proxyClientMaxBodySize`) — a
+  // 10 MB chat attachment plus its multipart framing is over that, and reached
+  // the API truncated. Not matching them changes nothing else. §167 holds this
+  // exclusion. On Next 16 it is no longer enough by itself: the rewrite also
+  // forwards the body through the same 10 MB clone, matched or not (0.177,
+  // roadmap ops.next-rewrite-body-limit).
   matcher: ['/((?!_next/static|_next/image|docs-img|favicon.ico|world\\-basemap\\.json|world\\-basemap\\-detail\\.json|api/|assist/).*)'],
 };

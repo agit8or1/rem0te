@@ -14780,11 +14780,11 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     /const url = new URL\(requested, window\.location\.origin\);/.test(login) && /if \(url\.origin !== window\.location\.origin\) return fallback;/.test(login)
       && login.includes('[\\u0000-\\u001f\\u007f]') && cookies.includes('[\\u0000-\\u001f\\u007f]') && /new URL\(v, 'http:\/\/same-origin\.invalid'\)/.test(cookies),
     'login/page.tsx, auth/cookies.ts');
-  const mw = read('apps/web/middleware.ts');
+  const mw = read('apps/web/proxy.ts');
   check('§155 P2-M4: /download and /quick are exact matches, never prefixes',
     /const PUBLIC_EXACT = \[[^\]]*'\/download'[^\]]*\];/.test(mw) && /const PUBLIC_EXACT = \[[^\]]*'\/quick'[^\]]*\];/.test(mw)
       && !/const PUBLIC_PREFIXES = \[[^\]]*'\/(download|quick)'/.test(mw) && /PUBLIC_EXACT\.includes\(pathname\)/.test(mw),
-    'apps/web/middleware.ts');
+    'apps/web/proxy.ts');
   const conf = read('apps/api/src/config/configuration.ts');
   const svcKeys = ['endpoints/endpoints.service.ts', 'enrollment/enrollment.service.ts', 'mfa/mfa.service.ts'].map((f) => read(`apps/api/src/${f}`));
   check('§155 P1-C3/P1-M4: ENCRYPTION_KEY must be 64 hex and not all zeros, placeholders are refused, the config is loaded, and no service falls back to a default key',
@@ -15032,8 +15032,8 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
       && /res\.cookie\(ENROL_COOKIE, r\.ticket, \{\s*httpOnly: true, secure: secure\(\), sameSite: 'strict',\s*maxAge: ENROL_TICKET_MINUTES \* 60 \* 1000, path: '\/api\/v1\/auth\/invite',/.test(ctl),
     'invite-accept.service.ts / invite-accept.controller.ts');
   check('§157: /accept-invite is public by an exact match, never a prefix',
-    /const PUBLIC_EXACT = \[[^\]]*'\/accept-invite'[^\]]*\];/.test(read('apps/web/middleware.ts')) && !/const PUBLIC_PREFIXES = \[[^\]]*accept-invite/.test(read('apps/web/middleware.ts')),
-    'apps/web/middleware.ts');
+    /const PUBLIC_EXACT = \[[^\]]*'\/accept-invite'[^\]]*\];/.test(read('apps/web/proxy.ts')) && !/const PUBLIC_PREFIXES = \[[^\]]*accept-invite/.test(read('apps/web/proxy.ts')),
+    'apps/web/proxy.ts');
   const ci = read('.github/workflows/ci.yml'), e2e = read('scripts/run-e2e.sh');
   check('§157: CI runs unit-invite-accept.mjs and unit-invite-page.mjs; run-e2e.sh runs e2e-invite-accept (port 4671)',
     /node apps\/api\/scripts\/unit-invite-accept\.mjs/.test(ci) && /node apps\/web\/scripts\/unit-invite-page\.mjs/.test(ci)
@@ -15813,6 +15813,51 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   const p = md.indexOf('§166 (0.176)');
   check('§166: CLAUDE.md has the paragraph', p > 0 && md.slice(p, p + 5000).includes('**No route has been refused for want of a declaration on a real server.**'), 'CLAUDE.md');
   console.log('\n§166 Route access (0.176): every route declares how it is authorized; @Public and in-handler only as reviewed; the API refuses to start otherwise');
+}
+
+// §167 (0.177): release operations (ops.installer-prod-manifest,
+// ops.unused-ioredis, ops.next-middleware-proxy, ops.agent-govulncheck).
+{
+  const existsWeb = (f) => existsSync(join(ROOT, f));
+  const proxy = read('apps/web/proxy.ts');
+  check('§167: the console\'s one gate is apps/web/proxy.ts exporting proxy(); no middleware.ts remains and no runtime is set',
+    !existsWeb('apps/web/middleware.ts') && !existsWeb('apps/web/src/middleware.ts') && !existsWeb('apps/web/src/proxy.ts')
+      && /^export function proxy\(request: NextRequest\) \{$/m.test(proxy) && !/export (?:async )?(?:function|const) middleware\b/.test(proxy)
+      && !/export const runtime\b/.test(proxy), 'apps/web/proxy.ts');
+  check('§167 (§44, §55): the proxy\'s matcher is unchanged and still leaves api/ and assist/ to the rewrites (a matched body is cut at 10 MB)',
+    proxy.includes(String.raw`matcher: ['/((?!_next/static|_next/image|docs-img|favicon.ico|world\\-basemap\\.json|world\\-basemap\\-detail\\.json|api/|assist/).*)'],`)
+      && (proxy.match(/matcher:/g) ?? []).length === 1, 'apps/web/proxy.ts config.matcher');
+  const inst = read('deploy/scripts/install.sh');
+  const code = inst.replace(/^\s*#.*$/gm, '');
+  const iGen = code.indexOf('node "${REPO_DIR}/scripts/make-prod-manifest.mjs" -o "${PROD_MANIFEST_DIR}/package.json"');
+  const iRes = code.search(/\(cd "\$\{PROD_MANIFEST_DIR\}" && npm install --omit=dev --package-lock-only[^\n)]*\) \\\n\s*\|\| error /);
+  const firstWrite = Math.min(...[/"\$\{INSTALL_DIR\}\/api\//, /"\$\{INSTALL_DIR\}\/version\.json"/, /cd "\$\{INSTALL_DIR\}\/api"/].map((re) => { const m = re.exec(code); return m ? m.index : Infinity; }));
+  check('§167: install.sh generates the production manifest and has npm resolve it before anything under ${INSTALL_DIR} is written',
+    iGen > 0 && iRes > iGen && iRes < firstWrite, `gen@${iGen} resolve@${iRes} firstWrite@${firstWrite}`);
+  check('§167: install.sh copies that manifest and lockfile, never apps/api/package.json, installs no prisma separately and hides no npm exit code',
+    code.includes('cp "${PROD_MANIFEST_DIR}/package.json" "${PROD_MANIFEST_DIR}/package-lock.json" "${INSTALL_DIR}/api/"')
+      && !/apps\/api\/package\.json/.test(code) && !/npm install prisma/.test(inst)
+      && !/npm install[^\n]*\|\s*(tail|head|grep)\b/.test(code)
+      && /cd "\$\{INSTALL_DIR\}\/api"\nnpm install --omit=dev[^\n]*\\\n\s*\|\| error /.test(code), 'deploy/scripts/install.sh');
+  const apiPkg = JSON.parse(read('apps/api/package.json'));
+  const srcFiles = walk('apps/api/src');
+  check('§167: ioredis is not a dependency of the API, and no API source imports ioredis or redis',
+    !('ioredis' in (apiPkg.dependencies ?? {})) && !('ioredis' in (apiPkg.devDependencies ?? {}))
+      && srcFiles.length > 100 && !srcFiles.some((f) => /['"](?:ioredis|redis)['"]/.test(read(f))), 'apps/api');
+  const ci = read('.github/workflows/ci.yml');
+  const audit = ci.slice(ci.indexOf('\n  audit:\n'), ci.indexOf('\n  # 0.56: the agent\'s Go tests on real Windows'));
+  check('§167: the required audit job runs a pinned govulncheck over the agent for windows, linux and darwin, fails on a finding and uploads the reports',
+    /go install golang\.org\/x\/vuln\/cmd\/govulncheck@v\d+\.\d+\.\d+\n/.test(audit) && /for os in windows linux darwin; do/.test(audit)
+      && /govulncheck" -show version \.\/\.\.\. > "\$out\/govulncheck-\$os\.txt" 2>&1 \|\| status=1/.test(audit) && /exit \$status/.test(audit)
+      && /working-directory: tools\/windows-installer/.test(audit) && /name: govulncheck\n/.test(audit), 'ci.yml audit');
+  const evs = read('scripts/release-evidence.mjs');
+  check('§167: release-evidence.mjs believes only govulncheck\'s own summary lines and exits 1 on anything but none',
+    /return \{ result: 'unrecognised', affected: null \};/.test(evs) && /govuln\.some\(\(g\) => g\.result !== 'none'\) \? 1 : 0;/.test(evs), 'scripts/release-evidence.mjs');
+  check('§167: CI runs unit-release-ops.mjs', /node apps\/api\/scripts\/unit-release-ops\.mjs/.test(ci), 'ci.yml');
+  const md = read('CLAUDE.md');
+  const p = md.indexOf('§167 (0.177)');
+  check('§167: CLAUDE.md has the paragraph', p > 0 && md.slice(p, p + 4000).includes('**install.sh has not been run on a real host with this change.**'), 'CLAUDE.md');
+  console.log('\n§167 Release operations (0.177): the installer installs the resolved production manifest, ioredis is gone, the gate is proxy.ts, govulncheck runs on the agent');
 }
 
 if (failures.length > 0) {

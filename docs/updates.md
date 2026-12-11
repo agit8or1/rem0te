@@ -116,6 +116,17 @@ Re-running `deploy/scripts/install.sh` on an installed server also upgrades
 it (it baselines, then runs `prisma migrate deploy`), but it reinstalls
 packages and rewrites configuration, and has been run only on fresh hosts.
 
+From 0.177 the installer installs the API's runtime dependencies the same way
+step 6 does: it generates the production manifest
+(`scripts/make-prod-manifest.mjs`, what `pnpm deploy:manifest` runs) in a
+scratch directory, checks that `npm install --omit=dev --package-lock-only`
+exits 0 there **before anything under `/opt/reboot-remote` is touched**, then
+copies that manifest and the lockfile npm resolved to the target and runs
+`npm install --omit=dev`. Before 0.177 it copied `apps/api/package.json`,
+whose devDependencies carry a peer conflict npm refuses, and whose
+pnpm-style overrides npm ignores. A tree npm cannot resolve now stops the
+installer with the running release untouched.
+
 ### Recovering from a failed upgrade
 
 There is no automatic rollback: migrations only move forward, and a release's
