@@ -34,6 +34,11 @@ export interface AccessFactInput {
   agentVersion: string | null;
   windows: boolean;
   signedAgent: boolean;
+  /**
+   * 0.162 (§153): whether the remote access policy lets the permanent
+   * password be handed out on this computer. Absent: not known here.
+   */
+  fallback?: 'allowed' | 'off';
 }
 
 const LABEL: Record<FactKey, string> = {
@@ -82,7 +87,9 @@ export function accessFacts(f: AccessFactInput): AccessFact[] {
         : { answer: enforces && f.windows && f.signedAgent ? 'partial' : 'no', text: enforces ? 'The agent can enforce, but nothing is enforced until the device is managed and verified.' : `Needs agent ${MIN_ENFORCING_AGENT} or later.` },
     credential: verified
       ? { answer: 'yes', text: 'A one-time password per session, released once to that session\'s technician; the permanent RustDesk password is never revealed, launched or rotated while verified.' }
-      : { answer: 'no', text: 'Not managed: the permanent RustDesk password and its protections (step-up, rotation, never shown in full) apply.' },
+      : f.fallback === 'off'
+        ? { answer: 'no', text: 'Not managed, and the remote access policy does not allow the permanent RustDesk password here: it is not revealed, and Connect opens RustDesk without it.' }
+        : { answer: 'no', text: `Not managed: the permanent RustDesk password is used${f.fallback === 'allowed' ? ', because the remote access policy allows it' : ' where the remote access policy allows it'}. Each release is audited first and may ask to confirm it is you; whoever receives it sees it in full, and it keeps working until the device acknowledges a rotation.` },
     consent: { answer: verified ? 'partial' : 'no', text: verified
       ? 'Attended or unattended per the access controls for each Connect. The agent cannot see whether the person accepted RustDesk\'s prompt.'
       : 'Set by RustDesk on the device; Rem0te cannot require it here.' },
@@ -96,10 +103,10 @@ export function accessFacts(f: AccessFactInput): AccessFact[] {
       ? `Each grant must be applied within ${CONNECT_APPLY_TIMEOUT_MS / 1000} s of Connect and ends at its own time limit (at most ${MAX_MINUTES_MAX / 60} hours), ended by the agent.`
       : 'No grant, so nothing expires: an unmanaged session lasts until RustDesk ends it.' },
     revocation: { answer: verified ? 'yes' : 'no', text: verified
-      ? 'Disconnect sends a signed revocation; the agent ends the session when it receives it. Offline, the session ends at its time limit.'
-      : 'Nothing to revoke: an unmanaged session can be ended only in RustDesk or by changing the password.' },
+      ? 'Disconnect sends a signed revocation; the agent ends the session when it receives it, the next time it polls (online). Offline, the session ends at its time limit.'
+      : 'Nothing to revoke: an unmanaged session can be ended only in RustDesk on the device. Revoking access or rotating the password blocks new sessions; it does not end one already open.' },
     termination: { answer: verified && sessions ? 'yes' : 'no', text: verified && sessions
-      ? 'The agent ends the session on revocation and at the time limit. It cannot see who is connected or what happens inside the session.'
+      ? 'The agent ends the session on revocation once it polls, and at the time limit. It cannot see who is connected or what happens inside the session.'
       : `Needs a verified managed device and agent ${MIN_SESSION_AGENT} or later.` },
   };
   return FACT_KEYS.map((key) => ({ key, label: LABEL[key], ...out[key] }));

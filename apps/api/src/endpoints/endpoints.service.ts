@@ -26,6 +26,8 @@ import { likeEscape } from '../common/like';
 import { EndpointListService } from './endpoint-list.service';
 import { connectivityOf } from '../common/connectivity';
 import { LEGACY_REFUSED_MESSAGE, legacyRefused } from '../msa/managed';
+import { RemoteAccessPolicyService } from '../remote-access/remote-access-policy.service';
+import { FALLBACK_OFF_MESSAGE } from '../remote-access/fallback';
 
 /**
  * Computers.
@@ -59,7 +61,7 @@ export interface ConnectOptions {
   managed?: true;
 }
 export type ConnectDecision =
-  | { ok: true; mode: LaunchMode; revealCredential: boolean; path: string; maxSessionMinutes: number | null }
+  | { ok: true; mode: LaunchMode; revealCredential: boolean; path: string; maxSessionMinutes: number | null; fallbackRefused?: boolean }
   | { ok: false; reason: string; message?: string; status?: string };
 
 @Injectable()
@@ -77,6 +79,7 @@ export class EndpointsService {
     private readonly policy: AccessPolicyService,
     private readonly abuse: AbuseGuardService,
     private readonly deviceList: EndpointListService,
+    private readonly remoteAccess: RemoteAccessPolicyService,
   ) {
     const rawKey = this.config.get<string>('ENCRYPTION_KEY');
     if (!rawKey || !/^[0-9a-fA-F]{64}$/.test(rawKey) || rawKey.toLowerCase() === '0'.repeat(64)) {
@@ -657,8 +660,32 @@ export class EndpointsService {
     this.acl.assertCapability(actor, CAP.COMPUTERS_EDIT);
     await this.refuseMsaManaged(id);
     await this.assertComputerReachable(actor, id);
+    // 0.162 (§153): the permanent password is a fallback, handed out only
+    // where the remote access policy allows it. Nobody bypasses it: not a
+    // Business Owner, not a Platform Admin. Asked before admission and
+    // before the step-up, so a refusal costs nothing and asks nothing.
+    const fallback = await this.remoteAccess.forEndpoint(id);
+    if (fallback.value !== 'allowed') {
+      await this.audit.log({
+        tenantId: endpoint.tenantId ?? undefined, customerId: endpoint.customerId ?? undefined,
+        actorId: actor.userId, actorIp: actor.ip,
+        action: 'ENDPOINT_PASSWORD_FALLBACK_REFUSED', resource: 'endpoint', resourceId: id,
+        meta: { via: 'reveal', source: fallback.source },
+      });
+      throw new ForbiddenException({ code: 'PASSWORD_FALLBACK_OFF', message: FALLBACK_OFF_MESSAGE });
+    }
     await this.admitWrite(actor, id);
     return endpoint;
+  }
+
+  /**
+   * 0.162 (§153): durable evidence that this computer's permanent password
+   * left the server. Written after the release's audit row and before the
+   * password is decrypted for the response: if it cannot be written, the
+   * request fails and nothing is handed out.
+   */
+  private async recordDisclosure(endpointId: string) {
+    await this.prisma.rustdeskNode.updateMany({ where: { endpointId }, data: { passwordDisclosedAt: new Date() } });
   }
 
   /**
@@ -694,6 +721,7 @@ export class EndpointsService {
       actorId: actor.userId, actorIp: actor.ip,
       action: 'ENDPOINT_PASSWORD_REVEALED', resource: 'endpoint', resourceId: id,
     });
+    await this.recordDisclosure(id);
     return this.decryptPassword(node.permanentPassword);
   }
 
@@ -765,7 +793,8 @@ export class EndpointsService {
       .slice(0, 20);
     await this.prisma.rustdeskNode.update({
       where: { id: nodeId },
-      data: { pendingPassword: this.encryptPassword(rnd), pendingPasswordAt: new Date() },
+      // 0.162 (§153): requested now, not yet handed to the device.
+      data: { pendingPassword: this.encryptPassword(rnd), pendingPasswordAt: new Date(), rotationRequestedAt: new Date(), rotationDeliveredAt: null },
     });
   }
 
@@ -870,7 +899,19 @@ export class EndpointsService {
       return { ok: false, reason: decision.reason, message: decision.message, status: decision.status };
     }
 
-    if (opts.credentialGate && decision.revealCredential && opts.managed !== true) {
+    // 0.162 (§153): the permanent password is a fallback, handed out only
+    // where the remote access policy allows it — for members, custom
+    // assignments and Platform Admins alike. Off, the launch goes ahead
+    // without it, as a preset launch does (a device installed by Rem0te then
+    // signs in only with a password someone already knows).
+    let revealCredential = decision.revealCredential;
+    let fallbackRefused = false;
+    if (revealCredential && opts.managed !== true && (await this.remoteAccess.forEndpoint(endpoint.id)).value !== 'allowed') {
+      revealCredential = false;
+      fallbackRefused = true;
+    }
+
+    if (opts.credentialGate && revealCredential && opts.managed !== true) {
       const node = await this.prisma.rustdeskNode.findUnique({ where: { endpointId }, select: { permanentPassword: true } });
       if (node?.permanentPassword) await opts.credentialGate();
     }
@@ -884,7 +925,7 @@ export class EndpointsService {
       });
       if (!admitted.ok) return { ok: false, reason: admitted.reason, message: admitted.message, status: 'denied' };
     }
-    return { ok: true, mode, revealCredential: decision.revealCredential, path: decision.path, maxSessionMinutes: decision.maxSessionMinutes };
+    return { ok: true, mode, revealCredential, path: decision.path, maxSessionMinutes: decision.maxSessionMinutes, ...(fallbackRefused ? { fallbackRefused: true } : {}) };
   }
 
   /**
@@ -963,7 +1004,7 @@ export class EndpointsService {
       tenantId: endpoint?.tenantId ?? undefined, customerId: endpoint?.customerId ?? undefined,
       actorId: actor.userId, actorIp: actor.ip,
       action: 'CONNECTION_GRANT_CREATED', resource: 'connection_grant', resourceId: grant.id,
-      meta: { endpointId, mode, path: authz.path, credentialReleased: authz.revealCredential },
+      meta: { endpointId, mode, path: authz.path, credentialReleased: authz.revealCredential, ...(authz.fallbackRefused ? { fallbackRefused: true } : {}) },
     });
     return { grantId: grant.id, token, expiresAt: grant.expiresAt };
   }
@@ -1038,6 +1079,7 @@ export class EndpointsService {
         action: 'ENDPOINT_PASSWORD_REVEALED', resource: 'endpoint', resourceId: grant.endpointId,
         meta: { via: 'launcher', grantId: grant.id, mode: grant.launchMode },
       });
+      await this.recordDisclosure(grant.endpointId);
     }
 
     return {
@@ -1132,6 +1174,7 @@ export class EndpointsService {
         action: 'ENDPOINT_PASSWORD_REVEALED', resource: 'endpoint', resourceId: endpointId,
         meta: { via: 'connect_script', mode },
       });
+      await this.recordDisclosure(endpointId);
       password = this.decryptPassword(endpoint.rustdeskNode.permanentPassword!);
     }
 
@@ -1189,6 +1232,8 @@ export class EndpointsService {
       // True when this launch can sign in with the computer's password: the
       // Connect script will carry it (after step-up), as will a launcher grant.
       hasPassword: credentialAvailable,
+      // 0.162 (§153): the remote access policy kept the password back.
+      passwordFallbackOff: authz.fallbackRefused === true,
       mode,
       accessPath: authz.path,
       maxSessionMinutes: authz.maxSessionMinutes,

@@ -58,6 +58,7 @@ const PORT = Number(process.env.MSA_SESSIONS_API_PORT ?? 3971);
 if ([3000, 3001, 3201, 3202, 4000, 4001, 443].includes(PORT)) { console.error(`Refusing port ${PORT}`); process.exit(2); }
 const API = `http://127.0.0.1:${PORT}/api/v1`;
 const prisma = new PrismaClient();
+const AUDIT_TRIGGER = `e2e_msa_refuse_release_${process.pid}`;
 const sfx = randomBytes(3).toString('hex');
 const PW = 'msa-sessions-e2e-password-123';
 const VERSION_FILE = path.resolve(here, '..', '..', '..', 'version.json');
@@ -323,6 +324,21 @@ async function all() {
   check(ok(r) && r.data.ready === false && r.data.mine === false && r.data.canRevoke === true, 'a Platform Admin sees it, not ready for them, and may revoke it', msg(r));
   r = await req('GET', `/msa/sessions/grants/${c1.grantId}/connect.cmd`, { s: SAd });
   check(r.status === 404, 'the Connect script for someone else\'s session: 404', msg(r));
+  // 0.162 (§153): audit before release. With the MSA_PASSWORD_RELEASED write
+  // refused, the Connect script answers 503 AUDIT_UNAVAILABLE, carries no
+  // password and leaves the grant unclaimed, so the script below still works once.
+  await prisma.$executeRawUnsafe(`CREATE OR REPLACE FUNCTION ${AUDIT_TRIGGER}() RETURNS trigger AS $$ BEGIN IF NEW.action = 'MSA_PASSWORD_RELEASED' THEN RAISE EXCEPTION 'e2e: audit refused'; END IF; RETURN NEW; END $$ LANGUAGE plpgsql`);
+  await prisma.$executeRawUnsafe(`CREATE TRIGGER ${AUDIT_TRIGGER} BEFORE INSERT ON "ActivityLog" FOR EACH ROW EXECUTE FUNCTION ${AUDIT_TRIGGER}()`);
+  try {
+    r = await req('GET', `/msa/sessions/grants/${c1.grantId}/connect.cmd`, { s: SO });
+    const b64 = otp1 ? Buffer.from(otp1, 'utf8').toString('base64') : '§';
+    check(r.status === 503 && code(r) === 'AUDIT_UNAVAILABLE' && !J(r.body).includes(b64) && !(otp1 && J(r.body).includes(otp1)), 'the Connect script with its audit write refused: 503 AUDIT_UNAVAILABLE, no password', msg(r));
+    const gg = await grantRow(c1.grantId);
+    check(gg.revealedAt === null && !gg.launchedAt && gg.state === 'applied', '…and the grant is not claimed (not released, not launched)', J({ st: gg.state }));
+  } finally {
+    await prisma.$executeRawUnsafe(`DROP TRIGGER IF EXISTS ${AUDIT_TRIGGER} ON "ActivityLog"`);
+    await prisma.$executeRawUnsafe(`DROP FUNCTION IF EXISTS ${AUDIT_TRIGGER}()`);
+  }
   r = await req('GET', `/msa/sessions/grants/${c1.grantId}/connect.cmd`, { s: SO });
   const pwB64 = otp1 ? Buffer.from(otp1, 'utf8').toString('base64') : '§';
   check(ok(r) && typeof r.body === 'string' && r.body.includes(pwB64) && r.body.includes(M1.rid), 'the Connect script: the session\'s one-time password and the RustDesk ID', `HTTP ${r.status}`);
@@ -563,6 +579,8 @@ try {
   if (api?.log) console.error(api.log.slice(-2000));
 } finally {
   await stopApi();
+  await prisma.$executeRawUnsafe(`DROP TRIGGER IF EXISTS ${AUDIT_TRIGGER} ON "ActivityLog"`).catch(() => {});
+  await prisma.$executeRawUnsafe(`DROP FUNCTION IF EXISTS ${AUDIT_TRIGGER}()`).catch(() => {});
   const ids = created.endpoints;
   await prisma.msaCutoverRun.deleteMany({ where: { businessId: { in: created.businesses } } }).catch(() => {});
   await prisma.msaManagedComputer.deleteMany({ where: { endpointId: { in: ids } } }).catch(() => {});

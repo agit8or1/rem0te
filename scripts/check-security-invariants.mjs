@@ -708,7 +708,9 @@ check(
   check('credentialGate checks MFA and the credential.reveal step-up',
     /userHasMfa/.test(gate) && /stepUp\.assert\(req, 'credential\.reveal'\)/.test(gate), 'the same gate as Reveal');
   check('authorizeConnect runs credentialGate before a launch is counted',
-    svc.indexOf('opts.credentialGate && decision.revealCredential') > 0 && svc.indexOf('opts.credentialGate && decision.revealCredential') < svc.indexOf('if (opts.admit) {'),
+    // 0.162 (§153): the gate reads the decision after the remote access
+    // policy may have withheld the password (`revealCredential`).
+    svc.indexOf('opts.credentialGate && revealCredential') > 0 && svc.indexOf('opts.credentialGate && revealCredential') < svc.indexOf('if (opts.admit) {'),
     'a refused step-up must not count a launch');
   // Every audit write of a released password is the strict one.
   const reveals = [...svc.matchAll(/await this\.audit\.(log|logOrFail)\(\{[^}]*?action: '?ENDPOINT_PASSWORD_REVEALED/g)].map((m) => m[1]);
@@ -4688,11 +4690,13 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     'monitoring/monitoring.controller.ts': ['monitoring.autoticket', 'monitoring.notify'],
     'monitoring/alert-quality.controller.ts': ['monitoring.qualityrule'],
     'offboarding/offboarding.controller.ts': ['permissions.change'],
+    'offboarding/offboarding.service.ts': ['credential.rotate'],
     'passkeys/passkeys.controller.ts': ['passkey.manage'],
     'patching/patching.controller.ts': ['patching.policy'],
     'patching/series.service.ts': ['patching.override'],
     'platform/public-url.controller.ts': ['platform.configure'],
     'psa/psa.controller.ts': ['psa.connector'],
+    'remote-access/remote-access-policy.service.ts': ['remote.fallback'],
     'remote-ops/terminal.service.ts': ['terminal.open'],
     'remote-ops/file-transfer.service.ts': ['files.transfer'],
     'reports/report-schedules.controller.ts': ['reports.schedule'],
@@ -7205,7 +7209,8 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   const managedCallers = files.filter((f) => /managed: true \}\)|managed: true as const/.test(strip(read(f))) && /canConnect\(|evaluateLaunch\(/.test(read(f))).map(rel);
   check('view-only and consent are enforceable only on the managed path; the Legacy credential gate is skipped only there; Legacy Connect keeps refusing a verified computer',
     /const enforce: SessionEnforcement = ctx\.managed === true\n\s*\? \{ viewOnly: true, attendedConsent: true \}\n\s*: \(ep\.sessionEnforcement \?\? \{\}\) as SessionEnforcement;/.test(pol)
-      && /if \(opts\.credentialGate && decision\.revealCredential && opts\.managed !== true\) \{/.test(eps)
+      && /if \(opts\.credentialGate && revealCredential && opts\.managed !== true\) \{/.test(eps)
+      && /let revealCredential = decision\.revealCredential;/.test(eps)
       && /if \(await this\.msaLegacyRefused\(endpoint\.id\)\) return \{ ok: false, reason: 'msa_managed', status: 'denied', message: LEGACY_REFUSED_MESSAGE \};/.test(eps)
       && /return \{ ok: false, reason: 'msa_not_managed',/.test(eps)
       && J(managedCallers.sort()) === J(['endpoints/endpoints.service.ts', 'msa/msa-sessions.service.ts'])
@@ -14475,6 +14480,103 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     p > 0 && md.slice(p, p + 6000).includes('**No real integration has called the public API as a machine principal yet.**'),
     'CLAUDE.md');
   console.log('\n§152 API keys as machine principals (0.161): no owner-shaped actor, nothing interactive passes, every route declared, audited as the key, invites by email');
+}
+
+// ── §153 (0.162): the remote access policy and rotation evidence
+//     The permanent RustDesk password is a fallback (owner decision of
+//     2026-12-09): handed out only where a RemoteAccessPolicy allows it
+//     (site > customer > server; none is off), for everyone. Allowing asks
+//     (remote.fallback), tightening never does, both audited. A member's
+//     view-only Connect is refused off the managed path. pending-rotations is
+//     scoped by endpointVisibilityWhere. Rotation evidence is durable, and
+//     delivered is never done.
+{
+  const RA = 'apps/api/src/remote-access';
+  const fb = read(`${RA}/fallback.ts`), modes = read(`${RA}/session-modes.ts`), rot = read(`${RA}/rotation-evidence.ts`);
+  const svc = read(`${RA}/remote-access-policy.service.ts`);
+  const eps = read('apps/api/src/endpoints/endpoints.service.ts');
+  const off = read('apps/api/src/offboarding/offboarding.service.ts');
+  const enr = read('apps/api/src/enrollment/enrollment.service.ts');
+  const pol = read('apps/api/src/security-controls/access-policy.service.ts');
+  const facts = read('apps/api/src/msa/access-facts.ts');
+  const sql = read('apps/api/prisma/migrations/0147_remote_access_policy/migration.sql');
+  const imports = (f) => [...f.matchAll(/^import\b[^;]*from '([^']+)';/gm)].map((m) => m[1]);
+  check('§153: fallback.ts imports only the shared precedence; session-modes.ts and rotation-evidence.ts import nothing; none reads a clock or the environment; the web copy of session-modes.ts is byte-identical',
+    JSON.stringify(imports(fb)) === JSON.stringify(['../group-policy/precedence']) && imports(modes).length === 0 && imports(rot).length === 0
+      && ![fb, modes, rot].some((f) => /Date\.now\(|new Date\(\)|process\.env/.test(f))
+      && modes === read('apps/web/lib/session-modes.ts'),
+    `${RA}/*.ts`);
+  check('§153: no policy is off; an unknown value never allows',
+    /export const DEFAULT_FALLBACK: FallbackValue = 'off';/.test(fb) && /const value: FallbackValue = winner\.passwordFallback === 'allowed' \? 'allowed' : 'off';/.test(fb),
+    `${RA}/fallback.ts`);
+  check('§153: 0147 CHECKs the scope and value lists, holds one server-wide and one per-customer row, keeps a site in its customer, and allows the fallback for every customer that existed',
+    /CHECK \("scope" IN \('global', 'business', 'site'\)\)/.test(sql) && /CHECK \("passwordFallback" IN \('allowed', 'off'\)\)/.test(sql)
+      && /RemoteAccessPolicy_one_global/.test(sql) && /RemoteAccessPolicy_one_business/.test(sql) && /remote_access_policy_site_business/.test(sql)
+      && /INSERT INTO "RemoteAccessPolicy"[\s\S]*'business'[\s\S]*'allowed'[\s\S]*FROM "Customer"/.test(sql),
+    '0147_remote_access_policy');
+  const writers = walk('apps/api/src').filter((f) => /\.remoteAccessPolicy\.(create|update|updateMany|upsert|delete|deleteMany|createMany)\(/.test(read(f)));
+  check('§153: only RemoteAccessPolicyService writes RemoteAccessPolicy', JSON.stringify(writers) === JSON.stringify([`${RA}/remote-access-policy.service.ts`]), JSON.stringify(writers));
+  const setFn = svc.slice(svc.indexOf('async set('), svc.indexOf('async remove('));
+  const rmFn = svc.slice(svc.indexOf('async remove('));
+  const order = (t, ...xs) => xs.every((x, i) => t.indexOf(x) > 0 && (i === 0 || t.indexOf(xs[i - 1]) < t.indexOf(x)));
+  check('§153: set and remove: setAsks / removeAsks decide, assertFresh names remote.fallback, then REMOTE_ACCESS_POLICY_CHANGED with logOrFail, then the one conditional write',
+    order(setFn, 'setAsks(', "action: 'remote.fallback'", 'this.audit.logOrFail(', 'REMOTE_ACCESS_POLICY_CHANGED', '.updateMany(')
+      && order(rmFn, 'removeAsks(', "action: 'remote.fallback'", 'this.audit.logOrFail(', 'REMOTE_ACCESS_POLICY_CHANGED', '.deleteMany('),
+    `${RA}/remote-access-policy.service.ts`);
+  const a0 = eps.indexOf('let revealCredential = decision.revealCredential;');
+  const authz = eps.slice(a0, eps.indexOf('if (opts.admit) {', a0));
+  check('§153: Connect withholds the password unless the policy allows it, off the managed path, before the credential gate, with no Platform Admin or member exception',
+    a0 > 0 && /if \(revealCredential && opts\.managed !== true && \(await this\.remoteAccess\.forEndpoint\(endpoint\.id\)\)\.value !== 'allowed'\) \{/.test(authz)
+      && authz.indexOf('remoteAccess.forEndpoint') < authz.indexOf('opts.credentialGate') && !/isPlatformAdmin|technician|isBusinessOwner/.test(authz),
+    'endpoints/endpoints.service.ts authorizeConnect');
+  const p0 = eps.indexOf('async assertPasswordAccess(');
+  const apa = eps.slice(p0, p0 + 2500);
+  check('§153: a reveal is refused (PASSWORD_FALLBACK_OFF, audited) before admitWrite when the policy does not allow it, for everyone',
+    order(apa, 'assertComputerReachable(', 'this.remoteAccess.forEndpoint(id)', 'ENDPOINT_PASSWORD_FALLBACK_REFUSED', "code: 'PASSWORD_FALLBACK_OFF'", 'this.admitWrite(')
+      && !/isPlatformAdmin/.test(apa.slice(apa.indexOf('this.remoteAccess.forEndpoint(id)'), apa.indexOf('this.admitWrite('))),
+    'endpoints/endpoints.service.ts assertPasswordAccess');
+  check('§153: every release of the permanent password records the disclosure, and nothing else writes passwordDisclosedAt',
+    (eps.match(/await this\.recordDisclosure\(/g) ?? []).length === 3
+      && walk('apps/api/src').filter((f) => /passwordDisclosedAt:\s*new Date/.test(read(f))).join() === 'apps/api/src/endpoints/endpoints.service.ts',
+    'endpoints/endpoints.service.ts');
+  check("§153: a member's or Platform Admin's view-only Connect is refused off the managed path (it was recorded as view-only with a full-control password)",
+    /if \(!actor\.technician\) \{[\s\S]{0,600}if \(mode === 'view_only' && ctx\.managed !== true\) \{\n\s*return \{ ok: false, status: 'unavailable', reason: 'endpoint_cannot_enforce_view_only'/.test(pol),
+    'security-controls/access-policy.service.ts');
+  const unres = off.slice(off.indexOf('async unresolvedRotations('), off.indexOf('async disclosedCredentials('));
+  check('§153: pending rotations are read through endpointVisibilityWhere (it was the business only)',
+    /this\.acl\.endpointVisibilityWhere\(actor, businessId\)/.test(unres) && !/customerId: this\.acl\.requireScope/.test(unres),
+    'offboarding/offboarding.service.ts');
+  const bulk = off.slice(off.indexOf('async rotateDisclosed('));
+  check('§153: bulk rotation: computers:edit, the cap, the scoped candidates, assertFresh naming credential.rotate, CREDENTIALS_BULK_ROTATION_REQUESTED with logOrFail, then each rotation through rotateCredential',
+    order(bulk, 'COMPUTERS_EDIT', 'TOO_MANY_DEVICES', 'endpointVisibilityWhere', "action: 'credential.rotate'", 'this.audit.logOrFail(', 'CREDENTIALS_BULK_ROTATION_REQUESTED', 'rotateCredential(')
+      && /export const BULK_ROTATE_MAX = 50;/.test(rot),
+    'offboarding/offboarding.service.ts');
+  check('§153: delivered is never done: the heartbeat records the first delivery conditionally; only confirm-rotation, conditional on the staged password, records the acknowledgement',
+    /where: \{ id: node\.id, pendingPassword: refreshed\.pendingPassword, rotationDeliveredAt: null \},\n\s*data: \{ rotationDeliveredAt: new Date\(\) \},/.test(enr)
+      && (enr.match(/rotationAckAt: new Date\(\)/g) ?? []).length === 1 && /if \(swapped\.count !== 1\) return \{ confirmed: false, reason: 'superseded' \};/.test(enr)
+      && /const pending = staged !== null;/.test(rot),
+    'enrollment/enrollment.service.ts / rotation-evidence.ts');
+  check('§153: the table and the facts say Legacy ends no session and blocks new ones only partly; MSA ends one only once the agent polls; no fact says the password is "never shown in full"',
+    /legacy_password: \{[\s\S]*?endCurrent: \{ answer: 'no'[\s\S]*?blockNew: \{ answer: 'partial'/.test(modes) && /legacy_no_password: \{[\s\S]*?endCurrent: \{ answer: 'no'[\s\S]*?blockNew: \{ answer: 'partial'/.test(modes)
+      && /msa_one_time: \{[\s\S]*?endCurrent: \{ answer: 'when_online'/.test(modes) && !/never shown in full/.test(facts),
+    `${RA}/session-modes.ts / msa/access-facts.ts`);
+  const helper = read('apps/api/scripts/lib/password-fallback.mjs'), runE2e = read('scripts/run-e2e.sh'), ui = read('apps/web/scripts/e2e-ui.mjs'), ci = read('.github/workflows/ci.yml');
+  check('§153: the test helper refuses a database not named scratch or test and nothing under src imports it; run-e2e.sh runs it and e2e-remote-access; e2e-ui.mjs calls it; CI runs the unit test',
+    /if \(!\/scratch\|test\/\.test\(name\)\) throw/.test(helper) && !walk('apps/api/src').some((f) => /password-fallback\.mjs/.test(read(f)))
+      && /node scripts\/lib\/password-fallback\.mjs/.test(runE2e) && /\bmsa-sessions remote-access\b/.test(runE2e)
+      && /await allowPasswordFallback\(prisma\);/.test(ui) && /node apps\/api\/scripts\/unit-remote-access\.mjs/.test(ci),
+    'scripts');
+  const mm = read('apps/api/scripts/e2e-msa-managed.mjs'), ms = read('apps/api/scripts/e2e-msa-sessions.mjs');
+  check('§153: the two MSA release paths are proved to release nothing when their audit write fails',
+    /IF NEW\.action = 'MSA_PASSWORD_REVEALED' THEN RAISE EXCEPTION/.test(mm) && /AUDIT_UNAVAILABLE/.test(mm)
+      && /IF NEW\.action = 'MSA_PASSWORD_RELEASED' THEN RAISE EXCEPTION/.test(ms) && /AUDIT_UNAVAILABLE/.test(ms),
+    'e2e-msa-managed.mjs / e2e-msa-sessions.mjs');
+  const md = read('CLAUDE.md');
+  const p = md.indexOf('§153 (0.162)');
+  check('§153: CLAUDE.md has the paragraph, and it says no real Windows endpoint has been tested against it',
+    p > 0 && md.slice(p, p + 6000).includes('**No real Windows endpoint has been tested against any of it.**'),
+    'CLAUDE.md');
+  console.log('\n§153 Remote access policy (0.162): the permanent password only where a policy allows it, for everyone; allowing asks; no member view-only; rotations scoped, evidenced and never done until acknowledged');
 }
 
 if (failures.length > 0) {

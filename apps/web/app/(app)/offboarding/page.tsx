@@ -22,6 +22,9 @@ import {
 } from '@/components/ui/select';
 import { useToast } from '@/hooks/use-toast';
 import { usePermissions } from '@/lib/auth';
+import { reauthSuffix, useAsks } from '@/lib/confirm-policy';
+import { StatusBadge } from '@/components/common/status-badge';
+import { useConfirm } from '@/components/providers/confirm-provider';
 import { cn, formatDate } from '@/lib/utils';
 import { connectivityHint, connectivityLabel, connectivityOf } from '@/lib/connectivity';
 
@@ -38,7 +41,14 @@ interface CaseRow {
 }
 interface PendingRotation {
   endpointId: string; name: string; businessName: string | null; online: boolean; lastSeenAt: string | null; stagedAt: string;
+  /** 0.162 (§153): durable evidence. Delivered is not done; only an acknowledgement is. */
+  state?: 'staged' | 'delivered'; deliveredAt?: string | null; lastAcknowledgedAt?: string | null; overdue?: boolean;
 }
+interface DisclosedItem {
+  endpointId: string; name: string; businessName: string | null; online: boolean; lastSeenAt: string | null;
+  disclosedAt: string | null; lastAcknowledgedAt: string | null; pending: boolean; overdue: boolean; needsRotation: boolean; canRotate: boolean;
+}
+interface Disclosed { items: DisclosedItem[]; needsRotation: number; max: number }
 interface Credential {
   endpointId: string; name: string; businessId: string | null; businessName: string | null;
   lastObtainedAt: string; how: string[]; online: boolean; lastSeenAt: string | null;
@@ -95,6 +105,94 @@ function RotationText({ r }: { r: RotationSummary }) {
       {r.pending > 0 && <Badge variant="warning">{r.pending} pending{r.offlinePending ? ` (${r.offlinePending} offline)` : ''}</Badge>}
       {r.failed > 0 && <Badge variant="destructive">{r.failed} failed</Badge>}
     </div>
+  );
+}
+
+/**
+ * 0.162 (§153): devices whose permanent password was handed out since their
+ * last acknowledged rotation, and one button to rotate them all. The server
+ * scopes it to what this person can see and edit, caps it, audits it, and
+ * may ask to confirm it is you (credential.rotate).
+ */
+function DisclosedCredentials({ businessId, isPlatformAdmin }: { businessId?: string; isPlatformAdmin: boolean }) {
+  const qc = useQueryClient();
+  const { toast } = useToast();
+  const ask = useAsks('credential.rotate');
+  const confirmAsk = useConfirm();
+  const { data, error } = useQuery<Disclosed>({
+    queryKey: ['offboarding', 'disclosed', businessId ?? 'all'],
+    queryFn: () => offboardingApi.disclosedCredentials(businessId).then((r) => r.data?.data),
+    refetchInterval: 30_000, retry: false,
+  });
+  const rotate = useMutation({
+    mutationFn: () => offboardingApi.rotateDisclosed(businessId ? { businessId } : {}).then((r) => r.data?.data as { requested: number; staged: number; remaining: number }),
+    onSuccess: (r) => {
+      toast({ title: `${r.staged} of ${r.requested} rotations staged`, description: `Each device applies its new password at its next check-in; until it acknowledges, the old password still works.${r.remaining ? ` ${r.remaining} more remain: run it again.` : ''}` });
+      qc.invalidateQueries({ queryKey: ['offboarding'] });
+    },
+    onError: (e) => toast({ title: 'Not rotated', description: errMsg(e) ?? 'Could not stage the rotations', variant: 'destructive' }),
+  });
+  const items = data?.items ?? [];
+  return (
+    <Card data-testid="disclosed-credentials">
+      <CardHeader>
+        <CardTitle className="text-base">Previously disclosed passwords ({data?.needsRotation ?? 0} to rotate)</CardTitle>
+        <CardDescription>
+          Devices whose permanent password was handed to someone since their last acknowledged rotation. Rotating stages a new password; the device applies it
+          at its next check-in, and the old one keeps working until the device acknowledges. Rotating does not end a session that is already open.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-3 p-0">
+        {error ? <p className="p-4 text-sm text-muted-foreground">{errMsg(error) ?? 'Could not load disclosed passwords.'}</p>
+          : items.length === 0 ? <p className="p-4 text-sm text-muted-foreground">None.</p>
+            : (
+              <table className="w-full text-sm">
+                <thead className="border-b bg-muted/50 text-left text-xs uppercase tracking-wide text-muted-foreground">
+                  <tr>
+                    <th className="px-4 py-2 font-medium">Device</th>
+                    {isPlatformAdmin && <th className="px-4 py-2 font-medium">Customer</th>}
+                    <th className="px-4 py-2 font-medium">Last handed out</th>
+                    <th className="px-4 py-2 font-medium">Last acknowledged rotation</th>
+                    <th className="px-4 py-2 font-medium">State</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y">
+                  {items.map((d) => (
+                    <tr key={d.endpointId} data-endpoint={d.endpointId}>
+                      <td className="px-4 py-2"><Link className="hover:underline" href={`/endpoints/${d.endpointId}`}>{d.name}</Link></td>
+                      {isPlatformAdmin && <td className="px-4 py-2 text-muted-foreground">{d.businessName ?? '—'}</td>}
+                      <td className="px-4 py-2 text-xs text-muted-foreground">{d.disclosedAt ? formatDate(d.disclosedAt) : '—'}</td>
+                      <td className="px-4 py-2 text-xs text-muted-foreground">{d.lastAcknowledgedAt ? formatDate(d.lastAcknowledgedAt) : 'Never recorded'}</td>
+                      <td className="px-4 py-2 text-xs">
+                        {d.pending ? <StatusBadge tone={d.overdue ? 'warning' : 'pending'} label={d.overdue ? 'Rotation pending, overdue' : 'Rotation pending'} />
+                          : !d.canRotate ? <span className="text-muted-foreground">No device secret: re-run its installer first</span>
+                            : <StatusBadge tone="warning" label="Not rotated since" />}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+        {(data?.needsRotation ?? 0) > 0 && (
+          <div className="px-4 pb-4">
+            <Button
+              disabled={rotate.isPending}
+              data-testid="rotate-disclosed"
+              onClick={async () => {
+                if (await confirmAsk({
+                  title: 'Rotate previously disclosed passwords?',
+                  description: `A new RustDesk password is staged on up to ${data!.max} devices listed as not rotated since. Each one changes at the device's next check-in. Open sessions are not ended.`,
+                  confirmLabel: 'Stage rotations',
+                })) rotate.mutate();
+              }}
+            >
+              {rotate.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <KeyRound className="mr-2 h-4 w-4" />}
+              {`Rotate previously disclosed passwords${reauthSuffix(ask)}`}
+            </Button>
+          </div>
+        )}
+      </CardContent>
+    </Card>
   );
 }
 
@@ -200,7 +298,8 @@ function OffboardingInner() {
           <CardTitle className="text-base">Devices with an unacknowledged rotation ({pending.length})</CardTitle>
           <CardDescription>
             A new password has been staged but the device has not confirmed it yet. Until it does, its old password still works.
-            An offline device stays here until it comes back.
+            An offline device stays here until it comes back. Handed to the device is not done: only the device&apos;s acknowledgement is.
+            A rotation pending for more than a day is marked overdue.
           </CardDescription>
         </CardHeader>
         <CardContent className="p-0">
@@ -218,6 +317,8 @@ function OffboardingInner() {
                   {isPlatformAdmin && <th className="px-4 py-2 font-medium">Customer</th>}
                   <th className="px-4 py-2 font-medium">Connectivity</th>
                   <th className="px-4 py-2 font-medium">Staged</th>
+                  <th className="px-4 py-2 font-medium">Handed to the device</th>
+                  <th className="px-4 py-2 font-medium">Last acknowledged</th>
                 </tr>
               </thead>
               <tbody className="divide-y">
@@ -230,7 +331,16 @@ function OffboardingInner() {
                         ? <span className="flex items-center gap-1 text-status-success"><Wifi className="h-3.5 w-3.5" />Online, waiting for check-in</span>
                         : <span className="flex items-center gap-1 text-muted-foreground"><WifiOff className="h-3.5 w-3.5" />Offline{p.lastSeenAt ? ` since ${formatDate(p.lastSeenAt)}` : ''}</span>}
                     </td>
-                    <td className="px-4 py-2 text-xs text-muted-foreground">{formatDate(p.stagedAt)}</td>
+                    <td className="px-4 py-2 text-xs text-muted-foreground">
+                      {formatDate(p.stagedAt)}
+                      {p.overdue && <> <StatusBadge tone="warning" label="Overdue" data-testid="pending-rotation-overdue" /></>}
+                    </td>
+                    <td className="px-4 py-2 text-xs text-muted-foreground" data-testid="pending-rotation-delivered">
+                      {p.deliveredAt ? `${formatDate(p.deliveredAt)}, not yet acknowledged` : 'Not yet'}
+                    </td>
+                    <td className="px-4 py-2 text-xs text-muted-foreground" data-testid="pending-rotation-ack">
+                      {p.lastAcknowledgedAt ? formatDate(p.lastAcknowledgedAt) : 'Never recorded'}
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -238,6 +348,8 @@ function OffboardingInner() {
           )}
         </CardContent>
       </Card>
+
+      {(isPlatformAdmin || !!businessId) && <DisclosedCredentials businessId={listScope} isPlatformAdmin={isPlatformAdmin} />}
 
       <Card>
         <CardHeader><CardTitle className="text-base">Past offboarding</CardTitle></CardHeader>

@@ -11,8 +11,10 @@ import {
   READINESS_FLEET_MANAGED_NOTE, READINESS_FLEET_NOTE, READINESS_NOTE, READINESS_SWITCHED_ON_NOTE, READINESS_STATES, STATE_LABEL, type ManagedFacts, type ProducibleState, type Readiness,
 } from './readiness';
 import { msaGrantsEnabled } from './msa-grants-flag';
-import { rotationHeld, type ManagedState } from './managed';
+import { legacyRefused, rotationHeld, type ManagedState } from './managed';
 import { accessFacts } from './access-facts';
+import { RemoteAccessPolicyService } from '../remote-access/remote-access-policy.service';
+import { connectModeFor } from '../remote-access/session-modes';
 import { isWindowsPlatform } from '../common/platform';
 
 /** The fleet view's ceiling: the same as the Full agent page's. */
@@ -43,6 +45,7 @@ export class MsaService {
     private readonly prisma: PrismaService,
     private readonly acl: AccessControlService,
     private readonly updateTrust: UpdateTrustService,
+    private readonly remoteAccess: RemoteAccessPolicyService,
   ) {}
 
   /**
@@ -100,14 +103,20 @@ export class MsaService {
     const served = this.updateTrust.servedAgent();
     const readiness = this.decide(r, now, served);
     const switchOn = msaGrantsEnabled();
+    // 0.162 (§153): the remote access policy, and which way a Connect here goes.
+    const fallback = await this.remoteAccess.forEndpoint(r.id);
+    // The same rule Legacy Connect is refused by (msa/managed.ts legacyRefused).
+    const verified = legacyRefused(r.msaManaged ?? null);
     return {
       endpointId: r.id,
+      connect: { fallback, ...connectModeFor({ msaOn: switchOn, verified, fallback: fallback.value }) },
       readiness,
       // 0.91 (P1-5): the directive's twelve items, display only (msa/access-facts.ts).
       facts: accessFacts({
         switchOn, readiness, managed: r.msaManaged ? { state: r.msaManaged.state, verifiedAt: r.msaManaged.verifiedAt } : null,
         agentVersion: this.updateTrust.agentVersionOf(r, served).label, windows: isWindowsPlatform(r.platform ?? ''),
         signedAgent: runsSignedAgent({ updateChannel: r.updateChannel, signedSeenAt: r.signedSeenAt }, new Date(now)),
+        fallback: fallback.value,
       }),
       preflight: pf ? {
         checkedAt: pf.checkedAt.toISOString(), installed: pf.installed, expectedPath: pf.expectedPath, version: pf.version,

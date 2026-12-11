@@ -34,11 +34,11 @@ device is marked **unverified on Windows**.
 | Who may press Connect (role, preset, customer, assignment, containment, unassigned pool) | **Enforced** | portal |
 | Launch token (short-lived, one use, bound to technician and device) | **Enforced** | portal |
 | MFA / passkeys at sign-in, fresh sign-in for sensitive changes | **Enforced** | portal |
-| Permanent password: generated, sealed, revealed only to whom policy allows, rotation staged | **Enforced** (portal side) | portal + agent applies the rotation |
+| Permanent password: generated, sealed, revealed only to whom policy allows, rotation staged | **Enforced** (portal side); from 0.162 a fallback the remote access policy must allow (per server, customer or site; none is off) | portal + agent applies the rotation |
 | Use of a seen permanent password outside Rem0te | **Not prevented** | nobody: any RustDesk client pointed at the server connects |
 | View-only for preset technicians | **Refused, not enforced** (`endpoint_cannot_enforce_view_only`) | portal refuses rather than pretend |
 | Consent for preset technicians | **Refused, not enforced** (`endpoint_cannot_enforce_consent`) | portal |
-| View-only / consent for owners and admins | "Not applied" | nobody |
+| View-only / consent for owners and admins | View-only **refused** on a Legacy device from 0.162 (it was recorded as view-only with full control); consent not applied | portal refuses |
 | Clipboard, file transfer | **Not enforced** (RustDesk client toggles) | nobody |
 | Session length | **Advisory** | nobody |
 | Ending a session from the console | **Not possible** | — |
@@ -660,6 +660,30 @@ the control ceiling and checks that a revocation ends the session (RustDesk
 1.4.1–1.5.3, as the administrator and as SYSTEM). **Not run:** a real
 technician connecting through RustDesk to a managed device, a Windows 10
 or 11 desktop, or any fleet device.
+
+### 3.13 The remote access policy (0.162)
+
+The owner's decision of 2026-12-09 makes verified one-time access the
+preferred path and the permanent password a **fallback**, handed out only
+where a remote access policy allows it (server, customer or site; the most
+specific wins; none is off). See
+[connecting.md](connecting.md#remote-access-policy-0162). MSA is still behind
+`MSA_GRANTS`, off in production, so today the policy alone decides; a
+verified device never falls back to the permanent password either way (§3.11).
+
+What each way ends or blocks, stated as it is:
+
+- **Legacy** blocks new sessions only, and only partly: rotating or revoking
+  stops new Connects from Rem0te, not someone who already has the password.
+  It ends **no** session already open; only RustDesk on the device does.
+- **MSA** ends a live session with a signed revocation **once the agent
+  polls**, not before, and each new session needs its own grant.
+
+Both release paths of a one-time password (the test session's
+`MSA_PASSWORD_REVEALED` reveal and Connect's `MSA_PASSWORD_RELEASED`) write
+their audit row with `logOrFail` before the single-use claim; from 0.162 the
+e2e suites refuse that write and prove nothing is released and the grant
+stays unclaimed.
 
 ## 4. Build order (each a reviewable PR, none deployed without approval)
 

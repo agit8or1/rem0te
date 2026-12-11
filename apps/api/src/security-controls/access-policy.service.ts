@@ -169,6 +169,13 @@ export class AccessPolicyService {
     // Business members and Platform Admins: the existing connect decision
     // already ran; nothing new is granted or inferred here.
     if (!actor.technician) {
+      // 0.162 (§153): a member's or Platform Admin's view-only request was
+      // recorded as view-only and handed a full-control password. Only a
+      // Managed Secure Access grant can enforce view-only, so anywhere else
+      // it is refused rather than recorded as something it is not.
+      if (mode === 'view_only' && ctx.managed !== true) {
+        return { ok: false, status: 'unavailable', reason: 'endpoint_cannot_enforce_view_only', message: 'This device cannot enforce a view-only session: only a verified Managed Secure Access device can. Connect with control, or use Managed Secure Access.' };
+      }
       return { ok: true, path: 'member', revealCredential: true, maxSessionMinutes: null, tier };
     }
 

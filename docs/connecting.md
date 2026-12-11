@@ -122,6 +122,54 @@ If you would rather prepare a machine in advance, **Remote support → Technicia
 
 ---
 
+## Remote access policy (0.162)
+
+Verified one-time access is preferred. On a device that is managed and
+verified under [Managed Secure Access](managed-secure-access.md), Connect
+issues a signed grant with a one-time password and the permanent password is
+never handed out. Everywhere else Connect is **Legacy**, and the permanent
+RustDesk password is a **fallback** that the remote access policy allows or
+not (*Settings → Security → Remote access*).
+
+- **Where it is set.** Server-wide (a Platform Admin), per customer and per
+  site (the customer's Business Owner or a Platform Admin). The most specific
+  one wins: a site, then the customer, then the server. **No policy means
+  off.**
+- **What existed was not changed.** The 0.162 migration allowed the fallback
+  for every customer that existed, so Connect works there as before. A
+  customer added later has no policy of its own and follows the server-wide
+  one; with none, its devices do not hand out the password.
+- **What off does.** Reveal is refused (`PASSWORD_FALLBACK_OFF`, audited).
+  Connect still opens RustDesk, without the password, and says so. A device
+  installed by Rem0te accepts only its permanent password, so in practice a
+  Legacy Connect there does not sign in unless someone types a password they
+  already know.
+- **Nobody bypasses it.** It binds Platform Admins, Business Owners, members
+  and custom assignments alike; a preset technician is never handed the
+  password either way. The explicit, audited way round it is to change the
+  policy.
+- **Changing it.** Allowing the password (or removing a policy that does not
+  allow it) may ask you to confirm it is you (*Permanent password fallback*
+  in *Settings → Confirm it is you*, off by default). Not allowing it never
+  asks. Every change is audited (`REMOTE_ACCESS_POLICY_CHANGED`).
+- **Managed Secure Access is off in production** (`MSA_GRANTS`), so today
+  every device connects the Legacy way and this policy alone decides.
+
+### What each way of connecting enforces
+
+| Way of connecting | Consent at the device | View-only | Ends a session already open | Blocks new sessions |
+|---|---|---|---|---|
+| Legacy, permanent password | No | No (refused, not recorded) | **No**: only RustDesk on the device ends it | Partly: rotating or revoking stops new Connects from Rem0te, not someone who already has the password |
+| Legacy, no password | No | No (refused) | **No** | Partly, as above |
+| Managed Secure Access, one-time | Yes | Yes | **Once the agent polls**: a signed revocation ends it then, not before | Yes: each session needs its own signed grant |
+
+The device page shows which row its Connect takes, and Settings → Security →
+Remote access shows the whole table. A member's or Platform Admin's
+**view-only** Connect is refused on a Legacy device from 0.162; until then it
+was recorded as view-only and opened with full control.
+
+---
+
 ## What the session status means (v0.20)
 
 Rem0te hands out a credential and RustDesk carries the connection. Nothing in

@@ -116,6 +116,13 @@ export const CONFIRM_CATALOG = [
   { key: 'credential.reveal', group: 'Devices & enrolment', label: 'Device passwords', default: 'off',
     prompt: 'reveal a device password',
     description: "Revealing a device's stored RustDesk password, or connecting with it." },
+  // 0.162 (§153): the remote access policy and bulk rotation.
+  { key: 'remote.fallback', group: 'Devices & enrolment', label: 'Permanent password fallback', default: 'off',
+    prompt: 'allow the permanent password',
+    description: 'Allowing the permanent RustDesk password to be handed out on the server, a customer or a site, or removing a policy that did not allow it (0.162). Not allowing it, or removing a policy that allowed it, never asks.' },
+  { key: 'credential.rotate', group: 'Devices & enrolment', label: 'Rotating disclosed passwords', default: 'off',
+    prompt: 'rotate previously disclosed passwords',
+    description: 'Staging a new RustDesk password, in one request, on every device whose permanent password was handed out since its last acknowledged rotation (0.162). Rotating one device from its own page never asks.' },
   { key: 'msa.grant', group: 'Devices & enrolment', label: 'Managed Secure Access test grants', default: 'off',
     prompt: 'issue a test session grant',
     description: 'Issuing a Managed Secure Access test grant to a device, or making the grant key (Platform Admin; only while the server runs with MSA_GRANTS=on, which is off by default).' },

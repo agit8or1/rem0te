@@ -415,6 +415,14 @@ jobs:
       - name: MSA session tests
         run: node apps/api/scripts/unit-msa-sessions.mjs
 
+      # Remote access policy (0.162, §153): the permanent-password fallback's
+      # precedence (site > customer > server, none is off), the per-mode
+      # table (Legacy never ends a session; MSA only once the agent polls)
+      # and its web copy, rotation evidence (delivered is never done) and
+      # 0147's CHECKs.
+      - name: Remote access policy tests
+        run: node apps/api/scripts/unit-remote-access.mjs
+
       # Admin → Security (0.74): every host parser (sshd config with includes,
       # ufw, ss, apt, fail2ban, Caddyfile, certificate dates, headers, npm
       # audit) against fixtures, the closed command list against the sudoers
