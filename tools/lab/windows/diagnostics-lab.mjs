@@ -396,7 +396,9 @@ if (dryRun) {
 
 // ── On Windows ──────────────────────────────────────────────────────────────
 if (process.platform !== 'win32') { console.error('run this on Windows (or pass --dry-run)'); process.exit(2); }
-const part = resolve(opt('--part', join(process.env.RUNNER_TEMP ?? tmpdir(), 'lab-part')));
+// 0.191: without --part or RUNNER_TEMP (a job's own private directory), a fresh
+// 0700 directory under the temp dir, never a predictable shared name.
+const part = resolve(opt('--part', process.env.RUNNER_TEMP ? join(process.env.RUNNER_TEMP, 'lab-part') : mkdtempSync(join(tmpdir(), 'lab-part-'))));
 const work = opt('--work', 'C:\\lab\\diag');
 mkdirSync(part, { recursive: true });
 writeFiles(work);

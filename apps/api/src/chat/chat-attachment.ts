@@ -67,6 +67,22 @@ const WINDOWS_DEVICE = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\.|$)/i;
 const IMAGE_EXT = /\.(png|jpe?g|gif|webp|svgz?|bmp|ico|html?|xhtml|mht(ml)?|xml)$/i;
 
 /**
+ * 0.191 (code scanning #69, js/polynomial-redos): leading and trailing dots
+ * and whitespace taken off by index. The pattern it replaces,
+ * `/^[\s.]+|[\s.]+$/g`, retried its end anchor from every position of a long
+ * run of dots and spaces that did not reach the end, which is quadratic in a
+ * file name nothing had bounded yet.
+ */
+export function trimDotsAndSpaces(s: string): string {
+  const strip = (ch: string) => ch === '.' || /\s/.test(ch);
+  let a = 0;
+  let z = s.length;
+  while (a < z && strip(s[a])) a++;
+  while (z > a && strip(s[z - 1])) z--;
+  return s.slice(a, z);
+}
+
+/**
  * The name an attachment is stored and offered under: NFC, one line, no
  * controls, bidi or zero-width characters, no path separators or Windows-
  * reserved characters, no leading or trailing dots and spaces, not a Windows
@@ -83,7 +99,7 @@ export function attachmentName(raw: unknown, sniffed: Sniffed): string {
   }
   // Only the last path segment: a browser sends a bare name, but nothing makes it.
   s = out.split(/[/\\]/).pop() ?? '';
-  s = s.replace(NAME_RESERVED, '_').replace(/\s+/g, ' ').replace(/^[\s.]+|[\s.]+$/g, '');
+  s = trimDotsAndSpaces(s.replace(NAME_RESERVED, '_').replace(/\s+/g, ' '));
   if (WINDOWS_DEVICE.test(s)) s = `_${s}`;
   const dot = s.lastIndexOf('.');
   let base = dot > 0 ? s.slice(0, dot) : s;
@@ -101,7 +117,7 @@ export function attachmentName(raw: unknown, sniffed: Sniffed): string {
   const tail = ext ? `.${ext}` : '';
   const room = MAX_NAME_CHARS - [...tail].length;
   const chars = [...base];
-  if (chars.length > room) base = chars.slice(0, room).join('').replace(/[\s.]+$/, '') || 'file';
+  if (chars.length > room) base = trimDotsAndSpaces(chars.slice(0, room).join('')) || 'file';
   return `${base}${tail}`;
 }
 

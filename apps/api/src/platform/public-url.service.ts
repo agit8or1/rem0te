@@ -1,8 +1,14 @@
 import { BadRequestException, Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { Readable } from 'stream';
 import { readCapped } from '../common/read-capped';
 import { ConfigService } from '@nestjs/config';
 import { randomBytes } from 'crypto';
+import { lookup } from 'dns/promises';
+import * as http from 'http';
+import * as https from 'https';
+import { isIP } from 'net';
 import { PrismaService } from '../prisma/prisma.service';
+import { addressAllowed, classifyAddress } from '../email/smtp-host';
 
 /**
  * The address people and computers use to reach this server.
@@ -170,6 +176,17 @@ export class PublicUrlService implements OnModuleInit, OnModuleDestroy {
    * Fetch <address>/api/v1/public/address-probe/<nonce> from here. Only this
    * process knows the nonce, so a `true` answer proves the address routes back
    * to this server rather than to some other one. Redirects are not followed.
+   *
+   * 0.191 (code scanning #73, js/request-forgery): the address is a Platform
+   * Admin's, and it may rightly be on a private network or reach this host by
+   * loopback, so those stay allowed. What is refused is every address no
+   * public address of this server can be: link-local (cloud metadata at
+   * 169.254.169.254), unspecified, multicast, documentation and tunnel ranges
+   * (`probeTarget`, through smtp-host's `classifyAddress`). The name is
+   * resolved once, every address it gives is judged, and the connection is
+   * made to the judged address with the name kept for SNI, certificate
+   * verification and Host, so a second resolution cannot point it elsewhere.
+   * The path is fixed, and at most 2,000 bytes of the answer are read.
    */
   async check(address: string): Promise<{ address: string; reachable: boolean; sameServer: boolean; detail: string }> {
     const origin = PublicUrlService.normalize(address);
@@ -177,12 +194,11 @@ export class PublicUrlService implements OnModuleInit, OnModuleDestroy {
     const nonce = randomBytes(18).toString('base64url');
     this.probes.set(nonce, Date.now() + 30_000);
     try {
-      const res = await fetch(`${origin}/api/v1/public/address-probe/${nonce}`, {
-        redirect: 'manual',
-        signal: AbortSignal.timeout(8_000),
-        headers: { accept: 'application/json' },
-      });
+      const target = await PublicUrlService.probeTarget(origin);
+      if (!target.ok) return { address: origin, reachable: false, sameServer: false, detail: target.detail };
+      const res = await PublicUrlService.probe(new URL(origin), target.address, `/api/v1/public/address-probe/${nonce}`, 8_000);
       if (res.status >= 300 && res.status < 400) {
+        await res.body?.cancel().catch(() => undefined);
         return { address: origin, reachable: true, sameServer: false, detail: `The address redirects (HTTP ${res.status}) to ${res.headers.get('location') ?? 'elsewhere'}. Use the address it redirects to.` };
       }
       // 0.183 (§173, L-3): at most 2,000 bytes are ever read; the rest is cancelled.
@@ -192,11 +208,76 @@ export class PublicUrlService implements OnModuleInit, OnModuleDestroy {
       if (ok) return { address: origin, reachable: true, sameServer: true, detail: 'This address reaches this server.' };
       return { address: origin, reachable: true, sameServer: false, detail: `Something answered (HTTP ${res.status}), but it is not this server.` };
     } catch (e) {
-      const err = e as Error & { cause?: { code?: string; message?: string } };
-      const why = err.name === 'TimeoutError' ? 'no answer within 8 seconds' : (err.cause?.code ?? err.cause?.message ?? err.message);
+      const err = e as Error & { code?: string; cause?: { code?: string; message?: string } };
+      const why = err.name === 'TimeoutError' ? 'no answer within 8 seconds' : (err.code ?? err.cause?.code ?? err.cause?.message ?? err.message);
       return { address: origin, reachable: false, sameServer: false, detail: `Could not reach it from the server: ${why}.` };
     } finally {
       this.probes.delete(nonce);
     }
+  }
+
+  /**
+   * Where the probe may connect for a normalised origin: an IP literal as it
+   * is, or every address its name resolves to, each judged by
+   * `classifyAddress`. Public, private and loopback are allowed (an install
+   * on a LAN, or a name this host resolves to itself); anything `blocked` is
+   * refused, and so is a name that resolves to nothing.
+   */
+  static async probeTarget(origin: string, resolve: (name: string) => Promise<string[]> = async (n) => (await lookup(n, { all: true, verbatim: true })).map((x) => x.address)): Promise<{ ok: true; address: string } | { ok: false; detail: string }> {
+    const name = new URL(origin).hostname.replace(/^\[|\]$/g, '');
+    let addrs: string[];
+    if (isIP(name)) addrs = [name];
+    else {
+      try { addrs = await resolve(name); } catch { addrs = []; }
+      if (!addrs.length) return { ok: false, detail: 'Could not reach it from the server: the name did not resolve.' };
+    }
+    for (const a of addrs) {
+      if (!addressAllowed(classifyAddress(a), 'private')) {
+        return { ok: false, detail: `The address resolves to ${a}, which cannot be this server's public address (link-local, multicast, unspecified or reserved). It was not contacted.` };
+      }
+    }
+    return { ok: true, address: addrs[0] };
+  }
+
+  /**
+   * One GET to `address`, named `u` for SNI, certificate verification and
+   * Host; no redirect is followed. The answer is handed back as a fetch
+   * Response over the still-unread body, so the caller reads it through
+   * readCapped and cancelling it ends the connection.
+   */
+  private static probe(u: URL, address: string, path: string, timeoutMs: number): Promise<Response> {
+    const tlsName = u.hostname.replace(/^\[|\]$/g, '');
+    const secure = u.protocol === 'https:';
+    const opts = {
+      host: address, port: u.port ? Number(u.port) : secure ? 443 : 80, path, method: 'GET',
+      headers: { host: u.host, accept: 'application/json' }, agent: false as const,
+    };
+    return new Promise((resolve, reject) => {
+      // The 8-second bound covers the body too: on timeout the response
+      // stream is destroyed with a TimeoutError, which readCapped then throws.
+      let settled = false;
+      let body: http.IncomingMessage | null = null;
+      const finish = (fn: () => void) => { if (!settled) { settled = true; fn(); } };
+      const onRes = (msg: http.IncomingMessage) => {
+        body = msg;
+        msg.on('close', () => clearTimeout(timer));
+        const status = msg.statusCode ?? 0;
+        if (status < 200 || status > 599) { msg.destroy(); finish(() => reject(new Error(`HTTP ${status}`))); return; }
+        const headers = new Headers();
+        if (typeof msg.headers.location === 'string') headers.set('location', msg.headers.location);
+        if (typeof msg.headers['content-length'] === 'string') headers.set('content-length', msg.headers['content-length']);
+        finish(() => resolve(new Response(Readable.toWeb(msg) as ReadableStream<Uint8Array>, { status, headers })));
+      };
+      const req = secure
+        ? https.request({ ...opts, servername: isIP(tlsName) ? undefined : tlsName, rejectUnauthorized: true }, onRes)
+        : http.request(opts, onRes);
+      const timer = setTimeout(() => {
+        const e = new Error('timed out'); e.name = 'TimeoutError';
+        if (body) body.destroy(e); else req.destroy();
+        finish(() => reject(e));
+      }, timeoutMs);
+      req.on('error', (e) => { clearTimeout(timer); finish(() => reject(e)); });
+      req.end();
+    });
   }
 }

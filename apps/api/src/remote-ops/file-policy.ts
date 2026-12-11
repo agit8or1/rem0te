@@ -51,7 +51,12 @@ export function checkPath(p: unknown): string | null {
     if (c === '.') return '"." is refused';
     if (BAD_CHARS.test(c)) return `"${c}" has a character Windows does not allow (or a stream name)`;
     if (c.endsWith('.') || c.endsWith(' ')) return `"${c}" ends in a dot or a space`;
-    const base = c.split('.')[0].replace(/ +$/, '').toUpperCase();
+    // 0.191 (code scanning #70): trailing spaces taken off by index, not by
+    // `/ +$/`, which is quadratic on a long run of spaces followed by more.
+    let base = c.split('.')[0];
+    let end = base.length;
+    while (end > 0 && base[end - 1] === ' ') end--;
+    base = base.slice(0, end).toUpperCase();
     if ((RESERVED_NAMES as readonly string[]).includes(base)) return `"${c}" is a reserved device name`;
   }
   return null;

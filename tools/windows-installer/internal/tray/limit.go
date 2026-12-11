@@ -57,26 +57,32 @@ func (l *Limits) RecordTool(t SelfHelpTool) {
 	l.mu.Unlock()
 }
 
+// recent drops key's entries older than window and returns how many are
+// left. The caller holds l.mu.
+//
+// 0.191 (code scanning #52, #53): this was a closure inside tool and
+// AllowSupport, whose own return Semgrep read as a return with the mutex
+// held. Both now take the lock with a deferred unlock and call this.
+func (l *Limits) recent(key string, now time.Time, window time.Duration) int {
+	keep := l.seen[key][:0]
+	for _, at := range l.seen[key] {
+		if now.Sub(at) < window {
+			keep = append(keep, at)
+		}
+	}
+	l.seen[key] = keep
+	return len(keep)
+}
+
 func (l *Limits) tool(t SelfHelpTool, record bool) bool {
 	l.mu.Lock()
+	defer l.mu.Unlock()
 	now := l.Now()
-	count := func(key string, window time.Duration) int {
-		keep := l.seen[key][:0]
-		for _, at := range l.seen[key] {
-			if now.Sub(at) < window {
-				keep = append(keep, at)
-			}
-		}
-		l.seen[key] = keep
-		// nosemgrep: trailofbits.go.missing-unlock-before-return.missing-unlock-before-return -- the return is inside a closure; the mutex is released below (0.187)
-		return len(keep)
-	}
-	ok := count("tool:"+t.ID, t.Window) < t.PerWindow && count("tool:*", time.Hour) < PerHour
+	ok := l.recent("tool:"+t.ID, now, t.Window) < t.PerWindow && l.recent("tool:*", now, time.Hour) < PerHour
 	if ok && record {
 		l.seen["tool:"+t.ID] = append(l.seen["tool:"+t.ID], now)
 		l.seen["tool:*"] = append(l.seen["tool:*"], now)
 	}
-	l.mu.Unlock()
 	return ok
 }
 
@@ -89,23 +95,12 @@ const (
 // AllowSupport applies both support-request limits; a refusal uses up neither.
 func (l *Limits) AllowSupport(user string) bool {
 	l.mu.Lock()
+	defer l.mu.Unlock()
 	now := l.Now()
-	n := func(key string) int {
-		keep := l.seen[key][:0]
-		for _, at := range l.seen[key] {
-			if now.Sub(at) < time.Hour {
-				keep = append(keep, at)
-			}
-		}
-		l.seen[key] = keep
-		// nosemgrep: trailofbits.go.missing-unlock-before-return.missing-unlock-before-return -- the return is inside a closure; the mutex is released below (0.187)
-		return len(keep)
-	}
-	ok := n("support:device") < SupportPerDeviceHour && n("support:user:"+user) < SupportPerUserHour
+	ok := l.recent("support:device", now, time.Hour) < SupportPerDeviceHour && l.recent("support:user:"+user, now, time.Hour) < SupportPerUserHour
 	if ok {
 		l.seen["support:device"] = append(l.seen["support:device"], now)
 		l.seen["support:user:"+user] = append(l.seen["support:user:"+user], now)
 	}
-	l.mu.Unlock()
 	return ok
 }

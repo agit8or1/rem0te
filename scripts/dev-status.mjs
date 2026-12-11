@@ -300,7 +300,7 @@ export function svg(st) {
 }
 
 // ── ROADMAP.md ──────────────────────────────────────────────────────────────
-const cell = (s) => String(s ?? '').replace(/\|/g, '\\|').replace(/\n/g, ' ');
+const cell = (s) => String(s ?? '').replace(/\\/g, '\\\\').replace(/\|/g, '\\|').replace(/\n/g, ' ');
 const gradeText = (it, g) => (g ? (isFuture(it, g) ? 'Future' : `${IMPLEMENTATION_LABEL[g.implementation]} · ${TESTING_LABEL[g.testing]} · ${READINESS_LABEL[g.readiness]}`) : '—');
 
 export function roadmapMd(rm, st) {

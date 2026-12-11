@@ -251,7 +251,9 @@ if (process.env.GITHUB_ACTIONS !== 'true' || process.env.RUNNER_ENVIRONMENT !== 
   console.error('refusing to run: this lab writes registry keys and runs only on a GitHub-hosted runner (GITHUB_ACTIONS=true, RUNNER_ENVIRONMENT=github-hosted)');
   process.exit(2);
 }
-const part = resolve(opt('--part', join(process.env.RUNNER_TEMP ?? tmpdir(), 'lab-part')));
+// 0.191: without --part or RUNNER_TEMP (a job's own private directory), a fresh
+// 0700 directory under the temp dir, never a predictable shared name.
+const part = resolve(opt('--part', process.env.RUNNER_TEMP ? join(process.env.RUNNER_TEMP, 'lab-part') : mkdtempSync(join(tmpdir(), 'lab-part-'))));
 const work = opt('--work', 'C:\\lab\\sec');
 mkdirSync(part, { recursive: true });
 rmSync(work, { recursive: true, force: true });

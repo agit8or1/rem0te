@@ -212,12 +212,19 @@ export async function buildWindowsMsi(
     } catch {
       throw new MsiError('MSI_BUILD_FAILED', 'The .msi could not be built.');
     }
-    let st: fs.Stats;
-    try { st = await fs.promises.stat(out); } catch { throw new MsiError('MSI_BUILD_FAILED', 'The .msi could not be built.'); }
-    if (!st.isFile() || st.size < agentSize || st.size > agentSize + MSI_MAX_OVERHEAD_BYTES) {
-      throw new MsiError('MSI_BUILD_FAILED', 'The built .msi has an unexpected size.');
+    // 0.191 (code scanning #156, js/file-system-race): the size is checked on
+    // the open file that is then read, not on the path.
+    let fh: fs.promises.FileHandle;
+    try { fh = await fs.promises.open(out, 'r'); } catch { throw new MsiError('MSI_BUILD_FAILED', 'The .msi could not be built.'); }
+    try {
+      const st = await fh.stat();
+      if (!st.isFile() || st.size < agentSize || st.size > agentSize + MSI_MAX_OVERHEAD_BYTES) {
+        throw new MsiError('MSI_BUILD_FAILED', 'The built .msi has an unexpected size.');
+      }
+      return await fh.readFile();
+    } finally {
+      await fh.close();
     }
-    return await fs.promises.readFile(out);
   } finally {
     building--;
     if (dir) await fs.promises.rm(dir, { recursive: true, force: true }).catch(() => undefined);

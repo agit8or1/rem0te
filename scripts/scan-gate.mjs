@@ -158,7 +158,7 @@ function main(argv) {
   }
   const blocking = rows.filter((r) => r.blocking);
   const lines = ['| Tool | Finding | Where | Severity | Blocks | Why |', '|---|---|---|---|---|---|',
-    ...rows.map((r) => `| ${r.tool} | ${r.id} | ${String(r.where).replace(/\|/g, '\\|')} | ${r.severity} | ${r.blocking ? '**yes**' : 'no'} | ${r.why} |`)];
+    ...rows.map((r) => `| ${r.tool} | ${r.id} | ${String(r.where).replace(/\\/g, '\\\\').replace(/\|/g, '\\|')} | ${r.severity} | ${r.blocking ? '**yes**' : 'no'} | ${r.why} |`)];
   const summary = [`### Security scan gate`, '', `${rows.length} finding(s), ${blocking.length} blocking${errors.length ? `, ${errors.length} unreadable report(s)` : ''}.`, '',
     ...(rows.length ? lines : []), ...errors.map((e) => `- ✗ ${e}`), ''].join('\n');
   console.log(summary);

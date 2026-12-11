@@ -183,7 +183,8 @@ type crlf struct {
 }
 
 func (c *crlf) Write(b []byte) (int, error) {
-	out := make([]byte, 0, len(b)+8)
+	// 0.191 (code scanning #1): no capacity arithmetic; append grows it.
+	out := make([]byte, 0, len(b))
 	for _, x := range b {
 		if x == '\n' && c.last != '\r' {
 			out = append(out, '\r')

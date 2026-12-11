@@ -173,7 +173,7 @@ export function judgeRun(steps, reader) {
   return { reader, scenarios, steps: steps.length, spoken, defects, observations };
 }
 
-const mdCell = (t) => String(t ?? '').replace(/\|/g, '\\|').replace(/\r?\n/g, ' ').slice(0, 300);
+const mdCell = (t) => String(t ?? '').replace(/\\/g, '\\\\').replace(/\|/g, '\\|').replace(/\r?\n/g, ' ').slice(0, 300);
 
 /** The job summary: what each step heard, then the defects. */
 export function summaryMarkdown(result, steps, meta = {}) {

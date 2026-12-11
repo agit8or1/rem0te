@@ -196,7 +196,7 @@ function summary(platform, callers, os) {
   md.push('', '| caller | facts sent and kept |', '|---|---|');
   for (const who of callers) { const k = out.find((l) => l.id === `posix-lab/${platform}/${who}/kept`); md.push(`| ${who} | ${k ? Object.entries(k.facts ?? {}).map(([a, b]) => `${a}=${b}`).join(' ') || 'nothing' : '—'} |`); }
   const failed = out.filter((l) => l.status === 'fail');
-  md.push('', `Results: ${out.filter((l) => l.status === 'pass').length} pass, ${failed.length} fail.`, ...failed.map((l) => `- ✗ ${l.id}: ${String(l.detail).replace(/\|/g, '\\|').slice(0, 400)}`), '');
+  md.push('', `Results: ${out.filter((l) => l.status === 'pass').length} pass, ${failed.length} fail.`, ...failed.map((l) => `- ✗ ${l.id}: ${String(l.detail).replace(/\\/g, '\\\\').replace(/\|/g, '\\|').slice(0, 400)}`), '');
   return md.join('\n');
 }
 
@@ -231,7 +231,9 @@ if (process.env.GITHUB_ACTIONS !== 'true' || process.env.RUNNER_ENVIRONMENT !== 
   console.error('refusing to run: this lab runs the agent as root and starts a system service, so it runs only on a GitHub-hosted runner (GITHUB_ACTIONS=true, RUNNER_ENVIRONMENT=github-hosted)');
   process.exit(2);
 }
-const part = resolve(opt('--part', join(process.env.RUNNER_TEMP ?? tmpdir(), 'lab-part')));
+// 0.191: without --part or RUNNER_TEMP (a job's own private directory), a fresh
+// 0700 directory under the temp dir, never a predictable shared name.
+const part = resolve(opt('--part', process.env.RUNNER_TEMP ? join(process.env.RUNNER_TEMP, 'lab-part') : mkdtempSync(join(tmpdir(), 'lab-part-'))));
 mkdirSync(part, { recursive: true });
 const os = osFacts(platform);
 writeFileSync(join(part, `posix-lab-os-${platform}.json`), JSON.stringify(os, null, 2));

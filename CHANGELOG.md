@@ -5,6 +5,101 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.191.0] — 2026-12-11 · *Winnow*
+
+Every one of the 263 alerts from the first GitHub code-scanning run of
+`security-scans.yml` (199 CodeQL `security-extended`, 64 Semgrep OSS) read
+against its code and given a disposition: 39 fixed, 84 false positive, 140
+used in tests. The record, one row per alert, is
+`docs/security-scans.md` → *GitHub code scanning, first run (2026-12-11)*.
+No migration, production dependency or signer change. The agent changes only
+in the tray's rate limiter and the remote worker's line-ending writer; publish
+it with the next agent.
+
+### Security
+
+- **The public-address check could be pointed at link-local addresses
+  (#73, `js/request-forgery`, critical).** Settings → General's reachability
+  check (Platform Admin only) fetched whatever host and port was typed, with
+  `fetch` resolving the name itself. Private and loopback addresses stay
+  allowed, because an install's own address may rightly be on its LAN or
+  reach this host by loopback. What is new: `PublicUrlService.probeTarget`
+  resolves the name once and judges every address with smtp-host's
+  `classifyAddress`, refusing link-local (the cloud metadata service at
+  169.254.169.254), unspecified, multicast, documentation and tunnel ranges
+  before any connection ("…was not contacted"). The GET then goes to the
+  judged address with the name kept for SNI, certificate verification and
+  `Host`, so a second resolution cannot send it elsewhere. Redirects are
+  still reported, not followed. The 8-second bound now covers the body too,
+  and the body is still read through `readCapped(res, 2000, 'truncate')`
+  (§173).
+- **Two quadratic regular expressions on input (#69, #70,
+  `js/polynomial-redos`).** A chat attachment's name had its leading and
+  trailing dots and spaces removed by `/^[\s.]+|[\s.]+$/g` before anything
+  bounded it, and a long run of `". "` not reaching the end made that
+  quadratic. A file-transfer path component's trailing spaces were removed by
+  `/ +$/` (bounded by the 1,024-character cap, still quadratic). Both now trim
+  by index (`trimDotsAndSpaces`). The results are unchanged: `unit-chat.mjs`
+  and `unit-files.mjs` still pass, including the shared Go fixture.
+- **Check-then-use on files (#154–#157, `js/file-system-race`).** The
+  approval signer's and the audit CLI's `keygen` checked `existsSync` before a
+  `wx` write; the write alone now decides, and `EEXIST` is the refusal. The
+  tray binary the standard installer pins and the built `.msi` were checked
+  with `stat` and then read again by path; each is now opened once and its
+  size and type checked on that descriptor before its bytes are hashed or
+  read.
+- **Filter maps with a prototype (#161–#164,
+  `js/remote-property-injection`).** Device-group rules and saved views
+  already refused any key not on the filter list; the object those keys are
+  copied into is now `Object.create(null)`.
+- **Web path segments from the address bar (#93, #177, #178).** A script
+  version id, a schedule id and a business id in the New schedule link are
+  `encodeURIComponent`-ed, so none can name another API path or add a query
+  parameter.
+- **The tray's rate limiter (#52, #53, Semgrep
+  `missing-unlock-before-return`).** Not a missing unlock (the `return` was a
+  closure's), but the shape is gone: the closure is `Limits.recent()`, and
+  `tool` and `AllowSupport` take the lock with a deferred unlock.
+  `limit_test.go` runs forty concurrent callers and proves the lock is
+  released on every path. The remote worker's CRLF writer has no capacity
+  arithmetic left (#1, `go/allocation-size-overflow`).
+- **pnpm install policy (#43, #44).** `pnpm-workspace.yaml` sets
+  `minimumReleaseAge: 1440` (pnpm 11's default, now written down) and
+  `blockExoticSubdeps: true`; `pnpm install --frozen-lockfile` passes. **#45
+  `trustPolicy: no-downgrade` is not set:** pnpm 11.27 refuses chokidar
+  4.0.3, eslint-import-resolver-typescript 3.10.1 and semver 6.3.1 under it
+  and fails every install (`sec.pnpm-trust-policy`).
+
+### Fixed (scripts and labs)
+
+- The Windows and POSIX lab scripts wrote evidence to the predictable
+  `tmpdir()/lab-part` when given neither `--part` nor `RUNNER_TEMP`; they now
+  make a fresh 0700 directory (#168–#176).
+- Six Markdown table writers (`dev-status.mjs`, `scan-gate.mjs`,
+  `video-captions.mjs`, the screen-reader judge and two lab summaries) escaped
+  `|` but not `\`; `check-versions.mjs` escaped only the dots of the version;
+  `gen-docs-bundle.mjs` decoded `&amp;` before `&#39;`; `unit-msa-grants.mjs`
+  replaced only the first newline; `unit-terminal.mjs` had a no-op replace;
+  the test SMTP sink's header map had a prototype (#125, #127–#134, #140,
+  #160).
+
+### Not changed
+
+No suppression comment was added and `security-scans.yml` is unchanged. 60 of
+the Semgrep alerts are findings 0.187 had already triaged with inline
+`nosemgrep`, which GitHub's upload does not apply; they keep 0.187's reasons.
+`scripts/check-security-invariants.mjs` has four small escaping defects over
+its own constants (#126, #135–#137), left alone because a validator changes
+only in a commit of its own. The non-fixed alerts' dispositions are ready to
+dismiss on GitHub (false positive, used in tests; #45 as won't fix).
+
+Tests: `apps/api/scripts/unit-code-scanning.mjs` (new, in CI) and
+`tools/windows-installer/internal/tray/limit_test.go`.
+
+Roadmap: `sec.codeql-first-triage` (complete, automated), `sec.pnpm-install-policy` (complete), `sec.pnpm-trust-policy` (new, not started)
+
+---
+
 ## [0.190.0] — 2026-12-11 · *Tidewater*
 
 A cleanup release. The console's last three browser-suite failures are fixed,

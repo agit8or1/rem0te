@@ -35,7 +35,7 @@ const read = (p) => readFileSync(path.join(root, p), 'utf8');
 // ── Limits agree with the agent and the migration ─────────────────────────
 const go = read('tools/windows-installer/internal/remote/limits.go');
 const goConst = (name) => { const m = go.match(new RegExp(`\\b${name}\\s*=\\s*([^\\n/]+)`)); return m ? m[1].trim() : null; };
-const goBytes = (name) => { const v = goConst(name); if (!v) return null; return Function(`return ${v.replace(/<</g, '<<')}`)(); };
+const goBytes = (name) => { const v = goConst(name); if (!v) return null; return Function(`return ${v}`)(); };
 const goDur = (name) => { const v = goConst(name); const m = v && v.match(/^(\d+)\s*\*\s*time\.(Minute|Second)$/); return m ? Number(m[1]) * (m[2] === 'Minute' ? 60_000 : 1000) : null; };
 check('the idle limit is 15 minutes, on both sides', L.TERMINAL_IDLE_MS === 15 * 60_000 && goDur('IdleTimeout') === L.TERMINAL_IDLE_MS, goConst('IdleTimeout'));
 check('the hard limit is 60 minutes, on both sides', L.TERMINAL_MAX_MS === 60 * 60_000 && goDur('MaxSession') === L.TERMINAL_MAX_MS, goConst('MaxSession'));
