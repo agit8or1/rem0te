@@ -8,7 +8,7 @@ require (
 	github.com/sigstore/sigstore v1.11.4
 	github.com/theupdateframework/go-tuf/v2 v2.6.0
 	github.com/wailsapp/go-webview2 v1.0.23
-	golang.org/x/sys v0.50.0
+	golang.org/x/sys v0.51.0
 )
 
 require (

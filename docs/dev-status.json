@@ -1,21 +1,21 @@
 {
   "schema": 2,
-  "version": "0.191.0",
+  "version": "0.191.1",
   "asOf": "2026-12-11",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 341,
+    "items": 343,
     "development": 88,
-    "testing": 49,
+    "testing": 48,
     "readiness": 12
   },
-  "tracked": 379,
+  "tracked": 381,
   "futureItems": 38,
-  "grades": 355,
+  "grades": 357,
   "levels": {
     "implementation": {
-      "complete": 313,
+      "complete": 315,
       "substantial": 1,
       "partial": 1,
       "early": 1,
@@ -24,12 +24,12 @@
     "testing": {
       "validated": 51,
       "automated": 251,
-      "none": 53
+      "none": 55
     },
     "readiness": {
       "production": 44,
       "lab": 7,
-      "none": 304
+      "none": 306
     }
   },
   "builtUntested": [
@@ -295,7 +295,9 @@
     "sec.audit-0189-install-caddy-domain",
     "ops.e2e-totp-window",
     "ops.e2e-stack-drift-0190",
-    "ops.deps-2026-12-11"
+    "ops.deps-2026-12-11",
+    "ops.deps-xsys-0.51",
+    "ops.e2e-job-timeout-130"
   ],
   "incomplete": [
     "ra.remote-access-real-endpoint",
@@ -653,9 +655,9 @@
     {
       "id": "releases",
       "title": "Releases and upgrades",
-      "items": 19,
-      "development": 90,
-      "testing": 42,
+      "items": 21,
+      "development": 91,
+      "testing": 38,
       "readiness": 0
     }
   ],
@@ -3576,6 +3578,22 @@
       "scope": "current",
       "development": 100,
       "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "ops.deps-xsys-0.51",
+      "area": "releases",
+      "scope": "current",
+      "development": 100,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "ops.e2e-job-timeout-130",
+      "area": "releases",
+      "scope": "current",
+      "development": 100,
+      "testing": 0,
       "readiness": 0
     }
   ]
