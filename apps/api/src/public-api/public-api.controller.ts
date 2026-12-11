@@ -1,11 +1,14 @@
 import {
-  Body, Controller, Get, Param, Post, Query, Req, UseGuards,
+  Body, Controller, Get, Param, Post, Query, Req, UseGuards, UseInterceptors,
   HttpCode, HttpStatus, UnauthorizedException,
 } from '@nestjs/common';
 import type { Request } from 'express';
 
 import { ApiKeyAuthGuard } from '../apikeys/apikey-auth.guard';
 import { RequireScopes } from '../apikeys/require-scopes.decorator';
+import { IdentityOnly } from '../apikeys/identity-only.decorator';
+import { MachineContextInterceptor } from '../apikeys/machine-context.interceptor';
+import type { MachinePrincipal } from '../apikeys/machine-principal';
 import { Public } from '../common/decorators/public.decorator';
 import { BusinessesService } from '../businesses/businesses.service';
 import { EndpointsService } from '../endpoints/endpoints.service';
@@ -24,6 +27,14 @@ import { SecurityRequestsService } from './security-requests.service';
 // @Public() bypasses the global JwtAuthGuard so the controller-level
 // ApiKeyAuthGuard is the only auth gate. The class-level PermissionsGuard
 // (also global) sees no @RequirePermissions() decorator and permits.
+//
+// 0.161 (§152): the caller is a machine principal, the key itself, never its
+// creator; every handler declares @RequireScopes or the reviewed
+// @IdentityOnly (whoami only), and an undeclared one is refused by the guard
+// and stops the API from starting (ApiKeyRouteInventory). Every handler runs
+// inside the machine context, so assertFresh refuses it and every audit row
+// it writes names the key.
+@UseInterceptors(MachineContextInterceptor)
 @Controller('pub/v1')
 @Public()
 @UseGuards(ApiKeyAuthGuard)
@@ -44,21 +55,21 @@ export class PublicApiController {
   ) {}
 
   /**
-   * Build the same ActorContext an interactive request would produce. The
-   * ApiKeyAuthGuard already pinned `businessId` to the key's business, so
-   * every scope check downstream confines the key to it.
+   * The key's ActorContext: a machine principal (0.161, §152) pinned to the
+   * key's business, with only the capabilities its scopes give. Every scope
+   * check downstream confines it to that business.
    */
   private actor(req: Request): ActorContext {
     const user = (req as unknown as { user?: JwtPayload }).user;
-    if (!user?.businessId) {
+    if (!user?.businessId || !user.machine) {
       throw new UnauthorizedException('This API key is not bound to a business. Re-issue it.');
     }
     return buildActorContext(user, req.ip, req.headers['user-agent']);
   }
 
   private apiKeyMeta(req: Request) {
-    const u = (req as unknown as { user?: { apiKeyId?: string; apiScopes?: string[] } }).user;
-    return { apiKeyId: u?.apiKeyId, scopes: u?.apiScopes };
+    const m = (req as unknown as { user?: { machine?: MachinePrincipal } }).user?.machine;
+    return { apiKeyId: m?.keyId, scopes: m ? [...m.scopes] : undefined };
   }
 
   /** The key's record id, for a write's audit row (0.149). ApiKeyAuthGuard always sets it. */
@@ -69,11 +80,14 @@ export class PublicApiController {
   }
 
   // ── System ────────────────────────────────────────────────────────────────
+  // The one reviewed identity-only route (route-policy.ts IDENTITY_ONLY_ROUTES).
   @Get('whoami')
+  @IdentityOnly('Answers only the key\'s own id, business and scopes; reads and writes nothing else.')
   async whoami(@Req() req: Request) {
     const actor = this.actor(req);
     return {
       success: true,
+      kind: 'apikey',
       businessId: actor.businessId,
       ...this.apiKeyMeta(req),
       timestamp: new Date().toISOString(),
@@ -114,13 +128,15 @@ export class PublicApiController {
     return { success: true, data: await this.businesses.listUsers(actor, actor.businessId!) };
   }
 
+  // 0.161 (§152, the owner's decision of 2026-12-09): a key adds Business
+  // Users only, with at most the Business User defaults. The invitation goes
+  // by email to the person; no invite token is ever returned to the key.
   @Post('users/invite')
   @RequireScopes('users:write')
   @HttpCode(HttpStatus.CREATED)
+  @RateLimit(10)
   async inviteUser(@Req() req: Request, @Body() dto: ApiInviteUserDto) {
-    const actor = this.actor(req);
-    const data = await this.businesses.addUser(actor, actor.businessId!, dto);
-    return { success: true, data };
+    return { success: true, data: await this.businesses.inviteForApiKey(this.actor(req), dto) };
   }
 
   // ── Computers ────────────────────────────────────────────────────────────
@@ -151,9 +167,9 @@ export class PublicApiController {
   @HttpCode(HttpStatus.CREATED)
   async mintEnrollment(@Req() req: Request, @Body() dto: ApiMintEnrollmentDto) {
     const actor = this.actor(req);
-    // An API key cannot step up, and keeps the ability (0.33): the key is the
-    // second proof, and minting a key with enrollment:write needs a fresh
-    // re-authentication. See EnrollmentService.createClaimToken.
+    // An API key never steps up (0.161, §152): it mints by its
+    // enrollment:write scope, which a person granted when creating the key.
+    // See EnrollmentService.createClaimToken.
     const record = await this.enrollment.createClaimToken(
       actor,
       {
@@ -162,7 +178,7 @@ export class PublicApiController {
         assignedUserIds: dto.assignedUserIds ?? [],
         description: dto.description,
       },
-      { via: 'api-key', apiKeyId: this.apiKeyMeta(req).apiKeyId },
+      { via: 'api-key' },
     );
     const platform = dto.platform ?? 'windows';
     const base = this.urls.apiConfigured() || `${req.protocol}://${req.get('host')}`;

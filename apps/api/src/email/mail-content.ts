@@ -186,3 +186,24 @@ export function normaliseAddress(v: unknown): string | null {
   // and one address must not be two recipients.
   return s.toLowerCase();
 }
+
+/**
+ * 0.161 (§152): the invitation a person is sent when an integration (an API
+ * key with users:write) adds them as a Business User. The link is the only
+ * place the invitation token goes: the key that asked is never shown it.
+ */
+export function apiKeyInviteMail(business: string, link: string): Mail {
+  return {
+    subject: '[rem0te] You have been invited',
+    text: [
+      `You have been added to ${oneLine(business, 100)} in rem0te by one of its integrations.`,
+      '',
+      'To set up your account, open this link (it works once, for 7 days):',
+      link,
+      '',
+      'If you were not expecting this, ignore this message and tell the business\'s owner.',
+      '',
+      FOOTER,
+    ].join('\n'),
+  };
+}

@@ -40,7 +40,7 @@ const SCOPE_HINT: Record<string, string> = {
   'companies:read': 'List and read customers',
   'companies:write': 'Create customers',
   'users:read': 'List people',
-  'users:write': 'Invite people',
+  'users:write': 'Invite people (Business Users, by email)',
   'computers:read': 'List and read devices',
   // 0.121: three scopes no route requires yet. Kept so keys holding them stay valid.
   'computers:write': 'Reserved: no route uses it yet',

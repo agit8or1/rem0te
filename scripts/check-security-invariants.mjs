@@ -13,6 +13,7 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { routeHandlers, staticRouteProblems } from './lib/apikey-route-inventory.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const read = (p) => readFileSync(join(ROOT, p), 'utf8');
@@ -1148,7 +1149,8 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   const fn = acl.slice(start, acl.indexOf('\n  }\n', start));
   check('assertEndpointInScope applies the Business User visibility rule from endpointVisibilityWhere',
     start > 0
-      && /\} else if \(!this\.isBusinessOwner\(actor\) && endpoint\.accessMode !== 'COMPANY_WIDE'\) \{/.test(fn)
+      // 0.161 (§152): an API key (actor.machine) is business-wide, as it was as an owner.
+      && /\} else if \(!actor\.machine && !this\.isBusinessOwner\(actor\) && endpoint\.accessMode !== 'COMPANY_WIDE'\) \{/.test(fn)
       && /where: \{ AND: \[\{ id: endpoint\.id \}, this\.endpointVisibilityWhere\(actor\)\] \}/.test(fn)
       && /if \(visible === 0\) throw new NotFoundException\('Computer not found'\);/.test(fn),
     'a Business User (not owner, not technician) must be checked against endpointVisibilityWhere, with the same NotFound');
@@ -1185,17 +1187,19 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   const mintFn = enr.slice(enr.indexOf('async createClaimToken('), enr.indexOf('async listClaimTokens('));
   check('assertFresh refuses a missing method unless the confirm policy has its key off',
     // 0.49: the one exception is a catalog key a Platform Admin set to 'off' (§ 62).
-    /export function assertFresh\(method: string \| null,[^)]*\) \{\s*if \(!opts\.phishingResistant && !confirmRequired\(opts\.action\)\) return;\s*if \(!method\) \{\s*throw new ForbiddenException\(\{\s*code: 'STEP_UP_REQUIRED'/.test(rev),
+    // 0.161 (§152): an API key is refused first, whatever the policy says.
+    /export function assertFresh\(method: string \| null,[^)]*\) \{\s*\/\/ 0\.161 \(§152\)[^\n]*\n\s*if \(currentMachine\(\)\) refuseMachine\('fresh authentication'\);\s*if \(!opts\.phishingResistant && !confirmRequired\(opts\.action\)\) return;\s*if \(!method\) \{\s*throw new ForbiddenException\(\{\s*code: 'STEP_UP_REQUIRED'/.test(rev),
     'review.ts: assertFresh must throw STEP_UP_REQUIRED whenever method is null; the only skip is confirmRequired(action) being false');
   check('createClaimToken demands a mint proof and checks it before the token is written',
     /async createClaimToken\(actor: ActorContext, dto: [^)]*\}, auth: TokenMintAuth\)/.test(mintFn)
-      && /export type TokenMintAuth =\s*\| \{ via: 'session'; freshMethod: string \| null \}\s*\| \{ via: 'api-key'; apiKeyId: string \| undefined \};/.test(enr)
+      // 0.161 (§152): the api-key arm carries nothing; the proof is the actor's own machine principal and its scope.
+      && /export type TokenMintAuth =\s*\| \{ via: 'session'; freshMethod: string \| null \}\s*\| \{ via: 'api-key' \};/.test(enr)
       && /if \(auth\.via === 'session'\) \{\s*assertFresh\(auth\.freshMethod, \{\s*action: 'enrollment\.create'/.test(mintFn)
-      && /\} else if \(!auth\.apiKeyId\) \{\s*throw new ForbiddenException/.test(mintFn)
+      && /\} else if \(!actor\.machine \|\| !actor\.machine\.scopes\.includes\('enrollment:write'\)\) \{\s*throw new ForbiddenException/.test(mintFn)
       && mintFn.indexOf('assertFresh(auth.freshMethod') !== -1
       && mintFn.indexOf('assertFresh(auth.freshMethod') < mintFn.indexOf('deviceClaimToken.create(')
       && mintFn.indexOf('assertFresh(auth.freshMethod') > mintFn.indexOf('this.acl.requireScope(actor'),
-    'session → assertFresh (after scope, before the create); api-key → refused without a key id');
+    'session → assertFresh (after scope, before the create); api-key → refused unless the actor is a key holding enrollment:write');
   const writers = walk('apps/api/src').filter((f) => !f.endsWith('.spec.ts') && /deviceClaimToken\.(create|createMany|upsert)\(/.test(read(f)));
   const callers = walk('apps/api/src').filter((f) => !f.endsWith('.spec.ts') && /\.createClaimToken\(/.test(read(f)));
   check('only createClaimToken writes a new DeviceClaimToken, and only the two known routes call it',
@@ -1204,9 +1208,9 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     `writers: ${writers.join(', ')}; callers: ${callers.join(', ')} — a new mint path needs its own step-up decision here`);
   check('the console route passes the step-up it read; the public route passes the API key',
     /const freshMethod = u\?\.sub \? this\.stepUp\.read\(req, u\.sub, u\.iat\)\?\.method \?\? null : null;\s*const token = await this\.enrollment\.createClaimToken\(actor, dto, \{ via: 'session', freshMethod \}\);/.test(ctl)
-      && /\{ via: 'api-key', apiKeyId: this\.apiKeyMeta\(req\)\.apiKeyId \},\s*\);/.test(pub)
+      && /\{ via: 'api-key' \},\s*\);/.test(pub)
       && /@Controller\('pub\/v1'\)\s*@Public\(\)\s*@UseGuards\(ApiKeyAuthGuard\)/.test(pub),
-    'enrollment.controller must read StepUpService; public-api must sit behind ApiKeyAuthGuard and pass apiKeyId');
+    'enrollment.controller must read StepUpService; public-api must sit behind ApiKeyAuthGuard and say api-key');
   const keys = read('apps/api/src/apikeys/apikeys.service.ts');
   const keysCtl = read('apps/api/src/apikeys/apikeys.controller.ts');
   const keyFn = keys.slice(keys.indexOf('async create('), keys.indexOf('async revoke('));
@@ -4749,7 +4753,7 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
       && /export type StepUpKey = ConfirmKey \| AlwaysAskKey;/.test(cat),
     'review.ts: opts.action: StepUpKey, not optional');
   check('confirm: StepUpService actions are catalog keys and its gate consults only the policy',
-    /\] as const satisfies readonly StepUpKey\[\];/.test(sus) && /async assert\(req: Request, action: StepUpAction\): Promise<void> \{\s*if \(!confirmRequired\(action\)\) return;/.test(sus) && !/stepUpActions/.test(sus),
+    /\] as const satisfies readonly StepUpKey\[\];/.test(sus) && /async assert\(req: Request, action: StepUpAction\): Promise<void> \{\s*\/\/ 0\.161 \(§152\)[^\n]*\n\s*if \(isMachine\(req\.user as \{ machine\?: unknown \} \| undefined\) \|\| currentMachine\(\)\) refuseMachine\('a step-up'\);\s*if \(!confirmRequired\(action\)\) return;/.test(sus) && !/stepUpActions/.test(sus),
     'step-up.service.ts');
   const cu = read(`${SRC}/client-updates/client-updates.controller.ts`);
   check("confirm: client updates' gate is per key — the policy or a fresh step-up",
@@ -4759,7 +4763,7 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   // Resolution fails closed.
   const assertBody = rev.slice(rev.indexOf('export function assertFresh('), rev.indexOf('\n}\n', rev.indexOf('export function assertFresh(')));
   check('confirm: assertFresh skips only when the policy says off, never for a phishing-resistant check, and otherwise refuses a missing method',
-    /\{\s*if \(!opts\.phishingResistant && !confirmRequired\(opts\.action\)\) return;\s*if \(!method\) \{\s*throw new ForbiddenException\(\{\s*code: 'STEP_UP_REQUIRED', action: opts\.action,/.test(assertBody)
+    /\{\s*\/\/ 0\.161 \(§152\)[^\n]*\n\s*if \(currentMachine\(\)\) refuseMachine\('fresh authentication'\);\s*if \(!opts\.phishingResistant && !confirmRequired\(opts\.action\)\) return;\s*if \(!method\) \{\s*throw new ForbiddenException\(\{\s*code: 'STEP_UP_REQUIRED', action: opts\.action,/.test(assertBody)
       && (assertBody.match(/return;/g) ?? []).length === 1,
     'review.ts assertFresh');
   check('confirm: an unread policy, an always-ask key and an unknown key ask; a row skips only when exactly "off"; no row takes the catalog default (0.64)',
@@ -9990,7 +9994,8 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
       // 0.141 (§133): the score weights' controller reads under security:view.
       // 0.143 (§135): vulnerability exceptions are listed under security:view.
       // 0.154 (§146): a device's security summary for ClientSt0r is read and sent under security:view.
-      && naming.every((f) => /rbac\/capabilities\.ts$|integration\/security-share\.(service|controller)\.ts$|security-center\/security-(compliance|exceptions)\.(service|controller)\.ts$|security-center\/security-score-weights\.controller\.ts$|security-center\/security-vulnerabilities\.controller\.ts$|security-center\/security-policies\.controller\.ts$|security-center\/security-reports\.controller\.ts$|reports\/report-schedules\.service\.ts$|security-center\/vuln-exceptions\.(service|controller)\.ts$|security-center\/vuln-apps\.controller\.ts$/.test(f))
+      && naming.every((f) => /rbac\/capabilities\.ts$|integration\/security-share\.(service|controller)\.ts$|security-center\/security-(compliance|exceptions)\.(service|controller)\.ts$|security-center\/security-score-weights\.controller\.ts$|security-center\/security-vulnerabilities\.controller\.ts$|security-center\/security-policies\.controller\.ts$|security-center\/security-reports\.controller\.ts$|reports\/report-schedules\.service\.ts$|security-center\/vuln-exceptions\.(service|controller)\.ts$|security-center\/vuln-apps\.controller\.ts$|apikeys\/machine-principal\.ts$/.test(f))
+      // 0.161 (§152): an API key's security scopes give it security:view, and nothing else names it.
       && /SECURITY_VIEW: 'security:view'/.test(read('apps/web/lib/auth.ts')),
     `named in: ${naming.join(', ')}`);
   check('the device routes keep computers:view in 0.123 (no new restriction on an existing route)',
@@ -14333,6 +14338,143 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     p > 0 && md.slice(p, p + 5000).includes('**No run of the screen-reader lab has been recorded yet.**'),
     'CLAUDE.md');
   console.log('\n§151 Screen-reader lab (0.159): the e2e-ui.mjs refusals, a disposable runner only, its own API only, every sweep off, dev dependencies only, nothing typed recorded');
+}
+
+// ── §152 (0.161): an API key is a machine principal
+//     in.apikey-machine-identity, in.apikey-route-inventory,
+//     in.apikey-invite-email (docs/PUBLIC-API.md). Until 0.161 a key was its
+//     creator as a Business Owner with mfaVerified: true, and a route with no
+//     @RequireScopes let any key through.
+//       - the request user is the key: no role, not MFA-verified, no session
+//         time, never a Platform Admin; the creator is kept apart;
+//       - its capabilities are only its scopes' (SCOPE_CAPABILITIES, one entry
+//         per API_SCOPES entry, none an owner, manage, audit, connect, action,
+//         configure or platform capability);
+//       - every interactive or privileged check refuses it by name
+//         (MACHINE_CREDENTIAL_REFUSED), centrally: assertFresh, StepUpService,
+//         approvals, createPlan, PlatformAdminGuard, owner-only and manage
+//         checks, platform permissions; every session-only route refuses an
+//         API key bearer (API_KEY_NOT_ACCEPTED); a JWT carrying a machine is
+//         not a session;
+//       - deny by default: every route a key can reach declares @RequireScopes
+//         or the reviewed @IdentityOnly (whoami only), checked here from the
+//         source, by the guard on every request, and by ApiKeyRouteInventory
+//         over Nest's controller table when the API starts;
+//       - every audit row written in a key's request is the key's (no person
+//         as actorId, the key and business as principal, the creator apart);
+//       - users:write invites a Business User only, with the defaults or
+//         fewer, by email, and never returns the token.
+{
+  const SRC = 'apps/api/src';
+  const code = (s) => s.replace(/\/\*[\s\S]*?\*\/|(?<!:)\/\/.*$/gm, '');
+  const imports = (f) => [...f.matchAll(/^import\b[^;]*from '([^']+)';/gm)].map((m) => m[1]);
+  const mp = read(`${SRC}/apikeys/machine-principal.ts`), rp = read(`${SRC}/apikeys/route-policy.ts`);
+  const keysSvc = read(`${SRC}/apikeys/apikeys.service.ts`);
+  const apiScopes = [...((keysSvc.match(/export const API_SCOPES = \[([\s\S]*?)\] as const;/) ?? [])[1] ?? '').matchAll(/'([a-z:]+)'/g)].map((m) => m[1]);
+  const capBlock = (mp.match(/export const SCOPE_CAPABILITIES[^=]*= Object\.freeze\(\{([\s\S]*?)\}\);/) ?? [])[1] ?? '';
+  const capKeys = [...code(capBlock).matchAll(/'([a-z:]+)': \[/g)].map((m) => m[1]);
+  const given = [...code(capBlock).matchAll(/: \[([^\]]*)\]/g)].flatMap((m) => [...m[1].matchAll(/'([a-z_:]+)'/g)].map((x) => x[1]));
+  check('§152: machine-principal.ts and route-policy.ts import nothing and read no clock; SCOPE_CAPABILITIES has exactly API_SCOPES and gives no owner, manage, audit, connect, action, configure or platform capability',
+    imports(mp).length === 0 && imports(rp).length === 0 && !/Date\.now|new Date\(|process\./.test(code(mp) + code(rp))
+      && apiScopes.length >= 12 && JSON.stringify([...capKeys].sort()) === JSON.stringify([...apiScopes].sort())
+      && given.every((c) => ['users:view', 'computers:view', 'computers:add', 'security:view'].includes(c)),
+    `scopes ${JSON.stringify(apiScopes)} vs ${JSON.stringify(capKeys)}; gives ${JSON.stringify(given)}`);
+  check('§152: IDENTITY_ONLY_ROUTES is exactly PublicApiController.whoami, and API_KEY_CONTROLLERS exactly PublicApiController',
+    (rp.match(/'[A-Za-z]+\.[A-Za-z]+':/g) ?? []).join() === "'PublicApiController.whoami':"
+      && /export const API_KEY_CONTROLLERS: readonly string\[\] = Object\.freeze\(\['PublicApiController'\]\);/.test(rp),
+    'apikeys/route-policy.ts');
+
+  const guard = read(`${SRC}/apikeys/apikey-auth.guard.ts`);
+  const ca = code(guard).slice(code(guard).indexOf('async canActivate('));
+  check('§152: the guard decides the route\'s declared access before it looks the key up, and the request user is the key: no role, not MFA-verified, never an admin, the creator apart',
+    ca.indexOf('const access = routeAccess(') > 0 && ca.indexOf("if (access.kind === 'undeclared')") > ca.indexOf('const access = routeAccess(')
+      && ca.indexOf("if (access.kind === 'undeclared')") < ca.indexOf('this.svc.resolveBearer(') && /code: 'ROUTE_NOT_DECLARED'/.test(ca)
+      && /sub: machineUserId\(resolved\.id\),/.test(ca) && /roleType: null,/.test(ca) && /isPlatformAdmin: false,/.test(ca) && /mfaVerified: false,/.test(ca)
+      && /createdById: resolved\.createdById,/.test(ca) && !/BUSINESS_OWNER|mfaVerified: true|apiKey: true|iat/.test(code(guard))
+      && /if \(access\.kind === 'scopes'\) \{/.test(ca),
+    'apikeys/apikey-auth.guard.ts');
+
+  const files = walk(SRC).filter((f) => f.endsWith('.ts') && !f.endsWith('.spec.ts'));
+  const rel = (f) => f.slice(SRC.length + 1);
+  const guarded = files.filter((f) => /@UseGuards\([^)]*ApiKeyAuthGuard/.test(code(read(f))));
+  const pubSrc = read(`${SRC}/public-api/public-api.controller.ts`);
+  const statics = staticRouteProblems(pubSrc, 'PublicApiController', ['whoami']);
+  check('§152: only PublicApiController uses ApiKeyAuthGuard; it runs in the machine context; every handler declares @RequireScopes or the reviewed @IdentityOnly (from the source)',
+    guarded.length === 1 && guarded[0].endsWith('public-api/public-api.controller.ts')
+      && /@UseInterceptors\(MachineContextInterceptor\)\n@Controller\('pub\/v1'\)\n@Public\(\)\n@UseGuards\(ApiKeyAuthGuard\)/.test(pubSrc)
+      && statics.length === 0 && routeHandlers(pubSrc).length >= 23
+      && (pubSrc.match(/@IdentityOnly\(/g) ?? []).length === 1 && /@Get\('whoami'\)\n  @IdentityOnly\('/.test(pubSrc),
+    `guarded: ${guarded.map(rel).join(', ')}; ${statics.join('; ')}`);
+  const inv = read(`${SRC}/apikeys/route-inventory.ts`), akm = read(`${SRC}/apikeys/apikeys.module.ts`);
+  check('§152: ApiKeyRouteInventory walks Nest\'s controller table at bootstrap and throws on any problem; ApiKeysModule provides it with DiscoveryModule',
+    /export class ApiKeyRouteInventory implements OnApplicationBootstrap/.test(inv) && /this\.discovery\.getControllers\(\)/.test(inv)
+      && /if \(problems\.length\) \{\s*throw new Error\(`API-key route inventory \(§152\) refused/.test(inv)
+      && /imports: \[PrismaModule, AuditModule, DiscoveryModule\]/.test(akm) && /providers: \[[^\]]*ApiKeyRouteInventory[^\]]*\]/.test(akm),
+    'apikeys/route-inventory.ts / apikeys.module.ts');
+  check('§152: gen-public-openapi.mjs refuses an undeclared route and marks the identity-only one',
+    /const access = RP\.routeAccess\(/.test(read('scripts/gen-public-openapi.mjs')) && /if \(access\.kind === 'undeclared'\) problems\.push/.test(read('scripts/gen-public-openapi.mjs'))
+      && /'x-identity-only'/.test(read('scripts/gen-public-openapi.mjs')),
+    'scripts/gen-public-openapi.mjs');
+
+  const mc = read(`${SRC}/common/machine-context.ts`);
+  const runners = files.filter((f) => /\brunAsMachine\(/.test(code(read(f)))).map(rel);
+  check('§152: the machine context is one AsyncLocalStorage, entered only by runAsMachine, called only by MachineContextInterceptor',
+    (mc.match(/new AsyncLocalStorage/g) ?? []).length === 1 && (code(mc).match(/store\.run\(/g) ?? []).length === 1 && !/enterWith/.test(mc)
+      && JSON.stringify(runners) === JSON.stringify(['apikeys/machine-context.interceptor.ts']),
+    `runAsMachine in: ${runners.join(', ')}`);
+  const acl = read(`${SRC}/rbac/access-control.service.ts`), rev = read(`${SRC}/security-controls/review.ts`), sus = read(`${SRC}/auth/step-up.service.ts`);
+  const pag = read(`${SRC}/common/guards/platform-admin.guard.ts`), jag = read(`${SRC}/common/guards/jwt-auth.guard.ts`), jws = read(`${SRC}/auth/strategies/jwt.strategy.ts`);
+  const asvc = read(`${SRC}/actions/actions.service.ts`), biz = read(`${SRC}/businesses/businesses.service.ts`);
+  const fnOf = (s, sig) => { const i = s.indexOf(sig); return i < 0 ? '' : s.slice(i, s.indexOf('\n  }\n', i)); };
+  check('§152: every interactive or privileged check refuses a key by name, first',
+    /assertBusinessOwner\(actor: ActorContext\): void \{\s*if \(actor\.machine\) refuseMachine\(/.test(acl)
+      && /assertPlatformAdmin\(actor: ActorContext\): void \{\s*if \(actor\.machine\) refuseMachine\(/.test(acl)
+      && /assertPlatformPermission\(actor: ActorContext, perm: PlatformPermission\): void \{\s*if \(actor\.machine\) refuseMachine\(/.test(acl)
+      && /userId: string \}\): void \{\s*if \(actor\.machine\) refuseMachine\('managing a person'\);/.test(acl)
+      && /isBusinessOwner\(actor: ActorContext\): boolean \{\s*if \(actor\.machine\) return false;/.test(acl)
+      && /hasPlatformPermission\(actor: ActorContext, perm: PlatformPermission\): boolean \{\s*if \(actor\.machine\) return false;/.test(acl)
+      && /\): Promise<boolean> \{\s*\/\/ A key never connects[^\n]*\n\s*if \(actor\.machine\) return false;/.test(acl)
+      && /export function assertIndependentReviewer\(actor: ActorContext, requesterId: string, what: string\) \{\s*if \(actor\.machine \|\| currentMachine\(\)\) refuseMachine\('an approval'\);/.test(rev)
+      && /export function assertFresh\([^)]*\) \{\s*\/\/[^\n]*\n\s*if \(currentMachine\(\)\) refuseMachine\('fresh authentication'\);/.test(rev)
+      && /read\(req: Request, userId: string, sessionIat: number \| undefined\): \{ expiresAt: Date; method: string \} \| null \{\s*if \(isMachine\(req\.user[^)]*\) \|\| currentMachine\(\)\) return null;/.test(sus)
+      && /if \(isMachine\(user\)\) refuseMachine\('a Platform Admin check'\);\s*if \(!user\?\.isPlatformAdmin\)/.test(pag)
+      && /async createPlan\(actor: ActorContext, r: PlanRequest\): Promise<JobWithTargets> \{\s*\/\/[^\n]*\n\s*if \(actor\.machine \|\| currentMachine\(\)\) refuseMachine\(/.test(asvc)
+      && /async addUser\([\s\S]{0,400}?\) \{\s*\/\/[^\n]*\n\s*if \(actor\.machine\) refuseMachine\(/.test(biz)
+      && /refuseMachine\(what: string\): never \{\s*throw new ForbiddenException\(\{\s*code: MACHINE_REFUSED_CODE,/.test(mc),
+    'access-control / review / step-up / platform-admin.guard / actions / businesses');
+  check('§152: every session-only route refuses an API key bearer before Passport; a session token carrying a machine is refused',
+    (() => { const c = fnOf(jag, 'canActivate(context: ExecutionContext)'); return c.indexOf('if (isPublic) return true;') < c.indexOf('if (bearerFrom(auth))') && c.indexOf('if (bearerFrom(auth))') < c.indexOf('return super.canActivate(context);') && /code: 'API_KEY_NOT_ACCEPTED'/.test(c); })()
+      && /if \(\(payload as \{ machine\?: unknown \}\)\.machine !== undefined\) \{\s*throw new UnauthorizedException/.test(jws),
+    'common/guards/jwt-auth.guard.ts / auth/strategies/jwt.strategy.ts');
+  const aud = read(`${SRC}/audit/audit.service.ts`), att = read(`${SRC}/audit/machine-attribution.ts`);
+  check('§152: every audit row written in a key\'s request is the key\'s: no person as actorId, the key and business as principal, the creator apart; write() and entry() both',
+    /const m = currentMachine\(\);\s*if \(!m\) return p;/.test(aud) && /actorId: undefined,/.test(aud)
+      && (aud.match(/const params = attributed\(input\);/g) ?? []).length === 2
+      && imports(att).length === 1 && /^import type /m.test(att)
+      && /principal: \{ kind: 'apikey', apiKeyId: m\.keyId, businessId: m\.businessId \},\s*apiKeyCreatedById: m\.createdById,/.test(att)
+      && att.indexOf('...(meta ?? {}),') < att.indexOf('principal:'),
+    'audit/audit.service.ts / audit/machine-attribution.ts');
+  const ifk = fnOf(biz, 'async inviteForApiKey(');
+  const order = (s, ...xs) => xs.every((x, i) => s.indexOf(x) >= 0 && (i === 0 || s.indexOf(xs[i - 1]) < s.indexOf(x)));
+  check('§152: users:write invites a Business User only, with the defaults or fewer, only by email, after the audit row, and never returns the token',
+    order(ifk, "if (!m || !m.scopes.includes('users:write'))", "if (dto.level !== 'BUSINESS_USER')", 'apiKeyInviteCapabilities(dto.capabilities, DEFAULT_BUSINESS_USER_CAPABILITIES)',
+      'if (!(await this.email.status()).enabled)', 'await this.createMember(business, businessId, RoleType.BUSINESS_USER, caps.capabilities, dto, m.createdById, true)',
+      'await this.audit.logOrFail({', 'await this.email.send([email], apiKeyInviteMail(')
+      && !/inviteToken/.test(ifk.slice(ifk.indexOf('return {')))
+      && /async inviteUser\(@Req\(\) req: Request, @Body\(\) dto: ApiInviteUserDto\) \{\s*return \{ success: true, data: await this\.businesses\.inviteForApiKey\(this\.actor\(req\), dto\) \};/.test(pubSrc)
+      && !/\.addUser\(/.test(pubSrc) && imports(read(`${SRC}/businesses/apikey-invite.ts`)).length === 0,
+    'businesses/businesses.service.ts inviteForApiKey / public-api.controller.ts');
+  const ci = read('.github/workflows/ci.yml'), run = read('scripts/run-e2e.sh');
+  check('§152: the unit proof runs in CI and the e2e in run-e2e.sh\'s self-starting loop, on its own port',
+    /node apps\/api\/scripts\/unit-apikey-identity\.mjs/.test(ci) && /\sapikey-identity\b/.test(run.slice(run.indexOf('for t in credentials'), run.indexOf('for t in credentials') + 4000))
+      && /APIKEY_IDENTITY_API_PORT \?\? 4631\)/.test(read('apps/api/scripts/e2e-apikey-identity.mjs')),
+    'ci.yml / run-e2e.sh');
+  const md = read('CLAUDE.md');
+  const p = md.indexOf('§152 (0.161)');
+  check('§152: CLAUDE.md has the paragraph, and it says no real integration has been run against it',
+    p > 0 && md.slice(p, p + 6000).includes('**No real integration has called the public API as a machine principal yet.**'),
+    'CLAUDE.md');
+  console.log('\n§152 API keys as machine principals (0.161): no owner-shaped actor, nothing interactive passes, every route declared, audited as the key, invites by email');
 }
 
 if (failures.length > 0) {

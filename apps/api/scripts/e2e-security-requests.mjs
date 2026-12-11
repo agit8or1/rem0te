@@ -244,8 +244,10 @@ async function all() {
     check(runs.length === 6 && runs.every((x) => x.requestedById === null && SIX.includes(x.key) && x.status === 'REQUESTED' && x.params === null && x.customerId === A.id), 'six REQUESTED runs, no requester, no parameters, in the business', J(runs.map((x) => [x.key, x.requestedById, x.status])));
     const a = await audits('SECURITY_REASSESS_REQUESTED');
     const meta = a[0]?.metadata ?? a[0]?.meta;
-    check(a.length === 1 && a[0].resourceId === win.id && J(sorted(meta)) === J(sorted({ endpointId: win.id, via: 'api-key', apiKeyId: RE.id, keys: SIX })) && a[0].actorId === ownerA.id,
-      'one audit row, before the runs: ids and keys only', J(a.map((x) => [x.action, x.metadata ?? x.meta, x.actorId, x.resourceId])) + ` want actor ${ownerA.id} resource ${win.id}`);
+    check(a.length === 1 && a[0].resourceId === win.id && J(sorted(meta)) === J(sorted({ endpointId: win.id, via: 'api-key', apiKeyId: RE.id, keys: SIX, principal: { kind: 'apikey', apiKeyId: RE.id, businessId: A.id }, apiKeyCreatedById: ownerA.id }))
+      // 0.161 (§152): the key is the actor (no person in actorId), its creator recorded apart.
+      && a[0].actorId === null && a[0].customerId === A.id,
+      'one audit row, before the runs: ids and keys only, the key as the actor and its creator apart', J(a.map((x) => [x.action, x.metadata ?? x.meta, x.actorId, x.resourceId])) + ` want no actor, creator ${ownerA.id}, resource ${win.id}`);
     r = await pub(`/security/devices/${win.id}/reassess`, RE.raw);
     check(r.status === 202 && r.data?.queued.length === 0 && J(r.data.alreadyPending) === J(SIX) && r.data.deduplicated === true && r.data.expiresAt === null, 'asked again while open: nothing queued, all six pending', msg(r));
     check((await runsOf(win)).length === 6 && (await audits('SECURITY_REASSESS_REQUESTED')).length === 1, 'and no second run or audit row');

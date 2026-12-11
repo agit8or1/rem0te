@@ -10,6 +10,7 @@ import {
 } from '../../rbac/actor-resolver.service';
 import type { Request } from 'express';
 import { foreignSessionPayload } from '../../sso/identity-policy';
+import type { MachinePrincipal } from '../../apikeys/machine-principal';
 
 export interface JwtPayload {
   sub: string;
@@ -40,6 +41,12 @@ export interface JwtPayload {
   /** Every business this user can currently reach as a technician. */
   assignedBusinessIds?: string[];
   platformPermissions?: string[];
+  /**
+   * 0.161 (§152): set only by ApiKeyAuthGuard. The request was made with an
+   * API key: the key is the caller, `sub` is not a user id, and nothing
+   * interactive passes for it. A JWT never carries it (validate refuses one).
+   */
+  machine?: MachinePrincipal;
 }
 
 @Injectable()
@@ -70,6 +77,10 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     delete payload.assignedBusinessIds;
     delete payload.platformPermissions;
     delete payload.ownBusinessId;
+    // 0.161 (§152): a session token is a person; only ApiKeyAuthGuard sets a machine.
+    if ((payload as { machine?: unknown }).machine !== undefined) {
+      throw new UnauthorizedException('Not a Rem0te session');
+    }
 
     // A pre-MFA token is not a session. It used to be accepted here, which made
     // the second factor optional: the token is handed out once the password

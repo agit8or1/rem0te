@@ -5,6 +5,8 @@ import type { Request, Response } from 'express';
 import { PrismaService } from '../prisma/prisma.service';
 import { confirmRequired } from '../security-controls/review';
 import type { StepUpKey } from '../security-controls/confirm-catalog';
+import { isMachine } from '../apikeys/machine-principal';
+import { currentMachine, refuseMachine } from '../common/machine-context';
 
 /**
  * Step-up authentication: a recent re-authentication, on top of a valid
@@ -79,6 +81,7 @@ export class StepUpService {
 
   /** Validity of the presented step-up for this user/session, or null. */
   read(req: Request, userId: string, sessionIat: number | undefined): { expiresAt: Date; method: string } | null {
+    if (isMachine(req.user as { machine?: unknown } | undefined) || currentMachine()) return null;
     const raw = (req.cookies as Record<string, string> | undefined)?.[STEP_UP_COOKIE]
       ?? (req.headers?.['x-rem0te-step-up'] as string | undefined);
     if (!raw || typeof raw !== 'string') return null;
@@ -110,6 +113,8 @@ export class StepUpService {
    * `req.user` must already be the authenticated JWT payload.
    */
   async assert(req: Request, action: StepUpAction): Promise<void> {
+    // 0.161 (§152): an API key never steps up, whatever the policy says.
+    if (isMachine(req.user as { machine?: unknown } | undefined) || currentMachine()) refuseMachine('a step-up');
     if (!confirmRequired(action)) return;
     const user = req.user as { sub?: string; iat?: number } | undefined;
     if (!user?.sub) throw new ForbiddenException('Not authenticated');

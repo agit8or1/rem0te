@@ -10,6 +10,8 @@ import type { JwtPayload } from '../auth/strategies/jwt.strategy';
 import type { TechnicianContext } from './actor-resolver.service';
 import { computerAccessActive } from './technician-access.service';
 import { PLATFORM_PERM, type PlatformPermission } from './platform-permissions';
+import { capabilitiesForScopes, isMachine, type MachinePrincipal } from '../apikeys/machine-principal';
+import { refuseMachine } from '../common/machine-context';
 
 /**
  * The resolved identity of whoever is making the request, plus the business
@@ -40,6 +42,14 @@ export interface ActorContext {
   /** Every business this user can currently reach as a technician. */
   assignedBusinessIds?: string[];
   platformPermissions?: PlatformPermission[];
+  /**
+   * 0.161 (§152): set when the caller is an API key. `userId` is then
+   * `apikey:<keyId>`, not a person; `roleType` is null; `capabilities` are
+   * only what the key's scopes give (machine-principal.ts); it is never a
+   * Platform Admin, a technician or an owner, and every interactive check
+   * refuses it. The creator is `machine.createdById`, kept apart.
+   */
+  machine?: MachinePrincipal | null;
 }
 
 /**
@@ -62,6 +72,25 @@ export function technicianGrantAllows(
 }
 
 export function buildActorContext(user: JwtPayload, ip?: string, userAgent?: string): ActorContext {
+  if (isMachine(user)) {
+    const m = user.machine!;
+    return {
+      userId: user.sub,
+      email: 'api-key',
+      tenantId: m.tenantId,
+      businessId: m.businessId,
+      isPlatformAdmin: false,
+      roleType: null,
+      capabilities: capabilitiesForScopes(m.scopes) as Capability[],
+      ip,
+      userAgent,
+      ownBusinessId: m.businessId,
+      technician: null,
+      assignedBusinessIds: [],
+      platformPermissions: [],
+      machine: m,
+    };
+  }
   const isPlatformAdmin = user.isPlatformAdmin === true;
   return {
     userId: user.sub,
@@ -174,6 +203,9 @@ export class AccessControlService {
     if (this.isBusinessOwner(actor)) {
       return scope ? { customerId: scope } : {};
     }
+    // 0.161 (§152): a key sees its own business's computers (resolveScope
+    // pinned it), as it always has; what it may do with them is its scopes'.
+    if (actor.machine) return { customerId: scope ?? '__none__' };
     if (actor.technician) {
       return { customerId: actor.technician.businessId, ...this.endpointRestrictionWhere(actor) };
     }
@@ -234,6 +266,8 @@ export class AccessControlService {
     /** For technicians: the capability that must come from the SAME grant as the computer. */
     capability: Capability | null = null,
   ): Promise<boolean> {
+    // A key never connects, reveals a credential or releases a session (§152).
+    if (actor.machine) return false;
     if (this.isBusinessOwner(actor)) return true;
     if (actor.technician) {
       if (endpoint.customerId !== actor.technician.businessId) return false;
@@ -250,10 +284,12 @@ export class AccessControlService {
   // ── Platform permissions ──────────────────────────────────────────────────
 
   hasPlatformPermission(actor: ActorContext, perm: PlatformPermission): boolean {
+    if (actor.machine) return false;
     return actor.isPlatformAdmin || (actor.platformPermissions ?? []).includes(perm);
   }
 
   assertPlatformPermission(actor: ActorContext, perm: PlatformPermission): void {
+    if (actor.machine) refuseMachine('a platform permission');
     if (!this.hasPlatformPermission(actor, perm)) {
       throw new ForbiddenException(
         perm === PLATFORM_PERM.TECHNICIANS_MANAGE
@@ -279,16 +315,19 @@ export class AccessControlService {
   }
 
   isBusinessOwner(actor: ActorContext): boolean {
+    if (actor.machine) return false;
     return actor.isPlatformAdmin || isOwnerRole(actor.roleType);
   }
 
   assertBusinessOwner(actor: ActorContext): void {
+    if (actor.machine) refuseMachine('an owner-only check');
     if (!this.isBusinessOwner(actor)) {
       throw new ForbiddenException('Business Owner access required');
     }
   }
 
   assertPlatformAdmin(actor: ActorContext): void {
+    if (actor.machine) refuseMachine('a Platform Admin check');
     if (!actor.isPlatformAdmin) {
       throw new ForbiddenException('Platform Admin access required');
     }
@@ -333,7 +372,7 @@ export class AccessControlService {
         if (!technicianGrantAllows(actor.technician, capability, endpoint.id)) {
           throw new NotFoundException('Computer not found');
         }
-      } else if (!this.isBusinessOwner(actor) && endpoint.accessMode !== 'COMPANY_WIDE') {
+      } else if (!actor.machine && !this.isBusinessOwner(actor) && endpoint.accessMode !== 'COMPANY_WIDE') {
         // The Business User rule, taken from endpointVisibilityWhere itself so
         // the list and the per-id check cannot drift apart.
         const visible = await this.prisma.endpoint.count({
@@ -381,6 +420,7 @@ export class AccessControlService {
    * their own.
    */
   assertMayManage(actor: ActorContext, target: { roleType: RoleType | null; isPlatformAdmin: boolean; userId: string }): void {
+    if (actor.machine) refuseMachine('managing a person');
     if (actor.isPlatformAdmin) return;
 
     if (target.isPlatformAdmin) {

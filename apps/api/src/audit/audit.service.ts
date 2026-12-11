@@ -1,6 +1,8 @@
 import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import { ActivityAction, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { currentMachine } from '../common/machine-context';
+import { machineAttribution } from './machine-attribution';
 
 interface LogParams {
   action: ActivityAction;
@@ -34,6 +36,27 @@ interface QueryParams {
   toDate?: Date;
   page?: number;
   limit?: number;
+}
+
+/**
+ * 0.161 (§152): every row written while an API key's request is handled is
+ * the key's, whatever the service passed: no person as `actorId` (a key is
+ * not a user, and its `userId` is not one), the key id and business as the
+ * actor in the metadata, and the key's creator beside it, apart. New rows
+ * only; nothing here touches a sealed row.
+ */
+function attributed(p: LogParams): LogParams {
+  const m = currentMachine();
+  if (!m) return p;
+  const a = machineAttribution(m, p.metadata ?? p.meta);
+  return {
+    ...p,
+    actorId: undefined,
+    tenantId: p.tenantId ?? m.tenantId,
+    customerId: p.customerId ?? m.businessId,
+    meta: undefined,
+    metadata: a,
+  };
 }
 
 @Injectable()
@@ -72,7 +95,8 @@ export class AuditService {
    * transaction: where the state change and its record must land together
    * or not at all (a script approval).
    */
-  entry(params: LogParams): Prisma.ActivityLogUncheckedCreateInput {
+  entry(input: LogParams): Prisma.ActivityLogUncheckedCreateInput {
+    const params = attributed(input);
     const metadata = params.metadata ?? params.meta ?? undefined;
     return {
       action: params.action,
@@ -87,7 +111,8 @@ export class AuditService {
     };
   }
 
-  private async write(params: LogParams): Promise<void> {
+  private async write(input: LogParams): Promise<void> {
+    const params = attributed(input);
     const metadata = params.metadata ?? params.meta ?? undefined;
     await this.prisma.activityLog.create({
       data: {
