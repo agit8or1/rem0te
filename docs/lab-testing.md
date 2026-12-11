@@ -243,6 +243,36 @@ one-off scheduled task:
 month both ways; it proves the plumbing, not Windows. A real Intune, Entra-joined or co-managed device is
 `sec.authority-enrolment-real-mdm` (future). **No lab run of it has been recorded yet.**
 
+### Install detection (0.181, `agent-lab-windows (install detection)`)
+
+`tools/lab/windows/install-detect-lab.mjs` (`ai.install-detection-windows`) takes a real process snapshot and
+installed-software list the way the agent does and runs the portal's own install detection over them. It cuts
+`Get-Rem0teSnapProcesses` (what the Processes tab's `process_list` runs) and `Get-Rem0teInventory` out of
+`buildSignedWindowsScript()` and runs them under Windows PowerShell 5.1, as the administrator and as SYSTEM from a
+one-off scheduled task. Each result goes the server's way, loaded from the built API (`apps/api/dist`, so the job
+installs the workspace and builds the API first): `sanitizeResult('process_list')`, `sanitizeSoftware`,
+`diffInventory` for the change history's *added* programs, and `detectInstallActivity`, the one matcher the device
+route calls. Three stages, each read by both callers:
+
+1. **The runner as it is.** Every observation is recorded, with how many kept process names end in `.exe` (none
+   should: `Get-Process` reports `ProcessName` without the extension) and what the 0.172 matcher would have found.
+2. **Activity.** Real `msiexec.exe` and `TrustedInstaller.exe`, started as Windows starts them (the `msiserver`
+   and `TrustedInstaller` services). Stand-ins for remote-access tools: the runner's own `node.exe` copied as
+   `tvnserver.exe`, `ScreenConnect.ClientService.exe` and `AnyDesk.exe` and left waiting, and uninstall keys whose
+   DisplayName is *TightVNC 2.8.85* (64-bit view) and *ScreenConnect Client (…)* (32-bit view). Each must give its
+   signature from the process list, and the two programs must read as newly installed against the first pass. Two
+   process names (`nottvnserver.exe`, `tvnviewer.exe`) and one program (*Remote Desktop Helper for AnyDesk*) must
+   match nothing.
+3. **Removed.** The stand-ins ended, the keys deleted in a `finally` block, the services put back as they were;
+   the remote-access observations must be gone.
+
+Nothing is downloaded, so the stand-ins prove what Windows reports for those names and what the matcher makes of
+it, not that the real products use them (`ai.install-detection-real-products`). The lab refuses to run off a
+GitHub-hosted runner. Writing it found that 0.172 could never match a real snapshot (it compared `msiexec.exe` with
+the stored `msiexec`); 0.181 fixes the matcher. `--dry-run` (CI, every push) runs the same portal pipeline over
+Windows-shaped posts written in the script, and parses and runs the PowerShell under pwsh; it proves the plumbing,
+not Windows. **No lab run of it has been recorded yet.**
+
 ## The macOS and Linux lab (0.155, `POSIX lab`)
 
 The `POSIX lab` workflow (`.github/workflows/lab-posix.yml`) runs `tools/lab/posix/security-lab.mjs` (§147,

@@ -5,6 +5,79 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.181.0] — 2026-12-11 · *Telltale*
+
+Install detection checked against what Windows really reports: a Windows lab
+job that takes a real process snapshot and software list the way the agent
+does and runs the portal's own matcher over them, and the matcher fix that
+writing it found.
+
+### Fixed
+
+- **Install detection never matched a real Windows process list**
+  (`ai.install-detection`, found writing `ai.install-detection-windows`).
+  The agent's process snapshot (`Get-Rem0teSnapProcesses`, the Processes
+  tab's `process_list`) stores `Get-Process`'s `ProcessName`, which Windows
+  reports without the extension: `msiexec`, `TrustedInstaller`,
+  `ScreenConnect.ClientService`. 0.172's signatures name image files
+  (`msiexec.exe`) and the matcher compared the two exactly, so a device's
+  *Install activity* card could show a program from the software list but
+  never a running installer or remote-access tool. The symptom was an empty
+  process half of the card on every real device, while the unit tests,
+  written with `.exe` names, passed. `detectInstallActivity` now reads each
+  stored name also with `.exe` added, unless it already ends in it. It is
+  still an exact match: `notmsiexec`, `msiexec.ex`, `msiexec.exe.bak` and
+  `anydesk.exe.exe` match nothing, and an empty name adds nothing. The list
+  itself is unchanged (`SIGNATURES_VERSION` stays 1).
+
+### Added
+
+- **The install detection lab** (`ai.install-detection-windows`):
+  `tools/lab/windows/install-detect-lab.mjs`, run by a new
+  `agent-lab-windows (install detection)` job in `lab-windows.yml` on
+  GitHub's Windows Server runner (after `pnpm install` and the API build,
+  because it loads the portal's code from `apps/api/dist`). It cuts the
+  agent's own `Get-Rem0teSnapProcesses` and `Get-Rem0teInventory` from the
+  served installer, runs them under Windows PowerShell 5.1 as the
+  administrator and as SYSTEM, and puts each result through
+  `sanitizeResult('process_list')`, `sanitizeSoftware`, `diffInventory` and
+  `detectInstallActivity`, as the server does. Three stages: the runner as
+  it is (every observation recorded, and what the 0.172 matcher would have
+  found); real `msiexec.exe` and `TrustedInstaller.exe` (their services
+  started and put back), `node.exe` copied as `tvnserver.exe`,
+  `ScreenConnect.ClientService.exe` and `AnyDesk.exe`, uninstall keys for
+  TightVNC (64-bit) and ScreenConnect Client (32-bit), and three names that
+  must match nothing; then everything removed. Nothing is downloaded, and it
+  refuses to run off a GitHub-hosted runner. Its part,
+  `install-detect-evidence.jsonl`, joins the merged lab evidence, and the
+  job joins the lab's verdict.
+
+### Tests
+
+- `unit-install-detect.mjs` (CI): Windows' own names (`msiexec`, `winget`,
+  `tvnserver`, `ScreenConnect.ClientService`, `TiWorker`) match their
+  signatures; six near-misses and empty names match nothing. 38/38.
+- `install-detect-lab.mjs --dry-run` (CI, new step): the portal pipeline from
+  dist over Windows-shaped posts written in the script (processes, newly
+  installed programs, removal), the 0.172 matcher finding nothing in the
+  same names, and the agent's PowerShell parsed and run under pwsh. 5/5
+  here with pwsh 7.4.6. Plumbing only.
+- **The Windows job has not run**: this host cannot run Windows. The first
+  `lab-windows.yml` run on the pull request is the evidence; until it is
+  recorded the item is graded automated, not validated.
+
+### Upgrade / Deploy
+
+- **No migration**, no schema change, no new environment variable, no agent
+  publish (the agent already sends these names; the server now reads them).
+  Build and deploy the API as usual.
+- After the deploy, a device with install detection on may show process
+  observations it never showed before, from its newest process snapshot.
+
+Roadmap: `ai.install-detection-windows` (complete, automated: lab built, its Windows run pending), `ai.install-detection` (note: the matcher fix), `ai.install-detection-real-products` (new, not started)
+
+---
+
 ## [0.180.0] — 2026-12-11 · *Muster*
 
 The macOS and Linux administrator counts now count every administrator, and

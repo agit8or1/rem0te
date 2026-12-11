@@ -197,9 +197,48 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
+  # Part 5 (0.181, ai.install-detection-windows): install detection against
+  # a real process snapshot and installed-software list. The agent's own
+  # Get-Rem0teSnapProcesses and Get-Rem0teInventory, cut from the served
+  # installer, under Windows PowerShell 5.1 as the administrator and as
+  # SYSTEM; each result through the portal's own code from dist
+  # (sanitizeResult, sanitizeSoftware, diffInventory, detectInstallActivity).
+  # Real msiexec.exe and TrustedInstaller.exe (their services started, then
+  # put back), node.exe copied under remote-access tools' image names, and
+  # synthetic uninstall keys (removed in a finally block). Network: the
+  # package install only; the lab itself opens no socket.
+  agent-lab-windows-install-detect:
+    name: agent-lab-windows (install detection)
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Install
+        run: pnpm install --frozen-lockfile
+      - name: Build the API (the lab loads the portal's code from dist)
+        shell: bash
+        run: |
+          pnpm db:generate
+          pnpm --filter @reboot-remote/api build
+      - name: Install detection
+        run: node tools/lab/windows/install-detect-lab.mjs --part "${{ runner.temp }}\lab-part" --work "${{ runner.temp }}\idet"
+      - name: Keep the part
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: lab-part-install-detect
+          path: ${{ runner.temp }}/lab-part/
+          if-no-files-found: warn
+          retention-days: 30
+
   # The evidence: every part merged into one file, and a summary on the run.
   agent-lab-windows:
-    needs: [agent-lab-windows-rustdesk, agent-lab-windows-go, agent-lab-windows-diagnostics, agent-lab-windows-security]
+    needs: [agent-lab-windows-rustdesk, agent-lab-windows-go, agent-lab-windows-diagnostics, agent-lab-windows-security, agent-lab-windows-install-detect]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -220,9 +259,10 @@ jobs:
           retention-days: 90
       - name: Verdict
         run: |
-          echo "rustdesk: ${{ needs.agent-lab-windows-rustdesk.result }}, go: ${{ needs.agent-lab-windows-go.result }}, diagnostics: ${{ needs.agent-lab-windows-diagnostics.result }}, security: ${{ needs.agent-lab-windows-security.result }}, merge failed: ${MERGE_FAILED:-0}"
+          echo "rustdesk: ${{ needs.agent-lab-windows-rustdesk.result }}, go: ${{ needs.agent-lab-windows-go.result }}, diagnostics: ${{ needs.agent-lab-windows-diagnostics.result }}, security: ${{ needs.agent-lab-windows-security.result }}, install detection: ${{ needs.agent-lab-windows-install-detect.result }}, merge failed: ${MERGE_FAILED:-0}"
           test "${{ needs.agent-lab-windows-rustdesk.result }}" = success
           test "${{ needs.agent-lab-windows-go.result }}" = success
           test "${{ needs.agent-lab-windows-diagnostics.result }}" = success
           test "${{ needs.agent-lab-windows-security.result }}" = success
+          test "${{ needs.agent-lab-windows-install-detect.result }}" = success
           test "${MERGE_FAILED:-0}" = 0
