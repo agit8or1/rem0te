@@ -5,6 +5,7 @@ import { CustomerReportBrandingService } from '../reports/branding/customer-repo
 import { REPORT_FONTS, REPORT_FONTS_ERROR } from '../reports/pdf/fonts-file';
 import { SecurityComplianceService, type CenterQuery } from './security-compliance.service';
 import { renderSecurityReport, type ReportRollup } from './security-report';
+import { VulnAppsService } from './vuln-apps.service';
 
 /** The PDF report's key, in the audit row and in a schedule (0120's CHECK). */
 export const SECURITY_SUMMARY_REPORT = 'security-summary';
@@ -42,6 +43,14 @@ const scoreText = (x: { state: string; stateLabel: string; score: number | null 
  * Greek or other non-Latin name prints as itself. If they could not be
  * read, the report is still made with Helvetica (a character it cannot
  * show prints as "?"), and that is logged once, here, with the reason only.
+ *
+ * 0.156 (sec.vuln-third-party-pdf, §148): while the third-party application
+ * feed is on, the report has a section for the possible matches
+ * (VulnAppsService.reportSection, the same scope()), every row labelled
+ * possible, never counted as exposed, Unknown with its reasons in words;
+ * above PDF_MAX_THIRD_PARTY_PRODUCTS rows the report is refused, never cut.
+ * With the feed off there is no section and the bytes are 0.155's. The
+ * audit meta gains only `thirdParty` (a flag) and `thirdPartyRows` (a count).
  */
 @Injectable()
 export class SecurityReportsService {
@@ -51,12 +60,15 @@ export class SecurityReportsService {
     private readonly center: SecurityComplianceService,
     private readonly branding: CustomerReportBrandingService,
     private readonly audit: AuditService,
+    private readonly apps: VulnAppsService,
   ) {
     if (REPORT_FONTS_ERROR) this.log.warn(`report fonts not loaded, PDF reports fall back to Helvetica: ${REPORT_FONTS_ERROR}`);
   }
 
   async exportPdf(actor: ActorContext, q: CenterQuery, via?: { scheduleId: string; recipients: number }): Promise<{ filename: string; body: Buffer; contentType: string; rows: number }> {
     const d = await this.center.reportData(actor, q);
+    // 0.156 (sec.vuln-third-party-pdf): the third-party possible matches, only while that feed is on; null leaves the PDF as it was.
+    const thirdParty = await this.apps.reportSection(actor, q, d.generatedAt);
     // The customer's own branding on a report about one customer (or one of its sites), else the MSP's, else none.
     // A tenant's report (0.146) is about several customers, so it is the MSP's, as the organisation's is.
     const brand = await this.branding.forReport(d.level === 'organisation' || d.level === 'tenant' ? null : d.customer?.id ?? null);
@@ -75,6 +87,7 @@ export class SecurityReportsService {
       })),
       statement: d.statement,
       versions: d.version,
+      ...(thirdParty ? { thirdParty } : {}),
     }, REPORT_FONTS);
     const rows = d.devices.length;
     await this.audit.logOrFail({
@@ -85,6 +98,8 @@ export class SecurityReportsService {
         report: SECURITY_SUMMARY_REPORT, format: 'pdf', rows,
         filters: { tenantId: q.tenantId ?? null, customerId: q.customerId, siteId: q.siteId },
         branded: !!(brand.name || brand.logo),
+        // 0.156: whether the third-party section was printed (the feed on) and how many possible-match rows it had. Never a name or a CVE.
+        thirdParty: !!thirdParty, thirdPartyRows: thirdParty ? thirdParty.products.length : 0,
         viaTechnicianAssignment: !!actor.technician,
         ...(via ? { via: 'schedule', scheduleId: via.scheduleId, recipients: via.recipients } : {}),
       },

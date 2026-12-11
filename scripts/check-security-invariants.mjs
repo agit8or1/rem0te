@@ -9148,8 +9148,9 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     /if \(i\.tickets\.length\) \{[\s\S]{0,300}\} else if \(i\.psaConfigured\) \{/.test(qc) && (qc.match(/add\('ticket'/g) ?? []).length === 2,
     'alert-questions.ts answerAlert');
   const adm = code(read('apps/api/src/monitoring/monitoring-admin.service.ts'));
-  check('one caller (the detail); the PSA is only asked configuredFor, and the alert detail sends nothing',
-    (adm.match(/answerAlert\(/g) ?? []).length === 1 && /this\.psa\.configuredFor\(r\.customerId\)/.test(adm) && !/this\.psa\.(?!configuredFor)\w+\(/.test(adm)
+  // 0.156 (§148, ux.alert-ticket-links): the PSA may also be asked linksForAlertTickets, a read of the connectors' ticket link hosts.
+  check('one caller (the detail); the PSA is only asked configuredFor (and, from 0.156, linksForAlertTickets, a read), and the alert detail sends nothing',
+    (adm.match(/answerAlert\(/g) ?? []).length === 1 && /this\.psa\.configuredFor\(r\.customerId\)/.test(adm) && !/this\.psa\.(?!configuredFor\(|linksForAlertTickets\()\w+\(/.test(adm)
       && /async configuredFor\(customerId: string \| null\): Promise<boolean> \{\s*return !!\(await this\.effective\(customerId\)\);\s*\}/.test(code(read('apps/api/src/psa/psa.service.ts'))),
     'monitoring-admin.service.ts / psa.service.ts');
   // Nest resolves providers at boot, not at compile time: 0.92's first run failed to start because
@@ -10954,7 +10955,7 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     (rsvc.match(/this\.audit\.\w+\(/g) ?? []).length === 1 && /this\.audit\.logOrFail\(\{\s*action: 'REPORT_EXPORTED'/.test(rsvc)
       && rsvc.indexOf('renderSecurityReport(') < rsvc.indexOf('this.audit.logOrFail(') && rsvc.indexOf('this.audit.logOrFail(') < rsvc.indexOf('return { filename')
       && rsvc.indexOf('this.center.reportData(actor, q)') > 0
-      && /report: SECURITY_SUMMARY_REPORT, format: 'pdf', rows,/.test(meta) && JSON.stringify(metaKeys) === JSON.stringify(['report', 'format', 'filters', 'tenantId', 'customerId', 'siteId', 'branded', 'viaTechnicianAssignment', 'via', 'scheduleId', 'recipients']),
+      && /report: SECURITY_SUMMARY_REPORT, format: 'pdf', rows,/.test(meta) && JSON.stringify(metaKeys) === JSON.stringify(['report', 'format', 'filters', 'tenantId', 'customerId', 'siteId', 'branded', 'thirdParty', 'thirdPartyRows', 'viaTechnicianAssignment', 'via', 'scheduleId', 'recipients']),
     `meta keys: ${metaKeys.join(', ')}`);
   const bctl = code(read('apps/api/src/reports/branding/report-branding.controller.ts'));
   const bsvc = code(read('apps/api/src/reports/branding/report-branding.service.ts'));
@@ -11034,27 +11035,33 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   // 0.136 (§128) widened it to seven (kev.exposure_changed) and 0125 re-made them again; the first six keep their order.
   const sql123 = read('apps/api/prisma/migrations/0123_security_webhook_events/migration.sql');
   const sql125 = read('apps/api/prisma/migrations/0125_kev_exposure_events/migration.sql');
-  const EVENTS = ['finding.status_changed', 'exception.granted', 'exception.ended', 'policy.drift', 'exception.expiring', 'score.band_changed', 'kev.exposure_changed'];
+  // 0.156 (§148) widened it to eight (remediation.closed) and 0143 re-made them again; the first seven keep their order.
+  const sql143 = read('apps/api/prisma/migrations/0143_remediation_closed_events/migration.sql');
+  const EVENTS = ['finding.status_changed', 'exception.granted', 'exception.ended', 'policy.drift', 'exception.expiring', 'score.band_changed', 'kev.exposure_changed', 'remediation.closed'];
   check('§124: webhooks.ts is pure (node:crypto and the Center\'s pure lists), reads no clock, environment or network',
-    JSON.stringify(imports(pure)) === JSON.stringify(['node:crypto', '../security-center/controls', '../security-center/exceptions', '../security-center/policies', '../security-center/exception-reminders', '../security-center/scores', '../security-center/band-changes', '../security-center/kev-exposure'])
+    JSON.stringify(imports(pure)) === JSON.stringify(['node:crypto', '../security-center/controls', '../security-center/exceptions', '../security-center/policies', '../security-center/exception-reminders', '../security-center/scores', '../security-center/band-changes', '../security-center/kev-exposure', '../security-center/remediation-request'])
       && !/Date\.now\(|new Date\(\)|process\.|fetch\(|require\(|https?:\/\//.test(code(pure)),
     imports(pure).join(', '));
-  check('§124: the event list is closed (seven, in order), the test event is not subscribable, and 0121 as 0123 and 0125 re-made it agrees for subscriptions and deliveries',
+  check('§124: the event list is closed (eight, in order), the test event is not subscribable, and 0121 as 0123, 0125 and 0143 re-made it agrees for subscriptions and deliveries',
     JSON.stringify(list(/export const WEBHOOK_EVENTS = \[([^\]]*)\] as const;/, pure)) === JSON.stringify(EVENTS)
       && /export const TEST_EVENT = 'webhook\.test'( as const)?;/.test(pure)
       && JSON.stringify(list(/"events" <@ ARRAY\[([^\]]*)\]/, sql)) === JSON.stringify(EVENTS.slice(0, 4))
       && JSON.stringify(list(/"events" <@ ARRAY\[([^\]]*)\]/, sql123)) === JSON.stringify(EVENTS.slice(0, 6)) && /cardinality\("events"\) BETWEEN 1 AND 6/.test(sql123)
       && JSON.stringify(list(/"SecurityWebhookDelivery_type" CHECK \(\s*"type" IN \(([^)]*)\)\s*\)/, sql123)) === JSON.stringify(EVENTS.slice(0, 6))
-      && JSON.stringify(list(/"events" <@ ARRAY\[([^\]]*)\]/, sql125)) === JSON.stringify(EVENTS) && /cardinality\("events"\) BETWEEN 1 AND 7/.test(sql125)
-      && JSON.stringify(list(/"SecurityWebhookDelivery_type" CHECK \(\s*"type" IN \(([^)]*)\)\s*\)/, sql125)) === JSON.stringify(EVENTS)
-      && !/INSERT INTO "SecurityWebhook"/i.test(sql + sql123 + sql125) && !/'webhook\.test'/.test(sql123 + sql125),
-    'webhooks.ts / 0121 / 0123 / 0125');
+      && JSON.stringify(list(/"events" <@ ARRAY\[([^\]]*)\]/, sql125)) === JSON.stringify(EVENTS.slice(0, 7)) && /cardinality\("events"\) BETWEEN 1 AND 7/.test(sql125)
+      && JSON.stringify(list(/"SecurityWebhookDelivery_type" CHECK \(\s*"type" IN \(([^)]*)\)\s*\)/, sql125)) === JSON.stringify(EVENTS.slice(0, 7))
+      && JSON.stringify(list(/"events" <@ ARRAY\[([^\]]*)\]/, sql143)) === JSON.stringify(EVENTS) && /cardinality\("events"\) BETWEEN 1 AND 8/.test(sql143)
+      && JSON.stringify(list(/"SecurityWebhookDelivery_type" CHECK \(\s*"type" IN \(([^)]*)\)\s*\)/, sql143)) === JSON.stringify(EVENTS)
+      && !/INSERT INTO "SecurityWebhook"/i.test(sql + sql123 + sql125 + sql143) && !/'webhook\.test'/.test(sql123 + sql125 + sql143),
+    'webhooks.ts / 0121 / 0123 / 0125 / 0143');
   const dataFn = code((pure.match(/export function eventData\(type: WebhookEvent,[\s\S]*?\n\}\n/) ?? [])[0] ?? '');
   const EVENT_KEYS = ['device_id', 'control_id', 'category', 'severity', 'critical', 'from_status', 'to_status', 'checked_at', 'exception_id', 'scope', 'group_id', 'expires_at', 'cause', 'ended_at', 'policy_id', 'revision', 'from_state', 'to_state',
     // 0.134 (§126): exception.expiring's threshold, and score.band_changed's closed values.
     'threshold_days', 'score', 'from_band', 'to_band', 'direction', 'scores_version', 'changed_at',
     // 0.136 (§128): kev.exposure_changed's CVE id, closed values and dates.
-    'cve_id', 'exposed', 'kev_date_added', 'kev_due_date', 'known_ransomware', 'scanned_at'];
+    'cve_id', 'exposed', 'kev_date_added', 'kev_due_date', 'known_ransomware', 'scanned_at',
+    // 0.156 (§148): remediation.closed's request id, closed state and times.
+    'request_id', 'state', 'requested_at', 'closed_at', 'pass_checked_at'];
   const builtKeys = [...dataFn.matchAll(/(?:return|const base =) \{([^}]*)\}/g)].flatMap((m) => [...m[1].matchAll(/(\w+):/g)].map((x) => x[1]));
   check('§124: an event is built key by key from listed values (only the listed keys, no spread but the exception base), and no fingerprint, evidence, basis, reason, name or person ever enters one',
     dataFn.length > 200 && builtKeys.length >= 28 && builtKeys.every((k) => EVENT_KEYS.includes(k)) && !/Object\.assign|\.\.\.(?!base\b)/.test(dataFn)
@@ -11393,9 +11400,9 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
 
   const page = read('apps/web/app/(app)/security/compliance/webhooks/page.tsx');
   const lib = read('apps/web/lib/security-webhooks.ts');
-  // 0.136 (§128) appended kev.exposure_changed to the console's list.
-  check('§126: the console\'s event list and labels are the seven, Resend is drawn only when the server says resendable, and it asks with useConfirm',
-    /export type WebhookEvent = 'finding\.status_changed' \| 'exception\.granted' \| 'exception\.ended' \| 'policy\.drift' \| 'exception\.expiring' \| 'score\.band_changed' \| 'kev\.exposure_changed';/.test(lib)
+  // 0.136 (§128) appended kev.exposure_changed to the console's list; 0.156 (§148) remediation.closed.
+  check('§126: the console\'s event list and labels are the eight, Resend is drawn only when the server says resendable, and it asks with useConfirm',
+    /export type WebhookEvent = 'finding\.status_changed' \| 'exception\.granted' \| 'exception\.ended' \| 'policy\.drift' \| 'exception\.expiring' \| 'score\.band_changed' \| 'kev\.exposure_changed' \| 'remediation\.closed';/.test(lib)
       && /'exception\.expiring': 'Exception expiring soon',/.test(lib) && /'score\.band_changed': 'Score band changes',/.test(lib)
       && /x\.resendable\s*\?\s*<Button[^\n]*data-testid="security-webhook-resend"/.test(page) && (page.match(/data-testid="security-webhook-resend"/g) ?? []).length === 1 && /confirmLabel: 'Resend'/.test(page) && !/window\.confirm/.test(page),
     'security-webhooks.ts / webhooks page');
@@ -11653,7 +11660,8 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
     '0125_kev_exposure_events/migration.sql');
   check('§128: 0125 names seven sources in both source CHECKs, kev_exposure last, as webhooks.ts SOURCES',
     (sql.match(/\^\(finding\|exception_granted\|exception_ended\|drift\|exception_expiring\|score_band\|kev_exposure\):\[A-Za-z0-9_-\]\{8,64\}\$/g) ?? []).length === 2
-      && /export const SOURCES = \['finding', 'exception_granted', 'exception_ended', 'drift', 'exception_expiring', 'score_band', 'kev_exposure'\] as const;/.test(pure)
+      // 0.156 (§148) appended remediation_closed to SOURCES; 0143 re-made the CHECKs (checked under §148).
+      && /export const SOURCES = \['finding', 'exception_granted', 'exception_ended', 'drift', 'exception_expiring', 'score_band', 'kev_exposure', 'remediation_closed'\] as const;/.test(pure)
       && /kev_exposure: 'kev\.exposure_changed',/.test(pure),
     'webhooks.ts SOURCES / 0125');
   const dataFn = code((pure.match(/export function eventData\(type: WebhookEvent,[\s\S]*?\n\}\n/) ?? [''])[0]);
@@ -13235,7 +13243,8 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   check('§140: only VulnFeedService writes VulnAppQuery and VulnAppMatch; nothing in the scores, the KEV exposure history or the webhooks reads them',
     writers.length === 1 && writers[0] === `${DIR}/feeds/vuln-feed.service.ts`
       // 0.152 (§144): a scheduled third-party export reaches VulnAppsService.export, the view's own read.
-      && readers.every((f) => [`${DIR}/feeds/vuln-feed.service.ts`, `${DIR}/feeds/client.ts`, `${DIR}/vuln-apps.service.ts`, `${DIR}/vuln-apps.controller.ts`, `${DIR}/security-center.module.ts`, `${SRC}/reports/report-schedules.service.ts`].includes(f))
+      // 0.156 (§148): the Security & Compliance PDF reaches VulnAppsService.reportSection, the same read, for its third-party section.
+      && readers.every((f) => [`${DIR}/feeds/vuln-feed.service.ts`, `${DIR}/feeds/client.ts`, `${DIR}/vuln-apps.service.ts`, `${DIR}/vuln-apps.controller.ts`, `${DIR}/security-center.module.ts`, `${SRC}/reports/report-schedules.service.ts`, `${DIR}/security-reports.service.ts`].includes(f))
       && !/\.(create|createMany|update|updateMany|upsert|delete|deleteMany)\(/.test(code(vsvc)),
     `writers: ${writers.join(', ')}; readers: ${readers.join(', ')}`);
   const dev = (va.match(/export function deviceAppExposure\([\s\S]*?\n\}\n/) ?? [''])[0];
@@ -13929,6 +13938,127 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   console.log('\n§146 Security summaries for ClientSt0r and ticket links (0.154): proposed, gated on the peer\'s signed feature, after containment, audited first, ids and closed values only; a ticket link only to the connector\'s own host');
 }
 
+
+// ── §148 (0.156): alert ticket links through the host check, third-party
+//     possible matches in the Security & Compliance PDF, and the
+//     `remediation.closed` security webhook event (ux.alert-ticket-links,
+//     sec.vuln-third-party-pdf, sec.webhooks-remediation-events):
+//       - the alerts list and detail draw an anchor only from the server's
+//         `link`: an automatic PSA ticket's through PsaService.linksForAlertTickets
+//         (a read of the connectors' ticket link hosts, ticket-link.ts), a
+//         ClientSt0r ticket's only https to exactly the peer's own events host,
+//         a DNS name; never href from a URL;
+//       - the PDF's third-party section is drawn only when handed in, which
+//         the service does only while the third-party feed is on (else the
+//         bytes are 0.155's); every product row says "possible"; the section
+//         reads through the Center's scope(), refuses (never cuts) above
+//         PDF_MAX_THIRD_PARTY_PRODUCTS, writes nothing, and comes before the
+//         render and the one REPORT_EXPORTED;
+//       - each close of a remediation request inserts one
+//         SecurityRemediationClose row inside the transaction of its
+//         conditional close, through closeRow (no note, reference or person),
+//         and only SecurityRemediationRequestsService writes the table; 0143
+//         refuses an UPDATE and a row that is not its request's stored close;
+//         the sweep reads it with findMany only; the event is built key by key;
+//       - CI runs the unit tests, run-e2e.sh the e2e suites; CLAUDE.md has
+//         the paragraph.
+{
+  const code = (s) => s.replace(/\/\*[\s\S]*?\*\/|(?<!:)\/\/.*$/gm, '');
+  const imports = (f) => [...f.matchAll(/^import\b[^;]*from '([^']+)';/gm)].map((m) => m[1]);
+  const order = (b, ...xs) => xs.every((x) => b.indexOf(x) >= 0) && xs.every((x, i) => i === 0 || b.indexOf(xs[i - 1]) < b.indexOf(x));
+  const S = 'apps/api/src';
+  // ── Alert ticket links
+  const adm = code(read(`${S}/monitoring/monitoring-admin.service.ts`));
+  const links = (adm.match(/\n  private async ticketLinks\([\s\S]*?\n  \}\n/) ?? [''])[0];
+  check('§148: alert ticket links are decided by the server: the automatic ticket through linksForAlertTickets, a ClientSt0r ticket only to its peer\'s own DNS host',
+    /this\.psa\.linksForAlertTickets\(/.test(links) && /parseTicketLinkHost\(p\.eventsUrl\.hostname\)/.test(links) && /ticketLink\(r\.ticketUrl, peerHost\(r\.ticketPeerId\)\)/.test(links)
+      && /link: links\.ticket,/.test(adm) && /link: links\.auto,/.test(adm) && (adm.match(/await this\.ticketLinks\(/g) ?? []).length === 3
+      && !/\.(create|update|upsert|delete)\w*\(/.test(links),
+    'monitoring-admin.service.ts ticketLinks');
+  const ps = code(read(`${S}/psa/psa.service.ts`));
+  const atl = (ps.match(/\n  async linksForAlertTickets\([\s\S]*?\n  \}\n/) ?? [''])[0];
+  check('§148: linksForAlertTickets only reads the connectors (one findMany) and decides each link with ticketLink',
+    /this\.prisma\.psaConnector\.findMany\(/.test(atl) && /return ticketLink\(r\.url, host\);/.test(atl) && !/\.(create|update|upsert|delete)\w*\(|this\.audit/.test(atl),
+    'psa.service.ts linksForAlertTickets');
+  const al = read('apps/web/components/monitoring/alerts.tsx');
+  check('§148: the alerts list and detail draw an anchor only from `link`, never from a ticket URL',
+    /return t\.link\s*\?\s*<a href=\{t\.link\}/.test(al) && /data\.ticket\.link\s*\?\s*<a [^>]*href=\{data\.ticket\.link\}/.test(al) && /data\.autoTicket\.link\s*\?\s*<a [^>]*href=\{data\.autoTicket\.link\}/.test(al)
+      && !/href=\{(t|data\.ticket|data\.autoTicket)\.url\}/.test(al) && (al.match(/rel="noopener noreferrer"/g) ?? []).length >= 3,
+    'components/monitoring/alerts.tsx');
+  // ── The PDF's third-party section
+  const rep = read(`${S}/security-center/security-report.ts`);
+  const sec = (rep.match(/\nfunction thirdPartySection\([\s\S]*?\n\}\n/) ?? [''])[0];
+  check('§148: the PDF layout stays pure; the section is drawn only when handed in, every product row says "possible", each Unknown reason in full (never a cut cell), Unknown is never "not vulnerable"',
+    JSON.stringify(imports(rep)) === JSON.stringify(['../reports/pdf/pdf']) && /export const THIRD_PARTY_MATCH = 'possible';/.test(rep)
+      && /if \(r\.thirdParty\) thirdPartySection\(L, r\.thirdParty\);/.test(rep) && (rep.match(/thirdPartySection\(/g) ?? []).length === 2
+      && /t\.products\.map\(\(p\) => \[THIRD_PARTY_MATCH,/.test(sec) && /for \(const u of t\.unknown\) L\.para\(`Unknown, \$\{plural\(u\.devices, 'device'\)\}: \$\{u\.reason\}`/.test(sec) && /Unknown is never "not vulnerable"/.test(sec)
+      && !/'Exposed'|confirmed vulnerab/i.test(sec) && !/Date\.now|new Date\(\)|process\./.test(code(rep)),
+    'security-report.ts');
+  const va = code(read(`${S}/security-center/vuln-apps.service.ts`));
+  const rs = (va.match(/\n  async reportSection\([\s\S]*?\n  \}\n/) ?? [''])[0];
+  check('§148: reportSection returns nothing while the feed is off, reads through the Center\'s scope(), refuses (never cuts) above its bounds, and writes nothing',
+    order(rs, 'const feed = this.feedOf(views);', 'if (!feed.enabled) return null;', 'const s = await this.center.scope(actor, q);', 'take: PDF_MAX_DEVICES + 1',
+      "if (devices.length > PDF_MAX_DEVICES) throw new BadRequestException({ code: 'EXPORT_TOO_LARGE'", 'const rows = tallyApps(xs);',
+      "if (rows.length > PDF_MAX_THIRD_PARTY_PRODUCTS) {\n      throw new BadRequestException({ code: 'EXPORT_TOO_LARGE'", 'products: rows.map(')
+      && /export const PDF_MAX_THIRD_PARTY_PRODUCTS = 500;/.test(va) && !/\.(create|createMany|update|updateMany|upsert|delete|deleteMany)\(|this\.audit/.test(rs) && !/\.slice\(/.test(rs),
+    'vuln-apps.service.ts reportSection');
+  const rsv = code(read(`${S}/security-center/security-reports.service.ts`));
+  check('§148: the PDF asks for the section after reportData and before the render and its one REPORT_EXPORTED, whose meta gains only a flag and a count',
+    order(rsv, 'this.center.reportData(actor, q)', 'this.apps.reportSection(actor, q, d.generatedAt)', 'renderSecurityReport(', 'this.audit.logOrFail(')
+      && /\.\.\.\(thirdParty \? \{ thirdParty \} : \{\}\),/.test(rsv) && /thirdParty: !!thirdParty, thirdPartyRows: thirdParty \? thirdParty\.products\.length : 0,/.test(rsv),
+    'security-reports.service.ts');
+  // ── remediation.closed
+  const W = read(`${S}/security-webhooks/webhooks.ts`);
+  const branch = code((W.match(/  if \(type === 'remediation\.closed'\) \{[\s\S]*?\n  \}\n/) ?? [''])[0]);
+  const keys = [...((branch.match(/return \{([^}]*)\}/) ?? [])[1] ?? '').matchAll(/(\w+):/g)].map((m) => m[1]);
+  check('§148: remediation.closed is built key by key from ids, catalog values, a closed state and times; never the note, the reference or a person',
+    JSON.stringify(keys) === JSON.stringify(['request_id', 'device_id', 'control_id', 'category', 'severity', 'critical', 'state', 'requested_at', 'closed_at', 'pass_checked_at'])
+      && /oneOf\(r\.state, CLOSED_STATES\)/.test(branch) && /REQUEST_ID\.test\(r\.requestId\)/.test(branch) && /\(r\.state === 'resolved'\) !== \(r\.passCheckedAt !== null\)/.test(branch)
+      && !/note|externalRef|reference|dismissedBy|actor|user|email|name/i.test(branch.replace(/controlById/g, ''))
+      && /remediation_closed: 'remediation\.closed',/.test(W) && /export const CLOSED_STATES = \['dismissed', 'resolved'\] as const;/.test(read(`${S}/security-center/remediation-request.ts`)),
+    `keys: ${keys.join(', ')}`);
+  const files = walk(S).filter((f) => f.endsWith('.ts'));
+  const writers = files.filter((f) => /\.securityRemediationClose\.(create|createMany|update|updateMany|upsert|delete|deleteMany)\(|"SecurityRemediationClose"/.test(code(read(f))));
+  const rr = code(read(`${S}/security-center/security-remediation-requests.service.ts`));
+  const dismiss = (rr.match(/\n  async dismiss\([\s\S]*?\n  \}\n/) ?? [''])[0], resolve = (rr.match(/\n  async resolvePassed\([\s\S]*?\n  \}\n/) ?? [''])[0];
+  const closeRow = (rr.match(/\n  private closeRow\([\s\S]*?\n  \}\n/) ?? [''])[0];
+  check('§148: only the remediation service writes SecurityRemediationClose, one insert inside each close\'s transaction after the conditional write, through closeRow',
+    writers.length === 1 && writers[0] === `${S}/security-center/security-remediation-requests.service.ts` && (rr.match(/\.securityRemediationClose\.create\(/g) ?? []).length === 2
+      && order(dismiss, 'this.prisma.$transaction(', "updateMany({ where: { id, state: 'open' }", 'if (!u.count) return false;', "tx.securityRemediationClose.create({ data: this.closeRow(r, 'dismissed', at, null) })", "action: 'SECURITY_REMEDIATION_DISMISSED'")
+      && order(resolve, 'this.prisma.$transaction(', "updateMany({ where: { id: r.id, state: 'open' }", 'if (!u.count) return false;', "tx.securityRemediationClose.create({ data: this.closeRow(r, 'resolved', at, f.checkedAt) })", "action: 'SECURITY_REMEDIATION_RESOLVED'")
+      && closeRow.length > 100 && !/note|externalRef|dismissedById|actor|apiKeyId/.test(closeRow),
+    `writers: ${writers.join(', ')}`);
+  const sw = code(read(`${S}/security-webhooks/security-webhook-sweep.service.ts`));
+  check('§148: the webhook sweep reads the close history with findMany only and keys it by request id',
+    /collect\('remediation_closed:', \(pg\) => this\.prisma\.securityRemediationClose\.findMany\(/.test(sw) && !/securityRemediationClose\.(?!findMany)\w+\(/.test(sw)
+      && /eventData\('remediation\.closed', \{ requestId: r\.requestId,/.test(sw),
+    'security-webhook-sweep.service.ts');
+  const m = read('apps/api/prisma/migrations/0143_remediation_closed_events/migration.sql');
+  check('§148: 0143 re-makes the event and source CHECKs with eight, adds the close history with its shape, a same-business and a matches trigger, and refuses every UPDATE',
+    (m.match(/\^\(finding\|exception_granted\|exception_ended\|drift\|exception_expiring\|score_band\|kev_exposure\|remediation_closed\):\[A-Za-z0-9_-\]\{8,64\}\$/g) ?? []).length === 2
+      && /CONSTRAINT "SecurityRemediationClose_state_check" CHECK \("state" IN \('dismissed', 'resolved'\)\)/.test(m)
+      && /FOREIGN KEY \("requestId"\) REFERENCES "SecurityRemediationRequest"\("id"\) ON DELETE CASCADE/.test(m)
+      && /CREATE TRIGGER security_remediation_close_same_business BEFORE INSERT ON "SecurityRemediationClose"/.test(m)
+      && /CREATE TRIGGER security_remediation_close_matches BEFORE INSERT ON "SecurityRemediationClose"/.test(m)
+      && /CREATE TRIGGER security_remediation_close_no_update BEFORE UPDATE ON "SecurityRemediationClose"/.test(m)
+      && !/"note"|"externalRef"|"dismissedById"/.test(m.split('CREATE TABLE "SecurityRemediationClose"')[1].split(');')[0]) && !/'webhook\.test'/.test(m),
+    '0143_remediation_closed_events/migration.sql');
+  check('§148: the console\'s picker names remediation.closed',
+    /'remediation\.closed': 'Remediation request closed',/.test(read('apps/web/lib/security-webhooks.ts')), 'lib/security-webhooks.ts');
+  // ── Wiring and the paragraph
+  const ci = read('.github/workflows/ci.yml'), run = read('scripts/run-e2e.sh'), loop = run.slice(run.indexOf('for t in credentials'));
+  check('§148: CI runs the three unit tests; run-e2e.sh runs e2e-remediation-webhooks (port 4601), e2e-alert-tickets and e2e-vuln-apps',
+    ['unit-alert-ticket-links', 'unit-third-party-pdf', 'unit-remediation-webhooks'].every((u) => new RegExp(`node apps/api/scripts/${u}\\.mjs`).test(ci))
+      && /\sremediation-webhooks\b/.test(loop) && /\salert-tickets\b/.test(loop) && /\svuln-apps\b/.test(loop)
+      && /REMWH_API_PORT \?\? 4601\)/.test(read('apps/api/scripts/e2e-remediation-webhooks.mjs')),
+    'ci.yml / run-e2e.sh');
+  const md = read('CLAUDE.md');
+  const p = md.indexOf('§148 (0.156)');
+  check('§148: CLAUDE.md has the paragraph, and it says no event, PDF or link has reached a real PSA or customer',
+    p > 0 && md.slice(p, p + 7000).includes('**No remediation.closed event has been sent to a real PSA, no PDF with a third-party section has reached a real customer, and no alert ticket link has been opened on a real PSA.**'),
+    'CLAUDE.md');
+  console.log('\n§148 Alert ticket links, third-party matches in the PDF, remediation.closed (0.156): links only from the server\'s decision, a section only while its feed is on and labelled possible, a close history written with each close and read by the sweep');
+}
 
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);

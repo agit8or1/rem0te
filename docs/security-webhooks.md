@@ -45,9 +45,10 @@ secret and the label are never recorded there.
 | `exception.expiring` (0.134) | An open exception reaches 14, 3 or 1 days before it expires: the same three moments as the [mail reminder](security-exceptions.md). One that was granted for less than a threshold is not sent for it; an ended one is not sent. | the same as `exception.granted`, plus `threshold_days` (14, 3 or 1) |
 | `score.band_changed` (0.134) | A device's posture or health [score](security-scores.md) moves to another band at the daily score snapshot. | `device_id`, `score` (`posture` or `health`), `from_band`, `to_band`, `direction`, `scores_version`, `changed_at` |
 | `kev.exposure_changed` (0.136) | A device becomes exposed to a CVE on CISA's [Known Exploited Vulnerabilities](vulnerabilities.md) list, or stops being exposed to one. Only while the KEV feed is on and fresh, and only from a decided Windows Update scan. | `device_id`, `cve_id`, `exposed`, `cause`, `kev_date_added`, `kev_due_date`, `known_ransomware`, `scanned_at`, `changed_at` |
+| `remediation.closed` (0.156) | A PSA's [fix request](PUBLIC-API.md) closes: someone dismisses it in the console, or it resolves itself because its finding next reads a fresh pass. | `request_id`, `device_id`, `control_id`, `category`, `severity`, `critical`, `state` (`dismissed` or `resolved`), `requested_at`, `closed_at`, `pass_checked_at` |
 | `webhook.test` | You press **Send test**. It cannot be subscribed to. | nothing (`{}`) |
 
-Why only these seven: each is a change someone is likely to want a ticket for, and each is already recorded by the
+Why only these eight: each is a change someone is likely to want a ticket for, and each is already recorded by the
 Security & Compliance Center as history, so a webhook is a copy of that history and never a second judgement.
 
 ### `exception.expiring`
@@ -85,6 +86,19 @@ list is downloaded (for at most 500 devices a download), with the daily score sw
 its daily row is more than six hours old) as the backstop, so expect an event within the webhook sweep's next pass
 after the scan or download, and at most about six hours later. Each change is sent once, whichever of those noticed
 it. The event never carries the update's title, its KB number, the device's name or any CVE not on the KEV list.
+
+### `remediation.closed`
+
+Sent once when a fix request a PSA made (`POST pub/v1/security/findings/:id/remediation-requests`) closes. `state` is
+`dismissed` when someone with *Configure security* dismissed it in the console, and `resolved` when the server closed
+it because the finding read a fresh pass taken after the request (see [the public API](PUBLIC-API.md)).
+`pass_checked_at` is that passing reading's time on a resolution and always `null` on a dismissal. `closed_at` is when
+the request closed; `requested_at` when the PSA asked. Each close is recorded once, in the same database transaction
+as the close itself, in an insert-only history the sending sweep reads, so an event is never sent for a close that did
+not happen and a close is never sent twice. **It never carries the note or the reference the PSA sent, who dismissed
+it, the device's name or the evidence.** A PSA that wants the request itself reads it back with the key that made it
+(`GET pub/v1/security/remediation-requests/:id`). A request deleted by retention (400 days after it closed) takes its
+close record with it.
 
 **An event carries ids, listed values and times only.** It never carries a device name, a customer name, a person,
 the evidence a finding was judged from, an exception's reason or a policy's name. Use the
@@ -216,7 +230,8 @@ approved, to the same receiver.
 The sending sweep runs every 15 seconds. `SECURITY_WEBHOOK_SWEEP=off` stops it. That is a test switch: with it set,
 nothing is ever sent. *Admin → Security* reports it when it is set. Migration 0121 adds the tables; 0123 (0.134)
 widens the event list, adds the resend record and the score band history, and allows a final delivery back to
-*waiting* only through a resend; 0125 (0.136) adds `kev.exposure_changed` and the KEV exposure history; 0128
+*waiting* only through a resend; 0125 (0.136) adds `kev.exposure_changed` and the KEV exposure history; 0143 (0.156) adds
+`remediation.closed` and the remediation close history; 0128
 (0.139) lets the retention sweep, and nothing else, delete a final delivery and its resend records 400 days after
 their last activity. There is no
 new dependency and no new outbound host.
@@ -232,7 +247,9 @@ new dependency and no new outbound host.
 | `kev.exposure_changed` (0.136): when exposure begins and ends, the holds, what the event carries, the database rules | — | Every rule (`unit-security-kev-events.mjs`, in CI) | — |
 | `kev.exposure_changed` from the real score sweep, with the feed off, unfetched, stale and fresh, a stale scan, business isolation | **No** | — | Real API and database, a loopback receiver (`e2e-security-kev-events.mjs`) |
 | KEV exposure recorded after a Windows Update scan and after a KEV download (0.137), the holds on both, the scan path and the sweep at once, the history card's route | **No** | Which CVEs a download moves, the bound, never throwing, the lock (`unit-kev-exposure-prompt.mjs`, in CI) | Real API and database, a loopback KEV stand-in, the score sweep off (`e2e-kev-exposure-prompt.mjs`) |
+| `remediation.closed` (0.156): the list, what the event may carry, the close row written inside each close's transaction | — | Every rule (`unit-remediation-webhooks.mjs`, in CI) | — |
+| `remediation.closed` from a real dismissal and a real resolution through the ordinary path, business isolation, the database rules | **No** | — | Real API and database, a loopback receiver (`e2e-remediation-webhooks.mjs`) |
 | The page, including Resend and the new events | **No** | — | The browser suite (`e2e-ui.mjs`), with an accessibility check |
 
-**No security webhook has been sent to a real PSA.** `check-security-invariants.mjs` §124, §126 and §128 check the
-rules on this page.
+**No security webhook has been sent to a real PSA.** `check-security-invariants.mjs` §124, §126, §128 and §148 check
+the rules on this page.

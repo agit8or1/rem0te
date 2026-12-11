@@ -249,8 +249,11 @@ path, port or address. A ticket's address, as the PSA or your webhook receiver r
 the PSA** link on the device page only when it is HTTPS to exactly that host, with no user name, password or port.
 Anything else stays as text, as it always did. The server decides each ticket's link from the connector the ticket
 was made through, so a changed or removed host changes the links at once. It is saved with the connector, under
-the same fresh sign-in, and its before and after are in `PSA_CONNECTOR_CHANGED`. The alert pages do not yet apply
-this check (roadmap `ux.alert-ticket-links`).
+the same fresh sign-in, and its before and after are in `PSA_CONNECTOR_CHANGED`. From 0.156 the alert pages apply
+the same check: an automatic ticket on the **Alerts** list, the alert's detail and the device's **Monitoring** tab is
+a link only when the server decided one from the connector that sent it, and otherwise shows its reference and
+address as text. A ticket linked by ClientSt0r is a link only when its address is HTTPS to exactly the ClientSt0r
+peer's own host (the host of its events address), never an IP address, a `.local` name or loopback.
 
 ### Email-to-ticket
 

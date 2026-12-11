@@ -193,7 +193,7 @@ async function all() {
   r = await req('POST', W, { s: upA, body: { url: RX(`/t/${TOK}`), secret: SECRET, events: ['webhook.test'] } });
   check(r.status === 400, 'the test event is still not subscribable', msg(r));
   r = await req('GET', W, { s: s.ownerA });
-  check(r.status === 200 && r.data.events.length === 7 && r.data.events.at(-1).id === 'kev.exposure_changed', 'seven events offered, kev.exposure_changed last', J(r.data?.events?.map((e) => e.id)));
+  check(r.status === 200 && r.data.events.length === 8 && r.data.events[6].id === 'kev.exposure_changed', 'eight events offered (0.156 added remediation.closed last), kev.exposure_changed seventh', J(r.data?.events?.map((e) => e.id)));
 
   // One score-sweep visit to every fixture: age today's rows past the six-hour refresh and wait for all four to be rewritten.
   const revisit = async () => {

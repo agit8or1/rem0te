@@ -40,21 +40,21 @@ const T = Date.UTC(2026, 11, 6, 10, 0, 0);
 // ── The closed list ─────────────────────────────────────────────────────────
 {
   // 0.134 (§126) appended exception.expiring and score.band_changed, and 0.136 (§128) kev.exposure_changed; the first four keep their order.
-  check('seven events, in order', j(W.WEBHOOK_EVENTS) === j(['finding.status_changed', 'exception.granted', 'exception.ended', 'policy.drift', 'exception.expiring', 'score.band_changed', 'kev.exposure_changed']));
+  check('eight events, in order (0.156 added remediation.closed)', j(W.WEBHOOK_EVENTS) === j(['finding.status_changed', 'exception.granted', 'exception.ended', 'policy.drift', 'exception.expiring', 'score.band_changed', 'kev.exposure_changed', 'remediation.closed']));
   check('the test event is not subscribable', !W.WEBHOOK_EVENTS.includes(W.TEST_EVENT) && W.TEST_EVENT === 'webhook.test' && j(W.BODY_TYPES) === j([...W.WEBHOOK_EVENTS, 'webhook.test']));
   check('every event has a label', W.WEBHOOK_EVENTS.every((e) => typeof W.EVENT_LABEL[e] === 'string' && W.EVENT_LABEL[e].length > 10));
   check('each source maps to one event', j(Object.values(W.SOURCE_EVENT)) === j(W.WEBHOOK_EVENTS) && j(W.SOURCES) === j(Object.keys(W.SOURCE_EVENT)));
   check('delivery states, in order', j(W.DELIVERY_STATES) === j(['pending', 'delivered', 'failed', 'expired', 'cancelled']));
   const sql = readFileSync(join(here, '..', 'prisma', 'migrations', '0121_security_webhooks', 'migration.sql'), 'utf8');
-  // The lists as 0125 (0.136) re-made them, after 0123 (0.134); the rest of 0121 is unchanged.
-  const sql123 = readFileSync(join(here, '..', 'prisma', 'migrations', '0125_kev_exposure_events', 'migration.sql'), 'utf8');
+  // The lists as 0143 (0.156) re-made them, after 0125 (0.136) and 0123 (0.134); the rest of 0121 is unchanged.
+  const sql123 = readFileSync(join(here, '..', 'prisma', 'migrations', '0143_remediation_closed_events', 'migration.sql'), 'utf8');
   const arrIn = (src, re) => [...(re.exec(src)?.[1] ?? '').matchAll(/'([^']+)'/g)].map((m) => m[1]);
   const arr = (re) => arrIn(sql, re);
-  check('0125: a webhook subscribes to the seven, at least one', j(arrIn(sql123, /"events" <@ ARRAY\[([^\]]*)\]/)) === j(W.WEBHOOK_EVENTS) && /cardinality\("events"\) BETWEEN 1 AND 7/.test(sql123));
-  check('0125: a delivery is one of the seven (never the test)', j(arrIn(sql123, /"SecurityWebhookDelivery_type" CHECK \(\s*"type" IN \(([^)]*)\)\s*\)/)) === j(W.WEBHOOK_EVENTS));
+  check('0143: a webhook subscribes to the eight, at least one', j(arrIn(sql123, /"events" <@ ARRAY\[([^\]]*)\]/)) === j(W.WEBHOOK_EVENTS) && /cardinality\("events"\) BETWEEN 1 AND 8/.test(sql123));
+  check('0143: a delivery is one of the eight (never the test)', j(arrIn(sql123, /"SecurityWebhookDelivery_type" CHECK \(\s*"type" IN \(([^)]*)\)\s*\)/)) === j(W.WEBHOOK_EVENTS));
   check('0121: the delivery states', j(arr(/"SecurityWebhookDelivery_state" CHECK \("state" IN \(([^)]*)\)\)/)) === j(W.DELIVERY_STATES));
   check('0121: attempts bounded by MAX_ATTEMPTS', new RegExp(`"attempts" BETWEEN 0 AND ${W.MAX_ATTEMPTS}`).test(sql));
-  check('0125: source keys name the seven sources', (sql123.match(/\^\(finding\|exception_granted\|exception_ended\|drift\|exception_expiring\|score_band\|kev_exposure\):/g) ?? []).length === 2 && W.SOURCES.join('|') === 'finding|exception_granted|exception_ended|drift|exception_expiring|score_band|kev_exposure');
+  check('0143: source keys name the eight sources', (sql123.match(/\^\(finding\|exception_granted\|exception_ended\|drift\|exception_expiring\|score_band\|kev_exposure\|remediation_closed\):/g) ?? []).length === 2 && W.SOURCES.join('|') === 'finding|exception_granted|exception_ended|drift|exception_expiring|score_band|kev_exposure|remediation_closed');
   check('0121: a live webhook has a URL and a secret; a deleted one neither, and is off', /"deletedAt" IS NULL AND "url" IS NOT NULL AND "secretEnc" IS NOT NULL/.test(sql) && /"deletedAt" IS NOT NULL AND "url" IS NULL AND "secretEnc" IS NULL AND "enabled" = false/.test(sql));
   check('0121: creates no webhook (off by default)', !/INSERT INTO "SecurityWebhook"/i.test(sql));
   const cat = src('security-controls', 'confirm-catalog.ts');
@@ -148,7 +148,7 @@ const T = Date.UTC(2026, 11, 6, 10, 0, 0);
   const s = src('security-webhooks', 'webhooks.ts');
   const code = s.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
   const imports = [...s.matchAll(/^import\b[^;]*from '([^']+)';/gm)].map((m) => m[1]);
-  check('webhooks.ts imports only node:crypto and the Center\'s pure lists', j(imports) === j(['node:crypto', '../security-center/controls', '../security-center/exceptions', '../security-center/policies', '../security-center/exception-reminders', '../security-center/scores', '../security-center/band-changes', '../security-center/kev-exposure']), j(imports));
+  check('webhooks.ts imports only node:crypto and the Center\'s pure lists', j(imports) === j(['node:crypto', '../security-center/controls', '../security-center/exceptions', '../security-center/policies', '../security-center/exception-reminders', '../security-center/scores', '../security-center/band-changes', '../security-center/kev-exposure', '../security-center/remediation-request']), j(imports));
   check('webhooks.ts reads no clock, environment or network', !/Date\.now\(|new Date\(\)|process\.|fetch\(|require\(|https?:\/\//.test(code));
 }
 

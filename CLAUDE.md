@@ -3257,8 +3257,9 @@ Read-only, display only: a report changes nothing on any device.
 - **The audit.** Every PDF, downloaded or scheduled, is `REPORT_EXPORTED`
   (resource `security-summary`, format `pdf`) with `logOrFail` after it is
   rendered and before it is returned. The meta is the report, the format,
-  the device count, the filters (ids), `branded`,
-  `viaTechnicianAssignment` and, for a schedule, its id and recipient count.
+  the device count, the filters (ids), `branded`, (0.156, §148)
+  `thirdParty` and `thirdPartyRows`, `viaTechnicianAssignment` and, for a
+  schedule, its id and recipient count.
   It is never a name, a score or evidence.
 - **Unknown and stale are never pass.** The report counts them on rows of
   their own, a level without a number prints its words (*Not enough
@@ -3304,7 +3305,7 @@ and nothing is sent until one is added.
   still holds. No file in `security-center/` mentions a webhook. The sweep
   reads the Center's history (`SecurityFindingEvent`, `SecurityException`,
   `SecurityPolicyDrift`; from 0.134 also `SecurityScoreBandChange`, from
-  0.136 `SecurityKevExposureChange`) through
+  0.136 `SecurityKevExposureChange`, from 0.156 `SecurityRemediationClose`) through
   Prisma `findMany` only, never raw SQL, and writes only its own tables
   (three, and from 0.134 the resend record, §126). So no history writer
   changed, and
@@ -3316,7 +3317,8 @@ and nothing is sent until one is added.
   out of `not_compliant` or `conflict`); 0.134 adds `exception.expiring`
   and `score.band_changed` (§126), and 0123 re-makes 0121's CHECKs with the
   six; 0.136 adds `kev.exposure_changed` (§128), and 0125 re-makes them with
-  the seven. `webhook.test` exists only for Send test, and 0121 refuses it as a
+  the seven; 0.156 adds `remediation.closed` (§148), and 0143 re-makes them
+  with the eight. `webhook.test` exists only for Send test, and 0121 refuses it as a
   subscription and as a delivery.
 - **What an event carries.** `eventData` builds each event key by key
   from ids, catalog values, listed states and times. It refuses the whole
@@ -4487,8 +4489,8 @@ signs or runs anything.
   request AND-ed with the key's device `where` (another business's is a 404).
   It answers `state` (`open`, `dismissed`, `resolved`), `closedAt` and
   `resolvedEvidenceAt`, never the note or who dismissed it, and writes and
-  audits nothing. Nothing is pushed to the PSA: a webhook event is
-  `sec.webhooks-remediation-events` (planned).
+  audits nothing. From 0.156 a close is also told to the PSA by the
+  `remediation.closed` security webhook event (§148).
 - **0141** adds the action, the two columns and `resolved` to 0138's state
   CHECK; each state carries exactly its own fields, a resolution's reading is
   after the request, and the trigger's function allows only closing an open
@@ -4548,7 +4550,7 @@ device.
   to exactly that host, with no user name, password or port. The server
   decides `link` per ticket from the connector the ticket was made through,
   now, and the console draws an anchor only from it; otherwise the URL stays
-  text.
+  text. From 0.156 (§148) the alerts list and detail do the same.
 - **Not in 0.154**, as future scope with its reason: ClientSt0r accepting
   the snapshot (`cs.security-peer`, revision 7), diagnostics and fixes
   started from a ticket (`ux.p1-12-clientst0r`, revision 3 and CX-1/CX-2),
@@ -4609,6 +4611,63 @@ Fedora/RHEL, encrypted roots, FileVault on and a custom SIP are
 devices are `sec.authority-enrolment-real-mdm` (future). The NVD is never
 called from CI (`sec.vuln-third-party-lab` stays not started).
 **No run of either lab has been recorded yet.**
+
+§148 (0.156) is a security webhook event when a remediation request
+closes, the third-party possible matches in the Security & Compliance PDF,
+and alert ticket links decided by the server (`docs/security-webhooks.md`,
+`docs/security-reports.md`, `docs/ai-and-tickets.md`; roadmap
+`sec.webhooks-remediation-events`, `sec.vuln-third-party-pdf`,
+`ux.alert-ticket-links`). Nothing changes on any device.
+
+- **One close, one history row.** `SecurityRemediationClose` (0143) is
+  written only by `SecurityRemediationRequestsService`, by exactly two
+  creates: in `resolvePassed` and in `dismiss`, each after its conditional
+  `updateMany` from `open` succeeded and before its audit row, inside the
+  same transaction. A lost race writes nothing. The row is ids, the control,
+  the state (`CLOSED_STATES`: `dismissed`, `resolved`) and three times: when
+  it was asked, when it closed, and the passing reading's time on a
+  resolution only. It has no column for the note, the reference, who
+  dismissed it or the key. 0143's triggers keep it in its computer's
+  business (the 0113 function), require it to match its request's stored
+  close word for word, and refuse every UPDATE. It cascades with its
+  request, so retention (§144) and a computer's move take it.
+- **`remediation.closed`** is the eighth event, last in `WEBHOOK_EVENTS`,
+  with its source `remediation_closed` last in `SOURCES`. `eventData` builds
+  it key by key: `request_id` (32 hex), `device_id`, `control_id` (a catalog
+  control, with its category, severity and critical flag), `state`,
+  `requested_at`, `closed_at` and `pass_checked_at`, which is present on a
+  resolution and `null` on a dismissal, or the row is refused. Never the
+  note, the reference, a person or a name. The sweep reads the history with
+  one `findMany` and writes nothing to it. 0143 re-makes 0121's event,
+  delivery and source CHECKs with the eight, in order; the test event stays
+  refused.
+- **The PDF section.** `thirdPartySection` in `security-report.ts` (still
+  importing only the writer) is drawn only when `thirdParty` is given; with
+  it absent the bytes are 0.155's, MSP or customer branded. Every product
+  row's first cell is `THIRD_PARTY_MATCH` (`possible`), each Unknown reason
+  is printed in full as words, and no count is called exposed or "not
+  vulnerable". `VulnAppsService.reportSection` returns null while the
+  third-party feed is off, before it reads the scope; otherwise it starts in
+  the Center's `scope()` and refuses, never cuts, above `PDF_MAX_DEVICES` or
+  `PDF_MAX_THIRD_PARTY_PRODUCTS` (500) with `EXPORT_TOO_LARGE`.
+  `SecurityReportsService.exportPdf` asks it once, after `reportData` and
+  before the render, and the `REPORT_EXPORTED` meta gains only `thirdParty`
+  (a flag) and `thirdPartyRows` (a count). Scheduled PDFs take the same path.
+- **Alert ticket links.** `MonitoringAdminService.ticketLinks` decides
+  `link` for the list, the detail and the device's Monitoring tab (three
+  calls): an automatic ticket's through `PsaService.linksForAlertTickets`
+  (one connector read, the connector that sent it, `ticketLink`), a
+  ClientSt0r ticket's only to its peer's own events host and only when that
+  host passes `parseTicketLinkHost`. `alerts.tsx` draws an anchor only from
+  `link`, opening apart with `noopener noreferrer`, and otherwise the URL as
+  text.
+
+Behavioural proof: `e2e-remediation-webhooks.mjs` (port 4601, a loopback
+receiver on 4602, 4603 reserved, in `run-e2e.sh`), `e2e-alert-tickets.mjs`
+and `e2e-vuln-apps.mjs`. Unit: `unit-remediation-webhooks.mjs`,
+`unit-third-party-pdf.mjs` and `unit-alert-ticket-links.mjs` (in CI);
+browser: `e2e-ui.mjs` (the picker offers `remediation.closed`).
+**No remediation.closed event has been sent to a real PSA, no PDF with a third-party section has reached a real customer, and no alert ticket link has been opened on a real PSA.**
 
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
 

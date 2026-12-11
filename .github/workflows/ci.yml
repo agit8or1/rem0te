@@ -164,6 +164,16 @@ jobs:
           node apps/api/scripts/unit-security-requests.mjs
           node apps/api/scripts/unit-remediation-act.mjs
 
+      # 0.156 (§148): the remediation.closed webhook event and its close
+      # history, the Security & Compliance PDF's third-party section (byte
+      # identical without it, refused over its bound), and the alerts list
+      # and detail linking a ticket only where the server decided one.
+      - name: Remediation close events, third-party PDF section, alert ticket links
+        run: |
+          node apps/api/scripts/unit-remediation-webhooks.mjs
+          node apps/api/scripts/unit-third-party-pdf.mjs
+          node apps/api/scripts/unit-alert-ticket-links.mjs
+
       # Technician presets and the launch policy (0.23): every branch of
       # evaluateLaunch against the compiled code, with in-memory stand-ins.
       - name: Presets and launch-policy unit tests

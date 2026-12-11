@@ -140,8 +140,9 @@ a match lifted out of the file still says what it is. A device whose programs co
 with its reason, never "none found". The export reads under `security:view` as the view does, is refused above
 10,000 rows rather than cut, writes every cell as text (a name starting `=` cannot become a formula) and is recorded
 in the audit log (*Report exported*) before it leaves, with counts and filters only, never a CVE, product or name.
-**Schedule this export** sends the same file on a schedule ([security reports](security-reports.md)). The PDF report
-has no third-party section yet.
+**Schedule this export** sends the same file on a schedule ([security reports](security-reports.md)). From 0.156 the
+Security & Compliance PDF has a third-party section while this feed is on, every row labelled possible
+([security reports](security-reports.md)).
 
 ## The feeds (off by default)
 

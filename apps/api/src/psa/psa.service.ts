@@ -388,6 +388,27 @@ export class PsaService {
     return rows.map((r) => { const { connectorScope: _scope, ...t } = r; return { ...t, link: ticketLink(r.url, hostFor(r)) }; });
   }
 
+  /**
+   * 0.156 (ux.alert-ticket-links, §148): the same decision as withLinks, for
+   * automatic alert tickets (MonitorAlertTicket), which may belong to several
+   * customers in one list. Each ticket's `link` is its URL only when the
+   * connector it was sent through (its scope for that alert's customer, the
+   * same kind, now) names a ticket link host and the URL is https to exactly
+   * that host (ticket-link.ts); otherwise null and the console shows text.
+   * One read of the connectors, whatever the number of rows. In the order given.
+   */
+  async linksForAlertTickets(rows: readonly { customerId: string | null; connectorKind: string | null; connectorScope: string | null; url: string | null }[]): Promise<(string | null)[]> {
+    if (!rows.some((r) => r.url && r.connectorKind && r.connectorScope)) return rows.map(() => null);
+    const keyOf = (r: (typeof rows)[number]) => (r.connectorScope === 'business' ? (r.customerId ? `b:${r.customerId}` : null) : r.connectorScope === 'global' ? 'global' : null);
+    const keys = [...new Set(rows.map(keyOf).filter((k): k is string => k !== null))];
+    const conns = keys.length ? await this.prisma.psaConnector.findMany({ where: { scopeKey: { in: keys } }, select: { scopeKey: true, kind: true, ticketLinkHost: true } }) : [];
+    return rows.map((r) => {
+      const k = keyOf(r);
+      const host = k ? conns.find((c) => c.scopeKey === k && c.kind === r.connectorKind)?.ticketLinkHost ?? null : null;
+      return ticketLink(r.url, host);
+    });
+  }
+
   /** The default subject for an entry, for the dialog. */
   async draft(a: ActorContext, endpointId: string, raw: unknown) {
     const src = await this.ai.resolveSource(a, endpointId, raw);

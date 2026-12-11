@@ -123,15 +123,16 @@ const changes = (o) => X.kevExposureChanges({ feed: 'fresh', kev: KEV, open: [],
 // ── The closed event list ──────────────────────────────────────────────────
 {
   const SEVEN = ['finding.status_changed', 'exception.granted', 'exception.ended', 'policy.drift', 'exception.expiring', 'score.band_changed', 'kev.exposure_changed'];
-  check('seven events, the first six unchanged and in order', j(W.WEBHOOK_EVENTS) === j(SEVEN));
-  check('kev.exposure_changed has its own source and label', W.SOURCE_EVENT.kev_exposure === 'kev.exposure_changed' && j(W.SOURCES.slice(-1)) === '["kev_exposure"]'
+  // 0.156 (§148) appended remediation.closed; these seven keep their order.
+  check('seven events, the first six unchanged and in order (an eighth after them from 0.156)', j(W.WEBHOOK_EVENTS.slice(0, 7)) === j(SEVEN) && j(W.WEBHOOK_EVENTS.slice(7)) === '["remediation.closed"]');
+  check('kev.exposure_changed has its own source and label', W.SOURCE_EVENT.kev_exposure === 'kev.exposure_changed' && j(W.SOURCES.slice(6, 7)) === '["kev_exposure"]'
     && /known-exploited/.test(W.EVENT_LABEL['kev.exposure_changed']));
   check('the test event is still not subscribable', !W.WEBHOOK_EVENTS.includes('webhook.test') && W.parseEvents(['webhook.test']) === null && W.parseEvents(['kev.exposure_changed'])?.[0] === 'kev.exposure_changed');
   check('0125: subscriptions and deliveries name the seven, in order, never the test',
     j(list(/"events" <@ ARRAY\[([^\]]*)\]/)) === j(SEVEN) && /cardinality\("events"\) BETWEEN 1 AND 7/.test(sql)
       && j(list(/"SecurityWebhookDelivery_type" CHECK \(\s*"type" IN \(([^)]*)\)\s*\)/)) === j(SEVEN) && !/'webhook\.test'/.test(sql));
   check('0125: the source keys name the seven sources, twice',
-    (sql.match(/\^\(finding\|exception_granted\|exception_ended\|drift\|exception_expiring\|score_band\|kev_exposure\):/g) ?? []).length === 2 && W.SOURCES.join('|') === 'finding|exception_granted|exception_ended|drift|exception_expiring|score_band|kev_exposure');
+    (sql.match(/\^\(finding\|exception_granted\|exception_ended\|drift\|exception_expiring\|score_band\|kev_exposure\):/g) ?? []).length === 2 && W.SOURCES.slice(0, 7).join('|') === 'finding|exception_granted|exception_ended|drift|exception_expiring|score_band|kev_exposure');
 }
 
 // ── 0125's history ─────────────────────────────────────────────────────────

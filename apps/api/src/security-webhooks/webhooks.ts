@@ -4,7 +4,7 @@
  * signed and when it is tried again. No clock, no environment, no database,
  * no network: every time is passed in.
  *
- * **A closed list of seven events**, each the end of something a PSA would
+ * **A closed list of eight events**, each the end of something a PSA would
  * open or close a ticket on, and each a stored history row or a time the
  * stored rows fix (so the sweep reads them and no writer changes):
  *
@@ -34,6 +34,12 @@
  *                           the computer's scan is decided; an unknown or
  *                           stale scan, or an off or stale feed, is never an
  *                           event either way: security-center/kev-exposure.ts).
+ *   remediation.closed      (0.156) a PSA's remediation request closed:
+ *                           dismissed by a person, or resolved when its
+ *                           finding read a fresh pass (SecurityRemediationClose,
+ *                           written in the same transaction as the close).
+ *                           Never the note, the PSA's reference or who
+ *                           dismissed it.
  *
  * `webhook.test` is sent only by Send test, and cannot be subscribed to.
  *
@@ -59,13 +65,14 @@ import { DAY_MS, REMINDER_DAYS } from '../security-center/exception-reminders';
 import { BANDS } from '../security-center/scores';
 import { BAND_DIRECTIONS, UNSCORED_BAND, SCORE_KINDS, bandDirection } from '../security-center/band-changes';
 import { CVE_RE, KEV_CAUSES } from '../security-center/kev-exposure';
+import { CLOSED_STATES } from '../security-center/remediation-request';
 
 /** The events a webhook may subscribe to, in this order (0121's CHECK names the same list). */
-export const WEBHOOK_EVENTS = ['finding.status_changed', 'exception.granted', 'exception.ended', 'policy.drift', 'exception.expiring', 'score.band_changed', 'kev.exposure_changed'] as const;
+export const WEBHOOK_EVENTS = ['finding.status_changed', 'exception.granted', 'exception.ended', 'policy.drift', 'exception.expiring', 'score.band_changed', 'kev.exposure_changed', 'remediation.closed'] as const;
 export type WebhookEvent = (typeof WEBHOOK_EVENTS)[number];
 /** Sent only by Send test; never subscribable, never queued. */
 export const TEST_EVENT = 'webhook.test';
-/** Every type a body may name: the seven, then the test. */
+/** Every type a body may name: the eight, then the test. */
 export const BODY_TYPES = [...WEBHOOK_EVENTS, TEST_EVENT] as const;
 
 export const EVENT_LABEL: Readonly<Record<WebhookEvent, string>> = {
@@ -76,6 +83,7 @@ export const EVENT_LABEL: Readonly<Record<WebhookEvent, string>> = {
   'exception.expiring': 'A security exception expires in 14, 3 or 1 days',
   'score.band_changed': 'A device\'s security posture or health score moves to another band (or to or from not enough evidence)',
   'kev.exposure_changed': 'A device becomes, or stops being, exposed to a CISA known-exploited vulnerability (needs the KEV feed on)',
+  'remediation.closed': 'A remediation request from a PSA is dismissed, or resolved when its finding passes',
 };
 
 /** A delivery's states, in this order (0121's CHECK). Only `pending` is ever sent. */
@@ -83,11 +91,12 @@ export const DELIVERY_STATES = ['pending', 'delivered', 'failed', 'expired', 'ca
 export type DeliveryState = (typeof DELIVERY_STATES)[number];
 
 /** The history rows the sweep reads, and the prefix of each one's source key. */
-export const SOURCES = ['finding', 'exception_granted', 'exception_ended', 'drift', 'exception_expiring', 'score_band', 'kev_exposure'] as const;
+export const SOURCES = ['finding', 'exception_granted', 'exception_ended', 'drift', 'exception_expiring', 'score_band', 'kev_exposure', 'remediation_closed'] as const;
 export type Source = (typeof SOURCES)[number];
 export const SOURCE_EVENT: Readonly<Record<Source, WebhookEvent>> = {
   finding: 'finding.status_changed', exception_granted: 'exception.granted', exception_ended: 'exception.ended', drift: 'policy.drift',
   exception_expiring: 'exception.expiring', score_band: 'score.band_changed', kev_exposure: 'kev.exposure_changed',
+  remediation_closed: 'remediation.closed',
 };
 
 /** At most this many webhooks per business (not counting deleted ones). */
@@ -128,6 +137,8 @@ export const RESENDABLE_STATES = ['failed', 'expired'] as const;
 
 const ID = /^[A-Za-z0-9_-]{8,64}$/;
 const CONTROL_ID = /^[a-z][a-z0-9_.]{1,63}$/;
+/** A remediation request's id (0138's CHECK). */
+const REQUEST_ID = /^[0-9a-f]{32}$/;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 
@@ -143,6 +154,8 @@ export interface ExceptionEnded extends ExceptionGranted { cause: string; endedA
 export interface PolicyDrift { policyId: string; revision: number; endpointId: string; fromState: string | null; toState: string }
 export interface ExceptionExpiring extends ExceptionGranted { days: number }
 export interface KevExposureChange { endpointId: string; cveId: string; exposed: boolean; cause: string; scannedAt: number | Date; kevDateAdded: string | null; kevDueDate: string | null; ransomware: boolean | null; at: number | Date }
+/** 0.156 (§148): the parts of a remediation request's close an event may carry (never the note, the reference or a person). */
+export interface RemediationClosed { requestId: string; endpointId: string; controlId: string; state: string; requestedAt: number | Date; closedAt: number | Date; passCheckedAt: number | Date | null }
 export interface ScoreBandChange { endpointId: string; score: string; fromBand: string | null; toBand: string | null; scoresVersion: number; at: number | Date }
 
 /**
@@ -179,7 +192,8 @@ export function eventData(type: 'policy.drift', s: PolicyDrift): Record<string, 
 export function eventData(type: 'exception.expiring', s: ExceptionExpiring): Record<string, unknown> | null;
 export function eventData(type: 'score.band_changed', s: ScoreBandChange): Record<string, unknown> | null;
 export function eventData(type: 'kev.exposure_changed', s: KevExposureChange): Record<string, unknown> | null;
-export function eventData(type: WebhookEvent, s: FindingChange | ExceptionGranted | ExceptionEnded | PolicyDrift | ExceptionExpiring | ScoreBandChange | KevExposureChange): Record<string, unknown> | null {
+export function eventData(type: 'remediation.closed', s: RemediationClosed): Record<string, unknown> | null;
+export function eventData(type: WebhookEvent, s: FindingChange | ExceptionGranted | ExceptionEnded | PolicyDrift | ExceptionExpiring | ScoreBandChange | KevExposureChange | RemediationClosed): Record<string, unknown> | null {
   if (type === 'finding.status_changed') {
     const f = s as FindingChange;
     const c = controlById(f.controlId);
@@ -191,6 +205,20 @@ export function eventData(type: WebhookEvent, s: FindingChange | ExceptionGrante
     return {
       device_id: f.endpointId, control_id: f.controlId, category: c.category, severity: c.severity, critical: c.critical === true,
       from_status: f.fromStatus, to_status: f.toStatus, checked_at: checked,
+    };
+  }
+  if (type === 'remediation.closed') {
+    // 0.156 (§148): a request id of its own shape, a catalog control, a closed state, and the pass's reading time only on a resolution.
+    const r = s as RemediationClosed;
+    const c = controlById(r.controlId);
+    if (!c || typeof r.requestId !== 'string' || !REQUEST_ID.test(r.requestId) || !isId(r.endpointId) || !CONTROL_ID.test(r.controlId) || !oneOf(r.state, CLOSED_STATES)) return null;
+    if (!oneOf(c.category, CATEGORIES) || !oneOf(c.severity, SEVERITIES)) return null;
+    if ((r.state === 'resolved') !== (r.passCheckedAt !== null)) return null;
+    const requested = iso(r.requestedAt), closed = iso(r.closedAt), passed = r.passCheckedAt === null ? null : iso(r.passCheckedAt);
+    if (!isIso(requested) || !isIso(closed) || (passed !== null && !isIso(passed))) return null;
+    return {
+      request_id: r.requestId, device_id: r.endpointId, control_id: r.controlId, category: c.category, severity: c.severity, critical: c.critical === true,
+      state: r.state, requested_at: requested, closed_at: closed, pass_checked_at: passed,
     };
   }
   if (type === 'score.band_changed') {
@@ -284,7 +312,7 @@ export function nextAttemptAt(attempts: number, failedAt: number, scale = 1): nu
 /** A delivery that must not be sent any more: older than EXPIRY_MS. */
 export const expired = (createdAt: number, now: number) => now - createdAt > EXPIRY_MS;
 
-/** The subscription a person asked for: a non-empty set of the seven, in the list's order. Null when anything else is named. */
+/** The subscription a person asked for: a non-empty set of the eight, in the list's order. Null when anything else is named. */
 export function parseEvents(raw: unknown): WebhookEvent[] | null {
   if (!Array.isArray(raw) || raw.length < 1 || raw.length > WEBHOOK_EVENTS.length) return null;
   if (!raw.every((x) => oneOf(x, WEBHOOK_EVENTS))) return null;

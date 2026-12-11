@@ -5,6 +5,113 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.156.0] — 2026-12-09 · *Tidings*
+
+Three things a reader found missing in 0.152–0.154, each now told where it
+should be (§148). A PSA learned that its fix request had closed only by
+polling for it. A customer reading only the Security & Compliance PDF never saw
+the third-party possible matches, which existed only on screen and in the
+CSV/JSON exports. The alerts list and detail drew a ticket's address as a link
+without the ticket link host check the device page had used since 0.154, so an
+automatic ticket whose PSA returned any https address became a link to it.
+Nothing changes on any device, and there is no agent or signer change.
+
+### Added
+
+- **`remediation.closed`, the eighth security webhook event**
+  (`sec.webhooks-remediation-events`).
+  - Sent once when a PSA's fix request closes: dismissed in the console, or
+    resolved because its finding next read a fresh pass (0.153).
+  - `data` is `request_id`, `device_id`, `control_id`, `category`,
+    `severity`, `critical`, `state` (`dismissed` or `resolved`),
+    `requested_at`, `closed_at` and `pass_checked_at` (the passing reading's
+    time on a resolution, `null` on a dismissal). It is built key by key:
+    a malformed request id, a control the catalog does not list, an open
+    state, or a reading time on the wrong state refuses the whole row.
+  - **Never the note or the reference the PSA sent, who dismissed it, the
+    key, or the device's name.**
+  - The webhook sweep reads only insert-only history (§124), and a request is
+    a mutable row. So each close now also writes one
+    **`SecurityRemediationClose`** row, inside the same transaction as the
+    close, after its conditional write and before its audit row. A close that
+    lost its race writes nothing, so an event is never sent for a close that
+    did not happen, and the request's primary key makes a second impossible.
+  - The webhooks page's picker offers it (*Remediation request closed*).
+- **Third-party possible matches in the Security & Compliance PDF**
+  (`sec.vuln-third-party-pdf`).
+  - Only while the third-party application feed is on. The section prints
+    the statement, the feed's state and last fetch, the devices by state
+    (possible matches, no possible match found, Unknown, not assessed),
+    each Unknown reason in full as words, and one row per possible match.
+  - **Every product row's first cell says `possible`.** Nothing in it is
+    called exposed or confirmed, no total is read as "not vulnerable", and
+    the report's main counts are untouched.
+  - The same scope as the rest of the report (the Center's `scope()`), and
+    the same audit: `REPORT_EXPORTED` gains only `thirdParty` (a flag) and
+    `thirdPartyRows` (a count). Scheduled PDFs take the same path.
+  - Above 2,000 devices or 500 possible-match rows the report is refused
+    (`EXPORT_TOO_LARGE`), never cut: pick a customer or site, or use the
+    third-party export.
+  - **The choice for a report without third-party data: no section at all,
+    and the same bytes as 0.155**, MSP or customer branded. This was checked
+    during development by rendering the same inputs through 0.155's
+    `security-report.ts` and this one. The unit test checks that absent,
+    `null` and `undefined` give the same bytes with no third-party text, but
+    does not pin a digest, because the embedded font's Flate stream depends
+    on the zlib Node bundles.
+  - The Unknown reasons are paragraphs, not table rows: the writer cuts a
+    table cell to its column, and a first draft printed "A lead to chec".
+
+### Changed
+
+- **Alert ticket links are decided by the server** (`ux.alert-ticket-links`).
+  The alerts list, the alert detail and the device's Monitoring tab now carry
+  each ticket's `link`, as the device page does.
+  - An automatic ticket's link comes from `PsaService.linksForAlertTickets`:
+    one connector read for the whole list, the connector that sent the
+    ticket (its scope and kind), and `ticketLink` (https to exactly its
+    ticket link host, no port, user name or password).
+  - A ClientSt0r ticket links only to that peer's own events host, and only
+    when the host would pass as a ticket link host: never an IP address, a
+    `.local` name or loopback. An unknown peer, or a peers file that cannot
+    be read, gives text, and the list still answers.
+  - The console draws an anchor only from `link`, opening apart with
+    `noopener noreferrer`; otherwise it shows the reference and the address
+    as text. The dashboard's Recent alerts already showed text only.
+
+### Deploy
+
+- **Migration 0143** (schema change). It re-makes `SecurityWebhook_events`,
+  `SecurityWebhookDelivery_type`, `SecurityWebhookDelivery_source` and
+  `SecurityWebhookScan_source` with eight events and sources, and adds
+  `SecurityRemediationClose` with its CHECKs and three triggers. Apply it,
+  rsync `prisma/` and run `prisma generate` at the target, as CLAUDE.md
+  says, or the API throws `Unknown field` on the first close.
+- No new environment switch, dependency, outbound host or §62 key. The
+  approval signer and the agent are unchanged.
+
+### Not built
+
+- **Requests closed before 0.156 send nothing**: 0143 writes no history for
+  them, because a backfilled close would be sent as news days late.
+- No e2e-ui walk opens an alert with a linked ticket: the browser suite seeds
+  no PSA connector. The links are proven through the API and by the unit
+  test's reading of `alerts.tsx`.
+- No real PSA has received `remediation.closed`, no real customer a PDF with
+  the section, and no alert ticket link has been opened on a real PSA.
+
+Tests: `unit-remediation-webhooks.mjs` (41 checks), `unit-third-party-pdf.mjs`
+(29) and `unit-alert-ticket-links.mjs` (23), all in CI;
+`e2e-remediation-webhooks.mjs` (32 checks, port 4601, in `run-e2e.sh`);
+`e2e-alert-tickets.mjs` (82, with nine new link checks), `e2e-vuln-apps.mjs`
+(68, with nine new PDF checks) and `e2e-security-reports.mjs` (the flag on a
+feed-off database); the existing webhook suites and unit tests updated from
+seven events to eight; `e2e-ui.mjs` checks the picker; §148 in
+`check-security-invariants.mjs`, with §123, §124, §126, §128 and §140
+widened for the new meta keys, event, source and reader.
+
+Roadmap: `sec.webhooks-remediation-events` (moved: not started → complete, automated tests), `sec.vuln-third-party-pdf` (moved: not started → complete, automated tests), `ux.alert-ticket-links` (moved: not started → complete, automated tests)
+
 ## [0.155.0] — 2026-12-09 · *Assay*
 
 Lab proofs for three security reads that had only ever run against stubs

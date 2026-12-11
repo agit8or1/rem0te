@@ -3,13 +3,14 @@ import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { AccessControlService, type ActorContext } from '../rbac/access-control.service';
 import { csvCell, EXPORT_MAX_ROWS } from '../endpoints/endpoint-list.service';
-import { ROLLUP_MAX_DEVICES, SecurityComplianceService, parseCenterQuery, type CenterQuery, type ExportFormat } from './security-compliance.service';
+import { PDF_MAX_DEVICES, ROLLUP_MAX_DEVICES, SecurityComplianceService, parseCenterQuery, type CenterQuery, type ExportFormat } from './security-compliance.service';
 import {
-  APPS_STATEMENT, APPS_VERSION, APP_REASON_LABEL, APP_STATES, APP_STATE_LABEL,
+  APPS_STATEMENT, APPS_VERSION, APP_REASONS, APP_REASON_LABEL, APP_STATES, APP_STATE_LABEL,
   appKeysOf, appPlatform, deviceAppExposure, summariseApps, tallyApps,
   type AppExposure, type AppState,
 } from './vuln-apps';
 import { VulnFeedService, type FeedView } from './feeds/vuln-feed.service';
+import type { ReportThirdParty } from './security-report';
 
 const PAGE_SIZE = 50;
 const PAGE_SIZE_MAX = 100;
@@ -35,6 +36,12 @@ export const APP_EXPORTS = ['security-third-party', 'security-third-party-device
 export type AppExport = (typeof APP_EXPORTS)[number];
 /** Every exported match says what it is, in every row: a possible match, never a confirmed one. */
 export const MATCH_LABEL = 'possible';
+/**
+ * 0.156 (sec.vuln-third-party-pdf): the most possible-match rows (product and
+ * version) the Security & Compliance PDF prints. Above it the PDF is refused
+ * (EXPORT_TOO_LARGE), never cut, as it is above PDF_MAX_DEVICES devices.
+ */
+export const PDF_MAX_THIRD_PARTY_PRODUCTS = 500;
 
 export interface AppsQuery extends CenterQuery { view: 'products' | 'devices'; state: AppState | null; page: number; pageSize: number }
 
@@ -236,6 +243,40 @@ export class VulnAppsService {
     }
     const body = [header, ...lines].map((cells) => cells.map(csvCell).join(','));
     return { filename: `${report}-${stamp}.csv`, body: '\ufeff' + body.join('\r\n') + '\r\n', contentType: 'text/csv; charset=utf-8', rows: lines.length };
+  }
+
+  // ── The PDF's section (0.156, sec.vuln-third-party-pdf, §148) ────────────
+
+  /**
+   * The third-party section of the Security & Compliance PDF, or null while
+   * the third-party application feed is off (then the PDF has no section and
+   * its bytes are what they were before 0.156). Read through the Center's
+   * scope() exactly as the report's own figures are, so it covers the same
+   * devices. Counts are devices by state (summariseApps), each Unknown reason
+   * in words; the products are tallyApps' possible matches, all of them:
+   * above PDF_MAX_THIRD_PARTY_PRODUCTS the report is refused, never cut.
+   * Writes and audits nothing itself: the PDF's own REPORT_EXPORTED does.
+   */
+  async reportSection(actor: ActorContext, q: CenterQuery, now = Date.now()): Promise<ReportThirdParty | null> {
+    const views = await this.feeds.views(now);
+    const feed = this.feedOf(views);
+    if (!feed.enabled) return null;
+    const s = await this.center.scope(actor, q);
+    const devices = await this.prisma.endpoint.findMany({ where: s.where, select: SELECT, orderBy: [{ hostname: 'asc' }, { name: 'asc' }, { id: 'asc' }], take: PDF_MAX_DEVICES + 1 });
+    if (devices.length > PDF_MAX_DEVICES) throw new BadRequestException({ code: 'EXPORT_TOO_LARGE', message: `This report would list more than ${PDF_MAX_DEVICES} devices. Pick a customer or site and try again.` });
+    const xs = await this.assess(devices, views, now);
+    const rows = tallyApps(xs);
+    if (rows.length > PDF_MAX_THIRD_PARTY_PRODUCTS) {
+      throw new BadRequestException({ code: 'EXPORT_TOO_LARGE', message: `This report's third-party section would list more than ${PDF_MAX_THIRD_PARTY_PRODUCTS} possible matches. Pick a customer or site, or export them (Vulnerabilities, Third-party), and try again.` });
+    }
+    const sum = summariseApps(xs);
+    return {
+      feed: feed.stateLabel, feedFetchedAt: feed.lastSuccessAt ? Date.parse(feed.lastSuccessAt) : null,
+      devices: sum.devices, possible: sum.possible, noneFound: sum.noneFound, unknownTotal: sum.unknown, notAssessed: sum.notAssessed,
+      unknown: APP_REASONS.filter((r) => sum.unknownBy[r] > 0).map((r) => ({ reason: APP_REASON_LABEL[r], devices: sum.unknownBy[r] })),
+      products: rows.map((r) => ({ names: r.names.join(' · '), product: r.product, version: r.version, devices: r.devices, cves: r.cves.length, truncated: r.truncated })),
+      statement: APPS_STATEMENT,
+    };
   }
 
   private tooLarge() {
