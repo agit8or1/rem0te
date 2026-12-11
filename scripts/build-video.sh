@@ -2,7 +2,7 @@
 #
 # Turn the recorded WebM walkthrough into the published media set:
 #   walkthrough.mp4    H.264, 1080p30, no audio — broadly compatible
-#   highlight.mp4      the ~55 s cut (its own recording, CUT=highlight)
+#   highlight.mp4      the ~100 s cut (its own recording, CUT=highlight)
 #   poster.png         a populated frame with a play affordance, for the README
 #   poster-frame.png   the same frame, plain
 #

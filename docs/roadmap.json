@@ -1398,6 +1398,16 @@
       "note": "Split from ux.p1-12 in 0.154; the native connectors' workflow is ux.p1-12."
     },
     {
+     "id": "ux.security-center-refusal-flash",
+     "area": "console",
+     "title": "Security & Compliance pages wait for permissions before refusing",
+     "docs": "docs/security-center.md",
+     "implementation": "not_started",
+     "testing": "none",
+     "readiness": "none",
+     "note": "Found in 0.160 while recording the walkthrough: opening /security/compliance draws, for under a second, \"This report is not available to you: The Security & Compliance Center needs the See the Security & Compliance Center permission.\" for a Platform Admin. The page decides `allowed` from usePermissions().can(CAP.SECURITY_VIEW), which is false until the session's permissions are read, and renders Refused on !allowed before that. It should show Loading until permissions are known (the Center's other pages likely share the check). Display only: the server refuses nothing it should allow, and the recording shows the flash during its chapter card."
+    },
+    {
       "id": "ux.alert-ticket-links",
       "area": "console",
       "title": "Alert pages link a PSA ticket only to the connector's host",
@@ -1565,11 +1575,11 @@
       "area": "console",
       "title": "Screenshot gallery and walkthrough regenerated",
       "docs": "docs/ux/UX_ROADMAP.md",
-      "implementation": "substantial",
+      "implementation": "complete",
       "testing": "none",
       "readiness": "none",
       "release": "0.111",
-      "note": "0.111.1: the GitHub gallery (docs/images/github, 97 images) recaptured on the docs stack at 0.111.1, with six new pages (master catalog, Security centre, Templates, Guided setup, False positives and rules, Device health report). The task-finished toast captures again: the demo install's requester could not sign in, so tasks/mine never reported it; `_docs-demo-almanac.ts finish <email>` makes the capture's operator the requester. 0.119.2: the in-app numbered guide images (docs/screenshots, 71 images) recaptured on the docs stack, every callout on its target. Eleven had broken against later screens (re-authentication off by default, policies that never expire, direct mode, customer and device wording) and seven drew callouts on blank space below the app; the script now refuses a target off the window and shoots the window only. Substantial, not complete: the 0.53 walkthrough video is not regenerated (left for the owner to decide). Screenshots are not tests: testing none."
+      "note": "0.111.1: the GitHub gallery (docs/images/github, 97 images) recaptured on the docs stack at 0.111.1, with six new pages (master catalog, Security centre, Templates, Guided setup, False positives and rules, Device health report). The task-finished toast captures again: the demo install's requester could not sign in, so tasks/mine never reported it; `_docs-demo-almanac.ts finish <email>` makes the capture's operator the requester. 0.119.2: the in-app numbered guide images (docs/screenshots, 71 images) recaptured on the docs stack, every callout on its target. Eleven had broken against later screens (re-authentication off by default, policies that never expire, direct mode, customer and device wording) and seven drew callouts on blank space below the app; the script now refuses a target off the window and shoots the window only. 0.160: the walkthrough video regenerated on the docs stack at 0.160.0 (capture-video.mjs: every scene moved to the customer and device wording, the workspace tab groups, the Tools panel, all-at-once patching with an optional test device, the profile menu theme and the Confirm it is you groups, and a new Security & Compliance chapter; the demo security findings and score history come from the new `_docs-demo-compliance.ts`). Recorded mostly in the dark theme at the owner's request (the app's own theme store, light for one short stretch), with no target missed, masking on, and the transcript and captions (docs/media) regenerated from the recorder log; the MP4s are release assets, not committed. Complete. Screenshots and a video are not tests: testing none."
     },
     {
       "id": "ux.dashboard-work-queue",
