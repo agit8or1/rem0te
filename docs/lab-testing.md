@@ -270,6 +270,54 @@ It cannot show Fedora or RHEL (firewalld, dnf-automatic, SELinux), a LUKS or ZFS
 SIP configuration or a configuration profile: GitHub has no such runners, and FileVault and SIP need a reboot into
 recovery. Those are `sec.posix-lab-variants` (future). **No lab run of it has been recorded yet.**
 
+## The screen-reader lab (0.159, `Screen-reader lab`)
+
+The `Screen-reader lab` workflow (`.github/workflows/lab-screen-reader.yml`, §151, `ux.screen-reader-run`) has
+real screen readers read the console: **NVDA on `windows-latest`** and **VoiceOver on `macos-latest`**, on every
+pull request and push to `main`. It is not a required check. axe and the keyboard walk in `e2e-ui.mjs` prove names,
+roles, focus and contrast; this proves what a person using a screen reader actually hears.
+
+Each job installs PostgreSQL on the runner (the Windows image's own service; Homebrew's `postgresql@16` on macOS),
+builds the API and the web app with the lab's own API baked in (`INTERNAL_API_URL=http://127.0.0.1:3512`), and
+prepares the runner with Guidepup's setup (`@guidepup/setup`, pinned, run with `npx`: it changes the operating
+system's settings so a screen reader can be automated, which is why it runs only on a disposable runner). Then
+`apps/web/scripts/screen-reader/sr-lab.mjs --reader nvda|voiceover --in-place` starts the API (with every
+background sweep off) and the standalone web build on 127.0.0.1:3511/3512 against `rem0te_sr_scratch`, seeds its
+own customer, Platform Admin, two Windows devices, an event alert and security findings, and runs `sr.spec.mjs`
+under Playwright with `@guidepup/playwright` (Chromium, headed, one test at a time). The walk:
+
+| Scenario | What the reader does |
+|---|---|
+| `sign-in` | next heading; focus on Email; Tab to Password; Enter with a wrong password (the error must be announced and focus must stay on a control); Enter with the right one |
+| `device-list` | two headings, three landmarks, 14 Tab stops |
+| `device-page` | four headings, 16 Tab stops |
+| `patch-policy-form` | the customer chosen, Enter on **New policy** (the form must take focus), 30 Tab stops through the form |
+| `alert` | nine headings (the eight questions), ten Tab stops, Enter on **Report false positive** (a named dialog), four Tab stops in it, Escape (focus must come back) |
+| `security-tab` | six headings, 14 Tab stops |
+
+Every step records what the reader said during it (Guidepup's spoken phrase log, hints included) and what the page
+held at that moment: whether focus is on the document, the focused element's accessibility snapshot, and every
+open dialog's and region's. `judge.mjs` fails the job on a **clear defect** only: a phrase that is nothing but a
+control's role and states ("button", "edit, blank", "edit text"), a dialog or region with no name, a focused
+control with no name, or focus lost to the document after a keyboard step. Whether an expected phrase was heard
+(the sign-in error, a field's label) is an observation in the summary, never a failure, because wording differs
+between readers and versions. Usage hints are never judged. Typed text is never recorded, and the lab's passwords
+are redacted from the evidence.
+
+Each job's summary and artifact (`sr-part-nvda`, `sr-part-voiceover`) hold `steps.jsonl` (every step),
+`phrases.txt` (the spoken phrase log), `result.json` and `summary.md`; the last job merges both into
+`sr-evidence` (`sr-evidence.json`, `summary.md`) and fails if a reader's part is missing or broken.
+
+Off the runners: `sr-lab.mjs --dry-run` (in CI) proves the refusals, every scenario against the console's routes
+and the spec, the judge against recorded phrasing of both readers and the workflow's wiring; `--stack-check` runs
+the same stack and fixtures with headless Chromium and no screen reader, walking every scenario's pages, selectors
+and keyboard steps under the page half of the judge. Both refuse ports 3000, 3001, 443, 4000 and 4001 and any
+database whose name lacks `test` or `scratch`; the real run also refuses anywhere but a GitHub-hosted runner.
+
+JAWS is licensed and cannot run on a hosted runner (`ux.screen-reader-jaws`, future). Neither reader has been run
+with a person listening, and the walk covers six flows, not every page. **No run of the screen-reader lab has been
+recorded yet.**
+
 ## Reading the evidence
 
 Every run uploads one artifact, **`lab-evidence-windows`**:

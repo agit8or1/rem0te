@@ -1540,12 +1540,25 @@
     {
       "id": "ux.screen-reader-run",
       "area": "console",
-      "title": "Run the console with real screen readers (NVDA, JAWS, VoiceOver)",
-      "docs": "docs/ux/UX_ROADMAP.md",
+      "title": "Run the console with real screen readers (NVDA, VoiceOver)",
+      "docs": "docs/lab-testing.md",
+      "release": "0.159",
+      "implementation": "complete",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Split from ux.p1-17 in 0.153. The keyboard pass and axe (e2e-ui.mjs) prove names, roles, focus and contrast, not what a screen reader actually announces. This host cannot run Windows or macOS desktops. 0.159 (Earshot) builds an automated screen-reader lab on GitHub's hosted runners (.github/workflows/lab-screen-reader.yml, on pull requests): Guidepup (@guidepup/playwright 0.21, @guidepup/guidepup 0.41, dev dependencies only) drives NVDA on windows-latest and VoiceOver on macos-latest through the real console (the API from dist and the standalone web build on 127.0.0.1:3511/3512 against a scratch PostgreSQL on the runner, with its own fixtures) over sign-in (a refused password, then the right one), the device list, a device page, the new patch policy form, an alert with its false-positive dialog and the device's Security tab. apps/web/scripts/screen-reader/sr-lab.mjs records every spoken phrase per step (steps.jsonl, phrases.txt, a job summary and an artifact per reader, merged into sr-evidence.json) and fails the job on a clear defect (judge.mjs: a control announced only by its role, a dialog or region with no name, focus lost to the document). Its --dry-run (CI) proves the refusals, the scenarios against the console's routes, the judge on recorded phrasing of both readers and the workflow's wiring; its --stack-check ran on this host's scratch database with headless Chromium (no screen reader): every scenario's page, selector and keyboard step, and the page half of the judge. Fixed along the way, statically: a refused sign-in (and MFA code) was not announced and dropped focus to the document; New policy removed itself on opening the patch policy form and focus fell to the document both ways; the policy form's ring selects, soak and failure fields were unlabelled and its checkbox lists ungrouped; the Event log tab's selects named no field, its level buttons showed selection only by colour, and its source field had only a placeholder; Escape out of the alert's Report false positive dialog left focus on the document (found by --stack-check, fixed). Implementation complete: the lab is fully built. Testing and readiness stay none: no run of the lab has been recorded yet (the first is this release's pull request CI run, to be graded from its evidence). JAWS is ux.screen-reader-jaws."
+    },
+    {
+      "id": "ux.screen-reader-jaws",
+      "area": "console",
+      "title": "Run the console with JAWS",
+      "docs": "docs/lab-testing.md",
+      "scope": "future",
+      "scopeReason": "JAWS is licensed commercial software: it cannot be installed or run on a GitHub-hosted runner, Guidepup does not drive it, and this host cannot run Windows. It needs a licensed Windows machine and a person, or a licensed automation service.",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Split from ux.p1-17 in 0.153. The keyboard pass and axe (e2e-ui.mjs) prove names, roles, focus and contrast, not what a screen reader actually announces. Needs a person running NVDA and JAWS on Windows and VoiceOver on macOS through sign-in, the device list and page, a patch policy, an alert and the Security tab, with what was heard recorded and fixed. This host cannot run Windows or macOS desktops."
+      "note": "Split from ux.screen-reader-run in 0.159, which runs NVDA and VoiceOver in the screen-reader lab. JAWS's phrasing differs from NVDA's; the same walk (sign-in, the device list and page, a patch policy form, an alert and the Security tab) would apply."
     },
     {
       "id": "ux.p1-18",

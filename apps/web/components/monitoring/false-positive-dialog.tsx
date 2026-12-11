@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Flag } from 'lucide-react';
 import { FP_REASONS, qualityApi, type FpReason } from '@/lib/api-client';
@@ -33,9 +33,20 @@ type Context = {
 
 export function ReportFalsePositiveButton({ alertId, onDone }: { alertId: string; onDone: () => void }) {
   const [open, setOpen] = useState(false);
+  // 0.159: the dialog is mounted only while open and has no Radix trigger, so
+  // closing it (Escape, Cancel) left focus on the document. Give it back.
+  const button = useRef<HTMLButtonElement>(null);
+  const wasOpen = useRef(false);
+  useEffect(() => {
+    if (open) { wasOpen.current = true; return; }
+    if (!wasOpen.current) return;
+    wasOpen.current = false;
+    const t = window.setTimeout(() => { if (button.current?.isConnected) button.current.focus(); }, 0);
+    return () => window.clearTimeout(t);
+  }, [open]);
   return (
     <>
-      <Button size="sm" variant="outline" onClick={() => setOpen(true)} data-testid="fp-open"><Flag className="mr-1 h-4 w-4" />Report false positive</Button>
+      <Button ref={button} size="sm" variant="outline" onClick={() => setOpen(true)} data-testid="fp-open"><Flag className="mr-1 h-4 w-4" />Report false positive</Button>
       {open && <FalsePositiveDialog alertId={alertId} onClose={() => setOpen(false)} onDone={() => { setOpen(false); onDone(); }} />}
     </>
   );
