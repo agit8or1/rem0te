@@ -44,7 +44,7 @@ console.log(`\n✓ All version strings agree on ${version}`);
 // The current version must have a CHANGELOG section of its own. A heading that
 // still says "Unreleased" means the work shipped without a version.
 const changelog = readFileSync(new URL('../CHANGELOG.md', import.meta.url), 'utf8');
-const heading = new RegExp(`^## \\[${version.replace(/\./g, '\\.')}\\]`, 'm');
+const heading = new RegExp(`^## \\[${version.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\]`, 'm');
 
 if (!heading.test(changelog)) {
   console.error(

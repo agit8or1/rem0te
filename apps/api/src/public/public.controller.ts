@@ -515,15 +515,22 @@ export class PublicController {
   private trayCache: { path: string; mtimeMs: number; size: number; sha256: string } | null = null;
   private trayExe(): { path: string; sha256: string } | null {
     const p = this.updateTrust.trayTarget()?.path ?? path.join(this.projectRoot, 'dist', 'rem0te-tray.exe');
+    // 0.191 (code scanning #157, js/file-system-race): one open file is
+    // checked and hashed, so the bytes hashed are the bytes whose type and
+    // size were checked, whatever replaces the path meanwhile.
+    let fd: number | null = null;
     try {
-      const st = fs.statSync(p);
+      fd = fs.openSync(p, 'r');
+      const st = fs.fstatSync(fd);
       if (!st.isFile() || st.size === 0 || st.size > 64 * 1024 * 1024) return null;
       if (this.trayCache && this.trayCache.path === p && this.trayCache.mtimeMs === st.mtimeMs && this.trayCache.size === st.size) return this.trayCache;
-      const sha256 = createHash('sha256').update(fs.readFileSync(p)).digest('hex');
+      const sha256 = createHash('sha256').update(fs.readFileSync(fd)).digest('hex');
       this.trayCache = { path: p, mtimeMs: st.mtimeMs, size: st.size, sha256 };
       return this.trayCache;
     } catch {
       return null;
+    } finally {
+      if (fd !== null) fs.closeSync(fd);
     }
   }
 

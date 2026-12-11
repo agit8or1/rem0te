@@ -1493,7 +1493,8 @@ export const scriptsApi = {
 // allowlist or approve a run — both happen on the approval signer's page.
 export type ScriptArgument = string | number | boolean;
 export const scriptRunsApi = {
-  readiness: (versionId: string) => api.get(`/script-runs/versions/${versionId}`),
+  // 0.191 (code scanning #177): an id from the address bar is one path segment, never a path.
+  readiness: (versionId: string) => api.get(`/script-runs/versions/${encodeURIComponent(versionId)}`),
   propose: (versionId: string) => api.post(`/script-runs/versions/${versionId}/allowlist`),
   revoke: (versionId: string, reason: string) => api.post(`/script-runs/versions/${versionId}/allowlist/revoke`, { reason }),
   run: (data: { scriptVersionId: string; endpointIds: string[]; parameters: Record<string, ScriptArgument>; timeoutMinutes: number; reason: string; windowHours?: number; schedule?: { local: string; timeZone: string } }) =>
@@ -1523,7 +1524,8 @@ export interface AutomationCreateInput {
 }
 export const automationApi = {
   list: (businessId?: string | null) => api.get('/automation/schedules', bq(businessId)),
-  get: (id: string) => api.get(`/automation/schedules/${id}`),
+  // 0.191 (code scanning #178): an id from the address bar is one path segment, never a path.
+  get: (id: string) => api.get(`/automation/schedules/${encodeURIComponent(id)}`),
   create: (body: AutomationCreateInput) => api.post('/automation/schedules', body),
   preview: (body: { recurrence: AutomationRecurrenceInput }) => api.post('/automation/schedules/preview', body),
   pause: (id: string, reason: string) => api.post(`/automation/schedules/${id}/pause`, { reason }),

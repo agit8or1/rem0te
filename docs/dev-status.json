@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.190.0",
+  "version": "0.191.0",
   "asOf": "2026-12-11",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 340,
-    "development": 87,
+    "items": 341,
+    "development": 88,
     "testing": 49,
     "readiness": 12
   },
-  "tracked": 378,
+  "tracked": 379,
   "futureItems": 38,
-  "grades": 354,
+  "grades": 355,
   "levels": {
     "implementation": {
-      "complete": 311,
+      "complete": 313,
       "substantial": 1,
       "partial": 1,
       "early": 1,
-      "not_started": 40
+      "not_started": 39
     },
     "testing": {
       "validated": 51,
-      "automated": 250,
+      "automated": 251,
       "none": 53
     },
     "readiness": {
       "production": 44,
       "lab": 7,
-      "none": 303
+      "none": 304
     }
   },
   "builtUntested": [
@@ -263,6 +263,8 @@
     "sec.codeql",
     "sec.sbom-release",
     "sec.gcm-tag-length",
+    "sec.codeql-first-triage",
+    "sec.pnpm-install-policy",
     "sec.dast",
     "sec.host-helper-sandbox",
     "ra.tray-user-keys",
@@ -330,8 +332,7 @@
     "sec.legacy-installer-stub-go",
     "sec.web-unit-syscall-filter",
     "sec.launcher-cargo-lock",
-    "sec.codeql-first-triage",
-    "sec.pnpm-install-policy",
+    "sec.pnpm-trust-policy",
     "sec.csp-nonce",
     "sec.host-helper-production-verify",
     "ra.tray-user-keys-windows",
@@ -620,8 +621,8 @@
     {
       "id": "security",
       "title": "Security",
-      "items": 138,
-      "development": 79,
+      "items": 139,
+      "development": 80,
       "testing": 40,
       "readiness": 3
     },
@@ -3253,12 +3254,20 @@
       "id": "sec.codeql-first-triage",
       "area": "security",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {
       "id": "sec.pnpm-install-policy",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sec.pnpm-trust-policy",
       "area": "security",
       "scope": "current",
       "development": 0,

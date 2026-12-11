@@ -304,7 +304,7 @@ if (sec.length) {
   md.push('');
 }
 md.push('## Every result', '', '| id | status | detail |', '|---|---|---|');
-for (const r of results) md.push(`| ${r.id} | ${r.status} | ${String(r.detail ?? '').replace(/\|/g, '\\|').replace(/\n/g, ' ').slice(0, 600)} |`);
+for (const r of results) md.push(`| ${r.id} | ${r.status} | ${String(r.detail ?? '').replace(/\\/g, '\\\\').replace(/\|/g, '\\|').replace(/\n/g, ' ').slice(0, 600)} |`);
 writeFileSync(join(outDir, 'summary.md'), md.join('\n') + '\n');
 console.log(md.slice(0, 40).join('\n'));
 if (problems.length) {

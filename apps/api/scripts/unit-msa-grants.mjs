@@ -55,7 +55,7 @@ check('the fixture has at least 60 cases', fx.cases.length >= 60, String(fx.case
 {
   const go = readFileSync(join(here, '..', '..', '..', 'tools', 'windows-installer', 'internal', 'msa', 'grant', 'grant.go'), 'utf8');
   const prefix = /const Prefix = "([^"]*)"/.exec(go)?.[1];
-  check('the Go prefix is the same string', prefix === G.GRANT_PREFIX.replace('\n', '\\n'), String(prefix));
+  check('the Go prefix is the same string', prefix === G.GRANT_PREFIX.replaceAll('\n', '\\n'), String(prefix));
   const consts = Object.fromEntries([...go.matchAll(/^\t(\w+)\s+= "([a-z_]+)"$/gm)].map((m) => [m[1], m[2]]));
   const body = /var Reasons = \[\]string\{([^}]*)\}/.exec(go)?.[1] ?? '';
   const goReasons = [...body.matchAll(/\b([A-Z]\w+)\b/g)].map((m) => consts[m[1]]);

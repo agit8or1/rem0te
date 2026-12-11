@@ -19,7 +19,7 @@ function parsePart(raw) {
   const i = raw.indexOf('\r\n\r\n');
   const head = (i < 0 ? raw : raw.slice(0, i)).replace(/\r\n[ \t]+/g, ' ');
   const body = i < 0 ? '' : raw.slice(i + 4);
-  const headers = {};
+  const headers = Object.create(null);
   for (const l of head.split('\r\n')) { const c = l.indexOf(':'); if (c > 0) headers[l.slice(0, c).toLowerCase()] = l.slice(c + 1).trim(); }
   const cte = (headers['content-transfer-encoding'] ?? '').toLowerCase();
   const ct = headers['content-type'] ?? 'text/plain';

@@ -33,7 +33,7 @@
  * not load Nest, Prisma or any portal module, and the security invariants
  * check that stays true.
  */
-import { existsSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import { createPublicKey, generateKeyPairSync } from 'node:crypto';
 import * as path from 'node:path';
 import {
@@ -70,9 +70,15 @@ switch (cmd) {
   }
   case 'keygen': {
     const file = path.join(dir, 'signer.key');
-    if (existsSync(file)) die(`${file} exists; refusing to overwrite a signing key`);
     const { privateKey } = generateKeyPairSync('ed25519');
-    writeFileSync(file, privateKey.export({ type: 'pkcs8', format: 'pem' }), { mode: 0o600, flag: 'wx' });
+    // 0.191 (code scanning #154, js/file-system-race): `wx` alone decides,
+    // atomically; there is no separate exists check to race.
+    try {
+      writeFileSync(file, privateKey.export({ type: 'pkcs8', format: 'pem' }), { mode: 0o600, flag: 'wx' });
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === 'EEXIST') die(`${file} exists; refusing to overwrite a signing key`);
+      throw e;
+    }
     console.log(JSON.stringify(keysDocument([loadSigningKey(store.keyPem())]), null, 2));
     break;
   }

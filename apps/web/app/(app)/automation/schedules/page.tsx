@@ -56,7 +56,7 @@ export default function SchedulesPage() {
   return (
     <div className="space-y-4 p-4 sm:p-6">
       <PageHeader title="Schedules" description="Library scripts and catalog software run on a recurring schedule: approved once on the approval signer, and every run signed there under it.">
-        {ready?.signerSupportsAutomation && <Button size="sm" asChild><Link href={`/automation/schedules/new${picked ? `?business=${picked}` : ''}`} data-testid="schedule-new"><Plus className="h-4 w-4 mr-1" />New schedule</Link></Button>}
+        {ready?.signerSupportsAutomation && <Button size="sm" asChild><Link href={`/automation/schedules/new${picked ? `?business=${encodeURIComponent(picked)}` : ''}`} data-testid="schedule-new"><Plus className="h-4 w-4 mr-1" />New schedule</Link></Button>}
       </PageHeader>
       {isPlatformAdmin && (
         <div className="max-w-xs space-y-1">

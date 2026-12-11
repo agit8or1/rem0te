@@ -93,7 +93,10 @@ export type StoredFilters = Partial<Record<(typeof LIST_FILTER_KEYS)[number], st
 export function normalizeViewFilters(raw: Record<string, unknown>): StoredFilters {
   const unknown = Object.keys(raw).filter((k) => !(LIST_FILTER_KEYS as readonly string[]).includes(k));
   if (unknown.length) throw bad('INVALID_VIEW', `A view stores only device-list filters; not: ${unknown.join(', ')}`);
-  const asQuery: Record<string, unknown> = {};
+  // 0.191 (code scanning, js/remote-property-injection): the keys were checked
+  // against the filter list above; a prototype-less object holds them anyway,
+  // so no key can reach Object.prototype whatever the list becomes.
+  const asQuery: Record<string, unknown> = Object.create(null);
   for (const [k, v] of Object.entries(raw)) {
     if (v === null || v === undefined || v === '' || v === false) continue;
     if (typeof v === 'boolean') asQuery[k] = String(v);

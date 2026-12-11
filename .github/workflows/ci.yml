@@ -1188,6 +1188,12 @@ jobs:
       - name: Chat tests
         run: node apps/api/scripts/unit-chat.mjs
 
+      # Code scanning's first run (0.191, docs/security-scans.md): the
+      # public-address probe's judged addresses and capped read, the linear
+      # name and path trims, prototype-less filter maps.
+      - name: Code scanning fix tests
+        run: node apps/api/scripts/unit-code-scanning.mjs
+
       # Agent health (0.36): the opt-in agent-silent monitor's bounds, raise /
       # hold / clear and alert text; re-resolving a queued automatic client
       # update (keep, adopt, re-plan, withdraw, and why).

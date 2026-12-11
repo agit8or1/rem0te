@@ -4943,20 +4943,35 @@
       "area": "security",
       "title": "Triage CodeQL's first results",
       "docs": "docs/security-scans.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "CodeQL cannot run on this host; its first run on GitHub after 0.187 merges needs triage into docs/security-scans.md as the other tools' findings were."
+      "note": "Done in 0.191: all 263 alerts of the first GitHub code-scanning run (199 CodeQL, 64 Semgrep OSS) read against their code and given a disposition in docs/security-scans.md (\"GitHub code scanning, first run\"): 39 fixed, 84 false positive (one won't-fix-now, #45), 140 used in tests. The product fixes (the public-address probe pinned to a judged address, two quadratic trims, prototype-less filter maps, open-then-check file reads, keygen races, encoded web path segments, the tray limit lock) are proven by apps/api/scripts/unit-code-scanning.mjs (CI) and internal/tray/limit_test.go. Not yet seen re-scanned on GitHub, so readiness none.",
+      "release": "0.191",
+      "tests": [
+        "apps/api/scripts/unit-code-scanning.mjs"
+      ]
     },
     {
       "id": "sec.pnpm-install-policy",
       "area": "security",
       "title": "Decide pnpm's trustPolicy, blockExoticSubdeps and minimumReleaseAge explicitly",
       "docs": "docs/security-scans.md",
+      "implementation": "complete",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Decided in 0.191: pnpm-workspace.yaml sets minimumReleaseAge: 1440 (pnpm 11's default, written down) and blockExoticSubdeps: true, and `pnpm install --frozen-lockfile` passes with both. trustPolicy: no-downgrade was tried and refuses three locked versions (chokidar 4.0.3, eslint-import-resolver-typescript 3.10.1, semver 6.3.1), so it is not set: sec.pnpm-trust-policy. No test file: CI's frozen install is what exercises it.",
+      "release": "0.191"
+    },
+    {
+      "id": "sec.pnpm-trust-policy",
+      "area": "security",
+      "title": "Adopt pnpm's trustPolicy: no-downgrade",
+      "docs": "docs/security-scans.md",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found by Semgrep in 0.187 (pnpm-trust-policy, pnpm-block-exotic-sub-dependencies, pnpm-minimum-release-age on pnpm-workspace.yaml): the workspace relies on pnpm 11's defaults and sets none of them. Setting them can refuse installs, so it needs the owner's decision and a CI run."
+      "note": "Found in 0.191 (code scanning #45): pnpm 11.27 with trustPolicy: no-downgrade refuses chokidar 4.0.3, eslint-import-resolver-typescript 3.10.1 and semver 6.3.1 as possible takeovers (older releases published without the provenance later ones carry), so every install fails. Adopt it once those leave the lockfile, or with a reviewed trustPolicyExclude."
     },
     {
       "id": "sec.dast",

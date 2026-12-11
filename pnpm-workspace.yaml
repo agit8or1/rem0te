@@ -2,6 +2,21 @@ packages:
   - 'apps/*'
   - 'packages/*'
 
+# Install policy (0.191, code scanning #43, #44, #45; sec.pnpm-install-policy).
+# Each was checked to leave `pnpm install --frozen-lockfile` passing with every
+# locked version:
+#   minimumReleaseAge  pnpm 11's own default (one day), written down so a pnpm
+#                      that changes the default cannot drop it silently.
+#   blockExoticSubdeps a dependency of a dependency may not come from a git
+#                      repository or a tarball URL, only from the registry.
+minimumReleaseAge: 1440
+# trustPolicy: no-downgrade is NOT set: pnpm 11.27 refuses three locked
+# versions under it (chokidar 4.0.3, eslint-import-resolver-typescript 3.10.1,
+# semver 6.3.1: older releases published before their packages adopted
+# provenance), so it would fail every install. Recorded in
+# docs/security-scans.md; it waits on those packages leaving the tree.
+blockExoticSubdeps: true
+
 # Security overrides for transitive dependencies carrying advisories.
 #
 # THIS FILE IS THE ONLY HOME FOR THEM. They used to be duplicated in

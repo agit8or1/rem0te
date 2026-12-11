@@ -24,7 +24,7 @@
  */
 import { PrismaClient } from '@prisma/client';
 import { createPublicKey, generateKeyPairSync, type KeyObject } from 'node:crypto';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { keyIdOf, startState, verifyExport, verifyRows, checkCheckpoint, type ChainRow, type Problem } from '../audit/chain';
 
 const USAGE = `Usage: node dist/cli/rem0te-audit.js <command>
@@ -66,9 +66,15 @@ async function main(argv: string[]): Promise<number> {
   if (cmd === 'keygen') {
     const out = val('--out');
     if (!out) throw new UsageError('keygen needs --out FILE');
-    if (existsSync(out)) throw new UsageError(`${out} exists; refusing to overwrite a key`);
     const { privateKey, publicKey } = generateKeyPairSync('ed25519');
-    writeFileSync(out, privateKey.export({ type: 'pkcs8', format: 'pem' }), { mode: 0o600, flag: 'wx' });
+    // 0.191 (code scanning #155, js/file-system-race): `wx` alone decides,
+    // atomically; there is no separate exists check to race.
+    try {
+      writeFileSync(out, privateKey.export({ type: 'pkcs8', format: 'pem' }), { mode: 0o600, flag: 'wx' });
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === 'EEXIST') throw new UsageError(`${out} exists; refusing to overwrite a key`);
+      throw e;
+    }
     console.log(`Wrote ${out} (key id ${keyIdOf(publicKey)}). Public key — store it OFF this host, for verify --pub:\n`);
     console.log(publicKey.export({ type: 'spki', format: 'pem' }).toString());
     return 0;

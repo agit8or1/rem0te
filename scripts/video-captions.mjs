@@ -44,7 +44,7 @@ cues.forEach((c, i) => {
 });
 writeFileSync(path.join(ROOT, 'docs/media/walkthrough.vtt'), vtt.trimEnd() + '\n');
 
-const esc = (t) => t.replace(/\|/g, '\\|').replace(/\n/g, ' ');
+const esc = (t) => t.replace(/\\/g, '\\\\').replace(/\|/g, '\\|').replace(/\n/g, ' ');
 let md = `# Rem0te walkthrough — script and transcript
 
 The walkthrough is **caption-led**: the on-screen captions below are what the
