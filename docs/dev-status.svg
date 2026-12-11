@@ -1,20 +1,20 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="880" height="710" viewBox="0 0 880 710" role="img" aria-labelledby="title desc">
-<title id="title">Rem0te development status</title><desc id="desc">Rem0te 0.176.0, current release (262 items; 37 future items excluded): Development completion 87%, Testing and validation 51%, Production readiness 16%.</desc>
+<title id="title">Rem0te development status</title><desc id="desc">Rem0te 0.177.0, current release (265 items; 37 future items excluded): Development completion 88%, Testing and validation 51%, Production readiness 16%.</desc>
 <style>text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}.bg{fill:#FFFFFF;stroke:#D8E0EA}.t{fill:#172033}.m{fill:#5B6B82}.k{fill:#EEF2F7}.f-development{fill:#16A34A}.f-testing{fill:#7C3AED}.f-readiness{fill:#0284C7}@media (prefers-color-scheme:dark){.bg{fill:#152033;stroke:#2A3A52}.t{fill:#E2E8F0}.m{fill:#94A3B8}.k{fill:#1C2A40}.f-development{fill:#4ADE80}.f-testing{fill:#A78BFA}.f-readiness{fill:#38BDF8}}</style>
 <rect class="bg" x="0.5" y="0.5" width="879" height="709" rx="8"/>
 <text class="t" x="24" y="38" font-size="18" font-weight="600">Development status</text>
-<text class="m" x="856" y="38" font-size="13" text-anchor="end">v0.176.0 · roadmap as of 2026-12-10</text>
-<text class="m" x="24" y="58" font-size="13">Current release: 262 items. 37 future items are listed in the roadmap and not counted.</text>
+<text class="m" x="856" y="38" font-size="13" text-anchor="end">v0.177.0 · roadmap as of 2026-12-10</text>
+<text class="m" x="24" y="58" font-size="13">Current release: 265 items. 37 future items are listed in the roadmap and not counted.</text>
 <text class="t" x="24" y="108" font-size="15" font-weight="600">Development completion</text>
-<text class="t" x="856" y="108" font-size="22" font-weight="700" text-anchor="end">87%</text>
+<text class="t" x="856" y="108" font-size="22" font-weight="700" text-anchor="end">88%</text>
 <rect class="k" x="24" y="118" width="832" height="12" rx="3"/>
-<rect class="f-development" x="24" y="118" width="723.8" height="12" rx="3"/>
-<text class="m" x="24" y="146" font-size="12">243 of 276 built in full</text>
+<rect class="f-development" x="24" y="118" width="732.2" height="12" rx="3"/>
+<text class="m" x="24" y="146" font-size="12">247 of 279 built in full</text>
 <text class="t" x="24" y="178" font-size="15" font-weight="600">Testing and validation</text>
 <text class="t" x="856" y="178" font-size="22" font-weight="700" text-anchor="end">51%</text>
 <rect class="k" x="24" y="188" width="832" height="12" rx="3"/>
 <rect class="f-testing" x="24" y="188" width="424.3" height="12" rx="3"/>
-<text class="m" x="24" y="216" font-size="12">51 validated on a real machine, 186 by automated tests only</text>
+<text class="m" x="24" y="216" font-size="12">51 validated on a real machine, 190 by automated tests only</text>
 <text class="t" x="24" y="248" font-size="15" font-weight="600">Production readiness</text>
 <text class="t" x="856" y="248" font-size="22" font-weight="700" text-anchor="end">16%</text>
 <rect class="k" x="24" y="258" width="832" height="12" rx="3"/>
@@ -145,23 +145,23 @@
 <rect class="k" x="674" y="611" width="110" height="8" rx="2"/>
 <rect class="f-readiness" x="674" y="611" width="12.1" height="8" rx="2"/>
 <text class="m" x="792" y="620" font-size="12">11%</text>
-<text class="t" x="24" y="642" font-size="13">Console and UX <tspan class="m" font-size="12">(70)</tspan></text>
+<text class="t" x="24" y="642" font-size="13">Console and UX <tspan class="m" font-size="12">(71)</tspan></text>
 <rect class="k" x="324" y="633" width="110" height="8" rx="2"/>
-<rect class="f-development" x="324" y="633" width="100.1" height="8" rx="2"/>
-<text class="m" x="442" y="642" font-size="12">91%</text>
+<rect class="f-development" x="324" y="633" width="97.9" height="8" rx="2"/>
+<text class="m" x="442" y="642" font-size="12">89%</text>
 <rect class="k" x="499" y="633" width="110" height="8" rx="2"/>
-<rect class="f-testing" x="499" y="633" width="63.8" height="8" rx="2"/>
-<text class="m" x="617" y="642" font-size="12">58%</text>
+<rect class="f-testing" x="499" y="633" width="62.7" height="8" rx="2"/>
+<text class="m" x="617" y="642" font-size="12">57%</text>
 <rect class="k" x="674" y="633" width="110" height="8" rx="2"/>
 <rect class="f-readiness" x="674" y="633" width="35.2" height="8" rx="2"/>
 <text class="m" x="792" y="642" font-size="12">32%</text>
-<text class="t" x="24" y="664" font-size="13">Releases and upgrades <tspan class="m" font-size="12">(12)</tspan></text>
+<text class="t" x="24" y="664" font-size="13">Releases and upgrades <tspan class="m" font-size="12">(14)</tspan></text>
 <rect class="k" x="324" y="655" width="110" height="8" rx="2"/>
-<rect class="f-development" x="324" y="655" width="57.2" height="8" rx="2"/>
-<text class="m" x="442" y="664" font-size="12">52%</text>
+<rect class="f-development" x="324" y="655" width="80.3" height="8" rx="2"/>
+<text class="m" x="442" y="664" font-size="12">73%</text>
 <rect class="k" x="499" y="655" width="110" height="8" rx="2"/>
-<rect class="f-testing" x="499" y="655" width="27.5" height="8" rx="2"/>
-<text class="m" x="617" y="664" font-size="12">25%</text>
+<rect class="f-testing" x="499" y="655" width="38.5" height="8" rx="2"/>
+<text class="m" x="617" y="664" font-size="12">35%</text>
 <rect class="k" x="674" y="655" width="110" height="8" rx="2"/>
 <text class="m" x="792" y="664" font-size="12">0%</text>
 <text class="m" x="24" y="690" font-size="12">Development counts what is built. Testing and readiness count only evidence. The three are never combined.</text>

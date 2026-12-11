@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.176.0",
+  "version": "0.177.0",
   "asOf": "2026-12-10",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 262,
-    "development": 87,
+    "items": 265,
+    "development": 88,
     "testing": 51,
     "readiness": 16
   },
-  "tracked": 299,
+  "tracked": 302,
   "futureItems": 37,
-  "grades": 276,
+  "grades": 279,
   "levels": {
     "implementation": {
-      "complete": 243,
+      "complete": 247,
       "substantial": 1,
       "partial": 0,
       "early": 1,
-      "not_started": 31
+      "not_started": 30
     },
     "testing": {
       "validated": 51,
-      "automated": 186,
-      "none": 39
+      "automated": 190,
+      "none": 38
     },
     "readiness": {
       "production": 44,
       "lab": 7,
-      "none": 225
+      "none": 228
     }
   },
   "builtUntested": [
@@ -208,8 +208,12 @@
     "ops.versions-view",
     "ops.release-evidence",
     "ops.upgrade-from-0103",
+    "ops.installer-prod-manifest",
+    "ops.agent-govulncheck",
     "ops.deps-2026-12-09",
     "ops.next-standalone-rewrite-165",
+    "ops.unused-ioredis",
+    "ops.next-middleware-proxy",
     "sec.audit-evidence",
     "sec.credential-release-audit",
     "sec.audit-release-apikey",
@@ -242,10 +246,9 @@
     "sec.tenant-password-policy",
     "ops.release-drafts",
     "ops.upgrade-vm-from-0103",
-    "ops.installer-prod-manifest",
-    "ops.agent-govulncheck",
-    "ops.unused-ioredis",
-    "ops.next-middleware-proxy",
+    "ops.unused-redis-server",
+    "ux.report-schedule-select-target-size",
+    "ops.next-rewrite-body-limit",
     "sec.verify-endpoint-consent",
     "sec.verify-session-termination",
     "sec.verify-disclosed-credentials",
@@ -562,17 +565,17 @@
     {
       "id": "console",
       "title": "Console and UX",
-      "items": 70,
-      "development": 91,
-      "testing": 58,
+      "items": 71,
+      "development": 89,
+      "testing": 57,
       "readiness": 32
     },
     {
       "id": "releases",
       "title": "Releases and upgrades",
-      "items": 12,
-      "development": 52,
-      "testing": 25,
+      "items": 14,
+      "development": 73,
+      "testing": 35,
       "readiness": 0
     }
   ],
@@ -2569,16 +2572,16 @@
       "id": "ops.installer-prod-manifest",
       "area": "releases",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {
       "id": "ops.agent-govulncheck",
       "area": "releases",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {
@@ -2601,12 +2604,36 @@
       "id": "ops.unused-ioredis",
       "area": "releases",
       "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "ops.next-middleware-proxy",
+      "area": "releases",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "ops.unused-redis-server",
+      "area": "releases",
+      "scope": "current",
       "development": 0,
       "testing": 0,
       "readiness": 0
     },
     {
-      "id": "ops.next-middleware-proxy",
+      "id": "ux.report-schedule-select-target-size",
+      "area": "console",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "ops.next-rewrite-body-limit",
       "area": "releases",
       "scope": "current",
       "development": 0,
