@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.163.0",
+  "version": "0.164.0",
   "asOf": "2026-12-09",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 183,
-    "development": 95,
-    "testing": 59,
-    "readiness": 23
+    "items": 192,
+    "development": 91,
+    "testing": 56,
+    "readiness": 22
   },
-  "tracked": 215,
-  "futureItems": 32,
-  "grades": 197,
+  "tracked": 225,
+  "futureItems": 33,
+  "grades": 206,
   "levels": {
     "implementation": {
-      "complete": 188,
-      "substantial": 0,
+      "complete": 189,
+      "substantial": 1,
       "partial": 0,
       "early": 1,
-      "not_started": 8
+      "not_started": 15
     },
     "testing": {
       "validated": 51,
-      "automated": 133,
-      "none": 13
+      "automated": 135,
+      "none": 20
     },
     "readiness": {
       "production": 44,
       "lab": 7,
-      "none": 146
+      "none": 155
     }
   },
   "builtUntested": [
@@ -169,7 +169,9 @@
     "ops.panel-updater-refuses",
     "ops.versions-view",
     "ops.release-evidence",
-    "ops.upgrade-from-0103"
+    "ops.upgrade-from-0103",
+    "sec.audit-evidence",
+    "sec.credential-release-audit"
   ],
   "incomplete": [
     "ra.remote-access-real-endpoint",
@@ -180,7 +182,15 @@
     "ops.release-drafts",
     "ops.upgrade-vm-from-0103",
     "ops.installer-prod-manifest",
-    "ops.agent-govulncheck"
+    "ops.agent-govulncheck",
+    "sec.credential-release-audit",
+    "sec.audit-release-apikey",
+    "sec.verify-endpoint-consent",
+    "sec.verify-session-termination",
+    "sec.verify-disclosed-credentials",
+    "sec.programdata-acl-windows",
+    "sec.permissions-guard-deny-default",
+    "sec.disclosure-timelines"
   ],
   "future": [
     {
@@ -358,6 +368,10 @@
     {
       "id": "sec.ai-analysis",
       "reason": "Phase S7, after findings and scores exist; off by default."
+    },
+    {
+      "id": "sec.geoip-policy",
+      "reason": "Deferred in the first review as a multi-week project and still unbuilt in 0.164: PlatformSecurityConfig's geoipBlockEnabled and blockedCountries have no enforcement, which Admin → Security reports. Awaits an owner decision on the policy model."
     }
   ],
   "platforms": [
@@ -438,10 +452,10 @@
     {
       "id": "security",
       "title": "Security",
-      "items": 65,
-      "development": 96,
-      "testing": 51,
-      "readiness": 7
+      "items": 74,
+      "development": 87,
+      "testing": 46,
+      "readiness": 6
     },
     {
       "id": "integrations",
@@ -2100,6 +2114,83 @@
       "development": 0,
       "testing": 0,
       "readiness": 0
+    },
+    {
+      "id": "sec.audit-evidence",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.credential-release-audit",
+      "area": "security",
+      "scope": "current",
+      "development": 75,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.audit-release-apikey",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sec.verify-endpoint-consent",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sec.verify-session-termination",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sec.verify-disclosed-credentials",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sec.programdata-acl-windows",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sec.permissions-guard-deny-default",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sec.disclosure-timelines",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sec.geoip-policy",
+      "area": "security",
+      "scope": "future"
     }
   ]
 }

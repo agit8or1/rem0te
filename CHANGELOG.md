@@ -5,6 +5,135 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.164.0] — 2026-12-09 · *Hindsight*
+
+The security review history as evidence (§155, `sec.audit-evidence`,
+`sec.credential-release-audit`; owner directive of 2026-12-09, Batch 1 item
+4). `docs/SECURITY-AUDIT.md` held three internal reviews (August 2026,
+0.13.0, 0.18.22). Each said its findings were fixed, and the 0.18.22 pass said
+"every finding has a check". About twenty had no check at all. Some
+statements had also gone stale: the ephemeral grants it called unbuilt shipped
+as Managed Secure Access, and the password reveal's step-up has defaulted off
+since 0.64. Nothing after 0.18.22 was mentioned. Writing the table turned up
+six credential releases that handed the credential out even when its audit
+record failed, and two smaller defects.
+
+### Changed
+
+- **`docs/SECURITY-AUDIT.md` is an evidence table.** It has one row per
+  finding of every pass, plus the 0.30.1 credential-release findings: 72 rows.
+  Each row gives the finding, its severity, the release that fixed it, and the
+  evidence today: a `§n` invariant section, a test file that CI runs, or
+  `ci:audit`. A row with no check says `none` with the roadmap item that tracks
+  it.
+  - 68 rows have automated evidence that CI runs. One of them, P3-C3, also
+    needs real Windows (`sec.programdata-acl-windows`).
+  - 1 row is not a security finding (P1-H5, PowerShell 5.1).
+  - 3 rows have no check:
+    - P1-L1: `PermissionsGuard` allows a route that declares nothing. Open
+      since the first pass.
+    - CR-12: the API key. Release 0.161's area.
+    - CR-13: the Managed Secure Access password paths. Release 0.162 adds
+      their tests.
+- **The history is kept.** The three passes stay as written. A dated note
+  marks each statement that is no longer true:
+  - the reveal's step-up;
+  - ephemeral grants;
+  - "every finding has a check";
+  - the August 2026 verification block.
+
+  A corrections section lists them, and a "later controls" index points at
+  §14–§151 without re-auditing them.
+- **Three verification cases each have their own section and roadmap item:**
+  - actual endpoint consent (`sec.verify-endpoint-consent`);
+  - session termination (`sec.verify-session-termination`);
+  - previously disclosed credentials (`sec.verify-disclosed-credentials`).
+
+  Each section says what is proven, by what, and what needs a real endpoint
+  or the owner. A password seen before 0.13.0, 0.18.22 or 0.30.1 needs
+  rotating whatever the current code does. Release 0.162 adds a bulk rotate.
+- **`.github/SECURITY.md`.** The supported version is the one `version.json`
+  on `main` names, because the GitHub Releases page can lag behind. The scope
+  now names API keys, the signed Windows agent and its update chain, and the
+  approval signer. The page points at the evidence table. The policy itself
+  is unchanged. It names no response times; that is the owner's decision
+  (`sec.disclosure-timelines`).
+
+### Fixed
+
+- **Six credentials were handed out when their audit record failed.** Each
+  of these was written with `AuditService.log`, which swallows a failure, so
+  the credential left whatever happened to the record:
+  - the launcher token (`LAUNCHER_TOKEN_ISSUED`);
+  - the invitation token (`USER_INVITED`);
+  - Reset access's invitation token (`MFA_RESET`);
+  - the recovery codes (`MFA_ENROLLED`);
+  - the enrolment token (`CLAIM_TOKEN_CREATED`);
+  - the deployment key (`DEPLOYMENT_KEY_CREATED`).
+
+  Each now uses `logOrFail` and answers `503 AUDIT_UNAVAILABLE`. It also
+  removes what the withheld credential would have redeemed: the invitation,
+  the token row or the key row. The MFA record is written before the second
+  factor is switched on, so a failure leaves MFA off and no code made.
+- **One mistyped recovery code locked the recovery path for 15 minutes
+  (CR-14).** The per-account check refused whenever a block time was set, and
+  the first failure set one. It now refuses only after five failures, as
+  designed.
+- **The API's `safeReturnTo` (the SSO return path) admitted `/\t/evil.example`
+  and `/..//` (CR-15).** The console's own check already refused them. The
+  redirect was always prefixed with the console's origin, so it was not
+  exploitable. The check now refuses any backslash or control character,
+  resolves the path, and refuses another origin or a protocol-relative result.
+
+### Tests
+
+- **`apps/api/scripts/e2e-credential-release.mjs`** (port 4711, 4712–4713
+  reserved, in `run-e2e.sh`). A scratch-only trigger refuses each action's
+  audit insert for the suite's own people. The suite proves a 503 with nothing
+  released and the row gone. Then it proves the same request succeeds and is
+  recorded. It also proves the recovery-code lockout: one mistype is
+  forgiven, and five lock the path. 26 checks.
+- **`apps/api/scripts/unit-audit-findings.mjs`** (in CI, against `dist`)
+  covers:
+  - `ENCRYPTION_KEY` and placeholder secrets refused;
+  - every cookie Secure in production;
+  - both `returnTo` checks against hostile paths;
+  - the console middleware's exact public routes;
+  - the 12-byte GCM nonce.
+
+  73 checks.
+- **`e2e-security-audit.mjs`** gains a headers section: no `X-Powered-By`, and
+  the step-up cookie HttpOnly and SameSite=Strict.
+- **§155** checks the table: every §n, file and roadmap id it names exists, and
+  every file runs in CI. It also checks the stated counts, the kept history,
+  and the static half of the old findings:
+  - the ProgramData lockdown before any write;
+  - `returnTo`;
+  - `/download`;
+  - the key;
+  - cookies;
+  - trust proxy;
+  - recovery codes;
+  - installer values;
+  - the nonce;
+  - hashed launcher tokens;
+  - `DELETED` sign-in and claims;
+  - the logo guard;
+  - public-route DTOs;
+  - Next on loopback;
+  - the LAN redirect;
+  - ufw.
+
+  Last, it checks that every Legacy credential release calls `logOrFail`
+  before it returns the credential.
+
+**No real endpoint has verified consent, session termination or the rotation
+of disclosed passwords.**
+
+Roadmap: `sec.audit-evidence` (new, complete, automated), `sec.credential-release-audit` (new, substantial, automated), `sec.audit-release-apikey` (new, not started), `sec.verify-endpoint-consent` (new, not started), `sec.verify-session-termination` (new, not started), `sec.verify-disclosed-credentials` (new, not started), `sec.programdata-acl-windows` (new, not started), `sec.permissions-guard-deny-default` (new, not started), `sec.disclosure-timelines` (new, not started), `sec.geoip-policy` (new, future)
+
+---
+
 ## [0.163.0] — 2026-12-09 · *Waybill*
 
 Release channels (§154, Batch 1.3 of the owner's directive). The panel never

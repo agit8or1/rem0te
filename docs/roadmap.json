@@ -3229,6 +3229,116 @@
       "testing": "none",
       "readiness": "none",
       "note": "Found in the 0.145 audit (Batch 1.3), recorded in 0.163: CI's audit job runs pnpm audit for the npm tree, but nothing checks the Windows agent's Go modules against the Go vulnerability database, and the 0.163 evidence bundle lists them (sbom.cdx.json) without judging them. The check needs the network, so it belongs in CI's audit job, with its output attached to the draft release, not in the offline evidence script."
+    },
+    {
+      "id": "sec.audit-evidence",
+      "area": "security",
+      "title": "Historical security review findings reconciled with current evidence",
+      "docs": "docs/SECURITY-AUDIT.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "0.164 (owner directive 2026-12-09, Batch 1 item 4). docs/SECURITY-AUDIT.md is an evidence table, one row per finding of the first pass, 0.13.0, 0.18.22 and the 0.30.1 credential release (72 rows): 68 name automated evidence CI runs, 1 is not a security finding (P1-H5), 3 have none with a roadmap id (P1-L1 sec.permissions-guard-deny-default, CR-12 sec.audit-release-apikey, CR-13 for release 0.162). The ~20 findings with no check got one: §155 static checks (ProgramData lockdown, returnTo, /download, ENCRYPTION_KEY and placeholders, Secure cookies, trust proxy, recovery-code lockout, installer values, GCM nonce, hashed launcher tokens, DELETED sign-in, frozen claims, logo guard order, public-route DTOs, Next on loopback, LAN redirect, ufw), unit-audit-findings.mjs (ci.yml) and e2e-security-audit.mjs's headers section (run-e2e.sh). §155 checks that every row's evidence exists and runs in CI. The history is kept, with dated notes on four stale statements. Two defects found while writing it are fixed (CR-14 recovery-code lockout after one mistype; CR-15 the API's safeReturnTo admitting a tab). Readiness none: not deployed, and the real-Windows half of P3-C3 is sec.programdata-acl-windows.",
+      "tests": [
+        "apps/api/scripts/unit-audit-findings.mjs",
+        "apps/api/scripts/e2e-credential-release.mjs",
+        "apps/api/scripts/e2e-security-audit.mjs"
+      ]
+    },
+    {
+      "id": "sec.credential-release-audit",
+      "area": "security",
+      "title": "Every credential release withheld when its audit record cannot be written",
+      "docs": "docs/SECURITY-AUDIT.md",
+      "implementation": "substantial",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "0.164. The RustDesk password's three paths have used logOrFail since 0.30.1 (e2e-credentials.mjs). 0.164 moves the launcher token, invitation and Reset access token, recovery codes, enrolment token and deployment key to logOrFail, removing what the withheld credential would have redeemed; minting a launcher grant already used it. e2e-credential-release.mjs (run-e2e.sh, port 4711) refuses each action's audit insert with a scratch-only trigger and proves 503 AUDIT_UNAVAILABLE with nothing released, then success once the log is writable. Substantial, not complete: API key creation (apikeys.service.ts) still writes with log, release 0.161's area (sec.audit-release-apikey); the Managed Secure Access password paths use logOrFail and release 0.162 adds their tests. Readiness none: not deployed.",
+      "tests": [
+        "apps/api/scripts/e2e-credential-release.mjs",
+        "apps/api/scripts/e2e-credentials.mjs"
+      ]
+    },
+    {
+      "id": "sec.audit-release-apikey",
+      "area": "security",
+      "title": "API key withheld when its audit record cannot be written",
+      "docs": "docs/SECURITY-AUDIT.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.164 (CR-12): POST /apikeys returns the raw key after an audit write with log, which swallows a failure. apikeys.service.ts is release 0.161's area (machine identity for API keys), so 0.164 did not change it; the fix is logOrFail before the key is returned, deleting the row on failure, and a case in e2e-credential-release.mjs."
+    },
+    {
+      "id": "sec.verify-endpoint-consent",
+      "area": "security",
+      "title": "Verify on a real endpoint that a person is asked and accepts before a session",
+      "docs": "docs/SECURITY-AUDIT.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "0.164, verification case 1. Proven only that Managed Secure Access applies RustDesk's approve-mode settings and reads them back (e2e-msa-sessions.mjs, a fake agent; TestLabRustdeskEnforce on GitHub's Windows Server runner) and that a launch needing consent on a computer that cannot enforce it is refused. The agent cannot see RustDesk's accept window; Legacy cannot require consent; members are never asked. Needs a disposable Windows 10/11 desktop with RustDesk and the signed agent, a reachable hbbs/hbbr and a second technician machine, with an attended Connect, its prompt, acceptance and refusal recorded. This host cannot run virtual machines."
+    },
+    {
+      "id": "sec.verify-session-termination",
+      "area": "security",
+      "title": "Verify on a real endpoint that revoking a session ends a connected technician",
+      "docs": "docs/SECURITY-AUDIT.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "0.164, verification case 2. Managed Secure Access revocation ends the session in e2e-msa-sessions.mjs (fake agent) and in TestLabRustdeskEnforce (GitHub Windows Server, no remote peer); the terminal and file transfers end on revocation (worker simulation). No run has ended a session with a technician connected through RustDesk. Legacy has no way to end a session: rotation only stops new ones. Needs the same disposable desktop and technician machine, timing a revoke of a connected session, and the offline case ending at its time limit."
+    },
+    {
+      "id": "sec.verify-disclosed-credentials",
+      "area": "security",
+      "title": "Rotate the RustDesk passwords disclosed before the fixes, and keep the record",
+      "docs": "docs/SECURITY-AUDIT.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "0.164, verification case 3. Before 0.13.0 a staged rotation was readable with a RustDesk ID; before 0.18.22 a Business Owner could capture another business's password; before 0.30.1 POST /connect returned the password to the browser. A fix stops new disclosure, not old: the passwords seen then need rotating, and the audit log cannot say who saw what before each action existed. Needs the owner to rotate every Legacy computer's password (release 0.162 adds a bulk rotate) and keep the ENDPOINT_CREDENTIAL_ROTATED record against the fleet; done only on that production record."
+    },
+    {
+      "id": "sec.programdata-acl-windows",
+      "area": "security",
+      "title": "Prove the installer's ProgramData lockdown on real Windows",
+      "docs": "docs/SECURITY-AUDIT.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.164 (P3-C3). §155 checks the installer script's shape statically: SYSTEM and Administrators by SID, the junction removed, takeown, the icacls grant, the verification and exit 3, all before the first write. Nothing has run it against a directory a standard user pre-created, with a planted heartbeat.ps1 and a junction, on real Windows. GitHub's Windows runner (lab-windows.yml) could; it needs a second, non-administrator account in the job."
+    },
+    {
+      "id": "sec.permissions-guard-deny-default",
+      "area": "security",
+      "title": "PermissionsGuard denies a route that declares no permission",
+      "docs": "docs/SECURITY-AUDIT.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Deferred in the first review (P1-L1) and still open in 0.164: common/guards/permissions.guard.ts returns true when a route declares no @RequirePermissions. Not a live exposure while every controller declares its own check (capabilities, PlatformAdminGuard, the service's scope), but deny by default needs an inventory of every route first."
+    },
+    {
+      "id": "sec.disclosure-timelines",
+      "area": "security",
+      "title": "Response timelines in the vulnerability disclosure policy",
+      "docs": ".github/SECURITY.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.164's review of .github/SECURITY.md: the policy promises an acknowledgement and an assessment but names no time for either, or for a fix or disclosure. Committing to times is the owner's decision; 0.164 changed only what was stale."
+    },
+    {
+      "id": "sec.geoip-policy",
+      "area": "security",
+      "title": "GeoIP sign-in policy per customer",
+      "docs": "docs/SECURITY-AUDIT.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "scope": "future",
+      "scopeReason": "Deferred in the first review as a multi-week project and still unbuilt in 0.164: PlatformSecurityConfig's geoipBlockEnabled and blockedCountries have no enforcement, which Admin → Security reports. Awaits an owner decision on the policy model."
     }
   ]
 }

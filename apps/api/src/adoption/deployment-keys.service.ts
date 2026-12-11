@@ -84,13 +84,18 @@ export class DeploymentKeysService {
       },
       select: KEY_VIEW,
     });
-    await this.audit.log({
+    // 0.164: written before the key leaves; a failed record withholds it and
+    // removes the row (logOrFail).
+    await this.audit.logOrFail({
       tenantId: business.tenantId, actorId: actor.userId, actorIp: actor.ip,
       action: 'DEPLOYMENT_KEY_CREATED', resource: 'deployment_key', resourceId: row.id,
       meta: {
         businessId: business.id, siteId: row.siteId, endpointGroupId: row.endpointGroupId, name: row.name, mode: row.mode,
         accessMode: row.accessMode, maxUses: row.maxUses, expiresAt: row.expiresAt.toISOString(), keyHint: hint, stepUpMethod: freshMethod,
       },
+    }).catch(async (e) => {
+      await this.prisma.deploymentKey.deleteMany({ where: { id: row.id } }).catch(() => undefined);
+      throw e;
     });
     // The key itself, once. Only its hash is stored.
     return { ...row, state: keyState(row, now), businessName: business.name, key };
