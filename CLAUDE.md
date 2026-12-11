@@ -5719,6 +5719,46 @@ Proof: `e2e-mfa-enrol.mjs` (port 4531, 4532–4539 reserved, in
 `e2e-ui.mjs` (`mfaEnrolUi`).
 **No real person has enrolled an authenticator at sign-in on a real server.**
 
+§169 (0.179) is the console's large-fleet reads (`docs/server-sizing.md`;
+roadmap `perf.fleet-list-large`, `perf.dashboard-large`,
+`perf.reports-large`, `perf.refusal-cost`). **Speed only: who sees what, and
+every figure, is unchanged.**
+
+- **Refused before the read.** An export with one row per visible device
+  (`ONE_ROW_PER_DEVICE`: patch compliance, agent coverage, warranty, endpoint
+  health) is refused on an `endpoint.count` under `devicesWhere`, first.
+  Alert frequency and offline time count under their read's own where
+  (`alertsWhere` AND the period, or AND `OFFLINE`) before reading; the alert
+  frequency export counts once, over the report's cap as the report, over
+  the export's as the export. The codes and messages are the old ones,
+  defined once, and every check after the read stays. Nothing is audited for
+  a refusal.
+- **The device list** chooses its page first (`pageOf`: the ids and the
+  total, by the same `derivedConds`, `derivedJoins` and `orderSql` over the
+  same phase-one ids), then reads those rows whole (`rowsOf`, in that
+  order). Its export refuses on the page's ids before a row is read whole.
+- **One statement each** for the overview (`overviewCounts`), agent coverage
+  (`agentCoverageFigures`) and device health (`healthCounts`), each
+  classifying the computers once (`MATERIALIZED`). §142's call-site counts
+  are exact.
+- **The map** counts every visible computer and reads only those with an
+  address, through the same visibility where; it reads customer names only
+  for the computers it locates.
+- **0162 indexes `MonitorAlert.parentId`** (`perf.alert-delete-cost`): an
+  index only. Without it every deleted alert scanned the table for its
+  children (`ON DELETE SET NULL`), which is what deleting a customer and the
+  retention sweep do.
+
+Proof: `e2e-fleet-large.mjs` (port 4541, 4542–4549 reserved, in
+`run-e2e.sh`: for an admin, an owner and a restricted technician, every sort
+both ways, the derived filters and several pages equal 0.178's single
+statement built from the service's own pieces; a business of 10,001
+computers and 50,001 alerts refused with the old codes and nothing
+exported) and `e2e-fleet-aggregates.mjs` (the figures against 0.149's
+reference). Unit: `unit-fleet-large.mjs` (in CI). Benchmark:
+`bench-console.mjs` at 25,000 devices, every answer snapshotted and compared
+(`BENCH_SNAPSHOT`). **None of it has been measured on a real fleet.**
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
 
 ## Docs

@@ -647,6 +647,13 @@ jobs:
       - name: Fleet aggregates (unit)
         run: node apps/api/scripts/unit-fleet-aggregates.mjs
 
+      # The large-fleet reads (0.179, §169): an oversized report or export
+      # refused on a count, before any row is read or audited, under the same
+      # where as the read; the overview, agent coverage and device health one
+      # statement each; the device list export refused on the page's ids.
+      - name: Fleet large (unit)
+        run: node apps/api/scripts/unit-fleet-large.mjs
+
       # The work queue (0.165, §156): the closed kind list and the ladder,
       # priority and evidence in words (never fresh without a time), grouping
       # by cause and site (one row with its devices, same rows in any order),

@@ -7,7 +7,7 @@ import { CAP } from '../rbac/capabilities';
 import { MonitoringAdminService } from '../monitoring/monitoring-admin.service';
 import { STALE_AFTER_MS } from '../patching/summary';
 import { PATCH_COMPLIANCE_DEFINITION } from '../patching/compliance';
-import { flaggedDevices, offlineByCustomer, overviewCounts, warrantyGapGroups } from '../reports/fleet-sql';
+import { overviewCounts } from '../reports/fleet-sql';
 import { catalogEntry } from '../actions/catalog';
 import { restartPendingSentence } from '../common/platform';
 import { warrantyGap } from '../warranty/vendors';
@@ -39,7 +39,7 @@ export const QUEUE_LIMIT = 100;
  */
 export const REBOOT_OVERDUE_DAYS = 7;
 
-/** A serial cleanSerial accepts: warrantyGap reads only whether there is one (0.150, fleet-sql.ts warrantyGapGroups). */
+/** A serial cleanSerial accepts: warrantyGap reads only whether there is one (0.150; 0.179, fleet-sql.ts overviewCounts' warrantyGaps). */
 const USABLE_SERIAL = 'R150USABLE';
 
 const LIVE_SESSION: SessionStatus[] = ['PENDING', 'LAUNCH_REQUESTED', 'LAUNCHER_ACKNOWLEDGED', 'CLIENT_OPENED', 'SESSION_STARTED'];
@@ -158,13 +158,37 @@ export class DashboardOverviewService {
     // and below, those an alert, an action or a session of this person names.
     const ids = visible ? (await this.prisma.endpoint.findMany({ where: visible, select: { id: true } })).map((e) => e.id) : [];
     const seen = new Set(ids);
-    const [counts, flagged, offlineByBiz] = visible
-      ? await Promise.all([
-          overviewCounts(this.prisma, ids, now),
-          flaggedDevices(this.prisma, ids, now).then((rows) => withBusinessAndSite(this.prisma, rows)),
-          offlineByCustomer(this.prisma, ids, now),
+    // 0.179 (perf.dashboard-large): the alert reads do not depend on the device
+    // figures, so they are started first and run beside them; they are awaited
+    // where they were, and every flag is still raised in the same order.
+    const active: Prisma.MonitorAlertWhereInput | null = alertWhere ? { AND: [alertWhere, { state: { in: ['OPEN', 'ACKNOWLEDGED'] } }] } : null;
+    const alertSelect = {
+      id: true, kind: true, severity: true, state: true, title: true, firstSeenAt: true, lastSeenAt: true, occurrences: true,
+      suppressed: true, acknowledgedAt: true, acknowledgedById: true, endpointId: true,
+      endpoint: { select: { id: true, name: true, hostname: true } },
+      site: { select: { id: true, name: true } },
+      customer: { select: { id: true, name: true } },
+    } as const;
+    const alertReads = active
+      ? Promise.all([
+          this.prisma.monitorAlert.groupBy({ by: ['state', 'severity', 'suppressed'], where: active, _count: true }),
+          this.prisma.monitorAlert.groupBy({ by: ['customerId', 'severity'], where: { AND: [active, { suppressed: false }] }, _count: true }),
+          this.prisma.monitorAlert.groupBy({ by: ['endpointId', 'severity'], where: { AND: [active, { suppressed: false }, { endpointId: { not: null } }] }, _count: true }),
+          this.prisma.monitorAlert.findMany({ where: { AND: [active, { kind: 'SITE_OUTAGE' }] }, select: { ...alertSelect, _count: { select: { children: true } } }, orderBy: { firstSeenAt: 'asc' }, take: 20 }),
+          this.prisma.monitorAlert.findMany({
+            where: { AND: [alertWhere!, { state: 'OPEN', suppressed: false, parentId: null }, { kind: { not: 'SITE_OUTAGE' } }] },
+            select: alertSelect, orderBy: { firstSeenAt: 'asc' }, take: 100,
+          }),
+          this.prisma.monitorAlert.findMany({ where: { AND: [alertWhere!, { state: 'ACKNOWLEDGED' }] }, select: alertSelect, orderBy: { acknowledgedAt: 'desc' }, take: 8 }),
+          this.prisma.monitorAlert.findMany({ where: { AND: [active, { kind: 'REBOOT_PENDING' }] }, select: { endpointId: true, firstSeenAt: true } }),
         ])
-      : [null, [], new Map<string, number>()];
+      : null;
+    // Started before the device figures are awaited: a failure there must not leave this one unhandled; the await below still sees its own.
+    void alertReads?.catch(() => undefined);
+    // 0.179 (perf.dashboard-large): one statement classifies the computers once for every figure.
+    const counts = visible ? await overviewCounts(this.prisma, ids, now) : null;
+    const flagged = counts ? await withBusinessAndSite(this.prisma, counts.flagged) : [];
+    const offlineByBiz = counts?.offlineByCustomer ?? new Map<string, number>();
     const label = (e: { name: string; hostname: string | null }) => e.hostname || e.name;
 
     type Attention = { device: { id: string; name: string }; business: Biz | null; score: number; reasons: string[]; isOnline: boolean; connectivity: Connectivity; lastSeenAt: string | null };
@@ -213,7 +237,7 @@ export class DashboardOverviewService {
       ? (await this.prisma.warrantyVendor.findMany({ where: { enabled: true, secretEnc: { not: null } }, select: { vendor: true } })).map((v) => v.vendor)
       : [];
     if (warranty.unknown) {
-      for (const g of await warrantyGapGroups(this.prisma, ids, now)) {
+      for (const g of counts?.warrantyGaps ?? []) {
         const gap = warrantyGap({
           hasInventory: g.hasInventory, manufacturer: g.manufacturer, model: g.model,
           // The group says whether the serial is usable (cleanSerial's rule); warrantyGap reads only that.
@@ -224,28 +248,8 @@ export class DashboardOverviewService {
     }
 
     // ── Alerts ──────────────────────────────────────────────────────────────
-    const active: Prisma.MonitorAlertWhereInput | null = alertWhere ? { AND: [alertWhere, { state: { in: ['OPEN', 'ACKNOWLEDGED'] } }] } : null;
-    const alertSelect = {
-      id: true, kind: true, severity: true, state: true, title: true, firstSeenAt: true, lastSeenAt: true, occurrences: true,
-      suppressed: true, acknowledgedAt: true, acknowledgedById: true, endpointId: true,
-      endpoint: { select: { id: true, name: true, hostname: true } },
-      site: { select: { id: true, name: true } },
-      customer: { select: { id: true, name: true } },
-    } as const;
-    const [alertGroups, alertByBiz, alertByDevice, outages, openAlerts, acknowledged, rebootAlerts] = active
-      ? await Promise.all([
-          this.prisma.monitorAlert.groupBy({ by: ['state', 'severity', 'suppressed'], where: active, _count: true }),
-          this.prisma.monitorAlert.groupBy({ by: ['customerId', 'severity'], where: { AND: [active, { suppressed: false }] }, _count: true }),
-          this.prisma.monitorAlert.groupBy({ by: ['endpointId', 'severity'], where: { AND: [active, { suppressed: false }, { endpointId: { not: null } }] }, _count: true }),
-          this.prisma.monitorAlert.findMany({ where: { AND: [active, { kind: 'SITE_OUTAGE' }] }, select: { ...alertSelect, _count: { select: { children: true } } }, orderBy: { firstSeenAt: 'asc' }, take: 20 }),
-          this.prisma.monitorAlert.findMany({
-            where: { AND: [alertWhere!, { state: 'OPEN', suppressed: false, parentId: null }, { kind: { not: 'SITE_OUTAGE' } }] },
-            select: alertSelect, orderBy: { firstSeenAt: 'asc' }, take: 100,
-          }),
-          this.prisma.monitorAlert.findMany({ where: { AND: [alertWhere!, { state: 'ACKNOWLEDGED' }] }, select: alertSelect, orderBy: { acknowledgedAt: 'desc' }, take: 8 }),
-          this.prisma.monitorAlert.findMany({ where: { AND: [active, { kind: 'REBOOT_PENDING' }] }, select: { endpointId: true, firstSeenAt: true } }),
-        ])
-      : [[], [], [], [], [], [], []];
+    // (started above, beside the device figures)
+    const [alertGroups, alertByBiz, alertByDevice, outages, openAlerts, acknowledged, rebootAlerts] = alertReads ? await alertReads : [[], [], [], [], [], [], []];
     // 0.55: Recent alerts — open and acknowledged, newest first. Inside the
     // alerts list's own rule (monitoring:alerts) AND, for a computer's alert,
     // the device list's visibility rule: a row never names a computer this

@@ -19,7 +19,7 @@ import {
 import { HEARTBEAT_STALE_MS } from '../common/connectivity';
 import { inventoriesOf, withBusinessAndSite, withDevice } from '../common/related';
 import {
-  agentGroups, agentListIds, agentVersionGroups, healthCounts, healthFacts, openAlertCounts, patchDevices, patchGroups, type OpenAlertScope,
+  agentCoverageFigures, type AgentListKey, healthCounts, healthFacts, openAlertCounts, patchDevices, patchGroups, type OpenAlertScope,
   HEALTH_REASON_LEVEL, HEALTH_REASON_ORDER, type HealthFactRow, type PatchDeviceRow,
 } from './fleet-sql';
 import { endpointHealth, HEALTH_DEFINITION, HEALTH_STATES, LOW_DISK_PERCENT, type HealthState } from './endpoint-health';
@@ -104,6 +104,13 @@ export function parseReportQuery(q: Record<string, unknown>): ReportQuery {
     silentDays: intOf(q.silentDays, SILENT_DAYS, 7, 'silentDays'),
   };
 }
+
+/** The one refusal of an export over EXPORT_MAX_ROWS, whether counted before the read (0.179) or after it. */
+const exportTooLarge = () => new BadRequestException({ code: 'EXPORT_TOO_LARGE', message: `This report has more than ${EXPORT_MAX_ROWS} rows. Narrow it with a customer, site or shorter period and export again.` });
+const alertsTooLarge = () => new BadRequestException({ code: 'REPORT_TOO_LARGE', message: `More than ${ALERT_ROWS_MAX} alerts were raised in this period. Choose a shorter period or one customer.` });
+const offlineTooLarge = () => new BadRequestException({ code: 'REPORT_TOO_LARGE', message: `More than ${ALERT_ROWS_MAX} offline alerts fall in this period. Choose a shorter period or one customer.` });
+/** The exports with exactly one row per visible device (devicesWhere): their size is that count. */
+const ONE_ROW_PER_DEVICE: ReadonlySet<ReportKey> = new Set<ReportKey>(['patch-compliance', 'agent-coverage', 'warranty', 'endpoint-health']);
 
 type Ref = { id: string; name: string };
 const iso = (d: Date | null | undefined) => (d ? d.toISOString() : null);
@@ -428,7 +435,7 @@ export class ReportsService {
 
   /**
    * 0.150: the totals, the sites and the versions are counted in the database
-   * (fleet-sql.ts agentGroups and agentVersionGroups, each version group judged
+   * (fleet-sql.ts agentCoverageFigures since 0.179, each version group judged
    * once by agentVersionView); the three lists read only their own computers.
    */
   async agentCoverage(actor: ActorContext, q: ReportQuery) {
@@ -436,13 +443,8 @@ export class ReportsService {
     const head = this.head(actor, q, now);
     const [ids, facets] = await Promise.all([this.visibleIds(actor, q), this.facets(actor, 'devices')]);
     const silentBefore = now.getTime() - q.silentDays * 86_400_000;
-    const [groups, vgroups, noSecretIds, silentIds, nonWinIds] = await Promise.all([
-      agentGroups(this.prisma, ids, now, silentBefore),
-      agentVersionGroups(this.prisma, ids, now),
-      agentListIds(this.prisma, ids, now, silentBefore, 'no_device_secret'),
-      agentListIds(this.prisma, ids, now, silentBefore, 'silent'),
-      agentListIds(this.prisma, ids, now, silentBefore, 'non_windows_no_inventory'),
-    ]);
+    // 0.179 (perf.reports-large): one statement for every figure and list.
+    const { groups, versions: vgroups, lists: keyLists } = await agentCoverageFigures(this.prisma, ids, now, silentBefore);
     const named = await withBusinessAndSite(this.prisma, groups);
     type G = (typeof named)[number];
     const summarise = (l: G[]) => {
@@ -472,19 +474,32 @@ export class ReportsService {
     const TYPE_ORDER: Record<string, number> = { signed: 0, standard: 1, none: 2 };
     const sites = new Map<string, G[]>();
     for (const g of named) { const k = `${g.customer?.id ?? ''}|${g.site?.id ?? ''}`; const l = sites.get(k) ?? []; l.push(g); sites.set(k, l); }
-    const listed = await this.agentRows(actor, q, [...new Set([...noSecretIds, ...silentIds, ...nonWinIds])]);
+    // 0.179 (perf.reports-large): each list is ordered by what it sorts on
+    // (the name shown and the last heartbeat), which the figures' statement
+    // returns, with the same comparators as before; only the rows a list
+    // shows are then read whole. Until 0.179 every listed computer was read
+    // whole first: all of them, at 25,000, when none has a device secret.
+    type Key = { id: string; name: string; lastSeenAt: Date | null };
+    const keys = (l: AgentListKey[]): Key[] => l.map((k) => ({ id: k.id, name: label(k), lastSeenAt: k.lastSeenAt }));
+    const byLastSeen = (a: Key, b: Key) => (a.lastSeenAt?.getTime() ?? 0) - (b.lastSeenAt?.getTime() ?? 0) || a.name.localeCompare(b.name);
+    const byDevice = (a: Key, b: Key) => a.name.localeCompare(b.name);
+    const ordered = (l: AgentListKey[], order: (a: Key, b: Key) => number) => {
+      const all = keys(l).sort(order);
+      return { total: all.length, ids: all.slice(0, PAGE_LIST_MAX).map((k) => k.id) };
+    };
+    const lists = {
+      noDeviceSecret: ordered(keyLists.no_device_secret, byDevice),
+      silent: ordered(keyLists.silent, byLastSeen),
+      nonWindowsNoInventory: ordered(keyLists.non_windows_no_inventory, byDevice),
+    };
+    const listed = await this.agentRows(actor, q, [...new Set([...lists.noDeviceSecret.ids, ...lists.silent.ids, ...lists.nonWindowsNoInventory.ids])]);
     type Row = (typeof listed)[number];
     const byId = new Map(listed.map((r) => [r.device.id, r]));
     const view = (r: Row) => ({
       device: r.device, business: r.business, site: r.site, platform: r.platform,
       agent: r.agent, secret: r.secret, lastSeenAt: iso(r.lastSeenAt), isOnline: r.isOnline, inventoryAt: iso(r.inventoryAt),
     });
-    const list = (only: string[], order: (a: Row, b: Row) => number) => {
-      const l = only.map((id) => byId.get(id)).filter((r): r is Row => !!r).sort(order);
-      return { total: l.length, rows: l.slice(0, PAGE_LIST_MAX).map(view) };
-    };
-    const byLastSeen = (a: Row, b: Row) => (a.lastSeenAt?.getTime() ?? 0) - (b.lastSeenAt?.getTime() ?? 0) || a.device.name.localeCompare(b.device.name);
-    const byDevice = (a: Row, b: Row) => a.device.name.localeCompare(b.device.name);
+    const list = (l: { total: number; ids: string[] }) => ({ total: l.total, rows: l.ids.map((id) => byId.get(id)).filter((r): r is Row => !!r).map(view) });
     return {
       ...head,
       silentDays: q.silentDays,
@@ -498,9 +513,9 @@ export class ReportsService {
       versions: [...versions.values()].sort((a, b) => TYPE_ORDER[a.type] - TYPE_ORDER[b.type] || (b.version ?? '').localeCompare(a.version ?? '', undefined, { numeric: true }) || b.count - a.count),
       bySite: [...sites.values()].map((l) => ({ business: l[0].customer as Ref | null, site: l[0].site as Ref | null, ...summarise(l) }))
         .sort((a, b) => byName(a.business, b.business) || byName(a.site, b.site)),
-      noDeviceSecret: list(noSecretIds, byDevice),
-      silent: list(silentIds, byLastSeen),
-      nonWindowsNoInventory: list(nonWinIds, byDevice),
+      noDeviceSecret: list(lists.noDeviceSecret),
+      silent: list(lists.silent),
+      nonWindowsNoInventory: list(lists.nonWindowsNoInventory),
       facets,
     };
   }
@@ -511,10 +526,19 @@ export class ReportsService {
     return { from: new Date(now.getTime() - q.days * 86_400_000), to: now };
   }
 
-  private async alertRows(actor: ActorContext, q: ReportQuery, now: Date) {
+  /** The alert frequency report's period, beside alertsWhere in its rows' read and in the count before them (0.179). */
+  private raisedIn(q: ReportQuery, now: Date): Prisma.MonitorAlertWhereInput {
     const { from } = this.period(q, now);
+    return { firstSeenAt: { gte: from, lte: now } };
+  }
+
+  private async alertRows(actor: ActorContext, q: ReportQuery, now: Date) {
+    // 0.179 (perf.refusal-cost): counted first, under the same where, so a
+    // period over the cap is refused in one count instead of after reading
+    // 50,001 rows. The check after the read stays: rows may arrive between.
+    if ((await this.prisma.monitorAlert.count({ where: { AND: [this.alertsWhere(actor, q), this.raisedIn(q, now)] } })) > ALERT_ROWS_MAX) throw alertsTooLarge();
     const rows = await this.prisma.monitorAlert.findMany({
-      where: { AND: [this.alertsWhere(actor, q), { firstSeenAt: { gte: from, lte: now } }] },
+      where: { AND: [this.alertsWhere(actor, q), this.raisedIn(q, now)] },
       select: {
         id: true, kind: true, ruleKey: true, severity: true, state: true, title: true, suppressed: true, parentId: true,
         firstSeenAt: true, resolvedAt: true, resolvedById: true,
@@ -523,9 +547,7 @@ export class ReportsService {
       orderBy: [{ firstSeenAt: 'asc' }, { id: 'asc' }],
       take: ALERT_ROWS_MAX + 1,
     });
-    if (rows.length > ALERT_ROWS_MAX) {
-      throw new BadRequestException({ code: 'REPORT_TOO_LARGE', message: `More than ${ALERT_ROWS_MAX} alerts were raised in this period. Choose a shorter period or one customer.` });
-    }
+    if (rows.length > ALERT_ROWS_MAX) throw alertsTooLarge();
     return withDevice(this.prisma, await withBusinessAndSite(this.prisma, rows));
   }
 
@@ -586,10 +608,11 @@ export class ReportsService {
   private async offlineEpisodes(actor: ActorContext, q: ReportQuery, now: Date) {
     const { from } = this.period(q, now);
     const base = this.alertsWhere(actor, q);
+    const offline: Prisma.MonitorAlertWhereInput[] = [{ kind: 'OFFLINE', endpointId: { not: null }, firstSeenAt: { lte: now } }, { OR: [{ resolvedAt: null }, { resolvedAt: { gte: from } }] }];
+    // 0.179 (perf.refusal-cost): counted first, as the alert rows are.
+    if ((await this.prisma.monitorAlert.count({ where: { AND: [base, ...offline] } })) > ALERT_ROWS_MAX) throw offlineTooLarge();
     const rows = await this.prisma.monitorAlert.findMany({
-      where: {
-        AND: [base, { kind: 'OFFLINE', endpointId: { not: null }, firstSeenAt: { lte: now } }, { OR: [{ resolvedAt: null }, { resolvedAt: { gte: from } }] }],
-      },
+      where: { AND: [base, ...offline] },
       select: {
         id: true, state: true, firstSeenAt: true, resolvedAt: true, resolvedById: true, resolveNote: true, detail: true,
         customerId: true, siteId: true, endpointId: true,
@@ -597,9 +620,7 @@ export class ReportsService {
       orderBy: [{ firstSeenAt: 'asc' }, { id: 'asc' }],
       take: ALERT_ROWS_MAX + 1,
     }).then(async (r) => withDevice(this.prisma, await withBusinessAndSite(this.prisma, r)));
-    if (rows.length > ALERT_ROWS_MAX) {
-      throw new BadRequestException({ code: 'REPORT_TOO_LARGE', message: `More than ${ALERT_ROWS_MAX} offline alerts fall in this period. Choose a shorter period or one customer.` });
-    }
+    if (rows.length > ALERT_ROWS_MAX) throw offlineTooLarge();
     const earliest = await this.prisma.monitorAlert.aggregate({ where: { AND: [base, { kind: 'OFFLINE' }] }, _min: { firstSeenAt: true } });
 
     type Comp = {
@@ -848,6 +869,11 @@ export class ReportsService {
     const yn = (b: boolean | null | undefined) => (b === null || b === undefined ? '' : b ? 'yes' : 'no');
     let header: string[];
     let lines: unknown[][];
+    // 0.179 (perf.refusal-cost): an export with one row per visible device is
+    // refused on its count, before a row is read. The same where as the read
+    // (devicesWhere), so it refuses exactly what the read would have; the
+    // check after the read stays, for devices added in between.
+    if (ONE_ROW_PER_DEVICE.has(report) && (await this.prisma.endpoint.count({ where: this.devicesWhere(actor, q) })) > EXPORT_MAX_ROWS) throw exportTooLarge();
     if (report === 'patch-compliance') {
       const rows = (await this.patchRows(actor, q, now))
         .sort((a, b) => byName(a.business, b.business) || byName(a.site, b.site) || a.device.name.localeCompare(b.device.name));
@@ -866,6 +892,11 @@ export class ReportsService {
         yn(!r.lastSeenAt || r.lastSeenAt.getTime() < silentBefore), iso(r.lastSeenAt) ?? '', iso(r.inventoryAt) ?? '',
       ]);
     } else if (report === 'alert-frequency') {
+      // 0.179: one row per alert. Counted first: over the report's own cap it is
+      // refused as the report is, over the export's as the export is.
+      const n = await this.prisma.monitorAlert.count({ where: { AND: [this.alertsWhere(actor, q), this.raisedIn(q, now)] } });
+      if (n > ALERT_ROWS_MAX) throw alertsTooLarge();
+      if (n > EXPORT_MAX_ROWS) throw exportTooLarge();
       const rows = await this.alertRows(actor, q, now);
       header = ['Raised (UTC)', 'Business', 'Site', 'Computer', 'Monitor type', 'Monitor', 'Severity', 'Title', 'State', 'In maintenance', 'Resolved (UTC)', 'Resolved by', 'Minutes to resolve'];
       lines = rows.map((r) => [

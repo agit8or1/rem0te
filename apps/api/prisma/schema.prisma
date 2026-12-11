@@ -3668,6 +3668,7 @@ model MonitorAlert {
   @@index([state, nextCheckAt])
   @@index([dedupKey])
   @@index([state, resolvedAt]) // 0.34 retention: resolved alerts past the window
+  @@index([parentId]) // 0.179: deleting an alert sets its children's parentId null; unindexed, each delete scanned the table
 }
 
 /// What happened to an alert: raised, repeated (counted, not logged),

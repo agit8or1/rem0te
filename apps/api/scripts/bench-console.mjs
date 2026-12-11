@@ -37,7 +37,7 @@ import { PrismaClient } from '@prisma/client';
 import argon2 from 'argon2';
 import { spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { createWriteStream, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
@@ -45,7 +45,9 @@ import { fileURLToPath, URLSearchParams } from 'node:url';
 import { performance } from 'node:perf_hooks';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const dist = path.join(here, '..', 'dist');
+// 0.179 (perf.*-large): BENCH_DIST names another build, so a baseline and a
+// change are timed against the same fixtures.
+const dist = process.env.BENCH_DIST ? path.resolve(process.env.BENCH_DIST) : path.join(here, '..', 'dist');
 const DB = process.env.DATABASE_URL ?? '';
 const dbName = DB.split('/').pop()?.split('?')[0] ?? '';
 if (!/scratch|test/.test(dbName)) { console.error(`Refusing to run against database "${dbName}": name must contain "scratch" or "test".`); process.exit(2); }
@@ -59,7 +61,13 @@ const EXPORT_ROUNDS = Math.max(3, Math.min(9, Number(process.env.BENCH_EXPORT_RO
 const API = `http://127.0.0.1:${PORT}/api/v1`;
 const prisma = new PrismaClient();
 const sfx = randomBytes(3).toString('hex');
-const TAG = process.env.BENCH_CLEANUP && /^CB[0-9a-f]{6}$/.test(process.env.BENCH_CLEANUP) ? process.env.BENCH_CLEANUP : `CB${sfx}`;
+const TAG_ARG = process.env.BENCH_CLEANUP ?? process.env.BENCH_REUSE;
+const TAG = TAG_ARG && /^CB[0-9a-f]{6}$/.test(TAG_ARG) ? TAG_ARG : `CB${sfx}`;
+/** 0.179: BENCH_REUSE=<tag> times the fixtures a BENCH_KEEP=1 run left, and keeps them. */
+const REUSE = !!process.env.BENCH_REUSE && TAG === process.env.BENCH_REUSE;
+if (process.env.BENCH_REUSE && !REUSE) { console.error('BENCH_REUSE must be a tag a BENCH_KEEP=1 run printed (CB + six hex digits).'); process.exit(2); }
+/** 0.179: BENCH_SNAPSHOT=<dir> writes every read's answer there, generatedAt left out, so two builds' answers can be compared. */
+const SNAPSHOT = process.env.BENCH_SNAPSHOT ? path.resolve(process.env.BENCH_SNAPSHOT) : null;
 const PW = 'bench-console-password-1';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -78,6 +86,13 @@ let api;
 function startApi() {
   api = spawn(process.execPath, [path.join(dist, 'main.js')], { env: apiEnv, stdio: ['ignore', 'pipe', 'pipe'] });
   api.log = ''; api.stdout.on('data', (d) => { api.log += d; }); api.stderr.on('data', (d) => { api.log += d; });
+  // 0.179: BENCH_API_LOG=<file> keeps the API's output (a profiling build's query timings) instead of the last few KB.
+  if (process.env.BENCH_API_LOG) {
+    const out = createWriteStream(process.env.BENCH_API_LOG);
+    api.stdout.pipe(out); api.stderr.pipe(out);
+    const trim = () => { if (api.log.length > 65_536) api.log = api.log.slice(-32_768); };
+    api.stdout.on('data', trim); api.stderr.on('data', trim);
+  }
 }
 /** The API's peak resident memory (VmHWM), read from /proc while it still runs. */
 function apiPeakRssMb() {
@@ -153,6 +168,31 @@ async function fixtures() {
   return { customers, sites, rows, admin, open: alerts.filter((x) => !x.state).length, resolved: alerts.filter((x) => x.state).length };
 }
 
+/**
+ * 0.179: the fixtures a BENCH_KEEP=1 run left, as fixtures() returned them.
+ * Heartbeats that were fresh when they were written are made fresh again
+ * (60 s old), so a later run sees the same online, silent and offline
+ * devices; nothing else is touched.
+ */
+async function reused() {
+  const customers = await prisma.customer.findMany({ where: { name: { startsWith: `${TAG} Customer ` } }, orderBy: { name: 'asc' } });
+  const admin = await prisma.user.findFirst({ where: { email: `cb-admin-${TAG.slice(2)}@test.invalid` } });
+  const n = await prisma.endpoint.count({ where: { id: { startsWith: `${TAG.toLowerCase()}ep` } } });
+  if (!customers.length || !admin || n !== N) throw new Error(`BENCH_REUSE=${TAG}: ${customers.length} customers, ${n} devices (BENCH_DEVICES says ${N}), admin ${admin ? 'found' : 'missing'}`);
+  await prisma.$executeRaw`UPDATE "Endpoint" SET "lastSeenAt" = now() - interval '60 seconds' WHERE id LIKE ${`${TAG.toLowerCase()}ep%`} AND "isOnline" AND "lastSeenAt" > now() - interval '2 hours'`;
+  const alerts = await prisma.monitorAlert.groupBy({ by: ['state'], where: { customerId: { in: customers.map((c) => c.id) } }, _count: { _all: true } });
+  const resolved = alerts.filter((x) => x.state === 'RESOLVED').reduce((k, x) => k + x._count._all, 0);
+  const all = alerts.reduce((k, x) => k + x._count._all, 0);
+  return { customers, sites: await prisma.site.findMany({ where: { customerId: { in: customers.map((c) => c.id) } } }), admin, open: all - resolved, resolved };
+}
+
+/** A read's answer as compared: JSON with every generatedAt left out, or the text as sent. */
+function snapshotText(buf, type) {
+  const text = Buffer.from(buf).toString('utf8');
+  if (!/json/.test(type ?? '')) return text;
+  return JSON.stringify(JSON.parse(text, (k, v) => (k === 'generatedAt' ? undefined : v)), null, 1);
+}
+
 async function login(email) {
   const r = await fetch(`${API}/auth/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email, password: PW }) });
   const m = (r.headers.get('set-cookie') ?? '').match(/access_token=([^;]+)/);
@@ -169,6 +209,8 @@ const stats = (xs) => { const s = [...xs].sort((x, y) => x - y); return { median
  * `expect` names the status the read should answer (an export over the row cap
  * is a 400 EXPORT_TOO_LARGE, and that refusal is what is measured).
  */
+let snapshotName = 'read';
+const ONLY = process.env.BENCH_ONLY ? new RegExp(process.env.BENCH_ONLY, 'i') : null;
 async function measure(cookie, p, { rounds = ROUNDS, expect = 200 } = {}) {
   const ok = (st) => (Array.isArray(expect) ? expect.includes(st) : st === expect);
   const one = async () => {
@@ -178,17 +220,19 @@ async function measure(cookie, p, { rounds = ROUNDS, expect = 200 } = {}) {
       const body = await r.arrayBuffer();
       const ms = performance.now() - t;
       if (r.status === 429) { await sleep(Math.max(1, Number(r.headers.get('retry-after')) || 30) * 1000 + 500); continue; }
-      return { ms, status: r.status, bytes: body.byteLength, text: ok(r.status) ? '' : Buffer.from(body).toString('utf8').slice(0, 300) };
+      return { ms, status: r.status, bytes: body.byteLength, text: ok(r.status) ? '' : Buffer.from(body).toString('utf8').slice(0, 300), body, type: r.headers.get('content-type') };
     }
   };
   const warm = await one();
   if (!ok(warm.status)) throw new Error(`GET ${p}: HTTP ${warm.status} (expected ${expect}) ${warm.text}`);
+  if (SNAPSHOT) writeFileSync(path.join(SNAPSHOT, `${snapshotName}.txt`), `GET ${p.replaceAll(TAG, '<tag>')} → ${warm.status}\n${snapshotText(warm.body, warm.type)}\n`);
   const xs = [];
   for (let i = 0; i < rounds; i++) xs.push((await one()).ms);
   return { ...stats(xs), bytes: warm.bytes, status: warm.status };
 }
 
 async function cleanup() {
+  if (REUSE) return;
   if (process.env.BENCH_KEEP === '1' && !process.env.BENCH_CLEANUP) { console.log(`\nfixtures kept: BENCH_CLEANUP=${TAG} removes them`); return; }
   if (process.env.BENCH_CLEANUP) {
     created.customers.push(...(await prisma.customer.findMany({ where: { name: { startsWith: `${TAG} Customer ` } }, select: { id: true } })).map((c) => c.id));
@@ -218,7 +262,8 @@ async function cleanup() {
 
 async function main() {
   const t0 = performance.now();
-  const f = await fixtures();
+  const f = REUSE ? await reused() : await fixtures();
+  if (SNAPSHOT) mkdirSync(SNAPSHOT, { recursive: true });
   f.seconds = Math.round((performance.now() - t0) / 1000);
   console.log(`fixtures: ${N} devices, ${f.customers.length} customers, ${f.sites.length} sites, ${f.open} open and ${f.resolved} resolved alerts (${((performance.now() - t0) / 1000).toFixed(0)} s)`);
   startApi();
@@ -277,6 +322,9 @@ async function main() {
   for (const [page, reads] of PAGES) {
     console.log(`\n${page}`);
     for (const [label, p, opts] of reads) {
+      // 0.179: BENCH_ONLY=<regular expression> times only the reads whose label matches.
+      if (ONLY && !ONLY.test(`${page}: ${label}`)) continue;
+      snapshotName = `${page} ${label}`.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
       // An unexpected answer is recorded and the run goes on, so one refusal never loses every later figure.
       let m;
       try { m = await measure(cookie, p, opts); } catch (e) {

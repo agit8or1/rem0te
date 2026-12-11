@@ -94,8 +94,15 @@ function classified(ids: string[], nowMs: number): Prisma.Sql {
       LEFT JOIN "EndpointInventory" i ON i."endpointId" = e.id
       LEFT JOIN "RustdeskNode" n ON n."endpointId" = e.id
     ),
-    a AS (
-      SELECT r.*,
+    -- 0.179 (perf.reports-large): every derived value once per computer. The
+    -- stages below were inlined into each figure, so a value read by several
+    -- figures (the patch state, the heartbeat age) was recomputed, with its
+    -- JSON reads, once per reference: 2.4 s of the health report at 25,000
+    -- computers. Materialised, and only scalars: never the inventory JSON.
+    a AS MATERIALIZED (
+      SELECT r.id, r.name, r.hostname, r.platform, r."isOnline", r."lastSeenAt", r."customerId", r."siteId", r."createdAt",
+        r."warrantyLookupResult", r."warrantyLookupAt", r."agentVersion", r."updateChannel", r."agentSha256", r."signedSeenAt",
+        r.has_inv, r.manufacturer, r.model, r.disk_free, r.disk_total, r."collectedAt", r.secret_bound, r.has_node,
         CASE WHEN r.p_ok THEN floor(1000 * COALESCE(extract(epoch FROM r."patchScannedAt"), extract(epoch FROM rem0te_try_timestamptz(r.pp->>'scannedAt'))))::float8
              WHEN r.has_inv THEN floor(1000 * extract(epoch FROM r."updatesCheckedAt"))::float8
              ELSE NULL END AS at_ms,
@@ -149,9 +156,40 @@ export interface OverviewCounts {
   warranty: { expired: number; within30: number; within90: number; unknown: number };
 }
 
-/** One row of figures over the visible computers: connectivity, patch compliance and warranty. */
-export async function overviewCounts(prisma: PrismaService, ids: string[], now: Date): Promise<OverviewCounts> {
-  const [r] = await prisma.$queryRaw<Record<string, unknown>[]>(Prisma.sql`${classified(ids, now.getTime())}
+export interface FlaggedRow {
+  id: string; name: string; hostname: string | null; platform: string | null; isOnline: boolean; lastSeenAt: Date | null;
+  customerId: string | null; siteId: string | null; conn: ConnectivitySql; scanAt: Date | null; freshness: Freshness; rebootRequired: boolean | null;
+}
+
+export interface WarrantyGapGroup {
+  hasInventory: boolean; manufacturer: string | null; model: string | null; serialUsable: boolean;
+  lookupResult: string | null; looked: boolean; count: number;
+}
+
+export interface OverviewFigures extends OverviewCounts {
+  /** Only the computers a dashboard list names: offline, agent silent, or a restart pending. */
+  flagged: FlaggedRow[];
+  /** Offline computers per customer (a computer with no customer is not counted, as before). */
+  offlineByCustomer: Map<string, number>;
+  /**
+   * The computers with no warranty date, grouped by exactly what warrantyGap
+   * reads: whether there is an inventory, the maker and model, whether the
+   * serial is usable (cleanSerial's rule), and the last lookup's result.
+   */
+  warrantyGaps: WarrantyGapGroup[];
+}
+
+/**
+ * Everything the overview counts over the visible computers, in one statement:
+ * connectivity, patch compliance and warranty, the flagged computers, offline
+ * per customer and the warranty gaps. 0.179 (perf.dashboard-large): until
+ * then four statements, each classifying every computer again; now the
+ * classification is materialised once (`f`) and each figure reads it. The
+ * figures and their predicates are unchanged.
+ */
+export async function overviewCounts(prisma: PrismaService, ids: string[], now: Date): Promise<OverviewFigures> {
+  const [r] = await prisma.$queryRaw<Record<string, unknown>[]>(Prisma.sql`${classified(ids, now.getTime())},
+    f AS MATERIALIZED (SELECT * FROM k)
     SELECT count(*) AS total,
       count(*) FILTER (WHERE conn = 'online') AS online,
       count(*) FILTER (WHERE conn = 'agent_silent') AS silent,
@@ -164,8 +202,19 @@ export async function overviewCounts(prisma: PrismaService, ids: string[], now: 
       count(*) FILTER (WHERE warranty = 'expired') AS w_expired,
       count(*) FILTER (WHERE warranty = 'expiring_30') AS w_30,
       count(*) FILTER (WHERE warranty IN ('expiring_30', 'expiring_60', 'expiring_90')) AS w_90,
-      count(*) FILTER (WHERE warranty = 'unknown') AS w_unknown
-    FROM k`);
+      count(*) FILTER (WHERE warranty = 'unknown') AS w_unknown,
+      (SELECT json_agg(json_build_object('id', id, 'name', name, 'hostname', hostname, 'platform', platform, 'isOnline', "isOnline", 'seen', seen_ms,
+          'customerId', "customerId", 'siteId', "siteId", 'conn', conn, 'at', at_ms, 'fresh', fresh, 'reboot', reboot) ORDER BY "createdAt", id)
+        FROM f WHERE conn <> 'online' OR reboot IS TRUE) AS flagged,
+      (SELECT json_agg(json_build_object('customerId', "customerId", 'n', n)) FROM (
+        SELECT "customerId", count(*) AS n FROM f WHERE conn = 'offline' AND "customerId" IS NOT NULL GROUP BY "customerId") o) AS offline,
+      (SELECT json_agg(json_build_object('has_inv', has_inv, 'manufacturer', manufacturer, 'model', model, 'serial_ok', serial_ok, 'result', result, 'looked', looked, 'n', n)) FROM (
+        SELECT has_inv, manufacturer, model, serial_ok, "warrantyLookupResult" AS result, ("warrantyLookupAt" IS NOT NULL) AS looked, count(*) AS n
+        FROM f WHERE warranty = 'unknown' GROUP BY 1, 2, 3, 4, 5, 6) w) AS gaps
+    FROM f`);
+  const flagged = (r.flagged as Record<string, unknown>[] | null) ?? [];
+  const offline = (r.offline as Record<string, unknown>[] | null) ?? [];
+  const gaps = (r.gaps as Record<string, unknown>[] | null) ?? [];
   return {
     total: num(r.total), online: num(r.online), agentSilent: num(r.silent),
     patch: {
@@ -173,51 +222,17 @@ export async function overviewCounts(prisma: PrismaService, ids: string[], now: 
       newestScanAt: ms(r.newest), oldestFreshScanAt: ms(r.oldest_fresh),
     },
     warranty: { expired: num(r.w_expired), within30: num(r.w_30), within90: num(r.w_90), unknown: num(r.w_unknown) },
+    flagged: flagged.map((x) => ({
+      id: x.id as string, name: x.name as string, hostname: (x.hostname as string | null) ?? null, platform: (x.platform as string | null) ?? null,
+      isOnline: x.isOnline as boolean, lastSeenAt: ms(x.seen), customerId: (x.customerId as string | null) ?? null, siteId: (x.siteId as string | null) ?? null,
+      conn: x.conn as ConnectivitySql, scanAt: ms(x.at), freshness: x.fresh as Freshness, rebootRequired: (x.reboot as boolean | null) ?? null,
+    })),
+    offlineByCustomer: new Map(offline.map((x) => [x.customerId as string, num(x.n)])),
+    warrantyGaps: gaps.map((x) => ({
+      hasInventory: x.has_inv as boolean, manufacturer: (x.manufacturer as string | null) ?? null, model: (x.model as string | null) ?? null,
+      serialUsable: x.serial_ok === true, lookupResult: (x.result as string | null) ?? null, looked: x.looked === true, count: num(x.n),
+    })),
   };
-}
-
-/** Offline computers per customer (a computer with no customer is not counted, as before). */
-export async function offlineByCustomer(prisma: PrismaService, ids: string[], now: Date): Promise<Map<string, number>> {
-  const rows = await prisma.$queryRaw<{ customerId: string; n: unknown }[]>(Prisma.sql`${classified(ids, now.getTime())}
-    SELECT "customerId", count(*) AS n FROM k WHERE conn = 'offline' AND "customerId" IS NOT NULL GROUP BY "customerId"`);
-  return new Map(rows.map((x) => [x.customerId, num(x.n)]));
-}
-
-export interface FlaggedRow {
-  id: string; name: string; hostname: string | null; platform: string | null; isOnline: boolean; lastSeenAt: Date | null;
-  customerId: string | null; siteId: string | null; conn: ConnectivitySql; scanAt: Date | null; freshness: Freshness; rebootRequired: boolean | null;
-}
-
-/** Only the computers a dashboard list names: offline, agent silent, or a restart pending. */
-export async function flaggedDevices(prisma: PrismaService, ids: string[], now: Date): Promise<FlaggedRow[]> {
-  const rows = await prisma.$queryRaw<Record<string, unknown>[]>(Prisma.sql`${classified(ids, now.getTime())}
-    SELECT id, name, hostname, platform, "isOnline", "lastSeenAt", "customerId", "siteId", conn, at_ms, fresh, reboot
-    FROM k WHERE conn <> 'online' OR reboot IS TRUE ORDER BY "createdAt", id`);
-  return rows.map((x) => ({
-    id: x.id as string, name: x.name as string, hostname: (x.hostname as string | null) ?? null, platform: (x.platform as string | null) ?? null,
-    isOnline: x.isOnline as boolean, lastSeenAt: (x.lastSeenAt as Date | null) ?? null, customerId: (x.customerId as string | null) ?? null, siteId: (x.siteId as string | null) ?? null,
-    conn: x.conn as ConnectivitySql, scanAt: ms(x.at_ms), freshness: x.fresh as Freshness, rebootRequired: (x.reboot as boolean | null) ?? null,
-  }));
-}
-
-export interface WarrantyGapGroup {
-  hasInventory: boolean; manufacturer: string | null; model: string | null; serialUsable: boolean;
-  lookupResult: string | null; looked: boolean; count: number;
-}
-
-/**
- * The computers with no warranty date, grouped by exactly what warrantyGap
- * reads: whether there is an inventory, the maker and model, whether the
- * serial is usable (cleanSerial's rule), and the last lookup's result.
- */
-export async function warrantyGapGroups(prisma: PrismaService, ids: string[], now: Date): Promise<WarrantyGapGroup[]> {
-  const rows = await prisma.$queryRaw<Record<string, unknown>[]>(Prisma.sql`${classified(ids, now.getTime())}
-    SELECT has_inv, manufacturer, model, serial_ok, "warrantyLookupResult" AS result, ("warrantyLookupAt" IS NOT NULL) AS looked, count(*) AS n
-    FROM k WHERE warranty = 'unknown' GROUP BY 1, 2, 3, 4, 5, 6`);
-  return rows.map((x) => ({
-    hasInventory: x.has_inv as boolean, manufacturer: (x.manufacturer as string | null) ?? null, model: (x.model as string | null) ?? null,
-    serialUsable: x.serial_ok === true, lookupResult: (x.result as string | null) ?? null, looked: x.looked === true, count: num(x.n),
-  }));
 }
 
 // ── Patch compliance ─────────────────────────────────────────────────────────
@@ -386,18 +401,20 @@ export interface HealthCounts { groups: HealthGroup[]; reasons: Record<HealthRea
  * computers carry each reason, and the computers that are not healthy with
  * what the list sorts by (the state's rank and how many reasons). 0.152: two
  * queries side by side, each classifying once with the open alerts counted
- * inside it (0.150 ran three, after reading the alerts into the API).
+ * inside it (0.150 ran three, after reading the alerts into the API); 0.179,
+ * one.
  */
 export async function healthCounts(prisma: PrismaService, ids: string[], now: Date, silentDays: number, alerts: OpenAlertScope | null): Promise<HealthCounts> {
-  const base = health(ids, now.getTime(), silentDays, alerts);
-  const [[row], cands] = await Promise.all([
-    prisma.$queryRaw<{ groups: Record<string, unknown>[] | null; reasons: Record<string, unknown> | null }[]>(Prisma.sql`${base}
+  // 0.179 (perf.reports-large): one statement, the classification materialised
+  // once (`f`); until then two, each classifying every computer.
+  const [row] = await prisma.$queryRaw<{ groups: Record<string, unknown>[] | null; reasons: Record<string, unknown> | null; candidates: Record<string, unknown>[] | null }[]>(Prisma.sql`${health(ids, now.getTime(), silentDays, alerts)},
+    f AS MATERIALIZED (SELECT * FROM h)
     SELECT
       (SELECT json_agg(g) FROM (
         SELECT "customerId", "siteId", count(*) AS total,
           count(*) FILTER (WHERE hstate = 'unhealthy') AS unhealthy, count(*) FILTER (WHERE hstate = 'attention') AS attention,
           count(*) FILTER (WHERE hstate = 'unknown') AS unknown, count(*) FILTER (WHERE hstate = 'healthy') AS healthy
-        FROM h GROUP BY "customerId", "siteId") g) AS groups,
+        FROM f GROUP BY "customerId", "siteId") g) AS groups,
       (SELECT row_to_json(rs) FROM (
         SELECT count(*) FILTER (WHERE never_reported) AS never_reported, count(*) FILTER (WHERE silent) AS silent,
           count(*) FILTER (WHERE not_reporting) AS not_reporting, count(*) FILTER (WHERE no_agent) AS no_agent,
@@ -406,11 +423,11 @@ export async function healthCounts(prisma: PrismaService, ids: string[], now: Da
           count(*) FILTER (WHERE disk_unknown) AS disk_unknown, count(*) FILTER (WHERE disk_critical) AS disk_critical,
           count(*) FILTER (WHERE disk_low) AS disk_low, count(*) FILTER (WHERE alerts_hidden) AS alerts_hidden,
           count(*) FILTER (WHERE critical_alert) AS critical_alert, count(*) FILTER (WHERE warning_alert) AS warning_alert
-        FROM h) rs) AS reasons`),
-    prisma.$queryRaw<Record<string, unknown>[]>(Prisma.sql`${base}
-    SELECT id, name, hostname, CASE hstate WHEN 'unhealthy' THEN 0 WHEN 'attention' THEN 1 ELSE 2 END AS rank, nreasons
-    FROM h WHERE hstate <> 'healthy' ORDER BY "createdAt", id`),
-  ]);
+        FROM f) rs) AS reasons,
+      (SELECT json_agg(json_build_object('id', id, 'name', name, 'hostname', hostname, 'rank', CASE hstate WHEN 'unhealthy' THEN 0 WHEN 'attention' THEN 1 ELSE 2 END, 'nreasons', nreasons)
+          ORDER BY "createdAt", id)
+        FROM f WHERE hstate <> 'healthy') AS candidates`);
+  const cands = row?.candidates ?? [];
   const rs = row?.reasons ?? null;
   return {
     groups: (row?.groups ?? []).map((x) => ({
@@ -449,50 +466,64 @@ export interface AgentGroup {
   total: number; signed: number; standard: number; none: number; noDeviceSecret: number; silent: number; nonWindowsNoInventory: number;
 }
 
-/** The agent coverage figures per customer and site. `silentBeforeMs`: no heartbeat since then, or never. */
-export async function agentGroups(prisma: PrismaService, ids: string[], now: Date, silentBeforeMs: number): Promise<AgentGroup[]> {
-  const rows = await prisma.$queryRaw<Record<string, unknown>[]>(Prisma.sql`${classified(ids, now.getTime())}
-    SELECT "customerId", "siteId", count(*) AS total,
-      count(*) FILTER (WHERE agent = 'signed') AS signed, count(*) FILTER (WHERE agent = 'standard') AS standard, count(*) FILTER (WHERE agent = 'none') AS none,
-      count(*) FILTER (WHERE NOT secret_bound) AS nosecret,
-      count(*) FILTER (WHERE seen_ms IS NULL OR seen_ms < ${silentBeforeMs}::float8) AS silent,
-      count(*) FILTER (WHERE NOT windows AND "collectedAt" IS NULL) AS nonwin
-    FROM k GROUP BY "customerId", "siteId"`);
-  return rows.map((x) => ({
-    customerId: (x.customerId as string | null) ?? null, siteId: (x.siteId as string | null) ?? null,
-    total: num(x.total), signed: num(x.signed), standard: num(x.standard), none: num(x.none),
-    noDeviceSecret: num(x.nosecret), silent: num(x.silent), nonWindowsNoInventory: num(x.nonwin),
-  }));
-}
-
 export interface AgentVersionGroup {
   type: 'signed' | 'standard' | 'none'; agentVersion: string | null; updateChannel: string | null; agentSha256: string | null;
   /** The sticky signed rule's input, reduced to what it decides: null, inside SIGNED_STICKY_MS, or older. */
   signedSeen: 'recent' | 'old' | null; count: number;
 }
 
-/** The computers grouped by what agentVersionView reads, so each group is judged once. */
-export async function agentVersionGroups(prisma: PrismaService, ids: string[], now: Date): Promise<AgentVersionGroup[]> {
-  const rows = await prisma.$queryRaw<Record<string, unknown>[]>(Prisma.sql`${classified(ids, now.getTime())}
-    SELECT agent, "agentVersion", "updateChannel", "agentSha256", signed_seen, count(*) AS n
-    FROM k GROUP BY 1, 2, 3, 4, 5 ORDER BY min("createdAt"), 1, 2, 3, 4, 5`);
-  return rows.map((x) => ({
-    type: x.agent as AgentVersionGroup['type'], agentVersion: (x.agentVersion as string | null) ?? null, updateChannel: (x.updateChannel as string | null) ?? null,
-    agentSha256: (x.agentSha256 as string | null) ?? null, signedSeen: (x.signed_seen as 'recent' | 'old' | null) ?? null, count: num(x.n),
-  }));
-}
-
 export type AgentListKind = 'no_device_secret' | 'silent' | 'non_windows_no_inventory';
 
-/** The ids of the computers on one of the coverage lists; the report reads only those rows. */
-export async function agentListIds(prisma: PrismaService, ids: string[], now: Date, silentBeforeMs: number, kind: AgentListKind): Promise<string[]> {
-  const rows = await prisma.$queryRaw<{ id: string }[]>(Prisma.sql`${classified(ids, now.getTime())}
-    SELECT id FROM k WHERE CASE ${kind}::text
-      WHEN 'no_device_secret' THEN NOT secret_bound
-      WHEN 'silent' THEN seen_ms IS NULL OR seen_ms < ${silentBeforeMs}::float8
-      ELSE NOT windows AND "collectedAt" IS NULL END
-    ORDER BY "createdAt", id`);
-  return rows.map((x) => x.id);
+/** A computer on one of the coverage lists, with what the lists are ordered by. */
+export interface AgentListKey { id: string; name: string; hostname: string | null; lastSeenAt: Date | null }
+
+export interface AgentCoverageFigures {
+  /** The agent coverage figures per customer and site. */
+  groups: AgentGroup[];
+  /** The computers grouped by what agentVersionView reads, so each group is judged once. */
+  versions: AgentVersionGroup[];
+  /** The computers on each coverage list, in the order the lists were read (created, then id). */
+  lists: Record<AgentListKind, AgentListKey[]>;
+}
+
+/**
+ * The agent coverage report's figures in one statement (`silentBeforeMs`: no
+ * heartbeat since then, or never). 0.179 (perf.reports-large): until then five
+ * statements, each classifying every computer again; the classification is now
+ * materialised once (`f`). Each figure keeps its own predicate and order.
+ */
+export async function agentCoverageFigures(prisma: PrismaService, ids: string[], now: Date, silentBeforeMs: number): Promise<AgentCoverageFigures> {
+  const [r] = await prisma.$queryRaw<Record<string, unknown>[]>(Prisma.sql`${classified(ids, now.getTime())},
+    f AS MATERIALIZED (SELECT *, (seen_ms IS NULL OR seen_ms < ${silentBeforeMs}::float8) AS is_silent, (NOT windows AND "collectedAt" IS NULL) AS nonwin_noinv FROM k)
+    SELECT
+      (SELECT json_agg(g) FROM (
+        SELECT "customerId", "siteId", count(*) AS total,
+          count(*) FILTER (WHERE agent = 'signed') AS signed, count(*) FILTER (WHERE agent = 'standard') AS standard, count(*) FILTER (WHERE agent = 'none') AS none,
+          count(*) FILTER (WHERE NOT secret_bound) AS nosecret,
+          count(*) FILTER (WHERE is_silent) AS silent,
+          count(*) FILTER (WHERE nonwin_noinv) AS nonwin
+        FROM f GROUP BY "customerId", "siteId") g) AS groups,
+      (SELECT json_agg(v ORDER BY v.first, v.agent, v."agentVersion", v."updateChannel", v."agentSha256", v.signed_seen) FROM (
+        SELECT agent, "agentVersion", "updateChannel", "agentSha256", signed_seen, count(*) AS n, min("createdAt") AS first
+        FROM f GROUP BY 1, 2, 3, 4, 5) v) AS versions,
+      (SELECT json_agg(json_build_object('id', id, 'name', name, 'hostname', hostname, 'seen', seen_ms) ORDER BY "createdAt", id) FROM f WHERE NOT secret_bound) AS no_device_secret,
+      (SELECT json_agg(json_build_object('id', id, 'name', name, 'hostname', hostname, 'seen', seen_ms) ORDER BY "createdAt", id) FROM f WHERE is_silent) AS silent,
+      (SELECT json_agg(json_build_object('id', id, 'name', name, 'hostname', hostname, 'seen', seen_ms) ORDER BY "createdAt", id) FROM f WHERE nonwin_noinv) AS non_windows_no_inventory`);
+  const list = (v: unknown): AgentListKey[] => ((v as Record<string, unknown>[] | null) ?? []).map((x) => ({
+    id: x.id as string, name: x.name as string, hostname: (x.hostname as string | null) ?? null, lastSeenAt: ms(x.seen),
+  }));
+  return {
+    groups: ((r.groups as Record<string, unknown>[] | null) ?? []).map((x) => ({
+      customerId: (x.customerId as string | null) ?? null, siteId: (x.siteId as string | null) ?? null,
+      total: num(x.total), signed: num(x.signed), standard: num(x.standard), none: num(x.none),
+      noDeviceSecret: num(x.nosecret), silent: num(x.silent), nonWindowsNoInventory: num(x.nonwin),
+    })),
+    versions: ((r.versions as Record<string, unknown>[] | null) ?? []).map((x) => ({
+      type: x.agent as AgentVersionGroup['type'], agentVersion: (x.agentVersion as string | null) ?? null, updateChannel: (x.updateChannel as string | null) ?? null,
+      agentSha256: (x.agentSha256 as string | null) ?? null, signedSeen: (x.signed_seen as 'recent' | 'old' | null) ?? null, count: num(x.n),
+    })),
+    lists: { no_device_secret: list(r.no_device_secret), silent: list(r.silent), non_windows_no_inventory: list(r.non_windows_no_inventory) },
+  };
 }
 
 /**

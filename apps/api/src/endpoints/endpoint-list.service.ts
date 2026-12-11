@@ -24,7 +24,7 @@ import { STALE_AFTER_MS as PATCH_STALE_AFTER_MS } from '../patching/summary';
  *     parameter can add a row the fragment excludes.
  *
  * The query runs in two phases. Phase one is Prisma: the scoped, simply
- * filtered set of ids. Phase two is one SQL statement over exactly those ids
+ * filtered set of ids. Phase two is SQL over exactly those ids (0.179: the page first, then its rows)
  * (`e.id = ANY($ids)`) that derives what Prisma cannot order by — open alert
  * count and worst severity, pending updates, restart pending, memory and disk
  * percentages — applies the filters on those, sorts, and pages. Phase two
@@ -322,12 +322,44 @@ export class EndpointListService {
         ) av ON TRUE`;
   }
 
-  /** Phase two: derive, filter on what was derived, order and page — over the given ids only. */
+  /**
+   * Phase two: derive, filter on what was derived, order and page — over the given ids only.
+   *
+   * 0.179 (perf.fleet-list-large): in two steps. The page is chosen first,
+   * by the same conditions and the same ORDER BY, selecting only the id and
+   * the total; the row is then read for those ids alone, in that order. The
+   * single statement before it built every column of every visible computer
+   * (its groups as JSON, its RustDesk record) before the LIMIT, because the
+   * total is a window over all of them: 3.2 s of the first page at 25,000.
+   * Both steps read only `ids`, so the page is exactly the one the single
+   * statement chose.
+   */
   private async derive(ids: string[], q: ListQuery, alerts: AlertAccess, limit: number, offset: number): Promise<SqlRow[]> {
+    return this.rowsOf(await this.pageOf(ids, q, alerts, limit, offset), alerts);
+  }
+
+  /** The page's ids, in order, and the view's total: the first of derive's two steps. */
+  private async pageOf(ids: string[], q: ListQuery, alerts: AlertAccess, limit: number, offset: number): Promise<{ id: string; total: bigint | number }[]> {
     if (ids.length === 0) return [];
     const conds: Prisma.Sql[] = [Prisma.sql`e.id = ANY(${ids}::text[])`, ...this.derivedConds(q)];
     if (q.groupRule?.rule) conds.push(...this.derivedConds(q.groupRule.rule));
-    return this.prisma.$queryRaw<SqlRow[]>`
+    const page = await this.prisma.$queryRaw<{ id: string; total: bigint | number }[]>`
+      SELECT e.id, COUNT(*) OVER () AS total
+        FROM "Endpoint" e
+        LEFT JOIN "Customer" c ON c.id = e."customerId"
+        LEFT JOIN "Site" s ON s.id = e."siteId"
+        ${this.derivedJoins(alerts)}
+       WHERE ${Prisma.join(conds, ' AND ')}
+       ORDER BY ${this.orderSql(q.sort, q.dir)}
+       LIMIT ${limit} OFFSET ${offset}`;
+    return page;
+  }
+
+  /** Those rows, read whole, in the page's order: the second step. */
+  private async rowsOf(page: { id: string; total: bigint | number }[], alerts: AlertAccess): Promise<SqlRow[]> {
+    if (!page.length) return [];
+    const pageIds = page.map((r) => r.id);
+    const rows = await this.prisma.$queryRaw<Omit<SqlRow, 'total'>[]>`
       SELECT e.id, e.name, e.hostname, e.platform, e."osVersion", e.status::text AS status, e."isOnline", e."lastSeenAt",
              e."hbbsSeenAt", EXISTS (SELECT 1 FROM "RustdeskNode" rn WHERE rn."endpointId" = e.id) AS "hasRustdesk",
              e."accessMode"::text AS "accessMode", e."deviceClass"::text AS "deviceClass", e."agentVersion", e."updateChannel", e."agentSha256",
@@ -337,8 +369,7 @@ export class EndpointListService {
              i."systemDiskTotalMb", i."systemDiskFreeMb",
              d.patch_source AS "patchSource", d.patch_at AS "patchAt", d.patch_pending AS "patchPending", d.reboot_pending AS "rebootPending",
              al.alert_count AS "alertCount", al.alert_worst AS "alertWorst",
-             e."warrantyEndsAt", i.manufacturer, i.model, coalesce(i."serialNumber", e."serialNumber") AS "serialNumber",
-             COUNT(*) OVER () AS total
+             e."warrantyEndsAt", i.manufacturer, i.model, coalesce(i."serialNumber", e."serialNumber") AS "serialNumber"
         FROM "Endpoint" e
         LEFT JOIN "Customer" c ON c.id = e."customerId"
         LEFT JOIN "Site" s ON s.id = e."siteId"
@@ -349,9 +380,10 @@ export class EndpointListService {
            WHERE m."endpointId" = e.id
         ) gm ON TRUE
         ${this.derivedJoins(alerts)}
-       WHERE ${Prisma.join(conds, ' AND ')}
-       ORDER BY ${this.orderSql(q.sort, q.dir)}
-       LIMIT ${limit} OFFSET ${offset}`;
+       WHERE e.id = ANY(${pageIds}::text[])
+       ORDER BY array_position(${pageIds}::text[], e.id)`;
+    const total = page[0].total;
+    return rows.map((r) => ({ ...r, total }));
   }
 
   private assertAlertUse(q: ListQuery, alerts: AlertAccess) {
@@ -676,10 +708,12 @@ export class EndpointListService {
     const q = await this.withGroupRule(actor, query);
     this.assertAlertUse(q, alerts);
     const ids = await this.ids(actor, q);
-    let rows = await this.derive(ids, q, alerts, EXPORT_MAX_ROWS + 1, 0);
-    if (rows.length > EXPORT_MAX_ROWS) {
+    // 0.179 (perf.refusal-cost): refused on the page's ids, before a row is read whole.
+    const page = await this.pageOf(ids, q, alerts, EXPORT_MAX_ROWS + 1, 0);
+    if (page.length > EXPORT_MAX_ROWS) {
       throw new BadRequestException({ code: 'EXPORT_TOO_LARGE', message: `This view has more than ${EXPORT_MAX_ROWS} devices. Narrow it with a filter and export again.` });
     }
+    let rows = await this.rowsOf(page, alerts);
     rows = await this.withRuleGroups(actor, rows, q.status);
     const now = Date.now();
     const served = this.updateTrust.servedAgent();

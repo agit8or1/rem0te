@@ -438,6 +438,63 @@ added to the script after it).
 Nothing was changed for speed in 0.174: each slow read needs a profile and its own bounded fix, and the
 measurements above are the baseline they will be compared with. None of this has been measured on a real fleet.
 
+## The large-fleet reads at 25,000 devices (0.179)
+
+*Measured on 2026-12-11* with `bench-console.mjs`, against a scratch database with the 0.174 generator's 25,000
+devices (833 customers, 1,666 sites, 2,084 open and 50,000 resolved alerts), a Platform Admin, the API heap capped at
+1.5 GB, on the same shared host (load 1.5–2.3). To keep host noise out of the comparison the 0.178 build (`HEAD`
+before the change) and the 0.179 build were run alternately against the same rows, twice each, eight rounds a read
+(exports three); the heartbeats were refreshed before each run (`BENCH_REUSE`).
+
+```bash
+DATABASE_URL=postgresql://…/rem0te_bench_test BENCH_DEVICES=25000 BENCH_REUSE=<tag> BENCH_DIST=<a build's dist> \
+  BENCH_SNAPSHOT=<dir> BENCH_ONLY='Overview|Map|…' node scripts/bench-console.mjs
+```
+
+Milliseconds, median of eight; the two runs of each build side by side. A status in brackets is a refusal.
+
+| Read | 0.178, run 1 | 0.178, run 2 | 0.179, run 1 | 0.179, run 2 |
+|---|---|---|---|---|
+| Dashboard overview | 4,978 | 3,486 | 3,282 | 3,184 |
+| Overview, one customer | 257 | 97 | 87 | 78 |
+| Map | 1,797 | 1,241 | 35 | 26 |
+| Device list, first page (50 rows) | 1,794 | 1,586 | 551 | 623 |
+| Device list, sort by health | 3,291 | 3,124 | 719 | 824 |
+| Device list, 200 rows | 1,555 | 1,528 | 703 | 643 |
+| Device list, last page | 1,950 | 1,946 | 793 | 783 |
+| Device health | 3,363 | 3,365 | 1,413 | 1,402 |
+| Agent coverage | 2,549 | 2,790 | 1,643 | 1,684 |
+| Patch compliance | 1,426 | 1,467 | 1,087 | 1,079 |
+| Offline time, 30 days | 1,813 | 1,857 | 1,841 | 1,910 |
+| Alert frequency, 30 days (400) | 2,430 | 2,345 | 103 | 105 |
+| Patch compliance CSV, every device (400) | 1,836 | 1,729 | 27 | 25 |
+
+**What changed, and what did not.**
+
+- **The device list** chooses its page first (the ids and the total, by the same conditions and order), then reads
+  those rows whole. The single statement before it built every column of all 25,000 rows, groups and RustDesk record
+  included, before the `LIMIT`, because the total is a window over all of them.
+- **A refusal is now a count.** Alert frequency, offline time and the one-row-per-device exports count under the
+  read's own where and refuse before reading; the codes and messages are unchanged.
+- **Device health and agent coverage** are one statement each, classifying the computers once. Agent coverage
+  also stopped reading every listed computer whole (all 25,000 here, none of which has a device secret) and reads
+  only the rows a list shows.
+- **The map** counts every visible computer and reads only those with a recorded address. The benchmark's devices
+  have none and the test API loads no GeoIP database, so this figure is the best case: on a fleet where every
+  computer reports an address, the map still reads each one and looks it up.
+- **The overview** is one statement for its figures and starts its alert reads beside it. It went from about
+  3.5 s to 3.2 s and is still over 3 s at 25,000: the figures were not its only cost (the work queue's causes and
+  the named computers read after it). It stays open.
+- **Offline time** is unchanged (about 1.8 s); its cost is the episodes themselves, not the refusal.
+- **Deleting alerts** no longer scans the alert table once per alert. `MonitorAlert.parentId` had no index, and
+  deleting an alert unlinks its children (`ON DELETE SET NULL`): 50,001 alerts from a table of about 180,000 ran
+  past ten minutes. Migration 0162 indexes it; the same delete took 2.9 s.
+
+**Every answer was compared.** `BENCH_SNAPSHOT` wrote each read's answer for both builds. After taking out the
+times the two runs were made at (time stamps, and ages such as "last seen 3 h ago" that moved by the hour between
+runs), every answer is identical, the overview included. `e2e-fleet-large.mjs` and `e2e-fleet-aggregates.mjs`
+prove the same for an admin, an owner and a restricted technician. None of it has been measured on a real fleet.
+
 ## Re-measuring
 
 The numbers above come from a script you can run against your own hardware — on a **scratch** database, never
