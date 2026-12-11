@@ -1,21 +1,21 @@
 {
   "schema": 2,
-  "version": "0.187.0",
+  "version": "0.187.1",
   "asOf": "2026-12-11",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 314,
+    "items": 316,
     "development": 88,
-    "testing": 50,
+    "testing": 49,
     "readiness": 13
   },
-  "tracked": 351,
+  "tracked": 353,
   "futureItems": 37,
-  "grades": 328,
+  "grades": 330,
   "levels": {
     "implementation": {
-      "complete": 289,
+      "complete": 291,
       "substantial": 1,
       "partial": 1,
       "early": 1,
@@ -24,12 +24,12 @@
     "testing": {
       "validated": 51,
       "automated": 231,
-      "none": 46
+      "none": 48
     },
     "readiness": {
       "production": 44,
       "lab": 7,
-      "none": 277
+      "none": 279
     }
   },
   "builtUntested": [
@@ -271,7 +271,9 @@
     "sec.audit-0183-mfa-lockout",
     "sec.audit-0183-session-tokens",
     "sec.audit-0183-outbound",
-    "perf.alert-delete-cost"
+    "perf.alert-delete-cost",
+    "ops.go-toolchain-pin",
+    "ra.files-release-dacl"
   ],
   "incomplete": [
     "ra.remote-access-real-endpoint",
@@ -550,9 +552,9 @@
     {
       "id": "remote-access",
       "title": "Remote access",
-      "items": 26,
-      "development": 80,
-      "testing": 50,
+      "items": 27,
+      "development": 81,
+      "testing": 48,
       "readiness": 14
     },
     {
@@ -622,9 +624,9 @@
     {
       "id": "releases",
       "title": "Releases and upgrades",
-      "items": 15,
-      "development": 75,
-      "testing": 36,
+      "items": 16,
+      "development": 76,
+      "testing": 34,
       "readiness": 0
     }
   ],
@@ -3324,6 +3326,22 @@
       "scope": "current",
       "development": 100,
       "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "ops.go-toolchain-pin",
+      "area": "releases",
+      "scope": "current",
+      "development": 100,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "ra.files-release-dacl",
+      "area": "remote-access",
+      "scope": "current",
+      "development": 100,
+      "testing": 0,
       "readiness": 0
     }
   ]

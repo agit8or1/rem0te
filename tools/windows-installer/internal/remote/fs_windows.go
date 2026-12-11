@@ -177,7 +177,9 @@ func (d *destDir) Create(name string) (*os.File, error) {
 	oa.Length = uint32(unsafe.Sizeof(*oa))
 	var h windows.Handle
 	var iosb windows.IO_STATUS_BLOCK
-	err = windows.NtCreateFile(&h, windows.FILE_GENERIC_READ|windows.FILE_GENERIC_WRITE|windows.DELETE|windows.SYNCHRONIZE, oa, &iosb, nil,
+	// WRITE_DAC: Release sets the placed file's DACL through this handle
+	// (0.187.1; without it SetSecurityInfo is Access is denied).
+	err = windows.NtCreateFile(&h, windows.FILE_GENERIC_READ|windows.FILE_GENERIC_WRITE|windows.DELETE|windows.SYNCHRONIZE|windows.WRITE_DAC, oa, &iosb, nil,
 		windows.FILE_ATTRIBUTE_NORMAL, 0, windows.FILE_CREATE,
 		windows.FILE_NON_DIRECTORY_FILE|windows.FILE_SYNCHRONOUS_IO_NONALERT|windows.FILE_OPEN_REPARSE_POINT, 0, 0)
 	if err != nil {
@@ -244,10 +246,24 @@ func (d *destDir) Discard(f *os.File, _ string) {
 // (so a file sent to a user's Desktop is theirs to open). Until it is in
 // place it was SYSTEM and Administrators only. Set through the handle, after
 // the rename, on the file the handle is.
+//
+// The DACL is an explicit, present, empty one (SDDL "D:"), never
+// ACLFromEntries(nil, nil): SetEntriesInAcl with no entries and no ACL to
+// merge returns a NULL ACL, which ACLFromEntries dereferences (the Windows
+// lab's TestLabFilesHeldFolder panicked on it), and a NULL DACL set on a file
+// would grant everyone full access. An empty DACL set unprotected leaves
+// exactly what the folder hands down.
 func (d *destDir) Release(f *os.File) error {
-	empty, err := windows.ACLFromEntries(nil, nil)
+	sd, err := windows.SecurityDescriptorFromString("D:")
 	if err != nil {
 		return err
+	}
+	empty, _, err := sd.DACL()
+	if err != nil {
+		return err
+	}
+	if empty == nil {
+		return errors.New("empty DACL not built")
 	}
 	return windows.SetSecurityInfo(windows.Handle(f.Fd()), windows.SE_FILE_OBJECT,
 		windows.DACL_SECURITY_INFORMATION|windows.UNPROTECTED_DACL_SECURITY_INFORMATION, nil, nil, empty, nil)
