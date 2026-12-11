@@ -51,7 +51,12 @@ const det = (input) => S.detectInstallActivity({ processes: null, software: null
   check('a process name matches exactly, any case', j(o.map((x) => x.signatureId)) === j(['win.msiexec', 'ra.anydesk']), j(o));
   check('from the process snapshot, current within a day', o.every((x) => x.source === 'process_snapshot' && x.current === true));
   check('the device\'s own text never comes back', !j(o).includes('MSIEXEC.EXE') && !j(o).includes('AnyDesk.exe'));
-  check('no substring match', det({ processes: { names: ['notmsiexec.exe', 'msiexec.exe.bak', 'anydesk'], at: NOW } }).length === 0);
+  check('no substring match', det({ processes: { names: ['notmsiexec.exe', 'msiexec.exe.bak', 'anydes', 'notmsiexec', 'msiexec.ex', 'anydesk.exe.exe'], at: NOW } }).length === 0);
+  // 0.181: Windows reports a process without its extension (Get-Process's
+  // ProcessName), and that is what the agent's snapshot stores.
+  const win = det({ processes: { names: ['msiexec', 'winget', 'tvnserver', 'ScreenConnect.ClientService', 'TiWorker'], at: NOW - H } });
+  check('Windows\' own process names, without .exe, match', j(win.map((x) => x.signatureId)) === j(['win.msiexec', 'win.winget', 'win.trustedinstaller', 'ra.screenconnect', 'ra.tightvnc']), j(win.map((x) => x.signatureId)));
+  check('an empty name adds nothing', det({ processes: { names: ['', '   ', '.exe'], at: NOW } }).length === 0);
   const stale = det({ processes: { names: ['msiexec.exe'], at: NOW - 30 * H } });
   check('an old snapshot is not current', stale.length === 1 && stale[0].current === false);
   const noTime = det({ processes: { names: ['msiexec.exe'], at: null } });

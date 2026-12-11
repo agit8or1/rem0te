@@ -13,7 +13,8 @@
  *     a program NAME from the stored software inventory, and a software
  *     "added" line of the inventory change history. Nothing else is read.
  *   - Matching is exact and deterministic: a process name equal to one of
- *     the signature's names; a program name equal to one of its names or
+ *     the signature's names, with or without its ".exe" (Windows reports
+ *     the name without it); a program name equal to one of its names or
  *     starting with one followed by a space. No pattern from outside this
  *     file, no fuzzy match, and no AI call: the "AI" in the roadmap item is
  *     a signature match, and nothing here or in the service reaches a
@@ -119,7 +120,13 @@ const programMatch = (name: string, p: string) => name === p || name.startsWith(
 /** The one matcher. Deterministic: the same input gives the same answer, in SIGNATURES' order. */
 export function detectInstallActivity(input: DetectInput, now: number): InstallObservation[] {
   const out: InstallObservation[] = [];
-  const procs = new Set((input.processes?.names ?? []).map(lc));
+  // Windows reports a process by its image name without the extension
+  // (Get-Process's ProcessName: "msiexec", "ScreenConnect.ClientService"),
+  // which is what the agent's snapshot stores; the signatures name the image
+  // file ("msiexec.exe"). So a name is also read with ".exe" added, unless it
+  // already ends in it. Still exact: "notmsiexec" and "msiexec.exe.bak" match
+  // nothing (0.181, found writing the Windows lab).
+  const procs = new Set((input.processes?.names ?? []).map(lc).filter(Boolean).flatMap((n) => (n.endsWith('.exe') ? [n] : [n, `${n}.exe`])));
   const progs = (input.software?.names ?? []).map(lc);
   const changes = input.changes.map((c) => ({ name: lc(c.subject), at: c.at }));
   const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString());
