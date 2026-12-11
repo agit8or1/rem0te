@@ -349,6 +349,25 @@ export const SHOTS = [
   { name: 'settings-psa-dark', maxHeight: 820, path: '/settings/psa', theme: 'dark', wait: '#psa-kind-global', settle: 1500 },
   { name: 'release-history-dark', path: '/about', theme: 'dark', settle: 3000 },
   { name: 'documentation-light', path: '/docs', theme: 'light', settle: 3500 },
+
+  // ── 0.191.2: the README's flagship sections (mostly dark, a phone view each) ──
+  { name: 'technician-access-dark', path: '/admin/technicians', theme: 'dark', click: ['[role="tab"]:has-text("Assignments")'], settle: 3000 },
+  { name: 'technician-approvals-dark', maxHeight: 900, path: '/technician-approvals', theme: 'dark', settle: 2500 },
+  { name: 'remote-access-policy-dark', path: '/settings/security/remote-access', theme: 'dark', settle: 2500 },
+  { name: 'containment-dark', path: '/settings/security/containment', theme: 'dark', settle: 2500 },
+  { name: 'deploy-agents-dark', path: '/admin/deploy', theme: 'dark', settle: 2500 },
+  { name: 'automation-schedules-dark', path: '/automation/schedules', theme: 'dark', settle: 2500 },
+  { name: 'software-catalog-dark', path: '/automation/software', theme: 'dark', settle: 2500 },
+  { name: 'patch-compliance-dark', path: '/reports/patch-compliance', theme: 'dark', settle: 3000 },
+  { name: 'security-compliance-dark', path: '/security/compliance', theme: 'dark', settle: 3500 },
+  { name: 'integrations-dark', path: '/settings/integrations', theme: 'dark', settle: 3000 },
+  { name: 'device-actions-dark', maxHeight: 1000, path: '@endpoint:HARB-DISPATCH-01?tab=actions', theme: 'dark', wait: '[data-testid="action-service-state"]', settle: 1500 },
+  { name: 'device-patches-dark', path: '@endpoint:HARB-DISPATCH-01?tab=patches', theme: 'dark', settle: 3000 },
+  { name: 'device-diagnostics-dark', path: '@endpoint:HARB-DISPATCH-01?tab=diagnostics', theme: 'dark', settle: 3000 },
+  { name: 'device-overview-dark', maxHeight: 1100, path: '@endpoint:HARB-DISPATCH-01', theme: 'dark', settle: 3500 },
+  { name: 'businesses-dark', path: '/businesses', theme: 'dark', wait: 'text=Northwind Dental' },
+  { name: 'device-overview-narrow-dark', path: '@endpoint:HARB-DISPATCH-01', theme: 'dark', viewport: 'narrow', settle: 3500 },
+  { name: 'alerts-narrow-dark', path: '/alerts', theme: 'dark', viewport: 'narrow', settle: 2500 },
 ];
 
 async function signIn(ctx, as = null) {

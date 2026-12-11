@@ -47,7 +47,9 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '../../..');
 const OUT = process.env.VIDEO_OUT ?? path.join(ROOT, 'media/raw');
 const WEB = process.env.WEB_URL ?? 'http://127.0.0.1:4000';
-const CUT = process.env.CUT === 'highlight' ? 'highlight' : 'walkthrough';
+// 0.191.2: five short README demos (CUT=demo-access|demo-approval|demo-diagnose|demo-patching|demo-deploy).
+const DEMO_CUTS = ['demo-access', 'demo-approval', 'demo-diagnose', 'demo-patching', 'demo-deploy'];
+const CUT = process.env.CUT === 'highlight' ? 'highlight' : DEMO_CUTS.includes(process.env.CUT) ? process.env.CUT : 'walkthrough';
 const SIZE = { width: 1920, height: 1080 };
 // The release the recording shows, for the title cards (major.minor).
 const SHORT_VERSION = JSON.parse(readFileSync(path.join(ROOT, 'version.json'), 'utf8')).version.split('.').slice(0, 2).join('.');
@@ -100,7 +102,7 @@ const now = () => +((Date.now() - T0) / 1000).toFixed(2);
 // PACE scales every pause and hold (1 = as written); the defaults land the
 // walkthrough at about ten and a half minutes and the highlight under a minute.
 // Title cards are not scaled.
-const PACE = Number(process.env.PACE ?? (CUT === 'highlight' ? 0.6 : 0.85));
+const PACE = Number(process.env.PACE ?? (CUT === 'highlight' ? 0.6 : CUT.startsWith('demo-') ? 0.75 : 0.85));
 const wait = (p, ms) => p.waitForTimeout(Math.round(ms * PACE));
 
 async function ui(page) {
@@ -878,6 +880,165 @@ async function highlight(page, ids) {
   await card(page, 'Rem0te', 'Self-hosted. Open source. No RustDesk Pro required.', 'github.com/agit8or1/rem0te  ·  mspreboot.com', 3800);
 }
 
+// ── 0.191.2: five short demos for the README ─────────────────────────────
+// Each signs in, shows one flow and ends. Nothing is approved or run: the
+// approval demo stops at the signer's own page. DEMO_EMAIL / DEMO_PASSWORD
+// sign in someone else (the access demo's MSP technician); DEMO_FOREIGN_ID is
+// another customer's computer, for the "not found" step.
+async function demoSignIn(page, email = process.env.EMAIL, password = process.env.PASSWORD) {
+  await page.goto(`${WEB}/login`, { waitUntil: 'networkidle' });
+  await page.fill('input[type="email"]', email);
+  await page.fill('input[type="password"]', password);
+  await page.click('button[type="submit"]');
+  await page.waitForURL((u) => !u.pathname.includes('/login'), { timeout: 30000 });
+  await ui(page);
+}
+const DEMOS = {
+  async 'demo-access'(page) {
+    await page.goto(`${WEB}/login`, { waitUntil: 'networkidle' });
+    await card(page, 'Remote access authorization', 'Who may reach which computer is decided by the server, per request.', 'Demo data · simulated agent', 3200);
+    await uncard(page);
+    await demoSignIn(page, process.env.DEMO_EMAIL, process.env.DEMO_PASSWORD);
+    await chapter(page, 'An MSP technician');
+    await say(page, '<b>Dana</b> is an MSP technician, assigned to <b>Harbor Logistics</b> with the L2 preset', 3000);
+    // She works in one customer at a time: the switcher, or (if it is not
+    // where this expects) the cookie the switcher sets.
+    const switched = await press(page, 'header button:has-text("My account")', { hold: 700, timeout: 4000 })
+      && await press(page, '[data-radix-popper-content-wrapper] >> text=Harbor Logistics', { hold: 700, timeout: 4000 });
+    if (!switched && process.env.DEMO_BUSINESS_ID) {
+      await page.context().addCookies([{ name: 'rem0te_business', value: process.env.DEMO_BUSINESS_ID, url: WEB }]);
+    }
+    await go(page, '/endpoints', 1800);
+    await say(page, 'She sees the computers her assignments allow, and nothing else', 2600);
+    const dispatch = await endpointId(page, 'HARB-DISPATCH-01');
+    await go(page, `/endpoints/${dispatch}`, 2000);
+    await say(page, 'Her L2 preset decides what she may do on this computer');
+    await press(page, 'button:has-text("Connect") >> nth=0', { hold: 900 });
+    await wait(page, 1500);
+    await say(page, 'Here, <b>interactive control needs a temporary grant</b>, approved by someone else and activated with a fresh sign-in', 4200);
+    await page.keyboard.press('Escape').catch(() => {});
+    await clear(page);
+    if (process.env.DEMO_FOREIGN_ID) {
+      await chapter(page, 'Another customer');
+      await go(page, `/endpoints/${process.env.DEMO_FOREIGN_ID}`, 2200);
+      await say(page, 'Another customer\'s computer, opened by its address: refused, with <b>the same answer as an id that does not exist</b>', 4200);
+    }
+    await clear(page);
+    await card(page, 'Rem0te', 'Authorization is decided by the portal. RustDesk only carries the session.', 'docs/security-model.md', 3000);
+  },
+
+  async 'demo-approval'(page) {
+    await page.goto(`${WEB}/login`, { waitUntil: 'networkidle' });
+    await card(page, 'Operation approval', 'A change on a computer is a plan that someone else approves, outside the portal.', 'Demo data · simulated agent · signed mode', 3200);
+    await uncard(page);
+    await demoSignIn(page);
+    const dispatch = await endpointId(page, 'HARB-DISPATCH-01');
+    await chapter(page, 'Request');
+    await go(page, `/endpoints/${dispatch}?tab=actions`, 2000);
+    await say(page, 'The <b>Actions</b> tab: a closed catalog of approved actions');
+    await press(page, '[data-testid="pick-windows.service.restart"]', { hold: 700 });
+    await say(page, 'Restart one service from a fixed list, with a reason the approvers will see');
+    await type(page, '#action-reason', 'Ticket 4821: print queue stuck at the dispatch desk', 22);
+    await page.locator('label:has(input[type="checkbox"]):not([data-testid]) input').last().check().catch(() => misses.push('acknowledge'));
+    await say(page, 'Requesting runs nothing: the portal cannot sign a plan');
+    await press(page, 'button:has-text("Request approval")', { hold: 900 });
+    await wait(page, 2200);
+    await chapter(page, 'Waiting for approval');
+    await say(page, 'The plan waits for people on the <b>approval roster</b>');
+    const open = await show(page, 'a:has-text("Open approval page") >> nth=0', { hold: 1800 });
+    const href = open ? await open.getAttribute('href').catch(() => null) : null;
+    await clear(page);
+    if (href && /^http:\/\/127\.0\.0\.1:\d+\//.test(href)) {
+      await chapter(page, 'The approval signer');
+      await page.goto(href, { waitUntil: 'networkidle' }).catch(() => {});
+      await ui(page); await wait(page, 1600);
+      await say(page, 'The <b>approval signer\'s own page</b>, on its own origin: the exact plan, its risk and its window', 4200);
+      await scroll(page, 360, 1400);
+      await say(page, 'An approver signs it with a <b>passkey</b>. The requester can never approve their own plan', 4200);
+      await say(page, 'The signed agent then checks the signature, the window and the approvals again before it runs anything', 4200);
+      await clear(page);
+    } else misses.push('approval page link');
+    await card(page, 'Rem0te', 'Request · approve · sign · deliver · evidence', 'docs/approved-actions.md', 3000);
+  },
+
+  async 'demo-diagnose'(page, ids) {
+    await page.goto(`${WEB}/login`, { waitUntil: 'networkidle' });
+    await card(page, 'Diagnose before connecting', 'What the computer last reported, and how old each reading is.', 'Demo data · simulated agent', 3000);
+    await uncard(page);
+    await demoSignIn(page);
+    await ids.resolve();
+    await chapter(page, 'Overview');
+    await go(page, `/endpoints/${ids.dispatch}`, 2200);
+    await say(page, 'Status, resources and pending updates, each with the age of its reading', 3400);
+    await tab(page, 'diagnostics');
+    await say(page, '<b>Diagnostics</b>: fixed read-only checks. What could not be read is <b>Unknown</b>, never Healthy', 4000);
+    await tab(page, 'events');
+    await say(page, '<b>Event logs</b>, read without a remote session');
+    await wait(page, 1500);
+    await press(page, 'button:has-text("Ask AI")', { hold: 900 });
+    await say(page, '<b>Ask AI</b> explains one entry. It never acts. (Here the provider is a local stand-in.)');
+    await page.waitForSelector('text=Safe next steps', { timeout: 30000 }).catch(() => misses.push('Ask AI answer'));
+    await wait(page, 3600);
+    await page.keyboard.press('Escape').catch(() => {});
+    await tab(page, 'processes');
+    await say(page, '<b>Processes</b>: a snapshot that says when it was taken', 3200);
+    await tab(page, 'services');
+    await say(page, '<b>Services</b>, from the same kind of snapshot', 2800);
+    await clear(page);
+    await card(page, 'Rem0te', 'Fresh, stale and unavailable are different answers.', 'docs/diagnostics.md', 3000);
+  },
+
+  async 'demo-patching'(page, ids) {
+    await page.goto(`${WEB}/login`, { waitUntil: 'networkidle' });
+    await card(page, 'Patching', 'Policies, windows and evidence for Windows updates.', 'Demo data · simulated agent', 3000);
+    await uncard(page);
+    await demoSignIn(page);
+    await ids.resolve();
+    await chapter(page, 'Patch policies');
+    await go(page, '/patching', 1600);
+    await pick(page, 'main select >> nth=0', 'Harbor Logistics', 500);
+    await say(page, 'A <b>company-wide patch policy</b>, revised as computers join and leave');
+    await show(page, '[data-testid="company-policies"] div.rounded-md:has(strong:has-text("Tuesday night")) >> nth=-1', { hold: 3400, pad: 2 });
+    await say(page, 'A <b>monthly</b> window: two days after Patch Tuesday');
+    await show(page, '[data-testid="company-policies"] div.rounded-md:has(strong:has-text("Thursday after Patch Tuesday")) >> nth=-1', { hold: 3400, pad: 2 });
+    await chapter(page, 'One computer');
+    await go(page, `/endpoints/${ids.dispatch}?tab=patches`, 2000);
+    await say(page, 'One computer\'s <b>patch evidence</b>: which scan, how old, and who manages patching', 3800);
+    await show(page, '[data-testid="patch-after-install"]', { hold: 3000, pad: 3 });
+    await say(page, 'An update counts as installed only when a <b>later scan</b> confirms it', 3400);
+    await chapter(page, 'Compliance');
+    await go(page, '/reports/patch-compliance', 2200);
+    await say(page, '<b>Patch compliance</b>: stale and never-scanned are counted apart, never as compliant', 4000);
+    await clear(page);
+    await card(page, 'Rem0te', 'Proven in simulation and one fleet install; not yet on a real restart window.', 'docs/staged-patching.md', 3200);
+  },
+
+  async 'demo-deploy'(page) {
+    await page.goto(`${WEB}/login`, { waitUntil: 'networkidle' });
+    await card(page, 'Agent deployment', 'One link per customer and site, or a deployment key for a whole fleet.', 'Demo data', 3000);
+    await uncard(page);
+    await demoSignIn(page);
+    await chapter(page, 'Add device');
+    await go(page, '/endpoints/enroll', 1800);
+    await say(page, '<b>Add device</b>: choose the customer and site the computer will belong to');
+    await pick(page, '#ad-business', 'Harbor Logistics');
+    await pick(page, '#ad-site', 'Tacoma warehouse');
+    await say(page, 'They are fixed into the install link: the computer cannot choose another');
+    await press(page, 'label:has-text("Everyone at the customer")', { hold: 700 });
+    await press(page, '[data-testid="place-next"]', { hold: 800 });
+    await wait(page, 1200);
+    await say(page, 'Windows, Linux or macOS, each saying which agent it installs', 3400);
+    await chapter(page, 'Deployment keys');
+    await go(page, '/admin/deploy', 2000);
+    await say(page, '<b>Deployment keys</b> for GPO, Intune or another RMM, limited in time and uses', 3800);
+    await chapter(page, 'Unassigned pool');
+    await go(page, '/admin/unassigned', 2000);
+    await say(page, 'Computers from a review key wait in the <b>unassigned pool</b> until someone adopts them', 4000);
+    await clear(page);
+    await card(page, 'Rem0te', 'The .msi and the GPO, Intune and RMM methods have not run on a real fleet yet.', 'docs/deployment.md', 3200);
+  },
+};
+
 async function main() {
   await mkdir(OUT, { recursive: true });
   for (const f of await readdir(OUT)) if (/^(page@)?[0-9a-f]{32}\.webm$/.test(f)) await rm(path.join(OUT, f));
@@ -885,6 +1046,9 @@ async function main() {
   const ctx = await browser.newContext({
     viewport: SIZE, deviceScaleFactor: 1, colorScheme: 'light', timezoneId: 'America/Los_Angeles',
     recordVideo: { dir: OUT, size: SIZE },
+    // The approval signer's page has its own strict CSP, which would refuse the
+    // caption overlay. Only the approval demo opens it, and only to film it.
+    ...(CUT === 'demo-approval' ? { bypassCSP: true } : {}),
   });
   // Start in dark (0.160, the owner's choice: dark for most of the video and
   // the posters), through the app's own store, never a CSS filter. The app's
@@ -940,7 +1104,9 @@ async function main() {
   };
 
   try {
-    if (CUT === 'highlight') await highlight(page, ids); else await walkthrough(page, ids);
+    if (CUT === 'highlight') await highlight(page, ids);
+    else if (CUT.startsWith('demo-')) await DEMOS[CUT](page, ids);
+    else await walkthrough(page, ids);
   } finally {
     const end = now();
     for (const e of events) if (e.end == null) e.end = end;

@@ -2177,6 +2177,17 @@
       "note": "0.167 (owner directive 2026-12-09, Batch 2 items 2 and 3). Captured from the isolated docs stack (reboot_remote_docs, demo data refreshed just before, sweeps off, a patched copy of the standalone build, masking on) with the application's own dark theme and one light: the administrator's, a Business Owner's and a restricted technician's dashboards, in docs/screenshots (with numbered callouts in technician-guide.md) and docs/images/github with manifest.json. Images are documentation, not tests. Readiness none: not deployed, and no real technician has worked from it."
     },
     {
+      "id": "docs.github-presentation",
+      "area": "console",
+      "title": "GitHub presentation: README around seven flagship sections, a sourced COMPARISON.md, refreshed gallery and five demos",
+      "docs": "README.md",
+      "implementation": "complete",
+      "testing": "none",
+      "readiness": "none",
+      "release": "0.191",
+      "note": "0.191.2 (owner directive 2026-12-10, README presentation overhaul). README.md rewritten in the directive's 22-section order with a wordmark (docs/images/github/wordmark-dark.svg and -light.svg), the three layers (RustDesk transport, the agents, the approval infrastructure) kept apart, and every flagship claim labelled with its evidence (simulated, lab-only, one fleet result). COMPARISON.md compares ten products from their own public documentation, each claim tagged with a source accessed 2026-12-10, saying 'not found in cited docs' rather than 'missing'. The GitHub gallery (docs/images/github, manifest.json) was recaptured from the isolated docs stack (reboot_remote_docs, synthetic data, masking on, a patched copy of the standalone build), mostly dark, with new flagship shots; capture-video.mjs gained five demo cuts whose MP4s stay out of Git and whose animated WebP previews are committed. Documentation, not a feature: testing none (images and a link check are not tests), readiness none (not merged or published; the repository description, topics and social preview are proposed, not set)."
+    },
+    {
       "id": "ux.p2",
       "area": "console",
       "title": "P2: the remaining UX directive items",
