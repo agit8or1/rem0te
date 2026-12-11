@@ -44,7 +44,7 @@ source "$LIB/lib.sh"
 
 # The Go toolchain the agent is built with when the host's go is older than
 # go.mod asks (a bare "go1.27" does not exist as a toolchain name).
-DEFAULT_GOTOOLCHAIN=go1.27.4
+DEFAULT_GOTOOLCHAIN=go1.27.5
 
 prefix='' no_user=0 no_systemd=0 no_publish=0 apply_env=0
 o_source='' o_state='' o_pub='' o_bin='' o_lib='' o_conf='' o_build='' o_sysd='' o_env='' o_group='' o_user=''

@@ -5,6 +5,52 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.187.1] — 2026-12-11 · *Picket*
+
+Three failures the stacked pull request for 0.167–0.187 (#332) found in CI,
+fixed before it merges. No migration, production dependency or signer
+change; the agent changes (publish it with the 0.184 agent).
+
+### Fixed
+
+- **The agent was built with a Go that has four known vulnerabilities.**
+  `tools/windows-installer/go.mod` said only `go 1.27`, so CI's setup-go used
+  the runner's cached 1.27.4, and the required audit job's govulncheck
+  (0.177) failed on GO-2026-7038, -7049, -7051 and -7052 (net/http, its
+  HTTP/2 and encoding/json), all fixed in 1.27.5. go.mod now has
+  `toolchain go1.27.5`, and `rem0te-signed-setup.sh`'s `DEFAULT_GOTOOLCHAIN`,
+  which the release host builds the published agent with, is go1.27.5. An
+  existing release host keeps its own `GOTOOLCHAIN_SET` in
+  `/etc/rem0te-release/release.conf`: set it to `go1.27.5` before the next
+  `rem0te-signed-publish`. govulncheck here: no vulnerabilities for windows,
+  linux and darwin.
+- **File transfer: a sent file's permissions (0.184).** `destDir.Release`
+  built the placed file's DACL with `windows.ACLFromEntries(nil, nil)`.
+  `SetEntriesInAcl` with no entries and nothing to merge returns a NULL ACL,
+  which x/sys dereferences, so the Windows lab's `TestLabFilesHeldFolder`
+  panicked; had it returned, a NULL DACL would have given everyone full
+  access to the file. It now sets an explicit, empty DACL (SDDL `D:`),
+  unprotected, so the file has exactly what its folder hands down, and
+  refuses if that DACL was not built. With the crash gone the lab reached the
+  next fault: the temporary file's handle was opened without `WRITE_DAC`, so
+  setting the DACL through it was *Access is denied* and every upload failed
+  after the rename. The handle now asks for `WRITE_DAC` as well. Compiled for
+  Windows here; it runs only in the Windows lab.
+- **The users page's reset dialog** (0.178) said "business rule" and named a
+  retired menu path, which CI's Terminology step refuses. It now says the
+  password rule of the person's own customer applies.
+- **`unit-device-list-views.mjs`** still expected the web's filter shape to
+  equal the API's stored list filters exactly, which stopped being true when
+  0.174 and 0.182 added a report figure's link-only `drill`, `drillDays` and
+  `drillEntry`. It now treats those three as link-only and checks that they
+  are never a stored filter, that the API's list query reads each, that
+  `toParams` sends them and that `storedFilters` / `viewFilters` drop them
+  (178 checks).
+
+Roadmap: `ops.go-toolchain-pin` (new, complete), `ra.files-release-dacl` (new, complete)
+
+---
+
 ## [0.187.0] — 2026-12-11 · *Picket*
 
 The whole repository, and its whole history, scanned with seven tools, every

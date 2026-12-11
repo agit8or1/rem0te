@@ -2,6 +2,8 @@ module github.com/agit8or1/rem0te/windows-installer
 
 go 1.27
 
+toolchain go1.27.5
+
 require (
 	github.com/sigstore/sigstore v1.11.4
 	github.com/theupdateframework/go-tuf/v2 v2.6.0

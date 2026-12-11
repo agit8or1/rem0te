@@ -5115,6 +5115,30 @@
       "tests": [
         "apps/api/scripts/e2e-fleet-large.mjs"
       ]
+    },
+    {
+      "id": "ops.go-toolchain-pin",
+      "area": "releases",
+      "title": "The agent built and scanned with a pinned, patched Go toolchain",
+      "docs": "docs/releases.md",
+      "release": "0.187",
+      "implementation": "complete",
+      "testing": "none",
+      "tests": [],
+      "readiness": "none",
+      "note": "0.187.1: go.mod said only `go 1.27`, so CI's setup-go took the runner's cached 1.27.4 and the stack PR's govulncheck (audit, required) failed on four standard-library advisories in it (GO-2026-7038, -7049, -7051, -7052; net/http, net/http/internal/http2, encoding/json), all fixed in 1.27.5. go.mod now carries `toolchain go1.27.5`, which setup-go and the go command both honour, and rem0te-signed-setup.sh's DEFAULT_GOTOOLCHAIN (what the release host builds the published agent with) is go1.27.5. Checked on this host: govulncheck v1.11.0 over tools/windows-installer for windows, linux and darwin with go1.27.5, \"No vulnerabilities found.\" each. Production's /etc/rem0te-release/release.conf pinned go1.27.4 and is updated at the 0.187 deploy. Testing none: no test checks the toolchain line itself; CI's govulncheck step is what catches a stale one."
+    },
+    {
+      "id": "ra.files-release-dacl",
+      "area": "remote-access",
+      "title": "File transfer: a placed file's permissions handed down from its folder without a NULL DACL",
+      "docs": "docs/file-transfer.md",
+      "release": "0.187",
+      "implementation": "complete",
+      "testing": "none",
+      "tests": [],
+      "readiness": "none",
+      "note": "0.187.1: the Windows lab's TestLabFilesHeldFolder (agent Go tests) panicked in destDir.Release: windows.ACLFromEntries(nil, nil) calls SetEntriesInAcl with no entries and no ACL to merge, which returns a NULL ACL that x/sys then dereferences. Had it not crashed, a NULL DACL on the placed file would have granted everyone full access. Release now sets an explicit, present, empty DACL (SDDL \"D:\") unprotected, so the file keeps exactly what its folder hands down, and refuses if the empty DACL was not built. The lab's next run then failed with Access is denied: the temporary file's handle (NtCreateFile in destDir.Create) lacked WRITE_DAC, so SetSecurityInfo through it was refused and every upload failed after the rename; the handle now asks for WRITE_DAC. Compiled for Windows here (GOOS=windows go vet and go test -c); it runs only in the Windows lab job (lab-windows.yml), which the validators do not count as CI, so testing is none until a lab run is recorded."
     }
   ]
 }

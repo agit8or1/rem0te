@@ -90,13 +90,20 @@ check('Windows alone is not "Windows servers"', V.matchBuiltin({ ...EMPTY, platf
 // The web's filter shape and rule keys agree with the API's.
 const types = readFileSync(join(WEB, 'components', 'endpoints', 'list', 'types.ts'), 'utf8');
 const emptyKeys = [...((types.match(/export const EMPTY_FILTERS: DeviceFilters = \{([\s\S]*?)\};/) ?? [])[1] ?? '').matchAll(/(\w+):/g)].map((m) => m[1]);
-check('the web\'s EMPTY_FILTERS has exactly the API\'s list filters', JSON.stringify([...emptyKeys].sort()) === JSON.stringify([...LIST_KEYS].sort()), `web ${emptyKeys.join(',')} / api ${LIST_KEYS.join(',')}`);
+// 0.174/0.182: a report figure's drill (drill, drillDays, drillEntry) is a link's
+// parameter only: the API's list reads it, and it is never a stored filter.
+const LINK_ONLY = ['drill', 'drillDays', 'drillEntry'];
+const storedKeys = emptyKeys.filter((k) => !LINK_ONLY.includes(k));
+check('the web\'s EMPTY_FILTERS has exactly the API\'s list filters, plus the link-only drill', JSON.stringify([...storedKeys].sort()) === JSON.stringify([...LIST_KEYS].sort()) && LINK_ONLY.every((k) => emptyKeys.includes(k)), `web ${emptyKeys.join(',')} / api ${LIST_KEYS.join(',')}`);
+check('the drill is never one of the API\'s stored list filters', LINK_ONLY.every((k) => !LIST_KEYS.includes(k)));
+check('the API\'s list query reads each drill parameter', LINK_ONLY.every((k) => new RegExp(`\\bq\\.${k}\\b`).test(lq)));
 const gr = readFileSync(join(ROOT, 'apps', 'api', 'src', 'device-views', 'group-rule.ts'), 'utf8');
 const keysIn = (t) => [...((t.match(/export const RULE_KEYS = \[([\s\S]*?)\] as const/) ?? [])[1] ?? '').matchAll(/'([^']+)'/g)].map((m) => m[1]);
 check('the web\'s RULE_KEYS are the API\'s', JSON.stringify(keysIn(types)) === JSON.stringify(keysIn(gr)), `${keysIn(types)} / ${keysIn(gr)}`);
 check('"mine" is never a rule key on either side', !keysIn(types).includes('mine') && !keysIn(gr).includes('mine'));
 const api = readFileSync(join(WEB, 'components', 'endpoints', 'list', 'api.ts'), 'utf8');
-check('toParams sends windowsRole and mine', /'windowsRole', 'mine'\] as const\) \{/.test(api));
+check('toParams sends windowsRole and mine, then the drill', /'windowsRole', 'mine', 'drill', 'drillDays', 'drillEntry'\] as const\) \{/.test(api));
+check('storedFilters and viewFilters never keep the drill', /if \(k === 'drill' \|\| k === 'drillDays' \|\| k === 'drillEntry'\) continue;/.test(api) && /drill: '', drillDays: '', drillEntry: '',/.test(api));
 const dl = readFileSync(join(WEB, 'components', 'endpoints', 'list', 'device-list.tsx'), 'utf8');
 check('the list reads windowsRole, mine and patches=critical from the address bar',
   /pick\('windowsRole', \['', 'server', 'workstation'\]/.test(dl) && /pick\('mine', \['', 'favorite', 'recent'\]/.test(dl) && /'stale', 'critical'\] as const/.test(dl));
