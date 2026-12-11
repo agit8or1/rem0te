@@ -50,6 +50,7 @@ import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { confirmEverythingAsks } from './lib/confirm-asks.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const dist = path.join(here, '..', 'dist');
@@ -111,6 +112,15 @@ async function login(email) {
   s.cookie = `access_token=${mm[1]}`;
   return s;
 }
+/** The session with a step-up proof: creating, proposing, approving and
+ * widening name `security.policy`, and this suite makes every confirmation
+ * ask (0.190). Rolling back never asks, so it is sent without one. */
+async function stepUp(s) {
+  const r = await fetch(`${BASE}/auth/step-up`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-forwarded-for': s.ip, cookie: s.cookie }, body: J({ password: PW }) });
+  const mm = (r.headers.get('set-cookie') ?? '').match(/step_up=([^;]+)/);
+  if (r.status !== 200 || !mm) throw new Error(`step-up: ${r.status} ${await r.text()}`);
+  return { ...s, stepUp: mm[1] };
+}
 const msg = (r) => `HTTP ${r.status} ${(typeof r.body === 'string' ? r.body : J(r.body)).slice(0, 500)}`;
 const code = (r) => r.body?.code ?? r.body?.message?.code ?? r.body?.error?.code;
 const dbRefused = async (fn, re) => { try { await fn(); return 'accepted'; } catch (e) { const t = `${e.message} ${e.meta ? JSON.stringify(e.meta) : ''}`; return re.test(t) ? true : `other: ${e.constructor?.name} ${e.code ?? ''} ${t.slice(0, 300)} ${String(e).slice(0, 300)}`; } };
@@ -169,10 +179,19 @@ async function all() {
   });
   const before = await deviceWrites();
 
+  // Every confirmation asks, written before the API reads the policy, so
+  // the step-ups below are proved whatever ran before this suite (0.190).
+  await confirmEverythingAsks(prisma);
   await startApi();
   const s = { o1: await login(owner1.email), o2: await login(owner2.email), ob: await login(ownerB.email), user: await login(userA.email) };
+  // Without a proof, creating a policy is refused by name (§62).
+  let r = await req('POST', '/security/policies', { s: s.o1, body: { name: `RO unconfirmed ${sfx}`, document: { schema: 1, settings: [{ control: UAC, value: 'required' }] }, reason: 'Every workstation keeps UAC on' } });
+  check(r.status === 403 && code(r) === 'STEP_UP_REQUIRED' && r.body?.action === 'security.policy', 'without a fresh confirmation: 403 STEP_UP_REQUIRED naming security.policy', msg(r));
+  // Rollback never asks: it goes with the plain session.
+  s.o1plain = s.o1;
+  for (const k of ['o1', 'o2', 'ob', 'user']) s[k] = await stepUp(s[k]);
 
-  let r = await req('POST', '/security/policies', { s: s.o1, body: { name: `RO baseline ${sfx}`, document: { schema: 1, settings: [{ control: UAC, value: 'required' }] }, reason: 'Every workstation keeps UAC on' } });
+  r = await req('POST', '/security/policies', { s: s.o1, body: { name: `RO baseline ${sfx}`, document: { schema: 1, settings: [{ control: UAC, value: 'required' }] }, reason: 'Every workstation keeps UAC on' } });
   const pol = r.data;
   check(r.status === 201 && pol?.id, 'owner 1 creates a policy requiring UAC (not assigned yet)', msg(r));
   const toCustomer = { kind: 'assignment', scope: 'customer', customerId: A.id };
@@ -240,11 +259,11 @@ async function all() {
   check(r.data?.verification?.summary.verified === true, 'once every device reported again as predicted, it is verified', J(r.data?.verification?.summary));
 
   section('Roll back an assignment rollout');
-  r = await req('POST', `/security/policy-rollouts/${ro1.id}/rollback`, { s: s.o1 });
+  r = await req('POST', `/security/policy-rollouts/${ro1.id}/rollback`, { s: s.o1plain });
   check(r.status === 200 && r.data.state === 'rolled_back' && r.data.rolledBackBy, 'rolled back', msg(r));
   const ended = await prisma.securityPolicyAssignment.findUnique({ where: { id: asg[0].id } });
   check(ended.endedAt && ended.endReason === 'removed' && ended.endedById === owner1.id, 'its assignment ended as removed, by the person who rolled it back', J(ended));
-  r = await req('POST', `/security/policy-rollouts/${ro1.id}/rollback`, { s: s.o1 });
+  r = await req('POST', `/security/policy-rollouts/${ro1.id}/rollback`, { s: s.o1plain });
   check(r.status === 409, 'and it cannot be rolled back twice', msg(r));
 
   section('A staged rollout: the pilot first, then everyone');
@@ -280,7 +299,7 @@ async function all() {
   check(rev2?.reason === 'Add NLA' && rev2.createdById === owner1.id && rev2.document.settings.length === 2, 'revision 2 keeps the proposal\'s reason and proposer', J(rev2));
   r = await req('POST', `/security/policy-rollouts/${roStale.id}/approve`, { s: s.o2 });
   check(r.status === 409 && code(r) === 'APPROVE_STALE_REVISION', 'a proposal made against revision 1 can no longer be approved', msg(r));
-  r = await req('POST', `/security/policy-rollouts/${ro3.id}/rollback`, { s: s.o1 });
+  r = await req('POST', `/security/policy-rollouts/${ro3.id}/rollback`, { s: s.o1plain });
   check(r.status === 409 && code(r) === 'ROLLBACK_IS_A_REVISION', 'a revision is not rolled back in place', msg(r));
   r = await req('POST', '/security/policy-rollouts', { s: s.o1, body: { policyId: pol.id, change: { kind: 'revision', rollbackOf: ro3.id }, reason: 'NLA broke the kiosks' } });
   const ro4 = r.data;

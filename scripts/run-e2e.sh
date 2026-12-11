@@ -280,6 +280,12 @@ else printf '%-22s SKIPPED (REMOTE_SIM not set)\n' files; skipped+=(files); fi
 if [[ -n "${MDMB_BIN:-}" && -n "${STEP_CA_BIN:-}" ]] && command -v openssl >/dev/null; then run mdm-apple node scripts/e2e-mdm-apple.mjs
 else printf '%-22s SKIPPED (MDMB_BIN / STEP_CA_BIN / openssl not available)\n' mdm-apple; skipped+=(mdm-apple); fi
 
+# The tray's chat page through Caddy (0.190): a real Caddy on loopback with the
+# shipped and installer Caddyfiles sends /assist/* straight to the API. CI
+# downloads Caddy 2.11.9 at a pinned SHA-512.
+if [[ -n "${CADDY_BIN:-}" && -x "${CADDY_BIN:-}" ]]; then run assist-caddy node scripts/e2e-assist-caddy.mjs
+else printf '%-22s SKIPPED (CADDY_BIN not set)\n' assist-caddy; skipped+=(assist-caddy); fi
+
 # Signed releases on one host (0.37) run deploy/release/ in a temporary prefix
 # and build the agent with Go themselves: they need Go (GO, go on PATH, or
 # /usr/local/go/bin/go), not RELEASE_BIN.

@@ -24,6 +24,7 @@ import { useToast } from '@/hooks/use-toast';
 import { usePermissions } from '@/lib/auth';
 import { reauthSuffix, useAsks } from '@/lib/confirm-policy';
 import { StatusBadge } from '@/components/common/status-badge';
+import { ScrollRegion } from '@/components/common/scroll-region';
 import { useConfirm } from '@/components/providers/confirm-provider';
 import { cn, formatDate } from '@/lib/utils';
 import { connectivityHint, connectivityLabel, connectivityOf } from '@/lib/connectivity';
@@ -147,7 +148,7 @@ function DisclosedCredentials({ businessId, isPlatformAdmin }: { businessId?: st
         {error ? <p className="p-4 text-sm text-muted-foreground">{errMsg(error) ?? 'Could not load disclosed passwords.'}</p>
           : items.length === 0 ? <p className="p-4 text-sm text-muted-foreground">None.</p>
             : (
-              <table className="w-full text-sm">
+              <ScrollRegion label="Previously disclosed passwords" className="overflow-x-auto"><table className="w-full text-sm">
                 <thead className="border-b bg-muted/50 text-left text-xs uppercase tracking-wide text-muted-foreground">
                   <tr>
                     <th className="px-4 py-2 font-medium">Device</th>
@@ -172,12 +173,13 @@ function DisclosedCredentials({ businessId, isPlatformAdmin }: { businessId?: st
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </table></ScrollRegion>
             )}
         {(data?.needsRotation ?? 0) > 0 && (
           <div className="px-4 pb-4">
             <Button
               disabled={rotate.isPending}
+              className="h-auto min-h-10 max-w-full whitespace-normal py-2 text-left"
               data-testid="rotate-disclosed"
               onClick={async () => {
                 if (await confirmAsk({
@@ -312,7 +314,7 @@ function OffboardingInner() {
           ) : pending.length === 0 ? (
             <p className="p-4 text-sm text-muted-foreground">None.</p>
           ) : (
-            <table className="w-full text-sm">
+            <ScrollRegion label="Devices with an unacknowledged rotation" className="overflow-x-auto"><table className="w-full text-sm">
               <thead className="border-b bg-muted/50 text-left text-xs uppercase tracking-wide text-muted-foreground">
                 <tr>
                   <th className="px-4 py-2 font-medium">Device</th>
@@ -346,7 +348,7 @@ function OffboardingInner() {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </table></ScrollRegion>
           )}
         </CardContent>
       </Card>
@@ -361,7 +363,7 @@ function OffboardingInner() {
           ) : cases.length === 0 ? (
             <p className="p-4 text-sm text-muted-foreground">No one has been offboarded yet.</p>
           ) : (
-            <table className="w-full text-sm">
+            <ScrollRegion label="Past offboarding" className="overflow-x-auto"><table className="w-full text-sm">
               <thead className="border-b bg-muted/50 text-left text-xs uppercase tracking-wide text-muted-foreground">
                 <tr>
                   <th className="px-4 py-2 font-medium">Person</th>
@@ -394,7 +396,7 @@ function OffboardingInner() {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </table></ScrollRegion>
           )}
         </CardContent>
       </Card>

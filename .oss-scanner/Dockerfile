@@ -7,10 +7,10 @@
 #
 # Nothing in this image is production configuration. The secrets written to
 # /etc/reboot-remote/api.env are random values generated during the build, used
-# only by the throwaway Postgres/Redis inside this image.
+# only by the throwaway Postgres inside this image.
 #
 # After the build:
-#   .oss-scanner/start-services.sh     # Postgres + Redis + the API on :3001
+#   .oss-scanner/start-services.sh     # Postgres + the API on :3001
 #   cd apps/api && node scripts/e2e-business-access.mjs   # business isolation proof
 FROM node:22-bookworm
 
@@ -20,11 +20,11 @@ ENV DEBIAN_FRONTEND=noninteractive \
     CHECKPOINT_DISABLE=1 \
     CI=1
 
-# Postgres and Redis are what the API runs against in production. The webkit /
+# Postgres is what the API runs against in production (Redis is not used, 0.190). The webkit /
 # GTK libraries are only for compiling the Tauri launcher (apps/launcher/src-tauri).
 RUN apt-get update && apt-get install -y --no-install-recommends \
       ca-certificates curl git python3 build-essential pkg-config openssl jq \
-      postgresql postgresql-contrib redis-server \
+      postgresql postgresql-contrib \
       libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev \
     && rm -rf /var/lib/apt/lists/*
 
@@ -77,7 +77,6 @@ RUN mkdir -p /etc/reboot-remote /var/lib/reboot-remote \
       echo "NODE_ENV=production"; \
       echo "PORT=3001"; \
       echo "DATABASE_URL=postgresql://reboot:$(openssl rand -hex 16)@127.0.0.1:5432/reboot_remote"; \
-      echo "REDIS_URL=redis://127.0.0.1:6379"; \
       echo "JWT_SECRET=$(openssl rand -hex 32)"; \
       echo "LAUNCHER_TOKEN_SECRET=$(openssl rand -hex 32)"; \
       echo "ENCRYPTION_KEY=$(openssl rand -hex 32)"; \

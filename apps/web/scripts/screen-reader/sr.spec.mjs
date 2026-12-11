@@ -13,13 +13,17 @@
  */
 import { appendFileSync, readFileSync } from 'node:fs';
 import path from 'node:path';
+import { createRequire } from 'node:module';
 import { screenReaderTest as test } from '@guidepup/playwright';
+import { macOSActivateId } from '@guidepup/guidepup';
 import { SCENARIOS, fixturePath, fixtureValue } from './scenarios.mjs';
 import { snapshotHead } from './judge.mjs';
 
 const FX = JSON.parse(readFileSync(process.env.SR_FIXTURE ?? '', 'utf8'));
 const OUT = path.join(FX.part, 'steps.jsonl');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// Guidepup's own browser → application id map (its navigateToWebContent activates the same id).
+const { applicationIdMap } = createRequire(import.meta.url)('@guidepup/playwright/lib/applicationIdMap.js');
 
 // Every phrase, hints included: the record is what a person would hear.
 test.use({ screenReaderStartOptions: { capture: true } });
@@ -49,6 +53,50 @@ async function signIn(page) {
   await Promise.all([page.waitForURL((u) => !u.pathname.startsWith('/login'), { timeout: 60_000 }), page.locator('button[type="submit"]').click()]);
 }
 
+// 0.190: whether a key the reader sent reached the page. VoiceOver's press is
+// a System Events keystroke to the frontmost application, and on GitHub's
+// macOS runner the walk's Tab and Enter never reached Chromium: focus stayed
+// where it was, sign-in never submitted and the dialog never opened, and
+// every Tab was judged "focus lost" (run 48693872517). The page counts its own
+// keydowns in sessionStorage (it survives the sign-in's navigation), so a key
+// that did not arrive is known, never guessed from focus.
+const KEY_COUNTER = '__srLabKeydowns';
+async function keydowns(page) {
+  return page.evaluate((k) => Number(sessionStorage.getItem(k) ?? '0'), KEY_COUNTER).catch(() => null);
+}
+async function waitKeydown(page, before) {
+  for (let i = 0; i < 10; i++) {
+    const now = await keydowns(page);
+    if (now === null || before === null || now > before) return true;
+    await sleep(100);
+  }
+  return false;
+}
+
+/**
+ * A key through the screen reader, as a person would press it. If the page
+ * did not receive it, the browser is brought to the front (page and
+ * application) and the reader presses it once more; only if that also does
+ * not arrive is it typed into the page by Playwright, and the step says so
+ * (`delivery: "page"`). The reader still hears what the key does either way,
+ * and the defect checks judge the page exactly as before.
+ */
+async function pressKey(page, sr, key) {
+  let before = await keydowns(page);
+  await sr.press(key);
+  if (await waitKeydown(page, before)) return 'reader';
+  await page.bringToFront().catch(() => {});
+  if (process.platform === 'darwin') {
+    await macOSActivateId(applicationIdMap.chromium ?? 'com.google.chrome.for.testing').catch(() => {});
+    await sleep(300);
+  }
+  before = await keydowns(page);
+  await sr.press(key);
+  if (await waitKeydown(page, before)) return 'reader-after-refocus';
+  await page.keyboard.press(key);
+  return 'page';
+}
+
 async function settled(page) {
   await page.waitForLoadState('networkidle', { timeout: 20_000 }).catch(() => {});
   await page.waitForFunction(() => document.documentElement.dataset.hydrated === '1', null, { timeout: 30_000 }).catch(() => {});
@@ -60,6 +108,9 @@ for (const sc of SCENARIOS) {
     test.setTimeout(10 * 60_000);
     // A documentation address per scenario, so the sign-in rate limit counts each apart (the API trusts loopback proxies).
     await page.context().setExtraHTTPHeaders({ 'x-forwarded-for': `198.18.${(Math.random() * 250) | 0}.${1 + ((Math.random() * 250) | 0)}` });
+    await page.context().addInitScript((k) => {
+      addEventListener('keydown', () => { try { sessionStorage.setItem(k, String(Number(sessionStorage.getItem(k) ?? '0') + 1)); } catch { /* storage refused: counted as unknown */ } }, true);
+    }, KEY_COUNTER);
     if (!sc.signedOut) await signIn(page);
     await page.goto(`${FX.web}${fixturePath(sc.path, FX)}`, { waitUntil: 'domcontentloaded' });
     await settled(page);
@@ -67,7 +118,7 @@ for (const sc of SCENARIOS) {
     let n = 0;
     const record = async (s, action, run) => {
       const before = (await sr.spokenPhraseLog()).length;
-      await run();
+      const delivery = await run();
       await sleep(400);
       const phrases = (await sr.spokenPhraseLog()).slice(before);
       const st = await pageState(page);
@@ -75,7 +126,7 @@ for (const sc of SCENARIOS) {
       appendFileSync(OUT, `${JSON.stringify({
         scenario: sc.id, step: `${String(n).padStart(2, '0')} ${action}`, action, phrases,
         expectFocus: s.expectFocus === true || s.kind === 'tab', mustSpeak: ['heading', 'landmark', 'next', 'tab', 'focus'].includes(s.kind),
-        ...(s.expectHeard ? { expectHeard: s.expectHeard } : {}), url: new URL(page.url()).pathname, ...st,
+        ...(s.expectHeard ? { expectHeard: s.expectHeard } : {}), ...(typeof delivery === 'string' ? { delivery } : {}), url: new URL(page.url()).pathname, ...st,
       })}\n`);
     };
     for (const s of sc.steps) {
@@ -83,13 +134,14 @@ for (const sc of SCENARIOS) {
       if (s.kind === 'heading') for (let i = 0; i < times; i++) await record(s, `next heading ${i + 1}`, () => sr.nextHeading());
       else if (s.kind === 'landmark') for (let i = 0; i < times; i++) await record(s, `next landmark ${i + 1}`, () => sr.nextLandmark());
       else if (s.kind === 'next') for (let i = 0; i < times; i++) await record(s, `next item ${i + 1}`, () => sr.next());
-      else if (s.kind === 'tab') for (let i = 0; i < times; i++) await record({ ...s, expectHeard: i === 0 ? s.expectHeard : undefined }, `Tab ${i + 1}`, () => sr.press('Tab'));
+      else if (s.kind === 'tab') for (let i = 0; i < times; i++) await record({ ...s, expectHeard: i === 0 ? s.expectHeard : undefined }, `Tab ${i + 1}`, () => pressKey(page, sr, 'Tab'));
       else if (s.kind === 'key') {
         await record(s, s.label ?? s.key, async () => {
-          await sr.press(s.key);
+          const delivery = await pressKey(page, sr, s.key);
           if (s.settle) await page.locator(s.settle).first().waitFor({ state: 'visible', timeout: 30_000 });
           if (s.settleUrlAway) await page.waitForURL((u) => !u.pathname.startsWith(s.settleUrlAway), { timeout: 60_000 });
           await settled(page);
+          return delivery;
         });
       } else if (s.kind === 'focus') {
         await record(s, `focus ${s.selector}`, () => sr.capture(() => page.locator(s.selector).first().focus()));

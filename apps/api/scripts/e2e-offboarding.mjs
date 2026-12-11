@@ -210,7 +210,7 @@ try {
   check(got.has(ep1.id) && got.has(ep2.id), 'reports the revealed and the connected computers', j([...got]));
   check(!got.has(ep3.id), 'a refused reveal is not reported as obtained');
   check(!got.has(epB.id), 'a credential from business B is not in business A\'s list');
-  check(pv.canSuspendAccount === false && /other businesses/.test(pv.suspendBlockedReason ?? ''), 'owner cannot suspend an account that also belongs to B', j(pv.suspendBlockedReason));
+  check(pv.canSuspendAccount === false && /another customer/.test(pv.suspendBlockedReason ?? ''), 'owner cannot suspend an account that also belongs to B', j(pv.suspendBlockedReason));
   const grp = (pv.sharedPasswords ?? []).find((g) => g.computers.some((c) => c.endpointId === ep1.id));
   check(!!grp && grp.computers.some((c) => c.endpointId === ep4.id), 'flags another computer that shares the revealed password', j(pv.sharedPasswords));
   check(pv.willRevoke?.computerGrants === 3 && pv.willRevoke?.unredeemedConnectionGrants === 1, 'counts the grants that will be revoked', j(pv.willRevoke));

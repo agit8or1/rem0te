@@ -1822,7 +1822,7 @@
       "implementation": "complete",
       "testing": "none",
       "readiness": "none",
-      "note": "Split from ux.p1-17 in 0.153. The keyboard pass and axe (e2e-ui.mjs) prove names, roles, focus and contrast, not what a screen reader actually announces. This host cannot run Windows or macOS desktops. 0.159 (Earshot) builds an automated screen-reader lab on GitHub's hosted runners (.github/workflows/lab-screen-reader.yml, on pull requests): Guidepup (@guidepup/playwright 0.21, @guidepup/guidepup 0.41, dev dependencies only) drives NVDA on windows-latest and VoiceOver on macos-latest through the real console (the API from dist and the standalone web build on 127.0.0.1:3511/3512 against a scratch PostgreSQL on the runner, with its own fixtures) over sign-in (a refused password, then the right one), the device list, a device page, the new patch policy form, an alert with its false-positive dialog and the device's Security tab. apps/web/scripts/screen-reader/sr-lab.mjs records every spoken phrase per step (steps.jsonl, phrases.txt, a job summary and an artifact per reader, merged into sr-evidence.json) and fails the job on a clear defect (judge.mjs: a control announced only by its role, a dialog or region with no name, focus lost to the document). Its --dry-run (CI) proves the refusals, the scenarios against the console's routes, the judge on recorded phrasing of both readers and the workflow's wiring; its --stack-check ran on this host's scratch database with headless Chromium (no screen reader): every scenario's page, selector and keyboard step, and the page half of the judge. Fixed along the way, statically: a refused sign-in (and MFA code) was not announced and dropped focus to the document; New policy removed itself on opening the patch policy form and focus fell to the document both ways; the policy form's ring selects, soak and failure fields were unlabelled and its checkbox lists ungrouped; the Event log tab's selects named no field, its level buttons showed selection only by colour, and its source field had only a placeholder; Escape out of the alert's Report false positive dialog left focus on the document (found by --stack-check, fixed). Implementation complete: the lab is fully built. Testing and readiness stay none: no run of the lab has been recorded yet (the first is this release's pull request CI run, to be graded from its evidence). JAWS is ux.screen-reader-jaws."
+      "note": "Split from ux.p1-17 in 0.153. The keyboard pass and axe (e2e-ui.mjs) prove names, roles, focus and contrast, not what a screen reader actually announces. This host cannot run Windows or macOS desktops. 0.159 (Earshot) builds an automated screen-reader lab on GitHub's hosted runners (.github/workflows/lab-screen-reader.yml, on pull requests): Guidepup (@guidepup/playwright 0.21, @guidepup/guidepup 0.41, dev dependencies only) drives NVDA on windows-latest and VoiceOver on macos-latest through the real console (the API from dist and the standalone web build on 127.0.0.1:3511/3512 against a scratch PostgreSQL on the runner, with its own fixtures) over sign-in (a refused password, then the right one), the device list, a device page, the new patch policy form, an alert with its false-positive dialog and the device's Security tab. apps/web/scripts/screen-reader/sr-lab.mjs records every spoken phrase per step (steps.jsonl, phrases.txt, a job summary and an artifact per reader, merged into sr-evidence.json) and fails the job on a clear defect (judge.mjs: a control announced only by its role, a dialog or region with no name, focus lost to the document). Its --dry-run (CI) proves the refusals, the scenarios against the console's routes, the judge on recorded phrasing of both readers and the workflow's wiring; its --stack-check ran on this host's scratch database with headless Chromium (no screen reader): every scenario's page, selector and keyboard step, and the page half of the judge. Fixed along the way, statically: a refused sign-in (and MFA code) was not announced and dropped focus to the document; New policy removed itself on opening the patch policy form and focus fell to the document both ways; the policy form's ring selects, soak and failure fields were unlabelled and its checkbox lists ungrouped; the Event log tab's selects named no field, its level buttons showed selection only by colour, and its source field had only a placeholder; Escape out of the alert's Report false positive dialog left focus on the document (found by --stack-check, fixed). Implementation complete: the lab is fully built. Testing and readiness stay none: no run of the lab has been recorded yet (the first is this release's pull request CI run, to be graded from its evidence). JAWS is ux.screen-reader-jaws. 0.190: the first CI runs failed before judging anything real. NVDA: npx playwright resolved apps/playwright/cli.js from the wrong folder on the Windows runner; the workflow now runs the CLI that require.resolve('@playwright/test/cli') finds. VoiceOver (run 48693872517): the API, fixtures and pages were fine (the pages filled by Playwright signed in), but the keys VoiceOver sent never reached Chromium, so focus stayed on Email, sign-in never submitted (sr-sign-in's waitForURL timeout), the false-positive dialog never opened (sr-alert's locator timeout) and every Tab was judged focus lost. sr.spec.mjs now counts keydowns in the page, refocuses Chromium (bringToFront and macOSActivateId) and presses through the reader again, and only then presses in the page, recording which path each key took; the job summary names every key that did not come from the reader. The defect checks are unchanged. Unverified: no run of the fixed lab has been recorded; testing stays none."
     },
     {
       "id": "ux.screen-reader-jaws",
@@ -4042,30 +4042,43 @@
       "area": "releases",
       "title": "install.sh installs and starts a Redis server nothing connects to",
       "docs": "docs/architecture.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.177 while removing ioredis (ops.unused-ioredis): no API code connects to Redis (sessions are signed token cookies checked against Postgres; the throttler counts in memory), yet install.sh installs and enables redis-server, the API parses REDIS_URL and the services view lists the unit. Either drop it from the installer, the configuration and the services view, or keep it for a planned use. Needs the owner's decision, and a removal must be proven by a real install (ops.upgrade-vm-from-0103)."
+      "note": "Found in 0.177 while removing ioredis (ops.unused-ioredis): no API code connects to Redis (sessions are signed token cookies checked against Postgres; the throttler counts in memory), yet install.sh installs and enables redis-server, the API parses REDIS_URL and the services view lists the unit. Either drop it from the installer, the configuration and the services view, or keep it for a planned use. Needs the owner's decision, and a removal must be proven by a real install (ops.upgrade-vm-from-0103). Removed in 0.190 (Tidewater), the owner's decision of 2026-12-11: no REDIS_URL in configuration.ts or the env examples, no Redis row in the services view or the About page, the API unit no longer After=/Wants=redis.service, and install.sh neither installs, enables nor configures it. On a host that has redis-server the installer prints one line saying how to remove it and removes nothing. docs/setup.md \"Upgrading to 0.190\" has the steps for existing hosts. §180 and unit-release-0190.mjs (in CI) check it, including the note run under set -euo pipefail with a stub dpkg-query. Not proven by a real install (ops.upgrade-vm-from-0103); readiness none: production still runs redis-server until the upgrade steps are applied.",
+      "release": "0.190",
+      "tests": [
+        "apps/api/scripts/unit-release-0190.mjs"
+      ]
     },
     {
       "id": "ux.report-schedule-select-target-size",
       "area": "console",
       "title": "Report schedule form: the Report select fails axe target-size on a phone with the primary button hovered",
       "docs": "docs/reports.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.177's browser run (e2e-ui.mjs) on the 0.175 base, on a page 0.177 does not change: in the export schedule form section at phone width (light and dark), the axe scan taken with a primary button hovered reports target-size on #sf-report (the Report select on /reports/schedules). The desktop passes are clean. Not yet investigated: the select's height, or a neighbouring control overlapping it, at 390 px."
+      "note": "Found in 0.177's browser run (e2e-ui.mjs) on the 0.175 base, on a page 0.177 does not change: in the export schedule form section at phone width (light and dark), the axe scan taken with a primary button hovered reports target-size on #sf-report (the Report select on /reports/schedules). The desktop passes are clean. Not yet investigated: the select's height, or a neighbouring control overlapping it, at 390 px. Investigated and fixed in 0.190 (Tidewater). Reproduced with UI_SECTIONS=reports at phone width: after the hover scrolled the form, #sf-report sat at y = -5 to 32 under the top bar, which was sticky inside the scrolling <main>; axe said \"partially obscured (smallest space 293 x 10.5 px)\" by the bar's buttons. Not the select's size and not a neighbour in the form. The fix is in the shell, not the page: the top bar now sits above <main> (app/(app)/layout.tsx) and only <main> scrolls, so nothing scrolls under the bar anywhere in the console (also WCAG 2.4.11, focus not obscured) and the bar is a top-level banner landmark. The same section then passed in phone/light and phone/dark, and the full run on this host passed 5,071 checks with no failure. Readiness none: not deployed.",
+      "release": "0.190",
+      "tests": [
+        "apps/web/scripts/e2e-ui.mjs"
+      ]
     },
     {
       "id": "ops.next-rewrite-body-limit",
       "area": "releases",
       "title": "Next 16 cuts any body over 10 MB that its /api and /assist rewrites forward, matched by the proxy or not",
       "docs": "docs/architecture.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.177 while proving the proxy move (ops.next-middleware-proxy). A scratch copy of 0.177's standalone build, its rewrite pointed at a loopback sink, forwarded a 1 MB POST to /api/v1/chat/x/attachments and /assist/chat/files whole, but a 12 MB POST to either was cut: Next logged \"Request body exceeded 10MB ... Only the first 10MB will be available\" and the sink saw a reset socket and nothing. Both paths are excluded by the matcher, so the cut is not the proxy's: Next 16's router-server forwards every external rewrite through getRequestMeta(req, 'clonableBody').cloneBodyStream(), whose limit is experimental.proxyClientMaxBodySize (default 10 MB), whatever the proxy's runtime or matcher. So it is not new in 0.177, and 0.44's matcher exclusion no longer prevents it on Next 16. Impact: Caddy sends /api/* straight to the API, so only /assist (the tray's chat page) goes through the rewrite, and a chat attachment is at most 10 MiB, so only a file within a few hundred bytes of that cap (the multipart framing) is affected. Fix to decide: set experimental.proxyClientMaxBodySize just above the attachment cap plus framing (every request through the web server is buffered up to it), or route /assist/* in Caddy straight to the API as /api/* is. Needs a browser proof through the built web either way."
+      "note": "Found in 0.177 while proving the proxy move (ops.next-middleware-proxy). A scratch copy of 0.177's standalone build, its rewrite pointed at a loopback sink, forwarded a 1 MB POST to /api/v1/chat/x/attachments and /assist/chat/files whole, but a 12 MB POST to either was cut: Next logged \"Request body exceeded 10MB ... Only the first 10MB will be available\" and the sink saw a reset socket and nothing. Both paths are excluded by the matcher, so the cut is not the proxy's: Next 16's router-server forwards every external rewrite through getRequestMeta(req, 'clonableBody').cloneBodyStream(), whose limit is experimental.proxyClientMaxBodySize (default 10 MB), whatever the proxy's runtime or matcher. So it is not new in 0.177, and 0.44's matcher exclusion no longer prevents it on Next 16. Impact: Caddy sends /api/* straight to the API, so only /assist (the tray's chat page) goes through the rewrite, and a chat attachment is at most 10 MiB, so only a file within a few hundred bytes of that cap (the multipart framing) is affected. Fix to decide: set experimental.proxyClientMaxBodySize just above the attachment cap plus framing (every request through the web server is buffered up to it), or route /assist/* in Caddy straight to the API as /api/* is. Needs a browser proof through the built web either way. Fixed in 0.190 (Tidewater) the second way: the shipped Caddyfile and both of install.sh's send /assist/* straight to the API (rewrite * /api/v1{uri}, before the web app's catch-all), as /api/* always was; the web app keeps its rewrite for a server without Caddy. e2e-assist-caddy.mjs (run-e2e.sh; CI fetches Caddy 2.11.9 at a pinned SHA-512) runs a real Caddy on loopback with the installer's plain-HTTP Caddyfile rendered by bash and the shipped main site: a 10,484,736-byte file (10 MiB - 1 KiB) sent from the page arrives with its exact size and SHA-256 and reads back byte for byte, one byte over the cap is still the API's 413, the page, its script and style load, and no /assist or /api request reaches the web app (40 checks passed on this host). Readiness none: production's Caddyfile changes by hand (docs/setup.md, Upgrading to 0.190).",
+      "release": "0.190",
+      "tests": [
+        "apps/api/scripts/e2e-assist-caddy.mjs",
+        "apps/api/scripts/unit-release-0190.mjs"
+      ]
     },
     {
       "id": "sec.audit-evidence",
@@ -4626,9 +4639,10 @@
       "testing": "automated",
       "readiness": "none",
       "tests": [
-        "apps/api/scripts/unit-security-audit-0189.mjs"
+        "apps/api/scripts/unit-security-audit-0189.mjs",
+        "apps/api/scripts/e2e-assist-caddy.mjs"
       ],
-      "note": "0.189 (A189-6). Caddy logged full URIs, including enrolment tokens (query and /public/install/<os>/<token>), updateNonce, the /assist/open?c= code, support status tokens and Apple enrolment tokens. The shipped Caddyfile and install.sh now use a multi_regexp filter. The unit test checks the configuration; the filter was run once against a scratch Caddy 2.11.9 on loopback and every credential read back as REDACTED (not in CI). An existing install keeps its Caddyfile until an operator copies the block: not applied to production."
+      "note": "0.189 (A189-6). Caddy logged full URIs, including enrolment tokens (query and /public/install/<os>/<token>), updateNonce, the /assist/open?c= code, support status tokens and Apple enrolment tokens. The shipped Caddyfile and install.sh now use a multi_regexp filter. The unit test checks the configuration; the filter was run once against a scratch Caddy 2.11.9 on loopback and every credential read back as REDACTED (not in CI). An existing install keeps its Caddyfile until an operator copies the block: not applied to production. 0.190: install.sh wrote its Caddyfile through an unquoted heredoc, so ${1}REDACTED was written as <domain>REDACTED (sec.audit-0189-install-caddy-domain, fixed); the filter now runs in CI against a real Caddy through e2e-assist-caddy.mjs, which reads /assist/open?c=REDACTED back from the access log."
     },
     {
       "id": "sec.audit-0189-restore-args",
@@ -4788,20 +4802,44 @@
       "area": "console",
       "title": "Report figure links: accessible name does not contain the visible text (axe label-content-name-mismatch)",
       "docs": "docs/reports.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.188's browser run on the 0.175 base (not changed by 0.188): the 0.174 drill-down links (figure-drill in report-kit.tsx, aria-label \"Compliant: show these devices\") fail axe's label-content-name-mismatch on /reports/agent-coverage, /reports/patch-compliance and /reports/warranty, three to four nodes each, in every theme and size pass (12 failures of e2e-ui.mjs against the zero baseline). The aria-label must start with the figure's visible text."
+      "note": "Found in 0.188's browser run on the 0.175 base (not changed by 0.188): the 0.174 drill-down links (figure-drill in report-kit.tsx, aria-label \"Compliant: show these devices\") fail axe's label-content-name-mismatch on /reports/agent-coverage, /reports/patch-compliance and /reports/warranty, three to four nodes each, in every theme and size pass (12 failures of e2e-ui.mjs against the zero baseline). The aria-label must start with the figure's visible text. Fixed in 0.190 (Tidewater): a figure link has no aria-label and is named by its visible value followed by a screen-reader-only \"<figure>: show these devices\"; the \"N devices\" link and the endpoint-health and software-compliance count links are named \"<N> device(s) (<what>): show them\", so every name starts with the visible text. The browser suite's axe scan, zero baseline, passed on the report pages in all four size and theme passes (the full run on this host: 5,071 passed, 0 failed, 446 page views scanned). Readiness none: not deployed.",
+      "release": "0.190",
+      "tests": [
+        "apps/web/scripts/e2e-ui.mjs",
+        "apps/api/scripts/unit-release-0190.mjs"
+      ]
     },
     {
       "id": "ux.report-schedules-phone-overflow",
       "area": "console",
       "title": "Report schedules page scrolls sideways on a phone (a schedule row's action buttons)",
       "docs": "docs/reports.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.188's browser run on the 0.175 base (not changed by 0.188): on the phone viewport /reports/schedules overflows by 78 px (63 px at 390 px); the culprit is a schedule row's `ml-auto flex gap-1` action group (Open its customer, Switch off, Deliveries, from 0.174's delivery history). e2e-ui.mjs's no-sideways-scroll check fails on phone/light and at 390 px."
+      "note": "Found in 0.188's browser run on the 0.175 base (not changed by 0.188): on the phone viewport /reports/schedules overflows by 78 px (63 px at 390 px); the culprit is a schedule row's `ml-auto flex gap-1` action group (Open its customer, Switch off, Deliveries, from 0.174's delivery history). e2e-ui.mjs's no-sideways-scroll check fails on phone/light and at 390 px. Fixed in 0.190 (Tidewater): the row's action group is `ml-auto flex flex-wrap justify-end gap-1`, so the actions wrap under the schedule on a phone. The browser suite's no-sideways-scroll checks passed on the phone passes and at 390 px. Readiness none: not deployed.",
+      "release": "0.190",
+      "tests": [
+        "apps/web/scripts/e2e-ui.mjs",
+        "apps/api/scripts/unit-release-0190.mjs"
+      ]
+    },
+    {
+      "id": "ux.offboarding-phone-overflow",
+      "area": "console",
+      "title": "The Offboarding page scrolled sideways on a phone once it listed rotations",
+      "docs": "docs/offboarding.md",
+      "release": "0.190",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/web/scripts/e2e-ui.mjs"
+      ],
+      "readiness": "none",
+      "note": "0.190: with e2e-offboarding passing in full for the first time in the shared run, /offboarding listed a device with an unacknowledged rotation, and its table (Device, Customer, Last handed out, Last acknowledged rotation, State) was 604 px wide, so a 375 px phone's main scrolled sideways by 229 px (e2e-ui phone/light, 'none of them scrolls sideways'). The page's three tables now sit in ScrollRegion boxes (overflow-x-auto, keyboard-focusable, named), as /settings/security/containment's does. The table scrolls inside its card. The next sweep found the 'Rotate previously disclosed passwords' button 123 px too wide (buttons never wrap); it now wraps (h-auto, whitespace-normal), as the device page's long action buttons do. Proved by the browser suite's sweep on this host."
     },
     {
       "id": "sec.full-scans",
@@ -5386,6 +5424,75 @@
       "tests": [],
       "readiness": "none",
       "note": "0.187.1: the Windows lab's TestLabFilesHeldFolder (agent Go tests) panicked in destDir.Release: windows.ACLFromEntries(nil, nil) calls SetEntriesInAcl with no entries and no ACL to merge, which returns a NULL ACL that x/sys then dereferences. Had it not crashed, a NULL DACL on the placed file would have granted everyone full access. Release now sets an explicit, present, empty DACL (SDDL \"D:\") unprotected, so the file keeps exactly what its folder hands down, and refuses if the empty DACL was not built. The lab's next run then failed with Access is denied: the temporary file's handle (NtCreateFile in destDir.Create) lacked WRITE_DAC, so SetSecurityInfo through it was refused and every upload failed after the rename; the handle now asks for WRITE_DAC. Compiled for Windows here (GOOS=windows go vet and go test -c); it runs only in the Windows lab job (lab-windows.yml), which the validators do not count as CI, so testing is none until a lab run is recorded."
+    },
+    {
+      "id": "sec.audit-0189-install-caddy-domain",
+      "area": "security",
+      "title": "install.sh wrote the domain into the Caddy access-log filter instead of the capture group",
+      "docs": "docs/setup.md",
+      "release": "0.190",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/unit-release-0190.mjs",
+        "apps/api/scripts/e2e-assist-caddy.mjs"
+      ],
+      "readiness": "none",
+      "note": "Found in 0.190 while adding the /assist route. install.sh writes its Caddyfile through an unquoted heredoc, so 0.189's \"${1}REDACTED\" replacement was expanded by bash to the installer's first argument, the domain: a fresh 0.189 install logged /assist/open?c= as <domain>REDACTED, still redacting the credential but dropping the query prefix. Now escaped (\\${1}); unit-release-0190.mjs renders both heredocs with bash and §179's check expects the escaped form. A host installed with 0.189 fixes it by hand (docs/setup.md, Upgrading to 0.190). Production's Caddyfile was not written by 0.189's installer. Readiness none."
+    },
+    {
+      "id": "ops.e2e-totp-window",
+      "area": "releases",
+      "title": "Test suites made authenticator codes at the end of a 30-second step, and one KEV check ran too early",
+      "docs": "docs/lab-testing.md",
+      "release": "0.190",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/e2e-sso-identity.mjs",
+        "apps/api/scripts/e2e-kev-exposure-prompt.mjs",
+        "apps/api/scripts/unit-release-0190.mjs"
+      ],
+      "readiness": "none",
+      "note": "0.190: the API accepts only the current step (window 0) and each step once, so a code generated in a step's last second was refused after the request. apps/api/scripts/lib/totp-fresh.mjs waits until at least 3 s into a step with at least 8 s left, and e2e-sso-identity, e2e-invite-accept, e2e-credentials, e2e-security-audit-0183, e2e-mfa-enrol and e2e-ui use it for every code. e2e-kev-exposure-prompt waited for r1 only, then asserted r3 and r2; it now waits for r1 and r3 before judging that r2 has nothing. No assertion was weakened. Test-only; nothing in the product changed. Also in 0.190: e2e-ui's accept-invite section set a password with no capital letter, which passed only while the tenant had no TenantSettings row (0.178's default asks for mixed case and a symbol); it is now Ui-invitee-<hex>. On this host e2e-sso-identity passed 128/0 and e2e-kev-exposure-prompt 48/0, three runs each, and the full browser suite 5,071/0."
+    },
+    {
+      "id": "ops.e2e-stack-drift-0190",
+      "area": "releases",
+      "title": "Eleven end-to-end suites still expected behaviour from before 0.167–0.189",
+      "docs": "docs/lab-testing.md",
+      "release": "0.190",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/e2e-security-audit-0183.mjs",
+        "apps/api/scripts/e2e-security-audit-0186.mjs",
+        "apps/api/scripts/e2e-security-audit-0189.mjs",
+        "apps/api/scripts/e2e-security-audit.mjs",
+        "apps/api/scripts/e2e-credential-release.mjs",
+        "apps/api/scripts/e2e-mfa-enrol.mjs",
+        "apps/api/scripts/e2e-security-policy-rollout.mjs",
+        "apps/api/scripts/e2e-invite-accept.mjs",
+        "apps/api/scripts/e2e-offboarding.mjs",
+        "apps/api/scripts/e2e-tray.mjs",
+        "apps/api/scripts/e2e-panel-upgrade.mjs"
+      ],
+      "readiness": "none",
+      "note": "0.190: CI's e2e job on #332 (bd5b43f5) failed eleven suites, each a test behind a deliberate release decision, or a fixture the product had outgrown. The password rule (0.178): passwords with no capital passed only before a TenantSettings row existed (e2e-security-audit-0183, -0186). Reset of another person's password or access asks permissions.change (0.183): e2e-credential-release, e2e-security-audit and e2e-mfa-enrol now confirm first, and mfa-enrol writes its own ask rows. security.policy asks (0.127/0.170): e2e-security-policy-rollout writes ask rows, proves the refusal, confirms, and rolls back without a proof. Only a Platform Admin attaches an existing account (0.183 C1): e2e-invite-accept asserts the owner's 409 ACCOUNT_EXISTS and nothing written, then a Platform Admin attaches it. The offboarding suspension reason's new words (0.183 M1). The support queue hides a request about a computer the reader cannot see (0.183 L4): e2e-tray's Quinn now gets a 404 and does not see it in her list. Launcher tokens use the derived key (0.186 R08): e2e-security-audit-0189 signs with purposeKeyHex, and its clean-up no longer stops on a missing model, which had left a PSA connector that failed the browser suite's guided-setup skip checks. Proposed ClientSt0r features off by default (0.189): e2e-security-audit-0186 switches security_findings_v1 on. e2e-panel-upgrade uses pg_dump/pg_restore of the server's major version, and the e2e job runs them from the service's own postgres:16 image through wrappers in /usr/lib/postgresql/16/bin, because the runner's apt has no postgresql-client-16 (a newer client's SET transaction_timeout broke the restore). No product code changed and no assertion was weakened. The panel-upgrade fix is verified only by CI: this host's only client is 16."
+    },
+    {
+      "id": "ops.deps-2026-12-11",
+      "area": "releases",
+      "title": "Dependency release of 2026-12-11: the rest of Dependabot #278 and #319, Next 16.5.1",
+      "docs": "docs/updates.md",
+      "release": "0.190",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/web/scripts/e2e-ui.mjs"
+      ],
+      "readiness": "none",
+      "note": "0.190: the production group's remaining Radix updates (dialog 1.3.4, dropdown-menu 2.2.4, label 2.1.20, progress 1.2.4, select 2.4.4, separator 1.2.3, slot 1.5.3, tabs 1.2.4, toast 1.3.4) and Next 16.5.1; the development group's typescript-eslint 8.75.0 (api and web). ioredis stays out (0.177). The rest of both PRs was already on the base. go.mod already has go-tuf/v2 2.6.0 and sigstore 1.11.4; go build ./... and go test ./... passed on this host with Go 1.27.5. The generated production manifest resolves under npm (exit 0). nest build and next build passed, and the full browser suite passed on the Next 16.5.1 build (5,071 checks, 0 failed). Readiness none: not deployed."
     }
   ]
 }

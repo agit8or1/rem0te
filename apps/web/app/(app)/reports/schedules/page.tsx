@@ -262,7 +262,8 @@ export default function ReportSchedulesPage() {
                     <span className="text-muted-foreground">{s.tenantId ? `Tenant: ${tenantName(s.tenantId)}` : bizName(s.businessId)}{s.siteId ? ` · ${sites?.find((x) => x.id === s.siteId)?.name ?? 'one site'}` : ''}</span>
                     {s.enabled ? <Badge>on</Badge> : <Badge variant="outline">off</Badge>}
                     {s.attachCsv && <Badge variant="secondary">{`${FORMAT_LABEL[s.format] ?? (s.report === SECURITY ? 'PDF' : 'CSV')} attached`}</Badge>}
-                    <div className="ml-auto flex gap-1">
+                    {/* 0.190 (ux.report-schedules-phone-overflow): the four actions wrap on a phone instead of pushing the row sideways. */}
+                    <div className="ml-auto flex flex-wrap justify-end gap-1">
                       {s.businessId === businessId && (s.tenantId ?? null) === tenantId
                         ? <Button size="sm" variant="outline" onClick={() => edit(s)}>Edit</Button>
                         : <Button size="sm" variant="outline" onClick={() => setPicked(s.tenantId ? `t:${s.tenantId}` : s.businessId ?? '')}>{s.tenantId ? 'Open its tenant' : 'Open its customer'}</Button>}

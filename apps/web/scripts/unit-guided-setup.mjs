@@ -124,7 +124,7 @@ check('AI whose test failed needs attention', v({ ai: { enabled: true, lastTest:
 check('a disabled PSA connector is not done', v({ psa: { connectors: 1, enabled: 0 } }, 'psa').state === 'todo');
 check('a high finding needs attention', v({ posture: { grade: 'C', failingCritical: 0, failingHigh: 1, unknown: 0 } }, 'security_review').state === 'attention');
 check('unread checks are only partial', v({ posture: { grade: 'A', failingCritical: 0, failingHigh: 0, unknown: 2 } }, 'security_review').state === 'partial');
-check('a stopped service needs attention', v({ services: [{ name: 'Redis', status: 'inactive' }] }, 'health').state === 'attention');
+check('a stopped service needs attention', v({ services: [{ name: 'PostgreSQL', status: 'inactive' }] }, 'health').state === 'attention');
 check('some recommended monitors is partial', v({ monitoring: { recommended: 6, present: 3 } }, 'monitoring').state === 'partial');
 
 // ── Skipping ───────────────────────────────────────────────────────────────

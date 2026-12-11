@@ -61,7 +61,9 @@ const API = `http://127.0.0.1:${PORT}/api/v1`;
 const prisma = new PrismaClient();
 await confirmEverythingAsks(prisma);
 const sfx = randomBytes(3).toString('hex');
-const PW = 'sa186-e2e-password-1', PW2 = 'sa186-e2e-password-2-changed';
+// PW2 is set through change-password, so it meets 0.178's default rule (mixed
+// case and a symbol); PW is only ever hashed into a fixture.
+const PW = 'sa186-e2e-password-1', PW2 = 'Sa186-e2e-password-2-changed';
 const TAG = `SA186${sfx}`;
 const HOUR = 3_600_000, DAY = 24 * HOUR;
 
@@ -133,6 +135,9 @@ writeFileSync(peersFile, J({
 const JWT_SECRET = randomBytes(32).toString('hex');
 const baseEnv = {
   ...process.env, NODE_ENV: 'test', PORT: String(PORT), DATABASE_URL: DB,
+  // 0.189 (§179): security_findings_v1 is a proposed ClientSt0r feature, off
+  // unless switched on; the R01 sends below need it on, as e2e-cs-security-share does.
+  CLIENTST0R_PROPOSED_FEATURES: 'security_findings_v1',
   JWT_SECRET, LAUNCHER_TOKEN_SECRET: randomBytes(32).toString('hex'),
   ENCRYPTION_KEY: randomBytes(32).toString('hex'), TRUSTED_PROXIES: 'loopback',
   HBBS_PRESENCE_HOST: '127.0.0.2', MONITOR_SWEEP: 'off', AUDIT_SEALER: 'off', CLIENT_UPDATE_SWEEP: 'off', SCORE_SWEEP: 'off',

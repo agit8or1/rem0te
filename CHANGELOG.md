@@ -5,6 +5,263 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.190.0] — 2026-12-11 · *Tidewater*
+
+A cleanup release. The console's last three browser-suite failures are fixed,
+two flaky suites stop failing on timing, Redis is gone, the tray's chat page
+reaches the API without passing through Next, and the screen-reader lab's
+first failures are diagnosed and fixed. **Neither the Redis removal nor the
+Caddy route reaches an existing server by itself**: both need the steps in
+`docs/setup.md`, "Upgrading to 0.190".
+
+### Operations
+
+- **Redis is removed** (`ops.unused-redis-server`, the owner's decision of
+  2026-12-11). Nothing has connected to it since 0.177 dropped ioredis:
+  sessions are signed cookies checked against PostgreSQL, and the throttler
+  counts in memory. Yet `install.sh` still installed and enabled
+  `redis-server`, wrote `REDIS_URL` into `api.env`, the API parsed it, the
+  API unit started after `redis.service`, and Admin → System listed it as a
+  service. All of that is gone, and so is "Cache: Redis" on the About page.
+  The configuration schema is not strict, so a leftover `REDIS_URL` line is
+  ignored, not an error. The installer **does not remove Redis** from a
+  host that has it: it prints one line with the command. On an existing
+  host:
+
+  ```bash
+  sudo cp deploy/systemd/reboot-remote-api.service /etc/systemd/system/
+  sudo systemctl daemon-reload
+  sudo sed -i '/^REDIS_URL=/d' /etc/reboot-remote/api.env
+  sudo systemctl restart reboot-remote-api
+  sudo systemctl disable --now redis-server && sudo apt-get purge -y redis-server redis-tools
+  ```
+
+- **The tray's chat page goes straight to the API** (`ops.next-rewrite-body-limit`).
+  0.177 found that Next 16 forwards any rewritten request body through a
+  10 MB clone, so a chat file within a few hundred bytes of the 10 MiB cap,
+  sent from `/assist` through the web app's rewrite, arrived cut: the person
+  saw the upload fail, and Next logged "Request body exceeded 10MB". The
+  shipped Caddyfile and both of `install.sh`'s now send `/assist/*` to the
+  API as `/api/v1/assist/*`, before the web app's catch-all, as `/api/*`
+  always was. This was chosen over raising Next's `proxyClientMaxBodySize`,
+  which would buffer every request to the web server up to that size. The
+  web app keeps its `/assist` rewrite for a server without Caddy. The
+  comments 0.177 wrote in `proxy.ts`, `CLAUDE.md` (§45, §167) and its own
+  changelog entry now say so. On an existing host, add this to the site
+  block, before `handle /api/*` or the catch-all, then `caddy validate` and
+  `systemctl reload caddy`:
+
+  ```
+  handle /assist/* {
+      rewrite * /api/v1{uri}
+      reverse_proxy localhost:3001
+  }
+  ```
+
+  Proof: `e2e-assist-caddy.mjs` runs a real Caddy 2.11.9 on loopback with
+  both the installer's Caddyfile (rendered by bash, as the installer writes
+  it) and the shipped one. A 10,484,736-byte file (10 MiB − 1 KiB) sent from
+  the page arrives with its exact size and SHA-256 and reads back byte for
+  byte. One byte over the cap is still the API's 413. The page, its script
+  and its style load, and no `/assist` or `/api` request reaches the web app.
+  CI fetches Caddy at a pinned SHA-512, and `run-e2e.sh` runs the suite.
+
+- **`install.sh` wrote the domain into the access-log filter**
+  (`sec.audit-0189-install-caddy-domain`). The installer writes its
+  Caddyfile through an unquoted heredoc, so 0.189's `"${1}REDACTED"` became
+  `"<domain>REDACTED"`. The credential was still redacted, but `?c=`
+  became the domain. The installer now escapes it (`\${1}`). A host
+  installed by 0.189's installer fixes the two lines by hand. Production's
+  Caddyfile was not written by that installer.
+
+### Console
+
+- **Report figure links were named differently from what they show**
+  (`ux.report-drill-label-mismatch`). A figure's link was named
+  "Compliant: show these devices" while it showed "12", so speech control
+  ("click 12") could not reach it, and axe failed
+  `label-content-name-mismatch` on three report pages in every pass. The
+  link now has no `aria-label`. It is named by its visible value, then a
+  screen-reader-only "Compliant: show these devices". The "N devices" links
+  and the endpoint-health and software-compliance count links (0.182) start
+  with their number: "3 devices (Offline): show them".
+- **The report schedules page scrolled sideways on a phone**
+  (`ux.report-schedules-phone-overflow`). A schedule row's four actions were
+  one row that could not wrap, 63 px too wide at 390 px. They now wrap under
+  the schedule.
+- **The Offboarding page scrolled sideways on a phone**
+  (`ux.offboarding-phone-overflow`). Once it listed a device with an
+  unacknowledged rotation, its table was 604 px wide, so a 375 px phone
+  scrolled the whole page 229 px sideways. The browser suite had never seen
+  it: e2e-offboarding had not passed in full in the shared run before, so no
+  such row existed when the phone pass swept the menu. The page's three
+  tables now each sit in a `ScrollRegion`: the table scrolls inside its
+  card, reachable from the keyboard and named, as on the containment page.
+  The next sweep found the *Rotate previously disclosed passwords* button
+  123 px too wide, because a button never wraps its words. That button now
+  wraps, as the device page's long action buttons do.
+- **Nothing scrolls under the top bar any more**
+  (`ux.report-schedule-select-target-size`). axe's target-size failure on
+  the schedule form's Report select on a phone turned out not to be the
+  select. After the form was scrolled, the select sat half under the top
+  bar, which was sticky inside the scrolling `<main>`; axe measured
+  293 × 10.5 px left uncovered. Any control, and any focused control (WCAG
+  2.4.11), could end up there on any page. The top bar now sits above
+  `<main>`, and only `<main>` scrolls. The bar became a top-level banner
+  landmark instead of a header inside the main landmark. Nothing else
+  moves.
+
+### Tests
+
+- **Authenticator codes made at the end of their step**
+  (`ops.e2e-totp-window`). The API accepts a code only in its own 30-second
+  step and only once, so a code generated in a step's last second could be
+  refused when it arrived. e2e-sso-identity failed this way now and then.
+  `lib/totp-fresh.mjs` waits until at least 3 s into a step with 8 s left.
+  e2e-sso-identity, e2e-invite-accept, e2e-credentials,
+  e2e-security-audit-0183, e2e-mfa-enrol and the browser suite use it for
+  every code. e2e-kev-exposure-prompt waited only for r1 to be recorded,
+  then judged r3 and r2. It now waits for r1 and r3 before asserting that r2
+  has nothing. No assertion was weakened.
+- **The browser suite's invitee password** (`ops.e2e-totp-window`). The
+  accept-invite section set `ui-invitee-<hex>`, which has no capital letter.
+  It passed only while the tenant had no settings row: with no row nothing
+  is required, but 0.178's `TenantSettings` default asks for mixed case and
+  a symbol. Once an earlier section created the row, the page correctly
+  refused the password and the suite stopped. The password is now
+  `Ui-invitee-<hex>`. The refusal it checks first is unchanged.
+- **Eleven end-to-end suites that had fallen behind 0.167–0.189**
+  (`ops.e2e-stack-drift-0190`). CI's e2e job on the stacked release PR #332
+  (head `bd5b43f5`) failed eleven suites. Every one was a test that still
+  expected the behaviour before a deliberate release decision, or a fixture
+  the product had since outgrown. No product code changed, and no assertion
+  was weakened: where a refusal used to be the test's whole point, the
+  refusal is still asserted.
+  - **The password rule** (0.178, `TenantSettings`' default asks for mixed
+    case and a symbol). e2e-security-audit-0183 (two resets) and
+    e2e-security-audit-0186 (`password changed`, then `suite crashed` at the
+    step-up that followed) set passwords with no capital.
+    They passed only while no earlier suite had made a settings row in the
+    shared database. The passwords now meet the rule:
+    `Audit-0183-e2e-Password-123`, `Admin-chosen-pass-123` and
+    `Sa186-e2e-password-2-changed`.
+  - **Resetting another person's password or access asks
+    `permissions.change`** (0.183). `run-e2e.sh` makes every confirmation
+    ask, and e2e-credential-release (*Reset access → 503
+    AUDIT_UNAVAILABLE*), e2e-security-audit (*owner resets access*) and
+    e2e-mfa-enrol (five tenant password-rule resets) sent no step-up proof,
+    so each got `403 STEP_UP_REQUIRED` before reaching what it proves. They
+    now confirm first. e2e-mfa-enrol also writes the `ask` rows itself, as
+    the other self-starting suites do, so it no longer depends on the run.
+  - **A security policy asks `security.policy`** (0.127, and 0.170's
+    rollouts). e2e-security-policy-rollout never confirmed, so its first
+    request was refused and the suite crashed with 0 passed. It now writes
+    the `ask` rows, proves the refusal without a proof, then confirms. The
+    rollbacks are sent without one, which proves "rollback never asks".
+  - **Only a Platform Admin attaches an existing account** (0.183, C1).
+    e2e-invite-accept's owner got `409 ACCOUNT_EXISTS`, so there was no
+    token to accept. The section now asserts that refusal (with nothing
+    written), and then a Platform Admin attaches the account. The
+    `existing_account` outcome is proved as before.
+  - **A Business Owner's suspension is refused in new words** (0.183, M1).
+    e2e-offboarding looked for "other businesses". The reason now says "it
+    also holds technician work, platform permissions or another customer",
+    and the check reads that.
+  - **The support queue hides a request about a computer the reader cannot
+    see** (0.183, L4). In e2e-tray, Quinn has the queue but no computer, and
+    expected the request with "2 attachments hidden". She now gets a 404,
+    and the request is not in her list. Her attachment fetch is still a
+    404.
+  - **Launcher tokens are signed with the derived launcher key** (0.186,
+    R08). e2e-security-audit-0189 signed its stored tokens with
+    `LAUNCHER_TOKEN_SECRET` itself, so the API refused them as invalid
+    (`401`) before it checked the target that the suite proves. They are now
+    signed with `purposeKeyHex(…, 'launcher-token')` from `dist`. The suite's
+    clean-up also named a model that does not exist (`enrollmentToken`), so
+    it stopped early and left its customers' PSA connector behind. That
+    connector made the browser suite's guided-setup PSA step read *Done*
+    and failed its three skip checks. It now deletes `DeviceClaimToken`.
+  - **ClientSt0r's proposed features are off unless switched on** (0.189,
+    `cs.proposed-feature-gate`). e2e-security-audit-0186's R01 sends got
+    `409 PEER_UNSUPPORTED`. Its API now runs with
+    `CLIENTST0R_PROPOSED_FEATURES=security_findings_v1`, as
+    e2e-cs-security-share does.
+  - **pg_dump and pg_restore of the server's own major version**
+    (e2e-panel-upgrade). CI's image put a newer client first on PATH. Its
+    dump of the `postgres:16` service carried `SET transaction_timeout = 0`,
+    which a 16 server refuses, so the restore exited 1. rem0te-backup and
+    rem0te-restore run the host's own client, so the suite now uses
+    `/usr/lib/postgresql/<server major>/bin` (or a PATH client of that
+    major). It fails by name if neither is installed. The runner's apt has
+    no `postgresql-client-16` (the first try failed `Unable to locate
+    package`), so the e2e job puts `pg_dump` and `pg_restore` wrappers in
+    `/usr/lib/postgresql/16/bin` that run the service's own `postgres:16`
+    image as the runner's user, on the host network, with `/tmp` mounted.
+    This one passed on this host before and after,
+    because the host's only client is 16, so it is verified only by CI.
+  - The browser suite's `/reports/*` axe failures in the same run were
+    already fixed above (`ux.report-drill-label-mismatch`).
+- **The screen-reader lab** (`ux.screen-reader-run`). The first CI runs
+  failed before judging anything real:
+  - **NVDA.** `npx playwright install` looked for `apps/playwright/cli.js`.
+    Both jobs now run the CLI that Node resolves from
+    `@playwright/test/cli`.
+  - **VoiceOver** (run 48693872517). The API, the fixtures and the pages
+    were fine; the pages Playwright filled in signed in. The keys VoiceOver
+    sent never reached Chromium:
+    - focus stayed on Email, so `sr-sign-in` never submitted and timed out
+      in `waitForURL`;
+    - the false-positive dialog never opened, so `sr-alert`'s locator timed
+      out;
+    - every Tab was judged "focus lost", which made 40 false defects.
+
+    `sr.spec.mjs` now counts the key events the page receives. When a key
+    from the reader does not arrive, it brings Chromium to the front
+    (`bringToFront`, `macOSActivateId`) and presses through the reader
+    again. Only then does it press in the page. Each step records which way
+    its key went, and the job summary lists every key that did not come
+    from the reader. The defect checks are unchanged.
+
+  **This is unverified until CI runs it**: no run of the fixed lab has been
+  recorded, and its testing grade stays none.
+
+### Dependencies
+
+- Production (the rest of Dependabot #278): `@radix-ui/react-dialog` 1.3.4,
+  `-dropdown-menu` 2.2.4, `-label` 2.1.20, `-progress` 1.2.4, `-select`
+  2.4.4, `-separator` 1.2.3, `-slot` 1.5.3, `-tabs` 1.2.4, `-toast` 1.3.4,
+  and Next 16.5.1. ioredis is not brought back (0.177). The rest of #278
+  was already on the base.
+- Development (#319): `typescript-eslint` 8.75.0 in the API and the web.
+  The rest of #319 was already on the base.
+- Go: `go.mod` already has go-tuf/v2 2.6.0 and sigstore 1.11.4.
+  `go build ./...` and `go test ./...` passed with Go 1.27.5.
+- The generated production manifest resolves under npm (exit 0).
+
+Verified on this host:
+- `e2e-ui.mjs` in full (desktop and phone × light and dark, with
+  `RELEASE_BIN`): 5,071 passed, 0 failed, with 446 page views scanned by axe.
+- `e2e-sso-identity` 128/0 three times; `e2e-kev-exposure-prompt` 48/0
+  three times.
+- `e2e-assist-caddy` 40/0; `unit-release-0190` 35/0.
+- After the e2e fixes, `scripts/run-e2e.sh` in full, the way CI's e2e job
+  runs it: a fresh scratch database, `RELEASE_BIN`, `ACTION_SIM`,
+  `REMOTE_SIM`, `MDMB_BIN`, `STEP_CA_BIN` (v0.30.2, SHA-256 checked),
+  `CADDY_BIN`, Go and pwsh. All 151 suites passed, none skipped, the eleven
+  that failed on #332 included. After it, against the same database,
+  `e2e-ui.mjs` in full passed 5,071/0, with 446 page views scanned by axe
+  and no violation node.
+- `go build ./...` and `go test ./...` passed with Go 1.27.5.
+
+Invariants: §180 (Redis neither used nor installed; `/assist/*` to the API in
+every Caddyfile; the records). §179's install.sh check now expects the
+escaped `\${1}`. Unit: `unit-release-0190.mjs` (in CI). Behavioural:
+`e2e-assist-caddy.mjs` (ports 4781–4784, in `run-e2e.sh`).
+
+Roadmap: `ux.report-drill-label-mismatch` (complete, automated), `ux.report-schedules-phone-overflow` (complete, automated), `ux.offboarding-phone-overflow` (new, complete, automated), `ux.report-schedule-select-target-size` (complete, automated), `ops.unused-redis-server` (complete, automated), `ops.next-rewrite-body-limit` (complete, automated), `sec.audit-0189-access-log` (note, e2e-assist-caddy added), `ux.screen-reader-run` (note only, testing stays none), `sec.audit-0189-install-caddy-domain` (new, complete), `ops.e2e-totp-window` (new, complete), `ops.e2e-stack-drift-0190` (new, complete, automated), `ops.deps-2026-12-11` (new, complete)
+
+---
+
 ## [0.189.0] — 2026-12-11 · *Sentinel*
 
 R06 of the 2026-12-10 security review (RustDesk and remote access), the parts
@@ -1409,7 +1666,8 @@ database with every release. Nothing on a device changes.
   in production only `/assist` goes through the rewrite (Caddy sends `/api/*`
   to the API), and only a chat file within a few hundred bytes of the 10 MiB
   cap is affected. It is a new item, `ops.next-rewrite-body-limit`, with its
-  two possible fixes. §155 and §157 now read `proxy.ts`;
+  two possible fixes (0.190 took the second: Caddy now sends `/assist/*`
+  straight to the API). §155 and §157 now read `proxy.ts`;
   §167 holds the matcher string, and that no `middleware.ts` remains (Next
   refuses both files at once).
 

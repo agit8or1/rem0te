@@ -166,7 +166,7 @@ delete process.env.CLIENTST0R_PROPOSED_FEATURES;
   const install = readFileSync(path.join(repo, 'deploy', 'scripts', 'install.sh'), 'utf8');
   for (const [name, text, n] of [['Caddyfile', caddy, 1], ['install.sh', install, 2]]) {
     const blocks = text.match(/request>uri multi_regexp \{[\s\S]*?\n\s*\}\n/g) || [];
-    check(`${name}: every access log redacts one-time credentials in a query`, blocks.length === n && blocks.every((b) => b.includes('"([?&](?:token|updateNonce|c|code)=)[^&#]*" "${1}REDACTED"')));
+    check(`${name}: every access log redacts one-time credentials in a query`, blocks.length === n && blocks.every((b) => b.includes(`"([?&](?:token|updateNonce|c|code)=)[^&#]*" "${name === 'install.sh' ? '\\' : ''}\${1}REDACTED"`)));
     check(`${name}: and in the path of an install, support-status or enrolment link`, blocks.every((b) => b.includes('public/install/(?:win|linux|mac)|public/support/status|mdm/apple/enroll')));
     check(`${name}: no unfiltered json access log`, !/output file \/var\/log\/caddy\/reboot-remote\.log\s*\n\s*format json/.test(text));
   }

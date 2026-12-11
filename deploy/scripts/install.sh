@@ -59,7 +59,6 @@ apt-get install -y -qq \
   curl wget gnupg ca-certificates \
   build-essential git \
   postgresql postgresql-contrib \
-  redis-server \
   fail2ban ufw \
   debian-keyring debian-archive-keyring apt-transport-https
 
@@ -200,9 +199,13 @@ sudo -u postgres psql -c "CREATE USER reboot WITH PASSWORD '${DB_PASSWORD}';" 2>
 sudo -u postgres psql -c "CREATE DATABASE reboot_remote OWNER reboot;" 2>/dev/null || \
   warn "Database reboot_remote already exists, skipping creation."
 
-# ─── Redis ───────────────────────────────────────────────────────────────────
-step "Configuring Redis…"
-systemctl enable --now redis-server
+# ─── Redis (no longer used, 0.190) ──────────────────────────────────────────
+# Nothing in Rem0te connects to Redis (ioredis left in 0.177), so it is no
+# longer installed. A host that already has it is left alone: removing a
+# package the operator may use for something else is their call.
+if dpkg-query -W -f='${Status}' redis-server 2>/dev/null | grep -q 'install ok installed'; then
+  info "redis-server is installed but Rem0te no longer uses it; to remove it: sudo systemctl disable --now redis-server && sudo apt-get purge -y redis-server redis-tools"
+fi
 
 # ─── Generate secrets ────────────────────────────────────────────────────────
 step "Generating application secrets…"
@@ -224,7 +227,6 @@ PORT=3001
 FRONTEND_URL=${SCHEME}://${DOMAIN}
 PUBLIC_API_URL=${SCHEME}://${DOMAIN}
 DATABASE_URL=postgresql://reboot:${DB_PASSWORD}@localhost:5432/reboot_remote
-REDIS_URL=redis://localhost:6379
 JWT_SECRET=${JWT_SECRET}
 JWT_EXPIRES_IN=8h
 LAUNCHER_TOKEN_SECRET=${LAUNCHER_SECRET}
@@ -254,6 +256,15 @@ if [[ "${SCHEME}" == "http" ]]; then
   # Plain HTTP for IP-based installs (no TLS)
   cat > /etc/caddy/Caddyfile << EOF
 http://${DOMAIN} {
+    # 0.190: the tray's chat page is the API's (/api/v1/assist/*), sent
+    # straight there as /api/* is. Through the web app's rewrite, Next 16 cut
+    # any body over 10 MB, so a chat attachment near its 10 MiB cap arrived
+    # truncated.
+    handle /assist/* {
+        rewrite * /api/v1{uri}
+        reverse_proxy localhost:3001
+    }
+
     handle /api/* {
         reverse_proxy localhost:3001 {
             transport http {
@@ -283,8 +294,8 @@ http://${DOMAIN} {
             wrap json
             fields {
                 request>uri multi_regexp {
-                    regexp "([?&](?:token|updateNonce|c|code)=)[^&#]*" "${1}REDACTED"
-                    regexp "^(/api/v1/(?:public/install/(?:win|linux|mac)|public/support/status|mdm/apple/enroll)/)[^/?#]+" "${1}REDACTED"
+                    regexp "([?&](?:token|updateNonce|c|code)=)[^&#]*" "\${1}REDACTED"
+                    regexp "^(/api/v1/(?:public/install/(?:win|linux|mac)|public/support/status|mdm/apple/enroll)/)[^/?#]+" "\${1}REDACTED"
                 }
             }
         }
@@ -312,6 +323,15 @@ ${DOMAIN} {
         header Content-Security-Policy "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox"
         header X-Content-Type-Options nosniff
         file_server
+    }
+
+    # 0.190: the tray's chat page is the API's (/api/v1/assist/*), sent
+    # straight there as /api/* is. Through the web app's rewrite, Next 16 cut
+    # any body over 10 MB, so a chat attachment near its 10 MiB cap arrived
+    # truncated.
+    handle /assist/* {
+        rewrite * /api/v1{uri}
+        reverse_proxy localhost:3001
     }
 
     handle /api/* {
@@ -345,8 +365,8 @@ ${DOMAIN} {
             wrap json
             fields {
                 request>uri multi_regexp {
-                    regexp "([?&](?:token|updateNonce|c|code)=)[^&#]*" "${1}REDACTED"
-                    regexp "^(/api/v1/(?:public/install/(?:win|linux|mac)|public/support/status|mdm/apple/enroll)/)[^/?#]+" "${1}REDACTED"
+                    regexp "([?&](?:token|updateNonce|c|code)=)[^&#]*" "\${1}REDACTED"
+                    regexp "^(/api/v1/(?:public/install/(?:win|linux|mac)|public/support/status|mdm/apple/enroll)/)[^/?#]+" "\${1}REDACTED"
                 }
             }
         }

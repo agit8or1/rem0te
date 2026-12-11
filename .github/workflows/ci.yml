@@ -1175,6 +1175,13 @@ jobs:
       - name: Release operations tests
         run: node apps/api/scripts/unit-release-ops.mjs
 
+      # The 0.190 cleanup (§180): Redis neither used nor installed, /assist/*
+      # sent by Caddy straight to the API (both install.sh Caddyfiles rendered
+      # by bash), the TOTP window helper, the report link names and the
+      # screen-reader lab's Playwright install.
+      - name: Release 0.190 tests
+        run: node apps/api/scripts/unit-release-0190.mjs
+
       # Chat (0.34): message text and the controls it drops, reported names,
       # which computers can chat and why not, presence and receipts, device
       # ids, and the retention window and its bounds.
@@ -1277,12 +1284,37 @@ jobs:
           echo "1726ee7b6a24c67abb8c9e96ad671623b29b3d34f6a712f7087495f31331e54b  $RUNNER_TEMP/step-ca.tar.gz" | sha256sum -c -
           tar -xzf "$RUNNER_TEMP/step-ca.tar.gz" -C "$RUNNER_TEMP/step-ca"
           echo "STEP_CA_BIN=$(find "$RUNNER_TEMP/step-ca" -type f -name step-ca | head -1)" >> "$GITHUB_ENV"
+      # The tray's chat page through Caddy (0.190, §180): Caddy 2.11.9, pinned
+      # by the release tarball's SHA-512 (Caddy publishes SHA-512 sums).
+      - name: Fetch Caddy
+        run: |
+          mkdir -p "$RUNNER_TEMP/caddy"
+          curl -fsSL --proto =https -o "$RUNNER_TEMP/caddy.tar.gz" https://github.com/caddyserver/caddy/releases/download/v2.11.9/caddy_2.11.9_linux_amd64.tar.gz
+          echo "0e85544340290a16ce4bfb76fe7d65e9de1bf3a6e67f5ccfff30b30d27ea4c73e078077b7bf3e58ae60b6b12e44327705287059c775bca5782e8ee85ea7edd75  $RUNNER_TEMP/caddy.tar.gz" | sha512sum -c -
+          tar -xzf "$RUNNER_TEMP/caddy.tar.gz" -C "$RUNNER_TEMP/caddy" caddy
+          echo "CADDY_BIN=$RUNNER_TEMP/caddy/caddy" >> "$GITHUB_ENV"
       # e2e-add-device downloads real .msi packages (0.65) and reads them
       # back with msiinfo; under CI it fails without msitools.
-      - name: Install msitools
+      # e2e-panel-upgrade (0.163) backs up and restores with the client of the
+      # service's major version (0.190): the image's newest pg_dump wrote
+      # `SET transaction_timeout`, which the postgres:16 service refuses.
+      # The runner's apt has no postgresql-client-16, so the client is the
+      # service's own image (postgres:16, already pulled for the service),
+      # run as the runner's user on the host network, with /tmp mounted for
+      # the suite's dump file. The suite takes /usr/lib/postgresql/16/bin
+      # first and checks the major version itself.
+      - name: Install msitools and the PostgreSQL 16 client
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y wixl msitools
+          sudo install -d /usr/lib/postgresql/16/bin
+          for t in pg_dump pg_restore; do
+            printf '#!/bin/sh\nexec docker run --rm -i --network host --user "$(id -u):$(id -g)" -v /tmp:/tmp -w /tmp postgres:16 %s "$@"\n' "$t" \
+              | sudo tee /usr/lib/postgresql/16/bin/$t >/dev/null
+            sudo chmod 755 /usr/lib/postgresql/16/bin/$t
+          done
+          /usr/lib/postgresql/16/bin/pg_dump --version
+          /usr/lib/postgresql/16/bin/pg_restore --version
       # The upgrade suite (0.163) migrates a scratch database from v0.103.0's
       # own migrations, read with `git archive v0.103.0`; the checkout is
       # shallow and has no tags.

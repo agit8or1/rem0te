@@ -31,6 +31,8 @@
 import { PrismaClient } from '@prisma/client';
 import argon2 from 'argon2';
 import { authenticator } from 'otplib';
+import { freshTotp } from './lib/totp-fresh.mjs';
+import { confirmEverythingAsks } from './lib/confirm-asks.mjs';
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { dirname, join, resolve } from 'node:path';
@@ -92,9 +94,18 @@ async function login(email, password = PW, ip) {
   const pt = r.setCookie.match(/partial_token=([^;]+)/)?.[1];
   return { r, session: at ? `access_token=${at}` : null, enrol: pt ? `partial_token=${pt}` : null, raw: pt };
 }
+/** The session with a step-up proof (0.183: an owner's reset of another
+ * person's password asks `permissions.change`, and this suite makes every
+ * confirmation ask, so the resets below carry one). */
+async function stepUp(cookie) {
+  const r = await call('POST', '/auth/step-up', { cookie, body: { password: PW } });
+  const m = r.setCookie.match(/step_up=([^;]+)/);
+  if (!m) throw new Error(`step-up: ${msg(r)}`);
+  return `${cookie}; step_up=${m[1]}`;
+}
 const sessionOf = (r) => { const at = r.setCookie.match(/access_token=([^;]+)/)?.[1]; return at ? `access_token=${at}` : null; };
-/** A code for the step after the current one, so the step the API last accepted is never reused. */
-const nextCode = (secret) => authenticator.generate(secret);
+/** A code for the current step, generated where it will survive the round trip (lib/totp-fresh.mjs, 0.190). */
+const nextCode = (secret) => freshTotp(authenticator, secret);
 
 const created = { users: [], businesses: [], tenants: [] };
 
@@ -125,6 +136,10 @@ async function all() {
   const B2 = await mk('user2', T2.id, M2.id, roleU2.id);
   const PA = await mk('admin', null, null, null, { isPlatformAdmin: true });
 
+  // Every confirmation asks before the API reads the policy, as the other
+  // self-starting suites do: whether the owner's resets below ask must not
+  // depend on which suite ran before this one in the shared database.
+  await confirmEverythingAsks(prisma);
   api = spawn(process.execPath, [join(dist, 'main.js')], { env, stdio: ['ignore', 'pipe', 'pipe'] });
   api.log = ''; api.stdout.on('data', (d) => { api.log += d; }); api.stderr.on('data', (d) => { api.log += d; });
   await waitUp();
@@ -170,7 +185,7 @@ async function all() {
   check(malformed.status === 400, 'a code that is not six characters: 400', msg(malformed));
 
   section('Two confirmations race the right code: one session');
-  const c = nextCode(setup.data.secret);
+  const c = await nextCode(setup.data.secret);
   const race = await Promise.all([0, 1, 2].map(() => call('POST', '/auth/mfa/enrol/confirm', { cookie: s.enrol, body: { code: c } })));
   const won = race.filter((r) => r.status === 200);
   check(won.length === 1 && race.filter((r) => sessionOf(r)).length === 1, 'exactly one 200 with a session', race.map((r) => r.status).join(','));
@@ -190,7 +205,7 @@ async function all() {
   section('The token cannot be used again');
   const again = await call('POST', '/auth/mfa/enrol/setup', { cookie: s.enrol });
   check(again.status === 400, 'setup again: refused', msg(again));
-  const again2 = await call('POST', '/auth/mfa/enrol/confirm', { cookie: s.enrol, body: { code: nextCode(setup.data.secret) } });
+  const again2 = await call('POST', '/auth/mfa/enrol/confirm', { cookie: s.enrol, body: { code: await nextCode(setup.data.secret) } });
   check(again2.status === 400 && !sessionOf(again2), 'confirm again: refused, no second session', msg(again2));
   check((await prisma.userMfaMethod.findFirst({ where: { userId: U.id, type: 'TOTP' } }))?.isActive === true, 'still on');
 
@@ -214,7 +229,7 @@ async function all() {
   check(sxs.status === 200, 'X starts a setup', msg(sxs));
   await sleep(1100);
   await prisma.user.update({ where: { id: X.id }, data: { sessionsValidAfter: new Date() } });
-  const sxc = await call('POST', '/auth/mfa/enrol/confirm', { cookie: sx.enrol, body: { code: nextCode(sxs.data.secret) } });
+  const sxc = await call('POST', '/auth/mfa/enrol/confirm', { cookie: sx.enrol, body: { code: await nextCode(sxs.data.secret) } });
   check(sxc.status === 401 && !sessionOf(sxc) && (await prisma.userMfaMethod.findFirst({ where: { userId: X.id } }))?.isActive === false, 'signed out everywhere since: 401, nothing on', msg(sxc));
 
   section('Locked out: the enrolment routes refuse');
@@ -248,6 +263,7 @@ async function all() {
   section('The password rule: an owner\'s reset, under the person\'s own tenant');
   const o2 = await login(O2.email);
   check(!!o2.session, 'the owner of the second business signs in (no requirement there)', msg(o2.r));
+  o2.session = await stepUp(o2.session);
   const r1 = await call('POST', `/users/${B2.id}/reset-password`, { cookie: o2.session, body: { password: 'fifteen-chars-x' } });
   check(r1.status === 400 && code(r1) === 'PASSWORD_POLICY' && /Use 16 to 256 characters\.$/.test(said(r1)), 'under the tenant\'s 16 (the person\'s own tenant, not the owner\'s session): 400, the rule in words', msg(r1));
   const r2 = await call('POST', `/users/${B2.id}/reset-password`, { cookie: o2.session, body: { password: 'sixteen-chars-xy' } });

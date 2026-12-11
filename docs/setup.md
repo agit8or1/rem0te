@@ -35,7 +35,7 @@ These minimums are for a small fleet. For CPU, memory, disk and PostgreSQL by nu
 
 ## Automated Installation (recommended)
 
-The install script sets up everything in one shot: Node.js, PostgreSQL, Redis, RustDesk server, Caddy reverse proxy, fail2ban, systemd services, and Rem0te itself.
+The install script sets up everything in one shot: Node.js, PostgreSQL, RustDesk server, Caddy reverse proxy, fail2ban, systemd services, and Rem0te itself.
 
 ```bash
 # 1. Clone the repo
@@ -49,7 +49,7 @@ sudo bash deploy/scripts/install.sh your-domain.example.com admin@example.com
 Replace `your-domain.example.com` with your actual domain (DNS must already point to this server). The email is for your platform admin account — if omitted it defaults to `admin@your-domain`.
 
 **The installer will:**
-- Install Node.js 20, pnpm, PostgreSQL, Redis, Caddy, fail2ban, ufw
+- Install Node.js 20, pnpm, PostgreSQL, Caddy, fail2ban, ufw
 - Download and install RustDesk server (`hbbs` + `hbbr`) and generate its keypair
 - Generate random secrets (JWT, encryption key, DB password)
 - Build the app from source
@@ -270,6 +270,64 @@ After a schema change, regenerate the deployed Prisma client too:
 sudo -u reboot bash -c 'cd /opt/reboot-remote/api && ./node_modules/.bin/prisma generate'
 ```
 
+### Upgrading to 0.190: Redis removed, the chat page straight to the API
+
+0.190 changes two things the installer owns. Neither happens to a server
+installed earlier until it is done by hand.
+
+**Redis is no longer used or installed** (`ops.unused-redis-server`). Nothing
+in Rem0te has connected to it since at least 0.177, when the unused `ioredis`
+dependency left; sign-in is checked against PostgreSQL and rate limits are
+counted in the API's memory. The installer leaves an existing `redis-server`
+alone and prints how to remove it, because something else on the host may use
+it. If nothing does:
+
+```bash
+cd /path/to/rem0te          # the checkout, at 0.190 or later
+# 1. The API unit no longer waits for redis.service.
+sudo cp deploy/systemd/reboot-remote-api.service /etc/systemd/system/
+sudo systemctl daemon-reload
+# 2. The setting nothing reads (a leftover line is ignored, but remove it).
+sudo sed -i '/^REDIS_URL=/d' /etc/reboot-remote/api.env
+sudo systemctl restart reboot-remote-api
+# 3. The server itself.
+sudo systemctl disable --now redis-server
+sudo apt-get purge -y redis-server redis-tools
+```
+
+**Caddy sends `/assist/*` straight to the API** (`ops.next-rewrite-body-limit`).
+The tray's chat page is the API's (`/api/v1/assist/*`). It used to go through
+the web app's rewrite, and Next 16 forwards a rewritten body through a 10 MB
+clone, so a chat file within a few hundred bytes of the 10 MiB cap arrived cut.
+In `/etc/caddy/Caddyfile`, in the site block that has `handle /api/*` (and in
+the plain-HTTP site, if the server has one), add:
+
+```
+    handle /assist/* {
+        rewrite * /api/v1{uri}
+        reverse_proxy localhost:3001
+    }
+```
+
+then check and reload:
+
+```bash
+sudo caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+sudo systemctl reload caddy
+curl -s -o /dev/null -w '%{http_code}\n' https://your-domain/assist/chat   # 200
+```
+
+The page, its script and its cookie are unchanged: the browser still asks for
+`/assist/…`, and the cookie still names `Path=/assist`.
+
+A Caddyfile written by `install.sh` 0.189 also has the domain where the
+access log's redaction should keep the `?token=` prefix: the generated line
+reads `"<your domain>REDACTED"` instead of `"${1}REDACTED"` (the heredoc
+expanded `${1}`, the script's first argument). The secret was still removed.
+While editing, change both `REDACTED` replacements in that file's
+`request>uri multi_regexp` block to `"${1}REDACTED"`, as in
+`deploy/caddy/Caddyfile`.
+
 ### Upgrading to 0.185: the host helper and the API sandbox
 
 0.185 takes sudo away from the API and puts its systemd sandbox back
@@ -356,7 +414,7 @@ If you want to understand each step or run it on a non-standard setup:
 
 ```bash
 apt-get update
-apt-get install -y nodejs npm postgresql redis-server caddy fail2ban
+apt-get install -y nodejs npm postgresql caddy fail2ban
 npm install -g pnpm
 ```
 
@@ -413,7 +471,7 @@ The API reads its config from an env file (typically `/etc/reboot-remote/api.env
 
 ### 6. Reverse proxy
 
-See `deploy/caddy/` for a working Caddyfile, or adapt it for nginx/Traefik. The API runs on port 3001 and the web app on port 3000. Route `/api/*` to 3001 and everything else to 3000.
+See `deploy/caddy/` for a working Caddyfile, or adapt it for nginx/Traefik. The API runs on port 3001 and the web app on port 3000. Route `/api/*` to 3001, `/assist/*` to 3001 as `/api/v1/assist/*` (the tray's chat page; through the web app's rewrite a chat file near the 10 MiB cap is cut), and everything else to 3000.
 
 ---
 

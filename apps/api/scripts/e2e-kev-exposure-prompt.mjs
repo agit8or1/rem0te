@@ -303,7 +303,9 @@ async function all() {
   await kevFeed({ enabled: true, lastSuccessAt: new Date(Date.now() - 4 * DAY), lastAttemptAt: null, lastResult: null });
   stub.ids = [K1, K2];
   const n0 = stub.kev;
-  let got = await waitFor(async () => stub.kev > n0 && (await rows(pc.r1)).length > 0, 20_000);
+  // 0.190: the refresh records r1 and r3 one after the other, so wait for both
+  // (bounded, as for r1) before judging r3; r2 is then judged as "nothing".
+  let got = await waitFor(async () => stub.kev > n0 && (await rows(pc.r1)).length > 0 && (await rows(pc.r3)).length > 0, 20_000);
   check(!!got, 'the feed was not fresh before: after the refresh, r1 (K2) is recorded');
   check((await rows(pc.r3)).length === 1 && (await rows(pc.r2)).length === 0, 'r3 (K1) too; r2 (K3, not listed) nothing');
   // Fresh before the next refresh: only K3, entering, counts. r1 now names K1 too (stored with no path asking):

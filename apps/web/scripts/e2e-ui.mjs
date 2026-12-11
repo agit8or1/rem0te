@@ -110,7 +110,7 @@ import { execFileSync, spawn, spawnSync } from 'child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'fs';
 import { mkdtemp } from 'fs/promises';
 import { tmpdir } from 'os';
-import { fileURLToPath } from 'url';
+import { fileURLToPath, pathToFileURL } from 'url';
 import path from 'path';
 import { scanPage, compare, routeKey, loadBaseline, writeBaseline, TOLERANCE } from './lib/a11y.mjs';
 
@@ -2850,6 +2850,15 @@ async function combo(browser, f, vp, theme) {
     } finally { await c.close(); }
     return;
   }
+  // UI_SECTIONS=reports (debugging, 0.190): the schedule form's link, prefill and hovered button; the run counts as partial and fails.
+  if (process.env.UI_SECTIONS === 'reports') {
+    const c = await newContext(browser, vp, theme);
+    try {
+      const page = await signIn(c, f.admin.email, label, theme);
+      await scheduleExportLinkUi(page, f, vp, label);
+    } finally { await c.close(); }
+    return;
+  }
   // UI_SECTIONS=remote (debugging, 0.171): only the remote support sections; the run counts as partial and fails.
   if (process.env.UI_SECTIONS === 'remote') {
     const c = await newContext(browser, vp, theme);
@@ -5147,7 +5156,10 @@ async function acceptInviteUi(browser, f, vp, theme, label) {
     await page.getByRole('button', { name: 'Set password and join' }).click();
     check(await page.locator('#accept-error[role="alert"]').count() === 1, `${label}: a short password is refused in the form, as an alert`);
     await scan('a refusal');
-    const pw = `ui-invitee-${randomBytes(6).toString('hex')}`;
+    // 0.190: mixed case and a symbol, so it meets the tenant's password rule
+    // whatever it is (0.178's TenantSettings default requires both; with no
+    // settings row nothing is required, which is how this passed before).
+    const pw = `Ui-invitee-${randomBytes(6).toString('hex')}`;
     await page.fill('#accept-password', pw);
     await page.fill('#accept-password-again', pw);
     await page.getByRole('button', { name: 'Set password and join' }).click();
@@ -5205,7 +5217,9 @@ async function mfaEnrolUi(browser, vp, theme, label) {
     await page.locator('#enrol-error[role="alert"]').waitFor({ timeout: 15_000 });
     check(/did not match/.test(await page.locator('#enrol-error').innerText()) && await page.locator('#enrol-code').getAttribute('aria-invalid') === 'true', `${label}: a wrong code is said in words, on the field`);
     await scan('a wrong code');
-    await page.fill('#enrol-code', authenticator.generate(secret));
+    // 0.190: generated where it survives the fill and the click (otplib's window is 0).
+    const { freshTotp } = await import(pathToFileURL(path.join(API_DIR, 'scripts/lib/totp-fresh.mjs')).href);
+    await page.fill('#enrol-code', await freshTotp(authenticator, secret));
     await page.getByRole('button', { name: 'Turn on and sign in' }).click();
     await page.getByTestId('mfa-enrol-codes').waitFor({ timeout: 15_000 });
     check((await ctx.cookies()).some((c) => c.name === 'access_token') && (await prisma.userMfaMethod.findFirst({ where: { userId: u.id, type: 'TOTP' } }))?.isActive === true,

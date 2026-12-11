@@ -422,10 +422,9 @@ export default function AboutPage() {
         <CardContent>
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs">
             {[
-              { label: 'Frontend', value: 'Next.js 14' },
+              { label: 'Frontend', value: 'Next.js 16' },
               { label: 'Backend', value: 'NestJS' },
               { label: 'Database', value: 'PostgreSQL + Prisma' },
-              { label: 'Cache', value: 'Redis' },
               { label: 'Remote Desktop', value: 'RustDesk' },
               { label: 'Proxy', value: 'Caddy (HTTPS)' },
             ].map(({ label, value }) => (

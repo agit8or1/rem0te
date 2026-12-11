@@ -39,6 +39,7 @@
 import { PrismaClient } from '@prisma/client';
 import argon2 from 'argon2';
 import { authenticator } from 'otplib';
+import { freshTotp } from './lib/totp-fresh.mjs';
 import { spawn } from 'node:child_process';
 import { createCipheriv, createHash, randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -55,7 +56,7 @@ const PORT = Number(process.env.AUDIT183_API_PORT ?? 4581);
 if ([3000, 3001, 4000, 4001, 443].includes(PORT)) { console.error(`Refusing port ${PORT}`); process.exit(2); }
 const prisma = new PrismaClient();
 const sfx = randomBytes(3).toString('hex');
-const PW = 'audit-0183-e2e-password-123';
+const PW = 'Audit-0183-e2e-Password-123';
 const ENC = randomBytes(32);
 
 let pass = 0, fail = 0;
@@ -216,7 +217,7 @@ async function all() {
   }
   const tm = await prisma.user.findUnique({ where: { id: techMember.id } });
   check(tm.status === 'ACTIVE' && tm.email === techMember.email, 'the account is still active with its own email');
-  r = await req('POST', `/users/${techMember.id}/reset-password`, { s: S.adminUp, body: { password: 'admin-chosen-pass-123' } });
+  r = await req('POST', `/users/${techMember.id}/reset-password`, { s: S.adminUp, body: { password: 'Admin-chosen-pass-123' } });
   check(ok(r), 'a Platform Admin may still reset it', msg(r));
 
   // The 0.151.1 hotfix's assertions (e2e-account-takeover.mjs), kept when 0.183's fix superseded its code.
@@ -398,7 +399,8 @@ async function all() {
   const st = await verify(await partial(), authenticator.generate(totp));
   check(st !== 200, `after a restart the right code is still refused (${st})`);
   await prisma.mfaLockout.deleteMany({ where: { userId: mfaUser.id } });
-  const st2 = await verify(await partial(), authenticator.generate(totp));
+  const pt2 = await partial();
+  const st2 = await verify(pt2, await freshTotp(authenticator, totp));
   check(st2 === 200, `with the lock gone the right code signs in (${st2})`);
 }
 

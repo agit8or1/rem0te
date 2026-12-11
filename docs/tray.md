@@ -132,7 +132,7 @@ shows the picker, pictures and downloads as Chromium does has not been checked o
 Replaying the URL from history, a guessed code and an expired code all get the same answer: a 410 page saying the
 link has been used and to open the chat from the tray again.
 
-**The page** is served by the API and reached through the web app's `/assist` rewrite. The console's own Content
+**The page** is served by the API. Caddy sends `/assist/*` straight to it as `/api/v1/assist/*` (0.190), as it does `/api/*`; the web app's `/assist` rewrite remains only for a server without Caddy, and cuts any body over 10 MB (Next 16), so a chat file near the 10 MiB cap needs Caddy's route. The console's own Content
 Security Policy is not applied there. The page sends its own headers:
 
 - **Content Security Policy:**

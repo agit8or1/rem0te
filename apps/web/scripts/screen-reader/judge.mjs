@@ -182,6 +182,10 @@ export function summaryMarkdown(result, steps, meta = {}) {
   L.push('');
   if (meta.os) L.push(`Ran on ${meta.os}${meta.browser ? `, ${meta.browser}` : ''}.`);
   L.push(`${result.scenarios.length} scenarios, ${result.steps} steps, ${result.spoken} spoken phrases, **${result.defects.length} defect${result.defects.length === 1 ? '' : 's'}**.`);
+  // 0.190: a key the reader pressed that never reached the browser was typed
+  // into the page instead; the evidence says how many, and which.
+  const viaPage = steps.filter((x) => x.delivery === 'page');
+  if (viaPage.length) L.push(`${viaPage.length} key${viaPage.length === 1 ? '' : 's'} did not reach the browser from the screen reader and ${viaPage.length === 1 ? 'was' : 'were'} pressed in the page instead: ${viaPage.map((x) => `${x.scenario} ${x.step}`).join(', ')}.`);
   L.push('');
   if (result.defects.length) {
     L.push('### Defects');
