@@ -5,6 +5,151 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.157.0] — 2026-12-09 · *Errata*
+
+Distribution advisories for Linux packages (§149, `sec.vuln-third-party-backports`).
+Before this release a Linux package's possible match (0.148) was looked up at
+its upstream version with the distribution revision left out. So a fix that
+Debian or Ubuntu backported without changing the upstream version still
+showed as a possible CVE. `openssl 3.0.11-1~deb12u2` listed every CVE the NVD
+has for 3.0.11, including those Debian had already fixed in `deb12u1`. On a
+Linux fleet most of the third-party list could be fixed CVEs, and nothing on
+the page said so.
+
+### Added
+
+- **A sixth vulnerability feed, OSV.dev distribution advisories (`osv`).**
+  - It is off by default (D2): migration 0144 creates the row off.
+  - Switching it on is a Platform Admin's, and asks under its own
+    confirmation key, `security.osvfeed` (*Distribution advisory feed*,
+    default off). Switching it off never asks. Both are audited
+    (`VULN_FEED_CHANGED`).
+  - It runs only with the third-party application feed on, because it asks
+    only about packages behind a stored possible match. Otherwise the card
+    says *waiting: the third-party application feed is off*
+    (`NEEDS_APPS_FEED`) and nothing is sent.
+- **What is asked.** The release comes from the inventory's os-release name
+  (`Debian GNU/Linux 12` is `Debian:12`, `Ubuntu 22.04.4 LTS` is
+  `Ubuntu:22.04:LTS`, also `AlmaLinux:N` and `Rocky Linux:N`).
+  - Each package is asked twice, once across the fleet: with its full
+    installed version, and without one. The first lists the advisories that
+    affect that version. The second lists every advisory and whether it
+    records a fix.
+  - Every request is one POST to `https://api.osv.dev/v1/query`, the one new
+    host. Its body is exactly the ecosystem, the package name and (once) the
+    version. It never names a computer, customer, hostname or count.
+  - A pass asks at most 100 packages, bounded at 30 s and 8 MB each. Answers
+    are kept 7 days and a refusal is retried after a day.
+  - The global `integration` pause and `VULN_FEED_SWEEP=off` stop it, as
+    they stop every feed.
+- **What it changes.** For each possible CVE:
+  - **Fixed in the installed version** (an advisory for the package records a
+    fix and none affects this version): the CVE is withdrawn. It is shown
+    under **Fixed by the distribution** with the advisory id (`DSA-5600-1`,
+    `DEBIAN-CVE-…`, `UBUNTU-CVE-…`). A product left with no CVE is withdrawn
+    whole.
+  - **Affects the installed version**: it stays possible, now with the
+    advisory, and is never upgraded to exposed.
+  - **No answer**, a malformed or cut-short answer, the feed off or stale, or
+    a release not asked about (Fedora, RHEL, Debian testing): unchanged, and
+    said in words. No answer is never "not vulnerable".
+  - A device left with no possible match is *No possible match found* only
+    when every product was looked up; otherwise it stays Unknown.
+  - Windows and macOS matches, the Windows Update list, scores, exports'
+    `possible` labelling and webhooks are unchanged.
+- **The console.** *Settings → Vulnerability feeds* lists six feeds. The
+  Third-party (possible) view has a line about the distribution feed and a
+  *Fixed by the distribution* table. The device card says, per match, which
+  CVEs the distribution says affect the installed version and which it fixed.
+- **The product tally counts the union of CVEs across devices.** A row is
+  keyed by the upstream version. Once one device's distribution fixed a CVE
+  and another's (an unrecognised release) did not, the first device's list
+  was no longer the row's.
+
+### Security
+
+- §149 in `check-security-invariants.mjs`. It checks:
+  - `vuln-distro.ts` is pure, with exactly two imports;
+  - `api.osv.dev` appears only in `feeds/client.ts`, as `OSV_QUERY_URL`;
+  - `fetchOsv` refuses a malformed key before any request, and the body is
+    `osvQueryBody` only;
+  - 0144 makes the feed off, and switching it on names `security.osvfeed`;
+  - the pass's order: the third-party feed first, then a failure stops it,
+    and a refused answer is stored with no verdict;
+  - only `VulnFeedService` writes the two tables, and they are read only
+    while the feed is on;
+  - `applyDistro`'s order: only Linux, a fresh feed and a recognised release,
+    only a well-formed `fixed` withdraws, and *none found* only with nothing
+    pending;
+  - 0144's CHECKs and trigger;
+  - CI and `run-e2e.sh` wiring, and the CLAUDE.md paragraph.
+- §118 now lists five hosts, six URLs, one `safeGet` and one `safePost`, and
+  three `assertFresh` calls in the feed service. §135 and §140 take `osv` in
+  `FEEDS`, and §140 takes `vuln-distro.ts` as a reader of `vuln-apps.ts`.
+- 0144's trigger refuses a verdict for a refused answer, and a `fixed`
+  verdict from an answer that was not whole (a page token). Nothing about a
+  computer is stored: `VulnDistroQuery` and `VulnDistroVerdict` name packages
+  only.
+
+### Tests
+
+- `unit-vuln-distro.mjs` (CI, 57 checks). It covers:
+  - release parsing, the charsets and `:arch` dropped;
+  - the exact body;
+  - the strict parser: `{}`, a page token, bad ids dropped, CVEs from the id,
+    upstream, aliases and related, `fixed` only for this ecosystem and
+    package;
+  - the verdict order and what is due;
+  - `applyDistro` in every state, and the tallies;
+  - the client's two POSTs against a loopback stand-in;
+  - 0144's patterns against the module's.
+- `e2e-vuln-distro.mjs` (port 4611, a loopback NVD and OSV stand-in on 4612,
+  4613 reserved, in `run-e2e.sh`, 47 checks). It covers:
+  - off asks nothing;
+  - the step-up naming `security.osvfeed`, and the audit;
+  - `NEEDS_APPS_FEED`;
+  - each package asked twice and once across the fleet, Fedora and Windows
+    never;
+  - no request names a computer, customer, tenant, hostname or publisher;
+  - Debian's fixed CVE withdrawn with its advisory and the affecting one
+    kept;
+  - Ubuntu's cut answer withdrawing nothing, and libxml2's malformed answer
+    stored as refused;
+  - 0144 refusing a forged `fixed`, a verdict on a refusal and an unknown
+    ecosystem;
+  - the Center's tallies, the CSV export still all `possible`, and the
+    Windows Update list unchanged;
+  - scoping;
+  - a 500 stopping the pass, and the pause;
+  - off again restoring every match.
+- Updated for the sixth feed: `unit-vulnerabilities`, `unit-vuln-sentry`,
+  `unit-vuln-apps`, `e2e-vulnerabilities` (its unknown-feed probe now uses a
+  name that is not a feed), `e2e-vuln-sentry`, `e2e-vuln-apps`, and
+  `e2e-ui.mjs` (six feeds off, the OSV card's host, and the third-party
+  view's distribution line).
+
+### Deploy
+
+Migration 0144 (`prisma migrate deploy`, then `prisma generate` at the
+target). No production dependency, agent or signer change. The feed stays off
+until a Platform Admin switches it on, together with the third-party feed.
+
+### Not built
+
+- **No real OSV.dev request has been made from this server**
+  (`sec.vuln-distro-lab`). The parser and verdict rule were proven against a
+  stand-in shaped from OSV's schema.
+- Fedora, RHEL, SUSE and Alpine are not asked, and the Linux agent reports
+  rpm versions without their epoch, which reads as affected (the safe
+  direction) (`sec.vuln-distro-more-releases`, future).
+
+`e2e-vuln-distro` runs right after `e2e-vuln-apps`, early in `run-e2e.sh`,
+for the same reason as 0.148's suite: the OSV pass reads every active
+computer's packages, and leftovers from earlier suites would push it past
+its per-pass bound.
+
+Roadmap: `sec.vuln-third-party-backports` (moved: not started → complete, automated tests), `sec.vuln-distro-lab` (new, not started), `sec.vuln-distro-more-releases` (new, future)
+
 ## [0.156.0] — 2026-12-09 · *Tidings*
 
 Three things a reader found missing in 0.152–0.154, each now told where it

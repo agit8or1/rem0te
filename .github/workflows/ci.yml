@@ -645,6 +645,15 @@ jobs:
       - name: Third-party application vulnerability tests
         run: node apps/api/scripts/unit-vuln-apps.mjs
 
+      # Distribution advisories for Linux packages (0.157, §149): the
+      # release read from os-release, the exact OSV query body, the strict
+      # answer parser, affected before fixed and fixed only from a whole
+      # answer, Windows and macOS untouched, no answer never "not
+      # vulnerable", the client's one POST against a loopback stand-in and
+      # migration 0144's patterns.
+      - name: Distribution advisory tests
+        run: node apps/api/scripts/unit-vuln-distro.mjs
+
       # macOS and Linux security checks (0.126, §119): the closed fact
       # parser (unknown keys and values dropped, absent never filled in),
       # every mac.* and linux.* judge with unknown never pass, the critical

@@ -116,8 +116,9 @@ How a match is found:
 3. Every CVE in the answer is checked again here against the version, and only those whose range covers it are kept.
 
 A match is **possible**, not confirmed. The product name is a guess, and the NVD's names do not always agree with a
-program's. A Linux distribution often fixes a CVE without changing the upstream version (a backport), which this cannot
-see. Treat a match as a lead to check against the vendor or the distribution's advisory.
+program's. A Linux distribution often fixes a CVE without changing the upstream version (a backport); with the
+[distribution advisory feed](#fixed-by-the-distribution-0157) on, Rem0te asks the distribution's own advisories about
+that. Treat a match as a lead to check against the vendor or the distribution's advisory.
 
 | State | Meaning |
 |---|---|
@@ -144,9 +145,33 @@ in the audit log (*Report exported*) before it leaves, with counts and filters o
 Security & Compliance PDF has a third-party section while this feed is on, every row labelled possible
 ([security reports](security-reports.md)).
 
+### Fixed by the distribution (0.157)
+
+With the **OSV.dev distribution advisories** feed on (and the third-party feed on, since it asks only about packages
+behind a possible match), Rem0te asks OSV.dev what the distribution itself says about each Linux package behind a
+possible match, on **Debian, Ubuntu, AlmaLinux and Rocky Linux**. The release is read from the computer's os-release
+name (`Debian GNU/Linux 12` is `Debian:12`, `Ubuntu 22.04.4 LTS` is `Ubuntu:22.04:LTS`); any other release (Fedora,
+RHEL, Debian testing) is not asked about, and its matches stay as they are, said in words.
+
+Each package is asked twice, once across the fleet: with the **full installed version** (`3.0.2-0ubuntu1.15`, which
+lists the advisories that affect it) and without a version (which lists every advisory for the package and whether
+each records a fixed version). Then, for each possible CVE:
+
+| The distribution says | What Rem0te shows |
+|---|---|
+| An advisory naming the CVE affects the installed version | It **stays possible**, with the advisory id. It is never upgraded to exposed. |
+| An advisory for the package names the CVE and records a fix, and it does not affect the installed version | It is **withdrawn** and shown as **Fixed by the distribution** with the advisory id (`DSA-5600-1`, `UBUNTU-CVE-…`). |
+| Nothing, or the answer was cut short or malformed | **Unchanged.** No answer is never "not vulnerable". |
+
+A product whose possible CVEs are all fixed is listed under **Fixed by the distribution**, not as a possible product.
+A device left with no possible match is "no possible match found" only when every product was looked up; otherwise it
+stays Unknown. With the feed off, stale or switched off again, every match is shown as the NVD gave it. Windows and
+macOS matches are never touched. An rpm version is reported without its epoch, so a fixed version compared at a higher
+epoch reads as affected (the safe direction).
+
 ## The feeds (off by default)
 
-Five public feeds can rank the list, match builds or look up third-party applications. **Each is off until a Platform Admin switches it on** in
+Six public feeds can rank the list, match builds or look up third-party applications. **Each is off until a Platform Admin switches it on** in
 *Settings → Vulnerability feeds* (`/settings/security/vulnerability-feeds`). The page works without them.
 
 | Feed | Fetched from | What this server sends |
@@ -156,12 +181,15 @@ Five public feeds can rank the list, match builds or look up third-party applica
 | NVD (CVSS, 0.143) | `services.nvd.nist.gov` | One CVE id per request, paced under the NVD's public rate limit (one every 6.5 s), at most 100 a pass; the rest are asked an hour later. With an [API key](#an-nvd-api-key-0147), one every 0.7 s and at most 1,000 a pass. No computer, customer or count. |
 | Microsoft Security Update Guide (0.143) | `api.msrc.microsoft.com` | Nothing about this server: the list of monthly documents, then the newest six months' documents. |
 | NVD (third-party applications, 0.148) | `services.nvd.nist.gov` | One guessed product name and version per request (`cpe:2.3:a:mozilla:firefox`, `115.0.2`), once per product across the fleet, paced as the CVSS feed, at most 50 a pass (500 with an API key). Never a computer, customer, hostname or count, and never a program's own display name. An answer is kept 7 days; a refused one is asked again after a day. |
+| OSV.dev distribution advisories (0.157) | `api.osv.dev` | The ecosystem (`Debian:12`), the package name and its installed version, two POSTs per package, once per package across the fleet, at most 100 packages a pass, only for packages behind a stored third-party possible match. Never a computer, customer, hostname or count. An answer is kept 7 days; a refused one is asked again after a day. Needs the third-party feed on. |
 
 Sending CVE ids to FIRST or the NVD tells them which CVEs your fleet is missing patches for, in aggregate. That is the
-reason every feed is off by default. The third-party feed tells the NVD which products and versions your fleet runs.
+reason every feed is off by default. The third-party feed tells the NVD which products and versions your fleet runs,
+and the distribution advisory feed tells OSV.dev which Linux packages and versions it runs.
 
 - **Switching one on** may ask you to confirm it is you (*Settings → Confirm it is you*, **Vulnerability feeds**,
-  off by default; the third-party feed has its own, **Third-party application feed**). Switching one off never asks. Both are recorded in the audit log (`VULN_FEED_CHANGED`).
+  off by default; the third-party feed has its own, **Third-party application feed**, and the distribution advisory
+  feed its own, **Distribution advisory feed**). Switching one off never asks. Both are recorded in the audit log (`VULN_FEED_CHANGED`).
 - **When.** A feed that is on is fetched at the next sweep, then once a day, and an hour after a failure. Data older
   than three days is shown as **stale**, with its age. A feed switched off keeps its stored rows but they are not used.
 - **Containment.** A global *integration* pause (Settings → Containment) stops both feeds: the card says the fetch was
@@ -267,8 +295,9 @@ says only that no change was recorded, and when recording is held, that it means
 ## What it does not do (yet)
 
 - **Scores are unchanged.** The [security posture score](security-scores.md) does not count vulnerabilities.
-- **Third-party matches are only possible.** They come from a guessed product name (0.148), are not checked against a
-  distribution's backported fixes, cannot be exported and never count as exposed.
+- **Third-party matches are only possible.** They come from a guessed product name (0.148) and never count as exposed.
+  A Linux distribution's backported fixes are checked only on Debian, Ubuntu, AlmaLinux and Rocky Linux, and only with
+  the distribution advisory feed on (0.157); no real OSV.dev request has been made from this server.
 
 Each is an item on the [roadmap](https://github.com/agit8or1/rem0te/blob/main/ROADMAP.md).
 

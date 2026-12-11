@@ -190,7 +190,7 @@ async function all() {
   if (!tenant) throw new Error('seed the scratch database first (prisma db seed)');
   savedFeeds = await prisma.vulnFeedSetting.findMany();
   // 0.148 (§140): migration 0137 adds a fifth, apps.
-  if (savedFeeds.length !== 5) throw new Error('migrations 0132 and 0137 have not been applied (five VulnFeedSetting rows expected)');
+  if (savedFeeds.length !== 6) throw new Error('migrations 0132, 0137 and 0144 have not been applied (six VulnFeedSetting rows expected)');
   if (savedFeeds.some((f) => f.enabled)) throw new Error('a vulnerability feed is already on in this database; this suite needs every feed off');
   if (await prisma.vulnFeedKey.count()) throw new Error('an NVD API key is saved in this database; this suite needs none');
   const roleOwner = await prisma.role.findFirst({ where: { type: 'BUSINESS_OWNER' } });
@@ -239,7 +239,7 @@ async function all() {
 
   section('Every feed off (D2): nothing fetched, no CVSS, builds Unknown and never "no match"');
   let r = await req('GET', '/security/compliance/vulnerabilities', { s: s.ownerA });
-  check(r.status === 200 && r.data?.feeds?.length === 5 && r.data.feeds.every((f) => !f.enabled && f.state === 'off'), 'five feeds (0.148: apps), all off', J(r.data?.feeds));
+  check(r.status === 200 && r.data?.feeds?.length === 6 && r.data.feeds.every((f) => !f.enabled && f.state === 'off'), 'six feeds (0.148: apps, 0.157: osv), all off', J(r.data?.feeds));
   check(r.data?.cves?.every((c) => c.cvss === null && c.buildMatched === 0), 'no CVSS and no build match while the feeds are off', J(r.data?.cves?.slice(0, 2)));
   check(r.data?.builds?.unknown === 3 && r.data.builds.unknownBy.feed_off === 3 && r.data.builds.noMatch === 0, 'every build is Unknown because the guide is off', J(r.data?.builds));
   await sleep(4500);
@@ -251,7 +251,7 @@ async function all() {
   r = await req('PUT', '/security/vulnerability-feeds/msrc', { s: s.admin, body: { enabled: true } });
   check(r.status === 403 && code(r) === 'STEP_UP_REQUIRED' && !(await feedRow('msrc')).enabled, 'without a fresh sign-in: STEP_UP_REQUIRED and nothing written', msg(r));
   r = await req('GET', '/security/vulnerability-feeds', { s: s.admin });
-  check(r.status === 200 && J(r.data?.feeds?.map((f) => f.feed)) === J(['kev', 'epss', 'nvd', 'msrc', 'apps']) && r.data.feeds.every((f) => f.sends), 'the settings list all five, each saying what it sends', msg(r));
+  check(r.status === 200 && J(r.data?.feeds?.map((f) => f.feed)) === J(['kev', 'epss', 'nvd', 'msrc', 'apps', 'osv']) && r.data.feeds.every((f) => f.sends), 'the settings list all six, each saying what it sends', msg(r));
   const adm = await stepUp(s.admin);
   for (const f of ['kev', 'msrc', 'nvd']) {
     r = await req('PUT', `/security/vulnerability-feeds/${f}`, { s: adm, body: { enabled: true } });

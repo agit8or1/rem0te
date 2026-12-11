@@ -6320,6 +6320,39 @@ model VulnAppMatch {
   @@index([cveId])
 }
 
+/// 0.157 (sec.vuln-third-party-backports, §149; migration 0144): one Linux
+/// package OSV.dev was asked about for its distribution's own advisories
+/// (`ecosystem|name|version`, vuln-distro.ts), and whether both answers were
+/// kept (`ok`) or refused (malformed or too large: asked again after a day).
+/// `complete` is whether the version query came back whole (no further page).
+/// Nothing about a computer is stored here. Written only by VulnFeedService.
+model VulnDistroQuery {
+  key       String              @id
+  ecosystem String
+  name      String
+  version   String
+  ok        Boolean
+  complete  Boolean
+  fetchedAt DateTime
+  verdicts  VulnDistroVerdict[]
+
+  @@index([fetchedAt])
+}
+
+/// 0.157 (§149): the distribution's word on one of the package's possible
+/// CVEs: `affected` (stays possible, never exposed) or `fixed` (the possible
+/// match is withdrawn), with the advisory that says so. Replaced with its
+/// query, by VulnFeedService.
+model VulnDistroVerdict {
+  key      String
+  cveId    String
+  state    String
+  advisory String
+  query    VulnDistroQuery @relation(fields: [key], references: [key], onDelete: Cascade)
+
+  @@id([key, cveId])
+}
+
 /// 0.143 (sec.vuln-cvss, §135; migration 0132): the NVD's CVSS base score for
 /// the CVEs this server's computers reported. A row with no score is a CVE
 /// the NVD has not scored (or does not list) yet, asked again after a day.

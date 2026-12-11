@@ -162,7 +162,8 @@ const NOW = Date.parse('2026-12-08T12:00:00.000Z');
   const imports = [...src('security-center', 'vuln-apps.ts').matchAll(/^import [^;]*? from '([^']+)';/gm)].map((m) => m[1]);
   const code = src('security-center', 'vuln-apps.ts').replace(/\/\*[\s\S]*?\*\/|(?<!:)\/\/.*$/gm, '');
   check('vuln-apps.ts imports only ./vulnerabilities and reads no clock or environment', j(imports) === j(['./vulnerabilities']) && !/Date\.now\(|new Date\b|Date\.parse\(|process\.|require\(|import\(/.test(code), j(imports));
-  check('FEEDS gains apps last', j(V.FEEDS) === j(['kev', 'epss', 'nvd', 'msrc', 'apps']));
+  // 0.157 (§149): osv follows it.
+  check('FEEDS gains apps fifth', j(V.FEEDS.slice(0, 5)) === j(['kev', 'epss', 'nvd', 'msrc', 'apps']));
   const sql = readFileSync(join(here, '..', 'prisma', 'migrations', '0137_third_party_vulnerabilities', 'migration.sql'), 'utf8');
   check('0137: the feed CHECK is FEEDS in order, and apps is made off', /CHECK \("feed" IN \('kev', 'epss', 'nvd', 'msrc', 'apps'\)\)/.test(sql) && /VALUES \('apps', false\) ON CONFLICT \("feed"\) DO NOTHING;/.test(sql));
   const re = (name) => new RegExp(sql.match(new RegExp(`"${name}" CHECK \\("\\w+" ~ '([^']+)'\\)`))[1]);

@@ -1,21 +1,21 @@
 {
   "schema": 2,
-  "version": "0.156.0",
+  "version": "0.157.0",
   "asOf": "2026-12-09",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 163,
+    "items": 164,
     "development": 97,
-    "testing": 62,
+    "testing": 61,
     "readiness": 26
   },
-  "tracked": 192,
-  "futureItems": 29,
-  "grades": 177,
+  "tracked": 194,
+  "futureItems": 30,
+  "grades": 178,
   "levels": {
     "implementation": {
-      "complete": 172,
+      "complete": 173,
       "substantial": 1,
       "partial": 0,
       "early": 0,
@@ -23,13 +23,13 @@
     },
     "testing": {
       "validated": 51,
-      "automated": 119,
+      "automated": 120,
       "none": 7
     },
     "readiness": {
       "production": 44,
       "lab": 7,
-      "none": 126
+      "none": 127
     }
   },
   "builtUntested": [
@@ -113,6 +113,7 @@
     "sec.vuln-msrc-builds",
     "sec.vuln-exceptions",
     "sec.vuln-third-party",
+    "sec.vuln-third-party-backports",
     "sec.vuln-third-party-exports",
     "sec.vuln-third-party-pdf",
     "sec.vuln-ubr-lab",
@@ -160,7 +161,7 @@
     "ux.screen-reader-run",
     "ux.p1-18",
     "sec.vuln-third-party-lab",
-    "sec.vuln-third-party-backports",
+    "sec.vuln-distro-lab",
     "cs.revision3"
   ],
   "future": [
@@ -271,6 +272,10 @@
     {
       "id": "sec.center-lists",
       "reason": "Design §3.12 item 3: approvals and failed deployments would list what security enforcement produces, and enforcement is future scope (sec.enforcement, owner decision D3; sec.posix-enforcement, D5). The vulnerabilities and exceptions lists were built (0.125, 0.124)."
+    },
+    {
+      "id": "sec.vuln-distro-more-releases",
+      "reason": "OSV.dev has no Red Hat Enterprise Linux or Fedora ecosystem with fixed versions comparable to an installed package, and SUSE and Alpine packages are not reported by the 0.119 Linux agent in a form tied to their release; each needs its own source (Red Hat's or SUSE's OVAL/CSAF feeds, Alpine's secdb) and an owner decision to add another outbound host under D2."
     },
     {
       "id": "sec.authority-enrolment-real-mdm",
@@ -407,7 +412,7 @@
     {
       "id": "security",
       "title": "Security",
-      "items": 64,
+      "items": 65,
       "development": 96,
       "testing": 51,
       "readiness": 7
@@ -1469,9 +1474,22 @@
       "id": "sec.vuln-third-party-backports",
       "area": "security",
       "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.vuln-distro-lab",
+      "area": "security",
+      "scope": "current",
       "development": 0,
       "testing": 0,
       "readiness": 0
+    },
+    {
+      "id": "sec.vuln-distro-more-releases",
+      "area": "security",
+      "scope": "future"
     },
     {
       "id": "sec.vuln-third-party-exports",

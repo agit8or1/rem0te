@@ -172,7 +172,7 @@ async function all() {
   const tenant = await prisma.tenant.findFirst({ orderBy: { createdAt: 'asc' } });
   if (!tenant) throw new Error('seed the scratch database first (prisma db seed)');
   savedFeeds = await prisma.vulnFeedSetting.findMany();
-  if (savedFeeds.length !== 5 || !savedFeeds.some((f) => f.feed === 'apps')) throw new Error('migration 0137 has not been applied (five VulnFeedSetting rows, apps among them, expected)');
+  if (savedFeeds.length !== 6 || !savedFeeds.some((f) => f.feed === 'apps')) throw new Error('migrations 0137 and 0144 have not been applied (six VulnFeedSetting rows, apps among them, expected)');
   if (savedFeeds.some((f) => f.enabled)) throw new Error('a vulnerability feed is already on in this database; this suite needs every feed off');
   if (await prisma.vulnFeedKey.count()) throw new Error('an NVD API key is saved in this database; this suite needs none');
   savedQueries = await prisma.vulnAppQuery.count();
@@ -247,7 +247,7 @@ async function all() {
   check(r.status === 403 && code(r) === 'STEP_UP_REQUIRED' && (r.body?.action ?? r.body?.message?.action) === 'security.appfeed' && !(await feedRow('apps')).enabled, 'without a fresh sign-in: STEP_UP_REQUIRED naming security.appfeed, nothing written', msg(r));
   r = await req('GET', '/security/vulnerability-feeds', { s: s.admin });
   const appsView = r.data?.feeds?.find((f) => f.feed === 'apps');
-  check(r.status === 200 && J(r.data.feeds.map((f) => f.feed)) === J(['kev', 'epss', 'nvd', 'msrc', 'apps']) && appsView?.host === 'services.nvd.nist.gov' && /never a computer, customer, hostname or count/.test(appsView?.sends ?? ''), 'the settings list five feeds; this one says it goes to the NVD and what it sends', J(appsView));
+  check(r.status === 200 && J(r.data.feeds.map((f) => f.feed)) === J(['kev', 'epss', 'nvd', 'msrc', 'apps', 'osv']) && appsView?.host === 'services.nvd.nist.gov' && /never a computer, customer, hostname or count/.test(appsView?.sends ?? ''), 'the settings list six feeds (0.157: osv); this one says it goes to the NVD and what it sends', J(appsView));
   const since = new Date(Date.now() - 1000);
   s.admin = await stepUp(s.admin);
   r = await req('PUT', '/security/vulnerability-feeds/apps', { s: s.admin, body: { enabled: true } });

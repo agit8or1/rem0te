@@ -218,7 +218,8 @@ const NOW = Date.parse('2026-12-08T12:00:00.000Z');
   }
   const client = src('security-center', 'feeds', 'client.ts');
   const hosts = [...new Set([...client.matchAll(/https:\/\/([a-z0-9.-]+)/g)].map((m) => m[1]))].sort();
-  check('client: exactly the four fixed hosts', j(hosts) === j(['api.first.org', 'api.msrc.microsoft.com', 'services.nvd.nist.gov', 'www.cisa.gov']), j(hosts));
+  // 0.157 (§149): OSV.dev joined the four, for the distribution advisory feed.
+  check('client: exactly the five fixed hosts', j(hosts) === j(['api.first.org', 'api.msrc.microsoft.com', 'api.osv.dev', 'services.nvd.nist.gov', 'www.cisa.gov']), j(hosts));
   const sql = readFileSync(join(here, '..', 'prisma', 'migrations', '0132_vulnerability_sentry', 'migration.sql'), 'utf8');
   const list = (re) => { const m = re.exec(sql); return m ? m[1].split(',').map((x) => x.trim().replace(/'/g, '')) : null; };
   check('0132: the feeds agree with FEEDS, in order', j(list(/"VulnFeedSetting_feed_check" CHECK \("feed" IN \(([^)]*)\)\)/)) === j(V.FEEDS.slice(0, 4)) && j(V.FEEDS.slice(0, 4)) === j(['kev', 'epss', 'nvd', 'msrc']));

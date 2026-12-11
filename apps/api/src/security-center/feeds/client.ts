@@ -38,6 +38,15 @@
  *         to escape). The vendor, product and version are the only thing
  *         sent: never a computer, customer, hostname, count or the program's
  *         own name. Paced and keyed as the NVD feed is.
+ *   osv   (0.157, sec.vuln-third-party-backports, §149) OSV.dev's query API,
+ *         one fixed URL, POSTed one Linux package at a time, twice: once with
+ *         the full installed distribution version (OSV compares it and names
+ *         the advisories that affect it) and once without (every advisory for
+ *         the package, to see which record a fix). The body is built by
+ *         vuln-distro.ts osvQueryBody from a key that passed parseDistroKey:
+ *         an ecosystem (Debian, Ubuntu, AlmaLinux, Rocky Linux), a package
+ *         name and the version, each a closed charset. Never a computer,
+ *         customer, hostname or count. This is the one POST in this file.
  *
  * VULN_FEED_TEST_BASE_URL replaces every fixed host only when NODE_ENV is
  * `test` and it is http://127.0.0.1:<port> (testLoopbackAllowed): that is the
@@ -45,21 +54,24 @@
  *
  * NO FEED HAS BEEN CALLED FROM THIS SERVER: every path has run only
  * against the e2e suites' loopback stand-ins, which follow the published
- * formats (NVD CVE API 2.0, the MSRC CVRF v3.0 JSON).
+ * formats (NVD CVE API 2.0, the MSRC CVRF v3.0 JSON, OSV's v1 query API).
  */
-import { OutboundError, safeGet, testLoopbackAllowed } from '../../common/safe-https';
+import { OutboundError, safeGet, safePost, testLoopbackAllowed } from '../../common/safe-https';
 import { CVE_RE, EPSS_BATCH, type Feed } from '../vulnerabilities';
 import { MSRC_DOC_RE } from '../vuln-msrc';
 import { NVD_KEYED_PACE_MS, NVD_KEY_RE, NVD_PACE_MS } from '../vuln-cvss';
 import { APPS_PAGE, appCpe, parseAppKey } from '../vuln-apps';
+import { osvQueryBody, parseDistroKey } from '../vuln-distro';
 
 export const KEV_URL = 'https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json';
 export const EPSS_URL = 'https://api.first.org/data/v1/epss';
 export const NVD_URL = 'https://services.nvd.nist.gov/rest/json/cves/2.0';
 export const MSRC_UPDATES_URL = 'https://api.msrc.microsoft.com/cvrf/v3.0/updates';
 export const MSRC_DOC_URL = 'https://api.msrc.microsoft.com/cvrf/v3.0/cvrf';
-/** Every host a feed may reach. §118 and §135 check every https URL in this file is one of them, and that they appear nowhere else. */
-export const FEED_HOSTS = ['www.cisa.gov', 'api.first.org', 'services.nvd.nist.gov', 'api.msrc.microsoft.com'] as const;
+/** 0.157 (§149): OSV.dev's query API, the one URL the distribution advisory feed reaches. */
+export const OSV_QUERY_URL = 'https://api.osv.dev/v1/query';
+/** Every host a feed may reach. §118, §135 and §149 check every https URL in this file is one of them, and that they appear nowhere else. */
+export const FEED_HOSTS = ['www.cisa.gov', 'api.first.org', 'services.nvd.nist.gov', 'api.msrc.microsoft.com', 'api.osv.dev'] as const;
 
 export const FEED_TIMEOUT_MS = 30_000;
 /** The KEV JSON is about 1.5 MB; EPSS for EPSS_BATCH ids a few KB. */
@@ -71,6 +83,8 @@ export const MSRC_UPDATES_MAX_BYTES = 1024 * 1024;
 export const MSRC_DOC_MAX_BYTES = 64 * 1024 * 1024;
 /** 0.148: one page of APPS_PAGE CVE records with their configurations. */
 export const APPS_MAX_BYTES = 8 * 1024 * 1024;
+/** 0.157: one OSV answer, every advisory for one package; a larger one is refused (no verdict), never cut. */
+export const OSV_MAX_BYTES = 8 * 1024 * 1024;
 
 function testBase(): string | null {
   const v = process.env.VULN_FEED_TEST_BASE_URL;
@@ -82,6 +96,17 @@ export type FeedFetch = { ok: true; json: unknown } | { ok: false; code: string 
 async function getJson(url: string, maxBytes: number, extra: Record<string, string> = {}): Promise<FeedFetch> {
   try {
     const r = await safeGet(url, { accept: 'application/json', 'user-agent': 'Rem0te', ...extra }, { timeoutMs: FEED_TIMEOUT_MS, maxBytes });
+    if (r.status !== 200) return { ok: false, code: `HTTP_${r.status}` };
+    try { return { ok: true, json: JSON.parse(r.body.toString('utf8')) as unknown }; } catch { return { ok: false, code: 'BAD_JSON' }; }
+  } catch (e) {
+    return { ok: false, code: e instanceof OutboundError ? e.code : 'REQUEST_FAILED' };
+  }
+}
+
+/** 0.157 (§149): the one POST, a JSON body, the same bound as every GET. */
+async function postJson(url: string, body: string, maxBytes: number): Promise<FeedFetch> {
+  try {
+    const r = await safePost(url, { accept: 'application/json', 'content-type': 'application/json', 'user-agent': 'Rem0te' }, body, { timeoutMs: FEED_TIMEOUT_MS, maxBytes });
     if (r.status !== 200) return { ok: false, code: `HTTP_${r.status}` };
     try { return { ok: true, json: JSON.parse(r.body.toString('utf8')) as unknown }; } catch { return { ok: false, code: 'BAD_JSON' }; }
   } catch (e) {
@@ -155,6 +180,21 @@ export function fetchMsrcDoc(id: string): Promise<FeedFetch> {
   return getJson(`${t ? `${t}/msrc/cvrf` : MSRC_DOC_URL}/${id}`, MSRC_DOC_MAX_BYTES);
 }
 
+/**
+ * 0.157 (sec.vuln-third-party-backports, §149): OSV.dev's advisories for one
+ * Linux package, by a key that passed parseDistroKey (anything else is
+ * refused before a request). `withVersion` asks with the full installed
+ * version, so OSV answers only the advisories affecting it; without, every
+ * advisory for the package. The body is osvQueryBody's: the ecosystem, the
+ * name and (with the version) the version, nothing else.
+ */
+export function fetchOsv(key: string, withVersion: boolean): Promise<FeedFetch> {
+  const p = parseDistroKey(key);
+  if (!p) return Promise.resolve({ ok: false, code: 'BAD_BATCH' });
+  const t = testBase();
+  return postJson(t ? `${t}/osv/v1/query` : OSV_QUERY_URL, osvQueryBody(p, withVersion === true), OSV_MAX_BYTES);
+}
+
 export const FEED_HOST_OF: Readonly<Record<Feed, (typeof FEED_HOSTS)[number]>> = {
-  kev: 'www.cisa.gov', epss: 'api.first.org', nvd: 'services.nvd.nist.gov', msrc: 'api.msrc.microsoft.com', apps: 'services.nvd.nist.gov',
+  kev: 'www.cisa.gov', epss: 'api.first.org', nvd: 'services.nvd.nist.gov', msrc: 'api.msrc.microsoft.com', apps: 'services.nvd.nist.gov', osv: 'api.osv.dev',
 };
