@@ -5508,6 +5508,30 @@
       ],
       "readiness": "none",
       "note": "0.190: the production group's remaining Radix updates (dialog 1.3.4, dropdown-menu 2.2.4, label 2.1.20, progress 1.2.4, select 2.4.4, separator 1.2.3, slot 1.5.3, tabs 1.2.4, toast 1.3.4) and Next 16.5.1; the development group's typescript-eslint 8.75.0 (api and web). ioredis stays out (0.177). The rest of both PRs was already on the base. go.mod already has go-tuf/v2 2.6.0 and sigstore 1.11.4; go build ./... and go test ./... passed on this host with Go 1.27.5. The generated production manifest resolves under npm (exit 0). nest build and next build passed, and the full browser suite passed on the Next 16.5.1 build (5,071 checks, 0 failed). Readiness none: not deployed."
+    },
+    {
+      "id": "ops.deps-xsys-0.51",
+      "area": "releases",
+      "title": "The Windows agent on golang.org/x/sys 0.51.0 (Dependabot #333)",
+      "docs": "docs/updates.md",
+      "release": "0.191",
+      "implementation": "complete",
+      "testing": "none",
+      "tests": [],
+      "readiness": "none",
+      "note": "0.191.1: golang.org/x/sys 0.50.0 → 0.51.0 in tools/windows-installer, Dependabot #333 folded into a release at the owner's request. On this host with Go 1.27.5: go build ./... (linux and windows), GOOS=windows go vet ./..., go test ./... all passed; govulncheck for windows, linux and darwin: \"No vulnerabilities found.\" each. Testing none: no test is specific to the dependency; CI's Go jobs and govulncheck cover the build. Readiness none: not yet published."
+    },
+    {
+      "id": "ops.e2e-job-timeout-130",
+      "area": "releases",
+      "title": "CI's e2e job given 130 minutes",
+      "docs": "docs/updates.md",
+      "release": "0.191",
+      "implementation": "complete",
+      "testing": "none",
+      "tests": [],
+      "readiness": "none",
+      "note": "0.191.1: timeout-minutes 100 → 130 on the e2e job, with the owner's agreement (2026-12-11). 0.190's run took 92 minutes; 0.191.0's first run was cancelled at 100 with 5,059 browser checks passed and none failed. Testing none: a CI setting, proven only by the next runs finishing."
     }
   ]
 }

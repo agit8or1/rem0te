@@ -5,6 +5,29 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.191.1] — 2026-12-11 · *Winnow*
+
+The Windows agent moves from `golang.org/x/sys` 0.50.0 to 0.51.0 (Dependabot
+#333, folded into a release at the owner's request). The agent's code is
+unchanged; the module is what it uses for every Windows system call (service
+control, DACLs, the terminal's Job Object, the tray's pipes), so the bump ships
+as a signed agent build rather than waiting on `main`. Checked with Go 1.27.5:
+`go build ./...` for Linux and Windows, `GOOS=windows go vet ./...` and
+`go test ./...` pass, and govulncheck finds no vulnerabilities for Windows,
+Linux or macOS. No migration, portal or signer change. Deploy: publish the
+agent (`sudo rem0te-signed-publish`).
+
+CI's `e2e` job may run for 130 minutes, up from 100, with the owner's
+agreement (2026-12-11). 0.190's run took 92 minutes, and 0.191.0's first run
+was cancelled at 100 with no check failed: the browser suite had passed 5,059
+checks and was a dozen accessibility page scans from its end. The suite grows
+with every release, so the limit was within minutes of cutting off a green
+run. No test, threshold or baseline changed.
+
+Roadmap: `ops.deps-xsys-0.51` (new, complete), `ops.e2e-job-timeout-130` (new, complete)
+
+---
+
 ## [0.191.0] — 2026-12-11 · *Winnow*
 
 Every one of the 263 alerts from the first GitHub code-scanning run of

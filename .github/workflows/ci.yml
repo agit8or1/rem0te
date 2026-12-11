@@ -1235,8 +1235,11 @@ jobs:
     # 60 until 0.34; the browser suite adds a web build and about five minutes.
     # 80 until 0.135: main's runs had reached 71-76 minutes, and 0.135's first
     # run was cancelled at 80 with no test failed. Raised with the owner's
-    # agreement (2026-12-07).
-    timeout-minutes: 100
+    # agreement (2026-12-07). 100 until 0.191.1: 0.190's run took 92 minutes
+    # and 0.191.0's first was cancelled at 100 with 5,059 browser checks
+    # passed, none failed, a dozen axe page scans from the end. Raised with
+    # the owner's agreement (2026-12-11).
+    timeout-minutes: 130
     services:
       postgres:
         image: postgres:16
