@@ -1646,6 +1646,15 @@ async function dashboardPanelsUi(page, vp, label) {
   check(!(await def.isVisible().catch(() => false)), `${label}: Escape closes the definition`);
   const name = await page.locator('[data-testid="definition-queue"]').getAttribute('aria-label');
   check(name === 'What Work on next counts', `${label}: a panel's definition button is named for the panel`, String(name));
+  // 0.165 (ux.queue-row-fields, ux.queue-links): every Work on next row names an owner ("Unassigned"
+  // when unknown) and its evidence in words, and the figures link where the server said.
+  const rows = await page.locator('[data-testid="dashboard-queue"] [data-work-row]').evaluateAll((els) => els.map((e) => ({
+    owner: e.getAttribute('data-owner'), evidence: e.getAttribute('data-evidence'), word: e.querySelector('[data-evidence-text]')?.textContent?.trim() ?? null,
+  })));
+  check(rows.every((x) => x.owner && ['fresh', 'stale', 'unknown'].includes(x.evidence ?? '') && ['Current', 'Stale', 'Unknown'].includes(x.word ?? '')),
+    `${label}: every Work on next row names its owner and its evidence in words`, JSON.stringify(rows.slice(0, 4)));
+  const tileHrefs = await page.locator('[data-testid^="tile-"] a[href]').evaluateAll((els) => els.map((e) => e.getAttribute('href')));
+  check(tileHrefs.some((h) => /^\/alerts\?state=open&severity=critical/.test(h ?? '')), `${label}: the critical alerts figure links to the filtered alerts list`, JSON.stringify(tileHrefs));
 
   const saved = () => page.waitForResponse((r) => /\/me\/navigation\/preferences$/.test(r.url()) && r.request().method() === 'PUT', { timeout: 10_000 }).catch(() => null);
   try {

@@ -1925,7 +1925,12 @@ const SECTIONS: Section[] = [
           with <em>Showing 1–5 of 18</em> paging and <em>View all</em>; on a phone or at high zoom it scrolls. The
           ranking: site outages, then critical alerts, actions whose outcome is unknown, failed actions, warnings,
           offline devices, approval requests, silent agents, restarts pending and info alerts, oldest first.
-          Acknowledged alerts and alerts in a maintenance window are left out. <em>Patch compliance</em> counts only
+          Acknowledged alerts and alerts in a maintenance window are left out. From 0.165 it also holds
+          known-exploited vulnerabilities, security policy drift, exceptions about to expire, overdue password
+          rotations, overdue reboots, unknown critical security checks and blocked patch rings, each only for
+          someone who can act on it; every row says its site, how many devices, its priority, who owns it
+          (<em>Unassigned</em> when nobody does) and whether its evidence is current, stale or unknown, and several
+          items of one cause at one site are one row with a count. <em>Patch compliance</em> counts only
           devices with an update scan under 36 hours old and shows the coverage beside it; with no such scan it says{' '}
           <em>No data</em>. Server health moved to Administration → System status. More in{' '}
           <Link href="/docs/technician-guide" className="underline text-foreground">Technician guide</Link>.

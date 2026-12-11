@@ -606,6 +606,14 @@ jobs:
       - name: Fleet aggregates (unit)
         run: node apps/api/scripts/unit-fleet-aggregates.mjs
 
+      # The work queue (0.165, §156): the closed kind list and the ladder,
+      # priority and evidence in words (never fresh without a time), grouping
+      # by cause and site (one row with its devices, same rows in any order),
+      # scoped links, the pure module, the read-only causes and their
+      # can-act gates.
+      - name: Work queue (unit)
+        run: node apps/api/scripts/unit-dashboard-queue.mjs
+
       # Security event webhooks (0.132, §124): the closed event list against
       # migration 0121, what an event may carry (ids and listed values only),
       # the signature and its replay window, retry timing, the off switch and

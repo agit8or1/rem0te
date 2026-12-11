@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import Link from 'next/link';
 import { api, sessionsApi, endpointsApi } from '@/lib/api-client';
@@ -31,6 +31,8 @@ import { formatDate, formatDuration } from '@/lib/utils';
 import { deviceStatus, STATUS_DOT, ago } from '@/components/endpoints/workspace/device-model';
 import { PlayCircle, X, Monitor, Wifi, RefreshCw, Zap, CheckCircle, Info } from 'lucide-react';
 import { ScrollRegion } from '@/components/common/scroll-region';
+import { scopeParam, withoutScope } from '@/lib/scope-param';
+import { ScopeFilterNote } from '@/components/common/scope-filter-note';
 
 type Row = Record<string, unknown>;
 
@@ -91,10 +93,13 @@ export default function SessionsPage() {
   const { can } = usePermissions();
   const canConnect = can(CAP.COMPUTERS_CONNECT);
   const [detailId, setDetailId] = useState<string | null>(null);
+  // 0.165 (ux.queue-links): ?businessId=… from a dashboard link; GET /sessions applies its own scope to it.
+  const [biz, setBiz] = useState<string | null>(null);
+  useEffect(() => { setBiz(scopeParam(window.location.search)); }, []);
 
   const { data: sessionsData, isLoading: sessionsLoading } = useQuery({
-    queryKey: ['sessions'],
-    queryFn: () => sessionsApi.list().then((r) => r.data?.data),
+    queryKey: ['sessions', biz],
+    queryFn: () => sessionsApi.list(biz ? { businessId: biz } : undefined).then((r) => r.data?.data),
     refetchInterval: 15_000,
   });
 
@@ -159,6 +164,7 @@ export default function SessionsPage() {
           </Button>
         )}
       </PageHeader>
+      {biz && <ScopeFilterNote onClear={() => { setBiz(null); window.history.replaceState(null, '', withoutScope(window.location.pathname, window.location.search)); }} />}
 
       <Tabs defaultValue="connected">
         <TabsList>

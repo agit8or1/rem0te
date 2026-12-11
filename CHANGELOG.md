@@ -5,6 +5,118 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.165.0] — 2026-12-09 · *Triage*
+
+The work queue, API and data (§156, `ux.queue-*`; owner directive of
+2026-12-09, Batch 2 items 1–2). *Work on next* had stopped at what 0.31
+could see: site outages, alerts, failed or uncertain actions, rollouts,
+approved-action approvals and pending restarts. Everything the Security &
+Compliance Center, Offboarding and patching learnt since (a known-exploited
+vulnerability, a policy out of compliance, an exception about to lapse, a
+password rotation nobody acknowledged, a pilot ring that will not open) was
+only on its own page, and a technician had to visit each one. Its rows also
+said what and why, but not where, how many, whose, or how current the
+evidence was, and a row a person could see but not act on still pointed them
+at a button that would refuse them. Thirty restarts at one site were thirty
+rows. And the dashboard's figures linked to pages that dropped the customer a
+Platform Admin had narrowed to, so *Critical alerts: 3* opened a list of
+forty. This release is the data half; 0.167 does the layout, the saved views
+and the images.
+
+### Added
+
+- **Seven new causes**, each read through the rule of its own page and shown
+  only to someone who can take the next step (`queue-causes.service.ts`):
+  - **Known-exploited vulnerability** (High): the device's current update
+    scan still offers a fix for a CVE on CISA's KEV list. Only while the KEV
+    feed is on and fresh, and only where `kevHold` decides the exposure: a
+    stale scan or an old agent is not a row, because unknown is never "not
+    exposed". For someone who may request an approved action on the device.
+  - **Security policy drift**: not compliant, or in conflict, past the
+    24-hour grace period, by §125's own verdict. `security:configure`.
+  - **Exception expiring** within 14 days: a computer's, a group's or the
+    customer's, each by its own rule. The reason never appears.
+  - **Password rotation overdue**: the Offboarding page's own read (0.162),
+    for someone with *Edit computers* over the device.
+  - **Reboot overdue**: a restart pending from a current scan on a device
+    that last started over seven days ago. An unknown start is never
+    overdue; it stays a plain pending restart.
+  - **Critical security checks unknown**: a critical control of the
+    device's platform with no result newer than four days.
+  - **Patch ring blocked**: a deployment paused, or a canary ring whose gate
+    will not open, for its creator, the Business Owner or a Platform Admin.
+    `PatchingService.blockedRings` is new and read-only: the deployment page's
+    gate check, without its lazy pause or completion, and without refreshing
+    a plan.
+- **Approvals from every queue.** Approval rows now come from the pending
+  approvals indicator (0.112): approved actions, patch policies, automation
+  schedules, scripts to enable or review and technician access, each through
+  its own page's read. A signer-approved item is shown to its requester, the
+  Business Owner or a Platform Admin as *Follow up or cancel*; a console one
+  as *Approve or deny*.
+- **Every row's facts**: customer and site, the device or how many devices,
+  priority in words (*Urgent*, *High*, *Normal*, *Low*), the reason, the owner
+  (a person, a role, or *Unassigned*), age, evidence freshness (*Current*,
+  *Stale* or *Unknown*, never current without a time), and the next permitted
+  action, which is a link only when the person may take it.
+- **Grouping by cause and site.** Two or more items of one cause at one site
+  are one row covering their devices, with the worst severity, the oldest
+  start and the least current evidence; the owner is kept only when they all
+  share it. `dashboard/queue.ts` does the ranking and grouping and is pure.
+- **Scoped links.** The overview returns its figure, counter and *View all*
+  targets as filtered URLs (`links`) that keep the customer. The alerts,
+  tasks, sessions and audit pages now read `businessId`, the exceptions and
+  policies pages `customerId` (and the policies page `policy`), and
+  Offboarding starts its filter on it. Each passes it to its own API, which
+  applies its own scope, and says *Showing one customer, from a filtered
+  link* with a way back.
+
+### Changed
+
+- **An approval row is shown only to someone who can act on it.** Before, a
+  Business User who could see the device saw an approved action's approval
+  request they could neither decide nor cancel. `e2e-dashboard.mjs` now
+  expects it absent.
+- The web renders the new fields minimally: a priority badge, the evidence in
+  a word, the owner, the site and device count, and the next step's link.
+  The layout is 0.167's.
+
+### Security
+
+- §156: `queue.ts` is pure; the causes only read (no write, raw SQL, audit or
+  log); each cause names its scope and its can-act gate; `blockedRings`
+  writes nothing; the overview adds the causes once and every link keeps the
+  scope. §116's and §117's lists of files that name `security:view` and
+  `security:configure` gain `dashboard/queue-causes.service.ts`, which only
+  checks them.
+- No route, DTO, column or migration changed.
+
+### Tests
+
+- `unit-dashboard-queue.mjs` (CI, 97 checks): the kind list and ladder,
+  priority, evidence, grouping in any order, ranking, `scopedHref`, purity
+  and the gates.
+- `e2e-work-queue.mjs` (port 4661, 4662–4663 reserved, in `run-e2e.sh`): a
+  technician restricted to one computer, a Business Owner and a Platform Admin
+  each see exactly what they may, and nothing of another customer. Two overdue
+  reboots at one site are one row. A stale feed and a device without an agent
+  version give no KEV row. A row the technician sees but cannot act on has no
+  next step. Reading writes nothing.
+- `e2e-dashboard.mjs`: the row facts, the outage's site and Acknowledge, the
+  failed action's owner, and a narrowed admin's links. `e2e-ui.mjs`: every row's
+  owner and evidence word, and the critical alerts figure's filtered link.
+  `e2e-polish.mjs` gives each of its three restart-pending computers a site
+  of its own, so each keeps its own row and its own operating-system wording
+  now that one site's restarts are grouped.
+
+Not yet: a gate-blocked (rather than paused) pilot ring is not driven through
+the queue end to end (`ux.queue-ring-gate-e2e`). No real fleet has worked
+from these causes.
+
+Roadmap: `ux.queue-kev` (new, complete, automated), `ux.queue-drift` (new, complete, automated), `ux.queue-exceptions` (new, complete, automated), `ux.queue-rotation` (new, complete, automated), `ux.queue-reboot-overdue` (new, complete, automated), `ux.queue-coverage` (new, complete, automated), `ux.queue-ring-blocked` (new, complete, automated), `ux.queue-ring-gate-e2e` (new, not started), `ux.queue-approvals-all` (new, complete, automated), `ux.queue-row-fields` (new, complete, automated), `ux.queue-grouping` (new, complete, automated), `ux.queue-links` (new, complete, automated)
+
+---
+
 ## [0.164.0] — 2026-12-09 · *Hindsight*
 
 The security review history as evidence (§155, `sec.audit-evidence`,

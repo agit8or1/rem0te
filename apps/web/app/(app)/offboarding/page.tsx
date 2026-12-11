@@ -27,6 +27,7 @@ import { StatusBadge } from '@/components/common/status-badge';
 import { useConfirm } from '@/components/providers/confirm-provider';
 import { cn, formatDate } from '@/lib/utils';
 import { connectivityHint, connectivityLabel, connectivityOf } from '@/lib/connectivity';
+import { scopeParam } from '@/lib/scope-param';
 
 // ─── Types (apps/api/src/offboarding/offboarding.service.ts) ─────────────────
 
@@ -213,7 +214,8 @@ function OffboardingInner() {
   const isOwner = accessLevel === 'Business Owner';
   const allowed = isPlatformAdmin || isOwner || canManageTechnicians;
 
-  const [filter, setFilter] = useState<string>('all');
+  // 0.165 (ux.queue-links): a Platform Admin opening ?businessId=… from the work queue starts on that customer.
+  const [filter, setFilter] = useState<string>(() => scopeParam(`?${params.toString()}`) ?? 'all');
 
   const { data: businesses = [] } = useQuery<{ id: string; name: string }[]>({
     queryKey: ['businesses', ''],

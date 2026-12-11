@@ -759,12 +759,13 @@ export class PatchPolicyService implements OnModuleInit, OnModuleDestroy {
       where: { AND: [actor.isPlatformAdmin ? {} : { customerId: actor.businessId ?? '-' }, { supersededAt: null }, { status: 'AWAITING_APPROVAL' }] },
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], take: cap * 2, select: { id: true },
     });
-    const out: { id: string; name: string; createdAt: Date; businessId: string; businessName: string | null }[] = [];
+    // 0.165: createdById, so the work queue can show a proposal only to someone who can act on it (§156).
+    const out: { id: string; name: string; createdAt: Date; businessId: string; businessName: string | null; createdById: string }[] = [];
     for (const r0 of rows) {
       if (out.length > cap) break;
       try {
         const r = await this.scoped(actor, r0.id);
-        out.push({ id: r.id, name: r.name, createdAt: r.createdAt, businessId: r.customerId, businessName: (r.document as unknown as PolicyDoc).businessName ?? null });
+        out.push({ id: r.id, name: r.name, createdAt: r.createdAt, businessId: r.customerId, businessName: (r.document as unknown as PolicyDoc).businessName ?? null, createdById: r.createdById });
       } catch { /* not visible to this caller */ }
     }
     return out;

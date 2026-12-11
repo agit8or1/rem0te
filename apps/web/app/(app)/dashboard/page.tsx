@@ -25,7 +25,7 @@ import {
   PANEL_DEFINITIONS, PICKER_ENTRIES, TILE_DEFINITIONS, alertsFigure, panelsFor, queueEmptyText,
   restartLine, roleLayout, togglePicker, workQueueShown, workQueueTitle, type DashboardLayout, type DefinitionEntry, type PanelId, type TileId,
 } from '@/lib/dashboard-panels';
-import { customersIn, groupWork, planLayout, type Issue, type WorkRow } from '@/lib/dashboard-layout';
+import { customersIn, groupWork, planLayout, type Issue, type RowFacts, type WorkRow } from '@/lib/dashboard-layout';
 
 /**
  * The technician dashboard (0.31; redesigned in 0.129, *Lookout*).
@@ -58,7 +58,9 @@ import { customersIn, groupWork, planLayout, type Issue, type WorkRow } from '@/
 
 type Biz = { id: string; name: string } | null;
 type Dev = { id: string; name: string } | null;
-interface QueueItem { key: string; kind: string; severity: 'critical' | 'warning' | 'info'; title: string; reason: string; business: Biz; device: Dev; since: string; href: string; rank: number }
+interface QueueItem extends RowFacts { key: string; kind: string; severity: 'critical' | 'warning' | 'info'; title: string; reason: string; business: Biz; device: Dev; since: string; href: string; rank: number }
+/** 0.165 (ux.queue-links): every KPI and "View all" target, keeping the dashboard's scope; null when the section is not this person's. */
+type Links = Partial<Record<'devices' | 'criticalAlerts' | 'alerts' | 'restartPending' | 'patchCompliance' | 'warranty' | 'failedActions' | 'approvals' | 'inProgress' | 'sessions' | 'activity' | 'queueAll', string | null>>;
 interface Overview {
   generatedAt: string;
   scope: 'business' | 'platform';
@@ -83,6 +85,7 @@ interface Overview {
   recentDevices: null | { id: string; name: string; business: Biz; isOnline: boolean; lastSeenAt: string | null; lastSessionAt: string }[];
   activity: null | { id: string; action: string; label: string; at: string; actor: string | null; business: Biz; href: string | null }[];
   queue: { items: QueueItem[]; total: number };
+  links?: Links;
 }
 
 function ago(iso: string | null | undefined, now: number): string {
@@ -223,11 +226,11 @@ function Dashboard() {
   // The bottom tabs: a tab is drawn only when the person's set includes it and the server sent its data.
   const tabs: TabSpec[] = [];
   if (d.activity && on('activity')) {
-    tabs.push({ id: 'activity', title: 'Activity', def: PANEL_DEFINITIONS.activity, defId: 'definition-activity', href: '/audit', hrefLabel: 'Audit log', testId: 'dashboard-activity',
+    tabs.push({ id: 'activity', title: 'Activity', def: PANEL_DEFINITIONS.activity, defId: 'definition-activity', href: d.links?.activity ?? '/audit', hrefLabel: 'Audit log', testId: 'dashboard-activity',
       body: <ActivityList d={d} now={now} fit={!!plan.bottomHeight && fit} /> });
   }
   if (d.recentAlerts && on('recent-alerts')) {
-    tabs.push({ id: 'alerts', title: 'Alerts', def: PANEL_DEFINITIONS['recent-alerts'], defId: 'definition-recent-alerts', href: '/alerts', hrefLabel: 'All alerts', testId: 'dashboard-recent-alerts',
+    tabs.push({ id: 'alerts', title: 'Alerts', def: PANEL_DEFINITIONS['recent-alerts'], defId: 'definition-recent-alerts', href: d.links?.alerts ?? '/alerts', hrefLabel: 'All alerts', testId: 'dashboard-recent-alerts',
       body: <AlertsList r={d.recentAlerts} now={now} fit={!!plan.bottomHeight && fit} /> });
   }
   if (d.recentDevices && on('recent-devices')) {
@@ -288,7 +291,7 @@ function Dashboard() {
               <AlertOctagon className="h-4 w-4 text-status-critical" aria-hidden="true" />
               <span className="font-medium">Site outage: {o.site?.name ?? 'a site'}{o.business ? ` (${o.business.name})` : ''}</span>
               <span className="text-muted-foreground">{o.devices} device{o.devices === 1 ? '' : 's'} stopped reporting together, since {ago(o.since, now)}</span>
-              <Link href="/alerts" className="ml-auto text-xs underline underline-offset-2">Open alerts</Link>
+              <Link href={d.links?.alerts ?? '/alerts'} className="ml-auto text-xs underline underline-offset-2">Open alerts</Link>
             </div>
           ))}
           {liveOutages.length > 2 && <p className="text-xs">and {liveOutages.length - 2} more site outage{liveOutages.length - 2 === 1 ? '' : 's'} under Alerts.</p>}
@@ -306,7 +309,7 @@ function Dashboard() {
                 {rows.length} row{rows.length === 1 ? '' : 's'} · {affected.length} customer{affected.length === 1 ? '' : 's'}: {affected.map((c) => `${c.name} (${c.rows})`).join(', ')}
               </span>
             )}>
-            <WorkQueue rows={rows} now={now} fit={fit} scope={scope}
+            <WorkQueue rows={rows} now={now} fit={fit} scope={scope} viewAllHref={d.links?.queueAll ?? null}
               empty={<Empty icon={CheckCircle2}>{queueEmptyText({ alertsVisible: !!d.alerts, monitors, devices: d.devices?.total ?? null })}</Empty>} />
           </Panel>
         )}
@@ -322,7 +325,7 @@ function Dashboard() {
             {workOn && (
               <Panel title="Being worked on" def={PANEL_DEFINITIONS['in-progress']} defId="definition-in-progress" testId="dashboard-in-progress"
                 fit={fit && hasWork(d)} className={fit && hasWork(d) ? 'min-h-0 flex-1' : 'shrink-0'}
-                action={<Link href="/automation/tasks?state=in_flight" className="text-xs text-muted-foreground hover:underline">Tasks</Link>}>
+                action={<Link href={d.links?.inProgress ?? '/automation/tasks?state=in_flight'} className="text-xs text-muted-foreground hover:underline">Tasks</Link>}>
                 <InProgress d={d} now={now} fit={fit} />
               </Panel>
             )}
@@ -411,35 +414,35 @@ function SummaryStrip({ d, monitors, scope }: { d: Overview; monitors: number | 
   return (
     <div className="grid shrink-0 grid-cols-2 gap-2 lg:grid-cols-[repeat(4,minmax(0,1fr))_minmax(0,2.1fr)]" data-testid="dashboard-tiles">
       {d.devices && (
-        <Figure id="devices" icon={Monitor} value={`${d.devices.online} / ${d.devices.total}`} label="Devices online" href={withBiz('/endpoints', scope)}
+        <Figure id="devices" icon={Monitor} value={`${d.devices.online} / ${d.devices.total}`} label="Devices online" href={d.links?.devices ?? withBiz('/endpoints', scope)}
           // 0.35: online counts agents checking in; reachable-but-silent is said apart, never folded into it.
           sub={`${d.devices.agentSilent} agent silent · ${d.devices.offline} offline`}
           tone={d.devices.offline || d.devices.agentSilent ? 'warning' : undefined} />
       )}
       {d.alerts && alertsFig && (
-        <Figure id="critical-alerts" icon={Siren} value={alertsFig.value} unknown={alertsFig.unknown} label="Critical alerts"
+        <Figure id="critical-alerts" icon={Siren} value={alertsFig.value} unknown={alertsFig.unknown} label="Critical alerts" href={d.links?.criticalAlerts ?? undefined}
           sub={alertsFig.unknown ? 'nothing can alert yet' : `${d.alerts.open} open at any severity${d.alerts.suppressed ? ` · ${d.alerts.suppressed} in maintenance` : ''}`}
           tone={!alertsFig.unknown && d.alerts.criticalOpen ? 'critical' : undefined} />
       )}
       {d.restart && (
-        <Figure id="restart" icon={RotateCcw} value={d.restart.devices} label="Restart pending" href={withBiz('/endpoints?restartPending=true', scope)}
+        <Figure id="restart" icon={RotateCcw} value={d.restart.devices} label="Restart pending" href={d.links?.restartPending ?? withBiz('/endpoints?restartPending=true', scope)}
           sub={restartLine(d.restart.list.some((r) => r.stale), d.patch?.noScan ?? null)} tone={d.restart.devices ? 'warning' : undefined} />
       )}
       {d.patch && (
-        <Figure id="patch-compliance" icon={ShieldCheck} label="Patch compliance"
+        <Figure id="patch-compliance" icon={ShieldCheck} label="Patch compliance" href={d.links?.patchCompliance ?? undefined}
           value={d.patch.compliancePercent === null ? 'No data' : `${d.patch.compliancePercent}%`} unknown={d.patch.compliancePercent === null}
           sub={d.patch.compliancePercent === null ? `no scan in ${d.patch.staleAfterHours} h` : `${d.patch.fresh} of ${d.patch.total} scanned`}
           tone={d.patch.compliancePercent !== null && d.patch.compliancePercent < 50 ? 'warning' : undefined} />
       )}
       <div className="col-span-2 grid grid-cols-2 gap-2 lg:col-span-1" data-testid="dashboard-counters">
         {d.actions && (
-          <Counter id="failed-actions" icon={XCircle} value={failedActions} tone={failedActions ? 'critical' : undefined}
+          <Counter id="failed-actions" icon={XCircle} value={failedActions} tone={failedActions ? 'critical' : undefined} href={d.links?.failedActions}
             title={d.actions.uncertain ? `${d.actions.failed} failed and ${d.actions.uncertain} with an unknown outcome in the last 7 days` : 'In the last 7 days'} />
         )}
-        {d.actions && <Counter id="approval" icon={Hourglass} value={d.actions.awaitingApproval} title="Approved on the signer, never here" />}
-        {d.sessions && <Counter id="sessions" icon={PlayCircle} value={connected} title={`${connected} connected now, seen by the agents`} />}
+        {d.actions && <Counter id="approval" icon={Hourglass} value={d.actions.awaitingApproval} title="Approved on the signer, never here" href={d.links?.approvals} />}
+        {d.sessions && <Counter id="sessions" icon={PlayCircle} value={connected} title={`${connected} connected now, seen by the agents`} href={d.links?.sessions} />}
         {d.warranty && (
-          <Counter id="warranty" icon={BadgeCheck} value={d.warranty.within30 + d.warranty.expired}
+          <Counter id="warranty" icon={BadgeCheck} value={d.warranty.within30 + d.warranty.expired} href={d.links?.warranty}
             tone={d.warranty.expired ? 'critical' : d.warranty.within30 ? 'warning' : undefined}
             title={`${d.warranty.expired} expired · ${d.warranty.within30} ending in 30 days${d.warranty.unknown ? ` · ${d.warranty.unknown} with no date` : ''}`} />
         )}
@@ -476,13 +479,13 @@ function Figure({ id, value, sub, label, icon: Icon, tone, unknown, href }: {
 }
 
 /** A smaller counter: a label, a number, a link, and what it counts. */
-function Counter({ id, value, icon: Icon, tone, title }: {
-  id: TileId; value: number; icon: React.ComponentType<{ className?: string }>; tone?: 'critical' | 'warning'; title?: string;
+function Counter({ id, value, icon: Icon, tone, title, href }: {
+  id: TileId; value: number; icon: React.ComponentType<{ className?: string }>; tone?: 'critical' | 'warning'; title?: string; href?: string | null;
 }) {
   const def = TILE_DEFINITIONS[id];
   return (
     <Card className="relative flex min-w-0 items-center transition-colors hover:bg-muted/40" data-testid={`tile-${id}`}>
-      <Link href={def.href ?? '/dashboard'} className="flex min-w-0 flex-1 items-center gap-1.5 py-1.5 pl-2 pr-1 text-xs" title={title}>
+      <Link href={href ?? def.href ?? '/dashboard'} className="flex min-w-0 flex-1 items-center gap-1.5 py-1.5 pl-2 pr-1 text-xs" title={title}>
         <Icon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
         <span className="min-w-0 flex-1 truncate text-muted-foreground" data-summary-label>{def.title}</span>
         <span className={`shrink-0 text-base font-bold tabular-nums ${tone ? TONE_TEXT[tone] : ''}`} data-summary-label>{value.toLocaleString()}</span>
@@ -498,37 +501,56 @@ function Counter({ id, value, icon: Icon, tone, title }: {
  * update and a pending restart is one row with both issues, each linking to
  * its own detail with its reason. Rows with more issues than fit name the
  * rest and link to the device.
+ *
+ * 0.165 (§156): the server groups a cause across devices (one site's
+ * restarts are one row with a count) and sends each item's site, the devices
+ * it covers, its priority in words, who is expected to act, how current its
+ * evidence is and the next step this person may take. They are drawn here
+ * plainly; 0.167 redoes the layout. A next step is drawn only when the
+ * server sent one: nothing here decides what a person may do.
  */
-function WorkQueue({ rows, now, fit, scope, empty }: { rows: WorkRow[]; now: number; fit: boolean; scope: string | null; empty: React.ReactNode }) {
+function WorkQueue({ rows, now, fit, scope, empty, viewAllHref }: { rows: WorkRow[]; now: number; fit: boolean; scope: string | null; empty: React.ReactNode; viewAllHref?: string | null }) {
   return (
     <PagedList id="queue" label="Work on next" items={rows} rowHeight={ROW.queue} fit={fit} flowRows={8} rowKey={(r) => r.key}
-      viewAll={{ href: withBiz('/endpoints?sort=health&dir=desc', scope), total: rows.length }} empty={empty}
+      viewAll={{ href: viewAllHref ?? withBiz('/endpoints?sort=health&dir=desc', scope), total: rows.length }} empty={empty}
       headerHeight={20}
       header={(
-        <div className="grid h-full grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)_minmax(0,2fr)_5.5rem_4.5rem] items-end gap-2 px-1 text-xs text-muted-foreground">
-          <span>Device</span><span>Customer</span><span>Issues</span><span>Severity</span><span className="text-right">Age</span>
+        <div className="grid h-full grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)_minmax(0,2fr)_5.5rem_5.5rem] items-end gap-2 px-1 text-xs text-muted-foreground">
+          <span>Device</span><span>Customer</span><span>Issues</span><span>Priority</span><span className="text-right">Age</span>
         </div>
       )}
       renderRow={(r) => <WorkRowView r={r} now={now} />} />
   );
 }
 
+const PRIORITY_TONE: Record<string, 'critical' | 'warning' | 'info' | 'neutral'> = { Urgent: 'critical', High: 'warning', Normal: 'info', Low: 'neutral' };
+
 function WorkRowView({ r, now }: { r: WorkRow; now: number }) {
   const lines = r.issues.length > 2 ? [r.issues[0]] : r.issues;
   const more = r.issues.length - lines.length;
+  const top = r.issues[0];
+  const count = r.affected ?? (r.device ? 1 : 0);
+  const sub = [r.site?.name, !r.device && count > 0 ? `${count} device${count === 1 ? '' : 's'}` : null, r.issues.length > 1 ? `${r.issues.length} issues` : null].filter(Boolean).join(' · ');
+  const priority = top.priority ?? SEV_WORD[r.severity];
   return (
-    <div className="grid h-full grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)_minmax(0,2fr)_5.5rem_4.5rem] items-center gap-2 px-1" data-work-row={r.key}>
+    <div className="grid h-full grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)_minmax(0,2fr)_5.5rem_5.5rem] items-center gap-2 px-1" data-work-row={r.key}
+      data-owner={top.owner?.name} data-evidence={top.evidence?.state} data-affected={count}>
       <span className="min-w-0">
         {r.device ? (
           <Link href={`/endpoints/${r.device.id}`} className="block truncate text-sm font-medium hover:underline">{r.device.name}</Link>
         ) : (
-          <span className="block truncate text-sm font-medium">{r.issues[0].kind === 'site_outage' ? 'Whole site' : 'Fleet'}</span>
+          <span className="block truncate text-sm font-medium">{top.kind === 'site_outage' ? 'Whole site' : count > 0 ? `${count} device${count === 1 ? '' : 's'}` : 'Fleet'}</span>
         )}
-        <span className="block truncate text-xs text-muted-foreground">{r.issues.length} issue{r.issues.length === 1 ? '' : 's'}</span>
+        <span className="block truncate text-xs text-muted-foreground" data-site>{sub || '1 issue'}</span>
       </span>
       <span className="truncate text-xs text-muted-foreground" data-customer>{r.business?.name ?? '—'}</span>
       <span className="min-w-0">
         {lines.map((i) => <IssueLink key={i.key} i={i} />)}
+        {lines.length === 1 && (
+          <span className="block truncate text-xs leading-5 text-muted-foreground" data-reason title={top.reason}>
+            {top.owner ? `${top.owner.name}: ` : ''}{top.reason}
+          </span>
+        )}
         {more > 0 && (
           <Link href={r.device ? `/endpoints/${r.device.id}` : r.issues[1].href} className="block truncate text-xs leading-6 text-muted-foreground hover:underline"
             title={r.issues.slice(1).map((i) => `${i.title}: ${i.reason}`).join('\n')}>
@@ -536,19 +558,27 @@ function WorkRowView({ r, now }: { r: WorkRow; now: number }) {
           </Link>
         )}
       </span>
-      <span><StatusBadge tone={SEV_TONE[r.severity]} label={SEV_WORD[r.severity]} /></span>
-      <span className="text-right text-xs tabular-nums text-muted-foreground" title={r.since ? new Date(r.since).toLocaleString() : undefined}>{r.since ? ago(r.since, now) : '—'}</span>
+      <span title={`${SEV_WORD[r.severity]} severity`}><StatusBadge tone={PRIORITY_TONE[priority] ?? SEV_TONE[r.severity]} label={priority} /></span>
+      <span className="text-right text-xs tabular-nums text-muted-foreground" title={r.since ? new Date(r.since).toLocaleString() : undefined}>
+        <span className="block">{r.since ? ago(r.since, now) : '—'}</span>
+        {top.evidence && <span className="block truncate" data-evidence-text title={top.evidence.text}>{top.evidence.state === 'fresh' ? 'Current' : top.evidence.state === 'stale' ? 'Stale' : 'Unknown'}</span>}
+      </span>
     </div>
   );
 }
 
 function IssueLink({ i }: { i: Issue }) {
   return (
-    <Link href={i.href} className="flex min-w-0 items-center gap-1.5 min-h-6 text-xs leading-6 hover:underline" title={i.reason} data-issue={i.kind}>
-      <span className={`h-2 w-2 shrink-0 rounded-full ${TONE_FILL[SEV_TONE[i.severity]]}`} aria-hidden="true" />
-      <span className="truncate">{i.title}</span>
-      <span className="sr-only">: {i.reason}</span>
-    </Link>
+    <span className="flex min-w-0 items-center gap-1.5 min-h-6 text-xs leading-6">
+      <Link href={i.href} className="flex min-w-0 items-center gap-1.5 hover:underline" title={i.reason} data-issue={i.kind}>
+        <span className={`h-2 w-2 shrink-0 rounded-full ${TONE_FILL[SEV_TONE[i.severity]]}`} aria-hidden="true" />
+        <span className="truncate">{i.title}</span>
+        <span className="sr-only">: {i.reason}{i.evidence ? ` (${i.evidence.text})` : ''}</span>
+      </Link>
+      {i.next && (
+        <Link href={i.next.href} className="ml-auto shrink-0 rounded-sm border px-1.5 leading-5 text-foreground hover:bg-muted" data-next={i.kind}>{i.next.label}</Link>
+      )}
+    </span>
   );
 }
 
@@ -610,7 +640,7 @@ function InProgress({ d, now, fit }: { d: Overview; now: number; fit: boolean })
   }
   return (
     <PagedList id="in-progress" label="Being worked on" items={rows} rowHeight={ROW.compact} fit={fit} flowRows={6} rowKey={(r) => r.key}
-      viewAll={{ href: '/automation/tasks?state=in_flight' }} empty={null}
+      viewAll={{ href: d.links?.inProgress ?? '/automation/tasks?state=in_flight' }} empty={null}
       renderRow={(r) => (
         <Link href={r.href} className="flex h-full min-w-0 items-center gap-2 rounded-sm px-1 hover:bg-muted/40">
           <r.icon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
@@ -624,7 +654,7 @@ function InProgress({ d, now, fit }: { d: Overview; now: number; fit: boolean })
 function ActivityList({ d, now, fit }: { d: Overview; now: number; fit: boolean }) {
   return (
     <PagedList id="activity" label="Activity" items={d.activity ?? []} rowHeight={ROW.compact} fit={fit} flowRows={6} rowKey={(a) => a.id}
-      viewAll={{ href: '/audit' }}
+      viewAll={{ href: d.links?.activity ?? '/audit' }}
       empty={<Empty icon={CheckCircle2}>No alert, action, patch, session or device activity in the last 7 days.</Empty>}
       renderRow={(a) => {
         const line = (

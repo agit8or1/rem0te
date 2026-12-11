@@ -13,6 +13,8 @@ import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { apiError } from '@/components/security-controls/shared';
 import { AlertDetail, type AlertRow, AutoTicketBadge, ClassBadge, SeverityBadge, StateBadge, type Summary } from '@/components/monitoring/alerts';
+import { scopeParam, withoutScope } from '@/lib/scope-param';
+import { ScopeFilterNote } from '@/components/common/scope-filter-note';
 
 /**
  * Alerts (0.29).
@@ -36,6 +38,8 @@ export default function AlertsPage() {
   const [linked, setLinked] = useState<string | null>(null);
   // 0.66: ?fingerprint=… lists the alerts with one event fingerprint ("View similar alerts").
   const [fingerprint, setFingerprint] = useState<string | null>(null);
+  // 0.165 (ux.queue-links): ?businessId=… from a dashboard link; the alerts API applies its own scope to it.
+  const [biz, setBiz] = useState<string | null>(null);
   // The filters live in the URL too, so the dashboard's "Critical alerts" and
   // any shared link open the list already filtered. Unknown values are ignored.
   useEffect(() => {
@@ -48,6 +52,7 @@ export default function AlertsPage() {
     if (al && /^[A-Za-z0-9_-]{8,64}$/.test(al)) { setLinked(al); setOpen(al); }
     const fp = q.get('fingerprint');
     if (fp && /^[0-9a-f]{32}$/.test(fp)) setFingerprint(fp);
+    setBiz(scopeParam(window.location.search));
   }, []);
   function syncUrl(st: string, sv: string) {
     const q = new URLSearchParams(window.location.search);
@@ -60,13 +65,13 @@ export default function AlertsPage() {
   const setSeverity = (v: string) => { setSeverityRaw(v); syncUrl(state, v); };
 
   const { data: summary } = useQuery<Summary>({
-    queryKey: ['alerts-summary'],
-    queryFn: () => monitoringApi.summary().then((r) => r.data.data),
+    queryKey: ['alerts-summary', biz],
+    queryFn: () => monitoringApi.summary(biz).then((r) => r.data.data),
     enabled: !!user, refetchInterval: 30_000,
   });
   const { data, isLoading, error } = useQuery<{ alerts: AlertRow[]; next: string | null }>({
-    queryKey: ['alerts', state, severity, fingerprint],
-    queryFn: () => monitoringApi.alerts({ state, severity: severity || undefined, fingerprint: fingerprint ?? undefined, limit: 100 }).then((r) => r.data.data),
+    queryKey: ['alerts', state, severity, fingerprint, biz],
+    queryFn: () => monitoringApi.alerts({ state, severity: severity || undefined, fingerprint: fingerprint ?? undefined, limit: 100, businessId: biz }).then((r) => r.data.data),
     enabled: !!user, refetchInterval: 30_000, retry: false,
   });
 
@@ -86,6 +91,7 @@ export default function AlertsPage() {
         )}
       />
 
+      {biz && <ScopeFilterNote onClear={() => { setBiz(null); window.history.replaceState(null, '', withoutScope(window.location.pathname, window.location.search)); }} />}
       {summary?.visible && (
         <div className="grid grid-cols-2 gap-3 md:grid-cols-5" data-testid="alerts-summary">
           {[
