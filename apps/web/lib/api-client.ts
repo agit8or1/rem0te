@@ -220,8 +220,10 @@ export const endpointsApi = {
   // { code, message } — e.g. TEMPORARY_GRANT_REQUIRED, PROTECTED_DEVICE_CLASS,
   // ENDPOINT_CANNOT_ENFORCE_VIEW_ONLY, IDENTITY_PAUSED — whose message is meant
   // to be shown as it is.
-  connect: (id: string, mode?: 'view_only' | 'control') =>
-    api.post(`/endpoints/${id}/connect`, undefined, { params: mode ? { mode } : {} }),
+  // 0.158: `integrationLaunch` names a ClientSt0r launch link the person
+  // opened; it only labels the session with its ticket and decides nothing.
+  connect: (id: string, mode?: 'view_only' | 'control', integrationLaunch?: string) =>
+    api.post(`/endpoints/${id}/connect`, undefined, { params: { ...(mode ? { mode } : {}), ...(integrationLaunch ? { integrationLaunch } : {}) } }),
   // Redeem a ConnectionGrant token — the launcher path (browser fallback OK too).
   redeemGrant: (token: string) => api.post(`/endpoints/grants/redeem`, { token }),
   // Admin: stage a credential rotation. Old password stays valid until the
@@ -1651,4 +1653,14 @@ export const mdmAndroidApi = {
   signup: (businessId: string) => api.post('/mdm/android/signup', { businessId }),
   policy: (businessId: string) => api.post(`/mdm/android/enterprises/${encodeURIComponent(businessId)}/policy`, {}),
   token: (body: { businessId: string; personalUsage: 'allowed' | 'disallowed'; expiresInMinutes?: number }) => api.post('/mdm/android/enrollment-tokens', body),
+};
+
+/**
+ * A ClientSt0r remote launch link (0.158, contract revision 3, P6), opened in
+ * the console. Good only for the person it was issued for; it connects to
+ * nothing. Connect on the computer's page is the ordinary Connect.
+ */
+export const integrationLaunchApi = {
+  get: (id: string) => api.get(`/integration-launches/${encodeURIComponent(id)}`),
+  open: (id: string) => api.post(`/integration-launches/${encodeURIComponent(id)}/open`),
 };

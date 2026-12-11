@@ -17,8 +17,14 @@ export const CONTRACT = 'ticket-rmm-v1' as const;
  *   1 — rem0te 0.25–0.29: jobs, events, action proposals (0.26), alerts (0.29).
  *   2 — rem0te 0.30: `contract_revision` and `organizations` (the explicit
  *       organization → business binding, with pause state) in /capabilities.
+ *   3 — rem0te 0.158: INTEGRATION_COORDINATION.md §5, P1–P10, agreed by
+ *       ClientSt0r on 2026-11-11: `capabilities` and the read-only
+ *       `diagnostics` catalog in /capabilities (P1), diagnostic requests and
+ *       their events (P2, P3), fix referrals and their events (P4, P5),
+ *       remote launch links (P6), handoff notes (P7), the Idempotency-Key
+ *       header (P9) and a computer's health summary (P10). P8 is ClientSt0r's.
  */
-export const CONTRACT_REVISION = 2 as const;
+export const CONTRACT_REVISION = 3 as const;
 
 /** Opaque identifier from the peer: ticket id, org id, technician id, … */
 const ExtId = z.string().min(1).max(128).regex(/^[A-Za-z0-9._:@-]+$/, 'identifier charset');
@@ -72,7 +78,11 @@ export type JobRequest = z.infer<typeof JobRequest>;
 
 // ── Delegated technician identity (JWS, EdDSA) ──────────────────────────────
 
-export const DELEGATION_SCOPES = ['ticket_analysis:submit', 'ticket_analysis:read', 'actions:propose', 'actions:read'] as const;
+export const DELEGATION_SCOPES = [
+  'ticket_analysis:submit', 'ticket_analysis:read', 'actions:propose', 'actions:read',
+  // Revision 3 (0.158): P2/P3, P10, P6 and P7.
+  'diagnostics:read', 'computers:read', 'remote:launch', 'handoffs:create',
+] as const;
 export const DelegationClaims = z.object({
   iss: ExtId,                 // peer id
   aud: z.string().min(1).max(256),
@@ -278,6 +288,9 @@ export const CapabilityOrganization = z.object({
   paused: z.array(z.enum(['actions', 'remote', 'updates', 'integration'])),
 }).strict();
 
+/** Revision 3 (P1), ClientSt0r's names, in this order. */
+export const PEER_CAPABILITIES = ['analysis.jobs', 'rmm_handoff', 'diagnostics_readonly', 'remote_view', 'remote_control', 'signed_actions'] as const;
+
 export const Capabilities = z.object({
   contract: z.literal(CONTRACT),
   contract_revision: z.number().int().min(1),
@@ -294,6 +307,21 @@ export const Capabilities = z.object({
     /** v0.29: monitoring alert events, polling and ticket linkage (see Alert*). */
     alerts: z.boolean(),
   }).strict(),
+  /**
+   * Revision 3 (P1): what this rem0te offers, in ClientSt0r's names. Only what
+   * is actually built and enforceable is listed: `remote_view` only when
+   * view-only is enforced on the computer, which it is not on this path.
+   * rem0te 0.158 and later always send it; it is absent from a rem0te at
+   * revision 2, which a peer reads as "none of the revision 3 operations".
+   */
+  capabilities: z.array(z.enum(PEER_CAPABILITIES)).optional(),
+  /** Revision 3 (P1): the read-only diagnostic catalog a peer may request (P2). Absent before revision 3. */
+  diagnostics: z.array(z.object({
+    key: z.string(),
+    label: z.string(),
+    description: z.string(),
+    device_classes: z.array(z.enum(['windows'])),
+  }).strict()).optional(),
   model_profiles: z.array(z.string()),
   limits: z.object({
     max_model_profiles: z.number().int(),
@@ -453,6 +481,274 @@ export const ErrorBody = z.object({
   error: z.object({ code: z.string(), message: z.string() }).strict(),
 }).strict();
 
+// ── Revision 3 (0.158): INTEGRATION_COORDINATION.md §5, P1–P10 ──────────────
+//
+// Agreed by ClientSt0r on 2026-11-11 and built in rem0te 0.158. Every request
+// below is signed as every revision 2 request is, and carries a delegation
+// token for the mapped technician. Each one is a REQUEST: a diagnostic is an
+// ordinary read-only catalog run requested by that technician; a fix is an
+// ordinary action proposal on rem0te's approval signer, or only a note when
+// no catalog action fits; a remote launch is a link to rem0te's own device
+// page, where the person's session, the launch policy and step-up decide; a
+// handoff is a staff note. There is no field for a command, a script, a
+// path, a URL to fetch, a credential or a RustDesk ID anywhere here.
+
+const EndpointId = z.string().min(1).max(64).regex(/^[a-z0-9]+$/);
+const IdemKey = z.string().min(8).max(128).regex(/^[A-Za-z0-9._:-]+$/);
+const Sig = z.object({ alg: z.literal('Ed25519'), kid: z.string(), sig: z.string() }).strict();
+const ErrorOut = z.object({ code: z.string(), message: z.string() }).strict();
+
+/** The ticket a request is about: the peer's id, its display reference and (optionally) its revision. */
+export const TicketRef = z.object({
+  id: ExtId,
+  ref: z.string().min(1).max(200).regex(/^[A-Za-z0-9._:#/-]+$/),
+  revision: z.number().int().min(0).max(2_147_483_647).optional(),
+}).strict();
+
+// P2/P3 — read-only diagnostics.
+
+export const DIAGNOSTIC_STATES = ['accepted', 'running', 'completed', 'failed', 'rejected'] as const;
+export const DIAGNOSTIC_EVENT_TYPES = ['diagnostic.accepted', 'diagnostic.running', 'diagnostic.completed', 'diagnostic.failed', 'diagnostic.rejected'] as const;
+export const MIN_RESULT_BYTES = 1024;
+export const MAX_RESULT_BYTES = 65_536;
+export const DEFAULT_RESULT_BYTES = 16_384;
+
+/** POST /api/integration/v1/diagnostics/requests — delegated `diagnostics:read`, bound to the body. */
+export const DiagnosticRequest = z.object({
+  contract: z.literal(CONTRACT),
+  request_id: z.string().uuid(),
+  idempotency_key: IdemKey,
+  organization_id: ExtId,
+  technician_id: ExtId,
+  ticket: TicketRef,
+  rem0te_endpoint_id: EndpointId,
+  /** A key from /capabilities.diagnostics, and nothing else. */
+  diagnostic: z.string().min(1).max(64).regex(/^[a-z0-9_]+$/),
+  max_result_bytes: z.number().int().min(MIN_RESULT_BYTES).max(MAX_RESULT_BYTES).default(DEFAULT_RESULT_BYTES),
+}).strict();
+export type DiagnosticRequest = z.infer<typeof DiagnosticRequest>;
+
+/** A diagnostic request as rem0te reports it. `result` is device output: untrusted, redacted and bounded by rem0te. */
+export const DiagnosticRequestView = z.object({
+  contract: z.literal(CONTRACT),
+  request_id: z.string().uuid(),
+  idempotency_key: z.string(),
+  status: z.enum(DIAGNOSTIC_STATES),
+  organization_id: z.string(),
+  technician_id: z.string(),
+  ticket: TicketRef,
+  rem0te_endpoint_id: z.string(),
+  diagnostic: z.string(),
+  created_at: IsoDate,
+  updated_at: IsoDate,
+  completed_at: IsoDate.nullable(),
+  last_event_sequence: z.number().int(),
+  result: z.record(z.string(), z.unknown()).nullable(),
+  /** Size of `result` as sent (canonical JSON, bytes); never above max_result_bytes. */
+  result_bytes: z.number().int().nullable(),
+  /** Lists were cut, or strings shortened, to fit max_result_bytes. */
+  truncated: z.boolean(),
+  error: ErrorOut.nullable(),
+}).strict();
+export type DiagnosticRequestView = z.infer<typeof DiagnosticRequestView>;
+
+/** P3 — signed as `rem0te-event-v1`, per request from 1, no gaps. */
+export const DiagnosticEvent = z.object({
+  contract: z.literal(CONTRACT),
+  event_id: z.string().uuid(),
+  sequence: z.number().int().min(1),
+  type: z.enum(DIAGNOSTIC_EVENT_TYPES),
+  occurred_at: IsoDate,
+  peer_id: z.string(),
+  organization_id: z.string(),
+  request_id: z.string().uuid(),
+  diagnostic: DiagnosticRequestView,
+}).strict();
+export type DiagnosticEvent = z.infer<typeof DiagnosticEvent>;
+export const SignedDiagnosticEvent = z.object({ event: DiagnosticEvent, signature: Sig }).strict();
+
+// P4/P5 — fix referrals.
+
+export const FIX_STATES = ['received', 'approved', 'rejected', 'running', 'succeeded', 'failed'] as const;
+export const FIX_EVENT_TYPES = ['fix.received', 'fix.approved', 'fix.rejected', 'fix.running', 'fix.succeeded', 'fix.failed'] as const;
+
+/** POST /api/integration/v1/fixes — delegated `actions:propose`, bound to the body. */
+export const FixRequest = z.object({
+  contract: z.literal(CONTRACT),
+  request_id: z.string().uuid(),
+  idempotency_key: IdemKey,
+  organization_id: ExtId,
+  technician_id: ExtId,
+  ticket: TicketRef,
+  rem0te_endpoint_id: EndpointId,
+  fix: z.object({
+    /** What the fix is, for a technician to read. Free text never becomes a command. */
+    summary: Text(2000).refine((s) => s.trim().length > 0, 'empty'),
+    /** The peer's own estimate. The catalog's risk is what rem0te applies. */
+    risk: z.enum(['low', 'high']),
+    /** A catalog action that fits, if the peer found one. Absent or unknown: a referral note only. */
+    action: z.object({ id: z.string().min(3).max(64).regex(/^[a-z0-9.]+$/), version: z.number().int().min(1).max(9999) }).strict().nullable().default(null),
+    params: z.record(z.string().max(64), z.union([z.string().max(200), z.number(), z.boolean()])).refine((o) => Object.keys(o).length <= 8, 'too many params').default({}),
+  }).strict(),
+  reason: z.string().min(3).max(500),
+  origin: z.enum(['ai_suggestion', 'technician']),
+}).strict();
+export type FixRequest = z.infer<typeof FixRequest>;
+
+export const FixView = z.object({
+  contract: z.literal(CONTRACT),
+  request_id: z.string().uuid(),
+  idempotency_key: z.string(),
+  status: z.enum(FIX_STATES),
+  /** `proposal`: a plan awaiting approval on rem0te's signer. `referral`: a note for a technician; nothing runs. */
+  kind: z.enum(['proposal', 'referral']),
+  organization_id: z.string(),
+  technician_id: z.string(),
+  ticket: TicketRef,
+  rem0te_endpoint_id: z.string(),
+  action: z.object({ id: z.string(), version: z.number().int() }).strict().nullable(),
+  stated_risk: z.enum(['low', 'high']),
+  /** The catalog's risk for the action; null for a referral. */
+  risk: z.enum(['low', 'high']).nullable(),
+  job_id: z.string().nullable(),
+  /** Where people with a passkey on the roster approve. ClientSt0r shows it; it cannot act on it. */
+  approval_url: z.string().nullable(),
+  plan_digest: z.string().nullable(),
+  approvals_required: z.number().int().nullable(),
+  note_id: z.string().nullable(),
+  /** What the computer reported, verbatim — never more than it observed. `succeeded` is "verifying" until monitoring confirms recovery. */
+  verification: z.object({
+    outcome: z.enum(['succeeded', 'already_running', 'failed', 'refused', 'not_executed', 'uncertain']).nullable(),
+    observed: z.record(z.string(), z.string()).nullable(),
+    reported_at: IsoDate,
+  }).strict().nullable(),
+  error: ErrorOut.nullable(),
+  created_at: IsoDate,
+  updated_at: IsoDate,
+  last_event_sequence: z.number().int(),
+}).strict();
+export type FixView = z.infer<typeof FixView>;
+
+/** P5 — signed as `rem0te-event-v1`, per request from 1, no gaps. `fix.approved` only after the signer's approvals. */
+export const FixEvent = z.object({
+  contract: z.literal(CONTRACT),
+  event_id: z.string().uuid(),
+  sequence: z.number().int().min(1),
+  type: z.enum(FIX_EVENT_TYPES),
+  occurred_at: IsoDate,
+  peer_id: z.string(),
+  organization_id: z.string(),
+  request_id: z.string().uuid(),
+  fix: FixView,
+}).strict();
+export type FixEvent = z.infer<typeof FixEvent>;
+export const SignedFixEvent = z.object({ event: FixEvent, signature: Sig }).strict();
+
+// P6 — remote launch links.
+
+/** A launch link is good for this long, and opens nothing by itself. */
+export const LAUNCH_TTL_S = 600;
+
+/** POST /api/integration/v1/remote/launch — delegated `remote:launch`, bound to the body. */
+export const RemoteLaunchRequest = z.object({
+  contract: z.literal(CONTRACT),
+  request_id: z.string().uuid(),
+  idempotency_key: IdemKey,
+  organization_id: ExtId,
+  technician_id: ExtId,
+  ticket: TicketRef,
+  rem0te_endpoint_id: EndpointId,
+  /** `view` is refused (VIEW_ONLY_NOT_ENFORCEABLE) until view-only is enforced on the computer. */
+  mode: z.enum(['control', 'view']),
+}).strict();
+export type RemoteLaunchRequest = z.infer<typeof RemoteLaunchRequest>;
+
+/** No credential, RustDesk ID or password: a link to rem0te's own device page, for the mapped technician only. */
+export const RemoteLaunch = z.object({
+  contract: z.literal(CONTRACT),
+  request_id: z.string().uuid(),
+  idempotency_key: z.string(),
+  rem0te_endpoint_id: z.string(),
+  ticket: TicketRef,
+  mode: z.literal('control'),
+  launch_url: z.string(),
+  expires_at: IsoDate,
+}).strict();
+export type RemoteLaunch = z.infer<typeof RemoteLaunch>;
+
+// P7 — handoffs.
+
+/** POST /api/integration/v1/handoffs — delegated `handoffs:create`, bound to the body. A staff note, and nothing else. */
+export const HandoffRequest = z.object({
+  contract: z.literal(CONTRACT),
+  request_id: z.string().uuid(),
+  idempotency_key: IdemKey,
+  organization_id: ExtId,
+  technician_id: ExtId,
+  ticket: TicketRef,
+  rem0te_endpoint_id: EndpointId,
+  /** ClientSt0r's redacted context. Stored as a staff note after rem0te's own redaction; never given to anything as instructions. */
+  context: z.object({
+    summary: Text(4000).refine((s) => s.trim().length > 0, 'empty'),
+    details: Text(3500).default(''),
+  }).strict(),
+}).strict();
+export type HandoffRequest = z.infer<typeof HandoffRequest>;
+
+export const Handoff = z.object({
+  contract: z.literal(CONTRACT),
+  request_id: z.string().uuid(),
+  idempotency_key: z.string(),
+  status: z.literal('recorded'),
+  rem0te_endpoint_id: z.string(),
+  ticket: TicketRef,
+  note_id: z.string(),
+  created_at: IsoDate,
+}).strict();
+export type Handoff = z.infer<typeof Handoff>;
+
+// P10 — a computer's health summary.
+
+/**
+ * GET /api/integration/v1/computers/{rem0te_endpoint_id}/summary?organization_id=
+ * — delegated `computers:read`. Every field group says when it was observed
+ * (ClientSt0r's note on P10); a group rem0te has never observed is null.
+ */
+export const ComputerSummary = z.object({
+  contract: z.literal(CONTRACT),
+  organization_id: z.string(),
+  rem0te_endpoint_id: z.string(),
+  /** When rem0te built this answer. */
+  observed_at: IsoDate,
+  platform: z.string().nullable(),
+  /** `online` only with a heartbeat inside rem0te's stale window; `agent_silent` when RustDesk reaches it but the agent is quiet. */
+  connectivity: z.object({
+    state: z.enum(['online', 'agent_silent', 'offline']),
+    last_seen_at: IsoDate.nullable(),
+    observed_at: IsoDate,
+  }).strict(),
+  agent: z.object({
+    type: z.enum(['signed', 'standard', 'none']),
+    version: z.string().nullable(),
+    observed_at: IsoDate.nullable(),
+  }).strict(),
+  boot: z.object({
+    last_boot_at: IsoDate.nullable(),
+    observed_at: IsoDate.nullable(),
+  }).strict(),
+  /** Open alerts on this computer; null when the technician may not read alerts (monitoring:alerts). */
+  alerts: z.object({
+    open: z.number().int().min(0),
+    critical: z.number().int().min(0),
+    warning: z.number().int().min(0),
+    info: z.number().int().min(0),
+    observed_at: IsoDate,
+  }).strict().nullable(),
+  /** As in alert events (revision 2); null for a computer that is not Windows. */
+  patch_summary: PatchSummary.nullable(),
+}).strict();
+export type ComputerSummary = z.infer<typeof ComputerSummary>;
+
 /** Every contract schema by file name, for the generator and the fixture tests. */
 export const CONTRACT_SCHEMAS = {
   'job-request': JobRequest,
@@ -473,6 +769,20 @@ export const CONTRACT_SCHEMAS = {
   'alert-event': AlertEvent,
   'signed-alert-event': SignedAlertEvent,
   'alert-ticket-link': AlertTicketLink,
+  // Revision 3 (0.158).
+  'diagnostic-request': DiagnosticRequest,
+  'diagnostic-request-view': DiagnosticRequestView,
+  'diagnostic-event': DiagnosticEvent,
+  'signed-diagnostic-event': SignedDiagnosticEvent,
+  'fix-request': FixRequest,
+  'fix-view': FixView,
+  'fix-event': FixEvent,
+  'signed-fix-event': SignedFixEvent,
+  'remote-launch-request': RemoteLaunchRequest,
+  'remote-launch': RemoteLaunch,
+  'handoff-request': HandoffRequest,
+  'handoff': Handoff,
+  'computer-summary': ComputerSummary,
 } as const;
 
 export const MAX_JOB_TTL_S = 24 * 3600;

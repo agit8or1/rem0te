@@ -370,6 +370,35 @@ button. With no integration configured the card is not drawn at all.
 Routes: `GET /api/v1/endpoints/{id}/security-share` (status and preview) and
 `POST /api/v1/endpoints/{id}/security-share` (10 a minute). **No summary has been sent to a real ClientSt0r.**
 
+## Diagnostics, fixes, launch links and handoffs from a ticket (0.158)
+
+Contract revision 3 lets ClientSt0r ask for more from a ticket. Each one is a request made **for the technician the
+ticket's technician is mapped to**, through the same path the console uses for the same thing, with that person's
+access as it is now. Nothing runs, approves or opens because ClientSt0r asked.
+
+- **Diagnostics.** ClientSt0r may ask for any read-only check in the Diagnostics catalog that takes no input (it is
+  listed in `/capabilities`). It becomes an ordinary diagnostic run on the computer, requested by that technician, and
+  counts against their rate limit. If the catalog refuses it (a computer that is not Windows, an agent that is too old
+  or never enrolled, too many runs), ClientSt0r is told why. The result it receives has e-mail addresses, IP and MAC
+  addresses, credentials, tokens and user paths taken out, and is cut to the size it asked for.
+- **Fixes.** A fix that names an approved action ClientSt0r may propose becomes an ordinary request on the Actions tab,
+  labelled as from ClientSt0r, awaiting approval on the approval signer exactly like any other. ClientSt0r is told when
+  it is approved (only after the approvers' passkeys), when it runs and what the computer reported. Any other fix is a
+  staff note on the computer for a technician to read; nothing runs from it.
+- **Remote launch links.** ClientSt0r receives a link to the computer's page here, good for ten minutes and only for the
+  technician it was made for, signed in to Rem0te. The link carries no password or RustDesk ID. Opening it shows the
+  computer's page with a note naming the ticket; **Connect** there is the ordinary Connect, so the launch policy and any
+  confirmation still apply, and the session it starts is recorded against the ticket. A view-only link is refused,
+  because view-only is not enforced on this path. A **remote** pause refuses new links.
+- **Handoffs.** A handoff is one staff note in the computer's History naming the ticket, with personal details taken
+  out, and nothing else.
+- **Computer summary.** ClientSt0r may read a computer's connectivity, agent, last restart, open alert counts (only
+  for a technician who may see alerts) and patch summary, each with when it was last observed.
+
+An **integration** pause refuses all of these, and holds the progress messages for diagnostics and fixes until it is
+lifted. Every request is in the audit log by its ids, never its text. `INTEGRATION_REQUEST_SWEEP=off` stops the
+progress messages and must never be set in production.
+
 ## Which business a request is for
 
 The binding is `(peer, organization_id) → business`, one to one, created here by a Platform Admin with step-up.
@@ -391,8 +420,8 @@ The schemas, fixtures and examples are in the [contract](contracts/ticket-rmm-v1
 
 | Revision | State |
 |---|---|
-| 2 | **Current.** What `/capabilities.contract_revision` reports |
-| 3 (P1–P10: capabilities list and diagnostic catalog, diagnostic requests and events, fix referrals and events, remote launch, handoff notes, `Idempotency-Key`, device health summary) | **Acknowledged by ClientSt0r on 2026-11-11, as proposed. Not built.** ClientSt0r confirmed that a handoff is a staff note in the computer's History with the ticket ref and nothing else (P7), and asked for two additions rem0te has not agreed to yet: signed remote-session started/ended events (P6, its R6) and per-field-group agent version and `observed_at` in the device summary (P10). `contract_revision` moves to 3 only when rem0te ships these items |
+| 2 | Built (0.30). A revision 2 peer keeps working unchanged |
+| 3 (P1–P10: capabilities list and diagnostic catalog, diagnostic requests and events, fix referrals and events, remote launch, handoff notes, `Idempotency-Key`, device health summary) | **Current** (0.158): what `/capabilities.contract_revision` reports. Agreed by ClientSt0r on 2026-11-11; built on rem0te's side, with ClientSt0r's P10 note (agent version and `observed_at` per group). Proved against a loopback peer, not yet against ClientSt0r. ClientSt0r's signed remote-session events (P6, its R6) are not part of revision 3 and are not built (roadmap `cs.remote-session-events`) |
 | 4 (P11–P12: the device page's AI summary through ClientSt0r) | **Proposed, not agreed.** Rem0te's side built behind `device_timeline_v1` (0.34) |
 | 5 (P13–P15: agent-silent alerts, tray support requests) | **Proposed, not agreed. Not built** (roadmap `cs.revision5-events`) |
 | 6 (P16: Create ticket in ClientSt0r) | **Proposed, not agreed.** Rem0te's side built behind `ticket_create_request_v1` (0.48; roadmap `cs.ticket-create-agreed`) |

@@ -6,7 +6,8 @@ import { Public } from '../common/decorators/public.decorator';
 import { Throttle } from '@nestjs/throttler';
 import { THROTTLER_BURST, THROTTLER_MAIN } from '../common/throttling';
 import { CONTRACT, CONTRACT_REVISION, MAX_DELEGATION_TTL_S, MAX_JOB_TTL_S, MAX_REQUEST_BYTES } from './contract';
-import { IntegrationExceptionFilter } from './errors';
+import { IntegrationError, IntegrationExceptionFilter } from './errors';
+import { peerDiagnostics, capabilityList, idempotencyHeaderProblem } from './revision3';
 import { IntegrationAuthGuard, type IntegrationRequest } from './integration-auth.guard';
 import { IntegrationJobsService } from './jobs.service';
 import { ActionProposalsService } from './action-proposals.service';
@@ -77,6 +78,10 @@ export class IntegrationController {
         // v0.29: alert events, polling and ticket linkage.
         alerts: true,
       },
+      // Revision 3 (0.158, P1): what this rem0te offers, and the diagnostics
+      // a peer may request (read-only catalog keys that take no parameters).
+      capabilities: capabilityList({ proposable: this.proposals.proposable().length > 0 }),
+      diagnostics: peerDiagnostics(),
       model_profiles: peer.modelProfiles,
       limits: {
         max_model_profiles: 3,
@@ -94,6 +99,7 @@ export class IntegrationController {
   @Post('jobs')
   @HttpCode(202)
   async submit(@Req() req: IntegrationRequest, @Res({ passthrough: true }) res: Response) {
+    idempotencyHeader(req);
     const out = await this.jobs.submit(req.integrationPeer!, req.body, header(req, DELEGATION_HEADER));
     if (out.replayed) { res.status(200); res.setHeader('idempotent-replayed', 'true'); }
     return out.job;
@@ -122,6 +128,7 @@ export class IntegrationActionsController {
   @Post('action-proposals')
   @HttpCode(201)
   async propose(@Req() req: IntegrationRequest, @Res({ passthrough: true }) res: Response) {
+    idempotencyHeader(req);
     const out = await this.proposals.propose(req.integrationPeer!, req.body, header(req, DELEGATION_HEADER));
     if (out.replayed) { res.status(200); res.setHeader('idempotent-replayed', 'true'); }
     return out.proposal;
@@ -171,4 +178,13 @@ export class IntegrationAlertsController {
 function header(req: IntegrationRequest, name: string): string | undefined {
   const v = req.headers[name];
   return typeof v === 'string' && v.length > 0 ? v : undefined;
+}
+
+/**
+ * Revision 3, P9: an `Idempotency-Key` header is accepted only when it equals
+ * the body's `idempotency_key`; a mismatch is 400 and nothing is recorded.
+ */
+function idempotencyHeader(req: IntegrationRequest) {
+  const problem = idempotencyHeaderProblem(req.headers['idempotency-key'], (req.body as { idempotency_key?: unknown } | undefined)?.idempotency_key);
+  if (problem) throw new IntegrationError(400, 'IDEMPOTENCY_KEY_MISMATCH', problem);
 }

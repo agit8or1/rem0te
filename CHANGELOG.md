@@ -5,6 +5,136 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.158.0] — 2026-12-09 · *Parley*
+
+Rem0te's side of contract ticket-rmm-v1 **revision 3**, the ten items
+ClientSt0r agreed on 2026-11-11 (P1–P10; P8 is ClientSt0r's own), and
+`/capabilities.contract_revision` moves from 2 to **3** (§150). Until now
+revision 3 was agreed and not built. So ClientSt0r could analyse a ticket and
+propose a catalog action, but it could not ask for a diagnostic, refer a fix,
+hand a technician into Rem0te or read a computer's health. Every new route is
+a **request**: a peer requests and records, and Rem0te authorizes, approves,
+executes and reports, through the path the console already uses for the same
+thing.
+
+### Added
+
+- **P1, capabilities.** `/capabilities` gains `capabilities` (ClientSt0r's
+  names: `analysis.jobs`, `rmm_handoff`, `diagnostics_readonly`,
+  `remote_control`, and `signed_actions` while actions can be proposed) and
+  `diagnostics`, the read-only catalog keys that take no parameters, for
+  Windows. `remote_view` is never listed, because the launch path is Legacy
+  Connect, which does not enforce view-only. Both fields are optional in the
+  schema, so a revision 2 rem0te's capabilities still validate.
+- **P2/P3, diagnostics.** `POST /diagnostics/requests` (scope
+  `diagnostics:read`, bound to the body) makes an ordinary catalog run
+  requested **as the delegated technician**. It uses their live access, their
+  rate limit and their capability. When the catalog refuses (not Windows,
+  agent not bound or too old, too many runs), the answer is **202 `rejected`**
+  with Rem0te's code and a `diagnostic.rejected` event. The result is redacted
+  string by string (`redactForPeer`) and cut to `max_result_bytes`
+  (1024–65536, default 16384): the longest list is halved, then the longest
+  string, and `truncated` says so. The GET and `/events` routes read it back.
+- **P4/P5, fixes.** `POST /fixes` (scope `actions:propose`) with an
+  integration catalog action goes through `ActionsService.request` as the
+  technician, labelled `via: clientst0r`. It becomes a plan awaiting the
+  approval signer's approvals. Anything else (no action, an action ClientSt0r
+  may not propose, or no signer) becomes a staff note for a technician. Events
+  are `fix.received`, then `fix.approved` (only once the plan is approved on
+  the signer), `fix.running`, and `fix.succeeded` with the computer's
+  `verification` or `fix.failed`. A plan rejected, cancelled or expired before
+  approval is `fix.rejected`.
+- **P6, launch links.** `POST /remote/launch` (scope `remote:launch`) returns
+  `{launch_url, expires_at}`. The link goes to `/integration-launch/{id}` on
+  Rem0te's own web address, lasts ten minutes, and works only for the mapped
+  technician, signed in. It carries no credential, RustDesk ID or password.
+  Opening it is audited, and it shows the computer's page with a banner
+  naming the ticket. Connect there is the ordinary Connect, and the session it
+  starts is recorded against the link. `mode: view` is **400
+  `VIEW_ONLY_NOT_ENFORCEABLE`**, and a `remote` pause is 423.
+- **P7, handoffs.** `POST /handoffs` (scope `handoffs:create`) writes one
+  `INTERNAL` note in the computer's History, written as the technician,
+  redacted and naming the ticket. It does nothing else.
+- **P9, `Idempotency-Key`.** The header is accepted on every POST that has an
+  `idempotency_key` (jobs, action proposals and the four above) when it equals
+  the body's key. A different value is **400 `IDEMPOTENCY_KEY_MISMATCH`**,
+  before anything is read or recorded. A revision 3 `request_id` reused with
+  another key is **409 `REQUEST_ID_CONFLICT`**.
+- **P10, the computer summary.** `GET /computers/{id}/summary` (scope
+  `computers:read`) returns connectivity, the agent (type, version, bound),
+  the last boot, open alert counts (null without `monitoring:alerts`) and the
+  revision 2 patch summary. Each group carries its own `observed_at`, which
+  takes up ClientSt0r's P10 note.
+- **Events.** Diagnostic and fix events are signed `rem0te-event-v1` and sent
+  in the job events' `{event, signature}` envelope, each request sequenced
+  from 1. They are written in the same transaction as the state change.
+  `INTEGRATION_REQUEST_SWEEP` (every 15 s, `INTEGRATION_REQUEST_POLL_MS`)
+  moves them forward with conditional writes, and the integration worker
+  delivers them. An `integration` pause holds them without spending an attempt
+  (`held: integration paused`). A peer recovers by polling `/events`.
+- **Migration 0145.** `IntegrationRequest` holds all four kinds, keyed
+  `(peer, kind, idempotency_key)` and `(peer, request_id)`. Its CHECKs cover
+  the kinds, the states per kind, the fields each kind may carry, the result
+  bound and a launch's 15-minute ceiling. `IntegrationRequestEvent` is the
+  outbox. Six audit actions (`INTEGRATION_DIAGNOSTIC_REQUESTED`,
+  `_FIX_RECEIVED`, `_HANDOFF_RECORDED`, `_LAUNCH_ISSUED`, `_LAUNCH_OPENED`,
+  `_REQUEST_REFUSED`) record ids and closed values, never a ticket's text.
+- **The contract.** 14 new generated schemas, the OpenAPI routes, the README's
+  revision table and a revision 3 section. `examples/revision-3/` holds 13
+  examples written deterministically by `gen-r3-examples.mjs` with the
+  TEST-ONLY keys.
+
+### Order of the checks
+
+Schema, then the `Idempotency-Key` header, then the request signature
+(guard), the delegation token with the body's hash, and organization and
+technician against the token. Then idempotency replay, the `request_id`
+conflict and the spent token. Then the technician's live access, and the
+**`integration` pause (423)**, checked before anything is recorded or asked.
+Then the computer in the technician's scope, the token consumed, and only
+then the work. A refusal after the token is verified is audited as
+`INTEGRATION_REQUEST_REFUSED`, by ids.
+
+### Deploy
+
+Migration 0145 is a schema change: `prisma migrate deploy`, copy `prisma/`,
+and `prisma generate` at the target. No agent or approval signer change. The
+launch link needs the public web address set (the *Public address* card in
+*Settings*); without it a launch is 409 `PUBLIC_URL_NOT_SET`.
+`INTEGRATION_REQUEST_SWEEP=off` must never be set in production, because no
+diagnostic or fix event would follow its request.
+
+### Tests
+
+`unit-integration-r3.mjs` (in CI, 49 checks) reproduces every revision 3
+example byte for byte with the TEST-ONLY keys and runs the real
+`IntegrationAuthGuard` over the requests. It also covers the pure rules
+(capabilities, the header, the state steps, the result bound, the summary)
+and, statically, the service's order of checks. `e2e-integration-r3.mjs`
+(port 4621, a loopback events receiver on 4622 and an approval-signer
+stand-in on 4623, 4624–4625 reserved, in `run-e2e.sh`) passed 65/65 against
+a scratch database. The diagnostic runs and the approved plan were moved by
+the test in place of the agent and the approval signer: a local signer needs
+`RELEASE_BIN` and Go 1.27, which this host does not have, so the real
+signer's approval of a ClientSt0r fix is left to CI's existing
+`e2e-approved-action.mjs`. Attaching the launch's session to Connect is
+checked statically.
+
+### Not built
+
+- ClientSt0r's requested signed `remote.session_started` /
+  `remote.session_ended` events (its R6, CX-7). They are not part of
+  revision 3 as agreed and need both sides' agreement first
+  (`cs.remote-session-events`, future).
+- ClientSt0r's later items 56.5, 56.6, 57.6 and CX-1 to CX-10, beyond what
+  revision 3 carries. Starting these flows from inside a ClientSt0r ticket
+  (`ux.p1-12-clientst0r`) still needs CX-1/CX-2.
+- **No real ClientSt0r has called a revision 3 route.**
+
+Roadmap: `cs.revision3` (moved: not started → complete, automated tests: unit-integration-r3 in CI, e2e-integration-r3 in run-e2e.sh), `cs.remote-session-events` (new, future), `ux.p1-12-clientst0r` (scope reason updated, unchanged: future)
+
+---
+
 ## [0.157.0] — 2026-12-09 · *Errata*
 
 Distribution advisories for Linux packages (§149, `sec.vuln-third-party-backports`).

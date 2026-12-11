@@ -23,6 +23,7 @@ import { StepUpService } from '../auth/step-up.service';
 import { SessionEventsService } from '../sessions/session-events.service';
 import { PublicUrlService } from '../platform/public-url.service';
 import { EndpointListService, parseListQuery } from './endpoint-list.service';
+import { IntegrationLaunchService } from '../integration/launch.service';
 
 /**
  * Computers.
@@ -48,6 +49,7 @@ export class EndpointsController {
     private readonly sessionEvents: SessionEventsService,
     private readonly urls: PublicUrlService,
     private readonly list_: EndpointListService,
+    private readonly launches: IntegrationLaunchService,
   ) {}
 
   @Get('connected')
@@ -105,6 +107,7 @@ export class EndpointsController {
     @CurrentUser() u: JwtPayload, @Req() req: Request,
     @Query('supportRequestId') supportRequestId?: string,
     @Query('mode') mode?: string,
+    @Query('integrationLaunch') integrationLaunch?: string,
   ) {
     const launchMode = parseLaunchMode(mode);
     // The grant releases the permanent password to the launcher, so minting
@@ -121,6 +124,9 @@ export class EndpointsController {
     // as a reveal.
     const { password: _withheld, ...rest } = info;
     void _withheld;
+    // 0.158 (P6): a ClientSt0r launch link only labels the session this
+    // ordinary Connect started with its ticket; it never decided anything above.
+    await this.launches.attach(actor, integrationLaunch, id, info.sessionId).catch(() => undefined);
     return {
       success: true,
       data: {

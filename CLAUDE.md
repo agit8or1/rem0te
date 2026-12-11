@@ -482,7 +482,8 @@ that lifts a pause, lifting a portal pause needs `assertFresh`, the
 customer-suspension and SAME_PERSON rules hold, every write path consults
 containment (evaluateAction, evaluateLaunch, forHeartbeat, heartbeat update
 flags and rollout dispatch, Quick Connect admission, integration submit and
-worker), the agent checks the signed pause before journaling *executing*, an
+worker, and from 0.158 the revision 3 intake and request-event delivery,
+§150), the agent checks the signed pause before journaling *executing*, an
 unreadable listed pause fails closed, the audit trigger is in migration 0027,
 and `/healthz` gives no detail without `HEALTH_TOKEN`. Its behavioural proof is
 `apps/api/scripts/e2e-containment.mjs` (same `RELEASE_BIN` / `ACTION_SIM`; the
@@ -668,7 +669,9 @@ device-timeline summary keeps its 0.34 checks: it goes only `timeline.service
 peer's signed capabilities list `device_timeline_v1`, after capabilities and
 containment, audited before it leaves without text, from a snapshot with no
 name, hostname, address, business, site, tag, author or RustDesk field, every
-free-text field through `redactForPeer`. Behavioural proof: `e2e-ai-psa.mjs`
+free-text field through `redactForPeer`. From 0.158 a revision 3 diagnostic
+result goes through `redactForPeer` too, string by string, before it is bounded
+and signed (§150). Behavioural proof: `e2e-ai-psa.mjs`
 (ports 3751–3754, loopback stubs for the provider, the webhook and SMTP) and
 `e2e-ai-timeline.mjs`; unit: `unit-ai-psa.mjs` and `unit-ai-timeline.mjs`.
 **No real provider or PSA has been called from this server.** Never point a
@@ -4527,7 +4530,9 @@ device.
   exception's reason or who granted it, a name, hostname, customer or site.
   At most 200 findings; the rest are counted and `truncated` says so.
 - **Proposed, never agreed.** `SecuritySnapshotEvent` and its response are
-  strict and in `PROPOSED_SCHEMAS` only; `CONTRACT_REVISION` stays 2. The
+  strict and in `PROPOSED_SCHEMAS` only, never in a `contract_revision`
+  (`CONTRACT_REVISION` was 2 then, and is 3 from 0.158 for revision 3's
+  agreed items, §150, which do not include it). The
   event is signed under its own prefix, `rem0te-security-event-v1\n`, and
   goes only through `signer.signedPost` to the peer's events URL. The
   response must be signed over rem0te's nonce and echo the event id.
@@ -4725,6 +4730,69 @@ stand-in on 4612, 4613 reserved, in `run-e2e.sh`). Unit:
 `unit-vuln-distro.mjs` (in CI). Browser: `e2e-ui.mjs` (the sixth feed and the
 third-party view's distribution line).
 **No distribution advisory has been fetched from the real OSV.dev from this server.**
+
+§150 (0.158) is contract ticket-rmm-v1 revision 3, Rem0te's side
+(`INTEGRATION_COORDINATION.md` §5, `docs/contracts/ticket-rmm-v1/README.md`,
+`docs/integration-clientst0r.md`; roadmap `cs.revision3`). These are the items
+ClientSt0r agreed on 2026-11-11: P1–P7, P9 and P10 (P8 is ClientSt0r's).
+`CONTRACT_REVISION` is 3. **A peer requests and records; Rem0te authorizes,
+approves, executes and reports**, through the path the console already uses.
+
+- **Pure.** `integration/revision3.ts` imports only the diagnostics catalog,
+  `common/connectivity`, the contract, the canonical JSON and the redaction,
+  and reads no clock (`launchExpiry` is handed `now`).
+- **P1.** `capabilityList` never lists `remote_view`; the launch path does
+  not enforce view-only. `signed_actions` is listed only while something
+  can be proposed. `diagnostics` is the catalog's read-only, parameterless,
+  Windows keys (`peerDiagnostics`), and P2 accepts nothing else
+  (`UNKNOWN_DIAGNOSTIC`). Both fields are optional in the schema.
+- **One intake, in order.** Schema, the `Idempotency-Key` header
+  (`IDEMPOTENCY_KEY_MISMATCH`), the delegation token bound to the body's
+  hash, organization and technician against the token, idempotency replay,
+  `REQUEST_ID_CONFLICT`, the spent token, the technician's live access, the
+  **`integration` pause (423)**, the computer in scope, the token consumed.
+  Only then the work. P9's header rule also runs on jobs and action
+  proposals.
+- **Nothing a peer asks for runs because it asked.** A diagnostic is
+  `DiagnosticsCatalogService.request` as the technician. A fix naming an
+  integration catalog action is `ActionsService.request` as the technician,
+  `via: 'clientst0r'`: a plan awaiting the approval signer. Anything else is
+  an `INTERNAL` note. A handoff is one `INTERNAL` note. A launch is a link to
+  Rem0te's own page. A catalog refusal is a recorded `rejected` with
+  Rem0te's code; any other fault is an error, never a rejection.
+- **Results** are device output. `boundResult` runs every string through
+  `redactForPeer`, then halves the longest list, then the longest string,
+  until the result is within `max_result_bytes` (1024–65536); `truncated`
+  says so.
+- **Events.** Each is signed by `signEvent` (`rem0te-event-v1`). It is
+  appended only by `IntegrationRevision3Service.appendEvent`, in the
+  transaction that moves the state, with the sequence an atomic increment on
+  the row. `fix.approved` follows the plan's own approval on the signer,
+  never the peer. The sweep (`INTEGRATION_REQUEST_SWEEP`; `=off` is exact,
+  exported by `run-e2e.sh`, set by `e2e-ui.mjs`, in §84's `OFF_SWITCHES`)
+  moves a row only by a conditional `updateMany` from the state it read. The
+  worker's `deliverRequestEvents` checks the `integration` pause before each
+  `signedPost` (10 s, 16 KB) and holds without spending an attempt.
+- **P6.** `mode: view` is refused (`VIEW_ONLY_NOT_ENFORCEABLE`) before the
+  `remote` pause (423). The link names only the request, lasts ten minutes
+  (0145 CHECKs a 15-minute ceiling) and opens only for its own
+  `actorUserId`. `integration-launches/:id/open` is a conditional write,
+  audited. Connect is the ordinary Connect, and `attach` records the session
+  conditionally.
+- **P10.** `computers:read`, through `assertEndpoint`. Every group carries
+  `observed_at`, and `alerts` is null without `monitoring:alerts`.
+- **Audit** rows carry ids and closed values, never a ticket's subject,
+  summary, details or a result.
+- **0145** CHECKs the kinds, the states per kind, each kind's fields, the
+  result bound and the launch ceiling, and adds the six audit actions.
+
+Behavioural proof: `e2e-integration-r3.mjs` (port 4621, a loopback events
+receiver on 4622, an approval-signer stand-in on 4623, 4624–4625 reserved,
+in `run-e2e.sh`). Unit: `unit-integration-r3.mjs` (in CI), which reproduces
+the 13 examples in `examples/revision-3/` byte for byte with the TEST-ONLY
+keys. ClientSt0r's remote-session events (R6, CX-7) are not part of revision
+3 (`cs.remote-session-events`, future).
+**No real ClientSt0r has called a revision 3 route.**
 
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
 

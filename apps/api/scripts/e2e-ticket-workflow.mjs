@@ -305,7 +305,7 @@ async function main() {
   section('Pairing: capabilities name every organization and the business it is bound to');
   let r = await call('GET', '/api/integration/v1/capabilities', { record: { name: 'capabilities', description: 'ClientSt0r → rem0te: discovery. `organizations` is the explicit binding (contract revision 2): one organization per business, each request names its organization, and `paused` lists the containment kinds in force.', response_schema: 'capabilities' } });
   const orgs = Object.fromEntries((r.body?.organizations ?? []).map((o) => [o.organization_id, o]));
-  check(r.status === 200 && r.body.contract_revision === 2 && K.Capabilities.safeParse(r.body).success, 'capabilities: contract ticket-rmm-v1 revision 2, valid against the schema', j(r.body));
+  check(r.status === 200 && r.body.contract_revision === 3 && K.Capabilities.safeParse(r.body).success, 'capabilities: contract ticket-rmm-v1 revision 3, valid against the schema', j(r.body));
   check(orgs[ORG.acme]?.business_id === acme.id && orgs[ORG.birch]?.business_id === birch.id && orgs[ORG.cedar]?.business_id === cedar.id, 'each organization is bound to exactly one business, by id', j(r.body.organizations));
   check(orgs[ORG.cedar]?.paused.includes('integration') && orgs[ORG.acme]?.paused.length === 0, 'Cedar is reported paused (integration, actions); Acme is not', j(orgs[ORG.cedar]));
   check(!JSON.stringify(r.body).includes('suspected compromise'), 'the pause reason is not disclosed to the peer');

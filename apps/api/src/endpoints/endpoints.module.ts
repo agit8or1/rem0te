@@ -7,9 +7,10 @@ import { EndpointListService } from './endpoint-list.service';
 import { AuditModule } from '../audit/audit.module';
 import { RbacModule } from '../rbac/rbac.module';
 import { EndpointInventoryModule } from '../endpoint-inventory/endpoint-inventory.module';
+import { IntegrationLaunchModule } from '../integration/launch.controller';
 
 @Module({
-  imports: [AuditModule, RbacModule, ConfigModule, EndpointInventoryModule],
+  imports: [AuditModule, RbacModule, ConfigModule, EndpointInventoryModule, IntegrationLaunchModule],
   controllers: [EndpointsController],
   providers: [EndpointsService, TrmmResolverService, EndpointListService],
   exports: [EndpointsService, TrmmResolverService, EndpointListService],
