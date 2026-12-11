@@ -5,6 +5,127 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.177.0] — 2026-12-11 · *Keel*
+
+Release operations: the installer installs the API's dependencies from the
+generated, npm-resolved production manifest; an unused production dependency
+is removed; the console's authentication gate moves to Next 16's `proxy`
+file; and the agent's Go modules are checked against the Go vulnerability
+database with every release. Nothing on a device changes.
+
+### Fixed
+
+- **`install.sh` installed the API's dependencies from the wrong manifest**
+  (`ops.installer-prod-manifest`, found in 0.163). It copied
+  `apps/api/package.json` to `/opt/reboot-remote/api` and ran `npm install
+  --omit=dev` there, then `npm install prisma --save-dev`. That manifest's
+  devDependencies carry an eslint / `@eslint/js` peer conflict npm refuses,
+  and its pnpm-style overrides mean nothing to npm, which is why deploys
+  have used `pnpm deploy:manifest` since 0.18.13. A fresh install from the
+  current tree could therefore stop at that step, or install a tree pnpm
+  never resolved; the extra `npm install prisma` rewrote the manifest and
+  fetched the newest prisma whatever `@prisma/client` was. Now `install.sh`
+  generates the manifest with `scripts/make-prod-manifest.mjs` into a
+  scratch directory and runs `npm install --omit=dev --package-lock-only`
+  there **before anything under the install directory is written**: a tree
+  npm cannot resolve stops the installer with the running release in place.
+  It then copies that manifest and the lockfile npm wrote, and runs `npm
+  install --omit=dev`, with its exit code checked. The prisma CLI the
+  migrations use is already in the generated manifest, pinned to
+  `@prisma/client`'s range. `install.sh` itself has still not run on a real
+  host (`ops.upgrade-vm-from-0103`); the new unit test runs the block as
+  written.
+
+### Changed
+
+- **`ioredis` removed from the API's production dependencies**
+  (`ops.unused-ioredis`, found in 0.168). Nothing under `apps/api/src`
+  imports it, or any Redis client: sign-in is signed token cookies checked
+  against Postgres, and the throttler counts in memory. **This is a
+  production dependency change**: the target's manifest must be regenerated
+  and `npm install --omit=dev` run there (deploy notes below). The Redis
+  server that `install.sh` installs and starts is still unused; that is a
+  new item, `ops.unused-redis-server`, for the owner to decide.
+- **The console's gate is `apps/web/proxy.ts`** (`ops.next-middleware-proxy`,
+  found in 0.168, when `next build` began warning that the `middleware` file
+  convention is deprecated). Only the file and the function's name moved:
+  `PUBLIC_PREFIXES`, `PUBLIC_EXACT`, the decision and the matcher are
+  unchanged, and the matcher still leaves `api/` and `assist/` to the
+  rewrites, because a body the gate matches is buffered and cut at 10 MB
+  (0.44's truncated chat attachments). Proving the move found that Next 16
+  cuts at 10 MB in the rewrite itself too, matched or not (a 12 MB POST to
+  `/assist/…` or `/api/…` through the built web arrived as a reset socket,
+  1 MB arrived whole). That is not the proxy's doing and not new in 0.177;
+  in production only `/assist` goes through the rewrite (Caddy sends `/api/*`
+  to the API), and only a chat file within a few hundred bytes of the 10 MiB
+  cap is affected. It is a new item, `ops.next-rewrite-body-limit`, with its
+  two possible fixes. §155 and §157 now read `proxy.ts`;
+  §167 holds the matcher string, and that no `middleware.ts` remains (Next
+  refuses both files at once).
+
+### Added
+
+- **govulncheck for the agent** (`ops.agent-govulncheck`, found in the 0.145
+  audit). CI's required `audit` job runs govulncheck v1.11.0 over
+  `tools/windows-installer` for `GOOS` windows, linux and darwin, with the Go
+  version `go.mod` declares. It fails on a vulnerability the agent's code
+  reaches and uploads the three reports as the `govulncheck` artifact.
+  `scripts/release-evidence.mjs --govulncheck FILE` (repeatable, named
+  `govulncheck-<os>.txt`) copies each report into the bundle, lists it in
+  `SHA256SUMS`, records its OS, SHA-256 and result in `evidence.json` and the
+  draft notes, and exits 1 on `affected` or `unrecognised`. It believes only
+  govulncheck's own summary lines; anything else is never a pass. Run on this
+  host against this tree with govulncheck v1.11.0, Go 1.27.5 and the
+  database updated 2026-12-10: "No vulnerabilities found." for windows,
+  linux and darwin, each read back as `none` by the evidence script's reader.
+  The new CI step itself has not run on GitHub yet; its two actions are
+  pinned by SHA, as 0.187 requires of every workflow.
+
+### Tests
+
+- `unit-release-ops.mjs` (new, in CI): `install.sh`'s manifest block run as
+  written (it exits 0 for this tree with npm's lockfile, no ioredis and the
+  prisma CLI present; a manifest asking `zod ^999` stops it with its
+  message), the step order, ioredis gone, the govulncheck reader and bundle,
+  and the proxy's matcher. It needs npm and the registry. §167 in
+  `check-security-invariants.mjs`.
+- The browser suite (`e2e-ui.mjs`) ran against 0.177's `next build`
+  (`ƒ Proxy (Middleware)`, Node.js runtime, the matcher unchanged in the
+  build's manifest, no deprecation warning): 4,935 passed, 23 failed, every
+  failure on a page 0.177 does not touch, and all but the last two also
+  seen in a sibling's run on the same base without this change. Four need
+  `RELEASE_BIN`, which this host's run did not set;
+  fifteen are axe's `label-content-name-mismatch` on the report drill-down
+  links (`ux.report-drill-label-mismatch`, recorded by a sibling release);
+  two are the report schedules row scrolling sideways on a phone; and two
+  are `target-size` on the schedule form's Report select on a phone
+  (`ux.report-schedule-select-target-size`, new). A scratch copy of the
+  standalone build also showed the proxy sends `/dashboard` to `/login`,
+  keeps `/login`, `/download` and `/accept-invite` public, and gates
+  `/downloadx`.
+
+### Deploy
+
+1. Build as usual (`nest build`, `next build`) and rsync `dist` and the
+   standalone output. The web build no longer has a `middleware.ts`; the
+   rsync of the standalone output replaces it.
+2. **Production dependency change (ioredis removed):**
+   `pnpm deploy:manifest -o /tmp/prod-package.json`, then
+   `cd /tmp && npm install --omit=dev --package-lock-only` (must exit 0),
+   `sudo cp /tmp/prod-package.json /opt/reboot-remote/api/package.json` and
+   `cd /opt/reboot-remote/api && sudo npm install --omit=dev`. Check exit
+   codes, not output.
+3. No migration, no agent or signer change.
+
+Roadmap: `ops.installer-prod-manifest` (complete, automated),
+`ops.unused-ioredis` (complete, automated), `ops.next-middleware-proxy`
+(complete, automated), `ops.agent-govulncheck` (complete, automated),
+`ops.unused-redis-server` (new, not started),
+`ux.report-schedule-select-target-size` (new, not started),
+`ops.next-rewrite-body-limit` (new, not started).
+
+---
+
 ## [0.176.0] — 2026-12-11 · *Bulwark*
 
 Every route now declares how it is authorized, or the server refuses it; the

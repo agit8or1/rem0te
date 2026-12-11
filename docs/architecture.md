@@ -48,12 +48,12 @@ device's credential.
 | Unit | What | Port |
 |---|---|---|
 | `reboot-remote-api` | NestJS API, global prefix `/api/v1` | 3001 |
-| `reboot-remote-web` | Next.js 14 (App Router), standalone build | 3000 |
+| `reboot-remote-web` | Next.js 16 (App Router), standalone build. Its one authentication gate is `apps/web/proxy.ts` (Next 16's `proxy` file convention; `middleware.ts` before 0.177) | 3000 |
 | `rustdesk-hbbs` | RustDesk rendezvous | 21115, 21116 tcp+udp, 21118 |
 | `rustdesk-hbbr` | RustDesk relay | 21117, 21119 |
 | `caddy` | TLS termination and reverse proxy | 80, 443 |
 | `postgresql` | Everything Rem0te knows | local |
-| `redis` | Sessions and rate limiting | local |
+| `redis` | Installed and started by `install.sh`, but **nothing in the API connects to it**: sign-in is signed (HS256) token cookies checked against Postgres, and rate limits are counted in the API's memory (the throttler's default storage). 0.177 removed the unused `ioredis` dependency; whether the installer should stop installing Redis is roadmap `ops.unused-redis-server` | local |
 | `reboot-remote-integration-worker` | Optional (0.22). ClientSt0r ticket-analysis worker; no HTTP listener | — |
 
 No Docker. Deployment is systemd units and a build on disk.

@@ -85,7 +85,7 @@ const ids = [...pc.matchAll(/<Input\s+id="([^"]+)"/g)].map((m) => m[1]);
 check(ids.length === 3 && ids.every((id) => pc.includes(`<Label htmlFor="${id}">`)), 'every field has its label', J(ids));
 check(!/#[0-9a-fA-F]{3,8}\b/.test(pc) && !/\b(amber|yellow|orange|emerald)-/.test(pc) && !/text-\[(?:[0-9]|1[01])px\]/.test(pc), 'no hex colour, no forbidden status colour, no text under 12 px');
 check(/useEffect\(\(\) => \{\s*if \(step !== 'enrol' \|\| setup\) return;/.test(pc) && /async function submit\(e: FormEvent\)/.test(pc) && !/useEffect\([^)]*accept/.test(pc), 'opening the page posts nothing: only the button accepts');
-const mw = read('apps/web/middleware.ts');
+const mw = read('apps/web/proxy.ts');
 check(/const PUBLIC_EXACT = \['\/quick', '\/download', '\/verify-email', '\/accept-invite'\];/.test(mw) && !/PUBLIC_PREFIXES = \[[^\]]*accept-invite/.test(mw), '/accept-invite is public by an exact match, never a prefix');
 
 console.log(`${failures.length ? '\x1b[31m' : '\x1b[32m'}${passed} passed, ${failures.length} failed\x1b[0m`);

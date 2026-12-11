@@ -15,6 +15,9 @@
  *        [--artifacts DIR]                 built installer and agent files to hash
  *        [--out DIR]                       default release-evidence/<version>
  *        [--skip-checks]                   do not run the checks (recorded as skipped)
+ *        [--govulncheck FILE]...           a saved govulncheck report for the agent,
+ *                                          named govulncheck-<windows|linux|darwin>.txt
+ *                                          (CI's audit job uploads them; repeatable)
  *
  * It writes release-evidence/<version>/ (gitignored):
  *
@@ -27,6 +30,7 @@
  *                     target, offline;
  *   release-notes.md  draft notes: the CHANGELOG section and the evidence;
  *   checks/*.log      check-versions, the security invariants, dev-status --check;
+ *   govulncheck/*.txt the govulncheck reports given, copied byte for byte;
  *   SHA256SUMS        of the files above.
  *
  * The same inputs give the same bytes: nothing reads the clock, and the target
@@ -234,6 +238,27 @@ export function goModules(sum) {
   return out;
 }
 
+/**
+ * A saved govulncheck text report (0.177): CI's audit job runs govulncheck
+ * over tools/windows-installer for GOOS windows, linux and darwin and uploads
+ * the output. This script never runs it (it needs the network); it records a
+ * report it is handed. Only govulncheck's own two summary lines are believed:
+ * "No vulnerabilities found." is `none`, "Your code is affected by N
+ * vulnerabilities" is `affected` with N (0 is `none`). Anything else is
+ * `unrecognised`, never a pass.
+ */
+export const GOVULN_NAME_RE = /^govulncheck-(windows|linux|darwin)\.txt$/;
+export function summarizeGovulncheck(text) {
+  const t = String(text ?? '').replace(/\r\n/g, '\n');
+  const m = /^Your code is affected by (\d{1,5}) vulnerabilit(?:y|ies)\b/m.exec(t);
+  if (m) {
+    const n = Number(m[1]);
+    return n === 0 ? { result: 'none', affected: 0 } : { result: 'affected', affected: n };
+  }
+  if (/^No vulnerabilities found\.\s*$/m.test(t)) return { result: 'none', affected: 0 };
+  return { result: 'unrecognised', affected: null };
+}
+
 /** CycloneDX 1.5 JSON, sorted, with a serial number and time derived from the commit: no clock. */
 export function cycloneDx({ version, commit, commitDate, npm, go }) {
   const comps = [
@@ -309,15 +334,16 @@ function hashDir(dir) {
 }
 
 function main(argv) {
-  const args = { _: [] };
+  const args = { _: [], govulncheck: [] };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--skip-checks') args.skipChecks = true;
+    else if (a === '--govulncheck') args.govulncheck.push(argv[++i]);
     else if (['--previous', '--repo', '--trusted-root', '--root-sha256', '--artifacts', '--out'].includes(a)) args[a.slice(2)] = argv[++i];
     else if (a.startsWith('--')) throw new Error(`unknown option ${a}`);
     else args._.push(a);
   }
-  if (args._.length !== 1) throw new Error('usage: node scripts/release-evidence.mjs <version|commit> [--previous …] [--repo DIR] [--trusted-root FILE] [--root-sha256 HEX] [--artifacts DIR] [--out DIR] [--skip-checks]');
+  if (args._.length !== 1) throw new Error('usage: node scripts/release-evidence.mjs <version|commit> [--previous …] [--repo DIR] [--trusted-root FILE] [--root-sha256 HEX] [--artifacts DIR] [--out DIR] [--skip-checks] [--govulncheck FILE]...');
 
   const target = resolveRef(args._[0]);
   const sha = target.sha;
@@ -397,6 +423,23 @@ function main(argv) {
     } finally { rmSync(work, { recursive: true, force: true }); }
   }
 
+  // Saved govulncheck reports (0.177): recorded as given, one per GOOS.
+  const govuln = [];
+  for (const f of args.govulncheck) {
+    if (!f) throw new Error('--govulncheck needs a file');
+    const name = f.split(/[\\/]/).pop();
+    const m = GOVULN_NAME_RE.exec(name);
+    if (!m) throw new Error(`--govulncheck ${name}: name it govulncheck-<windows|linux|darwin>.txt`);
+    if (govuln.some((g) => g.goos === m[1])) throw new Error(`--govulncheck: two reports for ${m[1]}`);
+    const st = lstatSync(resolve(f));
+    if (!st.isFile() || st.size > 4 * 1024 * 1024) throw new Error(`--govulncheck ${name}: not a regular file under 4 MB`);
+    const body = readFileSync(resolve(f));
+    mkdirSync(join(out, 'govulncheck'), { recursive: true });
+    writeFileSync(join(out, 'govulncheck', name), body);
+    govuln.push({ goos: m[1], file: `govulncheck/${name}`, sha256: sha256(body), ...summarizeGovulncheck(body.toString('utf8')) });
+  }
+  govuln.sort((a, b) => (a.goos < b.goos ? -1 : 1));
+
   const lock = show(sha, 'pnpm-lock.yaml') ?? '';
   const gosum = show(sha, 'tools/windows-installer/go.sum') ?? '';
   const npm = pnpmPackages(lock);
@@ -420,6 +463,10 @@ function main(argv) {
     hashes: { scripts, artifacts, artifactsNote: args.artifacts ? null : 'no --artifacts given: built installers and agents were not hashed here; see signed.targets' },
     signed,
     checks,
+    vulnerabilities: {
+      go: govuln,
+      goNote: govuln.length ? 'govulncheck reports saved by CI\'s audit job over tools/windows-installer, as given; unrecognised output is never a pass' : 'no --govulncheck given: the agent\'s Go modules were not judged here (CI\'s audit job runs govulncheck and uploads its reports)',
+    },
     dependencies: { npmPackages: npm.length, goModules: gomods.length, sbom: 'sbom.cdx.json', sbomSha256: sha256(sbomText), generated: 'offline, from pnpm-lock.yaml and go.sum at the target' },
   };
   const evidenceText = `${JSON.stringify(evidence, null, 2)}\n`;
@@ -434,6 +481,7 @@ function main(argv) {
     `- Migrations since then: ${migrations.length}${migrations.length ? ` (${Object.entries(counts).map(([k, n]) => `${n} ${k}`).join(', ')})` : ''}`,
     `- Checks: ${checks.map((c) => `${c.name} ${c.result}`).join(', ')}`,
     `- Signed repository: ${signed.read ? (signed.verified ? `verified from a ${signed.trustedRoot.startsWith('pinned') ? 'pinned' : 'unpinned'} root; agent ${signed.agent?.version ?? 'unlabelled'}${signed.agent?.publishedForThisRelease ? ' (this release)' : ''}` : `not verified: ${signed.reason}`) : 'not read'}`,
+    `- Go vulnerability check (govulncheck): ${govuln.length ? govuln.map((g) => `${g.goos} ${g.result === 'affected' ? `affected by ${g.affected}` : g.result}`).join(', ') : 'not given'}`,
     `- Dependencies: ${npm.length} npm packages, ${gomods.length} Go modules (sbom.cdx.json, CycloneDX 1.5)`,
     ...(tbl ? ['', '| Migration | Kind | Why |', '|---|---|---|', tbl] : []),
     '', '_Draft. Prepared by the integrator; published by the owner (docs/releases.md)._', '',
@@ -441,7 +489,7 @@ function main(argv) {
 
   const files = { 'evidence.json': evidenceText, 'sbom.cdx.json': sbomText, 'release-notes.md': notes };
   for (const [f, body] of Object.entries(files)) writeFileSync(join(out, f), body);
-  const sums = [...Object.keys(files), ...checks.filter((c) => c.result !== 'skipped').map((c) => `checks/${c.name}.log`)].sort()
+  const sums = [...Object.keys(files), ...govuln.map((g) => g.file), ...checks.filter((c) => c.result !== 'skipped').map((c) => `checks/${c.name}.log`)].sort()
     .map((f) => `${sha256(readFileSync(join(out, f)))}  ${f}`).join('\n');
   writeFileSync(join(out, 'SHA256SUMS'), `${sums}\n`);
   console.log(`release evidence for v${version} (${sha.slice(0, 12)}) → ${out}`);
@@ -449,7 +497,8 @@ function main(argv) {
   console.log(`  checks: ${checks.map((c) => `${c.name}=${c.result}`).join(' ')}`);
   console.log(`  signed repository: ${signed.read ? (signed.verified ? 'verified' : `NOT verified (${signed.reason})`) : 'not read'}`);
   console.log(`  sbom: ${npm.length} npm packages, ${gomods.length} Go modules`);
-  return checks.some((c) => c.result === 'fail') || (signed.read && !signed.verified) ? 1 : 0;
+  if (govuln.length) console.log(`  govulncheck: ${govuln.map((g) => `${g.goos}=${g.result}`).join(' ')}`);
+  return checks.some((c) => c.result === 'fail') || (signed.read && !signed.verified) || govuln.some((g) => g.result !== 'none') ? 1 : 0;
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

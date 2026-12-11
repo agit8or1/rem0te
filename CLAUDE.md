@@ -754,7 +754,7 @@ unrecorded chat's end take them; the prune's audit counts them. The audit
 meta of `CHAT_ATTACHMENT_SENT` is ids, kind, type and size, never a name or
 bytes. `GET /chat/inbox` is `computers:view`, lists only open chats through
 `endpointVisibilityWhere`, and reads only the caller's own `ChatReadState`;
-a read mark only moves forward. The web middleware's matcher excludes `api/`
+a read mark only moves forward. The web proxy's (`apps/web/proxy.ts`, 0.177) matcher excludes `api/`
 and `assist/`, because Next buffers a proxied body and cuts it at 10 MB.
 Behavioural proof: `e2e-chat-attachments.mjs` (port 3703); unit:
 `unit-chat.mjs`.
@@ -5152,7 +5152,7 @@ it sets the invited person's first password.
   account's revocation point. It opens `mfa/setup` and `mfa/confirm`, which
   enrols through `MfaService` and then signs in (`method: 'invite'`).
 - **Public and rate-limited.** Three `@Public` POSTs, each `@RateLimit(10)`,
-  with DTO bodies. `/accept-invite` is in the web middleware's
+  with DTO bodies. `/accept-invite` is in the web proxy's
   `PUBLIC_EXACT`. Opening the page posts nothing, and it takes the token out
   of the address bar.
 
@@ -5629,6 +5629,44 @@ and nobody with 401 unless it is public; builds with a marker removed, a
 wrong kind or an unreviewed `@Public` exit before listening). Unit:
 `unit-route-access.mjs` (in CI) and `e2e-credential-release.mjs` for the
 API key. **No route has been refused for want of a declaration on a real server.**
+
+§167 (0.177) is release operations (`docs/updates.md`, `docs/releases.md`,
+`docs/architecture.md`; roadmap `ops.installer-prod-manifest`,
+`ops.unused-ioredis`, `ops.next-middleware-proxy`, `ops.agent-govulncheck`).
+Nothing on a device changes.
+
+- **The installer installs what npm resolved.** `install.sh` generates the
+  API's production manifest with `scripts/make-prod-manifest.mjs` (what
+  `pnpm deploy:manifest` runs) into a `mktemp -d`, and runs `npm install
+  --omit=dev --package-lock-only` there, with `|| error`, **before anything
+  under `${INSTALL_DIR}` is written**. It then copies that manifest and its
+  lockfile to the target and runs `npm install --omit=dev`, whose exit code
+  is checked. `apps/api/package.json` is never copied, no npm exit code is
+  hidden behind a pipe, and nothing installs prisma separately (the manifest
+  pins the CLI to `@prisma/client`'s range).
+- **ioredis is gone.** No API source imports `ioredis` or `redis`; the
+  dependency is out of `apps/api/package.json` and the lockfile. That is a
+  production dependency change: regenerate the target's manifest and run
+  `npm install --omit=dev` there. The Redis server itself is
+  `ops.unused-redis-server`.
+- **The console's one gate is `apps/web/proxy.ts`**, Next 16's `proxy`
+  convention, exporting `proxy()` with no `runtime`. No `middleware.ts`
+  remains. The public lists and the decision are unchanged, and §155's and
+  §157's checks read `proxy.ts`. The matcher is the same string: it still
+  leaves `api/` and `assist/` to the rewrites, because a matched body is cut
+  at 10 MB (§44, §55). Next 16's rewrite also forwards a body through the
+  same 10 MB clone, matched or not; that is `ops.next-rewrite-body-limit`,
+  not the proxy's.
+- **govulncheck runs on the agent.** CI's required `audit` job runs a pinned
+  govulncheck over `tools/windows-installer` for `GOOS` windows, linux and
+  darwin, fails on a reachable vulnerability and uploads the three reports.
+  `release-evidence.mjs --govulncheck` copies them into the bundle, believes
+  only govulncheck's own summary lines (anything else is `unrecognised`,
+  never a pass) and exits 1 on anything but `none`.
+
+Unit: `unit-release-ops.mjs` (in CI; it runs `install.sh`'s manifest block as
+written, so it needs npm and the registry). Browser: `e2e-ui.mjs` signs in
+through the proxy. **install.sh has not been run on a real host with this change.**
 
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
 

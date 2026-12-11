@@ -10,7 +10,7 @@
 //   - 0.13.0 M3 / 0.18.22 M1: the sign-in returnTo open redirect, both the
 //     console's own check (apps/web/app/(auth)/login/page.tsx) and the API's
 //     (auth/cookies.ts, used by SSO);
-//   - 0.13.0 M4: /download matched as a prefix (apps/web/middleware.ts);
+//   - 0.13.0 M4: /download matched as a prefix (apps/web/middleware.ts, apps/web/proxy.ts from 0.177);
 //   - 0.13.0 L4: AES-GCM with a 16-byte nonce (common/secret-box.ts).
 
 import { join, dirname } from 'node:path';
@@ -107,7 +107,7 @@ const HOSTILE = [
 
 // ── 0.13.0 M4: /download is matched exactly, never as a prefix ───────────────
 {
-  const src = read('apps/web/middleware.ts');
+  const src = read('apps/web/proxy.ts');
   const arr = (name) => {
     const m = src.match(new RegExp(`const ${name} = (\\[[^\\]]*\\]);`));
     return m ? JSON.parse(m[1].replace(/'/g, '"')) : null;

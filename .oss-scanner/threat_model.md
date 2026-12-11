@@ -21,7 +21,7 @@ to every business on the instance.
 | Component | Path | Notes |
 |---|---|---|
 | API | `apps/api` | NestJS 11, Prisma/PostgreSQL, Redis. Global prefix `/api/v1`, port 3001 |
-| Web console | `apps/web` | Next.js App Router. Proxies `/api/*` to the API; auth gate in `middleware.ts` |
+| Web console | `apps/web` | Next.js App Router. Proxies `/api/*` to the API; auth gate in `proxy.ts` (`middleware.ts` before 0.177) |
 | Desktop launcher | `apps/launcher` | Tauri 2 (Rust in `src-tauri/`), handles `reboot-remote://` deep links |
 | Windows installer | `tools/windows-installer` | Go, runs elevated on customer machines |
 | Deploy | `deploy/` | install script, systemd units, Caddy config, **sudoers grants** |
@@ -107,7 +107,7 @@ Findings that defeat one of these invariants are what we most want.
 ## Components that matter most / least
 
 - **Most:** `apps/api/src/{auth,mfa,rbac,enrollment,public,public-api,launcher,quick-connect,endpoints,sessions,users,businesses,admin}`,
-  `apps/web/middleware.ts`, `apps/launcher/src-tauri/src`, `tools/windows-installer`,
+  `apps/web/proxy.ts`, `apps/launcher/src-tauri/src`, `tools/windows-installer`,
   `deploy/scripts/install.sh` (sudoers section), `deploy/caddy`.
 - **Less:** dashboard and host metrics (`admin/host-metrics.service.ts`), geoip,
   docs rendering, branding.
