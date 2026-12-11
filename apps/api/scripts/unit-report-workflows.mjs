@@ -80,7 +80,8 @@ check('nextPeriod: claimed or not, none when off', same(DX.nextPeriod(true, { at
 check('tallyCodes counts by code', same(DX.tallyCodes([{ code: 'sent' }, { code: 'sent' }, { code: 'missed' }]), { sent: 2, missed: 1 }));
 
 // ── Drill-downs ─────────────────────────────────────────────────────────────
-check('every drill names its report and its words', DR.DRILLS.every((d) => ['patch-compliance', 'agent-coverage', 'warranty'].includes(DR.DRILL_REPORT[d]) && DR.DRILL_LABEL[d].length > 5));
+// 0.182 (rep.drilldowns-health) widened the reports by four; unit-report-drilldowns-health.mjs tests those.
+check('every drill names its report and its words', DR.DRILLS.every((d) => ['patch-compliance', 'agent-coverage', 'warranty', 'endpoint-health', 'alert-frequency', 'offline-time', 'software-compliance'].includes(DR.DRILL_REPORT[d]) && DR.DRILL_LABEL[d].length > 5));
 check('isDrill: only the list', DR.isDrill('patch.needs_updates') && !DR.isDrill('health.critical') && !DR.isDrill('__proto__') && !DR.isDrill(null));
 check('drill days: the agent coverage report\'s choices, only for agent.silent', same([...DR.DRILL_DAYS], [1, 3, 7, 14, 30, 90]) && DR.drillTakesDays('agent.silent') && !DR.drillTakesDays('agent.signed'));
 check('drillHref: the customer, the site, the drill and nothing else', DR.drillHref('warranty.expired', { businessId: 'cust1', siteId: 'site1' }) === '/endpoints?businessId=cust1&siteId=site1&drill=warranty.expired'
@@ -88,7 +89,7 @@ check('drillHref: the customer, the site, the drill and nothing else', DR.drillH
 check('drillHref: agent.silent carries its window, a bad one the default', DR.drillHref('agent.silent', { silentDays: '14' }).endsWith('drill=agent.silent&drillDays=14') && DR.drillHref('agent.silent', { silentDays: '5' }).endsWith('drillDays=7'));
 const fleet = read('src', 'reports', 'fleet-sql.ts');
 const cases = [...((fleet.match(/export async function drillIds[\s\S]*?ELSE false END/) ?? [''])[0]).matchAll(/WHEN '([a-z_.0-9]+)' THEN/g)].map((m) => m[1]);
-check('fleet-sql drillIds classifies exactly the drills, in order', same(cases, [...DR.DRILLS]));
+check('fleet-sql drillIds classifies exactly the fleet drills, in order', same(cases, DR.DRILLS.filter((d) => DR.drillFamily(d) === 'fleet')));
 check('drillIds is the report\'s own classification (classified), the drill a bound parameter', /drillIds[\s\S]*?\$\{classified\(ids, now\.getTime\(\)\)\}[\s\S]*?CASE \$\{drill\}::text/.test(fleet));
 const web = readRoot('apps', 'web', 'lib', 'report-drilldowns.ts');
 check('the web copy is byte-identical', web === read('src', 'reports', 'drilldowns.ts'));

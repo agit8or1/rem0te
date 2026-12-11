@@ -47,14 +47,16 @@ export interface DeviceFilters {
    * server classifies with the report's own SQL.
    */
   drill: string;
-  /** With drill=agent.silent only: the report's "silent for" days. */
+  /** The report's window, with a drill that has one (drillDaysFor): "silent for" days or the period. */
   drillDays: string;
+  /** 0.182: with a software drill only, one catalog entry's id. */
+  drillEntry: string;
 }
 
 export const EMPTY_FILTERS: DeviceFilters = {
   search: '', businessId: '', siteId: '', online: '', alerts: '', restartPending: false, agent: '', status: 'current', groupId: '',
   platform: '', os: '', tag: '', patches: '', rustdeskMin: '', rustdeskMax: '', notSeenDays: '', seenWithinDays: '', warranty: '',
-  windowsRole: '', mine: '', drill: '', drillDays: '',
+  windowsRole: '', mine: '', drill: '', drillDays: '', drillEntry: '',
 };
 
 /** The filters a rule group may use (0.34) — the server refuses any other in a rule. */

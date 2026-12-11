@@ -1,5 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
-import { DRILL_DAYS, drillTakesDays, isDrill, isDrillDays, type Drill } from '../reports/drilldowns';
+import { drillDaysDefault, drillDaysFor, drillTakesEntry, ENTRY_ID_RE, isDrill, isDrillDays, type Drill } from '../reports/drilldowns';
 
 /**
  * The device list's query parameters (0.31), on their own so a saved view
@@ -113,9 +113,15 @@ export interface ListQuery {
    * group or stored filter can hold one. EndpointListService.ids resolves it
    * through fleet-sql.ts drillIds (the report's own classification) over the
    * list's candidates AND ACTIVE. drillDays only with agent.silent.
+   *
+   * 0.182 (rep.drilldowns-health, §172): drillDays with every drill that has
+   * a window (drillDaysFor: the report's own choices), and drillEntry (a
+   * catalog entry id) only with software.*. Those drills are resolved by the
+   * report itself (ReportsService.drillSet), never by a rule of the list's.
    */
   drill?: Drill;
   drillDays?: number;
+  drillEntry?: string;
   sort: SortKey;
   dir: 'asc' | 'desc';
   page: number;
@@ -216,14 +222,20 @@ export function parseListQuery(q: Record<string, unknown>): ListQuery {
   const drill = drillRaw as Drill | undefined;
   const daysRaw = str(q.drillDays, 4);
   let drillDays: number | undefined;
+  const allowed = drill ? drillDaysFor(drill) : null;
   if (daysRaw !== undefined) {
-    if (!drill || !drillTakesDays(drill)) throw new BadRequestException('drillDays goes only with drill=agent.silent');
+    if (!drill || !allowed) throw new BadRequestException('drillDays goes only with a drill that has a window');
     drillDays = Number(daysRaw);
-    if (!isDrillDays(drillDays)) throw new BadRequestException(`drillDays must be one of: ${DRILL_DAYS.join(', ')}`);
+    if (!isDrillDays(drillDays, drill)) throw new BadRequestException(`drillDays must be one of: ${allowed.join(', ')}`);
+  }
+  const entryRaw = str(q.drillEntry, 80);
+  if (entryRaw !== undefined) {
+    if (!drill || !drillTakesEntry(drill)) throw new BadRequestException('drillEntry goes only with a software drill');
+    if (!ENTRY_ID_RE.test(entryRaw)) throw new BadRequestException('drillEntry is not an id');
   }
   return {
     ...parseListFilters(q),
-    ...(drill ? { drill, ...(drillTakesDays(drill) ? { drillDays: drillDays ?? 7 } : {}) } : {}),
+    ...(drill ? { drill, ...(allowed ? { drillDays: drillDays ?? drillDaysDefault(drill) } : {}), ...(entryRaw !== undefined ? { drillEntry: entryRaw } : {}) } : {}),
     sort,
     // Online-first and name ascending read naturally; every other column
     // starts with the "worst / most / newest" end first.

@@ -5,6 +5,79 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.182.0] — 2026-12-11 · *Sightline*
+
+Every device figure on the six device reports now links to the computers it
+counts, and a pilot ring whose gate refuses the next ring is proved in the
+work queue end to end.
+
+### Added
+
+- **Drill-downs for device health, alert frequency, offline time and
+  software compliance** (`rep.drilldowns-health`, finishing
+  `rep.drilldowns`, §172). 0.174 linked patch compliance, agent coverage and
+  warranty, and left these four out: device health counts open alerts under
+  the reader's alert permissions, which the device list could not apply, so a
+  link would have disagreed with its figure; the other three count alerts,
+  episodes and catalog entry × device pairs, not devices. Now:
+  - The device list asks the report itself which computers a figure counts
+    (`ReportsService.drillSet`), as the person reading, with the link's
+    customer, site and window, and keeps only devices it would show anyway.
+    Health reuses the report's own SQL (`healthDrillIds` over the same
+    `health` CTE, with the reader's alert scope); alerts, offline time and
+    software reuse the reports' own reads. There is no second rule.
+  - Device health: every state and every reason in *Why devices are not
+    healthy* links. Without *View alerts* no device is Healthy, on the
+    report and the list alike.
+  - Alert frequency and offline time: a figure that counts alerts or minutes
+    is not a link. Under it, *N devices* is, and N is the server's own count
+    (`drills` on the report) of the computers behind it, so a site-wide
+    outage or an alert on a retired computer never makes the list shorter
+    than its link promised. Critical, warning and information link
+    separately; *Monitored now* and *Not monitored* are as of now. These
+    links need *View alerts*, as the reports do (403 otherwise). *Median
+    time to resolve* and *Resolved by* are not device counts and have no
+    link.
+  - Software compliance: the four pair counts carry an *N devices* link; in
+    *By catalog entry* each count is already devices and opens that entry's
+    devices (`drillEntry`).
+  - The two 0.174 figures that did not link now do: patch compliance's
+    *Coverage* (`patch.fresh`) and agent coverage's *Devices* (`agent.all`).
+  - `drillDays` is the report's own window per drill (silent days for
+    health, the period for alerts and offline episodes); `drillEntry` is an
+    id and only with a software drill. Anything else is a 400, and neither
+    can be saved in a view or a rule.
+
+### Fixed
+
+- **The device list could not start with the reports service injected.** The
+  list reaches the reports service by a token (`DRILL_SET_TOKEN`, exported by
+  `ReportsModule` with `useExisting`) and imports its file as a type only.
+  A static import closed a cycle through monitoring and left one of
+  `MonitoringAdminService`'s constructor arguments undefined, so the API
+  refused to start ("argument at index [3] is available"); the first e2e run
+  of this release caught it.
+
+- Integrated on 0.179's one-statement-per-reader `fleet-sql.ts`:
+  `healthDrillIds` is the ninth statement and the ninth exported reader, so
+  §142's exact count, and `unit-fleet-aggregates.mjs`'s, is nine (0.179 made
+  it eight; this release's own branch only asserted at least ten).
+
+### Tests
+
+- `e2e-report-drilldowns-health.mjs` (port 4571, 4572–4574 reserved, in
+  `run-e2e.sh`): 44 checks, all passing on this host: every state, reason, alert, offline, software and per-entry figure equals its link for a Platform Admin (every customer, one customer, one site), a Business Owner (all, one site), a Business User who sees a third of the computers, a technician and a reader without *View alerts*; the sets match the fixtures (critical alerts, the 40-day-old information alert outside 30 days and inside 90, still offline, not monitored, 7-Zip outdated); refusals and the export audit.
+- `e2e-queue-ring-gate.mjs` (port 4575, 4576 reserved, in `run-e2e.sh`,
+  `ux.queue-ring-gate-e2e`): 32 checks, all passing on this host: ten canary deployments; too many failures, a canary not effective, a canary that proved nothing and an unreconciled outcome are rows in the gate's own words, and a soaking pilot, a passed pilot, a requested ring 1, an all-at-once deployment, a running one and another customer's are not; the deployment page agrees, ring 1 is refused (`RING_GATE`), only who may manage it sees the row, reading the queue pauses and audits nothing, and opening the failed deployment pauses it and the row then says *paused*.
+- `unit-report-drilldowns-health.mjs` (in CI): 39 checks, passing; `unit-report-workflows.mjs` (60) and `e2e-report-workflows.mjs` still pass. The browser suite
+  opens a device health figure's drill (`e2e-ui.mjs`), not run on this host
+  for this release.
+- §172 in `check-security-invariants.mjs`.
+
+Roadmap: `rep.drilldowns` (complete), `rep.drilldowns-health` (complete, automated), `ux.queue-ring-gate-e2e` (complete, automated)
+
+---
+
 ## [0.181.0] — 2026-12-11 · *Telltale*
 
 Install detection checked against what Windows really reports: a Windows lab

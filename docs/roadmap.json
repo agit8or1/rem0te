@@ -1,7 +1,7 @@
 {
   "$comment": "The one authoritative roadmap (0.103; schema 2 from 0.107). Each item, or each platform of one, grades implementation, testing and readiness separately; docs/development-status.md is the methodology. Edit this file, then run node scripts/dev-status.mjs.",
   "schema": 2,
-  "asOf": "2026-12-10",
+  "asOf": "2026-12-11",
   "areas": [
     {
       "id": "device-management",
@@ -1973,11 +1973,14 @@
       "area": "console",
       "title": "Work on next: a gate-blocked pilot ring proved end to end",
       "docs": "docs/technician-guide.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
       "release": "0.165",
-      "note": "0.165 (owner directive 2026-12-09, Batch 2 item 1). Found in 0.165: e2e-work-queue seeds a paused deployment only. A canary ring whose gate refuses the next ring (too_many_failures, canary_not_effective, unreconciled) needs signed plans, targets and scans; it is read by the same blockedRings and gate() as the deployment page, but no suite drives that case through the queue. Readiness none: not deployed, and no real fleet has worked from it."
+      "note": "0.165 (owner directive 2026-12-09, Batch 2 item 1). Found in 0.165: e2e-work-queue seeds a paused deployment only. A canary ring whose gate refuses the next ring (too_many_failures, canary_not_effective, unreconciled) needs signed plans, targets and scans; it is read by the same blockedRings and gate() as the deployment page, but no suite drives that case through the queue. Built in 0.182: e2e-queue-ring-gate.mjs (32 checks) seeds ten canary deployments through rows the patching services write and reads the queue through the real API: too_many_failures, canary_not_effective, canary_proved_nothing and unreconciled are rows in the gate's own words with the waiting rings and the pilot's scan; soaking, passed, a requested ring 1, all at once, running and another customer's are not; the page agrees, ring 1 is refused (RING_GATE), only who may manage it sees it, reading the queue pauses nothing, and opening the failed deployment pauses it and the row then says paused. Readiness none: not deployed, and no real fleet has worked from it.",
+      "tests": [
+        "apps/api/scripts/e2e-queue-ring-gate.mjs"
+      ]
     },
     {
       "id": "ux.queue-approvals-all",
@@ -4358,13 +4361,15 @@
       "title": "Reports: each figure links to the devices it counts",
       "docs": "docs/reports.md",
       "release": "0.174",
-      "implementation": "substantial",
+      "implementation": "complete",
       "testing": "automated",
       "readiness": "none",
-      "note": "Built in 0.174 (§164) for patch compliance, agent coverage and warranty: eighteen drills, each a link to the device list with the same customer and site, resolved by fleet-sql drillIds with the reports' own classified CTE over the list's own candidates AND ACTIVE. parseListQuery only, so no saved view or rule group holds one. e2e-report-workflows.mjs proves every drill equal to its figure for a Platform Admin (all, one customer, one site), a Business Owner (all, one site) and a Business User who sees a third of the computers; refusals, narrowing and the export audit. Substantial, not complete: endpoint health, alert frequency, offline time and software compliance have no drill (rep.drilldowns-health). Measured: Drill: patch coverage gaps: not measured at 10,000, 934/950 ms at 25,000.",
+      "note": "Built in 0.174 (§164) for patch compliance, agent coverage and warranty: eighteen drills, each a link to the device list with the same customer and site, resolved by fleet-sql drillIds with the reports' own classified CTE over the list's own candidates AND ACTIVE. parseListQuery only, so no saved view or rule group holds one. e2e-report-workflows.mjs proves every drill equal to its figure for a Platform Admin (all, one customer, one site), a Business Owner (all, one site) and a Business User who sees a third of the computers; refusals, narrowing and the export audit. Complete in 0.182 (§172): the other four device reports link too (rep.drilldowns-health), and so do patch compliance's Coverage (patch.fresh) and agent coverage's Devices (agent.all); a figure that counts alerts, minutes or pairs shows the server's own device count as its link. e2e-report-drilldowns-health.mjs proves patch.fresh and agent.all equal to their figures for every reader. Readiness none: no real customer has used a drill. Measured: Drill: patch coverage gaps: not measured at 10,000, 934/950 ms at 25,000.",
       "tests": [
         "apps/api/scripts/unit-report-workflows.mjs",
-        "apps/api/scripts/e2e-report-workflows.mjs"
+        "apps/api/scripts/e2e-report-workflows.mjs",
+        "apps/api/scripts/unit-report-drilldowns-health.mjs",
+        "apps/api/scripts/e2e-report-drilldowns-health.mjs"
       ]
     },
     {
@@ -4372,10 +4377,15 @@
       "area": "console",
       "title": "Reports: drill-downs for endpoint health, alert frequency, offline time and software",
       "docs": "docs/reports.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.174: endpoint health counts open alerts under the reader's alert grants (§152), which the device list cannot apply, so a link from its figures would disagree with them; alert frequency and offline time count alerts and episodes, not devices; software compliance counts programs. Each needs a list that applies the report's own rule before it can link."
+      "note": "Found in 0.174; built in 0.182 (§172). The device list asks the report itself (ReportsService.drillSet), as the caller, with the link's customer, site and window, and keeps only its own candidates (visible AND ACTIVE) in that set: health through healthInputs and healthDrillIds over the report's own health CTE with the reader's alert scope; alerts and offline through the reports' own reads after View alerts, kept inside devicesWhere; software through the report's rows, per entry with drillEntry. Alert, offline and software figures that count alerts, minutes or pairs carry a separate 'N devices' link from the report's own drills counts. e2e-report-drilldowns-health.mjs (44 checks) proves every state, reason, alert, offline, software and per-entry figure equal to its link for a Platform Admin (all, one customer, one site), an owner (all, one site), a Business User with a third of the computers, a technician and a reader without alerts (403 for alert and offline drills, no device Healthy), and the sets against the fixtures. Readiness none: not deployed, no real fleet has used it.",
+      "release": "0.182",
+      "tests": [
+        "apps/api/scripts/unit-report-drilldowns-health.mjs",
+        "apps/api/scripts/e2e-report-drilldowns-health.mjs"
+      ]
     },
     {
       "id": "rep.delivery-diagnostics",

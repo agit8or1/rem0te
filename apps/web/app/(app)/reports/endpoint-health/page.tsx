@@ -10,6 +10,7 @@ import {
 } from '@/components/reports/report-kit';
 import { permissionGate } from '@/lib/permission-gate';
 import { HEALTH_REPORT_NOTE } from '@/lib/score-names';
+import { drillHref, isDrill } from '@/lib/report-drilldowns';
 
 /**
  * Endpoint health (0.106, UX P1-15; benchmark B10): one state per device,
@@ -54,6 +55,8 @@ export default function EndpointHealthPage() {
   const gate = permissionGate(permsLoading, allowed);
   const { data, error, isLoading } = useReport<Data>('endpoint-health', params, ready && allowed);
   const t = data?.totals;
+  // 0.182 (rep.drilldowns-health): the report's own customer, site and silent period go with every link.
+  const win = { ...filters, silentDays: data ? String(data.silentDays) : filters.silentDays };
 
   return (
     <div className="p-6 space-y-6">
@@ -68,20 +71,23 @@ export default function EndpointHealthPage() {
           {data && t && t.total > 0 && (
             <>
               <div className="grid gap-3 grid-cols-2 lg:grid-cols-4" data-testid="health-totals">
-                <Figure label="Healthy" value={t.healthy} tone="good" hint={`of ${t.total} devices`} />
-                <Figure label="Needs attention" value={t.attention} tone={t.attention ? 'warn' : 'good'} />
-                <Figure label="Unhealthy" value={t.unhealthy} tone={t.unhealthy ? 'bad' : 'good'} />
-                <Figure label="Unknown" value={t.unknown} hint="A fact is missing; never counted as healthy" />
+                <Figure label="Healthy" value={t.healthy} href={drillHref('health.healthy', win)} tone="good" hint={`of ${t.total} devices`} />
+                <Figure label="Needs attention" value={t.attention} href={drillHref('health.attention', win)} tone={t.attention ? 'warn' : 'good'} />
+                <Figure label="Unhealthy" value={t.unhealthy} href={drillHref('health.unhealthy', win)} tone={t.unhealthy ? 'bad' : 'good'} />
+                <Figure label="Unknown" value={t.unknown} href={drillHref('health.unknown', win)} hint="A fact is missing; never counted as healthy" />
               </div>
               <Definition>
                 <p>{data.definition}</p>
                 {!data.alertsVisible && <p>Alerts are not visible to you (they need the monitoring:alerts permission), so no device here can be Healthy.</p>}
                 <p>Read from each device&apos;s current record. <Generated at={data.generatedAt} />.</p>
-                <p>These figures do not link to the device list: they count open alerts under your own alert permissions, which the list cannot apply yet.</p>
+                <p>Each figure opens the devices it counts, judged by this report&apos;s own rule with the open alerts you may see.</p>
               </Definition>
               <Section title="Why devices are not healthy">
                 <Table head={['Reason', 'Level', 'Devices']} empty="Every device in this view is healthy."
-                  rows={data.reasons.map((r) => [REASON[r.code] ?? r.code, <StatusBadge key="l" tone={HEALTH[r.level].tone} label={HEALTH[r.level].label} />, r.count])} />
+                  rows={data.reasons.map((r) => [REASON[r.code] ?? r.code, <StatusBadge key="l" tone={HEALTH[r.level].tone} label={HEALTH[r.level].label} />,
+                    isDrill(`health.${r.code}`) && r.count
+                      ? <Link key="c" href={drillHref(`health.${r.code}` as Parameters<typeof drillHref>[0], win)} className="underline underline-offset-4" aria-label={`${REASON[r.code] ?? r.code}: show the ${r.count} device${r.count === 1 ? '' : 's'}`} data-testid="reason-drill">{r.count}</Link>
+                      : r.count])} />
               </Section>
               <Section title="By site">
                 <Table head={['Customer · site', 'Devices', 'Healthy', 'Needs attention', 'Unhealthy', 'Unknown']} empty="No sites."

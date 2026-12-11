@@ -217,7 +217,7 @@ page, and appears only to someone who can act on it:
 | Password rotation overdue | A staged RustDesk password the device has not acknowledged for a day | *Edit computers* over the device |
 | Reboot overdue | A restart pending from a current scan, and the device last started over 7 days ago (an unknown start is never overdue) | Anyone who sees the device; *Schedule a restart* only with the right to request one |
 | Critical security checks unknown | A critical control of the device's platform has no result newer than four days | *View security* over the device |
-| Patch ring blocked | A deployment paused, or a ring whose gate refuses to open | Its creator, the customer's Business Owner, a Platform Admin |
+| Patch ring blocked | A deployment paused, or, under *Test on one computer first*, a pilot ring whose gate will not open by waiting: too many failures, an uncertain outcome to reconcile, a canary that has not confirmed its updates took effect, or one that proved nothing. A pilot still soaking, a later ring already requested and an all-at-once deployment are not rows. The row gives the gate's own words; reading the queue never pauses or completes a deployment (opening the deployment still pauses one with too many failures, and the row then says *paused*) | Its creator, the customer's Business Owner, a Platform Admin |
 | Approval waiting | Every approval queue: approved actions, patch policies, schedules, scripts, technician access | Someone who can decide it here, or for signer-approved work its requester, the Business Owner or a Platform Admin |
 
 The figures and *View all* links carry the customer you are looking at, and

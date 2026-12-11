@@ -560,6 +560,42 @@ export async function drillIds(prisma: PrismaService, ids: string[], now: Date, 
       WHEN 'warranty.within_90' THEN warranty IN ('expiring_30', 'expiring_60', 'expiring_90')
       WHEN 'warranty.active' THEN warranty = 'active'
       WHEN 'warranty.unknown' THEN warranty = 'unknown'
+      WHEN 'patch.fresh' THEN fresh = 'fresh'
+      WHEN 'agent.all' THEN true
+      ELSE false END) IS TRUE`);
+  return rows.map((x) => x.id);
+}
+
+/**
+ * 0.182 (rep.drilldowns-health, §172): the ids among `ids` in one endpoint
+ * health figure: a state, or one of endpointHealth's reasons. The same
+ * `health` CTE healthCounts counts with, the open alerts counted under the
+ * same OpenAlertScope (the reader's own alert grants; null is alerts hidden),
+ * so a figure and its list agree for whoever reads both. The drill is one
+ * bound text value inside a fixed CASE; an unknown one matches nothing.
+ */
+export async function healthDrillIds(prisma: PrismaService, ids: string[], now: Date, silentDays: number, alerts: OpenAlertScope | null, drill: string): Promise<string[]> {
+  if (!ids.length) return [];
+  const rows = await prisma.$queryRaw<{ id: string }[]>(Prisma.sql`${health(ids, now.getTime(), silentDays, alerts)}
+    SELECT id FROM h WHERE (CASE ${drill}::text
+      WHEN 'health.unhealthy' THEN hstate = 'unhealthy'
+      WHEN 'health.attention' THEN hstate = 'attention'
+      WHEN 'health.unknown' THEN hstate = 'unknown'
+      WHEN 'health.healthy' THEN hstate = 'healthy'
+      WHEN 'health.never_reported' THEN never_reported
+      WHEN 'health.silent' THEN silent
+      WHEN 'health.not_reporting' THEN not_reporting
+      WHEN 'health.no_agent' THEN no_agent
+      WHEN 'health.no_scan' THEN no_scan
+      WHEN 'health.scan_stale' THEN scan_stale
+      WHEN 'health.updates_missing' THEN updates_missing
+      WHEN 'health.restart_pending' THEN restart_pending
+      WHEN 'health.disk_unknown' THEN disk_unknown
+      WHEN 'health.disk_critical' THEN disk_critical
+      WHEN 'health.disk_low' THEN disk_low
+      WHEN 'health.alerts_hidden' THEN alerts_hidden
+      WHEN 'health.critical_alert' THEN critical_alert
+      WHEN 'health.warning_alert' THEN warning_alert
       ELSE false END) IS TRUE`);
   return rows.map((x) => x.id);
 }

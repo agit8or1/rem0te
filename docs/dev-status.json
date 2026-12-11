@@ -1,7 +1,7 @@
 {
   "schema": 2,
-  "version": "0.181.0",
-  "asOf": "2026-12-10",
+  "version": "0.182.0",
+  "asOf": "2026-12-11",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
@@ -15,16 +15,16 @@
   "grades": 283,
   "levels": {
     "implementation": {
-      "complete": 254,
-      "substantial": 2,
+      "complete": 257,
+      "substantial": 1,
       "partial": 1,
       "early": 1,
-      "not_started": 25
+      "not_started": 23
     },
     "testing": {
       "validated": 51,
-      "automated": 199,
-      "none": 33
+      "automated": 201,
+      "none": 31
     },
     "readiness": {
       "production": 44,
@@ -107,6 +107,7 @@
     "ux.queue-reboot-overdue",
     "ux.queue-coverage",
     "ux.queue-ring-blocked",
+    "ux.queue-ring-gate-e2e",
     "ux.queue-approvals-all",
     "ux.queue-row-fields",
     "ux.queue-offline-row-fields",
@@ -230,6 +231,7 @@
     "ai.install-detection-windows",
     "rep.saved-filters",
     "rep.drilldowns",
+    "rep.drilldowns-health",
     "rep.delivery-diagnostics",
     "onb.first-customer",
     "perf.scale-10k",
@@ -245,7 +247,6 @@
     "ra.launcher-transport-report",
     "ra.remote-health-real-endpoint",
     "patch.pilot-real-windows",
-    "ux.queue-ring-gate-e2e",
     "sec.vuln-third-party-lab",
     "sec.vuln-distro-lab",
     "sec.posix-admin-count-real-hosts",
@@ -265,8 +266,6 @@
     "rbac.connect-without-view-grant",
     "ai.install-detection-real-products",
     "auto.template-preview-signer",
-    "rep.drilldowns",
-    "rep.drilldowns-health",
     "perf.dashboard-large",
     "perf.reports-large"
   ],
@@ -571,8 +570,8 @@
       "id": "console",
       "title": "Console and UX",
       "items": 72,
-      "development": 94,
-      "testing": 60,
+      "development": 97,
+      "testing": 61,
       "readiness": 31
     },
     {
@@ -1559,8 +1558,8 @@
       "id": "ux.queue-ring-gate-e2e",
       "area": "console",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {
@@ -2838,7 +2837,7 @@
       "id": "rep.drilldowns",
       "area": "console",
       "scope": "current",
-      "development": 75,
+      "development": 100,
       "testing": 50,
       "readiness": 0
     },
@@ -2846,8 +2845,8 @@
       "id": "rep.drilldowns-health",
       "area": "console",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {

@@ -2532,6 +2532,17 @@ async function apiKeys(browser, f, vp, theme, label) {
       await page.waitForFunction(() => !document.querySelector('[data-testid="drill-banner"]') && !/drill=/.test(window.location.search), null, { timeout: 10_000 }).catch(() => {});
       check(await page.locator('[data-testid="drill-banner"]').count() === 0, `${label}: Show every device clears the drill`);
     }
+    // 0.182 (rep.drilldowns-health): device health's figures link too, with the report's silent period.
+    await go(page, '/reports/endpoint-health');
+    await page.locator('[data-testid="figure-drill"]').first().waitFor({ timeout: 15_000 }).catch(() => {});
+    const healthHref = await page.locator('[data-testid="figure-drill"]').first().getAttribute('href').catch(() => null);
+    check(/^\/endpoints\?(?:.*&)?drill=health\.[a-z_]+&drillDays=\d+$/.test(healthHref ?? ''), `${label}: a device health figure links to the device list with its drill and silent period`, String(healthHref));
+    if (healthHref) {
+      await go(page, healthHref);
+      await page.locator('[data-testid="drill-banner"]').waitFor({ timeout: 15_000 }).catch(() => {});
+      check(/From a report: Device health: .*\(silent after \d+ days?\)/.test(await page.locator('[data-testid="drill-banner"]').innerText().catch(() => '')), `${label}: the device list names the health figure and its window`);
+      await cleanCheck(page, `${label} health-drilled device list`);
+    }
     await cleanCheck(page, `${label} owner dashboard and report`);
   } finally { await ctx.close(); }
 }

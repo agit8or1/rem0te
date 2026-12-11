@@ -63,7 +63,7 @@ export default function PatchCompliancePage() {
               <div className="grid gap-3 grid-cols-2 lg:grid-cols-4">
                 <Figure label="Compliant" value={pct(t.compliancePercent)} href={drillHref('patch.up_to_date', filters)} tone={t.compliancePercent === null ? undefined : t.compliancePercent >= 90 ? 'good' : t.compliancePercent >= 60 ? 'warn' : 'bad'}
                   hint={t.fresh ? `${t.upToDate} of ${t.fresh} devices with a fresh scan` : `No device has a scan under ${data!.staleAfterHours} hours old`} />
-                <Figure label="Coverage" value={pct(t.coveragePercent)} hint={`${t.fresh} of ${t.total} devices have a fresh scan`} />
+                <Figure label="Coverage" value={pct(t.coveragePercent)} href={drillHref('patch.fresh', filters)} hint={`${t.fresh} of ${t.total} devices have a fresh scan`} />
                 <Figure label="Coverage gaps" value={t.stale + t.noScan} href={drillHref('patch.coverage_gap', filters)} tone={t.stale + t.noScan ? 'warn' : undefined}
                   hint={`${t.stale} stale, ${t.noScan} no scan${t.noScanNotWindows ? ` (${t.noScanNotWindows} not Windows)` : ''}`} />
                 <Figure label="Restart pending" value={t.restartPending} href={drillHref('patch.restart_pending', filters)} hint={`${t.pendingUpdates} pending update${t.pendingUpdates === 1 ? '' : 's'} on fresh scans`} />

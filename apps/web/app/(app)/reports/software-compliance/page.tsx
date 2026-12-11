@@ -8,6 +8,7 @@ import {
   useReport, useReportFilters, type Facets, type Ref, type ReportFilters,
 } from '@/components/reports/report-kit';
 import { permissionGate } from '@/lib/permission-gate';
+import { drillHref } from '@/lib/report-drilldowns';
 
 /**
  * Software compliance (0.34): per software catalog entry, each Windows
@@ -23,6 +24,8 @@ interface Data {
   entries: (Tally & { unknownStale: number; entry: { id: string; name: string; packageId: string; version: string; scope: string; business: Ref | null; rule: string | null } })[];
   devices: { entry: Ref; device: Ref; business: Ref | null; site: Ref | null; state: 'outdated' | 'missing' | 'unknown'; stale: boolean; evidence: string | null; evidenceAt: string | null; detectedVersion: string | null }[];
   devicesTotal: number;
+  /** 0.182: how many devices have any catalog entry in each state (each figure's link). */
+  drills: Record<'software.compliant' | 'software.outdated' | 'software.missing' | 'software.unknown', number>;
   facets: Facets;
 }
 const KEYS: (keyof ReportFilters)[] = ['businessId', 'siteId'];
@@ -60,11 +63,11 @@ export default function SoftwareCompliancePage() {
           {t && t.total > 0 && (
             <>
               <div className="grid gap-3 grid-cols-2 lg:grid-cols-4">
-                <Figure label="Compliant" value={share(t.compliant, t.total - t.unknown)} tone={t.total - t.unknown === 0 ? undefined : t.compliant / (t.total - t.unknown) >= 0.9 ? 'good' : t.compliant / (t.total - t.unknown) >= 0.6 ? 'warn' : 'bad'}
+                <Figure label="Compliant" value={share(t.compliant, t.total - t.unknown)} href={drillHref('software.compliant', filters)} devices={data!.drills['software.compliant']} tone={t.total - t.unknown === 0 ? undefined : t.compliant / (t.total - t.unknown) >= 0.9 ? 'good' : t.compliant / (t.total - t.unknown) >= 0.6 ? 'warn' : 'bad'}
                   hint={`${t.compliant} of ${t.total - t.unknown} entry × device pairs with evidence`} />
-                <Figure label="Outdated" value={t.outdated} tone={t.outdated ? 'warn' : undefined} hint="Found, at a version the rule does not accept" />
-                <Figure label="Missing" value={t.missing} tone={t.missing ? 'warn' : undefined} hint="Not found" />
-                <Figure label="Unknown" value={t.unknown} tone={t.unknown ? 'warn' : undefined} hint={`No evidence, or none newer than ${data!.staleAfterDays} days`} />
+                <Figure label="Outdated" value={t.outdated} href={drillHref('software.outdated', filters)} devices={data!.drills['software.outdated']} tone={t.outdated ? 'warn' : undefined} hint="Found, at a version the rule does not accept" />
+                <Figure label="Missing" value={t.missing} href={drillHref('software.missing', filters)} devices={data!.drills['software.missing']} tone={t.missing ? 'warn' : undefined} hint="Not found" />
+                <Figure label="Unknown" value={t.unknown} href={drillHref('software.unknown', filters)} devices={data!.drills['software.unknown']} tone={t.unknown ? 'warn' : undefined} hint={`No evidence, or none newer than ${data!.staleAfterDays} days`} />
               </div>
               <Section title="By catalog entry">
                 <Table
@@ -75,7 +78,12 @@ export default function SoftwareCompliancePage() {
                     <span key="v" className="font-mono">{e.entry.version}</span>,
                     e.entry.scope === 'global' ? 'Global' : e.entry.business?.name ?? 'Customer',
                     e.entry.rule ? RULE[e.entry.rule] ?? e.entry.rule : '—',
-                    e.total, e.compliant, e.outdated, e.missing, e.unknown, e.unknownStale,
+                    e.total,
+                    // 0.182: per entry the figures are devices, so each opens that entry's devices in that state.
+                    ...(['compliant', 'outdated', 'missing', 'unknown'] as const).map((st) => (e[st]
+                      ? <Link key={st} href={drillHref(`software.${st}`, { ...filters, entryId: e.entry.id })} className="underline underline-offset-4" aria-label={`${e.entry.name}, ${STATE[st]}: show the ${e[st]} device${e[st] === 1 ? '' : 's'}`} data-testid="entry-drill">{e[st]}</Link>
+                      : e[st])),
+                    e.unknownStale,
                   ])}
                 />
               </Section>
