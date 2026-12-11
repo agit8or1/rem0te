@@ -1482,7 +1482,10 @@ const SECTIONS: Section[] = [
           A key acts as itself, never as the person who created it: it is never an owner or an administrator,
           and it can never confirm it is you, approve anything or sign in to the console. The audit log names
           the key, with its creator alongside. A key with <em>Invite people</em> can add Business Users only,
-          with the standard permissions or fewer, and the invitation goes to the person by email.
+          with the standard permissions or fewer, and the invitation goes to the person by email. Its link,
+          like the one-time setup link the console shows when you add a person, opens the accept-invite page,
+          where the person chooses a password once (and sets up an authenticator if your organisation requires
+          one). The link works once and lasts 7 days; someone who already has an account keeps their password.
         </p>
         <p>
           Creating a key asks you to <strong className="text-foreground">confirm it&apos;s you</strong> (unless a Platform

@@ -151,7 +151,9 @@ built against v0.6/v0.7.
     already a member is 409.
   - The answer is `{ membership, invitation: { delivery: "email", sent, status } }`.
     **No invite token is ever returned to the key**: the link goes only to the
-    person's mailbox.
+    person's mailbox. From 0.166 the link opens `/accept-invite`, where the
+    person sets their password once (see
+    [Accepting an invitation](access-control.md#accepting-an-invitation-0166)).
   - At most 10 a minute per key. Each invite is audited as `USER_INVITED`
     with the key as the actor.
 

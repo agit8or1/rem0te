@@ -4,9 +4,10 @@ import Link from 'next/link';
 import { PageHeader } from '@/components/common/page-header';
 import { usePermissions, CAP } from '@/lib/auth';
 import {
-  Definition, Empty, FilterBar, Figure, Generated, Refused, Section, Table, where,
+  Definition, Empty, FilterBar, Figure, Generated, PermissionChecking, Refused, Section, Table, where,
   useReport, useReportFilters, type Facets, type Ref, type ReportFilters,
 } from '@/components/reports/report-kit';
+import { permissionGate } from '@/lib/permission-gate';
 import { WARRANTY_GAP_LABEL, WARRANTY_GAPS, WARRANTY_STATE_LABEL, type WarrantyGap, type WarrantyGapReason, type WarrantyState } from '@/lib/hardware-support';
 
 /**
@@ -38,16 +39,17 @@ const SOURCE: Record<string, string> = { manual: 'By hand', dell: 'Dell', lenovo
 const day = (s: string | null) => (s ? s.slice(0, 10) : '—');
 
 export default function WarrantyReportPage() {
-  const { can, isPlatformAdmin } = usePermissions();
+  const { can, isLoading: permsLoading, isPlatformAdmin } = usePermissions();
   const { filters, set, params, ready } = useReportFilters(KEYS);
   const allowed = can(CAP.COMPUTERS_VIEW);
+  const gate = permissionGate(permsLoading, allowed);
   const { data, error, isLoading } = useReport<Data>('warranty', params, ready && allowed);
   const t = data?.totals;
 
   return (
     <div className="p-6 space-y-6">
       <PageHeader title="Warranty" description="Hardware warranty end dates across the devices you can see: what has expired, what ends soon, and what has no date." />
-      {!allowed ? <Refused error={{ response: { status: 403, data: { message: 'The warranty report needs the View devices permission.' } } }} /> : (
+      {gate !== 'allowed' ? gate === 'checking' ? <PermissionChecking /> : <Refused error={{ response: { status: 403, data: { message: 'The warranty report needs the View devices permission.' } } }} /> : (
         <>
           <FilterBar facets={data?.facets} filters={filters} set={set} report="warranty" params={params} disabled={!t?.total} />
           {error ? <Refused error={error} /> : null}

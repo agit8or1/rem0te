@@ -22,7 +22,10 @@ const PUBLIC_PREFIXES = ['/login', '/mfa', '/api/', '/_next/', '/favicon.ico', '
 // this list already knew to avoid for `/quick`.
 // `/verify-email` (0.34) is where an email recipient confirms their address;
 // they have no account. The page only posts the token the link carries.
-const PUBLIC_EXACT = ['/quick', '/download', '/verify-email'];
+// `/accept-invite` (0.166, §157) is where an invited person sets their first
+// password; they have no session. Exact, never a prefix. The page only posts
+// the token the link carries.
+const PUBLIC_EXACT = ['/quick', '/download', '/verify-email', '/accept-invite'];
 
 export function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;

@@ -20,7 +20,8 @@ import { StatusBadge, type Tone } from '@/components/common/status-badge';
 import { Button } from '@/components/ui/button';
 import { useConfirm } from '@/components/providers/confirm-provider';
 import { useToast } from '@/hooks/use-toast';
-import { Definition, Empty, Refused, Table } from '@/components/reports/report-kit';
+import { Definition, Empty, PermissionChecking, Refused, Table } from '@/components/reports/report-kit';
+import { permissionGate } from '@/lib/permission-gate';
 import { Pager } from '@/components/security/compliance-kit';
 import { cn } from '@/lib/utils';
 import { centerParams, type Child } from '@/lib/security-compliance';
@@ -38,8 +39,9 @@ function apiMessage(e: unknown, fallback: string) {
 }
 
 export default function SecurityExceptionsPage() {
-  const { can, isPlatformAdmin } = usePermissions();
+  const { can, isLoading: permsLoading, isPlatformAdmin } = usePermissions();
   const allowed = can(CAP.SECURITY_VIEW);
+  const gate = permissionGate(permsLoading, allowed);
   const qc = useQueryClient();
   const confirmAsk = useConfirm();
   const { toast } = useToast();
@@ -90,7 +92,7 @@ export default function SecurityExceptionsPage() {
         description="Accepted risks on failing security controls: who accepted each, why, where it applies and when it ends."
         actions={<Button asChild variant="outline" size="sm" className="h-9"><Link href="/security/compliance/findings">Security findings</Link></Button>}
       />
-      {!allowed ? (
+      {gate !== 'allowed' ? gate === 'checking' ? <PermissionChecking /> : (
         <Refused error={{ response: { status: 403, data: { message: 'Security exceptions need the See the Security & Compliance Center permission.' } } }} />
       ) : (
         <>

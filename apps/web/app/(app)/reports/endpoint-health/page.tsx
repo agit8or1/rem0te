@@ -5,9 +5,10 @@ import { PageHeader } from '@/components/common/page-header';
 import { StatusBadge, type Tone } from '@/components/common/status-badge';
 import { usePermissions, CAP } from '@/lib/auth';
 import {
-  Definition, FilterBar, Figure, Generated, Refused, Section, Table, Empty, ago, where,
+  Definition, FilterBar, Figure, Generated, PermissionChecking, Refused, Section, Table, Empty, ago, where,
   useReport, useReportFilters, type Facets, type Ref, type ReportFilters,
 } from '@/components/reports/report-kit';
+import { permissionGate } from '@/lib/permission-gate';
 
 /**
  * Endpoint health (0.106, UX P1-15; benchmark B10): one state per device,
@@ -46,16 +47,17 @@ const REASON: Record<string, string> = {
 };
 
 export default function EndpointHealthPage() {
-  const { can } = usePermissions();
+  const { can, isLoading: permsLoading } = usePermissions();
   const { filters, set, params, ready } = useReportFilters(KEYS);
   const allowed = can(CAP.COMPUTERS_VIEW);
+  const gate = permissionGate(permsLoading, allowed);
   const { data, error, isLoading } = useReport<Data>('endpoint-health', params, ready && allowed);
   const t = data?.totals;
 
   return (
     <div className="p-6 space-y-6">
       <PageHeader title="Device health" description="One state per device: reporting, agent, updates, disk space and open alerts." />
-      {!allowed ? <Refused error={{ response: { status: 403, data: { message: 'Device health needs the View devices permission.' } } }} /> : (
+      {gate !== 'allowed' ? gate === 'checking' ? <PermissionChecking /> : <Refused error={{ response: { status: 403, data: { message: 'Device health needs the View devices permission.' } } }} /> : (
         <>
           <FilterBar facets={data?.facets} filters={filters} set={set} silent report="endpoint-health" params={params} disabled={!t?.total} />
           {error ? <Refused error={error} /> : null}

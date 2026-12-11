@@ -25,6 +25,11 @@ The pages need the **See the Security & Compliance Center** permission (`securit
 The menu entry appears only with the permission. That is presentation; every route checks the permission and the
 visibility rule itself.
 
+While the session's permissions are still being read, the Center's pages (and the reports and backups pages, which
+use the same check) say *Checking your permissions…*. They say a page is not available only once that read has
+answered. Before 0.166 a Platform Admin saw "This report is not available to you" for under a second on every visit,
+because the page decided before the read came back.
+
 The device's own **Security** tab, and its two routes (`/endpoints/:id/security-findings` and
 `/endpoints/:id/security-score`), stay under *View devices* (`computers:view`). The owner decided this on 2026-12-08
 (roadmap `sec.security-device-routes`): moving them under `security:view` would take the tab away from everyone who

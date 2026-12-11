@@ -271,10 +271,12 @@ async function all() {
     r = await post('/users/invite', FULL.raw, { email: p1, firstName: 'Pat', lastName: 'One', level: 'BUSINESS_USER' });
     check(r.status === 201 && r.data?.invitation?.delivery === 'email' && r.data.invitation.sent === true, '201: invited by email, sent', msg(r));
     const inv = await prisma.invitation.findFirst({ where: { email: p1 } });
-    check(!!inv && !r.text.includes(inv.token) && !('inviteToken' in (r.data ?? {})) && !/inviteToken|"token"/.test(r.text), 'no invite token anywhere in the response', r.text.slice(0, 300));
+    check(!!inv && !r.text.includes(inv.tokenHash) && !('inviteToken' in (r.data ?? {})) && !/inviteToken|"token"/.test(r.text), 'no invite token anywhere in the response', r.text.slice(0, 300));
     for (let i = 0; i < 50 && sink.messages.length === sent0; i++) await sleep(100);
     const mail = sink.messages.slice(sent0).find((x) => x.to.includes(p1));
-    check(!!mail && mail.text.includes(`token=${inv?.token}`) && mail.text.includes(A.name), 'the invitation went by email to the person, with the link', mail ? mail.text.slice(0, 300) : 'no mail');
+    // 0.166 (§157): only the token's SHA-256 is stored; the link carries the token.
+    const linkToken = mail?.text.match(/accept-invite\?token=([0-9a-f]{64})/)?.[1];
+    check(!!mail && !!linkToken && sha(linkToken) === inv?.tokenHash && mail.text.includes(A.name), 'the invitation went by email to the person, with the link', mail ? mail.text.slice(0, 300) : 'no mail');
     const mem = await prisma.membership.findFirst({ where: { user: { email: p1 } }, include: { role: true } });
     check(mem?.customerId === A.id && mem.role.type === 'BUSINESS_USER' && J([...mem.capabilities].sort()) === J(['computers:connect', 'computers:view']), 'a Business User of the key\'s business, with the defaults', J(mem));
     check(inv?.invitedById === ownerA.id, 'the invitation names the key\'s creator as who invited (a user), the key is on the audit row', inv?.invitedById);
@@ -287,7 +289,7 @@ async function all() {
     const a = (await audits('USER_INVITED', [A.id])).filter((x) => x.metadata?.email === p1);
     const meta = a[0]?.metadata ?? {};
     check(a.length === 1 && a[0].actorId === null && meta.via === 'api-key' && meta.apiKeyId === FULL.id
-      && J(meta.principal) === J({ kind: 'apikey', apiKeyId: FULL.id, businessId: A.id }) && meta.apiKeyCreatedById === ownerA.id && !J(a[0]).includes(inv?.token ?? '§none§'),
+      && J(meta.principal) === J({ kind: 'apikey', apiKeyId: FULL.id, businessId: A.id }) && meta.apiKeyCreatedById === ownerA.id && !J(a[0]).includes(linkToken ?? '§none§'),
       'USER_INVITED is the key\'s: no person as actor, the key and business as principal, the creator apart, no token', J(a));
   }
 

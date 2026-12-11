@@ -598,6 +598,16 @@ jobs:
       - name: Schedule this export (unit)
         run: node apps/web/scripts/unit-schedule-export-link.mjs
 
+      # Accepting an invitation (0.166, §157): the pure decisions, the one
+      # conditional consume first with nothing read before it, the put-back
+      # on a refused tenant minimum or a failed record, the enrolment ticket;
+      # and the page's own checks and the permission gate that stops a page
+      # refusing before the permission read settles.
+      - name: Invitation acceptance and the permission gate (unit)
+        run: |
+          node apps/api/scripts/unit-invite-accept.mjs
+          node apps/web/scripts/unit-invite-page.mjs
+
       # The dashboard and the device reports counted in the database, and a
       # schedule at a tenant's level (0.150, §142): the SQL serial rule against
       # cleanSerial, endpointHealth's reasons, levels and order, Math.round's

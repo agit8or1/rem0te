@@ -28,7 +28,8 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useConfirm } from '@/components/providers/confirm-provider';
 import { useToast } from '@/hooks/use-toast';
-import { Definition, Empty, Refused, Table, apiMessage } from '@/components/reports/report-kit';
+import { Definition, Empty, PermissionChecking, Refused, Table, apiMessage } from '@/components/reports/report-kit';
+import { permissionGate } from '@/lib/permission-gate';
 import { cn } from '@/lib/utils';
 import type { Child } from '@/lib/security-compliance';
 import {
@@ -48,8 +49,9 @@ function newSecret(): string {
 }
 
 export default function SecurityWebhooksPage() {
-  const { can, isPlatformAdmin } = usePermissions();
+  const { can, isLoading: permsLoading, isPlatformAdmin } = usePermissions();
   const allowed = can(CAP.SECURITY_CONFIGURE);
+  const gate = permissionGate(permsLoading, allowed);
   const [customerId, setCustomerId] = React.useState('');
   const [adding, setAdding] = React.useState(false);
   const params: Record<string, string> = customerId ? { customerId } : {};
@@ -76,7 +78,7 @@ export default function SecurityWebhooksPage() {
         description="Send signed security events (a control that starts failing, an exception granted, expiring or ended, a policy that drifts, a score that changes band, a remediation request that closes) to your PSA or another tool."
         actions={allowed && !adding ? <Button size="sm" className="h-9" disabled={!mayAdd} onClick={() => setAdding(true)} data-testid="security-webhook-add">Add webhook</Button> : undefined}
       />
-      {!allowed ? (
+      {gate !== 'allowed' ? gate === 'checking' ? <PermissionChecking /> : (
         <Refused error={{ response: { status: 403, data: { message: 'Security webhooks need the Configure security permission.' } } }} />
       ) : (
         <>

@@ -498,6 +498,8 @@ async function cleanup() {
     }],
     ['sites', () => prisma.site.deleteMany({ where: { customerId: { in: ids } } })],
     ['MDM connectors', () => prisma.mdmConnector.deleteMany({ where: { customerId: { in: ids } } })],
+    // 0.166: the accept-invite page's invitations (acceptInviteUi).
+    ['invitations', () => prisma.invitation.deleteMany({ where: { invitedById: { in: created.users } } })],
     ['memberships', () => prisma.membership.deleteMany({ where: { OR: [{ customerId: { in: ids } }, { userId: { in: created.users } }] } })],
     ['businesses', () => prisma.customer.deleteMany({ where: { id: { in: ids } } })],
     ['users', () => prisma.user.deleteMany({ where: { id: { in: created.users } } })],
@@ -2596,6 +2598,8 @@ async function combo(browser, f, vp, theme) {
     await systemStatus(page, label, vp);
     await serverSecurity(page, label, vp);
     await coverage035(page, f, vp, label);
+    await centerNoRefusalFlash(page, label);
+    await acceptInviteUi(browser, f, vp, theme, label);
     await fullAgentPage(page, f, vp, theme, label);
     await msaReadinessUi(page, f, vp, theme, label);
     await remoteStatesUi(page, f, vp, label);
@@ -4741,6 +4745,89 @@ async function securityCentreUi(page, vp, label) {
  * Stale, never Pass. Neither page writes anything (an export is a GET).
  * Both are scanned by axe through go().
  */
+/**
+ * 0.166 (ux.security-center-refusal-flash): a Platform Admin opening the
+ * Security & Compliance Center, and a report, never sees the refusal, not
+ * even for the moment before the permission read settles. A watcher installed
+ * before the page's own scripts records any refusal text the page ever draws.
+ */
+async function centerNoRefusalFlash(page, label) {
+  const p = await page.context().newPage();
+  instrument(p);
+  await p.addInitScript(() => {
+    window.__refusalSeen = [];
+    const look = () => {
+      const t = document.body?.innerText ?? '';
+      if (/not available to you/.test(t)) window.__refusalSeen.push(location.pathname);
+    };
+    new MutationObserver(look).observe(document, { subtree: true, childList: true, characterData: true });
+  });
+  try {
+    for (const href of ['/security/compliance', '/security/compliance/findings', '/reports/warranty']) {
+      await go(p, href);
+      const seen = await p.evaluate(() => window.__refusalSeen);
+      check(seen.length === 0, `${label}: ${href} never draws "not available to you" for a Platform Admin, even before permissions load`, seen.join(', '));
+    }
+    await cleanCheck(p, `${label} no refusal flash`);
+  } finally { await p.close(); }
+}
+
+/**
+ * 0.166 (in.invite-accept-flow, §157): /accept-invite, signed out. Opening it
+ * uses nothing up; the token leaves the address bar; a short password is
+ * refused in the form; the real one is accepted once; a replay is refused in
+ * words; without a token the page says what to do. axe scans every state.
+ */
+async function acceptInviteUi(browser, f, vp, theme, label) {
+  const ctx = await newContext(browser, vp, theme);
+  const tenantId = (await prisma.customer.findUnique({ where: { id: f.A.id }, select: { tenantId: true } })).tenantId;
+  const role = await prisma.role.findFirst({ where: { tenantId, type: 'BUSINESS_USER' } });
+  const email = `ui-invitee-${vp}-${theme}-${sfx}@test.invalid`;
+  const u = await prisma.user.create({ data: { email, passwordHash: '', firstName: 'UI', lastName: 'invitee', status: 'INVITED' } });
+  created.users.push(u.id);
+  await prisma.membership.create({ data: { userId: u.id, tenantId, customerId: f.A.id, roleId: role.id, capabilities: ['computers:view'] } });
+  const token = randomBytes(32).toString('hex');
+  await prisma.invitation.create({ data: { tenantId, invitedById: f.admin.id, email, roleId: role.id, tokenHash: createHash('sha256').update(token).digest('hex'), expiresAt: new Date(Date.now() + 86_400_000) } });
+  const scan = async (what) => {
+    const found = await scanPage(page);
+    check(found.length === 0, `${label}: axe finds nothing on /accept-invite (${what})`, found.map((v) => `${v.id} (${v.nodes}: ${v.sample})`).join(', '));
+  };
+  const page = await ctx.newPage();
+  instrument(page);
+  try {
+    await go(page, '/accept-invite');
+    check(await page.getByTestId('accept-invite-no-token').count() === 1, `${label}: /accept-invite without a token says to open the link`);
+    await themeCheck(page, theme, `${label} accept-invite page`);
+    await go(page, `/accept-invite?token=${token}`);
+    await page.getByTestId('accept-invite-form').waitFor({ timeout: 15_000 });
+    check(!page.url().includes(token), `${label}: the token is taken out of the address bar`, page.url());
+    check((await prisma.invitation.findFirst({ where: { email } }))?.acceptedAt === null, `${label}: opening the page used nothing up`);
+    await noSideScroll(page, `${label} accept-invite page`);
+    await scan('the form');
+    await page.fill('#accept-password', 'too-short');
+    await page.fill('#accept-password-again', 'too-short');
+    await page.getByRole('button', { name: 'Set password and join' }).click();
+    check(await page.locator('#accept-error[role="alert"]').count() === 1, `${label}: a short password is refused in the form, as an alert`);
+    await scan('a refusal');
+    const pw = `ui-invitee-${randomBytes(6).toString('hex')}`;
+    await page.fill('#accept-password', pw);
+    await page.fill('#accept-password-again', pw);
+    await page.getByRole('button', { name: 'Set password and join' }).click();
+    await page.getByTestId('accept-invite-done').waitFor({ timeout: 15_000 });
+    check(await page.getByTestId('accept-invite-done').getByText('Password set').count() === 1, `${label}: accepted: Password set, and a way to sign in`);
+    check((await prisma.user.findUnique({ where: { id: u.id } }))?.status === 'ACTIVE', `${label}: the person is ACTIVE`);
+    await scan('accepted');
+    await go(page, `/accept-invite?token=${token}`);
+    await page.getByTestId('accept-invite-form').waitFor({ timeout: 15_000 });
+    await page.fill('#accept-password', pw);
+    await page.fill('#accept-password-again', pw);
+    await page.getByRole('button', { name: 'Set password and join' }).click();
+    await page.locator('#accept-error[role="alert"]').waitFor({ timeout: 15_000 });
+    check(/not valid/.test(await page.locator('#accept-error').innerText()), `${label}: a replay is refused in words`);
+    await cleanCheck(page, `${label} accept-invite`, (pr) => pr.kind === 'http' && pr.status === 410 && /\/auth\/invite\/accept$/.test(pr.url));
+  } finally { await ctx.close(); }
+}
+
 async function securityComplianceUi(page, f, vp, label) {
   const day = new Date(Math.floor(Date.now() / 86_400_000) * 86_400_000);
   const row = {

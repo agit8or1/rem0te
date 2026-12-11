@@ -23,6 +23,7 @@ import { EmailService } from '../email/email.service';
 import { apiKeyInviteMail } from '../email/mail-content';
 import { PublicUrlService } from '../platform/public-url.service';
 import { apiKeyInviteCapabilities } from './apikey-invite';
+import { inviteTokenHash } from '../auth/invite-accept';
 
 export interface CreateBusinessDto {
   name: string;
@@ -354,7 +355,7 @@ export class BusinessesService {
       action: 'USER_INVITED', resource: 'membership', resourceId: membership.id,
       meta: { email, level: roleType },
     }).catch(async (e) => {
-      await this.prisma.invitation.deleteMany({ where: { token: inviteToken } }).catch(() => undefined);
+      await this.prisma.invitation.deleteMany({ where: { tokenHash: inviteTokenHash(inviteToken) } }).catch(() => undefined);
       throw e;
     });
 
@@ -401,7 +402,7 @@ export class BusinessesService {
       meta: { email, level: RoleType.BUSINESS_USER, capabilities: caps.capabilities, via: 'api-key', apiKeyId: m.keyId },
     }).catch(async (e) => {
       // 0.164: a failed record removes the invitation it would have sent.
-      await this.prisma.invitation.deleteMany({ where: { token: inviteToken } }).catch(() => undefined);
+      await this.prisma.invitation.deleteMany({ where: { tokenHash: inviteTokenHash(inviteToken) } }).catch(() => undefined);
       throw e;
     });
 
@@ -481,7 +482,7 @@ export class BusinessesService {
         invitedById,
         email,
         roleId: role.id,
-        token: inviteToken,
+        tokenHash: inviteTokenHash(inviteToken),
         expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
       },
     });
@@ -654,7 +655,7 @@ export class BusinessesService {
           invitedById: actor.userId,
           email: membership.user.email,
           roleId: membership.role.id,
-          token: inviteToken,
+          tokenHash: inviteTokenHash(inviteToken),
           expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
         },
       }),
@@ -680,7 +681,7 @@ export class BusinessesService {
       action: 'MFA_RESET', resource: 'user', resourceId: targetUserId,
       meta: { accessReset: true },
     }).catch(async (e) => {
-      await this.prisma.invitation.deleteMany({ where: { token: inviteToken } }).catch(() => undefined);
+      await this.prisma.invitation.deleteMany({ where: { tokenHash: inviteTokenHash(inviteToken) } }).catch(() => undefined);
       throw e;
     });
 

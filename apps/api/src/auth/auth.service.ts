@@ -267,7 +267,7 @@ export class AuthService implements OnModuleInit, OnModuleDestroy {
    * TOTP where the account has it or the tenant requires it — unless the
    * method itself satisfied multi-factor (a user-verified passkey).
    */
-  async signInVerifiedUser(userId: string, ip: string, userAgent: string, method: 'sso' | 'passkey', mfaSatisfied: boolean, sso?: { ssoSessionId: string }) {
+  async signInVerifiedUser(userId: string, ip: string, userAgent: string, method: 'sso' | 'passkey' | 'invite', mfaSatisfied: boolean, sso?: { ssoSessionId: string }) {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
       include: {
@@ -280,6 +280,9 @@ export class AuthService implements OnModuleInit, OnModuleDestroy {
     const locked = await this.lockedFor(user.id);
     if (locked > 0) throw new UnauthorizedException(`Too many failed sign-in attempts. Try again in ${Math.ceil(locked / 60)} minute(s).`);
     if (method === 'passkey') await this.assertLocalSignInAllowed(user, 'passkey', ip);
+    // 0.166 (§157): the session after enrolment at /accept-invite follows a
+    // password the person just set, so it obeys the password rule.
+    if (method === 'invite') await this.assertLocalSignInAllowed(user, 'password', ip);
     return this.startSession(user, ip, userAgent, { method, mfaSatisfied, sso });
   }
 
@@ -290,7 +293,7 @@ export class AuthService implements OnModuleInit, OnModuleDestroy {
       mfaMethods: unknown[];
     },
     ip: string, userAgent: string,
-    opts: { method: 'password' | 'sso' | 'passkey'; mfaSatisfied: boolean; sso?: { ssoSessionId: string } },
+    opts: { method: 'password' | 'sso' | 'passkey' | 'invite'; mfaSatisfied: boolean; sso?: { ssoSessionId: string } },
   ) {
     let tenantId: string | null = null;
     let roleType = null;
