@@ -335,7 +335,8 @@ function refOverview(eps, now, lookupsOn, alertByDevice) {
     else if (s.freshness === 'stale') patch.stale++;
     else { patch.fresh++; if (s.state === 'up_to_date') patch.upToDate++; else patch.needsUpdates++; if (at && (!patch.oldestFreshScanAt || at < patch.oldestFreshScanAt)) patch.oldestFreshScanAt = at; }
     if (at && (!patch.newestScanAt || at > patch.newestScanAt)) patch.newestScanAt = at;
-    if (s.rebootRequired) { const stale = s.freshness !== 'fresh'; restart.push({ device: { id: e.id, name: label(e) }, business: e.customer, source: 'scan', evidenceAt: iso(at), stale }); flag(e, 1, 'restart'); }
+    // 0.165 added the device's site to each restart row; 0.179 brought the reference up to date.
+    if (s.rebootRequired) { const stale = s.freshness !== 'fresh'; restart.push({ device: { id: e.id, name: label(e) }, business: e.customer, site: e.site, source: 'scan', evidenceAt: iso(at), stale }); flag(e, 1, 'restart'); }
   }
   for (const g of alertByDevice) { const e = eps.find((x) => x.id === g.endpointId); const w = g.severity === 'CRITICAL' ? 4 : g.severity === 'WARNING' ? 2 : 0; if (e && w) flag(e, w * g.count, 'alert'); }
   offline.sort((a, b) => (b.lastSeenAt ?? '').localeCompare(a.lastSeenAt ?? ''));

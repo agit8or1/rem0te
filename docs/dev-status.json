@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.178.0",
+  "version": "0.179.0",
   "asOf": "2026-12-10",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 266,
-    "development": 88,
-    "testing": 51,
+    "items": 267,
+    "development": 89,
+    "testing": 52,
     "readiness": 16
   },
-  "tracked": 303,
+  "tracked": 304,
   "futureItems": 37,
-  "grades": 280,
+  "grades": 281,
   "levels": {
     "implementation": {
-      "complete": 249,
-      "substantial": 1,
-      "partial": 0,
+      "complete": 252,
+      "substantial": 2,
+      "partial": 1,
       "early": 1,
-      "not_started": 29
+      "not_started": 25
     },
     "testing": {
       "validated": 51,
-      "automated": 192,
-      "none": 37
+      "automated": 197,
+      "none": 33
     },
     "readiness": {
       "production": 44,
       "lab": 7,
-      "none": 229
+      "none": 230
     }
   },
   "builtUntested": [
@@ -231,7 +231,11 @@
     "rep.delivery-diagnostics",
     "onb.first-customer",
     "perf.scale-10k",
-    "perf.scale-25k"
+    "perf.scale-25k",
+    "perf.fleet-list-large",
+    "perf.reports-large",
+    "perf.refusal-cost",
+    "perf.alert-delete-cost"
   ],
   "incomplete": [
     "ra.remote-access-real-endpoint",
@@ -261,10 +265,8 @@
     "auto.template-preview-signer",
     "rep.drilldowns",
     "rep.drilldowns-health",
-    "perf.fleet-list-large",
     "perf.dashboard-large",
-    "perf.reports-large",
-    "perf.refusal-cost"
+    "perf.reports-large"
   ],
   "future": [
     {
@@ -566,10 +568,10 @@
     {
       "id": "console",
       "title": "Console and UX",
-      "items": 71,
-      "development": 89,
-      "testing": 57,
-      "readiness": 32
+      "items": 72,
+      "development": 94,
+      "testing": 60,
+      "readiness": 31
     },
     {
       "id": "releases",
@@ -2866,32 +2868,40 @@
       "id": "perf.fleet-list-large",
       "area": "console",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {
       "id": "perf.dashboard-large",
       "area": "console",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 50,
+      "testing": 50,
       "readiness": 0
     },
     {
       "id": "perf.reports-large",
       "area": "console",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 75,
+      "testing": 50,
       "readiness": 0
     },
     {
       "id": "perf.refusal-cost",
       "area": "console",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "perf.alert-delete-cost",
+      "area": "console",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     }
   ]

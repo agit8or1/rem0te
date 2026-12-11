@@ -5,6 +5,106 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.179.0] — 2026-12-11 · *Plumb*
+
+The console's slowest reads at 25,000 devices, profiled and fixed one at a
+time, with every answer proved equal to what it was before. Nothing anyone
+may see changes; only how it is read.
+
+### Changed
+
+- **The device list's first page, sorting and last page**
+  (`perf.fleet-list-large`). Phase two of the list was one statement that
+  built every column of every visible computer, its groups as JSON and its
+  RustDesk record included, before the `LIMIT`, because the page's total is
+  `COUNT(*) OVER ()` over all of them. At 25,000 devices the first page took
+  1.6–1.8 s and sorting by health 3.1–3.3 s. Now the page is chosen first
+  (`pageOf`: only the ids and the total, by the same `derivedConds`,
+  `derivedJoins` and `orderSql` over the same phase-one ids) and those rows
+  are then read whole (`rowsOf`, in that order). First page 0.55–0.62 s,
+  sort by health 0.72–0.82 s, last page 0.78–0.79 s.
+- **Device health and agent coverage** (`perf.reports-large`). Each is now
+  one statement that classifies the computers once (`healthCounts`,
+  `agentCoverageFigures`, `MATERIALIZED`); agent coverage used to classify
+  them five times and then read every listed computer whole (all 25,000 in
+  the benchmark, none of which has a device secret). It now reads whole
+  only the rows its lists show, ordered by the same comparators. Device
+  health 3.4 s -> 1.4 s, agent coverage 2.5–2.8 s -> 1.6–1.7 s, patch
+  compliance 1.4–1.5 s -> 1.1 s. **Offline time is unchanged** (about
+  1.8 s): its cost is reading the episodes.
+- **The dashboard** (`perf.dashboard-large`). The overview's figures are one
+  statement (`overviewCounts`, now with the flagged rows, offline per
+  customer and the warranty gaps; it classified the fleet four times), and
+  its alert reads start beside it. 3.5 s -> 3.2 s: **still over 3 s** at
+  25,000, because the work queue's causes and the named computers are the
+  rest of its cost. The map counts every visible computer and reads only
+  those with a recorded address, naming only located computers' customers:
+  1.2–1.8 s -> 26–35 ms, a best case (the benchmark's devices have no
+  address; a fleet that reports addresses still reads and looks up each).
+
+### Fixed
+
+- **A refusal cost as much as the report** (`perf.refusal-cost`). The size
+  of an oversized report was known only after reading it: alert frequency
+  spent 2.3–2.4 s and the every-device patch export 1.7–1.8 s before
+  answering 400. Now an export with one row per visible device is refused
+  on an `endpoint.count` under `devicesWhere`; alert frequency and offline
+  time count under their read's own where first; the alert frequency
+  export counts once (over the report's cap it is refused as the report is,
+  over the export's as the export is); the device list export refuses on
+  the page's ids before a row is read whole. The codes and messages are the
+  old ones, the checks after the read stay, and nothing is audited for a
+  refusal. 103–105 ms and 25–27 ms.
+- **Deleting alerts scanned the whole table once per alert**
+  (`perf.alert-delete-cost`, migration 0162). `MonitorAlert.parentId` (a
+  site outage's children, `ON DELETE SET NULL`) had no index, so for every
+  deleted alert PostgreSQL scanned the table for children to unlink. Found
+  when the new suite's cleanup of 50,001 alerts ran past ten minutes on a
+  scratch table of about 180,000; the retention sweep and deleting a
+  customer go the same way. 0162 adds `MonitorAlert_parentId_idx`, an index
+  only; the same delete then took 2.9 s.
+
+### Proof
+
+- **Equal answers.** `bench-console.mjs` gained `BENCH_REUSE` (reuse a
+  seeded fleet), `BENCH_DIST`, `BENCH_ONLY`, `BENCH_API_LOG` and
+  `BENCH_SNAPSHOT`, which writes every read's answer. The 0.178 and 0.179
+  builds were run alternately, twice each, against the same 25,000 devices;
+  after taking out the times the runs were made at, every answer is
+  identical, the overview included. Numbers in `docs/server-sizing.md`.
+- `e2e-fleet-large.mjs` (new, port 4541, in `run-e2e.sh`): for a Platform
+  Admin, a Business Owner and a technician whose grant names two thirds of
+  a customer (alerts on half of those), every sort both ways, the derived
+  filters, later pages and past the last equal 0.178's single statement,
+  built in the test from the service's own pieces; the export; the map's
+  counts; then a business of 10,001 computers and 50,001 alerts refused by
+  every report and export with the old codes and messages, nothing
+  exported, a site under the caps still exporting and audited.
+- `unit-fleet-large.mjs` (new, in CI): every refusal before any read or
+  audit, the count under the read's own where, nothing refused at exactly
+  the cap; one statement each; the device list export's order.
+- `e2e-fleet-aggregates.mjs`: the figures against 0.149's reference, 126
+  passed. Its restart-list reference had not followed 0.165, which added
+  each row's site, so seven "restarts pending, each as 0.149 listed it"
+  checks failed on 0.178 too (run against the 0.178 build: the same seven);
+  the reference now carries the site. `unit-fleet-aggregates.mjs` counts
+  exactly eight statements, as §142 does.
+- `e2e-reports`, `e2e-device-list`, `e2e-dashboard` and
+  `e2e-report-workflows` pass unchanged.
+- §169 (new) and §142 (its call-site counts now exact).
+
+### Upgrade / Deploy
+
+- **One migration, 0162: an index only** (`MonitorAlert_parentId_idx`). It
+  is a schema change, so the deploy needs `prisma migrate deploy`, the
+  `prisma/` rsync and `prisma generate` at the target (CLAUDE.md,
+  *Deploying*). Building the index reads the alert table once. No new
+  environment variable, no agent or signer change.
+
+Roadmap: `perf.fleet-list-large` (complete, automated), `perf.refusal-cost` (complete, automated), `perf.reports-large` (substantial, automated: offline time unchanged), `perf.dashboard-large` (partial, automated: the overview still over 3 s), `perf.alert-delete-cost` (new, complete, automated)
+
+---
+
 ## [0.178.0] — 2026-12-11 · *Wicket*
 
 A person in a tenant that requires multi-factor, with no authenticator, sets
