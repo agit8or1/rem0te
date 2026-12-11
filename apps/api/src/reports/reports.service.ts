@@ -19,10 +19,11 @@ import {
 import { HEARTBEAT_STALE_MS } from '../common/connectivity';
 import { inventoriesOf, withBusinessAndSite, withDevice } from '../common/related';
 import {
-  agentCoverageFigures, type AgentListKey, healthCounts, healthFacts, openAlertCounts, patchDevices, patchGroups, type OpenAlertScope,
+  agentCoverageFigures, type AgentListKey, healthCounts, healthDrillIds, healthFacts, openAlertCounts, patchDevices, patchGroups, type OpenAlertScope,
   HEALTH_REASON_LEVEL, HEALTH_REASON_ORDER, type HealthFactRow, type PatchDeviceRow,
 } from './fleet-sql';
 import { endpointHealth, HEALTH_DEFINITION, HEALTH_STATES, LOW_DISK_PERCENT, type HealthState } from './endpoint-health';
+import { DRILL_PERIOD_DAYS, drillDaysDefault, drillDaysFor, drillFamily, type Drill } from './drilldowns';
 import { EVIDENCE_STALE_DAYS, complianceOf, evidenceFor, programsOf, tallyCompliance, type ComplianceState } from '../software/definition';
 
 /**
@@ -127,6 +128,44 @@ const agentType = (e: { updateChannel: string | null; agentVersion: string | nul
   e.updateChannel === 'signed' ? 'signed' : e.agentVersion ? 'standard' : 'none';
 const isWindows = (p: string | null | undefined) => !!p && /windows/i.test(p);
 const RANK: Record<DeviceCompliance['state'], number> = { needs_updates: 0, stale_scan: 1, no_scan: 2, up_to_date: 3 };
+
+// ── 0.182 (rep.drilldowns-health, §172): the computers behind each figure ──
+
+type AlertDrill = 'alerts.raised' | 'alerts.critical' | 'alerts.warning' | 'alerts.info' | 'alerts.open';
+type OfflineDrill = 'offline.recorded' | 'offline.still_offline' | 'offline.monitored' | 'offline.not_monitored';
+type SoftwareDrill = 'software.compliant' | 'software.outdated' | 'software.missing' | 'software.unknown';
+const setOf = (ids: (string | null | undefined)[]) => new Set(ids.filter((x): x is string => !!x));
+
+/** The computers the alert frequency report's alerts were raised on, by its own figures' rules (summarise). A site-wide alert names none. */
+function alertSets(rows: { endpointId: string | null; severity: string; state: string }[]): Record<AlertDrill, Set<string>> {
+  return {
+    'alerts.raised': setOf(rows.map((r) => r.endpointId)),
+    'alerts.critical': setOf(rows.filter((r) => r.severity === 'CRITICAL').map((r) => r.endpointId)),
+    'alerts.warning': setOf(rows.filter((r) => r.severity === 'WARNING').map((r) => r.endpointId)),
+    'alerts.info': setOf(rows.filter((r) => r.severity === 'INFO').map((r) => r.endpointId)),
+    'alerts.open': setOf(rows.filter((r) => r.state !== 'RESOLVED').map((r) => r.endpointId)),
+  };
+}
+
+/** The offline time report's computers: an episode in the period, still offline, and covered by an Offline monitor now or not. */
+function offlineSets(computers: { device: { id: string }; stillOffline: boolean }[], cov: { ids: string[]; not: { device: { id: string } }[] }): Record<OfflineDrill, Set<string>> {
+  const not = setOf(cov.not.map((c) => c.device.id));
+  return {
+    'offline.recorded': setOf(computers.map((c) => c.device.id)),
+    'offline.still_offline': setOf(computers.filter((c) => c.stillOffline).map((c) => c.device.id)),
+    'offline.monitored': setOf(cov.ids.filter((id) => !not.has(id))),
+    'offline.not_monitored': not,
+  };
+}
+
+/** The software compliance report's computers with an entry (one, or any) in each state. */
+function softwareSets(rows: { entry: { id: string }; device: { id: string }; state: ComplianceState }[], entryId: string | null): Record<SoftwareDrill, Set<string>> {
+  const of = (st: ComplianceState) => setOf(rows.filter((r) => r.state === st && (entryId === null || r.entry.id === entryId)).map((r) => r.device.id));
+  return { 'software.compliant': of('compliant'), 'software.outdated': of('outdated'), 'software.missing': of('missing'), 'software.unknown': of('unknown') };
+}
+
+const counted = <K extends string>(sets: Record<K, Set<string>>): Record<K, number> =>
+  Object.fromEntries(Object.entries<Set<string>>(sets).map(([k, v]) => [k, v.size])) as Record<K, number>;
 
 @Injectable()
 export class ReportsService {
@@ -581,6 +620,8 @@ export class ReportsService {
       return [...m.values()].map((l) => ({ ...make(l[0]), ...summarise(l) })).sort((a, b) => b.raised - a.raised);
     };
     const dev = (r: Row) => (r.endpoint ? { id: r.endpoint.id, name: label(r.endpoint) } : null);
+    // 0.182 (rep.drilldowns-health): how many devices each figure's link lists, from the same sets the list resolves.
+    const drills = this.acl.can(actor, CAP.COMPUTERS_VIEW) ? counted(await this.inReport(actor, q, alertSets(rows))) : null;
     const byComputer = group((r) => r.endpoint?.id ?? `site:${r.site?.id ?? ''}`, (r) => ({ business: r.customer, site: r.site, device: dev(r) }));
     const { from, to } = this.period(q, now);
     return {
@@ -599,6 +640,7 @@ export class ReportsService {
       byComputer: byComputer.slice(0, PAGE_LIST_MAX),
       byComputerTotal: byComputer.length,
       byMonitor: group((r) => r.kind, (r) => ({ kind: r.kind })).sort((a, b) => b.raised - a.raised || a.kind.localeCompare(b.kind)),
+      drills,
       facets,
     };
   }
@@ -672,18 +714,13 @@ export class ReportsService {
     // Which visible computers have an enabled OFFLINE monitor right now. Only
     // "now": rules keep no history, so this is said as current coverage.
     let coverage: { computers: number; monitored: number; notMonitored: { total: number; rows: { device: Ref; business: Ref | null; site: Ref | null }[] } } | null = null;
+    let drills: Record<string, number> | null = null;
     if (this.acl.can(actor, CAP.COMPUTERS_VIEW)) {
-      const [eps, rules] = await Promise.all([
-        this.prisma.endpoint.findMany({ where: this.devicesWhere(actor, q), select: { id: true, name: true, hostname: true, customerId: true, siteId: true, customer: { select: { id: true, name: true } }, site: { select: { id: true, name: true } } } }),
-        this.prisma.monitorRule.findMany({ select: { id: true, scopeKey: true, key: true, kind: true, enabled: true, severity: true, params: true, name: true, priority: true, groupId: true } }),
-      ]);
-      const rl = rules as unknown as RuleLike[];
-      // 0.35: device-group monitors count, by the groups each computer is in now.
-      const membership = await this.groups.snapshot(rules.filter((r) => r.groupId).map((r) => r.groupId!), eps.map((e) => e.id));
-      const not = eps.filter((e) => !effectiveRules(rl, scopesFor(e, membership.groupsOf(e.id))).some((r) => r.kind === 'OFFLINE'))
-        .map((e) => ({ device: { id: e.id, name: label(e) }, business: e.customer as Ref | null, site: e.site as Ref | null }))
-        .sort((a, b) => a.device.name.localeCompare(b.device.name));
-      coverage = { computers: eps.length, monitored: eps.length - not.length, notMonitored: { total: not.length, rows: not.slice(0, PAGE_LIST_MAX) } };
+      const cov = await this.offlineCoverage(actor, q);
+      const { computers: n, not } = cov;
+      coverage = { computers: n, monitored: n - not.length, notMonitored: { total: not.length, rows: not.slice(0, PAGE_LIST_MAX) } };
+      // 0.182 (rep.drilldowns-health): the links' device counts, from the same sets the list resolves.
+      drills = counted(await this.inReport(actor, q, offlineSets(computers, cov)));
     }
     const sum = (l: typeof computers) => ({
       computers: l.length,
@@ -707,8 +744,28 @@ export class ReportsService {
       computers: computers.slice(0, PAGE_LIST_MAX),
       computersTotal: computers.length,
       coverage,
+      drills,
       facets,
     };
+  }
+
+  /**
+   * Which visible computers have an enabled OFFLINE monitor right now. Only
+   * "now": rules keep no history, so this is said as current coverage.
+   * 0.182: the report's and the offline.not_monitored drill's one rule.
+   */
+  private async offlineCoverage(actor: ActorContext, q: ReportQuery) {
+    const [eps, rules] = await Promise.all([
+      this.prisma.endpoint.findMany({ where: this.devicesWhere(actor, q), select: { id: true, name: true, hostname: true, customerId: true, siteId: true, customer: { select: { id: true, name: true } }, site: { select: { id: true, name: true } } } }),
+      this.prisma.monitorRule.findMany({ select: { id: true, scopeKey: true, key: true, kind: true, enabled: true, severity: true, params: true, name: true, priority: true, groupId: true } }),
+    ]);
+    const rl = rules as unknown as RuleLike[];
+    // 0.35: device-group monitors count, by the groups each computer is in now.
+    const membership = await this.groups.snapshot(rules.filter((r) => r.groupId).map((r) => r.groupId!), eps.map((e) => e.id));
+    const not = eps.filter((e) => !effectiveRules(rl, scopesFor(e, membership.groupsOf(e.id))).some((r) => r.kind === 'OFFLINE'))
+      .map((e) => ({ device: { id: e.id, name: label(e) }, business: e.customer as Ref | null, site: e.site as Ref | null }))
+      .sort((a, b) => a.device.name.localeCompare(b.device.name));
+    return { computers: eps.length, ids: eps.map((e) => e.id), not };
   }
 
   // ── Software compliance (0.34) ────────────────────────────────────────────
@@ -775,6 +832,8 @@ export class ReportsService {
       }),
       devices: attention.slice(0, PAGE_LIST_MAX).map(view),
       devicesTotal: attention.length,
+      // 0.182 (rep.drilldowns-health): devices with any entry in each state (the per-entry figures are already devices).
+      drills: counted(softwareSets(rows, null)),
       facets,
     };
   }
@@ -856,6 +915,62 @@ export class ReportsService {
       missingTotal: missing.length,
       facets,
     };
+  }
+
+  // ── Drill-downs (0.182, rep.drilldowns-health, §172) ─────────────────────
+
+  /**
+   * Keep, of each set, the computers inside the report's own devicesWhere
+   * (visible, ACTIVE, the site): an alert's computer may since have been
+   * retired, and the device list shows only active ones. One read of ids.
+   */
+  private async inReport<K extends string>(actor: ActorContext, q: ReportQuery, sets: Record<K, Set<string>>): Promise<Record<K, Set<string>>> {
+    const all = [...new Set(Object.values<Set<string>>(sets).flatMap((x) => [...x]))];
+    const keep = new Set(all.length ? (await this.prisma.endpoint.findMany({ where: { AND: [this.devicesWhere(actor, q), { id: { in: all } }] }, select: { id: true } })).map((e) => e.id) : []);
+    return Object.fromEntries(Object.entries<Set<string>>(sets).map(([k, v]) => [k, new Set([...v].filter((id) => keep.has(id)))])) as Record<K, Set<string>>;
+  }
+
+  /**
+   * The computers one health, alert, offline or software figure counts, for
+   * the device list's link (EndpointListService.ids keeps its own candidates
+   * that are in it). The report's own reads and rule, as the caller, with the
+   * link's customer, site and window: a reader the report refuses is refused
+   * here the same way (alertsWhere's 403 without monitoring:alerts), and the
+   * set is always inside the report's devicesWhere. The 0.174 drills are
+   * fleet-sql's drillIds and never come here.
+   */
+  async drillSet(actor: ActorContext, d: { drill: Drill; drillDays?: number; drillEntry?: string; businessId?: string; siteId?: string }): Promise<Set<string>> {
+    const now = new Date();
+    const win = drillDaysFor(d.drill);
+    const days = d.drillDays ?? drillDaysDefault(d.drill);
+    const q: ReportQuery = {
+      businessId: d.businessId, siteId: d.siteId,
+      days: win === DRILL_PERIOD_DAYS ? days : 30, silentDays: win && win !== DRILL_PERIOD_DAYS ? days : 7,
+    };
+    const family = drillFamily(d.drill);
+    if (family === 'health') {
+      const { ids, alerts } = await this.healthInputs(actor, q);
+      return new Set(await healthDrillIds(this.prisma, ids, now, q.silentDays, alerts, d.drill));
+    }
+    if (family === 'alerts') {
+      this.acl.assertCapability(actor, CAP.ALERTS_VIEW); // the report route's own capability
+      const sets = await this.inReport(actor, q, alertSets(await this.alertRows(actor, q, now)));
+      return sets[d.drill as AlertDrill] ?? new Set();
+    }
+    if (family === 'offline') {
+      this.acl.assertCapability(actor, CAP.ALERTS_VIEW); // the report route's own capability
+      this.alertsWhere(actor, q); // the offline report's own gate: monitoring:alerts, the customer
+      const coverageDrill = d.drill === 'offline.monitored' || d.drill === 'offline.not_monitored';
+      const cov = coverageDrill ? await this.offlineCoverage(actor, q) : { ids: [], not: [] };
+      const computers = coverageDrill ? [] : (await this.offlineEpisodes(actor, q, now)).computers;
+      const sets = await this.inReport(actor, q, offlineSets(computers, cov));
+      return sets[d.drill as OfflineDrill] ?? new Set();
+    }
+    if (family === 'software') {
+      const { rows } = await this.softwareRows(actor, q, now);
+      return softwareSets(rows, d.drillEntry ?? null)[d.drill as SoftwareDrill] ?? new Set();
+    }
+    return new Set();
   }
 
   // ── Export ────────────────────────────────────────────────────────────────

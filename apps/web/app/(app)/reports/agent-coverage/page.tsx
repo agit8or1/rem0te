@@ -66,7 +66,7 @@ export default function AgentCoveragePage() {
           {data && t && t.total > 0 && (
             <>
               <div className="grid gap-3 grid-cols-2 lg:grid-cols-4">
-                <Figure label="Devices" value={t.total} hint={`${t.signed} signed · ${t.standard} standard · ${t.none} no agent report`} />
+                <Figure label="Devices" value={t.total} href={drillHref('agent.all', filters)} hint={`${t.signed} signed · ${t.standard} standard · ${t.none} no agent report`} />
                 <Figure label="No device secret" value={t.noDeviceSecret} href={drillHref('agent.no_device_secret', filters)} tone={t.noDeviceSecret ? 'warn' : 'good'} hint="Heartbeats accepted as online; nothing they report is written" />
                 <Figure label={`Not heard from in ${data.silentDays} d`} value={t.silent} href={drillHref('agent.silent', { ...filters, silentDays: String(data.silentDays) })} tone={t.silent ? 'warn' : 'good'} hint="Includes devices that never checked in" />
                 <Figure label="Non-Windows, no inventory" value={t.nonWindowsNoInventory} href={drillHref('agent.non_windows_no_inventory', filters)} hint="Installed before the Linux or macOS agent existed" />

@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { Fragment } from 'react';
 import { PageHeader } from '@/components/common/page-header';
 import { usePermissions, CAP } from '@/lib/auth';
 import {
@@ -8,6 +9,7 @@ import {
   useReport, useReportFilters, type Facets, type Ref, type ReportFilters, type RetentionCoverage,
 } from '@/components/reports/report-kit';
 import { permissionGate } from '@/lib/permission-gate';
+import { drillHref } from '@/lib/report-drilldowns';
 
 /**
  * Alert frequency (0.32): alerts raised per business, site, computer and
@@ -27,6 +29,8 @@ interface Data {
   byComputer: (Summary & { business: Ref | null; site: Ref | null; device: Ref | null })[];
   byComputerTotal: number;
   byMonitor: (Summary & { kind: string })[];
+  /** 0.182: how many devices each figure's link lists (null without View devices). */
+  drills: Record<'alerts.raised' | 'alerts.critical' | 'alerts.warning' | 'alerts.info' | 'alerts.open', number> | null;
   facets: Facets;
 }
 const KEYS: (keyof ReportFilters)[] = ['businessId', 'siteId', 'days'];
@@ -47,6 +51,8 @@ export default function AlertFrequencyPage() {
   const gate = permissionGate(permsLoading, allowed);
   const { data, error, isLoading } = useReport<Data>('alert-frequency', params, ready && allowed);
   const t = data?.totals;
+  // 0.182 (rep.drilldowns-health): the report's own customer, site and period go with every link.
+  const win = { ...filters, days: data ? String(data.days) : filters.days };
 
   return (
     <div className="p-6 space-y-6">
@@ -63,11 +69,23 @@ export default function AlertFrequencyPage() {
           {data && t && t.raised > 0 && (
             <>
               <div className="grid gap-3 grid-cols-2 lg:grid-cols-4">
-                <Figure label="Alerts raised" value={t.raised} hint={`${t.critical} critical · ${t.warning} warning · ${t.info} info`} />
-                <Figure label="Still open" value={t.open} tone={t.open ? 'warn' : 'good'} hint={t.inMaintenance ? `${t.inMaintenance} raised in a maintenance window` : 'None in a maintenance window'} />
+                <Figure label="Alerts raised" value={t.raised} href={data.drills ? drillHref('alerts.raised', win) : undefined} devices={data.drills?.['alerts.raised']} hint={`${t.critical} critical · ${t.warning} warning · ${t.info} info`} />
+                <Figure label="Still open" value={t.open} href={data.drills ? drillHref('alerts.open', win) : undefined} devices={data.drills?.['alerts.open']} tone={t.open ? 'warn' : 'good'} hint={t.inMaintenance ? `${t.inMaintenance} raised in a maintenance window` : 'None in a maintenance window'} />
                 <Figure label="Median time to resolve" value={duration(t.medianResolveMinutes)} hint={t.resolved ? `Over ${t.resolved} resolved; mean ${duration(t.meanResolveMinutes)}` : 'None resolved yet'} />
                 <Figure label="Resolved by" value={`${t.resolvedByMonitor} / ${t.resolvedByPerson}`} hint="the monitor / a person" />
               </div>
+              {data.drills && (
+                <p className="text-xs text-muted-foreground" data-testid="severity-drills">
+                  Devices with an alert raised in this period:{' '}
+                  {(['critical', 'warning', 'info'] as const).map((sv, i) => (
+                    <Fragment key={sv}>
+                      {i ? ' · ' : ''}
+                      <Link href={drillHref(`alerts.${sv}`, win)} className="underline underline-offset-4" data-testid="figure-drill">{data.drills![`alerts.${sv}`]} {sv === 'info' ? 'information' : sv}</Link>
+                    </Fragment>
+                  ))}
+                  . The figures above count alerts; each link opens the devices they were raised on.
+                </p>
+              )}
               <Definition>
                 <p>{data.definitions.raised}</p>
                 <p>{data.definitions.resolve}</p>

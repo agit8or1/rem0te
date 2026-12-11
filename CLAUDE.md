@@ -5800,6 +5800,37 @@ blocks run under sh against stub `getent`, `dscl` and sudoers trees) and
 `unit-security-policy-rollout.mjs`.
 **None of it has run on a real Mac or a real Linux host.**
 
+§172 (0.182) is drill-downs for the other four device reports and a blocked
+pilot ring proved end to end (`docs/reports.md`, `docs/technician-guide.md`;
+roadmap `rep.drilldowns-health`, `rep.drilldowns`, `ux.queue-ring-gate-e2e`).
+Display only: a drill is a link's parameter, and nothing is written.
+
+- **The report decides, as the caller.** A `health.*`, `alerts.*`,
+  `offline.*` or `software.*` drill is resolved by `ReportsService.drillSet`
+  with the link's customer, site and window, and the list keeps only its own
+  candidates (visible AND ACTIVE) that are in that set. 0.174's drills stay
+  fleet-sql's `drillIds`. Neither side widens the other.
+- **Health** reads `healthInputs` (devicesWhere, and the reader's own alert
+  scope) and `healthDrillIds` over the report's own `health` CTE, the drill a
+  bound parameter. Without *View alerts* no device is healthy, on the report
+  and the list alike.
+- **Alerts and offline** assert *View alerts* first, as their report routes
+  do, and keep their sets inside `devicesWhere` (`inReport`). The reports'
+  `drills` counts come from the same sets.
+- **The list never imports the reports service at run time.** It asks for it
+  by `DRILL_SET_TOKEN`; a static import closes a cycle through monitoring.
+- **`drillEntry`** is an id, with a software drill only, and parsed only by
+  `parseListQuery`, so no view or rule holds one.
+
+Proof: `e2e-report-drilldowns-health.mjs` (port 4571, 4572–4574 reserved, in
+`run-e2e.sh`): every figure against its link for a Platform Admin, an owner,
+a Business User, a technician and a reader without alerts, and the sets
+against the fixtures. `e2e-queue-ring-gate.mjs` (port 4575, in `run-e2e.sh`):
+four blocked pilots are rows in the gate's own words, five others are not,
+and reading the queue pauses nothing. Unit: `unit-report-drilldowns-health.mjs`
+(in CI); browser: `e2e-ui.mjs` opens a health drill.
+**No drill-down or blocked pilot ring has been used on a real fleet.**
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
 
 ## Docs

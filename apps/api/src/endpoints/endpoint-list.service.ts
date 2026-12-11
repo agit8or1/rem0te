@@ -1,5 +1,6 @@
 import { RemoteHealthService } from '../remote-health/remote-health.service';
 import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
+import { ModuleRef } from '@nestjs/core';
 import { connectivityOf, heartbeatCutoff, HEARTBEAT_STALE_MS, type Connectivity } from '../common/connectivity';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -46,6 +47,9 @@ import { warrantyState, WARRANTY_STATE_LABEL } from '../warranty/vendors';
 import { myDeviceIds } from '../navigation/my-device-items';
 import { CLASSIFICATIONS } from '../patching/posture';
 import { drillIds } from '../reports/fleet-sql';
+import { drillFamily, DRILL_SET_TOKEN } from '../reports/drilldowns';
+// Type only (erased): the service is looked up by DRILL_SET_TOKEN, never imported at run time.
+import type { ReportsService } from '../reports/reports.service';
 export { SORT_KEYS, LIST_FILTER_KEYS, parseListQuery } from './list-query';
 export type { SortKey, ListQuery } from './list-query';
 
@@ -107,6 +111,11 @@ export class EndpointListService {
     private readonly audit: AuditService,
     private readonly updateTrust: UpdateTrustService,
     private readonly remoteHealth: RemoteHealthService,
+    // 0.182 (rep.drilldowns-health, §172): to reach ReportsService for a
+    // report figure's computers. Looked up by DRILL_SET_TOKEN when a drill
+    // needs it, not injected: ReportsService reads group membership, which
+    // reads this list, and importing its file closes a cycle at start.
+    private readonly moduleRef: ModuleRef,
   ) {}
 
   private alertAccess(actor: ActorContext): AlertAccess {
@@ -618,6 +627,13 @@ export class EndpointListService {
     // drillIds then keeps those in the figure's class by the report's own SQL.
     if (q.drill) {
       const candidates = (await this.prisma.endpoint.findMany({ where: { AND: [where, { status: 'ACTIVE' }] }, select: { id: true } })).map((r) => r.id);
+      // 0.182 (§172): the other four reports are asked themselves, as this
+      // caller, with the link's customer, site and window; the list keeps its
+      // own candidates that are in the report's set, so neither widens the other.
+      if (drillFamily(q.drill) !== 'fleet') {
+        const set = await this.moduleRef.get<ReportsService>(DRILL_SET_TOKEN, { strict: false }).drillSet(actor, { drill: q.drill, drillDays: q.drillDays, drillEntry: q.drillEntry, businessId: q.businessId, siteId: q.siteId });
+        return candidates.filter((id) => set.has(id));
+      }
       const now = new Date();
       return drillIds(this.prisma, candidates, now, q.drill, now.getTime() - (q.drillDays ?? 7) * 86_400_000);
     }
@@ -752,7 +768,7 @@ export class EndpointListService {
           rustdeskMin: q.rustdeskMin ?? null, rustdeskMax: q.rustdeskMax ?? null,
           notSeenDays: q.notSeenDays ?? null, seenWithinDays: q.seenWithinDays ?? null,
           warranty: q.warranty ?? null, windowsRole: q.windowsRole ?? null, mine: q.mine ?? null,
-          ...(q.drill ? { drill: q.drill, ...(q.drillDays ? { drillDays: q.drillDays } : {}) } : {}),
+          ...(q.drill ? { drill: q.drill, ...(q.drillDays ? { drillDays: q.drillDays } : {}), ...(q.drillEntry ? { drillEntry: q.drillEntry } : {}) } : {}),
         },
         ...(q.ids ? { selection: { requested: q.ids.length, ids: q.ids } } : {}),
         sort: q.sort, dir: q.dir, viaTechnicianAssignment: !!actor.technician,

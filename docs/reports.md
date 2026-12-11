@@ -221,9 +221,23 @@ counts: the same customer and site, the report's own rule (worked out by the sam
 it), and your own access. The device list says *From a report: …* and offers **Show every device**; any other
 filter only narrows it further. A drill-down is a link, never a saved view or a group rule.
 
-Endpoint health, alert frequency, offline time and software compliance have no such links yet: endpoint health
-counts alerts under your alert permissions, which the device list cannot apply, so its links would disagree
-with its figures (roadmap `rep.drilldowns-health`).
+From 0.182 the other four device reports link too, and so do the two 0.174 figures that did not (Patch
+compliance's *Coverage*, which opens the devices with a fresh scan, and Agent coverage's *Devices*). The list asks
+the report itself which computers a figure counts, as you, with the link's customer, site and window, and keeps
+only devices it would show you anyway; neither side can widen the other.
+
+- **Device health.** Each state and each reason in *Why devices are not healthy* opens its devices, judged with
+  the open alerts *you* may see. Without the *View alerts* permission no device is Healthy (alerts not visible),
+  on the report and on the list alike.
+- **Alert frequency** and **Offline time** count alerts, minutes and episodes, not devices. Their figures are
+  not links; the *N devices* link under each one is, and N is the server's own count of the computers behind it
+  (an alert on a retired computer, or a site-wide outage, names no device you can open). *Devices with an alert
+  raised in this period* links critical, warning and information separately. Monitored and not monitored are
+  as of now. These links need the *View alerts* permission, as the reports do. *Median time to resolve* and
+  *Resolved by* are times and alert counts and have no device link.
+- **Software compliance.** The four figures count catalog entry × device pairs; the *N devices* link under each
+  opens the devices with any entry in that state. In *By catalog entry* each count is already a number of
+  devices and opens that entry's devices in that state.
 
 ## Not done
 
@@ -240,3 +254,9 @@ with its figures (roadmap `rep.drilldowns-health`).
 0.174: `GET/POST /api/v1/reports/saved-filters`, `DELETE /api/v1/reports/saved-filters/{id}`,
 `GET /api/v1/reports/schedules/{id}/deliveries`, and `drill` (with `drillDays` for silent agents) on
 `GET /api/v1/endpoints/list`.
+
+0.182: `drill` also takes `health.*`, `alerts.*`, `offline.*`, `software.*`, `patch.fresh` and `agent.all`;
+`drillDays` goes with every drill that has a window (the silent days for `agent.silent` and `health.*`, the period
+for `alerts.*`, `offline.recorded` and `offline.still_offline`), and `drillEntry` (a catalog entry id) only with
+`software.*`. Anything else is a 400. The alert frequency and offline time reports carry `drills`, each link's
+device count (null without *View devices*); software compliance carries `drills` too.
