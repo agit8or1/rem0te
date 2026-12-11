@@ -12,6 +12,7 @@
  * scripts/security-regression.mjs, which fetches every generated installer and
  * fails if a Windows path lost its separator.
  */
+import { RUSTDESK_PERMISSION_TOML } from './rustdesk-permissions';
 import { BadRequestException, Controller, Get, Param, Query, Res, Req } from '@nestjs/common';
 import { Response, Request } from 'express';
 import { createHash } from 'crypto';
@@ -696,7 +697,8 @@ custom-rendezvous-server = '\${HOST_ADDR}'
 relay-server = '\${HOST_ADDR}'
 api-server = ''
 key = '\${PUB_KEY}'
-verification-method = 'use-permanent-password'"
+verification-method = 'use-permanent-password'
+${RUSTDESK_PERMISSION_TOML}"
 
 # Write to all known config locations
 for CFG_DIR in \\
@@ -954,7 +956,8 @@ custom-rendezvous-server = '\${HOST_ADDR}'
 relay-server = '\${HOST_ADDR}'
 api-server = ''
 key = '\${PUB_KEY}'
-verification-method = 'use-permanent-password'"
+verification-method = 'use-permanent-password'
+${RUSTDESK_PERMISSION_TOML}"
 
 # Write to all known macOS config paths
 for CFG_DIR in \\

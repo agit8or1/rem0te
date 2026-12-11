@@ -1182,6 +1182,11 @@ jobs:
       - name: Release 0.190 tests
         run: node apps/api/scripts/unit-release-0190.mjs
 
+      # RustDesk permissions (0.191.3): the installers write access-mode custom
+      # and the twelve enable-* permissions the signed agent governs, never full.
+      - name: RustDesk permission tests
+        run: node apps/api/scripts/unit-rustdesk-permissions.mjs
+
       # Chat (0.34): message text and the controls it drops, reported names,
       # which computers can chat and why not, presence and receipts, device
       # ids, and the retention window and its bounds.
