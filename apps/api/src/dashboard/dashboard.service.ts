@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { connectivityOf, heartbeatCutoff, type Connectivity } from '../common/connectivity';
-import { SessionStatus } from '@prisma/client';
+import { Prisma, SessionStatus } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AccessControlService, type ActorContext } from '../rbac/access-control.service';
 import { GeoipService } from '../geoip/geoip.service';
@@ -211,14 +211,19 @@ export class DashboardService {
   async getEndpointMap(actor: ActorContext, businessId?: string) {
     if (!this.acl.can(actor, CAP.COMPUTERS_VIEW)) return null;
 
-    const rows = await this.prisma.endpoint.findMany({
-      where: { ...this.acl.endpointVisibilityWhere(actor, businessId), status: 'ACTIVE' },
-      select: {
-        id: true, name: true, hostname: true, ipAddress: true,
-        isOnline: true, lastSeenAt: true,
-        customer: { select: { id: true, name: true } },
-      },
-    });
+    const where: Prisma.EndpointWhereInput = { ...this.acl.endpointVisibilityWhere(actor, businessId), status: 'ACTIVE' };
+    // 0.179 (perf.dashboard-large): a computer with no recorded address is
+    // never located (GeoipService.lookup answers null for one), so it is
+    // counted, not read; and the customer's name is read only for the
+    // computers that land on the map. Until 0.179 every visible computer was
+    // read with its customer: 1.35 s at 25,000, none of them located.
+    const [total, rows] = await Promise.all([
+      this.prisma.endpoint.count({ where }),
+      this.prisma.endpoint.findMany({
+        where: { AND: [where, { ipAddress: { not: null } }, { NOT: { ipAddress: '' } }] },
+        select: { id: true, name: true, ipAddress: true, isOnline: true, lastSeenAt: true, customerId: true },
+      }),
+    ]);
 
     type Point = {
       key: string; lat: number; lon: number;
@@ -230,15 +235,15 @@ export class DashboardService {
     };
 
     const points = new Map<string, Point>();
-    let unlocatable = 0;
+    const named: { entry: Point['endpoints'][number]; customerId: string | null }[] = [];
+    let located = 0;
 
     for (const r of rows) {
       const geo = this.geoip.lookup(r.ipAddress);
       if (!geo) {
-        // Private address, no address yet, or absent from the database. Counted
-        // and reported rather than dropped, so the map is never quietly
-        // narrower than the fleet it claims to show.
-        unlocatable += 1;
+        // Private address or absent from the database (no address yet was never
+        // read). Counted and reported rather than dropped, so the map is never
+        // quietly narrower than the fleet it claims to show.
         continue;
       }
       // Group by resolved place, not by coordinate, so every machine behind one
@@ -262,24 +267,32 @@ export class DashboardService {
         points.set(key, p);
       }
       p.total += 1;
+      located += 1;
       const c = connectivityOf(r.isOnline, r.lastSeenAt);
       if (c === 'online') p.online += 1;
       if (c === 'agent_silent') p.agentSilent += 1;
-      p.endpoints.push({
+      const entry = {
         id: r.id,
         name: r.name,
         isOnline: r.isOnline,
         connectivity: c,
-        businessName: r.customer?.name ?? null,
-      });
+        businessName: null as string | null,
+      };
+      p.endpoints.push(entry);
+      named.push({ entry, customerId: r.customerId });
     }
+    const customerIds = [...new Set(named.map((n) => n.customerId).filter((id): id is string => !!id))];
+    const names = new Map((customerIds.length
+      ? await this.prisma.customer.findMany({ where: { id: { in: customerIds } }, select: { id: true, name: true } })
+      : []).map((c) => [c.id, c.name]));
+    for (const n of named) n.entry.businessName = n.customerId ? names.get(n.customerId) ?? null : null;
 
     const list = [...points.values()].sort((a, b) => b.total - a.total);
     return {
       points: list,
-      located: rows.length - unlocatable,
-      unlocatable,
-      total: rows.length,
+      located,
+      unlocatable: total - located,
+      total,
       // Country-level points sit on a country centroid, not on the machine.
       // The client labels them so nobody reads a pin in Kansas as an address.
       approximate: list.filter((p) => p.accuracy === 'country').length,

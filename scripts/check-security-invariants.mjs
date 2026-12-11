@@ -13476,7 +13476,9 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   const fsq = code(fsRaw);
   const raws = (fsq.match(/\$queryRaw\b/g) ?? []).length;
   check('§142: fleet-sql.ts only reads: every query one $queryRaw of a Prisma.sql template; no unsafe, raw or join fragment, no executeRaw, no model call, no write',
-    raws >= 10 && raws === (fsq.match(/\$queryRaw<[^(]*>\(\s*Prisma\.sql`/g) ?? []).length
+    // 0.179 (§169): exactly eight statements, one per exported reader (the overview's four and agent coverage's five became one
+    // each); a new query changes this number in the same commit.
+    raws === 8 && (fsq.match(/^export async function \w+/gm) ?? []).length === 8 && raws === (fsq.match(/\$queryRaw<[^(]*>\(\s*Prisma\.sql`/g) ?? []).length
       && !/\$queryRawUnsafe|\$executeRaw|Prisma\.raw|Prisma\.join|Prisma\.empty|\.\w+\.(findMany|findFirst|findUnique|create|createMany|update|updateMany|delete|deleteMany|upsert|count|groupBy|aggregate)\(/.test(fsq)
       && !/\b(INSERT|UPDATE|DELETE|TRUNCATE|ALTER|CREATE|DROP|GRANT|COPY|LOCK)\b/.test(fsq.replace(/'[^'\n]*'/g, '')),
     `${raws} $queryRaw`);
@@ -13497,24 +13499,27 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   check('§142: only the overview, the reports service and (for drillIds) the device list read through fleet-sql.ts', J(importers) === J(['dashboard/overview.service.ts', 'endpoints/endpoint-list.service.ts', 'reports/reports.service.ts'])
     && /^import \{ drillIds \} from '\.\.\/reports\/fleet-sql';$/m.test(read(`${SRC}/endpoints/endpoint-list.service.ts`)), importers.join(', '));
   const rs = code(read(`${SRC}/reports/reports.service.ts`));
-  const fleetCalls = [...rs.matchAll(/\b(patchDevices|patchGroups|healthCounts|openAlertCounts|healthFacts|agentGroups|agentVersionGroups|agentListIds)\(this\.prisma, ([^,]+),/g)].map((m) => m[2]);
+  // 0.179 (§169): agent coverage is one statement (agentCoverageFigures); every exported reader is matched by name, and the
+  // count is exact, so a new call site changes this list in the same commit.
+  const fleetCalls = [...rs.matchAll(/\b(patchDevices|patchGroups|healthCounts|openAlertCounts|healthFacts|agentCoverageFigures)\(this\.prisma, ([^,]+),/g)].map((m) => m[2]);
   const vi = (rs.match(/private async visibleIds\([\s\S]*?\n  \}\n/) ?? [''])[0];
   const hi = (rs.match(/private async healthInputs\([\s\S]*?\n  \}\n/) ?? [''])[0];
   check('§142: the reports give fleet-sql only ids from devicesWhere (visibleIds, healthInputs) or a subset of them',
     /return \(await this\.prisma\.endpoint\.findMany\(\{ where: this\.devicesWhere\(actor, q\), select: \{ id: true \} \}\)\)\.map\(\(e\) => e\.id\);/.test(vi)
       && /const ids = \(await this\.prisma\.endpoint\.findMany\(\{ where: this\.devicesWhere\(actor, q\), select: \{ id: true \} \}\)\)\.map\(\(e\) => e\.id\);/.test(hi)
-      && fleetCalls.length >= 10 && fleetCalls.every((a) => a === 'ids' || a === 'shown.map((c) => c.id)')
+      && fleetCalls.length === 9 && fleetCalls.every((a) => a === 'ids' || a === 'shown.map((c) => c.id)')
       && (rs.match(/await this\.visibleIds\(actor, q\)|this\.visibleIds\(actor, q\)/g) ?? []).length >= 3
       && /where: only \? \{ AND: \[this\.devicesWhere\(actor, q\), \{ id: \{ in: only \} \}\] \} : this\.devicesWhere\(actor, q\),/.test(rs),
     fleetCalls.join(', '));
   const ov = code(read(`${SRC}/dashboard/overview.service.ts`));
-  const ovCalls = [...ov.matchAll(/\b(overviewCounts|flaggedDevices|offlineByCustomer|warrantyGapGroups)\(this\.prisma, ([^,]+),/g)].map((m) => m[2]);
+  // 0.179 (§169): one statement, overviewCounts, gives every figure; nothing else in fleet-sql is called from here.
+  const ovCalls = [...ov.matchAll(/\b(\w+)\(this\.prisma, ([^,]+),/g)].filter((m) => /^(overviewCounts|patchGroups|patchDevices|healthCounts|healthFacts|openAlertCounts|agentCoverageFigures|drillIds)$/.test(m[1])).map((m) => m[2]);
   check('§142: the overview gives fleet-sql only the ids of its own visible where, and reads a named computer only inside it',
     // 0.167 (§158): the visible estate is baseVisible; visible is it AND-ed with the site and My devices, which only narrow.
     /const baseVisible: Prisma\.EndpointWhereInput \| null = canDevices\s*\? \{ AND: \[this\.acl\.endpointVisibilityWhere\(actor, scope\), \{ status: 'ACTIVE' \}\] \}/.test(ov)
       && /const visible: Prisma\.EndpointWhereInput \| null = baseVisible\s*\? \{ AND: \[baseVisible, \.\.\.\(siteId \? \[\{ siteId \}\] : \[\]\), \.\.\.\(mineIds \? \[\{ id: \{ in: mineIds \} \}\] : \[\]\)\] \}/.test(ov)
       && /const ids = visible \? \(await this\.prisma\.endpoint\.findMany\(\{ where: visible, select: \{ id: true \} \}\)\)\.map\(\(e\) => e\.id\) : \[\];/.test(ov)
-      && ovCalls.length === 4 && ovCalls.every((a) => a === 'ids') && /where: \{ AND: \[visible, \{ id: \{ in: need \} \}\] \},/.test(ov),
+      && ovCalls.length === 1 && /overviewCounts\(this\.prisma, ids, now\)/.test(ov) && ovCalls.every((a) => a === 'ids') && /where: \{ AND: \[visible, \{ id: \{ in: need \} \}\] \},/.test(ov),
     ovCalls.join(', '));
   const inv = code(read(`${SRC}/endpoint-inventory/endpoint-inventory.service.ts`));
   const postureWriters = walk(SRC).filter((f) => f.endsWith('.ts') && /\bpatchPosture: (?!true\b|\{ path)/.test(code(read(f)))).map((f) => f.slice(SRC.length + 1));
@@ -16001,6 +16006,87 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   check('§168: CLAUDE.md has the paragraph, and it says no real person has enrolled at sign-in on a real server',
     p > 0 && md.slice(p, p + 5000).includes('**No real person has enrolled an authenticator at sign-in on a real server.**'), 'CLAUDE.md');
   console.log('\n§168 Password rule and enrolment at sign-in (0.178): one rule on every password path; an enrolment token is never a session, and only a verified first code issues one');
+}
+
+// §169 (0.179): the large-fleet reads (perf.fleet-list-large,
+// perf.dashboard-large, perf.reports-large, perf.refusal-cost). Speed only:
+// nothing anyone may see changes.
+//   - an oversized report or export is refused on a count, before any row is
+//     read and before anything is audited, under the same where as the read
+//     (devicesWhere; alertsWhere AND the period; alertsWhere AND OFFLINE), with
+//     the same codes and messages; the checks after the read stay;
+//   - the device list chooses its page (ids and total) and only then reads
+//     those rows, by the same conditions and ORDER BY over the same ids; its
+//     export refuses on the page's ids before a row is read whole;
+//   - the overview, agent coverage and device health are one statement each
+//     (§142 counts the call sites);
+//   - the map counts every visible computer and reads only those with an
+//     address, through the same visibility where; names only of its own
+//     located computers' customers;
+//   - CI runs the unit test and run-e2e.sh the suite; CLAUDE.md says it has
+//     not run on a real fleet.
+{
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|(?<!:)\/\/.*$/gm, '');
+  const R = (f) => strip(read(`apps/api/src/${f}`));
+  const body = (src, sig, n = 2400) => { const i = src.indexOf(sig); return i < 0 ? '' : src.slice(i, i + n); };
+  const rs = R('reports/reports.service.ts');
+  const ex = body(rs, 'async exportCsv(', 12000);
+  const cnt = "if (ONE_ROW_PER_DEVICE.has(report) && (await this.prisma.endpoint.count({ where: this.devicesWhere(actor, q) })) > EXPORT_MAX_ROWS) throw exportTooLarge();";
+  check('§169: a one-row-per-device export is refused on a devicesWhere count, first, before any read or audit',
+    ex.includes(cnt) && ex.indexOf(cnt) < ex.indexOf('this.patchRows(') && ex.indexOf(cnt) < ex.indexOf('logOrFail')
+      && /const ONE_ROW_PER_DEVICE: ReadonlySet<ReportKey> = new Set<ReportKey>\(\['patch-compliance', 'agent-coverage', 'warranty', 'endpoint-health'\]\);/.test(rs)
+      && /if \(lines\.length > EXPORT_MAX_ROWS\) \{\s*throw new BadRequestException/.test(ex), 'reports.service.ts exportCsv');
+  check('§169: the refusals keep their codes and messages, once each',
+    rs.includes("const exportTooLarge = () => new BadRequestException({ code: 'EXPORT_TOO_LARGE', message: `This report has more than ${EXPORT_MAX_ROWS} rows. Narrow it with a customer, site or shorter period and export again.` });")
+      && rs.includes("const alertsTooLarge = () => new BadRequestException({ code: 'REPORT_TOO_LARGE', message: `More than ${ALERT_ROWS_MAX} alerts were raised in this period. Choose a shorter period or one customer.` });")
+      && rs.includes("const offlineTooLarge = () => new BadRequestException({ code: 'REPORT_TOO_LARGE', message: `More than ${ALERT_ROWS_MAX} offline alerts fall in this period. Choose a shorter period or one customer.` });"),
+    'reports.service.ts');
+  const ar = body(rs, 'private async alertRows(', 1600);
+  const oe = body(rs, 'private async offlineEpisodes(', 1600);
+  const W = '{ AND: [this.alertsWhere(actor, q), this.raisedIn(q, now)] }';
+  check('§169: alert frequency and offline time count under the read\'s own where before reading, and keep the check after',
+    ar.indexOf(`this.prisma.monitorAlert.count({ where: ${W} })) > ALERT_ROWS_MAX) throw alertsTooLarge();`) > 0
+      && ar.indexOf('this.prisma.monitorAlert.count(') < ar.indexOf('this.prisma.monitorAlert.findMany(') && ar.includes(`where: ${W},`)
+      && /if \(rows\.length > ALERT_ROWS_MAX\) throw alertsTooLarge\(\);/.test(ar)
+      && oe.includes('this.prisma.monitorAlert.count({ where: { AND: [base, ...offline] } })) > ALERT_ROWS_MAX) throw offlineTooLarge();')
+      && oe.indexOf('monitorAlert.count(') < oe.indexOf('monitorAlert.findMany(') && oe.includes('where: { AND: [base, ...offline] },')
+      && /if \(rows\.length > ALERT_ROWS_MAX\) throw offlineTooLarge\(\);/.test(oe)
+      && /const n = await this\.prisma\.monitorAlert\.count\(\{ where: \{ AND: \[this\.alertsWhere\(actor, q\), this\.raisedIn\(q, now\)\] \} \}\);\s*if \(n > ALERT_ROWS_MAX\) throw alertsTooLarge\(\);\s*if \(n > EXPORT_MAX_ROWS\) throw exportTooLarge\(\);/.test(ex),
+    'reports.service.ts alertRows / offlineEpisodes / exportCsv');
+  const el = R('endpoints/endpoint-list.service.ts');
+  const po = body(el, 'private async pageOf(', 1200);
+  const ro = body(el, 'private async rowsOf(', 3000);
+  check('§169: the device list chooses the page over the given ids by the same conditions and order, then reads only those rows',
+    /return this\.rowsOf\(await this\.pageOf\(ids, q, alerts, limit, offset\), alerts\);/.test(body(el, 'private async derive(', 300))
+      && po.includes('const conds: Prisma.Sql[] = [Prisma.sql`e.id = ANY(${ids}::text[])`, ...this.derivedConds(q)];')
+      && po.includes('if (q.groupRule?.rule) conds.push(...this.derivedConds(q.groupRule.rule));')
+      && /SELECT e\.id, COUNT\(\*\) OVER \(\) AS total/.test(po) && po.includes('${this.derivedJoins(alerts)}')
+      && po.includes("WHERE ${Prisma.join(conds, ' AND ')}") && po.includes('ORDER BY ${this.orderSql(q.sort, q.dir)}')
+      && ro.includes('WHERE e.id = ANY(${pageIds}::text[])') && ro.includes('ORDER BY array_position(${pageIds}::text[], e.id)') && !/OVER \(\)/.test(ro),
+    'endpoint-list.service.ts');
+  const lx = body(el, 'async exportCsv(', 1200);
+  check('§169: the device list export refuses on the page\'s ids before a row is read whole',
+    /const page = await this\.pageOf\(ids, q, alerts, EXPORT_MAX_ROWS \+ 1, 0\);\s*if \(page\.length > EXPORT_MAX_ROWS\) \{\s*throw new BadRequestException\(\{ code: 'EXPORT_TOO_LARGE'/.test(lx)
+      && lx.indexOf('this.pageOf(') < lx.indexOf('this.rowsOf(') && lx.indexOf('const ids = await this.ids(actor, q);') > 0, 'endpoint-list.service.ts exportCsv');
+  const ds = body(R('dashboard/dashboard.service.ts'), 'async getEndpointMap(', 4000);
+  check('§169: the map counts every visible computer and reads only those with an address, through the same where',
+    ds.includes("const where: Prisma.EndpointWhereInput = { ...this.acl.endpointVisibilityWhere(actor, businessId), status: 'ACTIVE' };")
+      && ds.includes('this.prisma.endpoint.count({ where }),')
+      && ds.includes("where: { AND: [where, { ipAddress: { not: null } }, { NOT: { ipAddress: '' } }] },")
+      && ds.includes('unlocatable: total - located,') && /if \(!this\.acl\.can\(actor, CAP\.COMPUTERS_VIEW\)\) return null;/.test(ds)
+      && ds.includes('this.prisma.customer.findMany({ where: { id: { in: customerIds } }, select: { id: true, name: true } })'),
+    'dashboard.service.ts getEndpointMap');
+  const m0162 = read('apps/api/prisma/migrations/0162_monitor_alert_parent_index/migration.sql').replace(/--.*$/gm, '').trim();
+  check('§169: 0162 is one index on MonitorAlert.parentId and nothing else, and the schema declares it',
+    m0162 === 'CREATE INDEX "MonitorAlert_parentId_idx" ON "MonitorAlert"("parentId");'
+      && /model MonitorAlert \{[\s\S]*?@@index\(\[parentId\]\)[\s\S]*?\n\}/.test(read('apps/api/prisma/schema.prisma')), '0162 / schema.prisma');
+  const ci = read('.github/workflows/ci.yml');
+  const loop = read('scripts/run-e2e.sh').match(/for t in credentials[^;]*/)?.[0] ?? '';
+  check('§169: CI runs the unit test and run-e2e.sh the suite', /node apps\/api\/scripts\/unit-fleet-large\.mjs/.test(ci) && /\bfleet-large\b/.test(loop), 'ci.yml / run-e2e.sh');
+  const md = read('CLAUDE.md');
+  const p = md.indexOf('§169 (0.179)');
+  check('§169: CLAUDE.md has the paragraph', p > 0 && md.slice(p, p + 4000).includes('**None of it has been measured on a real fleet.**'), 'CLAUDE.md');
+  console.log('\n§169 Large fleets (0.179): oversized reports refused on a count before the read; the list page chosen first; the map reads only addresses');
 }
 
 if (failures.length > 0) {
