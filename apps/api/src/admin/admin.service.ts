@@ -103,7 +103,6 @@ export class AdminService {
       { name: 'Reboot Remote Web', unit: 'reboot-remote-web' },
       { name: 'Caddy (Proxy)', unit: 'caddy' },
       { name: 'PostgreSQL', unit: 'postgresql' },
-      { name: 'Redis', unit: 'redis-server' },
       { name: 'RustDesk (hbbs)', unit: 'rustdesk-hbbs' },
       { name: 'RustDesk (hbbr)', unit: 'rustdesk-hbbr' },
     ];

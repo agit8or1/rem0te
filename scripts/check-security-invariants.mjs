@@ -17009,10 +17009,16 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   // The access log: one-time credentials in a URL are redacted.
   const RX = 'regexp "([?&](?:token|updateNonce|c|code)=)[^&#]*" "${1}REDACTED"';
   const PX = 'regexp "^(/api/v1/(?:public/install/(?:win|linux|mac)|public/support/status|mdm/apple/enroll)/)[^/?#]+" "${1}REDACTED"';
+  // install.sh writes its Caddyfile through an unquoted heredoc, so there the
+  // capture group is written `\${1}`: a bare `${1}` is the script's first
+  // argument, the domain, and replaced the kept prefix with it (fixed 0.190,
+  // §180 renders the heredoc to prove it).
+  const esc = (x) => x.replaceAll('"${1}REDACTED"', '"\\${1}REDACTED"');
   for (const [f, n] of [['deploy/caddy/Caddyfile', 1], ['deploy/scripts/install.sh', 2]]) {
     const t = read(f);
+    const [rx, px] = f.endsWith('install.sh') ? [esc(RX), esc(PX)] : [RX, PX];
     check(`§179: ${f} redacts one-time credentials in every access log`,
-      t.split('request>uri multi_regexp').length - 1 === n && t.split(RX).length - 1 === n && t.split(PX).length - 1 === n
+      t.split('request>uri multi_regexp').length - 1 === n && t.split(rx).length - 1 === n && t.split(px).length - 1 === n
         && !/reboot-remote\.log\s*\n\s*format json/.test(t), f);
   }
 
@@ -17034,6 +17040,44 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_HEARTBEAT', 'POSIX
   const p = md.indexOf('§179 (0.189)');
   check('§179: CLAUDE.md has the paragraph', p > 0 && md.slice(p, p + 5000).includes('**None of it has run on real Windows, a real Mac, a real Linux host, a real RustDesk session or a real ClientSt0r.**'), 'CLAUDE.md');
   console.log('\n§179 RustDesk and remote access (0.189): no clipboard, checked clients, launcher IDs, verified Linux/macOS downloads, a redacted access log, and proposed ClientSt0r features off until switched on');
+}
+
+// §180 (0.190): the cleanup release. Redis neither used nor installed
+// (ops.unused-redis-server), /assist/* sent by Caddy straight to the API
+// (ops.next-rewrite-body-limit), and the records of both.
+{
+  const REDIS = /\bredis\b/i;
+  check('§180: configuration.ts parses no REDIS_URL, and the services view lists no Redis',
+    !/REDIS/.test(read('apps/api/src/config/configuration.ts')) && !REDIS.test(read('apps/api/src/admin/admin.service.ts')), 'apps/api/src');
+  const src = walk('apps/api/src');
+  const naming = src.filter((f) => REDIS.test(read(f)));
+  check('§180: no file under apps/api/src names redis', src.length > 100 && naming.length === 0, naming.join(', '));
+  const unit = read('deploy/systemd/reboot-remote-api.service');
+  check('§180: the API unit neither waits for nor wants redis.service', !REDIS.test(unit) && /^After=network\.target postgresql\.service/m.test(unit), 'reboot-remote-api.service');
+  const inst = read('deploy/scripts/install.sh');
+  check('§180: install.sh does not install, enable or configure Redis, and names it only in its one-line note for a host that has it',
+    !/REDIS_URL/.test(inst) && !/^\s*redis-server \\$/m.test(inst) && !/systemctl (?:enable|start|restart)[^\n]*redis/.test(inst)
+      && inst.split('\n').filter((l) => REDIS.test(l)).every((l) => /^\s*#/.test(l) || /^if dpkg-query -W -f='\$\{Status\}' redis-server 2>\/dev\/null \| grep -q 'install ok installed'; then$/.test(l) || /^\s*info "redis-server is installed but Rem0te no longer uses it; to remove it: sudo systemctl disable --now redis-server && sudo apt-get purge -y redis-server redis-tools"$/.test(l)), 'install.sh');
+  const deployOther = walk('deploy').filter((f) => !f.endsWith('deploy/scripts/install.sh') && REDIS.test(read(f)));
+  check('§180: nothing else under deploy/ names redis', deployOther.length === 0, deployOther.join(', '));
+
+  // /assist/* straight to the API, in every Caddyfile Rem0te writes.
+  const ASSIST = /handle \/assist\/\* \{\n\s*rewrite \* \/api\/v1\{uri\}\n\s*reverse_proxy localhost:3001\n\s*\}/g;
+  check('§180: deploy/caddy/Caddyfile sends /assist/* to the API as /api/v1/assist/*', (read('deploy/caddy/Caddyfile').match(ASSIST) ?? []).length === 1, 'Caddyfile');
+  check('§180: both of install.sh\'s Caddyfiles do too', (inst.match(ASSIST) ?? []).length === 2, 'install.sh');
+  check('§180: the web app keeps its /assist rewrite (a server without Caddy) and proxy.ts its matcher', /source: '\/assist\/:path\*'/.test(read('apps/web/next.config.js')) && read('apps/web/proxy.ts').includes("api/|assist/).*)'"), 'apps/web');
+
+  // Records.
+  const ci = read('.github/workflows/ci.yml');
+  const runE2e = read('scripts/run-e2e.sh');
+  check('§180: CI runs the unit test, fetches Caddy at a pinned SHA-512, and run-e2e.sh runs the suite with it',
+    /node apps\/api\/scripts\/unit-release-0190\.mjs/.test(ci)
+      && /caddy_2\.11\.9_linux_amd64\.tar\.gz/.test(ci) && /0e85544340290a16ce4bfb76fe7d65e9de1bf3a6e67f5ccfff30b30d27ea4c73e078077b7bf3e58ae60b6b12e44327705287059c775bca5782e8ee85ea7edd75 {2}\$RUNNER_TEMP\/caddy\.tar\.gz" \| sha512sum -c -/.test(ci)
+      && /if \[\[ -n "\$\{CADDY_BIN:-\}" && -x "\$\{CADDY_BIN:-\}" \]\]; then run assist-caddy node scripts\/e2e-assist-caddy\.mjs/.test(runE2e), 'ci.yml / run-e2e.sh');
+  const md = read('CLAUDE.md');
+  const p = md.indexOf('§180 (0.190)');
+  check('§180: CLAUDE.md has the paragraph', p > 0 && md.slice(p, p + 5000).includes('**No production Caddyfile has been changed and no host has had Redis removed by this release.**'), 'CLAUDE.md');
+  console.log('\n§180 Cleanup (0.190): Redis neither used nor installed, and /assist/* sent by Caddy straight to the API');
 }
 
 if (failures.length > 0) {

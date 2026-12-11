@@ -193,7 +193,7 @@ async function main() {
     }
     {
       created.emails.push(member.email);
-      const r = await req('POST', `/businesses/${biz.id}/users/${member.id}/reset-access`, { s: S.owner });
+      const r = await req('POST', `/businesses/${biz.id}/users/${member.id}/reset-access`, { s: ownerUp });
       check(refused(r) && !carriesSecret(r), 'Reset access → 503 AUDIT_UNAVAILABLE, no invitation token', msg(r));
       check(await prisma.invitation.count({ where: { email: member.email } }) === 0, '…and no new invitation is left to redeem');
     }

@@ -156,9 +156,15 @@ const msg = (r) => `HTTP ${r.status} ${J(r.body).slice(0, 300)}`;
 const code = (r) => r.body?.code ?? r.body?.message?.code ?? r.data?.code;
 const created = { businesses: [], users: [], endpoints: [], tokens: [] };
 const b64u = (b) => Buffer.from(b).toString('base64url');
+// 0.186 (§176, R08): launcher tokens are signed with the key derived for that
+// purpose, never LAUNCHER_TOKEN_SECRET itself. Signing the stored tokens below
+// with the raw secret made the API refuse them as invalid before it reached
+// the target check this suite proves, so they are signed as the API signs.
+const { purposeKeyHex } = require(path.join(dist, 'common/purpose-keys.js'));
+const LAUNCHER_KEY = purposeKeyHex(LTS, 'launcher-token');
 const hs256 = (payload) => {
   const h = b64u(J({ alg: 'HS256', typ: 'JWT' })), p = b64u(J(payload));
-  return `${h}.${p}.${createHmac('sha256', LTS).update(`${h}.${p}`).digest('base64url')}`;
+  return `${h}.${p}.${createHmac('sha256', LAUNCHER_KEY).update(`${h}.${p}`).digest('base64url')}`;
 };
 
 async function all() {
@@ -274,7 +280,7 @@ async function cleanup() {
   fake.close();
   try {
     await prisma.launcherToken.deleteMany({ where: { id: { in: created.tokens } } });
-    await prisma.enrollmentToken.deleteMany({ where: { customerId: { in: created.businesses } } }).catch(() => {});
+    await prisma.deviceClaimToken.deleteMany({ where: { customerId: { in: created.businesses } } }).catch(() => {});
     await prisma.integrationOrgMapping.deleteMany({ where: { customerId: { in: created.businesses } } });
     await prisma.psaConnector.deleteMany({ where: { customerId: { in: created.businesses } } });
     await prisma.endpoint.deleteMany({ where: { id: { in: created.endpoints } } });

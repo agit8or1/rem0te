@@ -157,7 +157,7 @@ The same trail with the actor and resource filters, for narrowing to one person
 or one machine.
 
 ### System status — dark
-<a href="images/github/system-status-dark.png"><img src="images/github/system-status-dark.png" alt="System status page in dark theme showing uptime, CPU load, memory and disk usage bars, and a service list with Reboot Remote API, web, Caddy, PostgreSQL, Redis and RustDesk hbbs and hbbr all marked active."></a>
+<a href="images/github/system-status-dark.png"><img src="images/github/system-status-dark.png" alt="System status page in dark theme showing uptime, CPU load, memory and disk usage bars, and a service list with Reboot Remote API, web, Caddy, PostgreSQL, Redis (captured before 0.190, which stopped listing it) and RustDesk hbbs and hbbr all marked active."></a>
 
 Host health and the services Rem0te depends on — including RustDesk's own `hbbs`
 and `hbbr` — so you can tell a platform problem from a customer problem.

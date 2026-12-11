@@ -26,9 +26,9 @@ owns identity, authorisation, credentials and audit; RustDesk owns the pixels.
    |  NestJS API    |                             |  21116/21117
    |    :3001       |                             |
    +----------------+                    +--------------------+
-      |         |                        |  Endpoint RustDesk |
-      v         v                        +--------------------+
-  Postgres    Redis                              |
+      |                                  |  Endpoint RustDesk |
+      v                                  +--------------------+
+  Postgres                                       |
                                             ~3 min HTTP
                                             heartbeat
                                                  |
@@ -53,7 +53,7 @@ device's credential.
 | `rustdesk-hbbr` | RustDesk relay | 21117, 21119 |
 | `caddy` | TLS termination and reverse proxy | 80, 443 |
 | `postgresql` | Everything Rem0te knows | local |
-| `redis` | Installed and started by `install.sh`, but **nothing in the API connects to it**: sign-in is signed (HS256) token cookies checked against Postgres, and rate limits are counted in the API's memory (the throttler's default storage). 0.177 removed the unused `ioredis` dependency; whether the installer should stop installing Redis is roadmap `ops.unused-redis-server` | local |
+| `redis` | Not used, and not installed from 0.190. Sign-in is signed (HS256) token cookies checked against Postgres, and rate limits are counted in the API's memory (the throttler's default storage); 0.177 removed the unused `ioredis` dependency and 0.190 the server itself (`ops.unused-redis-server`). A host installed before 0.190 still has `redis-server`, which nothing connects to: see "Upgrading to 0.190" in `docs/setup.md` | — |
 | `reboot-remote-integration-worker` | Optional (0.22). ClientSt0r ticket-analysis worker; no HTTP listener | — |
 
 No Docker. Deployment is systemd units and a build on disk.
@@ -131,8 +131,9 @@ Tenant  ─┬─ Customer (a BUSINESS — the security boundary)
   self-help on Windows. The signed agent's SYSTEM tray host speaks for it with
   the device secret on `/tray/*`. The standard agent's tray speaks for itself
   with a tray key that opens only `/tray/*`. The chat window is the API's
-  `/assist` page, reached through the web app's rewrite with a one-time code
-  and a cookie on `/assist`. `AssistCode`, `AssistSession`,
+  `/assist` page, which Caddy sends straight to the API as `/api/v1/assist/*`
+  (0.190; before, the web app's rewrite, which cut a body over 10 MB), with a
+  one-time code and a cookie on `/assist`. `AssistCode`, `AssistSession`,
   `SupportRequestAttachment` and `TraySelfHelpRun` hold its state. See
   [tray.md](tray.md).
 

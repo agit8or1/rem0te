@@ -78,8 +78,11 @@ export const config = {
   // `experimental.proxyClientMaxBodySize`) — a
   // 10 MB chat attachment plus its multipart framing is over that, and reached
   // the API truncated. Not matching them changes nothing else. §167 holds this
-  // exclusion. On Next 16 it is no longer enough by itself: the rewrite also
-  // forwards the body through the same 10 MB clone, matched or not (0.177,
-  // roadmap ops.next-rewrite-body-limit).
+  // exclusion. On Next 16 it is not enough by itself: the rewrite also
+  // forwards the body through the same 10 MB clone, matched or not (found in
+  // 0.177). So from 0.190 Caddy sends `/assist/*` straight to the API, as it
+  // always sent `/api/*` (deploy/caddy/Caddyfile, install.sh), and neither
+  // reaches this server in production; the rewrites remain for a server
+  // without Caddy in front (ops.next-rewrite-body-limit).
   matcher: ['/((?!_next/static|_next/image|docs-img|favicon.ico|world\\-basemap\\.json|world\\-basemap\\-detail\\.json|api/|assist/).*)'],
 };

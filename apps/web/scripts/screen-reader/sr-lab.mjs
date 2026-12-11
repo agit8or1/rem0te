@@ -127,6 +127,11 @@ if (flag('--dry-run')) {
   check(run.defects.length === 1 && run.defects[0].kind === 'focus_lost' && run.observations.every((o) => o.heard), 'a walk is judged: the defect found, expected phrases observed');
   const md = summaryMarkdown(run, [{ scenario: 'sign-in', step: '01', action: 'Tab', phrases: ['a | b'] }], { readerName: 'NVDA' });
   check(/## Screen-reader lab: NVDA/.test(md) && /a \\\| b/.test(md) && /### Defects/.test(md), 'the summary renders, escaping table cells');
+  const md2 = summaryMarkdown(run, [{ scenario: 'sign-in', step: '03 Tab 1', action: 'Tab 1', phrases: [], delivery: 'page' }, { scenario: 'sign-in', step: '04 Tab 2', action: 'Tab 2', phrases: [], delivery: 'reader' }], { readerName: 'VoiceOver' });
+  check(/1 key did not reach the browser from the screen reader and was pressed in the page instead: sign-in 03 Tab 1\./.test(md2) && !/did not reach/.test(md), 'the summary names every key pressed in the page instead of through the reader (0.190)');
+  const spec190 = readFileSync(path.join(HERE, 'sr.spec.mjs'), 'utf8');
+  check(!/sr\.press\('Tab'\)/.test(spec190) && (spec190.match(/pressKey\(page, sr, /g) ?? []).length === 3 && /await sr\.press\(key\);[\s\S]*macOSActivateId[\s\S]*await sr\.press\(key\);[\s\S]*page\.keyboard\.press\(key\);\s*return 'page';/.test(spec190),
+    'every Tab and key goes through the reader first, again after refocusing the browser, and only then the page, which the step records (0.190)');
 
   // The workflow.
   const wf = readFileSync(path.join(ROOT, '.github/workflows/lab-screen-reader.yml'), 'utf8');

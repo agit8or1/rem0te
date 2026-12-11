@@ -81,7 +81,7 @@ export default function SoftwareCompliancePage() {
                     e.total,
                     // 0.182: per entry the figures are devices, so each opens that entry's devices in that state.
                     ...(['compliant', 'outdated', 'missing', 'unknown'] as const).map((st) => (e[st]
-                      ? <Link key={st} href={drillHref(`software.${st}`, { ...filters, entryId: e.entry.id })} className="underline underline-offset-4" aria-label={`${e.entry.name}, ${STATE[st]}: show the ${e[st]} device${e[st] === 1 ? '' : 's'}`} data-testid="entry-drill">{e[st]}</Link>
+                      ? <Link key={st} href={drillHref(`software.${st}`, { ...filters, entryId: e.entry.id })} className="underline underline-offset-4" aria-label={`${e[st]} device${e[st] === 1 ? '' : 's'} (${e.entry.name}, ${STATE[st]}): show them`} data-testid="entry-drill">{e[st]}</Link>
                       : e[st])),
                     e.unknownStale,
                   ])}

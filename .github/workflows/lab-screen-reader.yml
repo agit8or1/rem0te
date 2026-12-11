@@ -81,7 +81,10 @@ jobs:
         run: |
           npx --yes @guidepup/setup@0.30.0 setup --ci
           npx --yes @guidepup/setup@0.30.0 install nvda
-          npx playwright install chromium
+          # 0.190: Playwright's own CLI, resolved by Node from apps/web. Under
+          # Git Bash on Windows, `npx playwright` ran pnpm's shell shim, which
+          # looked for apps\playwright\cli.js and failed every run.
+          node "$(node -p "require.resolve('@playwright/test/cli')")" install chromium
       - name: NVDA walks the console
         run: node apps/web/scripts/screen-reader/sr-lab.mjs --reader nvda --in-place --part "${{ runner.temp }}/sr-part/nvda"
       - name: Keep the evidence
@@ -126,7 +129,7 @@ jobs:
         run: |
           npx --yes @guidepup/setup@0.30.0 setup --ci
           npx --yes @guidepup/setup@0.30.0 install voiceover
-          npx playwright install chromium
+          node "$(node -p "require.resolve('@playwright/test/cli')")" install chromium
       - name: VoiceOver walks the console
         run: node apps/web/scripts/screen-reader/sr-lab.mjs --reader voiceover --in-place --part "${{ runner.temp }}/sr-part/voiceover"
       - name: Keep the evidence

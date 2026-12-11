@@ -86,7 +86,7 @@ export default function EndpointHealthPage() {
                 <Table head={['Reason', 'Level', 'Devices']} empty="Every device in this view is healthy."
                   rows={data.reasons.map((r) => [REASON[r.code] ?? r.code, <StatusBadge key="l" tone={HEALTH[r.level].tone} label={HEALTH[r.level].label} />,
                     isDrill(`health.${r.code}`) && r.count
-                      ? <Link key="c" href={drillHref(`health.${r.code}` as Parameters<typeof drillHref>[0], win)} className="underline underline-offset-4" aria-label={`${REASON[r.code] ?? r.code}: show the ${r.count} device${r.count === 1 ? '' : 's'}`} data-testid="reason-drill">{r.count}</Link>
+                      ? <Link key="c" href={drillHref(`health.${r.code}` as Parameters<typeof drillHref>[0], win)} className="underline underline-offset-4" aria-label={`${r.count} device${r.count === 1 ? '' : 's'} (${REASON[r.code] ?? r.code}): show them`} data-testid="reason-drill">{r.count}</Link>
                       : r.count])} />
               </Section>
               <Section title="By site">

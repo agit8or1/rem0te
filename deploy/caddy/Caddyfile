@@ -65,6 +65,17 @@ your-domain.example.com {
         reverse_proxy localhost:3001
     }
 
+    # The tray's chat page (0.36) is the API's: /assist/* here is
+    # /api/v1/assist/* there. 0.190 sends it straight to the API, as /api/*
+    # is, instead of through the web app's rewrite, because Next 16 forwards
+    # a rewritten body through a 10 MB clone and cut a chat attachment near
+    # its 10 MiB cap (ops.next-rewrite-body-limit). The page's cookie
+    # (Path=/assist) still names only this path.
+    handle /assist/* {
+        rewrite * /api/v1{uri}
+        reverse_proxy localhost:3001
+    }
+
     # Security headers
     header {
         Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"

@@ -26,6 +26,7 @@ import { PrismaClient } from '@prisma/client';
 import { confirmEverythingAsks } from './lib/confirm-asks.mjs';
 import argon2 from 'argon2';
 import { authenticator } from 'otplib';
+import { freshTotp } from './lib/totp-fresh.mjs';
 import { spawn } from 'node:child_process';
 import { createCipheriv, createHash, randomBytes } from 'node:crypto';
 import path from 'node:path';
@@ -275,7 +276,7 @@ async function main() {
     check(st.body.data?.totpRequired === true, 'GET /auth/step-up reports totpRequired', msg(st));
     const byPw = await stepUp(S.tina);
     check(byPw.r.status === 401 && code(byPw.r) === 'TOTP_REQUIRED' && !byPw.s, 'step-up with the password alone → 401 TOTP_REQUIRED', msg(byPw.r));
-    const byCode = await stepUp(S.tina, { totpCode: authenticator.generate(totp) });
+    const byCode = await stepUp(S.tina, { totpCode: await freshTotp(authenticator, totp) });
     check(byCode.r.status === 200 && !!byCode.s, 'step-up with the authenticator code → 200', msg(byCode.r));
     const rev = await req('GET', `/endpoints/${pc.id}/password`, { s: byCode.s });
     check(rev.status === 403 && code(rev) === 'MFA_REQUIRED' && !leaks(rev.text), 'a session from before the authenticator cannot reveal: 403 MFA_REQUIRED', msg(rev));

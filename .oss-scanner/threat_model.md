@@ -20,7 +20,7 @@ to every business on the instance.
 
 | Component | Path | Notes |
 |---|---|---|
-| API | `apps/api` | NestJS 11, Prisma/PostgreSQL, Redis. Global prefix `/api/v1`, port 3001 |
+| API | `apps/api` | NestJS 11, Prisma/PostgreSQL. Global prefix `/api/v1`, port 3001 |
 | Web console | `apps/web` | Next.js App Router. Proxies `/api/*` to the API; auth gate in `proxy.ts` (`middleware.ts` before 0.177) |
 | Desktop launcher | `apps/launcher` | Tauri 2 (Rust in `src-tauri/`), handles `reboot-remote://` deep links |
 | Windows installer | `tools/windows-installer` | Go, runs elevated on customer machines |
@@ -75,7 +75,7 @@ Untrusted inputs, most exposed first:
    action, or to data from another business being included, is not.
 
 Trusted: the platform operator, the host OS, `/etc/reboot-remote/api.env`
-(root-owned 0600), PostgreSQL and Redis on loopback, and the RustDesk server key.
+(root-owned 0600), PostgreSQL on loopback, and the RustDesk server key.
 Caddy terminates TLS; proxy trust is loopback-only (`TRUSTED_PROXIES`).
 
 ## What must hold (the invariants)
@@ -124,7 +124,7 @@ The image is built by `.oss-scanner/Dockerfile`. Everything is built in place
 under `/src`; nothing needs the network afterwards.
 
 ```bash
-/src/.oss-scanner/start-services.sh       # Postgres + Redis + API on 127.0.0.1:3001
+/src/.oss-scanner/start-services.sh       # Postgres + API on 127.0.0.1:3001
 cd /src/apps/api
 node scripts/e2e-smoke.mjs                # login, MFA, basic flows
 node scripts/e2e-business-access.mjs      # 82-check business isolation + Quick Connect proof

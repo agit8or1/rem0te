@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.189.0",
+  "version": "0.190.0",
   "asOf": "2026-12-11",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 335,
-    "development": 86,
-    "testing": 48,
+    "items": 340,
+    "development": 87,
+    "testing": 49,
     "readiness": 12
   },
-  "tracked": 373,
+  "tracked": 378,
   "futureItems": 38,
-  "grades": 349,
+  "grades": 354,
   "levels": {
     "implementation": {
-      "complete": 301,
+      "complete": 311,
       "substantial": 1,
       "partial": 1,
       "early": 1,
-      "not_started": 45
+      "not_started": 40
     },
     "testing": {
       "validated": 51,
-      "automated": 240,
-      "none": 58
+      "automated": 250,
+      "none": 53
     },
     "readiness": {
       "production": 44,
       "lab": 7,
-      "none": 298
+      "none": 303
     }
   },
   "builtUntested": [
@@ -218,6 +218,9 @@
     "ops.next-standalone-rewrite-165",
     "ops.unused-ioredis",
     "ops.next-middleware-proxy",
+    "ops.unused-redis-server",
+    "ux.report-schedule-select-target-size",
+    "ops.next-rewrite-body-limit",
     "sec.audit-evidence",
     "sec.credential-release-audit",
     "sec.audit-release-apikey",
@@ -252,6 +255,9 @@
     "sec.policy-expiry-default",
     "sec.policy-never-expire-review",
     "sec.r05-approval-races",
+    "ux.report-drill-label-mismatch",
+    "ux.report-schedules-phone-overflow",
+    "ux.offboarding-phone-overflow",
     "sec.full-scans",
     "sec.actions-pinning",
     "sec.codeql",
@@ -283,7 +289,11 @@
     "sec.audit-0183-outbound",
     "perf.alert-delete-cost",
     "ops.go-toolchain-pin",
-    "ra.files-release-dacl"
+    "ra.files-release-dacl",
+    "sec.audit-0189-install-caddy-domain",
+    "ops.e2e-totp-window",
+    "ops.e2e-stack-drift-0190",
+    "ops.deps-2026-12-11"
   ],
   "incomplete": [
     "ra.remote-access-real-endpoint",
@@ -298,9 +308,6 @@
     "sec.mfa-enrol-real-signin",
     "ops.release-drafts",
     "ops.upgrade-vm-from-0103",
-    "ops.unused-redis-server",
-    "ux.report-schedule-select-target-size",
-    "ops.next-rewrite-body-limit",
     "sec.verify-endpoint-consent",
     "sec.verify-session-termination",
     "sec.verify-disclosed-credentials",
@@ -320,8 +327,6 @@
     "sec.r05-race-retry-revoke",
     "sec.r05-challenge-expiry",
     "sec.r05-cross-business-plan",
-    "ux.report-drill-label-mismatch",
-    "ux.report-schedules-phone-overflow",
     "sec.legacy-installer-stub-go",
     "sec.web-unit-syscall-filter",
     "sec.launcher-cargo-lock",
@@ -615,7 +620,7 @@
     {
       "id": "security",
       "title": "Security",
-      "items": 137,
+      "items": 138,
       "development": 79,
       "testing": 40,
       "readiness": 3
@@ -639,17 +644,17 @@
     {
       "id": "console",
       "title": "Console and UX",
-      "items": 74,
-      "development": 94,
-      "testing": 60,
-      "readiness": 31
+      "items": 75,
+      "development": 99,
+      "testing": 62,
+      "readiness": 30
     },
     {
       "id": "releases",
       "title": "Releases and upgrades",
-      "items": 16,
-      "development": 76,
-      "testing": 34,
+      "items": 19,
+      "development": 90,
+      "testing": 42,
       "readiness": 0
     }
   ],
@@ -2710,24 +2715,24 @@
       "id": "ops.unused-redis-server",
       "area": "releases",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {
       "id": "ux.report-schedule-select-target-size",
       "area": "console",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {
       "id": "ops.next-rewrite-body-limit",
       "area": "releases",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {
@@ -3160,16 +3165,24 @@
       "id": "ux.report-drill-label-mismatch",
       "area": "console",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {
       "id": "ux.report-schedules-phone-overflow",
       "area": "console",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "ux.offboarding-phone-overflow",
+      "area": "console",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {
@@ -3522,6 +3535,38 @@
       "scope": "current",
       "development": 100,
       "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sec.audit-0189-install-caddy-domain",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "ops.e2e-totp-window",
+      "area": "releases",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "ops.e2e-stack-drift-0190",
+      "area": "releases",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "ops.deps-2026-12-11",
+      "area": "releases",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     }
   ]

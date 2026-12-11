@@ -51,7 +51,7 @@ export function TopBar() {
   if (!user) return null;
   const collapsed = prefs.sidebarCollapsed;
   return (
-    <header className="sticky top-0 z-30 flex h-12 items-center gap-1.5 border-b bg-background/95 px-3 backdrop-blur supports-[backdrop-filter]:bg-background/80 md:px-4" data-testid="top-bar">
+    <header className="relative z-30 flex h-12 shrink-0 items-center gap-1.5 border-b bg-background/95 px-3 backdrop-blur supports-[backdrop-filter]:bg-background/80 md:px-4" data-testid="top-bar">
       <button
         type="button"
         ref={drawer.triggerRef}

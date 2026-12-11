@@ -35,6 +35,7 @@
 import { PrismaClient } from '@prisma/client';
 import argon2 from 'argon2';
 import { authenticator } from 'otplib';
+import { freshTotp } from './lib/totp-fresh.mjs';
 import { spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { dirname, join, resolve } from 'node:path';
@@ -130,6 +131,9 @@ async function all() {
   const ownerA = await mkUser('owner-a', A, roleOwner);
   const ownerZ = await mkUser('owner-z', Z, roleOwner);
   const existing = await mkUser('existing', null, null);
+  // 0.183 (C1): only a Platform Admin attaches an account that already exists.
+  const admin = await prisma.user.create({ data: { email: `inv-admin-${sfx}@test.invalid`, passwordHash: hash, firstName: 'INV', lastName: 'admin', status: 'ACTIVE', isPlatformAdmin: true } });
+  created.users.push(admin.id);
   const keyRaw = `rk_${randomBytes(24).toString('hex')}`;
   await prisma.apiKey.create({ data: { tenantId: tenant.id, customerId: A.id, createdById: ownerA.id, name: `inv key ${sfx}`, keyHash: sha(keyRaw), keyPrefix: keyRaw.slice(0, 12), scopes: ['users:write'] } });
 
@@ -244,8 +248,16 @@ async function all() {
 
   section('An existing account keeps its password');
   {
-    const i7 = await invite(existing.email);
-    check(i7.r.status === 201 && !!i7.token, 'the console attaches an existing account with no membership, as before', msg(i7.r));
+    // 0.183 (C1): a Business Owner may no longer attach an account that
+    // already exists (409 ACCOUNT_EXISTS, nothing written); a Platform Admin
+    // still may, and the accept below is what this section proves.
+    const byOwner = await invite(existing.email);
+    check(byOwner.r.status === 409 && code(byOwner.r) === 'ACCOUNT_EXISTS' && !byOwner.token, 'an owner cannot attach an existing account: 409 ACCOUNT_EXISTS, no token', msg(byOwner.r));
+    check(await prisma.membership.count({ where: { userId: existing.id } }) === 0 && await prisma.invitation.count({ where: { email: existing.email } }) === 0, '…and nothing is written');
+    const pa = await login(admin.email);
+    check(pa.r.status === 200 && !!pa.cookie, 'the Platform Admin signs in', msg(pa.r));
+    const i7 = await invite(existing.email, pa.cookie);
+    check(i7.r.status === 201 && !!i7.token, 'a Platform Admin attaches an existing account with no membership, as before', msg(i7.r));
     const r = await accept(i7.token, 'an-attempt-to-replace-it');
     check(r.status === 200 && r.data?.outcome === 'existing_account', '200: existing_account', msg(r));
     check((await login(existing.email, PW)).r.status === 200 && (await login(existing.email, 'an-attempt-to-replace-it')).r.status === 401,
@@ -315,7 +327,7 @@ async function all() {
     check(setup.status === 200 && typeof setup.data?.secret === 'string' && /^data:image\/png/.test(setup.data?.qrCodeUrl ?? ''), 'setup: a secret and a QR code', msg(setup));
     const bad = await call('POST', '/auth/invite/mfa/confirm', { cookie, body: { code: '000000' } });
     check(bad.status === 400, 'a wrong code: 400, nothing enabled', msg(bad));
-    const ok = await call('POST', '/auth/invite/mfa/confirm', { cookie, body: { code: authenticator.generate(setup.data.secret) } });
+    const ok = await call('POST', '/auth/invite/mfa/confirm', { cookie, body: { code: await freshTotp(authenticator, setup.data.secret) } });
     check(ok.status === 200 && Array.isArray(ok.data?.recoveryCodes) && ok.data.recoveryCodes.length > 0 && ok.data.signedIn === true, 'the first code: recovery codes, signed in', msg(ok));
     const at = ok.setCookie.match(/access_token=([^;]+)/)?.[1];
     check(!!at && /invite_enrol=;/.test(ok.setCookie), 'a session cookie is set and the ticket cleared', ok.setCookie);

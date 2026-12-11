@@ -27,7 +27,6 @@ const configSchema = z.object({
     ),
   MFA_ISSUER: z.string().default('RebootRemote'),
   DATABASE_URL: z.string(),
-  REDIS_URL: z.string().default('redis://localhost:6379'),
   FRONTEND_URL: z.string().default('http://localhost:3000'),
   PUBLIC_API_URL: z.string().default('http://localhost:3001'),
   APP_URL: z.string().default('http://localhost:3000'),

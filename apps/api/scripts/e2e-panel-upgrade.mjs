@@ -67,6 +67,24 @@ const section = (t) => console.log(`\n\x1b[1m${t}\x1b[0m`);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const id = (p) => `${p}${randomBytes(10).toString('hex')}`;
 const PW = 'upgrade-0103-e2e-password';
+
+// 0.190: pg_dump and pg_restore of the server's own major version. A newer
+// client writes settings the older server does not know: CI's ubuntu-latest
+// image put a pg_dump 17 or later first on PATH against the postgres:16
+// service, and its dump's `SET transaction_timeout = 0` failed the restore.
+// rem0te-backup and rem0te-restore run the host's own client, which is the
+// server's version, so that is what this suite must run too. The versioned
+// directory comes first (pg_wrapper's /usr/bin/pg_dump picks the newest
+// client for a remote server), then PATH; a client of another major is never
+// used, and the check below names what is missing.
+const majorOf = (out) => Number(/\b(\d+)(?:\.\d+)+/.exec(out ?? '')?.[1] ?? NaN);
+function pgTool(tool, major) {
+  for (const cand of [`/usr/lib/postgresql/${major}/bin/${tool}`, tool]) {
+    const v = spawnSync(cand, ['--version'], { encoding: 'utf8' });
+    if (v.status === 0 && majorOf(v.stdout) === major) return cand;
+  }
+  return null;
+}
 const HEALTH_TOKEN = randomBytes(24).toString('hex');
 
 const admin = new PrismaClient({ datasourceUrl: DB });
@@ -199,12 +217,16 @@ async function main() {
     await stopApi(a1);
 
     section(`5. Back up and restore into a second scratch database (${RST})`);
+    const serverMajor = Math.floor(Number((await db.$queryRawUnsafe('SHOW server_version_num'))[0].server_version_num) / 10000);
+    const PG_DUMP = pgTool('pg_dump', serverMajor), PG_RESTORE = pgTool('pg_restore', serverMajor);
+    check(!!PG_DUMP && !!PG_RESTORE, `pg_dump and pg_restore of the server's major version (${serverMajor}) are installed`, `install postgresql-client-${serverMajor}; found ${PG_DUMP ?? 'no pg_dump'}, ${PG_RESTORE ?? 'no pg_restore'}`);
+    if (!PG_DUMP || !PG_RESTORE) return;
     const dump = path.join(work, 'postgres.dump');
     const atDump = await counts(db); // the API signed in and wrote audit entries since
-    r = spawnSync('pg_dump', [pgUrl(UPG), '--format=custom', '--no-owner', '--no-privileges', '--file', dump], { encoding: 'utf8', env: { ...process.env, PGPASSFILE: '/dev/null' } });
+    r = spawnSync(PG_DUMP, [pgUrl(UPG), '--format=custom', '--no-owner', '--no-privileges', '--file', dump], { encoding: 'utf8', env: { ...process.env, PGPASSFILE: '/dev/null' } });
     check(r.status === 0 && statSync(dump).size > 10_000, 'pg_dump --format=custom (rem0te-backup\'s flags)', r.stderr.slice(-800));
     await recreate(RST);
-    r = spawnSync('pg_restore', ['--clean', '--if-exists', '--no-owner', '--no-privileges', '--dbname', pgUrl(RST), dump], { encoding: 'utf8', env: { ...process.env, PGPASSFILE: '/dev/null' } });
+    r = spawnSync(PG_RESTORE, ['--clean', '--if-exists', '--no-owner', '--no-privileges', '--dbname', pgUrl(RST), dump], { encoding: 'utf8', env: { ...process.env, PGPASSFILE: '/dev/null' } });
     check(r.status === 0, 'pg_restore --clean --if-exists (rem0te-restore\'s flags) into an empty database', r.stderr.slice(-1500));
     const rdb = new PrismaClient({ datasourceUrl: urlFor(RST) });
     try {

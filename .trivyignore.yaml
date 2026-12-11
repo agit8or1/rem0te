@@ -14,7 +14,7 @@ secrets:
 
 misconfigurations:
   # .oss-scanner/Dockerfile is the throwaway build environment Anthropic's OSS
-  # Scanner builds the repository in (0.18.20). It runs Postgres, Redis and the
+  # Scanner builds the repository in (0.18.20). It runs Postgres and the
   # API as root inside its own container with random secrets, is never
   # deployed, and is not how Rem0te runs (systemd units under `reboot`).
   - id: DS-0002

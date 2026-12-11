@@ -1,7 +1,7 @@
 [Unit]
 Description=Reboot Remote API
-After=network.target postgresql.service redis.service rem0te-hostd.socket
-Wants=postgresql.service redis.service rem0te-hostd.socket
+After=network.target postgresql.service rem0te-hostd.socket
+Wants=postgresql.service rem0te-hostd.socket
 
 [Service]
 Type=simple

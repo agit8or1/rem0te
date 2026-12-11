@@ -113,7 +113,7 @@ export class HostMetricsService implements OnModuleInit, OnModuleDestroy {
   /**
    * Summed receive/transmit bytes across real interfaces.
    *
-   * Loopback is excluded: the API talks to Postgres, Redis and the web process
+   * Loopback is excluded: the API talks to Postgres and the web process
    * over it, so including `lo` would report Rem0te's own internal chatter as
    * customer traffic — on a quiet server that is most of the graph. Bridges and
    * veth pairs are excluded for the same reason, since a container host would

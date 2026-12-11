@@ -238,6 +238,12 @@ export function ExportButton({ report, params, disabled }: { report: string; par
  * the server's own count of the computers behind it (`drills`). The value is
  * then not a link; a separate "N devices" link under it is, so the number on
  * the figure is never presented as the list's length.
+ *
+ * 0.190 (ux.report-drill-label-mismatch): a link's accessible name starts
+ * with its visible text (WCAG 2.5.3, axe label-content-name-mismatch), so a
+ * person using speech input can say what they see. The figure link carries
+ * no aria-label: its name is the visible value followed by screen-reader
+ * text naming the figure; the device link's label starts with "N devices".
  */
 export function Figure({ label, value, hint, tone, href, devices }: { label: string; value: React.ReactNode; hint?: React.ReactNode; tone?: 'good' | 'warn' | 'bad'; href?: string; devices?: number | null }) {
   const shown = (
@@ -250,12 +256,13 @@ export function Figure({ label, value, hint, tone, href, devices }: { label: str
     <div className="rounded-lg border bg-card p-4 min-w-0">
       <div className="text-xs text-muted-foreground">{label}</div>
       {href && devices === undefined ? (
-        <Link href={href} className="block w-fit underline-offset-4 hover:underline" aria-label={`${label}: show these devices`} data-testid="figure-drill">
+        <Link href={href} className="block w-fit underline-offset-4 hover:underline" data-testid="figure-drill">
           {shown}
+          <span className="sr-only"> {label}: show these devices</span>
         </Link>
       ) : shown}
       {href && typeof devices === 'number' && (
-        <Link href={href} className="mt-1 block w-fit text-xs underline underline-offset-4" aria-label={`${label}: show the ${devices} device${devices === 1 ? '' : 's'}`} data-testid="figure-drill" data-devices={devices}>
+        <Link href={href} className="mt-1 block w-fit text-xs underline underline-offset-4" aria-label={`${devices} device${devices === 1 ? '' : 's'} (${label}): show them`} data-testid="figure-drill" data-devices={devices}>
           {devices} device{devices === 1 ? '' : 's'}
         </Link>
       )}

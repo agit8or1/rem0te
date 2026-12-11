@@ -211,7 +211,7 @@ async function all() {
   await prisma.membership.create({ data: { userId: owen.id, tenantId: tenant.id, customerId: acme.id, roleId: roleOwner.id } });
   await prisma.membership.create({ data: { userId: bea.id, tenantId: tenant.id, customerId: birch.id, roleId: roleOwner.id } });
   await prisma.membership.create({ data: { userId: tara.id, tenantId: tenant.id, customerId: acme.id, roleId: roleUser.id, capabilities: ['computers:view', 'support:chat', 'support:requests'] } });
-  // Quinn works the queue but is granted no computer: she sees requests, not what came from a computer.
+  // Quinn works the queue but is granted no computer: from 0.183 a request about a computer is not hers to see.
   await prisma.membership.create({ data: { userId: quinn.id, tenantId: tenant.id, customerId: acme.id, roleId: roleUser.id, capabilities: ['computers:view', 'support:requests'] } });
   await prisma.membership.create({ data: { userId: vic.id, tenantId: tenant.id, customerId: acme.id, roleId: roleUser.id, capabilities: ['computers:view'] } });
   const mkEp = async (biz, hostname, { platform = 'Windows 11', channel = 'signed', chat = 2, trayP = 1 } = {}) => {
@@ -540,8 +540,13 @@ async function all() {
   const got = await req('GET', `/support-requests/${sr1}/attachments/${shotAtt.id}`, { s: S.tara, raw: true });
   check(got.status === 200 && got.headers.get('content-type') === 'image/png' && Buffer.compare(got.buf, shot) === 0, 'she fetches the screenshot with her session', `${got.status} ${got.headers.get('content-type')}`);
   check(got.headers.get('x-content-type-options') === 'nosniff' && /sandbox/.test(got.headers.get('content-security-policy') ?? '') && /no-store/.test(got.headers.get('cache-control') ?? ''), 'served with nosniff, a sandbox CSP and no-store', JSON.stringify(Object.fromEntries(got.headers)));
+  // 0.183 (§173, L4): a request about a computer is in the queue only for
+  // someone who sees that computer, so Quinn (the queue, no computer) no
+  // longer sees it at all: before 0.183 she read it with "2 attachments hidden".
   r = await req('GET', `/support-requests/${sr1}`, { s: S.quinn });
-  check(r.status === 200 && r.data.attachments.length === 0 && r.data.attachmentsHidden === 2, 'Quinn works the queue but cannot see the computer: the request, and "2 attachments hidden"', msg(r));
+  check(r.status === 404, 'Quinn works the queue but cannot see the computer: the request about it is a 404 for her (0.183)', msg(r));
+  r = await req('GET', '/support-requests', { s: S.quinn });
+  check(r.status === 200 && Array.isArray(r.data) && !r.data.some((q) => q.id === sr1), '…and it is not in her queue', msg(r));
   r = await req('GET', `/support-requests/${sr1}/attachments/${shotAtt.id}`, { s: S.quinn, raw: true });
   check(r.status === 404, '…and fetching the screenshot is a 404 for her', `${r.status}`);
   r = await req('GET', `/support-requests/${sr1}`, { s: S.bea });

@@ -758,7 +758,9 @@ meta of `CHAT_ATTACHMENT_SENT` is ids, kind, type and size, never a name or
 bytes. `GET /chat/inbox` is `computers:view`, lists only open chats through
 `endpointVisibilityWhere`, and reads only the caller's own `ChatReadState`;
 a read mark only moves forward. The web proxy's (`apps/web/proxy.ts`, 0.177) matcher excludes `api/`
-and `assist/`, because Next buffers a proxied body and cuts it at 10 MB.
+and `assist/`, because Next buffers a proxied body and cuts it at 10 MB. On
+Next 16 the rewrite cuts at 10 MB too, matched or not, so from 0.190 Caddy
+sends `/assist/*` straight to the API as it does `/api/*` (§180).
 Behavioural proof: `e2e-chat-attachments.mjs` (port 3703); unit:
 `unit-chat.mjs`.
 
@@ -5679,7 +5681,7 @@ Nothing on a device changes.
   leaves `api/` and `assist/` to the rewrites, because a matched body is cut
   at 10 MB (§44, §55). Next 16's rewrite also forwards a body through the
   same 10 MB clone, matched or not; that is `ops.next-rewrite-body-limit`,
-  not the proxy's.
+  not the proxy's, and 0.190 fixed it in Caddy (§180).
 - **govulncheck runs on the agent.** CI's required `audit` job runs a pinned
   govulncheck over `tools/windows-installer` for `GOOS` windows, linux and
   darwin, fails on a reachable vulnerability and uploads the three reports.
@@ -6262,6 +6264,38 @@ against a matching, a changed and an unpinned package) and the Go
 `internal/msa/enforce/restore0189_test.go`. The Caddy filter was run against a
 scratch Caddy on loopback.
 **None of it has run on real Windows, a real Mac, a real Linux host, a real RustDesk session or a real ClientSt0r.**
+
+§180 (0.190) is the cleanup release: Redis removed and the chat page sent
+straight to the API (`docs/setup.md`, "Upgrading to 0.190"; roadmap
+`ops.unused-redis-server`, `ops.next-rewrite-body-limit`).
+
+- **Redis is neither used nor installed.** Nothing has read it since 0.177
+  dropped ioredis. `configuration.ts` parses no `REDIS_URL` (the schema is
+  not strict, so a leftover line in `api.env` is ignored), the services
+  view lists no Redis, no file under `apps/api/src` names it, and the API
+  unit neither waits for nor wants `redis.service`. `install.sh` installs,
+  enables and configures nothing for it. On a host that already has
+  `redis-server` it prints one line saying how to remove it, and never
+  stops or removes it itself. Nothing else under `deploy/` names it.
+- **`/assist/*` goes straight to the API.** Next 16 forwards a rewritten
+  body through a 10 MB clone, so a chat file near its 10 MiB cap sent
+  through the web app's rewrite arrived cut (0.177). The shipped
+  Caddyfile and both of `install.sh`'s send `/assist/*` to the API as
+  `/api/v1{uri}`, before the web app's catch-all, as `/api/*` always was.
+  The web app keeps its rewrite and `proxy.ts` its matcher, for a server
+  without Caddy. The same release escapes `install.sh`'s access-log
+  filter (`\${1}REDACTED`): its unquoted heredoc wrote the domain in place
+  of the capture group in 0.189.
+- **Existing hosts change by hand.** The installer rewrites no Caddyfile on
+  an upgrade; the steps are in `docs/setup.md`.
+
+Unit: `unit-release-0190.mjs` (in CI; install.sh's Caddyfiles rendered by
+bash, the note run with a stub `dpkg-query`). Behavioural:
+`e2e-assist-caddy.mjs` (ports 4781–4784, a real Caddy 2.11.9 that CI fetches
+at a pinned SHA-512, in `run-e2e.sh`): a 10 MiB − 1 KiB file from the page
+arrives whole through both Caddyfiles, the page loads, and nothing under
+`/assist` or `/api` reaches the web app.
+**No production Caddyfile has been changed and no host has had Redis removed by this release.**
 
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
 

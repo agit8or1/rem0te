@@ -450,7 +450,9 @@ try {
     // signing in: login allows 10 a minute per IP and the suite is at that
     // budget, so one more sign-in anywhere starves the MFA section.
     check((await req('GET', '/auth/me', { cookie: cEditorA })).status === 200, 'session works before the reset');
-    const r = await req('POST', `/businesses/${bizA.id}/users/${editorA.id}/reset-access`, { cookie: cOwnerA });
+    // 0.183: resetting another person's access asks `permissions.change`,
+    // and run-e2e.sh makes every confirmation ask, so the owner confirms.
+    const r = await req('POST', `/businesses/${bizA.id}/users/${editorA.id}/reset-access`, { cookie: await stepUp(cOwnerA) });
     check(r.status === 200 || r.status === 201, 'owner resets access', `HTTP ${r.status} ${JSON.stringify(r.body).slice(0, 160)}`);
     await new Promise((res) => setTimeout(res, 1100));
     check((await req('GET', '/auth/me', { cookie: cEditorA })).status === 401, 'pre-reset session refused');

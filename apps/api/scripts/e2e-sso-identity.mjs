@@ -42,6 +42,7 @@ import { PrismaClient } from '@prisma/client';
 import { confirmEverythingAsks } from './lib/confirm-asks.mjs';
 import argon2 from 'argon2';
 import { authenticator } from 'otplib';
+import { freshTotp } from './lib/totp-fresh.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const dist = path.join(here, '..', 'dist');
@@ -396,7 +397,7 @@ try {
   rt = await ssoLogin(pid, { sub: `sub-uma-${sfx}`, claims: { acr: '2', amr: ['pwd', 'otp'] } });
   check(rt.final.endsWith('/mfa') && !!cookieVal(rt.cookies, 'partial_token'), 'not trusted: Rem0te\'s own TOTP is still asked', rt.final);
   const partial = cookieVal(rt.cookies, 'partial_token');
-  r = await req('POST', '/auth/mfa/verify', { cookie: `partial_token=${partial}`, body: { code: authenticator.generate(totpSecret) } });
+  r = await req('POST', '/auth/mfa/verify', { cookie: `partial_token=${partial}`, body: { code: await freshTotp(authenticator, totpSecret) } });
   const afterTotp = cookieVal(r.setCookies, 'access_token');
   const bound = await prisma.ssoSession.findFirst({ where: { userId: uma.id }, orderBy: { createdAt: 'desc' } });
   check(r.status === 200 && afterTotp && bound.sessionIat === claimsOf(`access_token=${afterTotp}`).iat, 'after the TOTP code the SSO session is bound to the new session', `${r.status} ${j(bound)}`);
@@ -644,7 +645,7 @@ try {
   r = await req('POST', '/auth/login', { body: { email: admin2.email, password: PW } });
   const bgPartial = cookieVal(r.setCookies, 'partial_token');
   check(r.status === 200 && r.data?.requiresMfa === true && !!bgPartial, 'the break-glass account is exempt (and still asked for its TOTP)', `${r.status} ${j(r.body)}`);
-  r = await req('POST', '/auth/mfa/verify', { cookie: `partial_token=${bgPartial}`, body: { code: authenticator.generate(bgSecret) } });
+  r = await req('POST', '/auth/mfa/verify', { cookie: `partial_token=${bgPartial}`, body: { code: await freshTotp(authenticator, bgSecret) } });
   check(r.status === 200 && !!cookieVal(r.setCookies, 'access_token'), 'signs in with the TOTP code', `${r.status} ${j(r.body)}`);
   const bgAudit = await prisma.activityLog.findFirst({ where: { action: 'BREAK_GLASS_LOGIN', actorId: admin2.id } });
   check(bgAudit?.metadata?.method === 'totp', 'audited BREAK_GLASS_LOGIN', j(bgAudit?.metadata));
