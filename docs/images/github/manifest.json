@@ -50,55 +50,61 @@
     },
     {
       "name": "device-detail-light",
-      "route": "/endpoints/cmx4yun0n004y12rdcggk059k",
+      "route": "/endpoints/cmxixe8ry004y8cr9cajwskdm",
       "theme": "light",
       "viewport": "1440x1000@2x"
     },
     {
       "name": "device-resources-light",
-      "route": "/endpoints/cmx4yun0n004y12rdcggk059k",
+      "route": "/endpoints/cmxixe8ry004y8cr9cajwskdm",
       "theme": "light",
       "viewport": "1440x1000@2x"
     },
     {
       "name": "device-performance-light",
-      "route": "/endpoints/cmx4yun0n004y12rdcggk059k?tab=performance",
+      "route": "/endpoints/cmxixe8ry004y8cr9cajwskdm?tab=performance",
       "theme": "light",
       "viewport": "1440x1000@2x"
     },
     {
       "name": "device-services-light",
-      "route": "/endpoints/cmx4yun0n004y12rdcggk059k?tab=services",
+      "route": "/endpoints/cmxixe8ry004y8cr9cajwskdm?tab=services",
       "theme": "light",
       "viewport": "1440x1000@2x"
     },
     {
       "name": "device-patches-light",
-      "route": "/endpoints/cmx4yun0n004y12rdcggk059k?tab=patches",
+      "route": "/endpoints/cmxixe8ry004y8cr9cajwskdm?tab=patches",
       "theme": "light",
       "viewport": "1440x1000@2x"
     },
     {
       "name": "device-agent-silent-light",
-      "route": "/endpoints/cmx4yumwg001o12rd38rhi0s8",
+      "route": "/endpoints/cmxixe8ni001o8cr9vi3hwdco",
       "theme": "light",
       "viewport": "1440x1000@2x"
     },
     {
       "name": "create-ticket-light",
-      "route": "/endpoints/cmx4yun0n004y12rdcggk059k?tab=events",
+      "route": "/endpoints/cmxixe8ry004y8cr9cajwskdm?tab=events",
       "theme": "light",
       "viewport": "1440x1000@2x"
     },
     {
       "name": "actions-spooler-light",
-      "route": "/endpoints/cmx4yun0n004y12rdcggk059k?tab=actions",
+      "route": "/endpoints/cmxixe8ry004y8cr9cajwskdm?tab=actions",
       "theme": "light",
       "viewport": "1440x1000@2x"
     },
     {
       "name": "process-stop-light",
-      "route": "/endpoints/cmx4yun0n004y12rdcggk059k?tab=processes",
+      "route": "/endpoints/cmxixe8ry004y8cr9cajwskdm?tab=processes",
+      "theme": "light",
+      "viewport": "1440x1000@2x"
+    },
+    {
+      "name": "chat-inbox-light",
+      "route": "/dashboard",
       "theme": "light",
       "viewport": "1440x1000@2x"
     },
@@ -134,7 +140,7 @@
     },
     {
       "name": "script-review-light",
-      "route": "/automation/scripts/cmx4yv0ma003lziyxdwpbx1r7",
+      "route": "/automation/scripts/cmxixeodk003lxk71hqjeq4vz",
       "theme": "light",
       "viewport": "1440x1000@2x"
     },
@@ -143,6 +149,36 @@
       "route": "/automation/scripts",
       "theme": "light",
       "viewport": "1440x1500@2x"
+    },
+    {
+      "name": "security-centre-light",
+      "route": "/security",
+      "theme": "light",
+      "viewport": "1440x1400@2x"
+    },
+    {
+      "name": "templates-light",
+      "route": "/settings/templates",
+      "theme": "light",
+      "viewport": "1440x1400@2x"
+    },
+    {
+      "name": "guided-setup-light",
+      "route": "/setup",
+      "theme": "light",
+      "viewport": "1440x1400@2x"
+    },
+    {
+      "name": "alert-quality-light",
+      "route": "/alerts/quality",
+      "theme": "light",
+      "viewport": "1440x1300@2x"
+    },
+    {
+      "name": "device-health-report-light",
+      "route": "/reports/endpoint-health",
+      "theme": "light",
+      "viewport": "1440x1400@2x"
     },
     {
       "name": "winget-browse-light",
@@ -164,7 +200,7 @@
     },
     {
       "name": "patch-policy-setting-light",
-      "route": "/endpoints/cmx4yun0n004y12rdcggk059k?tab=patches",
+      "route": "/endpoints/cmxixe8ry004y8cr9cajwskdm?tab=patches",
       "theme": "light",
       "viewport": "1440x1000@2x"
     },
@@ -176,19 +212,19 @@
     },
     {
       "name": "device-tasks-light",
-      "route": "/endpoints/cmx4yun1x005y12rd6ysyf125",
+      "route": "/endpoints/cmxixe8tb005y8cr9pyl2wqb8",
       "theme": "light",
       "viewport": "1440x1000@2x"
     },
     {
       "name": "latest-install-light",
-      "route": "/endpoints/cmx4yun0n004y12rdcggk059k?tab=patches",
+      "route": "/endpoints/cmxixe8ry004y8cr9cajwskdm?tab=patches",
       "theme": "light",
       "viewport": "1440x1200@2x"
     },
     {
       "name": "schedule-install-light",
-      "route": "/endpoints/cmx4yun0n004y12rdcggk059k?tab=patches",
+      "route": "/endpoints/cmxixe8ry004y8cr9cajwskdm?tab=patches",
       "theme": "light",
       "viewport": "1440x1400@2x"
     },
@@ -206,13 +242,13 @@
     },
     {
       "name": "reinstall-banner-light",
-      "route": "/endpoints/enroll?endpointId=cmx4yun1q005s12rd6enb0jgl&businessId=cmx4yun0b004n12rdz59gykzh",
+      "route": "/endpoints/enroll?endpointId=cmxixe8t3005s8cr91d27ztd1&businessId=cmxixe8rl004n8cr9reswkfed",
       "theme": "light",
       "viewport": "1440x1000@2x"
     },
     {
       "name": "agent-auto-update-light",
-      "route": "/endpoints/cmx4yun0n004y12rdcggk059k",
+      "route": "/endpoints/cmxixe8ry004y8cr9cajwskdm",
       "theme": "light",
       "viewport": "1440x1000@2x"
     },
@@ -266,13 +302,7 @@
     },
     {
       "name": "business-overview-dark",
-      "route": "/businesses/cmx4yun0b004n12rdz59gykzh",
-      "theme": "dark",
-      "viewport": "1440x1000@2x"
-    },
-    {
-      "name": "client-map-dark",
-      "route": "/dashboard",
+      "route": "/businesses/cmxixe8rl004n8cr9reswkfed",
       "theme": "dark",
       "viewport": "1440x1000@2x"
     },
@@ -314,67 +344,67 @@
     },
     {
       "name": "business-computers-dark",
-      "route": "/businesses/cmx4yun0b004n12rdz59gykzh",
+      "route": "/businesses/cmxixe8rl004n8cr9reswkfed",
       "theme": "dark",
       "viewport": "1440x1000@2x"
     },
     {
       "name": "device-specs-dark",
-      "route": "/endpoints/cmx4yun0n004y12rdcggk059k",
+      "route": "/endpoints/cmxixe8ry004y8cr9cajwskdm",
       "theme": "dark",
       "viewport": "1440x1000@2x"
     },
     {
       "name": "device-performance-dark",
-      "route": "/endpoints/cmx4yun0n004y12rdcggk059k?tab=performance",
+      "route": "/endpoints/cmxixe8ry004y8cr9cajwskdm?tab=performance",
       "theme": "dark",
       "viewport": "1440x1000@2x"
     },
     {
       "name": "device-processes-dark",
-      "route": "/endpoints/cmx4yun0n004y12rdcggk059k?tab=processes",
+      "route": "/endpoints/cmxixe8ry004y8cr9cajwskdm?tab=processes",
       "theme": "dark",
       "viewport": "1440x1000@2x"
     },
     {
       "name": "device-network-dark",
-      "route": "/endpoints/cmx4yun0n004y12rdcggk059k?tab=network",
+      "route": "/endpoints/cmxixe8ry004y8cr9cajwskdm?tab=network",
       "theme": "dark",
       "viewport": "1440x1000@2x"
     },
     {
       "name": "device-event-log-dark",
-      "route": "/endpoints/cmx4yun0n004y12rdcggk059k?tab=events",
+      "route": "/endpoints/cmxixe8ry004y8cr9cajwskdm?tab=events",
       "theme": "dark",
       "viewport": "1440x1000@2x"
     },
     {
       "name": "device-linux-dark",
-      "route": "/endpoints/cmx4yumyv003f12rd6xh56q7l",
+      "route": "/endpoints/cmxixe8q2003f8cr9hzjvsuok",
       "theme": "dark",
       "viewport": "1440x1000@2x"
     },
     {
       "name": "device-group-monitor-dark",
-      "route": "/endpoints/cmx4yun2t006m12rdtnurq5ld?tab=monitoring",
+      "route": "/endpoints/cmxixe8u7006m8cr9vqwh0sjh?tab=monitoring",
       "theme": "dark",
       "viewport": "1440x1000@2x"
     },
     {
       "name": "ask-ai-dark",
-      "route": "/endpoints/cmx4yun0n004y12rdcggk059k?tab=events",
+      "route": "/endpoints/cmxixe8ry004y8cr9cajwskdm?tab=events",
       "theme": "dark",
       "viewport": "1440x1000@2x"
     },
     {
       "name": "service-control-dark",
-      "route": "/endpoints/cmx4yun0n004y12rdcggk059k?tab=services",
+      "route": "/endpoints/cmxixe8ry004y8cr9cajwskdm?tab=services",
       "theme": "dark",
       "viewport": "1440x1500@2x"
     },
     {
       "name": "chat-files-dark",
-      "route": "/endpoints/cmx4yun0n004y12rdcggk059k?tab=chat",
+      "route": "/endpoints/cmxixe8ry004y8cr9cajwskdm?tab=chat",
       "theme": "dark",
       "viewport": "1440x1000@2x"
     },
@@ -434,7 +464,7 @@
     },
     {
       "name": "patch-policy-setting-dark",
-      "route": "/endpoints/cmx4yun0n004y12rdcggk059k?tab=patches",
+      "route": "/endpoints/cmxixe8ry004y8cr9cajwskdm?tab=patches",
       "theme": "dark",
       "viewport": "1440x1000@2x"
     },
@@ -446,19 +476,19 @@
     },
     {
       "name": "device-tasks-dark",
-      "route": "/endpoints/cmx4yun1x005y12rd6ysyf125",
+      "route": "/endpoints/cmxixe8tb005y8cr9pyl2wqb8",
       "theme": "dark",
       "viewport": "1440x1000@2x"
     },
     {
       "name": "latest-install-dark",
-      "route": "/endpoints/cmx4yun0n004y12rdcggk059k?tab=patches",
+      "route": "/endpoints/cmxixe8ry004y8cr9cajwskdm?tab=patches",
       "theme": "dark",
       "viewport": "1440x1200@2x"
     },
     {
       "name": "schedule-install-dark",
-      "route": "/endpoints/cmx4yun0n004y12rdcggk059k?tab=patches",
+      "route": "/endpoints/cmxixe8ry004y8cr9cajwskdm?tab=patches",
       "theme": "dark",
       "viewport": "1440x1400@2x"
     },
@@ -476,13 +506,13 @@
     },
     {
       "name": "reinstall-menu-dark",
-      "route": "/endpoints/cmx4yun1q005s12rd6enb0jgl",
+      "route": "/endpoints/cmxixe8t3005s8cr91d27ztd1",
       "theme": "dark",
       "viewport": "1440x1000@2x"
     },
     {
       "name": "business-agent-auto-update-dark",
-      "route": "/businesses/cmx4yun0b004n12rdz59gykzh",
+      "route": "/businesses/cmxixe8rl004n8cr9reswkfed",
       "theme": "dark",
       "viewport": "1440x1000@2x"
     },
@@ -517,6 +547,96 @@
       "viewport": "1440x1000@2x"
     },
     {
+      "name": "technician-access-dark",
+      "route": "/admin/technicians",
+      "theme": "dark",
+      "viewport": "1440x1000@2x"
+    },
+    {
+      "name": "technician-approvals-dark",
+      "route": "/technician-approvals",
+      "theme": "dark",
+      "viewport": "1440x1000@2x"
+    },
+    {
+      "name": "remote-access-policy-dark",
+      "route": "/settings/security/remote-access",
+      "theme": "dark",
+      "viewport": "1440x1000@2x"
+    },
+    {
+      "name": "containment-dark",
+      "route": "/settings/security/containment",
+      "theme": "dark",
+      "viewport": "1440x1000@2x"
+    },
+    {
+      "name": "deploy-agents-dark",
+      "route": "/admin/deploy",
+      "theme": "dark",
+      "viewport": "1440x1000@2x"
+    },
+    {
+      "name": "automation-schedules-dark",
+      "route": "/automation/schedules",
+      "theme": "dark",
+      "viewport": "1440x1000@2x"
+    },
+    {
+      "name": "software-catalog-dark",
+      "route": "/automation/software",
+      "theme": "dark",
+      "viewport": "1440x1000@2x"
+    },
+    {
+      "name": "patch-compliance-dark",
+      "route": "/reports/patch-compliance",
+      "theme": "dark",
+      "viewport": "1440x1000@2x"
+    },
+    {
+      "name": "security-compliance-dark",
+      "route": "/security/compliance",
+      "theme": "dark",
+      "viewport": "1440x1000@2x"
+    },
+    {
+      "name": "integrations-dark",
+      "route": "/settings/integrations",
+      "theme": "dark",
+      "viewport": "1440x1000@2x"
+    },
+    {
+      "name": "device-actions-dark",
+      "route": "/endpoints/cmxixe8ry004y8cr9cajwskdm?tab=actions",
+      "theme": "dark",
+      "viewport": "1440x1000@2x"
+    },
+    {
+      "name": "device-patches-dark",
+      "route": "/endpoints/cmxixe8ry004y8cr9cajwskdm?tab=patches",
+      "theme": "dark",
+      "viewport": "1440x1000@2x"
+    },
+    {
+      "name": "device-diagnostics-dark",
+      "route": "/endpoints/cmxixe8ry004y8cr9cajwskdm?tab=diagnostics",
+      "theme": "dark",
+      "viewport": "1440x1000@2x"
+    },
+    {
+      "name": "device-overview-dark",
+      "route": "/endpoints/cmxixe8ry004y8cr9cajwskdm",
+      "theme": "dark",
+      "viewport": "1440x1000@2x"
+    },
+    {
+      "name": "businesses-dark",
+      "route": "/businesses",
+      "theme": "dark",
+      "viewport": "1440x1000@2x"
+    },
+    {
       "name": "dashboard-narrow-light",
       "route": "/dashboard",
       "theme": "light",
@@ -524,12 +644,18 @@
     },
     {
       "name": "device-overview-narrow-light",
-      "route": "/endpoints/cmx4yun0n004y12rdcggk059k",
+      "route": "/endpoints/cmxixe8ry004y8cr9cajwskdm",
       "theme": "light",
       "viewport": "390x844@2x"
     },
     {
       "name": "dashboard-narrow-dark",
+      "route": "/dashboard",
+      "theme": "dark",
+      "viewport": "390x844@2x"
+    },
+    {
+      "name": "home-narrow-dark",
       "route": "/dashboard",
       "theme": "dark",
       "viewport": "390x844@2x"
@@ -541,56 +667,14 @@
       "viewport": "390x844@2x"
     },
     {
-      "name": "task-toast-light",
-      "route": "/automation/tasks",
-      "theme": "light",
-      "viewport": "1440x1000@2x"
-    },
-    {
-      "name": "task-toast-dark",
-      "route": "/automation/tasks",
+      "name": "device-overview-narrow-dark",
+      "route": "/endpoints/cmxixe8ry004y8cr9cajwskdm",
       "theme": "dark",
-      "viewport": "1440x1000@2x"
+      "viewport": "390x844@2x"
     },
     {
-      "name": "security-centre-light",
-      "route": "/security",
-      "theme": "light",
-      "viewport": "1440x1400@2x"
-    },
-    {
-      "name": "templates-light",
-      "route": "/settings/templates",
-      "theme": "light",
-      "viewport": "1440x1400@2x"
-    },
-    {
-      "name": "guided-setup-light",
-      "route": "/setup",
-      "theme": "light",
-      "viewport": "1440x1400@2x"
-    },
-    {
-      "name": "alert-quality-light",
-      "route": "/alerts/quality",
-      "theme": "light",
-      "viewport": "1440x1300@2x"
-    },
-    {
-      "name": "device-health-report-light",
-      "route": "/reports/endpoint-health",
-      "theme": "light",
-      "viewport": "1440x1400@2x"
-    },
-    {
-      "name": "chat-inbox-light",
-      "route": "/dashboard",
-      "theme": "light",
-      "viewport": "1440x1000@2x"
-    },
-    {
-      "name": "home-narrow-dark",
-      "route": "/dashboard",
+      "name": "alerts-narrow-dark",
+      "route": "/alerts",
       "theme": "dark",
       "viewport": "390x844@2x"
     },

@@ -1,10 +1,13 @@
 # Rem0te — screenshot gallery
 
 Every image below is a capture of Rem0te running against an isolated demo
-database, all taken at **v0.53.2**, at **1440×1000** or, where marked, **390×844** (phone width), both at
-`deviceScaleFactor: 2`.
-Nothing is mocked, drawn, or AI-generated. The one exception is marked: the tray icon sheet is the icon files
-themselves, not a screenshot.
+database, retaken at **v0.191.2** (the README overhaul) from the same demo data (all but the client map, kept from
+an earlier capture), at **1440×1000**, **1366×768**
+where marked, or **390×844** (phone width), all at `deviceScaleFactor: 2`. Captions written for an older release
+still describe what the image shows; where a screen has changed since, the image shows the current one. The
+console's own version line in an image reads the build it was taken from.
+Nothing is mocked, drawn, or AI-generated. The exceptions are marked: the tray icon sheet is the icon files
+themselves, not a screenshot, and the social preview lays two real captures beside the wordmark.
 
 **All businesses, people, devices and activity shown are fictitious.** The
 RustDesk IDs are synthetic and registered with no rendezvous server, so none of
@@ -13,8 +16,9 @@ addresses are replaced with sample values in the browser immediately before each
 capture — see [Regenerating these](#regenerating-these).
 
 ↩︎ [Back to the README](../README.md) ·
-[▶ Watch the walkthrough](https://github.com/agit8or1/rem0te/releases/download/v0.160.0/walkthrough.mp4) (v0.160, 16 min 21 s) ·
-[highlight](https://github.com/agit8or1/rem0te/releases/download/v0.160.0/highlight.mp4) ·
+[▶ Watch the walkthrough](https://github.com/agit8or1/rem0te/releases/download/v0.53.2/walkthrough.mp4) (v0.53, 14 min 35 s) ·
+[highlight](https://github.com/agit8or1/rem0te/releases/download/v0.53.2/highlight.mp4) ·
+[README demos](../README.md#walkthroughs) ·
 [Quick start](setup.md) · [Architecture](architecture.md) ·
 [More MSP tools at mspreboot.com](https://mspreboot.com)
 
@@ -32,6 +36,7 @@ capture — see [Regenerating these](#regenerating-these).
 | [Reports, automation and patching](#reports-automation-and-patching) | Reports and Device health, the script library and master catalog, the winget catalog, client-update windows, patch policies, monthly windows, Automation → Tasks |
 | [Access and administration](#access-and-administration) | The three-level model, capabilities, accounts, guided setup |
 | [Configuration](#configuration) | Platform settings, branding, AI, PSA / ticketing, releases, documentation, templates |
+| [The README's flagship sections](#the-readmes-flagship-sections) | Technician access and approvals, remote access policy, containment, deployment keys, schedules, software, patch compliance, the Center, integrations, a device, phones, the demos, the wordmark |
 | [Regenerating these](#regenerating-these) | How to rebuild the gallery without touching production |
 
 Most features appear once, in whichever theme suits them; the dashboard, device
@@ -642,6 +647,81 @@ The same guides that live in `docs/`, searchable inside the app.
 
 Where to start for your kind of organisation, and which templates exist. Nothing on this page changes a
 setting; each template is applied, previewed and confirmed on its own page.
+
+---
+
+## The README's flagship sections
+
+Added at 0.191.2 for the README's flagship sections, from the same demo data.
+
+### Technician assignments — dark
+<a href="images/github/technician-access-dark.png"><img src="images/github/technician-access-dark.png" alt="Administration, Technicians, Assignments tab in dark theme: MSP technicians each assigned to one customer with permissions, a temporary end date or a weekday schedule in a named time zone, whether approval was needed, and a status such as Active now, Outside schedule now or Not active: pending approval."></a>
+
+Who may reach which customer, with which permissions and until when. A self-requested assignment grants nothing until
+someone else approves it, and an assignment outside its schedule is shown as such.
+
+### Technician approvals — dark
+<a href="images/github/technician-approvals-dark.png"><img src="images/github/technician-approvals-dark.png" alt="Technician approvals in dark theme: a technician's own request for access to one customer, with its reason and end date, waiting for Deny or Approve."></a>
+
+### Remote access policy — dark
+<a href="images/github/remote-access-policy-dark.png"><img src="images/github/remote-access-policy-dark.png" alt="Security, Remote access, in dark theme: whether Connect may hand out a device's permanent RustDesk password, server-wide and per customer, and a table of what each way of connecting enforces."></a>
+
+### Containment — dark
+<a href="images/github/containment-dark.png"><img src="images/github/containment-dark.png" alt="Security, Containment, in dark theme: nothing paused, and a form to pause approved actions, remote connections, agent updates, integrations and outbound email for one customer or every customer, with a reason."></a>
+
+### Deployment keys — dark
+<a href="images/github/deploy-agents-dark.png"><img src="images/github/deploy-agents-dark.png" alt="Devices, Deploy agents, in dark theme: a form for a new deployment key with customer, site, group, uses and expiry, and two keys, one holding devices for review and one placing them straight in."></a>
+
+### Automation schedules — dark
+<a href="images/github/automation-schedules-dark.png"><img src="images/github/automation-schedules-dark.png" alt="Automation, Schedules, in dark theme: a weekly schedule keeping Firefox installed on two dispatch computers, active, with its next window. A banner says the automation sweep is off on this demo server."></a>
+
+The banner is true of the demo server, which runs with its sweeps off.
+
+### Software catalog — dark
+<a href="images/github/software-catalog-dark.png"><img src="images/github/software-catalog-dark.png" alt="Automation, Software catalog, in dark theme: allowlisted winget packages pinned to one version and installer hash, and the winget community catalog to pick from."></a>
+
+### Patch compliance — dark
+<a href="images/github/patch-compliance-dark.png"><img src="images/github/patch-compliance-dark.png" alt="Reports, Patch compliance, in dark theme: compliant, coverage, coverage gaps and restart pending, then a table per customer with stale and missing scans counted apart."></a>
+
+### Security & Compliance — dark
+<a href="images/github/security-compliance-dark.png"><img src="images/github/security-compliance-dark.png" alt="Security and Compliance in dark theme: Security Posture and Endpoint Health scores for all customers with coverage, confidence and devices without enough evidence, and 90-day trends."></a>
+
+### Integrations — dark
+<a href="images/github/integrations-dark.png"><img src="images/github/integrations-dark.png" alt="Administration, Integrations, in dark theme: the ClientSt0r reference peer with its audience, endpoints, model profiles, keys and what it offers, and no organisations or technicians mapped."></a>
+
+The peer is the reference peer the browser suite runs against, not a real ClientSt0r.
+
+### A device: overview, actions, patches and diagnostics — dark
+<a href="images/github/device-overview-dark.png"><img src="images/github/device-overview-dark.png" alt="HARB-DISPATCH-01 overview in dark theme: assignment, key alerts, patch status with the age of its scan, and the agent."></a>
+<a href="images/github/device-actions-dark.png"><img src="images/github/device-actions-dark.png" alt="HARB-DISPATCH-01, Actions, in dark theme: the approved action picker, warnings, how the action is undone and whether it is safe to repeat, and the reason field."></a>
+<a href="images/github/device-patches-dark.png"><img src="images/github/device-patches-dark.png" alt="HARB-DISPATCH-01, Patches, in dark theme: patch evidence from a signed agent scan, who manages patching, and the latest approved install with each update's result."></a>
+<a href="images/github/device-diagnostics-dark.png"><img src="images/github/device-diagnostics-dark.png" alt="HARB-DISPATCH-01, Diagnostics, in dark theme: read-only checks such as Windows support, Defender, Firewall, BitLocker and Secure Boot, each saying where it has been tested."></a>
+
+### Customers — dark
+<a href="images/github/businesses-dark.png"><img src="images/github/businesses-dark.png" alt="Customers in dark theme: six customers with code, contact, devices, people, status and onboarding progress."></a>
+
+### Phone width — dark
+<a href="images/github/device-overview-narrow-dark.png"><img src="images/github/device-overview-narrow-dark.png" width="260" alt="A device at 390 pixels wide in dark theme: name, status, Connect, Tools and the open alert."></a>
+<a href="images/github/alerts-narrow-dark.png"><img src="images/github/alerts-narrow-dark.png" width="260" alt="Alerts at 390 pixels wide in dark theme."></a>
+
+### Demos
+<img src="images/github/demo-access.webp" width="480" alt="Animated preview: an MSP technician signs in, chooses the one customer she is assigned to, sees only its computers, and finds that interactive control needs a temporary grant; another customer's computer is not found.">
+<img src="images/github/demo-approval.webp" width="480" alt="Animated preview: a service restart is requested on the Actions tab and shown on the approval signer's own page, waiting for two approvers.">
+<img src="images/github/demo-diagnose.webp" width="480" alt="Animated preview: a device's overview, diagnostics, event log with Ask AI, processes and services, each with the age of its reading.">
+<img src="images/github/demo-patching.webp" width="480" alt="Animated preview: a company-wide patch policy with a monthly window, one computer's patch evidence, and the patch compliance report.">
+<img src="images/github/demo-deploy.webp" width="480" alt="Animated preview: Add device with a customer and site fixed into the link, deployment keys, and the unassigned pool.">
+
+Recorded with `capture-video.mjs` (`CUT=demo-access` and the rest) against the same demo stack. The MP4s are not in
+Git; they are assets of the v0.191.2 release: [▶ Remote access authorization](https://github.com/agit8or1/rem0te/releases/download/v0.191.2/demo-access.mp4) · [▶ Operation approval](https://github.com/agit8or1/rem0te/releases/download/v0.191.2/demo-approval.mp4) · [▶ Diagnose without connecting](https://github.com/agit8or1/rem0te/releases/download/v0.191.2/demo-diagnose.mp4) · [▶ Patching](https://github.com/agit8or1/rem0te/releases/download/v0.191.2/demo-patching.mp4) · [▶ Deployment](https://github.com/agit8or1/rem0te/releases/download/v0.191.2/demo-deploy.mp4). These previews are 6 frames a second at 960 pixels
+wide.
+
+### Wordmark and social preview
+<img src="images/github/wordmark-dark.svg" width="280" alt="The Rem0te wordmark for dark backgrounds."> <img src="images/github/wordmark-light.svg" width="280" alt="The Rem0te wordmark for light backgrounds.">
+
+<a href="images/github/social-preview.png"><img src="images/github/social-preview.png" width="480" alt="The 1280 by 640 social preview: the wordmark and headline beside the dark dashboard and a device at phone width."></a>
+
+The social preview is made from the dashboard and phone captures above and the wordmark; it is not set as the
+repository's preview image.
 
 ---
 

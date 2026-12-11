@@ -5,6 +5,69 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.191.2] — 2026-12-11 · *Winnow*
+
+Documentation only: the GitHub presentation. Nothing in the API, the console,
+the agents or the signer changed, so there is nothing to deploy beyond the
+in-app copy of the changelog.
+
+### Documentation
+
+- **The README is rewritten** in the owner's order of 2026-12-10: wordmark,
+  navigation, the generated development status (its markers untouched), the
+  dashboard, then seven flagship sections — security-focused remote access,
+  approval-controlled operations, diagnosing before connecting, patching and
+  automation, agent deployment (with an agent capability matrix), optional AI
+  and the ClientSt0r integration — followed by walkthroughs, the gallery, the
+  comparison, licensing and ownership, quick start, architecture, detail,
+  compatibility and limitations, security, and the documentation index.
+  It keeps three layers apart that the old README ran together: RustDesk is
+  the transport, the Rem0te agents report and act, and the approval signer
+  authorizes. Every flagship claim carries its evidence in words — what runs
+  only against `rem0te-action-sim`, what ran in the Windows Server lab, and the
+  two fleet results — and Managed Secure Access is described as behind
+  `MSA_GRANTS`, off. Signed policies are described as expiring after 90 days
+  by default, with "never expires" as an audited exception (0.188).
+- **`COMPARISON.md`** (new, repository root) compares Rem0te with NinjaOne,
+  Datto RMM, ConnectWise RMM, N-able, Action1, Tactical RMM, MeshCentral,
+  RustDesk, Atera and Syncro from each vendor's own public documentation,
+  every claim tagged with a source accessed on 2026-12-10. Where a feature was
+  not found it says "not found in cited docs (2026-12-10)", never "missing",
+  and it has a section on where the other products are stronger.
+- **The GitHub gallery is recaptured** from the isolated docs stack
+  (`reboot_remote_docs`, synthetic data, masking on, a patched copy of the
+  standalone build), mostly in the dark theme, with new images for the
+  flagship sections: technician access and approvals, the remote access
+  policy, containment, deployment keys, automation schedules, the software
+  catalog, patch compliance, the Security & Compliance Center,
+  integrations, a device's actions, patches and diagnostics, and phone views.
+  `docs/screenshots.md` says which release they were taken at (the client
+  map is kept from an earlier capture: its tiles did not finish loading on
+  the demo stack), and its video links point at v0.53.2's assets: v0.160.0's
+  walkthrough and highlight were never uploaded, so those links were 404.
+- **A wordmark** (`docs/images/github/wordmark-dark.svg` and `-light.svg`),
+  the existing shield mark and the console's accent colour, and a
+  **social preview** (`docs/images/github/social-preview.png`, 1280×640, made
+  from real captures). The repository's description, topics and preview image
+  on GitHub are not changed by this release.
+
+### Tooling
+
+- `capture-media.mjs` gains the new gallery shots.
+- `capture-video.mjs` gains five short cuts for the README
+  (`CUT=demo-access|demo-approval|demo-diagnose|demo-patching|demo-deploy`).
+  Their MP4s stay in the gitignored `media/` and are published as assets of
+  the v0.191.2 release (owner's request, 2026-12-11); short animated WebP
+  previews are committed under `docs/images/github/`, and each preview links to
+  its MP4. The approval demo films the approval
+  signer's own page, whose strict CSP refuses the caption overlay, so that cut
+  alone runs its browser with Playwright's `bypassCSP`; nothing on the signer
+  changes.
+
+Roadmap: `docs.github-presentation` (new, complete)
+
+---
+
 ## [0.191.1] — 2026-12-11 · *Winnow*
 
 The Windows agent moves from `golang.org/x/sys` 0.50.0 to 0.51.0 (Dependabot
