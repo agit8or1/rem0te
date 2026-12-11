@@ -419,6 +419,16 @@ cp "${REPO_DIR}/version.json" "${INSTALL_DIR}/version.json"
 # The About page reads Release History straight out of the shipped CHANGELOG,
 # so it has to land at PROJECT_ROOT alongside version.json.
 cp "${REPO_DIR}/CHANGELOG.md" "${INSTALL_DIR}/CHANGELOG.md"
+# 0.163: record which installer last ran, so the Updates page can show the
+# installer's version apart from the panel's (a hand upgrade by rsync moves
+# version.json but not this). Read by the API strictly; nothing else.
+INSTALLER_VERSION=$(node -e 'const v=require(process.argv[1]).version;if(!/^\d+\.\d+\.\d+$/.test(v))process.exit(1);process.stdout.write(v)' "${REPO_DIR}/version.json") \
+  || error "version.json has no x.y.z version"
+INSTALLER_COMMIT=$(git -C "${REPO_DIR}" rev-parse HEAD 2>/dev/null || true)
+[[ "${INSTALLER_COMMIT}" =~ ^[0-9a-f]{40}$ ]] || INSTALLER_COMMIT=""
+printf '{"installerVersion":"%s","commit":%s,"installedAt":"%s"}\n' "${INSTALLER_VERSION}" \
+  "$([[ -n ${INSTALLER_COMMIT} ]] && printf '"%s"' "${INSTALLER_COMMIT}" || printf null)" \
+  "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "${INSTALL_DIR}/install-record.json"
 mkdir -p "${INSTALL_DIR}/dist"
 cp "${REPO_DIR}/dist/windows-installer.exe" "${INSTALL_DIR}/dist/windows-installer.exe"
 
@@ -478,10 +488,11 @@ reboot ALL=(root) NOPASSWD: /usr/bin/apt-get install -y fail2ban
 # OS update workflow (admin-triggered)
 reboot ALL=(root) NOPASSWD: /usr/bin/apt-get update
 reboot ALL=(root) NOPASSWD: /usr/bin/apt-get upgrade -y --allow-downgrades -o Dpkg\:\:Options\:\:=--force-confold
-# Service management — Reboot Remote units only
+# Service management. (0.163: no grant to restart the API and web units: the
+# in-app panel updater that used it was removed, §154. An operator restarts
+# them in the documented upgrade, as root.)
 reboot ALL=(root) NOPASSWD: /usr/bin/systemctl enable fail2ban
 reboot ALL=(root) NOPASSWD: /usr/bin/systemctl start fail2ban
-reboot ALL=(root) NOPASSWD: /usr/bin/systemctl restart reboot-remote-api reboot-remote-web
 reboot ALL=(root) NOPASSWD: /usr/bin/systemctl reload caddy
 # RustDesk server upgrades from the Updates page, through a root-owned wrapper
 # that downloads the official packages itself into a directory only root can

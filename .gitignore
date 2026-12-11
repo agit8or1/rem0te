@@ -59,3 +59,6 @@ __pycache__/
 /deploy/**/*.pem
 rem0te-repo/
 /.compat-logs/
+
+# Release evidence bundles (0.163, scripts/release-evidence.mjs): attached to draft releases, never committed.
+/release-evidence/

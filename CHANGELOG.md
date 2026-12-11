@@ -5,6 +5,120 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.163.0] — 2026-12-09 · *Waybill*
+
+Release channels (§154, Batch 1.3 of the owner's directive). The panel never
+upgrades itself any more; the Updates page reports versions honestly, panel,
+installer and agent apart; each release can be recorded as a deterministic
+evidence bundle with an offline SBOM; and the upgrade from v0.103.0, GitHub's
+latest published release, is tested on every pull request on disposable
+databases, with a backup and restore round trip.
+
+### Why the in-app updater was removed
+
+The owner decided on 2026-12-09 that it refuses and points to the documented
+upgrade. It could not work, and leaving it in place was worse than nothing:
+
+- **It refused every published release.** Every tag is a lightweight tag
+  (`git cat-file -t v0.103.0` is `commit`), and its pinned `git verify-tag`
+  check fails on a non-tag object, so even a fully configured server
+  (`ALLOW_IN_APP_UPDATE`, `SOURCE_DIR`, a pinned key) could never apply one.
+- **It deployed only the web app.** It built the API but never copied its
+  `dist`, never ran `prisma migrate deploy` or `prisma generate` at the
+  target, and never regenerated the production manifest. An upgrade across
+  a schema change (0.103 → 0.159 is 34 migrations) would have put new web
+  code on an old API and schema.
+- **A GET started it.** `GET /admin/update/progress` (the SSE stream the
+  About page opened) called `applyUpdate()` with a Platform Admin check only:
+  no fresh confirmation, no audit row. It then rewrote `version.json`'s
+  release date to the day it ran.
+
+### Changed
+
+- **`GET /admin/update/progress`** now only answers `410 PANEL_UPDATE_REFUSED`,
+  naming `docs/updates.md#upgrading-the-panel`, and runs and writes nothing.
+  There is no write route that applies a panel update, so there is no §62 key
+  for one. `applyUpdate`, its build, rsync and restart steps and the four
+  settings it read (`ALLOW_IN_APP_UPDATE`, `SOURCE_DIR`,
+  `UPDATE_SIGNING_KEY_FINGERPRINT`, `UPDATE_GNUPGHOME`) are gone; remove them
+  from `api.env`. `tag-signature.ts` and `unit-update-signing.mjs` stay,
+  unused, for the day releases are signed annotated tags.
+- **`deploy/scripts/install.sh`** no longer grants the API user
+  `sudo systemctl restart reboot-remote-api reboot-remote-web`, which only the
+  updater used. A server installed earlier keeps the line until the
+  installer's sudoers section is re-run; it is safe to delete by hand.
+- **The release check tells the truth** (`admin/release-channel.ts`, pure).
+  It compares `version.json` with the newer of GitHub's latest release and the
+  release label the isolated signing process recorded on the published agent.
+  Before, an unreachable GitHub answered "no update", and GitHub at v0.103.0
+  under a 0.145 panel read as "Up to date": the panel could not tell that
+  GitHub was 42 minors behind. Now the states are *Newer release published*,
+  *Up to date* (only when it is), *GitHub is behind this panel*, *GitHub not
+  read* and *Unknown*, each with a sentence. `GET /admin/update/version`'s
+  `latestVersion` is null when nothing was read, and `inAppUpdateEnabled` is
+  gone.
+
+### Added
+
+- **Versions, apart** (`GET /admin/update/versions`, Platform Admin, read
+  only; the Updates page's *Versions* card): the panel (`version.json`), the
+  server installer, the signed Windows installer target and the published
+  agent, each from its own source. `install.sh` now writes
+  `install-record.json` (`installerVersion`, `commit`, `installedAt`) beside
+  `version.json` each time it runs, so a panel upgraded by hand and an
+  installer last run months ago are told apart; earlier servers show *Not
+  recorded*. The signed repository is read only through `UpdateTrustService`.
+- **`scripts/release-evidence.mjs <version|commit>`** writes
+  `release-evidence/<version>/` (gitignored): `evidence.json` (target commit
+  and tree, version files, the migrations since the previous release each
+  classed additive, constraining or destructive from its own SQL, script and
+  artifact hashes, the signed repository verified from a pinned root,
+  `check-versions` / invariants / `dev-status --check` run on the target's own
+  `git archive`), `sbom.cdx.json` (CycloneDX 1.5 from `pnpm-lock.yaml` and
+  `go.sum`, offline), `release-notes.md` and `SHA256SUMS`. Nothing reads the
+  clock, so two runs give the same bytes. It never reads or names the release
+  keys and never signs: `rem0te-signed-publish` stays the one signing
+  process. Its TUF verifier is checked in `e2e-signed-release.mjs` against
+  the repository go-tuf publishes.
+- **`apps/api/scripts/e2e-panel-upgrade.mjs`** (ports 4651–4652, in
+  `run-e2e.sh`; CI fetches the `v0.103.0` tag): v0.103.0's 100 migrations on a
+  new `*_u103_test` database, data written as v0.103.0 stored it, `prisma
+  migrate deploy` to this release, this release's API started against it and
+  read (health, sign-in with the old password, the computer, the customer),
+  then `pg_dump`/`pg_restore` with `rem0te-backup`'s and `rem0te-restore`'s
+  flags into a second database and read again. 28 checks passed here. It does
+  not run `install.sh`, systemd or Caddy.
+- **Docs:** `docs/updates.md` *Upgrading the panel* (the supported upgrade,
+  recovery from a failed one, what the page shows) and a new
+  `docs/releases.md` (the channel, the gap after v0.103.0, draft-then-publish,
+  the evidence bundle). `docs/setup.md` and the `.env.example` files drop the
+  in-app updater.
+- **§154** in `check-security-invariants.mjs`, and `unit-release-channel.mjs`
+  in CI (39 checks).
+
+### The GitHub release gap
+
+GitHub's latest published release is v0.103.0 (2026-11-30). The owner
+recorded the gap as **unintentional** on 2026-12-09: releases were cut by
+hand, v0.100.1–v0.103.0 were a backfill created seconds apart, and the step
+stopped while production kept being deployed by rsync. From now on the
+integrator prepares an evidence bundle and a **draft** release for each
+version, backfilling 0.104.0 onward, and the owner publishes. No draft has
+been created in this release.
+
+### Found and recorded, not fixed
+
+- `install.sh` copies `apps/api/package.json` to the target and runs
+  `npm install --omit=dev` on it, where CLAUDE.md says the target manifest
+  must be generated (`ops.installer-prod-manifest`).
+- No `govulncheck` for the agent's Go modules (`ops.agent-govulncheck`).
+- A full install and upgrade from v0.103.0 on a disposable VM: this host has
+  no VM runtime (`ops.upgrade-vm-from-0103`).
+
+Roadmap: `ops.panel-updater-refuses` (new, complete), `ops.versions-view` (new, complete), `ops.release-evidence` (new, complete), `ops.release-drafts` (new, early), `ops.upgrade-from-0103` (new, complete), `ops.upgrade-vm-from-0103` (new, not started), `ops.installer-prod-manifest` (new, not started), `ops.agent-govulncheck` (new, not started)
+
+---
+
 ## [0.162.0] — 2026-12-09 · *Postern*
 
 The permanent RustDesk password becomes a fallback (§153). The owner's

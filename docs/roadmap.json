@@ -42,6 +42,10 @@
     {
       "id": "console",
       "title": "Console and UX"
+    },
+    {
+      "id": "releases",
+      "title": "Releases and upgrades"
     }
   ],
   "items": [
@@ -3126,6 +3130,105 @@
       "readiness": "none",
       "scope": "future",
       "scopeReason": "Phase S7, after findings and scores exist; off by default."
+    },
+    {
+      "id": "ops.panel-updater-refuses",
+      "area": "releases",
+      "title": "The panel never upgrades itself; the old in-app updater refuses and names the documented path",
+      "docs": "docs/updates.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "release": "0.163",
+      "note": "Owner decision of 2026-12-09. The in-app updater could not work and was unsafe to keep: every published tag is lightweight, so its pinned git verify-tag check refused every release; it built the API but deployed only the web app (no API dist, no prisma migrate deploy, no Prisma client at the target, no production manifest); and it was started by GET admin/update/progress with a Platform Admin check only, no fresh confirmation and no audit row, and it rewrote version.json's release date. Built in 0.163 (Waybill, §154): applyUpdate, its build, rsync, restart and the ALLOW_IN_APP_UPDATE / SOURCE_DIR / UPDATE_SIGNING_KEY_FINGERPRINT / UPDATE_GNUPGHOME switches are gone; GET progress only throws 410 PANEL_UPDATE_REFUSED naming docs/updates.md#upgrading-the-panel and writes nothing; there is no write route that applies an update (so no §62 key); install.sh no longer grants the API user systemctl restart of its own units (an existing host keeps the line until its sudoers section is re-run). tag-signature.ts stays, tested by unit-update-signing.mjs, unused. Tested by unit-release-channel.mjs (CI) and the §154 invariants. Not deployed, so readiness none.",
+      "tests": [
+        "apps/api/scripts/unit-release-channel.mjs"
+      ]
+    },
+    {
+      "id": "ops.versions-view",
+      "area": "releases",
+      "title": "Updates page: panel, installer and agent versions apart, and a release check that says when GitHub is behind",
+      "docs": "docs/updates.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "release": "0.163",
+      "note": "Built in 0.163 (Waybill, §154). GET admin/update/versions (Platform Admin, read only): the panel from version.json (and BUILD_COMMIT), the server installer from install-record.json, which deploy/scripts/install.sh now writes beside version.json each run (read strictly by parseInstallRecord; 'not recorded' on a server installed earlier or upgraded only by hand), the signed windows/install.ps1 target's digest and the published agent's release label and digest, read only through UpdateTrustService (which writes nothing). The release check (admin/release-channel.ts, pure) compares version.json with the newer of GitHub's latest release and the release label the isolated signing process recorded on the published agent: newer_published, current, github_behind (GitHub older than the panel: said in words, never 'up to date'), github_unreadable, unknown. Before 0.163 an unread GitHub and a GitHub 42 minors behind both read as up to date. The About page has a Versions card and a Release check card with StatusBadges and no Apply button. Tested by unit-release-channel.mjs (CI) and e2e-ui.mjs (updatesPageUi: the three versions, no Apply, the documented links, axe; the check itself is not clicked because it asks GitHub). The installer record has never been written by a real install, and the page has not been opened on production, so readiness none.",
+      "tests": [
+        "apps/api/scripts/unit-release-channel.mjs",
+        "apps/web/scripts/e2e-ui.mjs"
+      ]
+    },
+    {
+      "id": "ops.release-evidence",
+      "area": "releases",
+      "title": "Release evidence bundle: target, migrations, hashes, checks and an offline CycloneDX SBOM",
+      "docs": "docs/releases.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "release": "0.163",
+      "note": "Built in 0.163 (Waybill, §154): scripts/release-evidence.mjs <version|commit> writes release-evidence/<version>/ (gitignored): evidence.json (the target commit and tree; the version files at that commit; the migrations added since the previous release, each classed additive, constraining or destructive from its own SQL with function bodies and comments set aside and a constraint on a table the same migration creates not counted; the SHA-256 of install.sh and the backup and restore scripts, and of --artifacts; the signed repository verified read only from a pinned root: the root chain, then timestamp, snapshot and targets signatures at threshold with the versions and hashes each names, expiry recorded not judged; check-versions, the security invariants and dev-status --check run on the target's own git archive), sbom.cdx.json (CycloneDX 1.5 from pnpm-lock.yaml and go.sum, offline, serial and time from the commit), release-notes.md and SHA256SUMS. Deterministic: two runs for v0.159.0 gave identical SHA256SUMS. It names no key directory or file, signs nothing and opens no network connection (§154). Tested by unit-release-channel.mjs (CI: the verifier against an ed25519 repository with a root rotation and six forgeries, the classifier, the lockfile readers, SBOM determinism) and e2e-signed-release.mjs (run-e2e.sh: the verifier accepts the repository go-tuf published). Not run against this host's published repository (unreadable to the integrator's account) and no bundle has been attached to a published release, so readiness none.",
+      "tests": [
+        "apps/api/scripts/unit-release-channel.mjs",
+        "apps/api/scripts/e2e-signed-release.mjs"
+      ]
+    },
+    {
+      "id": "ops.release-drafts",
+      "area": "releases",
+      "title": "Draft GitHub releases with evidence from 0.104 onward; the owner publishes",
+      "docs": "docs/releases.md",
+      "implementation": "early",
+      "testing": "none",
+      "readiness": "none",
+      "release": "0.163",
+      "note": "Found in the 0.145 audit (Batch 1.3): GitHub's latest published release is v0.103.0 (2026-11-30) while main and production moved on; tags stop there too, and there is no release workflow. The owner recorded the gap as unintentional on 2026-12-09: a manual step that stopped after 2026-11-30 (v0.100.1-v0.103.0 were a hand backfill created seconds apart). Decided: the integrator prepares an evidence bundle and a draft release per version, backfilling 0.104.0 onward oldest first, and the owner publishes; nothing publishes automatically. 0.163 writes the process down (docs/releases.md) and builds the evidence (ops.release-evidence); no draft release has been created yet, so early."
+    },
+    {
+      "id": "ops.upgrade-from-0103",
+      "area": "releases",
+      "title": "Upgrade from v0.103.0, and back up and restore, on disposable databases",
+      "docs": "docs/updates.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "release": "0.163",
+      "note": "Built in 0.163 (Waybill, §154): apps/api/scripts/e2e-panel-upgrade.mjs, in run-e2e.sh (CI fetches the v0.103.0 tag first). It creates <name>_u103_test, applies v0.103.0's own 100 migrations (git archive v0.103.0) and checks they are an unchanged prefix of HEAD's, writes a tenant, role, customer, owner with a password, computer with its RustDesk node and an audit entry as v0.103.0 stored them, runs prisma migrate deploy to HEAD (34 more), checks every migration finished and every row kept, starts HEAD's API from dist on 4651 (every sweep off) and reads /healthz (database up, HEAD's version), signs the owner in with the same password and reads the version, the computer, the device list and the customer; then pg_dump --format=custom --no-owner --no-privileges (rem0te-backup's flags) and pg_restore --clean --if-exists (rem0te-restore's) into <name>_u103r_test, compares rows and triggers, checks nothing is pending and reads it again through the API on 4652, and drops both. 28 checks passed on this host against a scratch PostgreSQL 16. Not proven: install.sh, systemd, Caddy, the rsync deploy, the production manifest or a second host (ops.upgrade-vm-from-0103); install.sh's baseline path; the sealed audit chain across the upgrade with the sealer on. Readiness none: database half only, never on a real server.",
+      "tests": [
+        "apps/api/scripts/e2e-panel-upgrade.mjs"
+      ]
+    },
+    {
+      "id": "ops.upgrade-vm-from-0103",
+      "area": "releases",
+      "title": "Full install and upgrade from v0.103.0 on a disposable VM, with recovery",
+      "docs": "docs/updates.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in the 0.145 audit (Batch 1.3), recorded in 0.163. install.sh at v0.103.0 on a disposable Ubuntu 24.04 host, seeded, then upgraded to the current release by the documented path (and by re-running install.sh), then recovered from rem0te-backup with rem0te-restore. This host has no VM runtime (no docker or podman; LXD is installed but not initialised and needs root to set up beside production), so it is not started; ops.upgrade-from-0103 proves only the database half. Needs a disposable VM from the owner, or a CI job on a hosted runner that can run install.sh as root."
+    },
+    {
+      "id": "ops.installer-prod-manifest",
+      "area": "releases",
+      "title": "install.sh installs the generated production manifest, not apps/api/package.json",
+      "docs": "docs/updates.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.163: deploy/scripts/install.sh copies apps/api/package.json to the target and runs npm install --omit=dev there. CLAUDE.md says that manifest cannot be used as-is (its devDependencies carry an eslint / @eslint/js peer conflict that npm refuses) and that the target manifest is generated with pnpm deploy:manifest (since 0.18.13). A fresh install from the current tree may therefore fail at that step, or install a tree pnpm never resolved. Not verified: this host cannot run install.sh (ops.upgrade-vm-from-0103). Fix: generate the manifest in install.sh, check npm can resolve it, then install."
+    },
+    {
+      "id": "ops.agent-govulncheck",
+      "area": "releases",
+      "title": "Go vulnerability check (govulncheck) for the agent, recorded with each release",
+      "docs": "docs/releases.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in the 0.145 audit (Batch 1.3), recorded in 0.163: CI's audit job runs pnpm audit for the npm tree, but nothing checks the Windows agent's Go modules against the Go vulnerability database, and the 0.163 evidence bundle lists them (sbom.cdx.json) without judging them. The check needs the network, so it belongs in CI's audit job, with its output attached to the draft release, not in the offline evidence script."
     }
   ]
 }

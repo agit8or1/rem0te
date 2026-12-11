@@ -3,7 +3,7 @@
 _Generated from the controllers by `scripts/gen-api-reference.mjs`. Do not edit by hand._
 
 Every route is prefixed with `/api/v1` unless its path is shown in full (the ticket-rmm-v1
-integration, under `/api/integration/v1`). There are **825** of them across
+integration, under `/api/integration/v1`). There are **826** of them across
 **139** controllers.
 
 For request and response shapes, worked examples and error codes, see
@@ -1735,6 +1735,7 @@ Admins and Business Owners are not confined by it; see
 | `POST` | `/api/v1/admin/update/rustdesk-server` | signed in | — |
 | `POST` | `/api/v1/admin/update/rustdesk/:endpointId/cancel` | signed in | — |
 | `GET` | `/api/v1/admin/update/version` | signed in | — |
+| `GET` | `/api/v1/admin/update/versions` | signed in | — |
 
 ## Update trust adminupdatetrust
 

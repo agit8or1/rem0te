@@ -5,7 +5,7 @@ separately, from different places, and confusing them wastes time.
 
 | What | Where | Restart blast radius |
 |---|---|---|
-| **Rem0te itself** | Updates page → *Check for updates* | API + web restart; sessions in flight are unaffected |
+| **Rem0te itself** | By an operator, with [the documented upgrade](#upgrading-the-panel); the Updates page only checks and shows versions | API + web restart; sessions in flight are unaffected |
 | **RustDesk clients on devices** | Updates → *RustDesk Clients*, or automatically in a window: Settings → *Client updates* | Per-device, applied on its next heartbeat (automatic ones only inside the customer's update window) |
 | **RustDesk server (hbbs/hbbr)** | Updates → *RustDesk Server* | **Every device reads offline for ~30s** |
 
@@ -30,22 +30,123 @@ platform, and Rem0te reports them without installing them — see
 
 ---
 
-## Rem0te itself
+## Upgrading the panel
 
-*Check for updates* compares `version.json` against the latest GitHub release,
-shows the changelog, and runs the update: fetch, build, deploy, restart.
+**The panel never upgrades itself (0.163).** The Updates page checks for a
+newer release and shows versions; it has no *Apply* button and no route that
+applies anything. The in-app updater it replaced could not work and was
+unsafe to leave in place:
 
-This requires `SOURCE_DIR` to point at a git checkout of the repo. The deploy
-target (`/opt/reboot-remote`) is deliberately **not** a git repository — the
-updater used to run `git fetch` there and fail on its first step with a bare
-"not a git repository", which read like a bug rather than missing
-configuration. Unset, it now says exactly that instead of failing halfway.
+- every published tag is a lightweight tag, so its `git verify-tag` check
+  refused every release even when it was configured;
+- it built the API but deployed only the web app: no API `dist`, no
+  `prisma migrate deploy`, no Prisma client at the target, no production
+  manifest and no `npm install --omit=dev`, so an upgrade across a schema
+  change would have put new web code on an old API and schema;
+- it was started by a `GET` (`/admin/update/progress`), with no fresh
+  confirmation and no audit row, and it rewrote `version.json`'s release date.
 
-Deploys add hashed client chunks rather than replacing them. Next.js requests
-chunks by content hash, so deleting the previous build's files 404s any browser
-that already had the app open — which surfaced as random reloads and
-mid-login bounces back to `/login`. Old files go unreferenced; prune them in a
-maintenance window, not during a deploy.
+That `GET` now answers `410 PANEL_UPDATE_REFUSED`, names this section, and
+runs and writes nothing. `ALLOW_IN_APP_UPDATE`, `SOURCE_DIR`,
+`UPDATE_SIGNING_KEY_FINGERPRINT` and `UPDATE_GNUPGHOME` are no longer read,
+and the installer no longer grants the API user `sudo systemctl restart` of
+its own units (a server installed earlier keeps that sudoers line until the
+installer's sudoers section is re-run; it is safe to delete by hand).
+
+### What the Updates page shows
+
+**Versions**, each from its own source, never inferred from another:
+
+| Row | Source |
+|---|---|
+| Panel | `version.json` shipped with the build (and `BUILD_COMMIT` when set) |
+| Server installer | `install-record.json`, which `deploy/scripts/install.sh` writes beside `version.json` each time it runs (from 0.163). *Not recorded* on a server installed earlier or only ever upgraded by hand |
+| Windows installer | the signed `windows/install.ps1` target's SHA-256, and the release it was published with |
+| Agent | the signed `windows/rem0te-agent.exe` target's release label and SHA-256, as the isolated signing process published it (read through `UpdateTrustService`, which writes nothing) |
+
+**Release check.** *Check for update* compares `version.json` with the newest
+of two sources: GitHub's latest published release, and the release label the
+isolated signing process recorded on the published agent. It says, in words:
+
+| State | Meaning |
+|---|---|
+| Newer release published | either source names a newer version |
+| Up to date | the panel matches the newest published release |
+| GitHub is behind this panel | GitHub's latest release is older than the panel: releases were deployed without a published GitHub release ([releases.md](releases.md)) |
+| GitHub not read | GitHub could not be reached; only the signed record is known |
+| Unknown | neither source could be read |
+
+Before 0.163 an unreadable GitHub, and a GitHub behind the code, both read as
+"up to date". The check is read-only: it applies nothing.
+
+### The supported upgrade
+
+Run as an operator on the server, from a checkout of the release's commit.
+This is the same procedure `CLAUDE.md` ("Deploying") holds for maintainers.
+
+1. **Back up first.** `sudo rem0te-backup` writes Postgres (custom format),
+   `/etc/reboot-remote` and the hbbs key pair to `/var/backups/rem0te/`.
+   Keep it until the new release has run for a day.
+2. **Read the release evidence** for the target version
+   (`node scripts/release-evidence.mjs <version>`): it lists the migrations
+   the upgrade will apply and whether each is additive or destructive.
+3. **Build** in the checkout: `cd apps/api && npx nest build`, then
+   `cd ../web && npx next build`.
+4. **Migrate** before the new API starts:
+   `cd apps/api && DATABASE_URL=… npx prisma migrate deploy`.
+5. **Deploy the API and the web app** by rsync (the API's `dist`, the web's
+   standalone build, then its static chunks *added, never deleted*, and
+   `public/`), then `version.json` and `CHANGELOG.md`.
+6. **When the schema changed**, copy `apps/api/prisma/` to the target and run
+   `npx prisma generate` there. **When a production dependency changed**,
+   regenerate the manifest (`pnpm deploy:manifest`), check that
+   `npm install --omit=dev --package-lock-only` exits 0, then install it at
+   the target.
+7. **Restart** `reboot-remote-api` and `reboot-remote-web`, and check
+   `/api/v1/healthz`.
+8. **Publish the signed agent** when signed releases are set up:
+   `sudo rem0te-signed-publish` (it builds the committed HEAD).
+
+A server many releases behind upgrades the same way: `prisma migrate deploy`
+applies every migration since the database's last one, in order. The
+upgrade from v0.103.0 to the current release is tested on every pull request
+on a disposable database (below).
+
+Re-running `deploy/scripts/install.sh` on an installed server also upgrades
+it (it baselines, then runs `prisma migrate deploy`), but it reinstalls
+packages and rewrites configuration, and has been run only on fresh hosts.
+
+### Recovering from a failed upgrade
+
+There is no automatic rollback: migrations only move forward, and a release's
+code expects its own schema.
+
+- **The new API will not start, or misbehaves, and no migration ran:**
+  redeploy the previous release's build (step 5 from the previous commit) and
+  restart.
+- **Migrations ran:** restore the backup taken in step 1
+  (`sudo rem0te-restore <archive> --i-mean-it`, which uses
+  `pg_restore --clean --if-exists`), then redeploy the previous release's
+  build. Data written between the backup and the restore is lost.
+- **Signed agent published:** the signed repository never goes backwards
+  (publish refuses an older version). Agents that already updated stay on
+  the newer agent, which speaks to older portals within its contract
+  ([compatibility.md](compatibility.md)).
+
+`apps/api/scripts/e2e-panel-upgrade.mjs` exercises the database half of
+this on every pull request: v0.103.0's migrations on a scratch database, data
+written, `prisma migrate deploy` to the current release, the current API
+started against it and read from, then a `pg_dump --format=custom` and
+`pg_restore --clean --if-exists` round trip into a second scratch database.
+It does not run the installer, systemd, Caddy or a second host. **A full
+install and upgrade from v0.103.0 on a disposable VM has not been done**:
+this host has no VM runtime (roadmap `ops.upgrade-vm-from-0103`).
+
+### Release evidence
+
+`node scripts/release-evidence.mjs <version|commit>` writes a deterministic
+bundle to `release-evidence/<version>/` (gitignored). See
+[releases.md](releases.md#release-evidence).
 
 ---
 

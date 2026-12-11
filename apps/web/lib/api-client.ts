@@ -579,7 +579,9 @@ export const updateApi = {
   version: () => api.get('/admin/update/version'),
   check: () => api.get('/admin/update/check'),
   changelog: () => api.get('/admin/update/changelog'),
-  progressUrl: () => `${BASE_URL}/admin/update/progress`,
+  // 0.163: panel, installer and agent versions separately. The panel never
+  // upgrades itself; there is no apply route (docs/updates.md).
+  versions: () => api.get('/admin/update/versions'),
   // RustDesk client versions across managed endpoints, and staging upgrades.
   rustdesk: () => api.get('/admin/update/rustdesk'),
   updateRustdesk: (endpointIds?: string[]) =>

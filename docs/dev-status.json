@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.162.0",
+  "version": "0.163.0",
   "asOf": "2026-12-09",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 175,
-    "development": 97,
-    "testing": 60,
-    "readiness": 24
+    "items": 183,
+    "development": 95,
+    "testing": 59,
+    "readiness": 23
   },
-  "tracked": 207,
+  "tracked": 215,
   "futureItems": 32,
-  "grades": 189,
+  "grades": 197,
   "levels": {
     "implementation": {
-      "complete": 184,
+      "complete": 188,
       "substantial": 0,
       "partial": 0,
-      "early": 0,
-      "not_started": 5
+      "early": 1,
+      "not_started": 8
     },
     "testing": {
       "validated": 51,
-      "automated": 129,
-      "none": 9
+      "automated": 133,
+      "none": 13
     },
     "readiness": {
       "production": 44,
       "lab": 7,
-      "none": 138
+      "none": 146
     }
   },
   "builtUntested": [
@@ -165,14 +165,22 @@
     "sec.reports-export-schedule-link",
     "sec.reports-schedule-control-filter",
     "sec.reports-vulnerability-exports-schedule",
-    "sec.reports-schedule-tenant-level"
+    "sec.reports-schedule-tenant-level",
+    "ops.panel-updater-refuses",
+    "ops.versions-view",
+    "ops.release-evidence",
+    "ops.upgrade-from-0103"
   ],
   "incomplete": [
     "ra.remote-access-real-endpoint",
     "ux.security-center-refusal-flash",
     "sec.vuln-third-party-lab",
     "sec.vuln-distro-lab",
-    "in.invite-accept-flow"
+    "in.invite-accept-flow",
+    "ops.release-drafts",
+    "ops.upgrade-vm-from-0103",
+    "ops.installer-prod-manifest",
+    "ops.agent-govulncheck"
   ],
   "future": [
     {
@@ -458,6 +466,14 @@
       "development": 97,
       "testing": 76,
       "readiness": 60
+    },
+    {
+      "id": "releases",
+      "title": "Releases and upgrades",
+      "items": 8,
+      "development": 53,
+      "testing": 25,
+      "readiness": 0
     }
   ],
   "items": [
@@ -2020,6 +2036,70 @@
       "id": "sec.ai-analysis",
       "area": "security",
       "scope": "future"
+    },
+    {
+      "id": "ops.panel-updater-refuses",
+      "area": "releases",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "ops.versions-view",
+      "area": "releases",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "ops.release-evidence",
+      "area": "releases",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "ops.release-drafts",
+      "area": "releases",
+      "scope": "current",
+      "development": 25,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "ops.upgrade-from-0103",
+      "area": "releases",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "ops.upgrade-vm-from-0103",
+      "area": "releases",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "ops.installer-prod-manifest",
+      "area": "releases",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "ops.agent-govulncheck",
+      "area": "releases",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
     }
   ]
 }
