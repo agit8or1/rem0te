@@ -3,6 +3,52 @@
  * every PowerShell variable, exactly as it did in public.controller.ts where
  * this template lived until 0.24. See that file's header for why the escapes
  * stay. */
+/**
+ * Every RustDesk permission, written explicitly into the installed
+ * computer's RustDesk2.toml (0.191.3, the owner's request of 2026-12-11:
+ * "make sure all options are enabled").
+ *
+ * Pure: no import, no clock. It lives here, not in its own module, because
+ * windows-script.ts imports nothing (the signed installer and the Windows lab
+ * load it alone; unit-security-findings.mjs); rustdesk-permissions.ts
+ * re-exports it for the Linux and macOS installers. The installers (Windows, Linux, macOS) overwrite
+ * RustDesk2.toml on every install, RustDesk upgrade and reinstall; until
+ * 0.191.3 they wrote only the server lines, so each permission fell back to
+ * RustDesk's own default. That default is on, but a value a person set in
+ * RustDesk's settings on the computer, or a future RustDesk default, could
+ * leave one off with nothing in Rem0te saying so. Privacy mode, for one, is
+ * drawn in the technician's Display menu only when the controlled computer
+ * grants `enable-privacy-mode` and keyboard control.
+ *
+ * `access-mode = 'custom'` is RustDesk's "Custom" (each enable-* key is read):
+ * never `full`, which RustDesk's Flutter builds read as every permission on
+ * whatever the keys say, and which Managed Secure Access refuses to write
+ * (§82, `args.go` `refused`). These are exactly the twelve enable-* keys the
+ * signed agent governs under Managed Secure Access (the enable-* entries of
+ * `internal/msa/enforce`'s `order`), in its order; a verified managed computer's grants still set its own
+ * values per session, and its rollback restores what was saved.
+ */
+export const RUSTDESK_PERMISSION_KEYS = [
+  'enable-keyboard',
+  'enable-clipboard',
+  'enable-file-transfer',
+  'enable-audio',
+  'enable-tunnel',
+  'enable-remote-restart',
+  'enable-terminal',
+  'enable-camera',
+  'enable-remote-printer',
+  'enable-block-input',
+  'enable-privacy-mode',
+  'enable-record-session',
+] as const;
+
+/** The [options] lines: access-mode custom, then every permission 'Y'. */
+export const RUSTDESK_PERMISSION_TOML: string = [
+  "access-mode = 'custom'",
+  ...RUSTDESK_PERMISSION_KEYS.map((k) => `${k} = 'Y'`),
+].join('\n');
+
 // The Windows installer script, in two variants built from one template.
 //
 //   legacy — what the portal has always served at /public/install/windows.ps1:
@@ -927,6 +973,7 @@ relay-server = '$REM0TE_HOST'
 api-server = ''
 key = '$REM0TE_KEY'
 verification-method = 'use-permanent-password'
+${RUSTDESK_PERMISSION_TOML}
 "@
 
 $configTargets = New-Object System.Collections.Generic.List[string]

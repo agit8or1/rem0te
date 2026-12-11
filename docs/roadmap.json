@@ -5543,6 +5543,42 @@
       "tests": [],
       "readiness": "none",
       "note": "0.191.1: timeout-minutes 100 → 130 on the e2e job, with the owner's agreement (2026-12-11). 0.190's run took 92 minutes; 0.191.0's first run was cancelled at 100 with 5,059 browser checks passed and none failed. Testing none: a CI setting, proven only by the next runs finishing."
+    },
+    {
+      "id": "ra.rustdesk-permissions-explicit",
+      "area": "remote-access",
+      "title": "Every RustDesk permission written explicitly by the installers",
+      "docs": "docs/rustdesk-security.md",
+      "release": "0.191",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/unit-rustdesk-permissions.mjs"
+      ],
+      "readiness": "none",
+      "note": "0.191.3, the owner's request of 2026-12-11 (\"I dont see the Privacy mode in the rust desk toolbar when connected. Make sure all options are enabled\"). The Windows (signed and legacy), Linux and macOS installers now write access-mode = 'custom' and the twelve enable-* permissions = 'Y' into RustDesk2.toml, the same keys as the signed agent's Managed Secure Access order. Read from RustDesk 1.5.5's source: privacy mode is drawn in the Display menu only with keyboard control, the enable-privacy-mode permission (default on) and a supported implementation (Windows 10 build 19041+; all four production computers qualify), and no Rem0te code had ever written a RustDesk permission (no Managed Secure Access grant exists in production). Testing automated: the unit test checks the list against the Go agent and both Windows here-strings and the POSIX sources. Readiness none: an existing computer takes the permissions at its next install, RustDesk upgrade or reinstall, and none has yet."
+    },
+    {
+      "id": "sec.codescan-second-run",
+      "area": "security",
+      "title": "GitHub code scanning dispositions applied, and 0.191's own seven alerts triaged",
+      "docs": "docs/security-scans.md",
+      "release": "0.191",
+      "implementation": "complete",
+      "testing": "none",
+      "tests": [],
+      "readiness": "none",
+      "note": "0.191.3: 222 of 0.191's dispositions dismissed on GitHub with their reasons (83 false positive, 139 used in tests), #160-#164 dismissed because CodeQL does not model Object.create(null), and the seven alerts raised on 0.191 (#264-#270) triaged: #269 fixed in gen-docs-bundle.mjs, #268 tested and kept (sec.pnpm-release-age-7d), the rest dismissed with reasons. Testing none: build-time docs script, no dedicated test; the next code-scanning run shows whether #269 closes."
+    },
+    {
+      "id": "sec.pnpm-release-age-7d",
+      "area": "security",
+      "title": "pnpm minimumReleaseAge of seven days",
+      "docs": "docs/security-scans.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.191.3 (code scanning #268): Semgrep asks for minimumReleaseAge 10080. Tried 2026-12-11: pnpm 11.27 refuses 52 locked entries published after 2026-12-04 (Next 16.5.1, Radix UI) and fails every frozen install, so it stays 1440. Needs a way to take an urgent security update inside the week (minimumReleaseAgeExclude with a reviewed list) before it can be raised."
     }
   ]
 }

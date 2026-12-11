@@ -166,7 +166,13 @@ const uniqueId = (base) => {
 };
 renderer.heading = function ({ tokens, depth }) {
   const text = this.parser.parseInline(tokens);
-  const plain = text.replace(/<[^>]*>/g, '').replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, '&');
+  // 0.191.3 (code scanning #269, js/incomplete-multi-character-sanitization):
+  // strip tags until none is left, then any stray angle bracket, so a nested
+  // or broken tag cannot leave one behind in the table of contents.
+  let stripped = text, prev;
+  do { prev = stripped; stripped = stripped.replace(/<[^<>]*>/g, ''); } while (stripped !== prev);
+  stripped = stripped.replace(/[<>]/g, '');
+  const plain = stripped.replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, '&');
   const id = uniqueId(slugify(plain) || 'section');
   if (depth === 2 || depth === 3) toc.push({ depth, id, text: plain });
   return `<h${depth} id="${id}">${text}<a class="docs-anchor" href="#${id}" aria-label="Link to this section">#</a></h${depth}>\n`;

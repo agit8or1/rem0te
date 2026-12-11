@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.191.2",
+  "version": "0.191.3",
   "asOf": "2026-12-11",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 344,
+    "items": 347,
     "development": 88,
     "testing": 48,
     "readiness": 12
   },
-  "tracked": 382,
+  "tracked": 385,
   "futureItems": 38,
-  "grades": 358,
+  "grades": 361,
   "levels": {
     "implementation": {
-      "complete": 316,
+      "complete": 318,
       "substantial": 1,
       "partial": 1,
       "early": 1,
-      "not_started": 39
+      "not_started": 40
     },
     "testing": {
       "validated": 51,
-      "automated": 251,
-      "none": 56
+      "automated": 252,
+      "none": 58
     },
     "readiness": {
       "production": 44,
       "lab": 7,
-      "none": 307
+      "none": 310
     }
   },
   "builtUntested": [
@@ -298,7 +298,9 @@
     "ops.e2e-stack-drift-0190",
     "ops.deps-2026-12-11",
     "ops.deps-xsys-0.51",
-    "ops.e2e-job-timeout-130"
+    "ops.e2e-job-timeout-130",
+    "ra.rustdesk-permissions-explicit",
+    "sec.codescan-second-run"
   ],
   "incomplete": [
     "ra.remote-access-real-endpoint",
@@ -342,7 +344,8 @@
     "in.mtls-site-marker-real",
     "dm.apple-attested-identity-real",
     "dm.adoption-password-refusal-code",
-    "agent.windows-fixes-lab"
+    "agent.windows-fixes-lab",
+    "sec.pnpm-release-age-7d"
   ],
   "future": [
     {
@@ -584,10 +587,10 @@
     {
       "id": "remote-access",
       "title": "Remote access",
-      "items": 27,
-      "development": 81,
+      "items": 28,
+      "development": 82,
       "testing": 48,
-      "readiness": 14
+      "readiness": 13
     },
     {
       "id": "monitoring",
@@ -624,9 +627,9 @@
     {
       "id": "security",
       "title": "Security",
-      "items": 139,
+      "items": 141,
       "development": 80,
-      "testing": 40,
+      "testing": 39,
       "readiness": 3
     },
     {
@@ -3602,6 +3605,30 @@
       "area": "releases",
       "scope": "current",
       "development": 100,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "ra.rustdesk-permissions-explicit",
+      "area": "remote-access",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.codescan-second-run",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sec.pnpm-release-age-7d",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
       "testing": 0,
       "readiness": 0
     }

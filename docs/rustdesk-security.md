@@ -112,6 +112,29 @@ working password, RustDesk alone decides whether a connection is accepted.
    copy the `format filter` block from `deploy/caddy/Caddyfile`, run
    `caddy validate`, then reload.
 
+## RustDesk's permissions on the computer
+
+From 0.191.3 the Windows, Linux and macOS installers write every RustDesk
+permission explicitly into the computer's `RustDesk2.toml`, beside the server
+settings: `access-mode = 'custom'` and `enable-keyboard`, `-clipboard`,
+`-file-transfer`, `-audio`, `-tunnel`, `-remote-restart`, `-terminal`,
+`-camera`, `-remote-printer`, `-block-input`, `-privacy-mode` and
+`-record-session`, each `'Y'` (`RUSTDESK_PERMISSION_KEYS` in `apps/api/src/public/windows-script.ts`,
+the same twelve keys the signed agent governs under Managed Secure Access).
+RustDesk's own default for each is already on; writing them means a setting
+changed on the computer, or an earlier install, cannot leave one off. The
+file is rewritten on every install, RustDesk upgrade and reinstall, so an
+existing computer takes them at its next one. Never `access-mode = 'full'`,
+which RustDesk reads as every permission whatever the keys say (§82).
+
+Rem0te still authorizes who connects; these are what a connection that
+Rem0te let through may do. **Privacy mode** is in the technician's RustDesk
+**Display** menu (the monitor icon), at the bottom: on Windows 10 2004 and
+later with RustDesk installed as a service it is a submenu of two choices,
+and it is drawn only with keyboard control and this permission. A verified
+Managed Secure Access computer still sets its own values per grant (privacy
+mode off, §82), and its rollback restores what it saved.
+
 ## The agents
 
 - **The device secret** is generated on the computer, stored in

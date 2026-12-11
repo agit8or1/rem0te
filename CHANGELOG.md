@@ -5,6 +5,63 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.191.3] — 2026-12-11 · *Winnow*
+
+Every RustDesk permission written explicitly on the computer, and code
+scanning's dispositions applied on GitHub.
+
+### RustDesk permissions (`ra.rustdesk-permissions-explicit`)
+
+**Symptom.** The owner did not see Privacy mode in the RustDesk toolbar when
+connected, and asked that every option be on.
+
+**What was found.** Read from RustDesk 1.5.5's own source (the fleet's
+version): Privacy mode is not a toolbar button; it sits at the bottom of the
+**Display** menu (the monitor icon), as a submenu of two choices on Windows 10
+build 19041 and later. RustDesk draws it only when the connection has keyboard
+control, the controlled computer grants `enable-privacy-mode`, and a privacy
+implementation is supported. All four production computers are on builds that
+qualify, and nothing in Rem0te had ever written a RustDesk permission: the
+installers wrote only the server lines, and no Managed Secure Access grant
+exists in production. So each permission was RustDesk's default, which is on,
+unless someone changed it in RustDesk's settings on that computer. The agent
+does not report the values (§80 reads whether a key answers, never what it
+says), so which computer, if any, has one off cannot be told from here.
+
+**The change.** The Windows installer (signed and legacy) and the Linux and
+macOS installers now write, beside the server settings in every
+`RustDesk2.toml` they write, `access-mode = 'custom'` and all twelve
+permissions as `'Y'`: keyboard, clipboard, file transfer, audio, tunnel,
+remote restart, terminal, camera, remote printer, block input, privacy mode
+and session recording (`RUSTDESK_PERMISSION_KEYS` in `windows-script.ts`, which imports nothing; the same
+keys, in the same order, as the signed agent's Managed Secure Access `order`).
+Never `full`, which RustDesk reads as every permission whatever the keys say
+(§82). The file is rewritten on every install, RustDesk upgrade and
+reinstall, so an existing computer takes them at its next one: use
+**Reinstall agent** on a computer to apply them now. A verified Managed Secure
+Access computer still sets its own values per grant. The agent binary and the
+approval signer are unchanged; the install script reaches signed computers
+with the next `rem0te-signed-publish`.
+
+Unit: `apps/api/scripts/unit-rustdesk-permissions.mjs` (in CI): the list
+against the Go agent's, the TOML, both Windows here-strings and the POSIX
+sources.
+
+### Code scanning (`sec.codescan-second-run`, `sec.pnpm-release-age-7d`)
+
+- 0.191's dispositions applied on GitHub: 222 alerts dismissed with their
+  reasons (83 false positive, 139 used in tests). #160–#164 were fixed in
+  0.191 with prototype-less objects, which CodeQL does not model; dismissed.
+- The seven alerts the run on 0.191 raised: #269 fixed (the docs build strips
+  a heading's tags until none is left, then any stray angle bracket); #264,
+  #265 and #270 are test scripts; #266 is a row of `docs/security-scans.md`;
+  #267 is #45's trust policy again.
+- #268 asks for `minimumReleaseAge: 10080`. Tried: pnpm 11.27 then refuses 52
+  locked entries published after 2026-12-04 and fails every install, so it
+  stays one day, and `sec.pnpm-release-age-7d` records what raising it needs.
+
+Roadmap: `ra.rustdesk-permissions-explicit` (new, complete), `sec.codescan-second-run` (new, complete), `sec.pnpm-release-age-7d` (new, planned)
+
 ## [0.191.2] — 2026-12-11 · *Winnow*
 
 Documentation only: the GitHub presentation. Nothing in the API, the console,

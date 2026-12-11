@@ -374,11 +374,11 @@ None found in product code. Two notes for the owner:
 | 157 | CodeQL | `js/file-system-race` | `apps/api/src/public/public.controller.ts:509` | **fixed** | Fixed in 0.191: the tray binary is opened once, then fstat-ed and hashed through that descriptor, so the bytes hashed are the bytes whose type and size were checked. |
 | 158 | CodeQL | `js/file-system-race` | `scripts/gen-basemap.mjs:48` | used in tests | Test or repository script checking then reading or writing its own scratch or generated file; no other user writes there. |
 | 159 | CodeQL | `js/file-system-race` | `scripts/release-evidence.mjs:331` | used in tests | Test or repository script checking then reading or writing its own scratch or generated file; no other user writes there. |
-| 160 | CodeQL | `js/remote-property-injection` | `apps/api/scripts/lib/smtp-sink.mjs:23` | **fixed** | Fixed in 0.191: the test SMTP sink's header map is Object.create(null). |
-| 161 | CodeQL | `js/remote-property-injection` | `apps/api/src/device-views/group-rule.ts:68` | **fixed** | Fixed in 0.191: keys were already refused unless on RULE_KEYS; the object they are copied into is now Object.create(null), so no key can reach Object.prototype whatever the list becomes. |
-| 162 | CodeQL | `js/remote-property-injection` | `apps/api/src/device-views/group-rule.ts:69` | **fixed** | Fixed in 0.191: keys were already refused unless on RULE_KEYS; the object they are copied into is now Object.create(null), so no key can reach Object.prototype whatever the list becomes. |
-| 163 | CodeQL | `js/remote-property-injection` | `apps/api/src/device-views/rules.ts:99` | **fixed** | Fixed in 0.191: keys were already refused unless on LIST_FILTER_KEYS; the object they are copied into is now Object.create(null). |
-| 164 | CodeQL | `js/remote-property-injection` | `apps/api/src/device-views/rules.ts:100` | **fixed** | Fixed in 0.191: keys were already refused unless on LIST_FILTER_KEYS; the object they are copied into is now Object.create(null). |
+| 160 | CodeQL | `js/remote-property-injection` | `apps/api/scripts/lib/smtp-sink.mjs:23` | **fixed** | Fixed in 0.191: the test SMTP sink's header map is Object.create(null). CodeQL does not model `Object.create(null)` and still reports it on 0.191.2, so it was dismissed as used in tests on 2026-12-11. |
+| 161 | CodeQL | `js/remote-property-injection` | `apps/api/src/device-views/group-rule.ts:68` | **fixed** | Fixed in 0.191: keys were already refused unless on RULE_KEYS; the object they are copied into is now Object.create(null), so no key can reach Object.prototype whatever the list becomes. CodeQL does not model `Object.create(null)` and still reports it on 0.191.2, so it was dismissed as false positive on 2026-12-11. |
+| 162 | CodeQL | `js/remote-property-injection` | `apps/api/src/device-views/group-rule.ts:69` | **fixed** | Fixed in 0.191: keys were already refused unless on RULE_KEYS; the object they are copied into is now Object.create(null), so no key can reach Object.prototype whatever the list becomes. CodeQL does not model `Object.create(null)` and still reports it on 0.191.2, so it was dismissed as false positive on 2026-12-11. |
+| 163 | CodeQL | `js/remote-property-injection` | `apps/api/src/device-views/rules.ts:99` | **fixed** | Fixed in 0.191: keys were already refused unless on LIST_FILTER_KEYS; the object they are copied into is now Object.create(null). CodeQL does not model `Object.create(null)` and still reports it on 0.191.2, so it was dismissed as false positive on 2026-12-11. |
+| 164 | CodeQL | `js/remote-property-injection` | `apps/api/src/device-views/rules.ts:100` | **fixed** | Fixed in 0.191: keys were already refused unless on LIST_FILTER_KEYS; the object they are copied into is now Object.create(null). CodeQL does not model `Object.create(null)` and still reports it on 0.191.2, so it was dismissed as false positive on 2026-12-11. |
 | 165 | CodeQL | `js/remote-property-injection` | `apps/api/src/monitoring/false-positive.service.ts:175` | false positive | reason is z.enum(FP_REASONS)-validated before recommend(); only those closed keys are ever written into the reasons tally. |
 | 166 | CodeQL | `js/remote-property-injection` | `apps/api/src/monitoring/false-positive.service.ts:188` | false positive | reason is z.enum(FP_REASONS)-validated before recommend(); only those closed keys are ever written into the reasons tally. |
 | 167 | CodeQL | `js/remote-property-injection` | `apps/api/src/security-center/posix-facts.ts:119` | false positive | A key is copied only after Object.prototype.hasOwnProperty.call(spec, k) against the constant POSIX_FACTS list (§119) and its value is checked against that key's closed value list. |
@@ -478,6 +478,24 @@ None found in product code. Two notes for the owner:
 | 261 | CodeQL | `js/user-controlled-bypass` | `apps/api/src/auth/auth.service.ts:721` | false positive | verifyStepUp: the caller chooses TOTP or password, but an account with an authenticator is refused without a TOTP code (TOTP_REQUIRED) and whichever proof is given is verified before ok. |
 | 262 | CodeQL | `js/user-controlled-bypass` | `apps/api/src/offboarding/offboarding.service.ts:199` | false positive | scope is the business returned by authorize(), which has already checked the actor against it; isPlatformAdmin is from the session, not the request. |
 | 263 | CodeQL | `js/user-controlled-bypass` | `apps/web/scripts/e2e-ui.mjs:2968` | used in tests | Loopback test stand-in (peer, IdP, receiver) deciding its answer from the suite's own request; it guards nothing real. |
+
+## GitHub code scanning, after 0.191 (2026-12-11)
+
+The owner dismissed 0.191's dispositions on GitHub on 2026-12-11: 222 alerts
+(83 false positive, 139 used in tests), each with its reason as the comment.
+GitHub closed 34 of 0.191's fixes itself; five more (#160–#164, above) were
+dismissed because CodeQL does not model the prototype-less object that fixes
+them. The run on 0.191 itself raised seven new alerts:
+
+| # | Tool | Rule | Location | Disposition | Reason |
+|---|---|---|---|---|---|
+| 264 | CodeQL | `js/http-to-file-access` | `apps/api/scripts/e2e-policy-expiry.mjs:189` | used in tests | The suite writes the approval keys its own loopback scratch API served to a temporary folder for the agent simulator. |
+| 265 | CodeQL | `js/http-to-file-access` | `apps/api/scripts/e2e-policy-expiry.mjs:273` | used in tests | As #264. |
+| 266 | Semgrep | `detect-insecure-websocket` | `docs/security-scans.md:257` | false positive | A row of this page's table describing #40 (`hbbs-probe.py --no-tls`); documentation, no code. |
+| 267 | Semgrep | `pnpm-trust-policy` | `pnpm-workspace.yaml:1` | won't fix now | #45 again: `trustPolicy: no-downgrade` refuses three locked versions and fails every install (`sec.pnpm-trust-policy`). |
+| 268 | Semgrep | `pnpm-minimum-release-age` | `pnpm-workspace.yaml:12` | won't fix now | The rule asks for 10080 minutes. Tried on 2026-12-11: pnpm 11.27 then refuses 52 locked entries published after 2026-12-04 (Next 16.5.1, Radix) and fails every frozen install. It stays 1440; Dependabot's seven-day cooldown already holds its own updates back a week (`sec.pnpm-release-age-7d`). |
+| 269 | CodeQL | `js/incomplete-multi-character-sanitization` | `apps/web/scripts/gen-docs-bundle.mjs:169` | **fixed** | Fixed in 0.191.3: a heading's table-of-contents text has tags stripped until none is left, then any stray `<` or `>`. Build time, over this repository's own pages. |
+| 270 | CodeQL | `js/log-injection` | `apps/api/scripts/unit-code-scanning.mjs:20` | used in tests | A CI unit test printing its own check names. |
 
 ## Suppressions
 
