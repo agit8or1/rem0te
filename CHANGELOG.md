@@ -5,6 +5,77 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.192.3] — 2026-12-12 · *Sluice*
+
+Two fixes from the daily security audit of 2026-12-12. The Windows lab can now
+tell a change the diagnostics collector made from one Windows made on its own,
+without loosening the read-only proof. And Tab no longer leaves the page from
+the empty notifications region, which failed the VoiceOver walk.
+
+**The diagnostics read-only proof (`lab.diagnostics-readonly-attribution`).**
+The Windows lab on main (the run for d8ebe5a6, job `agent-lab-windows
+(diagnostics palette)`) failed `diagnostics/system/read-only` on one of 506
+facts: `\Microsoft\Windows\Printing\PrintJobCleanupTask` went from enabled to
+disabled during the SYSTEM run. In the same window, trigger-start services and
+other tasks moved too (PushToInstall, GoogleUpdater, Firefox's agent). The same
+job, with the same collector, passed on the 0.192.0 and 0.192.1 pull requests.
+
+What the collector runs was read: the heartbeat's diagnostics region, cut out of
+`buildSignedWindowsScript()` exactly as the lab runs it. It has no write cmdlet,
+no printing or spooler call, no `Win32_Printer` read and no process but
+`w32tm.exe`. Its only task reads are `Get-ScheduledTask` and
+`Get-ScheduledTaskInfo`. That is evidence, not proof, so the lab now records who
+made a change, from Windows' own record, instead of excluding the task:
+
+- The lab turns on auditing of *Other Object Access Events* (`auditpol`, by
+  GUID) before either caller. That auditing is the lab's setup, outside every
+  read-only window.
+- The runner records:
+  - its own process id;
+  - a fingerprint after every batch, so a change is placed in the batch window
+    it happened in;
+  - every process it saw;
+  - Task Scheduler's audit events 4698–4702 for its window.
+- A changed fact still fails the run. The one exception is a scheduled task
+  whose change Windows recorded for exactly that task, by a known client process
+  that is none of these:
+  - the runner, or anything it started;
+  - PowerShell;
+  - the WMI provider host behind the ScheduledTasks cmdlets;
+  - `w32tm` or `conhost`.
+
+  An event pointing at the collector's reach fails the run, and so does a missing
+  event or a missing client process. Services, firewall, BitLocker, registry,
+  certificates and Windows Time have no such record and always fail on a change.
+- The rule is `tools/lab/windows/readonly-attribution.mjs`, which is pure.
+  `scripts/unit-lab-attribution.mjs` tests it in CI with 20 cases, among them
+  the WMI host, a grandchild of the runner, and an excused task next to a service
+  change (which still fails).
+
+**Tab from the notifications region (`ux.notifications-region-tab`).** The
+screen-reader lab's VoiceOver walk failed `device-list 06 Tab 1: focus_lost`
+(run 48988455576 on main, and the same on the 0.192 pull requests). The
+recorded steps show why:
+
+1. VoiceOver's landmark navigation put keyboard focus on Radix's
+   *Notifications (F8)* region. That region is the last element of every page
+   and takes focus (`tabIndex -1`).
+2. With no toast showing, Radix handles Tab only inside its list.
+3. So Tab left the page for the browser's address bar. VoiceOver said "Address
+   and search bar edit text", and the page's focus was on the document.
+
+NVDA's walk never lands on that region, which is why it passed.
+`components/ui/toaster.tsx` now moves a forward Tab from the empty region itself
+to the page's first control, *Skip to content*. Nothing else changes:
+
+- with a toast showing, Radix's own focus proxies take the Tab as before;
+- Shift+Tab is untouched;
+- *Skip to content* is still the first Tab on every page.
+
+`e2e-ui.mjs` checks it in its keyboard pass. The judge is unchanged.
+
+Roadmap: `lab.diagnostics-readonly-attribution` (new, complete, automated), `ux.notifications-region-tab` (new, complete, automated)
+
 ## [0.192.2] — 2026-12-12 · *Sluice*
 
 The last two R05 races now run concurrently, in CI

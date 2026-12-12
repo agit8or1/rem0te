@@ -201,6 +201,20 @@ pointed by policy at a WSUS on 127.0.0.1:8530 that does not exist before anythin
 worst finding per check and caller. It proves the palette on Windows Server only, never on a desktop or the
 fleet. `--dry-run` parses and runs the harness under pwsh off Windows, which proves the plumbing, not Windows.
 
+**Who changed a fact (0.192.3, `lab.diagnostics-readonly-attribution`).** On 2026-12-12 the SYSTEM run on main saw
+`\Microsoft\Windows\Printing\PrintJobCleanupTask` go from enabled to disabled while nothing in the collector
+touches tasks, printing or the spooler. The task is not excluded and the check is not loosened. Instead the lab
+turns on auditing of *Other Object Access Events* (`auditpol`, by GUID) before either caller, and the runner records
+its own process id, a fingerprint after every batch, every process it saw, and Task Scheduler's own audit events
+(4698 created, 4699 deleted, 4700 enabled, 4701 disabled, 4702 updated) for its window. A changed fact still fails,
+except a scheduled task whose change Windows recorded for exactly that task, by a known client process that is not
+the runner, nothing the runner started, nor PowerShell, the WMI provider host behind the ScheduledTasks cmdlets,
+`w32tm` or `conhost` (`tools/lab/windows/readonly-attribution.mjs`, tested by `scripts/unit-lab-attribution.mjs` in
+CI). If any matching event points at the collector's reach, or there is no event or no client process, it fails.
+Services, firewall, BitLocker, registry, certificates and Windows Time have no such record and always fail on a
+change. The read-only line names the batch window each fact moved in and every attribution, with the process and
+the event.
+
 From 0.140 (`sec.baseline-lab`) the same job also runs `security_baseline`, with its certificate read, under both
 callers. Its result goes through the portal's sanitizer and then every security control's judge (`controls.ts`,
 loaded the same way), and each control is recorded as its own line (`diagnostics/<caller>/security_baseline/<control>`)
@@ -343,6 +357,11 @@ and the spec, the judge against recorded phrasing of both readers and the workfl
 the same stack and fixtures with headless Chromium and no screen reader, walking every scenario's pages, selectors
 and keyboard steps under the page half of the judge. Both refuse ports 3000, 3001, 443, 4000 and 4001 and any
 database whose name lacks `test` or `scratch`; the real run also refuses anywhere but a GitHub-hosted runner.
+
+**The notifications region (0.192.3, `ux.notifications-region-tab`).** VoiceOver's landmark navigation can put
+keyboard focus on the empty *Notifications (F8)* region, the last element of every page. Tab from there used to
+leave the page for the browser's address bar, and the device list's first Tab was judged focus lost. From the empty
+region, Tab now goes to *Skip to content*; with a toast showing, Radix's own focus handling is unchanged.
 
 JAWS is licensed and cannot run on a hosted runner (`ux.screen-reader-jaws`, future). Neither reader has been run
 with a person listening, and the walk covers six flows, not every page. **No run of the screen-reader lab has been

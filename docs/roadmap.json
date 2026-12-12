@@ -2253,6 +2253,34 @@
       ]
     },
     {
+      "id": "lab.diagnostics-readonly-attribution",
+      "area": "device-management",
+      "title": "Windows lab: attribute a configuration change in the read-only proof to the process that made it",
+      "docs": "docs/lab-testing.md",
+      "release": "0.192.3",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Found by the 2026-12-12 daily audit: the Windows lab on main (run for d8ebe5a6, job agent-lab-windows (diagnostics palette)) failed diagnostics/system/read-only on one of 506 facts: \\Microsoft\\Windows\\Printing\\PrintJobCleanupTask went from enabled to disabled during the SYSTEM run, while trigger-start services and other tasks (PushToInstall, GoogleUpdater, Firefox's agent) moved too; the same job passed on the 0.192.0 and 0.192.1 pull requests with the same collector. Reading the collector (the heartbeat's diagnostics region the lab cuts out of buildSignedWindowsScript, §86) found no write cmdlet, no printing or spooler call, no Win32_Printer or MSFT_Printer read and no process but w32tm.exe; its only task reads are Get-ScheduledTask and Get-ScheduledTaskInfo. 0.192.3 does not exclude the task or loosen the check. The lab turns on auditing of Other Object Access Events first (auditpol, by GUID), the runner records its own process id, a fingerprint after every batch and every process it saw, and reads Task Scheduler's audit events 4698-4702 for the window. A changed fact still fails unless it is a task whose change Windows recorded for exactly that task, with a known client process that is not the runner, nothing the runner started, nor PowerShell, the WMI provider host behind the ScheduledTasks cmdlets, w32tm or conhost (tools/lab/windows/readonly-attribution.mjs, pure). Services, firewall, BitLocker, registry, certificates and Windows Time have no such record and always fail on a change. The read-only line now names the batch window a fact moved in and every attribution. Automated: scripts/unit-lab-attribution.mjs (20 cases) and the lab's --dry-run run in ci.yml. Readiness none until a Windows lab run with the change is recorded.",
+      "tests": [
+        "scripts/unit-lab-attribution.mjs"
+      ]
+    },
+    {
+      "id": "ux.notifications-region-tab",
+      "area": "console",
+      "title": "Tab from the empty notifications region stays in the page",
+      "docs": "docs/lab-testing.md",
+      "release": "0.192.3",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Found by the 2026-12-12 daily audit: the screen-reader lab's VoiceOver walk failed device-list 06 Tab 1, focus_lost (run 48988455576 on main; the same on the 0.192 pull requests). The recorded steps show why: VoiceOver's landmark navigation put keyboard focus on Radix's notifications region (Notifications (F8)), which is the last element of the page and takes focus (tabIndex -1); with no toast showing, Radix handles Tab only inside its list, so Tab left the page for the browser's address bar (VoiceOver said Address and search bar edit text) and the page's focus was on the document. NVDA's walk never lands there. components/ui/toaster.tsx now moves a forward Tab from the empty region itself to the page's first control (Skip to content); with a toast showing, Radix's own focus proxies take it as before, Shift+Tab is untouched, and Skip to content stays the first Tab of every page. The judge is unchanged. Automated: e2e-ui.mjs (keyboard pass) focuses the region and checks Tab lands on Skip to content.",
+      "tests": [
+        "apps/web/scripts/e2e-ui.mjs"
+      ]
+    },
+    {
       "id": "sec.certificates",
       "area": "security",
       "title": "Windows certificate store checks (expiring and untrusted machine certificates)",

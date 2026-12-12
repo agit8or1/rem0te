@@ -1,21 +1,21 @@
 {
   "schema": 2,
-  "version": "0.192.2",
+  "version": "0.192.3",
   "asOf": "2026-12-11",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 353,
+    "items": 355,
     "development": 89,
     "testing": 50,
     "readiness": 14
   },
-  "tracked": 391,
+  "tracked": 393,
   "futureItems": 38,
-  "grades": 367,
+  "grades": 369,
   "levels": {
     "implementation": {
-      "complete": 328,
+      "complete": 330,
       "substantial": 1,
       "partial": 1,
       "early": 1,
@@ -23,13 +23,13 @@
     },
     "testing": {
       "validated": 61,
-      "automated": 252,
+      "automated": 254,
       "none": 54
     },
     "readiness": {
       "production": 50,
       "lab": 11,
-      "none": 306
+      "none": 308
     }
   },
   "builtUntested": [
@@ -125,6 +125,8 @@
     "sec.center-design",
     "sec.assessment-windows",
     "sec.baseline-lab",
+    "lab.diagnostics-readonly-attribution",
+    "ux.notifications-region-tab",
     "sec.certificates",
     "sec.finding-history-retention",
     "sec.assessment-posix",
@@ -575,10 +577,10 @@
     {
       "id": "device-management",
       "title": "Device management",
-      "items": 16,
-      "development": 87,
-      "testing": 60,
-      "readiness": 30
+      "items": 17,
+      "development": 88,
+      "testing": 59,
+      "readiness": 28
     },
     {
       "id": "remote-access",
@@ -647,9 +649,9 @@
     {
       "id": "console",
       "title": "Console and UX",
-      "items": 77,
+      "items": 78,
       "development": 99,
-      "testing": 61,
+      "testing": 60,
       "readiness": 29
     },
     {
@@ -1784,6 +1786,22 @@
     {
       "id": "sec.baseline-lab",
       "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "lab.diagnostics-readonly-attribution",
+      "area": "device-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "ux.notifications-region-tab",
+      "area": "console",
       "scope": "current",
       "development": 100,
       "testing": 50,
