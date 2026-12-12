@@ -199,7 +199,24 @@ export class PatchPolicyService implements OnModuleInit, OnModuleDestroy {
           this.logger.warn(`policy ${r0.id}: ${(e as Error).message}`);
         }
       }
+      await this.stopOrphans().catch((e) => this.logger.warn(`orphans: ${(e as Error).message}`));
     } finally { this.busy = false; }
+  }
+
+  /**
+   * 0.192.2 (R05, sec.r05-race-retry-revoke): a deployment still open under a
+   * revoked policy. Revoking stops the deployments it can see; a sweep pass
+   * already inside propose() when the revocation landed can open one after
+   * that. Its plans are never handed over (ActionsService.dispatchBlock refuses
+   * a plan whose policy is not in force); this closes the deployment and
+   * cancels what is undelivered, so nothing is left looking active. Only narrows.
+   */
+  private async stopOrphans() {
+    const open = await this.prisma.patchDeployment.findMany({ where: { status: { in: ['ACTIVE', 'PAUSED'] }, policy: { status: 'REVOKED' } }, select: { policyId: true }, take: 50 });
+    for (const id of new Set(open.map((d) => d.policyId!))) {
+      const r = await this.prisma.patchPolicy.findUnique({ where: { id } });
+      if (r?.status === 'REVOKED') await this.stopDeployments(r, 'the policy was revoked while this deployment was being opened');
+    }
   }
 
   /** A hand-made policy runs while ACTIVE; a series revision only while it is the series' current one. */

@@ -4783,10 +4783,28 @@
       "area": "security",
       "title": "R05 race tests still missing: retry against revocation, and a policy revoked while its sweep dispatches",
       "docs": "docs/SECURITY-AUDIT.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.188's R05 verification. The pieces are tested one after another (e2e-action-retry.mjs, e2e-revocation.mjs, e2e-patch-policies.mjs), and the code paths are conditional writes, but nothing runs a retry sweep against a signer revocation, or a patch policy revoke against the sweep's createPlan, at the same moment."
+      "note": "Found in 0.188's R05 verification. The pieces are tested one after another (e2e-action-retry.mjs, e2e-revocation.mjs, e2e-patch-policies.mjs), and the code paths are conditional writes, but nothing runs a retry sweep against a signer revocation, or a patch policy revoke against the sweep's createPlan, at the same moment. 0.192.2: e2e-r05-races.mjs (in run-e2e.sh) runs both races, each ten times with the revocation at spread offsets. (1) Software and script plans, the only ones the signed revocation statement covers, can never carry retries (ACTION_NOT_DIRECT, proved), so the retry races the approver roster: the retry sweep against `roster disable` of one approver. Every iteration ended one of two consistent ways: the retry signed before the removal (one retry job, ACTION_RETRY_REQUESTED once, and it runs) or refused approver_removed (no retry job, ACTION_RETRY_REFUSED once, never asked again); locally 3 and 7. (2) A patch policy revoked in the portal while PATCH_POLICY_SWEEP proposes: nothing handed to a computer after the revocation, every plan cancelled, every deployment closed, REVOKED on both sides, nothing proposed after; locally 5 revoked before any plan, 4 plans cancelled by revoke, 1 plan signed after revoke had looked. That last ordering was a real gap, fixed in the same release (sec.r05-revoked-policy-dispatch). Readiness none: simulator only.",
+      "release": "0.192",
+      "tests": [
+        "apps/api/scripts/e2e-r05-races.mjs"
+      ]
+    },
+    {
+      "id": "sec.r05-revoked-policy-dispatch",
+      "area": "security",
+      "title": "A plan signed under a policy revoked while its sweep was proposing is never handed over",
+      "docs": "docs/SECURITY-AUDIT.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "release": "0.192",
+      "note": "Found by sec.r05-race-retry-revoke (0.192.2). Revoking a patch policy marks it REVOKED, cancels the plans and deployments it can see, then tells the signer. A sweep pass already inside createPlan could get a ring plan signed in between (the signer still held the policy active), after the cancel had looked: the plan stayed APPROVED, its deployment ACTIVE, and the next heartbeat handed it to the computer, which installed it. Reproduced on 0.192.1 (both ring plans dispatched under the revoked policy, the deployment left ACTIVE). Fixed: ActionsService.dispatchBlock refuses the first delivery of any plan whose display.policy is a patch policy or automation schedule no longer in force (policy_revoked / policy_not_in_force, audited ACTION_DISPATCH_BLOCKED), and the patch policy sweep closes a deployment still open under a revoked policy (stopOrphans, through the same stopDeployments). Only narrows. A plan already delivered still runs to its own result; the agent has no policy revocation check (the signer signed it before it knew). Proof: e2e-r05-races.mjs (a deterministic section and the race).",
+      "tests": [
+        "apps/api/scripts/e2e-r05-races.mjs"
+      ]
     },
     {
       "id": "sec.r05-challenge-expiry",
@@ -5009,9 +5027,9 @@
       "title": "A nonce-based Content-Security-Policy for the console, without unsafe-inline",
       "docs": "docs/security-scans.md",
       "implementation": "complete",
-      "testing": "automated",
-      "readiness": "none",
-      "note": "Found by ZAP in 0.187 (10055): the console's CSP keeps 'unsafe-inline' on script-src and style-src because the App Router inlines its hydration payload, and img-src allows any https: origin. A per-request nonce through the middleware, and a closed image origin list, would remove both. Accepted until then; next.config.js records why. 0.192.1: done for scripts. proxy.ts makes a 16-byte nonce per request and sends lib/csp.ts's policy on the request (Next puts the nonce on every script it renders) and on the response (redirects included). script-src is 'self' 'nonce-…' 'strict-dynamic'. The root layout reads x-nonce for its one inline (theme) script, so every page renders per request. next.config.js sets no CSP, and /assist keeps the API's own policy. Checked on a local build in Chromium: /login, /quick, /download and /accept-invite hydrate with every script nonced and no violation; the theme script still runs; an injected inline event handler and a javascript: link are blocked (both ran under the old policy). CI: the invariant pins script-src, and e2e-ui.mjs fails on any console error, which includes a CSP violation, on every page it opens. style-src 'unsafe-inline' is kept (inline style attributes run no code). img-src https: is sec.csp-image-origins. Readiness none: not deployed.",
+      "testing": "validated",
+      "readiness": "production",
+      "note": "Found by ZAP in 0.187 (10055): the console's CSP keeps 'unsafe-inline' on script-src and style-src because the App Router inlines its hydration payload, and img-src allows any https: origin. A per-request nonce through the middleware, and a closed image origin list, would remove both. Accepted until then; next.config.js records why. 0.192.1: done for scripts. proxy.ts makes a 16-byte nonce per request and sends lib/csp.ts's policy on the request (Next puts the nonce on every script it renders) and on the response (redirects included). script-src is 'self' 'nonce-…' 'strict-dynamic'. The root layout reads x-nonce for its one inline (theme) script, so every page renders per request. next.config.js sets no CSP, and /assist keeps the API's own policy. Checked on a local build in Chromium: /login, /quick, /download and /accept-invite hydrate with every script nonced and no violation; the theme script still runs; an injected inline event handler and a javascript: link are blocked (both ran under the old policy). CI: the invariant pins script-src, and e2e-ui.mjs fails on any console error, which includes a CSP violation, on every page it opens. style-src 'unsafe-inline' is kept (inline style attributes run no code). img-src https: is sec.csp-image-origins. 0.192.2 regrade: 0.192.1 deployed to production 2026-12-12 15:01Z. Production sends script-src 'self' 'nonce-…' 'strict-dynamic', one CSP header through Caddy at the public origin, a different nonce per request. Headless Chromium against the public origin loaded /login, /quick, /download and /accept-invite: every script carried the nonce (16–18 per page), 0 securitypolicyviolation events, 0 console errors, all hydrated (accept-invite shows its client-rendered tokenless message).",
       "release": "0.192",
       "tests": [
         "scripts/check-security-invariants.mjs",
