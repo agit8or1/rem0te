@@ -247,15 +247,39 @@ export const RESTARTABLE_SERVICES = [
 ] as const;
 const SERVICE_NAMES = RESTARTABLE_SERVICES.map((s) => s.name) as unknown as [string, ...string[]];
 
+/**
+ * 0.192 ("Unlock remote desktop", the owner's request of 2026-12-12): the one
+ * service whose restart may carry the signed `ignoreRemoteSession: true`.
+ * RustDesk refuses every new connection while a session holds privacy mode,
+ * and the agent's session check refused the restart that would end it. With
+ * the flag the agent restarts RustDesk with sessions open, dropping them.
+ * The agent's UnlockService is the same; agents before
+ * UNLOCK_MIN_AGENT_VERSION refuse the field.
+ */
+export const UNLOCK_SERVICE = 'RustDesk' as const;
+export const UNLOCK_MIN_AGENT_VERSION = '0.192.0';
+export const UNLOCK_REASON = 'Unlock remote desktop: end RustDesk sessions (privacy mode)';
+/** The plan is the RustDesk restart with the signed exception. */
+export function restartUnlocks(params: unknown): boolean {
+  return SERVICE_RESTART.params.safeParse(params).success
+    && (params as Record<string, unknown>).ignoreRemoteSession === true;
+}
+
 export const SERVICE_RESTART: CatalogAction = {
   id: 'windows.service.restart',
   version: 1,
   title: 'Restart a Windows service',
   description: 'Stops one service from a fixed list and starts it again, then checks it is running. If it was stopped, it is only started.',
-  params: z.object({ service: z.enum(SERVICE_NAMES) }).strict(),
+  // Exactly { service }, or (0.192) exactly { service: 'RustDesk',
+  // ignoreRemoteSession: true }. The flag is never false and never beside
+  // another service.
+  params: z.union([
+    z.object({ service: z.enum(SERVICE_NAMES) }).strict(),
+    z.object({ service: z.literal(UNLOCK_SERVICE), ignoreRemoteSession: z.literal(true) }).strict(),
+  ]),
   warnings: [
     'Whatever the service was doing stops: print jobs being sent, a download in progress, a Windows Update scan, a WinRM session.',
-    'Restarting RustDesk disconnects anyone connected through it. The computer skips it if a RustDesk session is open, or if it cannot tell. If RustDesk does not come back, nobody can connect remotely until someone at the computer fixes it.',
+    'Restarting RustDesk disconnects anyone connected through it. The computer skips it if a RustDesk session is open, or if it cannot tell, unless the request is Unlock remote desktop (0.192), which ends every open RustDesk session on purpose and with it privacy mode. If RustDesk does not come back, nobody can connect remotely until someone at the computer fixes it.',
     'Windows refuses to stop a service that other running services depend on; the restart then fails and nothing else is stopped.',
     'The startup type is not changed: a disabled service stays disabled and the start fails.',
   ],
@@ -269,7 +293,7 @@ export const SERVICE_RESTART: CatalogAction = {
   acknowledge: 'I understand that the service stops for a moment, and that restarting RustDesk disconnects anyone connected.',
   choice: { field: 'service', label: 'Service', options: RESTARTABLE_SERVICES.map((s) => ({ value: s.name, label: `${s.label} (${s.name})` })) },
   rollback: { kind: 'none', how: 'Usually nothing to undo: the service ends running, as it was. If it had been stopped, it can be stopped again from the Services tab (except RustDesk, which is kept running).' },
-  repeat: { safe: true, why: 'It always ends with the service running. Each run interrupts the service once more, and a RustDesk restart still waits for no open session.' },
+  repeat: { safe: true, why: 'It always ends with the service running. Each run interrupts the service once more, and a RustDesk restart still waits for no open session unless it is an Unlock remote desktop request.' },
 };
 
 /** Restart warning bounds, minutes; the agent enforces the same. */

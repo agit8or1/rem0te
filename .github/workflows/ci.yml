@@ -1012,6 +1012,13 @@ jobs:
       - name: Template preview tests
         run: node apps/api/scripts/unit-template-preview.mjs
 
+      # Unlock remote desktop (0.192): the RustDesk restart's one other closed
+      # form, { service: 'RustDesk', ignoreRemoteSession: true }, in the catalog
+      # and the signer's admission rule, the portal's 0.192 agent check, and the
+      # same values in the web request, the device tool and the agent.
+      - name: Unlock remote desktop tests
+        run: node apps/api/scripts/unit-unlock-remote-desktop.mjs
+
       # Effective permissions (0.172, §162): every answer compared with the
       # real route guard and the per-id rule for a matrix of actors, and
       # with a table of known truths; who may read it.

@@ -24,7 +24,7 @@ import { ContainmentService } from '../containment/containment.service';
 import { assertFresh } from '../security-controls/review';
 import { Schedule, scheduledStart } from '../common/schedule';
 import { compareVersions } from '../common/agent-contract';
-import { RESTART_FLAGS_MIN_AGENT, restartFlagsUsed } from './catalog';
+import { RESTART_FLAGS_MIN_AGENT, restartFlagsUsed, SERVICE_RESTART, UNLOCK_MIN_AGENT_VERSION, restartUnlocks } from './catalog';
 import { targetTally } from './target-tally';
 import { RETRY_MAX, RETRY_WITHIN_HOURS, retryRefusal } from './retry';
 import { BlackoutService } from '../blackouts/blackout.service';
@@ -341,6 +341,12 @@ export class ActionsService {
     const flags = restartFlagsUsed(params);
     if (flags.length && (!ep.agentVersion || compareVersions(ep.agentVersion, RESTART_FLAGS_MIN_AGENT) < 0)) {
       throw new ConflictException({ code: 'ENDPOINT_NOT_READY', message: `${many ? `${ep.hostname ?? ep.name}: ` : ''}its agent (${ep.agentVersion ?? 'unknown version'}) is older than ${RESTART_FLAGS_MIN_AGENT} and would refuse ${flags.join(' and ')}. Let it update first.`, endpointId: ep.id });
+    }
+    // 0.192: Unlock remote desktop. An agent before 0.192 accepts ignoreRemoteSession
+    // only on the scheduled restart and refuses it on the service restart, so the
+    // portal does not propose it to one; the 0.54 check above is not enough.
+    if (action.id === SERVICE_RESTART.id && restartUnlocks(params) && (!ep.agentVersion || compareVersions(ep.agentVersion, UNLOCK_MIN_AGENT_VERSION) < 0)) {
+      throw new ConflictException({ code: 'UNLOCK_NEEDS_NEWER_AGENT', message: `${many ? `${ep.hostname ?? ep.name}: ` : ''}its agent (${ep.agentVersion ?? 'unknown version'}) is older than ${UNLOCK_MIN_AGENT_VERSION} and cannot unlock remote desktop. Let it update first.`, endpointId: ep.id });
     }
     // One at a time, and never a retry over an outcome nobody has looked at.
     const pending = await this.blocking(ep.id, action.id);

@@ -57,6 +57,9 @@ export const TOOL_GROUPS: readonly { id: ToolGroup; label: string }[] = [
   { id: 'maintenance', label: 'Maintenance' },
 ];
 
+/** 0.192: the first agent that takes ignoreRemoteSession on the RustDesk restart (the API's UNLOCK_MIN_AGENT_VERSION). */
+export const UNLOCK_MIN_AGENT = '0.192.0';
+
 export type ToolState =
   | 'available' | 'needs_approval' | 'needs_newer_agent' | 'unsupported' | 'contained' | 'offline'
   | 'not_permitted' | 'not_configured' | 'inactive' | 'coming_later' | 'checking';
@@ -91,7 +94,14 @@ export type ToolTab = 'diagnostics' | 'actions' | 'processes' | 'services' | 'ne
 export type ToolTarget =
   | { kind: 'tab'; tab: ToolTab; action?: string; check?: string; log?: string }
   | { kind: 'href'; href: string }
-  | { kind: 'download'; href: string };
+  | { kind: 'download'; href: string }
+  /**
+   * 0.192: Unlock remote desktop. The page asks with useConfirm() and then
+   * requests the signed RustDesk restart with ignoreRemoteSession through the
+   * Actions tab's own route (POST /endpoints/:id/actions), which checks
+   * everything again.
+   */
+  | { kind: 'unlock' };
 
 /** What a tool needs, as data, so the rule is the same for every tool. */
 type Need =
@@ -108,8 +118,11 @@ type Need =
   | { kind: 'scan' }
   /** What the last scan said, from any agent: nothing is asked of the computer. */
   | { kind: 'status' }
-  /** An approved catalog action, by id@version, on the signed agent. */
-  | { kind: 'action'; action: string; version: number; eventLogs?: boolean }
+  /**
+   * An approved catalog action, by id@version, on the signed agent. `minAgent`
+   * (0.192): a form of the action that older agents refuse.
+   */
+  | { kind: 'action'; action: string; version: number; eventLogs?: boolean; minAgent?: string }
   /**
    * 0.77: the background terminal on the signed Windows agent, from
    * `minAgent`. Not an approved action: the person needs computers:terminal
@@ -156,6 +169,8 @@ export function toolCatalog(endpointId: string): ToolDef[] {
     { id: 'diagnostics-report', group: 'diagnostics', label: 'Download diagnostics report', description: 'The connection checks and what the device last reported, as one file.', need: { kind: 'server' }, target: { kind: 'download', href: `/api/v1/endpoints/${e}/diagnostics/report` } },
 
     // ── Terminal (0.77) ──
+    // ── Unlock remote desktop (0.192) ──
+    { id: 'unlock-remote-desktop', group: 'remote', label: 'Unlock remote desktop', description: 'RustDesk refuses every new connection while a session has privacy mode on. This restarts RustDesk on the device, ending every RustDesk session there (whoever is connected is disconnected) and with it privacy mode.', need: { kind: 'action', action: 'windows.service.restart', version: 1, minAgent: UNLOCK_MIN_AGENT }, target: { kind: 'unlock' } },
     { id: 'terminal', group: 'remote', label: 'Open a terminal (cmd or PowerShell)', description: 'A background shell as SYSTEM — full control of this device — with no screen sharing. Needs a reason; ends after 15 minutes idle or 60 in all. Terminal tab.', need: { kind: 'terminal', minAgent: '0.77.0' }, target: { kind: 'tab', tab: 'terminal' } },
     // ── Files (0.78) ──
     { id: 'files-upload', group: 'remote', label: 'Send a file to the device', description: 'Written by the agent as SYSTEM to an absolute local path, checked by SHA-256, never over an existing file unless you say so. Files tab.', need: { kind: 'files', dir: 'upload', minAgent: '0.78.0' }, target: { kind: 'tab', tab: 'files' } },
@@ -370,6 +385,10 @@ function newerAgent(f: ToolFacts, need: Need): string | null {
   if (need.kind === 'action') {
     if (f.agentKind !== 'signed') return 'Needs the full (signed) agent; this device runs the standard agent. Upgrade it from the Agent card.';
     if (!f.agentActions.includes(`${need.action}@${need.version}`)) return 'This device’s agent does not report support for this action yet. Let it update first.';
+    if (need.minAgent) {
+      const c = f.agentVersion ? compareVersions(f.agentVersion, need.minAgent) : null;
+      if (c === null || c < 0) return `Needs the signed agent ${need.minAgent} or later${f.agentVersion ? ` (this device reports ${f.agentVersion})` : ''}. Let it update first.`;
+    }
     return null;
   }
   if (need.kind === 'diagnostic' && f.diagNeedsNewer?.[need.key]) {

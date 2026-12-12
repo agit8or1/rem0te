@@ -1554,6 +1554,15 @@ const SECTIONS: Section[] = [
           reports ONLINE / OFFLINE / ID_NOT_EXIST / LICENSE_MISMATCH, which are four different
           problems that look identical from here.
         </p>
+        <p>
+          <strong className="text-foreground">&ldquo;Someone turns on privacy mode, exit&rdquo;</strong>{' '}
+          means an open session on the device has privacy mode on, often your own on another
+          device, and RustDesk refuses every other connection until it ends. If you cannot close
+          that session, use <strong className="text-foreground">Unlock remote desktop</strong> on
+          the device page (beside the remote health card, or in Tools). It asks first, then
+          restarts RustDesk on the device through an approved action, which disconnects everyone
+          connected there and turns privacy mode off. It needs the 0.192 signed agent.
+        </p>
       </div>
     ),
   },

@@ -44,7 +44,7 @@ const ALL_ACTIONS = ['windows.service.start@1', 'windows.update.install@1', 'win
   'windows.service.control@1', 'windows.process.stop@1'];
 const base = () => ({
   diagAllowed: null, diagNeedsNewer: null,
-  agentKind: 'signed', readOnlyOs: null, agentVersion: '0.78.0', agentActions: [...ALL_ACTIONS], status: 'ACTIVE', pooled: false, agentBound: true,
+  agentKind: 'signed', readOnlyOs: null, agentVersion: '0.192.0', agentActions: [...ALL_ACTIONS], status: 'ACTIVE', pooled: false, agentBound: true,
   connectivity: 'online', connectivityText: 'Online', signer: { configured: true, approval: 'signed' }, paused: [],
   perms: { view: true, eventLogs: true, terminal: true, filesUpload: true, filesDownload: true, requestLow: true, requestHigh: true }, actionRisk: { 'windows.service.start': 'low' }, restartPending: false,
 });
@@ -245,7 +245,7 @@ for (const c of ['offline', 'agent_silent']) {
 // 14. 0.76: the palette, from the diagnostics catalog's allowed and needsNewerAgent.
 {
   const f = base(); f.agentVersion = '0.75.0';
-  const g = scenario('agent 0.75.0', f, (t) => (later(t) ? 'coming_later' : palette(t) || isTerm(t) ? 'needs_newer_agent' : isAction(t) ? 'needs_approval' : 'available'));
+  const g = scenario('agent 0.75.0', f, (t) => (later(t) ? 'coming_later' : palette(t) || isTerm(t) || t.id === 'unlock-remote-desktop' ? 'needs_newer_agent' : isAction(t) ? 'needs_approval' : 'available'));
   check('0.75 agent: a palette check names 0.76.0', /0\.76\.0/.test(g['defender'].reason), g['defender'].reason);
   const n = base(); n.diagNeedsNewer = { defender_status: true };
   const gn = states(n);
@@ -278,6 +278,30 @@ for (const c of ['offline', 'agent_silent']) {
   check('offline: says a terminal needs a reporting computer', /reporting/.test(states(off)['terminal'].reason), states(off)['terminal'].reason);
   const ctl = readFileSync(join(API, 'src', 'remote-ops', 'terminal.controller.ts'), 'utf8');
   check('the tab it opens is backed by the API\'s terminal routes', /@Controller\('endpoints\/:id\/terminal'\)/.test(ctl));
+}
+
+// ── Unlock remote desktop (0.192) ───────────────────────────────────────────
+{
+  const t = tools.find((x) => x.id === 'unlock-remote-desktop');
+  check('one unlock tool, in the remote group, opening the unlock flow', !!t && t.group === 'remote' && j(t.target) === j({ kind: 'unlock' }), j(t));
+  check('it is the approved RustDesk restart (windows.service.restart@1)', t.need.kind === 'action' && t.need.action === 'windows.service.restart' && t.need.version === 1, j(t.need));
+  const apiCat = readFileSync(join(API, 'src', 'actions', 'catalog.ts'), 'utf8');
+  check('it needs agent 0.192.0, the API\'s UNLOCK_MIN_AGENT_VERSION', t.need.minAgent === '0.192.0' && T.UNLOCK_MIN_AGENT === '0.192.0' && /UNLOCK_MIN_AGENT_VERSION = '0\.192\.0'/.test(apiCat));
+  check('its description says every session ends and names privacy mode', /every RustDesk session/.test(t.description) && /privacy mode/.test(t.description) && /disconnected/.test(t.description));
+  const old = base(); old.agentVersion = '0.191.3';
+  const go = states(old);
+  check('a signed agent 0.191.3: unlock needs a newer agent, the plain service restart does not', go['unlock-remote-desktop'].state === 'needs_newer_agent' && /0\.192\.0/.test(go['unlock-remote-desktop'].reason) && go['service-restart'].state === 'needs_approval', go['unlock-remote-desktop'].reason);
+  const none = base(); none.agentVersion = null;
+  check('a signed agent that never said its version: unlock needs a newer agent', states(none)['unlock-remote-desktop'].state === 'needs_newer_agent');
+  const std = base(); std.agentKind = 'standard';
+  check('the standard agent: needs the signed agent', states(std)['unlock-remote-desktop'].state === 'needs_newer_agent' && /signed/.test(states(std)['unlock-remote-desktop'].reason));
+  const lo = base(); lo.perms.requestHigh = false;
+  check('without higher-risk requests: not permitted', states(lo)['unlock-remote-desktop'].state === 'not_permitted');
+  const p = base(); p.paused = ['actions'];
+  check('an actions pause: paused', states(p)['unlock-remote-desktop'].state === 'contained');
+  const d = base(); d.signer = { configured: true, approval: 'direct' };
+  check('direct mode: available', states(d)['unlock-remote-desktop'].state === 'available');
+  check('two-approver mode: needs approval', states(base())['unlock-remote-desktop'].state === 'needs_approval');
 }
 
 // ── File transfer (0.78) ────────────────────────────────────────────────────

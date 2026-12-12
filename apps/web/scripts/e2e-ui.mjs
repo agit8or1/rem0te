@@ -2913,6 +2913,7 @@ async function combo(browser, f, vp, theme) {
     await remoteHealthUi(page, f, vp, label);
     await headerAgentUpgrade(page, f, vp, theme, label);
     await toolsPanel(page, f, vp, theme, label);
+    await unlockRemoteDesktopUi(page, f, vp, theme, label);
     await rollbackDisplays(page, f, vp, theme, label);
     await diagnosticsPaletteUi(page, f, vp, theme, label);
     await terminalPanel(page, f, vp, theme, label);
@@ -3916,6 +3917,72 @@ async function filesPanel(page, f, vp, theme, label) {
   await prisma.fileTransfer.deleteMany({ where: { endpointId: ep.id } });
 }
 
+/**
+ * 0.192 "Unlock remote desktop" (the owner's request of 2026-12-12). With no
+ * approval signer (this stack has none) the button beside the remote health
+ * card is not drawn and the Tools panel says why. With the catalog read faked
+ * to say a signer is configured, and the signed fixture reporting agent
+ * 0.192.0, the button appears, asks with useConfirm() in plain words (every
+ * RustDesk session ends, privacy mode with it, at the next check-in, after two
+ * approvers), and Cancel sends nothing: no request leaves the page and no job
+ * is written. The dialog is scanned with axe. The real request is
+ * e2e-maintenance-actions.mjs's.
+ */
+async function unlockRemoteDesktopUi(page, f, vp, theme, label) {
+  const ep = f.tools.signed;
+  await go(page, `/endpoints/${ep.id}`);
+  await page.getByTestId('remote-health-card').waitFor({ timeout: 20_000 }).catch(() => {});
+  await settled(page, 10_000);
+  check(await page.getByTestId('unlock-remote-desktop').count() === 0, `${label}: with no approval signer, no Unlock remote desktop button is drawn`);
+  if (!((vp === 'desktop' && theme === 'light') || (vp === 'phone' && theme === 'dark'))) return;
+  const was = (await prisma.endpoint.findUnique({ where: { id: ep.id }, select: { agentVersion: true } }))?.agentVersion ?? null;
+  await prisma.endpoint.update({ where: { id: ep.id }, data: { agentVersion: '0.192.0' } });
+  const fake = async (route) => {
+    const res = await route.fetch();
+    const body = await res.json().catch(() => ({}));
+    await route.fulfill({ response: res, json: { ...body, data: { ...(body.data ?? {}), configured: true, approval: 'signed' } } });
+  };
+  const posts = [];
+  const watch = (r) => { if (r.method() !== 'GET' && /\/api\/v1\/endpoints\/[^/]+\/actions(\?|$)/.test(r.url())) posts.push(r.url()); };
+  await page.route('**/api/v1/actions/catalog**', fake);
+  page.on('request', watch);
+  const jobs = await prisma.actionJob.count({ where: { endpointId: ep.id } });
+  try {
+    await go(page, `/endpoints/${ep.id}`);
+    const box = page.getByTestId('unlock-remote-desktop');
+    await box.waitFor({ timeout: 20_000 }).catch(() => {});
+    check(await box.count() === 1 && /privacy mode/.test(await box.innerText().catch(() => '')) && /ends every RustDesk session/.test(await box.innerText().catch(() => '')),
+      `${label}: a signed agent 0.192 with a signer: Unlock remote desktop is offered beside the remote health card, saying it ends every session`, await box.innerText().catch(() => '(missing)'));
+    const ask = page.getByRole('alertdialog').or(page.getByRole('dialog')).first();
+    await page.getByTestId('unlock-remote-desktop-button').click().catch(() => {});
+    await ask.waitFor({ timeout: 10_000 }).catch(() => {});
+    const words = await ask.innerText().catch(() => '');
+    check(/Unlock remote desktop on/.test(words) && /Every RustDesk session on it ends/.test(words) && /whoever is connected is disconnected/.test(words)
+      && /Privacy mode turns off/.test(words) && /next check-in/.test(words) && /two approvers/.test(words),
+      `${label}: it asks first, in plain words: everyone disconnected, privacy mode off, at the next check-in, after two approvers`, words.slice(0, 400));
+    const found = await scanPage(page).catch((e) => [{ id: `scan failed: ${e.message}` }]);
+    check(found.length === 0, `${label}: axe finds nothing on the unlock confirmation`, found.map((v) => `${v.id} (${v.sample})`).join('; '));
+    await ask.getByRole('button', { name: 'Cancel' }).click().catch(() => {});
+    await ask.waitFor({ state: 'detached', timeout: 5_000 }).catch(() => {});
+    // The Tools panel opens the same confirmation.
+    await openTools(page, ep.id);
+    const tool = page.getByTestId('tool-unlock-remote-desktop');
+    check(await tool.getAttribute('data-state') === 'needs_approval', `${label}: in Tools, Unlock remote desktop needs approval`, await tool.getAttribute('data-state'));
+    await tool.locator('button').click().catch(() => {});
+    await ask.waitFor({ timeout: 10_000 }).catch(() => {});
+    check(/Every RustDesk session on it ends/.test(await ask.innerText().catch(() => '')), `${label}: picking it in Tools asks the same question`);
+    await ask.getByRole('button', { name: 'Cancel' }).click().catch(() => {});
+    await sleep(600);
+    check(posts.length === 0 && await prisma.actionJob.count({ where: { endpointId: ep.id } }) === jobs, `${label}: cancelling sends nothing and writes no job`, posts.join(', '));
+    if (vp === 'phone') await noSideScroll(page, `${label} unlock remote desktop`);
+    await cleanCheck(page, `${label} unlock remote desktop`);
+  } finally {
+    page.off('request', watch);
+    await page.unroute('**/api/v1/actions/catalog**', fake);
+    await prisma.endpoint.update({ where: { id: ep.id }, data: { agentVersion: was } });
+  }
+}
+
 /** The Tools panel on one computer: open it, and return each tool's state. */
 async function openTools(page, id) {
   if (!new URL(page.url()).pathname.endsWith(`/endpoints/${id}`)) await go(page, `/endpoints/${id}`);
@@ -3929,7 +3996,7 @@ async function openTools(page, id) {
 }
 const closeTools = async (page) => { await page.keyboard.press('Escape'); await page.getByTestId('tools-panel').waitFor({ state: 'detached', timeout: 5_000 }).catch(() => {}); };
 
-const ACTION_TOOLS = ['run-script', 'service-control', 'service-restart', 'spooler-start', 'process-stop', 'software-install', 'software-remove', 'install-updates', 'restart-schedule', 'restart-cancel', 'logs-collect'];
+const ACTION_TOOLS = ['unlock-remote-desktop', 'run-script', 'service-control', 'service-restart', 'spooler-start', 'process-stop', 'software-install', 'software-remove', 'install-updates', 'restart-schedule', 'restart-cancel', 'logs-collect'];
 const DIAG_TOOLS = ['refresh-inventory', 'disk-space', 'service-health', 'top-processes', 'recent-errors', 'reboot-status', 'network-connectivity', 'dns-resolution'];
 const VIEW_TOOLS = ['services', 'processes', 'software-list', 'network', 'security-log'];
 const SERVER_TOOLS = ['test-connection', 'diagnostics-report', 'os-support'];

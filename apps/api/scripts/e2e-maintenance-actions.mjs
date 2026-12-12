@@ -369,6 +369,48 @@ async function all() {
     await report(fd);
   }
 
+  // 0.192 "Unlock remote desktop" (the owner's request of 2026-12-12): the one
+  // signed exception to the rule above. Only { service: 'RustDesk',
+  // ignoreRemoteSession: true }, only for an agent 0.192 or later.
+  section('Unlock remote desktop: the signed exception ends open RustDesk sessions');
+  {
+    // POST /endpoints/:id/actions allows ten requests a minute from one address,
+    // and this section makes six: start and leave it with a fresh minute.
+    await sleep(61_000);
+    const UNLOCK = { service: 'RustDesk', ignoreRemoteSession: true };
+    const unlock = (params = UNLOCK) => restart('RustDesk', { params, reason: 'Unlock remote desktop: end RustDesk sessions (privacy mode)' });
+    const sam = (body) => req('POST', `/endpoints/${fd.id}/actions`, { s: S.sam, business: acme.id, body });
+    let r = await sam(unlock({ service: 'Spooler', ignoreRemoteSession: true }));
+    check(r.status === 400, 'the flag beside another service is refused before anything is planned', msg(r));
+    r = await sam(unlock({ service: 'RustDesk', ignoreRemoteSession: false }));
+    check(r.status === 400, 'the flag false is refused', msg(r));
+    await heartbeat(fd, { agentVersion: '0.191.3' });
+    r = await sam(unlock());
+    check(r.status === 409 && code(r) === 'UNLOCK_NEEDS_NEWER_AGENT', 'an agent before 0.192 → 409 UNLOCK_NEEDS_NEWER_AGENT', msg(r));
+    await heartbeat(fd, { agentVersion: '0.192.0' });
+    const x = await approved(S.sam, fd, unlock());
+    check(x.r.status === 201 && x.job.risk === 'high' && x.job.approvalsRequired === 2 && x.status === 'APPROVED', 'an agent 0.192: the unlock is high risk and needs and gets two approvals', msg(x.r));
+    const page = await (await fetch(x.job.approvalUrl)).text();
+    check(/Unlock remote desktop/.test(page) && /Every RustDesk session on the computer ends/.test(page), 'the approval page says every RustDesk session ends');
+    const env = await deliver(fd, x.job.id);
+    simService(fd, 'running');
+    const res = runAgent(fd, x.job.id, env, { sessions: 2 });
+    check(res.outcome === 'succeeded' && res.observed?.sessionOverride === 'true' && String(res.observed?.remoteSessions) === '2' && simServiceNow(fd) === 'running',
+      'two open RustDesk sessions: RustDesk is restarted anyway, and the agent records the sessions it ended', JSON.stringify(res));
+    await report(fd);
+    const row = await prisma.actionJob.findUnique({ where: { id: x.job.id } });
+    check(row.status === 'SUCCEEDED', 'recorded SUCCEEDED', row.status);
+    const u = await approved(S.sam, fd, unlock());
+    const res2 = runAgent(fd, u.job.id, await deliver(fd, u.job.id), { sessions: -1 });
+    check(res2.outcome === 'succeeded' && res2.observed?.sessionOverride === 'true', '"cannot tell" does not stop the unlock either', JSON.stringify(res2));
+    await report(fd);
+    const y = await approved(S.sam, fd, restart('RustDesk'));
+    const res3 = runAgent(fd, y.job.id, await deliver(fd, y.job.id), { sessions: 1 });
+    check(res3.outcome === 'not_executed' && res3.reason === 'remote_session_open', 'without the flag the RustDesk restart still waits for an open session', JSON.stringify(res3));
+    await report(fd);
+    await sleep(61_000);
+  }
+
   section('Schedule a restart: fixed warning, bounded delay, never immediate');
   let rebootJob;
   {

@@ -229,6 +229,79 @@ func TestRustdeskRestartWaitsForNoSession(t *testing.T) {
 	}
 }
 
+// 0.192: the signed ignoreRemoteSession exception on the RustDesk restart
+// ("Unlock remote desktop"): it runs with sessions open, or when the agent
+// cannot tell, and records how many it ended. It exists only as exactly true,
+// only beside RustDesk, and only with nothing else.
+func TestRustdeskUnlockIgnoresTheSession(t *testing.T) {
+	for _, c := range []struct {
+		name     string
+		sessions int
+		err      error
+		observed string
+	}{
+		{"privacy session open", 2, nil, "2"},
+		{"cannot tell", 0, errors.New("Access is denied."), "unknown"},
+		{"nobody connected", 0, nil, "0"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFixture(t)
+			f.p.state = "running"
+			m := f.withMaint()
+			m.sessions, m.sessErr = c.sessions, c.err
+			r := f.runMaint(f.envelope(highPlan("windows.service.restart", map[string]any{"service": "RustDesk", "ignoreRemoteSession": true}), nil), m)
+			expect(t, r, "succeeded", "")
+			if !reflect.DeepEqual(m.stops, []string{"RustDesk"}) || f.p.starts != 1 {
+				t.Fatalf("stops %v starts %d", m.stops, f.p.starts)
+			}
+			if r.Observed["sessionOverride"] != "true" || r.Observed["remoteSessions"] != c.observed {
+				t.Fatalf("observed %+v", r.Observed)
+			}
+		})
+	}
+}
+
+func TestRustdeskUnlockClosedForm(t *testing.T) {
+	if RestartService(map[string]any{"service": "RustDesk", "ignoreRemoteSession": true}) != "RustDesk" || !RestartUnlocks(map[string]any{"service": "RustDesk", "ignoreRemoteSession": true}) {
+		t.Fatal("the unlock form must be accepted")
+	}
+	if RestartUnlocks(map[string]any{"service": "RustDesk"}) {
+		t.Fatal("a plain RustDesk restart is not an unlock")
+	}
+	for _, p := range []map[string]any{
+		{"service": "Spooler", "ignoreRemoteSession": true},
+		{"service": "WinRM", "ignoreRemoteSession": true},
+		{"service": "rustdesk", "ignoreRemoteSession": true},
+		{"service": "RustDesk", "ignoreRemoteSession": false},
+		{"service": "RustDesk", "ignoreRemoteSession": "true"},
+		{"service": "RustDesk", "ignoreRemoteSession": 1},
+		{"service": "RustDesk", "ignoreRemoteSession": nil},
+		{"service": "RustDesk", "onlyIfRequired": true},
+		{"service": "RustDesk", "ignoreRemoteSession": true, "onlyIfRequired": true},
+		{"service": "RustDesk", "ignoreRemoteSession": true, "command": "whoami"},
+		{"ignoreRemoteSession": true},
+	} {
+		if RestartService(p) != "" || RestartUnlocks(p) {
+			t.Fatalf("%v must not be accepted", p)
+		}
+	}
+	// The same refusals through the signed path: nothing is stopped.
+	for _, params := range []map[string]any{
+		{"service": "Spooler", "ignoreRemoteSession": true},
+		{"service": "RustDesk", "ignoreRemoteSession": false},
+		{"service": "RustDesk", "ignoreRemoteSession": true, "extra": "x"},
+	} {
+		f := newFixture(t)
+		f.p.state = "running"
+		m := f.withMaint()
+		m.sessions = 1
+		expect(t, f.runMaint(f.envelope(highPlan("windows.service.restart", params), nil), m), "refused", "params_not_allowed")
+		if len(m.stops) != 0 || f.p.starts != 0 {
+			t.Fatalf("%v touched a service", params)
+		}
+	}
+}
+
 func TestRestartInterruptedReportsTheNamedService(t *testing.T) {
 	f := newFixture(t)
 	o := f.opts()
